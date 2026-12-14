@@ -84,7 +84,10 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 ### Script dialect (what CINT accepts and mods rely on)
 
 - `object Name : Base { … }` declares a script class; `class` and `struct` also
-  occur. The base needs no `public`.
+  occur. The base needs no `public`. `object` is not a CINT keyword, and its
+  members are called from outside without `public:`, so it behaves like
+  `struct` (see spikes/cint/README.md).
+- `snprintf`, `StrCompare`, `StrFind` are engine-provided (CINT lacks `snprintf`).
 - **No `#include` anywhere** (512 scripts surveyed). Code is shared only through
   `.lib` libraries (above) or by copying.
 - Mods put shared "helper" code in a class in the same file and call its

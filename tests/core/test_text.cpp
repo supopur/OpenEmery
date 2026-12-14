@@ -1,0 +1,48 @@
+#include "oe/core/text.hpp"
+
+#include <doctest/doctest.h>
+
+using namespace oe::text;
+
+namespace {
+oe::Bytes bytes(std::initializer_list<int> v) {
+    oe::Bytes b;
+    for (int x : v) {
+        b.push_back(static_cast<std::uint8_t>(x));
+    }
+    return b;
+}
+oe::ByteView view(const std::string& s) { return {reinterpret_cast<const std::uint8_t*>(s.data()), s.size()}; }
+} // namespace
+
+TEST_CASE("UTF-16LE round trip with Czech, German and Japanese text") {
+    const std::string s = "Žluťoučký kůň, Straße, 消防車 🚒";
+    const oe::Bytes u16 = utf8_to_utf16le(s);
+    CHECK(utf16le_to_utf8(u16) == s);
+}
+
+TEST_CASE("UTF-16 broken input becomes U+FFFD") {
+    CHECK(utf16le_to_utf8(bytes({0x00, 0xD8, 0x41, 0x00})) == "\xEF\xBF\xBD" "A"); // lone high surrogate
+    CHECK(utf16le_to_utf8(bytes({0x41, 0x00, 0x42})) == "A\xEF\xBF\xBD");          // odd byte
+}
+
+TEST_CASE("Windows-1252 decoding") {
+    CHECK(windows1252_to_utf8("Stra\xDF" "e \x80 \x9A") == "Straße € š");
+}
+
+TEST_CASE("Encoding detection") {
+    CHECK(detect_encoding(bytes({0xFF, 0xFE, 0x41, 0x00})) == Encoding::Utf16Le);
+    CHECK(detect_encoding(bytes({0xEF, 0xBB, 0xBF, 0x41})) == Encoding::Utf8Bom);
+    CHECK(detect_encoding(view("plain ascii")) == Encoding::Utf8);
+    CHECK(detect_encoding(view("č")) == Encoding::Utf8);
+    CHECK(detect_encoding(view("Schulte \xE4")) == Encoding::Windows1252);
+    CHECK(decode_legacy_text(bytes({0xFF, 0xFE, 0x0D, 0x01})) == "č");
+    CHECK(decode_legacy_text(view("Gr\xFC\xDF" "e")) == "Grüße");
+}
+
+TEST_CASE("UTF-8 validation rejects overlong and surrogate encodings") {
+    CHECK(is_valid_utf8("\xEF\xBF\xBD"));
+    CHECK_FALSE(is_valid_utf8("\xC0\xAF"));
+    CHECK_FALSE(is_valid_utf8("\xED\xA0\x80"));
+    CHECK_FALSE(is_valid_utf8("\xE2\x82"));
+}

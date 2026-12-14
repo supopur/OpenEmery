@@ -1,0 +1,94 @@
+#pragma once
+// Virtual file system: an ordered stack of mounts (base game, then mods on top).
+// Lookups are case-insensitive, accept '\' and '/', and resolve the "mod:" device
+// through the whole stack. Reads unwrap the compressed container transparently,
+// so format code always sees plain bytes.
+
+#include "oe/core/bytes.hpp"
+#include "oe/core/result.hpp"
+#include "oe/vfs/container.hpp"
+
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace oe::vfs {
+
+struct IndexStats {
+    std::size_t files = 0;
+    std::size_t skipped_os_metadata = 0; // .DS_Store, AppleDouble "._*", Thumbs.db
+    std::size_t case_collisions = 0;     // names equal except for case; the first one wins
+};
+
+// A source of files addressed by normalized relative paths.
+class Mount {
+public:
+    virtual ~Mount() = default;
+    // `key` is fold_case(normalize(path)). Returns the stored (original-case) path if present.
+    virtual const std::string* find(std::string_view key) const = 0;
+    virtual Result<Bytes> read_raw(std::string_view key) const = 0;
+    // Calls fn(original_case_path) for every file.
+    virtual void for_each(const std::function<void(const std::string&)>& fn) const = 0;
+};
+
+// A directory on disk, indexed once at construction.
+class DirectoryMount final : public Mount {
+public:
+    static Result<std::unique_ptr<DirectoryMount>> open(const std::filesystem::path& root);
+
+    const std::string* find(std::string_view key) const override;
+    Result<Bytes> read_raw(std::string_view key) const override;
+    void for_each(const std::function<void(const std::string&)>& fn) const override;
+
+    const IndexStats& stats() const noexcept { return stats_; }
+    const std::filesystem::path& root() const noexcept { return root_; }
+
+private:
+    explicit DirectoryMount(std::filesystem::path root) : root_(std::move(root)) {}
+    void index();
+
+    std::filesystem::path root_;
+    std::map<std::string, std::string, std::less<>> files_; // folded key -> original relative path
+    IndexStats stats_;
+};
+
+// True for files that operating systems add and that are never game data:
+// ".DS_Store", "Thumbs.db", "desktop.ini", and macOS AppleDouble files ("._name"
+// whose content starts with 00 05 16 07). `head` is the first bytes of the file.
+bool is_os_metadata(std::string_view filename, ByteView head);
+
+struct ReadInfo {
+    std::string mount_name;
+    std::string stored_path;
+    bool was_container = false;
+    ContainerInfo container;
+};
+
+class Vfs {
+public:
+    // Mounts added later take priority (mount the base game first, then mods).
+    void add_mount(std::string name, std::unique_ptr<Mount> mount);
+
+    bool exists(std::string_view virtual_path) const;
+    // Reads a file and unwraps the compressed container if present.
+    Result<Bytes> read(std::string_view virtual_path, ReadInfo* info = nullptr) const;
+    // Reads the stored bytes without unwrapping.
+    Result<Bytes> read_raw(std::string_view virtual_path, ReadInfo* info = nullptr) const;
+
+    // Every visible file (top-most mount wins), as original-case relative paths.
+    std::vector<std::string> list() const;
+
+private:
+    struct Entry {
+        std::string name;
+        std::unique_ptr<Mount> mount;
+    };
+    Result<std::string> resolve_key(std::string_view virtual_path) const;
+    std::vector<Entry> mounts_; // in priority order: last = highest
+};
+
+} // namespace oe::vfs

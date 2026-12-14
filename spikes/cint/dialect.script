@@ -1,0 +1,41 @@
+// EM4-style dialect test (interpreted stubs only)
+#define object class
+
+class CommandScript
+{
+public:
+	const char* mIcon;
+	CommandScript() { mIcon = ""; }
+	void SetIcon(const char* icon) { mIcon = icon; }
+};
+
+int gCounter = 0;
+char gName[64];
+
+class KHHelper : CommandScript
+{
+	void Init(int ident = 0)
+	{
+		snprintf(gName, 64, "FOXA_show_bet_%i", ident);
+		gCounter++;
+	}
+};
+
+object VcmdTest : CommandScript
+{
+	VcmdTest() { SetIcon("rapiddeployment"); }
+	bool CheckPossible(int caller, int count = 3)
+	{
+		KHHelper::Init(caller + count);   // non-static member called without an object
+		return gCounter > 0;
+	}
+};
+
+int main()
+{
+	VcmdTest t;
+	bool ok = t.CheckPossible(4);
+	printf("icon=%s ok=%d counter=%d name=%s\n", t.mIcon, ok, gCounter, gName);
+	printf("float %f, long %ld, mixed %s %d %.2f\n", 1.5f, 1234567890123L, "str", 42, 3.14159);
+	return 0;
+}

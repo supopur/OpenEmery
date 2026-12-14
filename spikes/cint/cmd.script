@@ -1,0 +1,16 @@
+struct VcmdRapidDeployment : CommandScript
+{
+	VcmdRapidDeployment()
+	{
+		SetIcon("rapiddeployment");
+		SetCursor("rapiddeployment");
+	}
+
+	bool CheckPossible(GameObject *Caller)
+	{
+		if (!Caller->IsValid())
+			return false;
+		System::Log("CheckPossible caller=%d icon=%s f=%.2f big=%ld", Caller->GetID(), GetIcon(), 2.5f, 9876543210L);
+		return Caller->HasCommand("ALARM_DUMMY") && StrCompare(GetIcon(), "rapiddeployment") == 0;
+	}
+};

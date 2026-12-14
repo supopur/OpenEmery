@@ -68,11 +68,36 @@ python3 -I tools/gen_api_doc.py api/legacy/em4-script-api.json api/legacy/script
 The SDK sources are fetched fresh (they are not stored in the repo); see docs/legacy/engine.md for URLs.
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | `tools/` | Research scripts (Python) used to study formats |
+| `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
+| `apps/` | Executables (`oe-tool` now; `openemery`, `oe-server` later) |
+| `tests/` | Unit tests (doctest), one folder per module |
+| `spikes/` | Throwaway experiments that settled a decision; not part of the build |
 
 ## Conventions
 
-- C++20, CMake + Ninja. Code style and build instructions will be added to this
-  file when the first code lands.
+### Build and test
+
+```bash
+cmake --preset dev && cmake --build --preset dev && ctest --preset dev
+OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # include game-data tests
+./build/dev/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
+```
+
+Presets: `dev` (Debug, warnings are errors) and `release`. Dependencies come
+from the system when present, otherwise CMake fetches a pinned version
+(`cmake/Dependencies.cmake`). Adding a dependency is a decision: log it in docs/decisions.md.
+
+### Code style
+
+- C++20. `.clang-format` defines formatting: 4 spaces, 110 columns.
+- Namespaces `oe::<module>`; types `PascalCase`, functions and variables
+  `snake_case`, members `name_`, constants `kName`.
+- Errors cross module boundaries as `oe::Result<T>` (`oe/core/result.hpp`), not
+  exceptions. Binary parsing goes through `oe::ByteReader`, which is bounds-checked.
+- Strings are UTF-8 `std::string`. Convert at the edge with `oe/core/text.hpp`.
+  Convert `std::filesystem::path` with `u8string()`, never `string()`.
+- Every module gets unit tests. Tests that need game data read `OE_GAME_DIR`
+  and skip without it.
 - Doc format: Markdown, one topic per file, facts first. In format docs, mark
   each field as **confirmed** (checked against many files), **likely** or
   **unknown**. Never present a guess as a fact.

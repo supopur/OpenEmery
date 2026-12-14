@@ -1,0 +1,192 @@
+// oe-tool: command-line access to the engine's file layers, for development and
+// compatibility testing. See `oe-tool help`.
+
+#include "oe/vfs/path.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+constexpr const char* kUsage = R"(oe-tool - OpenEmery development tool
+
+Usage:
+  oe-tool ls     --base <dir> [--mod <dir>]...          list visible files (mods override base)
+  oe-tool cat    --base <dir> [--mod <dir>]... <path>   write a file to stdout, container unwrapped
+  oe-tool corpus <dir>...                               read every file through the VFS and report
+
+<path> may use '\' or '/', any letter case, and the "mod:" prefix.
+<dir> for the base game is its Data folder; for a mod, the mod's root folder.
+)";
+
+struct Options {
+    std::string base;
+    std::vector<std::string> mods;
+    std::vector<std::string> positional;
+};
+
+bool parse_options(int argc, char** argv, int first, Options& opt) {
+    for (int i = first; i < argc; ++i) {
+        const std::string_view a = argv[i];
+        if ((a == "--base" || a == "--mod") && i + 1 < argc) {
+            (a == "--base" ? opt.base : opt.mods.emplace_back()) = argv[++i];
+        } else if (a.starts_with("--")) {
+            std::fprintf(stderr, "unknown option %s\n", argv[i]);
+            return false;
+        } else {
+            opt.positional.emplace_back(a);
+        }
+    }
+    return true;
+}
+
+bool build_vfs(const Options& opt, oe::vfs::Vfs& vfs) {
+    if (opt.base.empty()) {
+        std::fprintf(stderr, "--base <dir> is required\n");
+        return false;
+    }
+    auto add = [&](const std::string& name, const std::string& dir) {
+        auto m = oe::vfs::DirectoryMount::open(dir);
+        if (!m) {
+            std::fprintf(stderr, "%s\n", m.error().message.c_str());
+            return false;
+        }
+        vfs.add_mount(name, std::move(*m));
+        return true;
+    };
+    if (!add("base", opt.base)) {
+        return false;
+    }
+    for (std::size_t i = 0; i < opt.mods.size(); ++i) {
+        if (!add("mod" + std::to_string(i), opt.mods[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int cmd_ls(const Options& opt) {
+    oe::vfs::Vfs vfs;
+    if (!build_vfs(opt, vfs)) {
+        return 2;
+    }
+    auto files = vfs.list();
+    std::sort(files.begin(), files.end());
+    for (const auto& f : files) {
+        std::printf("%s\n", f.c_str());
+    }
+    return 0;
+}
+
+int cmd_cat(const Options& opt) {
+    if (opt.positional.size() != 1) {
+        std::fprintf(stderr, "cat needs exactly one path\n");
+        return 2;
+    }
+    oe::vfs::Vfs vfs;
+    if (!build_vfs(opt, vfs)) {
+        return 2;
+    }
+    oe::vfs::ReadInfo info;
+    auto data = vfs.read(opt.positional[0], &info);
+    if (!data) {
+        std::fprintf(stderr, "%s\n", data.error().message.c_str());
+        return 1;
+    }
+    std::fwrite(data->data(), 1, data->size(), stdout);
+    std::fprintf(stderr, "[%s] %s%s\n", info.mount_name.c_str(), info.stored_path.c_str(),
+                 info.was_container ? " (container unwrapped)" : "");
+    return 0;
+}
+
+int cmd_corpus(const Options& opt) {
+    if (opt.positional.empty()) {
+        std::fprintf(stderr, "corpus needs at least one directory\n");
+        return 2;
+    }
+    int exit_code = 0;
+    for (const auto& dir : opt.positional) {
+        auto mount = oe::vfs::DirectoryMount::open(dir);
+        if (!mount) {
+            std::fprintf(stderr, "%s\n", mount.error().message.c_str());
+            return 2;
+        }
+        const oe::vfs::IndexStats stats = (*mount)->stats();
+        oe::vfs::Vfs vfs;
+        vfs.add_mount("corpus", std::move(*mount));
+
+        std::size_t containers = 0, unfinished = 0, short_payload = 0, bytes = 0;
+        std::map<std::string, std::size_t> container_ext;
+        std::vector<std::string> failures, shorts;
+        for (const auto& rel : vfs.list()) {
+            oe::vfs::ReadInfo info;
+            auto data = vfs.read(rel, &info);
+            if (!data) {
+                failures.push_back(rel + ": " + data.error().message);
+                continue;
+            }
+            bytes += data->size();
+            if (info.was_container) {
+                ++containers;
+                const auto dot = rel.rfind('.');
+                ++container_ext[oe::vfs::fold_case(dot == std::string::npos ? "(none)" : rel.substr(dot))];
+                unfinished += info.container.stream_finished ? 0 : 1;
+                if (info.container.short_payload) {
+                    ++short_payload;
+                    shorts.push_back(rel + " (" + std::to_string(info.container.actual_size) + " of " +
+                                     std::to_string(info.container.declared_size) + ")");
+                }
+            }
+        }
+        std::printf("== %s\n", dir.c_str());
+        std::printf("files %zu, read %zu MB, os-metadata skipped %zu, case collisions %zu\n", stats.files,
+                    bytes / (1024 * 1024), stats.skipped_os_metadata, stats.case_collisions);
+        std::printf("containers %zu (unfinished stream %zu, short payload %zu):", containers, unfinished,
+                    short_payload);
+        for (const auto& [ext, n] : container_ext) {
+            std::printf(" %s=%zu", ext.c_str(), n);
+        }
+        std::printf("\n");
+        for (const auto& s : shorts) {
+            std::printf("  short: %s\n", s.c_str());
+        }
+        std::printf("failures %zu\n", failures.size());
+        for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
+            std::printf("  %s\n", failures[i].c_str());
+        }
+        if (!failures.empty()) {
+            exit_code = 1;
+        }
+    }
+    return exit_code;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2 || std::string_view(argv[1]) == "help" || std::string_view(argv[1]) == "--help") {
+        std::fputs(kUsage, stdout);
+        return argc < 2 ? 2 : 0;
+    }
+    const std::string_view cmd = argv[1];
+    Options opt;
+    if (!parse_options(argc, argv, 2, opt)) {
+        return 2;
+    }
+    if (cmd == "ls") {
+        return cmd_ls(opt);
+    }
+    if (cmd == "cat") {
+        return cmd_cat(opt);
+    }
+    if (cmd == "corpus") {
+        return cmd_corpus(opt);
+    }
+    std::fprintf(stderr, "unknown command '%s'\n%s", argv[1], kUsage);
+    return 2;
+}
