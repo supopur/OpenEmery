@@ -2,6 +2,7 @@
 // compatibility testing. See `oe-tool help`.
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/smu.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
@@ -115,6 +116,21 @@ void check_smu(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
     }
 }
 
+// Bitmap fonts. `.def` is checked everywhere: no other kind of .def file exists
+// in the known corpora.
+void check_font(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    using namespace oe::codec::legacy;
+    ++c.files;
+    const bool xff = ends_with_folded(rel, ".xff"), vfn = ends_with_folded(rel, ".vfn");
+    auto font = xff ? read_xff(data) : vfn ? read_vfn(data) : read_def(data);
+    if (!font) {
+        c.failures.push_back(rel + ": " + font.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[xff ? "xff" : vfn ? "vfn" : "def"];
+}
+
 // One row per checked format: a label, the file extensions, and the check.
 struct FormatChecker {
     const char* label;
@@ -128,6 +144,7 @@ const std::vector<FormatChecker>& format_checkers() {
         {"models (.v3o)", {".v3o"}, check_model},
         {"animations (.vmo)", {".vmo"}, check_animation},
         {"smut patches (.smu)", {".smu"}, check_smu},
+        {"fonts (.xff/.vfn/.def)", {".xff", ".vfn", ".def"}, check_font},
     };
     return checkers;
 }

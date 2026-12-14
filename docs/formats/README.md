@@ -7,20 +7,20 @@ File counts are from the reference install (`reference/game/911 - First Responde
 
 | Ext | Count | What | Encoding | Doc | Status |
 |---|---|---|---|---|---|
-| `.v3o` | 3670 | 3D model (Vision text model inside a compressed container) | [container](container.md) + text | [v3o.md](v3o.md) | geometry, skinning and muscle animation confirmed; some `SRF` fields unknown |
+| `.v3o` | 3670 | 3D model (Vision text model inside a compressed container) | [container](container.md) + text | [v3o.md](v3o.md) | geometry, skinning and muscle animation confirmed; some `SRF` fields unknown; C++ read (9,702/9,704) |
 | `.pscript` | 21 | "Protected" mission script = plain `.script` in the compressed container | [container](container.md) | [container.md](container.md) | confirmed |
 | `.e4p` | 4295 | Prototype: object, vehicle, person definition | binary property tree, or UTF-16 XML | [e4p.md](e4p.md) | grammar confirmed |
 | `.e4m` | 26 | Map: 513×513 heightmap, `.eft` floor reference, prototype precache, placed actors in typed sections | binary, magic `EM3M` (inherited from Emergency 3) | [e4m.md](e4m.md) | parses 33/33; layout mapped, some record parts unknown |
 | `.eft` | 25 | Map floor texture: up to 16×16 tiles of 512×512 DXT1 | binary | [e4m.md](e4m.md) | confirmed (30/30) |
-| `.vmo` | 170 | Skeletal animation: clips of per-bone 4×4 matrices; bones match `.v3o` `K` records | binary, magic `VMOTC`/`VMOTA` | [vmo.md](vmo.md) | layout confirmed (416/416 files) |
-| `.smu` | 635 | Precomputed smut (soot) decal vertices for a prototype's `Smutpatch` child | binary, 40-byte records | [smu.md](smu.md) | layout confirmed (859/859) |
+| `.vmo` | 170 | Skeletal animation: clips of per-bone 4×4 matrices; bones match `.v3o` `K` records | binary, magic `VMOTC`/`VMOTA` | [vmo.md](vmo.md) | layout confirmed; C++ read + byte-exact write (416/416) |
+| `.smu` | 635 | Precomputed smut (soot) decal vertices for a prototype's `Smutpatch` child | binary, 40-byte records | [smu.md](smu.md) | layout confirmed; C++ read + byte-exact write (859/859) |
 | `.script` | 125 | Script source, C++ dialect run by CINT | ASCII/ANSI text, CRLF | — | — |
 | Specs `*.xml` | 483 | Game data: vehicles, freeplay, campaign, materials, UI | UTF-16LE XML with BOM; TinyXML quirks in mods | [specs-xml.md](specs-xml.md) | catalogued |
 | `em4.cfg` | 1 | Settings, `<var name value>` list | UTF-16LE XML | — | readable |
 | `.dds`, `.tga`, `.tif`, `.jpg`, `.bmp` | | Textures | standard | — | — |
 | `.tex` | 4 | Vision raw texture, uncompressed pixels | binary, 19-byte header | [tex.md](tex.md) | layout likely; header partly unknown |
 | `.vsf` | 2 | Vision shader library (`PLATFORM = opengl`); we will not run these shaders | text blocks | [vsf.md](vsf.md) | structure mapped |
-| `.xff`, `.vfn`, `.def` | | Bitmap fonts (`.def` = glyph rects for a same-name texture) | binary | [fonts.md](fonts.md) | layout confirmed |
+| `.xff`, `.vfn`, `.def` | | Bitmap fonts (`.def` = glyph rects for a same-name texture) | binary | [fonts.md](fonts.md) | layout confirmed; C++ read (47/47) |
 | `.wav`, `.ogg` | | Audio | standard | — | — |
 | `.mpg` | 307 | Videos (MPEG-1 likely) | standard | — | — |
 | `.lit`, `.v3d` | 1 each | Lightmap / Vision terrain template (`empty.*`, only templates exist) | binary / text | [e4m.md](e4m.md) | mapped from one file each |

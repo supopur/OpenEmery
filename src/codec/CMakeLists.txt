@@ -6,6 +6,7 @@ add_library(oe_codec
   src/legacy/v3o.cpp
   src/legacy/vmo.cpp
   src/legacy/smu.cpp
+  src/legacy/fonts.cpp
 )
 add_library(oe::codec ALIAS oe_codec)
 target_include_directories(oe_codec PUBLIC include)

@@ -46,3 +46,11 @@ TEST_CASE("UTF-8 validation rejects overlong and surrogate encodings") {
     CHECK_FALSE(is_valid_utf8("\xED\xA0\x80"));
     CHECK_FALSE(is_valid_utf8("\xE2\x82"));
 }
+
+TEST_CASE("Windows-1252 single bytes to code points") {
+    CHECK(windows1252_to_unicode(0x41) == U'A');
+    CHECK(windows1252_to_unicode(0x80) == U'€');
+    CHECK(windows1252_to_unicode(0x9A) == U'š');
+    CHECK(windows1252_to_unicode(0x81) == U'\u0081');
+    CHECK(windows1252_to_unicode(0xDF) == U'ß');
+}

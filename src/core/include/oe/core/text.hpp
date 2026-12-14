@@ -4,6 +4,7 @@
 
 #include "oe/core/bytes.hpp"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -21,6 +22,9 @@ std::string utf16be_to_utf8(ByteView data);
 // Converts Windows-1252 (the ANSI code page of German/English Windows) to UTF-8.
 // The five undefined bytes (0x81 0x8D 0x8F 0x90 0x9D) map to the C1 control of the same value.
 std::string windows1252_to_utf8(std::string_view data);
+
+// The Unicode code point of one Windows-1252 byte (same mapping as above).
+char32_t windows1252_to_unicode(std::uint8_t byte) noexcept;
 
 bool is_valid_utf8(std::string_view data);
 

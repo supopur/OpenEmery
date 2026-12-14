@@ -16,6 +16,8 @@ add_executable(oe_tests
   codec/test_vmo_game_data.cpp
   codec/test_smu.cpp
   codec/test_smu_game_data.cpp
+  codec/test_fonts.cpp
+  codec/test_fonts_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec oe::model doctest::doctest ZLIB::ZLIB)
 # Include real standard headers instead of doctest's own forward declarations,

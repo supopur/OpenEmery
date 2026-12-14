@@ -117,6 +117,13 @@ char32_t decode_utf8(std::string_view s, std::size_t& i) {
 std::string utf16le_to_utf8(ByteView data) { return utf16_to_utf8<false>(data); }
 std::string utf16be_to_utf8(ByteView data) { return utf16_to_utf8<true>(data); }
 
+char32_t windows1252_to_unicode(std::uint8_t byte) noexcept {
+    if (byte >= 0x80 && byte < 0xA0) {
+        return kCp1252High[byte - 0x80];
+    }
+    return byte; // ASCII, and 0xA0..0xFF equal Latin-1 / Unicode
+}
+
 std::string windows1252_to_utf8(std::string_view data) {
     std::string out;
     out.reserve(data.size());
@@ -124,10 +131,8 @@ std::string windows1252_to_utf8(std::string_view data) {
         const auto b = static_cast<unsigned char>(c);
         if (b < 0x80) {
             out += c;
-        } else if (b < 0xA0) {
-            append_utf8(out, kCp1252High[b - 0x80]);
         } else {
-            append_utf8(out, b); // 0xA0..0xFF equal Latin-1 / Unicode
+            append_utf8(out, windows1252_to_unicode(b));
         }
     }
     return out;
