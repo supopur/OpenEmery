@@ -48,8 +48,23 @@ Each feature has a performance budget and a quality switch; see
 
 ## Sound
 
-- Audio runs on its own thread through the `drivers` layer (SDL3 audio out).
-- Positional 3D sound with distance attenuation and occlusion, many simultaneous
-  voices (sirens, crowds, fire), mixing by priority so the important sounds win.
-- Original `.wav`/`.ogg` assets as they are; better mixing, reverb by
-  environment (street, inside buildings) and Doppler for vehicles come later.
+Built (D-020, `src/audio`):
+
+- The mixer runs on the audio device's thread (SDL3 audio out through `drivers`),
+  fed by a lock-free command queue; it never allocates or waits. Music streams from
+  Ogg on a streaming thread.
+- Original `.wav`/`.ogg` assets as they are ([formats/audio.md](formats/audio.md)),
+  resampled with 4-point Hermite interpolation to 48 kHz (the original mixed at 22 kHz).
+- Positional sound: distance attenuation, equal-power panning, Doppler from
+  velocities (sirens passing by), a spread control for sounds that surround the
+  listener, and map ambience as areas that you hear from inside or from their edge.
+- Many voices: 1,024 playing, the 64 most important (priority, then loudness) mixed,
+  the rest virtual at almost no cost. A peak limiter keeps a loud scene from clipping.
+- Volume buses as in the original's settings: effects, ambience, music, voice, interface.
+
+Later:
+
+- Reverb by environment (street, inside buildings) and occlusion by buildings,
+  per voice and per bus, without changing the voice model.
+- Music by intensity from `soundtracks.xml` (`SetMusicLevel`, crossfades).
+- The script API (`Audio::PlaySample3D`, `AttachSound`, …) on top of the engine.

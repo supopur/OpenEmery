@@ -81,9 +81,11 @@ The SDK sources are fetched fresh (they are not stored in the repo); see docs/le
 | `src/model/` | Format-free data types (`PropertyTree` so far) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
+| `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020) |
+| `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
-| `apps/` | Executables (`oe-tool`, `oe-viewer` now; `openemery`, `oe-server` later) |
+| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-sound` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
 
@@ -110,6 +112,12 @@ window, let the viewer write a screenshot and open the PNG:
 Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame times,
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
+
+Sound: `oe-viewer --audio` plays a map's ambient areas around the camera.
+`oe-sound play [--base <game>] <file or vfs path> [--flyby <speed>] [--out x.wav]`
+plays one file (positioned, passing by for Doppler, or rendered to WAV without a
+device), `oe-sound check <dir>...` decodes every sound of a corpus, and
+`oe-sound bench` measures the mixer (Release; numbers go into docs/performance.md).
 
 Before committing, build and test on all three compilers: Clang (macOS),
 MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached

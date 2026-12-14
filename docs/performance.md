@@ -63,6 +63,23 @@ more than the game's day cycle would cause).
 For comparison, the original game runs modded maps at about 15–20 fps (the
 maintainer's experience; not measured).
 
+### Audio mixer
+
+`oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000
+units around a circling listener, half of them moving (positions sent every call),
+16 clips at 11–44 kHz, mono and stereo; rendered in 512-frame calls at 48 kHz.
+Cost is the time inside `Engine::render` (the audio thread), as a share of one core.
+
+| Date | Machine | 1,000 voices, 64 mixed | 1,000 voices, 128 mixed | 4,000 voices, 64 mixed | Heap allocations in the mixer |
+|---|---|---|---|---|---|
+| 2026-12-14 | Apple M4, macOS | 1.3 % (141 µs per 10.7 ms call) | 2.1 % | 2.6 % | 0 |
+| 2026-12-14 | Ryzen 7 5700X, Windows, MSVC | 3.2 % (338 µs per call) | 5.2 % | 6.9 % | 0 |
+
+- A mixed voice costs about 2 µs per 1,000 output frames on the M4 (two Hermite
+  interpolations and a 2 × 2 gain matrix per frame); a virtual voice about 1/40 of that.
+- In the viewer (`--audio`), base `campaign` plays 19 ambient areas with at most 8
+  mixed at once: 0.6 % of one core (Release, M4).
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):

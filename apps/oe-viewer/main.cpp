@@ -6,6 +6,7 @@
 // See usage() for the options and controls.
 
 #include "assets.hpp"
+#include "audio.hpp"
 #include "scene.hpp"
 
 #include "oe/codec/image/image.hpp"
@@ -93,6 +94,7 @@ options:
   --sun-speed <deg/s>      turn the sun (time of day); with --benchmark the speed of
                            its third pass (default 2)
   --shadow-debug           show shadow levels and cache tiles
+  --audio                  play the map's ambient sound areas around the camera
 
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
@@ -393,6 +395,7 @@ struct Options {
     unsigned threads = 0;
     std::uint32_t msaa = 4;
     float benchmark_sun_speed = 2;
+    bool audio = false;
 };
 
 } // namespace
@@ -434,6 +437,8 @@ int main(int argc, char** argv) {
                 return 2;
             }
             opt.vsync = false;
+        } else if (a == "--audio") {
+            opt.audio = true;
         } else if (a == "--check-prototypes") {
             opt.check_prototypes = true;
         } else if (a == "--vsync") {
@@ -650,6 +655,8 @@ int main(int argc, char** argv) {
     if (benchmark) {
         load_all();
     }
+    // Declared after the renderer, so it closes first (the renderer's SDL_Quit ends all of SDL).
+    const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path) : nullptr;
 
     // Frame loop. With --benchmark: warm-up frames, then the camera path flown
     // twice: the first pass meets every view for the first time (textures and
@@ -741,6 +748,9 @@ int main(int argc, char** argv) {
             scene.control_sun(in, dt);
         }
         scene.advance_sun(dt);
+        if (audio) {
+            audio->update(scene.camera);
+        }
         if (!paused) {
             time_ms += dt * 1000.0;
         }

@@ -22,7 +22,7 @@ File counts are from the reference install (`reference/game/911 - First Responde
 | `.tex` | 4 | Vision raw texture, uncompressed pixels | binary, 19-byte header | [tex.md](tex.md) | layout likely; header partly unknown; C++ read (4/4) |
 | `.vsf` | 2 | Vision shader library (`PLATFORM = opengl`); we will not run these shaders | text blocks | [vsf.md](vsf.md) | structure mapped; C++ read (2/2) |
 | `.xff`, `.vfn`, `.def` | | Bitmap fonts (`.def` = glyph rects for a same-name texture) | binary | [fonts.md](fonts.md) | layout confirmed; C++ read (47/47) |
-| `.wav`, `.ogg` | | Audio | standard | — | — |
+| `.wav`, `.ogg` | 714 + 31 | Sounds: effects, voices, ambience loops (WAV); soundtracks (Ogg Vorbis) | standard | [audio.md](audio.md) | surveyed with every reference to sounds; C++ read 2,689/2,689 (base + mods) |
 | `.mpg` | 307 | Videos (MPEG-1 likely) | standard | — | — |
 | `.lit`, `.v3d` | 1 each | Lightmap / Vision terrain template (`empty.*`, only templates exist) | binary / text | [e4m.md](e4m.md) | mapped from one file each |
 | `Specs/xml.key` | 1 | 4 bytes, likely a checksum; mods installed by ModInstaller have `e4mod.key` | | [specs-xml.md](specs-xml.md) | algorithm unknown |
@@ -42,6 +42,8 @@ Any file can additionally be wrapped in the [compressed container](container.md)
 - `tools/vmo_survey.py <file>` / `--survey <dir>` — dump or validate animations.
 - `tools/misc_formats.py {smu,tex,font,vsf} <file | --survey DIR>` — the smaller binary formats.
 - `tools/specs_catalog.py <file.xml>` / `--survey <dir>` / `--catalog <Data> [--mod NAME=DIR]` — XML data files.
+- `tools/audio_survey.py NAME=DIR ...` — sound formats and every reference to a sound file.
+- `oe-sound check <dir>...` — decode every sound through the engine's VFS and codecs (C++).
 - `oe-tool corpus <dir>...` — the engine's own VFS over a whole corpus (C++; see AGENTS.md).
 - `tools/script_api_survey.py --out docs/legacy/script-api-usage.md NAME=DIR ...` —
   rank script API usage; rerun when mods are added.

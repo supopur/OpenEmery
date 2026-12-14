@@ -22,3 +22,10 @@ target_sources(oe_codec PRIVATE
   src/image/image.cpp
 )
 target_link_libraries(oe_codec PRIVATE oe::stb)
+
+# codec/audio: sound files (WAV, Ogg Vorbis through stb_vorbis), not specific to the original game.
+target_sources(oe_codec PRIVATE
+  src/audio/wav.cpp
+  src/audio/vorbis.cpp
+  src/audio/stb_vorbis_impl.cpp
+)

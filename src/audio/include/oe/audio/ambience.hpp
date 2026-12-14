@@ -1,0 +1,75 @@
+#pragma once
+// AmbientField: looping sounds that belong to ground areas (a river, a forest, a
+// town square), as the original game's map Sound entities are (docs/formats/audio.md).
+//
+// Each area plays one looping voice. Inside the area the sound surrounds the
+// listener at full volume; outside it comes from the nearest point of the area
+// and fades with distance, turning from all-around into a point as the listener
+// moves away. Distant areas are virtual voices and cost almost nothing.
+
+#include "oe/audio/engine.hpp"
+#include "oe/core/math.hpp"
+#include "oe/model/sound.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace oe::audio {
+
+struct AmbientArea {
+    std::string name;          // for messages
+    std::vector<Vec2> polygon; // ground outline (X, Y), closed implicitly
+    float height = 0;          // ground height of the area
+    std::shared_ptr<const model::SoundClip> clip;
+    float volume = 1;
+};
+
+struct AmbienceSettings {
+    Attenuation attenuation{300, 6000, 1};
+    // Outside an area, the distance over which the sound narrows from all around
+    // the listener (at the edge) to a point.
+    float surround_distance = 1500;
+    std::uint8_t priority = 64; // below effects (128): ambience yields first
+    float fade_in_seconds = 1;
+};
+
+class AmbientField {
+public:
+    explicit AmbientField(Engine& engine, AmbienceSettings settings = {});
+    ~AmbientField(); // fades its voices out
+    AmbientField(const AmbientField&) = delete;
+    AmbientField& operator=(const AmbientField&) = delete;
+
+    // Starts the area's loop (at a different point of the loop for each area, so
+    // areas that share a sound do not play in unison). Areas without a sound or
+    // with fewer than 3 points are ignored.
+    void add(AmbientArea area);
+    void clear(float fade_seconds = 0.5f);
+
+    // Call once per frame with the listener (also passed to Engine::set_listener).
+    void update(const Listener& listener);
+
+    std::size_t size() const noexcept { return items_.size(); }
+    std::size_t areas_around_listener() const noexcept { return inside_; }
+
+private:
+    struct Item {
+        AmbientArea area;
+        VoiceId voice;
+        Vec3 sent_position;
+        float sent_spread = -1;
+    };
+
+    void start(Item& item);
+
+    Engine& engine_;
+    AmbienceSettings settings_;
+    std::vector<Item> items_;
+    std::size_t inside_ = 0;
+    std::uint32_t seed_ = 0x9E3779B9u;
+};
+
+} // namespace oe::audio

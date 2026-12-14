@@ -42,3 +42,13 @@ target_sources(oe_tests PRIVATE
   render/test_map_placement_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::render)
+
+# Audio: sound codecs, the mixer and positional sound.
+target_sources(oe_tests PRIVATE
+  core/test_spsc_queue.cpp
+  codec/test_audio.cpp
+  codec/test_audio_game_data.cpp
+  audio/test_spatial.cpp
+  audio/test_engine.cpp
+)
+target_link_libraries(oe_tests PRIVATE oe::audio)
