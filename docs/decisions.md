@@ -3,6 +3,50 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-020 — 2026-12-14 — Audio: own mixer on SDL3 audio, stb_vorbis, virtual voices
+The audio engine (`src/audio`, `drivers::AudioDevice`), built to D-013: cheap,
+never crashing on bad files, better sound than the original without much CPU.
+- **Backend: SDL3 audio with our own mixer.** SDL3 is already the platform layer;
+  `drivers` opens one float-stereo stream on the default device (WASAPI, Core Audio,
+  PulseAudio/PipeWire) and SDL converts to the device's format. Mixing,
+  positional sound, priorities and streaming are ours, in `src/audio`, with no
+  platform code, so they are unit-tested offline. Rejected: miniaudio (a second
+  device layer next to SDL and a large dependency whose mixer we would not use),
+  OpenAL Soft (LGPL, its own voice model and threading).
+- **Decoders:** WAV is our own code (`codec/audio`, bounds-checked; PCM 8–32-bit,
+  float, `WAVE_FORMAT_EXTENSIBLE`). Ogg Vorbis uses **stb_vorbis** (public domain or
+  MIT) from the stb package we already fetch (D-014): no new dependency; the system
+  stb is used only if it has `stb_vorbis.c`. Every corpus file is Vorbis
+  (docs/formats/audio.md); Opus (D-006 names it as a native format) would need
+  libopus and waits until a native asset needs it. Rejected: libvorbis/libogg (two
+  more dependencies for the same result), dr_wav (our reader is small and follows
+  our ByteReader rules).
+- **Threads.** The device's callback thread runs the mixer: no allocation, lock or
+  wait (checked: `oe-sound bench` counts 0 heap allocations in it). The game thread
+  talks to it only through a lock-free single-producer queue of small commands
+  (`core/spsc_queue.hpp`) and gets "voice ended" events back the same way; a sound's
+  samples are released on the game thread after that event, never on the audio
+  thread. Music streams decode on the engine's own streaming thread into ring
+  buffers of about one second.
+- **Voices.** Up to 1,024 playing voices, of which the 64 with the highest priority,
+  then the loudest at the listener, are mixed each 256-frame block (5.3 ms); the rest
+  are virtual (they keep time, cost about 1/40 of a mixed voice) and fade in and out
+  over one block when they change sides. Hundreds of map and unit sounds stay cheap.
+- **Sound quality** at small cost: 4-point Hermite resampling from every source rate
+  (8–96 kHz) to 48 kHz (the original mixed at 22,050 Hz), parameters ramped per block
+  (no zipper noise), equal-power panning, inverse-distance attenuation that fades to
+  zero at the max distance, Doppler from source and listener velocities, a spread
+  control (a stereo ambience keeps its stereo image around the listener), and a peak
+  limiter on the master so many loud voices compress instead of clipping. Reverb by
+  environment and occlusion come later and plug in per voice and per bus.
+- **Map ambience** is played as areas (`audio::AmbientField`): the sound surrounds
+  the listener inside its polygon and narrows to the nearest point of the polygon
+  outside, as the original's Sound entities suggest.
+- Rejected: decoding every sound to float (twice the memory; samples stay 16-bit and
+  are converted while mixing), a mixer thread of our own feeding SDL (one more hop
+  of latency for no gain), mixing every voice (cost grows with the map instead of
+  with what is audible).
+
 ## D-014 — 2026-12-14 — Renderer: SDL_GPU, offline shaders, instanced and culled drawing, GPU skinning, linear HDR
 For M3 (`apps/oe-viewer`) and the game after it. Built to the priorities of D-013
 (performance and stability first, then visuals that cost little); measured with
