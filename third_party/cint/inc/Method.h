@@ -54,19 +54,19 @@ G__MethodInfo {
 
   void Init();
   void Init(G__ClassInfo &a);
-  void Init(long handlein,long indexin,G__ClassInfo *belongingclassin);
-  void Init(G__ClassInfo *belongingclassin,long funcpage,long indexin);
+  void Init(G__long handlein,G__long indexin,G__ClassInfo *belongingclassin);
+  void Init(G__ClassInfo *belongingclassin,G__long funcpage,G__long indexin);
 
   const char *Name() ;
 #ifndef __MAKECINT__
   int Hash() ;
   struct G__ifunc_table* ifunc();
 #endif
-  long Handle() { return(handle); }
+  G__long Handle() { return(handle); }
   int Index() { return ((int)index); }
   const char *Title() ;
   G__TypeInfo* Type() { return(&type); }
-  long Property();
+  G__long Property();
   int NArg();
   int NDefaultArg();
   int HasVarArgs();
@@ -93,7 +93,7 @@ G__MethodInfo {
   int Size();
   int IsBusy();
   FILE* FilePointer();
-  long FilePosition();
+  G__long FilePosition();
   char* GetPrototype();
   char* GetMangledName();
 
@@ -105,13 +105,13 @@ G__MethodInfo {
 
   void  SetUserParam(void*);
   void *GetUserParam();
-  long  GetThisPointerOffset();
+  G__long  GetThisPointerOffset();
 
  protected:
-  long handle;
-  long index;
+  G__long handle;
+  G__long index;
 #ifndef G__OLDIMPLEMENTATION2194
-  long usingIndex;
+  G__long usingIndex;
 #endif
   G__ClassInfo* belongingclass;
   G__ClassInfo* memberOf;

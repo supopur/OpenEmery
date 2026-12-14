@@ -432,12 +432,12 @@ static int G__free_struct_upto(int tagnum)
                      // -- Static class object member try destructor.
                      G__FastAllocString com(G__ONELINE);
                      com.Format("~%s()", G__struct.name[var->p_tagtable[i]]);
-                     long store_struct_offset = G__store_struct_offset;
+                     G__long store_struct_offset = G__store_struct_offset;
                      int store_tagnum = G__tagnum;
                      G__store_struct_offset = var->p[i];
                      G__tagnum = var->p_tagtable[i];
                      if (G__dispsource) {
-                        G__fprinterr(G__serr, "!!!Destroy static member object 0x%lx %s::~%s()\n", var->p[i], G__struct.name[ialltag], G__struct.name[i]);
+                        G__fprinterr(G__serr, "!!!Destroy static member object 0x%" G__LFMT "x %s::~%s()\n", var->p[i], G__struct.name[ialltag], G__struct.name[i]);
                      }
                      int j = var->varlabel[i][1] /* number of elements */;
                      if (!j) {
@@ -613,7 +613,7 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
          ) {
             // -- Variable is of class type, we must call a destructor.
             G__FastAllocString temp(G__BUFLEN);
-            long store_struct_offset = G__store_struct_offset;
+            G__long store_struct_offset = G__store_struct_offset;
             G__store_struct_offset = var->p[idx];
             int store_tagnum = G__tagnum;
             G__tagnum = var->p_tagtable[idx];
@@ -623,7 +623,7 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
             if (G__dispsource) {
                G__fprinterr(
                     G__serr
-                  , "\n!!!Calling destructor (%s) 0x%lx for %s "
+                  , "\n!!!Calling destructor (%s) 0x%" G__LFMT "x for %s "
                     "len: %d iscpplink: %d  %s:%d\n"
                   , temp()
                   , G__store_struct_offset
@@ -642,13 +642,13 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
                if (var->statictype[idx] == G__AUTOARYDISCRETEOBJ) {
                   // -- The variable is an array with auto storage duration.
                   // FIXME: Do we really need this special case?
-                  long store_globalvarpointer = G__globalvarpointer;
+                  G__long store_globalvarpointer = G__globalvarpointer;
                   int size = G__struct.size[G__tagnum];
                   size_t num_of_elements = var->varlabel[idx][1] /* number of elements */;
                   if (!num_of_elements) {
                      num_of_elements = 1;
                   }
-                  for (long i = num_of_elements - 1; i >= 0; --i) {
+                  for (G__long i = num_of_elements - 1; i >= 0; --i) {
                      G__store_struct_offset = var->p[idx] + (i * size);
                      G__globalvarpointer = G__store_struct_offset;
                      int known = 0;
@@ -681,10 +681,10 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
                if (!num_of_elements) {
                   num_of_elements = 1;
                }
-               for (long i = num_of_elements - 1; i >= 0; --i) {
+               for (G__long i = num_of_elements - 1; i >= 0; --i) {
                   G__store_struct_offset = var->p[idx] + (i * size);
                   if (G__dispsource) {
-                     G__fprinterr(G__serr, "\n0x%lx.%s", G__store_struct_offset, temp());
+                     G__fprinterr(G__serr, "\n0x%" G__LFMT "x.%s", G__store_struct_offset, temp());
                   }
                   int known = 0;
                   G__getfunction(temp, &known, G__TRYDESTRUCTOR);
@@ -711,13 +711,13 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
             var->p[idx] // has memory allocated.
          ) {
             // -- Decrement the reference counts for each member of the pointer array.
-            long i = var->varlabel[idx][1] /* number of elements */;
+            G__long i = var->varlabel[idx][1] /* number of elements */;
             if (!i) {
                i = 1;
             }
             --i;
             for (; i >= 0; --i) {
-               long* address = (long*) (var->p[idx] + (i * G__LONGALLOC));
+               G__long* address = (G__long*) (var->p[idx] + (i * G__LONGALLOC));
                if (*address) {
                   G__del_refcount((void*) *address, (void**) address);
                }
@@ -746,7 +746,7 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
       }
 #ifdef G__DEBUG
       else if (G__memhist) {
-         fprintf(G__memhist, "0x%lx (%s) not freed localstatic or compiledglobal FILE:%s LINE:%d\n", var->p[idx], var->varnamebuf[idx], G__ifile.name, G__ifile.line_number);
+         fprintf(G__memhist, "0x%" G__LFMT "x (%s) not freed localstatic or compiledglobal FILE:%s LINE:%d\n", var->p[idx], var->varnamebuf[idx], G__ifile.name, G__ifile.line_number);
       }
 #endif // G__DEBUG
       // Clear the array dimensions.

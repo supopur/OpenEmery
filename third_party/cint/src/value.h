@@ -41,7 +41,7 @@ inline T G__convertT(const G__value* buf)
    case 'm': return (T) buf->obj.ull;
    case 'q': return (T) buf->obj.ld;
    case 'a': {
-      if (buf->obj.i && *(long*)buf->obj.i == 0) {
+      if (buf->obj.i && *(G__long*)buf->obj.i == 0) {
          return (T)0;
       } else {
          return (T) buf->obj.i;
@@ -65,14 +65,18 @@ template <> inline float &G__value_ref<float>(G__value &buf)
 template <> inline unsigned char & G__value_ref<unsigned char>(G__value  & buf){ return buf.obj.uch;}
 template <> inline unsigned short & G__value_ref<unsigned short>(G__value  & buf){ return buf.obj.ush;}
 template <> inline unsigned int & G__value_ref<unsigned int>(G__value  & buf){ return buf.obj.uin;}
-template <> inline unsigned long & G__value_ref<unsigned long>(G__value  & buf){ return buf.obj.ulo;}
+template <> inline G__ulong & G__value_ref<G__ulong>(G__value  & buf){ return buf.obj.ulo;}
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
 template <> inline unsigned long long & G__value_ref<unsigned long long>(G__value  & buf){ return buf.obj.ull;}
+#endif
 
 template <> inline char & G__value_ref<char>(G__value  & buf){ return buf.obj.ch;}
 template <> inline short & G__value_ref<short>(G__value  & buf){ return buf.obj.sh;}
 template <> inline int & G__value_ref<int>(G__value  & buf){ return buf.obj.in;}
-template <> inline long & G__value_ref<long>(G__value  & buf){ return buf.obj.i;}
+template <> inline G__long & G__value_ref<G__long>(G__value  & buf){ return buf.obj.i;}
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
 template <> inline long long & G__value_ref<long long>(G__value  & buf){ return buf.obj.ll;}
+#endif
 
 #if defined(__GNUC__) && __GNUC__ >= 4 && ((__GNUC_MINOR__ == 2 && __GNUC_PATCHLEVEL__ >= 1) || (__GNUC_MINOR__ >= 3)) && !__INTEL_COMPILER
 #pragma GCC diagnostic ignored "-Wstrict-aliasing"
@@ -88,7 +92,7 @@ template <> inline bool & G__value_ref<bool>(G__value  & buf)
 #endif // __GNUC__ && __GNUC__ > 3 && __GNUC_MINOR__ > 1
 
 template <typename T>
-inline void G__setvalue(G__value* pbuf, const T& value) { pbuf->obj.i = (long) value; }
+inline void G__setvalue(G__value* pbuf, const T& value) { pbuf->obj.i = (G__long) value; }
 
 template <> inline void G__setvalue(G__value* pbuf, const bool& value)
 #ifdef G__BOOL4BYTE
@@ -108,14 +112,16 @@ template <> inline void G__setvalue(G__value* pbuf, const unsigned int& value)
 { pbuf->obj.uin = value; }
 template <> inline void G__setvalue(G__value* pbuf, const int& value)
 { pbuf->obj.i = value; } // should be ".in", but too many cases where "int" should really be "long"
-template <> inline void G__setvalue(G__value* pbuf, const unsigned long& value)
+template <> inline void G__setvalue(G__value* pbuf, const G__ulong& value)
 { pbuf->obj.ulo = value; }
-template <> inline void G__setvalue(G__value* pbuf, const long& value)
+template <> inline void G__setvalue(G__value* pbuf, const G__long& value)
 { pbuf->obj.i = value; }
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
 template <> inline void G__setvalue(G__value* pbuf, const G__uint64& value)
 { pbuf->obj.ull = value; }
 template <> inline void G__setvalue(G__value* pbuf, const G__int64& value)
 { pbuf->obj.ll = value; }
+#endif
 template <> inline void G__setvalue(G__value* pbuf, const float& value)
 { pbuf->obj.d = value; }
 template <> inline void G__setvalue(G__value* pbuf, const double& value)
@@ -131,10 +137,12 @@ template<> inline char G__gettypechar<unsigned short>() { return 'r'; }
 template<> inline char G__gettypechar<short>() { return 's'; }
 template<> inline char G__gettypechar<unsigned int>() { return 'h'; }
 template<> inline char G__gettypechar<int>() { return 'i'; }
-template<> inline char G__gettypechar<unsigned long>() { return 'k'; }
-template<> inline char G__gettypechar<long>() { return 'l'; }
+template<> inline char G__gettypechar<G__ulong>() { return 'k'; }
+template<> inline char G__gettypechar<G__long>() { return 'l'; }
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
 template<> inline char G__gettypechar<G__uint64>() { return 'm'; }
 template<> inline char G__gettypechar<G__int64>() { return 'n'; }
+#endif
 template<> inline char G__gettypechar<float>() { return 'f'; }
 template<> inline char G__gettypechar<double>() { return 'd'; }
 template<> inline char G__gettypechar<long double>() { return 'q'; }

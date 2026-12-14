@@ -150,7 +150,7 @@ void G__InitGetSpecialObject(G__pMethodSpecialObject pmethod);
 * $xxx object resolution function, Generic
 *********************************************************************/
 typedef void (*G__pMethodSpecialValue)(char *item,G__TypeInfo *typeinfo
-                                       ,long *pl,double *pd,void** pptr
+                                       ,G__long *pl,double *pd,void** pptr
                                        ,void** ppdict);
 #ifndef __CINT__
 G__EXPORT
@@ -173,7 +173,7 @@ int G__ForceBytecodecompilation(char *funcname,char *param); // Method.cxx
 * Feedback routine in case tagnum for a class changes (in case the
 * dictionary of a shared lib is being re-initialized).
 *********************************************************************/
-typedef void (*G__pMethodUpdateClassInfo)(char *item,long tagnum);
+typedef void (*G__pMethodUpdateClassInfo)(char *item,G__long tagnum);
 
 #ifndef __CINT__
 G__EXPORT
@@ -228,7 +228,7 @@ G__SourceFileInfo {
   FILE* fp();
   int MaxLine();
   G__SourceFileInfo& IncludedFrom();
-  long Property();
+  G__long Property();
   int IsValid();
   int Next();
 
@@ -253,7 +253,7 @@ G__IncludePathInfo {
   ~G__IncludePathInfo() { }
   void Init() { p=(struct G__includepath*)NULL; }
   const char *Name();
-  long Property();
+  G__long Property();
   int IsValid();
   int Next();
  private:
@@ -274,7 +274,7 @@ int G__ExceptionWrapper(G__InterfaceMethod funcp
                         ,int hash);
 #endif
 
-unsigned long G__long_random(unsigned long limit);
+G__ulong G__long_random(G__ulong limit);
    
 
 

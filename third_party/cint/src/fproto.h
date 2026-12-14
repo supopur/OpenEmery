@@ -53,7 +53,7 @@ int G__storeobject(G__value *buf1,G__value *buf2);
 int G__scanobject(G__value *buf1);
 int G__dumpobject(char *file,void *buf,int size);
 int G__loadobject(char *file,void *buf,int size);
-long G__what_type(char *name,char *type,char *tagname,char *typenamein);
+G__long G__what_type(char *name,char *type,char *tagname,char *typenamein);
 int G__textprocessing(FILE *fp);
 #ifdef G__REGEXP
 int G__matchregex(char *pattern,char *string);
@@ -101,8 +101,8 @@ int G__display_files(FILE *fout);
 int G__pr(FILE *fout,const struct G__input_file &view);
 #endif
 int G__dump_tracecoverage(FILE *fout);
-int G__objectmonitor(FILE *fout,long pobject,int tagnum,const char *addspace);
-int G__varmonitor(FILE *fout,struct G__var_array *var,const char *index,const char *addspace,long offset);
+int G__objectmonitor(FILE *fout,G__long pobject,int tagnum,const char *addspace);
+int G__varmonitor(FILE *fout,struct G__var_array *var,const char *index,const char *addspace,G__long offset);
 int G__pushdumpinput(FILE *fp,short int exflag);
 int G__popdumpinput(void);
 int G__dumpinput(const char *line);
@@ -135,7 +135,7 @@ int G__missingsemicolumn(const char* item);
 void G__printerror(const char* funcname, int ipara, int paran);
 #ifdef G__SECURITY
 int G__check_drange(int p, double low, double up, double d, G__value* result7, const char* funcname);
-int G__check_lrange(int p, long low, long up, long l, G__value* result7, const char* funcname);
+int G__check_lrange(int p, G__long low, G__long up, G__long l, G__value* result7, const char* funcname);
 int G__check_type(int p, int t1, int t2, G__value* para, G__value* result7, const char* funcname);
 int G__check_nonull(int p, int t, G__value* para, G__value* result7, const char* funcname);
 #endif // G__SECURITY
@@ -150,9 +150,9 @@ G__value G__getexpr(const char *expression);
 G__value G__getprod(char *expression1);
 G__value G__getpower(const char *expression2);
 G__value G__getitem(const char *item);
-long G__testandor(int lresult,const char *rexpression,int operator2);
-long G__test(const char *expression2);
-long G__btest(int operator2,G__value lresult,G__value rresult);
+G__long G__testandor(int lresult,const char *rexpression,int operator2);
+G__long G__test(const char *expression2);
+G__long G__btest(int operator2,G__value lresult,G__value rresult);
 int G__fgetspace(void);
 int G__fgetspace_peek(void);
 #ifdef __cplusplus
@@ -174,8 +174,8 @@ void G__fignoreline(void);
 void G__fignoreline_peek(void);
 void G__fsetcomment(struct G__comment_info *pcomment);
 int G__fgetc(void);
-long G__op1_operator_detail(int opr,G__value *val);
-long G__op2_operator_detail(int opr,G__value *lval,G__value *rval);
+G__long G__op1_operator_detail(int opr,G__value *val);
+G__long G__op2_operator_detail(int opr,G__value *lval,G__value *rval);
 int G__explicit_fundamental_typeconv(char* funcname,int hash,struct G__param *libp,G__value *presult3);
 int G__special_func(G__value *result7,char *funcname,struct G__param *libp,int hash);
 int G__library_func(G__value *result7,char *funcname,struct G__param *libp,int hash);
@@ -194,17 +194,17 @@ int G__baseconstructor(int n,struct G__baseparam *pbaseparam);
 int G__basedestructor(void);
 int G__basedestructrc(struct G__var_array *mem);
 #ifdef G__VIRTUALBASE
-long G__publicinheritance(G__value *val1,G__value *val2);
-long G__ispublicbase(int basetagnum,int derivedtagnum,long pobject);
-long G__getvirtualbaseoffset(long pobject,int tagnum,struct G__inheritance *baseclass,int basen);
+G__long G__publicinheritance(G__value *val1,G__value *val2);
+G__long G__ispublicbase(int basetagnum,int derivedtagnum,G__long pobject);
+G__long G__getvirtualbaseoffset(G__long pobject,int tagnum,struct G__inheritance *baseclass,int basen);
 #else
-long G__ispublicbase(int basetagnum,int derivedtagnum);
-long G__isanybase(int basetagnum,int derivedtagnum);
+G__long G__ispublicbase(int basetagnum,int derivedtagnum);
+G__long G__isanybase(int basetagnum,int derivedtagnum);
 #endif
 #ifdef G__VIRTUALBASE
-long G__find_virtualoffset(long virtualtag, long pobject);
+G__long G__find_virtualoffset(G__long virtualtag, G__long pobject);
 #else
-long G__find_virtualoffset(long virtualtag);
+G__long G__find_virtualoffset(G__long virtualtag);
 #endif
   /* int G__main(int argc,char **argv); */
 int G__init_globals(void);
@@ -281,7 +281,7 @@ int G__execfuncmacro_noexec(const char* macroname);
 int G__maybe_finish_macro(void);
 int G__freedeffuncmacro(struct G__Deffuncmacro *deffuncmacro);
 int G__freecharlist(struct G__Charlist *charlist);
-long G__malloc(int n,int bsize,const char *item);
+G__long G__malloc(int n,int bsize,const char *item);
 void *G__TEST_Malloc(size_t size);
 void *G__TEST_Calloc(size_t n,size_t bsize);
 void G__TEST_Free(void *p);
@@ -294,8 +294,8 @@ int G__TEST_fclose(FILE *p);
 G__value G__new_operator(const char *expression);
 int G__getarrayindex(const char *indexlist);
 void G__delete_operator(char *expression,int isarray);
-int G__alloc_newarraylist(long point,int pinc);
-int G__free_newarraylist(long point);
+int G__alloc_newarraylist(G__long point,int pinc);
+int G__free_newarraylist(G__long point);
 int G__call_cppfunc(G__value *result7,struct G__param *libp,struct G__ifunc_table_internal *ifunc,int ifn);
 void G__gen_cppheader(char *headerfile);
 void G__gen_clink(void);
@@ -318,7 +318,7 @@ void G__cppif_genfunc(FILE *fp,FILE *hfp,int tagnum,int ifn,struct G__ifunc_tabl
 int G__cppif_paratype(FILE *fp,int ifn,struct G__ifunc_table_internal *ifunc,int k);
 void G__cpplink_tagtable(FILE *pfp,FILE *hfp);
 #ifdef G__VIRTUALBASE
-long G__iosrdstate(G__value *pios);
+G__long G__iosrdstate(G__value *pios);
 void G__cppif_inheritance(FILE *pfp);
 #endif
 void G__cpplink_inheritance(FILE *pfp);
@@ -337,7 +337,7 @@ int   G__defined_typename_noerror(const char *type_name, int noerror);
 G__value G__string2type_noerror(const char *typenamin, int noerror);
 struct G__ifunc_table *G__get_methodhandle_noerror(const char *funcname,const char *argtype
                                            ,struct G__ifunc_table *p_ifunc
-                                           ,long *pifn,long *poffset
+                                           ,G__long *pifn,G__long *poffset
                                            ,int withConversion
                                            ,int withInheritance
                                            ,int noerror,int isconst);
@@ -348,7 +348,7 @@ void  G__register_class(const char *libname, const char *clstr);
 struct G__ifunc_table_internal *G__get_methodhandle4(char *funcname
                                            ,struct G__param* libp
                                            ,struct G__ifunc_table_internal *p_ifunc
-                                           ,long *pifn,long *poffset
+                                           ,G__long *pifn,G__long *poffset
                                            ,int withConversion
                                            ,int withInheritance,int isconst);
 #endif //G__NOSTUBS
@@ -360,7 +360,7 @@ int G__set_sizep2memfunc(FILE *fp);
 void G__bstore(int operatorin,G__value expressionin,G__value *defined);
 void G__doubleassignbyref(G__value *defined,double val);
 void G__intassignbyref(G__value *defined,G__int64 val);
-int G__scopeoperator(char *name,int *phash,long *pstruct_offset,int *ptagnum);
+int G__scopeoperator(char *name,int *phash,G__long *pstruct_offset,int *ptagnum);
 int G__cmp(G__value buf1,G__value buf2);
 int G__getunaryop(const char unaryop,const char *expression,char *buf,G__value *preg);
 int G__overloadopr(int operatorin,G__value expressionin,G__value *defined);
@@ -381,20 +381,20 @@ int G__update_stdio(void);
 int G__setaccess(char *statement,int iout);
 int G__class_conversion_operator(int tagnum,G__value *presult,char* ttt);
 int G__fundamental_conversion_operator(int type,int tagnum,int typenum,int reftype,int constvar,G__value *presult,char* ttt);
-int G__exec_asm(int start,int stack,G__value *presult,long localmem);
+int G__exec_asm(int start,int stack,G__value *presult,G__long localmem);
 int G__asm_test_E(int *a,int *b);
 int G__asm_test_N(int *a,int *b);
 int G__asm_test_GE(int *a,int *b);
 int G__asm_test_LE(int *a,int *b);
 int G__asm_test_g(int *a,int *b);
 int G__asm_test_l(int *a,int *b);
-long G__asm_gettest(int op,long *inst);
+G__long G__asm_gettest(int op,G__long *inst);
 int G__asm_optimize(int *start);
 int G__asm_optimize3(int *start);
 int G__inc_cp_asm(int cp_inc,int dt_dec);
 int G__clear_asm(void);
 int G__asm_clear(void);
-void G__gen_addstros(long addstros);
+void G__gen_addstros(G__long addstros);
 void G__suspendbytecode(void);
 void G__resetbytecode(void);
 void G__resumebytecode(int store_asm_noverflow);
@@ -426,12 +426,12 @@ G__value G__pointer2func(G__value* obj_p2f,char *parameter0,char *parameter1,int
 char *G__search_func(const char *funcname,G__value *buf);
 char *G__search_next_member(const char *text,int state);
 int G__Loffsetof(const char *tagname,const char *memname);
-long *G__typeid(const char *typenamein);
+G__long *G__typeid(const char *typenamein);
 void G__getcomment(char *buf,struct G__comment_info *pcomment,int tagnum);
 void G__getcommenttypedef(char *buf,struct G__comment_info *pcomment,int typenum);
-long G__get_classinfo(const char *item,int tagnum);
-long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum);
-long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum);
+G__long G__get_classinfo(const char *item,int tagnum);
+G__long G__get_variableinfo(const char *item,G__long *phandle,G__long *pindex,int tagnum);
+G__long G__get_functioninfo(const char *item,G__long *phandle,G__long *pindex,int tagnum);
 int G__get_envtagnum(void);
 int G__isenclosingclass(int enclosingtagnum,int env_tagnum);
 int G__isenclosingclassbase(int enclosingtagnum,int env_tagnum);
@@ -440,7 +440,7 @@ const char* G__find_last_scope_operator(const char* name);
 int G__checkset_charlist(char *tname,struct G__Charlist *pcall_para,int narg,int ftype);
 int G__class_autoloading(int* tagnum);
 void G__define_struct(char type);
-G__value G__classassign(long pdest,int tagnum,G__value result);
+G__value G__classassign(G__long pdest,int tagnum,G__value result);
 char *G__catparam(struct G__param *libp,int catn,const char *connect);
 #ifdef __cplusplus
 } // extern "C"
@@ -465,12 +465,12 @@ int G__execpragma(const char *comname,char *args);
 void G__freepragma(G__AppPragma *paddpragma);
 extern "C" {
 #endif
-void G__IntList_init(struct G__IntList *body,long iin,struct G__IntList *prev);
-struct G__IntList* G__IntList_new(long iin,struct G__IntList *prev);
-void G__IntList_add(struct G__IntList *body,long iin);
-void G__IntList_addunique(struct G__IntList *body,long iin);
+void G__IntList_init(struct G__IntList *body,G__long iin,struct G__IntList *prev);
+struct G__IntList* G__IntList_new(G__long iin,struct G__IntList *prev);
+void G__IntList_add(struct G__IntList *body,G__long iin);
+void G__IntList_addunique(struct G__IntList *body,G__long iin);
 void G__IntList_delete(struct G__IntList *body);
-struct G__IntList* G__IntList_find(struct G__IntList *body,long iin);
+struct G__IntList* G__IntList_find(struct G__IntList *body,G__long iin);
 void G__IntList_free(struct G__IntList *body);
 struct G__Templatearg *G__read_formal_templatearg(void);
 int G__createtemplatememfunc(const char *new_name);
@@ -512,13 +512,13 @@ G__value G__letVvalue(G__value *p,G__value result);
 G__value G__letPvalue(G__value *p,G__value result);
 G__value G__letvalue(G__value *p,G__value result);
 G__value G__getvariable(char *item,int *known2,struct G__var_array *varglobal,struct G__var_array *varlocal);
-void G__letstruct(G__value *result,int p_inc,struct G__var_array *var,int ig15,const char *item,int paran,long G__struct_offset);
-void G__letstructp(G__value result,long G__struct_offset,int ig15,int p_inc,struct G__var_array *var,int paran,const char *item,G__value *para,int pp_inc);
+void G__letstruct(G__value *result,int p_inc,struct G__var_array *var,int ig15,const char *item,int paran,G__long G__struct_offset);
+void G__letstructp(G__value result,G__long G__struct_offset,int ig15,int p_inc,struct G__var_array *var,int paran,const char *item,G__value *para,int pp_inc);
 void G__returnvartype(G__value* presult,struct G__var_array *var,int ig15,int paran);
 struct G__var_array *G__getvarentry(const char *varname,int varhash,int *pi,struct G__var_array *varglobal,struct G__var_array *varlocal);
 int G__getthis(G__value *result7,const char *varname,const char *item);
-void G__letpointer2memfunc(struct G__var_array *var,int paran,int ig15,const char *item,int p_inc,G__value *presult,long G__struct_offset);
-void G__letautomatic(struct G__var_array *var,int ig15,long G__struct_offset,int p_inc,G__value result);
+void G__letpointer2memfunc(struct G__var_array *var,int paran,int ig15,const char *item,int p_inc,G__value *presult,G__long G__struct_offset);
+void G__letautomatic(struct G__var_array *var,int ig15,G__long G__struct_offset,int p_inc,G__value result);
 void G__display_classkeyword(FILE *fout,const char *classnamein,const char *keyword,int base);
 #ifdef G__FRIEND
 int G__isfriend(int tagnum);
@@ -526,12 +526,12 @@ int G__isfriend(int tagnum);
 void G__set_c_environment(void);
 void G__specify_link(int link_stub);
 
-long G__new_ClassInfo(const char *classname);
-long G__get_ClassInfo(int item,long tagnum,const char *buf);
-long G__get_BaseClassInfo(int item,long tagnum,long basep,const char *buf);
-long G__get_DataMemberInfo(int item,long tagnum,long *handle,long *index,const char *buf);
-long G__get_MethodInfo(int item,long tagnum,long *handle,long *index,const char *buf);
-long G__get_MethodArgInfo(int item,long tagnum,long handle,long index,long *argn,const char *buf);
+G__long G__new_ClassInfo(const char *classname);
+G__long G__get_ClassInfo(int item,G__long tagnum,const char *buf);
+G__long G__get_BaseClassInfo(int item,G__long tagnum,G__long basep,const char *buf);
+G__long G__get_DataMemberInfo(int item,G__long tagnum,G__long *handle,G__long *index,const char *buf);
+G__long G__get_MethodInfo(int item,G__long tagnum,G__long *handle,G__long *index,const char *buf);
+G__long G__get_MethodArgInfo(int item,G__long tagnum,G__long handle,G__long index,G__long *argn,const char *buf);
 
 #ifdef G__SECURITY
 G__UINT32 G__getsecuritycode(const char *string);
@@ -646,13 +646,13 @@ void G__add_replacesymbol(const char* s1,const char* s2);
 const char* G__replacesymbol(const char* s);
 int G__display_replacesymbol(FILE *fout,const char* name);
 
-void G__asm_storebytecodefunc(struct G__ifunc_table_internal *ifunc,int ifn,struct G__var_array *var,G__value *pstack,int sp,long *pinst,int instsize);
+void G__asm_storebytecodefunc(struct G__ifunc_table_internal *ifunc,int ifn,struct G__var_array *var,G__value *pstack,int sp,G__long *pinst,int instsize);
 
 void G__push_autoobjectstack(void *p,int tagnum,int num
 			           ,int scopelevel,int isheap);
 void G__delete_autoobjectstack(int scopelevel);
 
-int G__LD_IFUNC_optimize(struct G__ifunc_table_internal* ifunc,int ifn ,long *inst,int pc);
+int G__LD_IFUNC_optimize(struct G__ifunc_table_internal* ifunc,int ifn ,G__long *inst,int pc);
 
 int G__bc_compile_function(struct G__ifunc_table_internal *ifunc,int iexist);
 int G__bc_objassignment(G__value *plresult ,G__value *prresult);
@@ -690,7 +690,7 @@ void G__bc_disp_vtbl(FILE* fp,int tagnum);
 G__value G__bc_new_operator(const char *expression);
 void G__bc_delete_operator(const char *expression,int isarray);
 
-int G__bc_exec_try_bytecode(int start,int stack,G__value *presult,long localmem);
+int G__bc_exec_try_bytecode(int start,int stack,G__value *presult,G__long localmem);
 int G__bc_exec_throw_bytecode(G__value* pval);
 int G__bc_exec_typematch_bytecode(G__value* catchtype,G__value* excptobj);
 int G__Isvalidassignment_val(G__value* ltype,int varparan,int lparan,int lvar_type,G__value* rtype);
@@ -699,7 +699,7 @@ int G__bc_conversion(G__value *result,struct G__var_array* var,int ig15
 
 int G__bc_assignment(struct G__var_array *var,int ig15,int paran
 			   ,int var_type,G__value *prresult
-			   ,long struct_offset,long store_struct_offset
+			   ,G__long struct_offset,G__long store_struct_offset
 			   ,G__value *ppara);
 
 int G__bc_setdebugview(int i,struct G__view *pview);
@@ -719,8 +719,8 @@ G__value G__alloc_exceptionbuffer(int tagnum);
 
 void G__argtype2param(const char *argtype,struct G__param *libp, int noerror, int* error);
 
-void G__letbool(G__value *buf,int type,long value);
-long G__bool(G__value buf);
+void G__letbool(G__value *buf,int type,G__long value);
+G__long G__bool(G__value buf);
 
 
 void G__letLonglong(G__value* buf,int type,G__int64 value);

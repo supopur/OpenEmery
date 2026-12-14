@@ -59,9 +59,9 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
             break;
          case 'k':
             if (G__in_pause)
-               temp.Format("(unsigned long)%lu", G__convertT<unsigned long>(&buf));
+               temp.Format("(unsigned long)%" G__LFMT "u", G__convertT<G__ulong>(&buf));
             else
-               temp.Format("(unsigned long)%lu", G__convertT<unsigned long>(&buf));
+               temp.Format("(unsigned long)%" G__LFMT "u", G__convertT<G__ulong>(&buf));
             break;
          default:
             if (islower(buf.type)) {
@@ -77,22 +77,22 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
                                                  , buf.obj.reftype.reftype, 0));
                         if (strcmp(G__struct.name[buf.tagnum], "G__longlong") == 0) {
                            llbuf.Format(
-                                   "G__printformatll((char*)(%ld),\"%%lld\",(void*)(%ld))"
-                                   , (long)(llbuf()), buf.obj.i);
+                                   "G__printformatll((char*)(%" G__LFMT "d),\"%%lld\",(void*)(%" G__LFMT "d))"
+                                   , (G__long)(llbuf()), buf.obj.i);
                            G__getitem(llbuf);
                            temp += llbuf;
                         }
                         else if (strcmp(G__struct.name[buf.tagnum], "G__ulonglong") == 0) {
                            llbuf.Format(
-                                   "G__printformatull((char*)(%ld),\"%%llu\",(void*)(%ld))"
-                                   , (long)(llbuf()), buf.obj.i);
+                                   "G__printformatull((char*)(%" G__LFMT "d),\"%%llu\",(void*)(%" G__LFMT "d))"
+                                   , (G__long)(llbuf()), buf.obj.i);
                            G__getitem(llbuf);
                            temp += llbuf;
                         }
                         else if (strcmp(G__struct.name[buf.tagnum], "G__longdouble") == 0) {
                            llbuf.Format(
-                                   "G__printformatld((char*)(%ld),\"%%LG\",(void*)(%ld))"
-                                   , (long)(llbuf()), buf.obj.i);
+                                   "G__printformatld((char*)(%" G__LFMT "d),\"%%LG\",(void*)(%" G__LFMT "d))"
+                                   , (G__long)(llbuf()), buf.obj.i);
                            G__getitem(llbuf);
                            temp += llbuf;
                         }
@@ -101,7 +101,7 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
                         G__setiparseobject(&buf, temp);
                   }
                   else {
-                     temp.Format("(class %s)%ld"
+                     temp.Format("(class %s)%" G__LFMT "d"
                              , G__type2string(buf.type , buf.tagnum , buf.typenum
                                               , buf.obj.reftype.reftype, 0)
                              , buf.obj.i);
@@ -136,26 +136,26 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
                   else
 #endif
                      if (buf.obj.i < 0) {
-                        temp.Format("(%s)(%ld)"
+                        temp.Format("(%s)(%" G__LFMT "d)"
                                 , G__type2string(buf.type , buf.tagnum , buf.typenum
                                                  , buf.obj.reftype.reftype, 0)
-                                , G__convertT<long>(&buf));
+                                , G__convertT<G__long>(&buf));
                      } else {
-                        temp.Format("(%s)%ld"
+                        temp.Format("(%s)%" G__LFMT "d"
                                 , G__type2string(buf.type , buf.tagnum , buf.typenum
                                                  , buf.obj.reftype.reftype, 0)
-                                , G__convertT<long>(&buf));
+                                , G__convertT<G__long>(&buf));
                      }
             }
             else {
                if ('C' == buf.type && G__in_pause && buf.obj.i > 0x10000 &&
                      G__PARANORMAL == buf.obj.reftype.reftype)
-                  temp.Format("(%s 0x%lx)\"%s\""
+                  temp.Format("(%s 0x%" G__LFMT "x)\"%s\""
                           , G__type2string(buf.type , buf.tagnum , buf.typenum
                                            , buf.obj.reftype.reftype, 0)
                           , buf.obj.i, (char*)buf.obj.i);
                else
-                  temp.Format("(%s)0x%lx"
+                  temp.Format("(%s)0x%" G__LFMT "x"
                           , G__type2string(buf.type , buf.tagnum , buf.typenum
                                            , buf.obj.reftype.reftype, 0)
                           , buf.obj.i);
@@ -176,9 +176,9 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
          break;
       case 'B':
          if (G__in_pause)
-            temp.Format("(unsigned char*)0x%lx", buf.obj.i);
+            temp.Format("(unsigned char*)0x%" G__LFMT "x", buf.obj.i);
          else
-            temp.Format("(unsignedchar*)0x%lx", buf.obj.i);
+            temp.Format("(unsignedchar*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'T':
       case 'C':
@@ -188,15 +188,15 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
                   temp2.Resize(G__ONELINE - 24);
                   strncpy(temp2, (char*)buf.obj.i, G__ONELINE - 25);
                   temp2[G__ONELINE-25] = 0;
-                  temp.Format("(char* 0x%lx)\"%s\"...", buf.obj.i, temp2());
+                  temp.Format("(char* 0x%" G__LFMT "x)\"%s\"...", buf.obj.i, temp2());
                }
                else {
                   G__add_quotation((const char*)buf.obj.i, temp2);
-                  temp.Format("(char* 0x%lx)%s", buf.obj.i, temp2());
+                  temp.Format("(char* 0x%" G__LFMT "x)%s", buf.obj.i, temp2());
                }
             }
             else {
-               temp.Format("(char*)0x%lx", buf.obj.i);
+               temp.Format("(char*)0x%" G__LFMT "x", buf.obj.i);
             }
          }
          else {
@@ -221,9 +221,9 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
          break;
       case 'R':
          if (G__in_pause)
-            temp.Format("(unsigned short*)0x%lx", buf.obj.i);
+            temp.Format("(unsigned short*)0x%" G__LFMT "x", buf.obj.i);
          else
-            temp.Format("(unsigned short*)0x%lx", buf.obj.i);
+            temp.Format("(unsigned short*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 's':
          if (buf.obj.i < 0)
@@ -232,7 +232,7 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
             temp.Format("(short)%d", G__convertT<short>(&buf));
          break;
       case 'S':
-         temp.Format("(short*)0x%lx", buf.obj.i);
+         temp.Format("(short*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'h':
          if (G__in_pause)
@@ -242,9 +242,9 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
          break;
       case 'H':
          if (G__in_pause)
-            temp.Format("(unsigned int*)0x%lx", buf.obj.i);
+            temp.Format("(unsigned int*)0x%" G__LFMT "x", buf.obj.i);
          else
-            temp.Format("(unsigned int*)0x%lx", buf.obj.i);
+            temp.Format("(unsigned int*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'i':
          if (buf.tagnum != -1) {
@@ -271,14 +271,14 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
       case 'I':
          if (buf.tagnum != -1) {
             if (G__struct.type[buf.tagnum] == 'e') {
-               temp.Format("(enum %s*)0x%lx", G__fulltagname(buf.tagnum, 1), buf.obj.i);
+               temp.Format("(enum %s*)0x%" G__LFMT "x", G__fulltagname(buf.tagnum, 1), buf.obj.i);
             }
             else {
-               temp.Format("(int*)0x%lx", buf.obj.i);
+               temp.Format("(int*)0x%" G__LFMT "x", buf.obj.i);
             }
          }
          else {
-            temp.Format("(int*)0x%lx", buf.obj.i);
+            temp.Format("(int*)0x%" G__LFMT "x", buf.obj.i);
          }
          break;
 #if defined(G__WIN32)
@@ -313,30 +313,30 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
          break;
       case 'k':
          if (G__in_pause)
-            temp.Format("(unsigned long)%lu", G__convertT<unsigned long>(&buf));
+            temp.Format("(unsigned long)%" G__LFMT "u", G__convertT<G__ulong>(&buf));
          else
-            temp.Format("(unsigned long)%lu", G__convertT<unsigned long>(&buf));
+            temp.Format("(unsigned long)%" G__LFMT "u", G__convertT<G__ulong>(&buf));
          break;
       case 'K':
          if (G__in_pause)
-            temp.Format("(unsigned long*)0x%lx", buf.obj.i);
+            temp.Format("(unsigned long*)0x%" G__LFMT "x", buf.obj.i);
          else
-            temp.Format("(unsigned long*)0x%lx", buf.obj.i);
+            temp.Format("(unsigned long*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'l':
          if (buf.obj.i < 0)
-            temp.Format("(long)(%ld)", buf.obj.i);
+            temp.Format("(long)(%" G__LFMT "d)", buf.obj.i);
          else
-            temp.Format("(long)%ld", buf.obj.i);
+            temp.Format("(long)%" G__LFMT "d", buf.obj.i);
          break;
       case 'L':
-         temp.Format("(long*)0x%lx", buf.obj.i);
+         temp.Format("(long*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'y':
          if (buf.obj.i < 0)
-            temp.Format("(void)(%ld)", buf.obj.i);
+            temp.Format("(void)(%" G__LFMT "d)", buf.obj.i);
          else
-            temp.Format("(void)%ld", buf.obj.i);
+            temp.Format("(void)%" G__LFMT "d", buf.obj.i);
          break;
 #ifndef G__OLDIMPLEMENTATION2191
       case '1':
@@ -344,10 +344,10 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
       case 'Q':
 #endif
       case 'Y':
-         temp.Format("(void*)0x%lx", buf.obj.i);
+         temp.Format("(void*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'E':
-         temp.Format("(FILE*)0x%lx", buf.obj.i);
+         temp.Format("(FILE*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'd':
          if (buf.obj.d < 0.0)
@@ -356,7 +356,7 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
             temp.Format("(double)%.17e", buf.obj.d);
          break;
       case 'D':
-         temp.Format("(double*)0x%lx", buf.obj.i);
+         temp.Format("(double*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'f':
          if (buf.obj.d < 0.0)
@@ -365,16 +365,16 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
             temp.Format("(float)%.17e", buf.obj.d);
          break;
       case 'F':
-         temp.Format("(float*)0x%lx", buf.obj.i);
+         temp.Format("(float*)0x%" G__LFMT "x", buf.obj.i);
          break;
       case 'u':
          switch (G__struct.type[buf.tagnum]) {
             case 's':
                if (buf.obj.i < 0)
-                  temp.Format("(struct %s)(%ld)"
+                  temp.Format("(struct %s)(%" G__LFMT "d)"
                           , G__fulltagname(buf.tagnum, 1), buf.obj.i);
                else
-                  temp.Format("(struct %s)%ld" , G__fulltagname(buf.tagnum, 1), buf.obj.i);
+                  temp.Format("(struct %s)%" G__LFMT "d" , G__fulltagname(buf.tagnum, 1), buf.obj.i);
                break;
             case 'c':
                if (
@@ -388,22 +388,22 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
                                               , buf.obj.reftype.reftype, 0));
                      if (strcmp(G__struct.name[buf.tagnum], "G__longlong") == 0) {
                         llbuf.Format(
-                                "G__printformatll((char*)(%ld),\"%%lld\",(void*)(%ld))"
-                                , (long)(llbuf()), buf.obj.i);
+                                "G__printformatll((char*)(%" G__LFMT "d),\"%%lld\",(void*)(%" G__LFMT "d))"
+                                , (G__long)(llbuf()), buf.obj.i);
                         G__getitem(llbuf);
                         temp += llbuf;
                      }
                      else if (strcmp(G__struct.name[buf.tagnum], "G__ulonglong") == 0) {
                         llbuf.Format(
-                                "G__printformatull((char*)(%ld),\"%%llu\",(void*)(%ld))"
-                                , (long)(llbuf()), buf.obj.i);
+                                "G__printformatull((char*)(%" G__LFMT "d),\"%%llu\",(void*)(%" G__LFMT "d))"
+                                , (G__long)(llbuf()), buf.obj.i);
                         G__getitem(llbuf);
                         temp += llbuf;
                      }
                      else if (strcmp(G__struct.name[buf.tagnum], "G__longdouble") == 0) {
                         llbuf.Format(
-                                "G__printformatld((char*)(%ld),\"%%LG\",(void*)(%ld))"
-                                , (long)(llbuf()), buf.obj.i);
+                                "G__printformatld((char*)(%" G__LFMT "d),\"%%LG\",(void*)(%" G__LFMT "d))"
+                                , (G__long)(llbuf()), buf.obj.i);
                         G__getitem(llbuf);
                         temp += llbuf;
                      }
@@ -413,46 +413,46 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
                }
                else
                   if (buf.obj.i < 0)
-                     temp.Format("(class %s)(%ld)"
+                     temp.Format("(class %s)(%" G__LFMT "d)"
                              , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
                   else
-                     temp.Format("(class %s)%ld" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
+                     temp.Format("(class %s)%" G__LFMT "d" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
                break;
             case 'u':
                if (buf.obj.i < 0)
-                  temp.Format("(union %s)(%ld)"
+                  temp.Format("(union %s)(%" G__LFMT "d)"
                           , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
                else
-                  temp.Format("(union %s)%ld" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
+                  temp.Format("(union %s)%" G__LFMT "d" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
                break;
             case 'e':
                temp.Format("(enum %s)%d", G__fulltagname(buf.tagnum, 1), G__convertT<int>(&buf));
                break;
             default:
                if (buf.obj.i < 0)
-                  temp.Format("(unknown %s)(%ld)"
+                  temp.Format("(unknown %s)(%" G__LFMT "d)"
                           , G__struct.name[buf.tagnum] , buf.obj.i);
                else
-                  temp.Format("(unknown %s)%ld" , G__struct.name[buf.tagnum] , buf.obj.i);
+                  temp.Format("(unknown %s)%" G__LFMT "d" , G__struct.name[buf.tagnum] , buf.obj.i);
                break;
          }
          break;
       case 'U':
          switch (G__struct.type[buf.tagnum]) {
             case 's':
-               temp.Format("(struct %s*)0x%lx" , G__fulltagname(buf.tagnum, 1), buf.obj.i);
+               temp.Format("(struct %s*)0x%" G__LFMT "x" , G__fulltagname(buf.tagnum, 1), buf.obj.i);
                break;
             case 'c':
-               temp.Format("(class %s*)0x%lx" , G__fulltagname(buf.tagnum, 1), buf.obj.i);
+               temp.Format("(class %s*)0x%" G__LFMT "x" , G__fulltagname(buf.tagnum, 1), buf.obj.i);
                break;
             case 'u':
-               temp.Format("(union %s*)0x%lx" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
+               temp.Format("(union %s*)0x%" G__LFMT "x" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
                break;
             case 'e':
-               temp.Format("(enum %s*)0x%lx" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
+               temp.Format("(enum %s*)0x%" G__LFMT "x" , G__fulltagname(buf.tagnum, 1) , buf.obj.i);
                break;
             default:
-               temp.Format("(unknown %s*)0x%lx", G__fulltagname(buf.tagnum, 1), buf.obj.i);
+               temp.Format("(unknown %s*)0x%" G__LFMT "x", G__fulltagname(buf.tagnum, 1), buf.obj.i);
                break;
          }
          break;
@@ -462,9 +462,9 @@ char* G__valuemonitor(G__value buf, G__FastAllocString& temp)
          break;
       default:
          if (buf.obj.i < 0)
-            temp.Format("(unknown)(%ld)", buf.obj.i);
+            temp.Format("(unknown)(%" G__LFMT "d)", buf.obj.i);
          else
-            temp.Format("(unknown)%ld", buf.obj.i);
+            temp.Format("(unknown)%" G__LFMT "d", buf.obj.i);
          break;
    }
 
@@ -1015,7 +1015,7 @@ long double G__atolf(const char* expr)
 
    // exponent
    if (expr[0] == 'e' || expr[0] == 'E') {
-      long expon = strtol(expr + 1, 0, 0);
+      G__long expon = G__strtol(expr + 1, 0, 0);
       // use long double overload of pow()!
       // Solaris only has
       //   std::pow(long double, long double)
@@ -1362,9 +1362,9 @@ G__value G__checkBase(const char* string, int* known4)
       // we always widen to (u)long. But that's just fine; this is relevant
       // on 32 bit where long != long long.
       // coverity[result_independent_of_operands]
-      else if (value > ULONG_MAX)
+      else if (value > G__ULONG_MAX)
          type = 'n'; // ll
-      else if (value > LONG_MAX)
+      else if (value > G__LONG_MAX)
          type = 'k'; // ul
       else if (value > UINT_MAX)
          type = 'l'; // l
@@ -1379,7 +1379,7 @@ G__value G__checkBase(const char* string, int* known4)
    else if (type == 'n')
       G__letLonglong(&result4, type, value);
    else
-      G__letint(&result4, type, (long)value);
+      G__letint(&result4, type, (G__long)value);
    result4.tagnum = -1;
    result4.typenum = -1;
 
@@ -1416,8 +1416,8 @@ int G__isfloat(const char* string, int* type)
       while (maxuint /= 10) ++lenmaxuint;
       ++lenmaxuint;
 
-      long maxlong = LONG_MAX;
-      unsigned long maxulong = ULONG_MAX;
+      G__long maxlong = G__LONG_MAX;
+      G__ulong maxulong = G__ULONG_MAX;
 
       while (maxlong /= 10) ++lenmaxlong;
       ++lenmaxlong;
@@ -1512,9 +1512,9 @@ int G__isfloat(const char* string, int* type)
          else
             *type = 'l';
       } else if (len == lenmax) {
-         long l = atol(string);
+         G__long l = G__atol(string);
          if ((!unsign && (l > INT_MAX || l < INT_MIN))
-             || (unsign && l > (long)UINT_MAX))
+             || (unsign && l > (G__long)UINT_MAX))
             *type = 'l';
       }
       else if (len == lenmaxl) {
@@ -1524,14 +1524,14 @@ int G__isfloat(const char* string, int* type)
             // widen to long. But that's just fine; this is relevant on 32 bit
             // where long != long long.
             // coverity[result_independent_of_operands]
-            if (l > ULONG_MAX)
+            if (l > G__ULONG_MAX)
                *type = 'n'; // unsign adjusted below
             else
                *type = 'l';
          }
          else {
             G__int64 l = G__expr_strtoll(string, 0, 10);
-            if (l > LONG_MAX || l < LONG_MIN)
+            if (l > G__LONG_MAX || l < G__LONG_MIN)
                *type = 'n';
             else
                *type = 'l';

@@ -564,7 +564,7 @@ int G__main(int argc, char** argv)
     *************************************************************/
    int c, iarg;
    G__FastAllocString temp(G__ONELINE);
-   long G__argpointer[G__MAXARG];
+   G__long G__argpointer[G__MAXARG];
    char dumpfile[G__MAXFILENAME];
    G__value result;
    const char* linkfilename = 0;
@@ -1126,10 +1126,10 @@ int G__main(int argc, char** argv)
       int oldglobalcomp = G__globalcomp;
       G__globalcomp = G__NOLINK;
       if (G__cintv6) {
-         temp.Format("G__CINTVERSION=%ld", (long) G__CINTVERSION_V6);
+         temp.Format("G__CINTVERSION=%" G__LFMT "d", (G__long) G__CINTVERSION_V6);
       }
       else {
-         temp.Format("G__CINTVERSION=%ld", (long) G__CINTVERSION_V5);
+         temp.Format("G__CINTVERSION=%" G__LFMT "d", (G__long) G__CINTVERSION_V5);
       }
       G__add_macro(temp);
       G__globalcomp = oldglobalcomp;
@@ -1481,7 +1481,7 @@ int G__main(int argc, char** argv)
        * Set interpreter argument
        ********************************/
       for (iarg = optind;iarg < argc;iarg++) {
-         G__argpointer[iarg-optind] = (long)argv[iarg];
+         G__argpointer[iarg-optind] = (G__long)argv[iarg];
       }
       while (iarg < G__MAXARG) {
          G__argpointer[iarg-optind] = 0;
@@ -1499,7 +1499,7 @@ int G__main(int argc, char** argv)
       para->para[0].tagnum = -1;
       para->para[0].typenum = -1;
       para->para[0].ref = 0;
-      G__letint(&para->para[1], 'C', (long) G__argpointer);
+      G__letint(&para->para[1], 'C', (G__long) G__argpointer);
       para->para[1].tagnum = -1;
       para->para[1].typenum = -1;
       para->para[1].ref = 0;
@@ -2002,7 +2002,7 @@ int G__init_globals()
 void G__initcxx();
 
 //______________________________________________________________________________
-static void G__defineMacro(const char* name, long value, const char* cintname = 0, bool cap = true, bool compiler = false)
+static void G__defineMacro(const char* name, G__long value, const char* cintname = 0, bool cap = true, bool compiler = false)
 {
    //
    //  Add a macro called name with its value to the known macros.
@@ -2020,7 +2020,7 @@ static void G__defineMacro(const char* name, long value, const char* cintname = 
       return;
    }
 
-   snprintf(temp + 2, G__ONELINE-2, "!%s=%ld", name, value);
+   snprintf(temp + 2, G__ONELINE-2, "!%s=%" G__LFMT "d", name, value);
 
    if (!compiler || G__globalcomp != G__NOLINK) {
       // add system version, which starts with a '!'
@@ -2035,7 +2035,7 @@ static void G__defineMacro(const char* name, long value, const char* cintname = 
    char* start = temp;
    if (cintname) {
       start +=3;
-      snprintf(start, G__ONELINE - (start-temp), "%s=%ld", cintname, value);
+      snprintf(start, G__ONELINE - (start-temp), "%s=%" G__LFMT "d", cintname, value);
    }
    else {
       // generate CINT name:
@@ -2051,7 +2051,7 @@ static void G__defineMacro(const char* name, long value, const char* cintname = 
          --end;
       }
 
-      snprintf(end + 1, G__ONELINE - (end+1-temp), "=%ld", value);
+      snprintf(end + 1, G__ONELINE - (end+1-temp), "=%" G__LFMT "d", value);
       while (cap && end != start) {
          // capitalize the CINT macro name
          *end = (char)toupper(*end);
@@ -2065,36 +2065,36 @@ static void G__defineMacro(const char* name, long value, const char* cintname = 
 //______________________________________________________________________________
 /* Define macro with value, both system macro and CINT macro */
 #define G__DEFINE_MACRO(macro) \
-   G__defineMacro(#macro, (long)macro)
+   G__defineMacro(#macro, (G__long)macro)
 
 //______________________________________________________________________________
 /* Define compiler macro with value, both system macro and CINT macro */
 #define G__DEFINE_MACRO_C(macro) \
-   G__defineMacro(#macro, (long)macro, 0, true, true)
+   G__defineMacro(#macro, (G__long)macro, 0, true, true)
 
 //______________________________________________________________________________
 /* Define macro with value, both system macro and CINT macro,
   specifying the CINT macro name */
 #define G__DEFINE_MACRO_N(macro, name) \
-   G__defineMacro(#macro, (long)macro, name)
+   G__defineMacro(#macro, (G__long)macro, name)
 
 //______________________________________________________________________________
 /* Define compiler macro with value, both system macro and CINT macro,
   specifying the CINT macro name */
 #define G__DEFINE_MACRO_N_C(macro, name) \
-   G__defineMacro(#macro, (long)macro, name, true, true)
+   G__defineMacro(#macro, (G__long)macro, name, true, true)
 
 //______________________________________________________________________________
 /* Define macro with value, both system macro and CINT macro,
   preventing capitalization of the CINT macro name */
 #define G__DEFINE_MACRO_S(macro) \
-   G__defineMacro(#macro, (long)macro, 0, false)
+   G__defineMacro(#macro, (G__long)macro, 0, false)
 
 //______________________________________________________________________________
 /* Define compiler macro with value, both system macro and CINT macro,
   preventing capitalization of the CINT macro name */
 #define G__DEFINE_MACRO_S_C(macro) \
-   G__defineMacro(#macro, (long)macro, 0, false, true)
+   G__defineMacro(#macro, (G__long)macro, 0, false, true)
 
 // cross-compiling for iOS and iOS simulator (assumes host is Intel Mac OS X)
 #if defined(R__IOSSIM) || defined(R__IOS)
@@ -2183,7 +2183,7 @@ void G__platformMacro()
 #endif
 #if defined(__GNUC__) && defined(__GNUC_MINOR__)
    if (G__globalcomp == G__NOLINK) {
-      G__snprintf(temp, sizeof(temp), "G__GNUC_VER=%ld", (long)__GNUC__*1000 + __GNUC_MINOR__);
+      G__snprintf(temp, sizeof(temp), "G__GNUC_VER=%" G__LFMT "d", (G__long)__GNUC__*1000 + __GNUC_MINOR__);
       G__add_macro(temp);
    }
 #endif
@@ -2198,14 +2198,14 @@ void G__platformMacro()
 #endif
 #ifdef _LIBCPP_ABI_VERSION   /* libc++ C++ std lib */
    if (G__globalcomp == G__NOLINK) {
-      G__snprintf(temp, sizeof(temp), "G__LIBCPP=%ld", (long)_LIBCPP_ABI_VERSION);
+      G__snprintf(temp, sizeof(temp), "G__LIBCPP=%" G__LFMT "d", (G__long)_LIBCPP_ABI_VERSION);
       G__add_macro(temp);
    }
    G__DEFINE_MACRO(_LIBCPP_ABI_VERSION);
 #endif
 #ifdef __HP_aCC     /* HP aCC C++ compiler */
    if (G__globalcomp == G__NOLINK) {
-      G__snprintf(temp, sizeof(temp), "G__HP_aCC=%ld", (long)__HP_aCC);
+      G__snprintf(temp, sizeof(temp), "G__HP_aCC=%" G__LFMT "d", (G__long)__HP_aCC);
       G__add_macro(temp);
    }
    G__DEFINE_MACRO_S_C(__HP_aCC);
@@ -2228,13 +2228,13 @@ void G__platformMacro()
 #endif
 #ifdef G__VISUAL    /* Microsoft Visual C++ compiler */
    if (G__globalcomp == G__NOLINK) {
-      G__snprintf(temp, sizeof(temp), "G__VISUAL=%ld", (long)G__VISUAL);
+      G__snprintf(temp, sizeof(temp), "G__VISUAL=%" G__LFMT "d", (G__long)G__VISUAL);
       G__add_macro(temp);
    }
 #endif
 #ifdef _MSC_VER     /* Microsoft Visual C++ version */
    if (G__globalcomp == G__NOLINK) {
-      G__snprintf(temp, sizeof(temp), "G__VISUAL=%ld", (long)G__VISUAL);
+      G__snprintf(temp, sizeof(temp), "G__VISUAL=%" G__LFMT "d", (G__long)G__VISUAL);
       G__add_macro(temp);
    }
    G__DEFINE_MACRO_C(_MSC_VER);
@@ -2270,9 +2270,9 @@ void G__platformMacro()
 #ifndef _AIX
 #ifdef __xlc__ /* IBM xlc compiler */
    if (G__globalcomp == G__NOLINK) {
-      G__snprintf(temp, sizeof(temp), "G__GNUC=%ld", (long)3 /*__GNUC__*/);
+      G__snprintf(temp, sizeof(temp), "G__GNUC=%" G__LFMT "d", (G__long)3 /*__GNUC__*/);
       G__add_macro(temp);
-      G__snprintf(temp, sizeof(temp), "G__GNUC_MINOR=%ld", (long)3 /*__GNUC_MINOR__*/);
+      G__snprintf(temp, sizeof(temp), "G__GNUC_MINOR=%" G__LFMT "d", (G__long)3 /*__GNUC_MINOR__*/);
       G__add_macro(temp);
    }
    G__DEFINE_MACRO_C(__xlc__);
@@ -2363,26 +2363,26 @@ void G__platformMacro()
     * application environment
     ***********************************************************************/
 #ifdef G__ROOT
-   G__snprintf(temp, sizeof(temp), "G__ROOT=%ld", (long)G__ROOT);
+   G__snprintf(temp, sizeof(temp), "G__ROOT=%" G__LFMT "d", (G__long)G__ROOT);
    G__add_macro(temp);
 #endif
 #ifdef G__NO_STDLIBS
-   G__snprintf(temp, sizeof(temp), "G__NO_STDLIBS=%ld", (long)G__NO_STDLIBS);
+   G__snprintf(temp, sizeof(temp), "G__NO_STDLIBS=%" G__LFMT "d", (G__long)G__NO_STDLIBS);
    G__add_macro(temp);
 #endif
 #ifdef G__NATIVELONGLONG
-   G__snprintf(temp, sizeof(temp), "G__NATIVELONGLONG=%ld", (long)G__NATIVELONGLONG);
+   G__snprintf(temp, sizeof(temp), "G__NATIVELONGLONG=%" G__LFMT "d", (G__long)G__NATIVELONGLONG);
    G__add_macro(temp);
 #endif
 
-   G__snprintf(temp, sizeof(temp), "int& G__cintv6=*(int*)(%ld);", (long)(&G__cintv6));
+   G__snprintf(temp, sizeof(temp), "int& G__cintv6=*(int*)(%" G__LFMT "d);", (G__long)(&G__cintv6));
    G__exec_text(temp);
 
    // setup size_t, ssize_t
    int size_t_type = 0;
    if (typeid(size_t) == typeid(unsigned int))
       size_t_type = 'i';
-   else if (typeid(size_t) == typeid(unsigned long))
+   else if (typeid(size_t) == typeid(G__ulong))
       size_t_type = 'l';
    else if (typeid(size_t) == typeid(unsigned long long))
       size_t_type = 'n';
@@ -2419,27 +2419,27 @@ void G__set_stdio()
 
 
    G__var_type = 'E';
-   G__globalvarpointer = (long) & G__intp_sout;
-   G__snprintf(temp, sizeof(temp), "stdout=(FILE*)(%ld)", (long)G__intp_sout);
+   G__globalvarpointer = (G__long) & G__intp_sout;
+   G__snprintf(temp, sizeof(temp), "stdout=(FILE*)(%" G__LFMT "d)", (G__long)G__intp_sout);
    G__getexpr(temp);
    G__globalvarpointer = G__PVOID;
 
    G__var_type = 'E';
-   G__globalvarpointer = (long) & G__intp_serr;
-   G__snprintf(temp, sizeof(temp), "stderr=(FILE*)(%ld)", (long)G__intp_serr);
+   G__globalvarpointer = (G__long) & G__intp_serr;
+   G__snprintf(temp, sizeof(temp), "stderr=(FILE*)(%" G__LFMT "d)", (G__long)G__intp_serr);
    G__getexpr(temp);
    G__globalvarpointer = G__PVOID;
 
    G__var_type = 'E';
-   G__globalvarpointer = (long) & G__intp_sin;
-   G__snprintf(temp, sizeof(temp), "stdin=(FILE*)(%ld)", (long)G__intp_sin);
+   G__globalvarpointer = (G__long) & G__intp_sin;
+   G__snprintf(temp, sizeof(temp), "stdin=(FILE*)(%" G__LFMT "d)", (G__long)G__intp_sin);
    G__getexpr(temp);
    G__globalvarpointer = G__PVOID;
 
    G__definemacro = 1;
-   G__snprintf(temp, sizeof(temp), "EOF=%ld", (long)EOF);
+   G__snprintf(temp, sizeof(temp), "EOF=%" G__LFMT "d", (G__long)EOF);
    G__getexpr(temp);
-   G__snprintf(temp, sizeof(temp), "NULL=%ld", (long)NULL);
+   G__snprintf(temp, sizeof(temp), "NULL=%" G__LFMT "d", (G__long)NULL);
    G__getexpr(temp);
 #ifdef G__SHAREDLIB
    G__snprintf(temp, sizeof(temp), "G__SHAREDLIB=1");
@@ -2467,7 +2467,7 @@ void G__set_stdio()
    G__constvar = 0;
 
 #ifdef G__DUMPFILE
-   G__globalvarpointer = (long) & G__dumpfile;
+   G__globalvarpointer = (G__long) & G__dumpfile;
    G__var_type = 'E';
    G__getexpr("G__dumpfile=0");
 #endif
@@ -2488,20 +2488,20 @@ void G__set_stdio_handle(FILE *sout, FILE *serr, FILE *sin)
    G__sin  = G__stdin  = sin;
 
    G__var_type = 'E';
-   G__globalvarpointer = (long) & G__intp_sout;
-   G__snprintf(temp, sizeof(temp), "stdout=(FILE*)(%ld)", (long)G__intp_sout);
+   G__globalvarpointer = (G__long) & G__intp_sout;
+   G__snprintf(temp, sizeof(temp), "stdout=(FILE*)(%" G__LFMT "d)", (G__long)G__intp_sout);
    G__getexpr(temp);
    G__globalvarpointer = G__PVOID;
 
    G__var_type = 'E';
-   G__globalvarpointer = (long) & G__intp_serr;
-   G__snprintf(temp, sizeof(temp), "stderr=(FILE*)(%ld)", (long)G__intp_serr);
+   G__globalvarpointer = (G__long) & G__intp_serr;
+   G__snprintf(temp, sizeof(temp), "stderr=(FILE*)(%" G__LFMT "d)", (G__long)G__intp_serr);
    G__getexpr(temp);
    G__globalvarpointer = G__PVOID;
 
    G__var_type = 'E';
-   G__globalvarpointer = (long) & G__intp_sin;
-   G__snprintf(temp, sizeof(temp), "stdin=(FILE*)(%ld)", (long)G__intp_sin);
+   G__globalvarpointer = (G__long) & G__intp_sin;
+   G__snprintf(temp, sizeof(temp), "stdin=(FILE*)(%" G__LFMT "d)", (G__long)G__intp_sin);
    G__getexpr(temp);
    G__globalvarpointer = G__PVOID;
 }

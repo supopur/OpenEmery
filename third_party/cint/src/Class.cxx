@@ -124,11 +124,11 @@ int Cint::G__ClassInfo::Size()
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__ClassInfo::Property()
+G__long Cint::G__ClassInfo::Property()
 {
   if (class_property) return class_property;
   if(IsValid()) {
-    long property=0;
+    G__long property=0;
     switch(G__struct.type[tagnum]) {
     case 'e': property |= G__BIT_ISENUM; break;
     case 'c': property |= G__BIT_ISCLASS; break;
@@ -188,17 +188,17 @@ int Cint::G__ClassInfo::NMethods()
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__ClassInfo::IsBase(const char *classname)
+G__long Cint::G__ClassInfo::IsBase(const char *classname)
 {
   Cint::G__ClassInfo base(classname);
   return(IsBase(base));
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__ClassInfo::IsBase(G__ClassInfo& a)
+G__long Cint::G__ClassInfo::IsBase(G__ClassInfo& a)
 {
   G__inheritance *baseclass;
   int i;
-  long isbase=0;
+  G__long isbase=0;
   if(IsValid()) {
     baseclass = G__struct.baseclass[tagnum];
     for(i=0;i<baseclass->basen;i++) {
@@ -594,7 +594,7 @@ int Cint::G__ClassInfo::RootFlag()
 ///////////////////////////////////////////////////////////////////////////
 G__InterfaceMethod Cint::G__ClassInfo::GetInterfaceMethod(const char* fname
 						    ,const char* arg
-						    ,long* poffset
+						    ,G__long* poffset
 						    ,MatchMode mode
                                                     ,InheritanceMode imode
 						)
@@ -602,7 +602,7 @@ G__InterfaceMethod Cint::G__ClassInfo::GetInterfaceMethod(const char* fname
   struct G__ifunc_table_internal *ifunc;
   char *funcname;
   char *param;
-  long index = 0;
+  G__long index = 0;
 
   /* Search for method */
   if(-1==tagnum) ifunc = &G__ifunc;
@@ -625,7 +625,7 @@ G__InterfaceMethod Cint::G__ClassInfo::GetInterfaceMethod(const char* fname
 }
 ///////////////////////////////////////////////////////////////////////////
 G__MethodInfo Cint::G__ClassInfo::GetMethod(const char* fname,const char* arg
-				      ,long* poffset
+				      ,G__long* poffset
 				      ,MatchMode mode
 				      ,InheritanceMode imode
 				      )
@@ -633,7 +633,7 @@ G__MethodInfo Cint::G__ClassInfo::GetMethod(const char* fname,const char* arg
   struct G__ifunc_table_internal *ifunc;
   char *funcname;
   char *param;
-  long index = 0;
+  G__long index = 0;
 
   /* Search for method */
   if(-1==tagnum) ifunc = &G__ifunc;
@@ -654,19 +654,19 @@ G__MethodInfo Cint::G__ClassInfo::GetMethod(const char* fname,const char* arg
 
   /* Initialize method object */
   G__MethodInfo method;
-  method.Init((long)iref,index,this);
+  method.Init((G__long)iref,index,this);
   return(method);
 }
 ///////////////////////////////////////////////////////////////////////////
 G__MethodInfo Cint::G__ClassInfo::GetMethod(const char* fname,struct G__param* libp
-				      ,long* poffset
+				      ,G__long* poffset
 				      ,MatchMode mode
 				      ,InheritanceMode imode
                                       )
 {
   struct G__ifunc_table_internal *ifunc;
   char *funcname = (char*)fname;
-  long index = 0;
+  G__long index = 0;
 
   /* Search for method */
   if(-1==tagnum) ifunc = &G__ifunc;
@@ -679,13 +679,13 @@ G__MethodInfo Cint::G__ClassInfo::GetMethod(const char* fname,struct G__param* l
 
   /* Initialize method object */
   G__MethodInfo method;
-  method.Init((long)iref,index,this);
+  method.Init((G__long)iref,index,this);
   return(method);
 }
 ///////////////////////////////////////////////////////////////////////////
 G__MethodInfo Cint::G__ClassInfo::GetDefaultConstructor() {
   // TODO, reserve location for default ctor for tune up
-  long dmy;
+  G__long dmy;
   G__MethodInfo method;
   G__FastAllocString fname(Name());
   method = GetMethod(fname,"",&dmy,ExactMatch,InThisScope);
@@ -694,7 +694,7 @@ G__MethodInfo Cint::G__ClassInfo::GetDefaultConstructor() {
 ///////////////////////////////////////////////////////////////////////////
 G__MethodInfo Cint::G__ClassInfo::GetCopyConstructor() {
   // TODO, reserve location for copy ctor for tune up
-  long dmy;
+  G__long dmy;
   G__MethodInfo method;
   G__FastAllocString fname(Name());
   G__FastAllocString arg(strlen(Name())+10);
@@ -705,7 +705,7 @@ G__MethodInfo Cint::G__ClassInfo::GetCopyConstructor() {
 ///////////////////////////////////////////////////////////////////////////
 G__MethodInfo Cint::G__ClassInfo::GetDestructor() {
   // TODO, dtor location is already reserved, ready for tune up
-  long dmy;
+  G__long dmy;
   G__MethodInfo method;
   G__FastAllocString fname(strlen(Name())+2);
   fname.Format("~%s",Name());
@@ -715,7 +715,7 @@ G__MethodInfo Cint::G__ClassInfo::GetDestructor() {
 ///////////////////////////////////////////////////////////////////////////
 G__MethodInfo Cint::G__ClassInfo::GetAssignOperator() {
   // TODO, reserve operator= location for tune up
-  long dmy;
+  G__long dmy;
   G__MethodInfo method;
   G__FastAllocString arg(strlen(Name()) + 10);
   arg.Format("const %s&", Name());
@@ -723,12 +723,12 @@ G__MethodInfo Cint::G__ClassInfo::GetAssignOperator() {
   return(method);
 }
 ///////////////////////////////////////////////////////////////////////////
-G__DataMemberInfo Cint::G__ClassInfo::GetDataMember(const char* name,long* poffset)
+G__DataMemberInfo Cint::G__ClassInfo::GetDataMember(const char* name,G__long* poffset)
 {
   char *varname;
   int hash;
   int temp;
-  long original=0;
+  G__long original=0;
   int ig15 = 0;
   struct G__var_array *var;
   int store_tagnum;
@@ -746,7 +746,7 @@ G__DataMemberInfo Cint::G__ClassInfo::GetDataMember(const char* name,long* poffs
   G__tagnum=store_tagnum;
   /* Set data member object */
   G__DataMemberInfo datamember;
-  datamember.Init((long)var,(long)ig15,this);
+  datamember.Init((G__long)var,(G__long)ig15,this);
   return(datamember);
 }
 ///////////////////////////////////////////////////////////////////////////
@@ -821,7 +821,7 @@ void* Cint::G__ClassInfo::New()
        defaultconstructor
           =(G__InterfaceMethod)G__struct.rootspecial[tagnum]->defaultconstructor;
        if(defaultconstructor) {
-          long ltagnum = tagnum;
+          G__long ltagnum = tagnum;
           G__CurrentCall(G__DELETEFREE, this, &ltagnum);
           (*defaultconstructor)(&buf,(char*)NULL,para,0);
           G__CurrentCall(G__NOP, 0, 0);
@@ -833,7 +833,7 @@ void* Cint::G__ClassInfo::New()
           G__ifunc_table_internal* internalifuncconst 
              = G__get_ifunc_internal(G__struct.rootspecial[tagnum]->defaultconstructorifunc);
           if(internalifuncconst && internalifuncconst->funcptr[0]){
-             long ltagnum = tagnum;
+             G__long ltagnum = tagnum;
              G__CurrentCall(G__DELETEFREE, this, &ltagnum);
              G__stub_method_calling(&buf, para, internalifuncconst, 0);
              G__CurrentCall(G__NOP, 0, 0);
@@ -849,15 +849,15 @@ void* Cint::G__ClassInfo::New()
     }
     else {
       // Interpreted class,struct
-      long store_struct_offset;
-      long store_tagnum;
+      G__long store_struct_offset;
+      G__long store_tagnum;
       G__FastAllocString temp(G__ONELINE);
       int known=0;
       p = new char[G__struct.size[tagnum]];
       store_tagnum = G__tagnum;
       store_struct_offset = G__store_struct_offset;
       G__tagnum = tagnum;
-      G__store_struct_offset = (long)p;
+      G__store_struct_offset = (G__long)p;
       temp.Format("%s()",G__struct.name[tagnum]);
       G__getfunction(temp,&known,G__CALLCONSTRUCTOR);
       G__store_struct_offset = store_struct_offset;
@@ -889,7 +889,7 @@ void* Cint::G__ClassInfo::New(int n)
       defaultconstructor
           =(G__InterfaceMethod)G__struct.rootspecial[tagnum]->defaultconstructor;
        if(defaultconstructor) {
-          long ltagnum = tagnum;
+          G__long ltagnum = tagnum;
           G__CurrentCall(G__DELETEFREE, this, &ltagnum);
           (*defaultconstructor)(&buf,(char*)NULL,para,0);
           G__CurrentCall(G__NOP, 0, 0);
@@ -901,7 +901,7 @@ void* Cint::G__ClassInfo::New(int n)
           G__ifunc_table_internal* internalifuncconst 
              = G__get_ifunc_internal(G__struct.rootspecial[tagnum]->defaultconstructorifunc);
           if(internalifuncconst->funcptr[0]){
-             long ltagnum = tagnum;
+             G__long ltagnum = tagnum;
              G__CurrentCall(G__DELETEFREE, this, &ltagnum);
              G__stub_method_calling(&buf, para, internalifuncconst, 0);
              G__CurrentCall(G__NOP, 0, 0);
@@ -912,7 +912,7 @@ void* Cint::G__ClassInfo::New(int n)
 
       // Record that we have allocated an array, and how many
       // elements that array has, for use by the G__calldtor function.
-      G__alloc_newarraylist((long) p, n);
+      G__alloc_newarraylist((G__long) p, n);
       delete para;
     }
     else if(class_property&G__BIT_ISCCOMPILED) {
@@ -922,17 +922,17 @@ void* Cint::G__ClassInfo::New(int n)
     else {
       // Interpreted class,struct
       int i;
-      long store_struct_offset;
-      long store_tagnum;
+      G__long store_struct_offset;
+      G__long store_tagnum;
       int known=0;
       p = new char[G__struct.size[tagnum]*n];
       // Record that we have allocated an array, and how many
       // elements that array has, for use by the G__calldtor function.
-      G__alloc_newarraylist((long) p, n);
+      G__alloc_newarraylist((G__long) p, n);
       store_tagnum = G__tagnum;
       store_struct_offset = G__store_struct_offset;
       G__tagnum = tagnum;
-      G__store_struct_offset = (long)p;
+      G__store_struct_offset = (G__long)p;
       //// Do it this way for an array cookie implementation.
       ////p = new char[(G__struct.size[tagnum]*n)+(2*sizeof(int))];
       ////int* pp = (int*) p;
@@ -977,7 +977,7 @@ void* Cint::G__ClassInfo::New(void *arena)
       defaultconstructor
           =(G__InterfaceMethod)G__struct.rootspecial[tagnum]->defaultconstructor;
        if(defaultconstructor) {
-          long ltagnum = tagnum;
+          G__long ltagnum = tagnum;
           G__CurrentCall(G__DELETEFREE, this, &ltagnum);
 #ifdef G__ROOT
          G__exec_alloc_lock();
@@ -992,7 +992,7 @@ void* Cint::G__ClassInfo::New(void *arena)
           G__ifunc_table_internal* internalifuncconst 
              = G__get_ifunc_internal(G__struct.rootspecial[tagnum]->defaultconstructorifunc);
           if(internalifuncconst->funcptr[0]){
-             long ltagnum = tagnum;
+             G__long ltagnum = tagnum;
              G__CurrentCall(G__DELETEFREE, this, &ltagnum);
 #ifdef G__ROOT
          G__exec_alloc_lock();
@@ -1011,14 +1011,14 @@ void* Cint::G__ClassInfo::New(void *arena)
     }
     else {
       // Interpreted class,struct
-      long store_struct_offset;
-      long store_tagnum;
+      G__long store_struct_offset;
+      G__long store_tagnum;
       int known=0;
       p = arena;
       store_tagnum = G__tagnum;
       store_struct_offset = G__store_struct_offset;
       G__tagnum = tagnum;
-      G__store_struct_offset = (long)p;
+      G__store_struct_offset = (G__long)p;
       G__FastAllocString temp(G__struct.name[tagnum]);
       temp += "()";
       G__getfunction(temp,&known,G__CALLCONSTRUCTOR);
@@ -1053,17 +1053,17 @@ void* Cint::G__ClassInfo::New(int n, void *arena)
 
        if(defaultconstructor) {
           G__cpp_aryconstruct = n;
-          G__setgvp((long)arena);
-          long ltagnum = tagnum;
+          G__setgvp((G__long)arena);
+          G__long ltagnum = tagnum;
           G__CurrentCall(G__DELETEFREE, this, &ltagnum);
           (*defaultconstructor)(&buf,(char*)NULL,para,0);
           G__CurrentCall(G__NOP, 0, 0);
-          G__setgvp((long)G__PVOID);
+          G__setgvp((G__long)G__PVOID);
           G__cpp_aryconstruct = 0;
           p = (void*)G__int(buf);
           // Record that we have allocated an array, and how many
           // elements that array has, for use by the G__calldtor function.
-          G__alloc_newarraylist((long) p, n);
+          G__alloc_newarraylist((G__long) p, n);
        }
 #ifdef G__NOSTUBS
        else{
@@ -1073,16 +1073,16 @@ void* Cint::G__ClassInfo::New(int n, void *arena)
           if(internalifuncconst->funcptr[0]){
              
              G__cpp_aryconstruct = n;
-             G__setgvp((long)arena);
+             G__setgvp((G__long)arena);
              G__CurrentCall(G__DELETEFREE, this, &tagnum);
              G__stub_method_calling(&buf, para, internalifuncconst, 0);
              G__CurrentCall(G__NOP, 0, 0);
-             G__setgvp((long)G__PVOID);
+             G__setgvp((G__long)G__PVOID);
              G__cpp_aryconstruct = 0;
              p = (void*)G__int(buf);
              // Record that we have allocated an array, and how many
              // elements that array has, for use by the G__calldtor function.
-             G__alloc_newarraylist((long) p, n);
+             G__alloc_newarraylist((G__long) p, n);
           }
        }
 #endif
@@ -1094,17 +1094,17 @@ void* Cint::G__ClassInfo::New(int n, void *arena)
     }
     else {
       // Interpreted class,struct
-      long store_struct_offset;
-      long store_tagnum;
+      G__long store_struct_offset;
+      G__long store_tagnum;
       int known=0;
       p = arena;
       // Record that we have allocated an array, and how many
       // elements that array has, for use by the delete[] operator.
-      G__alloc_newarraylist((long) p, n);
+      G__alloc_newarraylist((G__long) p, n);
       store_tagnum = G__tagnum;
       store_struct_offset = G__store_struct_offset;
       G__tagnum = tagnum;
-      G__store_struct_offset = (long) p;
+      G__store_struct_offset = (G__long) p;
       //// Do it this way for an array cookie implementation.
       ////p = arena;
       ////int* pp = (int*) p;
@@ -1145,7 +1145,7 @@ void Cint::G__ClassInfo::DeleteArray(void* ary, int dtorOnly)
     // C++ precompiled class,struct
     // Fetch the number of elements in the array that
     // we saved when we originally allocated it.
-    G__cpp_aryconstruct = G__free_newarraylist((long) ary);
+    G__cpp_aryconstruct = G__free_newarraylist((G__long) ary);
     if (dtorOnly) {
       Destruct(ary);
     } else {
@@ -1163,7 +1163,7 @@ void Cint::G__ClassInfo::DeleteArray(void* ary, int dtorOnly)
     // Interpreted class,struct
     // Fetch the number of elements in the array that
     // we saved when we originally allocated it.
-    int n = G__free_newarraylist((long) ary);
+    int n = G__free_newarraylist((G__long) ary);
     int element_size = G__struct.size[tagnum];
     //// Do it this way for an array cookie implementation.
     ////int* pp = (int*) ary;
@@ -1186,7 +1186,7 @@ void Cint::G__ClassInfo::DeleteArray(void* ary, int dtorOnly)
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__ClassInfo::CheckValidRootInfo()
 {
-  long offset;
+  G__long offset;
   if(G__struct.rootspecial[tagnum]) return;
   
   G__struct.rootspecial[tagnum]
@@ -1200,7 +1200,7 @@ void Cint::G__ClassInfo::CheckValidRootInfo()
   G__struct.rootspecial[tagnum]->heapinstancecount=0;
   G__struct.rootspecial[tagnum]->defaultconstructor
     = (void*)GetInterfaceMethod(G__struct.name[tagnum],"",&offset);
-  long dmy;
+  G__long dmy;
   G__MethodInfo method = GetMethod(G__struct.name[tagnum],"",&dmy,ExactMatch,InThisScope);
 
   G__ifunc_table* constructorIfunc = method.ifunc();
@@ -1214,7 +1214,7 @@ void Cint::G__ClassInfo::CheckValidRootInfo()
 ///////////////////////////////////////////////////////////////////////////
 
 ///////////////////////////////////////////////////////////////////////////
-static long G__ClassInfo_MemberFunctionProperty(long& property,int tagnum)
+static G__long G__ClassInfo_MemberFunctionProperty(G__long& property,int tagnum)
 {
   struct G__ifunc_table_internal *ifunc;
   int ifn;
@@ -1249,12 +1249,12 @@ static long G__ClassInfo_MemberFunctionProperty(long& property,int tagnum)
   return property;
 }
 ///////////////////////////////////////////////////////////////////////////
-static long G__ClassInfo_BaseClassProperty(long& property
+static G__long G__ClassInfo_BaseClassProperty(G__long& property
 					   ,G__ClassInfo& classinfo)
 {
   G__BaseClassInfo baseinfo(classinfo);
   while(baseinfo.Next()) {
-    long baseprop = baseinfo.ClassProperty();
+    G__long baseprop = baseinfo.ClassProperty();
     if(0==(property&G__CLS_HASEXPLICITCTOR) && (baseprop&G__CLS_HASCTOR))
       property |= (G__CLS_HASIMPLICITCTOR|G__CLS_HASDEFAULTCTOR);
     if(0==(property&G__CLS_HASEXPLICITDTOR) && (baseprop&G__CLS_HASDTOR))
@@ -1264,7 +1264,7 @@ static long G__ClassInfo_BaseClassProperty(long& property
   return property;
 }
 ///////////////////////////////////////////////////////////////////////////
-static long G__ClassInfo_DataMemberProperty(long& property,int tagnum)
+static G__long G__ClassInfo_DataMemberProperty(G__long& property,int tagnum)
 {
   struct G__var_array *var;
   int ig15;
@@ -1273,7 +1273,7 @@ static long G__ClassInfo_DataMemberProperty(long& property,int tagnum)
     for(ig15=0;ig15<var->allvar;ig15++) {
       if('u'==var->type[ig15] && G__PARANORMAL==var->reftype[ig15]) {
 	G__ClassInfo classinfo(G__struct.name[var->p_tagtable[ig15]]);
-	long baseprop = classinfo.ClassProperty();
+	G__long baseprop = classinfo.ClassProperty();
 	if(0==(property&G__CLS_HASEXPLICITCTOR) && (baseprop&G__CLS_HASCTOR))
 	  property |= (G__CLS_HASIMPLICITCTOR|G__CLS_HASDEFAULTCTOR);
 	if(0==(property&G__CLS_HASEXPLICITDTOR) && (baseprop&G__CLS_HASDTOR))
@@ -1285,9 +1285,9 @@ static long G__ClassInfo_DataMemberProperty(long& property,int tagnum)
   return property;
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__ClassInfo::ClassProperty()
+G__long Cint::G__ClassInfo::ClassProperty()
 {
-  long property=0;
+  G__long property=0;
   if(IsValid()) {
     switch(G__struct.type[tagnum]) {
     case 'e': 
@@ -1320,7 +1320,7 @@ G__MethodInfo Cint::G__ClassInfo::AddMethod(const char* typenam,const char* fnam
                                             ,int isstatic,int isvirtual,
                                             void *methodAddress) {
   struct G__ifunc_table_internal *ifunc;
-  long index;
+  G__long index;
 
   if(-1==tagnum) ifunc = &G__ifunc;
   else           ifunc = G__struct.memfunc[tagnum];
@@ -1437,7 +1437,7 @@ G__MethodInfo Cint::G__ClassInfo::AddMethod(const char* typenam,const char* fnam
 
   /* Initialize method object */
   G__MethodInfo method;
-  method.Init((long)G__get_ifunc_ref(ifunc),index,this);
+  method.Init((G__long)G__get_ifunc_ref(ifunc),index,this);
   return(method);
 }
 

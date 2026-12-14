@@ -79,7 +79,7 @@ static int G__defined_typename_exact(char* type_name)
 #endif
       else {
          // first try a typedef, so we don't trigger autoloading here:
-         long env_typenum = G__defined_typename_noerror(temp2, 1);
+         G__long env_typenum = G__defined_typename_noerror(temp2, 1);
          if (env_typenum != -1 && G__newtype.type[env_typenum] == 'u')
             env_tagnum = G__newtype.tagnum[env_typenum];
          else
@@ -1191,8 +1191,8 @@ int G__defined_typename_noerror(const char* type_name, int noerror)
    char* p;
    int env_tagnum;
    int typenum = -1;
-   unsigned long matchflag = 0;
-   unsigned long thisflag = 0;
+   G__ulong matchflag = 0;
+   G__ulong thisflag = 0;
    char* par;
 
    G__FastAllocString temp2(type_name);
@@ -1226,7 +1226,7 @@ int G__defined_typename_noerror(const char* type_name, int noerror)
 #endif
       else {
          // first try a typedef, so we don't trigger autoloading here:
-         long env_typenum = G__defined_typename_noerror(skipconst, 1);
+         G__long env_typenum = G__defined_typename_noerror(skipconst, 1);
          if (env_typenum != -1 && G__newtype.type[env_typenum] == 'u')
             env_tagnum = G__newtype.tagnum[env_typenum];
          else

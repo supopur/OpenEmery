@@ -110,7 +110,7 @@ void Cint::G__CallFunc::SetBytecode(struct G__bytecodefunc* bc)
 }
 #endif
 ///////////////////////////////////////////////////////////////////////////
-void Cint::G__CallFunc::SetArgArray(long *p,int narg)
+void Cint::G__CallFunc::SetArgArray(G__long *p,int narg)
 {
   int i,n;
   if(method.IsValid()) {
@@ -176,7 +176,7 @@ void Cint::G__CallFunc::SetArgArray(long *p,int narg)
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-void Cint::G__CallFunc::SetArg(long l)
+void Cint::G__CallFunc::SetArg(G__long l)
 {
   para.para[para.paran].obj.i = l;  
   para.para[para.paran].ref = l;
@@ -187,10 +187,10 @@ void Cint::G__CallFunc::SetArg(long l)
   ++para.paran; // Increment number of argument
 }
 ///////////////////////////////////////////////////////////////////////////
-void Cint::G__CallFunc::SetArg(unsigned long ul)
+void Cint::G__CallFunc::SetArg(G__ulong ul)
 {
   para.para[para.paran].obj.ulo = ul;
-  para.para[para.paran].ref = (long)ul;
+  para.para[para.paran].ref = (G__long)ul;
   // Following data shouldn't matter, but set just in case
   para.para[para.paran].type = 'k';
   para.para[para.paran].tagnum = -1;
@@ -209,9 +209,9 @@ void Cint::G__CallFunc::SetArg(double d)
   ++para.paran; // Increment number of argument
 }
 ///////////////////////////////////////////////////////////////////////////
-void Cint::G__CallFunc::SetArgRef(long& l)
+void Cint::G__CallFunc::SetArgRef(G__long& l)
 {
-  para.para[para.paran].ref = (long)&l;
+  para.para[para.paran].ref = (G__long)&l;
   para.para[para.paran].type = 'l';
   // Following data shouldn't matter, but set just in case
   para.para[para.paran].obj.i = l;
@@ -222,7 +222,7 @@ void Cint::G__CallFunc::SetArgRef(long& l)
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetArgRef(double& d)
 {
-  para.para[para.paran].ref = (long)&d ;
+  para.para[para.paran].ref = (G__long)&d ;
   para.para[para.paran].type = 'd';
   // Following data shouldn't matter, but set just in case
   para.para[para.paran].obj.d = d;
@@ -237,6 +237,7 @@ void Cint::G__CallFunc::SetArg( G__value v )
    ++para.paran;
 }
 #ifdef G__NATIVELONGLONG
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetArg(G__int64 ll)
 {
@@ -259,6 +260,7 @@ void Cint::G__CallFunc::SetArg(G__uint64 ull)
   para.para[para.paran].typenum = -1;
   ++para.paran; // Increment number of argument
 }
+#endif
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetArg(long double ld)
 {
@@ -270,10 +272,11 @@ void Cint::G__CallFunc::SetArg(long double ld)
   para.para[para.paran].typenum = -1;
   ++para.paran; // Increment number of argument
 }
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetArgRef(G__int64& ll)
 {
-  para.para[para.paran].ref = (long)&ll;
+  para.para[para.paran].ref = (G__long)&ll;
   para.para[para.paran].type = 'n';
   // Following data shouldn't matter, but set just in case
   para.para[para.paran].obj.ll = ll;
@@ -284,7 +287,7 @@ void Cint::G__CallFunc::SetArgRef(G__int64& ll)
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetArgRef(G__uint64& ull)
 {
-  para.para[para.paran].ref = (long)&ull;
+  para.para[para.paran].ref = (G__long)&ull;
   para.para[para.paran].type = 'm';
   // Following data shouldn't matter, but set just in case
   para.para[para.paran].obj.ull = ull;
@@ -292,10 +295,11 @@ void Cint::G__CallFunc::SetArgRef(G__uint64& ull)
   para.para[para.paran].typenum = -1;
   ++para.paran; // Increment number of argument
 }
+#endif
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetArgRef(long double& ld)
 {
-  para.para[para.paran].ref = (long)&ld ;
+  para.para[para.paran].ref = (G__long)&ld ;
   para.para[para.paran].type = 'q';
   // Following data shouldn't matter, but set just in case
   para.para[para.paran].obj.ld = ld;
@@ -342,7 +346,7 @@ void G__CallFunc::SetArgs(const G__param &p)
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetFuncProto(G__ClassInfo* cls
 			       ,const char* fname  ,const char* argtype
-			       ,long* poffset)
+			       ,G__long* poffset)
 {
   G__LockCriticalSection();
 
@@ -355,7 +359,7 @@ void Cint::G__CallFunc::SetFuncProto(G__ClassInfo* cls
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__CallFunc::SetFunc(G__ClassInfo* cls
 			  ,const char* fname  ,const char* args
-			  ,long* poffset
+			  ,G__long* poffset
 			  ,MatchMode mode
 			  )
 {
@@ -402,18 +406,18 @@ void Cint::G__CallFunc::SetFunc(G__ClassInfo* cls
 G__value Cint::G__CallFunc::Execute(void *pobject)
 {
   int ret = 0;
-  long store_struct_offset;
+  G__long store_struct_offset;
   G__LockCriticalSection();
   // Set object address
   store_struct_offset = G__store_struct_offset;
 
   // This-pointer in case of non left-most multiple inheritance
-  G__store_struct_offset = (long)pobject;
+  G__store_struct_offset = (G__long)pobject;
 
   SetFuncType();
 
   // Call function
-  long index = method.Index();
+  G__long index = method.Index();
   G__CurrentCall(G__SETMEMFUNCENV, method.ifunc(), &index);
 
   // 11/05/07
@@ -431,7 +435,7 @@ G__value Cint::G__CallFunc::Execute(void *pobject)
    }
   else
    {
-     G__store_struct_offset += (long) method.GetThisPointerOffset();
+     G__store_struct_offset += (G__long) method.GetThisPointerOffset();
 #ifdef G__ASM_WHOLEFUNC
      if(pfunc) {
         if(pfunc == G__DLL_direct_globalfunc) 
@@ -443,7 +447,7 @@ G__value Cint::G__CallFunc::Execute(void *pobject)
      if(pfunc) ret = (*pfunc)(&result,(char*)NULL,&para,0);
 #endif
      else ret = ExecInterpretedFunc(&result);
-     G__store_struct_offset -= (long) method.GetThisPointerOffset();
+     G__store_struct_offset -= (G__long) method.GetThisPointerOffset();
    }
 
   G__CurrentCall(G__NOP, 0, 0);
@@ -465,7 +469,7 @@ int Cint::G__CallFunc::ExecInterpretedFunc(G__value* presult)
        strcmp(pcls->Name(),method.Name())==0) {
        int clssize = pcls->Size();
        if (clssize > 0) {
-          G__store_struct_offset = (long)(new char[clssize]);
+          G__store_struct_offset = (G__long)(new char[clssize]);
        } else {
           G__store_struct_offset = 0;
           G__fprinterr(G__serr,"Error: Cint::G__CallFunc::ExecInterpretedFunc() cannot allocate %d bytes for constructor of type %s (wrong size information?)\n", clssize, pcls->Name());

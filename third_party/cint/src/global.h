@@ -64,17 +64,17 @@ extern int G__asm_wholefunction;
 extern int G__asm_wholefunc_default_cp;
 
 #ifdef G__ASM_IFUNC
-extern long *G__asm_inst; /* p-code instruction buffer */
+extern G__long *G__asm_inst; /* p-code instruction buffer */
 extern int G__asm_instsize;
 extern G__value *G__asm_stack; /* data stack */
 extern char *G__asm_name;
-extern long G__asm_inst_g[G__MAXINST]; /* p-code instruction buffer */
+extern G__long G__asm_inst_g[G__MAXINST]; /* p-code instruction buffer */
 extern G__value G__asm_stack_g[G__MAXSTACK]; /* data stack */
 extern char G__asm_name_g[]; /* buffer to store function names which 
 				* is called within the compiled loop */
 extern int G__asm_name_p; /* pointer to the function name buffer */
 #else // G__ASM_IFUNC
-extern long G__asm_inst[G__MAXINST]; /* p-code instruction buffer */
+extern G__long G__asm_inst[G__MAXINST]; /* p-code instruction buffer */
 extern G__value G__asm_stack[G__MAXSTACK]; /* data stack */
 extern char G__asm_name[]; /* buffer to store function names which 
 				* is called within the compiled loop */
@@ -279,7 +279,7 @@ extern int G__eof_count;        /* end of file error flag */
 extern int G__ismain;           /* is there a main function */
 extern int G__globalcomp;       /* make compiled func's global table */
 extern int G__store_globalcomp;
-extern long G__globalvarpointer; /* make compiled func's global table */
+extern G__long G__globalvarpointer; /* make compiled func's global table */
 extern int G__isfilebundled;       /* indicate if we have a bundle file in rootcint */
 
 #ifdef __cplusplus
@@ -331,7 +331,7 @@ extern short G__enumdef;
 // Can tell if we are writing the temp. dicts or the real one
 extern G__dictgenmode G__dicttype;
 extern char G__tagname[G__MAXNAME];
-extern long G__store_struct_offset; /* used to be int */
+extern G__long G__store_struct_offset; /* used to be int */
 extern FILE *G__header,*G__temp1,*G__temp3,*G__temp5,*G__temp7,*G__temp8;
 extern FILE *G__header2;
 extern int G__decl;
@@ -404,7 +404,7 @@ extern int G__p2arylabel[G__MAXVARDIM];
 **************************************************************************/
 extern int G__exec_memberfunc;
 extern int G__memberfunc_tagnum;
-extern long G__memberfunc_struct_offset;
+extern G__long G__memberfunc_struct_offset;
 
 
 
@@ -570,6 +570,7 @@ extern struct G__AppPragma *G__paddpragma;
 * multi-byte coding system selection
 **************************************************************************/
 extern short G__lang;
+extern G__OpenSourceHook G__oe_source_hook; /* OpenEmery */
 #endif
 
 /**************************************************************************

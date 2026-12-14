@@ -16,6 +16,19 @@
 #ifndef G__CI_H
 #define G__CI_H
 
+#include "G__long.h" /* OpenEmery: pointer-sized integer, see G__long.h */
+
+/* OpenEmery additions (see third_party/cint/README.md). */
+#ifdef __cplusplus
+extern "C" {
+#endif
+#include <stdio.h>
+typedef FILE* (*G__OpenSourceHook)(const char* name);
+void G__oe_set_source_hook(G__OpenSourceHook hook);
+#ifdef __cplusplus
+}
+#endif
+
 #ifndef G__CINT_VER6
 #define G__CINT_VER6  1
 #endif
@@ -546,7 +559,7 @@ extern "C" {   /* extern C 1 */
 #ifdef G__64BIT
 typedef unsigned int G__UINT32 ;
 #else
-typedef unsigned long G__UINT32 ;
+typedef G__ulong G__UINT32 ;
 #endif
 
 #if (defined(G__SGICC) || defined(G__DECCXX)) && defined(G__ROOT)
@@ -903,7 +916,7 @@ typedef int (*G__IgnoreInclude)();
 *
 **************************************************************************/
 struct G__StoreEnv {
-  long store_struct_offset;
+  G__long store_struct_offset;
   int store_tagnum;
   int store_memberfunc_tagnum;
   int store_exec_memberfunc;
@@ -922,7 +935,7 @@ struct G__StoreEnv {
 *                                                            to pointer
 **************************************************************************/
 struct G__p2p {
-  long i;
+  G__long i;
   int reftype;
 };
 
@@ -942,7 +955,7 @@ typedef struct {
 #endif
   union {
     double d;
-    long    i; /* used to be int */
+    G__long    i; /* used to be int */
 #if defined(G__PRIVATE_GVALUE) && !defined(_WIN32)
 #if defined(private) && defined(ROOT_RVersion)
 #define G__alt_private private
@@ -961,13 +974,13 @@ public:
     unsigned char uch;
     unsigned short ush;
     unsigned int uin;
-    unsigned long ulo;
+    G__ulong ulo;
     G__int64 ll;
     G__uint64 ull;
     long double ld;
   } obj;
 #ifdef G__REFERENCETYPE2
-  long ref;
+  G__long ref;
 #endif
 #if defined(G__PRIVATE_GVALUE) && !defined(_WIN32)
    /*private:*/
@@ -1001,7 +1014,7 @@ public:
 #define G__Muchar(buf)   (buf.obj.uch=(unsigned char)buf.obj.i)
 #define G__Mushort(buf)  (buf.obj.ush=(unsigned short)buf.obj.i)
 #define G__Muint(buf)    (*(unsigned int*)(&buf.obj.i))
-#define G__Mulong(buf)   (*(unsigned long*)(&buf.obj.i))
+#define G__Mulong(buf)   (*(G__ulong*)(&buf.obj.i))
 
 
 
@@ -1047,7 +1060,7 @@ extern G__value G__null;
 #define G__CHARALLOC   sizeof(char)
 #define G__SHORTALLOC  sizeof(short)
 #define G__INTALLOC    sizeof(int)
-#define G__LONGALLOC   sizeof(long)
+#define G__LONGALLOC   sizeof(G__long)
 #define G__FLOATALLOC  sizeof(float)
 #define G__DOUBLEALLOC sizeof(double)
 #define G__P2MFALLOC   G__sizep2memfunc
@@ -1061,7 +1074,7 @@ extern G__value G__null;
 #define G__CHARALLOC   sizeof(char)
 #define G__SHORTALLOC  sizeof(short)
 #define G__INTALLOC    sizeof(int)
-#define G__LONGALLOC   sizeof(long)
+#define G__LONGALLOC   sizeof(G__long)
 #define G__FLOATALLOC  sizeof(float)
 #define G__DOUBLEALLOC sizeof(double)
 #define G__P2MFALLOC   G__sizep2memfunc
@@ -1263,7 +1276,7 @@ struct G__input_file {
    char name[G__MAXFILENAME];
 #ifndef G__OLDIMPLEMENTATION1649
    char *str;
-   unsigned long pos;
+   G__ulong pos;
    int vindex;
 #endif
 #ifdef __cplusplus
@@ -1306,7 +1319,7 @@ typedef struct {
 #ifdef G__TEMPLATEMEMFUNC
 /* Doubly linked list of long int, methods are described in tmplt.c */
 struct G__IntList {
-  long i;
+  G__long i;
   struct G__IntList *prev;
   struct G__IntList *next;
 };
@@ -1381,7 +1394,7 @@ extern void (*G__aterror)();
 * Bug fix for struct allocation
 *
 **************************************************************************/
-#define G__PVOID ((long)(-1))
+#define G__PVOID ((G__long)(-1))
 #define G__PINVALID 0
 
 /**********************************************************************
@@ -1435,7 +1448,7 @@ extern void (*G__aterror)();
 typedef struct {
   union {
     char d[G__VAARG_SIZE];
-    long i[G__VAARG_SIZE/sizeof(long)];
+    G__long i[G__VAARG_SIZE/sizeof(G__long)];
   } x;
 } G__va_arg_buf;
 

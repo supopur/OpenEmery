@@ -54,11 +54,11 @@ G__ClassInfo {
   const char *Fullname();
   const char *Title() ;
   int Size() ; 
-  long Property();
+  G__long Property();
   int NDataMembers();
   int NMethods();
-  long IsBase(const char *classname);
-  long IsBase(G__ClassInfo& a);
+  G__long IsBase(const char *classname);
+  G__long IsBase(G__ClassInfo& a);
   void* DynamicCast(G__ClassInfo& to, void* obj);
   int Tagnum() const { return(tagnum); }
   G__ClassInfo EnclosingClass() ;
@@ -86,7 +86,7 @@ G__ClassInfo {
 
  protected:
   int tagnum;  // class,struct,union,enum key for cint dictionary
-  long class_property;  // cache value (expensive to get)
+  G__long class_property;  // cache value (expensive to get)
 
  ///////////////////////////////////////////////////////////////
  // Following things have to be added for ROOT
@@ -120,15 +120,15 @@ G__ClassInfo {
   enum MatchMode { ExactMatch=0, ConversionMatch=1, ConversionMatchBytecode=2};
   enum InheritanceMode { InThisScope=0, WithInheritance=1 };
   G__InterfaceMethod GetInterfaceMethod(const char *fname,const char *arg
-					,long* poffset
+					,G__long* poffset
 					,MatchMode mode=ConversionMatch
                                         ,InheritanceMode imode=WithInheritance
 					);
-  G__MethodInfo GetMethod(const char *fname,const char *arg,long* poffset
+  G__MethodInfo GetMethod(const char *fname,const char *arg,G__long* poffset
 			  ,MatchMode mode=ConversionMatch
                           ,InheritanceMode imode=WithInheritance
                           );
-  G__MethodInfo GetMethod(const char *fname,struct G__param* libp,long* poffset
+  G__MethodInfo GetMethod(const char *fname,struct G__param* libp,G__long* poffset
 			  ,MatchMode mode=ConversionMatch
                           ,InheritanceMode imode=WithInheritance
                           );
@@ -138,7 +138,7 @@ G__ClassInfo {
   G__MethodInfo GetAssignOperator();
   G__MethodInfo AddMethod(const char* typenam,const char* fname,const char *arg
                           ,int isstatic=0,int isvirtual=0,void *methodAddress=0);
-  G__DataMemberInfo GetDataMember(const char *name,long* poffset);
+  G__DataMemberInfo GetDataMember(const char *name,G__long* poffset);
   int HasMethod(const char *fname);
   int HasDataMember(const char *name);
   int HasDefaultConstructor();
@@ -148,7 +148,7 @@ G__ClassInfo {
 
 
  public:
-  long ClassProperty();
+  G__long ClassProperty();
   unsigned char FuncFlag(); 
   static int GetNumClasses();
 

@@ -40,8 +40,8 @@ G__BaseClassInfo : public G__ClassInfo {
   G__BaseClassInfo(G__ClassInfo &a);
   void Init(G__ClassInfo &a);
 
-  long Offset() ;
-  long Property();
+  G__long Offset() ;
+  G__long Property();
   int IsValid();
   int Next();
   int Next(int onlydirect);
@@ -49,8 +49,8 @@ G__BaseClassInfo : public G__ClassInfo {
   int Prev(int onlydirect);
 
  private:
-  long basep;
-  long derivedtagnum;
+  G__long basep;
+  G__long derivedtagnum;
 };
 } // namespace Cint
 

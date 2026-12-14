@@ -32,7 +32,7 @@ void G__asm_gen_strip_quotation(G__value *pval)
    **************************************/
 #ifdef G__ASM_DBG
   if (G__asm_dbg) {
-    G__fprinterr(G__serr, "%3x,%3x: LD %ld  %s:%d\n", G__asm_cp, G__asm_dt, G__int(*pval), __FILE__, __LINE__);
+    G__fprinterr(G__serr, "%3x,%3x: LD %" G__LFMT "d  %s:%d\n", G__asm_cp, G__asm_dt, G__int(*pval), __FILE__, __LINE__);
   }
 #endif
   G__asm_inst[G__asm_cp]=G__LD;
@@ -228,7 +228,7 @@ G__value G__strip_quotation(const char *string)
   else {
     if(G__isvalue(string)) {
       /* string is a pointer */
-      G__letint(&result,'C',atol(string));
+      G__letint(&result,'C',G__atol(string));
       free((void*)temp);
       return(result);
     }
@@ -239,7 +239,7 @@ G__value G__strip_quotation(const char *string)
   }
 
 
-  G__letint(&result,'C',(long)G__saveconststring(temp));
+  G__letint(&result,'C',(G__long)G__saveconststring(temp));
 
   free((void*)temp);
   return(result);
@@ -472,7 +472,7 @@ char *G__string(G__value buf, G__FastAllocString& temp)
     temp.Format("0b%s",temp1());
     break;
   default:
-     temp.Format("%ld",buf.obj.i);
+     temp.Format("%" G__LFMT "d",buf.obj.i);
     break;
   }
   return(temp);

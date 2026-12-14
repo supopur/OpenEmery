@@ -57,7 +57,7 @@ int G__dumpobject(char* file, void* buf, int size);
 int G__loadobject(char* file, void* buf, int size);
 #endif // G__NSTOREOBJECT
 #ifndef G__NSEARCHMEMBER
-long G__what_type(char* name, char* type, char* tagname, char* type_name);
+G__long G__what_type(char* name, char* type, char* tagname, char* type_name);
 #endif // G__NSEARCHMEMBER
 #endif // G__SMALLOBJECT
 int G__textprocessing(FILE* fp);
@@ -358,7 +358,7 @@ int G__scanobject(G__value* buf)
       for (int i = 0; i < var->allvar; ++i) {
          char* name = var->varnamebuf[i];
          char type = var->type[i] ;
-         long pointer = buf->obj.i + var->p[i];
+         G__long pointer = buf->obj.i + var->p[i];
          char* tagname = 0;
          if (var->p_tagtable[i] > -1) {
             tagname = G__struct.name[var->p_tagtable[i]];
@@ -368,7 +368,7 @@ int G__scanobject(G__value* buf)
             type_name = G__newtype.name[var->p_typetable[i]];
          }
          G__FastAllocString ifunc(G__ONELINE);
-         ifunc.Format("G__do_scanobject((%s *)%ld,%ld,%d,%ld,%ld)", tagname, pointer, (long) name, type, (long) tagname, (long) type_name);
+         ifunc.Format("G__do_scanobject((%s *)%" G__LFMT "d,%" G__LFMT "d,%d,%" G__LFMT "d,%" G__LFMT "d)", tagname, pointer, (G__long) name, type, (G__long) tagname, (G__long) type_name);
          G__getexpr(ifunc);
       }
       var = var->next;
@@ -409,7 +409,7 @@ int G__loadobject(char* file, void* buf, int size)
 
 #ifndef G__NSEARCHMEMBER
 //______________________________________________________________________________
-long G__what_type(char* name, char* type, char* tagname, char* type_name)
+G__long G__what_type(char* name, char* type, char* tagname, char* type_name)
 {
    // -- FIXME: Describe this function!
    G__value buf = G__calc_internal(name);

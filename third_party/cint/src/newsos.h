@@ -44,7 +44,7 @@
 #define HUGE_VAL 1.0e99
 #endif
 
-typedef long fpos_t;
+typedef G__long fpos_t;
 
 extern void G__fsigint(int);
 extern void G__fsigill(int);

@@ -86,7 +86,7 @@ class G__breaktable {
  * G__casetable 
  ***********************************************************************/
 class G__casetable {
-  map<long,long> m_casetable;
+  map<G__long,G__long> m_casetable;
   int            m_default;
  public:
   void addcase(int caseval,int destinationpc) {m_casetable[caseval]=destinationpc;}
@@ -168,7 +168,7 @@ class G__blockscope {
   int access(/* const */ G__MethodInfo& x) const;
   int access(/* const */ G__DataMemberInfo& x) const;
 
-  int access(int tagnum,long property) const;
+  int access(int tagnum,G__long property) const;
   int isfriend(int tagnum) const;
 
   G__bc_inst& GetInst() { return(m_bc_inst); }
@@ -279,7 +279,7 @@ class G__blockscope {
   int Istypename(const string& name) ;
   int Isfunction(const string& name) ;
 
-  long getstaticobject(const string& varname,struct G__ifunc_table* ifunc,int ifn,int noerror=0);
+  G__long getstaticobject(const string& varname,struct G__ifunc_table* ifunc,int ifn,int noerror=0);
 
 };
 

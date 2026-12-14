@@ -11,7 +11,7 @@ namespace Cint {
             float value;
             struct
             {
-               unsigned long fraction : 23;
+               G__ulong fraction : 23;
                unsigned int exponent : 8;
                unsigned short sign : 1;
             };
@@ -22,7 +22,7 @@ namespace Cint {
             double value;
             struct
             {
-               unsigned long fraction : 52;
+               G__ulong fraction : 52;
                unsigned int exponent : 11;
                unsigned short sign : 1;
             };

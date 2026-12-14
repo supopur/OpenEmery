@@ -40,7 +40,7 @@ extern "C" int G__xrefflag;
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__MethodInfo::Init()
 {
-  handle = (long)(G__get_ifunc_ref(&G__ifunc));
+  handle = (G__long)(G__get_ifunc_ref(&G__ifunc));
   index = -1;
 #ifndef G__OLDIMPLEMENTATION2194
   usingIndex = -1;
@@ -51,7 +51,7 @@ void Cint::G__MethodInfo::Init()
 void Cint::G__MethodInfo::Init(G__ClassInfo &a)
 {
   if(a.IsValid()) {
-    handle=(long)G__get_ifunc_ref(G__struct.memfunc[a.Tagnum()]);
+    handle=(G__long)G__get_ifunc_ref(G__struct.memfunc[a.Tagnum()]);
     index = -1;
 #ifndef G__OLDIMPLEMENTATION2194
     usingIndex = -1;
@@ -69,7 +69,7 @@ void Cint::G__MethodInfo::Init(G__ClassInfo &a)
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-void Cint::G__MethodInfo::Init(long handlein,long indexin
+void Cint::G__MethodInfo::Init(G__long handlein,G__long indexin
 	,G__ClassInfo *belongingclassin)
 {
 #ifndef G__OLDIMPLEMENTATION2194
@@ -102,7 +102,7 @@ void Cint::G__MethodInfo::Init(long handlein,long indexin
 }
 ///////////////////////////////////////////////////////////////////////////
 void Cint::G__MethodInfo::Init(G__ClassInfo *belongingclassin
-	,long funcpage,long indexin)
+	,G__long funcpage,G__long indexin)
 {
   struct G__ifunc_table_internal *ifunc2;
   int i=0;
@@ -123,7 +123,7 @@ void Cint::G__MethodInfo::Init(G__ClassInfo *belongingclassin
   G__ASSERT(!ifunc || ifunc2->page == funcpage);
 
   if(ifunc2) {
-    handle = (long)G__get_ifunc_ref(ifunc2);
+    handle = (G__long)G__get_ifunc_ref(ifunc2);
     index = indexin;
     // Set return type
     type.type=ifunc2->type[index];
@@ -192,7 +192,7 @@ const char* Cint::G__MethodInfo::Title()
 G__ClassInfo *Cint::G__MethodInfo::MemberOf()
 {
    if (!memberOf && IsValid()) {
-      long tagnum = ((struct G__ifunc_table*)handle)->tagnum;
+      G__long tagnum = ((struct G__ifunc_table*)handle)->tagnum;
       if (belongingclass && tagnum == belongingclass->Tagnum() ) {
          memberOf = belongingclass;
       } else {
@@ -203,10 +203,10 @@ G__ClassInfo *Cint::G__MethodInfo::MemberOf()
 }
 
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__MethodInfo::Property()
+G__long Cint::G__MethodInfo::Property()
 {
   if(IsValid()) {
-    long property=0;
+    G__long property=0;
     struct G__ifunc_table_internal *ifunc2;
     ifunc2 = G__get_ifunc_internal((struct G__ifunc_table*)handle);
     if (ifunc2->hash[index]==0) return property;
@@ -347,7 +347,7 @@ struct G__bytecodefunc *Cint::G__MethodInfo::GetBytecode()
 G__DataMemberInfo Cint::G__MethodInfo::GetLocalVariable()
 {
   G__DataMemberInfo localvar;
-  localvar.Init((long)0,(long)(-1),(G__ClassInfo*)NULL);
+  localvar.Init((G__long)0,(G__long)(-1),(G__ClassInfo*)NULL);
   if(IsValid()) {
     int store_fixedscope=G__fixedscope;
     G__xrefflag=1;
@@ -364,7 +364,7 @@ G__DataMemberInfo Cint::G__MethodInfo::GetLocalVariable()
       }
       return(localvar);
     }
-    localvar.Init((long)pbc->var,(long)(-1),(G__ClassInfo*)NULL);
+    localvar.Init((G__long)pbc->var,(G__long)(-1),(G__ClassInfo*)NULL);
     return(localvar);
   }
   else {
@@ -438,8 +438,8 @@ int Cint::G__MethodInfo::SetFilePos(const char* fname)
 {
   struct G__dictposition* dict=G__get_dictpos((char*)fname);
   if(!dict) return(0);
-  handle = (long)dict->ifunc;
-  index = (long)(dict->ifn-1);
+  handle = (G__long)dict->ifunc;
+  index = (G__long)(dict->ifn-1);
   belongingclass=(G__ClassInfo*)NULL;
   return(1);
 }
@@ -455,7 +455,7 @@ int Cint::G__MethodInfo::Next()
       ifunc2=ifunc2->next;
       if(ifunc2) {
 	ifunc2->tagnum=t;
-	handle=(long)G__get_ifunc_ref(ifunc2);
+	handle=(G__long)G__get_ifunc_ref(ifunc2);
 	index = 0;
       }
       else {
@@ -470,7 +470,7 @@ int Cint::G__MethodInfo::Next()
       index=0;
       G__incsetup_memfunc(G__globalusingnamespace.herit[usingIndex]->basetagnum);
       ifunc2=G__struct.memfunc[G__globalusingnamespace.herit[usingIndex]->basetagnum];
-      handle=(long)G__get_ifunc_ref(ifunc2);
+      handle=(G__long)G__get_ifunc_ref(ifunc2);
     }
 #endif
     if(IsValid()) {
@@ -546,11 +546,11 @@ int Cint::G__MethodInfo::LineNumber()
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__MethodInfo::FilePosition()
+G__long Cint::G__MethodInfo::FilePosition()
 { 
   // returns  'type fname(type p1,type p2)'
   //                      ^
-  long invalid=0L;
+  G__long invalid=0L;
   if(IsValid()) {
     struct G__ifunc_table_internal *ifunc2;
     ifunc2 = G__get_ifunc_internal((struct G__ifunc_table*)handle);
@@ -558,11 +558,11 @@ long Cint::G__MethodInfo::FilePosition()
        ifunc2->pentry[index]->filenum>=0 && ifunc2->pentry[index]->size>=0
        ) {
 #if defined(G__NONSCALARFPOS2)
-      return((long)ifunc2->pentry[index]->pos.__pos);
+      return((G__long)ifunc2->pentry[index]->pos.__pos);
 #elif defined(G__NONSCALARFPOS_QNX)      
-      return((long)ifunc2->pentry[index]->pos._Off);
+      return((G__long)ifunc2->pentry[index]->pos._Off);
 #else
-      return((long)ifunc2->pentry[index]->pos);
+      return((G__long)ifunc2->pentry[index]->pos);
 #endif
     }
     else {
@@ -671,7 +671,7 @@ int Cint::G__SetGlobalcomp(char *funcname,char *param,int globalcomp)
 {
   G__ClassInfo globalscope;
   G__MethodInfo method;
-  long dummy=0;
+  G__long dummy=0;
   G__FastAllocString classname(funcname);
 
   // Actually find the last :: to get the full classname, including
@@ -732,7 +732,7 @@ int Cint::G__SetForceStub(char *funcname,char *param)
 {
   G__ClassInfo globalscope;
   G__MethodInfo method;
-  long dummy=0;
+  G__long dummy=0;
   G__FastAllocString classname(funcname);
 
   // Actually find the last :: to get the full classname, including
@@ -781,7 +781,7 @@ int Cint::G__ForceBytecodecompilation(char *funcname,char *param)
 {
   G__ClassInfo globalscope;
   G__MethodInfo method;
-  long dummy=0;
+  G__long dummy=0;
   G__FastAllocString classname(funcname);
 
   // Actually find the last :: to get the full classname, including
@@ -897,7 +897,7 @@ void *Cint::G__MethodInfo::GetUserParam()
 // Return: Return the this-pointer offset, to adjust it in case of non left-most
 // multiple inheritance
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__MethodInfo::GetThisPointerOffset()
+G__long Cint::G__MethodInfo::GetThisPointerOffset()
 {
    if (IsValid()) {
       struct G__ifunc_table_internal* ifunc_internal = G__get_ifunc_internal((struct G__ifunc_table*)ifunc());

@@ -30,7 +30,7 @@ extern "C" {
 
 
 int G__filescopeaccess(int filenum, int statictype);
-static int G__asm_gen_stvar(long G__struct_offset, int ig15, int paran, G__var_array* var, const char* item, long store_struct_offset, int var_type, G__value* presult);
+static int G__asm_gen_stvar(G__long G__struct_offset, int ig15, int paran, G__var_array* var, const char* item, G__long store_struct_offset, int var_type, G__value* presult);
 //--
 //--
 
@@ -76,7 +76,7 @@ static void G__redecl(G__var_array* var, int ig15)
 #endif // G__ASM_DBG
       G__asm_inst[G__asm_cp] = G__REDECL;
       G__asm_inst[G__asm_cp+1] = ig15;
-      G__asm_inst[G__asm_cp+2] = (long)var;
+      G__asm_inst[G__asm_cp+2] = (G__long)var;
       G__inc_cp_asm(3, 0);
    }
 }
@@ -90,9 +90,9 @@ static void G__class_2nd_decl(G__var_array* var, int ig15)
    G__var_type = 'p';
    int store_tagnum = G__tagnum;
    G__tagnum = tagnum;
-   long store_struct_offset = G__store_struct_offset;
+   G__long store_struct_offset = G__store_struct_offset;
    G__store_struct_offset = var->p[ig15];
-   long store_globalvarpointer = G__globalvarpointer;
+   G__long store_globalvarpointer = G__globalvarpointer;
    G__globalvarpointer = G__PVOID;
    int store_cpp_aryconstruct = G__cpp_aryconstruct;
    if (var->varlabel[ig15][1] /* number of elements */ || var->paran[ig15]) {
@@ -108,7 +108,7 @@ static void G__class_2nd_decl(G__var_array* var, int ig15)
    if (G__dispsource) {
       G__fprinterr(
            G__serr
-         , "\n!!!Calling destructor 0x%lx.%s for declaration of %s  %s:%d\n"
+         , "\n!!!Calling destructor 0x%" G__LFMT "x.%s for declaration of %s  %s:%d\n"
          , G__store_struct_offset
          , temp()
          , var->varnamebuf[ig15]
@@ -125,7 +125,7 @@ static void G__class_2nd_decl(G__var_array* var, int ig15)
       // Set newly constructed object.
       var->p[ig15] = store_globalvarpointer;
       if (G__dispsource) {
-         G__fprinterr(G__serr, " 0x%lx is set", store_globalvarpointer);
+         G__fprinterr(G__serr, " 0x%" G__LFMT "x is set", store_globalvarpointer);
       }
    }
    else {
@@ -167,8 +167,8 @@ static void G__class_2nd_decl_i(G__var_array* var, int ig15)
    G__no_exec_compile = 1;
    int store_tagnum = G__tagnum;
    G__tagnum = var->p_tagtable[ig15];
-   long store_struct_offset = G__store_struct_offset;
-   long store_globalvarpointer = G__globalvarpointer;
+   G__long store_struct_offset = G__store_struct_offset;
+   G__long store_globalvarpointer = G__globalvarpointer;
    G__globalvarpointer = G__PVOID;
 #ifdef G__ASM_DBG
    if (G__asm_dbg) {
@@ -179,7 +179,7 @@ static void G__class_2nd_decl_i(G__var_array* var, int ig15)
    G__asm_inst[G__asm_cp+1] = ig15;
    G__asm_inst[G__asm_cp+2] = 0;
    G__asm_inst[G__asm_cp+3] = 'p';
-   G__asm_inst[G__asm_cp+4] = (long) var;
+   G__asm_inst[G__asm_cp+4] = (G__long) var;
    G__inc_cp_asm(5, 0);
 #ifdef G__ASM_DBG
    if (G__asm_dbg) {
@@ -207,7 +207,7 @@ static void G__class_2nd_decl_i(G__var_array* var, int ig15)
       }
 #endif // G__ASM_DBG
       G__asm_inst[G__asm_cp] = G__ADDSTROS;
-      G__asm_inst[G__asm_cp+1] = (long) (pinc * size);
+      G__asm_inst[G__asm_cp+1] = (G__long) (pinc * size);
       G__inc_cp_asm(2, 0);
       for (int i = pinc - 1; i >= 0; --i) {
          // --
@@ -217,7 +217,7 @@ static void G__class_2nd_decl_i(G__var_array* var, int ig15)
          }
 #endif // G__ASM_DBG
          G__asm_inst[G__asm_cp] = G__ADDSTROS;
-         G__asm_inst[G__asm_cp+1] = (long) (-size);
+         G__asm_inst[G__asm_cp+1] = (G__long) (-size);
          G__inc_cp_asm(2, 0);
          int known = 0;
          G__getfunction(temp, &known, G__TRYDESTRUCTOR);
@@ -237,13 +237,13 @@ static void G__class_2nd_decl_i(G__var_array* var, int ig15)
 static void G__class_2nd_decl_c(G__var_array* var, int ig15)
 {
    // -- FIXME: Describe me!
-   long store_globalvarpointer = G__globalvarpointer;
+   G__long store_globalvarpointer = G__globalvarpointer;
    G__globalvarpointer = G__PVOID;
    int store_no_exec_compile = G__no_exec_compile;
    G__no_exec_compile = 1;
    int store_tagnum = G__tagnum;
    G__tagnum = var->p_tagtable[ig15];
-   long store_struct_offset = G__store_struct_offset;
+   G__long store_struct_offset = G__store_struct_offset;
 #ifdef G__ASM_DBG
    if (G__asm_dbg) {
       G__fprinterr(G__serr, "%3x,%3x: LD_VAR  %s index=%d paran=%d  %s:%d\n", G__asm_cp, G__asm_dt, var->varnamebuf[ig15], ig15, 0, __FILE__, __LINE__);
@@ -253,7 +253,7 @@ static void G__class_2nd_decl_c(G__var_array* var, int ig15)
    G__asm_inst[G__asm_cp+1] = ig15;
    G__asm_inst[G__asm_cp+2] = 0;
    G__asm_inst[G__asm_cp+3] = 'p';
-   G__asm_inst[G__asm_cp+4] = (long) var;
+   G__asm_inst[G__asm_cp+4] = (G__long) var;
    G__inc_cp_asm(5, 0);
 #ifdef G__ASM_DBG
    if (G__asm_dbg) {
@@ -292,21 +292,21 @@ static void G__getpointer2pointer(G__value* presult, G__var_array* var, int ig15
          switch (var->reftype[ig15]) {
             case G__PARANORMAL:
                if (var->paran[ig15] > paran) {
-                  G__letint(presult, var->type[ig15], *((long*) presult->ref));
+                  G__letint(presult, var->type[ig15], *((G__long*) presult->ref));
                }
                break;
             case G__PARAREFERENCE:
                break;
             case G__PARAP2P:
-               G__letint(presult, var->type[ig15], *(long*)presult->ref);
+               G__letint(presult, var->type[ig15], *(G__long*)presult->ref);
                presult->obj.reftype.reftype = G__PARANORMAL;
                break;
             case G__PARAP2P2P:
-               G__letint(presult, var->type[ig15], *(long*)presult->ref);
+               G__letint(presult, var->type[ig15], *(G__long*)presult->ref);
                presult->obj.reftype.reftype = G__PARAP2P;
                break;
             default:
-               G__letint(presult, var->type[ig15], *(long*)presult->ref);
+               G__letint(presult, var->type[ig15], *(G__long*)presult->ref);
                presult->obj.reftype.reftype = var->reftype[ig15] - 1;
                break;
          }
@@ -442,7 +442,7 @@ static void G__getpointer2pointer(G__value* presult, G__var_array* var, int ig15
          switch (var->reftype[ig15]) { \
             case G__PARANORMAL: \
                /* -- Assignment through a pointer dereference.  MyType* var; *var = result; */ \
-               result.ref = *((long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))); \
+               result.ref = *((G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))); \
                *((CASTTYPE*) result.ref) = (CASTTYPE) CONVFUNC(result); \
                result.type = tolower(var->type[ig15]); \
                X = *((CASTTYPE*) result.ref); \
@@ -453,7 +453,7 @@ static void G__getpointer2pointer(G__value* presult, G__var_array* var, int ig15
                   /* -- Pointer to array reimplementation. */ \
                   /* MyType** var[ddd]; *var[xxx][yyy] = result; */ \
                   address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
-                  result.ref = *(((long*) (*((long *) address))) + secondary_linear_index); \
+                  result.ref = *(((G__long*) (*((G__long *) address))) + secondary_linear_index); \
                   *((CASTTYPE*) result.ref) = (CASTTYPE) CONVFUNC(result); \
                   result.type = std::tolower(var->type[ig15]); \
                   X = *((CASTTYPE*) result.ref); \
@@ -461,8 +461,8 @@ static void G__getpointer2pointer(G__value* presult, G__var_array* var, int ig15
                else { \
                   /* paran <= var->paran[ig15] */ \
                   /* MyType** var[ddd][nnn]; *var[xxx][yyy] = result; */ \
-                  result.ref = *((long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))); \
-                  *((long*) result.ref) = G__int(result); \
+                  result.ref = *((G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))); \
+                  *((G__long*) result.ref) = G__int(result); \
                } \
                break; \
          } \
@@ -474,28 +474,28 @@ static void G__getpointer2pointer(G__value* presult, G__var_array* var, int ig15
             /* -- More array dimensions used than variable has, start using up pointer to pointers. */ \
             address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
             if (var->reftype[ig15] == G__PARANORMAL) { \
-               result.ref = (long) (((CASTTYPE*) (*((long*) address))) + secondary_linear_index); \
+               result.ref = (G__long) (((CASTTYPE*) (*((G__long*) address))) + secondary_linear_index); \
                *((CASTTYPE*) result.ref) = (CASTTYPE) CONVFUNC(result); \
                result.type = std::tolower(var->type[ig15]); \
                X = *((CASTTYPE*) result.ref); \
             } \
             else if (var->paran[ig15] == (paran - 1)) { \
                /* -- One extra dimension. */ \
-               result.ref = (long) (((long*) (*((long*) address))) + secondary_linear_index); \
-               *((long*) result.ref) = G__int(result); \
+               result.ref = (G__long) (((G__long*) (*((G__long*) address))) + secondary_linear_index); \
+               *((G__long*) result.ref) = G__int(result); \
             } \
             else { \
                /* -- Two or more extra dimensions. */ \
-               long* phyaddress = (long*) (*((long*) address)); \
+               G__long* phyaddress = (G__long*) (*((G__long*) address)); \
                for (int ip = var->paran[ig15]; ip < (paran - 1); ++ip) { \
-                  phyaddress = (long*) phyaddress[para[ip].obj.i]; \
+                  phyaddress = (G__long*) phyaddress[para[ip].obj.i]; \
                } \
                switch (var->reftype[ig15] - paran + var->paran[ig15]) { \
                   case G__PARANORMAL: \
                      ((CASTTYPE*) phyaddress)[para[paran-1].obj.i] = (CASTTYPE) CONVFUNC(result); \
                      break; \
                   default: \
-                     ((long*) phyaddress)[para[paran-1].obj.i] = G__int(result); \
+                     ((G__long*) phyaddress)[para[paran-1].obj.i] = G__int(result); \
                      break; \
                } \
             } \
@@ -506,7 +506,7 @@ static void G__getpointer2pointer(G__value* presult, G__var_array* var, int ig15
             /* MyType* var[ddd][nnn]; *var[xxx] = result; */ \
             /* MyType* var[ddd][nnn]; var[xxx][yyy] = result; */ \
             result.ref = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
-            *((long*) result.ref) = G__int(result); \
+            *((G__long*) result.ref) = G__int(result); \
          } \
          break; \
       default: \
@@ -541,12 +541,12 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
    size_t ig2 = 0;
    int flag = 0;
    int store_var_type = 0;
-   long G__struct_offset = 0L;
+   G__long G__struct_offset = 0L;
    char* tagname = 0;
    int membername = -1;
    int varhash = 0;
-   long address = 0L;
-   long store_struct_offset = 0L;
+   G__long address = 0L;
+   G__long store_struct_offset = 0L;
    int store_tagnum = 0;
    int store_exec_memberfunc = 0;
    int store_def_struct_member = 0;
@@ -1030,7 +1030,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
             isupper(var->type[ig15]) &&
             isupper(G__var_type) &&
             !var->varlabel[ig15][1] /* number of elements */ &&
-            (*((long*) var->p[ig15]) == 0)
+            (*((G__long*) var->p[ig15]) == 0)
          ) {
             G__fprinterr(G__serr, ". Switch to new type\n");
             var->type[ig15] = G__var_type;
@@ -1045,7 +1045,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
                (G__struct.iscpplink[G__tagnum] == G__CPPLINK)
             ) {
                G__FastAllocString protect_temp(G__ONELINE);
-               long protect_struct_offset = G__store_struct_offset;
+               G__long protect_struct_offset = G__store_struct_offset;
                int done = 0;
                G__store_struct_offset = G__globalvarpointer;
                G__globalvarpointer = G__PVOID;
@@ -1144,7 +1144,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
             G__asm_inst[G__asm_cp+1] = ig15;
             G__asm_inst[G__asm_cp+2] = 0;
             G__asm_inst[G__asm_cp+3] = 'p';
-            G__asm_inst[G__asm_cp+4] = (long) var;
+            G__asm_inst[G__asm_cp+4] = (G__long) var;
             G__inc_cp_asm(5, 0);
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
@@ -1375,7 +1375,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
          std::isupper(var->type[ig15]) && // the var is of ptr type, and
          (var->reftype[ig15] == G__PARANORMAL) && // is single-level, and
          !var->varlabel[ig15][1] /* number of elements */ && // not an array,
-         ((*((long*)(G__struct_offset + var->p[ig15]))) == 0) // has val zero
+         ((*((G__long*)(G__struct_offset + var->p[ig15]))) == 0) // has val zero
       ) {
          // Error, attempt to assign using a null pointer.
          G__assign_using_null_pointer_error(item);
@@ -1433,8 +1433,8 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
          )
       ) {
          address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
-         if (address && *((long*) address)) {
-            G__del_refcount((void*)(*(long*)address), (void**) address);
+         if (address && *((G__long*) address)) {
+            G__del_refcount((void*)(*(G__long*)address), (void**) address);
          }
          if (std::isupper(result.type) && result.obj.i && address) {
             G__add_refcount((void*) result.obj.i, (void**) address);
@@ -1509,7 +1509,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
                   }
                   // Allocate enough storage for a copy of the initializer string.
                   size_t len = strlen((const char*) result.obj.i);
-                  var->p[ig15] = (long) malloc(len + 1);
+                  var->p[ig15] = (G__long) malloc(len + 1);
                   // And copy the initializer into the allocated space.
                   strcpy((char*) var->p[ig15], (const char*) result.obj.i); // Okay, we just allocated enough space
                   // Change the variable into a fixed-size array of characters.
@@ -1533,10 +1533,10 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
             G__ASSIGN_VAR(G__INTALLOC, unsigned int, G__int, result.obj.i);
          case 'l':
             // long int
-            G__ASSIGN_VAR(G__LONGALLOC, long, G__int, result.obj.i);
+            G__ASSIGN_VAR(G__LONGALLOC, G__long, G__int, result.obj.i);
          case 'k':
             // unsigned long int
-            G__ASSIGN_VAR(G__LONGALLOC, unsigned long, G__int, result.obj.i);
+            G__ASSIGN_VAR(G__LONGALLOC, G__ulong, G__int, result.obj.i);
          case 'f':
             // float
             G__ASSIGN_VAR(G__FLOATALLOC, float, G__double, result.obj.d);
@@ -1596,11 +1596,11 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
             break;
          case 'L':
             // long int pointer
-            G__ASSIGN_PVAR(long, G__int, result.obj.i);
+            G__ASSIGN_PVAR(G__long, G__int, result.obj.i);
             break;
          case 'K':
             // unsigned long int pointer
-            G__ASSIGN_PVAR(unsigned long, G__int, result.obj.i);
+            G__ASSIGN_PVAR(G__ulong, G__int, result.obj.i);
             break;
          case 'F':
             // float pointer
@@ -1616,7 +1616,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
                if (ig25 < paran) {
                   result.tagnum = var->p_tagtable[ig15];
                   result.typenum = var->p_typetable[ig15];
-                  result.ref = (long) (G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]]));
+                  result.ref = (G__long) (G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]]));
                   G__letint(&result, 'u', result.ref);
                   G__tryindexopr(&result, para, paran, ig25);
                   para[0] = G__letVvalue(&result, expression);
@@ -1648,7 +1648,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
                   result.typenum = var->p_typetable[ig15];
                   result.ref = 0;
                   address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
-                  result.ref = (*(long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]);
+                  result.ref = (*(G__long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]);
                   G__letint(&result, 'u', result.ref);
                   G__tryindexopr(&result, para, paran, ig25);
                   para[0] = G__letVvalue(&result, expression);
@@ -1673,7 +1673,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
                ) {
                   G__changeconsterror(varname, "enforced macro");
                }
-               *((long*) var->p[ig15]) = result.obj.i;
+               *((G__long*) var->p[ig15]) = result.obj.i;
             }
             break;
          case 'p':
@@ -1718,7 +1718,7 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
 extern "C" {
 
 //______________________________________________________________________________
-void G__letpointer2memfunc(G__var_array* var, int paran, int ig15, const char* item, int linear_index, G__value* presult, long G__struct_offset)
+void G__letpointer2memfunc(G__var_array* var, int paran, int ig15, const char* item, int linear_index, G__value* presult, G__long G__struct_offset)
 {
    // -- FIXME: Describe me!
    switch (G__var_type) {
@@ -1729,7 +1729,7 @@ void G__letpointer2memfunc(G__var_array* var, int paran, int ig15, const char* i
             if (presult->obj.i) {
 #ifdef G__PTR2MEMFUNC
                if (presult->type == 'C') {
-                  *(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__P2MFALLOC)) = presult->obj.i;
+                  *(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__P2MFALLOC)) = presult->obj.i;
                }
                else {
                   memcpy((void*)(G__struct_offset + var->p[ig15] + (linear_index * G__P2MFALLOC)), (void*)presult->obj.i, G__P2MFALLOC);
@@ -1749,14 +1749,14 @@ void G__letpointer2memfunc(G__var_array* var, int paran, int ig15, const char* i
 }
 
 //______________________________________________________________________________
-void G__letautomatic(G__var_array* var, int ig15, long G__struct_offset, int linear_index, G__value result)
+void G__letautomatic(G__var_array* var, int ig15, G__long G__struct_offset, int linear_index, G__value result)
 {
    // -- FIXME: Describe me!
    if (isupper(var->type[ig15])) {
       *(double*)(G__struct_offset + var->p[ig15] + (linear_index * G__DOUBLEALLOC)) = G__double(result);
    }
    else {
-      *(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)) = G__int(result);
+      *(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)) = G__int(result);
    }
 }
 
@@ -1788,7 +1788,7 @@ G__value G__letstructmem(int store_var_type, G__FastAllocString& varname,
 
    }
    int store_tagnum = G__tagnum;
-   long store_struct_offset = G__store_struct_offset;
+   G__long store_struct_offset = G__store_struct_offset;
 #ifndef G__OLDIMPLEMENTATION1259
    store_isconst = G__isconst;
 #endif // G__OLDIMPLEMENTATION1259
@@ -1844,7 +1844,7 @@ G__value G__letstructmem(int store_var_type, G__FastAllocString& varname,
    }
    else if (!G__store_struct_offset) {
       if (!G__const_noerror) {
-         G__fprinterr(G__serr, "Error: illegal pointer to class object %s 0x%lx %d ", tagname, G__store_struct_offset, G__tagnum);
+         G__fprinterr(G__serr, "Error: illegal pointer to class object %s 0x%" G__LFMT "x %d ", tagname, G__store_struct_offset, G__tagnum);
       }
       G__genericerror(0);
 #ifndef G__OLDIMPLEMENTATION1259
@@ -1915,7 +1915,7 @@ G__value G__letstructmem(int store_var_type, G__FastAllocString& varname,
       char buf[30] = "operator->()";
       int flag = 0;
       int store_tagnum = G__tagnum;
-      long store_struct_offset = G__store_struct_offset;
+      G__long store_struct_offset = G__store_struct_offset;
       G__tagnum = result.tagnum;
       G__store_struct_offset = result.obj.i;
       result = G__getfunction(buf, &flag, G__TRYMEMFUNC);
@@ -1995,7 +1995,7 @@ G__value G__letstructmem(int store_var_type, G__FastAllocString& varname,
 extern "C" {
 
 //______________________________________________________________________________
-void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig15, const char* item, int paran, long G__struct_offset)
+void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig15, const char* item, int paran, G__long G__struct_offset)
 {
    // Perform assignment from passed struct to passed result.
    // Note:
@@ -2009,15 +2009,15 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
    G__FastAllocString tmp(G__ONELINE);
    G__FastAllocString result7(G__ONELINE);
    int ig2 = 0;
-   long store_struct_offset = 0;
+   G__long store_struct_offset = 0;
    int largestep = 0;
    int store_tagnum = -1;
    G__value para = *result;
    int store_prerun = 0;
    int store_debug = 0;
    int store_step = 0;
-   long store_asm_inst = 0L;
-   long addr = 0L;
+   G__long store_asm_inst = 0L;
+   G__long addr = 0L;
    if (G__asm_exec) {
       void* p1 = (void*)
          (G__struct_offset + var->p[ig15] + linear_index * G__struct.size[var->p_tagtable[ig15]]);
@@ -2064,7 +2064,7 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                )
             ) {
                tmp.Format(
-                    "(%s)0x%lx"
+                    "(%s)0x%" G__LFMT "x"
                   , G__fulltagname(result->tagnum, 1)
                   , result->obj.i
                );
@@ -2083,7 +2083,7 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                if (G__dispsource) {
                   G__fprinterr(
                        G__serr
-                     , "\n!!!Calling constructor (%s) 0x%lx for "
+                     , "\n!!!Calling constructor (%s) 0x%" G__LFMT "x for "
                        "declaration  %s:%d\n"
                      , result7()
                      , G__store_struct_offset
@@ -2194,7 +2194,7 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                   result7.Format("%s(%s)", G__struct.name[G__tagnum], tmp());
                   if (G__struct.iscpplink[G__tagnum] == G__CPPLINK) {
                      G__abortbytecode();
-                     long store_globalvarpointer = G__globalvarpointer;
+                     G__long store_globalvarpointer = G__globalvarpointer;
                      G__globalvarpointer = G__store_struct_offset;
                      G__getfunction(result7, &ig2 , G__TRYCONSTRUCTOR);
                      G__globalvarpointer = store_globalvarpointer;
@@ -2222,10 +2222,10 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
 #endif // G__ASM
                   addr = G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]]);
                   if (addr < 0) {
-                     result7.Format("operator=((%s)(%ld),%s)", G__fulltagname(var->p_tagtable[ig15], 1), addr, tmp());
+                     result7.Format("operator=((%s)(%" G__LFMT "d),%s)", G__fulltagname(var->p_tagtable[ig15], 1), addr, tmp());
                   }
                   else {
-                     result7.Format("operator=((%s)%ld,%s)", G__fulltagname(var->p_tagtable[ig15], 1), addr, tmp());
+                     result7.Format("operator=((%s)%" G__LFMT "d,%s)", G__fulltagname(var->p_tagtable[ig15], 1), addr, tmp());
                   }
                   para = G__getfunction(result7, &ig2, G__TRYNORMAL);
                }
@@ -2270,7 +2270,7 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                   int tagnum = var->p_tagtable[ig15];
                   int done = G__class_conversion_operator(tagnum, result, tmp);
                   if (done) {
-                     long pdest = G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[tagnum]);
+                     G__long pdest = G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[tagnum]);
                      G__classassign(pdest, tagnum, *result);
                      return;
                   }
@@ -2300,10 +2300,10 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                }
                else if (-1 != (addr = G__ispublicbase(var->p_tagtable[ig15], result->tagnum, 0))) {
                   int tagnum = var->p_tagtable[ig15];
-                  long pdest = G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[tagnum]);
+                  G__long pdest = G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[tagnum]);
                   std::memcpy((void*) pdest, (void*) (G__int(*result) + addr), (size_t) G__struct.size[tagnum]);
                   if (G__struct.virtual_offset[tagnum] != -1) {
-                     *((long*)(pdest + G__struct.virtual_offset[tagnum])) = tagnum;
+                     *((G__long*)(pdest + G__struct.virtual_offset[tagnum])) = tagnum;
                   }
                }
                else {
@@ -2331,12 +2331,12 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
          }
          if (G__var_type == 'v') { // return by value, we will have to call operator*() to get it.
             G__FastAllocString refopr(G__MAXNAME);
-            long store_struct_offsetX = G__store_struct_offset;
+            G__long store_struct_offsetX = G__store_struct_offset;
             int store_tagnumX = G__tagnum;
             int done = 0;
             int store_var_type = G__var_type;
             G__var_type = 'p';
-            G__store_struct_offset = (long) (G__struct_offset + var->p[ig15] +
+            G__store_struct_offset = (G__long) (G__struct_offset + var->p[ig15] +
                (linear_index * G__struct.size[var->p_tagtable[ig15]]));
             G__tagnum = var->p_tagtable[ig15];
 #ifdef G__ASM
@@ -2366,7 +2366,7 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                G__asm_inst[G__asm_cp+1] = ig15;
                G__asm_inst[G__asm_cp+2] = paran;
                G__asm_inst[G__asm_cp+3] = 'p';
-               G__asm_inst[G__asm_cp+4] = (long) var;
+               G__asm_inst[G__asm_cp+4] = (G__long) var;
                G__inc_cp_asm(5, 0);
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
@@ -2414,7 +2414,7 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
 }
 
 //______________________________________________________________________________
-void G__letstructp(G__value result, long G__struct_offset, int ig15, int linear_index, G__var_array* var, int paran, const char* item, G__value* para, int secondary_linear_index)
+void G__letstructp(G__value result, G__long G__struct_offset, int ig15, int linear_index, G__var_array* var, int paran, const char* item, G__value* para, int secondary_linear_index)
 {
    // -- FIXME: Describe me!
    int baseoffset = 0;
@@ -2427,7 +2427,7 @@ void G__letstructp(G__value result, long G__struct_offset, int ig15, int linear_
                   G__classassign(G__PVOID, var->p_tagtable[ig15], result);
                }
                else {
-                  G__classassign(*((long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))), var->p_tagtable[ig15], result);
+                  G__classassign(*((G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))), var->p_tagtable[ig15], result);
                }
                break;
             case G__PARAP2P:
@@ -2437,13 +2437,13 @@ void G__letstructp(G__value result, long G__struct_offset, int ig15, int linear_
                      G__classassign(G__PVOID, var->p_tagtable[ig15], result);
                   }
                   else {
-                     long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
-                     G__classassign(*(((long*) (*((long*) address))) + secondary_linear_index), var->p_tagtable[ig15], result);
+                     G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
+                     G__classassign(*(((G__long*) (*((G__long*) address))) + secondary_linear_index), var->p_tagtable[ig15], result);
                   }
                }
                else {
                   if (!G__no_exec_compile) {
-                     *((long*) (*((long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))))) = G__int(result);
+                     *((G__long*) (*((G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))))) = G__int(result);
                   }
                }
                break;
@@ -2453,51 +2453,51 @@ void G__letstructp(G__value result, long G__struct_offset, int ig15, int linear_
          // var = result;  Assign to a pointer variable.
          if (paran >= var->paran[ig15]) {
             if (var->paran[ig15] < paran) {
-               long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
+               G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
                if (var->reftype[ig15] == G__PARANORMAL) {
                   if (G__no_exec_compile) {
                      address = G__PVOID;
                   }
                   else {
-                     address = (*(long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]);
+                     address = (*(G__long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]);
                   }
                   G__classassign(address, var->p_tagtable[ig15], result);
                }
                else if (var->paran[ig15] == (paran - 1)) {
                   if (!G__no_exec_compile) {
-                     *(((long*)(*(long *)address)) + secondary_linear_index) = G__int(result);
+                     *(((G__long*)(*(G__long *)address)) + secondary_linear_index) = G__int(result);
                   }
                }
                else if (var->paran[ig15] == (paran - 2)) {
                   if (!G__no_exec_compile) {
-                     address = (long)((long*)(*(long*)address) + para[0].obj.i);
+                     address = (G__long)((G__long*)(*(G__long*)address) + para[0].obj.i);
                      if (var->reftype[ig15] == G__PARAP2P) {
-                        address = (long)((*((long*)address)) + (para[1].obj.i * G__struct.size[var->p_tagtable[ig15]]));
+                        address = (G__long)((*((G__long*)address)) + (para[1].obj.i * G__struct.size[var->p_tagtable[ig15]]));
                         G__classassign(address, var->p_tagtable[ig15], result);
                      }
                      else if (var->reftype[ig15] > G__PARAP2P) {
-                        address = (long)((long*)(*(long*)address) + para[1].obj.i);
-                        *(long*) address = G__int(result);
+                        address = (G__long)((G__long*)(*(G__long*)address) + para[1].obj.i);
+                        *(G__long*) address = G__int(result);
                      }
                   }
                }
                else if (var->paran[ig15] == (paran - 3)) {
                   if (!G__no_exec_compile) {
-                     address = (long)((long*)(*(long*)address) + para[0].obj.i);
-                     address = (long)((long*)(*(long*)address) + para[1].obj.i);
+                     address = (G__long)((G__long*)(*(G__long*)address) + para[0].obj.i);
+                     address = (G__long)((G__long*)(*(G__long*)address) + para[1].obj.i);
                      if (var->reftype[ig15] == G__PARAP2P2P) {
-                        address = (long)((*((long*)(address))) + (para[2].obj.i * G__struct.size[var->p_tagtable[ig15]]));
+                        address = (G__long)((*((G__long*)(address))) + (para[2].obj.i * G__struct.size[var->p_tagtable[ig15]]));
                         G__classassign(address, var->p_tagtable[ig15], result);
                      }
                      else if (var->reftype[ig15] > G__PARAP2P2P) {
-                        address = (long)((long*)(*(long*)address) + para[2].obj.i);
-                        *(long*) address = G__int(result);
+                        address = (G__long)((G__long*)(*(G__long*)address) + para[2].obj.i);
+                        *(G__long*) address = G__int(result);
                      }
                   }
                }
                else {
                   if (!G__no_exec_compile)
-                     G__classassign(((*(((long*)(*(long*)address)) + para[0].obj.i)) + para[1].obj.i), var->p_tagtable[ig15], result);
+                     G__classassign(((*(((G__long*)(*(G__long*)address)) + para[0].obj.i)) + para[1].obj.i), var->p_tagtable[ig15], result);
                }
             }
             else {
@@ -2525,7 +2525,7 @@ void G__letstructp(G__value result, long G__struct_offset, int ig15, int linear_
                   (result.type == 'Y')
                ) {
                   // Checked.
-                  *((long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))) = G__int(result);
+                  *((G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))) = G__int(result);
                }
                else if (
                   // --
@@ -2536,12 +2536,12 @@ void G__letstructp(G__value result, long G__struct_offset, int ig15, int linear_
 #endif // G__VIRTUALBASE
                   // --
                ) {
-                  *((long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))) = G__int(result) + baseoffset;
+                  *((G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))) = G__int(result) + baseoffset;
                }
                else if (G__fundamental_conversion_operator(var->type[ig15],var->p_tagtable[ig15],var->p_typetable[ig15],var->reftype[ig15],var->constvar[ig15],&result,0))
                {
                   // We were able to convert to the pointer value, we need to assign it ...
-                  *((long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))) = G__int(result);
+                  *((G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))) = G__int(result);
                } else {
                   G__assign_error(item, &result);
                }
@@ -2558,18 +2558,18 @@ void G__letstructp(G__value result, long G__struct_offset, int ig15, int linear_
 }
 
 //______________________________________________________________________________
-G__value G__classassign(long pdest, int tagnum, G__value result)
+G__value G__classassign(G__long pdest, int tagnum, G__value result)
 {
    // -- FIXME: Describe me!
    G__FastAllocString ttt(G__ONELINE);
    G__FastAllocString result7(G__ONELINE);
-   long store_struct_offset = 0;
+   G__long store_struct_offset = 0;
    int store_tagnum = -1;
    int ig2 = 0;
    G__value para;
-   long store_asm_inst = 0;
+   G__long store_asm_inst = 0;
    int letvvalflag = 0;
-   long addstros_value = 0;
+   G__long addstros_value = 0;
    if (G__asm_exec) {
       memcpy((void*) pdest, (void*) G__int(result), (size_t) G__struct.size[tagnum]);
       return result;
@@ -2577,10 +2577,10 @@ G__value G__classassign(long pdest, int tagnum, G__value result)
    if (result.type == 'u' && result.tagnum != -1) {
       // --
       if (result.obj.i < 0) {
-         ttt.Format("(%s)(%ld)", G__struct.name[result.tagnum], result.obj.i);
+         ttt.Format("(%s)(%" G__LFMT "d)", G__struct.name[result.tagnum], result.obj.i);
       }
       else {
-         ttt.Format("(%s)%ld", G__struct.name[result.tagnum], result.obj.i);
+         ttt.Format("(%s)%" G__LFMT "d", G__struct.name[result.tagnum], result.obj.i);
       }
       // --
    }
@@ -2658,7 +2658,7 @@ G__value G__classassign(long pdest, int tagnum, G__value result)
       //
       // copy constructor
       //
-      long store_globalvarpointer = 0L;
+      G__long store_globalvarpointer = 0L;
       result7.Format("%s(%s)", G__struct.name[tagnum], ttt());
       if (G__struct.iscpplink[tagnum] == G__CPPLINK) {
          G__abortbytecode();
@@ -2689,10 +2689,10 @@ G__value G__classassign(long pdest, int tagnum, G__value result)
       }
 #endif // G__ASM
       if (pdest < 0) {
-         result7.Format("operator=((%s)(%ld),%s)", G__fulltagname(tagnum, 1), pdest, ttt());
+         result7.Format("operator=((%s)(%" G__LFMT "d),%s)", G__fulltagname(tagnum, 1), pdest, ttt());
       }
       else {
-         result7.Format("operator=((%s)%ld,%s)", G__fulltagname(tagnum, 1), pdest, ttt());
+         result7.Format("operator=((%s)%" G__LFMT "d,%s)", G__fulltagname(tagnum, 1), pdest, ttt());
       }
       para = G__getfunction(result7, &ig2 , G__TRYNORMAL);
 #ifdef G__ASM
@@ -2783,7 +2783,7 @@ G__value G__classassign(long pdest, int tagnum, G__value result)
    else if ((addstros_value = G__ispublicbase(tagnum, result.tagnum, 0)) != -1) {
       memcpy((void*) pdest, (void*) (G__int(result) + addstros_value), (size_t) G__struct.size[tagnum]);
       if (G__struct.virtual_offset[tagnum] != -1) {
-         *(long*)(pdest + G__struct.virtual_offset[tagnum]) = tagnum;
+         *(G__long*)(pdest + G__struct.virtual_offset[tagnum]) = tagnum;
       }
    }
    else {
@@ -2804,7 +2804,7 @@ int G__class_conversion_operator(int tagnum, G__value* presult, char* /*ttt*/)
    int conv_constvar = G__constvar;
    int conv_reftype = G__reftype;
    int conv_var_type = G__var_type;
-   long conv_store_struct_offset = G__store_struct_offset;
+   G__long conv_store_struct_offset = G__store_struct_offset;
    switch (G__struct.type[presult->tagnum]) {
       case 'c':
       case 's':
@@ -2823,7 +2823,7 @@ int G__class_conversion_operator(int tagnum, G__value* presult, char* /*ttt*/)
          conv_result = G__getfunction(tmp, &conv_done , G__TRYMEMFUNC);
          if (conv_done) {
             if (G__dispsource) {
-               G__fprinterr(G__serr, "!!!Conversion operator called 0x%lx.%s\n", G__store_struct_offset, tmp());
+               G__fprinterr(G__serr, "!!!Conversion operator called 0x%" G__LFMT "x.%s\n", G__store_struct_offset, tmp());
             }
 #ifdef G__ASM
             G__abortbytecode();
@@ -2859,7 +2859,7 @@ int G__fundamental_conversion_operator(int type, int tagnum, int typenum, int re
    int conv_constvar = G__constvar;
    int conv_reftype = G__reftype;
    int conv_var_type = G__var_type;
-   long conv_store_struct_offset = G__store_struct_offset;
+   G__long conv_store_struct_offset = G__store_struct_offset;
    switch (G__struct.type[presult->tagnum]) {
       case 'c':
       case 's':
@@ -2939,7 +2939,7 @@ int G__fundamental_conversion_operator(int type, int tagnum, int typenum, int re
          }
          if (conv_done) {
             if (G__dispsource) {
-               G__fprinterr(G__serr, "!!!Conversion operator called 0x%lx.%s\n", G__store_struct_offset, tmp());
+               G__fprinterr(G__serr, "!!!Conversion operator called 0x%" G__LFMT "x.%s\n", G__store_struct_offset, tmp());
             }
             *presult = conv_result;
 #ifdef G__ASM
@@ -3006,7 +3006,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
             else {
                /* -- Static, const, or enum during execution. */
                /* Copy the pointer from the global variable, no actual allocation takes place. */
-               var->p[ig15] = (long) G__malloc(1, SIZE, item);
+               var->p[ig15] = (G__long) G__malloc(1, SIZE, item);
             }
          }
       }
@@ -3019,7 +3019,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
          } else {
             /* -- Not in a function header, allocate memory. */
             /* Note: If this is a static, no memory is allocated, a copy of the global var pointer is returned. */
-            var->p[ig15] = (long) G__malloc(var->varlabel[ig15][1] /* number of elements */, SIZE, item);
+            var->p[ig15] = (G__long) G__malloc(var->varlabel[ig15][1] /* number of elements */, SIZE, item);
             if (
                var->p[ig15] && /* We have a pointer, and */
                !G__def_struct_member && /* We are not defining a member variable (the pointer is an offset), and */
@@ -3033,7 +3033,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
       else {
          /* -- Normal variable, allocate space. */
          /* Note: If this is a static, no memory is allocated, a copy of the global var pointer is returned. */
-         var->p[ig15] = (long) G__malloc(1, SIZE, item);
+         var->p[ig15] = (G__long) G__malloc(1, SIZE, item);
          if (
             var->p[ig15] && /* We have a pointer, and */
             !G__def_struct_member && /* We are not defining a member variable (the pointer is an offset), and */
@@ -3080,7 +3080,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
             /* -- We are initializing an unspecified length array. */
             if (G__funcheader) {
                /* -- In a function header, we point at our actual argument. */
-               var->p[ig15] = (long) G__int(result);
+               var->p[ig15] = (G__long) G__int(result);
             } else {
                /* -- Syntax errror. */
             }
@@ -3089,7 +3089,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
             /* -- We are initializing an array. */
             if (G__funcheader) {
                /* -- In a function header, we point at our actual argument. */
-               var->p[ig15] = (long) G__int(result);
+               var->p[ig15] = (G__long) G__int(result);
             } else {
                /* -- Syntax error. */
             }
@@ -3120,7 +3120,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
             else {
                /* -- Static, const, or enum during execution. */
                /* Copy the pointer from the global variable, no actual allocation takes place. */
-               var->p[ig15] = (long) G__malloc(1, G__LONGALLOC, item);
+               var->p[ig15] = (G__long) G__malloc(1, G__LONGALLOC, item);
             }
          }
       }
@@ -3135,7 +3135,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
             /* -- Not a function header. */
             /* Allocate storage for an array of pointers. */
             /* Note: If this is a static, no memory is allocated, a copy of the global var pointer is returned. */
-            var->p[ig15] = (long) G__malloc(var->varlabel[ig15][1] /* number of elements */, G__LONGALLOC, item);
+            var->p[ig15] = (G__long) G__malloc(var->varlabel[ig15][1] /* number of elements */, G__LONGALLOC, item);
             if (
                var->p[ig15] && /* We have a pointer, and */
                !G__def_struct_member && /* We are not defining a member variable (the pointer is an offset), and */
@@ -3150,7 +3150,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
          /* -- Normal pointer. */
          /* Allocate storage for a pointer. */
          /* Note: If this is a static, no memory is allocated, a copy of the global var pointer is returned. */
-         var->p[ig15] = (long) G__malloc(1, G__LONGALLOC, item);
+         var->p[ig15] = (G__long) G__malloc(1, G__LONGALLOC, item);
          if (
              (G__globalvarpointer == G__PVOID) && /* variable was *not* preallocated, nor a func ref param */
             var->p[ig15] && /* We have a pointer, and */
@@ -3188,7 +3188,7 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
             /* -- We are initializing an unspecified length array of pointers. */
             if (G__funcheader) {
                /* -- In a function header, we point at our actual argument. */
-               var->p[ig15] = (long) G__int(result);
+               var->p[ig15] = (G__long) G__int(result);
             } else {
                /* -- Syntax errror. */
             }
@@ -3197,14 +3197,14 @@ inline void G__alloc_var_ref(int SIZE, CONVFUNC f, const char* item, G__var_arra
             /* -- We are initializing an array of pointers. */
             if (G__funcheader) {
                /* -- In a function header, we point at our actual argument. */
-               var->p[ig15] = (long) G__int(result);
+               var->p[ig15] = (G__long) G__int(result);
             } else {
                /* -- Syntax error. */
             }
          }
          else {
             /* -- We are initializing a normal pointer. */
-            *((long*) var->p[ig15]) = (long) G__int(result);
+            *((G__long*) var->p[ig15]) = (G__long) G__int(result);
          }
       }
    }
@@ -4158,14 +4158,14 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                // -- Initialize a reference parameter.
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
-                  G__fprinterr(G__serr, "%3x,%3x: INIT_REF  index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, ig15, paran, G__var_type, (long) var, __FILE__, __LINE__);
+                  G__fprinterr(G__serr, "%3x,%3x: INIT_REF  index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, ig15, paran, G__var_type, (G__long) var, __FILE__, __LINE__);
                }
 #endif // G__ASM_DBG
                G__asm_inst[G__asm_cp] = G__INIT_REF;
                G__asm_inst[G__asm_cp+1] = ig15;
                G__asm_inst[G__asm_cp+2] = paran;
                G__asm_inst[G__asm_cp+3] = G__var_type;
-               G__asm_inst[G__asm_cp+4] = (long) var;
+               G__asm_inst[G__asm_cp+4] = (G__long) var;
                G__inc_cp_asm(5, 0);
             }
 #ifdef G__ASM_DBG
@@ -4202,7 +4202,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
 #endif // G__ASM_DBG
                G__asm_inst[G__asm_cp] = G__CTOR_SETGVP;
                G__asm_inst[G__asm_cp+1] = ig15;
-               G__asm_inst[G__asm_cp+2] = (long) var;
+               G__asm_inst[G__asm_cp+2] = (G__long) var;
                G__asm_inst[G__asm_cp+3] = 0L; /* This is the 'mode'. I am not sure what it should be */
                G__inc_cp_asm(4, 0);
                G__inc_cp_asm(7, 0); //  /* increment for moved LD_FUNC instruction */
@@ -4225,14 +4225,14 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                // -- Interpreted class.
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
-                  G__fprinterr(G__serr, "%3x,%3x: LD_VAR  item: '%s' index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, 'p', (long) var, __FILE__, __LINE__);
+                  G__fprinterr(G__serr, "%3x,%3x: LD_VAR  item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, 'p', (G__long) var, __FILE__, __LINE__);
                }
 #endif // G__ASM_DBG
                G__asm_inst[G__asm_cp] = G__LD_LVAR;
                G__asm_inst[G__asm_cp+1] = ig15;
                G__asm_inst[G__asm_cp+2] = paran;
                G__asm_inst[G__asm_cp+3] = 'p';
-               G__asm_inst[G__asm_cp+4] = (long) var;
+               G__asm_inst[G__asm_cp+4] = (G__long) var;
                G__inc_cp_asm(5, 0);
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
@@ -4408,10 +4408,10 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
             ) {
                int baseoffset = G__ispublicbase(var->p_tagtable[ig15], result.tagnum, result.obj.i);
                if (baseoffset != -1) {
-                  *((long *) var->p[ig15]) = G__int(result) + baseoffset;
+                  *((G__long *) var->p[ig15]) = G__int(result) + baseoffset;
                }
                else {
-                  *((long *) var->p[ig15]) = G__int(result);
+                  *((G__long *) var->p[ig15]) = G__int(result);
                }
             }
          }
@@ -4423,9 +4423,9 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
 #ifdef G__ROOT
       case 'Z':
          // ROOT special object.
-         var->p[ig15] = (long) malloc(2 * G__LONGALLOC);
-         *((long*) var->p[ig15]) = 0;
-         *((long*)(var->p[ig15] + G__LONGALLOC)) = 0;
+         var->p[ig15] = (G__long) malloc(2 * G__LONGALLOC);
+         *((G__long*) var->p[ig15]) = 0;
+         *((G__long*)(var->p[ig15] + G__LONGALLOC)) = 0;
          break;
 #endif // G__ROOT
 #ifndef G__OLDIMPLEMENTATION2191
@@ -4475,7 +4475,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                   if (var->varlabel[ig15][1] /* number of elements */ == INT_MAX /* unspecified length flag */) {
                      // -- We are an unspecified length array of char being initialized with a string constant.
                      // FIXME: Can this happen?
-                     var->p[ig15] = (long) malloc(len + 1);
+                     var->p[ig15] = (G__long) malloc(len + 1);
                      strcpy((char*) var->p[ig15], (char*) result.obj.i); // Okay we allocated enough space
                   }
                   else if (len > var->varlabel[ig15][1] /* number of elements */) {
@@ -4508,18 +4508,18 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                   if (var->varlabel[ig15][1] /* number of elements */ == INT_MAX /* unspecified length flag */) {
                      // -- We are an unspecified length array of char being initialized with a string constant.
                      // FIXME: Can this happen?
-                     var->p[ig15] = (long) G__malloc(1, len + 1, item);
+                     var->p[ig15] = (G__long) G__malloc(1, len + 1, item);
                   }
                   else if (len > var->varlabel[ig15][1] /* number of elements */) {
                      // -- We are an array of char being initialized with a string constant that is too big.
                      // FIXME: Can this happen?
                      // FIXME: We need to give an error message here!
-                     var->p[ig15] = (long) G__malloc(1, len + 1, item);
+                     var->p[ig15] = (G__long) G__malloc(1, len + 1, item);
                   }
                   else {
                      // -- We are an array of char being initialized with a string constant.
                      // FIXME: Can this happen?
-                     var->p[ig15] = (long) G__malloc(1, var->varlabel[ig15][1], item);
+                     var->p[ig15] = (G__long) G__malloc(1, var->varlabel[ig15][1], item);
                   }
                }
                // --
@@ -4532,7 +4532,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                G__asm_inst[G__asm_cp+1] = ig15; // index
                G__asm_inst[G__asm_cp+2] = 0; // paran
                G__asm_inst[G__asm_cp+3] = 'P'; // type
-               G__asm_inst[G__asm_cp+4] = (long) var;
+               G__asm_inst[G__asm_cp+4] = (G__long) var;
                G__inc_cp_asm(5, 0);
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
@@ -4547,12 +4547,12 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                }
 #endif // G__ASM_DBG
                G__asm_inst[G__asm_cp] = G__LD_FUNC;
-               G__asm_inst[G__asm_cp+1] = (long) "strcpy"; // name. Okay
+               G__asm_inst[G__asm_cp+1] = (G__long) "strcpy"; // name. Okay
                G__asm_inst[G__asm_cp+2] = 677; // hash
                G__asm_inst[G__asm_cp+3] = 2; // paran
-               G__asm_inst[G__asm_cp+4] = (long) G__compiled_func; // pfunc
+               G__asm_inst[G__asm_cp+4] = (G__long) G__compiled_func; // pfunc
                G__asm_inst[G__asm_cp+5] = 0; // this ptr adjustment
-               G__asm_inst[G__asm_cp+6] = (long) G__p_ifunc; // ifunc, ignored because pfunc is set
+               G__asm_inst[G__asm_cp+6] = (G__long) G__p_ifunc; // ifunc, ignored because pfunc is set
                G__asm_inst[G__asm_cp+7] = -1; // ifn, for special func
                G__inc_cp_asm(8, 0);
             }
@@ -4635,19 +4635,19 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
          break;
       case 'l':
          // long int
-         G__alloc_var_ref<long>(G__LONGALLOC, G__int, item, var, ig15, result);
+         G__alloc_var_ref<G__long>(G__LONGALLOC, G__int, item, var, ig15, result);
          break;
       case 'L':
          // pointer to long int
-         G__alloc_var_ref<long>(G__LONGALLOC, G__int, item, var, ig15, result);
+         G__alloc_var_ref<G__long>(G__LONGALLOC, G__int, item, var, ig15, result);
          break;
       case 'k':
          // unsigned long int
-         G__alloc_var_ref<unsigned long>(G__LONGALLOC, G__int, item, var, ig15, result);
+         G__alloc_var_ref<G__ulong>(G__LONGALLOC, G__int, item, var, ig15, result);
          break;
       case 'K':
          // pointer to unsigned long int
-         G__alloc_var_ref<unsigned long>(G__LONGALLOC, G__int, item, var, ig15, result);
+         G__alloc_var_ref<G__ulong>(G__LONGALLOC, G__int, item, var, ig15, result);
          break;
       case 'f':
          // float
@@ -4698,7 +4698,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
             if (result.obj.i) {
 #ifdef G__PTR2MEMFUNC
                if (result.type == 'C') {
-                  *((long*) var->p[ig15]) = result.obj.i;
+                  *((G__long*) var->p[ig15]) = result.obj.i;
                }
                else {
                   std::memcpy((void*) var->p[ig15], (void*) result.obj.i, G__P2MFALLOC);
@@ -4720,7 +4720,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
 #else // G__OLDIMPLEMENTATION2191
       case 'q':
          // function, ???Questionable???
-         var->p[ig15] = G__malloc(num_elements ? num_elements : 1, sizeof(long), item);
+         var->p[ig15] = G__malloc(num_elements ? num_elements : 1, sizeof(G__long), item);
          break;
 #endif // G__OLDIMPLEMENTATION2191
       default:
@@ -4786,7 +4786,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                (!G__static_alloc || G__prerun) &&
                ((G__globalvarpointer == G__PVOID) || result.type)
             ) {
-               *(((long*) var->p[ig15]) + ((num_elements ? num_elements : 1) - 1)) = G__int(result);
+               *(((G__long*) var->p[ig15]) + ((num_elements ? num_elements : 1) - 1)) = G__int(result);
             }
          }
          break;
@@ -4794,7 +4794,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
    //
    //  Security, check for unassigned internal pointer.
    //
-   G__CHECK(G__SECURE_POINTER_INIT, !G__def_struct_member && std::isupper(G__var_type) && (G__ASM_FUNC_NOP == G__asm_wholefunction) && !var->varlabel[ig15][1] && var->p[ig15] && (0 == (*((long*) var->p[ig15]))), *((long*) var->p[ig15]) = 0);
+   G__CHECK(G__SECURE_POINTER_INIT, !G__def_struct_member && std::isupper(G__var_type) && (G__ASM_FUNC_NOP == G__asm_wholefunction) && !var->varlabel[ig15][1] && var->p[ig15] && (0 == (*((G__long*) var->p[ig15]))), *((G__long*) var->p[ig15]) = 0);
    //
    //  Security, increment reference count on a pointed-at object.
    //
@@ -4805,9 +4805,9 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
       !G__no_exec_compile &&
       std::isupper(G__var_type) &&
       var->p[ig15] &&
-      (*((long*) var->p[ig15]))
+      (*((G__long*) var->p[ig15]))
    ) {
-      G__add_refcount((void*)(*((long*) var->p[ig15])), (void**) var->p[ig15]);
+      G__add_refcount((void*)(*((G__long*) var->p[ig15])), (void**) var->p[ig15]);
    }
 #endif // G__SECURITY
    //
@@ -4843,11 +4843,11 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
 extern "C" {
 
 //______________________________________________________________________________
-static int G__asm_gen_stvar(long G__struct_offset, int ig15, int paran, G__var_array* var, const char*
+static int G__asm_gen_stvar(G__long G__struct_offset, int ig15, int paran, G__var_array* var, const char*
 #ifdef G__ASM_DBG
 item
 #endif
-, long store_struct_offset, int var_type, G__value* /*presult*/)
+, G__long store_struct_offset, int var_type, G__value* /*presult*/)
 {
    // -- FIXME: Describe me!
    //
@@ -4877,7 +4877,7 @@ item
       G__asm_inst[G__asm_cp+1] = ig15;
       G__asm_inst[G__asm_cp+2] = paran;
       G__asm_inst[G__asm_cp+3] = var_type;
-      G__asm_inst[G__asm_cp+4] = (long) var;
+      G__asm_inst[G__asm_cp+4] = (G__long) var;
       G__inc_cp_asm(5, 0);
 #ifdef G__NEWINHERIT // Always
       if (G__struct_offset != store_struct_offset) {
@@ -4917,7 +4917,7 @@ item
          // --
 #ifdef G__ASM_DBG
          if (G__asm_dbg) {
-            G__fprinterr(G__serr, "%3x,%3x: ST_LVAR item: '%s' index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, var_type, (long) var, __FILE__, __LINE__);
+            G__fprinterr(G__serr, "%3x,%3x: ST_LVAR item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, var_type, (G__long) var, __FILE__, __LINE__);
          }
 #endif // G__ASM_DBG
          G__asm_inst[G__asm_cp] = G__ST_LVAR;
@@ -4926,7 +4926,7 @@ item
          // -- Normal case.
 #ifdef G__ASM_DBG
          if (G__asm_dbg) {
-            G__fprinterr(G__serr, "%3x,%3x: ST_VAR item: '%s' index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, var_type, (long) var, __FILE__, __LINE__);
+            G__fprinterr(G__serr, "%3x,%3x: ST_VAR item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, var_type, (G__long) var, __FILE__, __LINE__);
          }
 #endif // G__ASM_DBG
          G__asm_inst[G__asm_cp] = G__ST_VAR;
@@ -4935,7 +4935,7 @@ item
       // --
 #ifdef G__ASM_DBG
       if (G__asm_dbg) {
-         G__fprinterr(G__serr, "%3x,%3x: ST_VAR item: '%s' index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, var_type, (long) var, __FILE__, __LINE__);
+         G__fprinterr(G__serr, "%3x,%3x: ST_VAR item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, var_type, (G__long) var, __FILE__, __LINE__);
       }
 #endif // G__ASM_DBG
       G__asm_inst[G__asm_cp] = G__ST_VAR;
@@ -4943,7 +4943,7 @@ item
       G__asm_inst[G__asm_cp+1] = ig15;
       G__asm_inst[G__asm_cp+2] = paran;
       G__asm_inst[G__asm_cp+3] = var_type;
-      G__asm_inst[G__asm_cp+4] = (long) var;
+      G__asm_inst[G__asm_cp+4] = (G__long) var;
       G__inc_cp_asm(5, 0);
    }
    return 0;
@@ -4999,7 +4999,7 @@ item
 
 extern "C++" {
 template<class CASTTYPE, class CONVTYPE, class CONVFUNC>
-inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* var, int ig15, long G__struct_offset, int paran, G__value para[G__MAXVARDIM], size_t linear_index, size_t secondary_linear_index, G__value* result)
+inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* var, int ig15, G__long G__struct_offset, int paran, G__value para[G__MAXVARDIM], size_t linear_index, size_t secondary_linear_index, G__value* result)
 {
    switch (G__var_type) {
       case 'v':
@@ -5007,22 +5007,22 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
          switch (var->reftype[ig15]) {
             case G__PARANORMAL:
                /* -- Variable is a one-level pointer. */
-               result->ref = (*(long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)));
+               result->ref = (*(G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)));
                if (result->ref) {
                   (*f)(result, TYPE, (CONVTYPE) (*((CASTTYPE*) result->ref)));
                }
                break;
             case G__PARAP2P:
                if (var->paran[ig15] < paran) {
-                  long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
-                  result->ref = *(long*) (((CASTTYPE*) (*(long*) address)) + secondary_linear_index);
+                  G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
+                  result->ref = *(G__long*) (((CASTTYPE*) (*(G__long*) address)) + secondary_linear_index);
                   if (result->ref) {
                      (*f)(result, TYPE, (CONVTYPE) (*(CASTTYPE*) result->ref));
                   }
                }
                else {
-                  result->ref = *(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
-                  G__letint(result, PTYPE, *(long*)(*(long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))));
+                  result->ref = *(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
+                  G__letint(result, PTYPE, *(G__long*)(*(G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))));
                }
                break;
          }
@@ -5033,12 +5033,12 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
             G__letint(result, PTYPE, G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
          }
          else if (var->paran[ig15] < paran) {
-            long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
+            G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
             if (var->reftype[ig15] == G__PARANORMAL) {
-               G__letint(result, PTYPE, (long)((CASTTYPE*)(*(long*)address) + secondary_linear_index));
+               G__letint(result, PTYPE, (G__long)((CASTTYPE*)(*(G__long*)address) + secondary_linear_index));
             }
             else {
-               G__letint(result, PTYPE, (long)((long*)(*(long*)address) + secondary_linear_index));
+               G__letint(result, PTYPE, (G__long)((G__long*)(*(G__long*)address) + secondary_linear_index));
                result->obj.reftype.reftype = G__PARAP2P;
             }
          }
@@ -5050,32 +5050,32 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
          /* 'p' -- Return the pointer variable value.  MyType* var; MyType* v = var; */
          if (paran == var->paran[ig15]) {
             /* MyType* var[ddd]; MyType* v = var[xxx]; */
-            result->ref = (long)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
-            G__letint(result, PTYPE, *((long*) result->ref));
+            result->ref = (G__long)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
+            G__letint(result, PTYPE, *((G__long*) result->ref));
          }
          else if (paran > var->paran[ig15]) {
             /* -- Pointer to array reimplementation. */
             /* MyType* var[ddd];  v = var[xxx][yyy]; */
-            long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
+            G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
             if (var->reftype[ig15] == G__PARANORMAL) {
                /* -- Variable is a single-level pointer. */
                /* Pointer to array reimplementation. */
-               result->ref = (long)((CASTTYPE*)(*(long*)address) + secondary_linear_index);
+               result->ref = (G__long)((CASTTYPE*)(*(G__long*)address) + secondary_linear_index);
                (*f)(result, TYPE, (CONVTYPE)(*((CASTTYPE*)result->ref)));
             }
             else if ((paran - 1) == var->paran[ig15]) {
                /* Pointer to array reimplementation. */
-               result->ref = (long)((long*)(*(long*)address) + secondary_linear_index);
-               G__letint(result, PTYPE, (long)((CASTTYPE*)(*((long*)result->ref))));
+               result->ref = (G__long)((G__long*)(*(G__long*)address) + secondary_linear_index);
+               G__letint(result, PTYPE, (G__long)((CASTTYPE*)(*((G__long*)result->ref))));
                if (var->reftype[ig15] > G__PARAP2P) {
                   result->obj.reftype.reftype = var->reftype[ig15] - 1;
                }
             }
             else {
                /* -- Start doing pointer arithmetic. */
-               result->ref = (long)((long*)(*(long*)address) + para[0].obj.i);
+               result->ref = (G__long)((G__long*)(*(G__long*)address) + para[0].obj.i);
                for (int ip = 1; ip < (paran - 1); ++ip) {
-                  result->ref = (long)((long*)(*(long*)result->ref) + para[ip].obj.i);
+                  result->ref = (G__long)((G__long*)(*(G__long*)result->ref) + para[ip].obj.i);
                }
                result->obj.reftype.reftype = var->reftype[ig15] - paran + var->paran[ig15];
                /**/
@@ -5083,17 +5083,17 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
                /**/
                switch (result->obj.reftype.reftype) {
                   case G__PARANORMAL:
-                     result->ref = (long)((CASTTYPE*)(*((long*)result->ref)) + para[paran-1].obj.i);
+                     result->ref = (G__long)((CASTTYPE*)(*((G__long*)result->ref)) + para[paran-1].obj.i);
                      (*f)(result, TYPE, *((CASTTYPE*)result->ref));
                      break;
                   case 1:
-                     result->ref = (long)((long*)(*((long*)result->ref)) + para[paran-1].obj.i);
-                     G__letint(result, PTYPE, *((long*)result->ref));
+                     result->ref = (G__long)((G__long*)(*((G__long*)result->ref)) + para[paran-1].obj.i);
+                     G__letint(result, PTYPE, *((G__long*)result->ref));
                      result->obj.reftype.reftype = G__PARANORMAL;
                      break;
                   default:
-                     result->ref = (long)((long*)(*((long*)result->ref)) + para[paran-1].obj.i);
-                     G__letint(result, PTYPE, *((long*)result->ref));
+                     result->ref = (G__long)((G__long*)(*((G__long*)result->ref)) + para[paran-1].obj.i);
+                     G__letint(result, PTYPE, *((G__long*)result->ref));
                      result->obj.reftype.reftype = var->reftype[ig15] - paran + var->paran[ig15];
                      /**/
                      /**/
@@ -5106,8 +5106,8 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
             /* paran < var->paran[ig15] */
             /* MyType* var[ddd][nnn]; MyType** v = var[xxx]; */
             /* FIXME: This is a syntax error if (var->paran[ig15] - paran) > 1. */
-            result->ref = (long)(&var->p[ig15]);
-            G__letint(result, PTYPE, *((long*) result->ref));
+            result->ref = (G__long)(&var->p[ig15]);
+            G__letint(result, PTYPE, *((G__long*) result->ref));
          }
          break;
    }
@@ -5121,22 +5121,22 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
          switch (var->reftype[ig15]) { \
             case G__PARANORMAL: \
                /* -- Variable is a one-level pointer. */ \
-               result.ref = (*(long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))); \
+               result.ref = (*(G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))); \
                if (result.ref) { \
                   CONVFUNC(&result, TYPE, (CONVTYPE) (*((CASTTYPE*) result.ref))); \
                } \
                break; \
             case G__PARAP2P: \
                if (var->paran[ig15] < paran) { \
-                  long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
-                  result.ref = *(long*) (((CASTTYPE*) (*(long*) address)) + secondary_linear_index); \
+                  G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
+                  result.ref = *(G__long*) (((CASTTYPE*) (*(G__long*) address)) + secondary_linear_index); \
                   if (result.ref) { \
                      CONVFUNC(&result, TYPE, (CONVTYPE) (*(CASTTYPE*) result.ref)); \
                   } \
                } \
                else { \
-                  result.ref = *(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)); \
-                  G__letint(&result, PTYPE, *(long*)(*(long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)))); \
+                  result.ref = *(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)); \
+                  G__letint(&result, PTYPE, *(G__long*)(*(G__long*) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)))); \
                } \
                break; \
          } \
@@ -5147,12 +5147,12 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
             G__letint(&result, PTYPE, G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)); \
          } \
          else if (var->paran[ig15] < paran) { \
-            long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
+            G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
             if (var->reftype[ig15] == G__PARANORMAL) { \
-               G__letint(&result, PTYPE, (long)((CASTTYPE*)(*(long*)address) + secondary_linear_index)); \
+               G__letint(&result, PTYPE, (G__long)((CASTTYPE*)(*(G__long*)address) + secondary_linear_index)); \
             } \
             else { \
-               G__letint(&result, PTYPE, (long)((long*)(*(long*)address) + secondary_linear_index)); \
+               G__letint(&result, PTYPE, (G__long)((G__long*)(*(G__long*)address) + secondary_linear_index)); \
                result.obj.reftype.reftype = G__PARAP2P; \
             } \
          } \
@@ -5164,32 +5164,32 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
          /* 'p' -- Return the pointer variable value.  MyType* var; MyType* v = var; */ \
          if (paran == var->paran[ig15]) { \
             /* MyType* var[ddd]; MyType* v = var[xxx]; */ \
-            result.ref = (long)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)); \
-            G__letint(&result, PTYPE, *((long*) result.ref)); \
+            result.ref = (G__long)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)); \
+            G__letint(&result, PTYPE, *((G__long*) result.ref)); \
          } \
          else if (paran > var->paran[ig15]) { \
             /* -- Pointer to array reimplementation. */ \
             /* MyType* var[ddd];  v = var[xxx][yyy]; */ \
-            long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
+            G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC); \
             if (var->reftype[ig15] == G__PARANORMAL) { \
                /* -- Variable is a single-level pointer. */ \
                /* Pointer to array reimplementation. */ \
-               result.ref = (long)((CASTTYPE*)(*(long*)address) + secondary_linear_index); \
+               result.ref = (G__long)((CASTTYPE*)(*(G__long*)address) + secondary_linear_index); \
                CONVFUNC(&result, TYPE, (CONVTYPE)(*((CASTTYPE*)result.ref))); \
             } \
             else if ((paran - 1) == var->paran[ig15]) { \
                /* Pointer to array reimplementation. */ \
-               result.ref = (long)((long*)(*(long*)address) + secondary_linear_index); \
-               G__letint(&result, PTYPE, (long)((CASTTYPE*)(*((long*)result.ref)))); \
+               result.ref = (G__long)((G__long*)(*(G__long*)address) + secondary_linear_index); \
+               G__letint(&result, PTYPE, (G__long)((CASTTYPE*)(*((G__long*)result.ref)))); \
                if (var->reftype[ig15] > G__PARAP2P) { \
                   result.obj.reftype.reftype = var->reftype[ig15] - 1; \
                } \
             } \
             else { \
                /* -- Start doing pointer arithmetic. */ \
-               result.ref = (long)((long*)(*(long*)address) + para[0].obj.i); \
+               result.ref = (G__long)((G__long*)(*(G__long*)address) + para[0].obj.i); \
                for (int ip = 1; ip < (paran - 1); ++ip) { \
-                  result.ref = (long)((long*)(*(long*)result.ref) + para[ip].obj.i); \
+                  result.ref = (G__long)((G__long*)(*(G__long*)result.ref) + para[ip].obj.i); \
                } \
                result.obj.reftype.reftype = var->reftype[ig15] - paran + var->paran[ig15]; \
                /**/ \
@@ -5197,17 +5197,17 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
                /**/ \
                switch (result.obj.reftype.reftype) { \
                   case G__PARANORMAL: \
-                     result.ref = (long)((CASTTYPE*)(*((long*)result.ref)) + para[paran-1].obj.i); \
+                     result.ref = (G__long)((CASTTYPE*)(*((G__long*)result.ref)) + para[paran-1].obj.i); \
                      CONVFUNC(&result, TYPE, *((CASTTYPE*)result.ref)); \
                      break; \
                   case 1: \
-                     result.ref = (long)((long*)(*((long*)result.ref)) + para[paran-1].obj.i); \
-                     G__letint(&result, PTYPE, *((long*)result.ref)); \
+                     result.ref = (G__long)((G__long*)(*((G__long*)result.ref)) + para[paran-1].obj.i); \
+                     G__letint(&result, PTYPE, *((G__long*)result.ref)); \
                      result.obj.reftype.reftype = G__PARANORMAL; \
                      break; \
                   default: \
-                     result.ref = (long)((long*)(*((long*)result.ref)) + para[paran-1].obj.i); \
-                     G__letint(&result, PTYPE, *((long*)result.ref)); \
+                     result.ref = (G__long)((G__long*)(*((G__long*)result.ref)) + para[paran-1].obj.i); \
+                     G__letint(&result, PTYPE, *((G__long*)result.ref)); \
                      result.obj.reftype.reftype = var->reftype[ig15] - paran + var->paran[ig15]; \
                      /**/ \
                      /**/ \
@@ -5221,11 +5221,11 @@ inline void G__get_pvar(CONVFUNC f, char TYPE, char PTYPE, struct G__var_array* 
             /* MyType* var[ddd][nnn]; MyType** v = var[xxx]; */ \
             /* FIXME: This is a syntax error if (var->paran[ig15] - paran) > 1. */ \
             if (G__struct_offset) { \
-               result.ref = (long)(G__struct_offset + var->p[ig15]);         \
+               result.ref = (G__long)(G__struct_offset + var->p[ig15]);         \
             } else { \
-               result.ref = (long)(&var->p[ig15]); \
+               result.ref = (G__long)(&var->p[ig15]); \
             } \
-            G__letint(&result, PTYPE, *((long*) result.ref)); \
+            G__letint(&result, PTYPE, *((G__long*) result.ref)); \
          } \
          break; \
    }
@@ -5242,13 +5242,13 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
    int ig25 = 0;
    size_t lenitem = 0;
    int done = 0;
-   long G__struct_offset = 0L;
+   G__long G__struct_offset = 0L;
    char store_var_type = '\0';
    int varhash = 0;
    //--
    struct G__input_file store_ifile;
    int store_vartype = 0;
-   long store_struct_offset = 0;
+   G__long store_struct_offset = 0;
    int store_tagnum = 0;
    int posbracket = 0;
    int posparenthesis = 0;
@@ -5705,14 +5705,14 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
             // --
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "%3x,%3x: LD_MSTR  item: '%s' index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (long) var, __FILE__, __LINE__);
+               G__fprinterr(G__serr, "%3x,%3x: LD_MSTR  item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (G__long) var, __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD_MSTR;
             G__asm_inst[G__asm_cp+1] = ig15;
             G__asm_inst[G__asm_cp+2] = paran;
             G__asm_inst[G__asm_cp+3] = G__var_type;
-            G__asm_inst[G__asm_cp+4] = (long) var;
+            G__asm_inst[G__asm_cp+4] = (G__long) var;
             G__inc_cp_asm(5, 0);
 #ifdef G__NEWINHERIT
             if (G__struct_offset != store_struct_offset) {
@@ -5740,7 +5740,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                // --
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
-                  G__fprinterr(G__serr, "%3x,%3x: LD_LVAR item: '%s' index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (long) var, __FILE__, __LINE__);
+                  G__fprinterr(G__serr, "%3x,%3x: LD_LVAR item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (G__long) var, __FILE__, __LINE__);
                }
 #endif // G__ASM_DBG
                G__asm_inst[G__asm_cp] = G__LD_LVAR;
@@ -5749,7 +5749,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                // --
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
-                  G__fprinterr(G__serr, "%3x,%3x: LD_VAR item: '%s' index: %d paran: %d type: '%c' var: %08lx   %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (long) var, __FILE__, __LINE__);
+                  G__fprinterr(G__serr, "%3x,%3x: LD_VAR item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x   %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (G__long) var, __FILE__, __LINE__);
                }
 #endif // G__ASM_DBG
                G__asm_inst[G__asm_cp] = G__LD_VAR;
@@ -5758,7 +5758,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
             // --
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "%3x,%3x: LD_VAR item: '%s' index: %d paran: %d type: '%c' var: %08lx  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (long) var, __FILE__, __LINE__);
+               G__fprinterr(G__serr, "%3x,%3x: LD_VAR item: '%s' index: %d paran: %d type: '%c' var: %08" G__LFMT "x  %s:%d\n", G__asm_cp, G__asm_dt, item, ig15, paran, G__var_type, (G__long) var, __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD_VAR;
@@ -5766,7 +5766,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
             G__asm_inst[G__asm_cp+1] = ig15;
             G__asm_inst[G__asm_cp+2] = paran;
             G__asm_inst[G__asm_cp+3] = G__var_type;
-            G__asm_inst[G__asm_cp+4] = (long) var;
+            G__asm_inst[G__asm_cp+4] = (G__long) var;
             G__inc_cp_asm(5, 0);
          }
       }
@@ -5828,8 +5828,8 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
          }
          G__returnvartype(&result, var, ig15, paran);
          if (std::isupper(var->type[ig15])) {
-            long dmy = 0;
-            result.ref = (long) &dmy;
+            G__long dmy = 0;
+            result.ref = (G__long) &dmy;
             G__getpointer2pointer(&result, var, ig15, paran);
          }
          result.tagnum = var->p_tagtable[ig15];
@@ -5941,7 +5941,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
             std::isupper(var->type[ig15]) &&
             (var->reftype[ig15] == G__PARANORMAL) &&
             !var->varlabel[ig15][1] /* number of elements */ &&
-            ((*((long*)(G__struct_offset + var->p[ig15]))) == 0)
+            ((*((G__long*)(G__struct_offset + var->p[ig15]))) == 0)
       ) {
          G__reference_error(item);
          return G__null;
@@ -5951,14 +5951,14 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
       G__CHECK(G__SECURE_POINTER_REFERENCE, ((isupper(var->type[ig15]) && (var->type[ig15] != 'E')) || (var->paran[ig15] > paran)), return(G__null));
       // Get bit-field value.
       if (var->bitfield[ig15] && (G__var_type == 'p')) {
-         long address = G__struct_offset + var->p[ig15];
+         G__long address = G__struct_offset + var->p[ig15];
          int original = *((int*) address);
          int mask = (1 << var->bitfield[ig15]) - 1;
          int finalval = (original >> var->varlabel[ig15][G__MAXVARDIM-1]) & mask;
          G__letint(&result, var->type[ig15], finalval);
          return result;
       }
-      if (G__decl && G__getarraydim && !G__struct_offset && ((unsigned long)var->p[ig15] < 100)) {
+      if (G__decl && G__getarraydim && !G__struct_offset && ((G__ulong)var->p[ig15] < 100)) {
          // prevent segv in following example. A bit tricky.
          //  void f(const int n) { int a[n]; }
          G__abortbytecode();
@@ -5988,10 +5988,10 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
             G__GET_VAR(G__INTALLOC, unsigned int, G__letint, 'h', 'H')
          case 'l':
             // long int
-            G__GET_VAR(G__LONGALLOC, long, G__letint, 'l', 'L')
+            G__GET_VAR(G__LONGALLOC, G__long, G__letint, 'l', 'L')
          case 'k':
             // unsigned long int
-            G__GET_VAR(G__LONGALLOC, unsigned long, G__letint, 'k', 'K')
+            G__GET_VAR(G__LONGALLOC, G__ulong, G__letint, 'k', 'K')
          case 'f':
             // float
             G__GET_VAR(G__FLOATALLOC, float, G__letdouble, 'f', 'F')
@@ -6015,29 +6015,29 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
 #ifndef G__OLDIMPLEMENTATION2191
          case '1':
             // void pointer
-            G__GET_PVAR(char, G__letint, long, tolower(var->type[ig15]), var->type[ig15])
+            G__GET_PVAR(char, G__letint, G__long, tolower(var->type[ig15]), var->type[ig15])
             //G__get_pvar<char, long>(G__letint, (char) tolower(var->type[ig15]), (char) var->type[ig15], var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
 #else // G__OLDIMPLEMENTATION2191
          case 'Q':
             // void pointer
-            G__GET_PVAR(char, G__letint, long, tolower(var->type[ig15]), var->type[ig15])
+            G__GET_PVAR(char, G__letint, G__long, tolower(var->type[ig15]), var->type[ig15])
             //G__get_pvar<char, long>(G__letint, (char) tolower(var->type[ig15]), (char) var->type[ig15], var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
 #endif // G__OLDIMPLEMENTATION2191
          case 'Y':
             // void pointer
-            G__GET_PVAR(char, G__letint, long, tolower(var->type[ig15]), var->type[ig15])
+            G__GET_PVAR(char, G__letint, G__long, tolower(var->type[ig15]), var->type[ig15])
             //G__get_pvar<char, long>(G__letint, (char) tolower(var->type[ig15]), (char) var->type[ig15], var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'E':
             // FILE pointer
-            G__GET_PVAR(char, G__letint, long, tolower(var->type[ig15]), var->type[ig15])
+            G__GET_PVAR(char, G__letint, G__long, tolower(var->type[ig15]), var->type[ig15])
             //G__get_pvar<char, long>(G__letint, (char) tolower(var->type[ig15]), (char) var->type[ig15], var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'C':
             // char pointer
-            G__GET_PVAR(char, G__letint, long, tolower(var->type[ig15]), var->type[ig15])
+            G__GET_PVAR(char, G__letint, G__long, tolower(var->type[ig15]), var->type[ig15])
             //G__get_pvar<char, long>(G__letint, (char) tolower(var->type[ig15]), (char) var->type[ig15], var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'N':
@@ -6053,48 +6053,48 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
 #ifndef G__OLDIMPLEMENTATION2191
          case 'Q':
             // long double pointer
-            G__GET_PVAR(long double, G__letLongdouble, long, tolower(var->type[ig15]), var->type[ig15])
+            G__GET_PVAR(long double, G__letLongdouble, G__long, tolower(var->type[ig15]), var->type[ig15])
             //G__get_pvar<long double, long>(G__letLongdouble, (char) tolower(var->type[ig15]), (char) var->type[ig15], var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
 #endif // G__OLDIMPLEMENTATION2191
          case 'G':
             // bool pointer
             //G__GET_PVAR(unsigned char, G__letint, long, 'g', 'G')
-            G__get_pvar<unsigned char, long>(G__letint, 'g', 'G', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
+            G__get_pvar<unsigned char, G__long>(G__letint, 'g', 'G', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'B':
             // unsigned char pointer
-            G__GET_PVAR(unsigned char, G__letint, long, 'b', 'B')
+            G__GET_PVAR(unsigned char, G__letint, G__long, 'b', 'B')
             //G__get_pvar<unsigned char, long>(G__letint, 'b', 'B', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'S':
             // short int pointer
-            G__GET_PVAR(short, G__letint, long, 's', 'S')
+            G__GET_PVAR(short, G__letint, G__long, 's', 'S')
             //G__get_pvar<short, long>(G__letint, 's', 'S', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'R':
             // unsigned short int pointer
-            G__GET_PVAR(unsigned short, G__letint, long, 'r', 'R')
+            G__GET_PVAR(unsigned short, G__letint, G__long, 'r', 'R')
             //G__get_pvar<unsigned short, long>(G__letint, 'r', 'R', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'I':
             // int pointer
-            G__GET_PVAR(int, G__letint, long, 'i', 'I')
+            G__GET_PVAR(int, G__letint, G__long, 'i', 'I')
             //G__get_pvar<int, long>(G__letint, 'i', 'I', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'H':
             // unsigned int pointer
-            G__GET_PVAR(unsigned int, G__letint, long, 'h', 'H')
+            G__GET_PVAR(unsigned int, G__letint, G__long, 'h', 'H')
             //G__get_pvar<unsigned int, long>(G__letint, 'h', 'H', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'L':
             // long int pointer
-            G__GET_PVAR(long, G__letint, long, 'l', 'L')
+            G__GET_PVAR(G__long, G__letint, G__long, 'l', 'L')
             //G__get_pvar<long, long>(G__letint, 'l', 'L', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'K':
             // unsigned long int pointer
-            G__GET_PVAR(unsigned long, G__letint, long, 'k', 'K')
+            G__GET_PVAR(G__ulong, G__letint, G__long, 'k', 'K')
             //G__get_pvar<unsigned long, long>(G__letint, 'k', 'K', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          case 'F':
@@ -6119,12 +6119,12 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                   // return value
                   if (var->paran[ig15] <= paran) {
                      // value, but return pointer
-                     result.ref = (long)(G__struct_offset + (var->p[ig15]) + linear_index * G__struct.size[var->p_tagtable[ig15]]);
+                     result.ref = (G__long)(G__struct_offset + (var->p[ig15]) + linear_index * G__struct.size[var->p_tagtable[ig15]]);
                      G__letint(&result, 'u', result.ref);
                   }
                   else {
                      // array, pointer
-                     G__letint(&result, 'U', (long)(G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]])));
+                     G__letint(&result, 'U', (G__long)(G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]])));
                      if ((var->paran[ig15] - paran) > 1) {
                         result.obj.reftype.reftype = var->paran[ig15] - paran;
                      }
@@ -6132,19 +6132,19 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                   break;
                case 'P':
                   // return pointer
-                  G__letint(&result, 'U', (long) (G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]])));
+                  G__letint(&result, 'U', (G__long) (G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]])));
                   break;
                default :
                   // return value
                   if (G__var_type == 'v') {
-                     long store_struct_offsetX = G__store_struct_offset;
+                     G__long store_struct_offsetX = G__store_struct_offset;
                      int store_tagnumX = G__tagnum;
                      int done = 0;
                      int store_asm_exec = G__asm_exec;
                      int store_asm_noverflow = G__asm_noverflow;
                      G__asm_exec = 0;
                      G__asm_noverflow = 0;
-                     G__store_struct_offset = (long) (G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]]));
+                     G__store_struct_offset = (G__long) (G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]]));
                      G__tagnum = var->p_tagtable[ig15];
                      G__FastAllocString refopr("operator*()");
                      result = G__getfunction(refopr, &done, G__TRYMEMFUNC);
@@ -6173,22 +6173,22 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                   // return value
                   switch (var->reftype[ig15]) {
                      case G__PARANORMAL:
-                        result.ref = *(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
+                        result.ref = *(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
                         if (result.ref) {
                            G__letint(&result, 'u', result.ref);
                         }
                         break;
                      case G__PARAP2P:
                         if (var->paran[ig15] < paran) {
-                           long address = G__struct_offset + var->p[ig15] + linear_index * G__LONGALLOC;
-                           result.ref = *(((long*)(*(long*)address)) + secondary_linear_index);
+                           G__long address = G__struct_offset + var->p[ig15] + linear_index * G__LONGALLOC;
+                           result.ref = *(((G__long*)(*(G__long*)address)) + secondary_linear_index);
                            if (result.ref) {
                               G__letint(&result, 'u', result.ref);
                            }
                         }
                         else {
-                           result.ref = *(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
-                           G__letint(&result, 'U', *(long*)(*(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))));
+                           result.ref = *(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
+                           G__letint(&result, 'U', *(G__long*)(*(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC))));
                         }
                         break;
                   }
@@ -6198,12 +6198,12 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                      G__letint(&result, 'U', G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
                   }
                   else if (var->paran[ig15] < paran) {
-                     long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
+                     G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
                      if (G__PARANORMAL == var->reftype[ig15]) {
-                        G__letint(&result, 'U', (*(long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]));
+                        G__letint(&result, 'U', (*(G__long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]));
                      }
                      else {
-                        G__letint(&result, 'U', (long)((long*)(*(long*)address) + secondary_linear_index));
+                        G__letint(&result, 'U', (G__long)((G__long*)(*(G__long*)address) + secondary_linear_index));
                         result.obj.reftype.reftype = G__PARAP2P;
                      }
                   }
@@ -6215,32 +6215,32 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                   // 'p'
                   if (var->paran[ig15] == paran) {
                      // type *p[];  (p[x]);
-                     result.ref = (long) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
-                     G__letint(&result, 'U', *(long*)(result.ref));
+                     result.ref = (G__long) (G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
+                     G__letint(&result, 'U', *(G__long*)(result.ref));
                   }
                   else if (var->paran[ig15] < paran) {
                      // type *p[];  p[x][y];
-                     long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
+                     G__long address = G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC);
                      if (var->reftype[ig15] == G__PARANORMAL) {
-                        result.ref = (*(long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]);
+                        result.ref = (*(G__long*)address) + (secondary_linear_index * G__struct.size[var->p_tagtable[ig15]]);
                         G__letint(&result, 'u', result.ref);
                      }
                      else if (var->paran[ig15] == (paran - 1)) {
-                        result.ref = (long)((long*) (*(long*)address) + secondary_linear_index);
-                        G__letint(&result, 'U', *((long*) result.ref));
+                        result.ref = (G__long)((G__long*) (*(G__long*)address) + secondary_linear_index);
+                        G__letint(&result, 'U', *((G__long*) result.ref));
                         if (var->reftype[ig15] > G__PARAP2P) {
                            result.obj.reftype.reftype = var->reftype[ig15] - 1;
                         }
                      }
                      else if (var->paran[ig15] == (paran - 2)) {
-                        result.ref = (long) ((long*) (*(long*)address) + para[0].obj.i);
+                        result.ref = (G__long) ((G__long*) (*(G__long*)address) + para[0].obj.i);
                         if (var->reftype[ig15] == G__PARAP2P) {
-                           result.ref = (long) ((*((long*) result.ref)) + (para[1].obj.i * G__struct.size[var->p_tagtable[ig15]]));
+                           result.ref = (G__long) ((*((G__long*) result.ref)) + (para[1].obj.i * G__struct.size[var->p_tagtable[ig15]]));
                            G__letint(&result, 'u', result.ref);
                         }
                         else if (var->reftype[ig15] > G__PARAP2P) {
-                           result.ref = (long) ((long*) (*(long*)result.ref) + para[1].obj.i);
-                           G__letint(&result, 'U', *((long*)result.ref));
+                           result.ref = (G__long) ((G__long*) (*(G__long*)result.ref) + para[1].obj.i);
+                           G__letint(&result, 'U', *((G__long*)result.ref));
                            if (var->reftype[ig15] > G__PARAP2P2P) {
                               result.obj.reftype.reftype = var->reftype[ig15] - 2;
                            }
@@ -6248,15 +6248,15 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                         paran -= 1;
                      }
                      else if (var->paran[ig15] == (paran - 3)) {
-                        result.ref = (long) ((long*) (*(long*)address) + para[0].obj.i);
-                        result.ref = (long) ((long*) (*(long*)result.ref) + para[1].obj.i);
+                        result.ref = (G__long) ((G__long*) (*(G__long*)address) + para[0].obj.i);
+                        result.ref = (G__long) ((G__long*) (*(G__long*)result.ref) + para[1].obj.i);
                         if (G__PARAP2P2P == var->reftype[ig15]) {
-                           result.ref = (long) (*(long*)result.ref + (para[2].obj.i * G__struct.size[var->p_tagtable[ig15]]));
+                           result.ref = (G__long) (*(G__long*)result.ref + (para[2].obj.i * G__struct.size[var->p_tagtable[ig15]]));
                            G__letint(&result, 'u', result.ref);
                         }
                         else if (G__PARAP2P2P < var->reftype[ig15]) {
-                           result.ref = (long) ((long*) (*(long*)result.ref) + para[2].obj.i);
-                           G__letint(&result, 'U', *((long*) result.ref));
+                           result.ref = (G__long) ((G__long*) (*(G__long*)result.ref) + para[2].obj.i);
+                           G__letint(&result, 'U', *((G__long*) result.ref));
                            if (G__PARAP2P2P < var->reftype[ig15]) {
                               result.obj.reftype.reftype = var->reftype[ig15] - 3;
                            }
@@ -6264,15 +6264,15 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                         paran -= 2;
                      }
                      else {
-                        result.ref = (long) ((long*) (*(long*)address) + para[0].obj.i);
-                        result.ref = (long) (*(long*)result.ref + (para[1].obj.i * G__struct.size[var->p_tagtable[ig15]]));
+                        result.ref = (G__long) ((G__long*) (*(G__long*)address) + para[0].obj.i);
+                        result.ref = (G__long) (*(G__long*)result.ref + (para[1].obj.i * G__struct.size[var->p_tagtable[ig15]]));
                         G__letint(&result, 'u', result.ref);
                         paran -= 2;
                      }
                   }
                   else {
                      // type *p[];  p;
-                     result.ref = (long) (&var->p[ig15]);
+                     result.ref = (G__long) (&var->p[ig15]);
                      G__letint(&result, 'U', G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC));
                   }
                   break;
@@ -6362,7 +6362,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
             //--
          case 'T':
             // #define xxx "abc"
-            G__GET_PVAR(char, G__letint, long, tolower(var->type[ig15]), 'C')
+            G__GET_PVAR(char, G__letint, G__long, tolower(var->type[ig15]), 'C')
             //G__get_pvar<char, long>(G__letint, (char) tolower(var->type[ig15]), 'C', var, ig15, G__struct_offset, paran, para, linear_index, secondary_linear_index, &result);
             break;
          default:
@@ -6372,7 +6372,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                G__letdouble(&result, 'd', (double)(*(double *)(G__struct_offset + var->p[ig15] + (linear_index * G__DOUBLEALLOC))));
             }
             else {
-               G__letint(&result, 'l', *(long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)));
+               G__letint(&result, 'l', *(G__long*)(G__struct_offset + var->p[ig15] + (linear_index * G__LONGALLOC)));
             }
             break;
       }
@@ -6411,7 +6411,7 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
          if (G__asm_dbg) {
             G__fprinterr(
                  G__serr
-               , "%3x,%3x: LD func ptr '%s': 0x%08lx  %s:%d\n"
+               , "%3x,%3x: LD func ptr '%s': 0x%08" G__LFMT "x  %s:%d\n"
                , G__asm_cp
                , G__asm_dt
                , varname()
@@ -6456,7 +6456,7 @@ G__value G__getstructmem(int store_var_type, G__FastAllocString& varname,
 {
    // -- FIXME: Describe me!
    int store_tagnum = 0;
-   long store_struct_offset = 0;
+   G__long store_struct_offset = 0;
    int flag = 0;
 #ifndef G__OLDIMPLEMENTATION1259
    G__SIGNEDCHAR_T store_isconst = 0;
@@ -6665,7 +6665,7 @@ G__value G__getstructmem(int store_var_type, G__FastAllocString& varname,
    else if (!G__store_struct_offset && (G__asm_wholefunction == G__ASM_FUNC_NOP)) {
       *known2 = 1;
       if (!G__const_noerror) {
-         G__fprinterr(G__serr, "Error: illegal pointer to class object %s 0x%lx %d ", tagname, G__store_struct_offset, G__tagnum);
+         G__fprinterr(G__serr, "Error: illegal pointer to class object %s 0x%" G__LFMT "x %d ", tagname, G__store_struct_offset, G__tagnum);
       }
       G__genericerror(0);
       if (G__interactive) {
@@ -6736,7 +6736,7 @@ G__value G__getstructmem(int store_var_type, G__FastAllocString& varname,
       char bufB[30] = "operator->()";
       int flagB = 0;
       int store_tagnumB = G__tagnum;
-      long store_struct_offsetB = G__store_struct_offset;
+      G__long store_struct_offsetB = G__store_struct_offset;
       G__tagnum = result.tagnum;
       G__store_struct_offset = result.obj.i;
       result = G__getfunction(bufB, &flagB, G__TRYMEMFUNC);
@@ -7487,13 +7487,13 @@ int G__IsInMacro()
 }
 
 //______________________________________________________________________________
-struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array* varlocal, G__var_array* varglobal, long* pG__struct_offset, long* pstore_struct_offset, int* pig15, int isdecl)
+struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array* varlocal, G__var_array* varglobal, G__long* pG__struct_offset, G__long* pstore_struct_offset, int* pig15, int isdecl)
 {
    // -- FIXME: Describe me!
    struct G__var_array* var = 0;
    int ilg = 0;
    int in_memfunc = 0;
-   long scope_struct_offset = 0L;
+   G__long scope_struct_offset = 0L;
    int scope_tagnum = 0;
    int basen = 0;
    int isbase = 0;
@@ -7774,7 +7774,7 @@ int G__DataMemberHandle::DeleteVariable()
       int done;
       switch (var->type[ig15]) {
          case 'u': {
-            long store_struct_offset = G__store_struct_offset;
+            G__long store_struct_offset = G__store_struct_offset;
             int store_tagnum = G__tagnum;
             G__store_struct_offset = var->p[ig15];
             G__tagnum = var->p_tagtable[ig15];
@@ -7801,7 +7801,7 @@ int G__DataMemberHandle::DeleteVariable()
                for (; i >= 0; --i) {
                   G__store_struct_offset = var->p[ig15] + (i * size);
                   if (G__dispsource) {
-                     G__fprinterr(G__serr, "\n0x%lx.%s", G__store_struct_offset, temp.data());
+                     G__fprinterr(G__serr, "\n0x%" G__LFMT "x.%s", G__store_struct_offset, temp.data());
                   }
                   done = 0;
                   G__getfunction(temp.data(), &done, G__TRYDESTRUCTOR);
@@ -7822,7 +7822,7 @@ int G__DataMemberHandle::DeleteVariable()
                 isupper(var->type[ig15]) &&
                 var->p[ig15]
                 ) {
-               long address;
+               G__long address;
                i = var->varlabel[ig15][1] /* number of elements */;
                if (!i) {
                   i = 1;
@@ -7830,8 +7830,8 @@ int G__DataMemberHandle::DeleteVariable()
                --i;
                for (; i >= 0; --i) {
                   address = var->p[ig15] + (i * G__LONGALLOC);
-                  if (*((long*) address)) {
-                     G__del_refcount((void*)(*((long*) address)), (void**) address);
+                  if (*((G__long*) address)) {
+                     G__del_refcount((void*)(*((G__long*) address)), (void**) address);
                   }
                }
             }
@@ -7855,8 +7855,8 @@ extern "C" {
 int G__deletevariable(const char* varname)
 {
    // -- Delete variable from global variable table.  Return 1 if successful.
-   long struct_offset = 0;
-   long store_struct_offset = 0;
+   G__long struct_offset = 0;
+   G__long store_struct_offset = 0;
    int ig15 = 0;
    int varhash = 0;
    int isdecl = 0;
@@ -7873,7 +7873,7 @@ int G__deletevariable(const char* varname)
 int G__deleteglobal(void* pin)
 {
    // -- Delete variable from global variable table. return 1 if successful.
-   long p = (long) pin;
+   G__long p = (G__long) pin;
    G__LockCriticalSection();
    struct G__var_array* var = &G__global;
    for (; var; var = var->next) {
@@ -7883,7 +7883,7 @@ int G__deleteglobal(void* pin)
             var->varnamebuf[ig15][0] = '\0';
             var->hash[ig15] = 0;
          }
-         if (isupper(var->type[ig15]) && var->p[ig15] && (p == (*(long*)var->p[ig15]))) {
+         if (isupper(var->type[ig15]) && var->p[ig15] && (p == (*(G__long*)var->p[ig15]))) {
             if (var->globalcomp[ig15] == G__AUTO) {
                free((void*) var->p[ig15]);
             }
@@ -7903,7 +7903,7 @@ int G__resetglobalvar(void* pin)
    // Delete variable from global variable table if they are 'objects' and reset
    // to zero if they are pointers.
    // return 1 if successful.
-   long p = (long) pin;
+   G__long p = (G__long) pin;
    G__LockCriticalSection();
    struct G__var_array* var = &G__global;
    for (; var; var = var->next) {
@@ -7913,9 +7913,9 @@ int G__resetglobalvar(void* pin)
             var->varnamebuf[ig15][0] = '\0';
             var->hash[ig15] = 0;
          }
-         if (isupper(var->type[ig15]) && var->p[ig15] && (p == (*(long*)var->p[ig15]))) {
+         if (isupper(var->type[ig15]) && var->p[ig15] && (p == (*(G__long*)var->p[ig15]))) {
             // Only zero-out pointer, do not deleted the content nor wipe the definition.
-            (*(long*)var->p[ig15]) = 0;
+            (*(G__long*)var->p[ig15]) = 0;
          }
       }
    }

@@ -31,7 +31,7 @@ void G__stubstoreenv(G__StoreEnv *env,void *p,int tagnum)
   env->store_memberfunc_tagnum = G__memberfunc_tagnum;
   env->store_exec_memberfunc = G__exec_memberfunc;
   if(p) {
-    G__store_struct_offset = (long)p;
+    G__store_struct_offset = (G__long)p;
     G__tagnum = tagnum; 
     G__memberfunc_tagnum = tagnum;
     G__exec_memberfunc = 1;
@@ -69,7 +69,7 @@ void G__setdouble(G__value *pbuf
   pbuf->type = type;
   pbuf->tagnum= tagnum;
   pbuf->typenum= typenum;
-  if(reftype) pbuf->ref = (long)pd;
+  if(reftype) pbuf->ref = (G__long)pd;
   else        pbuf->ref = 0;
   pbuf->obj.d = d;
 }
@@ -78,13 +78,13 @@ void G__setdouble(G__value *pbuf
 * G__setint()
 *
 **************************************************************************/
-void G__setint(G__value *pbuf,long l,void *pl
+void G__setint(G__value *pbuf,G__long l,void *pl
                ,int type,int tagnum,int typenum,int reftype)
 {
   pbuf->type = type;
   pbuf->tagnum= tagnum;
   pbuf->typenum= typenum;
-  if(reftype) pbuf->ref = (long)pl;
+  if(reftype) pbuf->ref = (G__long)pl;
   else        pbuf->ref = 0;
   pbuf->obj.i = l;
 }
@@ -107,7 +107,7 @@ static void G__cppstub_setparam(G__FastAllocString& pformat,G__FastAllocString& 
   pbody += ",";
 
   if(ifunc->param[ifn][k]->reftype) {
-     temp.Format("*(%s*)(%%ld)"
+     temp.Format("*(%s*)(%%" G__LFMT "d)"
             ,G__type2string(ifunc->param[ifn][k]->type
                             ,ifunc->param[ifn][k]->p_tagtable
                             ,ifunc->param[ifn][k]->p_typetable ,0
@@ -119,7 +119,7 @@ static void G__cppstub_setparam(G__FastAllocString& pformat,G__FastAllocString& 
   else {
     switch(ifunc->param[ifn][k]->type) {
     case 'u':
-       temp.Format("(%s)(%%ld)"
+       temp.Format("(%s)(%%" G__LFMT "d)"
               ,G__type2string(ifunc->param[ifn][k]->type
                               ,ifunc->param[ifn][k]->p_tagtable
                               ,ifunc->param[ifn][k]->p_typetable ,0
@@ -140,7 +140,7 @@ static void G__cppstub_setparam(G__FastAllocString& pformat,G__FastAllocString& 
       pbody += temp;
       break;
     default:
-       temp.Format("(%s)(%%ld)"
+       temp.Format("(%s)(%%" G__LFMT "d)"
               ,G__type2string(ifunc->param[ifn][k]->type
                               ,ifunc->param[ifn][k]->p_tagtable
                               ,ifunc->param[ifn][k]->p_typetable ,0

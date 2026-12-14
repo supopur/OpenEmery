@@ -30,11 +30,11 @@ extern "C" int G__bc_exec_virtualbase_bytecode(G__value *result7
 
   // TODO, below is a dead copy of virtual_bytecode which may not work
 
-  long vtagnum = (long)funcname; // tagnum of given pointer
+  G__long vtagnum = (G__long)funcname; // tagnum of given pointer
   int vtblindex = hash&0xffff; // virtual function table index
   int vbasetagnum = hash/0x10000; // vbasetagnum
   int voffset=G__struct.virtual_offset[vtagnum]; // offset for true tagnum info
-  int tagnum = *(long*)(G__store_struct_offset+voffset); // tagnum of object
+  int tagnum = *(G__long*)(G__store_struct_offset+voffset); // tagnum of object
           //            A
           //  *           B       << origin of virtual function
           //  *         C C C     << offset=B.Offset()
@@ -95,11 +95,11 @@ extern "C" int G__bc_exec_virtual_bytecode(G__value *result7
 			,int hash              // vtblindex,basetagnum
 			) {
 
-  long vtagnum = (long)funcname; // tagnum of given pointer
+  G__long vtagnum = (G__long)funcname; // tagnum of given pointer
   int vtblindex = hash&0xffff; // virtual function table index
   int vbasetagnum = hash/0x10000; // vbasetagnum
   int voffset=G__struct.virtual_offset[vtagnum]; // offset for true tagnum info
-  int tagnum = *(long*)(G__store_struct_offset+voffset); // tagnum of object
+  int tagnum = *(G__long*)(G__store_struct_offset+voffset); // tagnum of object
           //            A
           //  *           B       << origin of virtual function
           //  *         C C C     << offset=B.Offset()
@@ -167,8 +167,8 @@ extern "C" int G__bc_exec_ctor_bytecode(G__value *result7
 
   int result
     = G__exec_bytecode(result7,(char*)ifunc->pentry[ifn]->bytecode,libp,hash);
-  result7->obj.i = (long)G__store_struct_offset;
-  result7->ref = (long)G__store_struct_offset;
+  result7->obj.i = (G__long)G__store_struct_offset;
+  result7->ref = (G__long)G__store_struct_offset;
   result7->type = 'u';
   result7->tagnum = ifunc->tagnum;
   return(result);
@@ -200,7 +200,7 @@ extern "C" int G__bc_exec_ctorary_bytecode(G__value *result7
     if(G__BYTECODE_FAILURE==G__bc_compile_function(ifunc,ifn)) return(0);
   }
 
-  long store_struct_offset=G__store_struct_offset;
+  G__long store_struct_offset=G__store_struct_offset;
   for(int i=0;i<n;i++) {
     result
       =G__exec_bytecode(result7,(char*)ifunc->pentry[ifn]->bytecode,libp,hash);
@@ -245,7 +245,7 @@ extern "C" int G__bc_exec_dtorary_bytecode(G__value *result7
     if(G__BYTECODE_FAILURE==G__bc_compile_function(ifunc,ifn)) return(0);
   }
 
-  long store_struct_offset=G__store_struct_offset;
+  G__long store_struct_offset=G__store_struct_offset;
   G__store_struct_offset += (n-1)*size;
   for(int i=0;i<n;i++) {
     result =
@@ -264,7 +264,7 @@ extern "C" int G__bc_exec_dtorary_bytecode(G__value *result7
 extern "C" int G__bc_exec_try_bytecode(int start,
 				       int stack,
 				       G__value *presult,
-				       long localmem) {
+				       G__long localmem) {
   G__bc_store_bytecode_env env;
   env.save();
   G__catchexception = 0; // don't use try.catch in G__ExceptionWrapper()
@@ -369,7 +369,7 @@ extern "C" int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct
   int i;
   struct G__bytecodefunc *bytecode;
   G__value asm_stack_g[G__MAXSTACK]; /* data stack */
-  long *store_asm_inst;
+  G__long *store_asm_inst;
   G__value *store_asm_stack;
   char *store_asm_name;
   int store_asm_name_p;
@@ -380,9 +380,9 @@ extern "C" int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct
   int store_asm_dt;
   int store_asm_index; /* maybe unneccessary */
   int store_tagnum;
-  long localmem;
+  G__long localmem;
   int store_exec_memberfunc;
-  long store_memberfunc_struct_offset;
+  G__long store_memberfunc_struct_offset;
   int store_memberfunc_tagnum;
 #define G__LOCALBUFSIZE 32
   char localbuf[G__LOCALBUFSIZE];
@@ -410,17 +410,17 @@ extern "C" int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct
                   &&0==G__stepover
                  )) {
     if(bytecode->ifunc->tagnum>=0) 
-      G__fprinterr(G__serr,"Running bytecode function %s::%s inst=%lx->%lx stack=%lx->%lx stros=%lx %d\n"
+      G__fprinterr(G__serr,"Running bytecode function %s::%s inst=%" G__LFMT "x->%" G__LFMT "x stack=%" G__LFMT "x->%" G__LFMT "x stros=%" G__LFMT "x %d\n"
 		   ,G__struct.name[bytecode->ifunc->tagnum]
 		   ,bytecode->ifunc->funcname[bytecode->ifn]
-		   ,(long)G__asm_inst,(long)bytecode->pinst
-		   ,(long)G__asm_stack,(long)asm_stack_g
+		   ,(G__long)G__asm_inst,(G__long)bytecode->pinst
+		   ,(G__long)G__asm_stack,(G__long)asm_stack_g
 		   ,G__store_struct_offset,G__tagnum);
     else
-      G__fprinterr(G__serr,"Running bytecode function %s inst=%lx->%lx stack=%lx->%lx\n"
+      G__fprinterr(G__serr,"Running bytecode function %s inst=%" G__LFMT "x->%" G__LFMT "x stack=%" G__LFMT "x->%" G__LFMT "x\n"
 	      ,bytecode->ifunc->funcname[bytecode->ifn]
-	      ,(long)G__asm_inst,(long)bytecode->pinst
-	      ,(long)G__asm_stack,(long)asm_stack_g);
+	      ,(G__long)G__asm_inst,(G__long)bytecode->pinst
+	      ,(G__long)G__asm_stack,(G__long)asm_stack_g);
   }
 #endif
 
@@ -471,52 +471,52 @@ extern "C" int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct
     )) {
 	switch (var->type[idx]) {
 	case 'f':
-	  G__asm_stack[j].ref=(long)G__Floatref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Floatref(&libp->para[i]);
 	  break;
 	case 'd':
-	  G__asm_stack[j].ref=(long)G__Doubleref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Doubleref(&libp->para[i]);
 	  break;
 	case 'c':
-	  G__asm_stack[j].ref=(long)G__Charref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Charref(&libp->para[i]);
 	  break;
 	case 's':
-	  G__asm_stack[j].ref=(long)G__Shortref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Shortref(&libp->para[i]);
 	  break;
 	case 'i':
-	  G__asm_stack[j].ref=(long)G__Intref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Intref(&libp->para[i]);
 	  break;
 	case 'l':
-	  G__asm_stack[j].ref=(long)G__Longref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Longref(&libp->para[i]);
 	  break;
 	case 'b':
-	  G__asm_stack[j].ref=(long)G__UCharref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__UCharref(&libp->para[i]);
 	  break;
 	case 'r':
-	  G__asm_stack[j].ref=(long)G__UShortref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__UShortref(&libp->para[i]);
 	  break;
 	case 'h':
-	  G__asm_stack[j].ref=(long)G__UIntref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__UIntref(&libp->para[i]);
 	  break;
 	case 'k':
-	  G__asm_stack[j].ref=(long)G__ULongref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__ULongref(&libp->para[i]);
 	  break;
 	case 'u':
 	  G__asm_stack[j].ref=libp->para[i].obj.i;
 	  break;
 	case 'g':
-	  G__asm_stack[j].ref=(long)G__UCharref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__UCharref(&libp->para[i]);
 	  break;
 	case 'n':
-	  G__asm_stack[j].ref=(long)G__Longlongref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Longlongref(&libp->para[i]);
 	  break;
 	case 'm':
-	  G__asm_stack[j].ref=(long)G__ULonglongref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__ULonglongref(&libp->para[i]);
 	  break;
 	case 'q':
-	  G__asm_stack[j].ref=(long)G__Longdoubleref(&libp->para[i]);
+	  G__asm_stack[j].ref=(G__long)G__Longdoubleref(&libp->para[i]);
 	  break;
 	default:
-	  G__asm_stack[j].ref=(long)(&libp->para[i].obj.i);
+	  G__asm_stack[j].ref=(G__long)(&libp->para[i].obj.i);
 	  break;
 	}
     }
@@ -533,11 +533,11 @@ extern "C" int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct
 
   /* allocate local memory */
   if(bytecode->varsize>G__LOCALBUFSIZE) {
-    localmem = (long)malloc(bytecode->varsize);
+    localmem = (G__long)malloc(bytecode->varsize);
     autoobj.Set(G__scopelevel-1,(void*)localmem,1);
   }
   else {
-    localmem=(long)localbuf;
+    localmem=(G__long)localbuf;
     autoobj.Set(G__scopelevel-1,(void*)localmem,0);
   }
 
@@ -571,8 +571,8 @@ extern "C" int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct
 #endif
   if (
     ( // direct ptr into whole-func compiled local var block
-      (result7->ref >= (long) localmem) &&
-      (result7->ref < (long)(localmem + bytecode->varsize))
+      (result7->ref >= (G__long) localmem) &&
+      (result7->ref < (G__long)(localmem + bytecode->varsize))
     ) ||
     (result7->ref < 1000000L) // offset into whole-func local var blk
   ) {
@@ -595,14 +595,14 @@ extern "C" int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct
                   &&0==G__stepover
                   )) {
     if(bytecode->ifunc->tagnum>=0) 
-      G__fprinterr(G__serr,"Exit bytecode function %s::%s restore inst=%lx stack=%lx\n"
+      G__fprinterr(G__serr,"Exit bytecode function %s::%s restore inst=%" G__LFMT "x stack=%" G__LFMT "x\n"
 	      ,G__struct.name[bytecode->ifunc->tagnum]
 	      ,bytecode->ifunc->funcname[bytecode->ifn]
-	      ,(long)store_asm_inst,(long)store_asm_stack);
+	      ,(G__long)store_asm_inst,(G__long)store_asm_stack);
     else
-      G__fprinterr(G__serr,"Exit bytecode function %s restore inst=%lx stack=%lx\n"
+      G__fprinterr(G__serr,"Exit bytecode function %s restore inst=%" G__LFMT "x stack=%" G__LFMT "x\n"
 	      ,bytecode->ifunc->funcname[bytecode->ifn]
-	      ,(long)store_asm_inst,(long)store_asm_stack);
+	      ,(G__long)store_asm_inst,(G__long)store_asm_stack);
   }
 #endif
 #ifdef G__DUMPFILE

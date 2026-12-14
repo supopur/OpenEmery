@@ -35,7 +35,7 @@ static G__pMethodSpecialValue  G__UserSpecificGetSpecialValue;
 // API to Cint internal type information translater
 //
 extern "C" void G__TypeInfo2G__value(G__TypeInfo* type,G__value* pvalue
-				     ,long l,double d)
+				     ,G__long l,double d)
 {
   pvalue->tagnum=(int)type->Tagnum();
   pvalue->typenum=(int)type->Typenum();
@@ -59,7 +59,7 @@ extern "C" G__value G__APIGetSpecialValue_layer1(char *item,void **pptr
 	,void **ppdict)
 {
   G__value result = G__null;
-  long l;
+  G__long l;
   double d;
   G__TypeInfo typeinfo;
   (*G__UserSpecificGetSpecialValue)(item,&typeinfo,&l,&d,pptr,ppdict);
@@ -92,7 +92,7 @@ static G__pMethodSpecialObject G__UserSpecificGetSpecialObject;
 // API to Cint internal type information translater
 //
 extern "C" void G__ClassInfo2G__value(G__ClassInfo* type
-				     ,G__value* pvalue,long l)
+				     ,G__value* pvalue,G__long l)
 {
   pvalue->tagnum=(int)type->Tagnum();
   pvalue->typenum = -1;
@@ -109,11 +109,11 @@ extern "C" G__value G__APIGetSpecialObject_layer1(char *item,void** pptr
 	,void** ppdict)
 {
   G__value result;
-  long l;
+  G__long l;
   G__ClassInfo type;
   int store_prerun = G__prerun;
   G__prerun = 0;
-  l=(long)((*G__UserSpecificGetSpecialObject)(item,&type,pptr,ppdict));
+  l=(G__long)((*G__UserSpecificGetSpecialObject)(item,&type,pptr,ppdict));
   G__prerun = store_prerun;
   G__ClassInfo2G__value(&type,&result,l);
   return(result);
@@ -231,7 +231,7 @@ G__SourceFileInfo& G__SourceFileInfo::IncludedFrom() {
   return(x);
 }
 ////////////////////////////////////////////////////////////////////
-long G__SourceFileInfo::Property() { 
+G__long G__SourceFileInfo::Property() { 
   return(0); 
 }
 ////////////////////////////////////////////////////////////////////
@@ -271,7 +271,7 @@ const char* G__IncludePathInfo::Name() {
   }
 } 
 ////////////////////////////////////////////////////////////////////
-long G__IncludePathInfo::Property() { 
+G__long G__IncludePathInfo::Property() { 
   return(0); 
 }
 ////////////////////////////////////////////////////////////////////
@@ -408,7 +408,7 @@ int Cint::G__ExceptionWrapper(G__InterfaceMethod funcp
 #else
     G__FastAllocString buf2(G__ONELINE);
     if(G__DemangleClassname(buf2,typeid(x).name())) {
-       buf.Format("new %s(*(%s*)%ld)",buf2(),buf2(),(long)(&x));
+       buf.Format("new %s(*(%s*)%" G__LFMT "d)",buf2(),buf2(),(G__long)(&x));
        G__fprinterr(G__serr,"Exception %s: %s\n", buf2(), x.what());
     }
     else {
@@ -434,13 +434,13 @@ int Cint::G__ExceptionWrapper(G__InterfaceMethod funcp
 #define G__SETEXCPBUF_INT(TYPE, CTYPE)          \
   catch(TYPE x) { \
     TYPE* exc_x = new TYPE(x); \
-    G__letint(&G__exceptionbuffer,CTYPE,(long)x);     \
-    G__exceptionbuffer.ref = (long)(exc_x); \
+    G__letint(&G__exceptionbuffer,CTYPE,(G__long)x);     \
+    G__exceptionbuffer.ref = (G__long)(exc_x); \
     G__return = G__RETURN_TRY; \
     G__no_exec = 1; \
   }
   G__SETEXCPBUF_INT(int,   'i')
-  G__SETEXCPBUF_INT(long,  'l')
+  G__SETEXCPBUF_INT(G__long,  'l')
   G__SETEXCPBUF_INT(void*, 'Y')
 #undef G__SETEXCPBUF_INT
 
@@ -448,7 +448,7 @@ int Cint::G__ExceptionWrapper(G__InterfaceMethod funcp
   catch(TYPE x) { \
     TYPE* exc_x = new TYPE(x); \
     G__letdouble(&G__exceptionbuffer,CTYPE,x);     \
-    G__exceptionbuffer.ref = (long)(exc_x); \
+    G__exceptionbuffer.ref = (G__long)(exc_x); \
     G__return = G__RETURN_TRY; \
     G__no_exec = 1; \
   }
@@ -492,25 +492,25 @@ int Cint::G__ExceptionWrapper(G__InterfaceMethod funcp
 #ifdef G__NEVER
 ////////////////////////////////////////////////////////////////////
 extern "C" void* G__operator_new(size_t size,void* p) {
-  if(p && (long)p==G__getgvp() && G__PVOID!=G__getgvp()) return(p);
+  if(p && (G__long)p==G__getgvp() && G__PVOID!=G__getgvp()) return(p);
   return new char(size);
 }
 
 ////////////////////////////////////////////////////////////////////
 extern "C" void* G__operator_new_ary(size_t size,void* p) {
-  if(p && (long)p==G__getgvp() && G__PVOID!=G__getgvp()) return(p);
+  if(p && (G__long)p==G__getgvp() && G__PVOID!=G__getgvp()) return(p);
   return new char[](size);
 }
 
 ////////////////////////////////////////////////////////////////////
 extern "C" void G__operator_delete(void *p) {
-  if((long)p==G__getgvp() && G__PVOID!=G__getgvp()) return;
+  if((G__long)p==G__getgvp() && G__PVOID!=G__getgvp()) return;
   delete p;
 }
 
 ////////////////////////////////////////////////////////////////////
 extern "C" void G__operator_delete_ary(void *p) {
-  if((long)p==G__getgvp() && G__PVOID!=G__getgvp()) return;
+  if((G__long)p==G__getgvp() && G__PVOID!=G__getgvp()) return;
   delete[] p;
 }
 ////////////////////////////////////////////////////////////////////
@@ -546,25 +546,25 @@ extern "C" void G__initcxx()
   G__FastAllocString temp(G__ONELINE);
 #endif
 #ifdef __HP_aCC     /* HP aCC C++ compiler */
-  temp.Format("G__HP_aCC=%ld",(long)__HP_aCC); G__add_macro(temp);
+  temp.Format("G__HP_aCC=%" G__LFMT "d",(G__long)__HP_aCC); G__add_macro(temp);
 #if __HP_aCC > 15000
   temp.Format("G__ANSIISOLIB=1"); G__add_macro(temp);
 #endif
 #endif
 #ifdef __SUNPRO_CC  /* Sun C++ compiler */
-  temp.Format("G__SUNPRO_CC=%ld",(long)__SUNPRO_CC); G__add_macro(temp);
+  temp.Format("G__SUNPRO_CC=%" G__LFMT "d",(G__long)__SUNPRO_CC); G__add_macro(temp);
 #endif
 #ifdef __BCPLUSPLUS__  /* Borland C++ compiler */
-  temp.Format("G__BCPLUSPLUS=%ld",(long)__BCPLUSPLUS__); G__add_macro(temp);
+  temp.Format("G__BCPLUSPLUS=%" G__LFMT "d",(G__long)__BCPLUSPLUS__); G__add_macro(temp);
 #endif
 #ifdef __KCC        /* KCC  C++ compiler */
-  temp.Format("G__KCC=%ld",(long)__KCC); G__add_macro(temp);
+  temp.Format("G__KCC=%" G__LFMT "d",(G__long)__KCC); G__add_macro(temp);
 #endif
 #if defined(__INTEL_COMPILER) && (__INTEL_COMPILER<810) /* icc and ecc C++ compilers */
-  temp.Format("G__INTEL_COMPILER=%ld",(long)__INTEL_COMPILER); G__add_macro(temp);
+  temp.Format("G__INTEL_COMPILER=%" G__LFMT "d",(G__long)__INTEL_COMPILER); G__add_macro(temp);
 #endif
 #if defined(_LIBCPP_ABI_VERSION)
- temp.Format("G__APPLE_LIBCXX=%ld",(long)_LIBCPP_ABI_VERSION); G__add_macro(temp);
+ temp.Format("G__APPLE_LIBCXX=%" G__LFMT "d",(G__long)_LIBCPP_ABI_VERSION); G__add_macro(temp);
 #endif
   /*
 #ifdef __cplusplus 

@@ -202,7 +202,7 @@ int G__Lsizeof(const char *type_name)
       break;
     case 'k':
     case 'l':
-      result = sizeof(long);
+      result = sizeof(G__long);
       break;
     case 'f':
       result = sizeof(float);
@@ -240,7 +240,7 @@ int G__Lsizeof(const char *type_name)
      (strcmp(type_name,"long int")==0)||
      (strcmp(type_name,"unsigned long")==0)||
      (strcmp(type_name,"unsigned long int")==0))
-    return(sizeof(long));
+    return(sizeof(G__long));
   if((strcmp(type_name,"short")==0)||
      (strcmp(type_name,"short int")==0)||
      (strcmp(type_name,"unsigned short")==0)||
@@ -387,11 +387,11 @@ int G__Lsizeof(const char *type_name)
 *   G__special_func()
 *
 ******************************************************************/
-long *G__typeid(const char *typenamein)
+G__long *G__typeid(const char *typenamein)
 {
   G__value buf;
   int c;
-  long *type_info;
+  G__long *type_info;
   int tagnum,typenum,type=0,reftype=G__PARANORMAL,size=0;
   int pointlevel=0,isref=0;
   int tag_type_info;
@@ -406,7 +406,7 @@ long *G__typeid(const char *typenamein)
   tag_type_info = G__defined_tagname("type_info",1);
   if(-1==tag_type_info || G__struct.size[tag_type_info] == 0) {
     G__genericerror("Error: class type_info not defined. <typeinfo.h> must be included");
-    return((long*)NULL);
+    return((G__long*)NULL);
   }
 
   /**********************************************************************
@@ -614,7 +614,7 @@ long *G__typeid(const char *typenamein)
     if(-1!=tagnum && 'u'==tolower(type) && buf.ref && -1!=G__struct.virtual_offset[tagnum]) {
       /* In case of polymorphic object, get the actual tagnum from the hidden
        * virtual identity field.  */
-       tagnum = *(long*)(buf.obj.i+G__struct.virtual_offset[tagnum]);
+       tagnum = *(G__long*)(buf.obj.i+G__struct.virtual_offset[tagnum]);
     }
   }
 
@@ -655,7 +655,7 @@ long *G__typeid(const char *typenamein)
    * Create temporary object for return value and copy the reslut
    **********************************************************************/
   G__alloc_tempobject(tag_type_info, -1 );
-  type_info = (long*)G__p_tempbuf->obj.obj.i;
+  type_info = (G__long*)G__p_tempbuf->obj.obj.i;
 
   type_info[G__TYPEINFO_VIRTUALID] = tag_type_info;
   type_info[G__TYPEINFO_TYPE] = type;
@@ -827,7 +827,7 @@ void G__getcommenttypedef(char *buf,G__comment_info *pcomment,int typenum)
 *   G__special_func()
 *
 ******************************************************************/
-long G__get_classinfo(const char *item,int tagnum)
+G__long G__get_classinfo(const char *item,int tagnum)
 {
   char *buf;
   int tag_string_buf;
@@ -844,7 +844,7 @@ long G__get_classinfo(const char *item,int tagnum)
       if(tagnum<0 || G__struct.alltag<=tagnum) return(-1);
       if(('s'==G__struct.type[tagnum]||'c'==G__struct.type[tagnum])&&
          -1==G__struct.parent_tagnum[tagnum]) {
-        return((long)tagnum);
+        return((G__long)tagnum);
       }
     }
   }
@@ -862,9 +862,9 @@ long G__get_classinfo(const char *item,int tagnum)
   if(strcmp("type",item)==0) {
     switch(G__struct.type[tagnum]) {
     case 'e':
-      return((long)'i');
+      return((G__long)'i');
     default:
-      return((long)'u');
+      return((G__long)'u');
     }
   }
 
@@ -884,7 +884,7 @@ long G__get_classinfo(const char *item,int tagnum)
     buf = (char*)G__p_tempbuf->obj.obj.i;
 
     baseclass = G__struct.baseclass[tagnum];
-    if(!baseclass) return((long)0);
+    if(!baseclass) return((G__long)0);
     p=0;
     buf[0]='\0';
     for(i=0;i<baseclass->basen;i++) {
@@ -899,7 +899,7 @@ long G__get_classinfo(const char *item,int tagnum)
       }
     }
 
-    return((long)buf);
+    return((G__long)buf);
   }
 
   /**********************************************************************
@@ -911,7 +911,7 @@ long G__get_classinfo(const char *item,int tagnum)
     buf = (char*)G__p_tempbuf->obj.obj.i;
 
     G__getcomment(buf,&G__struct.comment[tagnum],tagnum);
-    return((long)buf);
+    return((G__long)buf);
   }
 
   /**********************************************************************
@@ -930,12 +930,12 @@ long G__get_classinfo(const char *item,int tagnum)
 *   G__special_func()
 *
 ******************************************************************/
-long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum)
+G__long G__get_variableinfo(const char *item,G__long *phandle,G__long *pindex,int tagnum)
 {
   char *buf;
   int tag_string_buf;
   struct G__var_array *var;
-  long index;
+  G__long index;
 
   /*******************************************************************
   * new
@@ -943,11 +943,11 @@ long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum)
   if(strcmp("new",item)==0) {
     *pindex = 0;
     if(-1==tagnum) {
-      *phandle = (long)(&G__global);
+      *phandle = (G__long)(&G__global);
     }
     else if(G__struct.memvar[tagnum]) {
       G__incsetup_memvar(tagnum);
-      *phandle = (long)(G__struct.memvar[tagnum]);
+      *phandle = (G__long)(G__struct.memvar[tagnum]);
     }
     else {
       *phandle = 0;
@@ -971,7 +971,7 @@ long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum)
   if(strcmp("next",item)==0) {
     *pindex = index + 1;
     if((*pindex)>=var->allvar) {
-      (*phandle) = (long)(var->next);
+      (*phandle) = (G__long)(var->next);
       *pindex = 0;
     }
     var = (struct G__var_array *)(*phandle);
@@ -987,7 +987,7 @@ long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum)
   * name
   *******************************************************************/
   if(strcmp("name",item)==0) {
-    return((long)var->varnamebuf[index]);
+    return((G__long)var->varnamebuf[index]);
   }
 
   /*******************************************************************
@@ -1001,7 +1001,7 @@ long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum)
                               ,var->p_tagtable[index]
                               ,var->p_typetable[index]
                               ,var->reftype[index],0));
-    return((long)buf);
+    return((G__long)buf);
   }
 
   /*******************************************************************
@@ -1020,11 +1020,11 @@ long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum)
       G__alloc_tempobject(tag_string_buf, -1 );
       buf = (char*)G__p_tempbuf->obj.obj.i;
       G__getcomment(buf,&var->comment[index],tagnum);
-      return((long)buf);
+      return((G__long)buf);
     }
     else {
       G__genericerror("Error: title only supported for class/struct member");
-      return((long)0);
+      return((G__long)0);
     }
   }
   return(0);
@@ -1037,13 +1037,13 @@ long G__get_variableinfo(const char *item,long *phandle,long *pindex,int tagnum)
 *   G__special_func()
 *
 ******************************************************************/
-long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum)
+G__long G__get_functioninfo(const char *item,G__long *phandle,G__long *pindex,int tagnum)
 {
   char *buf;
   int tag_string_buf;
   /* char temp[G__MAXNAME]; */
   struct G__ifunc_table_internal *ifunc;
-  long index;
+  G__long index;
   int i;
   size_t p;
 
@@ -1053,11 +1053,11 @@ long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum)
   if(strcmp("new",item)==0) {
     *pindex = 0;
     if(-1==tagnum) {
-      *phandle = (long)(&G__ifunc);
+      *phandle = (G__long)(&G__ifunc);
     }
     else if(G__struct.memfunc[tagnum]) {
       G__incsetup_memfunc(tagnum);
-      *phandle = (long)(G__struct.memfunc[tagnum]);
+      *phandle = (G__long)(G__struct.memfunc[tagnum]);
     }
     else {
       *phandle = 0;
@@ -1081,7 +1081,7 @@ long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum)
   if(strcmp("next",item)==0) {
     *pindex = index + 1;
     if((*pindex)>=ifunc->allifunc) {
-      (*phandle) = (long)(ifunc->next);
+      (*phandle) = (G__long)(ifunc->next);
       *pindex = 0;
     }
     ifunc = (struct G__ifunc_table_internal *)(*phandle);
@@ -1097,7 +1097,7 @@ long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum)
   * name
   *******************************************************************/
   if(strcmp("name",item)==0) {
-    return((long)ifunc->funcname[index]);
+    return((G__long)ifunc->funcname[index]);
   }
 
   /*******************************************************************
@@ -1111,7 +1111,7 @@ long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum)
                               ,ifunc->p_tagtable[index]
                               ,ifunc->p_typetable[index]
                               ,ifunc->reftype[index],0));
-    return((long)buf);
+    return((G__long)buf);
   }
 
   /*******************************************************************
@@ -1139,7 +1139,7 @@ long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum)
       }
       p=strlen(buf);
     }
-    return((long)buf);
+    return((G__long)buf);
   }
 
   /*******************************************************************
@@ -1151,11 +1151,11 @@ long G__get_functioninfo(const char *item,long *phandle,long *pindex,int tagnum)
       G__alloc_tempobject(tag_string_buf, -1 );
       buf = (char*)G__p_tempbuf->obj.obj.i;
       G__getcomment(buf,&ifunc->comment[index],tagnum);
-      return((long)buf);
+      return((G__long)buf);
     }
     else {
       G__genericerror("Error: title only supported for class/struct member");
-      return((long)0);
+      return((G__long)0);
     }
   }
   return(0);
@@ -1181,8 +1181,8 @@ void G__va_arg_copyvalue(int t,void *p,G__value *pval,int objsize)
 {
 #ifdef G__VAARG_PASS_BY_REFERENCE
   if(objsize>G__VAARG_PASS_BY_REFERENCE) {
-    if(pval->ref>0x1000) *(long*)(p) = pval->ref;
-    else *(long*)(p) = (long)G__int(*pval);
+    if(pval->ref>0x1000) *(G__long*)(p) = pval->ref;
+    else *(G__long*)(p) = (G__long)G__int(*pval);
     return;
   }
 
@@ -1219,7 +1219,7 @@ void G__va_arg_copyvalue(int t,void *p,G__value *pval,int objsize)
     break;
   case 'k':
   case 'l':
-    *(long*)(p) = (long)G__int(*pval);
+    *(G__long*)(p) = (G__long)G__int(*pval);
     break;
   case 'f':
 #define G__OLDIMPLEMENTATION2235
@@ -1236,7 +1236,7 @@ void G__va_arg_copyvalue(int t,void *p,G__value *pval,int objsize)
     memcpy((void*)(p),(void*)pval->obj.i,objsize);
     break;
   default:
-    *(long*)(p) = (long)G__int(*pval);
+    *(G__long*)(p) = (G__long)G__int(*pval);
     break;
   }
 }
@@ -1245,7 +1245,7 @@ void G__va_arg_copyvalue(int t,void *p,G__value *pval,int objsize)
 #define G__alignof_ppc(objsize)  (objsize>4?16:4)
 #define G__va_rounded_size_ppc(typesize) ((typesize + 3) & ~3)
 #define G__va_align_ppc(AP, objsize)                                           \
-     ((((unsigned long)(AP)) + ((G__alignof_ppc(objsize) == 16) ? 15 : 3)) \
+     ((((G__ulong)(AP)) + ((G__alignof_ppc(objsize) == 16) ? 15 : 3)) \
       & ~((G__alignof_ppc(objsize) == 16) ? 15 : 3))
 
 #elif (defined(__PPC__)||defined(__ppc__))&&(defined(__linux)||defined(__linux__))
@@ -1301,7 +1301,7 @@ void G__va_arg_put(G__va_arg_buf *pbuf,G__param *libp,int n)
     /* nothing */
 #elif defined(__hpux) || defined(__hppa__)
     if(objsize > G__VAARG_PASS_BY_REFERENCE) {
-      j2 = j2 - sizeof(long);
+      j2 = j2 - sizeof(G__long);
       j=j2;
     }
     else {
@@ -1497,7 +1497,7 @@ void G__typeconversion(G__ifunc_table_internal *ifunc,int ifn
       case 'k':
          libp->para[i].obj.d = (double)libp->para[i].obj.i;
         libp->para[i].type = formal_type;
-        libp->para[i].ref = (long)(&libp->para[i].obj.d);
+        libp->para[i].ref = (G__long)(&libp->para[i].obj.d);
         break;
       }
       break;
@@ -1512,9 +1512,9 @@ void G__typeconversion(G__ifunc_table_internal *ifunc,int ifn
       switch(param_type) {
       case 'd':
       case 'f':
-        libp->para[i].obj.i = (long)libp->para[i].obj.d;
+        libp->para[i].obj.i = (G__long)libp->para[i].obj.d;
         libp->para[i].type = formal_type;
-        libp->para[i].ref = (long)(&libp->para[i].obj.i);
+        libp->para[i].ref = (G__long)(&libp->para[i].obj.i);
         break;
       }
       break;
@@ -1554,7 +1554,7 @@ int G__DLL_direct_globalfunc(G__value *result7
     result7->type = 'u';
     result7->tagnum = ifunc->p_tagtable[ifn];
     result7->typenum = ifunc->p_typetable[ifn];
-    result7->obj.i = (long)(&G__va_arg_return); /* incorrect! experimental */
+    result7->obj.i = (G__long)(&G__va_arg_return); /* incorrect! experimental */
     break;
   case 'y':
     vtp2f = (void (*)(G__va_arg_buf))ifunc->pentry[ifn]->tp2f;

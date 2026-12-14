@@ -500,11 +500,11 @@ static int G__ignore_catch()
       G__asm_inst[G__asm_cp+1] = G__ifile.filenum;
       G__asm_inst[G__asm_cp+2] = G__ifile.line_number;
 #if defined(G__NONSCALARFPOS2)
-      G__asm_inst[G__asm_cp+3] = (long) fpos1.__pos;
+      G__asm_inst[G__asm_cp+3] = (G__long) fpos1.__pos;
 #elif defined(G__NONSCALARFPOS_QNX)
-      G__asm_inst[G__asm_cp+3] = (long) fpos1._Off;
+      G__asm_inst[G__asm_cp+3] = (G__long) fpos1._Off;
 #else // defined(G__NONSCALARFPOS_QNX)
-      G__asm_inst[G__asm_cp+3] = (long) fpos1;
+      G__asm_inst[G__asm_cp+3] = (G__long) fpos1;
 #endif // defined(G__NONSCALARFPOS_QNX)
       G__inc_cp_asm(5, 0);
       G__fignorestream("(");
@@ -577,14 +577,14 @@ static int G__exec_throw(G__FastAllocString& statement)
          case 'u': break;
          case 'd': G__DEREF_EXC(double,d);
          case 'i':
-         case 'l': G__DEREF_EXC(long, i);
+         case 'l': G__DEREF_EXC(G__long, i);
          case 'c': G__DEREF_EXC(char, ch);
          case 's': G__DEREF_EXC(short, sh);
          case 'f': G__DEREF_EXC(float, fl);
          case 'b': G__DEREF_EXC(unsigned char, uch);
          case 'r': G__DEREF_EXC(unsigned short, ush);
          case 'h': G__DEREF_EXC(unsigned int, uin);
-         case 'k': G__DEREF_EXC(unsigned long, ulo);
+         case 'k': G__DEREF_EXC(G__ulong, ulo);
          case 'n': G__DEREF_EXC(G__int64, ll);
          case 'm': G__DEREF_EXC(G__uint64, ull);
          case 'q': G__DEREF_EXC(long double, ld);
@@ -593,7 +593,7 @@ static int G__exec_throw(G__FastAllocString& statement)
 #else // G__BOOL4BYTE
          case 'g': G__exceptionbuffer.type = 'i'; G__DEREF_EXC(unsigned char, i);
 #endif // G__BOOL4BYTE
-         default: G__DEREF_EXC(long, i);
+         default: G__DEREF_EXC(G__long, i);
 #undef G__DEREF_EXC
          }
          
@@ -1279,7 +1279,7 @@ static G__value G__exec_switch_case(G__FastAllocString& casepara)
       }
 #endif // G__ASM_DBG
       G__asm_inst[G__asm_cp] = G__OP2_OPTIMIZED;
-      G__asm_inst[G__asm_cp+1] = (long) G__CMP2_equal;
+      G__asm_inst[G__asm_cp+1] = (G__long) G__CMP2_equal;
       G__inc_cp_asm(2, 0);
       //
       //  Jump to next case if not equal.
@@ -1378,7 +1378,7 @@ static G__value G__exec_if()
 #endif // G__ASM_DBG
 #endif // G__ASM
    ++G__templevel;
-   long condval = G__test(condition);
+   G__long condval = G__test(condition);
    if (largestep) {
       G__afterlargestep(&largestep);
    }
@@ -2370,7 +2370,7 @@ static G__value G__exec_do()
 #endif // G__ASM
    ++G__templevel;
    //fprintf(stderr, "G__exec_do: Testing condition '%s' nec: %d\n", condition, G__no_exec_compile);
-   long cond = G__test(condition);
+   G__long cond = G__test(condition);
    //fprintf(stderr, "G__exec_do: Testing condition result: %d\n", cond);
    //
    //  Destroy all temporaries created during expression evaluation.
@@ -2950,7 +2950,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
 #endif // G__ASM
    ++G__templevel;
    //fprintf(stderr, "G__exec_loop: begin first test of loop condition ...\n");
-   long cond = G__test(condition);
+   G__long cond = G__test(condition);
    //fprintf(stderr, "G__exec_loop: end   first test of loop condition.\n");
    //
    //  Destroy all temporaries created during expression evaluation.
@@ -4676,7 +4676,7 @@ G__value G__alloc_exceptionbuffer(int tagnum)
    // -- FIXME: Describe this function!
    G__value buf = G__null;
    /* create class object */
-   buf.obj.i = (long)malloc((size_t)G__struct.size[tagnum]);
+   buf.obj.i = (G__long)malloc((size_t)G__struct.size[tagnum]);
    buf.obj.reftype.reftype = G__PARANORMAL;
    buf.type = 'u';
    buf.tagnum = tagnum;
@@ -4690,7 +4690,7 @@ int G__free_exceptionbuffer()
 {
    // -- FIXME: Describe this function!
    if (G__exceptionbuffer.ref) {
-      long store_struct_offset = G__store_struct_offset;
+      G__long store_struct_offset = G__store_struct_offset;
       G__store_struct_offset = G__exceptionbuffer.ref;
       if ('u' == G__exceptionbuffer.type && G__exceptionbuffer.obj.i &&
           -1 != G__exceptionbuffer.tagnum) {
@@ -4705,7 +4705,7 @@ int G__free_exceptionbuffer()
          else G__globalvarpointer = G__PVOID;
          destruct.Format("~%s()", G__fulltagname(G__tagnum, 1));
          if (G__dispsource) {
-            G__fprinterr(G__serr, "!!!Destructing exception buffer %s %lx"
+            G__fprinterr(G__serr, "!!!Destructing exception buffer %s %" G__LFMT "x"
                          , destruct(), G__exceptionbuffer.obj.i);
             G__printlinenum();
          }
@@ -4732,9 +4732,9 @@ void G__display_tempobject(const char* action)
       if (ptempbuf->obj.type) {
          G__fprinterr(
               G__serr
-            , "%d:0x%lx:(%s)0x%lx "
+            , "%d:0x%" G__LFMT "x:(%s)0x%" G__LFMT "x "
             , ptempbuf->level
-            , (long) ptempbuf
+            , (G__long) ptempbuf
             , G__type2string(
                    ptempbuf->obj.type
                  , ptempbuf->obj.tagnum
@@ -4748,9 +4748,9 @@ void G__display_tempobject(const char* action)
       else {
          G__fprinterr(
               G__serr
-            , "%d:0x%lx:(%s)0x%lx "
+            , "%d:0x%" G__LFMT "x:(%s)0x%" G__LFMT "x "
             , ptempbuf->level
-            , (long) ptempbuf
+            , (G__long) ptempbuf
             , "NULL"
             , 0L
          );
@@ -4862,7 +4862,7 @@ void G__pp_skip(int elifskip)
    int nest = 1;
    G__FastAllocString condition(G__ONELINE);
    G__FastAllocString temp(G__ONELINE);
-   long i;
+   G__long i;
 
    fp = G__ifile.fp;
 
@@ -7890,14 +7890,14 @@ void G__alloc_tempobject(int tagnum, int typenum)
    G__p_tempbuf->obj.typenum = typenum;
    G__p_tempbuf->obj.obj.reftype.reftype = G__PARANORMAL;
    G__p_tempbuf->obj.isconst = 0;
-   G__p_tempbuf->obj.obj.i = (long) malloc(G__struct.size[tagnum]);
+   G__p_tempbuf->obj.obj.i = (G__long) malloc(G__struct.size[tagnum]);
    G__p_tempbuf->obj.ref = G__p_tempbuf->obj.obj.i;
 #ifdef G__ASM
 #ifdef G__ASM_DBG
    if (G__asm_dbg) {
       G__fprinterr(
            G__serr
-         , "\nG__alloc_tempobject: no_exec: %d cpplink: %d (%s,%d,%d) 0x%lx level: %d  %s:%d\n"
+         , "\nG__alloc_tempobject: no_exec: %d cpplink: %d (%s,%d,%d) 0x%" G__LFMT "x level: %d  %s:%d\n"
          , G__p_tempbuf->no_exec
          , G__p_tempbuf->cpplink
          , G__struct.name[G__p_tempbuf->obj.tagnum]
@@ -7944,7 +7944,7 @@ void G__store_tempobject(G__value reg)
    if (G__asm_dbg) {
       G__fprinterr(
            G__serr
-         , "\nG__store_tempobject: no_exec: %d cpplink: %d (%s,%d,%d) 0x%lx level: %d  %s:%d\n"
+         , "\nG__store_tempobject: no_exec: %d cpplink: %d (%s,%d,%d) 0x%" G__LFMT "x level: %d  %s:%d\n"
          , G__p_tempbuf->no_exec
          , G__p_tempbuf->cpplink
          , G__struct.name[G__p_tempbuf->obj.tagnum]
@@ -7980,7 +7980,7 @@ static int G__pop_tempobject_imp(bool delobj)
    if (G__asm_dbg) {
       G__fprinterr(
            G__serr
-         , "\nG__pop_tempobject_imp: delobj: %d no_exec: %d cpplink: %d (%s,%d,%d) 0x%lx level: %d  %s:%d\n"
+         , "\nG__pop_tempobject_imp: delobj: %d no_exec: %d cpplink: %d (%s,%d,%d) 0x%" G__LFMT "x level: %d  %s:%d\n"
          , (int) delobj
          , G__p_tempbuf->no_exec
          , G__p_tempbuf->cpplink
@@ -8026,7 +8026,7 @@ int G__pop_tempobject_nodel()
 void G__free_tempobject()
 {
    // Destroy and free all temp objects created at G__templevel or greater.
-   long store_struct_offset; /* used to be int */
+   G__long store_struct_offset; /* used to be int */
    int store_tagnum;
    int store_return;
    if (G__xrefflag) {
@@ -8068,7 +8068,7 @@ void G__free_tempobject()
       if (G__asm_dbg) {
          G__fprinterr(
               G__serr
-            , "\nG__free_tempobject: no_exec: %d cpplink: %d (%s,%d,%d) 0x%lx level: %d  %s:%d\n"
+            , "\nG__free_tempobject: no_exec: %d cpplink: %d (%s,%d,%d) 0x%" G__LFMT "x level: %d  %s:%d\n"
             , cur->no_exec
             , cur->cpplink
             , G__struct.name[cur->obj.tagnum]
@@ -8139,7 +8139,7 @@ void G__free_tempobject()
             G__fprinterr(
                  G__serr
                , "\n!!!Call temp object destructor: no_exec: %d cpplink: %d "
-                 "(%s,%d,%d) 0x%lx level: %d destroylevel: %d\n"
+                 "(%s,%d,%d) 0x%" G__LFMT "x level: %d destroylevel: %d\n"
                , cur->no_exec
                , cur->cpplink
                , G__struct.name[cur->obj.tagnum]
@@ -8191,7 +8191,7 @@ void G__free_tempobject()
             G__fprinterr(
                  G__serr
                , "\n!!!Free temp object: no_exec: %d cpplink: %d "
-                 "(%s,%d,%d) 0x%lx level: %d destroylevel: %d\n"
+                 "(%s,%d,%d) 0x%" G__LFMT "x level: %d destroylevel: %d\n"
                , cur->no_exec
                , cur->cpplink
                , G__struct.name[cur->obj.tagnum]
@@ -8230,7 +8230,7 @@ void G__free_tempobject()
    if (G__asm_dbg) {
       G__FastAllocString msg(G__ONELINE);
       msg.Format("After G__free_tempobject: cur_level: %d  "
-         "G__p_tempbuf: 0x%lx", G__templevel, (long) G__p_tempbuf);
+         "G__p_tempbuf: 0x%" G__LFMT "x", G__templevel, (G__long) G__p_tempbuf);
       G__display_tempobject(msg());
    }
 #endif // G__ASM_DBG

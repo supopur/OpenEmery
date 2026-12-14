@@ -27,7 +27,7 @@
 int G__bc_stvar(G__TypeReader& /*ltype*/,G__TypeReader& /*rtype*/
 		,struct G__var_array *var,int ig15,int lparan,int lvar_type
 		,G__value* /*prresult*/ ,G__bc_inst& inst
-		,long struct_offset,long store_struct_offset) {
+		,G__long struct_offset,G__long store_struct_offset) {
   if(struct_offset) {
     if(struct_offset!=store_struct_offset) 
       inst.ADDSTROS(struct_offset-store_struct_offset);
@@ -47,7 +47,7 @@ int G__bc_stvar(G__TypeReader& /*ltype*/,G__TypeReader& /*rtype*/
 
 ////////////////////////////////////////////////////////////////
 void G__bc_indexoperator(G__TypeReader& ltype,G__value *ppara,int paran) {
-  long dmy;
+  G__long dmy;
   struct G__param* para = new G__param();
   para->paran = paran;
   for(int i=0;i<paran;i++) para->para[i] = ppara[i];
@@ -96,13 +96,13 @@ int G__bc_assignment_indexoperator(struct G__var_array *var,int ig15
 int G__bc_assignmentopr(G__TypeReader& ltype,G__TypeReader& /*rtype*/
 		    ,struct G__var_array *var,int ig15,int lparan,int lvar_type
 		    ,G__value* prresult ,G__bc_inst& inst
-		    ,long struct_offset,long store_struct_offset) {
+		    ,G__long struct_offset,G__long store_struct_offset) {
 
   // look for ltype.operator=(rtype)
   struct G__param* para = new G__param();
   para->paran=1;
   para->para[0] = *prresult;
-  long dmy=0;
+  G__long dmy=0;
   G__MethodInfo m = ltype.GetMethod("operator=",para,&dmy
 				    ,G__ClassInfo::ExactMatch);
 
@@ -157,13 +157,13 @@ int G__bc_assignmentopr(G__TypeReader& ltype,G__TypeReader& /*rtype*/
 int G__bc_conversionctor(G__TypeReader& ltype,G__TypeReader& rtype
 		    ,struct G__var_array * /*var*/,int /*ig15*/,int lparan,int /*lvar_type*/
 		    ,G__value* prresult ,G__bc_inst& inst
-		    ,long /*struct_offset*/,long /*store_struct_offset*/) {
+		    ,G__long /*struct_offset*/,G__long /*store_struct_offset*/) {
 
   // look for ltype::ltype(rtype)
   struct G__param* para = new G__param();
   para->paran=1;
   para->para[0] = *prresult;
-  long dmy=0;
+  G__long dmy=0;
   G__MethodInfo m = ltype.GetMethod(ltype.TrueName(),para,&dmy
 				    ,G__ClassInfo::ExactMatch);
 
@@ -209,9 +209,9 @@ int G__bc_baseconvobj(G__TypeReader& ltype,G__TypeReader& rtype
 		      ,struct G__var_array * /*var*/,int /*ig15*/,int lparan
 		      ,int /*lvar_type*/
 		      ,G__value* /*prresult*/ ,G__bc_inst& inst
-		      ,long /*struct_offset*/,long /*store_struct_offset*/) {
+		      ,G__long /*struct_offset*/,G__long /*store_struct_offset*/) {
 
-  long baseoffset=G__ispublicbase(ltype.Tagnum(),rtype.Tagnum(),(long)0);
+  G__long baseoffset=G__ispublicbase(ltype.Tagnum(),rtype.Tagnum(),(G__long)0);
   if(-1!=baseoffset) {
     if(lparan) inst.REWINDSTACK(lparan);
     inst.BASECONV(ltype.Tagnum(),baseoffset); // only if not virtual base
@@ -230,7 +230,7 @@ int G__bc_baseconvobj(G__TypeReader& ltype,G__TypeReader& rtype
 int G__bc_membercopy(G__TypeReader& /*ltype*/,G__TypeReader& /*rtype*/
 		    ,struct G__var_array * /*var*/,int /*ig15*/,int /*lparan*/,int /*lvar_type*/
 		    ,G__value* /*prresult*/ ,G__bc_inst& /*inst*/
-		    ,long /*struct_offset*/,long /*store_struct_offset*/) {
+		    ,G__long /*struct_offset*/,G__long /*store_struct_offset*/) {
   return(1);  // returning 1, calls G__bc_stvar or G__bc_letvar
 }
 
@@ -238,12 +238,12 @@ int G__bc_membercopy(G__TypeReader& /*ltype*/,G__TypeReader& /*rtype*/
 int G__bc_conversionopr(G__TypeReader& ltype,G__TypeReader& rtype
 			    ,struct G__var_array * /*var*/,int /*ig15*/,int lparan,int /*lvar_type*/
 			    ,G__value* /*prresult*/ ,G__bc_inst& inst
-			    ,long /*struct_offset*/,long /*store_struct_offset*/) {
+			    ,G__long /*struct_offset*/,G__long /*store_struct_offset*/) {
 
   // look for rtype::operator ltype()
   struct G__param* para = new G__param();
   para->paran=0;
-  long dmy=0;
+  G__long dmy=0;
   string fname ="operator ";
   fname.append(ltype.TrueName());
   G__MethodInfo m = rtype.GetMethod(fname.c_str(),para,&dmy
@@ -290,7 +290,7 @@ int G__bc_conversionopr(G__TypeReader& ltype,G__TypeReader& rtype
 int G__bc_baseconvptr(G__TypeReader& ltype,G__TypeReader& rtype
 		      ,struct G__var_array *var,int ig15,int lparan,int lvar_type
 		      ,G__value* prresult ,G__bc_inst& /*inst*/
-		      ,long struct_offset,long store_struct_offset) {
+		      ,G__long struct_offset,G__long store_struct_offset) {
   
   return(G__bc_baseconvobj(ltype,rtype,var,ig15,lparan,lvar_type
 			   ,prresult
@@ -302,7 +302,7 @@ int G__bc_baseconvptr(G__TypeReader& ltype,G__TypeReader& rtype
 ////////////////////////////////////////////////////////////////
 extern "C" int G__bc_assignment(struct G__var_array *var,int ig15,int lparan
 				,int lvar_type,G__value *prresult
-				,long struct_offset,long store_struct_offset
+				,G__long struct_offset,G__long store_struct_offset
 				,G__value *ppara) {
   // error check
   // TODO

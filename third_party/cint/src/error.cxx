@@ -54,7 +54,7 @@ int G__missingsemicolumn(const char* item);
 void G__printerror(const char* funcname, int ipara, int paran);
 #ifdef G__SECURITY
 int G__check_drange(int p, double low, double up, double d, G__value* result7, const char* funcname);
-int G__check_lrange(int p, long low, long up, long l, G__value* result7, const char* funcname);
+int G__check_lrange(int p, G__long low, G__long up, G__long l, G__value* result7, const char* funcname);
 int G__check_type(int p, int t1, int t2, G__value* para, G__value* result7, const char* funcname);
 int G__check_nonull(int p, int t, G__value* para, G__value* result7, const char* funcname);
 #endif // G__SECURITY
@@ -480,11 +480,11 @@ int G__check_drange(int p, double low, double up, double d, G__value* result7, c
 
 #ifdef G__SECURITY
 //______________________________________________________________________________
-int G__check_lrange(int p, long low, long up, long l, G__value* result7, const char* funcname)
+int G__check_lrange(int p, G__long low, G__long up, G__long l, G__value* result7, const char* funcname)
 {
    // -- Check for long.
    if (l < low || up < l) {
-      G__fprinterr(G__serr, "Error: %s param[%d]=%ld up:%ld low:%ld out of range"
+      G__fprinterr(G__serr, "Error: %s param[%d]=%" G__LFMT "d up:%" G__LFMT "d low:%" G__LFMT "d out of range"
                    , funcname, p, l, up, low);
       G__genericerror(0);
       *result7 = G__null;
@@ -514,10 +514,10 @@ int G__check_type(int p, int t1, int t2, G__value* para, G__value* result7, cons
 int G__check_nonull(int p, int t, G__value* para, G__value* result7, const char* funcname)
 {
    // -- Check for nil pointer.
-   long l;
+   G__long l;
    l = G__int(*para);
    if (0 == l) {
-      G__fprinterr(G__serr, "Error: %s param[%d]=%ld must not be 0", funcname, p, l);
+      G__fprinterr(G__serr, "Error: %s param[%d]=%" G__LFMT "d must not be 0", funcname, p, l);
       G__genericerror(0);
       *result7 = G__null;
       return 1;

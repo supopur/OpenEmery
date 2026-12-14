@@ -38,7 +38,7 @@ void G__letdouble(G__value *buf,int type,double value)
 * G__letbool(G__value buf,char type,int value)
 *   macro in G__ci.h
 ****************************************************************/
-void G__letbool(G__value *buf,int type,long value)
+void G__letbool(G__value *buf,int type,G__long value)
 {
         buf->type=type;
 #ifdef G__BOOL4BYTE
@@ -57,7 +57,7 @@ void G__letbool(G__value *buf,int type,long value)
 * G__letint(G__value buf,char type,int value)
 *   macro in G__ci.h
 ****************************************************************/
-void G__letint(G__value *buf,int type,long value)
+void G__letint(G__value *buf,int type,G__long value)
 {
       buf->type=type;
 
@@ -176,7 +176,7 @@ double G__double(G__value buf)
 * long G__bool(G__value buf)
 * 
 ****************************************************************/
-long G__bool(G__value buf)
+G__long G__bool(G__value buf)
 {
    return G__convertT<bool>(&buf);
 }
@@ -185,18 +185,18 @@ long G__bool(G__value buf)
 * long G__int(G__value buf)
 * 
 ****************************************************************/
-long G__int(G__value buf)
+G__long G__int(G__value buf)
 {
-   return G__convertT<long>(&buf);
+   return G__convertT<G__long>(&buf);
 }
 
 /****************************************************************
 * long G__uint(G__value buf)
 * 
 ****************************************************************/
-unsigned long G__uint(G__value buf)
+G__ulong G__uint(G__value buf)
 {
-   return G__convertT<unsigned long>(&buf);
+   return G__convertT<G__ulong>(&buf);
 }
 
 /****************************************************************
@@ -301,17 +301,17 @@ G__value G__tovalue(G__value p)
         result.ref = p.obj.i;
         if(G__asm_noverflow) {
           switch(p.type) {
-          case 'B': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_B; break;
-          case 'C': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_C; break;
-          case 'R': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_R; break;
-          case 'S': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_S; break;
-          case 'H': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_H; break;
-          case 'I': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_I; break;
-          case 'K': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_K; break;
-          case 'L': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_L; break;
-          case 'F': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_F; break;
-          case 'D': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_D; break;
-          case 'U': G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_U; break;
+          case 'B': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_B; break;
+          case 'C': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_C; break;
+          case 'R': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_R; break;
+          case 'S': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_S; break;
+          case 'H': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_H; break;
+          case 'I': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_I; break;
+          case 'K': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_K; break;
+          case 'L': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_L; break;
+          case 'F': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_F; break;
+          case 'D': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_D; break;
+          case 'U': G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_U; break;
           default: break;
           }
         }
@@ -320,13 +320,13 @@ G__value G__tovalue(G__value p)
         result.obj.i = 1;
         result.ref = p.obj.i;
         result.obj.reftype.reftype=G__PARANORMAL;
-        if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_p2p;
+        if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_p2p;
         return(result);
       case G__PARAP2P2P:
         result.obj.i = 1;
         result.ref = p.obj.i;
         result.obj.reftype.reftype=G__PARAP2P;
-        if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_p2p2p;
+        if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_p2p2p;
         return(result);
       case G__PARAREFERENCE:
         break;
@@ -334,7 +334,7 @@ G__value G__tovalue(G__value p)
         result.obj.i = 1;
         result.ref = p.obj.i;
         --result.obj.reftype.reftype;
-        if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_p2p2p2;
+        if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_p2p2p2;
         return(result);
       }
     }
@@ -344,25 +344,25 @@ G__value G__tovalue(G__value p)
   if(isupper(p.type)) {
     switch(p.obj.reftype.reftype) {
     case G__PARAP2P:
-      result.obj.i = (long)(*(long *)(p.obj.i));
+      result.obj.i = (G__long)(*(G__long *)(p.obj.i));
       result.ref = p.obj.i;
       result.obj.reftype.reftype=G__PARANORMAL;
-      if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_p2p;
+      if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_p2p;
       return(result);
     case G__PARAP2P2P:
-      result.obj.i = (long)(*(long *)(p.obj.i));
+      result.obj.i = (G__long)(*(G__long *)(p.obj.i));
       result.ref = p.obj.i;
       result.obj.reftype.reftype=G__PARAP2P;
-      if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_p2p2p;
+      if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_p2p2p;
       return(result);
     case G__PARANORMAL:
     case G__PARAREFERENCE:
       break;
     default:
-      result.obj.i = (long)(*(long *)(p.obj.i));
+      result.obj.i = (G__long)(*(G__long *)(p.obj.i));
       result.ref = p.obj.i;
       --result.obj.reftype.reftype;
-      if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_p2p2p2;
+      if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_p2p2p2;
       return(result);
     }
   }
@@ -371,71 +371,71 @@ G__value G__tovalue(G__value p)
   case 'N':
     result.obj.ll = (*(G__int64*)(p.obj.i));
     result.ref = p.obj.i;
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_LL;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_LL;
     break;
   case 'M':
     result.obj.ull = (*(G__uint64*)(p.obj.i));
     result.ref = p.obj.i;
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_ULL;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_ULL;
     break;
   case 'Q':
     result.obj.ld = (*(long double*)(p.obj.i));
     result.ref = p.obj.i;
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_LD;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_LD;
     break;
   case 'G':
 #ifdef G__BOOL4BYTE
-    result.obj.i = (long)(*(int*)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_I;
+    result.obj.i = (G__long)(*(int*)(p.obj.i));
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_I;
     break;
 #endif
   case 'B':
     result.obj.uch = (*(unsigned char *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_B;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_B;
     break;
   case 'C':
     result.obj.ch = (*(char *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_C;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_C;
     break;
   case 'R':
     result.obj.ush = (*(unsigned short *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_R;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_R;
     break;
   case 'S':
     result.obj.sh = (*(short *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_S;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_S;
     break;
   case 'H':
     result.obj.uin = (*(unsigned int *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_H;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_H;
     break;
   case 'I':
     result.obj.in = (*(int *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_I;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_I;
     break;
   case 'K':
-    result.obj.ulo = (*(unsigned long *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_K;
+    result.obj.ulo = (*(G__ulong *)(p.obj.i));
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_K;
     break;
   case 'L':
-    result.obj.i = (long)(*(long *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_L;
+    result.obj.i = (G__long)(*(G__long *)(p.obj.i));
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_L;
     break;
   case 'F':
     result.obj.d = (double)(*(float *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_F;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_F;
     break;
   case 'D':
     result.obj.d = (double)(*(double *)(p.obj.i));
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_D;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_D;
     break;
   case 'U':
     result.obj.i = p.obj.i;
-    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(long)G__asm_tovalue_U;
+    if(G__asm_noverflow) G__asm_inst[G__asm_cp-1]=(G__long)G__asm_tovalue_U;
     break;
   case 'u': 
     { 
-      long store_struct_offsetX = G__store_struct_offset;
+      G__long store_struct_offsetX = G__store_struct_offset;
       int store_tagnumX = G__tagnum;
       int done=0;
       G__store_struct_offset = p.obj.i;
@@ -557,7 +557,7 @@ G__value G__letvalue(G__value *p,G__value result)
       case 'u':
         {
           G__value para;
-          long store_struct_offsetX = G__store_struct_offset;
+          G__long store_struct_offsetX = G__store_struct_offset;
           int store_tagnumX = G__tagnum;
           int done=0;
           int store_var_type = G__var_type;
@@ -624,7 +624,7 @@ G__value G__letvalue(G__value *p,G__value result)
      switch(p->obj.reftype.reftype) {
      case G__PARAP2P:
      case G__PARAP2P2P:
-         *(long *)(p->obj.i)=(long)G__int(result);
+         *(G__long *)(p->obj.i)=(G__long)G__int(result);
           return(result);
      }
   }
@@ -649,10 +649,10 @@ G__value G__letvalue(G__value *p,G__value result)
     *(int *)(p->obj.i)=(int)G__int(result);
     break;
   case 'K':
-    *(unsigned long *)(p->obj.i)=(unsigned long)G__uint(result);
+    *(G__ulong *)(p->obj.i)=(G__ulong)G__uint(result);
     break;
   case 'L':
-    *(long *)(p->obj.i)=(long)G__int(result);
+    *(G__long *)(p->obj.i)=(G__long)G__int(result);
     break;
   case 'M':
     *(G__uint64 *)(p->obj.i)=G__ULonglong(result);
@@ -672,7 +672,7 @@ G__value G__letvalue(G__value *p,G__value result)
   case 'u':
     {
       G__value para;
-      long store_struct_offsetX = G__store_struct_offset;
+      G__long store_struct_offsetX = G__store_struct_offset;
       int store_tagnumX = G__tagnum;
       int done=0;
       int store_var_type = G__var_type;
@@ -755,19 +755,19 @@ void G__set_type(G__value* val, char* type)
    val->typenum = vtype.typenum;
 }
 
-void G__letref_int(G__value* val, long p)
+void G__letref_int(G__value* val, G__long p)
 {
    val->obj.i = p;
    val->ref = p;
 }
 
-void G__letref_intaddr(G__value* val, long p, long addr)
+void G__letref_intaddr(G__value* val, G__long p, G__long addr)
 {
    val->obj.i = p;
    val->ref = addr;
 }
 
-void G__letref_doubleaddr(G__value* val, double d, long addr)
+void G__letref_doubleaddr(G__value* val, double d, G__long addr)
 {
    val->obj.d = d;
    val->ref = addr;

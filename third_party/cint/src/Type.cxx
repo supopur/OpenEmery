@@ -160,9 +160,9 @@ int Cint::G__TypeInfo::Size() const
   return(G__sizeof(&buf));
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__TypeInfo::Property()
+G__long Cint::G__TypeInfo::Property()
 {
-  long property = 0;
+  G__long property = 0;
   if(-1!=typenum) property|=G__BIT_ISTYPEDEF;
   if(-1==tagnum) property|=G__BIT_ISFUNDAMENTAL;
   else {

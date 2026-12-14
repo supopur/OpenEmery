@@ -39,7 +39,7 @@ int G__templatearg_enclosedscope=0;
 /***********************************************************************
 * G__IntList_init()
 ***********************************************************************/
-void G__IntList_init(G__IntList *body,long iin,G__IntList *prev)
+void G__IntList_init(G__IntList *body,G__long iin,G__IntList *prev)
 {
   body->i=iin;
   body->next=(struct G__IntList*)NULL;
@@ -49,7 +49,7 @@ void G__IntList_init(G__IntList *body,long iin,G__IntList *prev)
 /***********************************************************************
 * G__IntList_new()
 ***********************************************************************/
-struct G__IntList* G__IntList_new(long iin,G__IntList *prev)
+struct G__IntList* G__IntList_new(G__long iin,G__IntList *prev)
 {
   struct G__IntList *body;
   body = (struct G__IntList*)malloc(sizeof(struct G__IntList));
@@ -60,7 +60,7 @@ struct G__IntList* G__IntList_new(long iin,G__IntList *prev)
 /***********************************************************************
 * G__IntList_add()
 ***********************************************************************/
-void G__IntList_add(G__IntList *body,long iin)
+void G__IntList_add(G__IntList *body,G__long iin)
 {
   while(body->next) body=body->next;
   body->next = G__IntList_new(iin,body);
@@ -69,7 +69,7 @@ void G__IntList_add(G__IntList *body,long iin)
 /***********************************************************************
 * G__IntList_addunique()
 ***********************************************************************/
-void G__IntList_addunique(G__IntList *body,long iin)
+void G__IntList_addunique(G__IntList *body,G__long iin)
 {
   while(body->next) {
     if(body->i==iin) return;
@@ -100,7 +100,7 @@ void G__IntList_delete(G__IntList *body)
 /***********************************************************************
 * G__IntList_find()
 ***********************************************************************/
-struct G__IntList* G__IntList_find(G__IntList *body,long iin)
+struct G__IntList* G__IntList_find(G__IntList *body,G__long iin)
 {
   while(body->next) {
     if(body->i == iin) return(body);
@@ -971,7 +971,7 @@ int G__getobjecttagnum(char *name)
     struct G__var_array *var;
     int ig15;
     int itmpx,varhash;
-    long store_struct_offset1=0,store_struct_offset2=0;
+    G__long store_struct_offset1=0,store_struct_offset2=0;
     G__hash(name,varhash,itmpx);
     var = G__searchvariable(name,varhash,G__p_local,&G__global
                             ,&store_struct_offset1,&store_struct_offset2
@@ -1091,7 +1091,7 @@ struct G__Definetemplatefunc *G__defined_templatefunc(const char *name)
 {
   struct G__Definetemplatefunc *deftmplt;
   int hash,temp;
-  long dmy_struct_offset=0;
+  G__long dmy_struct_offset=0;
   int env_tagnum=G__get_envtagnum();
   int scope_tagnum = -1;
   struct G__inheritance *baseclass;
@@ -1177,7 +1177,7 @@ struct G__Definedtemplateclass *G__defined_templateclass(const char *name)
 {
   struct G__Definedtemplateclass *deftmplt;
   int hash,temp;
-  long dmy_struct_offset=0;
+  G__long dmy_struct_offset=0;
   int env_tagnum=G__get_envtagnum();
   int scope_tagnum = -1;
   struct G__inheritance *baseclass;

@@ -90,7 +90,7 @@ namespace Cint {
             }
 
             bool push(char* buf) {
-               if(fNumAvailableBuffers >= static_cast<long>(fNumBuffers)) {
+               if(fNumAvailableBuffers >= static_cast<G__long>(fNumBuffers)) {
                   return false;
                }
                std::atomic<Buffer_t>* temp = fWatermark.load();
@@ -142,7 +142,7 @@ namespace Cint {
             std::atomic<Buffer_t>* fBuffers; // array of buffers,
             std::atomic<std::atomic<Buffer_t>*> fWatermark; // most recently filled slot
             size_t fNumBuffers; // size of fBuffers
-            std::atomic<long> fNumAvailableBuffers; //number of non null buffers
+            std::atomic<G__long> fNumAvailableBuffers; //number of non null buffers
          };
 
 #else

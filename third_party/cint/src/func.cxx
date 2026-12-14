@@ -88,8 +88,8 @@ int G__dispvalue(FILE* fp, G__value* buf)
 {
    if (buf) {
       fprintf(fp
-              , "\nd=%g i=%ld reftype=%d type=%c tagn=%d typen=%d "
-                "ref=%ld isconst=%d\n"
+              , "\nd=%g i=%" G__LFMT "d reftype=%d type=%c tagn=%d typen=%d "
+                "ref=%" G__LFMT "d isconst=%d\n"
               , buf->obj.d
               , buf->obj.i
               , buf->obj.reftype.reftype
@@ -339,7 +339,7 @@ static void G__getindexedvalue(G__value* result3, char* cindex)
       // Replace index on the data stack by (size * index).
       //G__letint(&G__asm_stack[G__asm_dt+1], 'i', (long) (size * index));
       G__asm_inst[G__asm_cp] = G__OP2;
-      G__asm_inst[G__asm_cp+1] = (long) '+';
+      G__asm_inst[G__asm_cp+1] = (G__long) '+';
       G__inc_cp_asm(2, 0);
    }
 #endif // G__ASM
@@ -378,7 +378,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'l';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -386,7 +386,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'I';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -423,7 +423,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'C';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
             break;
@@ -432,7 +432,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'L';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -440,7 +440,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'Y';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -458,7 +458,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'S';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
             break;
@@ -467,7 +467,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'F';
             presult3->obj.d = G__double(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -477,7 +477,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'd';
             presult3->obj.d = G__double(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -506,7 +506,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'H';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
             break;
@@ -515,7 +515,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'N';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
             break;
@@ -563,7 +563,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'k';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(unsigned long*)presult3->ref = (unsigned long)presult3->obj.i;
+               *(G__ulong*)presult3->ref = (G__ulong)presult3->obj.i;
             }
             flag = 1;
          }
@@ -598,7 +598,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'k';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(unsigned long*)presult3->ref = (unsigned long)presult3->obj.i;
+               *(G__ulong*)presult3->ref = (G__ulong)presult3->obj.i;
             }
             flag = 1;
          }
@@ -606,7 +606,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'H';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -625,7 +625,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'B';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
             break;
@@ -634,7 +634,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'K';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -644,7 +644,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'R';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -664,7 +664,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'M';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -684,7 +684,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
             presult3->type = 'M';
             presult3->obj.i = G__int(libp->para[0]);
             if (presult3->ref) {
-               *(long*)presult3->ref = (long)presult3->obj.i;
+               *(G__long*)presult3->ref = (G__long)presult3->obj.i;
             }
             flag = 1;
          }
@@ -735,7 +735,7 @@ int G__explicit_fundamental_typeconv(char* funcname, int hash, G__param* libp, G
 /******************************************************************
  * void G__gen_addstros()
  ******************************************************************/
-void G__gen_addstros(long addstros)
+void G__gen_addstros(G__long addstros)
 {
    // --
 #ifdef G__ASM
@@ -818,7 +818,7 @@ G__value G__pointerReference(char* item, G__param* libp, int* known3)
    int i, j;
    int store_tagnum = G__tagnum;
    int store_typenum = G__typenum;
-   long store_struct_offset = G__store_struct_offset;
+   G__long store_struct_offset = G__store_struct_offset;
    result3 = G__getexpr(item);
    if (0 == result3.type) {
       return(G__null);
@@ -922,7 +922,7 @@ int G__additional_parenthesis(G__value* presult, struct G__param* libp)
    G__FastAllocString buf(G__LONGLINE);
    int known;
    int store_tagnum = G__tagnum;
-   long store_struct_offset = G__store_struct_offset;
+   G__long store_struct_offset = G__store_struct_offset;
    if (-1 == presult->tagnum) {
       return 0;
    }
@@ -1184,12 +1184,12 @@ G__value G__getfunction_libp(const char* item, G__FastAllocString& funcname,
    int hash;
    int funcmatch;
    int i, classhash;
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_tagnum;
    int store_exec_memberfunc;
    int store_asm_noverflow;
    int store_memberfunc_tagnum;
-   long store_memberfunc_struct_offset;
+   G__long store_memberfunc_struct_offset;
    int store_def_tagnum, store_tagdefining;
    int tempstore;
    char* pfparam;
@@ -1249,7 +1249,7 @@ G__value G__getfunction_libp(const char* item, G__FastAllocString& funcname,
          G__valuemonitor(libp->para[ipara-1], result7);
          fprintf(G__dumpfile, "%s", result7());
       }
-      fprintf(G__dumpfile, ");/*%s %d,%lx %lx*/\n"
+      fprintf(G__dumpfile, ");/*%s %d,%" G__LFMT "x %" G__LFMT "x*/\n"
               , G__ifile.name, G__ifile.line_number
               , store_struct_offset, G__store_struct_offset);
       G__dumpspace += 3;
@@ -1534,12 +1534,12 @@ G__value G__getfunction_libp(const char* item, G__FastAllocString& funcname,
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD_FUNC;
-            G__asm_inst[G__asm_cp+1] = (long) &G__asm_name[G__asm_name_p];
+            G__asm_inst[G__asm_cp+1] = (G__long) &G__asm_name[G__asm_name_p];
             G__asm_inst[G__asm_cp+2] = hash;
             G__asm_inst[G__asm_cp+3] = libp->paran;
-            G__asm_inst[G__asm_cp+4] = (long) G__compiled_func;
+            G__asm_inst[G__asm_cp+4] = (G__long) G__compiled_func;
             G__asm_inst[G__asm_cp+5] = 0;
-            G__asm_inst[G__asm_cp+6] = (long) G__p_ifunc;
+            G__asm_inst[G__asm_cp+6] = (G__long) G__p_ifunc;
             G__asm_inst[G__asm_cp+7] = -1;
             if (
                G__strlcpy(
@@ -1608,12 +1608,12 @@ G__value G__getfunction_libp(const char* item, G__FastAllocString& funcname,
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD_FUNC;
-            G__asm_inst[G__asm_cp+1] = (long) &G__asm_name[G__asm_name_p];
+            G__asm_inst[G__asm_cp+1] = (G__long) &G__asm_name[G__asm_name_p];
             G__asm_inst[G__asm_cp+2] = hash;
             G__asm_inst[G__asm_cp+3] = libp->paran;
-            G__asm_inst[G__asm_cp+4] = (long) G__library_func;
+            G__asm_inst[G__asm_cp+4] = (G__long) G__library_func;
             G__asm_inst[G__asm_cp+5] = 0;
-            G__asm_inst[G__asm_cp+6] = (long) G__p_ifunc;
+            G__asm_inst[G__asm_cp+6] = (G__long) G__p_ifunc;
             G__asm_inst[G__asm_cp+7] = -1;
             if (
                G__strlcpy(
@@ -1897,8 +1897,8 @@ G__value G__getfunction_libp(const char* item, G__FastAllocString& funcname,
                return result3;
             }
             if (-1 != i && libp->paran == 1 && -1 != libp->para[0].tagnum) {
-               long store_struct_offset = G__store_struct_offset;
-               long store_memberfunc_struct_offset =
+               G__long store_struct_offset = G__store_struct_offset;
+               G__long store_memberfunc_struct_offset =
                   G__memberfunc_struct_offset;
                int store_memberfunc_tagnum = G__memberfunc_tagnum;
                int store_exec_memberfunc = G__exec_memberfunc;
@@ -2078,14 +2078,14 @@ G__value G__getfunction(const char* item, int* known3, int memfunc_flag)
    short castflag;
    int funcmatch;
    int i, classhash;
-   long store_globalvarpointer;
-   long store_struct_offset;
+   G__long store_globalvarpointer;
+   G__long store_struct_offset;
    int store_tagnum;
    int store_exec_memberfunc;
    int store_asm_noverflow;
    int store_var_type;
    int store_memberfunc_tagnum;
-   long store_memberfunc_struct_offset;
+   G__long store_memberfunc_struct_offset;
    int store_memberfunc_var_type;
    int store_def_tagnum, store_tagdefining;
    int tempstore;
@@ -2627,7 +2627,7 @@ G__value G__getfunction(const char* item, int* known3, int memfunc_flag)
          G__valuemonitor(fpara.para[ipara-1], result7);
          fprintf(G__dumpfile, "%s", result7());
       }
-      fprintf(G__dumpfile, ");/*%s %d,%lx %lx*/\n"
+      fprintf(G__dumpfile, ");/*%s %d,%" G__LFMT "x %" G__LFMT "x*/\n"
               , G__ifile.name, G__ifile.line_number
               , store_struct_offset, G__store_struct_offset);
       G__dumpspace += 3;
@@ -2961,12 +2961,12 @@ G__value G__getfunction(const char* item, int* known3, int memfunc_flag)
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD_FUNC;
-            G__asm_inst[G__asm_cp+1] = (long) &G__asm_name[G__asm_name_p];
+            G__asm_inst[G__asm_cp+1] = (G__long) &G__asm_name[G__asm_name_p];
             G__asm_inst[G__asm_cp+2] = hash;
             G__asm_inst[G__asm_cp+3] = fpara.paran;
-            G__asm_inst[G__asm_cp+4] = (long) G__compiled_func;
+            G__asm_inst[G__asm_cp+4] = (G__long) G__compiled_func;
             G__asm_inst[G__asm_cp+5] = 0;
-            G__asm_inst[G__asm_cp+6] = (long) G__p_ifunc;
+            G__asm_inst[G__asm_cp+6] = (G__long) G__p_ifunc;
             G__asm_inst[G__asm_cp+7] = -1;
             if (G__strlcpy(G__asm_name + G__asm_name_p, funcname, G__ASM_FUNCNAMEBUF - G__asm_name_p) < (size_t)(G__ASM_FUNCNAMEBUF - G__asm_name_p)) {
                G__asm_name_p += (int)strlen(funcname) + 1;
@@ -3022,12 +3022,12 @@ G__value G__getfunction(const char* item, int* known3, int memfunc_flag)
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD_FUNC;
-            G__asm_inst[G__asm_cp+1] = (long) &G__asm_name[G__asm_name_p];
+            G__asm_inst[G__asm_cp+1] = (G__long) &G__asm_name[G__asm_name_p];
             G__asm_inst[G__asm_cp+2] = hash;
             G__asm_inst[G__asm_cp+3] = fpara.paran;
-            G__asm_inst[G__asm_cp+4] = (long) G__library_func;
+            G__asm_inst[G__asm_cp+4] = (G__long) G__library_func;
             G__asm_inst[G__asm_cp+5] = 0;
-            G__asm_inst[G__asm_cp+6] = (long) G__p_ifunc;
+            G__asm_inst[G__asm_cp+6] = (G__long) G__p_ifunc;
             G__asm_inst[G__asm_cp+7] = -1;
             if (G__strlcpy(G__asm_name + G__asm_name_p, funcname, G__ASM_FUNCNAMEBUF - G__asm_name_p) < (size_t)(G__ASM_FUNCNAMEBUF - G__asm_name_p)) {
                G__asm_name_p += (int)strlen(funcname) + 1;
@@ -3292,8 +3292,8 @@ G__value G__getfunction(const char* item, int* known3, int memfunc_flag)
 #endif // G__ASM
             if (0 == *known3) {
                if (-1 != i && fpara.paran == 1 && -1 != fpara.para[0].tagnum) {
-                  long store_struct_offset = G__store_struct_offset;
-                  long store_memberfunc_struct_offset = G__memberfunc_struct_offset;
+                  G__long store_struct_offset = G__store_struct_offset;
+                  G__long store_memberfunc_struct_offset = G__memberfunc_struct_offset;
                   int store_memberfunc_tagnum = G__memberfunc_tagnum;
                   int store_exec_memberfunc = G__exec_memberfunc;
                   store_tagnum = G__tagnum;
@@ -3583,7 +3583,7 @@ int G__special_func(G__value* result7, char* funcname, G__param* libp, int hash)
          // -- We are generating bytecode.
 #ifdef G__ASM_DBG
          if (G__asm_dbg) {
-            G__fprinterr(G__serr, "%3x,%3x: LD %ld  %s:%d\n", G__asm_cp, G__asm_dt, G__int(*result7), __FILE__, __LINE__);
+            G__fprinterr(G__serr, "%3x,%3x: LD %" G__LFMT "d  %s:%d\n", G__asm_cp, G__asm_dt, G__int(*result7), __FILE__, __LINE__);
          }
 #endif // G__ASM_DBG
          G__asm_inst[G__asm_cp] = G__LD;
@@ -3606,7 +3606,7 @@ int G__special_func(G__value* result7, char* funcname, G__param* libp, int hash)
          // -- We are generating bytecode.
 #ifdef G__ASM_DBG
          if (G__asm_dbg) {
-            G__fprinterr(G__serr, "%3x,%3x: LD %ld  %s:%d\n", G__asm_cp, G__asm_dt, G__int(*result7), __FILE__, __LINE__);
+            G__fprinterr(G__serr, "%3x,%3x: LD %" G__LFMT "d  %s:%d\n", G__asm_cp, G__asm_dt, G__int(*result7), __FILE__, __LINE__);
          }
 #endif // G__ASM_DBG
          G__asm_inst[G__asm_cp] = G__LD;
@@ -3639,10 +3639,10 @@ int G__special_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       if (libp->paran > 1) {
-         G__letint(result7, 'u', (long)G__typeid(G__catparam(libp, libp->paran, ",")));
+         G__letint(result7, 'u', (G__long)G__typeid(G__catparam(libp, libp->paran, ",")));
       }
       else {
-         G__letint(result7, 'u', (long)G__typeid(libp->parameter[0]));
+         G__letint(result7, 'u', (G__long)G__typeid(libp->parameter[0]));
       }
       result7->ref = result7->obj.i;
       if (result7->ref) result7->tagnum = *(int*)(result7->ref);
@@ -3674,12 +3674,12 @@ int G__special_func(G__value* result7, char* funcname, G__param* libp, int hash)
          }
 #endif // G__ASM_DBG
          G__asm_inst[G__asm_cp] = G__LD_FUNC;
-         G__asm_inst[G__asm_cp+1] = (long) &G__asm_name[G__asm_name_p];
+         G__asm_inst[G__asm_cp+1] = (G__long) &G__asm_name[G__asm_name_p];
          G__asm_inst[G__asm_cp+2] = hash;
          G__asm_inst[G__asm_cp+3] = 1;
-         G__asm_inst[G__asm_cp+4] = (long) G__special_func;
+         G__asm_inst[G__asm_cp+4] = (G__long) G__special_func;
          G__asm_inst[G__asm_cp+5] = 0;
-         G__asm_inst[G__asm_cp+6] = (long)G__p_ifunc;
+         G__asm_inst[G__asm_cp+6] = (G__long)G__p_ifunc;
          G__asm_inst[G__asm_cp+7] = -1;
          G__asm_stack[G__asm_dt] = x;
          if (!G__p_ifunc) {
@@ -4183,13 +4183,13 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       *result7 = G__null;
-      if (G__int(libp->para[1]) == (long)SIG_IGN) {
+      if (G__int(libp->para[1]) == (G__long)SIG_IGN) {
          signal((int)G__int(libp->para[0]), SIG_IGN);
          return(1);
       }
       switch (G__int(libp->para[0])) {
          case SIGABRT:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGABRT, SIG_DFL);
             }
             else {
@@ -4198,7 +4198,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
             }
             break;
          case SIGFPE:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGFPE, G__floatexception);
             }
             else {
@@ -4207,7 +4207,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
             }
             break;
          case SIGILL:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGILL, SIG_DFL);
             }
             else {
@@ -4216,7 +4216,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
             }
             break;
          case SIGINT:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGINT, G__breakkey);
             }
             else {
@@ -4225,7 +4225,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
             }
             break;
          case SIGSEGV:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGSEGV, G__segmentviolation);
 #ifdef SIGBUS
                signal(SIGBUS, G__buserror);
@@ -4240,7 +4240,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
             }
             break;
          case SIGTERM:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGTERM, SIG_DFL);
             }
             else {
@@ -4250,7 +4250,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
             break;
 #ifdef SIGHUP
          case SIGHUP:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGHUP, SIG_DFL);
             }
             else {
@@ -4261,7 +4261,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
 #endif
 #ifdef SIGQUIT
          case SIGQUIT:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGHUP, SIG_DFL);
             }
             else {
@@ -4272,7 +4272,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
 #endif
 #ifdef SIGSTP
          case SIGTSTP:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGTSTP, SIG_DFL);
             }
             else {
@@ -4283,7 +4283,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
 #endif
 #ifdef SIGTTIN
          case SIGTTIN:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGTTIN, SIG_DFL);
             }
             else {
@@ -4294,7 +4294,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
 #endif
 #ifdef SIGTTOU
          case SIGTTOU:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGTTOU, SIG_DFL);
             }
             else {
@@ -4305,7 +4305,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
 #endif
 #ifdef SIGALRM
          case SIGALRM:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGALRM, SIG_DFL);
             }
             else {
@@ -4316,7 +4316,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
 #endif
 #ifdef SIGUSR1
          case SIGUSR1:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGUSR1, SIG_DFL);
             }
             else {
@@ -4327,7 +4327,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
 #endif
 #ifdef SIGUSR2
          case SIGUSR2:
-            if (G__int(libp->para[1]) == (long)SIG_DFL) {
+            if (G__int(libp->para[1]) == (G__long)SIG_DFL) {
                signal(SIGUSR2, SIG_DFL);
             }
             else {
@@ -4351,17 +4351,17 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       G__CHECKNONULL(2, 'C');
       if (first_getopt) {
          first_getopt = 0;
-         G__globalvarpointer = (long)(&optind);
+         G__globalvarpointer = (G__long)(&optind);
          G__var_type = 'i';
          G__abortbytecode();
          G__getexpr("optind=1");
          G__asm_noverflow = 1;
-         G__globalvarpointer = (long)(&optarg);
+         G__globalvarpointer = (G__long)(&optarg);
          G__var_type = 'C';
          G__getexpr("optarg=");
       }
       G__letint(result7, 'c',
-                (long)getopt((int)G__int(libp->para[0])
+                (G__long)getopt((int)G__int(libp->para[0])
                              , (char**)G__int(libp->para[1])
                              , (char*)G__int(libp->para[2])));
       return(1);
@@ -4396,7 +4396,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       }
       G__CHECKNONULL(0, 'C');
       G__letint(result7, 'i'
-                , (long)G__loadfile((char*)G__int(libp->para[0])));
+                , (G__long)G__loadfile((char*)G__int(libp->para[0])));
       return(1);
    }
    if (1320 == hash && strcmp(funcname, "G__unloadfile") == 0) {
@@ -4404,7 +4404,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__CHECKNONULL(0, 'C');
-      G__letint(result7, 'i', (long)G__unloadfile((char*)G__int(libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__unloadfile((char*)G__int(libp->para[0])));
       return(1);
    }
    if (1308 == hash && strcmp(funcname, "G__reloadfile") == 0) {
@@ -4414,7 +4414,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       G__CHECKNONULL(0, 'C');
       G__unloadfile((char*)G__int(libp->para[0]));
       G__letint(result7, 'i'
-                , (long)G__loadfile((char*)G__int(libp->para[0])));
+                , (G__long)G__loadfile((char*)G__int(libp->para[0])));
       return(1);
    }
    if (1882 == hash && strcmp(funcname, "G__set_smartunload") == 0) {
@@ -4442,7 +4442,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__CHECKNONULL(0, 'C');
-      G__letint(result7, 'Y', (long)G__findsym((char*)G__int(libp->para[0])));
+      G__letint(result7, 'Y', (G__long)G__findsym((char*)G__int(libp->para[0])));
       return(1);
    }
    if (2210 == hash && strcmp(funcname, "G__set_sym_underscore") == 0) {
@@ -4459,7 +4459,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          G__abortbytecode();
          return(1);
       }
-      G__letint(result7, 'i', (long)G__get_sym_underscore());
+      G__letint(result7, 'i', (G__long)G__get_sym_underscore());
       return(1);
    }
    if (1162 == hash && strcmp(funcname, "G__IsInMacro") == 0) {
@@ -4467,7 +4467,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          G__abortbytecode();
          return(1);
       }
-      G__letint(result7, 'i', (long)G__IsInMacro());
+      G__letint(result7, 'i', (G__long)G__IsInMacro());
       return(1);
    }
    if (1423 == hash && strcmp(funcname, "G__getmakeinfo") == 0) {
@@ -4475,7 +4475,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          G__abortbytecode();
          return(1);
       }
-      G__letint(result7, 'C', (long)G__getmakeinfo((char*)G__int(libp->para[0])));
+      G__letint(result7, 'C', (G__long)G__getmakeinfo((char*)G__int(libp->para[0])));
       return(1);
    }
 #ifndef G__OLDIMPLEMENTATION1485
@@ -4528,7 +4528,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
                           , (size_t)G__int(libp->para[3])
                           , (int(*)(const void*, const void*))G__int(libp->para[4])
                          );
-      G__letint(result7, 'Y', (long)ret);
+      G__letint(result7, 'Y', (G__long)ret);
       return(1);
    }
    if (strcmp(funcname, "$read") == 0) {
@@ -4536,7 +4536,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__textprocessing((FILE*)G__int(libp->para[0])));
+                , (G__long)G__textprocessing((FILE*)G__int(libp->para[0])));
       return(1);
    }
 #if defined(G__REGEXP) || defined(G__REGEXP1)
@@ -4547,12 +4547,12 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       switch (libp->paran) {
          case 1:
             G__letint(result7, 'i'
-                      , (long)G__matchregex((char*)G__int(libp->para[0])
+                      , (G__long)G__matchregex((char*)G__int(libp->para[0])
                                             , G__arg[0]));
             break;
          case 2:
             G__letint(result7, 'i'
-                      , (long)G__matchregex((char*)G__int(libp->para[0])
+                      , (G__long)G__matchregex((char*)G__int(libp->para[0])
                                             , (char*)G__int(libp->para[1])));
             break;
       }
@@ -4581,7 +4581,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       }
       G__CHECKNONULL(0, 'C');
       G__storerewindposition();
-      G__letint(result7, 'C', (long)G__load_text((char*)G__int(libp->para[0])));
+      G__letint(result7, 'C', (G__long)G__load_text((char*)G__int(libp->para[0])));
       G__security_recover(G__serr);
       return(1);
    }
@@ -4623,7 +4623,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       G__CHECKNONULL(1, 'C');
       G__storerewindposition();
       G__letint(result7, 'C',
-                (long)G__exec_text_str((char*)G__int(libp->para[0]),
+                (G__long)G__exec_text_str((char*)G__int(libp->para[0]),
                                        (char*)G__int(libp->para[1])));
       G__security_recover(G__serr);
       return(1);
@@ -4683,7 +4683,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       /* pause */
-      G__letint(result7, 'i', (long)G__pause());
+      G__letint(result7, 'i', (G__long)G__pause());
       return(1);
    }
    if (1443 == hash && strcmp(funcname, "G__set_atpause") == 0) {
@@ -4707,7 +4707,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__CHECKNONULL(0, 'C');
-      G__letint(result7, 'C', (long)G__input((char*)G__int(libp->para[0])));
+      G__letint(result7, 'C', (G__long)G__input((char*)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__add_ipath") == 0) {
@@ -4722,7 +4722,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__delete_ipath((char*)G__int(libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__delete_ipath((char*)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__SetCINTSYSDIR") == 0) {
@@ -4793,7 +4793,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       *result7 = G__null;
-      G__letint(result7, 'E', (long)G__shmmalloc((int)G__int(libp->para[0])));
+      G__letint(result7, 'E', (G__long)G__shmmalloc((int)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__shmcalloc") == 0) {
@@ -4801,7 +4801,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       *result7 = G__null;
-      G__letint(result7, 'E', (long)G__shmcalloc((int)G__int(libp->para[0]), (int)G__int(libp->para[1])));
+      G__letint(result7, 'E', (G__long)G__shmcalloc((int)G__int(libp->para[0]), (int)G__int(libp->para[1])));
       return(1);
    }
 #endif
@@ -4817,14 +4817,14 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__AllocConsole());
+      G__letint(result7, 'i', (G__long)G__AllocConsole());
       return(1);
    }
    if (strcmp(funcname, "G__FreeConsole") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__FreeConsole());
+      G__letint(result7, 'i', (G__long)G__FreeConsole());
       return(1);
    }
 #ifdef G__TYPEINFO
@@ -4832,7 +4832,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'C' , (long)G__type2string((int)G__int(libp->para[0]),
+      G__letint(result7, 'C' , (G__long)G__type2string((int)G__int(libp->para[0]),
                 (int)G__int(libp->para[1]),
                 (int)G__int(libp->para[2]),
                 (int)G__int(libp->para[3]),
@@ -4846,7 +4846,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          result7->tagnum = G__defined_tagname("type_info", 0);
          return(1);
       }
-      G__letint(result7, 'u', (long)G__typeid((char*)G__int(libp->para[0])));
+      G__letint(result7, 'u', (G__long)G__typeid((char*)G__int(libp->para[0])));
       result7->ref = result7->obj.i;
       result7->tagnum = *(int*)(result7->ref);
       return(1);
@@ -4865,8 +4865,8 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'l' , G__get_variableinfo((char*)G__int(libp->para[0]),
-                (long*)G__int(libp->para[1]),
-                (long*)G__int(libp->para[2]),
+                (G__long*)G__int(libp->para[1]),
+                (G__long*)G__int(libp->para[2]),
                 (int)G__int(libp->para[3])));
       return(1);
    }
@@ -4875,8 +4875,8 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'l' , G__get_functioninfo((char*)G__int(libp->para[0]),
-                (long*)G__int(libp->para[1]),
-                (long*)G__int(libp->para[2]),
+                (G__long*)G__int(libp->para[1]),
+                (G__long*)G__int(libp->para[2]),
                 (int)G__int(libp->para[3])));
       return(1);
    }
@@ -4884,14 +4884,14 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'C', (long)G__lasterror_filename());
+      G__letint(result7, 'C', (G__long)G__lasterror_filename());
       return(1);
    }
    if (strcmp(funcname, "G__lasterror_linenum") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__lasterror_linenum());
+      G__letint(result7, 'i', (G__long)G__lasterror_linenum());
       return(1);
    }
    if (strcmp(funcname, "G__loadsystemfile") == 0) {
@@ -4900,7 +4900,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       }
       G__CHECKNONULL(0, 'C');
       G__letint(result7, 'i'
-                , (long)G__loadsystemfile((char*)G__int(libp->para[0])));
+                , (G__long)G__loadsystemfile((char*)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__set_ignoreinclude") == 0) {
@@ -4916,7 +4916,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__ForceBytecodecompilation((char*)G__int(libp->para[0])
+                , (G__long)G__ForceBytecodecompilation((char*)G__int(libp->para[0])
                       , (char*)G__int(libp->para[1])
                                                    ));
       return(1);
@@ -4928,7 +4928,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'C'
-                , (long)G__p2f2funcname((void*)G__int(libp->para[0])));
+                , (G__long)G__p2f2funcname((void*)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__isinterpretedp2f") == 0) {
@@ -4936,7 +4936,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__isinterpretedp2f((void*)G__int(libp->para[0])));
+                , (G__long)G__isinterpretedp2f((void*)G__int(libp->para[0])));
       return(1);
    }
 #endif
@@ -4945,7 +4945,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__deleteglobal((void*)G__int(libp->para[0])));
+                , (G__long)G__deleteglobal((void*)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__display_tempobject") == 0) {
@@ -4961,7 +4961,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__cmparray((short*)G__int(libp->para[0])
+                , (G__long)G__cmparray((short*)G__int(libp->para[0])
                                     , (short*)G__int(libp->para[1])
                                     , (int)G__int(libp->para[2])
                                     , (short)G__int(libp->para[3])));
@@ -4983,7 +4983,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__deletevariable((char*)G__int(libp->para[0])));
+                , (G__long)G__deletevariable((char*)G__int(libp->para[0])));
       return(1);
    }
 #ifndef G__NEVER
@@ -4992,7 +4992,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__split((char*)G__int(libp->para[0]),
+                , (G__long)G__split((char*)G__int(libp->para[0]),
                                  (char*)G__int(libp->para[1]),
                                  (int*)G__int(libp->para[2]),
                                  (char**)G__int(libp->para[3])));
@@ -5003,7 +5003,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__readline((FILE*)G__int(libp->para[0]),
+                , (G__long)G__readline((FILE*)G__int(libp->para[0]),
                                     (char*)G__int(libp->para[1]),
                                     (char*)G__int(libp->para[2]),
                                     (int*)G__int(libp->para[3]),
@@ -5015,7 +5015,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__setbreakpoint((char*)G__int(libp->para[0]), (char*)G__int(libp->para[1])));
+      G__letint(result7, 'i', (G__long)G__setbreakpoint((char*)G__int(libp->para[0]), (char*)G__int(libp->para[1])));
       return(1);
    }
    if (strcmp(funcname, "G__tracemode") == 0 ||
@@ -5023,28 +5023,28 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__tracemode((int)G__int(libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__tracemode((int)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__stepmode") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__stepmode((int)G__int(libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__stepmode((int)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__gettracemode") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__gettracemode());
+      G__letint(result7, 'i', (G__long)G__gettracemode());
       return(1);
    }
    if (strcmp(funcname, "G__getstepmode") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__getstepmode());
+      G__letint(result7, 'i', (G__long)G__getstepmode());
       return(1);
    }
 #ifndef G__OLDIMPLEMENTATION2226
@@ -5061,28 +5061,28 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__optimizemode((int)G__int(libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__optimizemode((int)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__getoptimizemode") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__getoptimizemode());
+      G__letint(result7, 'i', (G__long)G__getoptimizemode());
       return(1);
    }
    if (strcmp(funcname, "G__bytecodedebugmode") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__bytecodedebugmode((int)G__int(libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__bytecodedebugmode((int)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__getbytecodedebugmode") == 0) {
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__getbytecodedebugmode());
+      G__letint(result7, 'i', (G__long)G__getbytecodedebugmode());
       return(1);
    }
    if (strcmp(funcname, "G__clearerror") == 0) {
@@ -5099,7 +5099,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__setbreakpoint((char*)G__int(libp->para[0])
+                , (G__long)G__setbreakpoint((char*)G__int(libp->para[0])
                                          , (char*)G__int(libp->para[1])));
       return(1);
    }
@@ -5116,7 +5116,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__graph((double*)G__int(libp->para[0]),
+                , (G__long)G__graph((double*)G__int(libp->para[0]),
                                  (double*)G__int(libp->para[1]),
                                  (int)G__int(libp->para[2]),
                                  (char*)G__int(libp->para[3]),
@@ -5129,7 +5129,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'C'
-                , (long)G__search_next_member((char*)G__int(libp->para[0])
+                , (G__long)G__search_next_member((char*)G__int(libp->para[0])
                                               , (int)G__int(libp->para[1])));
       return(1);
    }
@@ -5137,7 +5137,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'Y', (long)G__what_type((char*)G__int(libp->para[0])
+      G__letint(result7, 'Y', (G__long)G__what_type((char*)G__int(libp->para[0])
                 , (char*)G__int(libp->para[1])
                 , (char*)G__int(libp->para[2])
                 , (char*)G__int(libp->para[3])
@@ -5158,7 +5158,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__storeobject((&libp->para[0]),
+      G__letint(result7, 'i', (G__long)G__storeobject((&libp->para[0]),
                 (&libp->para[1])));
       return(1);
    }
@@ -5166,7 +5166,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__scanobject((&libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__scanobject((&libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__dumpobject") == 0) {
@@ -5174,7 +5174,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__dumpobject((char*)G__int(libp->para[0])
+                , (G__long)G__dumpobject((char*)G__int(libp->para[0])
                                       , (void*)G__int(libp->para[1])
                                       , (int)G__int(libp->para[2])));
       return(1);
@@ -5184,7 +5184,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__loadobject((char*)G__int(libp->para[0])
+                , (G__long)G__loadobject((char*)G__int(libp->para[0])
                                       , (void*)G__int(libp->para[1])
                                       , (int)G__int(libp->para[2])));
       return(1);
@@ -5195,7 +5195,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__lock_variable((char*)G__int(libp->para[0])));
+                , (G__long)G__lock_variable((char*)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__unlock_variable") == 0) {
@@ -5203,7 +5203,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__unlock_variable((char*)G__int(libp->para[0])));
+                , (G__long)G__unlock_variable((char*)G__int(libp->para[0])));
       return(1);
    }
    if (strcmp(funcname, "G__dispvalue") == 0) {
@@ -5211,7 +5211,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
          return(1);
       }
       G__letint(result7, 'i'
-                , (long)G__dispvalue((FILE*)libp->para[0].obj.i, &libp->para[1]));
+                , (G__long)G__dispvalue((FILE*)libp->para[0].obj.i, &libp->para[1]));
       return(1);
    }
    if (strcmp(funcname, "G__set_class_autoloading_table") == 0) {
@@ -5227,7 +5227,7 @@ int G__library_func(G__value* result7, char* funcname, G__param* libp, int hash)
       if (G__no_exec_compile) {
          return(1);
       }
-      G__letint(result7, 'i', (long)G__defined((char*)G__int(libp->para[0])));
+      G__letint(result7, 'i', (G__long)G__defined((char*)G__int(libp->para[0])));
       return(1);
    }
 #endif /* G__SMALLOBJECT */
@@ -5389,14 +5389,14 @@ char* G__charformatter(int ifmt, G__param* libp, char* result, size_t result_len
                   G__value* pval = &libp->para[usedpara];
                   ipara++;
                   if (strcmp(G__struct.name[pval->tagnum], "G__longlong") == 0) {
-                     llbuf.Format("G__printformatll((char*)(%ld),(const char*)(%ld),(void*)(%ld))"
-                                  , (long)fmt(), (long)onefmt(), pval->obj.i);
+                     llbuf.Format("G__printformatll((char*)(%" G__LFMT "d),(const char*)(%" G__LFMT "d),(void*)(%" G__LFMT "d))"
+                                  , (G__long)fmt(), (G__long)onefmt(), pval->obj.i);
                      G__getitem(llbuf);
                      G__strlcat(result, fmt, result_length);
                   }
                   else if (strcmp(G__struct.name[pval->tagnum], "G__ulonglong") == 0) {
-                     llbuf.Format("G__printformatull((char*)(%ld),(const char*)(%ld),(void*)(%ld))"
-                                  , (long)fmt(), (long)onefmt(), pval->obj.i);
+                     llbuf.Format("G__printformatull((char*)(%" G__LFMT "d),(const char*)(%" G__LFMT "d),(void*)(%" G__LFMT "d))"
+                                  , (G__long)fmt(), (G__long)onefmt(), pval->obj.i);
                      G__getitem(llbuf);
                      G__strlcat(result, fmt, result_length);
                   }
@@ -5438,8 +5438,8 @@ char* G__charformatter(int ifmt, G__param* libp, char* result, size_t result_len
                   G__value* pval = &libp->para[usedpara];
                   ipara++;
                   if (strcmp(G__struct.name[pval->tagnum], "G__longdouble") == 0) {
-                     llbuf.Format("G__printformatld((char*)(%ld),(const char*)(%ld),(void*)(%ld))"
-                                  , (long)fmt(), (long)onefmt(), pval->obj.i);
+                     llbuf.Format("G__printformatld((char*)(%" G__LFMT "d),(const char*)(%" G__LFMT "d),(void*)(%" G__LFMT "d))"
+                                  , (G__long)fmt(), (G__long)onefmt(), pval->obj.i);
                      G__getitem(llbuf);
                      G__strlcat(result, fmt, result_length);
                   }
@@ -5502,7 +5502,7 @@ char* G__charformatter(int ifmt, G__param* libp, char* result, size_t result_len
          case '*': /* printf("%*s",4,"*"); */
             if (fmtflag == 1) {
                onefmt.Resize(ionefmt + 100); // 100 digits for %ld should suffice
-               onefmt.Format(ionefmt, "%ld", G__int(libp->para[usedpara]));
+               onefmt.Format(ionefmt, "%" G__LFMT "d", G__int(libp->para[usedpara]));
                ipara++;
                usedpara++;
                ionefmt = strlen(onefmt);

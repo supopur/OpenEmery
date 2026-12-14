@@ -48,20 +48,20 @@ static int G__G__API_39_0_2(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_39_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) Cint::G__SetGlobalcomp((char*) G__int(libp->para[0]), (char*) G__int(libp->para[1])
+      G__letint(result7, 105, (G__long) Cint::G__SetGlobalcomp((char*) G__int(libp->para[0]), (char*) G__int(libp->para[1])
 , (int) G__int(libp->para[2])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_39_0_4(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) Cint::G__SetForceStub((char*) G__int(libp->para[0]), (char*) G__int(libp->para[1])));
+      G__letint(result7, 105, (G__long) Cint::G__SetForceStub((char*) G__int(libp->para[0]), (char*) G__int(libp->para[1])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_39_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) Cint::G__ForceBytecodecompilation((char*) G__int(libp->para[0]), (char*) G__int(libp->para[1])));
+      G__letint(result7, 105, (G__long) Cint::G__ForceBytecodecompilation((char*) G__int(libp->para[0]), (char*) G__int(libp->para[1])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -74,7 +74,7 @@ static int G__G__API_39_0_6(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_39_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) Cint::G__new_interpreted_object((int) G__int(libp->para[0])));
+      G__letint(result7, 89, (G__long) Cint::G__new_interpreted_object((int) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -87,7 +87,7 @@ static int G__G__API_39_0_8(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_39_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 107, (long) Cint::G__long_random((unsigned long) G__int(libp->para[0])));
+      G__letint(result7, 107, (G__long) Cint::G__long_random((G__ulong) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -96,7 +96,7 @@ static int G__G__API_39_0_9(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_40_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__MethodInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -111,8 +111,8 @@ static int G__G__API_40_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__MethodInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__MethodInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -121,15 +121,15 @@ static int G__G__API_40_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_40_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__MethodInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__MethodInfo(*(Cint::G__ClassInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__MethodInfo(*(Cint::G__ClassInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__MethodInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -138,15 +138,15 @@ static int G__G__API_40_0_2(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_40_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__MethodInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__MethodInfo(*(Cint::G__MethodInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__MethodInfo(*(Cint::G__MethodInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__MethodInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -156,8 +156,8 @@ static int G__G__API_40_0_4(G__value* result7, G__CONST char* funcname, struct G
 {
       {
          const Cint::G__MethodInfo& obj = ((Cint::G__MethodInfo*) G__getstructoffset())->operator=(*(Cint::G__MethodInfo*) libp->para[0].ref);
-         result7->ref = (long) (&obj);
-         result7->obj.i = (long) (&obj);
+         result7->ref = (G__long) (&obj);
+         result7->obj.i = (G__long) (&obj);
       }
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -178,7 +178,7 @@ static int G__G__API_40_0_6(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_40_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      ((Cint::G__MethodInfo*) G__getstructoffset())->Init((long) G__int(libp->para[0]), (long) G__int(libp->para[1])
+      ((Cint::G__MethodInfo*) G__getstructoffset())->Init((G__long) G__int(libp->para[0]), (G__long) G__int(libp->para[1])
 , (Cint::G__ClassInfo*) G__int(libp->para[2]));
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
@@ -186,75 +186,75 @@ static int G__G__API_40_0_7(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_40_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      ((Cint::G__MethodInfo*) G__getstructoffset())->Init((Cint::G__ClassInfo*) G__int(libp->para[0]), (long) G__int(libp->para[1])
-, (long) G__int(libp->para[2]));
+      ((Cint::G__MethodInfo*) G__getstructoffset())->Init((Cint::G__ClassInfo*) G__int(libp->para[0]), (G__long) G__int(libp->para[1])
+, (G__long) G__int(libp->para[2]));
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Name());
+      G__letint(result7, 67, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Name());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_10(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Handle());
+      G__letint(result7, 108, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Handle());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Index());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Index());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_12(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Title());
+      G__letint(result7, 67, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Title());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Type());
+      G__letint(result7, 85, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Type());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_14(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_15(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->NArg());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->NArg());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_16(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->NDefaultArg());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->NDefaultArg());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_17(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->HasVarArgs());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->HasVarArgs());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_18(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->InterfaceMethod());
+      G__letint(result7, 89, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->InterfaceMethod());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_19(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetBytecode());
+      G__letint(result7, 85, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetBytecode());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -264,7 +264,7 @@ static int G__G__API_40_0_20(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__DataMemberInfo* pobj;
          Cint::G__DataMemberInfo xobj = ((Cint::G__MethodInfo*) G__getstructoffset())->GetLocalVariable();
          pobj = new Cint::G__DataMemberInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -273,25 +273,25 @@ static int G__G__API_40_0_20(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_40_0_21(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->PointerToFunc());
+      G__letint(result7, 89, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->PointerToFunc());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_22(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->MemberOf());
+      G__letint(result7, 85, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->MemberOf());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_23(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetDefiningScopeTagnum());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetDefiningScopeTagnum());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_24(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetFriendInfo());
+      G__letint(result7, 85, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetFriendInfo());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -311,73 +311,73 @@ static int G__G__API_40_0_26(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_40_0_27(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_28(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_29(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_30(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->FileName());
+      G__letint(result7, 67, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->FileName());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_31(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->LineNumber());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->LineNumber());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_32(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->Size());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->Size());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_33(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->IsBusy());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->IsBusy());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_34(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 69, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->FilePointer());
+      G__letint(result7, 69, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->FilePointer());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_35(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->FilePosition());
+      G__letint(result7, 108, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->FilePosition());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_36(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetPrototype());
+      G__letint(result7, 67, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetPrototype());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_37(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetMangledName());
+      G__letint(result7, 67, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetMangledName());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_38(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->LoadDLLDirect((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])));
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->LoadDLLDirect((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -411,13 +411,13 @@ static int G__G__API_40_0_42(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_40_0_43(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetUserParam());
+      G__letint(result7, 89, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetUserParam());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_40_0_44(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetThisPointerOffset());
+      G__letint(result7, 108, (G__long) ((Cint::G__MethodInfo*) G__getstructoffset())->GetThisPointerOffset());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -425,8 +425,8 @@ static int G__G__API_40_0_44(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__MethodInfo G__TCintcLcLG__MethodInfo;
 static int G__G__API_40_0_45(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -464,7 +464,7 @@ static int G__G__API_40_0_45(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_41_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__DataMemberInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -479,8 +479,8 @@ static int G__G__API_41_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__DataMemberInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__DataMemberInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -489,15 +489,15 @@ static int G__G__API_41_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_41_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__DataMemberInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__DataMemberInfo(*(Cint::G__DataMemberInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__DataMemberInfo(*(Cint::G__DataMemberInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__DataMemberInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -506,15 +506,15 @@ static int G__G__API_41_0_2(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_41_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__DataMemberInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__DataMemberInfo(*(Cint::G__ClassInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__DataMemberInfo(*(Cint::G__ClassInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__DataMemberInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -524,8 +524,8 @@ static int G__G__API_41_0_4(G__value* result7, G__CONST char* funcname, struct G
 {
       {
          const Cint::G__DataMemberInfo& obj = ((Cint::G__DataMemberInfo*) G__getstructoffset())->operator=(*(Cint::G__DataMemberInfo*) libp->para[0].ref);
-         result7->ref = (long) (&obj);
-         result7->obj.i = (long) (&obj);
+         result7->ref = (G__long) (&obj);
+         result7->obj.i = (G__long) (&obj);
       }
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -546,7 +546,7 @@ static int G__G__API_41_0_6(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_41_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      ((Cint::G__DataMemberInfo*) G__getstructoffset())->Init((long) G__int(libp->para[0]), (long) G__int(libp->para[1])
+      ((Cint::G__DataMemberInfo*) G__getstructoffset())->Init((G__long) G__int(libp->para[0]), (G__long) G__int(libp->para[1])
 , (Cint::G__ClassInfo*) G__int(libp->para[2]));
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
@@ -554,67 +554,67 @@ static int G__G__API_41_0_7(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_41_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Handle());
+      G__letint(result7, 108, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Handle());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Index());
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Index());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_10(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Name());
+      G__letint(result7, 67, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Name());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Title());
+      G__letint(result7, 67, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Title());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_12(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Type());
+      G__letint(result7, 85, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Type());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_14(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Offset());
+      G__letint(result7, 108, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Offset());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_15(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Bitfield());
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Bitfield());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_16(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ArrayDim());
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ArrayDim());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_17(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->MaxIndex((int) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->MaxIndex((int) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_18(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->MemberOf());
+      G__letint(result7, 85, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->MemberOf());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -627,25 +627,25 @@ static int G__G__API_41_0_19(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_41_0_20(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_21(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_22(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_23(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Prev());
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->Prev());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -653,13 +653,13 @@ static int G__G__API_41_0_24(G__value* result7, G__CONST char* funcname, struct 
 {
    switch (libp->paran) {
    case 2:
-      G__letint(result7, 67, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ValidArrayIndex((int*) G__int(libp->para[0]), (char**) G__int(libp->para[1])));
+      G__letint(result7, 67, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ValidArrayIndex((int*) G__int(libp->para[0]), (char**) G__int(libp->para[1])));
       break;
    case 1:
-      G__letint(result7, 67, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ValidArrayIndex((int*) G__int(libp->para[0])));
+      G__letint(result7, 67, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ValidArrayIndex((int*) G__int(libp->para[0])));
       break;
    case 0:
-      G__letint(result7, 67, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ValidArrayIndex());
+      G__letint(result7, 67, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->ValidArrayIndex());
       break;
    }
    return(1 || funcname || hash || result7 || libp) ;
@@ -667,13 +667,13 @@ static int G__G__API_41_0_24(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_41_0_25(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->FileName());
+      G__letint(result7, 67, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->FileName());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_41_0_26(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->LineNumber());
+      G__letint(result7, 105, (G__long) ((Cint::G__DataMemberInfo*) G__getstructoffset())->LineNumber());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -681,8 +681,8 @@ static int G__G__API_41_0_26(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__DataMemberInfo G__TCintcLcLG__DataMemberInfo;
 static int G__G__API_41_0_27(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -720,7 +720,7 @@ static int G__G__API_41_0_27(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_42_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__FriendInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    switch (libp->paran) {
    case 1:
      //m: 1
@@ -747,8 +747,8 @@ static int G__G__API_42_0_1(G__value* result7, G__CONST char* funcname, struct G
      }
      break;
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__FriendInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -757,15 +757,15 @@ static int G__G__API_42_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_42_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__FriendInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__FriendInfo(*(Cint::G__FriendInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__FriendInfo(*(Cint::G__FriendInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__FriendInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -775,8 +775,8 @@ static int G__G__API_42_0_3(G__value* result7, G__CONST char* funcname, struct G
 {
       {
          const Cint::G__FriendInfo& obj = ((Cint::G__FriendInfo*) G__getstructoffset())->operator=(*(Cint::G__FriendInfo*) libp->para[0].ref);
-         result7->ref = (long) (&obj);
-         result7->obj.i = (long) (&obj);
+         result7->ref = (G__long) (&obj);
+         result7->obj.i = (G__long) (&obj);
       }
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -790,19 +790,19 @@ static int G__G__API_42_0_4(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_42_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__FriendInfo*) G__getstructoffset())->FriendOf());
+      G__letint(result7, 85, (G__long) ((Cint::G__FriendInfo*) G__getstructoffset())->FriendOf());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_42_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__FriendInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__FriendInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_42_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__FriendInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__FriendInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -810,8 +810,8 @@ static int G__G__API_42_0_7(G__value* result7, G__CONST char* funcname, struct G
 typedef Cint::G__FriendInfo G__TCintcLcLG__FriendInfo;
 static int G__G__API_42_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -849,7 +849,7 @@ static int G__G__API_42_0_8(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_43_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__ClassInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -864,8 +864,8 @@ static int G__G__API_43_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__ClassInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -881,15 +881,15 @@ static int G__G__API_43_0_2(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_43_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__ClassInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__ClassInfo((const char*) G__int(libp->para[0]));
    } else {
      p = new((void*) gvp) Cint::G__ClassInfo((const char*) G__int(libp->para[0]));
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -905,15 +905,15 @@ static int G__G__API_43_0_4(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_43_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__ClassInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__ClassInfo(*(G__value*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__ClassInfo(*(G__value*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -922,15 +922,15 @@ static int G__G__API_43_0_5(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_43_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__ClassInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__ClassInfo((int) G__int(libp->para[0]));
    } else {
      p = new((void*) gvp) Cint::G__ClassInfo((int) G__int(libp->para[0]));
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -945,73 +945,73 @@ static int G__G__API_43_0_7(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_43_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->operator==(*(Cint::G__ClassInfo*) libp->para[0].ref));
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->operator==(*(Cint::G__ClassInfo*) libp->para[0].ref));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->operator!=(*(Cint::G__ClassInfo*) libp->para[0].ref));
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->operator!=(*(Cint::G__ClassInfo*) libp->para[0].ref));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_10(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Name());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Name());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Fullname());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Fullname());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_12(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Title());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Title());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Size());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Size());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_14(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_15(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->NDataMembers());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->NDataMembers());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_16(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->NMethods());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->NMethods());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_17(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsBase((const char*) G__int(libp->para[0])));
+      G__letint(result7, 108, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsBase((const char*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_18(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsBase(*(Cint::G__ClassInfo*) libp->para[0].ref));
+      G__letint(result7, 108, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsBase(*(Cint::G__ClassInfo*) libp->para[0].ref));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_19(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((const Cint::G__ClassInfo*) G__getstructoffset())->Tagnum());
+      G__letint(result7, 108, (G__long) ((const Cint::G__ClassInfo*) G__getstructoffset())->Tagnum());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1021,7 +1021,7 @@ static int G__G__API_43_0_20(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__ClassInfo* pobj;
          Cint::G__ClassInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->EnclosingClass();
          pobj = new Cint::G__ClassInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1034,7 +1034,7 @@ static int G__G__API_43_0_21(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__ClassInfo* pobj;
          Cint::G__ClassInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->EnclosingSpace();
          pobj = new Cint::G__ClassInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1043,7 +1043,7 @@ static int G__G__API_43_0_21(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_43_0_22(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetFriendInfo());
+      G__letint(result7, 85, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetFriendInfo());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1063,61 +1063,61 @@ static int G__G__API_43_0_24(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_43_0_25(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_26(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsLoaded());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsLoaded());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_27(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_28(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_29(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Linkage());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Linkage());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_30(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->FileName());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->FileName());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_31(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->LineNumber());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->LineNumber());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_32(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsTmplt());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->IsTmplt());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_33(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->TmpltName());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->TmpltName());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_34(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->TmpltArg());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->TmpltArg());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1158,55 +1158,55 @@ static int G__G__API_43_0_39(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_43_0_40(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->DefFile());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->DefFile());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_41(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->DefLine());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->DefLine());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_42(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->ImpFile());
+      G__letint(result7, 67, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->ImpFile());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_43(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->ImpLine());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->ImpLine());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_44(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->Version());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->Version());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_45(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->New());
+      G__letint(result7, 89, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->New());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_46(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->New((int) G__int(libp->para[0])));
+      G__letint(result7, 89, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->New((int) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_47(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->New((void*) G__int(libp->para[0])));
+      G__letint(result7, 89, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->New((void*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_48(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->New((int) G__int(libp->para[0]), (void*) G__int(libp->para[1])));
+      G__letint(result7, 89, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->New((int) G__int(libp->para[0]), (void*) G__int(libp->para[1])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1241,7 +1241,7 @@ static int G__G__API_43_0_51(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_43_0_52(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->InstanceCount());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->InstanceCount());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1261,7 +1261,7 @@ static int G__G__API_43_0_54(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_43_0_55(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->HeapInstanceCount());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->HeapInstanceCount());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1281,7 +1281,7 @@ static int G__G__API_43_0_57(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_43_0_58(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->RootFlag());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->RootFlag());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1289,17 +1289,17 @@ static int G__G__API_43_0_59(G__value* result7, G__CONST char* funcname, struct 
 {
    switch (libp->paran) {
    case 5:
-      G__letint(result7, 89, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetInterfaceMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])
+      G__letint(result7, 89, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetInterfaceMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
+, (G__long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])
 , (Cint::G__ClassInfo::InheritanceMode) G__int(libp->para[4])));
       break;
    case 4:
-      G__letint(result7, 89, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetInterfaceMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])));
+      G__letint(result7, 89, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetInterfaceMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
+, (G__long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])));
       break;
    case 3:
-      G__letint(result7, 89, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetInterfaceMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2])));
+      G__letint(result7, 89, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->GetInterfaceMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
+, (G__long*) G__int(libp->para[2])));
       break;
    }
    return(1 || funcname || hash || result7 || libp) ;
@@ -1312,10 +1312,10 @@ static int G__G__API_43_0_60(G__value* result7, G__CONST char* funcname, struct 
       {
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])
+, (G__long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])
 , (Cint::G__ClassInfo::InheritanceMode) G__int(libp->para[4]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1324,9 +1324,9 @@ static int G__G__API_43_0_60(G__value* result7, G__CONST char* funcname, struct 
       {
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3]));
+, (G__long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1335,9 +1335,9 @@ static int G__G__API_43_0_60(G__value* result7, G__CONST char* funcname, struct 
       {
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]));
+, (G__long*) G__int(libp->para[2]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1353,10 +1353,10 @@ static int G__G__API_43_0_61(G__value* result7, G__CONST char* funcname, struct 
       {
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetMethod((const char*) G__int(libp->para[0]), (G__param*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])
+, (G__long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3])
 , (Cint::G__ClassInfo::InheritanceMode) G__int(libp->para[4]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1365,9 +1365,9 @@ static int G__G__API_43_0_61(G__value* result7, G__CONST char* funcname, struct 
       {
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetMethod((const char*) G__int(libp->para[0]), (G__param*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3]));
+, (G__long*) G__int(libp->para[2]), (Cint::G__ClassInfo::MatchMode) G__int(libp->para[3]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1376,9 +1376,9 @@ static int G__G__API_43_0_61(G__value* result7, G__CONST char* funcname, struct 
       {
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetMethod((const char*) G__int(libp->para[0]), (G__param*) G__int(libp->para[1])
-, (long*) G__int(libp->para[2]));
+, (G__long*) G__int(libp->para[2]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1393,7 +1393,7 @@ static int G__G__API_43_0_62(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetDefaultConstructor();
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1406,7 +1406,7 @@ static int G__G__API_43_0_63(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetCopyConstructor();
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1419,7 +1419,7 @@ static int G__G__API_43_0_64(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetDestructor();
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1432,7 +1432,7 @@ static int G__G__API_43_0_65(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetAssignOperator();
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1449,7 +1449,7 @@ static int G__G__API_43_0_66(G__value* result7, G__CONST char* funcname, struct 
 , (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3])
 , (int) G__int(libp->para[4]), (void*) G__int(libp->para[5]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1461,7 +1461,7 @@ static int G__G__API_43_0_66(G__value* result7, G__CONST char* funcname, struct 
 , (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3])
 , (int) G__int(libp->para[4]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1472,7 +1472,7 @@ static int G__G__API_43_0_66(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->AddMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
 , (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1483,7 +1483,7 @@ static int G__G__API_43_0_66(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__MethodInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->AddMethod((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
 , (const char*) G__int(libp->para[2]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1496,9 +1496,9 @@ static int G__G__API_43_0_67(G__value* result7, G__CONST char* funcname, struct 
 {
       {
          Cint::G__DataMemberInfo* pobj;
-         Cint::G__DataMemberInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetDataMember((const char*) G__int(libp->para[0]), (long*) G__int(libp->para[1]));
+         Cint::G__DataMemberInfo xobj = ((Cint::G__ClassInfo*) G__getstructoffset())->GetDataMember((const char*) G__int(libp->para[0]), (G__long*) G__int(libp->para[1]));
          pobj = new Cint::G__DataMemberInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1507,31 +1507,31 @@ static int G__G__API_43_0_67(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_43_0_68(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->HasMethod((const char*) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->HasMethod((const char*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_69(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->HasDataMember((const char*) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->HasDataMember((const char*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_70(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->HasDefaultConstructor());
+      G__letint(result7, 105, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->HasDefaultConstructor());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_72(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->ClassProperty());
+      G__letint(result7, 108, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->ClassProperty());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_43_0_73(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 98, (long) ((Cint::G__ClassInfo*) G__getstructoffset())->FuncFlag());
+      G__letint(result7, 98, (G__long) ((Cint::G__ClassInfo*) G__getstructoffset())->FuncFlag());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1542,8 +1542,8 @@ static int G__G__API_43_0_74(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__ClassInfo* p;
    void* tmp = (void*) G__int(libp->para[0]);
    p = new Cint::G__ClassInfo(*(Cint::G__ClassInfo*) tmp);
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1553,8 +1553,8 @@ static int G__G__API_43_0_74(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__ClassInfo G__TCintcLcLG__ClassInfo;
 static int G__G__API_43_0_75(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -1593,8 +1593,8 @@ static int G__G__API_43_0_76(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__ClassInfo* dest = (Cint::G__ClassInfo*) G__getstructoffset();
    *dest = *(Cint::G__ClassInfo*) libp->para[0].ref;
    const Cint::G__ClassInfo& obj = *dest;
-   result7->ref = (long) (&obj);
-   result7->obj.i = (long) (&obj);
+   result7->ref = (G__long) (&obj);
+   result7->obj.i = (G__long) (&obj);
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1603,15 +1603,15 @@ static int G__G__API_43_0_76(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_46_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__BaseClassInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__BaseClassInfo(*(Cint::G__ClassInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__BaseClassInfo(*(Cint::G__ClassInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__BaseClassInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1626,43 +1626,43 @@ static int G__G__API_46_0_2(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_46_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Offset());
+      G__letint(result7, 108, (G__long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Offset());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_46_0_4(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_46_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_46_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_46_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Next((int) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Next((int) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_46_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Prev());
+      G__letint(result7, 105, (G__long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Prev());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_46_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Prev((int) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__BaseClassInfo*) G__getstructoffset())->Prev((int) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1673,8 +1673,8 @@ static int G__G__API_46_0_10(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__BaseClassInfo* p;
    void* tmp = (void*) G__int(libp->para[0]);
    p = new Cint::G__BaseClassInfo(*(Cint::G__BaseClassInfo*) tmp);
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__BaseClassInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1684,8 +1684,8 @@ static int G__G__API_46_0_10(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__BaseClassInfo G__TCintcLcLG__BaseClassInfo;
 static int G__G__API_46_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -1724,8 +1724,8 @@ static int G__G__API_46_0_12(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__BaseClassInfo* dest = (Cint::G__BaseClassInfo*) G__getstructoffset();
    *dest = *(Cint::G__BaseClassInfo*) libp->para[0].ref;
    const Cint::G__BaseClassInfo& obj = *dest;
-   result7->ref = (long) (&obj);
-   result7->obj.i = (long) (&obj);
+   result7->ref = (G__long) (&obj);
+   result7->obj.i = (G__long) (&obj);
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1734,15 +1734,15 @@ static int G__G__API_46_0_12(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_47_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__TypeInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__TypeInfo((const char*) G__int(libp->para[0]));
    } else {
      p = new((void*) gvp) Cint::G__TypeInfo((const char*) G__int(libp->para[0]));
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1751,7 +1751,7 @@ static int G__G__API_47_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_47_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__TypeInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -1766,8 +1766,8 @@ static int G__G__API_47_0_2(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__TypeInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1782,73 +1782,73 @@ static int G__G__API_47_0_3(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_47_0_4(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TypeInfo*) G__getstructoffset())->operator==(*(Cint::G__TypeInfo*) libp->para[0].ref));
+      G__letint(result7, 105, (G__long) ((Cint::G__TypeInfo*) G__getstructoffset())->operator==(*(Cint::G__TypeInfo*) libp->para[0].ref));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TypeInfo*) G__getstructoffset())->operator!=(*(Cint::G__TypeInfo*) libp->para[0].ref));
+      G__letint(result7, 105, (G__long) ((Cint::G__TypeInfo*) G__getstructoffset())->operator!=(*(Cint::G__TypeInfo*) libp->para[0].ref));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__TypeInfo*) G__getstructoffset())->Name());
+      G__letint(result7, 67, (G__long) ((Cint::G__TypeInfo*) G__getstructoffset())->Name());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__TypeInfo*) G__getstructoffset())->TrueName());
+      G__letint(result7, 67, (G__long) ((Cint::G__TypeInfo*) G__getstructoffset())->TrueName());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Size());
+      G__letint(result7, 105, (G__long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Size());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__TypeInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__TypeInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_10(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TypeInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__TypeInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__TypeInfo*) G__getstructoffset())->New());
+      G__letint(result7, 89, (G__long) ((Cint::G__TypeInfo*) G__getstructoffset())->New());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_12(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Typenum());
+      G__letint(result7, 105, (G__long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Typenum());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Type());
+      G__letint(result7, 105, (G__long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Type());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_14(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Reftype());
+      G__letint(result7, 105, (G__long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Reftype());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_47_0_15(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Isconst());
+      G__letint(result7, 105, (G__long) ((const Cint::G__TypeInfo*) G__getstructoffset())->Isconst());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1858,7 +1858,7 @@ static int G__G__API_47_0_16(G__value* result7, G__CONST char* funcname, struct 
          const G__value* pobj;
          const G__value xobj = ((const Cint::G__TypeInfo*) G__getstructoffset())->Value();
          pobj = new G__value(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -1872,8 +1872,8 @@ static int G__G__API_47_0_18(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__TypeInfo* p;
    void* tmp = (void*) G__int(libp->para[0]);
    p = new Cint::G__TypeInfo(*(Cint::G__TypeInfo*) tmp);
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1883,8 +1883,8 @@ static int G__G__API_47_0_18(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__TypeInfo G__TCintcLcLG__TypeInfo;
 static int G__G__API_47_0_19(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -1923,8 +1923,8 @@ static int G__G__API_47_0_20(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__TypeInfo* dest = (Cint::G__TypeInfo*) G__getstructoffset();
    *dest = *(Cint::G__TypeInfo*) libp->para[0].ref;
    const Cint::G__TypeInfo& obj = *dest;
-   result7->ref = (long) (&obj);
-   result7->obj.i = (long) (&obj);
+   result7->ref = (G__long) (&obj);
+   result7->obj.i = (G__long) (&obj);
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -1940,15 +1940,15 @@ static int G__G__API_50_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_50_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__MethodArgInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__MethodArgInfo(*(Cint::G__MethodInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__MethodArgInfo(*(Cint::G__MethodInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__MethodArgInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1957,15 +1957,15 @@ static int G__G__API_50_0_2(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_50_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__MethodArgInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__MethodArgInfo(*(Cint::G__MethodArgInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__MethodArgInfo(*(Cint::G__MethodArgInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__MethodArgInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -1975,58 +1975,58 @@ static int G__G__API_50_0_4(G__value* result7, G__CONST char* funcname, struct G
 {
       {
          const Cint::G__MethodArgInfo& obj = ((Cint::G__MethodArgInfo*) G__getstructoffset())->operator=(*(Cint::G__MethodArgInfo*) libp->para[0].ref);
-         result7->ref = (long) (&obj);
-         result7->obj.i = (long) (&obj);
+         result7->ref = (G__long) (&obj);
+         result7->obj.i = (G__long) (&obj);
       }
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Name());
+      G__letint(result7, 67, (G__long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Name());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Type());
+      G__letint(result7, 85, (G__long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Type());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->DefaultValue());
+      G__letint(result7, 67, (G__long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->DefaultValue());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 85, (long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->ArgOf());
+      G__letint(result7, 85, (G__long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->ArgOf());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_10(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__MethodArgInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_50_0_12(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__MethodArgInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -2041,8 +2041,8 @@ static int G__G__API_50_0_12(G__value* result7, G__CONST char* funcname, struct 
        p = new((void*) gvp) Cint::G__MethodArgInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__MethodArgInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2052,8 +2052,8 @@ static int G__G__API_50_0_12(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__MethodArgInfo G__TCintcLcLG__MethodArgInfo;
 static int G__G__API_50_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -2091,7 +2091,7 @@ static int G__G__API_50_0_13(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_52_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__CallFunc* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -2106,8 +2106,8 @@ static int G__G__API_52_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__CallFunc;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__CallFunc);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2116,15 +2116,15 @@ static int G__G__API_52_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_52_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__CallFunc* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__CallFunc(*(Cint::G__CallFunc*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__CallFunc(*(Cint::G__CallFunc*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__CallFunc);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2134,8 +2134,8 @@ static int G__G__API_52_0_3(G__value* result7, G__CONST char* funcname, struct G
 {
       {
          const Cint::G__CallFunc& obj = ((Cint::G__CallFunc*) G__getstructoffset())->operator=(*(Cint::G__CallFunc*) libp->para[0].ref);
-         result7->ref = (long) (&obj);
-         result7->obj.i = (long) (&obj);
+         result7->ref = (G__long) (&obj);
+         result7->obj.i = (G__long) (&obj);
       }
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -2152,13 +2152,13 @@ static int G__G__API_52_0_5(G__value* result7, G__CONST char* funcname, struct G
    switch (libp->paran) {
    case 5:
       ((Cint::G__CallFunc*) G__getstructoffset())->SetFunc((Cint::G__ClassInfo*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (const char*) G__int(libp->para[2]), (long*) G__int(libp->para[3])
+, (const char*) G__int(libp->para[2]), (G__long*) G__int(libp->para[3])
 , (Cint::G__CallFunc::MatchMode) G__int(libp->para[4]));
       G__setnull(result7);
       break;
    case 4:
       ((Cint::G__CallFunc*) G__getstructoffset())->SetFunc((Cint::G__ClassInfo*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (const char*) G__int(libp->para[2]), (long*) G__int(libp->para[3]));
+, (const char*) G__int(libp->para[2]), (G__long*) G__int(libp->para[3]));
       G__setnull(result7);
       break;
    }
@@ -2168,7 +2168,7 @@ static int G__G__API_52_0_5(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_52_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
       ((Cint::G__CallFunc*) G__getstructoffset())->SetFuncProto((Cint::G__ClassInfo*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])
-, (const char*) G__int(libp->para[2]), (long*) G__int(libp->para[3]));
+, (const char*) G__int(libp->para[2]), (G__long*) G__int(libp->para[3]));
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -2196,7 +2196,7 @@ static int G__G__API_52_0_9(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_52_0_10(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__CallFunc*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__CallFunc*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2204,11 +2204,11 @@ static int G__G__API_52_0_11(G__value* result7, G__CONST char* funcname, struct 
 {
    switch (libp->paran) {
    case 2:
-      ((Cint::G__CallFunc*) G__getstructoffset())->SetArgArray((long*) G__int(libp->para[0]), (int) G__int(libp->para[1]));
+      ((Cint::G__CallFunc*) G__getstructoffset())->SetArgArray((G__long*) G__int(libp->para[0]), (int) G__int(libp->para[1]));
       G__setnull(result7);
       break;
    case 1:
-      ((Cint::G__CallFunc*) G__getstructoffset())->SetArgArray((long*) G__int(libp->para[0]));
+      ((Cint::G__CallFunc*) G__getstructoffset())->SetArgArray((G__long*) G__int(libp->para[0]));
       G__setnull(result7);
       break;
    }
@@ -2224,14 +2224,14 @@ static int G__G__API_52_0_12(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_52_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      ((Cint::G__CallFunc*) G__getstructoffset())->SetArg((long) G__int(libp->para[0]));
+      ((Cint::G__CallFunc*) G__getstructoffset())->SetArg((G__long) G__int(libp->para[0]));
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_52_0_14(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      ((Cint::G__CallFunc*) G__getstructoffset())->SetArg((unsigned long) G__int(libp->para[0]));
+      ((Cint::G__CallFunc*) G__getstructoffset())->SetArg((G__ulong) G__int(libp->para[0]));
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -2245,7 +2245,7 @@ static int G__G__API_52_0_15(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_52_0_16(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      ((Cint::G__CallFunc*) G__getstructoffset())->SetArgRef(*(long*) G__Longref(&libp->para[0]));
+      ((Cint::G__CallFunc*) G__getstructoffset())->SetArgRef(*(G__long*) G__Longref(&libp->para[0]));
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -2294,7 +2294,11 @@ static int G__G__API_52_0_22(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_52_0_23(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
+#ifdef G__LONG_IS_INT64 /* OpenEmery: no unsigned overload on LLP64 */
+      ((Cint::G__CallFunc*) G__getstructoffset())->SetArgRef(*(G__long*) G__ULonglongref(&libp->para[0]));
+#else
       ((Cint::G__CallFunc*) G__getstructoffset())->SetArgRef(*(G__uint64*) G__ULonglongref(&libp->para[0]));
+#endif
       G__setnull(result7);
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -2312,7 +2316,7 @@ static int G__G__API_52_0_25(G__value* result7, G__CONST char* funcname, struct 
          G__value* pobj;
          G__value xobj = ((Cint::G__CallFunc*) G__getstructoffset())->Execute((void*) G__int(libp->para[0]));
          pobj = new G__value(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -2328,7 +2332,7 @@ static int G__G__API_52_0_26(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_52_0_27(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__CallFunc*) G__getstructoffset())->ExecInt((void*) G__int(libp->para[0])));
+      G__letint(result7, 108, (G__long) ((Cint::G__CallFunc*) G__getstructoffset())->ExecInt((void*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2346,7 +2350,7 @@ static int G__G__API_52_0_29(G__value* result7, G__CONST char* funcname, struct 
 
 static int G__G__API_52_0_30(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 89, (long) ((Cint::G__CallFunc*) G__getstructoffset())->InterfaceMethod());
+      G__letint(result7, 89, (G__long) ((Cint::G__CallFunc*) G__getstructoffset())->InterfaceMethod());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2363,7 +2367,7 @@ static int G__G__API_52_0_32(G__value* result7, G__CONST char* funcname, struct 
          Cint::G__MethodInfo* pobj;
          Cint::G__MethodInfo xobj = ((Cint::G__CallFunc*) G__getstructoffset())->GetMethodInfo();
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -2374,8 +2378,8 @@ static int G__G__API_52_0_32(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__CallFunc G__TCintcLcLG__CallFunc;
 static int G__G__API_52_0_34(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -2413,7 +2417,7 @@ static int G__G__API_52_0_34(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_54_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__TypedefInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -2428,8 +2432,8 @@ static int G__G__API_54_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__TypedefInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2445,15 +2449,15 @@ static int G__G__API_54_0_2(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_54_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__TypedefInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__TypedefInfo((const char*) G__int(libp->para[0]));
    } else {
      p = new((void*) gvp) Cint::G__TypedefInfo((const char*) G__int(libp->para[0]));
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2469,15 +2473,15 @@ static int G__G__API_54_0_4(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_54_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__TypedefInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__TypedefInfo((int) G__int(libp->para[0]));
    } else {
      p = new((void*) gvp) Cint::G__TypedefInfo((int) G__int(libp->para[0]));
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2496,7 +2500,7 @@ static int G__G__API_54_0_7(G__value* result7, G__CONST char* funcname, struct G
          Cint::G__ClassInfo* pobj;
          Cint::G__ClassInfo xobj = ((Cint::G__TypedefInfo*) G__getstructoffset())->EnclosingClassOfTypedef();
          pobj = new Cint::G__ClassInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -2505,7 +2509,7 @@ static int G__G__API_54_0_7(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_54_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__TypedefInfo*) G__getstructoffset())->Title());
+      G__letint(result7, 67, (G__long) ((Cint::G__TypedefInfo*) G__getstructoffset())->Title());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2518,31 +2522,31 @@ static int G__G__API_54_0_9(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_54_0_10(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TypedefInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__TypedefInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_54_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TypedefInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
+      G__letint(result7, 105, (G__long) ((Cint::G__TypedefInfo*) G__getstructoffset())->SetFilePos((const char*) G__int(libp->para[0])));
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_54_0_12(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TypedefInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__TypedefInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_54_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__TypedefInfo*) G__getstructoffset())->FileName());
+      G__letint(result7, 67, (G__long) ((Cint::G__TypedefInfo*) G__getstructoffset())->FileName());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_54_0_14(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TypedefInfo*) G__getstructoffset())->LineNumber());
+      G__letint(result7, 105, (G__long) ((Cint::G__TypedefInfo*) G__getstructoffset())->LineNumber());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2553,8 +2557,8 @@ static int G__G__API_54_0_15(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__TypedefInfo* p;
    void* tmp = (void*) G__int(libp->para[0]);
    p = new Cint::G__TypedefInfo(*(Cint::G__TypedefInfo*) tmp);
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2564,8 +2568,8 @@ static int G__G__API_54_0_15(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__TypedefInfo G__TCintcLcLG__TypedefInfo;
 static int G__G__API_54_0_16(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -2604,8 +2608,8 @@ static int G__G__API_54_0_17(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__TypedefInfo* dest = (Cint::G__TypedefInfo*) G__getstructoffset();
    *dest = *(Cint::G__TypedefInfo*) libp->para[0].ref;
    const Cint::G__TypedefInfo& obj = *dest;
-   result7->ref = (long) (&obj);
-   result7->obj.i = (long) (&obj);
+   result7->ref = (G__long) (&obj);
+   result7->obj.i = (G__long) (&obj);
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2614,7 +2618,7 @@ static int G__G__API_54_0_17(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_55_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__TokenInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -2629,8 +2633,8 @@ static int G__G__API_55_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__TokenInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TokenInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2639,15 +2643,15 @@ static int G__G__API_55_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_55_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__TokenInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__TokenInfo(*(Cint::G__TokenInfo*) libp->para[0].ref);
    } else {
      p = new((void*) gvp) Cint::G__TokenInfo(*(Cint::G__TokenInfo*) libp->para[0].ref);
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TokenInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2657,8 +2661,8 @@ static int G__G__API_55_0_3(G__value* result7, G__CONST char* funcname, struct G
 {
       {
          const Cint::G__TokenInfo& obj = ((Cint::G__TokenInfo*) G__getstructoffset())->operator=(*(Cint::G__TokenInfo*) libp->para[0].ref);
-         result7->ref = (long) (&obj);
-         result7->obj.i = (long) (&obj);
+         result7->ref = (G__long) (&obj);
+         result7->obj.i = (G__long) (&obj);
       }
    return(1 || funcname || hash || result7 || libp) ;
 }
@@ -2677,7 +2681,7 @@ static int G__G__API_55_0_5(G__value* result7, G__CONST char* funcname, struct G
          Cint::G__MethodInfo xobj = ((Cint::G__TokenInfo*) G__getstructoffset())->MakeLocalTable(*(Cint::G__ClassInfo*) libp->para[0].ref, (const char*) G__int(libp->para[1])
 , (const char*) G__int(libp->para[2]));
          pobj = new Cint::G__MethodInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -2686,7 +2690,7 @@ static int G__G__API_55_0_5(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_55_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TokenInfo*) G__getstructoffset())->Query(*(Cint::G__ClassInfo*) libp->para[0].ref, *(Cint::G__MethodInfo*) libp->para[1].ref
+      G__letint(result7, 105, (G__long) ((Cint::G__TokenInfo*) G__getstructoffset())->Query(*(Cint::G__ClassInfo*) libp->para[0].ref, *(Cint::G__MethodInfo*) libp->para[1].ref
 , (const char*) G__int(libp->para[2]), (const char*) G__int(libp->para[3])
 , (const char*) G__int(libp->para[4])));
    return(1 || funcname || hash || result7 || libp) ;
@@ -2694,13 +2698,13 @@ static int G__G__API_55_0_6(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_55_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TokenInfo*) G__getstructoffset())->GetTokenType());
+      G__letint(result7, 105, (G__long) ((Cint::G__TokenInfo*) G__getstructoffset())->GetTokenType());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_55_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__TokenInfo*) G__getstructoffset())->GetTokenProperty());
+      G__letint(result7, 105, (G__long) ((Cint::G__TokenInfo*) G__getstructoffset())->GetTokenProperty());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2710,7 +2714,7 @@ static int G__G__API_55_0_9(G__value* result7, G__CONST char* funcname, struct G
          Cint::G__ClassInfo* pobj;
          Cint::G__ClassInfo xobj = ((Cint::G__TokenInfo*) G__getstructoffset())->GetNextScope();
          pobj = new Cint::G__ClassInfo(xobj);
-         result7->obj.i = (long) ((void*) pobj);
+         result7->obj.i = (G__long) ((void*) pobj);
          result7->ref = result7->obj.i;
          G__store_tempobject(*result7);
       }
@@ -2721,8 +2725,8 @@ static int G__G__API_55_0_9(G__value* result7, G__CONST char* funcname, struct G
 typedef Cint::G__TokenInfo G__TCintcLcLG__TokenInfo;
 static int G__G__API_55_0_17(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -2760,7 +2764,7 @@ static int G__G__API_55_0_17(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_58_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__SourceFileInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -2775,8 +2779,8 @@ static int G__G__API_58_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__SourceFileInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__SourceFileInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2785,15 +2789,15 @@ static int G__G__API_58_0_1(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_58_0_2(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__SourceFileInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__SourceFileInfo((int) G__int(libp->para[0]));
    } else {
      p = new((void*) gvp) Cint::G__SourceFileInfo((int) G__int(libp->para[0]));
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__SourceFileInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2802,15 +2806,15 @@ static int G__G__API_58_0_2(G__value* result7, G__CONST char* funcname, struct G
 static int G__G__API_58_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__SourceFileInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    //m: 1
    if ((gvp == G__PVOID) || (gvp == 0)) {
      p = new Cint::G__SourceFileInfo((const char*) G__int(libp->para[0]));
    } else {
      p = new((void*) gvp) Cint::G__SourceFileInfo((const char*) G__int(libp->para[0]));
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__SourceFileInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2832,25 +2836,25 @@ static int G__G__API_58_0_5(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_58_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Name());
+      G__letint(result7, 67, (G__long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Name());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_58_0_7(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Prepname());
+      G__letint(result7, 67, (G__long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Prepname());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_58_0_8(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 69, (long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->fp());
+      G__letint(result7, 69, (G__long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->fp());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_58_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->MaxLine());
+      G__letint(result7, 105, (G__long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->MaxLine());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2858,27 +2862,27 @@ static int G__G__API_58_0_10(G__value* result7, G__CONST char* funcname, struct 
 {
       {
          const Cint::G__SourceFileInfo& obj = ((Cint::G__SourceFileInfo*) G__getstructoffset())->IncludedFrom();
-         result7->ref = (long) (&obj);
-         result7->obj.i = (long) (&obj);
+         result7->ref = (G__long) (&obj);
+         result7->obj.i = (G__long) (&obj);
       }
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_58_0_11(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_58_0_12(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_58_0_13(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__SourceFileInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2889,8 +2893,8 @@ static int G__G__API_58_0_14(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__SourceFileInfo* p;
    void* tmp = (void*) G__int(libp->para[0]);
    p = new Cint::G__SourceFileInfo(*(Cint::G__SourceFileInfo*) tmp);
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__SourceFileInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2900,8 +2904,8 @@ static int G__G__API_58_0_14(G__value* result7, G__CONST char* funcname, struct 
 typedef Cint::G__SourceFileInfo G__TCintcLcLG__SourceFileInfo;
 static int G__G__API_58_0_15(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -2940,8 +2944,8 @@ static int G__G__API_58_0_16(G__value* result7, G__CONST char* funcname, struct 
    Cint::G__SourceFileInfo* dest = (Cint::G__SourceFileInfo*) G__getstructoffset();
    *dest = *(Cint::G__SourceFileInfo*) libp->para[0].ref;
    const Cint::G__SourceFileInfo& obj = *dest;
-   result7->ref = (long) (&obj);
-   result7->obj.i = (long) (&obj);
+   result7->ref = (G__long) (&obj);
+   result7->obj.i = (G__long) (&obj);
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -2950,7 +2954,7 @@ static int G__G__API_58_0_16(G__value* result7, G__CONST char* funcname, struct 
 static int G__G__API_59_0_1(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
    Cint::G__IncludePathInfo* p = NULL;
-   long gvp = G__getgvp();
+   G__long gvp = G__getgvp();
    int n = G__getaryconstruct();
    if (n) {
      if ((gvp == G__PVOID) || (gvp == 0)) {
@@ -2965,8 +2969,8 @@ static int G__G__API_59_0_1(G__value* result7, G__CONST char* funcname, struct G
        p = new((void*) gvp) Cint::G__IncludePathInfo;
      }
    }
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__IncludePathInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -2981,25 +2985,25 @@ static int G__G__API_59_0_2(G__value* result7, G__CONST char* funcname, struct G
 
 static int G__G__API_59_0_3(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 67, (long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->Name());
+      G__letint(result7, 67, (G__long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->Name());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_59_0_4(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 108, (long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->Property());
+      G__letint(result7, 108, (G__long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->Property());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_59_0_5(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->IsValid());
+      G__letint(result7, 105, (G__long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->IsValid());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
 static int G__G__API_59_0_6(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-      G__letint(result7, 105, (long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->Next());
+      G__letint(result7, 105, (G__long) ((Cint::G__IncludePathInfo*) G__getstructoffset())->Next());
    return(1 || funcname || hash || result7 || libp) ;
 }
 
@@ -3010,8 +3014,8 @@ static int G__G__API_59_0_8(G__value* result7, G__CONST char* funcname, struct G
    Cint::G__IncludePathInfo* p;
    void* tmp = (void*) G__int(libp->para[0]);
    p = new Cint::G__IncludePathInfo(*(Cint::G__IncludePathInfo*) tmp);
-   result7->obj.i = (long) p;
-   result7->ref = (long) p;
+   result7->obj.i = (G__long) p;
+   result7->ref = (G__long) p;
    result7->type = 'u';
    result7->tagnum = G__get_linked_tagnum(&G__G__APILN_CintcLcLG__IncludePathInfo);
    return(1 || funcname || hash || result7 || libp) ;
@@ -3021,8 +3025,8 @@ static int G__G__API_59_0_8(G__value* result7, G__CONST char* funcname, struct G
 typedef Cint::G__IncludePathInfo G__TCintcLcLG__IncludePathInfo;
 static int G__G__API_59_0_9(G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash)
 {
-   long gvp = G__getgvp();
-   long soff = G__getstructoffset();
+   G__long gvp = G__getgvp();
+   G__long soff = G__getstructoffset();
    int n = G__getaryconstruct();
    //
    //has_a_delete: 0
@@ -3128,7 +3132,7 @@ extern "C" void G__cpp_setup_inheritanceG__API() {
      G__Lderived=(Cint::G__BaseClassInfo*)0x1000;
      {
        Cint::G__ClassInfo *G__Lpbase=(Cint::G__ClassInfo*)G__Lderived;
-       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__BaseClassInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo),(long)G__Lpbase-(long)G__Lderived,1,1);
+       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__BaseClassInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo),(G__long)G__Lpbase-(G__long)G__Lderived,1,1);
      }
    }
    if(0==G__getnumbaseclass(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo))) {
@@ -3136,7 +3140,7 @@ extern "C" void G__cpp_setup_inheritanceG__API() {
      G__Lderived=(Cint::G__TypeInfo*)0x1000;
      {
        Cint::G__ClassInfo *G__Lpbase=(Cint::G__ClassInfo*)G__Lderived;
-       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo),(long)G__Lpbase-(long)G__Lderived,1,1);
+       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo),(G__long)G__Lpbase-(G__long)G__Lderived,1,1);
      }
    }
    if(0==G__getnumbaseclass(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo))) {
@@ -3144,11 +3148,11 @@ extern "C" void G__cpp_setup_inheritanceG__API() {
      G__Lderived=(Cint::G__TypedefInfo*)0x1000;
      {
        Cint::G__TypeInfo *G__Lpbase=(Cint::G__TypeInfo*)G__Lderived;
-       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo),(long)G__Lpbase-(long)G__Lderived,1,1);
+       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypeInfo),(G__long)G__Lpbase-(G__long)G__Lderived,1,1);
      }
      {
        Cint::G__ClassInfo *G__Lpbase=(Cint::G__ClassInfo*)G__Lderived;
-       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo),(long)G__Lpbase-(long)G__Lderived,1,0);
+       G__inheritance_setup(G__get_linked_tagnum(&G__G__APILN_CintcLcLG__TypedefInfo),G__get_linked_tagnum(&G__G__APILN_CintcLcLG__ClassInfo),(G__long)G__Lpbase-(G__long)G__Lderived,1,0);
      }
    }
 }
@@ -3347,7 +3351,7 @@ static void G__setup_memfuncCint(void) {
    G__memfunc_setup("G__InitUpdateClassInfo",2174,G__G__API_39_0_6, 121, -1, -1, 0, 1, 1, 1, 0, "Y - 'Cint::G__pMethodUpdateClassInfo' 0 - pmethod", (char*)NULL, (void*) (void (*)(Cint::G__pMethodUpdateClassInfo))(&Cint::G__InitUpdateClassInfo), 0);
    G__memfunc_setup("G__new_interpreted_object",2602,G__G__API_39_0_7, 89, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - size", (char*)NULL, (void*) (void* (*)(int))(&Cint::G__new_interpreted_object), 0);
    G__memfunc_setup("G__delete_interpreted_object",2899,G__G__API_39_0_8, 121, -1, -1, 0, 1, 1, 1, 0, "Y - - 0 - p", (char*)NULL, (void*) (void (*)(void*))(&Cint::G__delete_interpreted_object), 0);
-   G__memfunc_setup("G__long_random",1429,G__G__API_39_0_9, 107, -1, -1, 0, 1, 1, 1, 0, "k - - 0 - limit", (char*)NULL, (void*) (unsigned long (*)(unsigned long))(&Cint::G__long_random), 0);
+   G__memfunc_setup("G__long_random",1429,G__G__API_39_0_9, 107, -1, -1, 0, 1, 1, 1, 0, "k - - 0 - limit", (char*)NULL, (void*) (G__ulong (*)(G__ulong))(&Cint::G__long_random), 0);
    G__tag_memfunc_reset();
 }
 

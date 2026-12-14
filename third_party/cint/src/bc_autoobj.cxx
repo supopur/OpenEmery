@@ -34,7 +34,7 @@ G__autoobject::~G__autoobject() {
   //a. In case of array, call each dtor, not using delete[], -> later review this
   //b. In case of array in heap, free only the youngest pointer address at the end
   for(int i=m_num-1;i>=0;--i) {
-    G__calldtor((void*)((long)m_p+sizex*i),m_tagnum,i?0:m_isheap);
+    G__calldtor((void*)((G__long)m_p+sizex*i),m_tagnum,i?0:m_isheap);
   }
 }
 /////////////////////////////////////////////////////////////////////////
@@ -124,7 +124,7 @@ extern "C" void* G__allocheapobjectstack(struct G__ifunc_table *ifuncref,int ifn
     p = G__push_heapobjectstack(tagnum,1,scopelevel);
 #ifdef G__ASM_DBG
     if(G__asm_dbg) {
-      G__fprinterr(G__serr,"temp object %lx %s reserved for %s\n"
+      G__fprinterr(G__serr,"temp object %" G__LFMT "x %s reserved for %s\n"
 		   ,p,cls.Name(),ifunc->funcname[ifn]);
     }
 #endif
@@ -182,12 +182,12 @@ extern "C" void G__copyheapobjectstack(void* p,G__value *result
     para->para[0] = *result;
 #ifdef G__ASM_DBG
     if(G__asm_dbg) {
-      G__fprinterr(G__serr,"temp object copy ctor %lx <= %lx %s for %s\n"
+      G__fprinterr(G__serr,"temp object copy ctor %" G__LFMT "x <= %" G__LFMT "x %s for %s\n"
 		   ,p,result->obj.i,cls.Name(),G__get_ifunc_internal(ifunc2)->funcname[ifn2]);
     }
 #endif
     G__callfunc0(&dmyresult,ifunc2,ifn,para,p,funcmatch);
-    result->obj.i = (long)p;
+    result->obj.i = (G__long)p;
     result->ref = result->obj.i;
     delete para;
   }
@@ -196,12 +196,12 @@ extern "C" void G__copyheapobjectstack(void* p,G__value *result
     // memberwise copy
 #ifdef G__ASM_DBG
     if(G__asm_dbg) { 
-      G__fprinterr(G__serr,"temp object memcpy %lx <= %lx %s for %s\n"
+      G__fprinterr(G__serr,"temp object memcpy %" G__LFMT "x <= %" G__LFMT "x %s for %s\n"
 		   ,p,result->obj.i,cls.Name(),G__get_ifunc_internal(ifunc)->funcname[ifn]);
     }
 #endif
     memcpy(p,(void*)result->obj.i,G__struct.size[tagnum]);
-    result->obj.i = (long)p;
+    result->obj.i = (G__long)p;
     result->ref = result->obj.i;
   }
 }

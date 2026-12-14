@@ -84,7 +84,7 @@ class G__bc_store_bytecode_env {
   }
  private:
   // from legacy Cint
-  long *m_asm_inst;
+  G__long *m_asm_inst;
   G__value *m_asm_stack;
   char *m_asm_name;
   int m_asm_name_p;
@@ -134,7 +134,7 @@ extern "C" int G__bc_exec_dtorary_bytecode(G__value *result7
 extern "C" int G__bc_exec_try_bytecode(int start,
 				       int stack,
 				       G__value *presult,
-				       long localmem) ;
+				       G__long localmem) ;
 extern "C" int G__bc_exec_throw_bytecode(G__value* pval);
 extern "C" int G__bc_exec_typematch_bytecode(G__value* catchtype,G__value* excptobj);
 extern "C" G__EXPORT int G__exec_bytecode(G__value *result7,G__CONST char *funcname,struct G__param *libp,int hash);

@@ -62,12 +62,12 @@ class G__functionscope : public G__blockscope {
   ////////////////////////////////////////////////////////////////////
   int store_exec_memberfunc;
   int store_memberfunc_tagnum;
-  long store_memberfunc_struct_offset;
+  G__long store_memberfunc_struct_offset;
 
   ////////////////////////////////////////////////////////////////////
   // others
   ////////////////////////////////////////////////////////////////////
-  long store_struct_offset;
+  G__long store_struct_offset;
 
   int store_tagnum;
   int store_def_tagnum;
@@ -90,7 +90,7 @@ class G__functionscope : public G__blockscope {
   int store_asm_noverflow;
   int store_asm_wholefunction;
   //int funcstatus;
-  long store_globalvarpointer;
+  G__long store_globalvarpointer;
   //char funcname[G__ONELINE];
 
   ////////////////////////////////////////////////////////////////////
@@ -104,7 +104,7 @@ class G__functionscope : public G__blockscope {
   char *asm_name; //[G__ASM_FUNCNAMEBUF];
 #endif
 
-  long *store_asm_inst;
+  G__long *store_asm_inst;
   int store_asm_instsize;
   G__value *store_asm_stack;
   char *store_asm_name;
@@ -193,7 +193,7 @@ class G__functionscope : public G__blockscope {
   int Readinitlist(map<string,string>& initlist,int c);
   void Baseclassctor_base(G__ClassInfo& cls,map<string,string>& initlist);
   void Baseclassctor_member(G__ClassInfo& cls,map<string,string>& initlist);
-  void InitVirtualoffset(G__ClassInfo& cls,int tagnum,long offset);
+  void InitVirtualoffset(G__ClassInfo& cls,int tagnum,G__long offset);
 
   // Generating implicitly defined copy constructor
   void Baseclasscopyctor_base(G__ClassInfo& cls,struct G__param *libp);

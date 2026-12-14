@@ -25,8 +25,8 @@ void G__get__tm__(G__FastAllocBuf &buf);
 char* G__get__date__(void);
 char* G__get__time__(void);
 int G__isInt(int type);
-int G__get_LD_Rp0_p2f(int type,long *pinst);
-int G__get_ST_Rp0_p2f(int type,long *pinst);
+int G__get_LD_Rp0_p2f(int type,G__long *pinst);
+int G__get_ST_Rp0_p2f(int type,G__long *pinst);
 #endif
 
 #ifndef __CINT__
@@ -57,7 +57,7 @@ int G__asm_step=0;
 * G__intM()
 ****************************************************************/
 #define G__intM(buf)                                                   \
-  G__convertT<long>(buf)
+  G__convertT<G__long>(buf)
 
 /****************************************************************
 * G__doubleM()
@@ -146,7 +146,7 @@ typedef void (*G__p2f_tovalue) G__P((G__value*));
 void G__asm_tovalue_p2p(G__value *result)
 {
   result->ref = result->obj.i;
-  result->obj.i = (long)(*(long *)(result->obj.i));
+  result->obj.i = (G__long)(*(G__long *)(result->obj.i));
   result->obj.reftype.reftype=G__PARANORMAL;
 }
 
@@ -156,7 +156,7 @@ void G__asm_tovalue_p2p(G__value *result)
 void G__asm_tovalue_p2p2p(G__value *result)
 {
   result->ref = result->obj.i;
-  result->obj.i = (long)(*(long *)(result->obj.i));
+  result->obj.i = (G__long)(*(G__long *)(result->obj.i));
   result->obj.reftype.reftype=G__PARAP2P;
 }
 
@@ -166,7 +166,7 @@ void G__asm_tovalue_p2p2p(G__value *result)
 void G__asm_tovalue_p2p2p2(G__value *result)
 {
   result->ref = result->obj.i;
-  result->obj.i = (long)(*(long *)(result->obj.i));
+  result->obj.i = (G__long)(*(G__long *)(result->obj.i));
   --result->obj.reftype.reftype;
 }
 } // extern "C"
@@ -190,8 +190,8 @@ extern void G__asm_tovalue_R(G__value *result)   { G__asm_tovalue_T<unsigned sho
 extern void G__asm_tovalue_S(G__value *result)   { G__asm_tovalue_T<short>(result);}
 extern void G__asm_tovalue_H(G__value *result)   { G__asm_tovalue_T<unsigned int>(result);}
 extern void G__asm_tovalue_I(G__value *result)   { G__asm_tovalue_T<int>(result);}
-extern void G__asm_tovalue_K(G__value *result)   { G__asm_tovalue_T<unsigned long>(result);}
-extern void G__asm_tovalue_L(G__value *result)   { G__asm_tovalue_T<long>(result);}
+extern void G__asm_tovalue_K(G__value *result)   { G__asm_tovalue_T<G__ulong>(result);}
+extern void G__asm_tovalue_L(G__value *result)   { G__asm_tovalue_T<G__long>(result);}
 extern void G__asm_tovalue_F(G__value *result)   { G__asm_tovalue_T<float>(result);}
 extern void G__asm_tovalue_D(G__value *result)   { G__asm_tovalue_T<double>(result);}
 
@@ -240,11 +240,11 @@ void G__asm_tovalue_U(G__value *result)
 
 } // extern "C"
 
-#define LDARGS G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15
+#define LDARGS G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15
 #define LDARGCALL pbuf,psp,offset,var,ig15
 
 template <typename T>
-void G__ASM_GET_INT(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15) 
+void G__ASM_GET_INT(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15) 
 {
   pbuf+= (*psp)++;
   pbuf->tagnum = -1;
@@ -264,7 +264,7 @@ template <class T> void G__AddAssign(G__value *buf, T value)
    case 'r': /* unsigned short */  G__value_ref<unsigned short>(*buf) += value; break;
    case 'h': /* unsigned int */    G__value_ref<unsigned int>(*buf) += value; break;
    case 'b': /* unsigned char */   G__value_ref<unsigned char>(*buf) += value; break;
-   case 'k': /* unsigned long */   G__value_ref<unsigned long>(*buf) += value; break;
+   case 'k': /* unsigned long */   G__value_ref<G__ulong>(*buf) += value; break;
    case 'n':       G__value_ref<long long>(*buf) += value; break;
    case 'm':       G__value_ref<unsigned long long>(*buf) += value; break;
    case 'q':       G__value_ref<long double>(*buf) += value; break;
@@ -287,7 +287,7 @@ template <class T> void G__SubAssign(G__value *buf, T value)
    case 'r': /* unsigned short */  G__value_ref<unsigned short>(*buf) -= value; break;
    case 'h': /* unsigned int */    G__value_ref<unsigned int>(*buf) -= value; break;
    case 'b': /* unsigned char */   G__value_ref<unsigned char>(*buf) -= value; break;
-   case 'k': /* unsigned long */   G__value_ref<unsigned long>(*buf) -= value; break;
+   case 'k': /* unsigned long */   G__value_ref<G__ulong>(*buf) -= value; break;
    case 'n':       G__value_ref<long long>(*buf) -= value; break;
    case 'm':       G__value_ref<unsigned long long>(*buf) -= value; break;
    case 'q':       G__value_ref<long double>(*buf) -= value; break;
@@ -309,7 +309,7 @@ template <class T> void G__MulAssign(G__value *buf, T value)
    case 'r': /* unsigned short */  G__value_ref<unsigned short>(*buf) *= value; break;
    case 'h': /* unsigned int */    G__value_ref<unsigned int>(*buf) *= value; break;
    case 'b': /* unsigned char */   G__value_ref<unsigned char>(*buf) *= value; break;
-   case 'k': /* unsigned long */   G__value_ref<unsigned long>(*buf) *= value; break;
+   case 'k': /* unsigned long */   G__value_ref<G__ulong>(*buf) *= value; break;
    case 'n':       G__value_ref<long long>(*buf) *= value; break;
    case 'm':       G__value_ref<unsigned long long>(*buf) *= value; break;
    case 'q':       G__value_ref<long double>(*buf) *= value; break;
@@ -331,7 +331,7 @@ template <class T> void G__DivAssign(G__value *buf, T value)
    case 'r': /* unsigned short */  G__value_ref<unsigned short>(*buf) /= value; break;
    case 'h': /* unsigned int */    G__value_ref<unsigned int>(*buf) /= value; break;
    case 'b': /* unsigned char */   G__value_ref<unsigned char>(*buf) /= value; break;
-   case 'k': /* unsigned long */   G__value_ref<unsigned long>(*buf) /= value; break;
+   case 'k': /* unsigned long */   G__value_ref<G__ulong>(*buf) /= value; break;
    case 'n':       G__value_ref<long long>(*buf) /= value; break;
    case 'm':       G__value_ref<unsigned long long>(*buf) /= value; break;
    case 'q':       G__value_ref<long double>(*buf) /= value; break;
@@ -353,7 +353,7 @@ template <class T> void G__ModAssign(G__value *buf, T value)
    case 'r': /* unsigned short */  G__value_ref<unsigned short>(*buf) %= value; break;
    case 'h': /* unsigned int */    G__value_ref<unsigned int>(*buf) %= value; break;
    case 'b': /* unsigned char */   G__value_ref<unsigned char>(*buf) %= value; break;
-   case 'k': /* unsigned long */   G__value_ref<unsigned long>(*buf) %= value; break;
+   case 'k': /* unsigned long */   G__value_ref<G__ulong>(*buf) %= value; break;
    case 'n':       G__value_ref<long long>(*buf) %= value; break;
    case 'm':       G__value_ref<unsigned long long>(*buf) %= value; break;
    case 'q':       break; // G__value_ref<long double>(*buf) %= value; break;
@@ -375,8 +375,8 @@ void G__LD_p0_ushort(LDARGS){G__ASM_GET_INT<unsigned short>(LDARGCALL);}
 void G__LD_p0_short(LDARGS){G__ASM_GET_INT<short>(LDARGCALL);}
 void G__LD_p0_uint(LDARGS){G__ASM_GET_INT<unsigned int>(LDARGCALL);}
 void G__LD_p0_int(LDARGS){G__ASM_GET_INT<int>(LDARGCALL);}
-void G__LD_p0_ulong(LDARGS){G__ASM_GET_INT<unsigned long>(LDARGCALL);}
-void G__LD_p0_long(LDARGS){G__ASM_GET_INT<long>(LDARGCALL);}
+void G__LD_p0_ulong(LDARGS){G__ASM_GET_INT<G__ulong>(LDARGCALL);}
+void G__LD_p0_long(LDARGS){G__ASM_GET_INT<G__long>(LDARGCALL);}
 void G__LD_p0_ulonglong(LDARGS){G__ASM_GET_INT<G__uint64>(LDARGCALL);}
 void G__LD_p0_longlong(LDARGS){G__ASM_GET_INT<G__int64>(LDARGCALL);}
 void G__LD_p0_bool(LDARGS){G__ASM_GET_INT<bool>(LDARGCALL);}
@@ -388,20 +388,20 @@ void G__LD_p0_longdouble(LDARGS){G__ASM_GET_INT<long double>(LDARGCALL);}
 /****************************************************************
 * G__LD_p0_pointer()
 ****************************************************************/
-void G__LD_p0_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_p0_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = var->type[ig15];
   buf->typenum = var->p_typetable[ig15];
   buf->ref = var->p[ig15]+offset;
-  buf->obj.i = *(long*)buf->ref;
+  buf->obj.i = *(G__long*)buf->ref;
   buf->obj.reftype.reftype=G__PARANORMAL;
 }
 /****************************************************************
 * G__LD_p0_struct()
 ****************************************************************/
-void G__LD_p0_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_p0_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = var->p_tagtable[ig15];
@@ -424,7 +424,7 @@ void G__nonintarrayindex(struct G__var_array *var,int ig15)
 } // extern "C"
 
 template <typename T>
-void G__ASM_GET_INT_P1(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15)
+void G__ASM_GET_INT_P1(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15)
 {
   G__value* buf = &pbuf[*psp-1];
 
@@ -434,12 +434,12 @@ void G__ASM_GET_INT_P1(G__value* pbuf, int* psp, long offset, G__var_array* var,
   }
 #endif
 
-  buf->ref = var->p[ig15] + offset + (G__convertT<long>(buf) * sizeof(T));
+  buf->ref = var->p[ig15] + offset + (G__convertT<G__long>(buf) * sizeof(T));
 
 #ifdef G__TUNEUP_W_SECURITY
   /* We intentionally allow going one beyond the end. */
   if (G__convertT<size_t>(buf) > var->varlabel[ig15][1] /* num of elements */) {
-    G__arrayindexerror(ig15, var, var->varnamebuf[ig15], G__convertT<long>(buf));
+    G__arrayindexerror(ig15, var, var->varnamebuf[ig15], G__convertT<G__long>(buf));
   }
   else
 #endif
@@ -465,24 +465,24 @@ void G__LD_p1_short(LDARGS){G__ASM_GET_INT_P1<short>(LDARGCALL);}
 void G__LD_p1_ushort(LDARGS){G__ASM_GET_INT_P1<unsigned short>(LDARGCALL);}
 void G__LD_p1_int(LDARGS){G__ASM_GET_INT_P1<int>(LDARGCALL);}
 void G__LD_p1_uint(LDARGS){G__ASM_GET_INT_P1<unsigned int>(LDARGCALL);}
-void G__LD_p1_long(LDARGS){G__ASM_GET_INT_P1<long>(LDARGCALL);}
-void G__LD_p1_ulong(LDARGS){G__ASM_GET_INT_P1<unsigned long>(LDARGCALL);}
+void G__LD_p1_long(LDARGS){G__ASM_GET_INT_P1<G__long>(LDARGCALL);}
+void G__LD_p1_ulong(LDARGS){G__ASM_GET_INT_P1<G__ulong>(LDARGCALL);}
 
 /****************************************************************
 * G__LD_p1_pointer()
 ****************************************************************/
-void G__LD_p1_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_p1_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[*psp-1];
   if('d'==buf->type||'f'==buf->type) G__nonintarrayindex(var,ig15);
-  buf->ref = var->p[ig15]+offset+G__convertT<long>(buf)*sizeof(long);
+  buf->ref = var->p[ig15]+offset+G__convertT<G__long>(buf)*sizeof(G__long);
 #ifdef G__TUNEUP_W_SECURITY
   // We intentionally allow going one beyond the end.
   if (G__convertT<size_t>(buf) > var->varlabel[ig15][1] /* num of elements */)
-    G__arrayindexerror(ig15,var,var->varnamebuf[ig15],G__convertT<long>(buf));
+    G__arrayindexerror(ig15,var,var->varnamebuf[ig15],G__convertT<G__long>(buf));
   else
 #endif
-    buf->obj.i = *(long*)buf->ref;
+    buf->obj.i = *(G__long*)buf->ref;
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = var->type[ig15];
   buf->typenum = var->p_typetable[ig15];
@@ -491,7 +491,7 @@ void G__LD_p1_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *v
 /****************************************************************
 * G__LD_p1_struct()
 ****************************************************************/
-void G__LD_p1_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_p1_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[*psp-1];
   if('d'==buf->type||'f'==buf->type) G__nonintarrayindex(var,ig15);
@@ -522,7 +522,7 @@ void G__LD_p1_double(LDARGS){G__ASM_GET_INT_P1<double>(LDARGCALL);}
 *************************************************************************/
 
 template <typename T>
-void G__ASM_GET_INT_PN(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15) 
+void G__ASM_GET_INT_PN(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15) 
 {
   *psp = *psp - var->paran[ig15];
   G__value* buf = &pbuf[*psp];
@@ -563,12 +563,12 @@ void G__LD_pn_short(LDARGS) {G__ASM_GET_INT_PN<short>(LDARGCALL);}
 void G__LD_pn_ushort(LDARGS) {G__ASM_GET_INT_PN<unsigned short>(LDARGCALL);}
 void G__LD_pn_int(LDARGS) {G__ASM_GET_INT_PN<int>(LDARGCALL);}
 void G__LD_pn_uint(LDARGS) {G__ASM_GET_INT_PN<unsigned int>(LDARGCALL);}
-void G__LD_pn_long(LDARGS) {G__ASM_GET_INT_PN<long>(LDARGCALL);}
-void G__LD_pn_ulong(LDARGS) {G__ASM_GET_INT_PN<unsigned long>(LDARGCALL);}
+void G__LD_pn_long(LDARGS) {G__ASM_GET_INT_PN<G__long>(LDARGCALL);}
+void G__LD_pn_ulong(LDARGS) {G__ASM_GET_INT_PN<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__LD_pn_pointer()
 ****************************************************************/
-void G__LD_pn_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_pn_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp = *psp-var->paran[ig15])];
   int ary = var->varlabel[ig15][0] /* stride */;
@@ -583,20 +583,20 @@ void G__LD_pn_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *v
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = var->type[ig15];
   buf->typenum = var->p_typetable[ig15];
-  buf->ref = var->p[ig15]+offset+p_inc*sizeof(long);
+  buf->ref = var->p[ig15]+offset+p_inc*sizeof(G__long);
 #ifdef G__TUNEUP_W_SECURITY
   // We intentionally allow going one beyond the end.
   if (p_inc > var->varlabel[ig15][1] /* num of elements */)
     G__arrayindexerror(ig15,var,var->varnamebuf[ig15],p_inc);
   else
 #endif
-    buf->obj.i = *(long*)buf->ref;
+    buf->obj.i = *(G__long*)buf->ref;
   buf->obj.reftype.reftype=var->reftype[ig15]; /* ?? for G__LD_p1_pointer */
 }
 /****************************************************************
 * G__LD_pn_struct()
 ****************************************************************/
-void G__LD_pn_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_pn_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp = *psp-var->paran[ig15])];
   int ary = var->varlabel[ig15][0] /* stride */;
@@ -633,10 +633,10 @@ void G__LD_pn_float(LDARGS) {G__ASM_GET_INT_PN<float>(LDARGCALL);}
 *************************************************************************/
 
 template <typename T>
-void G__ASM_GET_INT_P10(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15)
+void G__ASM_GET_INT_P10(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15)
 {
   G__value *buf= &pbuf[*psp-1];
-  buf->ref = *(long*)(var->p[ig15]+offset)+G__convertT<long>(buf)*sizeof(T);
+  buf->ref = *(G__long*)(var->p[ig15]+offset)+G__convertT<G__long>(buf)*sizeof(T);
   buf->tagnum = -1;
   buf->type = G__gettypechar<T>();
   buf->typenum = var->p_typetable[ig15];
@@ -659,32 +659,32 @@ void G__LD_P10_short(LDARGS) {G__ASM_GET_INT_P10<short>(LDARGCALL);}
 void G__LD_P10_ushort(LDARGS) {G__ASM_GET_INT_P10<unsigned short>(LDARGCALL);}
 void G__LD_P10_int(LDARGS) {G__ASM_GET_INT_P10<int>(LDARGCALL);}
 void G__LD_P10_uint(LDARGS) {G__ASM_GET_INT_P10<unsigned int>(LDARGCALL);}
-void G__LD_P10_long(LDARGS) {G__ASM_GET_INT_P10<long>(LDARGCALL);}
-void G__LD_P10_ulong(LDARGS) {G__ASM_GET_INT_P10<unsigned long>(LDARGCALL);}
+void G__LD_P10_long(LDARGS) {G__ASM_GET_INT_P10<G__long>(LDARGCALL);}
+void G__LD_P10_ulong(LDARGS) {G__ASM_GET_INT_P10<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__LD_P10_pointer()
 ****************************************************************/
-void G__LD_P10_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_P10_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[*psp-1];
-  buf->ref = *(long*)(var->p[ig15]+offset)+G__convertT<long>(buf)*sizeof(long);
+  buf->ref = *(G__long*)(var->p[ig15]+offset)+G__convertT<G__long>(buf)*sizeof(G__long);
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = var->type[ig15];
   buf->typenum = var->p_typetable[ig15];
-  buf->obj.i = *(long*)buf->ref;
+  buf->obj.i = *(G__long*)buf->ref;
   buf->obj.reftype.reftype=G__PARANORMAL;
 }
 /****************************************************************
 * G__LD_P10_struct()
 ****************************************************************/
-void G__LD_P10_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_P10_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[*psp-1];
-  long index = G__convertT<long>(buf);
+  G__long index = G__convertT<G__long>(buf);
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = 'u';
   buf->typenum = var->p_typetable[ig15];
-  buf->ref = *(long*)(var->p[ig15]+offset)
+  buf->ref = *(G__long*)(var->p[ig15]+offset)
         +index*G__struct.size[buf->tagnum];
   buf->obj.i = buf->ref;
   buf->obj.reftype.reftype=G__PARANORMAL;
@@ -701,7 +701,7 @@ void G__LD_P10_float(LDARGS) {G__ASM_GET_INT_P10<float>(LDARGCALL);}
 *************************************************************************/
 
 template <typename T>
-void G__ASM_ASSIGN_INT(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ASM_ASSIGN_INT(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
    G__value *val = &pbuf[*psp-1];
    *(T*)(var->p[ig15]+offset) = G__convertT<T>(val);
@@ -719,32 +719,32 @@ void G__ST_p0_short(LDARGS) {G__ASM_ASSIGN_INT<short>(LDARGCALL);}
 void G__ST_p0_ushort(LDARGS) {G__ASM_ASSIGN_INT<unsigned short>(LDARGCALL);}
 void G__ST_p0_int(LDARGS) {G__ASM_ASSIGN_INT<int>(LDARGCALL);}
 void G__ST_p0_uint(LDARGS) {G__ASM_ASSIGN_INT<unsigned int>(LDARGCALL);}
-void G__ST_p0_long(LDARGS) {G__ASM_ASSIGN_INT<long>(LDARGCALL);}
-void G__ST_p0_ulong(LDARGS) {G__ASM_ASSIGN_INT<unsigned long>(LDARGCALL);}
+void G__ST_p0_long(LDARGS) {G__ASM_ASSIGN_INT<G__long>(LDARGCALL);}
+void G__ST_p0_ulong(LDARGS) {G__ASM_ASSIGN_INT<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__ST_p0_pointer()
 ****************************************************************/
-void G__ST_p0_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_p0_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *val = &pbuf[*psp-1];
-  long address = var->p[ig15]+offset;
-  long newval = G__intM(val);
+  G__long address = var->p[ig15]+offset;
+  G__long newval = G__intM(val);
   if(G__security&G__SECURE_GARBAGECOLLECTION && address) {
-    if(*(long*)address) {
-      G__del_refcount((void*)(*(long*)address),(void**)address);
+    if(*(G__long*)address) {
+      G__del_refcount((void*)(*(G__long*)address),(void**)address);
     }
     if(newval) {
       G__add_refcount((void*)newval,(void**)address);
     }
   }
-  *(long*)(address)=newval;
+  *(G__long*)(address)=newval;
 }
 /****************************************************************
 * G__ST_p0_struct()
 ****************************************************************/
-void G__ST_p0_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_p0_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
-  memcpy((void*)(var->p[ig15]+offset),(void*)G__convertT<long>(&pbuf[*psp-1])
+  memcpy((void*)(var->p[ig15]+offset),(void*)G__convertT<G__long>(&pbuf[*psp-1])
          ,G__struct.size[var->p_tagtable[ig15]]);
 }
 /****************************************************************
@@ -759,7 +759,7 @@ void G__ST_p0_double(LDARGS) {G__ASM_ASSIGN_INT<double>(LDARGCALL);}
 *************************************************************************/
 
 template <typename T>
-void G__ASM_ASSIGN_INT_P1(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15)
+void G__ASM_ASSIGN_INT_P1(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15)
 {
   G__value* val = &pbuf[*psp-1];
 #ifdef G__TUNEUP_W_SECURITY
@@ -767,10 +767,10 @@ void G__ASM_ASSIGN_INT_P1(G__value* pbuf, int* psp, long offset, G__var_array* v
     G__nonintarrayindex(var, ig15);
   /* We intentionally allow going one beyond the end. */
   if (G__convertT<size_t>(val) > var->varlabel[ig15][1] /* num of elements */)
-    G__arrayindexerror(ig15, var, var->varnamebuf[ig15], G__convertT<long>(val));
+    G__arrayindexerror(ig15, var, var->varnamebuf[ig15], G__convertT<G__long>(val));
   else
 #endif
-     *((T*) (var->p[ig15] + offset + (G__convertT<long>(val) * sizeof(T)))) 
+     *((T*) (var->p[ig15] + offset + (G__convertT<G__long>(val) * sizeof(T)))) 
         = G__convertT<T>(&pbuf[*psp-2]);
   --(*psp);
 }
@@ -791,49 +791,49 @@ void G__ST_p1_short(LDARGS) {G__ASM_ASSIGN_INT_P1<short>(LDARGCALL);}
 void G__ST_p1_ushort(LDARGS) {G__ASM_ASSIGN_INT_P1<unsigned short>(LDARGCALL);}
 void G__ST_p1_int(LDARGS) {G__ASM_ASSIGN_INT_P1<int>(LDARGCALL);}
 void G__ST_p1_uint(LDARGS) {G__ASM_ASSIGN_INT_P1<unsigned int>(LDARGCALL);}
-void G__ST_p1_long(LDARGS) {G__ASM_ASSIGN_INT_P1<long>(LDARGCALL);}
-void G__ST_p1_ulong(LDARGS) {G__ASM_ASSIGN_INT_P1<unsigned long>(LDARGCALL);}
+void G__ST_p1_long(LDARGS) {G__ASM_ASSIGN_INT_P1<G__long>(LDARGCALL);}
+void G__ST_p1_ulong(LDARGS) {G__ASM_ASSIGN_INT_P1<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__ST_p1_pointer()
 ****************************************************************/
-void G__ST_p1_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_p1_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *val = &pbuf[*psp-1];
   if('d'==val->type||'f'==val->type) G__nonintarrayindex(var,ig15);
   // We intentionally allow going one beyond the end.
   if (G__convertT<size_t>(val) > var->varlabel[ig15][1] /* num of elements */) {
-    G__arrayindexerror(ig15,var,var->varnamebuf[ig15],G__convertT<long>(val));
+    G__arrayindexerror(ig15,var,var->varnamebuf[ig15],G__convertT<G__long>(val));
   }
   else {
-    long address = (var->p[ig15]+offset+G__convertT<long>(val)*sizeof(long));
-    long newval = G__int(pbuf[*psp-2]);
+    G__long address = (var->p[ig15]+offset+G__convertT<G__long>(val)*sizeof(G__long));
+    G__long newval = G__int(pbuf[*psp-2]);
     if(G__security&G__SECURE_GARBAGECOLLECTION && address) {
-      if(*(long*)address) {
-        G__del_refcount((void*)(*(long*)address),(void**)address);
+      if(*(G__long*)address) {
+        G__del_refcount((void*)(*(G__long*)address),(void**)address);
       }
       if(newval) {
         G__add_refcount((void*)newval,(void**)address);
       }
     }
-    *(long*)(address) = newval;
+    *(G__long*)(address) = newval;
   }
   --(*psp);
 }
 /****************************************************************
 * G__ST_p1_struct()
 ****************************************************************/
-void G__ST_p1_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_p1_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *val = &pbuf[*psp-1];
   if('d'==val->type||'f'==val->type) G__nonintarrayindex(var,ig15);
 #ifdef G__TUNEUP_W_SECURITY
   // We intentionally allow going one beyond the end.
   if (G__convertT<size_t>(val) > var->varlabel[ig15][1] /* num of elements */)
-    G__arrayindexerror(ig15,var,var->varnamebuf[ig15],G__convertT<long>(val));
+    G__arrayindexerror(ig15,var,var->varnamebuf[ig15],G__convertT<G__long>(val));
   else
 #endif
     memcpy((void*)(var->p[ig15]+offset
-                 +G__convertT<long>(val)*G__struct.size[var->p_tagtable[ig15]])
+                 +G__convertT<G__long>(val)*G__struct.size[var->p_tagtable[ig15]])
          ,(void*)pbuf[*psp-2].obj.i,G__struct.size[var->p_tagtable[ig15]]);
   --(*psp);
 }
@@ -849,7 +849,7 @@ void G__ST_p1_double(LDARGS) {G__ASM_ASSIGN_INT_P1<double>(LDARGCALL);}
 *************************************************************************/
 
 template <typename T>
-void G__ASM_ASSIGN_INT_PN(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15) 
+void G__ASM_ASSIGN_INT_PN(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15) 
 {
   *psp = *psp-var->paran[ig15];
   G__value* buf= &pbuf[*psp];
@@ -885,12 +885,12 @@ void G__ST_pn_short(LDARGS) {G__ASM_ASSIGN_INT_PN<short>(LDARGCALL);}
 void G__ST_pn_ushort(LDARGS) {G__ASM_ASSIGN_INT_PN<unsigned short>(LDARGCALL);}
 void G__ST_pn_int(LDARGS) {G__ASM_ASSIGN_INT_PN<int>(LDARGCALL);}
 void G__ST_pn_uint(LDARGS) {G__ASM_ASSIGN_INT_PN<unsigned int>(LDARGCALL);}
-void G__ST_pn_long(LDARGS) {G__ASM_ASSIGN_INT_PN<long>(LDARGCALL);}
-void G__ST_pn_ulong(LDARGS) {G__ASM_ASSIGN_INT_PN<unsigned long>(LDARGCALL);}
+void G__ST_pn_long(LDARGS) {G__ASM_ASSIGN_INT_PN<G__long>(LDARGCALL);}
+void G__ST_pn_ulong(LDARGS) {G__ASM_ASSIGN_INT_PN<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__ST_pn_pointer()
 ****************************************************************/
-void G__ST_pn_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_pn_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp = *psp-var->paran[ig15])];
   int ary = var->varlabel[ig15][0] /* stride */;
@@ -906,23 +906,23 @@ void G__ST_pn_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *v
     G__arrayindexerror(ig15,var,var->varnamebuf[ig15],p_inc);
   }
   else {
-    long address = (var->p[ig15]+offset+p_inc*sizeof(long));
-    long newval = G__int(pbuf[*psp-1]);
+    G__long address = (var->p[ig15]+offset+p_inc*sizeof(G__long));
+    G__long newval = G__int(pbuf[*psp-1]);
     if(G__security&G__SECURE_GARBAGECOLLECTION && address) {
-      if(*(long*)address) {
-        G__del_refcount((void*)(*(long*)address),(void**)address);
+      if(*(G__long*)address) {
+        G__del_refcount((void*)(*(G__long*)address),(void**)address);
       }
       if(newval) {
         G__add_refcount((void*)newval,(void**)address);
       }
     }
-    *(long*)(address) = newval;
+    *(G__long*)(address) = newval;
   }
 }
 /****************************************************************
 * G__ST_pn_struct()
 ****************************************************************/
-void G__ST_pn_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_pn_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp = *psp-var->paran[ig15])];
   int ary = var->varlabel[ig15][0] /* stride */;
@@ -955,10 +955,10 @@ void G__ST_pn_double(LDARGS) {G__ASM_ASSIGN_INT_PN<double>(LDARGCALL);}
 *************************************************************************/
 
 template <typename T>
-void G__ASM_ASSIGN_INT_P10(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15) 
+void G__ASM_ASSIGN_INT_P10(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15) 
 {
   G__value *val = &pbuf[*psp-1];
-  *(T*)(*(long*)(var->p[ig15]+offset)+G__convertT<long>(val)*sizeof(T))
+  *(T*)(*(G__long*)(var->p[ig15]+offset)+G__convertT<G__long>(val)*sizeof(T))
             = G__convertT<T>(&pbuf[*psp-2]);
   --(*psp);
 }
@@ -974,20 +974,20 @@ void G__ST_P10_short(LDARGS){G__ASM_ASSIGN_INT_P10<short>(LDARGCALL);}
 void G__ST_P10_ushort(LDARGS){G__ASM_ASSIGN_INT_P10<unsigned short>(LDARGCALL);}
 void G__ST_P10_int(LDARGS){G__ASM_ASSIGN_INT_P10<int>(LDARGCALL);}
 void G__ST_P10_uint(LDARGS){G__ASM_ASSIGN_INT_P10<unsigned int>(LDARGCALL);}
-void G__ST_P10_long(LDARGS){G__ASM_ASSIGN_INT_P10<long>(LDARGCALL);}
-void G__ST_P10_ulong(LDARGS){G__ASM_ASSIGN_INT_P10<unsigned long>(LDARGCALL);}
+void G__ST_P10_long(LDARGS){G__ASM_ASSIGN_INT_P10<G__long>(LDARGCALL);}
+void G__ST_P10_ulong(LDARGS){G__ASM_ASSIGN_INT_P10<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__ST_P10_pointer()
 ****************************************************************/
-void G__ST_P10_pointer(LDARGS){G__ASM_ASSIGN_INT_P10<long>(LDARGCALL);}
+void G__ST_P10_pointer(LDARGS){G__ASM_ASSIGN_INT_P10<G__long>(LDARGCALL);}
 /****************************************************************
 * G__ST_P10_struct()
 ****************************************************************/
-void G__ST_P10_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_P10_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *val = &pbuf[*psp-1];
-  memcpy((void*)(*(long*)(var->p[ig15]+offset)
-                 +G__convertT<long>(val)*G__struct.size[var->p_tagtable[ig15]])
+  memcpy((void*)(*(G__long*)(var->p[ig15]+offset)
+                 +G__convertT<G__long>(val)*G__struct.size[var->p_tagtable[ig15]])
          ,(void*)pbuf[*psp-2].obj.i,G__struct.size[var->p_tagtable[ig15]]);
   --(*psp);
 }
@@ -1010,13 +1010,13 @@ void G__ST_P10_double(LDARGS){G__ASM_ASSIGN_INT_P10<double>(LDARGCALL);}
 * G__ASM_GET_REFINT
 ****************************************************************/
 template <typename T>
-void G__ASM_GET_REFINT(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15) 
+void G__ASM_GET_REFINT(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15) 
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = -1;
   buf->type = G__gettypechar<T>();
   buf->typenum = var->p_typetable[ig15];
-  buf->ref = *(long*)(var->p[ig15]+offset);
+  buf->ref = *(G__long*)(var->p[ig15]+offset);
   G__setvalue(buf, *(T*)buf->ref);
 }
 
@@ -1033,31 +1033,31 @@ void G__LD_Rp0_short(LDARGS) {G__ASM_GET_REFINT<short>(LDARGCALL);}
 void G__LD_Rp0_ushort(LDARGS) {G__ASM_GET_REFINT<unsigned short>(LDARGCALL);}
 void G__LD_Rp0_int(LDARGS) {G__ASM_GET_REFINT<int>(LDARGCALL);}
 void G__LD_Rp0_uint(LDARGS) {G__ASM_GET_REFINT<unsigned int>(LDARGCALL);}
-void G__LD_Rp0_long(LDARGS) {G__ASM_GET_REFINT<long>(LDARGCALL);}
-void G__LD_Rp0_ulong(LDARGS) {G__ASM_GET_REFINT<unsigned long>(LDARGCALL);}
+void G__LD_Rp0_long(LDARGS) {G__ASM_GET_REFINT<G__long>(LDARGCALL);}
+void G__LD_Rp0_ulong(LDARGS) {G__ASM_GET_REFINT<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__LD_Rp0_pointer()
 ****************************************************************/
-void G__LD_Rp0_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_Rp0_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = var->type[ig15];
   buf->typenum = var->p_typetable[ig15];
-  buf->ref = *(long*)(var->p[ig15]+offset);
-  buf->obj.i = *(long*)buf->ref;
+  buf->ref = *(G__long*)(var->p[ig15]+offset);
+  buf->obj.i = *(G__long*)buf->ref;
   buf->obj.reftype.reftype=G__PARANORMAL;
 }
 /****************************************************************
 * G__LD_Rp0_struct()
 ****************************************************************/
-void G__LD_Rp0_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_Rp0_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = 'u';
   buf->typenum = var->p_typetable[ig15];
-  buf->ref = *(long*)(var->p[ig15]+offset);
+  buf->ref = *(G__long*)(var->p[ig15]+offset);
   buf->obj.i = buf->ref;
   buf->obj.reftype.reftype=G__PARANORMAL;
 }
@@ -1079,7 +1079,7 @@ void G__LD_Rp0_double(LDARGS) {G__ASM_GET_REFINT<double>(LDARGCALL);}
 * G__ASM_ASSIGN_REFINT
 ****************************************************************/
 template <typename T>
-void G__ASM_ASSIGN_REFINT(G__value* pbuf, int* psp, long offset, G__var_array* var, long ig15) 
+void G__ASM_ASSIGN_REFINT(G__value* pbuf, int* psp, G__long offset, G__var_array* var, G__long ig15) 
 {
   G__value *val = &pbuf[*psp-1];
   T* adr = *(T**)(var->p[ig15]+offset);
@@ -1100,18 +1100,18 @@ void G__ST_Rp0_short(LDARGS) {G__ASM_ASSIGN_REFINT<short>(LDARGCALL);}
 void G__ST_Rp0_ushort(LDARGS) {G__ASM_ASSIGN_REFINT<unsigned short>(LDARGCALL);}
 void G__ST_Rp0_int(LDARGS) {G__ASM_ASSIGN_REFINT<int>(LDARGCALL);}
 void G__ST_Rp0_uint(LDARGS) {G__ASM_ASSIGN_REFINT<unsigned int>(LDARGCALL);}
-void G__ST_Rp0_long(LDARGS) {G__ASM_ASSIGN_REFINT<long>(LDARGCALL);}
-void G__ST_Rp0_ulong(LDARGS) {G__ASM_ASSIGN_REFINT<unsigned long>(LDARGCALL);}
+void G__ST_Rp0_long(LDARGS) {G__ASM_ASSIGN_REFINT<G__long>(LDARGCALL);}
+void G__ST_Rp0_ulong(LDARGS) {G__ASM_ASSIGN_REFINT<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__ST_Rp0_pointer()
 ****************************************************************/
-void G__ST_Rp0_pointer(LDARGS) {G__ASM_ASSIGN_REFINT<long>(LDARGCALL);}
+void G__ST_Rp0_pointer(LDARGS) {G__ASM_ASSIGN_REFINT<G__long>(LDARGCALL);}
 /****************************************************************
 * G__ST_Rp0_struct()
 ****************************************************************/
-void G__ST_Rp0_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ST_Rp0_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
-  memcpy((void*)(*(long*)(var->p[ig15]+offset)),(void*)pbuf[*psp-1].obj.i
+  memcpy((void*)(*(G__long*)(var->p[ig15]+offset)),(void*)pbuf[*psp-1].obj.i
          ,G__struct.size[var->p_tagtable[ig15]]);
 }
 /****************************************************************
@@ -1132,7 +1132,7 @@ void G__ST_Rp0_double(LDARGS) {G__ASM_ASSIGN_REFINT<double>(LDARGCALL);}
 * G__ASM_GET_REFPINT
 ****************************************************************/
 template <typename T>
-void G__ASM_GET_REFPINT(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__ASM_GET_REFPINT(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = -1;
@@ -1156,32 +1156,32 @@ void G__LD_RP0_short(LDARGS) {G__ASM_GET_REFPINT<short>(LDARGCALL);}
 void G__LD_RP0_ushort(LDARGS) {G__ASM_GET_REFPINT<unsigned short>(LDARGCALL);}
 void G__LD_RP0_int(LDARGS) {G__ASM_GET_REFPINT<int>(LDARGCALL);}
 void G__LD_RP0_uint(LDARGS) {G__ASM_GET_REFPINT<unsigned int>(LDARGCALL);}
-void G__LD_RP0_long(LDARGS) {G__ASM_GET_REFPINT<long>(LDARGCALL);}
-void G__LD_RP0_ulong(LDARGS) {G__ASM_GET_REFPINT<unsigned long>(LDARGCALL);}
+void G__LD_RP0_long(LDARGS) {G__ASM_GET_REFPINT<G__long>(LDARGCALL);}
+void G__LD_RP0_ulong(LDARGS) {G__ASM_GET_REFPINT<G__ulong>(LDARGCALL);}
 /****************************************************************
 * G__LD_RP0_pointer()
 ****************************************************************/
-void G__LD_RP0_pointer(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_RP0_pointer(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = var->type[ig15];
   buf->typenum = var->p_typetable[ig15];
   buf->ref = var->p[ig15]+offset;
-  buf->obj.i = *(long*)buf->ref;
+  buf->obj.i = *(G__long*)buf->ref;
   buf->obj.reftype.reftype=G__PARAP2P;
 }
 /****************************************************************
 * G__LD_RP0_struct()
 ****************************************************************/
-void G__LD_RP0_struct(G__value *pbuf,int *psp,long offset,struct G__var_array *var,long ig15)
+void G__LD_RP0_struct(G__value *pbuf,int *psp,G__long offset,struct G__var_array *var,G__long ig15)
 {
   G__value *buf= &pbuf[(*psp)++];
   buf->tagnum = var->p_tagtable[ig15];
   buf->type = 'U';
   buf->typenum = var->p_typetable[ig15];
   buf->ref = var->p[ig15]+offset;
-  buf->obj.i = *(long*)buf->ref;
+  buf->obj.i = *(G__long*)buf->ref;
 }
 /****************************************************************
 * G__LD_RP0_float()
@@ -1201,7 +1201,7 @@ extern "C" {
 *************************************************************************/
 void G__OP2_plus_uu(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) + G__convertT<unsigned long>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) + G__convertT<G__ulong>(bufm1);
   bufm2->type = 'k';
   bufm2->tagnum = bufm2->typenum = -1;
   bufm2->ref = 0;
@@ -1211,7 +1211,7 @@ void G__OP2_plus_uu(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_minus_uu(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) - G__convertT<unsigned long>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) - G__convertT<G__ulong>(bufm1);
   bufm2->type = 'k';
   bufm2->tagnum = bufm2->typenum = -1;
   bufm2->ref = 0;
@@ -1221,7 +1221,7 @@ void G__OP2_minus_uu(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_multiply_uu(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) * G__convertT<unsigned long>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) * G__convertT<G__ulong>(bufm1);
   bufm2->type = 'k';
   bufm2->tagnum = bufm2->typenum = -1;
   bufm2->ref = 0;
@@ -1235,7 +1235,7 @@ void G__OP2_divide_uu(G__value *bufm1,G__value *bufm2)
     G__genericerror("Error: operator '/' divided by zero");
     return;
   }
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) / G__convertT<unsigned long>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) / G__convertT<G__ulong>(bufm1);
   bufm2->type = 'k';
   bufm2->tagnum = bufm2->typenum = -1;
   bufm2->ref = 0;
@@ -1245,8 +1245,8 @@ void G__OP2_divide_uu(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_addassign_uu(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2);
-  bufm2->obj.ulo += G__convertT<unsigned long>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2);
+  bufm2->obj.ulo += G__convertT<G__ulong>(bufm1);
   bufm2->type = 'k';
   *(unsigned int*)bufm2->ref=(unsigned int)bufm2->obj.ulo;
 }
@@ -1255,8 +1255,8 @@ void G__OP2_addassign_uu(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_subassign_uu(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2);
-  bufm2->obj.ulo -= G__convertT<unsigned long>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2);
+  bufm2->obj.ulo -= G__convertT<G__ulong>(bufm1);
   bufm2->type = 'k';
   *(unsigned int*)bufm2->ref=(unsigned int)bufm2->obj.ulo;
 }
@@ -1265,8 +1265,8 @@ void G__OP2_subassign_uu(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_mulassign_uu(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2);
-  bufm2->obj.ulo *= G__convertT<unsigned long>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2);
+  bufm2->obj.ulo *= G__convertT<G__ulong>(bufm1);
   bufm2->type = 'k';
   *(unsigned int*)bufm2->ref=(unsigned int)bufm2->obj.ulo;
 }
@@ -1275,8 +1275,8 @@ void G__OP2_mulassign_uu(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_divassign_uu(G__value *bufm1,G__value *bufm2)
 {
-  bufm1->obj.ulo = G__convertT<unsigned long>(bufm1);
-  bufm2->obj.ulo = G__convertT<unsigned long>(bufm2);
+  bufm1->obj.ulo = G__convertT<G__ulong>(bufm1);
+  bufm2->obj.ulo = G__convertT<G__ulong>(bufm2);
   if(0==bufm1->obj.ulo) {
     G__genericerror("Error: operator '/' divided by zero");
     return;
@@ -1296,7 +1296,7 @@ void G__OP2_divassign_uu(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_plus_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.i = G__convertT<long>(bufm2) + G__convertT<long>(bufm1);
+  bufm2->obj.i = G__convertT<G__long>(bufm2) + G__convertT<G__long>(bufm1);
   bufm2->type = 'l';
   bufm2->tagnum = bufm2->typenum = -1;
   bufm2->ref = 0;
@@ -1306,7 +1306,7 @@ void G__OP2_plus_ii(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_minus_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.i = G__convertT<long>(bufm2) - G__convertT<long>(bufm1);
+  bufm2->obj.i = G__convertT<G__long>(bufm2) - G__convertT<G__long>(bufm1);
   bufm2->type = 'l';
   bufm2->tagnum = bufm2->typenum = -1;
   bufm2->ref = 0;
@@ -1316,7 +1316,7 @@ void G__OP2_minus_ii(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_multiply_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.i = G__convertT<long>(bufm2) * G__convertT<long>(bufm1);
+  bufm2->obj.i = G__convertT<G__long>(bufm2) * G__convertT<G__long>(bufm1);
   bufm2->type = 'l';
   bufm2->tagnum = bufm2->typenum = -1;
   bufm2->ref = 0;
@@ -1326,8 +1326,8 @@ void G__OP2_multiply_ii(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_divide_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm1->obj.i = G__convertT<long>(bufm1);
-  bufm2->obj.i = G__convertT<long>(bufm2);
+  bufm1->obj.i = G__convertT<G__long>(bufm1);
+  bufm2->obj.i = G__convertT<G__long>(bufm2);
   if(0==bufm1->obj.i) {
     G__genericerror("Error: operator '/' divided by zero");
     return;
@@ -1342,8 +1342,8 @@ void G__OP2_divide_ii(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_addassign_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.i = G__convertT<long>(bufm2);
-  bufm2->obj.i += G__convertT<long>(bufm1);
+  bufm2->obj.i = G__convertT<G__long>(bufm2);
+  bufm2->obj.i += G__convertT<G__long>(bufm1);
   bufm2->type = 'l';
   *(int*)bufm2->ref=(int)bufm2->obj.i;
 }
@@ -1352,8 +1352,8 @@ void G__OP2_addassign_ii(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_subassign_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.i = G__convertT<long>(bufm2);
-  bufm2->obj.i -= G__convertT<long>(bufm1);
+  bufm2->obj.i = G__convertT<G__long>(bufm2);
+  bufm2->obj.i -= G__convertT<G__long>(bufm1);
   bufm2->type = 'l';
   *(int*)bufm2->ref=(int)bufm2->obj.i;
 }
@@ -1362,8 +1362,8 @@ void G__OP2_subassign_ii(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_mulassign_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm2->obj.i = G__convertT<unsigned long>(bufm2);
-  bufm2->obj.i *= G__convertT<long>(bufm1);
+  bufm2->obj.i = G__convertT<G__ulong>(bufm2);
+  bufm2->obj.i *= G__convertT<G__long>(bufm1);
   bufm2->type = 'l';
   *(int*)bufm2->ref=(int)bufm2->obj.i;
 }
@@ -1372,8 +1372,8 @@ void G__OP2_mulassign_ii(G__value *bufm1,G__value *bufm2)
 *************************************************************************/
 void G__OP2_divassign_ii(G__value *bufm1,G__value *bufm2)
 {
-  bufm1->obj.i = G__convertT<unsigned long>(bufm1);
-  bufm2->obj.i = G__convertT<unsigned long>(bufm2);
+  bufm1->obj.i = G__convertT<G__ulong>(bufm1);
+  bufm2->obj.i = G__convertT<G__ulong>(bufm2);
   if(0==bufm1->obj.i) {
     G__genericerror("Error: operator '/' divided by zero");
     return;
@@ -1572,14 +1572,14 @@ void G__OP2_plus(G__value *bufm1,G__value *bufm2)
   }
   else if(G__isunsignedM(bufm1)) {
     if(G__isunsignedM(bufm2))
-      bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) + G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) + G__convertT<G__ulong>(bufm1);
     else
-      bufm2->obj.ulo = G__convertT<long>(bufm2) + G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__long>(bufm2) + G__convertT<G__ulong>(bufm1);
     bufm2->type = 'h';
     bufm2->tagnum = bufm2->typenum = -1;
   }
   else {
-    bufm2->obj.i = G__convertT<long>(bufm2) + G__convertT<long>(bufm1);
+    bufm2->obj.i = G__convertT<G__long>(bufm2) + G__convertT<G__long>(bufm1);
     bufm2->type = 'l';
     bufm2->tagnum = bufm2->typenum = -1;
   }
@@ -1638,14 +1638,14 @@ void G__OP2_minus(G__value *bufm1,G__value *bufm2)
   }
   else if(G__isunsignedM(bufm1)) {
     if(G__isunsignedM(bufm2))
-      bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) - G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) - G__convertT<G__ulong>(bufm1);
     else
-      bufm2->obj.ulo = G__convertT<long>(bufm2) - G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__long>(bufm2) - G__convertT<G__ulong>(bufm1);
     bufm2->type = 'h';
     bufm2->tagnum = bufm2->typenum = -1;
   }
   else {
-    bufm2->obj.i = G__convertT<long>(bufm2) - G__convertT<long>(bufm1);
+    bufm2->obj.i = G__convertT<G__long>(bufm2) - G__convertT<G__long>(bufm1);
     bufm2->type = 'l';
     bufm2->tagnum = bufm2->typenum = -1;
   }
@@ -1685,14 +1685,14 @@ void G__OP2_multiply(G__value *bufm1,G__value *bufm2)
   }
   else if(G__isunsignedM(bufm1)) {
     if(G__isunsignedM(bufm2))
-      bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) * G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) * G__convertT<G__ulong>(bufm1);
     else
-      bufm2->obj.ulo = G__convertT<long>(bufm2) *  G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__long>(bufm2) *  G__convertT<G__ulong>(bufm1);
     bufm2->type = 'h';
     bufm2->tagnum = bufm2->typenum = -1;
   }
   else {
-    bufm2->obj.i = G__convertT<long>(bufm2) * G__convertT<long>(bufm1);
+    bufm2->obj.i = G__convertT<G__long>(bufm2) * G__convertT<G__long>(bufm1);
     bufm2->type = 'l';
   }
   bufm2->tagnum = bufm2->typenum = -1;
@@ -1721,19 +1721,19 @@ void G__OP2_modulus(G__value *bufm1,G__value *bufm2)
 #endif
   if(G__isunsignedM(bufm1)) {
     if(G__isunsignedM(bufm2))
-      bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) % G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) % G__convertT<G__ulong>(bufm1);
     else
-      bufm2->obj.ulo = G__convertT<long>(bufm2) % G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__long>(bufm2) % G__convertT<G__ulong>(bufm1);
     bufm2->type = 'h';
     bufm2->tagnum = bufm2->typenum = -1;
   }
   else if(G__isunsignedM(bufm2)) {
-    bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) % G__convertT<long>(bufm1);
+    bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) % G__convertT<G__long>(bufm1);
     bufm2->type = 'h';
     bufm2->tagnum = bufm2->typenum = -1;
   }
   else {
-    bufm2->obj.i = G__convertT<long>(bufm2) % G__convertT<long>(bufm1);
+    bufm2->obj.i = G__convertT<G__long>(bufm2) % G__convertT<G__long>(bufm1);
     bufm2->type = 'i';
   }
   bufm2->tagnum = bufm2->typenum = -1;
@@ -1799,9 +1799,9 @@ void G__OP2_divide(G__value *bufm1,G__value *bufm2)
     }
 #endif
     if(G__isunsignedM(bufm2))
-      bufm2->obj.ulo = G__convertT<unsigned long>(bufm2) / G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__ulong>(bufm2) / G__convertT<G__ulong>(bufm1);
     else
-      bufm2->obj.ulo = G__convertT<long>(bufm2) / G__convertT<unsigned long>(bufm1);
+      bufm2->obj.ulo = G__convertT<G__long>(bufm2) / G__convertT<G__ulong>(bufm1);
     bufm2->type = 'h';
     bufm2->tagnum = bufm2->typenum = -1;
   }
@@ -1812,7 +1812,7 @@ void G__OP2_divide(G__value *bufm1,G__value *bufm2)
       return;
     }
 #endif
-    bufm2->obj.i = G__convertT<long>(bufm2) / G__convertT<long>(bufm1);
+    bufm2->obj.i = G__convertT<G__long>(bufm2) / G__convertT<G__long>(bufm1);
     bufm2->type = 'l';
   }
   bufm2->tagnum = bufm2->typenum = -1;
@@ -1834,7 +1834,7 @@ void G__OP2_logicaland(G__value *bufm1,G__value *bufm2)
   }
   else
   {
-    bufm2->obj.i = G__convertT<long>(bufm2) && G__convertT<long>(bufm1);
+    bufm2->obj.i = G__convertT<G__long>(bufm2) && G__convertT<G__long>(bufm1);
     bufm2->type = 'l';
   }
   bufm2->tagnum = bufm2->typenum = -1;
@@ -1856,7 +1856,7 @@ void G__OP2_logicalor(G__value *bufm1,G__value *bufm2)
   }
   else
   {
-    bufm2->obj.i = G__convertT<long>(bufm2) ||  G__convertT<long>(bufm1);
+    bufm2->obj.i = G__convertT<G__long>(bufm2) ||  G__convertT<G__long>(bufm1);
     bufm2->type = 'l';
   }
   bufm2->tagnum = bufm2->typenum = -1;
@@ -1876,7 +1876,7 @@ void G__CMP2_equal(G__value *bufm1,G__value *bufm2)
   else if('m'==bufm2->type || 'm'==bufm1->type) {
     bufm2->obj.i=G__ULonglong(*bufm2)== G__ULonglong(*bufm1);
   } else {
-    bufm2->obj.i = ( G__convertT<long>(bufm2)  ==  G__convertT<long>(bufm1));
+    bufm2->obj.i = ( G__convertT<G__long>(bufm2)  ==  G__convertT<G__long>(bufm1));
   }
   bufm2->type='l';
   bufm2->typenum = bufm2->tagnum= -1;
@@ -1897,7 +1897,7 @@ void G__CMP2_notequal(G__value *bufm1,G__value *bufm2)
   else if('m'==bufm2->type || 'm'==bufm1->type) {
     bufm2->obj.i=G__ULonglong(*bufm2)!= G__ULonglong(*bufm1);
   } else
-    bufm2->obj.i = ( G__convertT<long>(bufm2) !=  G__convertT<long>(bufm1));
+    bufm2->obj.i = ( G__convertT<G__long>(bufm2) !=  G__convertT<G__long>(bufm1));
   bufm2->type='l';
   bufm2->typenum = bufm2->tagnum= -1;
   bufm2->ref = 0;
@@ -1971,9 +1971,9 @@ void G__CMP2_less(G__value *bufm1,G__value *bufm2)
  case 'h': *(unsigned int*)p=(unsigned int)v;    break;  \
  case 'r': *(unsigned short*)p=(unsigned short)v;break;  \
  case 'b': *(unsigned char*)p=(unsigned char)v;  break;  \
- case 'k': *(unsigned long*)p=(unsigned long)v;  break;  \
+ case 'k': *(G__ulong*)p=(G__ulong)v;  break;  \
  case 'g': *(int*)p=(int)(v?1:0);/*1604*/        break;  \
- default:  *(long*)p=(long)v;                    break;  \
+ default:  *(G__long*)p=(G__long)v;                    break;  \
  }
 #else
 #define G__intassign(p,v,t)                              \
@@ -1984,9 +1984,9 @@ void G__CMP2_less(G__value *bufm1,G__value *bufm2)
  case 'h': *(unsigned int*)p=(unsigned int)v;    break;  \
  case 'r': *(unsigned short*)p=(unsigned short)v;break;  \
  case 'b': *(unsigned char*)p=(unsigned char)v;  break;  \
- case 'k': *(unsigned long*)p=(unsigned long)v;  break;  \
+ case 'k': *(G__ulong*)p=(G__ulong)v;  break;  \
  case 'g': *(unsigned char*)p=(unsigned char)v?1:0;/*1604*/break;  \
- default:  *(long*)p=(long)v;                    break;  \
+ default:  *(G__long*)p=(G__long)v;                    break;  \
  }
 #endif
 /*************************************************************************
@@ -2021,17 +2021,17 @@ void G__OP2_addassign(G__value *bufm1,G__value *bufm2)
   }
   else {
     if(G__isdoubleM(bufm1)) {
-      G__AddAssign(bufm2, G__convertT<long>(bufm1));
+      G__AddAssign(bufm2, G__convertT<G__long>(bufm1));
     }
     else if(isupper(bufm2->type)) {
       bufm2->obj.i += (bufm1->obj.i*G__sizeof(bufm2));
     }
     else if(isupper(bufm1->type)) {
       /* Illegal statement */
-      bufm2->obj.i =  G__convertT<long>(bufm2)*G__sizeof(bufm1) +  G__convertT<long>(bufm1);
+      bufm2->obj.i =  G__convertT<G__long>(bufm2)*G__sizeof(bufm1) +  G__convertT<G__long>(bufm1);
     }
     else {
-      G__AddAssign(bufm2, G__convertT<long>(bufm1));
+      G__AddAssign(bufm2, G__convertT<G__long>(bufm1));
     }
     G__intassign(bufm2->ref,bufm2->obj.i,bufm2->type);
   }
@@ -2069,7 +2069,7 @@ void G__OP2_subassign(G__value *bufm1,G__value *bufm2)
   }
   else {
     if(G__isdoubleM(bufm1)) {
-      G__SubAssign(bufm2 , G__convertT<long>(bufm1));
+      G__SubAssign(bufm2 , G__convertT<G__long>(bufm1));
     }
     else if(isupper(bufm2->type)) {
       if(isupper(bufm1->type)) {
@@ -2084,7 +2084,7 @@ void G__OP2_subassign(G__value *bufm1,G__value *bufm2)
       bufm2->obj.i =bufm2->obj.i*G__sizeof(bufm2) -bufm1->obj.i;
     }
     else {
-      G__SubAssign(bufm2 , G__convertT<long>(bufm1));
+      G__SubAssign(bufm2 , G__convertT<G__long>(bufm1));
     }
     G__intassign(bufm2->ref,bufm2->obj.i,bufm2->type);
   }
@@ -2121,7 +2121,7 @@ void G__OP2_mulassign(G__value *bufm1,G__value *bufm2)
     G__realassign(bufm2->ref,bufm2->obj.d,bufm2->type);
   }
   else {
-    G__MulAssign(bufm2 , G__convertT<long>(bufm1));
+    G__MulAssign(bufm2 , G__convertT<G__long>(bufm1));
     G__intassign(bufm2->ref,bufm2->obj.i,bufm2->type);
   }
 }
@@ -2149,10 +2149,10 @@ void G__OP2_modassign(G__value *bufm1,G__value *bufm2)
   }
 #endif
     if(G__isunsignedM(bufm1)) {
-    G__ModAssign(bufm2, G__convertT<unsigned long>(bufm1));
+    G__ModAssign(bufm2, G__convertT<G__ulong>(bufm1));
     }
     else {
-    G__ModAssign(bufm2, G__convertT<long>(bufm1));
+    G__ModAssign(bufm2, G__convertT<G__long>(bufm1));
   }
   G__intassign(bufm2->ref,bufm2->obj.i,bufm2->type);
 }
@@ -2209,7 +2209,7 @@ void G__OP2_divassign(G__value *bufm1,G__value *bufm2)
 //        return;
 //      }
 #endif
-      G__DivAssign(bufm2, G__convertT<long>(bufm1));
+      G__DivAssign(bufm2, G__convertT<G__long>(bufm1));
     }
     else {
 #ifdef G__TUNEUP_W_SECURITY
@@ -2219,10 +2219,10 @@ void G__OP2_divassign(G__value *bufm1,G__value *bufm2)
       }
 #endif
         if(G__isunsignedM(bufm1)) {
-	G__DivAssign(bufm2, G__convertT<unsigned long>(bufm1));
+	G__DivAssign(bufm2, G__convertT<G__ulong>(bufm1));
       }
       else {
-	G__DivAssign(bufm2, G__convertT<long>(bufm1));
+	G__DivAssign(bufm2, G__convertT<G__long>(bufm1));
       }
     }
     G__intassign(bufm2->ref,bufm2->obj.i,bufm2->type);
@@ -2240,7 +2240,7 @@ void G__OP2_divassign(G__value *bufm1,G__value *bufm2)
 void G__OP1_postfixinc_i(G__value* pbuf)
 {
   *(int*)pbuf->ref = (int) pbuf->obj.i + 1;
-  pbuf->ref= (long) &(pbuf->obj.i);
+  pbuf->ref= (G__long) &(pbuf->obj.i);
 }
 
 /****************************************************************
@@ -2249,7 +2249,7 @@ void G__OP1_postfixinc_i(G__value* pbuf)
 void G__OP1_postfixdec_i(G__value* pbuf)
 {
   *(int*)pbuf->ref = (int) pbuf->obj.i - 1;
-  pbuf->ref= (long) &(pbuf->obj.i);
+  pbuf->ref= (G__long) &(pbuf->obj.i);
 }
 
 /****************************************************************
@@ -2274,7 +2274,7 @@ void G__OP1_prefixdec_i(G__value *pbuf)
 void G__OP1_postfixinc_d(G__value *pbuf)
 {
   *(double*)pbuf->ref = (double)pbuf->obj.d + 1.0;
-  pbuf->ref= (long) &(pbuf->obj.d);
+  pbuf->ref= (G__long) &(pbuf->obj.d);
 }
 
 /****************************************************************
@@ -2283,7 +2283,7 @@ void G__OP1_postfixinc_d(G__value *pbuf)
 void G__OP1_postfixdec_d(G__value *pbuf)
 {
   *(double*)pbuf->ref = (double)pbuf->obj.d-1.0;
-  pbuf->ref= (long) &(pbuf->obj.d);
+  pbuf->ref= (G__long) &(pbuf->obj.d);
 }
 /****************************************************************
 * G__OP1_prefixinc_d()
@@ -2330,11 +2330,11 @@ void G__OP1_postfixinc(G__value *pbuf)
     iorig = G__Longlong(*pbuf);
     if(isupper(pbuf->type)) {
       G__intassignbyref(pbuf,iorig+G__sizeof(pbuf));
-      pbuf->obj.i = (long)iorig;
+      pbuf->obj.i = (G__long)iorig;
     }
     else {
       G__intassignbyref(pbuf,iorig+1);
-      pbuf->obj.i = (long)iorig;
+      pbuf->obj.i = (G__long)iorig;
     }
   }
 }
@@ -2368,11 +2368,11 @@ void G__OP1_postfixdec(G__value *pbuf)
     iorig = G__Longlong(*pbuf);
     if(isupper(pbuf->type)) {
       G__intassignbyref(pbuf,iorig-G__sizeof(pbuf));
-      pbuf->obj.i = (long)iorig;
+      pbuf->obj.i = (G__long)iorig;
     }
     else {
       G__intassignbyref(pbuf,iorig-1);
-      pbuf->obj.i = (long)iorig;
+      pbuf->obj.i = (G__long)iorig;
     }
   }
 }
@@ -2519,11 +2519,11 @@ int G__inc_cp_asm(int cp_inc, int dt_dec)
    }
    if (G__asm_instsize && (G__asm_cp > (G__asm_instsize - 8))) {
       G__asm_instsize += 0x100;
-      void* p = realloc((void*) G__asm_stack, sizeof(long) * G__asm_instsize);
+      void* p = realloc((void*) G__asm_stack, sizeof(G__long) * G__asm_instsize);
       if (!p) {
          G__genericerror("Error: memory exhausted for bytecode instruction buffer\n");
       }
-      G__asm_inst = (long*) p;
+      G__asm_inst = (G__long*) p;
    }
    else if (!G__asm_instsize && (G__asm_cp > (G__MAXINST - 8))) {
       if (G__asm_dbg) {
@@ -2597,7 +2597,7 @@ int G__asm_putint(int i)
 #endif
    G__asm_inst[G__asm_cp] = G__LD;
    G__asm_inst[G__asm_cp+1] = G__asm_dt;
-   G__letint(&G__asm_stack[G__asm_dt], 'i', (long) i);
+   G__letint(&G__asm_stack[G__asm_dt], 'i', (G__long) i);
    G__inc_cp_asm(2, 1);
    return 0;
 }
@@ -2735,28 +2735,28 @@ G__value G__getrsvd(int i)
 
   switch(i) {
   case G__RSVD_LINE:
-    G__letint(&buf,'i',(long)G__ifile.line_number);
+    G__letint(&buf,'i',(G__long)G__ifile.line_number);
     break;
   case G__RSVD_FILE:
     if(0<=G__ifile.filenum && G__ifile.filenum<G__MAXFILE &&
        G__srcfile[G__ifile.filenum].filename) {
-      G__letint(&buf,'C',(long)G__srcfile[G__ifile.filenum].filename);
+      G__letint(&buf,'C',(G__long)G__srcfile[G__ifile.filenum].filename);
     }
     else {
-      G__letint(&buf,'C',(long)0);
+      G__letint(&buf,'C',(G__long)0);
     }
     break;
   case G__RSVD_ARG:
-    G__letint(&buf,'i',(long)G__argn);
+    G__letint(&buf,'i',(G__long)G__argn);
     break;
   case G__RSVD_DATE:
-    G__letint(&buf,'C',(long)G__get__date__());
+    G__letint(&buf,'C',(G__long)G__get__date__());
     break;
   case G__RSVD_TIME:
-    G__letint(&buf,'C',(long)G__get__time__());
+    G__letint(&buf,'C',(G__long)G__get__time__());
     break;
   default:
-    G__letint(&buf,'C',(long)G__arg[i]);
+    G__letint(&buf,'C',(G__long)G__arg[i]);
     break;
   }
 
@@ -2773,26 +2773,26 @@ G__value G__getrsvd(int i)
 /****************************************************************
 * G__asm_gettest()
 ****************************************************************/
-long G__asm_gettest(int op,long *inst)
+G__long G__asm_gettest(int op,G__long *inst)
 {
   switch(op) {
   case 'E': /* != */
-    *inst = (long)G__asm_test_E;
+    *inst = (G__long)G__asm_test_E;
     break;
   case 'N': /* != */
-    *inst = (long)G__asm_test_N;
+    *inst = (G__long)G__asm_test_N;
     break;
   case 'G': /* >= */
-    *inst = (long)G__asm_test_GE;
+    *inst = (G__long)G__asm_test_GE;
     break;
   case 'l': /* <= */
-    *inst = (long)G__asm_test_LE;
+    *inst = (G__long)G__asm_test_LE;
     break;
   case '<':
-    *inst = (long)G__asm_test_l;
+    *inst = (G__long)G__asm_test_l;
     break;
   case '>':
-    *inst = (long)G__asm_test_g;
+    *inst = (G__long)G__asm_test_g;
     break;
   default:
     G__fprinterr(G__serr,"Error: Loop compile optimizer, illegal conditional instruction %d(%c) FILE:%s LINE:%d\n"
@@ -2889,7 +2889,7 @@ int G__asm_optimize(int *start)
     /* long to int conversion */ /* TODO, Storing ptr to temporary stack buffer, is this Bad? */
     pb = (int*)(&G__asm_inst[*start+5]);
     *pb = G__int(G__asm_stack[G__asm_inst[*start+6]]);
-    G__asm_inst[*start+9]=(long)(pb);
+    G__asm_inst[*start+9]=(G__long)(pb);
     G__asm_inst[*start+6]=G__CMPJMP;
     G__asm_inst[*start]=G__JMP;
     G__asm_inst[*start+1]= *start+6;
@@ -3215,33 +3215,33 @@ int G__asm_optimize(int *start)
 /*************************************************************************
 * G__get_LD_p0_p2f()
 *************************************************************************/
-int G__get_LD_p0_p2f(int type,long *pinst)
+int G__get_LD_p0_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
 #ifndef G__OLDIMMPLEMENTATION1341
-    else if('P'==type || 'O'==type) *pinst = (long)G__LD_p0_double;
+    else if('P'==type || 'O'==type) *pinst = (G__long)G__LD_p0_double;
 #endif
-    else *pinst = (long)G__LD_p0_pointer;
+    else *pinst = (G__long)G__LD_p0_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__LD_p0_uchar; break;
-    case 'c': *pinst = (long)G__LD_p0_char; break;
-    case 'r': *pinst = (long)G__LD_p0_ushort; break;
-    case 's': *pinst = (long)G__LD_p0_short; break;
-    case 'h': *pinst = (long)G__LD_p0_uint; break;
-    case 'i': *pinst = (long)G__LD_p0_int; break;
-    case 'k': *pinst = (long)G__LD_p0_ulong; break;
-    case 'l': *pinst = (long)G__LD_p0_long; break;
-    case 'u': *pinst = (long)G__LD_p0_struct; break;
-    case 'f': *pinst = (long)G__LD_p0_float; break;
-    case 'd': *pinst = (long)G__LD_p0_double; break;
-    case 'g': *pinst = (long)G__LD_p0_bool; break;
-    case 'n': *pinst = (long)G__LD_p0_longlong; break;
-    case 'm': *pinst = (long)G__LD_p0_ulonglong; break;
-    case 'q': *pinst = (long)G__LD_p0_longdouble; break;
+    case 'b': *pinst = (G__long)G__LD_p0_uchar; break;
+    case 'c': *pinst = (G__long)G__LD_p0_char; break;
+    case 'r': *pinst = (G__long)G__LD_p0_ushort; break;
+    case 's': *pinst = (G__long)G__LD_p0_short; break;
+    case 'h': *pinst = (G__long)G__LD_p0_uint; break;
+    case 'i': *pinst = (G__long)G__LD_p0_int; break;
+    case 'k': *pinst = (G__long)G__LD_p0_ulong; break;
+    case 'l': *pinst = (G__long)G__LD_p0_long; break;
+    case 'u': *pinst = (G__long)G__LD_p0_struct; break;
+    case 'f': *pinst = (G__long)G__LD_p0_float; break;
+    case 'd': *pinst = (G__long)G__LD_p0_double; break;
+    case 'g': *pinst = (G__long)G__LD_p0_bool; break;
+    case 'n': *pinst = (G__long)G__LD_p0_longlong; break;
+    case 'm': *pinst = (G__long)G__LD_p0_ulonglong; break;
+    case 'q': *pinst = (G__long)G__LD_p0_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3251,30 +3251,30 @@ int G__get_LD_p0_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_LD_p1_p2f()
 *************************************************************************/
-int G__get_LD_p1_p2f(int type,long *pinst)
+int G__get_LD_p1_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__LD_p1_pointer;
+    else *pinst = (G__long)G__LD_p1_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__LD_p1_uchar; break;
-    case 'c': *pinst = (long)G__LD_p1_char; break;
-    case 'r': *pinst = (long)G__LD_p1_ushort; break;
-    case 's': *pinst = (long)G__LD_p1_short; break;
-    case 'h': *pinst = (long)G__LD_p1_uint; break;
-    case 'i': *pinst = (long)G__LD_p1_int; break;
-    case 'k': *pinst = (long)G__LD_p1_ulong; break;
-    case 'l': *pinst = (long)G__LD_p1_long; break;
-    case 'u': *pinst = (long)G__LD_p1_struct; break;
-    case 'f': *pinst = (long)G__LD_p1_float; break;
-    case 'd': *pinst = (long)G__LD_p1_double; break;
-    case 'g': *pinst = (long)G__LD_p1_bool; break;
-    case 'n': *pinst = (long)G__LD_p1_longlong; break;
-    case 'm': *pinst = (long)G__LD_p1_ulonglong; break;
-    case 'q': *pinst = (long)G__LD_p1_longdouble; break;
+    case 'b': *pinst = (G__long)G__LD_p1_uchar; break;
+    case 'c': *pinst = (G__long)G__LD_p1_char; break;
+    case 'r': *pinst = (G__long)G__LD_p1_ushort; break;
+    case 's': *pinst = (G__long)G__LD_p1_short; break;
+    case 'h': *pinst = (G__long)G__LD_p1_uint; break;
+    case 'i': *pinst = (G__long)G__LD_p1_int; break;
+    case 'k': *pinst = (G__long)G__LD_p1_ulong; break;
+    case 'l': *pinst = (G__long)G__LD_p1_long; break;
+    case 'u': *pinst = (G__long)G__LD_p1_struct; break;
+    case 'f': *pinst = (G__long)G__LD_p1_float; break;
+    case 'd': *pinst = (G__long)G__LD_p1_double; break;
+    case 'g': *pinst = (G__long)G__LD_p1_bool; break;
+    case 'n': *pinst = (G__long)G__LD_p1_longlong; break;
+    case 'm': *pinst = (G__long)G__LD_p1_ulonglong; break;
+    case 'q': *pinst = (G__long)G__LD_p1_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3284,30 +3284,30 @@ int G__get_LD_p1_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_LD_pn_p2f()
 *************************************************************************/
-int G__get_LD_pn_p2f(int type,long *pinst)
+int G__get_LD_pn_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__LD_pn_pointer;
+    else *pinst = (G__long)G__LD_pn_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__LD_pn_uchar; break;
-    case 'c': *pinst = (long)G__LD_pn_char; break;
-    case 'r': *pinst = (long)G__LD_pn_ushort; break;
-    case 's': *pinst = (long)G__LD_pn_short; break;
-    case 'h': *pinst = (long)G__LD_pn_uint; break;
-    case 'i': *pinst = (long)G__LD_pn_int; break;
-    case 'k': *pinst = (long)G__LD_pn_ulong; break;
-    case 'l': *pinst = (long)G__LD_pn_long; break;
-    case 'u': *pinst = (long)G__LD_pn_struct; break;
-    case 'f': *pinst = (long)G__LD_pn_float; break;
-    case 'd': *pinst = (long)G__LD_pn_double; break;
-    case 'g': *pinst = (long)G__LD_pn_bool; break;
-    case 'n': *pinst = (long)G__LD_pn_longlong; break;
-    case 'm': *pinst = (long)G__LD_pn_ulonglong; break;
-    case 'q': *pinst = (long)G__LD_pn_longdouble; break;
+    case 'b': *pinst = (G__long)G__LD_pn_uchar; break;
+    case 'c': *pinst = (G__long)G__LD_pn_char; break;
+    case 'r': *pinst = (G__long)G__LD_pn_ushort; break;
+    case 's': *pinst = (G__long)G__LD_pn_short; break;
+    case 'h': *pinst = (G__long)G__LD_pn_uint; break;
+    case 'i': *pinst = (G__long)G__LD_pn_int; break;
+    case 'k': *pinst = (G__long)G__LD_pn_ulong; break;
+    case 'l': *pinst = (G__long)G__LD_pn_long; break;
+    case 'u': *pinst = (G__long)G__LD_pn_struct; break;
+    case 'f': *pinst = (G__long)G__LD_pn_float; break;
+    case 'd': *pinst = (G__long)G__LD_pn_double; break;
+    case 'g': *pinst = (G__long)G__LD_pn_bool; break;
+    case 'n': *pinst = (G__long)G__LD_pn_longlong; break;
+    case 'm': *pinst = (G__long)G__LD_pn_ulonglong; break;
+    case 'q': *pinst = (G__long)G__LD_pn_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3317,30 +3317,30 @@ int G__get_LD_pn_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_LD_P10_p2f()
 *************************************************************************/
-int G__get_LD_P10_p2f(int type,long *pinst,int reftype)
+int G__get_LD_P10_p2f(int type,G__long *pinst,int reftype)
 {
   int done = 1;
   if(G__PARAP2P==reftype) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__LD_P10_pointer;
+    else *pinst = (G__long)G__LD_P10_pointer;
   }
   else if(G__PARANORMAL==reftype) {
     switch(type) {
-    case 'B': *pinst = (long)G__LD_P10_uchar; break;
-    case 'C': *pinst = (long)G__LD_P10_char; break;
-    case 'R': *pinst = (long)G__LD_P10_ushort; break;
-    case 'S': *pinst = (long)G__LD_P10_short; break;
-    case 'H': *pinst = (long)G__LD_P10_uint; break;
-    case 'I': *pinst = (long)G__LD_P10_int; break;
-    case 'K': *pinst = (long)G__LD_P10_ulong; break;
-    case 'L': *pinst = (long)G__LD_P10_long; break;
-    case 'U': *pinst = (long)G__LD_P10_struct; break;
-    case 'F': *pinst = (long)G__LD_P10_float; break;
-    case 'D': *pinst = (long)G__LD_P10_double; break;
-    case 'G': *pinst = (long)G__LD_P10_bool; break;
-    case 'N': *pinst = (long)G__LD_P10_longlong; break;
-    case 'M': *pinst = (long)G__LD_P10_ulonglong; break;
-    case 'Q': *pinst = (long)G__LD_P10_longdouble; break;
+    case 'B': *pinst = (G__long)G__LD_P10_uchar; break;
+    case 'C': *pinst = (G__long)G__LD_P10_char; break;
+    case 'R': *pinst = (G__long)G__LD_P10_ushort; break;
+    case 'S': *pinst = (G__long)G__LD_P10_short; break;
+    case 'H': *pinst = (G__long)G__LD_P10_uint; break;
+    case 'I': *pinst = (G__long)G__LD_P10_int; break;
+    case 'K': *pinst = (G__long)G__LD_P10_ulong; break;
+    case 'L': *pinst = (G__long)G__LD_P10_long; break;
+    case 'U': *pinst = (G__long)G__LD_P10_struct; break;
+    case 'F': *pinst = (G__long)G__LD_P10_float; break;
+    case 'D': *pinst = (G__long)G__LD_P10_double; break;
+    case 'G': *pinst = (G__long)G__LD_P10_bool; break;
+    case 'N': *pinst = (G__long)G__LD_P10_longlong; break;
+    case 'M': *pinst = (G__long)G__LD_P10_ulonglong; break;
+    case 'Q': *pinst = (G__long)G__LD_P10_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3353,30 +3353,30 @@ int G__get_LD_P10_p2f(int type,long *pinst,int reftype)
 /*************************************************************************
 * G__get_ST_p0_p2f()
 *************************************************************************/
-int G__get_ST_p0_p2f(int type,long *pinst)
+int G__get_ST_p0_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__ST_p0_pointer;
+    else *pinst = (G__long)G__ST_p0_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__ST_p0_uchar; break;
-    case 'c': *pinst = (long)G__ST_p0_char; break;
-    case 'r': *pinst = (long)G__ST_p0_ushort; break;
-    case 's': *pinst = (long)G__ST_p0_short; break;
-    case 'h': *pinst = (long)G__ST_p0_uint; break;
-    case 'i': *pinst = (long)G__ST_p0_int; break;
-    case 'k': *pinst = (long)G__ST_p0_ulong; break;
-    case 'l': *pinst = (long)G__ST_p0_long; break;
-    case 'u': *pinst = (long)G__ST_p0_struct; break;
-    case 'f': *pinst = (long)G__ST_p0_float; break;
-    case 'd': *pinst = (long)G__ST_p0_double; break;
-    case 'g': *pinst = (long)G__ST_p0_bool; break;
-    case 'n': *pinst = (long)G__ST_p0_longlong; break;
-    case 'm': *pinst = (long)G__ST_p0_ulonglong; break;
-    case 'q': *pinst = (long)G__ST_p0_longdouble; break;
+    case 'b': *pinst = (G__long)G__ST_p0_uchar; break;
+    case 'c': *pinst = (G__long)G__ST_p0_char; break;
+    case 'r': *pinst = (G__long)G__ST_p0_ushort; break;
+    case 's': *pinst = (G__long)G__ST_p0_short; break;
+    case 'h': *pinst = (G__long)G__ST_p0_uint; break;
+    case 'i': *pinst = (G__long)G__ST_p0_int; break;
+    case 'k': *pinst = (G__long)G__ST_p0_ulong; break;
+    case 'l': *pinst = (G__long)G__ST_p0_long; break;
+    case 'u': *pinst = (G__long)G__ST_p0_struct; break;
+    case 'f': *pinst = (G__long)G__ST_p0_float; break;
+    case 'd': *pinst = (G__long)G__ST_p0_double; break;
+    case 'g': *pinst = (G__long)G__ST_p0_bool; break;
+    case 'n': *pinst = (G__long)G__ST_p0_longlong; break;
+    case 'm': *pinst = (G__long)G__ST_p0_ulonglong; break;
+    case 'q': *pinst = (G__long)G__ST_p0_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3386,30 +3386,30 @@ int G__get_ST_p0_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_ST_p1_p2f()
 *************************************************************************/
-int G__get_ST_p1_p2f(int type,long *pinst)
+int G__get_ST_p1_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__ST_p1_pointer;
+    else *pinst = (G__long)G__ST_p1_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__ST_p1_uchar; break;
-    case 'c': *pinst = (long)G__ST_p1_char; break;
-    case 'r': *pinst = (long)G__ST_p1_ushort; break;
-    case 's': *pinst = (long)G__ST_p1_short; break;
-    case 'h': *pinst = (long)G__ST_p1_uint; break;
-    case 'i': *pinst = (long)G__ST_p1_int; break;
-    case 'k': *pinst = (long)G__ST_p1_ulong; break;
-    case 'l': *pinst = (long)G__ST_p1_long; break;
-    case 'u': *pinst = (long)G__ST_p1_struct; break;
-    case 'f': *pinst = (long)G__ST_p1_float; break;
-    case 'd': *pinst = (long)G__ST_p1_double; break;
-    case 'g': *pinst = (long)G__ST_p1_bool; break; /* to be fixed */
-    case 'n': *pinst = (long)G__ST_p1_longlong; break;
-    case 'm': *pinst = (long)G__ST_p1_ulonglong; break;
-    case 'q': *pinst = (long)G__ST_p1_longdouble; break;
+    case 'b': *pinst = (G__long)G__ST_p1_uchar; break;
+    case 'c': *pinst = (G__long)G__ST_p1_char; break;
+    case 'r': *pinst = (G__long)G__ST_p1_ushort; break;
+    case 's': *pinst = (G__long)G__ST_p1_short; break;
+    case 'h': *pinst = (G__long)G__ST_p1_uint; break;
+    case 'i': *pinst = (G__long)G__ST_p1_int; break;
+    case 'k': *pinst = (G__long)G__ST_p1_ulong; break;
+    case 'l': *pinst = (G__long)G__ST_p1_long; break;
+    case 'u': *pinst = (G__long)G__ST_p1_struct; break;
+    case 'f': *pinst = (G__long)G__ST_p1_float; break;
+    case 'd': *pinst = (G__long)G__ST_p1_double; break;
+    case 'g': *pinst = (G__long)G__ST_p1_bool; break; /* to be fixed */
+    case 'n': *pinst = (G__long)G__ST_p1_longlong; break;
+    case 'm': *pinst = (G__long)G__ST_p1_ulonglong; break;
+    case 'q': *pinst = (G__long)G__ST_p1_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3419,30 +3419,30 @@ int G__get_ST_p1_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_ST_pn_p2f()
 *************************************************************************/
-int G__get_ST_pn_p2f(int type,long *pinst)
+int G__get_ST_pn_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__ST_pn_pointer;
+    else *pinst = (G__long)G__ST_pn_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__ST_pn_uchar; break;
-    case 'c': *pinst = (long)G__ST_pn_char; break;
-    case 'r': *pinst = (long)G__ST_pn_ushort; break;
-    case 's': *pinst = (long)G__ST_pn_short; break;
-    case 'h': *pinst = (long)G__ST_pn_uint; break;
-    case 'i': *pinst = (long)G__ST_pn_int; break;
-    case 'k': *pinst = (long)G__ST_pn_ulong; break;
-    case 'l': *pinst = (long)G__ST_pn_long; break;
-    case 'u': *pinst = (long)G__ST_pn_struct; break;
-    case 'f': *pinst = (long)G__ST_pn_float; break;
-    case 'd': *pinst = (long)G__ST_pn_double; break;
-    case 'g': *pinst = (long)G__ST_pn_bool; break; /* to be fixed */
-    case 'n': *pinst = (long)G__ST_pn_longlong; break;
-    case 'm': *pinst = (long)G__ST_pn_ulonglong; break;
-    case 'q': *pinst = (long)G__ST_pn_longdouble; break;
+    case 'b': *pinst = (G__long)G__ST_pn_uchar; break;
+    case 'c': *pinst = (G__long)G__ST_pn_char; break;
+    case 'r': *pinst = (G__long)G__ST_pn_ushort; break;
+    case 's': *pinst = (G__long)G__ST_pn_short; break;
+    case 'h': *pinst = (G__long)G__ST_pn_uint; break;
+    case 'i': *pinst = (G__long)G__ST_pn_int; break;
+    case 'k': *pinst = (G__long)G__ST_pn_ulong; break;
+    case 'l': *pinst = (G__long)G__ST_pn_long; break;
+    case 'u': *pinst = (G__long)G__ST_pn_struct; break;
+    case 'f': *pinst = (G__long)G__ST_pn_float; break;
+    case 'd': *pinst = (G__long)G__ST_pn_double; break;
+    case 'g': *pinst = (G__long)G__ST_pn_bool; break; /* to be fixed */
+    case 'n': *pinst = (G__long)G__ST_pn_longlong; break;
+    case 'm': *pinst = (G__long)G__ST_pn_ulonglong; break;
+    case 'q': *pinst = (G__long)G__ST_pn_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3452,30 +3452,30 @@ int G__get_ST_pn_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_ST_P10_p2f()
 *************************************************************************/
-int G__get_ST_P10_p2f(int type,long *pinst,int reftype)
+int G__get_ST_P10_p2f(int type,G__long *pinst,int reftype)
 {
   int done = 1;
   if(G__PARAP2P==reftype) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__ST_P10_pointer;
+    else *pinst = (G__long)G__ST_P10_pointer;
   }
   else if(G__PARANORMAL==reftype) {
     switch(type) {
-    case 'B': *pinst = (long)G__ST_P10_uchar; break;
-    case 'C': *pinst = (long)G__ST_P10_char; break;
-    case 'R': *pinst = (long)G__ST_P10_ushort; break;
-    case 'S': *pinst = (long)G__ST_P10_short; break;
-    case 'H': *pinst = (long)G__ST_P10_uint; break;
-    case 'I': *pinst = (long)G__ST_P10_int; break;
-    case 'K': *pinst = (long)G__ST_P10_ulong; break;
-    case 'L': *pinst = (long)G__ST_P10_long; break;
-    case 'U': *pinst = (long)G__ST_P10_struct; break;
-    case 'F': *pinst = (long)G__ST_P10_float; break;
-    case 'D': *pinst = (long)G__ST_P10_double; break;
-    case 'G': *pinst = (long)G__ST_P10_bool; break;
-    case 'N': *pinst = (long)G__ST_P10_longlong; break;
-    case 'M': *pinst = (long)G__ST_P10_ulonglong; break;
-    case 'Q': *pinst = (long)G__ST_P10_longdouble; break;
+    case 'B': *pinst = (G__long)G__ST_P10_uchar; break;
+    case 'C': *pinst = (G__long)G__ST_P10_char; break;
+    case 'R': *pinst = (G__long)G__ST_P10_ushort; break;
+    case 'S': *pinst = (G__long)G__ST_P10_short; break;
+    case 'H': *pinst = (G__long)G__ST_P10_uint; break;
+    case 'I': *pinst = (G__long)G__ST_P10_int; break;
+    case 'K': *pinst = (G__long)G__ST_P10_ulong; break;
+    case 'L': *pinst = (G__long)G__ST_P10_long; break;
+    case 'U': *pinst = (G__long)G__ST_P10_struct; break;
+    case 'F': *pinst = (G__long)G__ST_P10_float; break;
+    case 'D': *pinst = (G__long)G__ST_P10_double; break;
+    case 'G': *pinst = (G__long)G__ST_P10_bool; break;
+    case 'N': *pinst = (G__long)G__ST_P10_longlong; break;
+    case 'M': *pinst = (G__long)G__ST_P10_ulonglong; break;
+    case 'Q': *pinst = (G__long)G__ST_P10_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3488,30 +3488,30 @@ int G__get_ST_P10_p2f(int type,long *pinst,int reftype)
 /*************************************************************************
 * G__get_LD_Rp0_p2f()
 *************************************************************************/
-int G__get_LD_Rp0_p2f(int type,long *pinst)
+int G__get_LD_Rp0_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__LD_Rp0_pointer;
+    else *pinst = (G__long)G__LD_Rp0_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__LD_Rp0_uchar; break;
-    case 'c': *pinst = (long)G__LD_Rp0_char; break;
-    case 'r': *pinst = (long)G__LD_Rp0_ushort; break;
-    case 's': *pinst = (long)G__LD_Rp0_short; break;
-    case 'h': *pinst = (long)G__LD_Rp0_uint; break;
-    case 'i': *pinst = (long)G__LD_Rp0_int; break;
-    case 'k': *pinst = (long)G__LD_Rp0_ulong; break;
-    case 'l': *pinst = (long)G__LD_Rp0_long; break;
-    case 'u': *pinst = (long)G__LD_Rp0_struct; break;
-    case 'f': *pinst = (long)G__LD_Rp0_float; break;
-    case 'd': *pinst = (long)G__LD_Rp0_double; break;
-    case 'g': *pinst = (long)G__LD_Rp0_bool; break; /* to be fixed */
-    case 'n': *pinst = (long)G__LD_Rp0_longlong; break;
-    case 'm': *pinst = (long)G__LD_Rp0_ulonglong; break;
-    case 'q': *pinst = (long)G__LD_Rp0_longdouble; break;
+    case 'b': *pinst = (G__long)G__LD_Rp0_uchar; break;
+    case 'c': *pinst = (G__long)G__LD_Rp0_char; break;
+    case 'r': *pinst = (G__long)G__LD_Rp0_ushort; break;
+    case 's': *pinst = (G__long)G__LD_Rp0_short; break;
+    case 'h': *pinst = (G__long)G__LD_Rp0_uint; break;
+    case 'i': *pinst = (G__long)G__LD_Rp0_int; break;
+    case 'k': *pinst = (G__long)G__LD_Rp0_ulong; break;
+    case 'l': *pinst = (G__long)G__LD_Rp0_long; break;
+    case 'u': *pinst = (G__long)G__LD_Rp0_struct; break;
+    case 'f': *pinst = (G__long)G__LD_Rp0_float; break;
+    case 'd': *pinst = (G__long)G__LD_Rp0_double; break;
+    case 'g': *pinst = (G__long)G__LD_Rp0_bool; break; /* to be fixed */
+    case 'n': *pinst = (G__long)G__LD_Rp0_longlong; break;
+    case 'm': *pinst = (G__long)G__LD_Rp0_ulonglong; break;
+    case 'q': *pinst = (G__long)G__LD_Rp0_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3520,30 +3520,30 @@ int G__get_LD_Rp0_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_ST_Rp0_p2f()
 *************************************************************************/
-int G__get_ST_Rp0_p2f(int type,long *pinst)
+int G__get_ST_Rp0_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__ST_Rp0_pointer;
+    else *pinst = (G__long)G__ST_Rp0_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__ST_Rp0_uchar; break;
-    case 'c': *pinst = (long)G__ST_Rp0_char; break;
-    case 'r': *pinst = (long)G__ST_Rp0_ushort; break;
-    case 's': *pinst = (long)G__ST_Rp0_short; break;
-    case 'h': *pinst = (long)G__ST_Rp0_uint; break;
-    case 'i': *pinst = (long)G__ST_Rp0_int; break;
-    case 'k': *pinst = (long)G__ST_Rp0_ulong; break;
-    case 'l': *pinst = (long)G__ST_Rp0_long; break;
-    case 'u': *pinst = (long)G__ST_Rp0_struct; break;
-    case 'f': *pinst = (long)G__ST_Rp0_float; break;
-    case 'd': *pinst = (long)G__ST_Rp0_double; break;
-    case 'g': *pinst = (long)G__ST_Rp0_bool; break; /* to be fixed */
-    case 'n': *pinst = (long)G__ST_Rp0_longlong; break;
-    case 'm': *pinst = (long)G__ST_Rp0_ulonglong; break;
-    case 'q': *pinst = (long)G__ST_Rp0_longdouble; break;
+    case 'b': *pinst = (G__long)G__ST_Rp0_uchar; break;
+    case 'c': *pinst = (G__long)G__ST_Rp0_char; break;
+    case 'r': *pinst = (G__long)G__ST_Rp0_ushort; break;
+    case 's': *pinst = (G__long)G__ST_Rp0_short; break;
+    case 'h': *pinst = (G__long)G__ST_Rp0_uint; break;
+    case 'i': *pinst = (G__long)G__ST_Rp0_int; break;
+    case 'k': *pinst = (G__long)G__ST_Rp0_ulong; break;
+    case 'l': *pinst = (G__long)G__ST_Rp0_long; break;
+    case 'u': *pinst = (G__long)G__ST_Rp0_struct; break;
+    case 'f': *pinst = (G__long)G__ST_Rp0_float; break;
+    case 'd': *pinst = (G__long)G__ST_Rp0_double; break;
+    case 'g': *pinst = (G__long)G__ST_Rp0_bool; break; /* to be fixed */
+    case 'n': *pinst = (G__long)G__ST_Rp0_longlong; break;
+    case 'm': *pinst = (G__long)G__ST_Rp0_ulonglong; break;
+    case 'q': *pinst = (G__long)G__ST_Rp0_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3552,30 +3552,30 @@ int G__get_ST_Rp0_p2f(int type,long *pinst)
 /*************************************************************************
 * G__get_LD_RP0_p2f()
 *************************************************************************/
-int G__get_LD_RP0_p2f(int type,long *pinst)
+int G__get_LD_RP0_p2f(int type,G__long *pinst)
 {
   int done = 1;
   if(isupper(type)) {
     if('Z'==type) done=0;
-    else *pinst = (long)G__LD_RP0_pointer;
+    else *pinst = (G__long)G__LD_RP0_pointer;
   }
   else {
     switch(type) {
-    case 'b': *pinst = (long)G__LD_RP0_uchar; break;
-    case 'c': *pinst = (long)G__LD_RP0_char; break;
-    case 'r': *pinst = (long)G__LD_RP0_ushort; break;
-    case 's': *pinst = (long)G__LD_RP0_short; break;
-    case 'h': *pinst = (long)G__LD_RP0_uint; break;
-    case 'i': *pinst = (long)G__LD_RP0_int; break;
-    case 'k': *pinst = (long)G__LD_RP0_ulong; break;
-    case 'l': *pinst = (long)G__LD_RP0_long; break;
-    case 'u': *pinst = (long)G__LD_RP0_struct; break;
-    case 'f': *pinst = (long)G__LD_RP0_float; break;
-    case 'd': *pinst = (long)G__LD_RP0_double; break;
-    case 'g': *pinst = (long)G__LD_RP0_bool; break; /* to be fixed */
-    case 'n': *pinst = (long)G__LD_RP0_longlong; break;
-    case 'm': *pinst = (long)G__LD_RP0_ulonglong; break;
-    case 'q': *pinst = (long)G__LD_RP0_longdouble; break;
+    case 'b': *pinst = (G__long)G__LD_RP0_uchar; break;
+    case 'c': *pinst = (G__long)G__LD_RP0_char; break;
+    case 'r': *pinst = (G__long)G__LD_RP0_ushort; break;
+    case 's': *pinst = (G__long)G__LD_RP0_short; break;
+    case 'h': *pinst = (G__long)G__LD_RP0_uint; break;
+    case 'i': *pinst = (G__long)G__LD_RP0_int; break;
+    case 'k': *pinst = (G__long)G__LD_RP0_ulong; break;
+    case 'l': *pinst = (G__long)G__LD_RP0_long; break;
+    case 'u': *pinst = (G__long)G__LD_RP0_struct; break;
+    case 'f': *pinst = (G__long)G__LD_RP0_float; break;
+    case 'd': *pinst = (G__long)G__LD_RP0_double; break;
+    case 'g': *pinst = (G__long)G__LD_RP0_bool; break; /* to be fixed */
+    case 'n': *pinst = (G__long)G__LD_RP0_longlong; break;
+    case 'm': *pinst = (G__long)G__LD_RP0_ulonglong; break;
+    case 'q': *pinst = (G__long)G__LD_RP0_longdouble; break;
     default: done=0; break;
     }
   }
@@ -3585,9 +3585,9 @@ int G__get_LD_RP0_p2f(int type,long *pinst)
 /*************************************************************************
 * G__LD_Rp0_optimize()
 *************************************************************************/
-void G__LD_Rp0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__LD_Rp0_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3620,9 +3620,9 @@ void G__LD_Rp0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__ST_Rp0_optimize()
 *************************************************************************/
-void G__ST_Rp0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__ST_Rp0_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3655,9 +3655,9 @@ void G__ST_Rp0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__LD_RP0_optimize()
 *************************************************************************/
-void G__LD_RP0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__LD_RP0_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3691,9 +3691,9 @@ void G__LD_RP0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__LD_p0_optimize()
 *************************************************************************/
-void G__LD_p0_optimize(struct G__var_array* var, int ig15, int pc, long inst)
+void G__LD_p0_optimize(struct G__var_array* var, int ig15, int pc, G__long inst)
 {
-   long originst = G__asm_inst[pc];
+   G__long originst = G__asm_inst[pc];
    int pointlevel = G__asm_inst[pc+3];
    if (var->bitfield[ig15]) {
       return;
@@ -3731,9 +3731,9 @@ void G__LD_p0_optimize(struct G__var_array* var, int ig15, int pc, long inst)
 /*************************************************************************
 * G__LD_p1_optimize()
 *************************************************************************/
-void G__LD_p1_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__LD_p1_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3765,9 +3765,9 @@ void G__LD_p1_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__LD_pn_optimize()
 *************************************************************************/
-void G__LD_pn_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__LD_pn_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3799,9 +3799,9 @@ void G__LD_pn_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__LD_P10_optimize()
 *************************************************************************/
-void G__LD_P10_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__LD_P10_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3835,9 +3835,9 @@ void G__LD_P10_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__ST_p0_optimize()
 *************************************************************************/
-void G__ST_p0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__ST_p0_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
   if(var->bitfield[ig15]) return;
 #ifdef G__ASM_DBG
@@ -3870,9 +3870,9 @@ void G__ST_p0_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__ST_p1_optimize()
 *************************************************************************/
-void G__ST_p1_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__ST_p1_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3904,9 +3904,9 @@ void G__ST_p1_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__ST_pn_optimize()
 *************************************************************************/
-void G__ST_pn_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__ST_pn_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3938,9 +3938,9 @@ void G__ST_pn_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 /*************************************************************************
 * G__ST_P10_optimize()
 *************************************************************************/
-void G__ST_P10_optimize(struct G__var_array *var,int ig15,int pc,long inst)
+void G__ST_P10_optimize(struct G__var_array *var,int ig15,int pc,G__long inst)
 {
-  long originst=G__asm_inst[pc];
+  G__long originst=G__asm_inst[pc];
   int pointlevel=G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
   if(G__asm_dbg) {
@@ -3974,12 +3974,12 @@ void G__ST_P10_optimize(struct G__var_array *var,int ig15,int pc,long inst)
 * array index optimization constant
 *************************************************************************/
 #define G__MAXINDEXCONST 11
-static long G__indexconst[G__MAXINDEXCONST] = {0,1,2,3,4,5,6,7,8,9,10};
+static G__long G__indexconst[G__MAXINDEXCONST] = {0,1,2,3,4,5,6,7,8,9,10};
 
 /*************************************************************************
 * G__LD_VAR_int_optimize()
 *************************************************************************/
-int G__LD_VAR_int_optimize(int *ppc,long *pi)
+int G__LD_VAR_int_optimize(int *ppc,G__long *pi)
 {
   struct G__var_array *var;
   int ig15;
@@ -4024,7 +4024,7 @@ int G__LD_VAR_int_optimize(int *ppc,long *pi)
         done=1;
         G__asm_inst[pc+5] = flag;
         G__asm_inst[pc] = G__LDST_VAR_INDEX;
-        G__asm_inst[pc+1] = (long)pi;
+        G__asm_inst[pc+1] = (G__long)pi;
         G__asm_inst[pc+3] = G__asm_inst[pc+6];
         G__asm_inst[pc+4] = 10;
         G__asm_inst[pc+6] = G__asm_inst[pc+9];
@@ -4064,7 +4064,7 @@ int G__LD_VAR_int_optimize(int *ppc,long *pi)
         done=1;
         G__asm_inst[pc+5] = flag;
         G__asm_inst[pc] = G__LDST_VAR_INDEX;
-        G__asm_inst[pc+1] = (long)pi;
+        G__asm_inst[pc+1] = (G__long)pi;
         G__asm_inst[pc+3] = G__asm_inst[pc+6];
         G__asm_inst[pc+4] = 10;
         G__asm_inst[pc+6] = G__asm_inst[pc+9];
@@ -4108,15 +4108,15 @@ int G__LD_VAR_int_optimize(int *ppc,long *pi)
      ********************************************************************/
     if(G__LD_VAR==G__asm_inst[pc+9] || G__LD_LVAR==G__asm_inst[pc+9]) {
       int flag;
-      long *pi2 = &(G__asm_stack[G__asm_inst[pc+6]].obj.i);
-      long *pix;
+      G__long *pi2 = &(G__asm_stack[G__asm_inst[pc+6]].obj.i);
+      G__long *pix;
       if(G__ASM_FUNC_COMPILE==G__asm_wholefunction) {
         if(*pi2>=G__MAXINDEXCONST||*pi2<0) return(done);
         else pix = &G__indexconst[*pi2];
       }
       else {
         pix = pi2;
-        if(sizeof(long)>sizeof(int)) *pix = (int)(*pi2);
+        if(sizeof(G__long)>sizeof(int)) *pix = (int)(*pi2);
       }
       if(G__LD_LVAR==G__asm_inst[pc]) flag=1;
       else                            flag=0;
@@ -4133,8 +4133,8 @@ int G__LD_VAR_int_optimize(int *ppc,long *pi)
         done=1;
         G__asm_inst[pc+7] = flag;
         G__asm_inst[pc] = G__LDST_VAR_INDEX_OPR;
-        G__asm_inst[pc+1] = (long)pi;
-        G__asm_inst[pc+2] = (long)pix;
+        G__asm_inst[pc+1] = (G__long)pi;
+        G__asm_inst[pc+2] = (G__long)pix;
         G__asm_inst[pc+3] = G__asm_inst[pc+8];
         G__asm_inst[pc+5] = G__asm_inst[pc+10];
         G__asm_inst[pc+6] = 14;
@@ -4163,15 +4163,15 @@ int G__LD_VAR_int_optimize(int *ppc,long *pi)
      ********************************************************************/
     else if(G__ST_VAR==G__asm_inst[pc+9] || G__ST_LVAR==G__asm_inst[pc+9]) {
       int flag;
-      long *pi2 = &(G__asm_stack[G__asm_inst[pc+6]].obj.i);
-      long *pix;
+      G__long *pi2 = &(G__asm_stack[G__asm_inst[pc+6]].obj.i);
+      G__long *pix;
       if(G__ASM_FUNC_COMPILE==G__asm_wholefunction) {
         if(*pi2>=G__MAXINDEXCONST||*pi2<0) return(done);
         else pix = &G__indexconst[*pi2];
       }
       else {
         pix = pi2;
-        if(sizeof(long)>sizeof(int)) *pix = (int)(*pi2);
+        if(sizeof(G__long)>sizeof(int)) *pix = (int)(*pi2);
       }
       if(G__LD_LVAR==G__asm_inst[pc]) flag=1;
       else                            flag=0;
@@ -4188,8 +4188,8 @@ int G__LD_VAR_int_optimize(int *ppc,long *pi)
         done=1;
         G__asm_inst[pc+7] = flag;
         G__asm_inst[pc] = G__LDST_VAR_INDEX_OPR;
-        G__asm_inst[pc+1] = (long)pi;
-        G__asm_inst[pc+2] = (long)pix;
+        G__asm_inst[pc+1] = (G__long)pi;
+        G__asm_inst[pc+2] = (G__long)pix;
         G__asm_inst[pc+3] = G__asm_inst[pc+8];
         G__asm_inst[pc+5] = G__asm_inst[pc+10];
         G__asm_inst[pc+6] = 14;
@@ -4248,7 +4248,7 @@ int G__LD_VAR_int_optimize(int *ppc,long *pi)
 /*************************************************************************
 * G__LD_int_optimize()
 *************************************************************************/
-int G__LD_int_optimize(int *ppc,long *pi)
+int G__LD_int_optimize(int *ppc,G__long *pi)
 {
   struct G__var_array *var;
   int ig15;
@@ -4294,8 +4294,8 @@ int G__LD_int_optimize(int *ppc,long *pi)
       done=1;
       G__asm_inst[pc+5] = flag;
       G__asm_inst[pc] = G__LDST_VAR_INDEX;
-      G__asm_inst[pc+1] = (long)pi;
-      if(sizeof(long)>sizeof(int)) { /* long to int conversion */
+      G__asm_inst[pc+1] = (G__long)pi;
+      if(sizeof(G__long)>sizeof(int)) { /* long to int conversion */
         *(int*)G__asm_inst[pc+1]= (int)(*pi);
       }
       G__asm_inst[pc+4] = 7;
@@ -4344,8 +4344,8 @@ int G__LD_int_optimize(int *ppc,long *pi)
       done=1;
       G__asm_inst[pc+5] = flag;
       G__asm_inst[pc] = G__LDST_VAR_INDEX;
-      G__asm_inst[pc+1] = (long)pi;
-      if(sizeof(long)>sizeof(int)) { /* long to int conversion */
+      G__asm_inst[pc+1] = (G__long)pi;
+      if(sizeof(G__long)>sizeof(int)) { /* long to int conversion */
         *(int*)G__asm_inst[pc+1]= (int)(*pi);
       }
       G__asm_inst[pc+4] = 7;
@@ -4368,22 +4368,22 @@ int G__CMP2_optimize(int pc)
   G__asm_inst[pc] = G__OP2_OPTIMIZED;
   switch(G__asm_inst[pc+1]) {
   case 'E': /* == */
-    G__asm_inst[pc+1] = (long)G__CMP2_equal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_equal;
     break;
   case 'N': /* != */
-    G__asm_inst[pc+1] = (long)G__CMP2_notequal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_notequal;
     break;
   case 'G': /* >= */
-    G__asm_inst[pc+1] = (long)G__CMP2_greaterorequal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_greaterorequal;
     break;
   case 'l': /* <= */
-    G__asm_inst[pc+1] = (long)G__CMP2_lessorequal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_lessorequal;
     break;
   case '<': /* <  */
-    G__asm_inst[pc+1] = (long)G__CMP2_less;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_less;
     break;
   case '>': /* >  */
-    G__asm_inst[pc+1] = (long)G__CMP2_greater;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_greater;
     break;
   }
   return(0);
@@ -4397,19 +4397,19 @@ int G__OP2_optimize(int pc)
   int done=1;
   switch(G__asm_inst[pc+1]) {
   case '+':
-    G__asm_inst[pc+1] = (long)G__OP2_plus;
+    G__asm_inst[pc+1] = (G__long)G__OP2_plus;
     break;
   case '-':
-    G__asm_inst[pc+1] = (long)G__OP2_minus;
+    G__asm_inst[pc+1] = (G__long)G__OP2_minus;
     break;
   case '*':
-    G__asm_inst[pc+1] = (long)G__OP2_multiply;
+    G__asm_inst[pc+1] = (G__long)G__OP2_multiply;
     break;
   case '/':
-    G__asm_inst[pc+1] = (long)G__OP2_divide;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divide;
     break;
   case '%':
-    G__asm_inst[pc+1] = (long)G__OP2_modulus;
+    G__asm_inst[pc+1] = (G__long)G__OP2_modulus;
     break;
 /*
   case '&':
@@ -4426,16 +4426,16 @@ int G__OP2_optimize(int pc)
     break;
 */
   case 'A':
-    G__asm_inst[pc+1] = (long)G__OP2_logicaland;
+    G__asm_inst[pc+1] = (G__long)G__OP2_logicaland;
     break;
   case 'O':
-    G__asm_inst[pc+1] = (long)G__OP2_logicalor;
+    G__asm_inst[pc+1] = (G__long)G__OP2_logicalor;
     break;
   case '>':
-    G__asm_inst[pc+1] = (long)G__CMP2_greater;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_greater;
     break;
   case '<':
-    G__asm_inst[pc+1] = (long)G__CMP2_less;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_less;
     break;
 /*
   case 'R':
@@ -4449,118 +4449,118 @@ int G__OP2_optimize(int pc)
     break;
 */
   case 'E':
-    G__asm_inst[pc+1] = (long)G__CMP2_equal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_equal;
     break;
   case 'N':
-    G__asm_inst[pc+1] = (long)G__CMP2_notequal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_notequal;
     break;
   case 'G':
-    G__asm_inst[pc+1] = (long)G__CMP2_greaterorequal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_greaterorequal;
     break;
   case 'l':
-    G__asm_inst[pc+1] = (long)G__CMP2_lessorequal;
+    G__asm_inst[pc+1] = (G__long)G__CMP2_lessorequal;
     break;
   case G__OPR_ADDASSIGN:
-    G__asm_inst[pc+1] = (long)G__OP2_addassign;
+    G__asm_inst[pc+1] = (G__long)G__OP2_addassign;
     break;
   case G__OPR_SUBASSIGN:
-    G__asm_inst[pc+1] = (long)G__OP2_subassign;
+    G__asm_inst[pc+1] = (G__long)G__OP2_subassign;
     break;
   case G__OPR_MODASSIGN:
-    G__asm_inst[pc+1] = (long)G__OP2_modassign;
+    G__asm_inst[pc+1] = (G__long)G__OP2_modassign;
     break;
   case G__OPR_MULASSIGN:
-    G__asm_inst[pc+1] = (long)G__OP2_mulassign;
+    G__asm_inst[pc+1] = (G__long)G__OP2_mulassign;
     break;
   case G__OPR_DIVASSIGN:
-    G__asm_inst[pc+1] = (long)G__OP2_divassign;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divassign;
     break;
   case G__OPR_ADD_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_plus_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_plus_uu;
     break;
   case G__OPR_SUB_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_minus_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_minus_uu;
     break;
   case G__OPR_MUL_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_multiply_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_multiply_uu;
     break;
   case G__OPR_DIV_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_divide_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divide_uu;
     break;
   case G__OPR_ADDASSIGN_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_addassign_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_addassign_uu;
     break;
   case G__OPR_SUBASSIGN_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_subassign_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_subassign_uu;
     break;
   case G__OPR_MULASSIGN_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_mulassign_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_mulassign_uu;
     break;
   case G__OPR_DIVASSIGN_UU:
-    G__asm_inst[pc+1] = (long)G__OP2_divassign_uu;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divassign_uu;
     break;
   case G__OPR_ADD_II:
-    G__asm_inst[pc+1] = (long)G__OP2_plus_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_plus_ii;
     break;
   case G__OPR_SUB_II:
-    G__asm_inst[pc+1] = (long)G__OP2_minus_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_minus_ii;
     break;
   case G__OPR_MUL_II:
-    G__asm_inst[pc+1] = (long)G__OP2_multiply_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_multiply_ii;
     break;
   case G__OPR_DIV_II:
-    G__asm_inst[pc+1] = (long)G__OP2_divide_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divide_ii;
     break;
   case G__OPR_ADDASSIGN_II:
-    G__asm_inst[pc+1] = (long)G__OP2_addassign_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_addassign_ii;
     break;
   case G__OPR_SUBASSIGN_II:
-    G__asm_inst[pc+1] = (long)G__OP2_subassign_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_subassign_ii;
     break;
   case G__OPR_MULASSIGN_II:
-    G__asm_inst[pc+1] = (long)G__OP2_mulassign_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_mulassign_ii;
     break;
   case G__OPR_DIVASSIGN_II:
-    G__asm_inst[pc+1] = (long)G__OP2_divassign_ii;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divassign_ii;
     break;
   case G__OPR_ADD_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_plus_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_plus_dd;
     break;
   case G__OPR_SUB_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_minus_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_minus_dd;
     break;
   case G__OPR_MUL_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_multiply_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_multiply_dd;
     break;
   case G__OPR_DIV_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_divide_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divide_dd;
     break;
   case G__OPR_ADDASSIGN_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_addassign_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_addassign_dd;
     break;
   case G__OPR_SUBASSIGN_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_subassign_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_subassign_dd;
     break;
   case G__OPR_MULASSIGN_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_mulassign_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_mulassign_dd;
     break;
   case G__OPR_DIVASSIGN_DD:
-    G__asm_inst[pc+1] = (long)G__OP2_divassign_dd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divassign_dd;
     break;
   case G__OPR_ADDASSIGN_FD:
-    G__asm_inst[pc+1] = (long)G__OP2_addassign_fd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_addassign_fd;
     break;
   case G__OPR_SUBASSIGN_FD:
-    G__asm_inst[pc+1] = (long)G__OP2_subassign_fd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_subassign_fd;
     break;
   case G__OPR_MULASSIGN_FD:
-    G__asm_inst[pc+1] = (long)G__OP2_mulassign_fd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_mulassign_fd;
     break;
   case G__OPR_DIVASSIGN_FD:
-    G__asm_inst[pc+1] = (long)G__OP2_divassign_fd;
+    G__asm_inst[pc+1] = (G__long)G__OP2_divassign_fd;
     break;
   case G__OPR_ADDVOIDPTR:
-    G__asm_inst[pc+1] = (long)G__OP2_addvoidptr;
+    G__asm_inst[pc+1] = (G__long)G__OP2_addvoidptr;
     break;
   default:
     done=0;
@@ -4609,7 +4609,7 @@ int G__asm_optimize3(int *start)
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
-        G__fprinterr(G__serr,"%3lx: LDST_VAR_P index=%ld %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LDST_VAR_P index=%" G__LFMT "d %s\n"
                 ,pc,G__asm_inst[pc+1]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
       }
@@ -4631,7 +4631,7 @@ int G__asm_optimize3(int *start)
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
-        G__fprinterr(G__serr,"%3lx: LDST_MSTR_P index=%d %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LDST_MSTR_P index=%d %s\n"
                 ,pc,G__asm_inst[pc+1]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
       }
@@ -4655,7 +4655,7 @@ int G__asm_optimize3(int *start)
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
         var = (struct G__var_array*)G__asm_inst[pc+6];
-        G__fprinterr(G__serr,"%3lx: LDST_VAR_INDEX index=%d %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LDST_VAR_INDEX index=%d %s\n"
                 ,pc,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+3]]);
       }
@@ -4681,7 +4681,7 @@ int G__asm_optimize3(int *start)
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
         var = (struct G__var_array*)G__asm_inst[pc+8];
-        G__fprinterr(G__serr,"%3lx: LDST_VAR_INDEX_OPR index=%d %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LDST_VAR_INDEX_OPR index=%d %s\n"
                 ,pc,G__asm_inst[pc+5]
                 ,var->varnamebuf[G__asm_inst[pc+5]]);
       }
@@ -4700,7 +4700,7 @@ int G__asm_optimize3(int *start)
       * sp    G__null
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: OP2_OPTIMIZED \n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: OP2_OPTIMIZED \n",pc);
 #endif
       pc+=2;
       break;
@@ -4715,7 +4715,7 @@ int G__asm_optimize3(int *start)
       * sp    G__null     <-
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: OP1_OPTIMIZED \n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: OP1_OPTIMIZED \n",pc);
 #endif
       pc+=2;
       break;
@@ -4740,7 +4740,7 @@ int G__asm_optimize3(int *start)
       var_type = G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: LD_VAR index=%d paran=%d point %c %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LD_VAR index=%d paran=%d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -4751,7 +4751,7 @@ int G__asm_optimize3(int *start)
          (islower(var->type[ig15])||G__PARANORMAL==var->reftype[ig15])) {
         if(0==paran && 0==var->paran[ig15]) {
           if('i'==var->type[ig15]) {
-             if(0==G__LD_VAR_int_optimize(&pc,(long*)var->p[ig15]))
+             if(0==G__LD_VAR_int_optimize(&pc,(G__long*)var->p[ig15]))
                 G__LD_p0_optimize(var,ig15,pc,G__LDST_VAR_P);
           }
           else {
@@ -4799,7 +4799,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if (G__asm_dbg) {
-         G__fprinterr(G__serr, "%3lx: CL %s:%d  %s:%d\n", pc, G__srcfile[G__asm_inst[pc+1] / G__CL_FILESHIFT].filename, G__asm_inst[pc+1]&G__CL_LINEMASK, __FILE__, __LINE__);
+         G__fprinterr(G__serr, "%3" G__LFMT "x: CL %s:%d  %s:%d\n", pc, G__srcfile[G__asm_inst[pc+1] / G__CL_FILESHIFT].filename, G__asm_inst[pc+1]&G__CL_LINEMASK, __FILE__, __LINE__);
       }
 #endif // G__ASM_DBG
       /* no optimize */
@@ -4818,12 +4818,12 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_inst[pc+1]<256 && isprint(G__asm_inst[pc+1])) {
-        if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: OP2 '%c'%d \n" ,pc
+        if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: OP2 '%c'%d \n" ,pc
                 ,G__asm_inst[pc+1],G__asm_inst[pc+1]);
       }
       else {
         if(G__asm_dbg)
-          G__fprinterr(G__serr,"%3lx: OP2 %d \n",pc,G__asm_inst[pc+1]);
+          G__fprinterr(G__serr,"%3" G__LFMT "x: OP2 %d \n",pc,G__asm_inst[pc+1]);
       }
 #endif
       /* need optimization */
@@ -4851,7 +4851,7 @@ int G__asm_optimize3(int *start)
       var_type = G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: ST_VAR index=%d paran=%d point %c %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: ST_VAR index=%d paran=%d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -4896,7 +4896,7 @@ int G__asm_optimize3(int *start)
       var_type = G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: LD_MSTR index=%d paran=%d point %c %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LD_MSTR index=%d paran=%d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -4905,7 +4905,7 @@ int G__asm_optimize3(int *start)
       /* need optimization */
       if('p'==var_type &&
          (islower(var->type[ig15])||G__PARANORMAL==var->reftype[ig15])) {
-        long inst;
+        G__long inst;
         if(G__LOCALSTATIC==var->statictype[ig15]) inst = G__LDST_VAR_P;
         else                                      inst = G__LDST_MSTR_P;
         if(0==paran && 0==var->paran[ig15]) {
@@ -4934,7 +4934,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: CMPJMP (0x%lx)%d (0x%lx)%d to %lx\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: CMPJMP (0x%" G__LFMT "x)%d (0x%" G__LFMT "x)%d to %" G__LFMT "x\n"
                 ,pc
                 ,G__asm_inst[pc+2],*(int *)G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3],*(int *)G__asm_inst[pc+3]
@@ -4953,7 +4953,7 @@ int G__asm_optimize3(int *start)
       * sp           <- sp-paran
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: PUSHSTROS\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: PUSHSTROS\n" ,pc);
 #endif
       /* no optmization */
       ++pc;
@@ -4968,7 +4968,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: SETSTROS\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: SETSTROS\n",pc);
 #endif
       /* no optmization */
       ++pc;
@@ -4982,7 +4982,7 @@ int G__asm_optimize3(int *start)
       * sp           <- sp-paran
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: POPSTROS\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: POPSTROS\n" ,pc);
 #endif
       /* no optmization */
       ++pc;
@@ -5008,7 +5008,7 @@ int G__asm_optimize3(int *start)
       var_type = G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: ST_MSTR index=%d paran=%d point %c %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: ST_MSTR index=%d paran=%d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -5017,7 +5017,7 @@ int G__asm_optimize3(int *start)
       /* need optimization */
       if('p'==var_type &&
          (islower(var->type[ig15])||G__PARANORMAL==var->reftype[ig15])) {
-        long inst;
+        G__long inst;
         if(G__LOCALSTATIC==var->statictype[ig15]) inst = G__LDST_VAR_P;
         else                                      inst = G__LDST_MSTR_P;
         if(0==paran && 0==var->paran[ig15]) {
@@ -5045,7 +5045,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if (G__asm_dbg) {
-         G__fprinterr(G__serr, "%3x: INCJMP *(int*)0x%lx+%d to %x  %s:%d\n", pc, G__asm_inst[pc+1], G__asm_inst[pc+2], G__asm_inst[pc+3], __FILE__, __LINE__);
+         G__fprinterr(G__serr, "%3x: INCJMP *(int*)0x%" G__LFMT "x+%d to %x  %s:%d\n", pc, G__asm_inst[pc+1], G__asm_inst[pc+2], G__asm_inst[pc+3], __FILE__, __LINE__);
       }
 #endif
       /* no optimization */
@@ -5061,7 +5061,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: CNDJMP to %x\n"
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: CNDJMP to %x\n"
                              ,pc ,G__asm_inst[pc+1]);
 #endif
       /* no optimization */
@@ -5078,7 +5078,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: CMP2 '%c' \n" ,pc ,G__asm_inst[pc+1]);
+        G__fprinterr(G__serr,"%3" G__LFMT "x: CMP2 '%c' \n" ,pc ,G__asm_inst[pc+1]);
       }
 #endif
       /* need optimization, but not high priority */
@@ -5092,7 +5092,7 @@ int G__asm_optimize3(int *start)
       * 1 next_pc
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: JMP %x\n" ,pc,G__asm_inst[pc+1]);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: JMP %x\n" ,pc,G__asm_inst[pc+1]);
 #endif
       /* no optimization */
       pc+=2;
@@ -5107,7 +5107,7 @@ int G__asm_optimize3(int *start)
       * sp+1            <-
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: PUSHCPY\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: PUSHCPY\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5122,7 +5122,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: POP\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: POP\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5148,14 +5148,14 @@ int G__asm_optimize3(int *start)
 #ifdef G__ASM_DBG
       if (G__asm_dbg) {
         if (G__asm_inst[pc+1] < G__MAXSTRUCT) {
-          G__fprinterr(G__serr, "%3lx: LD_FUNC '%s' paran: %d  %s:%d\n", pc, "compiled", G__asm_inst[pc+3], __FILE__, __LINE__);
+          G__fprinterr(G__serr, "%3" G__LFMT "x: LD_FUNC '%s' paran: %d  %s:%d\n", pc, "compiled", G__asm_inst[pc+3], __FILE__, __LINE__);
         }
         else {
-          G__fprinterr(G__serr, "%3lx: LD_FUNC '%s' paran: %d  %s:%d\n", pc, (char*) G__asm_inst[pc+1], G__asm_inst[pc+3], __FILE__, __LINE__);
+          G__fprinterr(G__serr, "%3" G__LFMT "x: LD_FUNC '%s' paran: %d  %s:%d\n", pc, (char*) G__asm_inst[pc+1], G__asm_inst[pc+3], __FILE__, __LINE__);
         }
       }
       else {
-        if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: LD_FUNC %s paran=%d\n" ,pc
+        if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: LD_FUNC %s paran=%d\n" ,pc
                 ,(char *)G__asm_inst[pc+1],G__asm_inst[pc+3]);
       }
 #endif
@@ -5168,7 +5168,7 @@ int G__asm_optimize3(int *start)
       * 0 RETURN
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: RETURN\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: RETURN\n" ,pc);
 #endif
       /* no optimization */
       pc++;
@@ -5188,7 +5188,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: CAST to %c type%d tag%d\n" ,pc
+        G__fprinterr(G__serr,"%3" G__LFMT "x: CAST to %c type%d tag%d\n" ,pc
                 ,(char)G__asm_inst[pc+1],G__asm_inst[pc+2],G__asm_inst[pc+3]);
       }
 #endif
@@ -5207,11 +5207,11 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_inst[pc+1]<256 && isprint(G__asm_inst[pc+1])){
-        if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: OP1 '%c'%d\n",pc
+        if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: OP1 '%c'%d\n",pc
                 ,G__asm_inst[pc+1],G__asm_inst[pc+1] );
       }
       else {
-        if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: OP1 %d\n",pc,G__asm_inst[pc+1]);
+        if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: OP1 %d\n",pc,G__asm_inst[pc+1]);
       }
 #endif
       /* need optimization */
@@ -5219,56 +5219,56 @@ int G__asm_optimize3(int *start)
 
       case G__OPR_POSTFIXINC_I:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_postfixinc_i;
+        G__asm_inst[pc+1] = (G__long)G__OP1_postfixinc_i;
         break;
       case G__OPR_POSTFIXDEC_I:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_postfixdec_i;
+        G__asm_inst[pc+1] = (G__long)G__OP1_postfixdec_i;
         break;
       case G__OPR_PREFIXINC_I:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_prefixinc_i;
+        G__asm_inst[pc+1] = (G__long)G__OP1_prefixinc_i;
         break;
       case G__OPR_PREFIXDEC_I:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_prefixdec_i;
+        G__asm_inst[pc+1] = (G__long)G__OP1_prefixdec_i;
         break;
 
       case G__OPR_POSTFIXINC_D:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_postfixinc_d;
+        G__asm_inst[pc+1] = (G__long)G__OP1_postfixinc_d;
         break;
       case G__OPR_POSTFIXDEC_D:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_postfixdec_d;
+        G__asm_inst[pc+1] = (G__long)G__OP1_postfixdec_d;
         break;
       case G__OPR_PREFIXINC_D:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_prefixinc_d;
+        G__asm_inst[pc+1] = (G__long)G__OP1_prefixinc_d;
         break;
       case G__OPR_PREFIXDEC_D:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_prefixdec_d;
+        G__asm_inst[pc+1] = (G__long)G__OP1_prefixdec_d;
         break;
       case G__OPR_POSTFIXINC:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_postfixinc;
+        G__asm_inst[pc+1] = (G__long)G__OP1_postfixinc;
         break;
       case G__OPR_POSTFIXDEC:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_postfixdec;
+        G__asm_inst[pc+1] = (G__long)G__OP1_postfixdec;
         break;
       case G__OPR_PREFIXINC:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_prefixinc;
+        G__asm_inst[pc+1] = (G__long)G__OP1_prefixinc;
         break;
       case G__OPR_PREFIXDEC:
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_prefixdec;
+        G__asm_inst[pc+1] = (G__long)G__OP1_prefixdec;
         break;
       case '-':
         G__asm_inst[pc] = G__OP1_OPTIMIZED;
-        G__asm_inst[pc+1] = (long)G__OP1_minus;
+        G__asm_inst[pc+1] = (G__long)G__OP1_minus;
         break;
       }
       pc+=2;
@@ -5284,7 +5284,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: LETVVAL\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: LETVVAL\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5298,7 +5298,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: ADDSTROS %d\n" ,pc,G__asm_inst[pc+1]);
+        G__fprinterr(G__serr,"%3" G__LFMT "x: ADDSTROS %d\n" ,pc,G__asm_inst[pc+1]);
       }
 #endif
       /* no optimization */
@@ -5315,7 +5315,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: LETPVAL\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: LETPVAL\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5326,7 +5326,7 @@ int G__asm_optimize3(int *start)
       * 0 FREETEMP
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: FREETEMP\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: FREETEMP\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5337,7 +5337,7 @@ int G__asm_optimize3(int *start)
       * 0 SETTEMP
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: SETTEMP\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: SETTEMP\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5349,7 +5349,7 @@ int G__asm_optimize3(int *start)
       * 0 GETRSVD
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: GETRSVD\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: GETRSVD\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5364,7 +5364,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: TOPNTR\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: TOPNTR\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5375,7 +5375,7 @@ int G__asm_optimize3(int *start)
       * 0 NOT
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: NOT\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: NOT\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5386,7 +5386,7 @@ int G__asm_optimize3(int *start)
       * 0 BOOL
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: BOOL\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: BOOL\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5398,7 +5398,7 @@ int G__asm_optimize3(int *start)
       * 1 next_pc
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: !ISDEFAULTPARA JMP %x\n"
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: !ISDEFAULTPARA JMP %x\n"
                              ,pc,G__asm_inst[pc+1]);
 #endif
       pc+=2;
@@ -5420,7 +5420,7 @@ int G__asm_optimize3(int *start)
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
-        G__fprinterr(G__serr,"%3lx: LDST_LVAR_P index=%d %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LDST_LVAR_P index=%d %s\n"
                 ,pc,G__asm_inst[pc+1]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
       }
@@ -5448,7 +5448,7 @@ int G__asm_optimize3(int *start)
       var_type = G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: LD_LVAR index=%d paran=%d point %c %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: LD_LVAR index=%d paran=%d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -5470,12 +5470,12 @@ int G__asm_optimize3(int *start)
       else
       if('p'==var_type &&
          (islower(var->type[ig15])||G__PARANORMAL==var->reftype[ig15])) {
-        long inst;
+        G__long inst;
         if(G__LOCALSTATIC==var->statictype[ig15]) inst = G__LDST_VAR_P;
         else                                      inst = G__LDST_LVAR_P;
         if(0==paran && 0==var->paran[ig15]) {
           if('i'==var->type[ig15]) {
-             if(0==G__LD_VAR_int_optimize(&pc,(long*)var->p[ig15]))
+             if(0==G__LD_VAR_int_optimize(&pc,(G__long*)var->p[ig15]))
               G__LD_p0_optimize(var,ig15,pc,inst);
           }
           else {
@@ -5515,7 +5515,7 @@ int G__asm_optimize3(int *start)
       var_type = G__asm_inst[pc+3];
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: ST_LVAR index=%d paran=%d point %c %s\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: ST_LVAR index=%d paran=%d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -5536,7 +5536,7 @@ int G__asm_optimize3(int *start)
       else
       if(('p'==var_type || var_type == var->type[ig15]) &&
          (islower(var->type[ig15])||G__PARANORMAL==var->reftype[ig15])) {
-        long inst;
+        G__long inst;
         if(G__LOCALSTATIC==var->statictype[ig15]) inst = G__LDST_VAR_P;
         else                                      inst = G__LDST_LVAR_P;
         if(0==paran && 0==var->paran[ig15]) {
@@ -5568,7 +5568,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: REWINDSTACK %d\n" ,pc,G__asm_inst[pc+1]);
+        G__fprinterr(G__serr,"%3" G__LFMT "x: REWINDSTACK %d\n" ,pc,G__asm_inst[pc+1]);
       }
 #endif
       /* no optimization */
@@ -5585,7 +5585,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: CND1JMP  to %x\n" ,pc ,G__asm_inst[pc+1]);
+        G__fprinterr(G__serr,"%3" G__LFMT "x: CND1JMP  to %x\n" ,pc ,G__asm_inst[pc+1]);
       }
 #endif
       /* no optimization */
@@ -5611,7 +5611,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: LD_IFUNC %s paran=%d\n" ,pc
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: LD_IFUNC %s paran=%d\n" ,pc
                              ,(char *)G__asm_inst[pc+1],G__asm_inst[pc+3]);
 #endif
       /* need optimization, later */
@@ -5628,7 +5628,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: NEWALLOC size(%d)\n"
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: NEWALLOC size(%d)\n"
                              ,pc,G__asm_inst[pc+1]);
 #endif
       /* no optimization */
@@ -5645,7 +5645,7 @@ int G__asm_optimize3(int *start)
       * sp       <-
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: SET_NEWALLOC\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: SET_NEWALLOC\n" ,pc);
 #endif
       /* no optimization */
       pc+=3;
@@ -5658,7 +5658,7 @@ int G__asm_optimize3(int *start)
       * 1 isarray  0: simple free, 1: array, 2: virtual free
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: DELETEFREE\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: DELETEFREE\n",pc);
 #endif
       /* no optimization */
       pc+=2;
@@ -5674,7 +5674,7 @@ int G__asm_optimize3(int *start)
       * sp       <-   sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: SWAP\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: SWAP\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5694,7 +5694,7 @@ int G__asm_optimize3(int *start)
       * sp       <-   sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: BASECONV %d %d\n",pc
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: BASECONV %d %d\n",pc
                              ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
 #endif
       /* no optimization */
@@ -5709,7 +5709,7 @@ int G__asm_optimize3(int *start)
       * sp       <-  sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: STORETEMP\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: STORETEMP\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5725,7 +5725,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: ALLOCTEMP %s\n",pc
+        G__fprinterr(G__serr,"%3" G__LFMT "x: ALLOCTEMP %s\n",pc
                 ,G__struct.name[G__asm_inst[pc+1]]);
       }
 #endif
@@ -5744,10 +5744,10 @@ int G__asm_optimize3(int *start)
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
         if(-1!=G__asm_inst[pc+1])
-          G__fprinterr(G__serr,"%3lx: POPTEMP %s\n" ,pc
+          G__fprinterr(G__serr,"%3" G__LFMT "x: POPTEMP %s\n" ,pc
                        ,G__struct.name[G__asm_inst[pc+1]]);
         else
-          G__fprinterr(G__serr,"%3lx: POPTEMP -1\n" ,pc);
+          G__fprinterr(G__serr,"%3" G__LFMT "x: POPTEMP -1\n" ,pc);
       }
 #endif
       /* no optimization */
@@ -5766,7 +5766,7 @@ int G__asm_optimize3(int *start)
       * sp      <-  sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: REORDER paran=%d ig25=%d\n"
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: REORDER paran=%d ig25=%d\n"
                              ,pc ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
 #endif
       /* no optimization */
@@ -5783,7 +5783,7 @@ int G__asm_optimize3(int *start)
       * sp+1   <-
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: LD_THIS %s\n"
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: LD_THIS %s\n"
                              ,pc ,G__struct.name[G__tagnum]);
 #endif
       /* no optimization */
@@ -5800,7 +5800,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: RTN_FUNC %d\n" ,pc ,G__asm_inst[pc+1]);
+        G__fprinterr(G__serr,"%3" G__LFMT "x: RTN_FUNC %d\n" ,pc ,G__asm_inst[pc+1]);
       }
 #endif
       /* no optimization */
@@ -5812,7 +5812,7 @@ int G__asm_optimize3(int *start)
       * 0 SETMEMFUNCENV:
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: SETMEMFUNCENV\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: SETMEMFUNCENV\n",pc);
 #endif
       /* no optimization */
       pc+=1;
@@ -5823,7 +5823,7 @@ int G__asm_optimize3(int *start)
       * 0 RECMEMFUNCENV:
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: RECMEMFUNCENV\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: RECMEMFUNCENV\n" ,pc);
 #endif
       /* no optimization */
       pc+=1;
@@ -5834,7 +5834,7 @@ int G__asm_optimize3(int *start)
       * 0 ADDALLOCTABLE:
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: ADDALLOCTABLE\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: ADDALLOCTABLE\n" ,pc);
 #endif
       /* no optimization */
       pc+=1;
@@ -5845,7 +5845,7 @@ int G__asm_optimize3(int *start)
       * 0 DELALLOCTABLE:
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: DELALLOCTABLE\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: DELALLOCTABLE\n" ,pc);
 #endif
       /* no optimization */
       pc+=1;
@@ -5859,7 +5859,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg) {
-        G__fprinterr(G__serr,"%3lx: BASECONSTRUCT tagnum=%d isarray=%d\n"
+        G__fprinterr(G__serr,"%3" G__LFMT "x: BASECONSTRUCT tagnum=%d isarray=%d\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]);
       }
 #endif
@@ -5874,7 +5874,7 @@ int G__asm_optimize3(int *start)
       * 2 var
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: REDECL\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: REDECL\n",pc);
 #endif
       /* no optimization */
       pc+=3;
@@ -5885,7 +5885,7 @@ int G__asm_optimize3(int *start)
       * 0 TOVALUE:
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: TOVALUE\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: TOVALUE\n",pc);
 #endif
       /* no optimization */
       pc+=2;
@@ -5906,7 +5906,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: INIT_REF\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: INIT_REF\n",pc);
 #endif
       pc+=5;
       break;
@@ -5921,7 +5921,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: LETNEWVAL\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: LETNEWVAL\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5937,7 +5937,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: SETGVP\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: SETGVP\n" ,pc);
 #endif
       /* no optimization */
       pc+=2;
@@ -5953,7 +5953,7 @@ int G__asm_optimize3(int *start)
       * 3 mode, 0 local block scope, 1 member offset
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: CTOR_SETGVP\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: CTOR_SETGVP\n",pc);
 #endif
       /* no optimization */
       pc+=4;
@@ -5965,7 +5965,7 @@ int G__asm_optimize3(int *start)
       * 0 TOPVALUE:
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: TOPVALUE\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: TOPVALUE\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -5979,7 +5979,7 @@ int G__asm_optimize3(int *start)
       * 2 endof_catchblock
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: TRY %lx %lx\n",pc
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: TRY %" G__LFMT "x %" G__LFMT "x\n",pc
                                   ,G__asm_inst[pc+1] ,G__asm_inst[pc+2]);
 #endif
       /* no optimization */
@@ -5996,7 +5996,7 @@ int G__asm_optimize3(int *start)
       * sp             <- ismatch
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: TYPEMATCH\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: TYPEMATCH\n",pc);
 #endif
       /* no optimization */
       pc+=2;
@@ -6013,7 +6013,7 @@ int G__asm_optimize3(int *start)
       ***************************************/
 #ifdef G__ASM_DBG
       if(G__asm_dbg)
-        G__fprinterr(G__serr,"%3lx: ALLOCEXCEPTION %d\n",pc,G__asm_inst[pc+1]);
+        G__fprinterr(G__serr,"%3" G__LFMT "x: ALLOCEXCEPTION %d\n",pc,G__asm_inst[pc+1]);
 #endif
       /* no optimization */
       pc+=2;
@@ -6025,7 +6025,7 @@ int G__asm_optimize3(int *start)
       * 0 DESTROYEXCEPTION
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: DESTROYEXCEPTION\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: DESTROYEXCEPTION\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -6040,7 +6040,7 @@ int G__asm_optimize3(int *start)
       * sp
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: THROW\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: THROW\n",pc);
 #endif
       /* no optimization */
       pc+=1;
@@ -6056,7 +6056,7 @@ int G__asm_optimize3(int *start)
       * 4  "
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: CATCH\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: CATCH\n",pc);
 #endif
       /* no optimization */
       pc+=5;
@@ -6069,7 +6069,7 @@ int G__asm_optimize3(int *start)
       * 1 allocflag, 1: new object, 0: auto object
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: SETARYINDEX\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: SETARYINDEX\n",pc);
 #endif
       /* no optimization */
       pc+=2;
@@ -6082,7 +6082,7 @@ int G__asm_optimize3(int *start)
       * 1 allocflag, 1: new object, 0: auto object
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: RESETARYINDEX\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: RESETARYINDEX\n",pc);
 #endif
       /* no optimization */
       pc+=2;
@@ -6094,7 +6094,7 @@ int G__asm_optimize3(int *start)
       * 0 GETARYINDEX
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: GETARYINDEX\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: GETARYINDEX\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -6106,7 +6106,7 @@ int G__asm_optimize3(int *start)
       * 0 ENTERSCOPE
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: ENTERSCOPE\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: ENTERSCOPE\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -6118,7 +6118,7 @@ int G__asm_optimize3(int *start)
       * 0 EXITSCOPE
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: EXITSCOPE\n",pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: EXITSCOPE\n",pc);
 #endif
       /* no optimization */
       ++pc;
@@ -6186,7 +6186,7 @@ int G__asm_optimize3(int *start)
       * ...
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3x: MEMSETINT %ld %ld\n",pc
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3x: MEMSETINT %" G__LFMT "d %" G__LFMT "d\n",pc
                                   ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
 #endif
       /* no optimization */
@@ -6201,7 +6201,7 @@ int G__asm_optimize3(int *start)
       * 2 next_pc
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3x: JMPIFVIRTUALOBJ %lx %lx\n",pc
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3x: JMPIFVIRTUALOBJ %" G__LFMT "x %" G__LFMT "x\n",pc
                                   ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
 #endif
       /* no optimization */
@@ -6217,7 +6217,7 @@ int G__asm_optimize3(int *start)
       * 3 basen
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3x: VIRTUALADDSTROS %lx %lx\n",pc
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3x: VIRTUALADDSTROS %" G__LFMT "x %" G__LFMT "x\n",pc
                                   ,G__asm_inst[pc+1],G__asm_inst[pc+3]);
 #endif
       /* no optimization */
@@ -6263,7 +6263,7 @@ int G__asm_optimize3(int *start)
       * 0 NOP
       ***************************************/
 #ifdef G__ASM_DBG
-      if(G__asm_dbg) G__fprinterr(G__serr,"%3lx: NOP\n" ,pc);
+      if(G__asm_dbg) G__fprinterr(G__serr,"%3" G__LFMT "x: NOP\n" ,pc);
 #endif
       /* no optimization */
       ++pc;
@@ -6275,7 +6275,7 @@ int G__asm_optimize3(int *start)
       * This is a double check and should
       * never happen.
       ***************************************/
-      G__fprinterr(G__serr,"%3x: illegal instruction 0x%lx\t%ld\n"
+      G__fprinterr(G__serr,"%3x: illegal instruction 0x%" G__LFMT "x\t%" G__LFMT "d\n"
               ,pc,G__asm_inst[pc],G__asm_inst[pc]);
       ++pc;
       ++illegal;
@@ -6321,7 +6321,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: LDST_VAR_P index=%ld %s\n"
+        fprintf(fout,"%3x: LDST_VAR_P index=%" G__LFMT "d %s\n"
                 ,pc,G__asm_inst[pc+1]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
       }
@@ -6342,7 +6342,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: LDST_MSTR_P index=%ld %s\n"
+        fprintf(fout,"%3x: LDST_MSTR_P index=%" G__LFMT "d %s\n"
                 ,pc,G__asm_inst[pc+1]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
       }
@@ -6365,7 +6365,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+6];
         if(!var) return(1);
-        fprintf(fout,"%3x: LDST_VAR_INDEX index=%ld %s\n"
+        fprintf(fout,"%3x: LDST_VAR_INDEX index=%" G__LFMT "d %s\n"
                 ,pc,G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+3]]);
       }
@@ -6390,7 +6390,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+8];
         if(!var) return(1);
-        fprintf(fout,"%3x: LDST_VAR_INDEX_OPR index=%ld %s\n"
+        fprintf(fout,"%3x: LDST_VAR_INDEX_OPR index=%" G__LFMT "d %s\n"
                 ,pc,G__asm_inst[pc+5]
                 ,var->varnamebuf[G__asm_inst[pc+5]]);
       }
@@ -6445,7 +6445,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: LD_VAR index=%ld paran=%ld point %c %s\n"
+        fprintf(fout,"%3x: LD_VAR index=%" G__LFMT "d paran=%" G__LFMT "d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,(char)G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -6463,7 +6463,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp+1             <-
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: LD %g from %lx \n"
+        fprintf(fout,"%3x: LD %g from %" G__LFMT "x \n"
                 ,pc
                 ,G__double(G__asm_stack[G__asm_inst[pc+1]])
                 ,G__asm_inst[pc+1]);
@@ -6477,7 +6477,7 @@ int G__dasm(FILE *fout,int isthrow)
       *  clear stack pointer
       ***************************************/
       if (!isthrow) {
-         fprintf(fout, "%3x: CL %s:%ld  %s:%d\n", pc, G__srcfile[G__asm_inst[pc+1] / G__CL_FILESHIFT].filename, G__asm_inst[pc+1]&G__CL_LINEMASK, __FILE__, __LINE__);
+         fprintf(fout, "%3x: CL %s:%" G__LFMT "d  %s:%d\n", pc, G__srcfile[G__asm_inst[pc+1] / G__CL_FILESHIFT].filename, G__asm_inst[pc+1]&G__CL_LINEMASK, __FILE__, __LINE__);
       }
       pc += 2;
       break;
@@ -6494,10 +6494,10 @@ int G__dasm(FILE *fout,int isthrow)
       ***************************************/
       if(0==isthrow) {
         if(G__asm_inst[pc+1]<256 && isprint(G__asm_inst[pc+1]))
-          fprintf(fout,"%3x: OP2 '%c'%ld \n" ,pc
+          fprintf(fout,"%3x: OP2 '%c'%" G__LFMT "d \n" ,pc
                   ,(char)G__asm_inst[pc+1],G__asm_inst[pc+1]);
         else
-          fprintf(fout,"%3x: OP2 %ld \n",pc,G__asm_inst[pc+1]);
+          fprintf(fout,"%3x: OP2 %" G__LFMT "d \n",pc,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -6519,7 +6519,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: ST_VAR index=%ld paran=%ld point %c %s\n"
+        fprintf(fout,"%3x: ST_VAR index=%" G__LFMT "d paran=%" G__LFMT "d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,(char)G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -6544,7 +6544,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: LD_MSTR index=%ld paran=%ld point %c %s\n"
+        fprintf(fout,"%3x: LD_MSTR index=%" G__LFMT "d paran=%" G__LFMT "d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,(char)G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -6561,7 +6561,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 4 next_pc
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: CMPJMP (0x%lx)%d (0x%lx)%d to %lx\n"
+        fprintf(fout,"%3x: CMPJMP (0x%" G__LFMT "x)%d (0x%" G__LFMT "x)%d to %" G__LFMT "x\n"
                 ,pc
                 ,G__asm_inst[pc+2],*(int *)G__asm_inst[pc+2]
                 ,G__asm_inst[pc+3],*(int *)G__asm_inst[pc+3]
@@ -6627,7 +6627,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: ST_MSTR index=%ld paran=%ld point %c %s\n"
+        fprintf(fout,"%3x: ST_MSTR index=%" G__LFMT "d paran=%" G__LFMT "d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,(char)G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -6643,7 +6643,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 3 next_pc
       ***************************************/
       if (!isthrow) {
-        fprintf(fout, "%3x: INCJMP *(int*)0x%lx+%ld to %lx  %s:%d\n", pc, G__asm_inst[pc+1], G__asm_inst[pc+2], G__asm_inst[pc+3], __FILE__, __LINE__);
+        fprintf(fout, "%3x: INCJMP *(int*)0x%" G__LFMT "x+%" G__LFMT "d to %" G__LFMT "x  %s:%d\n", pc, G__asm_inst[pc+1], G__asm_inst[pc+2], G__asm_inst[pc+3], __FILE__, __LINE__);
       }
       pc+=4;
       break;
@@ -6657,7 +6657,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: CNDJMP to %lx\n" ,pc ,G__asm_inst[pc+1]);
+        fprintf(fout,"%3x: CNDJMP to %" G__LFMT "x\n" ,pc ,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -6682,7 +6682,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 1 next_pc
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: JMP %lx\n" ,pc,G__asm_inst[pc+1]);
+        fprintf(fout,"%3x: JMP %" G__LFMT "x\n" ,pc,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -6734,10 +6734,10 @@ int G__dasm(FILE *fout,int isthrow)
       ***************************************/
       if(0==isthrow) {
         if(G__asm_inst[pc+1]<G__MAXSTRUCT)
-          fprintf(fout,"%3x: LD_FUNC %s paran=%ld\n" ,pc
+          fprintf(fout,"%3x: LD_FUNC %s paran=%" G__LFMT "d\n" ,pc
                   ,"compiled",G__asm_inst[pc+3]);
         else
-          fprintf(fout,"%3x: LD_FUNC %s paran=%ld\n" ,pc
+          fprintf(fout,"%3x: LD_FUNC %s paran=%" G__LFMT "d\n" ,pc
                   ,(char *)G__asm_inst[pc+1],G__asm_inst[pc+3]);
       }
       pc += 8;
@@ -6766,7 +6766,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: CAST to %c type%ld tag%ld\n" ,pc
+        fprintf(fout,"%3x: CAST to %c type%" G__LFMT "d tag%" G__LFMT "d\n" ,pc
                 ,(char)G__asm_inst[pc+1],G__asm_inst[pc+2],G__asm_inst[pc+3]);
       }
       pc+=5;
@@ -6783,10 +6783,10 @@ int G__dasm(FILE *fout,int isthrow)
       ***************************************/
          if (!isthrow) {
             if ((G__asm_inst[pc+1] < 256) && isprint(G__asm_inst[pc+1])) {
-               fprintf(fout, "%3x: OP1 '%c' %ld,%ld\n", pc, (char) G__asm_inst[pc+1], G__asm_inst[pc+1], G__asm_inst[pc+1]);
+               fprintf(fout, "%3x: OP1 '%c' %" G__LFMT "d,%" G__LFMT "d\n", pc, (char) G__asm_inst[pc+1], G__asm_inst[pc+1], G__asm_inst[pc+1]);
             }
             else {
-               fprintf(fout, "%3x: OP1 %ld,%ld\n", pc, G__asm_inst[pc+1], G__asm_inst[pc+1]);
+               fprintf(fout, "%3x: OP1 %" G__LFMT "d,%" G__LFMT "d\n", pc, G__asm_inst[pc+1], G__asm_inst[pc+1]);
             }
          }
          pc += 2;
@@ -6814,7 +6814,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 1 addoffset
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: ADDSTROS %ld\n" ,pc,G__asm_inst[pc+1]);
+        fprintf(fout,"%3x: ADDSTROS %" G__LFMT "d\n" ,pc,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -6905,7 +6905,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 1 next_pc
       ***************************************/
       if(0==isthrow) {
-        G__fprinterr(G__serr,"%3x: !ISDEFAULTPARA JMP %lx\n",pc,G__asm_inst[pc+1]);
+        G__fprinterr(G__serr,"%3x: !ISDEFAULTPARA JMP %" G__LFMT "x\n",pc,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -6925,7 +6925,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: LDST_LVAR_P index=%ld %s\n"
+        fprintf(fout,"%3x: LDST_LVAR_P index=%" G__LFMT "d %s\n"
                 ,pc,G__asm_inst[pc+1]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
       }
@@ -6949,7 +6949,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: LD_LVAR index=%ld paran=%ld point %c %s\n"
+        fprintf(fout,"%3x: LD_LVAR index=%" G__LFMT "d paran=%" G__LFMT "d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,(char)G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -6974,7 +6974,7 @@ int G__dasm(FILE *fout,int isthrow)
       if(0==isthrow) {
         var = (struct G__var_array*)G__asm_inst[pc+4];
         if(!var) return(1);
-        fprintf(fout,"%3x: ST_LVAR index=%ld paran=%ld point %c %s\n"
+        fprintf(fout,"%3x: ST_LVAR index=%" G__LFMT "d paran=%" G__LFMT "d point %c %s\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]
                 ,(char)G__asm_inst[pc+3]
                 ,var->varnamebuf[G__asm_inst[pc+1]]);
@@ -6994,7 +6994,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp              <- ..
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: REWINDSTACK %ld\n" ,pc,G__asm_inst[pc+1]);
+        fprintf(fout,"%3x: REWINDSTACK %" G__LFMT "d\n" ,pc,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -7008,7 +7008,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: CND1JMP  to %lx\n" ,pc ,G__asm_inst[pc+1]);
+        fprintf(fout,"%3x: CND1JMP  to %" G__LFMT "x\n" ,pc ,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -7032,7 +7032,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: LD_IFUNC %s paran=%ld\n" ,pc
+        fprintf(fout,"%3x: LD_IFUNC %s paran=%" G__LFMT "d\n" ,pc
                 ,(char *)G__asm_inst[pc+1],G__asm_inst[pc+3]);
       }
       pc += 8;
@@ -7048,7 +7048,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: NEWALLOC size(%ld)\n"
+        fprintf(fout,"%3x: NEWALLOC size(%" G__LFMT "d)\n"
                 ,pc,G__asm_inst[pc+1]);
       }
       pc+=3;
@@ -7110,7 +7110,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp       <-   sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: BASECONV %ld %ld\n",pc
+        fprintf(fout,"%3x: BASECONV %" G__LFMT "d %" G__LFMT "d\n",pc
                 ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
       }
       pc+=3;
@@ -7173,7 +7173,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp      <-  sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: REORDER paran=%ld ig25=%ld\n"
+        fprintf(fout,"%3x: REORDER paran=%" G__LFMT "d ig25=%" G__LFMT "d\n"
                 ,pc ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
       }
       pc+=3;
@@ -7204,7 +7204,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: RTN_FUNC %ld\n" ,pc ,G__asm_inst[pc+1]);
+        fprintf(fout,"%3x: RTN_FUNC %" G__LFMT "d\n" ,pc ,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -7256,7 +7256,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 2 isarray
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: BASECONSTRUCT tagnum=%ld isarray=%ld\n"
+        fprintf(fout,"%3x: BASECONSTRUCT tagnum=%" G__LFMT "d isarray=%" G__LFMT "d\n"
                 ,pc,G__asm_inst[pc+1],G__asm_inst[pc+2]);
       }
       pc+=3;
@@ -7369,7 +7369,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 2 endof_catchblock
       ***************************************/
       if(0==isthrow) {
-         fprintf(fout,"%3x: TRY %lx %lx\n",pc
+         fprintf(fout,"%3x: TRY %" G__LFMT "x %" G__LFMT "x\n",pc
                   ,G__asm_inst[pc+1] ,G__asm_inst[pc+2]);
       }
       pc+=3;
@@ -7400,7 +7400,7 @@ int G__dasm(FILE *fout,int isthrow)
       * sp+1             <-
       ***************************************/
       if(0==isthrow) {
-        fprintf(fout,"%3x: ALLOCEXCEPTION %ld\n",pc,G__asm_inst[pc+1]);
+        fprintf(fout,"%3x: ALLOCEXCEPTION %" G__LFMT "d\n",pc,G__asm_inst[pc+1]);
       }
       pc+=2;
       break;
@@ -7591,7 +7591,7 @@ int G__dasm(FILE *fout,int isthrow)
       * ...
       ***************************************/
 #ifdef G__ASM_DBG
-      if(0==isthrow) fprintf(fout,"%3x: MEMSETINT %ld %ld\n",pc
+      if(0==isthrow) fprintf(fout,"%3x: MEMSETINT %" G__LFMT "d %" G__LFMT "d\n",pc
                              ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
 #endif
       pc+=G__asm_inst[pc+2]*2+3;
@@ -7605,7 +7605,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 2 next_pc
       ***************************************/
 #ifdef G__ASM_DBG
-      if(0==isthrow) fprintf(fout,"%3x: JMPIFVIRTUALOBJ %lx %lx\n",pc
+      if(0==isthrow) fprintf(fout,"%3x: JMPIFVIRTUALOBJ %" G__LFMT "x %" G__LFMT "x\n",pc
                              ,G__asm_inst[pc+1],G__asm_inst[pc+2]);
 #endif
       pc+=3;
@@ -7620,7 +7620,7 @@ int G__dasm(FILE *fout,int isthrow)
       * 3 basen
       ***************************************/
 #ifdef G__ASM_DBG
-      if(0==isthrow) fprintf(fout,"%3x: VIRTUALADDSTROS %lx %lx\n",pc
+      if(0==isthrow) fprintf(fout,"%3x: VIRTUALADDSTROS %" G__LFMT "x %" G__LFMT "x\n",pc
                              ,G__asm_inst[pc+1],G__asm_inst[pc+3]);
 #endif
       pc+=4;
@@ -7674,7 +7674,7 @@ int G__dasm(FILE *fout,int isthrow)
       * This is a double check and should
       * never happen.
       ***************************************/
-      fprintf(fout,"%3x: illegal instruction 0x%lx\t%ld\n"
+      fprintf(fout,"%3x: illegal instruction 0x%" G__LFMT "x\t%" G__LFMT "d\n"
               ,pc,G__asm_inst[pc],G__asm_inst[pc]);
       ++pc;
       ++illegal;

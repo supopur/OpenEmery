@@ -49,11 +49,11 @@ void* G__shmmalloc(int size)
 #if defined(G__64BIT)
    else                        alignsize = sizeof(double);
 #else
-   else                        alignsize = sizeof(long);
+   else                        alignsize = sizeof(G__long);
 #endif
    if ((*poffset) % alignsize) *poffset += sizeof(alignsize) - (*poffset) % alignsize;
 
-   result = (void*)((long)G__shmbuffer + (*poffset));
+   result = (void*)((G__long)G__shmbuffer + (*poffset));
 
    (*poffset) += size;
    if ((*poffset) >= G__shmsize) return((void*)0);
@@ -143,7 +143,7 @@ void G__shminit()
 extern "C" {
 
 //______________________________________________________________________________
-static long G__getstaticobject()
+static G__long G__getstaticobject()
 {
    G__FastAllocString temp(G__ONELINE);
    if (G__memberfunc_tagnum != -1) {
@@ -172,7 +172,7 @@ static long G__getstaticobject()
 }
 
 //______________________________________________________________________________
-long G__malloc(int n, int bsize, const char* item)
+G__long G__malloc(int n, int bsize, const char* item)
 {
    // -- Allocate memory.
 #ifdef G__MEMTEST
@@ -201,12 +201,12 @@ long G__malloc(int n, int bsize, const char* item)
             return G__getstaticobject();
          }
          // Allocate memory area. Normal case.
-         long allocmem = 0;
+         G__long allocmem = 0;
          if (G__prerun) {
-            allocmem = (long) calloc((size_t) n, (size_t) bsize);
+            allocmem = (G__long) calloc((size_t) n, (size_t) bsize);
          }
          else {
-            allocmem = (long) malloc((size_t) size);
+            allocmem = (G__long) malloc((size_t) size);
          }
          if (!allocmem) {
             G__malloc_error(item);
@@ -222,13 +222,13 @@ long G__malloc(int n, int bsize, const char* item)
                if (G__ASM_FUNC_COMPILE == G__asm_wholefunction) {
                   return G__getstaticobject();
                }
-               long allocmem = (long) calloc((size_t) n, (size_t) bsize);
+               G__long allocmem = (G__long) calloc((size_t) n, (size_t) bsize);
                if (!allocmem) {
                   G__malloc_error(item);
                }
                return allocmem;
             }
-            long allocmem = 0;
+            G__long allocmem = 0;
             // Get padding size.
 #if defined(G__64BIT)
             if (bsize > ((int) G__DOUBLEALLOC)) {
@@ -261,7 +261,7 @@ long G__malloc(int n, int bsize, const char* item)
          }
          else if (G__struct.type[G__tagdefining] == 'n') {
             // -- Actually allocate memory for a namespace member.
-            long allocmem = (long) calloc((size_t) n, (size_t) bsize);
+            G__long allocmem = (G__long) calloc((size_t) n, (size_t) bsize);
             if (!allocmem) {
                G__malloc_error(item);
             }

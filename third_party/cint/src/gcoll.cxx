@@ -171,9 +171,9 @@ static struct G__alloclist* G__delete_alloctable(G__alloclist *alloc)
 **************************************************************************/
 void G__destroy_garbageobject(G__alloclist *alloc)
 {
-  long store_tagnum;
-  long store_struct_offset;
-  long store_globalvarpointer;
+  G__long store_tagnum;
+  G__long store_struct_offset;
+  G__long store_globalvarpointer;
   int done=0;
   G__FastAllocString dtor(G__ONELINE);
 
@@ -184,7 +184,7 @@ void G__destroy_garbageobject(G__alloclist *alloc)
     store_tagnum = G__tagnum;
     store_struct_offset = G__store_struct_offset;
     G__tagnum = alloc->tagnum;
-    G__store_struct_offset = (long)alloc->allocedmem;
+    G__store_struct_offset = (G__long)alloc->allocedmem;
     if(G__CPPLINK==G__struct.iscpplink[alloc->tagnum]) {
       G__globalvarpointer = G__store_struct_offset;
     }
@@ -316,8 +316,8 @@ int G__del_alloctable(void *allocmem)
     return(0);
   }
   else {
-    G__fprinterr(G__serr,"Error: Can not free 0x%lx, not allocated."
-            ,(long)allocmem);
+    G__fprinterr(G__serr,"Error: Can not free 0x%" G__LFMT "x, not allocated."
+            ,(G__long)allocmem);
     G__genericerror((char*)NULL);
     return(1);
   }
@@ -406,12 +406,12 @@ int G__disp_garbagecollection(FILE *fout)
   fprintf(fout,"Allocated memory =========================================\n");
   fprintf(fout,"type                : location   : reference(s)\n");
   while(alloc) {
-    fprintf(fout,"%-20s: 0x%lx :"
+    fprintf(fout,"%-20s: 0x%" G__LFMT "x :"
             ,G__type2string(alloc->type,alloc->tagnum,-1,0,0)
-            ,(long)alloc->allocedmem);
+            ,(G__long)alloc->allocedmem);
     reflist = alloc->reflist;
     while(reflist) {
-      fprintf(fout," 0x%lx ,",(long)reflist->ref);
+      fprintf(fout," 0x%" G__LFMT "x ,",(G__long)reflist->ref);
       reflist = reflist->next;
     }
     fprintf(fout,"\n");

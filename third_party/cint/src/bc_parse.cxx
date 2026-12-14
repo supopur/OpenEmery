@@ -1651,7 +1651,7 @@ int G__blockscope::call_ctor(G__TypeReader& type,struct G__param *libp
   // GetMethod finds a function with type conversion, however,
   // bytecode for type conversion is not generated. There must be similar
   // situation in other place in this source file.
-  long dmy;
+  G__long dmy;
   G__MethodInfo m = type.GetMethod(type.TrueName(),libp,&dmy
 				   ,G__ClassInfo::ConversionMatchBytecode
 				   );
@@ -1707,7 +1707,7 @@ G__value G__blockscope::call_func(G__ClassInfo& cls
   // GetMethod finds a function with type conversion, however,
   // bytecode for type conversion is not generated. There must be similar
   // situation in other place in this source file.
-  long dmy;
+  G__long dmy;
   G__MethodInfo m = cls.GetMethod(fname.c_str(),libp,&dmy
 				  ,mode // ConversionMatch ???
 				  );
@@ -1854,7 +1854,7 @@ int G__blockscope::initstruct(G__TypeReader& type, struct G__var_array* var, int
   // Read and process the initializer specification.
   //
   int mparen = 1;
-  long linear_index = -1;
+  G__long linear_index = -1;
   buf.obj.i = var->p[varid] + memvar->p[memindex];
   G__FastAllocString expr(G__ONELINE);
   while (mparen) {
@@ -1865,7 +1865,7 @@ int G__blockscope::initstruct(G__TypeReader& type, struct G__var_array* var, int
       // FIXME: Do we handle a string literal correctly here?
       ++linear_index;
       // If we are an array, make sure we have not gone beyond the end.
-      if ((num_of_elements || isauto) && (linear_index >= (long)num_of_elements)) {
+      if ((num_of_elements || isauto) && (linear_index >= (G__long)num_of_elements)) {
         // -- We have gone past the end of the array.
 	if (isauto) {
           // -- Unspecified length array, make it bigger to fit.
@@ -1874,7 +1874,7 @@ int G__blockscope::initstruct(G__TypeReader& type, struct G__var_array* var, int
 	}
 	else {
           // -- Fixed-size array, error, array index out of range.
-	  G__fprinterr(G__serr, "Error: %s: %d: Array initialization out of range *(%s+%ld), upto %lu ", __FILE__, __LINE__, type.Name(), linear_index, num_of_elements);
+	  G__fprinterr(G__serr, "Error: %s: %d: Array initialization out of range *(%s+%" G__LFMT "d), upto %" G__LFMT "u ", __FILE__, __LINE__, type.Name(), linear_index, num_of_elements);
 	  G__genericerror(0);
           while (mparen-- && (c1 != ';')) {
             c1 = G__fignorestream("};");
@@ -2605,7 +2605,7 @@ int G__blockscope::Isfunction(const string& /*name*/) {
 ////////////////////////////////////////////////////////////////////////////
 // get address of static object in a function
 ////////////////////////////////////////////////////////////////////////////
-long G__blockscope::getstaticobject(const string& varname
+G__long G__blockscope::getstaticobject(const string& varname
 				    ,struct G__ifunc_table* ifunc,int ifn
 				    ,int noerror) {
   // todo, This implementation is not exactly correct in a sense that
@@ -2657,7 +2657,7 @@ int G__blockscope::baseconversion(G__value& result,struct G__var_array* var
      && var->type[ig15]==result.type
      && -1!=var->p_tagtable[ig15] && -1!=result.tagnum
      && var->p_tagtable[ig15]!=result.tagnum 
-     && -1!=G__ispublicbase(var->p_tagtable[ig15],result.tagnum,(long)0)) {
+     && -1!=G__ispublicbase(var->p_tagtable[ig15],result.tagnum,(G__long)0)) {
     // Look for base class conversion (offset calc) only
     if(paran) G__bc_REWINDSTACK(paran);
     m_bc_inst.CAST(var->type[ig15],var->p_tagtable[ig15]
@@ -2692,7 +2692,7 @@ int G__blockscope::conversionopr(G__value& result,struct G__var_array* var
     fname.append(target_type.Name());
     G__TypeReader ty(result);
     // This GetMethod() is fine for type convversion because there is no args
-    long dmy;
+    G__long dmy;
     G__MethodInfo m = ty.GetMethod(fname.c_str(),"",&dmy);
     if(m.IsValid()) {
       if(paran) G__bc_REWINDSTACK(paran);
@@ -2800,7 +2800,7 @@ G__value G__blockscope::compile_newopr(const string& expression) {
 
   m_bc_inst.SETMEMFUNCENV();
   G__param* para = new G__param();
-  long dmy=0;
+  G__long dmy=0;
   int isarena = arena.size();
   int isaryindex = aryindex.size();
   int isargs = args.size();
@@ -3014,7 +3014,7 @@ void G__blockscope::compile_deleteopr(string& expression,int isarray) {
   G__param* para = new G__param();
   para->paran=0;
   para->para[0]=G__null;
-  long dmy=0;
+  G__long dmy=0;
 
   m_bc_inst.PUSHCPY();
   int skip = m_bc_inst.CNDJMP();
@@ -3128,7 +3128,7 @@ int G__blockscope::access(/* const */ G__DataMemberInfo& x) const {
 }
 
 ////////////////////////////////////////////////////////////////
-int G__blockscope::access(int tagnum,long property) const {
+int G__blockscope::access(int tagnum,G__long property) const {
 
   // member is public
   if(property&G__BIT_ISPUBLIC) return(1);
@@ -3183,8 +3183,8 @@ void G__blockscope::Baseclassctor_vbase(int tagnum) {
   int store_pc= m_bc_inst.GetPC();
   G__ClassInfo cls(tagnum);
   G__BaseClassInfo bas(cls);
-  map<long,long> vbasetable;
-  map<long,long> adrtable;
+  map<G__long,G__long> vbasetable;
+  map<G__long,G__long> adrtable;
   while(bas.Next(0)) { // iterate all inheritance
     if(bas.Property()&G__BIT_ISVIRTUALBASE) {
       store_pc = -1; // reset this as a flag 
@@ -3218,7 +3218,7 @@ extern "C" void G__bc_Baseclassctor_vbase(int tagnum) {
 extern "C" int G__Isconversionctor(G__TypeReader& ltype
 				   ,G__TypeReader& rtype) {
   if(ltype.Property()&(G__BIT_ISSTRUCT|G__BIT_ISCLASS)) {
-    long dmy;
+    G__long dmy;
     string lname = ltype.Name();
     // todo, it is questionable whether I should use 
     // G__ClassInfo::ExactMatch flag to turn off further type conversion.
@@ -3237,7 +3237,7 @@ extern "C" int G__Isconversionctor(G__TypeReader& ltype
 extern "C" int G__Isassignmentopr(G__TypeReader& ltype
 				  ,G__TypeReader& rtype) {
   if(ltype.Property()&(G__BIT_ISSTRUCT|G__BIT_ISCLASS)) {
-    long dmy;
+    G__long dmy;
     // todo, it is questionable whether I should use 
     // G__ClassInfo::ExactMatch flag to turn off further type conversion.
     G__MethodInfo m = ltype.GetMethod("operator=",rtype.Name(),&dmy
@@ -3257,7 +3257,7 @@ extern "C" int G__Isconversionopr(G__TypeReader& ltype
   if(rtype.Property()&(G__BIT_ISSTRUCT|G__BIT_ISCLASS)) {
     string fname = "operator ";
     fname.append(ltype.Name());
-    long dmy;
+    G__long dmy;
     // todo, it is questionable whether I should use 
     // G__ClassInfo::ExactMatch flag to turn off further type conversion.
     G__MethodInfo m = rtype.GetMethod(fname.c_str(),"",&dmy
@@ -3289,7 +3289,7 @@ extern "C" int G__Isvalidassignment(G__TypeReader& ltype
     if(ltype.Type()==rtype.Type() && ltype.Ispointer()==rtype.Ispointer()) {
       if('U'==ltype.Type()) {
         if(ltype.Tagnum()==rtype.Tagnum()) return(1); // fine
-        if(-1!=G__ispublicbase(ltype.Tagnum(),rtype.Tagnum(),(long)0)) {
+        if(-1!=G__ispublicbase(ltype.Tagnum(),rtype.Tagnum(),(G__long)0)) {
           return(1); // fine
 	}
         else 
@@ -3391,7 +3391,7 @@ extern "C" void G__bc_REWINDSTACK(int n) {
 
 ////////////////////////////////////////////////////////////////
 int G__casetable::jump(int val) {
-  map<long,long>::iterator pos = m_casetable.find((long)val);
+  map<G__long,G__long>::iterator pos = m_casetable.find((G__long)val);
   if(pos==m_casetable.end()) return(m_default);
   else return((*pos).second);
 }

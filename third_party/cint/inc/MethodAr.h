@@ -50,14 +50,14 @@ G__MethodArgInfo {
 
   const char *Name();
   G__TypeInfo* Type() { return(&type); }
-  long Property();
+  G__long Property();
   char *DefaultValue();
   G__MethodInfo* ArgOf() { return(belongingmethod); }
   int IsValid();
   int Next();
 
  private:
-  long argn;
+  G__long argn;
   G__MethodInfo *belongingmethod;
   G__TypeInfo type;
 

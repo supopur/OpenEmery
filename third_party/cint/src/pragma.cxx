@@ -490,7 +490,7 @@ int G__security_handle(G__UINT32 category)
       G__security_error |= G__DANGEROUS;
     }
 
-    G__fprinterr(G__serr,"cint: Security mode 0x%lx:0x%lx ",G__security,category);
+    G__fprinterr(G__serr,"cint: Security mode 0x%" G__LFMT "x:0x%" G__LFMT "x ",G__security,category);
     if(category&G__SECURE_POINTER_TYPE) {
       G__genericerror("Assignment to pointer from different type protected");
       G__security_error |= G__RECOVERABLE;

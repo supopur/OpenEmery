@@ -343,107 +343,107 @@ G__value G__default_parameter;
 * number. This speeds up the execution by
 * 10~20%.
 *********************************************/
-#define G__LDST_VAR_P         (long)0x7fff0000
-#define G__LDST_LVAR_P        (long)0x7fff0001
-#define G__LDST_MSTR_P        (long)0x7fff0002
-#define G__LDST_VAR_INDEX     (long)0x7fff0003
-#define G__LDST_VAR_INDEX_OPR (long)0x7fff0004
-#define G__OP2_OPTIMIZED      (long)0x7fff0005
-#define G__OP1_OPTIMIZED      (long)0x7fff0006
-#define G__LD                 (long)0x7fff0007
-#define G__CL                 (long)0x7fff0008
-#define G__OP2                (long)0x7fff0009
-#define G__CMPJMP             (long)0x7fff000a
-#define G__INCJMP             (long)0x7fff000b
-#define G__CNDJMP             (long)0x7fff000c
-#define G__JMP                (long)0x7fff000d
-#define G__POP                (long)0x7fff000e
-#define G__LD_FUNC            (long)0x7fff000f
-#define G__RETURN             (long)0x7fff0010
-#define G__CAST               (long)0x7fff0011
-#define G__OP1                (long)0x7fff0012
-#define G__LETVVAL            (long)0x7fff0013
-#define G__ADDSTROS           (long)0x7fff0014
-#define G__LETPVAL            (long)0x7fff0015
-#define G__TOPNTR	      (long)0x7fff0016
-#define G__NOT                (long)0x7fff0017
-#define G__BOOL               (long)0x7fff0018
-#define G__ISDEFAULTPARA      (long)0x7fff0019
+#define G__LDST_VAR_P         (G__long)0x7fff0000
+#define G__LDST_LVAR_P        (G__long)0x7fff0001
+#define G__LDST_MSTR_P        (G__long)0x7fff0002
+#define G__LDST_VAR_INDEX     (G__long)0x7fff0003
+#define G__LDST_VAR_INDEX_OPR (G__long)0x7fff0004
+#define G__OP2_OPTIMIZED      (G__long)0x7fff0005
+#define G__OP1_OPTIMIZED      (G__long)0x7fff0006
+#define G__LD                 (G__long)0x7fff0007
+#define G__CL                 (G__long)0x7fff0008
+#define G__OP2                (G__long)0x7fff0009
+#define G__CMPJMP             (G__long)0x7fff000a
+#define G__INCJMP             (G__long)0x7fff000b
+#define G__CNDJMP             (G__long)0x7fff000c
+#define G__JMP                (G__long)0x7fff000d
+#define G__POP                (G__long)0x7fff000e
+#define G__LD_FUNC            (G__long)0x7fff000f
+#define G__RETURN             (G__long)0x7fff0010
+#define G__CAST               (G__long)0x7fff0011
+#define G__OP1                (G__long)0x7fff0012
+#define G__LETVVAL            (G__long)0x7fff0013
+#define G__ADDSTROS           (G__long)0x7fff0014
+#define G__LETPVAL            (G__long)0x7fff0015
+#define G__TOPNTR	      (G__long)0x7fff0016
+#define G__NOT                (G__long)0x7fff0017
+#define G__BOOL               (G__long)0x7fff0018
+#define G__ISDEFAULTPARA      (G__long)0x7fff0019
 
-#define G__LD_VAR             (long)0x7fff001a
-#define G__ST_VAR             (long)0x7fff001b
-#define G__LD_MSTR            (long)0x7fff001c
-#define G__ST_MSTR            (long)0x7fff001d
-#define G__LD_LVAR            (long)0x7fff001e
-#define G__ST_LVAR            (long)0x7fff001f
-#define G__CMP2               (long)0x7fff0020
-#define G__PUSHSTROS          (long)0x7fff0021
-#define G__SETSTROS           (long)0x7fff0022
-#define G__POPSTROS           (long)0x7fff0023
-#define G__SETTEMP            (long)0x7fff0024
-#define G__FREETEMP           (long)0x7fff0025
-#define G__GETRSVD            (long)0x7fff0026
-#define G__REWINDSTACK        (long)0x7fff0027
-#define G__CND1JMP            (long)0x7fff0028
-#define G__LD_IFUNC	      (long)0x7fff0029
-#define G__NEWALLOC           (long)0x7fff002a
-#define G__SET_NEWALLOC       (long)0x7fff002b
-#define G__DELETEFREE         (long)0x7fff002c
-#define G__SWAP               (long)0x7fff002d
-#define G__BASECONV           (long)0x7fff002e
-#define G__STORETEMP          (long)0x7fff002f
-#define G__ALLOCTEMP          (long)0x7fff0030
-#define G__POPTEMP            (long)0x7fff0031
-#define G__REORDER            (long)0x7fff0032
-#define G__LD_THIS            (long)0x7fff0033
-#define G__RTN_FUNC           (long)0x7fff0034
-#define G__SETMEMFUNCENV      (long)0x7fff0035
-#define G__RECMEMFUNCENV      (long)0x7fff0036
-#define G__ADDALLOCTABLE      (long)0x7fff0037
-#define G__DELALLOCTABLE      (long)0x7fff0038
+#define G__LD_VAR             (G__long)0x7fff001a
+#define G__ST_VAR             (G__long)0x7fff001b
+#define G__LD_MSTR            (G__long)0x7fff001c
+#define G__ST_MSTR            (G__long)0x7fff001d
+#define G__LD_LVAR            (G__long)0x7fff001e
+#define G__ST_LVAR            (G__long)0x7fff001f
+#define G__CMP2               (G__long)0x7fff0020
+#define G__PUSHSTROS          (G__long)0x7fff0021
+#define G__SETSTROS           (G__long)0x7fff0022
+#define G__POPSTROS           (G__long)0x7fff0023
+#define G__SETTEMP            (G__long)0x7fff0024
+#define G__FREETEMP           (G__long)0x7fff0025
+#define G__GETRSVD            (G__long)0x7fff0026
+#define G__REWINDSTACK        (G__long)0x7fff0027
+#define G__CND1JMP            (G__long)0x7fff0028
+#define G__LD_IFUNC	      (G__long)0x7fff0029
+#define G__NEWALLOC           (G__long)0x7fff002a
+#define G__SET_NEWALLOC       (G__long)0x7fff002b
+#define G__DELETEFREE         (G__long)0x7fff002c
+#define G__SWAP               (G__long)0x7fff002d
+#define G__BASECONV           (G__long)0x7fff002e
+#define G__STORETEMP          (G__long)0x7fff002f
+#define G__ALLOCTEMP          (G__long)0x7fff0030
+#define G__POPTEMP            (G__long)0x7fff0031
+#define G__REORDER            (G__long)0x7fff0032
+#define G__LD_THIS            (G__long)0x7fff0033
+#define G__RTN_FUNC           (G__long)0x7fff0034
+#define G__SETMEMFUNCENV      (G__long)0x7fff0035
+#define G__RECMEMFUNCENV      (G__long)0x7fff0036
+#define G__ADDALLOCTABLE      (G__long)0x7fff0037
+#define G__DELALLOCTABLE      (G__long)0x7fff0038
 /* #define G__BASECONSTRUCT     (long)0x7fff00XX */
-#define G__BASEDESTRUCT       (long)0x7fff0039
-#define G__REDECL             (long)0x7fff003a
-#define G__TOVALUE            (long)0x7fff003b
-#define G__INIT_REF           (long)0x7fff003c
-#define G__PUSHCPY            (long)0x7fff003d
-#define G__LETNEWVAL          (long)0x7fff003e
-#define G__SETGVP             (long)0x7fff003f
-#define G__TOPVALUE           (long)0x7fff0040
-#define G__CTOR_SETGVP        (long)0x7fff0041
+#define G__BASEDESTRUCT       (G__long)0x7fff0039
+#define G__REDECL             (G__long)0x7fff003a
+#define G__TOVALUE            (G__long)0x7fff003b
+#define G__INIT_REF           (G__long)0x7fff003c
+#define G__PUSHCPY            (G__long)0x7fff003d
+#define G__LETNEWVAL          (G__long)0x7fff003e
+#define G__SETGVP             (G__long)0x7fff003f
+#define G__TOPVALUE           (G__long)0x7fff0040
+#define G__CTOR_SETGVP        (G__long)0x7fff0041
 
-#define G__TRY                (long)0x7fff0042
-#define G__TYPEMATCH          (long)0x7fff0043
-#define G__ALLOCEXCEPTION     (long)0x7fff0044
-#define G__DESTROYEXCEPTION   (long)0x7fff0045
-#define G__THROW              (long)0x7fff0046
-#define G__CATCH              (long)0x7fff0047 /* never used */
-#define G__SETARYINDEX        (long)0x7fff0048
-#define G__RESETARYINDEX      (long)0x7fff0049
-#define G__GETARYINDEX        (long)0x7fff004a
+#define G__TRY                (G__long)0x7fff0042
+#define G__TYPEMATCH          (G__long)0x7fff0043
+#define G__ALLOCEXCEPTION     (G__long)0x7fff0044
+#define G__DESTROYEXCEPTION   (G__long)0x7fff0045
+#define G__THROW              (G__long)0x7fff0046
+#define G__CATCH              (G__long)0x7fff0047 /* never used */
+#define G__SETARYINDEX        (G__long)0x7fff0048
+#define G__RESETARYINDEX      (G__long)0x7fff0049
+#define G__GETARYINDEX        (G__long)0x7fff004a
 
-#define G__ENTERSCOPE         (long)0x7fff004b
-#define G__EXITSCOPE          (long)0x7fff004c
-#define G__PUTAUTOOBJ         (long)0x7fff004d
-#define G__PUTHEAPOBJ         (long)0x7fff004e /* not implemented yet */
-#define G__CASE               (long)0x7fff004f
+#define G__ENTERSCOPE         (G__long)0x7fff004b
+#define G__EXITSCOPE          (G__long)0x7fff004c
+#define G__PUTAUTOOBJ         (G__long)0x7fff004d
+#define G__PUTHEAPOBJ         (G__long)0x7fff004e /* not implemented yet */
+#define G__CASE               (G__long)0x7fff004f
 /* #define G__SETARYCTOR         (long)0x7fff0050 */
-#define G__MEMCPY             (long)0x7fff0050
-#define G__MEMSETINT          (long)0x7fff0051
-#define G__JMPIFVIRTUALOBJ    (long)0x7fff0052
-#define G__VIRTUALADDSTROS    (long)0x7fff0053
+#define G__MEMCPY             (G__long)0x7fff0050
+#define G__MEMSETINT          (G__long)0x7fff0051
+#define G__JMPIFVIRTUALOBJ    (G__long)0x7fff0052
+#define G__VIRTUALADDSTROS    (G__long)0x7fff0053
 
-#define G__ROOTOBJALLOCBEGIN  (long)0x7fff0054
-#define G__ROOTOBJALLOCEND    (long)0x7fff0055
+#define G__ROOTOBJALLOCBEGIN  (G__long)0x7fff0054
+#define G__ROOTOBJALLOCEND    (G__long)0x7fff0055
 
-#define G__PAUSE              (long)0x7fff00fe
+#define G__PAUSE              (G__long)0x7fff00fe
 
-#define G__NOP                (long)0x7fff00ff
+#define G__NOP                (G__long)0x7fff00ff
 
 #ifdef G__NEVER
 
-#define G__INSTMASK       (long)0x7fff000000ff
-#define G__LINENUMMASK    (long)0x7fffffffff00
+#define G__INSTMASK       (G__long)0x7fff000000ff
+#define G__LINENUMMASK    (G__long)0x7fffffffff00
 /* #define G__INST(x) (x&G__INSTMASK) */ /* not ready yet */
 #define G__LINE(x) ((x&G__LINEMASK)/0x100)
 
@@ -676,7 +676,7 @@ struct G__Preprocessfilekey {
 * allocation of array by new operator ?
 **************************************************************************/
 struct G__newarylist {
-  long point;
+  G__long point;
   int pinc;
   struct G__newarylist *next;
 };
@@ -853,7 +853,7 @@ struct G__funclist {
 *********************************************************************/
 struct G__store_env {
   struct G__var_array *var_local;
-  long struct_offset;
+  G__long struct_offset;
   int tagnum;
   int exec_memberfunc;
 };
@@ -861,10 +861,10 @@ struct G__store_env {
 struct G__view {
   struct G__input_file file;
   struct G__var_array *var_local;
-  long struct_offset;
+  G__long struct_offset;
   int tagnum;
   int exec_memberfunc;
-  long localmem;
+  G__long localmem;
 };
 
 /**************************************************************************
@@ -885,7 +885,7 @@ struct G__bytecodefunc {
   int varsize;
   G__value *pstack; /* upper part of stack to store numerical constants */
   int stacksize;
-  long *pinst;      /* instruction buffer */
+  G__long *pinst;      /* instruction buffer */
   int instsize;
   char *asm_name;   /* name of used ANSI library function */
 };
@@ -919,7 +919,7 @@ struct G__funcentry {
    short filenum;    /* -1 if compiled function, otherwise interpreted func */
    
    // Object Pointer Adjustement to call the stub function (entry) 
-   long ptradjust;
+   G__long ptradjust;
    
 #ifdef G__ASM_FUNC
    int size; /* size (number of lines) of function */
@@ -1137,7 +1137,7 @@ struct G__ifunc_table_internal {
 struct G__herit {
   short basetagnum;
 #ifdef G__VIRTUALBASE
-  long baseoffset;
+  G__long baseoffset;
 #else
   int baseoffset;
 #endif
@@ -1205,7 +1205,7 @@ struct G__inheritance {
 **************************************************************************/
 struct G__var_array {
   /* union for variable pointer */
-  long p[G__MEMDEPTH]; /* used to be int */
+  G__long p[G__MEMDEPTH]; /* used to be int */
   int allvar;
   char *varnamebuf[G__MEMDEPTH]; /* variable name */
   int hash[G__MEMDEPTH];                    /* hash table of varname */
@@ -1239,7 +1239,7 @@ struct G__var_array {
   struct G__var_array *prev_local;
   int prev_filenum;
   short prev_line_number;
-  long struct_offset;
+  G__long struct_offset;
   int tagnum;
   int exec_memberfunc;
 #endif
@@ -1298,7 +1298,7 @@ public:
    void Print() {
       NameMap_t::iterator iMap = fMap.begin();
       while( iMap != fMap.end() ) {
-         fprintf(stderr,"key=%s size=%ld\n",iMap->first,(long)iMap->second.size());
+         fprintf(stderr,"key=%s size=%" G__LFMT "d\n",iMap->first,(G__long)iMap->second.size());
          ++iMap;
       }  
    }

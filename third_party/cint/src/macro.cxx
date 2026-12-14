@@ -257,7 +257,7 @@ static void G__createmacro(G__FastAllocString &new_name, char* initvalue)
 #endif // G__OLDIMPLEMENTATION2191
    G__typenum = -1;
    G__tagnum = -1;
-   evalval.obj.i = (long)(&pos);
+   evalval.obj.i = (G__long)(&pos);
    {
       int save_def_struct_member = G__def_struct_member;
       G__def_struct_member = 0;

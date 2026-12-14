@@ -52,7 +52,7 @@ Cint::G__DataMemberInfo& Cint::G__DataMemberInfo::operator=(const G__DataMemberI
 void Cint::G__DataMemberInfo::Init()
 {
   belongingclass = (G__ClassInfo*)NULL;
-  handle = (long)(&G__global);
+  handle = (G__long)(&G__global);
   index = -1;
 }
 ///////////////////////////////////////////////////////////////////////////
@@ -60,7 +60,7 @@ void Cint::G__DataMemberInfo::Init(class G__ClassInfo &a)
 {
   if(a.IsValid()) {
     belongingclass = &a;
-    handle = (long)G__struct.memvar[a.Tagnum()];
+    handle = (G__long)G__struct.memvar[a.Tagnum()];
     index = -1;
     G__incsetup_memvar((int)a.Tagnum());
   }
@@ -71,7 +71,7 @@ void Cint::G__DataMemberInfo::Init(class G__ClassInfo &a)
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-void Cint::G__DataMemberInfo::Init(long handlein,long indexin
+void Cint::G__DataMemberInfo::Init(G__long handlein,G__long indexin
 	,G__ClassInfo *belongingclassin)
 {
   if(handlein) {
@@ -139,10 +139,10 @@ Cint::G__ClassInfo* Cint::G__DataMemberInfo::MemberOf()
    return belongingclass;
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__DataMemberInfo::Property()
+G__long Cint::G__DataMemberInfo::Property()
 {
   if(IsValid()) {
-    long property=0;
+    G__long property=0;
     struct G__var_array *var;
     var = (struct G__var_array*)handle;
     switch(var->access[index]) {
@@ -190,7 +190,7 @@ long Cint::G__DataMemberInfo::Property()
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__DataMemberInfo::Offset()
+G__long Cint::G__DataMemberInfo::Offset()
 {
   if(IsValid()) {
     struct G__var_array *var;
@@ -226,7 +226,7 @@ int Cint::G__DataMemberInfo::ArrayDim()
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__DataMemberInfo::MaxIndex(int dim)
+G__long Cint::G__DataMemberInfo::MaxIndex(int dim)
 {
   if (IsValid()) {
     struct G__var_array* var = (struct G__var_array*) handle;
@@ -275,8 +275,8 @@ int Cint::G__DataMemberInfo::SetFilePos(const char* fname)
 {
   struct G__dictposition* dict=G__get_dictpos((char*)fname);
   if(!dict) return(0);
-  handle = (long)dict->var;
-  index = (long)(dict->ig15-1);
+  handle = (G__long)dict->var;
+  index = (G__long)(dict->ig15-1);
   belongingclass=(G__ClassInfo*)NULL;
   return(1);
 }
@@ -293,7 +293,7 @@ int Cint::G__DataMemberInfo::Next()
       if(var) {
 	var->tagnum=t;
 	index=0;
-	handle=(long)var;
+	handle=(G__long)var;
       }
       else {
 	handle=0;
@@ -335,7 +335,7 @@ int Cint::G__DataMemberInfo::Prev()
 	var = var->next;
       } 
       prevbufindex = prevbuf.size()-1;
-      handle = (long)prevbuf[prevbufindex];
+      handle = (G__long)prevbuf[prevbufindex];
       var = (struct G__var_array*)handle;
       index = var->allvar-1;
     }
@@ -345,7 +345,7 @@ int Cint::G__DataMemberInfo::Prev()
       if(index<0) { 
 	if(prevbufindex>0) {
 	  int t = var->tagnum;
-	  handle = (long)prevbuf[--prevbufindex];
+	  handle = (G__long)prevbuf[--prevbufindex];
 	  var = (struct G__var_array*)handle;
 	  index = var->allvar-1;
 	  var->tagnum=t;

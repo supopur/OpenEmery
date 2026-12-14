@@ -29,7 +29,7 @@ G__value G__castvalue_bc(char* casttype, G__value result3, int bc);
 G__value G__castvalue(char* casttype, G__value result3);
 
 // Functions in the C interface.
-long G__int_cast(G__value buf);
+G__long G__int_cast(G__value buf);
 
 //______________________________________________________________________________
 //
@@ -57,7 +57,7 @@ void* G__dynamiccast(int totagnum, int fromtagnum, void* addr)
 
    G__value val = G__null;
    val.tagnum = fromtagnum;
-   val.obj.i = (long) addr;
+   val.obj.i = (G__long) addr;
    int type = 'C';
    G__castclass(&val, totagnum, 'A'-'a', &type, G__PARANORMAL);
    return (void*) val.obj.i;
@@ -177,11 +177,11 @@ void G__asm_cast(int type, G__value* buf, int tagnum, int reftype)
          break;
       case 'k':
          if (type != buf->type) buf->ref = 0; /* questionable */
-         G__letint(buf, (char)type , (unsigned long)G__int_cast(*buf));
+         G__letint(buf, (char)type , (G__ulong)G__int_cast(*buf));
          break;
       case 'l':
          if (type != buf->type) buf->ref = 0; /* questionable */
-         G__letint(buf, (char)type , (long)G__int_cast(*buf));
+         G__letint(buf, (char)type , (G__long)G__int_cast(*buf));
          break;
       case 'g':
          if (type != buf->type) buf->ref = 0; /* questionable */
@@ -224,7 +224,7 @@ G__value G__castvalue_bc(char* casttype, G__value result3, int bc)
    size_t lenitem;
    int castflag, type;
    int tagnum;
-   long offset;
+   G__long offset;
    int reftype = G__PARANORMAL;
    G__SIGNEDCHAR_T isconst = 0;
    char hasstar = 0;
@@ -692,11 +692,11 @@ G__value G__castvalue_bc(char* casttype, G__value result3, int bc)
          break;
       case 'k':
          //G__letint(&result3,type ,(unsigned long)G__int_cast(result3));
-         result3.obj.ulo = (unsigned long)G__int_cast(result3);
+         result3.obj.ulo = (G__ulong)G__int_cast(result3);
          result3.type = type;
          break;
       case 'l':
-         G__letint(&result3, type , (long)G__int_cast(result3));
+         G__letint(&result3, type , (G__long)G__int_cast(result3));
          break;
       case 'm':
          G__letULonglong(&result3, type , G__ULonglong(result3));
@@ -736,10 +736,10 @@ G__value G__castvalue(char* casttype, G__value result3)
 //
 
 //______________________________________________________________________________
-long G__int_cast(G__value buf)
+G__long G__int_cast(G__value buf)
 {
    // -- FIXME: Describe this function!
-   return G__convertT<long>(&buf);
+   return G__convertT<G__long>(&buf);
 }
 
 } // extern "C"

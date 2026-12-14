@@ -520,7 +520,7 @@ static void G__removespacetemplate(G__FastAllocString& name, size_t offset /* = 
    memcpy(buf, name, len);
    int c = 0;
    size_t i = offset;
-   long j = len;
+   G__long j = len;
    while ((c = name[i])) {
       if (isspace(c) && i > offset) {
          switch (name[i-1]) {
@@ -696,7 +696,7 @@ static int G__initstruct(G__FastAllocString& new_name)
    // Read and process the initializer specification.
    //
    int mparen = 1;
-   long linear_index = -1;
+   G__long linear_index = -1;
    while (mparen) {
       // -- Read the next initializer value.
       int c = G__fgetstream_new(expr, 0, ",{}");
@@ -705,20 +705,20 @@ static int G__initstruct(G__FastAllocString& new_name)
          // FIXME: Do we handle a string literal correctly here?  See similar code in G__initary().
          ++linear_index;
          // If we are an array, make sure we have not gone beyond the end.
-         if ((num_of_elements || isauto) && (linear_index >= (long)num_of_elements)) {
+         if ((num_of_elements || isauto) && (linear_index >= (G__long)num_of_elements)) {
             // -- We have gone past the end of the array.
             if (isauto) {
                // -- Unspecified length array, make it bigger to fit.
                // Allocate another stride worth of elements.
                num_of_elements += stride;
-               long tmp = 0L;
+               G__long tmp = 0L;
                if (var->p[varid]) {
                   // -- We already had some elements, resize.
-                  tmp = (long) std::realloc((void*) var->p[varid], size * num_of_elements);
+                  tmp = (G__long) std::realloc((void*) var->p[varid], size * num_of_elements);
                }
                else {
                   // -- No elements allocate yet, get some.
-                  tmp = (long) std::malloc(size * num_of_elements);
+                  tmp = (G__long) std::malloc(size * num_of_elements);
                }
                if (tmp) {
                   var->p[varid] = tmp;
@@ -731,7 +731,7 @@ static int G__initstruct(G__FastAllocString& new_name)
                // -- Fixed-size array, error, array index out of range.
                if (G__asm_wholefunction == G__ASM_FUNC_NOP) {
                   if (!G__const_noerror) {
-                     G__fprinterr(G__serr, "Error: %s: %d: Array initialization out of range *(%s+%ld), upto %lu ", __FILE__, __LINE__, name(), linear_index, num_of_elements);
+                     G__fprinterr(G__serr, "Error: %s: %d: Array initialization out of range *(%s+%" G__LFMT "d), upto %" G__LFMT "u ", __FILE__, __LINE__, name(), linear_index, num_of_elements);
                   }
                }
                G__genericerror(0);
@@ -750,7 +750,7 @@ static int G__initstruct(G__FastAllocString& new_name)
             G__value reg = G__getexpr(expr);
             if (std::isupper(memvar->type[memindex])) {
                // -- Data member is a pointer.
-               *((long *) (buf.obj.i)) = (long) G__int(reg);
+               *((G__long *) (buf.obj.i)) = (G__long) G__int(reg);
             }
             else if (
                   (memvar->type[memindex] == 'c') && // character array
@@ -1104,14 +1104,14 @@ static int G__initary(G__FastAllocString& new_name)
                num_of_elements += stride;
                array_bounds[1] = num_of_elements / stride;
                strides[1] = num_of_elements;
-               long tmp = 0L;
+               G__long tmp = 0L;
                if (var->p[varid]) {
                   // -- We already had some elements, resize.
-                  tmp = (long) std::realloc((void*) var->p[varid], size * num_of_elements);
+                  tmp = (G__long) std::realloc((void*) var->p[varid], size * num_of_elements);
                }
                else {
                   // -- No elements allocate yet, get some.
-                  tmp = (long) std::malloc(size * num_of_elements);
+                  tmp = (G__long) std::malloc(size * num_of_elements);
                }
                if (tmp) {
                   var->p[varid] = tmp;
@@ -1198,14 +1198,14 @@ static int G__initary(G__FastAllocString& new_name)
                }
                array_bounds[1] = num_of_elements / stride;
                strides[1] = num_of_elements;
-               long tmp = 0L;
+               G__long tmp = 0L;
                if (var->p[varid]) {
                   // -- We already had some elements, resize.
-                  tmp = (long) std::realloc((void*) var->p[varid], size * num_of_elements);
+                  tmp = (G__long) std::realloc((void*) var->p[varid], size * num_of_elements);
                }
                else {
                   // -- No elements allocate yet, get some.
-                  tmp = (long) std::malloc(size * num_of_elements);
+                  tmp = (G__long) std::malloc(size * num_of_elements);
                }
                if (tmp) {
                   var->p[varid] = tmp;
@@ -1356,8 +1356,8 @@ static void G__initstructary(G__FastAllocString& new_name, int tagnum)
    // A string[]  = { "abc", "def", "hij" };
    //                ^
    int cin = 0;
-   long store_struct_offset = G__store_struct_offset;
-   long store_globalvarpointer = G__globalvarpointer;
+   G__long store_struct_offset = G__store_struct_offset;
+   G__long store_globalvarpointer = G__globalvarpointer;
    G__FastAllocString buf(G__ONELINE);
    G__DataMemberHandle member;
 #ifdef G__ASM
@@ -1396,12 +1396,12 @@ static void G__initstructary(G__FastAllocString& new_name, int tagnum)
    // Allocate memory.
    G__value reg = G__null;
    G__decl_obj = 2;
-   long adr = G__int(G__letvariable(new_name, reg, &G__global, G__p_local, member));
+   G__long adr = G__int(G__letvariable(new_name, reg, &G__global, G__p_local, member));
    G__decl_obj = 0;
    // Read and initalize each element.
    buf = G__struct.name[tagnum];
    buf += "(";
-   long len = strlen(buf);
+   G__long len = strlen(buf);
    int i = 0;
    do {
       cin = G__fgetstream_new(buf, len, ",}");
@@ -1602,7 +1602,7 @@ void G__define_var(int tagnum, int typenum)
    char* index = 0;
    int initary = 0;
    int known = 0;
-   long store_struct_offset = 0;
+   G__long store_struct_offset = 0;
    int store_prerun = 0;
    int store_debug = 0;
    int store_step = 0;
@@ -2209,7 +2209,7 @@ void G__define_var(int tagnum, int typenum)
             if (G__dispsource) {
                G__fprinterr(
                     G__serr
-                  , "\n!!!Calling constructor (%s) 0x%lx for declaration "
+                  , "\n!!!Calling constructor (%s) 0x%" G__LFMT "x for declaration "
                     "of %s  %s:%d\n"
                   , temp1()
                   , G__store_struct_offset
@@ -2238,7 +2238,7 @@ void G__define_var(int tagnum, int typenum)
                   if (known) {
                      G__fprinterr(
                           G__serr
-                        , "\n!!!Constructor returned (%s) 0x%lx for "
+                        , "\n!!!Constructor returned (%s) 0x%" G__LFMT "x for "
                           "declaration of %s  %s:%d\n"
                         , temp1()
                         , G__globalvarpointer
@@ -2776,7 +2776,7 @@ void G__define_var(int tagnum, int typenum)
                   if (G__dispsource) {
                      G__fprinterr(
                           G__serr
-                        , "\n!!!Calling default constructor (%s) 0x%lx for "
+                        , "\n!!!Calling default constructor (%s) 0x%" G__LFMT "x for "
                           "declaration of %s  %s:%d\n"
                         , temp()
                         , G__store_struct_offset
@@ -3063,7 +3063,7 @@ void G__define_var(int tagnum, int typenum)
                      if (G__dispsource) {
                         G__fprinterr(
                              G__serr
-                           , "\n!!!Calling constructor (%s) 0x%lx for "
+                           , "\n!!!Calling constructor (%s) 0x%" G__LFMT "x for "
                              "declaration of %s  %s:%d\n"
                            , temp()
                            , G__store_struct_offset
@@ -3106,7 +3106,7 @@ void G__define_var(int tagnum, int typenum)
                   else {
                      char store_var_typeB;
                      int store_tagnumB, store_typenumB;
-                     long store_struct_offsetB = G__store_struct_offset;
+                     G__long store_struct_offsetB = G__store_struct_offset;
                      int store_tagdefiningB = G__tagdefining;
                      //
                      // G__COPYCONSTRUCTOR
@@ -3154,10 +3154,10 @@ void G__define_var(int tagnum, int typenum)
                      if (G__struct.iscpplink[tagnum] == G__CPPLINK) {
                         if ((reg.tagnum == tagnum) && (reg.type == 'u')) {
                            if (reg.obj.i < 0) {
-                              temp.Format("%s((%s)(%ld))", G__struct.name[tagnum], G__struct.name[tagnum], G__int(reg));
+                              temp.Format("%s((%s)(%" G__LFMT "d))", G__struct.name[tagnum], G__struct.name[tagnum], G__int(reg));
                            }
                            else {
-                              temp.Format("%s((%s)%ld)", G__struct.name[tagnum], G__struct.name[tagnum], G__int(reg));
+                              temp.Format("%s((%s)%" G__LFMT "d)", G__struct.name[tagnum], G__struct.name[tagnum], G__int(reg));
                            }
                         }
                         else {

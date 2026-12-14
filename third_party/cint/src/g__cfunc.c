@@ -120,10 +120,10 @@ G__COMPLETIONLIST G__completionlist[] = {
 #else
 	{"atoi",(void (*)())atoi},
 #endif
-#if defined(atol) || !defined(G__FUNCPOINTER)
+#if defined(G__atol) || !defined(G__FUNCPOINTER)
 	{"atol",NULL},
 #else
-	{"atol",(void (*)())atol},
+	{"atol",(void (*)())G__atol},
 #endif
 #if defined(calloc) || !defined(G__FUNCPOINTER)
 	{"calloc",NULL},
@@ -368,10 +368,10 @@ G__COMPLETIONLIST G__completionlist[] = {
 #else
 	{"isxdigit",(void (*)())isxdigit},
 #endif
-#if defined(labs) || !defined(G__FUNCPOINTER)
+#if defined(G__labs) || !defined(G__FUNCPOINTER)
 	{"labs",NULL},
 #else
-	{"labs",(void (*)())labs},
+	{"labs",(void (*)())G__labs},
 #endif
 #ifndef G__NOMATHLIB
 #if defined(ldexp) || !defined(G__FUNCPOINTER)
@@ -648,15 +648,15 @@ G__COMPLETIONLIST G__completionlist[] = {
 #else
 	{"strtok",(void (*)())strtok},
 #endif
-#if defined(strtol) || !defined(G__FUNCPOINTER)
+#if defined(G__strtol) || !defined(G__FUNCPOINTER)
 	{"strtol",NULL},
 #else
-	{"strtol",(void (*)())strtol},
+	{"strtol",(void (*)())G__strtol},
 #endif
-#if defined(strtoul) || !defined(G__FUNCPOINTER)
+#if defined(G__strtoul) || !defined(G__FUNCPOINTER)
 	{"strtoul",NULL},
 #else
-	{"strtoul",(void (*)())strtoul},
+	{"strtoul",(void (*)())G__strtoul},
 #endif
 #if defined(strxfrm) || !defined(G__FUNCPOINTER)
 	{"strxfrm",NULL},
@@ -847,7 +847,7 @@ G__COMPLETIONLIST G__completionlist[] = {
 *
 ******************************************************/
 
-extern long G__int();
+extern G__long G__int();
 extern double G__double();
 extern char  *G__string();
 extern struct G__input_file G__ifile;
@@ -1008,13 +1008,13 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKLRANGE(1,0,SHRT_MAX);
     G__CHECKNONULL(2,'E');
-    G__letint(result7,'C',(long)fgets((char *)G__int(libp->para[0]),(int)G__int(libp->para[1]),(FILE *)G__int(libp->para[2])));
+    G__letint(result7,'C',(G__long)fgets((char *)G__int(libp->para[0]),(int)G__int(libp->para[1]),(FILE *)G__int(libp->para[2])));
     return(1);
   }
 
@@ -1201,10 +1201,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)abs((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)abs((int)G__int(libp->para[0])));
     return(1);
   }
 #endif /* G__NOMATHLIB */
@@ -1235,11 +1235,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'i',(long)atoi((char *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)atoi((char *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1252,11 +1252,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'l',(long)0);
+      G__letint(result7,'l',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'l',(long)atol((char *)G__int(libp->para[0])));
+    G__letint(result7,'l',(G__long)G__atol((char *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1274,11 +1274,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
-    G__letint(result7,'i',(long)fflush((FILE *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)fflush((FILE *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1291,11 +1291,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
-    G__letint(result7,'i',(long)fgetc((FILE *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)fgetc((FILE *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1308,10 +1308,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'l',(long)0);
+      G__letint(result7,'l',(G__long)0);
       return(1);
     }
-    G__letint(result7,'l',(long)labs((long)G__int(libp->para[0])));
+    G__letint(result7,'l',(G__long)G__labs((G__long)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1329,11 +1329,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letdouble(result7,'C',(long)0);
+      G__letdouble(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'U'); /* not checking struct tag */
-    G__letint(result7,'C',(long)asctime((struct tm*)G__int(libp->para[0])));
+    G__letint(result7,'C',(G__long)asctime((struct tm*)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1346,12 +1346,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'Y',(long)0);
+      G__letint(result7,'Y',(G__long)0);
       return(1);
     }
     G__CHECKLRANGE(0,0,INT_MAX);
     G__CHECKLRANGE(1,0,INT_MAX);
-    G__letint(result7,'Y',(long)calloc((size_t)G__int(libp->para[0]),(size_t)G__int(libp->para[1])));
+    G__letint(result7,'Y',(G__long)calloc((size_t)G__int(libp->para[0]),(size_t)G__int(libp->para[1])));
     return(1);
   }
 
@@ -1381,10 +1381,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'k',(long)0);
+      G__letint(result7,'k',(G__long)0);
       return(1);
     }
-    G__letint(result7,'k',(long)clock());
+    G__letint(result7,'k',(G__long)clock());
     return(1);
   }
 
@@ -1399,11 +1399,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y'); /* not checking type */
-    G__letint(result7,'C',(long)ctime((time_t *)G__int(libp->para[0])));
+    G__letint(result7,'C',(G__long)ctime((time_t *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1433,7 +1433,7 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'u',(long)0);
+      G__letint(result7,'u',(G__long)0);
       result7->typenum = G__defined_typename("div_t");
       if (result7->typenum >= 0) {
          result7->tagnum = G__newtype.tagnum[result7->typenum];
@@ -1468,11 +1468,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
-    G__letint(result7,'i',(long)feof((FILE *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)feof((FILE *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1485,11 +1485,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
-    G__letint(result7,'i',(long)ferror((FILE *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)ferror((FILE *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1502,12 +1502,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
     G__CHECKNONULL(1,'Y');
-    G__letint(result7,'i',(long)fgetpos((FILE *)G__int(libp->para[0]),(fpos_t *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)fgetpos((FILE *)G__int(libp->para[0]),(fpos_t *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -1520,11 +1520,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(1,'E');
-    G__letint(result7,'i',(long)fputc((int)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)fputc((int)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -1537,12 +1537,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'E');
-    G__letint(result7,'i',(long)fputs((char *)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)fputs((char *)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -1555,12 +1555,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
     G__CHECKNONULL(3,'E');
-    G__letint(result7,'h',(long)fread((void *)G__int(libp->para[0]),(size_t)G__int(libp->para[1]),(size_t)G__int(libp->para[2]),(FILE *)G__int(libp->para[3])));
+    G__letint(result7,'h',(G__long)fread((void *)G__int(libp->para[0]),(size_t)G__int(libp->para[1]),(size_t)G__int(libp->para[2]),(FILE *)G__int(libp->para[3])));
     return(1);
   }
 
@@ -1597,13 +1597,13 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'E',(long)0);
+      G__letint(result7,'E',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
     G__CHECKNONULL(2,'E');
-    G__letint(result7,'E',(long)freopen((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(FILE *)G__int(libp->para[2])));
+    G__letint(result7,'E',(G__long)freopen((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(FILE *)G__int(libp->para[2])));
     return(1);
   }
 
@@ -1633,11 +1633,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
-    G__letint(result7,'i',(long)fseek((FILE *)G__int(libp->para[0]),(long)G__int(libp->para[1]),(int)G__int(libp->para[2])));
+    G__letint(result7,'i',(G__long)fseek((FILE *)G__int(libp->para[0]),(G__long)G__int(libp->para[1]),(int)G__int(libp->para[2])));
     return(1);
   }
 
@@ -1650,12 +1650,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
     G__CHECKNONULL(1,'Y'); /* not checking type */
-    G__letint(result7,'i',(long)fsetpos((FILE *)G__int(libp->para[0]),(fpos_t *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)fsetpos((FILE *)G__int(libp->para[0]),(fpos_t *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -1668,11 +1668,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'l',(long)0);
+      G__letint(result7,'l',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
-    G__letint(result7,'l',(long)ftell((FILE *)G__int(libp->para[0])));
+    G__letint(result7,'l',(G__long)ftell((FILE *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1685,12 +1685,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
     G__CHECKNONULL(3,'E');
-    G__letint(result7,'h',(long)fwrite((void *)G__int(libp->para[0]),(size_t)G__int(libp->para[1]),(size_t)G__int(libp->para[2]),(FILE *)G__int(libp->para[3])));
+    G__letint(result7,'h',(G__long)fwrite((void *)G__int(libp->para[0]),(size_t)G__int(libp->para[1]),(size_t)G__int(libp->para[2]),(FILE *)G__int(libp->para[3])));
     return(1);
   }
 
@@ -1703,11 +1703,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
-    G__letint(result7,'i',(long)getc((FILE *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)getc((FILE *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1720,10 +1720,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)fgetc(G__intp_sin));
+    G__letint(result7,'i',(G__long)fgetc(G__intp_sin));
     return(1);
   }
 
@@ -1736,11 +1736,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'C',(long)getenv((char *)G__int(libp->para[0])));
+    G__letint(result7,'C',(G__long)getenv((char *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1753,11 +1753,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'C',(long)fgets((char *)G__int(libp->para[0]),G__ONELINE,G__intp_sin));
+    G__letint(result7,'C',(G__long)fgets((char *)G__int(libp->para[0]),G__ONELINE,G__intp_sin));
     return(1);
   }
 
@@ -1770,12 +1770,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'U',(long)0);
+      G__letint(result7,'U',(G__long)0);
       result7->tagnum = G__defined_tagname("tm",0);
       return(1);
     }
     G__CHECKNONULL(0,'Y'); /* not checking type */
-    G__letint(result7,'U',(long)gmtime((time_t *)G__int(libp->para[0])));
+    G__letint(result7,'U',(G__long)gmtime((time_t *)G__int(libp->para[0])));
     result7->tagnum = G__defined_tagname("tm",0);
     return(1);
   }
@@ -1789,10 +1789,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isalnum((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isalnum((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1805,10 +1805,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isalpha((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isalpha((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1821,10 +1821,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)iscntrl((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)iscntrl((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1837,10 +1837,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isdigit((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isdigit((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1853,10 +1853,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isgraph((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isgraph((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1869,10 +1869,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)islower((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)islower((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1885,10 +1885,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isprint((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isprint((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1901,10 +1901,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)ispunct((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)ispunct((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1917,10 +1917,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isspace((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isspace((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1933,10 +1933,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isupper((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isupper((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1949,10 +1949,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)isxdigit((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)isxdigit((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -1983,7 +1983,7 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'u',(long)0);
+      G__letint(result7,'u',(G__long)0);
       result7->typenum = G__defined_typename("ldiv_t");
       if (result7->typenum >= 0) {
          result7->tagnum = G__newtype.tagnum[result7->typenum];
@@ -1997,8 +1997,8 @@ int hash;
        result7->tagnum = G__newtype.tagnum[result7->typenum];
        result7->type = 'u';
        G__alloc_tempobject(result7->tagnum,result7->typenum);
-       *(ldiv_t*)G__p_tempbuf->obj.obj.i = ldiv((long)G__int(libp->para[0])
-                                                ,(long)G__int(libp->para[1]));
+       *(ldiv_t*)G__p_tempbuf->obj.obj.i = ldiv((G__long)G__int(libp->para[0])
+                                                ,(G__long)G__int(libp->para[1]));
        result7->obj.i = G__p_tempbuf->obj.obj.i;
        result7->ref = G__p_tempbuf->obj.obj.i;
     } else {
@@ -2017,11 +2017,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'U',(long)0);
+      G__letint(result7,'U',(G__long)0);
       result7->tagnum = G__defined_tagname("lconv",0);
       return(1);
     }
-    G__letint(result7,'U',(long)localeconv());
+    G__letint(result7,'U',(G__long)localeconv());
     result7->tagnum = G__defined_tagname("lconv",0);
     return(1);
   }
@@ -2035,12 +2035,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'U',(long)0);
+      G__letint(result7,'U',(G__long)0);
       result7->tagnum = G__defined_tagname("tm",0);
       return(1);
     }
     G__CHECKNONULL(0,'Y'); /* not checking type */
-    G__letint(result7,'U',(long)localtime((time_t*)G__int(libp->para[0])));
+    G__letint(result7,'U',(G__long)localtime((time_t*)G__int(libp->para[0])));
     result7->tagnum = G__defined_tagname("tm",0);
     return(1);
   }
@@ -2057,11 +2057,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'Y',(long)0);
+      G__letint(result7,'Y',(G__long)0);
       return(1);
     }
     G__CHECKLRANGE(0,0,INT_MAX);
-    G__letint(result7,'Y',(long)malloc((size_t)G__int(libp->para[0])));
+    G__letint(result7,'Y',(G__long)malloc((size_t)G__int(libp->para[0])));
 #ifdef G__SECURITY
     if(G__security&G__SECURE_GARBAGECOLLECTION) {
       G__add_alloctable((void*)result7->obj.i,'y',-1);
@@ -2079,11 +2079,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'i',(long)mblen((char *)G__int(libp->para[0]),(size_t)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)mblen((char *)G__int(libp->para[0]),(size_t)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2096,12 +2096,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y'); /* not checking type */
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'h',(long)mbstowcs((wchar_t *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'h',(G__long)mbstowcs((wchar_t *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2114,12 +2114,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'i',(long)mbtowc((wchar_t *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'i',(G__long)mbtowc((wchar_t *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2132,11 +2132,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'Y',(long)0);
+      G__letint(result7,'Y',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
-    G__letint(result7,'Y',(long)memchr((void *)G__int(libp->para[0]),(int)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'Y',(G__long)memchr((void *)G__int(libp->para[0]),(int)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2149,12 +2149,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
     G__CHECKNONULL(1,'Y');
-    G__letint(result7,'i',(long)memcmp((void *)G__int(libp->para[0]),(void *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'i',(G__long)memcmp((void *)G__int(libp->para[0]),(void *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2167,12 +2167,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'Y',(long)0);
+      G__letint(result7,'Y',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
     G__CHECKNONULL(1,'Y');
-    G__letint(result7,'Y',(long)memcpy((void *)G__int(libp->para[0]),(void *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'Y',(G__long)memcpy((void *)G__int(libp->para[0]),(void *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2185,12 +2185,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'Y',(long)0);
+      G__letint(result7,'Y',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
     G__CHECKNONULL(1,'Y');
-    G__letint(result7,'Y',(long)memmove((void *)G__int(libp->para[0]),(void *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'Y',(G__long)memmove((void *)G__int(libp->para[0]),(void *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2203,11 +2203,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'Y',(long)0);
+      G__letint(result7,'Y',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
-    G__letint(result7,'Y',(long)memset((void *)G__int(libp->para[0]),(int)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'Y',(G__long)memset((void *)G__int(libp->para[0]),(int)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2233,7 +2233,7 @@ int hash;
       return(1);
     }
     G__CHECKNONULL(0,'U'); /* not checking struct tag */
-    G__letint(result7,'l',(long)mktime((struct tm *)G__int(libp->para[0])));
+    G__letint(result7,'l',(G__long)mktime((struct tm *)G__int(libp->para[0])));
 
     result7->typenum = G__defined_typename("time_t");
     if (result7->typenum >= 0) {
@@ -2290,11 +2290,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(1,'E');
-    G__letint(result7,'i',(long)putc((int)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)putc((int)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2307,11 +2307,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__letint(result7,'i'
-	      ,(long)fputc((int)G__int(libp->para[0]),G__intp_sout));
+	      ,(G__long)fputc((int)G__int(libp->para[0]),G__intp_sout));
     return(1);
   }
 
@@ -2324,11 +2324,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'i',(long)fputs((char *)G__int(libp->para[0])
+    G__letint(result7,'i',(G__long)fputs((char *)G__int(libp->para[0])
 				      ,(FILE *)G__intp_sout));
     fputc('\n',(FILE*)G__intp_sout);
     return(1);
@@ -2343,10 +2343,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)raise((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)raise((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -2359,10 +2359,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)rand()); // Explicit user request, this can not be avoided.
+    G__letint(result7,'i',(G__long)rand()); // Explicit user request, this can not be avoided.
     return(1);
   }
 
@@ -2375,11 +2375,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'Y',(long)0);
+      G__letint(result7,'Y',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'Y');
-    G__letint(result7,'Y',(long)realloc((void *)G__int(libp->para[0]),(size_t)G__int(libp->para[1])));
+    G__letint(result7,'Y',(G__long)realloc((void *)G__int(libp->para[0]),(size_t)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2392,11 +2392,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'i',(long)remove((char *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)remove((char *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -2409,12 +2409,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'i',(long)rename((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)rename((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2468,7 +2468,7 @@ int hash;
       return(1);
     }
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'C',(long)setlocale((int)G__int(libp->para[0]),(char*)G__int(libp->para[1])));
+    G__letint(result7,'C',(G__long)setlocale((int)G__int(libp->para[0]),(char*)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2481,12 +2481,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'i',(long)setvbuf((FILE *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(int)G__int(libp->para[2]),(size_t)G__int(libp->para[3])));
+    G__letint(result7,'i',(G__long)setvbuf((FILE *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(int)G__int(libp->para[2]),(size_t)G__int(libp->para[3])));
     return(1);
   }
 
@@ -2516,7 +2516,7 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
@@ -2525,7 +2525,7 @@ int hash;
        char *dst = (char*)G__int(libp->para[0]);
        char *src = (char*)G__int(libp->para[1]);
        char* res = strcat(dst,src);
-       G__letint(result7,'C',(long)res);
+       G__letint(result7,'C',(G__long)res);
     }
     return(1);
   }
@@ -2539,11 +2539,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'C',(long)strchr((char *)G__int(libp->para[0]),(int)G__int(libp->para[1])));
+    G__letint(result7,'C',(G__long)strchr((char *)G__int(libp->para[0]),(int)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2556,12 +2556,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'i',(long)strcmp((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)strcmp((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2574,12 +2574,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'i',(long)strcoll((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)strcoll((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2592,12 +2592,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'C',(long)strcpy((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'C',(G__long)strcpy((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2610,12 +2610,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'h',(long)strcspn((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'h',(G__long)strcspn((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2628,10 +2628,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
-    G__letint(result7,'C',(long)strerror((int)G__int(libp->para[0])));
+    G__letint(result7,'C',(G__long)strerror((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -2644,7 +2644,7 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'l',(long)0);
+      G__letint(result7,'l',(G__long)0);
       result7->typenum = G__defined_typename("size_t");
       if (result7->typenum >= 0) {
          result7->tagnum = G__newtype.tagnum[result7->typenum];
@@ -2658,7 +2658,7 @@ int hash;
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(2,'C');
     G__CHECKNONULL(3,'U'); /* not checking struct tag */
-    G__letint(result7,'l',(long)strftime((char*)G__int(libp->para[0])
+    G__letint(result7,'l',(G__long)strftime((char*)G__int(libp->para[0])
 					 ,(size_t)G__int(libp->para[1])
 					 ,(char*)G__int(libp->para[2])
 					 ,(struct tm*)G__int(libp->para[3])));
@@ -2682,11 +2682,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'h',(long)strlen((char *)G__int(libp->para[0])));
+    G__letint(result7,'h',(G__long)strlen((char *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -2699,12 +2699,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'C',(long)strncat((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'C',(G__long)strncat((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2717,12 +2717,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'i',(long)strncmp((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'i',(G__long)strncmp((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2735,12 +2735,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'C',(long)strncpy((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'C',(G__long)strncpy((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2753,12 +2753,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'C',(long)strpbrk((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'C',(G__long)strpbrk((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2771,11 +2771,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'C',(long)strrchr((char *)G__int(libp->para[0]),(int)G__int(libp->para[1])));
+    G__letint(result7,'C',(G__long)strrchr((char *)G__int(libp->para[0]),(int)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2788,12 +2788,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'h',(long)strspn((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'h',(G__long)strspn((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2806,12 +2806,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'C',(long)strstr((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'C',(G__long)strstr((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2842,12 +2842,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKTYPE(0,'C','i');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'C',(long)strtok((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'C',(G__long)strtok((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -2860,13 +2860,13 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'l',(long)0);
+      G__letint(result7,'l',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKTYPE(1,'C','i');
     G__CHECKLRANGE(2,0,36);
-    G__letint(result7,'l',(long)strtol((char *)G__int(libp->para[0]),(char **)G__int(libp->para[1]),(int)G__int(libp->para[2])));
+    G__letint(result7,'l',(G__long)G__strtol((char *)G__int(libp->para[0]),(char **)G__int(libp->para[1]),(int)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2879,13 +2879,13 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'k',(long)0);
+      G__letint(result7,'k',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKTYPE(1,'C','i');
     G__CHECKLRANGE(2,0,36);
-    G__letint(result7,'k',(long)strtoul((char *)G__int(libp->para[0]),(char **)G__int(libp->para[1]),(int)G__int(libp->para[2])));
+    G__letint(result7,'k',(G__long)G__strtoul((char *)G__int(libp->para[0]),(char **)G__int(libp->para[1]),(int)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2898,12 +2898,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'h',(long)strxfrm((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'h',(G__long)strxfrm((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -2916,11 +2916,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKTYPE(0,'C','i');
-    G__letint(result7,'i',(long)system((char *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)system((char *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -2933,11 +2933,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'l',(long)0);
+      G__letint(result7,'l',(G__long)0);
       return(1);
     }
     /* G__CHECKNONULL(0,'Y'); */ /* tp can be null due to ANSI */
-    G__letint(result7,'l',(long)time((time_t *)G__int(libp->para[0])));
+    G__letint(result7,'l',(G__long)time((time_t *)G__int(libp->para[0])));
     return(1);
   }
 
@@ -2950,10 +2950,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'E',(long)0);
+      G__letint(result7,'E',(G__long)0);
       return(1);
     }
-    G__letint(result7,'E',(long)tmpfile()); // This is an explicit user request/call, this can not be avoided.
+    G__letint(result7,'E',(G__long)tmpfile()); // This is an explicit user request/call, this can not be avoided.
     return(1);
   }
 
@@ -2966,7 +2966,7 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'C',(long)0);
+      G__letint(result7,'C',(G__long)0);
       return(1);
     }
     G__CHECKTYPE(0,'C','i');
@@ -2979,10 +2979,10 @@ int hash;
 #else
       sprintf(p,"/tmp/XXXXXX");
 #endif
-      G__letint(result7,'C',(long)mkstemp(p));
+      G__letint(result7,'C',(G__long)mkstemp(p));
     }
 #else
-    G__letint(result7,'C',(long)tmpnam((char *)G__int(libp->para[0])));
+    G__letint(result7,'C',(G__long)tmpnam((char *)G__int(libp->para[0])));
 #endif
     return(1);
   }
@@ -2996,10 +2996,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)tolower((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)tolower((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -3012,10 +3012,10 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
-    G__letint(result7,'i',(long)toupper((int)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)toupper((int)G__int(libp->para[0])));
     return(1);
   }
 
@@ -3028,11 +3028,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(1,'E');
-    G__letint(result7,'i',(long)ungetc((int)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)ungetc((int)G__int(libp->para[0]),(FILE *)G__int(libp->para[1])));
     return(1);
   }
 
@@ -3045,12 +3045,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'h',(long)0);
+      G__letint(result7,'h',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'Y'); /* not checking type */
-    G__letint(result7,'h',(long)wcstombs((char *)G__int(libp->para[0]),(wchar_t *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
+    G__letint(result7,'h',(G__long)wcstombs((char *)G__int(libp->para[0]),(wchar_t *)G__int(libp->para[1]),(size_t)G__int(libp->para[2])));
     return(1);
   }
 
@@ -3063,11 +3063,11 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
-    G__letint(result7,'i',(long)wctomb((char *)G__int(libp->para[0]),(wchar_t)G__int(libp->para[1])));
+    G__letint(result7,'i',(G__long)wctomb((char *)G__int(libp->para[0]),(wchar_t)G__int(libp->para[1])));
     return(1);
   }
 
@@ -3089,12 +3089,12 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'E',(long)0);
+      G__letint(result7,'E',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'C');
     G__CHECKNONULL(1,'C');
-    G__letint(result7,'E',(long)fopen((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
+    G__letint(result7,'E',(G__long)fopen((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
 #ifdef G__SECURITY
     if(G__security&G__SECURE_GARBAGECOLLECTION) {
       G__add_alloctable((void*)result7->obj.i,'E',-1);
@@ -3112,7 +3112,7 @@ int hash;
     }
 #endif
     if(G__no_exec_compile) {
-      G__letint(result7,'i',(long)0);
+      G__letint(result7,'i',(G__long)0);
       return(1);
     }
     G__CHECKNONULL(0,'E');
@@ -3121,7 +3121,7 @@ int hash;
       G__del_alloctable((void*)G__int(libp->para[0]));
     }
 #endif
-    G__letint(result7,'i',(long)fclose((FILE *)G__int(libp->para[0])));
+    G__letint(result7,'i',(G__long)fclose((FILE *)G__int(libp->para[0])));
     return(1);
   }
 

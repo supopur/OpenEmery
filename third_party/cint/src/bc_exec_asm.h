@@ -9,28 +9,28 @@
 extern "C" void G__exec_alloc_lock();
 extern "C" void G__exec_alloc_unlock();
 
-int G__exec_asm(int start, int stack, G__value* presult, long localmem)
+int G__exec_asm(int start, int stack, G__value* presult, G__long localmem)
 {
    // -- Execute the bytecode which was compiled on-the-fly by the interpreter.
    static G__FastAllocString clnull("");
    int pc; /* instruction program counter */
    int sp; /* data stack pointer */
    int strosp = 0; /* struct offset stack pointer */
-   long struct_offset_stack[G__MAXSTRSTACK]; /*struct offset stack, was int */
+   G__long struct_offset_stack[G__MAXSTRSTACK]; /*struct offset stack, was int */
    int gvpp = 0; /* struct offset stack pointer */
-   long store_globalvarpointer[G__MAXSTRSTACK]; /**/
+   G__long store_globalvarpointer[G__MAXSTRSTACK]; /**/
    char* funcname = 0; /* function name */
    G__InterfaceMethod pfunc; /*int (*pfunc)(); */
    struct G__param fpara;  /* func,var parameter buf */
    int* cntr = 0;
-   long store_struct_offset = 0;
+   G__long store_struct_offset = 0;
    int store_tagnum = 0;
    int store_return = 0;
    struct G__tempobject_list* store_p_tempbuf = 0;
 #ifdef G__ASM_IFUNC
    G__FastAllocString funcnamebuf(G__MAXNAME);
    int store_memberfunc_tagnum;
-   long store_memberfunc_struct_offset;
+   G__long store_memberfunc_struct_offset;
    int store_exec_memberfunc;
 #endif
    G__value* result = 0;
@@ -38,24 +38,24 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
    int asm_step;
 #endif
    int Nreorder;
-   long store_memfuncenv_struct_offset[G__MAXSTRSTACK];
+   G__long store_memfuncenv_struct_offset[G__MAXSTRSTACK];
    short store_memfuncenv_tagnum[G__MAXSTRSTACK];
    char store_memfuncenv_var_type[G__MAXSTRSTACK];
    int memfuncenv_p = 0;
    int pinc;
    int size;
    struct G__var_array* var = 0;
-   void(*p2fldst)(G__value*, int*, long, struct G__var_array*, long);
+   void(*p2fldst)(G__value*, int*, G__long, struct G__var_array*, G__long);
    void(*p2fop2)(G__value*, G__value*);
    void(*p2fop1)(G__value*);
 #ifdef G__ASM_WHOLEFUNC
-   long store_struct_offset_localmem;
+   G__long store_struct_offset_localmem;
    struct G__ifunc_table_internal* ifunc;
 #endif
    int store_cpp_aryindex[10];
    int store_cpp_aryindexp = 0;
    int store_step = 0;
-   long dtorfreeoffset = 0;
+   G__long dtorfreeoffset = 0;
    G__no_exec_compile = 0; // FIXME: This should be removed!
 #ifndef G__OLDIMPLEMENTATION
    *presult = G__null;
@@ -107,7 +107,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                G__fprinterr(G__serr, "%3x,%d: LDST_VAR_P index=%d ldst=%d %s", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+3], var->varnamebuf[G__asm_inst[pc+1]]);
             }
 #endif
-            p2fldst = (void(*)G__P((G__value*, int*, long, struct G__var_array*, long))) G__asm_inst[pc+2];
+            p2fldst = (void(*)G__P((G__value*, int*, G__long, struct G__var_array*, G__long))) G__asm_inst[pc+2];
             (*p2fldst)(G__asm_stack, &sp, 0, (struct G__var_array*) G__asm_inst[pc+4], G__asm_inst[pc+1]);
             pc += 5;
 #ifdef G__ASM_DBG
@@ -140,7 +140,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                G__fprinterr(G__serr, "%3x,%3x: LDST_LVAR_P index: %d ldst: %d '%s' ", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+3], var->varnamebuf[G__asm_inst[pc+1]]);
             }
 #endif // G__ASM_DBG
-            p2fldst = (void(*)G__P((G__value*, int*, long, struct G__var_array*, long))) G__asm_inst[pc+2];
+            p2fldst = (void(*)G__P((G__value*, int*, G__long, struct G__var_array*, G__long))) G__asm_inst[pc+2];
             (*p2fldst)(G__asm_stack, &sp, localmem, (struct G__var_array*) G__asm_inst[pc+4], G__asm_inst[pc+1]);
             pc += 5;
 #ifdef G__ASM_DBG
@@ -168,10 +168,10 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
                var = (struct G__var_array*)G__asm_inst[pc+4];
-               G__fprinterr(G__serr, "%3x,%d: LDST_MSTR_P index=%d ldst=%d %s stos=%lx\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+3], var->varnamebuf[G__asm_inst[pc+1]], G__store_struct_offset);
+               G__fprinterr(G__serr, "%3x,%d: LDST_MSTR_P index=%d ldst=%d %s stos=%" G__LFMT "x\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+3], var->varnamebuf[G__asm_inst[pc+1]], G__store_struct_offset);
             }
 #endif
-            p2fldst = (void(*)G__P((G__value*, int*, long, struct G__var_array*, long))) G__asm_inst[pc+2];
+            p2fldst = (void(*)G__P((G__value*, int*, G__long, struct G__var_array*, G__long))) G__asm_inst[pc+2];
             (*p2fldst)(G__asm_stack, &sp, G__store_struct_offset, (struct G__var_array*) G__asm_inst[pc+4], G__asm_inst[pc+1]);
             pc += 5;
 #ifdef G__ASM_DBG
@@ -204,7 +204,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 #endif
             G__asm_stack[sp].obj.i = (G__asm_inst[pc+5] & 1) ?  *(int*)(G__asm_inst[pc+1] + localmem) : *(int*)G__asm_inst[pc+1];
             G__asm_stack[sp++].type = 'i';
-            p2fldst = (void(*)G__P((G__value*, int*, long, struct G__var_array*, long))) G__asm_inst[pc+2];
+            p2fldst = (void(*)G__P((G__value*, int*, G__long, struct G__var_array*, G__long))) G__asm_inst[pc+2];
             (*p2fldst)(G__asm_stack, &sp, (G__asm_inst[pc+5] & 2) ? localmem : 0, (struct G__var_array*) G__asm_inst[pc+6], G__asm_inst[pc+3]);
             pc += G__asm_inst[pc+4];
 #ifdef G__ASM_DBG
@@ -257,7 +257,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                   break;
             }
             G__asm_stack[sp++].type = 'i';
-            p2fldst = (void(*)G__P((G__value*, int*, long, struct G__var_array*, long))) G__asm_inst[pc+4];
+            p2fldst = (void(*)G__P((G__value*, int*, G__long, struct G__var_array*, G__long))) G__asm_inst[pc+4];
             (*p2fldst)(G__asm_stack, &sp, (G__asm_inst[pc+7] & 4) ? localmem : 0, (struct G__var_array*) G__asm_inst[pc+8], G__asm_inst[pc+5]);
             pc += G__asm_inst[pc+6];
 #ifdef G__ASM_DBG
@@ -303,7 +303,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       ); 
                G__fprinterr(
                     G__serr
-                  , " val: 0x%08lx,%ld,%g"
+                  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g"
                   , G__int(G__asm_stack[sp-2])
                   , G__int(G__asm_stack[sp-2])
                   , G__double(G__asm_stack[sp-2])
@@ -330,7 +330,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
                G__fprinterr(
                     G__serr
-                  , " val: 0x%08lx,%ld,%g  %s:%d\n"
+                  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
                   , G__int(G__asm_stack[sp-1])
                   , G__int(G__asm_stack[sp-1])
                   , G__double(G__asm_stack[sp-1])
@@ -367,7 +367,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
                G__fprinterr(
                     G__serr
-                  , " val: 0x%08lx,%ld,%g  %s:%d\n"
+                  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
                   , G__int(G__asm_stack[sp-1])
                   , G__int(G__asm_stack[sp-1])
                   , G__double(G__asm_stack[sp-1])
@@ -452,7 +452,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
 	       G__fprinterr(
 		    G__serr
-		  , " val: 0x%08lx,%ld,%g at data stack index 0x%lx %s:%d\n"
+		  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g at data stack index 0x%" G__LFMT "x %s:%d\n"
 		  , G__int(G__asm_stack[G__asm_inst[pc+1]])
 		  , G__int(G__asm_stack[G__asm_inst[pc+1]])
 		  , G__double(G__asm_stack[G__asm_inst[pc+1]])
@@ -602,7 +602,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
 	       G__fprinterr(
 		    G__serr
-		  , " val: 0x%08lx,%ld,%g  %s:%d\n"
+		  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
 		  , G__int(G__asm_stack[sp-2])
 		  , G__int(G__asm_stack[sp-2])
 		  , G__double(G__asm_stack[sp-2])
@@ -631,7 +631,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
 	       G__fprinterr(
 		    G__serr
-		  , " val: 0x%08lx,%ld,%g  %s:%d\n"
+		  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
 		  , G__int(G__asm_stack[sp-1])
 		  , G__int(G__asm_stack[sp-1])
 		  , G__double(G__asm_stack[sp-1])
@@ -665,7 +665,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
                G__fprinterr(
                     G__serr
-                  , " val: 0x%08lx,%ld,%g  %s:%d\n"
+                  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
                   , G__int(G__asm_stack[sp-2])
                   , G__int(G__asm_stack[sp-2])
                   , G__double(G__asm_stack[sp-2])
@@ -692,7 +692,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * 4 next_pc
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: CMPJMP (0x%lx)%d (0x%lx)%d to %x\n", pc, sp, G__asm_inst[pc+2], *(int *)G__asm_inst[pc+2], G__asm_inst[pc+3], *(int *)G__asm_inst[pc+3], G__asm_inst[pc+4]);
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: CMPJMP (0x%" G__LFMT "x)%d (0x%" G__LFMT "x)%d to %x\n", pc, sp, G__asm_inst[pc+2], *(int *)G__asm_inst[pc+2], G__asm_inst[pc+3], *(int *)G__asm_inst[pc+3], G__asm_inst[pc+4]);
 #endif
             if (
                !(*((int (*)(int*, int*)) G__asm_inst[pc+1]))((int*) G__asm_inst[pc+2], (int*) G__asm_inst[pc+3])
@@ -859,7 +859,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                      case 's':
                         break;
                      default:
-                        fpara.para[i].ref = (long) &fpara.para[i].obj;
+                        fpara.para[i].ref = (G__long) &fpara.para[i].obj;
                         break;
                   }
                }
@@ -989,7 +989,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 		  );
                   G__fprinterr(
                        G__serr
-                     , " val: 0x%08lx,%ld,%g  %s:%d\n"
+                     , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
                      , G__int(*result)
                      , G__int(*result)
                      , G__double(*result)
@@ -1192,7 +1192,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 #ifdef G__ASM_DBG
             if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: NOT !%d\n", pc, sp, G__int(G__asm_stack[sp-1]));
 #endif
-            G__letint(&G__asm_stack[sp-1], 'i', (long) (!G__int(G__asm_stack[sp-1])));
+            G__letint(&G__asm_stack[sp-1], 'i', (G__long) (!G__int(G__asm_stack[sp-1])));
             ++pc;
 #ifdef G__ASM_DBG
             break;
@@ -1271,7 +1271,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                G__fprinterr(
                     G__serr
                   , "%3x,%3x: LD_VAR index: %d paran: %d type: '%c' "
-                    "var: '%s' %08lx  %s:%d\n"
+                    "var: '%s' %08" G__LFMT "x  %s:%d\n"
                   , pc
                   , sp
                   , G__asm_inst[pc+1]
@@ -1279,7 +1279,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                   , G__asm_inst[pc+3]
                   , ((struct G__var_array*) G__asm_inst[pc+4])->
                     varnamebuf[G__asm_inst[pc+1]]
-                  , (long) G__asm_inst[pc+4]
+                  , (G__long) G__asm_inst[pc+4]
                   , __FILE__
                   , __LINE__
                );
@@ -1325,7 +1325,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
                G__fprinterr(
                     G__serr
-                  , " val: 0x%08lx,%ld,%g  %s:%d\n"
+                  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
                   , G__int(G__asm_stack[sp])
                   , G__int(G__asm_stack[sp])
                   , G__double(G__asm_stack[sp])
@@ -1377,7 +1377,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             sp -= fpara.paran;
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "       : value: 0x%08lx,%d,%g  %s:%d\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]), G__double(G__asm_stack[sp-1]), __FILE__, __LINE__);
+               G__fprinterr(G__serr, "       : value: 0x%08" G__LFMT "x,%d,%g  %s:%d\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]), G__double(G__asm_stack[sp-1]), __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             G__letvariable(clnull, G__asm_stack[sp-1], (struct G__var_array*) G__asm_inst[pc+4], 0);
@@ -1405,7 +1405,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             ***************************************/
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "%3x,%3x: LD_MSTR index: %d paran: %d 0x%lx  %s:%d\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2], G__store_struct_offset, __FILE__, __LINE__);
+               G__fprinterr(G__serr, "%3x,%3x: LD_MSTR index: %d paran: %d 0x%" G__LFMT "x  %s:%d\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2], G__store_struct_offset, __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             G__asm_index = G__asm_inst[pc+1];
@@ -1429,7 +1429,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             pc += 5;
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "       : return: 0x%08lx,%d,%g  %s:%d\n", G__int(G__asm_stack[sp]), G__int(G__asm_stack[sp]), G__double(G__asm_stack[sp]), __FILE__, __LINE__);
+               G__fprinterr(G__serr, "       : return: 0x%08" G__LFMT "x,%d,%g  %s:%d\n", G__int(G__asm_stack[sp]), G__int(G__asm_stack[sp]), G__double(G__asm_stack[sp]), __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             ++sp;
@@ -1456,7 +1456,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             ***************************************/
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "%3x,%3x: ST_MSTR index: %d paran: %d 0x%lx  %s:%d\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2], G__store_struct_offset, __FILE__, __LINE__);
+               G__fprinterr(G__serr, "%3x,%3x: ST_MSTR index: %d paran: %d 0x%" G__LFMT "x  %s:%d\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2], G__store_struct_offset, __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             G__asm_index = G__asm_inst[pc+1];
@@ -1475,7 +1475,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             sp -= fpara.paran;
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "       : value: 0x%08lx,%d,%g  %s:%d\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]),G__double(G__asm_stack[sp-1]), __FILE__, __LINE__);
+               G__fprinterr(G__serr, "       : value: 0x%08" G__LFMT "x,%d,%g  %s:%d\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]),G__double(G__asm_stack[sp-1]), __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             G__letvariable(clnull, G__asm_stack[sp-1], (struct G__var_array *) G__asm_inst[pc+4], &G__global);
@@ -1522,7 +1522,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             }
             sp -= fpara.paran;
             store_struct_offset_localmem = G__store_struct_offset;
-            G__store_struct_offset = (long) localmem;
+            G__store_struct_offset = (G__long) localmem;
             {
                int known = 0;
                G__asm_stack[sp] = G__getvariable(clnull, &known, (struct G__var_array*) G__asm_inst[pc+4], &G__global);
@@ -1531,7 +1531,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             pc += 5;
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "       : return: 0x%08lx,%d,%g  %s:%d\n", G__int(G__asm_stack[sp]), G__int(G__asm_stack[sp]), G__double(G__asm_stack[sp]), __FILE__, __LINE__);
+               G__fprinterr(G__serr, "       : return: 0x%08" G__LFMT "x,%d,%g  %s:%d\n", G__int(G__asm_stack[sp]), G__int(G__asm_stack[sp]), G__double(G__asm_stack[sp]), __FILE__, __LINE__);
             }
 #endif
             ++sp;
@@ -1577,7 +1577,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             sp -= fpara.paran;
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "       : value: 0x%08lx,%ld,%g  %s:%d\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]), G__double(G__asm_stack[sp-1]), __FILE__, __LINE__);
+               G__fprinterr(G__serr, "       : value: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]), G__double(G__asm_stack[sp-1]), __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             //
@@ -1587,7 +1587,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             // Save the structure offset.
             store_struct_offset_localmem = G__store_struct_offset;
             // The variable is in the bytecode local memory block.
-            G__store_struct_offset = (long) localmem;
+            G__store_struct_offset = (G__long) localmem;
             G__letvariable(clnull, G__asm_stack[sp-1], (struct G__var_array*) G__asm_inst[pc+4], &G__global);
             // Restore the structure offset.
             G__store_struct_offset = store_struct_offset_localmem;
@@ -1611,7 +1611,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 #ifdef G__ASM_DBG
             if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: CMP2 %g '%c' %g\n", pc, sp, G__double(G__asm_stack[sp-2]), G__asm_inst[pc+1], G__double(G__asm_stack[sp-1]));
 #endif
-            G__letint(&G__asm_stack[sp-2] , 'i', (long) G__btest((char) G__asm_inst[pc+1], G__asm_stack[sp-2], G__asm_stack[sp-1]));
+            G__letint(&G__asm_stack[sp-2] , 'i', (G__long) G__btest((char) G__asm_inst[pc+1], G__asm_stack[sp-2], G__asm_stack[sp-1]));
             pc += 2;
             --sp;
 #ifdef G__ASM_DBG
@@ -1632,7 +1632,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (G__asm_dbg) {
                G__fprinterr(
                     G__serr
-                  , "%3x,%3x: PUSHSTROS 0x%08lx strosp: %ld  %s:%d\n"
+                  , "%3x,%3x: PUSHSTROS 0x%08" G__LFMT "x strosp: %" G__LFMT "d  %s:%d\n"
                   , pc
                   , sp
                   , G__store_struct_offset
@@ -1664,7 +1664,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (G__asm_dbg) {
                G__fprinterr(
                     G__serr
-                  , "%3x,%3x: SETSTROS 0x%08lx  %s:%d\n"
+                  , "%3x,%3x: SETSTROS 0x%08" G__LFMT "x  %s:%d\n"
                   , pc
                   , sp
                   , G__int(G__asm_stack[sp-1])
@@ -1694,7 +1694,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (G__asm_dbg) {
                G__fprinterr(
                     G__serr
-                  , "%3x,%3x: POPSTROS 0x%08lx strosp: %ld  %s:%d\n"
+                  , "%3x,%3x: POPSTROS 0x%08" G__LFMT "x strosp: %" G__LFMT "d  %s:%d\n"
                   , pc
                   , sp
                   , struct_offset_stack[strosp-1]
@@ -1724,7 +1724,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                if (G__asm_dbg) {
                   G__fprinterr(
                        G__serr
-                     , "%3x,%3x: SETTEMP %d %d (%s,%d,%d)0x%lx %d  %s:%d\n"
+                     , "%3x,%3x: SETTEMP %d %d (%s,%d,%d)0x%" G__LFMT "x %d  %s:%d\n"
                      , pc
                      , sp
                      , G__p_tempbuf->no_exec
@@ -1764,7 +1764,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                if (G__asm_dbg) {
                   G__fprinterr(
                        G__serr
-                     , "%3x,%3x: FREETEMP %d %d (%s,%d,%d)0x%lx %d  %s:%d\n"
+                     , "%3x,%3x: FREETEMP %d %d (%s,%d,%d)0x%" G__LFMT "x %d  %s:%d\n"
                      , pc
                      , sp
                      , G__p_tempbuf->no_exec
@@ -1903,7 +1903,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (G__asm_dbg) {
                G__fprinterr(
                     G__serr
-                  , "%3x,%3x: LD_IFUNC '%s' paran: %ld  %s:%d\n"
+                  , "%3x,%3x: LD_IFUNC '%s' paran: %" G__LFMT "d  %s:%d\n"
                   , pc
                   , sp
                   , (char*) G__asm_inst[pc+1]
@@ -1938,13 +1938,13 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                }
 #endif // G__ASM_DBG
                G__asm_inst[pc] = G__LD_FUNC;
-               G__asm_inst[pc+1] = (long) ifunc->pentry[G__asm_index]->bytecode;
-               G__asm_inst[pc+4] = (long) G__exec_bytecode;
+               G__asm_inst[pc+1] = (G__long) ifunc->pentry[G__asm_index]->bytecode;
+               G__asm_inst[pc+4] = (G__long) G__exec_bytecode;
                G__asm_inst[pc+5] = 0;
                if (ifunc && ifunc->pentry[G__asm_index]) {
                   G__asm_inst[pc+5] = ifunc->pentry[G__asm_index]->ptradjust;
                }
-               G__asm_inst[pc+6] = (long) ifunc;
+               G__asm_inst[pc+6] = (G__long) ifunc;
                G__asm_inst[pc+7] = G__asm_index;
                goto ld_func;
             }
@@ -2026,9 +2026,9 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             ***************************************/
             if (G__asm_inst[pc+1]) {
 #ifdef G__ROOT
-               G__store_struct_offset = (long) G__new_interpreted_object(G__asm_inst[pc+1] * G__asm_stack[sp-1].obj.i);
+               G__store_struct_offset = (G__long) G__new_interpreted_object(G__asm_inst[pc+1] * G__asm_stack[sp-1].obj.i);
 #else // G__ROOT
-               G__store_struct_offset = (long) new char[G__asm_inst[pc+1] * G__asm_stack[sp-1].obj.i];
+               G__store_struct_offset = (G__long) new char[G__asm_inst[pc+1] * G__asm_stack[sp-1].obj.i];
 #endif // G__ROOT
             }
             else {
@@ -2037,7 +2037,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (!G__store_struct_offset)
                G__genericerror("Error: malloc failed for new operator");
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%3x: NEWALLOC size(%d)*%d : 0x%lx\n", pc, sp, G__asm_inst[pc+1], G__int(G__asm_stack[sp-1]), G__store_struct_offset);
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%3x: NEWALLOC size(%d)*%d : 0x%" G__LFMT "x\n", pc, sp, G__asm_inst[pc+1], G__int(G__asm_stack[sp-1]), G__store_struct_offset);
 #endif // G__ASM_DBG
             pinc = G__int(G__asm_stack[sp-1]);
             if (G__asm_inst[pc+2]) {
@@ -2069,7 +2069,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * sp+1   <-
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: SET_NEWALLOC 0x%lx %d %d\n", pc, sp, G__store_struct_offset, G__asm_inst[pc+1], G__asm_inst[pc+2]);
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: SET_NEWALLOC 0x%" G__LFMT "x %d %d\n", pc, sp, G__store_struct_offset, G__asm_inst[pc+1], G__asm_inst[pc+2]);
 #endif
             ++sp; /* didn't understand meaning of cheating LD_IFUNC */
             G__asm_stack[sp-1].obj.reftype.reftype = (G__asm_inst[pc+2] >> 8);
@@ -2093,7 +2093,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * 1 isarray  0: simple free, 1: array, 2: virtual free
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: DELETEFREE %lx\n", pc, sp, G__store_struct_offset);
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: DELETEFREE %" G__LFMT "x\n", pc, sp, G__store_struct_offset);
 #endif
             if (G__store_struct_offset) {
                if (G__asm_inst[pc+1] == 2) {
@@ -2193,7 +2193,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (G__asm_dbg) {
                G__fprinterr(
                     G__serr
-                  , "%3x,%3x: STORETEMP 0x%lx\n"
+                  , "%3x,%3x: STORETEMP 0x%" G__LFMT "x\n"
                   , pc
                   , sp
                   , G__p_tempbuf->obj.obj.i
@@ -2250,7 +2250,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (G__asm_dbg) {
                G__fprinterr(
                     G__serr
-                  , "%3x,%3x: POPTEMP 0x%lx %d\n"
+                  , "%3x,%3x: POPTEMP 0x%" G__LFMT "x %d\n"
                   , pc
                   , sp
                   , G__store_struct_offset
@@ -2319,7 +2319,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * sp+1   <-
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: LD_THIS 0x%lx %s\n"
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: LD_THIS 0x%" G__LFMT "x %s\n"
                                             , pc, sp , G__store_struct_offset
                                             , G__struct.name[G__tagnum]);
 #endif
@@ -2373,7 +2373,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * 0 SETMEMFUNCENV:
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: SETMEMFUNCENV %lx <- %lx %ld\n"
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: SETMEMFUNCENV %" G__LFMT "x <- %" G__LFMT "x %" G__LFMT "d\n"
                                             , pc, sp , G__store_struct_offset
                                             , G__memberfunc_struct_offset
                                             , memfuncenv_p);
@@ -2398,7 +2398,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * 0 RECMEMFUNCENV:
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: RECMEMFUNCENV %lx <- %lx %ld\n"
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: RECMEMFUNCENV %" G__LFMT "x <- %" G__LFMT "x %" G__LFMT "d\n"
                                             , pc, sp , G__store_struct_offset
                                             , store_memfuncenv_struct_offset
                                             , memfuncenv_p - 1);
@@ -2505,7 +2505,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             var = (struct G__var_array*)G__asm_inst[pc+2];
             var->p[G__asm_inst[pc+1]] = G__int(G__asm_stack[sp-1]);
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: REDECL %s 0x%lx\n", pc, sp, var->varnamebuf[G__asm_inst[pc+1]], var->p[G__asm_inst[pc+1]]);
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: REDECL %s 0x%" G__LFMT "x\n", pc, sp, var->varnamebuf[G__asm_inst[pc+1]], var->p[G__asm_inst[pc+1]]);
 #endif
             pc += 3;
             --sp;
@@ -2574,7 +2574,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
 	       );
 	       G__fprinterr(
 		    G__serr
-		  , " val: 0x%08lx,%ld,%g  %s:%d\n"
+		  , " val: 0x%08" G__LFMT "x,%" G__LFMT "d,%g  %s:%d\n"
 		  , G__int(G__asm_stack[sp-1])
 		  , G__int(G__asm_stack[sp-1])
 		  , G__double(G__asm_stack[sp-1])
@@ -2607,10 +2607,10 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             ***************************************/
 #ifdef G__ASM_DBG
             if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: INIT_REF index=%d paran=%d point %c", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2], G__asm_inst[pc+3]);
-            if (G__asm_dbg) G__fprinterr(G__serr, "  value=%ld,%p ref=%p\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]), G__asm_stack[sp-1].ref);
+            if (G__asm_dbg) G__fprinterr(G__serr, "  value=%" G__LFMT "d,%p ref=%p\n", G__int(G__asm_stack[sp-1]), G__int(G__asm_stack[sp-1]), G__asm_stack[sp-1].ref);
 #endif
             var = (struct G__var_array*)G__asm_inst[pc+4];
-            *(long*)(var->p[G__asm_inst[pc+1]] + localmem) = G__asm_stack[sp-1].ref;
+            *(G__long*)(var->p[G__asm_inst[pc+1]] + localmem) = G__asm_stack[sp-1].ref;
             pc += 5;
 #ifdef G__ASM_DBG
             break;
@@ -2768,7 +2768,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             ***************************************/
 #ifdef G__ASM_DBG
             if (G__asm_dbg)
-               G__fprinterr(G__serr, "%3x,%d: TRY %lx %lx\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2]);
+               G__fprinterr(G__serr, "%3x,%d: TRY %" G__LFMT "x %" G__LFMT "x\n", pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2]);
 #endif
             {
                switch (G__bc_exec_try_bytecode(pc + 3, sp, presult, localmem)) {
@@ -2805,10 +2805,10 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             ***************************************/
 #ifdef G__ASM_DBG
             if (G__asm_dbg)
-               G__fprinterr(G__serr, "%3x,%d: TYPEMATCH %ld\n", pc, sp, G__asm_inst[pc+1]);
+               G__fprinterr(G__serr, "%3x,%d: TYPEMATCH %" G__LFMT "d\n", pc, sp, G__asm_inst[pc+1]);
 #endif
             G__letint(&G__asm_stack[sp], 'i',
-                      (long)G__bc_exec_typematch_bytecode(&G__asm_stack[G__asm_inst[pc+1]],
+                      (G__long)G__bc_exec_typematch_bytecode(&G__asm_stack[G__asm_inst[pc+1]],
                                                           &G__asm_stack[sp-1]));
             pc += 2;
             ++sp;
@@ -2830,7 +2830,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             ***************************************/
 #ifdef G__ASM_DBG
             if (G__asm_dbg)
-               G__fprinterr(G__serr, "%3x,%d: ALLOCEXCEPTION %ld\n"
+               G__fprinterr(G__serr, "%3x,%d: ALLOCEXCEPTION %" G__LFMT "d\n"
                             , pc, sp, G__asm_inst[pc+1]);
 #endif
             G__asm_stack[sp] = G__alloc_exceptionbuffer(G__asm_inst[pc+1]);
@@ -3057,7 +3057,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * sp
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: MEMCPY %lx %lx %ld\n", pc, sp
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: MEMCPY %" G__LFMT "x %" G__LFMT "x %" G__LFMT "d\n", pc, sp
                                             , G__int(G__asm_stack[sp-2])
                                             , G__int(G__asm_stack[sp-3])
                                             , G__int(G__asm_stack[sp-1]));
@@ -3088,12 +3088,12 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * ...
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: MEMSETINT %ld %ld\n", pc, sp
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: MEMSETINT %" G__LFMT "d %" G__LFMT "d\n", pc, sp
                                             , G__asm_inst[pc+1], G__asm_inst[pc+2]);
 #endif
             {
                int n = G__asm_inst[pc+2];
-               long plong;
+               G__long plong;
                switch (G__asm_inst[pc+1]) {
                   case 0:
                      plong = 0;
@@ -3110,11 +3110,11 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
                }
                for (int i = 0;i < n;++i) {
 #ifdef G__ASM_DBG
-                  if (G__asm_dbg) G__fprinterr(G__serr, "  %ld %ld\n"
+                  if (G__asm_dbg) G__fprinterr(G__serr, "  %" G__LFMT "d %" G__LFMT "d\n"
                                                   , G__asm_inst[pc+3+i*2]
                                                   , G__asm_inst[pc+4+i*2]);
 #endif
-                  *(long*)(plong + G__asm_inst[pc+3+i*2]) = G__asm_inst[pc+4+i*2];
+                  *(G__long*)(plong + G__asm_inst[pc+3+i*2]) = G__asm_inst[pc+4+i*2];
                }
             }
             pc += G__asm_inst[pc+2] * 2 + 3;
@@ -3133,11 +3133,11 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * 2 next_pc
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: JMPIFVIRTUALOBJ %lx %lx\n"
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: JMPIFVIRTUALOBJ %" G__LFMT "x %" G__LFMT "x\n"
                                             , pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+2]);
 #endif
             {
-               long *pvos = (long*)(G__store_struct_offset + G__asm_inst[pc+1]);
+               G__long *pvos = (G__long*)(G__store_struct_offset + G__asm_inst[pc+1]);
                if (*pvos < 0) pc = G__asm_inst[pc+2];
                else pc += 3;
             }
@@ -3157,7 +3157,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             * 3 basen
             ***************************************/
 #ifdef G__ASM_DBG
-            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: VIRTUALADDSTROS %lx %lx\n"
+            if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: VIRTUALADDSTROS %" G__LFMT "x %" G__LFMT "x\n"
                                             , pc, sp, G__asm_inst[pc+1], G__asm_inst[pc+3]);
 #endif
             {
@@ -3235,7 +3235,7 @@ int G__exec_asm(int start, int stack, G__value* presult, long localmem)
             if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: PAUSE\n", pc, sp);
 #endif
             printf("%3x,%d: PAUSE ", pc, sp);
-            printf("inst=%p stack=%p localmem=%lx tag=%d stros=%lx gvp=%lx\n"
+            printf("inst=%p stack=%p localmem=%" G__LFMT "x tag=%d stros=%" G__LFMT "x gvp=%" G__LFMT "x\n"
                    , G__asm_inst, G__asm_stack, localmem
                    , G__tagnum
                    , G__store_struct_offset

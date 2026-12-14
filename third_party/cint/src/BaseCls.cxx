@@ -39,10 +39,10 @@ void Cint::G__BaseClassInfo::Init(G__ClassInfo& a)
 }
 
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__BaseClassInfo::Offset()
+G__long Cint::G__BaseClassInfo::Offset()
 {
   if (IsValid()) {
-    return (long) G__struct.baseclass[derivedtagnum]->herit[basep]->baseoffset;
+    return (G__long) G__struct.baseclass[derivedtagnum]->herit[basep]->baseoffset;
   }
   else {
     return -1;
@@ -50,10 +50,10 @@ long Cint::G__BaseClassInfo::Offset()
 }
 
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__BaseClassInfo::Property()
+G__long Cint::G__BaseClassInfo::Property()
 {
   if (IsValid()) {
-    long property = G__ClassInfo::Property();
+    G__long property = G__ClassInfo::Property();
     if (G__struct.baseclass[derivedtagnum]->herit[basep]->property & G__ISVIRTUALBASE) {
       property |= G__BIT_ISVIRTUALBASE;
     }

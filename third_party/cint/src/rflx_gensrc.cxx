@@ -492,7 +492,7 @@ void rflx_gensrc::gen_baseclassdefs(G__ClassInfo & ci)
    // Q: more bits set in Property(), what do they mean? e.g. 0, 17
    G__BaseClassInfo bc(ci);
    while (bc.Next()) {
-      long bcProp = bc.Property();
+      G__long bcProp = bc.Property();
       if (  (bcProp & G__BIT_ISVIRTUALBASE) &&
            !(bcProp & G__BIT_ISDIRECTINHERIT)) {
          // CINT duplicates the remote virtual base class in the list scanned
@@ -530,7 +530,7 @@ void rflx_gensrc::gen_datamemberdefs(G__ClassInfo & ci)
       if (strcmp("G__virtualinfo", dm.Name()) != 0
           && !(dm.Property() & G__BIT_ISSTATIC)) {
          std::string dm_modifiers;
-         long dmProp = dm.Property();
+         G__long dmProp = dm.Property();
          if (dmProp & (1 << 9))
             dm_modifiers += "PUBLIC";
          else if (dmProp & (1 << 10))
@@ -1308,7 +1308,7 @@ void rflx_gensrc::gen_freevardicts()
          continue;
       }
 
-      long dmProp = var.Property();
+      G__long dmProp = var.Property();
       if (dmProp & (G__BIT_ISENUM | G__BIT_ISSTATIC | G__BIT_ISCONSTANT) && var.Type()) {
          // enum const
          gen_type(*var.Type());
@@ -1339,7 +1339,7 @@ void rflx_gensrc::gen_freevardicts()
             m_fv << ind() << "cppMacroEnum.AddDataMember(\"" << iCPP->Name()
                << "\", typeCPPMacro, (size_t)\"";
             G__var_array* va = (G__var_array*)iCPP->Handle();
-            long index=iCPP->Index();
+            G__long index=iCPP->Index();
             if (va->type[index] == 'p') m_fv << *(int*)va->p[index];
             else m_fv << *(const char**)va->p[index];
             m_fv << "\", ARTIFICIAL);" << std::endl;

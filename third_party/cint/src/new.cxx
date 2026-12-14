@@ -39,7 +39,7 @@ G__value G__new_operator(const char* expression)
    //char expression[G__LONGLINE];
    //copy (expression,express);
    G__FastAllocString arena(G__ONELINE);
-   long memarena = 0;
+   G__long memarena = 0;
    int arenaflag = 0;
    G__FastAllocString construct(G__LONGLINE);
    char *type;
@@ -51,8 +51,8 @@ G__value G__new_operator(const char* expression)
    int size;
    int known;
    int i;
-   long pointer = 0;
-   long store_struct_offset;
+   G__long pointer = 0;
+   G__long store_struct_offset;
    int store_tagnum;
    int store_typenum;
    int var_type = 0;
@@ -323,9 +323,9 @@ G__value G__new_operator(const char* expression)
          else {
             // --
 #ifdef G__ROOT
-            pointer = (long) G__new_interpreted_object(size * pinc);
+            pointer = (G__long) G__new_interpreted_object(size * pinc);
 #else // G__ROOT
-            pointer = (long) new char[size*pinc];
+            pointer = (G__long) new char[size*pinc];
 #endif // G__ROOT
          }
       }
@@ -380,7 +380,7 @@ G__value G__new_operator(const char* expression)
       if (G__dispsource) {
          G__fprinterr(
               G__serr
-            , "\n!!!Calling constructor 0x%lx.'%s' for new '%s'  %s:%d\n"
+            , "\n!!!Calling constructor 0x%" G__LFMT "x.'%s' for new '%s'  %s:%d\n"
             , G__store_struct_offset
             , type
             , type
@@ -390,7 +390,7 @@ G__value G__new_operator(const char* expression)
       }
       if (G__struct.iscpplink[G__tagnum] == G__CPPLINK) {
          // -- This is a pre-compiled class.
-         long store_globalvarpointer = G__globalvarpointer;
+         G__long store_globalvarpointer = G__globalvarpointer;
          if (memarena) {
             G__globalvarpointer = memarena;
          }
@@ -602,7 +602,7 @@ G__value G__new_operator(const char* expression)
       // Following call generates CAST instruction.
       if ((var_type == 'U') && pointer) {
          if (!G__no_exec_compile) {
-            *(long*)pointer = para->para[0].obj.i;
+            *(G__long*)pointer = para->para[0].obj.i;
          }
       }
       else {
@@ -701,7 +701,7 @@ int G__getarrayindex(const char* indexlist)
 {
    // FIXME: Describe this function!
    // [x][y][z]     get x*y*z
-   long p_inc = 1;
+   G__long p_inc = 1;
    int p = 1;
    G__FastAllocString index(G__ONELINE);
    int c;
@@ -721,7 +721,7 @@ int G__getarrayindex(const char* indexlist)
          if (G__asm_dbg) G__fprinterr(G__serr, "%3x: OP2 *\n" , G__asm_cp);
 #endif
          G__asm_inst[G__asm_cp] = G__OP2;
-         G__asm_inst[G__asm_cp+1] = (long)'*';
+         G__asm_inst[G__asm_cp+1] = (G__long)'*';
          G__inc_cp_asm(2, 0);
       }
 #endif /* G__ASM */
@@ -739,7 +739,7 @@ int G__getarrayindex(const char* indexlist)
 void G__delete_operator(char* expression, int isarray)
 {
    // -- FIXME: Describe this function!
-   long store_struct_offset = 0L;
+   G__long store_struct_offset = 0L;
    int store_tagnum = 0;
    int store_typenum = 0;
    int done = 0;
@@ -802,7 +802,7 @@ void G__delete_operator(char* expression, int isarray)
       if (G__dispsource) {
          G__fprinterr(
               G__serr
-            , "\n!!!Calling destructor 0x%lx.%s for '%s'  %s:%d\n"
+            , "\n!!!Calling destructor 0x%" G__LFMT "x.%s for '%s'  %s:%d\n"
             , G__store_struct_offset
             , destruct()
             , expression
@@ -815,10 +815,10 @@ void G__delete_operator(char* expression, int isarray)
          // --
          !G__no_exec_compile &&
          (G__struct.virtual_offset[G__tagnum] != -1) &&
-         (G__tagnum != *(long*)(G__store_struct_offset + G__struct.virtual_offset[G__tagnum]))
+         (G__tagnum != *(G__long*)(G__store_struct_offset + G__struct.virtual_offset[G__tagnum]))
       ) {
          // --
-         long virtualtag = *(long*)(G__store_struct_offset + G__struct.virtual_offset[G__tagnum]);
+         G__long virtualtag = *(G__long*)(G__store_struct_offset + G__struct.virtual_offset[G__tagnum]);
          buf.obj.i -= G__find_virtualoffset(virtualtag, buf.obj.i);
       }
       //
@@ -925,7 +925,7 @@ void G__delete_operator(char* expression, int isarray)
                   }
 #endif // G__ASM_DBG
                   G__asm_inst[G__asm_cp] = G__ADDSTROS;
-                  G__asm_inst[G__asm_cp+1] = (long) size;
+                  G__asm_inst[G__asm_cp+1] = (G__long) size;
                   G__inc_cp_asm(2, 0);
                }
 #endif // G__ASM
@@ -1031,7 +1031,7 @@ void G__delete_operator(char* expression, int isarray)
    //  Assign zero for deleted pointer variable.
    //
    if (buf.ref && !G__no_exec && !G__no_exec_compile) {
-      *(long*)buf.ref = 0;
+      *(G__long*)buf.ref = 0;
    }
    if (zeroflag) {
       G__no_exec_compile = 0;
@@ -1040,13 +1040,13 @@ void G__delete_operator(char* expression, int isarray)
 }
 
 //______________________________________________________________________________
-int G__alloc_newarraylist(long point, int pinc)
+int G__alloc_newarraylist(G__long point, int pinc)
 {
    // FIXME: Describe this function!
    struct G__newarylist *newary;
 
 #ifdef G__MEMTEST
-   fprintf(G__memhist, "G__alloc_newarraylist(%lx,%d)\n", point, pinc);
+   fprintf(G__memhist, "G__alloc_newarraylist(%" G__LFMT "x,%d)\n", point, pinc);
 #endif
 
    /****************************************************
@@ -1071,14 +1071,14 @@ int G__alloc_newarraylist(long point, int pinc)
 }
 
 //______________________________________________________________________________
-int G__free_newarraylist(long point)
+int G__free_newarraylist(G__long point)
 {
    // FIXME: Describe this function!
    struct G__newarylist *newary, *prev;
    int pinc, flag = 0;
 
 #ifdef G__MEMTEST
-   fprintf(G__memhist, "G__free_newarraylist(%lx)\n", point);
+   fprintf(G__memhist, "G__free_newarraylist(%" G__LFMT "x)\n", point);
 #endif
 
    /****************************************************
@@ -1096,7 +1096,7 @@ int G__free_newarraylist(long point)
    }
 
    if (flag == 0) {
-      G__fprinterr(G__serr, "Error: delete[] on wrong object 0x%lx FILE:%s LINE:%d\n"
+      G__fprinterr(G__serr, "Error: delete[] on wrong object 0x%" G__LFMT "x FILE:%s LINE:%d\n"
                    , point, G__ifile.name, G__ifile.line_number);
       return(0);
    }

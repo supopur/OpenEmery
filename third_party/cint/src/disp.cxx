@@ -663,7 +663,7 @@ int G__display_newtypes(FILE *fout,const char *fname)
 int G__display_string(FILE *fout)
 {
   size_t len;
-  unsigned long totalsize=0;
+  G__ulong totalsize=0;
   struct G__ConstStringList *pconststring;
   G__FastAllocString msg(G__ONELINE);
 
@@ -682,7 +682,7 @@ int G__display_string(FILE *fout)
     if(G__more(fout,msg)) return(1);
     pconststring=pconststring->prev;
   }
-  msg.Format("Total string constant size = %ld\n",totalsize);
+  msg.Format("Total string constant size = %" G__LFMT "d\n",totalsize);
   if(G__more(fout,msg)) return(1);
   return(0);
 }
@@ -707,7 +707,7 @@ static int G__display_classinheritance(FILE *fout,int tagnum,const char *space)
 
   for(i=0;i<baseclass->basen;i++) {
     if(baseclass->herit[i]->property&G__ISDIRECTINHERIT) {
-       msg.Format("%s0x%-8lx ",space ,baseclass->herit[i]->baseoffset);
+       msg.Format("%s0x%-8" G__LFMT "x ",space ,baseclass->herit[i]->baseoffset);
       if(G__more(fout,msg)) return(1);
       if(baseclass->herit[i]->property&G__ISVIRTUALBASE) {
         if(G__more(fout,"virtual ")) return(1);
@@ -761,7 +761,7 @@ static int G__display_membervariable(FILE *fout,int tagnum,int base)
   if(var) {
     fprintf(fout,"Defined in %s\n",G__struct.name[tagnum]);
     if(G__more_pause(fout,1)) return(1);
-    if(G__varmonitor(fout,var,"","",(long)(-1))) return(1);
+    if(G__varmonitor(fout,var,"","",(G__long)(-1))) return(1);
   }
   return(0);
 }
@@ -1458,12 +1458,12 @@ int G__display_files(FILE *fout)
                  ,i,"via hard link",G__srcfile[i].maxline 
                  ,G__srcfile[i].filename);
       } else if(G__srcfile[i].hasonlyfunc) {
-         msg.Format("%3d fp=0x%012lx lines=%-4d*file=\"%s\" "
-                 ,i,(long)G__srcfile[i].fp,G__srcfile[i].maxline 
+         msg.Format("%3d fp=0x%012" G__LFMT "x lines=%-4d*file=\"%s\" "
+                 ,i,(G__long)G__srcfile[i].fp,G__srcfile[i].maxline 
                  ,G__srcfile[i].filename);
       } else {
-         msg.Format("%3d fp=0x%012lx lines=%-4d file=\"%s\" "
-                 ,i,(long)G__srcfile[i].fp,G__srcfile[i].maxline 
+         msg.Format("%3d fp=0x%012" G__LFMT "x lines=%-4d file=\"%s\" "
+                 ,i,(G__long)G__srcfile[i].fp,G__srcfile[i].maxline 
                  ,G__srcfile[i].filename);
       }
       if(G__more(fout,msg)) return(1);
@@ -1643,7 +1643,7 @@ int G__dump_tracecoverage(FILE *fout)
 * void G__objectmonitor()
 *
 ******************************************************************/
-int G__objectmonitor(FILE *fout,long pobject,int tagnum,const char *addspace)
+int G__objectmonitor(FILE *fout,G__long pobject,int tagnum,const char *addspace)
 {
   struct G__inheritance *baseclass;
   G__FastAllocString space(G__ONELINE);
@@ -1657,11 +1657,11 @@ int G__objectmonitor(FILE *fout,long pobject,int tagnum,const char *addspace)
     if(baseclass->herit[i]->property&G__ISDIRECTINHERIT) {
       if(baseclass->herit[i]->property&G__ISVIRTUALBASE) {
         if(0>G__getvirtualbaseoffset(pobject,tagnum,baseclass,i)) {
-           msg.Format("%s-0x%-7lx virtual ",space()
+           msg.Format("%s-0x%-7" G__LFMT "x virtual ",space()
                   ,-1*G__getvirtualbaseoffset(pobject,tagnum,baseclass,i));
         }
         else {
-           msg.Format("%s0x%-8lx virtual ",space()
+           msg.Format("%s0x%-8" G__LFMT "x virtual ",space()
                   ,G__getvirtualbaseoffset(pobject,tagnum,baseclass,i));
         }
         if(G__more(fout,msg)) return(1);
@@ -1676,13 +1676,13 @@ int G__objectmonitor(FILE *fout,long pobject,int tagnum,const char *addspace)
         if(G__more(fout,msg)) return(1);
 #ifdef G__NEVER_BUT_KEEP
         if(G__objectmonitor(fout
-                         ,pobject+(*(long*)(pobject+baseclass->herit[i]->baseoffset))
+                         ,pobject+(*(G__long*)(pobject+baseclass->herit[i]->baseoffset))
                          ,baseclass->herit[i]->basetagnum,space))
           return(1);
 #endif
       }
       else {
-         msg.Format("%s0x%-8lx ",space(),baseclass->herit[i]->baseoffset);
+         msg.Format("%s0x%-8" G__LFMT "x ",space(),baseclass->herit[i]->baseoffset);
         if(G__more(fout,msg)) return(1);
         msg[0] = 0;
         switch(baseclass->herit[i]->baseaccess) {
@@ -1709,10 +1709,10 @@ int G__objectmonitor(FILE *fout,long pobject,int tagnum,const char *addspace)
 * void G__varmonitor()
 *
 ******************************************************************/
-int G__varmonitor(FILE *fout,G__var_array *var,const char *index,const char *addspace,long offset)
+int G__varmonitor(FILE *fout,G__var_array *var,const char *index,const char *addspace,G__long offset)
 {
   int imon1;
-  long addr;
+  G__long addr;
   G__FastAllocString space(50);
   G__FastAllocString temp(G__ONELINE);
   G__FastAllocString msg(G__ONELINE);
@@ -1777,7 +1777,7 @@ int G__varmonitor(FILE *fout,G__var_array *var,const char *index,const char *add
 #endif
     msg.Format("%s",addspace);
     if(G__more(fout,msg)) return(1);
-    msg.Format("0x%-8lx ",addr);
+    msg.Format("0x%-8" G__LFMT "x ",addr);
     if(G__more(fout,msg)) return(1);
 
 #ifndef G__NEWINHERIT
@@ -1944,11 +1944,11 @@ int G__varmonitor(FILE *fout,G__var_array *var,const char *index,const char *add
           if(G__more(fout,msg)) return(1);
           break;
         case 'l': 
-          msg.Format("=%ld",*(long*)addr); 
+          msg.Format("=%" G__LFMT "d",*(G__long*)addr); 
           if(G__more(fout,msg)) return(1);
           break;
         case 'k': 
-          msg.Format("=0x%lx",*(unsigned long*)addr); 
+          msg.Format("=0x%" G__LFMT "x",*(G__ulong*)addr); 
           if(G__more(fout,msg)) return(1);
           break;
         case 'f': 
@@ -1980,7 +1980,7 @@ int G__varmonitor(FILE *fout,G__var_array *var,const char *index,const char *add
           if(G__more(fout,msg)) return(1);
           break;
         default: 
-          msg.Format("=0x%lx",*(long*)addr); 
+          msg.Format("=0x%" G__LFMT "x",*(G__long*)addr); 
           if(G__more(fout,msg)) return(1);
           break;
         }
@@ -1990,13 +1990,13 @@ int G__varmonitor(FILE *fout,G__var_array *var,const char *index,const char *add
         switch(var->type[imon1]) {
         case 'c':
           if(isprint(*(char*)addr))
-            msg.Format("=0x%lx=\"%s\"",addr,(char*)addr); 
+            msg.Format("=0x%" G__LFMT "x=\"%s\"",addr,(char*)addr); 
           else
-            msg.Format("=0x%lx",addr); 
+            msg.Format("=0x%" G__LFMT "x",addr); 
           if(G__more(fout,msg)) return(1);
           break;
         default: 
-          msg.Format("=0x%lx",addr); 
+          msg.Format("=0x%" G__LFMT "x",addr); 
           if(G__more(fout,msg)) return(1);
           break;
         }
@@ -2114,24 +2114,25 @@ va_list arg;
   va_list argptr;
   va_start(argptr,fmt);
   if(G__ErrMsgCallback && G__serr==G__stderr) {
-    char *buf;
-#ifdef G__WIN32
-    FILE *fpnull = fopen("NUL","w");
-#else
-    FILE *fpnull = fopen("/dev/null","w");
-#endif
-    if (fpnull==0) {
-       vfprintf(stderr,"Could not open /dev/null!\n",argptr);
+    /* OpenEmery: format into memory instead of measuring through /dev/null,
+       and never reuse a consumed va_list. */
+    char small[1024];
+    va_list measure;
+    va_copy(measure,argptr);
+    int len = vsnprintf(small,sizeof(small),fmt,measure);
+    va_end(measure);
+    if (len < 0) {
+      result = 0;
+    } else if (len < (int)sizeof(small)) {
+      result = len;
+      (*G__ErrMsgCallback)(small);
     } else {
-       int len;
-       len = vfprintf(fpnull,fmt,argptr);
-       buf = (char*)malloc(len+5);
-       /* Reset the counter */
-       va_start(argptr,fmt);       
-       result = vsprintf(buf,fmt,argptr); // Okay, we allocated the right size.
-       (*G__ErrMsgCallback)(buf);
-       free((void*)buf);
-       fclose(fpnull);
+      char *buf = (char*)malloc(len+1);
+      if (buf) {
+        result = vsnprintf(buf,len+1,fmt,argptr);
+        (*G__ErrMsgCallback)(buf);
+        free((void*)buf);
+      }
     }
   }
   else {

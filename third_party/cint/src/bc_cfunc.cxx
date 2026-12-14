@@ -113,7 +113,7 @@ void G__functionscope::Init() {
   G__no_exec_compile = 1;
 
   G__asm_instsize = G__MAXINST;
-  G__asm_inst = (long*)malloc(sizeof(long)*G__asm_instsize);
+  G__asm_inst = (G__long*)malloc(sizeof(G__long)*G__asm_instsize);
   G__asm_stack = asm_stack_g;
   asm_name = (char*)malloc(G__ASM_FUNCNAMEBUF); // freed in G__free_bytecode
   G__asm_name = asm_name;
@@ -125,7 +125,7 @@ void G__functionscope::Init() {
   G__asm_dt = G__MAXSTACK-1;
 
   // global/member function execution environment
-  const long dmy_offset = 1; // questionable
+  const G__long dmy_offset = 1; // questionable
   G__exec_memberfunc = (-1==m_ifunc->tagnum)?0:1;
   G__memberfunc_tagnum = m_ifunc->tagnum;
   G__memberfunc_struct_offset = (-1==m_ifunc->tagnum)?0:dmy_offset;
@@ -316,8 +316,8 @@ void G__functionscope::Baseclassctor_vbase(G__ClassInfo& cls) {
   //  |------------>| baseoffset of B. (static)
   //    |<----------| virtual base offset of B. Contents of yy (dynamic)
   G__BaseClassInfo bas(cls);
-  map<long,long> vbasetable;
-  map<long,long> adrtable;
+  map<G__long,G__long> vbasetable;
+  map<G__long,G__long> adrtable;
   while(bas.Next(0)) { // iterate all inheritance
     if(bas.Property()&G__BIT_ISVIRTUALBASE) {
 
@@ -480,7 +480,7 @@ void G__functionscope::Baseclassctor_member(G__ClassInfo& cls
 //////////////////////////////////////////////////////////////////////////
 void G__functionscope::InitVirtualoffset(G__ClassInfo& cls
 					,int tagnum
-					,long offset) {
+					,G__long offset) {
   int voffset = G__struct.virtual_offset[cls.Tagnum()];
   if(-1!=voffset) {
 
@@ -497,7 +497,7 @@ void G__functionscope::InitVirtualoffset(G__ClassInfo& cls
 
     // Initialize G__virtualinfo, if the first virtual function appears in
     // this class.
-    long dmy;
+    G__long dmy;
     G__DataMemberInfo dat = cls.GetDataMember("G__virtualinfo",&dmy);
     if(dat.IsValid()) {
       // This should be fine for constructor. In constructor, everything 

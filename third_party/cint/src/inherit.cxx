@@ -26,7 +26,7 @@ extern "C" {
 void G__inheritclass(int to_tagnum,int from_tagnum,char baseaccess)
 {
   int i,basen;
-  long offset;
+  G__long offset;
   struct G__inheritance *to_base,*from_base;
   int isvirtualbase;
 
@@ -181,7 +181,7 @@ int G__baseconstructorwp()
 **************************************************************************/
 struct G__vbaseaddrlist {
   int tagnum;
-  long vbaseaddr;
+  G__long vbaseaddr;
   struct G__vbaseaddrlist *next;
 };
 
@@ -232,18 +232,18 @@ static void G__restorevbaseaddrlist(G__vbaseaddrlist *pvbaseaddrlist)
 *  vos
 *
 **************************************************************************/
-static void G__setvbaseaddrlist(int tagnum,long pobject,long baseoffset)
+static void G__setvbaseaddrlist(int tagnum,G__long pobject,G__long baseoffset)
 {
   struct G__vbaseaddrlist *pvbaseaddrlist;
   struct G__vbaseaddrlist *last=(struct G__vbaseaddrlist*)NULL;
-  long vbaseosaddr;
+  G__long vbaseosaddr;
   vbaseosaddr = pobject+baseoffset;
 
   pvbaseaddrlist = G__pvbaseaddrlist;
   while(pvbaseaddrlist) {
     if(pvbaseaddrlist->tagnum == tagnum) {
       /* *(long*)vbaseosaddr = pvbaseaddrlist->vbaseaddr - pobject; */
-      *(long*)vbaseosaddr = pvbaseaddrlist->vbaseaddr - vbaseosaddr;
+      *(G__long*)vbaseosaddr = pvbaseaddrlist->vbaseaddr - vbaseosaddr;
       return;
     }
     last = pvbaseaddrlist;
@@ -263,7 +263,7 @@ static void G__setvbaseaddrlist(int tagnum,long pobject,long baseoffset)
   pvbaseaddrlist->vbaseaddr = vbaseosaddr + G__DOUBLEALLOC;
   pvbaseaddrlist->next = (struct G__vbaseaddrlist*)NULL;
   /* *(long*)vbaseosaddr = pvbaseaddrlist->vbaseaddr - pobject ; */
-  *(long*)vbaseosaddr = pvbaseaddrlist->vbaseaddr - vbaseosaddr ;
+  *(G__long*)vbaseosaddr = pvbaseaddrlist->vbaseaddr - vbaseosaddr ;
 }
 #endif
 
@@ -278,16 +278,16 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
   struct G__var_array *mem;
   struct G__inheritance *baseclass;
   int store_tagnum;
-  long store_struct_offset;
+  G__long store_struct_offset;
   int i;
   struct G__baseparam *pbaseparam = pbaseparamin;
   char *tagname,*memname;
   int flag;
   G__FastAllocString construct(G__ONELINE);
   int size;
-  long store_globalvarpointer;
+  G__long store_globalvarpointer;
   int donen=0;
-  long addr,lval;
+  G__long addr,lval;
   double dval;
   G__int64 llval;
   G__uint64 ullval;
@@ -322,7 +322,7 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
 #define G__OLDIMPLEMENTATION1606
 #ifdef G__VIRTUALBASE
       if(baseclass->herit[i]->property&G__ISVIRTUALBASE) {
-        long vbaseosaddr;
+        G__long vbaseosaddr;
         vbaseosaddr = store_struct_offset+baseclass->herit[i]->baseoffset;
         G__setvbaseaddrlist(G__tagnum,store_struct_offset
                             ,baseclass->herit[i]->baseoffset);
@@ -331,13 +331,13 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
           G__store_struct_offset=store_struct_offset+(*(long*)vbaseosaddr);
         }
         */
-        if(G__DOUBLEALLOC==(*(long*)vbaseosaddr)) {
-          G__store_struct_offset=vbaseosaddr+(*(long*)vbaseosaddr);
+        if(G__DOUBLEALLOC==(*(G__long*)vbaseosaddr)) {
+          G__store_struct_offset=vbaseosaddr+(*(G__long*)vbaseosaddr);
         }
         else {
           G__store_struct_offset=vbaseosaddr+G__DOUBLEALLOC;
           if(-1 != G__struct.virtual_offset[G__tagnum]) {
-            *(long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
+            *(G__long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
               = store_tagnum;
           }
           continue;
@@ -393,7 +393,7 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
       /* Set virtual_offset to every base classes for possible multiple
        * inheritance. */
       if(-1 != G__struct.virtual_offset[G__tagnum]) {
-        *(long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
+        *(G__long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
           = store_tagnum;
       }
     } /* end of if ISDIRECTINHERIT */
@@ -402,7 +402,7 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
         G__tagnum = baseclass->herit[i]->basetagnum;
         if(-1 != G__struct.virtual_offset[G__tagnum]) {
           G__store_struct_offset=store_struct_offset+baseclass->herit[i]->baseoffset;
-          *(long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
+          *(G__long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
             = store_tagnum;
         }
       }
@@ -493,7 +493,7 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
               , __LINE__
            );
         }
-        long linear_index = mem->varlabel[i][1] /* number of elements */;
+        G__long linear_index = mem->varlabel[i][1] /* number of elements */;
         if (linear_index) {
           --linear_index;
         }
@@ -543,12 +543,12 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
             continue;
           }
           else {
-            long local_store_globalvarpointer = G__globalvarpointer;
+            G__long local_store_globalvarpointer = G__globalvarpointer;
             G__globalvarpointer = G__PVOID;
             addr = store_struct_offset+mem->p[i];
             if(isupper(mem->type[i])) {
               lval = G__int(G__getexpr(pbaseparam->param));
-              *(long*)addr = lval;
+              *(G__long*)addr = lval;
             }
             else {
               switch(mem->type[i]) {
@@ -578,11 +578,11 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
                 break;
               case 'k':
                 lval = G__int(G__getexpr(pbaseparam->param));
-                *(unsigned long*)addr = lval;
+                *(G__ulong*)addr = lval;
                 break;
               case 'l':
                 lval = G__int(G__getexpr(pbaseparam->param));
-                *(long*)addr = lval;
+                *(G__long*)addr = lval;
                 break;
               case 'f':
                 dval = G__double(G__getexpr(pbaseparam->param));
@@ -632,7 +632,7 @@ int G__baseconstructor(int n, G__baseparam *pbaseparamin)
   G__store_struct_offset = store_struct_offset;
   // assign virtual_identity if contains virtual function.
   if ((G__struct.virtual_offset[G__tagnum] != -1) && !G__xrefflag) {
-    *((long*) (G__store_struct_offset + G__struct.virtual_offset[G__tagnum])) = G__tagnum;
+    *((G__long*) (G__store_struct_offset + G__struct.virtual_offset[G__tagnum])) = G__tagnum;
   }
   return 0;
 }
@@ -648,11 +648,11 @@ int G__basedestructor()
   struct G__var_array *mem;
   struct G__inheritance *baseclass;
   int store_tagnum;
-  long store_struct_offset;
+  G__long store_struct_offset;
   int i,j;
   G__FastAllocString destruct(G__ONELINE);
-  long store_globalvarpointer;
-  long store_addstros=0;
+  G__long store_globalvarpointer;
+  G__long store_addstros=0;
 
   /* store current tag information */
   store_tagnum=G__tagnum;
@@ -675,17 +675,17 @@ int G__basedestructor()
       G__tagnum = baseclass->herit[i]->basetagnum;
 #ifdef G__VIRTUALBASE
       if(baseclass->herit[i]->property&G__ISVIRTUALBASE) {
-        long vbaseosaddr;
+        G__long vbaseosaddr;
         vbaseosaddr = store_struct_offset+baseclass->herit[i]->baseoffset;
         /*
         if(baseclass->herit[i]->baseoffset+G__DOUBLEALLOC==(*(long*)vbaseosaddr)) {
           G__store_struct_offset=store_struct_offset+(*(long*)vbaseosaddr);
         }
         */
-        if(G__DOUBLEALLOC==(*(long*)vbaseosaddr)) {
-          G__store_struct_offset=vbaseosaddr+(*(long*)vbaseosaddr);
+        if(G__DOUBLEALLOC==(*(G__long*)vbaseosaddr)) {
+          G__store_struct_offset=vbaseosaddr+(*(G__long*)vbaseosaddr);
           if(G__asm_noverflow) {
-            store_addstros=baseclass->herit[i]->baseoffset+(*(long*)vbaseosaddr);
+            store_addstros=baseclass->herit[i]->baseoffset+(*(G__long*)vbaseosaddr);
           }
         }
         else {
@@ -705,7 +705,7 @@ int G__basedestructor()
       /* avoid recursive and infinite virtual destructor call 
        * let the base class object pretend like its own class object */
       if(-1!=G__struct.virtual_offset[G__tagnum]) 
-        *(long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
+        *(G__long*)(G__store_struct_offset+G__struct.virtual_offset[G__tagnum])
           = G__tagnum;
       destruct.Format("~%s()",G__struct.name[G__tagnum]);
       if (G__dispsource) {
@@ -745,12 +745,12 @@ int G__basedestructrc(G__var_array *mem)
   if (!mem) {
     return 1;
   }
-  long store_globalvarpointer = G__globalvarpointer;
+  G__long store_globalvarpointer = G__globalvarpointer;
   if (mem->next) {
     G__basedestructrc(mem->next);
   }
   // store current tag information
-  long store_struct_offset = G__store_struct_offset;
+  G__long store_struct_offset = G__store_struct_offset;
   for (int i = mem->allvar - 1; i >= 0; --i) {
     if (
       (mem->type[i] == 'u') && 
@@ -764,7 +764,7 @@ int G__basedestructrc(G__var_array *mem)
       G__tagnum = mem->p_tagtable[i];
       G__store_struct_offset = store_struct_offset + mem->p[i];
       destruct.Format("~%s()", G__struct.name[G__tagnum]);
-      long linear_index = mem->varlabel[i][1] /* number of elements */;
+      G__long linear_index = mem->varlabel[i][1] /* number of elements */;
       if (linear_index) {
         --linear_index;
       }
@@ -783,7 +783,7 @@ int G__basedestructrc(G__var_array *mem)
         }
         // avoid recursive and infinite virtual destructor call
         if (G__struct.virtual_offset[G__tagnum] != -1) 
-          *((long*) (G__store_struct_offset + G__struct.virtual_offset[G__tagnum])) = G__tagnum;
+          *((G__long*) (G__store_struct_offset + G__struct.virtual_offset[G__tagnum])) = G__tagnum;
         if (G__dispsource) {
            G__fprinterr(
                 G__serr
@@ -809,15 +809,15 @@ int G__basedestructrc(G__var_array *mem)
       !G__no_exec_compile &&
       isupper(mem->type[i])
     ) {
-      long linear_index = mem->varlabel[i][1] /* number of elements */;
+      G__long linear_index = mem->varlabel[i][1] /* number of elements */;
       if (linear_index) {
         --linear_index;
       }
-      long address = 0;
+      G__long address = 0;
       for (; linear_index >= 0; --linear_index) {
         address = G__store_struct_offset + mem->p[i] + (linear_index * G__LONGALLOC);
-        if (*((long*) address)) {
-          G__del_refcount((void*) (*((long*) address)), (void**) address);
+        if (*((G__long*) address)) {
+          G__del_refcount((void*) (*((G__long*) address)), (void**) address);
         }
       }
     }
@@ -836,9 +836,9 @@ int G__basedestructrc(G__var_array *mem)
 * else return -1
 * Used in standard pointer conversion
 **************************************************************************/
-long G__ispublicbase(int basetagnum,int derivedtagnum
+G__long G__ispublicbase(int basetagnum,int derivedtagnum
 #ifdef G__VIRTUALBASE
-                    ,long pobject
+                    ,G__long pobject
 #endif
                     )
 {
@@ -881,9 +881,9 @@ long G__ispublicbase(int basetagnum,int derivedtagnum
 * to the base object. If faulse, return -1.
 * Used in cast operatotion
 **************************************************************************/
-long G__isanybase(int basetagnum,int derivedtagnum
+G__long G__isanybase(int basetagnum,int derivedtagnum
 #ifdef G__VIRTUALBASE
-                    ,long pobject
+                    ,G__long pobject
 #endif
                  )
 {
@@ -926,9 +926,9 @@ long G__isanybase(int basetagnum,int derivedtagnum
 *  Used in G__interpret_func to subtract offset for calling virtual function
 *
 **************************************************************************/
-long G__find_virtualoffset(long virtualtag
+G__long G__find_virtualoffset(G__long virtualtag
 #ifdef G__VIRTUALBASE
-                          , long pobject
+                          , G__long pobject
 #endif
 )
 
@@ -943,8 +943,8 @@ long G__find_virtualoffset(long virtualtag
       if(baseclass->herit[i]->property&G__ISVIRTUALBASE) {
 #ifdef G__VIRTUALBASE
          if(G__CPPLINK==G__struct.iscpplink[virtualtag]) {
-            long (*f) G__P((long));
-            f = (long (*) G__P((long)))(baseclass->herit[i]->baseoffset);
+            G__long (*f) G__P((G__long));
+            f = (G__long (*) G__P((G__long)))(baseclass->herit[i]->baseoffset);
             return((*f)(pobject));
          }
 #endif
@@ -962,10 +962,10 @@ long G__find_virtualoffset(long virtualtag
 /**************************************************************************
 * G__getvirtualbaseoffset()
 **************************************************************************/
-long G__getvirtualbaseoffset(long pobject,int tagnum
+G__long G__getvirtualbaseoffset(G__long pobject,int tagnum
                              ,G__inheritance *baseclass,int basen)
 {
-  long (*f) G__P((long));
+  G__long (*f) G__P((G__long));
   if(pobject==G__STATICRESOLUTION) return(0);
   if(!pobject || G__no_exec_compile
      || -1==pobject || 1==pobject
@@ -974,13 +974,13 @@ long G__getvirtualbaseoffset(long pobject,int tagnum
     return(0);
   }
   if(G__CPPLINK==G__struct.iscpplink[tagnum]) {
-    f = (long (*) G__P((long)))(baseclass->herit[basen]->baseoffset);
+    f = (G__long (*) G__P((G__long)))(baseclass->herit[basen]->baseoffset);
     return((*f)(pobject));
   }
   else {
     /* return((*(long*)(pobject+baseclass->baseoffset[basen]))); */
     return(baseclass->herit[basen]->baseoffset
-           +(*(long*)(pobject+baseclass->herit[basen]->baseoffset)));
+           +(*(G__long*)(pobject+baseclass->herit[basen]->baseoffset)));
   }
 }
 #endif
@@ -988,9 +988,9 @@ long G__getvirtualbaseoffset(long pobject,int tagnum
 /***********************************************************************
 * G__publicinheritance()
 ***********************************************************************/
-long G__publicinheritance(G__value *val1,G__value *val2)
+G__long G__publicinheritance(G__value *val1,G__value *val2)
 {
-  long lresult;
+  G__long lresult;
   if('U'==val1->type && 'U'==val2->type) {
     if(-1!=(lresult=G__ispublicbase(val1->tagnum,val2->tagnum,val2->obj.i))) {
       val2->tagnum = val1->tagnum;

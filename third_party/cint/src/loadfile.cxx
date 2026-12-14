@@ -1039,7 +1039,7 @@ int G__loadfile_tmpfile(FILE *fp)
   int store_asm_noverflow;
   int store_no_exec_compile;
   int store_asm_exec;
-  long store_struct_offset;
+  G__long store_struct_offset;
   int hash,temp;
   char hdrprop = G__NONCINTHDR;
 
@@ -1514,6 +1514,12 @@ extern "C" {
 *  9)                                        return 0
 *
 ******************************************************************/
+/* OpenEmery: when set, G__loadfile asks the host for a file's source first.
+   The hook returns a readable, seekable FILE* that CINT owns (closes), or NULL
+   to fall back to the file system. */
+G__OpenSourceHook G__oe_source_hook = 0;
+void G__oe_set_source_hook(G__OpenSourceHook hook) { G__oe_source_hook = hook; }
+
 int G__loadfile(const char *filenamein)
 {
   FILE *tmpfp;
@@ -1683,7 +1689,7 @@ int G__loadfile(const char *filenamein)
                   excludelen[i] = (int)strlen(excludelist[i]);
             }
             bool cintdlls = false;
-            long filelen = strlen(filename);
+            G__long filelen = strlen(filename);
             for (unsigned int i = 0; !cintdlls && i < excludelistsize; ++i) {
                if (filelen>=excludelen[i]) {
                   cintdlls = (!strncmp(filename+filelen-excludelen[i], excludelist[i], excludelen[i]));
@@ -1734,7 +1740,14 @@ int G__loadfile(const char *filenamein)
   /**********************************************
   * open file
   **********************************************/
-  if(prepname[0]) {
+  FILE* oe_hooked_fp = G__oe_source_hook ? (*G__oe_source_hook)(filename) : (FILE*)NULL;
+  if(oe_hooked_fp) {
+    /* OpenEmery: the host supplies the source (read through its virtual file system). */
+    G__strlcpy(G__ifile.name, filename, G__MAXFILENAME);
+    G__ifile.fp = oe_hooked_fp;
+    G__kindofheader = G__USERHEADER;
+  }
+  else if(prepname[0]) {
     /**********************************************
      * -p option. open preprocessed tmpfile
      **********************************************/
@@ -2362,7 +2375,7 @@ int G__loadfile(const char *filenamein)
       G__copyfile(G__sutpi,G__ifile.fp);
     }
     else {
-      long store_struct_offset = G__store_struct_offset;
+      G__long store_struct_offset = G__store_struct_offset;
       G__store_struct_offset = 0;
       if(G__isbinaryfile(filename)) {
         G__iscpp=store_iscpp;
@@ -3130,7 +3143,7 @@ int G__register_sharedlib(const char *libname)
                      excludelen[i] = (int)strlen(excludelist[i]);
                }
                bool cintdlls = false;
-               long len = strlen(libname);
+               G__long len = strlen(libname);
                for (unsigned int i = 0; !cintdlls && i < excludelistsize; ++i) {
                   if (len>=excludelen[i]) {
                      cintdlls = (!strncmp(libname+len-excludelen[i], excludelist[i], excludelen[i]));

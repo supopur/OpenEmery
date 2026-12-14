@@ -25,10 +25,10 @@ int G__bc_compile_function(struct G__ifunc_table *ifunc,int iexist);
 ////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////
 extern "C" int G__LD_IFUNC_optimize(struct G__ifunc_table_internal* ifunc,
-                                    int ifn, long* /*inst*/, int pc)
+                                    int ifn, G__long* /*inst*/, int pc)
 {
    G__MethodInfo m;
-   m.Init((long) G__get_ifunc_ref(ifunc), ifn, 0);
+   m.Init((G__long) G__get_ifunc_ref(ifunc), ifn, 0);
    if ((m.Property() & (G__BIT_ISCOMPILED | G__BIT_ISBYTECODE)) == 0) {
       // if this is bare interpreted function, compile as bytecode
       if (G__bc_compile_function(ifunc, ifn) == G__BYTECODE_FAILURE) {
@@ -53,14 +53,14 @@ extern "C" int G__LD_IFUNC_optimize(struct G__ifunc_table_internal* ifunc,
       }
 #endif // G__ASM_DBG
       G__asm_inst[pc] = G__LD_FUNC;
-      G__asm_inst[pc+1] = (long) m.Name();
-      G__asm_inst[pc+4] = (long) m.InterfaceMethod();
+      G__asm_inst[pc+1] = (G__long) m.Name();
+      G__asm_inst[pc+4] = (G__long) m.InterfaceMethod();
       G__asm_inst[pc+5] = 0;
       if(ifunc && ifunc->pentry[ifn]) {
          G__asm_inst[pc+5] = ifunc->pentry[ifn]->ptradjust;
       }
-      G__asm_inst[pc+6] = (long) ifunc;
-      G__asm_inst[pc+7] = (long) ifn;
+      G__asm_inst[pc+6] = (G__long) ifunc;
+      G__asm_inst[pc+7] = (G__long) ifn;
       return 1;
    }
    else if (m.Property() & G__BIT_ISBYTECODE) {
@@ -71,14 +71,14 @@ extern "C" int G__LD_IFUNC_optimize(struct G__ifunc_table_internal* ifunc,
       }
 #endif // G__ASM_DBG
       G__asm_inst[pc] = G__LD_FUNC;
-      G__asm_inst[pc+1] = (long) m.GetBytecode();
-      G__asm_inst[pc+4] = (long) G__exec_bytecode;
+      G__asm_inst[pc+1] = (G__long) m.GetBytecode();
+      G__asm_inst[pc+4] = (G__long) G__exec_bytecode;
       G__asm_inst[pc+5] = 0;
       if (ifunc && ifunc->pentry[ifn]) {
          G__asm_inst[pc+5] = ifunc->pentry[ifn]->ptradjust;
       }
-      G__asm_inst[pc+6] = (long) ifunc;
-      G__asm_inst[pc+7] = (long) ifn;
+      G__asm_inst[pc+6] = (G__long) ifunc;
+      G__asm_inst[pc+7] = (G__long) ifn;
       return 1;
    }
    return 0;
@@ -96,9 +96,9 @@ int G__bc_inst::inc_cp_asm(int cp_inc,int dt_dec)
 
   if(G__asm_instsize && G__asm_cp>G__asm_instsize-8) {
     G__asm_instsize += 0x100;
-    void *p = realloc((void*)G__asm_stack,sizeof(long)*G__asm_instsize);
+    void *p = realloc((void*)G__asm_stack,sizeof(G__long)*G__asm_instsize);
     if(!p) G__genericerror("Error: memory exhausted for bytecode instruction buffer\n");
-    G__asm_inst = (long*)p;
+    G__asm_inst = (G__long*)p;
   }
   else if(!G__asm_instsize && G__asm_cp>G__MAXINST-8) {
     if(G__asm_dbg) {
@@ -153,7 +153,7 @@ void G__bc_inst::CMPJMP();
 **************************************************************************/
 void G__bc_inst::LD(G__value *pval) {
 #ifdef G__ASM_DBG
-  if(G__asm_dbg) G__fprinterr(G__serr,"%3x: LD %ld from %x\n"
+  if(G__asm_dbg) G__fprinterr(G__serr,"%3x: LD %" G__LFMT "d from %x\n"
 			       ,G__asm_cp,G__int(*pval)
 			       ,G__asm_dt);
 #endif
@@ -169,10 +169,10 @@ void G__bc_inst::LD(G__value *pval) {
 void G__bc_inst::LD(int a) {
   G__value val = G__null;
   val.obj.d = 0.0;
-  G__letint(&val,'i',(long)a);
+  G__letint(&val,'i',(G__long)a);
   val.isconst=G__CONSTVAR;
 #ifdef G__ASM_DBG
-  if(G__asm_dbg) G__fprinterr(G__serr,"%3x: LD %ld from %x\n"
+  if(G__asm_dbg) G__fprinterr(G__serr,"%3x: LD %" G__LFMT "d from %x\n"
 			       ,G__asm_cp,G__int(val)
 			       ,G__asm_dt);
 #endif
@@ -299,16 +299,16 @@ void G__bc_inst::LD_FUNC(const char* funcname, int hash, int paran,
       G__hash(funcname, hash, len);
    }
    G__asm_inst[G__asm_cp] = G__LD_FUNC;
-   G__asm_inst[G__asm_cp+1] = (long) &G__asm_name[G__asm_name_p];
+   G__asm_inst[G__asm_cp+1] = (G__long) &G__asm_name[G__asm_name_p];
    G__asm_inst[G__asm_cp+2] = hash;
    G__asm_inst[G__asm_cp+3] = paran;
-   G__asm_inst[G__asm_cp+4] = (long) pfunc;
+   G__asm_inst[G__asm_cp+4] = (G__long) pfunc;
    G__asm_inst[G__asm_cp+5] = 0;
    if (ifunc && ifunc->pentry[ifn]) {
       G__asm_inst[G__asm_cp+5] = ifunc->pentry[ifn]->ptradjust;
    }
-   G__asm_inst[G__asm_cp+6] = (long) ifunc;
-   G__asm_inst[G__asm_cp+7] = (long) ifn;
+   G__asm_inst[G__asm_cp+6] = (G__long) ifunc;
+   G__asm_inst[G__asm_cp+7] = (G__long) ifn;
    size_t lenfuncname = strlen(funcname);
    if ((G__asm_name_p + lenfuncname + 1) < G__ASM_FUNCNAMEBUF) {
       strncpy(G__asm_name + G__asm_name_p, funcname, lenfuncname + 1);
@@ -346,16 +346,16 @@ void G__bc_inst::LD_FUNC_BC(struct G__ifunc_table* iref, int ifn, int paran,
    }
 #endif // G__ASM_DBG
    G__asm_inst[G__asm_cp] = G__LD_FUNC;
-   G__asm_inst[G__asm_cp+1] = (long) ifunc;
+   G__asm_inst[G__asm_cp+1] = (G__long) ifunc;
    G__asm_inst[G__asm_cp+2] = ifn;
    G__asm_inst[G__asm_cp+3] = paran;
-   G__asm_inst[G__asm_cp+4] = (long) pfunc;
+   G__asm_inst[G__asm_cp+4] = (G__long) pfunc;
    G__asm_inst[G__asm_cp+5] = 0;
    if (ifunc && ifunc->pentry[ifn]) {
       G__asm_inst[G__asm_cp+5] = ifunc->pentry[ifn]->ptradjust;
    }
-   G__asm_inst[G__asm_cp+6] = (long) ifunc;
-   G__asm_inst[G__asm_cp+7] = (long) ifn;
+   G__asm_inst[G__asm_cp+6] = (G__long) ifunc;
+   G__asm_inst[G__asm_cp+7] = (G__long) ifn;
    inc_cp_asm(8, 0);
 }
 
@@ -378,17 +378,17 @@ void G__bc_inst::LD_FUNC_VIRTUAL(struct G__ifunc_table* iref, int ifn,
    }
 #endif // G__ASM_DBG
    G__asm_inst[G__asm_cp] = G__LD_FUNC;
-   G__asm_inst[G__asm_cp+1] = (long) ifunc->tagnum;
+   G__asm_inst[G__asm_cp+1] = (G__long) ifunc->tagnum;
    G__asm_inst[G__asm_cp+2] = (ifunc->vtblindex[ifn] & 0xffff) +
                               (ifunc->vtblbasetagnum[ifn] * 0x10000);
    G__asm_inst[G__asm_cp+3] = paran;
-   G__asm_inst[G__asm_cp+4] = (long) pfunc;
+   G__asm_inst[G__asm_cp+4] = (G__long) pfunc;
    G__asm_inst[G__asm_cp+5] = 0;
    if (ifunc->pentry[ifn]) {
       G__asm_inst[G__asm_cp+5] = ifunc->pentry[ifn]->ptradjust;
    }
-   G__asm_inst[G__asm_cp+6] = (long) ifunc;
-   G__asm_inst[G__asm_cp+7] = (long) ifn;
+   G__asm_inst[G__asm_cp+6] = (G__long) ifunc;
+   G__asm_inst[G__asm_cp+7] = (G__long) ifn;
    inc_cp_asm(8, 0);
 }
 
@@ -551,7 +551,7 @@ void G__bc_inst::LD_VAR(struct G__var_array* var, int ig15,int paran,int var_typ
   G__asm_inst[G__asm_cp+1]=ig15;
   G__asm_inst[G__asm_cp+2]=paran;
   G__asm_inst[G__asm_cp+3]=var_type;
-  G__asm_inst[G__asm_cp+4]=(long)var;
+  G__asm_inst[G__asm_cp+4]=(G__long)var;
   inc_cp_asm(5,0);
 }
 
@@ -567,7 +567,7 @@ void G__bc_inst::ST_VAR(struct G__var_array* var,int ig15,int paran,int var_type
   G__asm_inst[G__asm_cp+1]=ig15;
   G__asm_inst[G__asm_cp+2]=paran;
   G__asm_inst[G__asm_cp+3]=var_type;
-  G__asm_inst[G__asm_cp+4]=(long)var;
+  G__asm_inst[G__asm_cp+4]=(G__long)var;
   inc_cp_asm(5,0);
 }
 
@@ -584,7 +584,7 @@ void G__bc_inst::LD_MSTR(struct G__var_array* var,int ig15,int paran
   G__asm_inst[G__asm_cp+1]=ig15;
   G__asm_inst[G__asm_cp+2]=paran;
   G__asm_inst[G__asm_cp+3]=var_type;
-  G__asm_inst[G__asm_cp+4]=(long)var;
+  G__asm_inst[G__asm_cp+4]=(G__long)var;
   inc_cp_asm(5,0);
 }
 
@@ -601,7 +601,7 @@ void G__bc_inst::ST_MSTR(struct G__var_array* var,int ig15,int paran
   G__asm_inst[G__asm_cp+1]=ig15;
   G__asm_inst[G__asm_cp+2]=paran;
   G__asm_inst[G__asm_cp+3]=var_type;
-  G__asm_inst[G__asm_cp+4]=(long)var;
+  G__asm_inst[G__asm_cp+4]=(G__long)var;
   inc_cp_asm(5,0);
 }
 
@@ -618,7 +618,7 @@ void G__bc_inst::LD_LVAR(struct G__var_array* var,int ig15,int paran
   G__asm_inst[G__asm_cp+1]=ig15;
   G__asm_inst[G__asm_cp+2]=paran;
   G__asm_inst[G__asm_cp+3]=var_type;
-  G__asm_inst[G__asm_cp+4]=(long)var;
+  G__asm_inst[G__asm_cp+4]=(G__long)var;
   inc_cp_asm(5,0);
 }
 
@@ -634,7 +634,7 @@ void G__bc_inst::ST_LVAR(struct G__var_array* var,int ig15,int paran,int var_typ
   G__asm_inst[G__asm_cp+1]=ig15;
   G__asm_inst[G__asm_cp+2]=paran;
   G__asm_inst[G__asm_cp+3]=var_type;
-  G__asm_inst[G__asm_cp+4]=(long)var;
+  G__asm_inst[G__asm_cp+4]=(G__long)var;
   inc_cp_asm(5,0);
 }
 
@@ -646,7 +646,7 @@ void G__bc_inst::CMP2(int operator2) {
   if(G__asm_dbg) G__fprinterr(G__serr,"%3x: CMP2  '%c'\n" ,G__asm_cp,operator2);
 #endif
   G__asm_inst[G__asm_cp]=G__CMP2;
-  G__asm_inst[G__asm_cp+1]=(long)operator2;
+  G__asm_inst[G__asm_cp+1]=(G__long)operator2;
   inc_cp_asm(2,0);
 }
 
@@ -714,7 +714,7 @@ void G__bc_inst::GETRSVD(const char* item) {
 #endif
       /* GETRSVD */
       G__asm_inst[G__asm_cp]=G__GETRSVD;
-      G__asm_inst[G__asm_cp+1]=(long)((void*)item); // ???
+      G__asm_inst[G__asm_cp+1]=(G__long)((void*)item); // ???
       inc_cp_asm(1,0);            // ???
 }
 
@@ -797,13 +797,13 @@ void G__bc_inst::LD_IFUNC(struct G__ifunc_table* iref, int ifn, int hash,
    else {
 #endif
       G__asm_inst[G__asm_cp] = G__LD_IFUNC;
-      G__asm_inst[G__asm_cp+1] = (long) p_ifunc->funcname[ifn];
-      G__asm_inst[G__asm_cp+2] = (long) hash;
-      G__asm_inst[G__asm_cp+3] = (long) paran;
-      G__asm_inst[G__asm_cp+4] = (long) p_ifunc;
-      G__asm_inst[G__asm_cp+5] = (long) funcmatch;
-      G__asm_inst[G__asm_cp+6] = (long) memfunc_flag;
-      G__asm_inst[G__asm_cp+7] = (long) ifn;
+      G__asm_inst[G__asm_cp+1] = (G__long) p_ifunc->funcname[ifn];
+      G__asm_inst[G__asm_cp+2] = (G__long) hash;
+      G__asm_inst[G__asm_cp+3] = (G__long) paran;
+      G__asm_inst[G__asm_cp+4] = (G__long) p_ifunc;
+      G__asm_inst[G__asm_cp+5] = (G__long) funcmatch;
+      G__asm_inst[G__asm_cp+6] = (G__long) memfunc_flag;
+      G__asm_inst[G__asm_cp+7] = (G__long) ifn;
       inc_cp_asm(8, 0);
 #ifdef G__LD_IFUNC_HANDLES_BYTECODE
    }
@@ -1029,7 +1029,7 @@ void G__bc_inst::REDECL(struct G__var_array* var,int ig15) {
 #endif
   G__asm_inst[G__asm_cp] = G__REDECL;
   G__asm_inst[G__asm_cp+1]=ig15;
-  G__asm_inst[G__asm_cp+2]=(long)var;
+  G__asm_inst[G__asm_cp+2]=(G__long)var;
   inc_cp_asm(3,0);
 }
 
@@ -1045,25 +1045,25 @@ void G__bc_inst::TOVALUE(G__value *pbuf) {
   case G__PARANORMAL:
   case G__PARAREFERENCE:
     switch(pbuf->type) {
-    case 'B': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_B; break;
-    case 'C': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_C; break;
-    case 'R': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_R; break;
-    case 'S': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_S; break;
-    case 'H': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_H; break;
-    case 'I': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_I; break;
-    case 'K': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_K; break;
-    case 'L': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_L; break;
-    case 'F': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_F; break;
-    case 'D': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_D; break;
-    case 'U': G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_U; break;
+    case 'B': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_B; break;
+    case 'C': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_C; break;
+    case 'R': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_R; break;
+    case 'S': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_S; break;
+    case 'H': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_H; break;
+    case 'I': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_I; break;
+    case 'K': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_K; break;
+    case 'L': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_L; break;
+    case 'F': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_F; break;
+    case 'D': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_D; break;
+    case 'U': G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_U; break;
     default: /* SHOULD NEVER HAPPEN */ break;
     }
     break;
   case G__PARAP2P:
-    G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_p2p;
+    G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_p2p;
     break;
   default:
-    G__asm_inst[G__asm_cp+1]=(long)G__asm_tovalue_p2p2p2;
+    G__asm_inst[G__asm_cp+1]=(G__long)G__asm_tovalue_p2p2p2;
     break;
   }
   inc_cp_asm(2,0);
@@ -1081,7 +1081,7 @@ void G__bc_inst::INIT_REF(struct G__var_array* var,int ig15,int paran
   G__asm_inst[G__asm_cp+1]=ig15;
   G__asm_inst[G__asm_cp+2]=paran;     // paran may not be used
   G__asm_inst[G__asm_cp+3]=var_type;
-  G__asm_inst[G__asm_cp+4]=(long)var;
+  G__asm_inst[G__asm_cp+4]=(G__long)var;
   inc_cp_asm(5,0);
 }
 
@@ -1140,8 +1140,8 @@ void G__bc_inst::CTOR_SETGVP(struct G__var_array* var,int ig15,int mode) {
 #endif
   G__asm_inst[G__asm_cp]=G__CTOR_SETGVP;
   G__asm_inst[G__asm_cp+1]=ig15;
-  G__asm_inst[G__asm_cp+2]=(long)var;
-  G__asm_inst[G__asm_cp+3]=(long)mode;
+  G__asm_inst[G__asm_cp+2]=(G__long)var;
+  G__asm_inst[G__asm_cp+3]=(G__long)mode;
   inc_cp_asm(4,0);
 }
 
@@ -1317,8 +1317,8 @@ void G__bc_inst::PUTAUTOOBJ(struct G__var_array* var,int ig15) {
   if(G__asm_dbg) G__fprinterr(G__serr,"%3x: PUTAUTOOBJ\n",G__asm_cp);
 #endif
   G__asm_inst[G__asm_cp]=G__PUTAUTOOBJ;
-  G__asm_inst[G__asm_cp+1]=(long)var;
-  G__asm_inst[G__asm_cp+2]=(long)ig15;
+  G__asm_inst[G__asm_cp+1]=(G__long)var;
+  G__asm_inst[G__asm_cp+2]=(G__long)ig15;
   inc_cp_asm(3,0);
 }
 
@@ -1330,7 +1330,7 @@ void G__bc_inst::CASE(void* x) {
   if(G__asm_dbg) G__fprinterr(G__serr,"%3x: CASE\n",G__asm_cp);
 #endif
   G__asm_inst[G__asm_cp]=G__CASE;
-  G__asm_inst[G__asm_cp+1]=(long)x;
+  G__asm_inst[G__asm_cp+1]=(G__long)x;
   inc_cp_asm(2,0);
 }
 
@@ -1349,14 +1349,14 @@ void G__bc_inst::MEMCPY() {
 /**************************************************************************
 * MEMSETINT
 **************************************************************************/
-void G__bc_inst::MEMSETINT(int mode,map<long,long>& x) {
+void G__bc_inst::MEMSETINT(int mode,map<G__long,G__long>& x) {
   if(0==x.size()) return;
   if(G__asm_dbg) G__fprinterr(G__serr,"%3x: MEMSETINT\n",G__asm_cp);
   G__asm_inst[G__asm_cp]=G__MEMSETINT;
   G__asm_inst[G__asm_cp+1]=mode; //0:0, 1:G__store_struct_offset, 2:localmem
   G__asm_inst[G__asm_cp+2]=x.size();
   inc_cp_asm(3,0);
-  for(map<long,long>::iterator i=x.begin();i!=x.end();++i) {
+  for(map<G__long,G__long>::iterator i=x.begin();i!=x.end();++i) {
     G__asm_inst[G__asm_cp]   = (*i).first;
     G__asm_inst[G__asm_cp+1] = (*i).second;
     inc_cp_asm(2,0);
@@ -1387,7 +1387,7 @@ void G__bc_inst::VIRTUALADDSTROS(int tagnum,struct G__inheritance* baseclass
     if(G__asm_dbg) G__fprinterr(G__serr,"%3x: VIRTUALADDSTROS\n",G__asm_cp);
   G__asm_inst[G__asm_cp]=G__VIRTUALADDSTROS;
   G__asm_inst[G__asm_cp+1]=tagnum;
-  G__asm_inst[G__asm_cp+2]=(long)baseclass;
+  G__asm_inst[G__asm_cp+2]=(G__long)baseclass;
   G__asm_inst[G__asm_cp+3]=basen;
   inc_cp_asm(4,0);
 }

@@ -52,7 +52,7 @@ G__TypeInfo : public G__ClassInfo {
   const char* Name();
   const char* TrueName();
   int Size() const; 
-  long Property();
+  G__long Property();
   int IsValid();
   void* New();
 
@@ -63,10 +63,10 @@ G__TypeInfo : public G__ClassInfo {
 
   G__value Value() const;
  protected:
-  long type;
-  long typenum;
-  long reftype;
-  long isconst;
+  G__long type;
+  G__long typenum;
+  G__long reftype;
+  G__long isconst;
 
  private:
   int Next(); // prohibit use of next

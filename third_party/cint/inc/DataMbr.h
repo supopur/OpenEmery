@@ -42,18 +42,18 @@ G__DataMemberInfo {
 
   void Init();
   void Init(class G__ClassInfo &a);
-  void Init(long handlinin,long indexin,G__ClassInfo *belongingclassin);
+  void Init(G__long handlinin,G__long indexin,G__ClassInfo *belongingclassin);
 
-  long Handle() { return(handle); }
+  G__long Handle() { return(handle); }
   int Index() { return ((int)index); }
   const char *Name();
   const char *Title();
   G__TypeInfo* Type();
-  long Property();
-  long Offset() ;
+  G__long Property();
+  G__long Offset() ;
   int Bitfield();
   int ArrayDim() ;
-  long MaxIndex(int dim) ;
+  G__long MaxIndex(int dim) ;
   G__ClassInfo* MemberOf();
   void SetGlobalcomp(G__SIGNEDCHAR_T globalcomp);
   int IsValid();
@@ -70,8 +70,8 @@ G__DataMemberInfo {
   static int SerialNumber();
 
  private:
-  long handle;
-  long index;
+  G__long handle;
+  G__long index;
   G__ClassInfo *belongingclass;
   G__TypeInfo type;
 };

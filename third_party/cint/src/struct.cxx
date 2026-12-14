@@ -24,7 +24,7 @@ extern G__pMethodUpdateClassInfo G__UserSpecificUpdateClassInfo;
 
 // Static functions.
 static G__var_array* G__alloc_var_array(G__var_array* var, int* pig15);
-static void G__copy_unionmember(G__var_array* var, int ig15, G__var_array* envvar, int envig15, long offset, int access, int statictype);
+static void G__copy_unionmember(G__var_array* var, int ig15, G__var_array* envvar, int envig15, G__long offset, int access, int statictype);
 static void G__add_anonymousunion(int tagnum, int def_struct_member, int envtagnum);
 
 // External functions.
@@ -125,7 +125,7 @@ static G__var_array* G__alloc_var_array(G__var_array* var, int* pig15)
 }
 
 //______________________________________________________________________________
-static void G__copy_unionmember(G__var_array* var, int ig15, G__var_array* envvar, int envig15, long offset, int access, int statictype)
+static void G__copy_unionmember(G__var_array* var, int ig15, G__var_array* envvar, int envig15, G__long offset, int access, int statictype)
 {
    // -- FIXME: Describe this function!
    envvar->p[envig15] = offset;
@@ -157,7 +157,7 @@ static void G__add_anonymousunion(int tagnum, int def_struct_member, int envtagn
    int ig15;
    struct G__var_array* var;
    struct G__var_array* envvar;
-   long offset;
+   G__long offset;
    int access;
    int statictype = G__AUTO;
    var = G__struct.memvar[tagnum];
@@ -302,8 +302,8 @@ int G__using_namespace()
       int hash = 0;
       int ig15 = 0;
       G__hash(buf, hash, ig15);
-      long struct_offset = 0;
-      long store_struct_offset = 0;
+      G__long struct_offset = 0;
+      G__long store_struct_offset = 0;
       struct G__var_array* var = G__searchvariable(buf, hash, G__p_local, &G__global, &struct_offset, &store_struct_offset, &ig15, 1);
       if (var) {
          G__FastAllocString varname(buf);
@@ -1317,7 +1317,7 @@ int G__callfunc0(G__value* result, G__ifunc_table* iref, int ifn, G__param* libp
 {
    // -- FIXME: Describe this function!
    int stat = 0;
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_asm_exec;
    G__ifunc_table_internal* ifunc = G__get_ifunc_internal(iref);
    if (!ifunc->hash[ifn] || !ifunc->pentry[ifn]) {
@@ -1326,7 +1326,7 @@ int G__callfunc0(G__value* result, G__ifunc_table* iref, int ifn, G__param* libp
       return stat;
    }
    store_struct_offset = G__store_struct_offset;
-   G__store_struct_offset = (long) p;
+   G__store_struct_offset = (G__long) p;
    store_asm_exec = G__asm_exec;
    G__asm_exec = 0;
    // this-pointer adjustment
@@ -1375,7 +1375,7 @@ int G__calldtor(void* p, int tagnum, int isheap)
    G__value result;
    struct G__ifunc_table_internal* ifunc;
    int ifn = 0;
-   long store_gvp;
+   G__long store_gvp;
    if (tagnum == -1) {
       return 0;
    }
@@ -1389,7 +1389,7 @@ int G__calldtor(void* p, int tagnum, int isheap)
    else {
       // In callfunc0, G__store_sturct_offset is also set to p.
       // Let G__operator_delete() return without doing anything.
-      G__setgvp((long) p);
+      G__setgvp((G__long) p);
    }
    // Call destructor.
    struct G__param* para = new G__param();
@@ -1654,7 +1654,7 @@ int G__defined_tagname(const char* tagname, int noerror)
 #endif // G__STD_NAMESPACE
       else {
          // first try a typedef, so we don't trigger autoloading here:
-         long env_typenum = G__defined_typename_noerror(temp, 1);
+         G__long env_typenum = G__defined_typename_noerror(temp, 1);
          if (env_typenum != -1 && G__newtype.type[env_typenum] == 'u')
             env_tagnum = G__newtype.tagnum[env_typenum];
          else
@@ -1837,7 +1837,7 @@ int G__search_tagname(const char* tagname, int type)
       p = (char*)G__strrstr(atom_tagname, "::");
       *p = 0;
       // first try a typedef, so we don't trigger autoloading here:
-      long envtypenum = G__defined_typename_noerror(atom_tagname, 1);
+      G__long envtypenum = G__defined_typename_noerror(atom_tagname, 1);
       if (envtypenum != -1 && G__newtype.type[envtypenum] == 'u')
          envtagnum = G__newtype.tagnum[envtypenum];
       else

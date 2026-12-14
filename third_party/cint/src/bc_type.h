@@ -95,7 +95,7 @@ class G__TypeReader : public G__TypeInfo {
   void nextdecl() ;
 
  public:
-  long Property();
+  G__long Property();
   int Isfundamental() { return(Property()&G__BIT_ISFUNDAMENTAL); }
   int Isstatic() const { return(m_static); }
   int Ispointer() const;

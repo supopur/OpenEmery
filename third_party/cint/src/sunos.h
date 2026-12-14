@@ -39,7 +39,7 @@
 #define EXIT_FAILURE 1
 #endif
 
-typedef long fpos_t;
+typedef G__long fpos_t;
 
 
 extern void G__fsigint(int);

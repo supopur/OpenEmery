@@ -55,8 +55,8 @@ public:
    void setpos(fpos_t& pos) { m_pos=pos; rewindpos(); }
    void storepos(int c=0);
    int rewindpos() ;
-   unsigned long getpos() { return((unsigned long)0 /* m_pos */ ); } //not used
-   void setspos(unsigned long pos) {
+   G__ulong getpos() { return((G__ulong)0 /* m_pos */ ); } //not used
+   void setspos(G__ulong pos) {
 #if defined(__linux)
  #if (__GNUC__==2 && __GNUC_MINOR__<96)
   #if defined(_G_IO_IO_FILE_VERSION) && _G_IO_IO_FILE_VERSION == 0x20001
@@ -78,8 +78,8 @@ public:
  ***********************************************************************/
 class G__sstream {
   char  *m_str;
-  unsigned long m_pos;
-  unsigned long m_store_pos;
+  G__ulong m_pos;
+  G__ulong m_store_pos;
   int    m_c;
  public:
   void Init(G__input_file& /* ifile */) { }
@@ -89,8 +89,8 @@ class G__sstream {
   void setpos(fpos_t& /* pos */) { }
   void storepos(int c=0) { m_store_pos=m_pos; m_c=c; }
   int rewindpos() { m_pos=m_store_pos; return(m_c); }
-  unsigned long getpos() { return((long)m_pos); }
-  void setspos(unsigned long pos) { m_pos=pos; }
+  G__ulong getpos() { return((G__long)m_pos); }
+  void setspos(G__ulong pos) { m_pos=pos; }
 };
 
 /***********************************************************************
@@ -137,8 +137,8 @@ class G__virtualreader {
   virtual void storepos(int c=0)=0;
   virtual int rewindpos()=0;
 
-  virtual unsigned long getpos() =0 ;
-  virtual void setspos(unsigned long pos) =0 ;
+  virtual G__ulong getpos() =0 ;
+  virtual void setspos(G__ulong pos) =0 ;
 };
 
 
@@ -196,8 +196,8 @@ class G__srcreader : public G__virtualreader {
   void storepos(int c=0) { m_stream.storepos(c); }
   int rewindpos() { return(m_stream.rewindpos()); }
 
-  unsigned long getpos() { return(m_stream.getpos()); }
-  void setspos(unsigned long pos) { m_stream.setspos(pos); }
+  G__ulong getpos() { return(m_stream.getpos()); }
+  void setspos(G__ulong pos) { m_stream.setspos(pos); }
 
  private:
   int fgetstream_core(string& phrase,const string& endmark

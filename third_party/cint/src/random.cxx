@@ -32,22 +32,22 @@ namespace {
 
    class G__random_generator {
    protected:
-      unsigned long table[55];
+      G__ulong table[55];
       size_t index1;
       size_t index2;
    public:
-      unsigned long operator()(unsigned long limit) {
+      G__ulong operator()(G__ulong limit) {
          index1 = (index1 + 1) % 55;
          index2 = (index2 + 1) % 55;
          table[index1] = table[index1] - table[index2];
          return table[index1] % limit;
       }
-      void seed(unsigned long j);
-      G__random_generator(unsigned long j) { seed(j); }
+      void seed(G__ulong j);
+      G__random_generator(G__ulong j) { seed(j); }
    };
 
-   void G__random_generator::seed(unsigned long j) {
-      unsigned long k = 1;
+   void G__random_generator::seed(G__ulong j) {
+      G__ulong k = 1;
       table[54] = j;
       for (size_t i = 0; i < 54; i++) {
          size_t ii = 21 * i % 55;
@@ -66,7 +66,7 @@ namespace {
    static G__random_generator rd(__SEED);
 } // unnamed namespace
 
-unsigned long Cint::G__long_random(unsigned long limit)
+G__ulong Cint::G__long_random(G__ulong limit)
 {
    return rd(limit);
 }

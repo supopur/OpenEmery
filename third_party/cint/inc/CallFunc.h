@@ -69,8 +69,8 @@ G__CallFunc {
 
   enum MatchMode { ExactMatch=0, ConversionMatch=1 };
   void SetFunc(G__ClassInfo* cls,const char* fname,const char* args
-	       ,long* poffset,MatchMode mode=ConversionMatch);
-  void SetFuncProto(G__ClassInfo* cls,const char* fname,const char* argtype,long* poffset);
+	       ,G__long* poffset,MatchMode mode=ConversionMatch);
+  void SetFuncProto(G__ClassInfo* cls,const char* fname,const char* argtype,G__long* poffset);
   // begin old interface
   void SetFunc(G__InterfaceMethod f);
   void SetFunc(G__MethodInfo m);
@@ -78,27 +78,31 @@ G__CallFunc {
   void SetBytecode(struct G__bytecodefunc* bc);
 #endif
   int IsValid() { /* return(pfunc?1:0l; */ return(method.IsValid());}
-  void SetArgArray(long *p,int narg= -1);
+  void SetArgArray(G__long *p,int narg= -1);
   void ResetArg() { para.paran=0; }
-  void SetArg(long l) ;
-  void SetArg(unsigned long ul) ;
+  void SetArg(G__long l) ;
+  void SetArg(G__ulong ul) ;
   void SetArg(double d) ;
-  void SetArgRef(long& l) ;
+  void SetArgRef(G__long& l) ;
   void SetArgRef(double& d) ;
   void SetArg( G__value );
 #ifdef G__NATIVELONGLONG
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
   void SetArg(G__int64 ll);
   void SetArg(G__uint64 ull);
+#endif
   void SetArg(long double ld);
+#ifndef G__LONG_IS_INT64 /* OpenEmery: same type as G__long on LLP64 */
   void SetArgRef(G__int64& ll);
   void SetArgRef(G__uint64& ull);
+#endif
   void SetArgRef(long double& ld);
 #endif
   // end old interface
 
   G__value Execute(void *pobject );
   void Exec(void *pobject) { Execute(pobject); }
-  long ExecInt(void *pobject) { return G__int(Execute(pobject)); }
+  G__long ExecInt(void *pobject) { return G__int(Execute(pobject)); }
   double ExecDouble(void *pobject) { return G__double(Execute(pobject)); }
 #ifdef G__NATIVELONGLONG
   G__int64 ExecInt64(void *pobject) { return G__Longlong(Execute(pobject)); }

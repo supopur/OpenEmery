@@ -42,7 +42,7 @@ int G__eof_count;        /* end of file error flag */
 int G__ismain;           /* is there a main function */
 int G__globalcomp;       /* make compiled func's global table */
 int G__store_globalcomp;
-long G__globalvarpointer = G__PVOID; /* make compiled func's global table */
+G__long G__globalvarpointer = G__PVOID; /* make compiled func's global table */
 
 // 10-07-07
 // indicate if we have a bundle file in rootcint 
@@ -100,7 +100,7 @@ short G__ansiheader;
 G__value G__ansipara;
 short G__enumdef;
 char G__tagname[G__MAXNAME];
-long G__store_struct_offset;
+G__long G__store_struct_offset;
 FILE* G__header;
 FILE* G__temp1;
 FILE* G__temp3;
@@ -154,7 +154,7 @@ int G__p2arylabel[G__MAXVARDIM];
  **************************************************************************/
 int G__exec_memberfunc;
 int G__memberfunc_tagnum;
-long G__memberfunc_struct_offset;
+G__long G__memberfunc_struct_offset;
 /**************************************************************************
  * buffer to store default parameter value
  **************************************************************************/

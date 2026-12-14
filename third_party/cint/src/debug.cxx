@@ -116,7 +116,7 @@ static int G__findfuncposition(const char* func, int* pline, int* pfnum)
 }
 
 struct AsmData {
-   long asm_inst_g[G__MAXINST]; /* p-code instruction buffer */
+   G__long asm_inst_g[G__MAXINST]; /* p-code instruction buffer */
    G__value asm_stack_g[G__MAXSTACK]; /* data stack */
    struct G__input_file ftemp, store_ifile;
 };
@@ -142,14 +142,14 @@ static G__value G__exec_tempfile_core(const char* file, FILE* fp)
 
    std::auto_ptr<AsmData> pAsmData(new AsmData);
 
-   long* asm_inst_g = pAsmData->asm_inst_g; /* p-code instruction buffer */
+   G__long* asm_inst_g = pAsmData->asm_inst_g; /* p-code instruction buffer */
    G__value* asm_stack_g = pAsmData->asm_stack_g; /* data stack */
    struct G__input_file* ftemp = &pAsmData->ftemp;
    struct G__input_file* store_ifile = &pAsmData->store_ifile;
 
    char asm_name[G__ASM_FUNCNAMEBUF];
 
-   long *store_asm_inst;
+   G__long *store_asm_inst;
    G__value *store_asm_stack;
    char *store_asm_name;
    int store_asm_name_p;

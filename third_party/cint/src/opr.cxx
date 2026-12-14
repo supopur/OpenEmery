@@ -103,8 +103,8 @@ static const char* G__getoperatorstring(int operatortag)
 template <class T> void G__assignbyref(G__value* defined, T val)
 {
    if (isupper(defined->type)) {
-      *(long*)defined->ref = (long)val;
-      defined->obj.i = (long)val;
+      *(G__long*)defined->ref = (G__long)val;
+      defined->obj.i = (G__long)val;
       return;
    }
 
@@ -118,12 +118,12 @@ template <class T> void G__assignbyref(G__value* defined, T val)
          G__setvalue(defined, val);
          break;
       case 'l': /* long */
-         *(long*)defined->ref = (long) val;
-         G__setvalue(defined, (long) val);
+         *(G__long*)defined->ref = (G__long) val;
+         G__setvalue(defined, (G__long) val);
          break;
       case 'k': /* unsigned long */
-         *(unsigned long*)defined->ref = (unsigned long) val;
-         G__setvalue(defined, (unsigned long) val);
+         *(G__ulong*)defined->ref = (G__ulong) val;
+         G__setvalue(defined, (G__ulong) val);
          break;
       case 'i': /* int */
          *(int*)defined->ref = (int) val;
@@ -182,8 +182,8 @@ extern "C" {
 void G__doubleassignbyref(G__value* defined, double val)
 {
    if (isupper(defined->type)) {
-      *(long*)defined->ref = (long)val;
-      defined->obj.i = (long)val;
+      *(G__long*)defined->ref = (G__long)val;
+      defined->obj.i = (G__long)val;
       return;
    }
 
@@ -197,12 +197,12 @@ void G__doubleassignbyref(G__value* defined, double val)
          G__setvalue(defined, val);
          break;
       case 'l': /* long */
-         *(long*)defined->ref = (long) val;
-         G__setvalue(defined, (long) val);
+         *(G__long*)defined->ref = (G__long) val;
+         G__setvalue(defined, (G__long) val);
          break;
       case 'k': /* unsigned long */
-         *(unsigned long*)defined->ref = (unsigned long) val;
-         G__setvalue(defined, (unsigned long) val);
+         *(G__ulong*)defined->ref = (G__ulong) val;
+         G__setvalue(defined, (G__ulong) val);
          break;
       case 'i': /* int */
          *(int*)defined->ref = (int) val;
@@ -259,8 +259,8 @@ void G__doubleassignbyref(G__value* defined, double val)
 void G__intassignbyref(G__value* defined, G__int64 val)
 {
    if (isupper(defined->type)) {
-      if (defined->ref) *(long*)defined->ref = (long)val;
-      defined->obj.i = (long)val;
+      if (defined->ref) *(G__long*)defined->ref = (G__long)val;
+      defined->obj.i = (G__long)val;
       return;
    }
 
@@ -274,16 +274,16 @@ void G__intassignbyref(G__value* defined, G__int64 val)
          G__setvalue(defined, (char) val);
          break;
       case 'l': /* long */
-         if (defined->ref) *(long*)defined->ref = (long)val;
-         G__setvalue(defined, (long) val);
+         if (defined->ref) *(G__long*)defined->ref = (G__long)val;
+         G__setvalue(defined, (G__long) val);
          break;
       case 's': /* short */
          if (defined->ref) *(short*)defined->ref = (short)val;
          G__setvalue(defined, (short) val);
          break;
       case 'k': /* unsigned long */
-         if (defined->ref) *(unsigned long*)defined->ref = (unsigned long)val;
-         G__setvalue(defined, (unsigned long) val);
+         if (defined->ref) *(G__ulong*)defined->ref = (G__ulong)val;
+         G__setvalue(defined, (G__ulong) val);
          break;
       case 'h': /* unsigned int */
          if (defined->ref) *(unsigned int*)defined->ref = (unsigned int)val;
@@ -335,7 +335,7 @@ void G__intassignbyref(G__value* defined, G__int64 val)
 void G__bstore(int operatortag, G__value expressionin, G__value* defined)
 {
    int ig2;
-   long lresult;
+   G__long lresult;
    double fdefined, fexpression;
 
    /*********************************************************
@@ -520,7 +520,7 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
          case G__OPR_MODASSIGN:
             if (!G__no_exec_compile && defined->ref)
                G__assignbyref(defined
-                              , (double)((long)lddefined % (long)ldexpression));
+                              , (double)((G__long)lddefined % (G__long)ldexpression));
             break;
          case G__OPR_MULASSIGN:
             if (!G__no_exec_compile && defined->ref)
@@ -533,12 +533,12 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
          case G__OPR_ANDASSIGN:
             if (!G__no_exec_compile && defined->ref)
                G__assignbyref(defined
-                              , (double)((long)lddefined && (long)ldexpression));
+                              , (double)((G__long)lddefined && (G__long)ldexpression));
             break;
          case G__OPR_ORASSIGN:
             if (!G__no_exec_compile && defined->ref)
                G__assignbyref(defined
-                              , (double)((long)lddefined || (long)ldexpression));
+                              , (double)((G__long)lddefined || (G__long)ldexpression));
             break;
       }
 
@@ -593,31 +593,31 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                else G__genericerror("Error: operator '%' divided by zero");
                return;
             }
-            G__letint(defined, 'i', (long)fdefined % (long)fexpression);
+            G__letint(defined, 'i', (G__long)fdefined % (G__long)fexpression);
             defined->ref = 0;
             break;
 #endif /* G__NONANSIOPR */
          case '&': /* binary and */
             /* Don't know why but this one has a problem if deleted */
             if (defined->type == G__null.type) {
-               G__letint(defined, 'i', (long)fexpression);
+               G__letint(defined, 'i', (G__long)fexpression);
             }
             else {
-               G__letint(defined, 'i', (long)fdefined&(long)fexpression);
+               G__letint(defined, 'i', (G__long)fdefined&(G__long)fexpression);
                defined->ref = 0;
             }
             break;
 #ifdef G__NONANSIOPR
          case '|': /* binariy or */
-            G__letint(defined, 'i', (long)fdefined | (long)fexpression);
+            G__letint(defined, 'i', (G__long)fdefined | (G__long)fexpression);
             defined->ref = 0;
             break;
          case '^': /* binary exclusive or */
-            G__letint(defined, 'i', (long)fdefined ^(long)fexpression);
+            G__letint(defined, 'i', (G__long)fdefined ^(G__long)fexpression);
             defined->ref = 0;
             break;
          case '~': /* binary inverse */
-            G__letint(defined, 'i', ~(long)fexpression);
+            G__letint(defined, 'i', ~(G__long)fexpression);
             defined->ref = 0;
             break;
 #endif /* G__NONANSIOPR */
@@ -648,11 +648,11 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
             break;
 #ifdef G__NONANSIOPR
          case 'R': /* right shift */
-            G__letint(defined, 'i', (long)fdefined >> (long)fexpression);
+            G__letint(defined, 'i', (G__long)fdefined >> (G__long)fexpression);
             defined->ref = 0;
             break;
          case 'L': /* left shift */
-            G__letint(defined, 'i', (long)fdefined << (long)fexpression);
+            G__letint(defined, 'i', (G__long)fdefined << (G__long)fexpression);
             defined->ref = 0;
             break;
 #endif /* G__NONANSIOPR */
@@ -726,7 +726,7 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
          case G__OPR_MODASSIGN:
             if (!G__no_exec_compile && defined->ref)
                G__doubleassignbyref(defined
-                                    , (double)((long)fdefined % (long)fexpression));
+                                    , (double)((G__long)fdefined % (G__long)fexpression));
             break;
          case G__OPR_MULASSIGN:
             if (!G__no_exec_compile && defined->ref)
@@ -739,12 +739,12 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
          case G__OPR_ANDASSIGN:
             if (!G__no_exec_compile && defined->ref)
                G__doubleassignbyref(defined
-                                    , (double)((long)fdefined && (long)fexpression));
+                                    , (double)((G__long)fdefined && (G__long)fexpression));
             break;
          case G__OPR_ORASSIGN:
             if (!G__no_exec_compile && defined->ref)
                G__doubleassignbyref(defined
-                                    , (double)((long)fdefined || (long)fexpression));
+                                    , (double)((G__long)fdefined || (G__long)fexpression));
             break;
          case G__OPR_POSTFIXINC:
             if (!G__no_exec_compile && expressionin.ref) {
@@ -1521,8 +1521,8 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
       if (unsignedresult) --resultTypeChar;
 
       if (unsignedresult) {
-         unsigned long udefined = (unsigned long)G__uint(*defined);
-         unsigned long uexpression = (unsigned long)G__uint(expressionin);
+         G__ulong udefined = (G__ulong)G__uint(*defined);
+         G__ulong uexpression = (G__ulong)G__uint(expressionin);
          switch (operatortag) {
             case '\0':
                defined->ref = expressionin.ref;
@@ -1616,7 +1616,7 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                   }
                   break;
                   case 'k': {
-                     unsigned long uudefined = udefined;
+                     G__ulong uudefined = udefined;
                      G__letint(defined, 'k', 0);
                      defined->obj.ulo = uudefined >> uexpression;
                   }
@@ -1638,7 +1638,7 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                   }
                   break;
                   case 'k': {
-                     unsigned long uudefined = udefined;
+                     G__ulong uudefined = udefined;
                      G__letint(defined, 'k', 0);
                      defined->obj.ulo = uudefined << uexpression;
                   }
@@ -1656,10 +1656,10 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                }
                fdefined = 1.0;
                for (ig2 = 1;ig2 <= (int)uexpression;ig2++) fdefined *= (double)udefined;
-               if (fdefined > (double)LONG_MAX || fdefined < (double)LONG_MIN) {
+               if (fdefined > (double)G__LONG_MAX || fdefined < (double)G__LONG_MIN) {
                   G__genericerror("Error: integer overflow. Use 'double' for power operator");
                }
-               lresult = (long)fdefined;
+               lresult = (G__long)fdefined;
                G__letint(defined, resultTypeChar, lresult);
                defined->ref = 0;
                break;
@@ -1776,8 +1776,8 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
          }
       }
       else {
-         long ldefined = G__int(*defined);
-         long lexpression = G__int(expressionin);
+         G__long ldefined = G__int(*defined);
+         G__long lexpression = G__int(expressionin);
          switch (operatortag) {
             case '\0':
                defined->ref = expressionin.ref;
@@ -1867,7 +1867,7 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                   case 'r':
                   case 'h':
                   case 'k': {
-                     unsigned long udefined = (unsigned long)G__uint(*defined);
+                     G__ulong udefined = (G__ulong)G__uint(*defined);
                      G__letint(defined, defined->type, 0);
                      defined->obj.ulo = udefined >> lexpression;
                   }     
@@ -1889,7 +1889,7 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                   case 'r':
                   case 'h':
                   case 'k': {
-                     unsigned long udefined = (unsigned long)G__uint(*defined);
+                     G__ulong udefined = (G__ulong)G__uint(*defined);
                      G__letint(defined, defined->type, 0);
                      defined->obj.ulo = udefined << lexpression;
                   }
@@ -1911,10 +1911,10 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                }
                fdefined = 1.0;
                for (ig2 = 1;ig2 <= lexpression;ig2++) fdefined *= (double)ldefined;
-               if (fdefined > (double)LONG_MAX || fdefined < (double)LONG_MIN) {
+               if (fdefined > (double)G__LONG_MAX || fdefined < (double)G__LONG_MIN) {
                   G__genericerror("Error: integer overflow. Use 'double' for power operator");
                }
-               lresult = (long)fdefined;
+               lresult = (G__long)fdefined;
                G__letint(defined, resultTypeChar, lresult);
                defined->ref = 0;
                break;
@@ -2035,7 +2035,7 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
 }
 
 //______________________________________________________________________________
-int G__scopeoperator(char * name, int* phash, long* pstruct_offset, int* ptagnum)
+int G__scopeoperator(char * name, int* phash, G__long* pstruct_offset, int* ptagnum)
 {
    // -- FIXME: Describe this function!
    // May need to modify this function to support multiple usage of
@@ -2236,11 +2236,11 @@ int G__getunaryop(char unaryop, const char* expression, char* buf, G__value* pre
 
 //______________________________________________________________________________
 #ifdef G__VIRTUALBASE
-long G__iosrdstate(G__value* pios)
+G__long G__iosrdstate(G__value* pios)
 {
    // -- ios rdstate condition test
    G__value result;
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_tagnum;
    int rdstateflag = 0;
 
@@ -2364,7 +2364,7 @@ long G__iosrdstate(G__value* pios)
 #endif // G__ASM_DBG
       G__asm_inst[G__asm_cp] = G__LD;
       G__asm_inst[G__asm_cp+1] = G__asm_dt;
-      G__letint(&G__asm_stack[G__asm_dt], 'i', (long) (std::ios_base::failbit | std::ios_base::badbit));
+      G__letint(&G__asm_stack[G__asm_dt], 'i', (G__long) (std::ios_base::failbit | std::ios_base::badbit));
       G__inc_cp_asm(2, 1);
 #ifdef G__ASM_DBG
       if (G__asm_dbg) {
@@ -2411,7 +2411,7 @@ int G__overloadopr(int operatortag, G__value expressionin, G__value* defined)
    G__FastAllocString opr(12);
    G__FastAllocString arg1(G__LONGLINE);
    G__FastAllocString arg2(G__LONGLINE);
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_tagnum;
    G__value buffer;
    char* pos;
@@ -2694,10 +2694,10 @@ int G__overloadopr(int operatortag, G__value expressionin, G__value* defined)
             if (pos) {
                *pos = '\0';
                if (expressionin.ref < 0) {
-                  expr.Format("*%s*)(%ld)", arg2(), expressionin.ref);
+                  expr.Format("*%s*)(%" G__LFMT "d)", arg2(), expressionin.ref);
                }   
                else {
-                  expr.Format("*%s*)%ld", arg2(), expressionin.ref);
+                  expr.Format("*%s*)%" G__LFMT "d", arg2(), expressionin.ref);
                }
                arg2 = expr;
             } else {
@@ -2744,10 +2744,10 @@ int G__overloadopr(int operatortag, G__value expressionin, G__value* defined)
                pos = strchr(arg1, ')');
                *pos = '\0';
                if (defined->ref < 0) {
-                  expr.Format("*%s*)(%ld)", arg1(), defined->ref);
+                  expr.Format("*%s*)(%" G__LFMT "d)", arg1(), defined->ref);
                }
                else {
-                  expr.Format("*%s*)%ld", arg1(), defined->ref);
+                  expr.Format("*%s*)%" G__LFMT "d", arg1(), defined->ref);
                }
                arg1 = expr;
             }
@@ -2768,8 +2768,8 @@ int G__overloadopr(int operatortag, G__value expressionin, G__value* defined)
          }
 
          if (!ig2 && ((operatortag == 'A') || (operatortag == 'O'))) {
-            long lval = 0;
-            long rval = 0;
+            G__long lval = 0;
+            G__long rval = 0;
             if (defined->type == 'u') {
                if (G__asm_noverflow) {
                   // -- We are generating bytecode.
@@ -2872,13 +2872,13 @@ int G__parenthesisovldobj(G__value* result3, G__value* result, const char* realn
    if (result->tagnum == -1) return 0;
 
    int known = 0;
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_tagnum;
    int funcmatch;
    int hash;
    int store_exec_memberfunc;
    int store_memberfunc_tagnum;
-   long store_memberfunc_struct_offset;
+   G__long store_memberfunc_struct_offset;
    store_exec_memberfunc = G__exec_memberfunc;
    store_memberfunc_tagnum = G__memberfunc_tagnum;
    store_memberfunc_struct_offset = G__memberfunc_struct_offset;
@@ -2953,13 +2953,13 @@ int G__parenthesisovld(G__value* result3, char* funcname, G__param* libp, int fl
 {
    int known;
    G__value result;
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_tagnum;
    int funcmatch;
    int hash;
    int store_exec_memberfunc;
    int store_memberfunc_tagnum;
-   long store_memberfunc_struct_offset;
+   G__long store_memberfunc_struct_offset;
 
    if (strncmp(funcname, "operator", 8) == 0 || strcmp(funcname, "G__ateval") == 0)
       return(0);
@@ -3072,7 +3072,7 @@ int G__tryindexopr(G__value* result7, G__value* para, int paran, int ig25)
    char *pos;
    int store_tagnum;
    int store_typenum;
-   long store_struct_offset;
+   G__long store_struct_offset;
    int known;
    int i;
    int store_asm_exec;
@@ -3158,9 +3158,9 @@ int G__tryindexopr(G__value* result7, G__value* para, int paran, int ig25)
                pos = strchr(arg2, ')');
                *pos = '\0';
                if (para[ig25].ref < 0)
-                  expr.Format("*%s*)(%ld)", arg2(), para[ig25].ref);
+                  expr.Format("*%s*)(%" G__LFMT "d)", arg2(), para[ig25].ref);
                else
-                  expr.Format("*%s*)%ld", arg2(), para[ig25].ref);
+                  expr.Format("*%s*)%" G__LFMT "d", arg2(), para[ig25].ref);
                arg2 = expr;
             }
          }
@@ -3210,7 +3210,7 @@ int G__tryindexopr(G__value* result7, G__value* para, int paran, int ig25)
 }
 
 //______________________________________________________________________________
-long G__op1_operator_detail(int opr, G__value* val)
+G__long G__op1_operator_detail(int opr, G__value* val)
 {
    /* int isdouble; */
 
@@ -3319,7 +3319,7 @@ long G__op1_operator_detail(int opr, G__value* val)
 }
 
 //______________________________________________________________________________
-long G__op2_operator_detail(int opr, G__value* lval, G__value* rval)
+G__long G__op2_operator_detail(int opr, G__value* lval, G__value* rval)
 {
    int lisdouble, risdouble;
    int lispointer, rispointer;

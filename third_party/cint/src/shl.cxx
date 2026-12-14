@@ -1194,7 +1194,7 @@ G__value G__pointer2func(G__value *obj_p2f,char *parameter0 ,char *parameter1,in
 
   if(result3.obj.i==0) {
     G__fprinterr(G__serr,
-            "Error: Can not access pointer to function 0x%lx from interpreter(1) FILE:%s LINE:%d\n"
+            "Error: Can not access pointer to function 0x%" G__LFMT "x from interpreter(1) FILE:%s LINE:%d\n"
             ,G__int(result3)
             ,G__ifile.name,G__ifile.line_number);
     return(G__null);
@@ -1233,9 +1233,9 @@ G__value G__pointer2func(G__value *obj_p2f,char *parameter0 ,char *parameter1,in
      * search for compiled ANSI lib function */
     ig15=0;
     ig35=0;
-    while( (((long)(G__completionlist[ig15].name))!=0) &&
+    while( (((G__long)(G__completionlist[ig15].name))!=0) &&
           (ig35==0)) {
-      if((long)G__completionlist[ig15].pfunc==result3.obj.i){
+      if((G__long)G__completionlist[ig15].pfunc==result3.obj.i){
          result7.Format("%s%s" ,G__completionlist[ig15].name ,parameter1);
         ig35=1;
       }
@@ -1249,7 +1249,7 @@ G__value G__pointer2func(G__value *obj_p2f,char *parameter0 ,char *parameter1,in
      */
     ig15=0;
     ig35=0;
-    while( (((long)(G__completionlist[ig15].name))!=0) &&
+    while( (((G__long)(G__completionlist[ig15].name))!=0) &&
           (ig35==0)) {
       if(strcmp(G__completionlist[ig15].name,(char *)result3.obj.i)==0) {
          result7.Format("%s%s",G__completionlist[ig15].name,parameter1);
@@ -1262,7 +1262,7 @@ G__value G__pointer2func(G__value *obj_p2f,char *parameter0 ,char *parameter1,in
   /* appropreate function not found */
   if(result7[0]=='\0') {
     G__fprinterr(G__serr,
-            "Error: Can not access pointer to function 0x%lx from interpreter(2) FILE:%s LINE:%d\n"
+            "Error: Can not access pointer to function 0x%" G__LFMT "x from interpreter(2) FILE:%s LINE:%d\n"
             ,G__int(result3)
             ,G__ifile.name,G__ifile.line_number);
     return(G__null);
@@ -1365,23 +1365,23 @@ char *G__search_func(const char *funcname,G__value *buf)
            -1 == ifunc->pentry[i]->size
            ) { /* precompiled function */
 #ifndef G__OLDIMPLEMENTATION2191
-          G__letint(buf,'1',(long)ifunc->pentry[i]->tp2f);
+          G__letint(buf,'1',(G__long)ifunc->pentry[i]->tp2f);
 #else
-          G__letint(buf,'Q',(long)ifunc->pentry[i]->tp2f);
+          G__letint(buf,'Q',(G__long)ifunc->pentry[i]->tp2f);
 #endif
           buf->typenum = G__getp2ftype(ifunc,i);
         }
 #ifdef G__ASM_WHOLEFUNC
         else if(ifunc->pentry[i]->bytecode) { /* bytecode function */
-          G__letint(buf,'Y',(long)ifunc->pentry[i]->tp2f);
+          G__letint(buf,'Y',(G__long)ifunc->pentry[i]->tp2f);
           buf->typenum = G__getp2ftype(ifunc,i);
         }
 #endif
         else { /* interpreted function */
-          G__letint(buf,'C',(long)ifunc->pentry[i]->tp2f);
+          G__letint(buf,'C',(G__long)ifunc->pentry[i]->tp2f);
         }
 #else
-        G__letint(buf,'C',(long)ifunc->funcname[i]);
+        G__letint(buf,'C',(G__long)ifunc->funcname[i]);
 #endif
         return(ifunc->funcname[i]);
       }
@@ -1401,15 +1401,15 @@ char *G__search_func(const char *funcname,G__value *buf)
     if(
        funcname &&
        strcmp(G__completionlist[i].name,funcname)==0) {
-      if((long)G__completionlist[i].pfunc!=0) {
+      if((G__long)G__completionlist[i].pfunc!=0) {
 #ifndef G__OLDIMPLEMENTATION2191
-        G__letint(buf,'1',(long)G__completionlist[i].pfunc);
+        G__letint(buf,'1',(G__long)G__completionlist[i].pfunc);
 #else
-        G__letint(buf,'Q',(long)G__completionlist[i].pfunc);
+        G__letint(buf,'Q',(G__long)G__completionlist[i].pfunc);
 #endif
       }
       else {
-        G__letint(buf,'C',(long)G__completionlist[i].name);
+        G__letint(buf,'C',(G__long)G__completionlist[i].name);
       }
       return(G__completionlist[i].name);
     }
@@ -1888,7 +1888,7 @@ char* G__GccNameMangle(G__FastAllocString &buf,struct G__ifunc_table_internal *i
   char tmp[4];
   int i;
   tmp[1]=0;
-  buf.Format("_Z%lu%s",(unsigned long)strlen(funcname),funcname);
+  buf.Format("_Z%" G__LFMT "u%s",(G__ulong)strlen(funcname),funcname);
 
   for(i=0;i<ifunc->para_nu[ifn];i++) {
     if(isupper(ifunc->param[ifn][i]->type)) buf += "P";

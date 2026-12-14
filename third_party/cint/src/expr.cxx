@@ -34,8 +34,8 @@ G__value G__getexpr(const char* expression);
 G__value G__getprod(char* expression1);
 G__value G__getpower(const char* expression2);
 G__value G__getitem(const char* item);
-long G__test(const char* expr);
-long G__btest(int operator2, G__value lresult, G__value rresult);
+G__long G__test(const char* expr);
+G__long G__btest(int operator2, G__value lresult, G__value rresult);
 long double G__atolf(const char* expr);
 
 // Functions in the C interface.
@@ -541,7 +541,7 @@ static void G__getiparseobject(G__value* result, char* item)
    *xx = 0;
    result->tagnum = atoi(xtmp);
    *xx = '_';
-   result->obj.i = atol(xx + 2);
+   result->obj.i = G__atol(xx + 2);
    if ('M' == xx[1]) result->obj.i = -result->obj.i;
    result->ref = result->obj.i;
 }
@@ -550,7 +550,7 @@ static void G__getiparseobject(G__value* result, char* item)
 static G__value G__conditionaloperator(G__value defined, const char* expression, int ig1, char* ebuf)
 {
    // -- Evaluate a?b:c operator.
-   long tempop = 0;
+   G__long tempop = 0;
    int ppointer = 0;
    int store_no_exec_compile = 0;
    // Evalulate the condition.
@@ -662,7 +662,7 @@ static int G__iscastexpr_body(const char* ebuf, int lenbuf)
 static int G__getpointer2memberfunc(const char* item, G__value* presult)
 {
    int hash = 0;
-   long scope_struct_offset = 0;
+   G__long scope_struct_offset = 0;
    int scope_tagnum = -1;
    int ifn;
    struct G__ifunc_table_internal *memfunc;
@@ -684,10 +684,10 @@ static int G__getpointer2memberfunc(const char* item, G__value* presult)
             if (('n' == G__struct.type[scope_tagnum] || memfunc->staticalloc[ifn])
                   && memfunc->pentry[ifn]->size < 0
                   && memfunc->pentry[ifn]->tp2f) {
-               G__letint(presult, 'Y', (long)memfunc->pentry[ifn]->tp2f);
+               G__letint(presult, 'Y', (G__long)memfunc->pentry[ifn]->tp2f);
             }
             else {
-               G__letint(presult, 'C', (long)memfunc->funcname[ifn]);
+               G__letint(presult, 'C', (G__long)memfunc->funcname[ifn]);
             }
             presult->tagnum = -1;
             presult->typenum = -1;
@@ -925,13 +925,13 @@ static int G__getoperator(int newoperator, int oldoperator)
 char* G__setiparseobject(G__value* result, G__FastAllocString &str)
 {
    // --
-   str.Format("_$%c%d%c_%d_%c%lu"
+   str.Format("_$%c%d%c_%d_%c%" G__LFMT "u"
            , result->type
            , 0
            , (0 == result->isconst) ? '0' : '1'
            , result->tagnum
            , (result->obj.i < 0) ? 'M' : 'P'
-           , labs(result->obj.i)
+           , G__labs(result->obj.i)
           );
    return(str);
 }
@@ -1110,7 +1110,7 @@ G__value G__getexpr(const char* expression)
    int ig1 = 0;  /* input expression pointer */
    int nest = 0; /* parenthesis nesting state variable */
    int single_quote = 0, double_quote = 0; /* quotation flags */
-   long iscastexpr = 0; /* whether this expression start with a cast */
+   G__long iscastexpr = 0; /* whether this expression start with a cast */
    G__value defined = G__null;
    char store_var_type = G__var_type;
    int explicitdtor = 0;
@@ -1769,7 +1769,7 @@ G__value G__getitem(const char* item)
                 **************************************/
 #ifdef G__ASM_DBG
                if (G__asm_dbg) {
-                  G__fprinterr(G__serr, "%3x,%3x: LD %ld  %s:%d\n", G__asm_cp, G__asm_dt, G__int(result3), __FILE__, __LINE__);
+                  G__fprinterr(G__serr, "%3x,%3x: LD %" G__LFMT "d  %s:%d\n", G__asm_cp, G__asm_dt, G__int(result3), __FILE__, __LINE__);
                }
 #endif // G__ASM_DBG
                G__asm_inst[G__asm_cp] = G__LD;
@@ -1811,7 +1811,7 @@ G__value G__getitem(const char* item)
                   G__letULonglong(&result3, c, G__expr_strtoull(item, 0, 10));
                   break;
                default:
-                  G__letint(&result3, c, strtoul(item, 0, 10));
+                  G__letint(&result3, c, G__strtoul(item, 0, 10));
             }
          }
          if ('u' != c) {
@@ -1831,7 +1831,7 @@ G__value G__getitem(const char* item)
             //
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
-               G__fprinterr(G__serr, "%3x,%3x: LD %ld  %s:%d\n", G__asm_cp, G__asm_dt, G__int(result3),  __FILE__, __LINE__);
+               G__fprinterr(G__serr, "%3x,%3x: LD %" G__LFMT "d  %s:%d\n", G__asm_cp, G__asm_dt, G__int(result3),  __FILE__, __LINE__);
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD;
@@ -1993,7 +1993,7 @@ G__value G__getitem(const char* item)
 
 //______________________________________________________________________________
 extern "C"
-long G__test(const char* expr)
+G__long G__test(const char* expr)
 {
    G__value result = G__getexpr(expr);
    if (result.type == 'u') {
@@ -2004,7 +2004,7 @@ long G__test(const char* expr)
 
 //______________________________________________________________________________
 extern "C"
-long G__btest(int operator2, G__value lresult, G__value rresult)
+G__long G__btest(int operator2, G__value lresult, G__value rresult)
 {
    // --
    if (lresult.type == 'u' || rresult.type == 'u') {
@@ -2023,7 +2023,7 @@ long G__btest(int operator2, G__value lresult, G__value rresult)
       }
 #endif // G__ASM_DBG
       G__asm_inst[G__asm_cp] = G__CMP2;
-      G__asm_inst[G__asm_cp+1] = (long) operator2;
+      G__asm_inst[G__asm_cp+1] = (G__long) operator2;
       G__inc_cp_asm(2, 0);
    }
 #endif // G__ASM

@@ -102,7 +102,7 @@ static G__input_file G__multi_line_temp;
       struct G__input_file eval_ifile;                    \
       struct G__input_file eval_view;                     \
       struct G__var_array *eval_local=G__p_local;         \
-      long eval_struct_offset=G__store_struct_offset;     \
+      G__long eval_struct_offset=G__store_struct_offset;     \
       int eval_tagnum=G__tagnum;                          \
       int eval_exec_memberfunc=G__exec_memberfunc;        \
       int store_step=G__step;                             \
@@ -1063,11 +1063,11 @@ int G__update_stdio()
    G__intp_sout = G__sout;
    G__intp_serr = G__serr;
    G__intp_sin = G__sin;
-   command.Format("stderr=%ld", (long)G__intp_serr);
+   command.Format("stderr=%" G__LFMT "d", (G__long)G__intp_serr);
    G__getexpr(command);
-   command.Format("stdout=%ld", (long)G__intp_sout);
+   command.Format("stdout=%" G__LFMT "d", (G__long)G__intp_sout);
    G__getexpr(command);
-   command.Format("stdin=%ld", (long)G__intp_sin);
+   command.Format("stdin=%" G__LFMT "d", (G__long)G__intp_sin);
    G__getexpr(command);
    return(0);
 }
@@ -1540,7 +1540,7 @@ void G__debugvariable(FILE *fp,G__var_array *var,char *name)
     for(ig15=0;ig15<var->allvar;ig15++) {
       if(var->hash[ig15] && strcmp(var->varnamebuf[ig15],name)==0) {
         fprintf(fp
-         ,"%s p=%ld type=%c typenum=%d tagnum=%d const=%x static=%d\n paran=%d "
+         ,"%s p=%" G__LFMT "d type=%c typenum=%d tagnum=%d const=%x static=%d\n paran=%d "
                 ,var->varnamebuf[ig15]
                 ,var->p[ig15]
                 ,var->type[ig15]
@@ -1552,7 +1552,7 @@ void G__debugvariable(FILE *fp,G__var_array *var,char *name)
                 );
         i=0;
         while(var->varlabel[ig15][i]) {
-           fprintf(fp,"[%lu]",(unsigned long)var->varlabel[ig15][i++]);
+           fprintf(fp,"[%" G__LFMT "u]",(G__ulong)var->varlabel[ig15][i++]);
         }
         fprintf(fp,"\n");
       }
@@ -1955,7 +1955,7 @@ int G__process_cmd(char* line, char* prompt, int* more, int* err, G__value* rslt
 #ifdef G__64BIT
       fprintf(G__sout, "  0x%x\n", G__security);
 #else
-      fprintf(G__sout, "  0x%lx\n", G__security);
+      fprintf(G__sout, "  0x%" G__LFMT "x\n", G__security);
 #endif
    }
    else if (strncmp("Security", com, 4) == 0) {
@@ -2876,7 +2876,7 @@ int G__process_cmd(char* line, char* prompt, int* more, int* err, G__value* rslt
       /*******************************************************
        * Set view file
        *******************************************************/
-      for (temp = 0;(long)temp < G__nfile;temp++) {
+      for (temp = 0;(G__long)temp < G__nfile;temp++) {
          if (G__matchfilename(temp, string)) break;
       }
       if (temp >= (size_t)G__nfile) {
@@ -3497,7 +3497,7 @@ multi_line_command:
                   G__valuemonitor(buf, syscom);
                }
                else if (base == 100) {
-                  syscom.Format("{d=%g i=%ld,reftype=%d} type=%c,tag=%d,type=%d,ref=%lx,isconst=%d"
+                  syscom.Format("{d=%g i=%" G__LFMT "d,reftype=%d} type=%c,tag=%d,type=%d,ref=%" G__LFMT "x,isconst=%d"
                           , buf.obj.d, buf.obj.i, buf.obj.reftype.reftype
                           , buf.type, buf.tagnum, buf.typenum, buf.ref, buf.isconst);
                }
@@ -3514,7 +3514,7 @@ multi_line_command:
                      syscom.Format("&%s+%d" , command + 1 , temp);
                      buf = G__calc_internal(syscom);
                      if (rslt) *rslt = buf;
-                     fprintf(G__sout, "\n0x%lx: " , buf.obj.i);
+                     fprintf(G__sout, "\n0x%" G__LFMT "x: " , buf.obj.i);
                   }
                   syscom.Format("*(&%s+%d)" , command + 1 , temp);
                   buf = G__calc_internal(syscom);

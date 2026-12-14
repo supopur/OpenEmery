@@ -45,22 +45,22 @@ void G__c_setup_typetableG__stdstrct() {
 static void G__setup_memvarlconv() {
    G__tag_memvar_setup(G__get_linked_tagnum(&G__G__stdstrctLN_lconv));
    { struct lconv *p; p=(struct lconv*)0x1000; if (p) { }
-   G__memvar_setup((void*)((long)(&p->currency_symbol)-(long)(p)),67,0,0,-1,-1,-1,1,"currency_symbol=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->decimal_point)-(long)(p)),67,0,0,-1,-1,-1,1,"decimal_point=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->frac_digits)-(long)(p)),99,0,0,-1,-1,-1,1,"frac_digits=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->grouping)-(long)(p)),67,0,0,-1,-1,-1,1,"grouping=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->int_curr_symbol)-(long)(p)),67,0,0,-1,-1,-1,1,"int_curr_symbol=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->mon_decimal_point)-(long)(p)),67,0,0,-1,-1,-1,1,"mon_decimal_point=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->mon_grouping)-(long)(p)),67,0,0,-1,-1,-1,1,"mon_grouping=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->n_cs_precedes)-(long)(p)),99,0,0,-1,-1,-1,1,"n_cs_precedes=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->n_sep_by_space)-(long)(p)),99,0,0,-1,-1,-1,1,"n_sep_by_space=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->n_sign_posn)-(long)(p)),99,0,0,-1,-1,-1,1,"n_sign_posn=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->negative_sign)-(long)(p)),67,0,0,-1,-1,-1,1,"negative_sign=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->p_cs_precedes)-(long)(p)),99,0,0,-1,-1,-1,1,"p_cs_precedes=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->p_sep_by_space)-(long)(p)),99,0,0,-1,-1,-1,1,"p_sep_by_space=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->p_sign_posn)-(long)(p)),99,0,0,-1,-1,-1,1,"p_sign_posn=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->positive_sign)-(long)(p)),67,0,0,-1,-1,-1,1,"positive_sign=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->thousands_sep)-(long)(p)),67,0,0,-1,-1,-1,1,"thousands_sep=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->currency_symbol)-(G__long)(p)),67,0,0,-1,-1,-1,1,"currency_symbol=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->decimal_point)-(G__long)(p)),67,0,0,-1,-1,-1,1,"decimal_point=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->frac_digits)-(G__long)(p)),99,0,0,-1,-1,-1,1,"frac_digits=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->grouping)-(G__long)(p)),67,0,0,-1,-1,-1,1,"grouping=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->int_curr_symbol)-(G__long)(p)),67,0,0,-1,-1,-1,1,"int_curr_symbol=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->mon_decimal_point)-(G__long)(p)),67,0,0,-1,-1,-1,1,"mon_decimal_point=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->mon_grouping)-(G__long)(p)),67,0,0,-1,-1,-1,1,"mon_grouping=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->n_cs_precedes)-(G__long)(p)),99,0,0,-1,-1,-1,1,"n_cs_precedes=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->n_sep_by_space)-(G__long)(p)),99,0,0,-1,-1,-1,1,"n_sep_by_space=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->n_sign_posn)-(G__long)(p)),99,0,0,-1,-1,-1,1,"n_sign_posn=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->negative_sign)-(G__long)(p)),67,0,0,-1,-1,-1,1,"negative_sign=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->p_cs_precedes)-(G__long)(p)),99,0,0,-1,-1,-1,1,"p_cs_precedes=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->p_sep_by_space)-(G__long)(p)),99,0,0,-1,-1,-1,1,"p_sep_by_space=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->p_sign_posn)-(G__long)(p)),99,0,0,-1,-1,-1,1,"p_sign_posn=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->positive_sign)-(G__long)(p)),67,0,0,-1,-1,-1,1,"positive_sign=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->thousands_sep)-(G__long)(p)),67,0,0,-1,-1,-1,1,"thousands_sep=",0,(char*)NULL);
    }
    G__tag_memvar_reset();
 }
@@ -70,15 +70,15 @@ static void G__setup_memvarlconv() {
 static void G__setup_memvartm() {
    G__tag_memvar_setup(G__get_linked_tagnum(&G__G__stdstrctLN_tm));
    { struct tm *p; p=(struct tm*)0x1000; if (p) { }
-   G__memvar_setup((void*)((long)(&p->tm_sec)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_sec=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_min)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_min=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_hour)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_hour=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_mday)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_mday=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_mon)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_mon=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_year)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_year=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_wday)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_wday=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_yday)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_yday=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->tm_isdst)-(long)(p)),105,0,0,-1,-1,-1,1,"tm_isdst=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_sec)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_sec=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_min)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_min=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_hour)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_hour=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_mday)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_mday=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_mon)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_mon=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_year)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_year=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_wday)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_wday=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_yday)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_yday=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->tm_isdst)-(G__long)(p)),105,0,0,-1,-1,-1,1,"tm_isdst=",0,(char*)NULL);
    }
    G__tag_memvar_reset();
 }
@@ -88,8 +88,8 @@ static void G__setup_memvartm() {
 static void G__setup_memvardAdiv_t() {
    G__tag_memvar_setup(G__get_linked_tagnum(&G__G__stdstrctLN_dAdiv_t));
    { div_t *p; p=(div_t*)0x1000; if (p) { }
-   G__memvar_setup((void*)((long)(&p->quot)-(long)(p)),105,0,0,-1,-1,-1,1,"quot=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->rem)-(long)(p)),105,0,0,-1,-1,-1,1,"rem=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->quot)-(G__long)(p)),105,0,0,-1,-1,-1,1,"quot=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->rem)-(G__long)(p)),105,0,0,-1,-1,-1,1,"rem=",0,(char*)NULL);
    }
    G__tag_memvar_reset();
 }
@@ -99,8 +99,8 @@ static void G__setup_memvardAdiv_t() {
 static void G__setup_memvardAldiv_t() {
    G__tag_memvar_setup(G__get_linked_tagnum(&G__G__stdstrctLN_dAldiv_t));
    { ldiv_t *p; p=(ldiv_t*)0x1000; if (p) { }
-   G__memvar_setup((void*)((long)(&p->quot)-(long)(p)),108,0,0,-1,-1,-1,1,"quot=",0,(char*)NULL);
-   G__memvar_setup((void*)((long)(&p->rem)-(long)(p)),108,0,0,-1,-1,-1,1,"rem=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->quot)-(G__long)(p)),108,0,0,-1,-1,-1,1,"quot=",0,(char*)NULL);
+   G__memvar_setup((void*)((G__long)(&p->rem)-(G__long)(p)),108,0,0,-1,-1,-1,1,"rem=",0,(char*)NULL);
    }
    G__tag_memvar_reset();
 }

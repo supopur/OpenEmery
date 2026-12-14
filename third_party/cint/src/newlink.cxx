@@ -236,7 +236,7 @@ static int G__privateaccess = 0;
       int G__incset_def_struct_member;
       int G__incset_tagdefining;
       int G__incset_def_tagnum;
-      long G__incset_globalvarpointer;
+      G__long G__incset_globalvarpointer;
       int G__incset_var_type;
       int G__incset_typenum;
       int G__incset_static_alloc;
@@ -331,8 +331,8 @@ static int G__privateaccess = 0;
 **************************************************************************/
 static int   s_CurrentCallType = 0;
 static void* s_CurrentCall  = 0;
-static long  s_CurrentIndex = 0;
-void G__CurrentCall(int call_type, void* call_ifunc, long *ifunc_idx)
+static G__long  s_CurrentIndex = 0;
+void G__CurrentCall(int call_type, void* call_ifunc, G__long *ifunc_idx)
 {
   switch( call_type )   {
   case G__NOP:
@@ -1053,7 +1053,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
            __asm__ __volatile__("push %0" :: "g" (fparam));
         }
         else{
-           long iparam = (long) G__int(param);
+           G__long iparam = (G__long) G__int(param);
            G__value otype;
            otype.type   = 'u';
            otype.tagnum = G__tagnum;
@@ -1064,7 +1064,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
 
       case 'i' : // Integer = Single Word
       {
-        long valuei = (long) G__int(param);
+        G__long valuei = (G__long) G__int(param);
         __asm__ __volatile__("push %0" :: "g" (valuei));
       }
       break;
@@ -1099,21 +1099,21 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
 
       case 'h' : // Unsigned Int
       {
-        long valueh = G__uint(param);
+        G__long valueh = G__uint(param);
         __asm__ __volatile__("push %0" :: "g" (valueh));
       }
       break;
 
       case 'l' : // Long
       {
-        long valuel = G__int(param);
+        G__long valuel = G__int(param);
         __asm__ __volatile__("push %0" :: "g" (valuel));
       }
       break;
 
       case 'k': // Unsigned Long
       {
-        long valuekb = G__uint(param);
+        G__long valuekb = G__uint(param);
         __asm__ __volatile__("push %0" :: "g" (valuekb));
       }
       break;
@@ -1153,7 +1153,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
 
       case 'g' : // bool
       {
-        long valueb = G__bool(param);
+        G__long valueb = G__bool(param);
         __asm__ __volatile__("push %0" :: "g" (valueb));
       }
       break;
@@ -1206,7 +1206,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       int return_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (return_val) : "g" (vaddress));
-      G__letint(result7, 'i', (long) (return_val));
+      G__letint(result7, 'i', (G__long) (return_val));
     }
     break;
 
@@ -1215,7 +1215,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       unsigned char result_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (result_val) : "g" (vaddress));
-      G__letint(result7, 'b', (long) result_val);
+      G__letint(result7, 'b', (G__long) result_val);
     }
     break;
 
@@ -1224,7 +1224,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       char return_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (return_val) : "g" (vaddress));
-      G__letint(result7, 'c', (long) (return_val));
+      G__letint(result7, 'c', (G__long) (return_val));
     }
     break;
 
@@ -1233,7 +1233,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       short return_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
-      G__letint(result7, 's', (long) (return_val));
+      G__letint(result7, 's', (G__long) (return_val));
     }
     break;
 
@@ -1242,7 +1242,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       unsigned short return_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
-      G__letint(result7, 'r', (long) (return_val));
+      G__letint(result7, 'r', (G__long) (return_val));
     }
     break;
 
@@ -1251,13 +1251,13 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       unsigned int return_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
-      G__letint(result7, 'h', (long) (return_val));
+      G__letint(result7, 'h', (G__long) (return_val));
     }
     break;
 
     case 'l' : // Long
     {
-      long return_val;
+      G__long return_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
       G__letint(result7, 'l', return_val);
@@ -1266,10 +1266,10 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
 
     case 'k': // Unsigned Long
     {
-      unsigned long return_val;
+      G__ulong return_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (result7->obj.ulo): "g" (vaddress));
-      G__letint(result7, 'k', (long) (return_val));
+      G__letint(result7, 'k', (G__long) (return_val));
     }
     break;
 
@@ -1314,7 +1314,7 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       int result_val;
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (result_val): "g" (vaddress));
-      G__letint(result7, 'g', (long) (result_val));
+      G__letint(result7, 'g', (G__long) (result_val));
     }
     break;
 
@@ -1353,11 +1353,11 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
       // The place holder is the last parameter we have to push !!!
       __asm__ __volatile__("push %0" :: "g" ((void*) pobject));
 
-      long res=0;
+      G__long res=0;
 
       ASM_X86_64_ARGS_PASSING(dval, lval)
       __asm__ __volatile__("call *%1" : "=a" (res): "g" (vaddress));
-      result7->obj.i = (long) ((void*) pobject);
+      result7->obj.i = (G__long) ((void*) pobject);
       result7->ref = result7->obj.i;
       G__store_tempobject(*result7);
     }
@@ -1381,9 +1381,9 @@ int G__stub_method_asm_x86_64(G__ifunc_table_internal *ifunc, int ifn, void* thi
   }
   else{
     //int parama = *paramref;
-    long res=0;
+    G__long res=0;
     __asm__ __volatile__("call *%1" : "=a" (res): "g" (vaddress));
-    result7->obj.i = (long)res;
+    result7->obj.i = (G__long)res;
 
     if(!isupper(type)) {
       result7->ref = result7->obj.i;
@@ -1482,7 +1482,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
 
          case 'i' : // Integer = Single Word
          {
-            long valuei = (long) G__int(param);
+            G__long valuei = (G__long) G__int(param);
             __asm__ __volatile__("push %0" :: "g" (valuei));
          }
          break;
@@ -1513,21 +1513,21 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
 
          case 'h' : // Unsigned Int
          {
-            long valueh = G__uint(param);
+            G__long valueh = G__uint(param);
             __asm__ __volatile__("push %0" :: "g" (valueh));
          }
          break;
 
          case 'l' : // Long
          {
-            long valuel = G__int(param);
+            G__long valuel = G__int(param);
             __asm__ __volatile__("push %0" :: "g" (valuel));
          }
          break;
 
          case 'k': // Unsigned Long
          {
-            long valuekb = G__uint(param);
+            G__long valuekb = G__uint(param);
             __asm__ __volatile__("push %0" :: "g" (valuekb));
          }
          break;
@@ -1577,7 +1577,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
 
          case 'g' : // bool
          {
-            long valueb = G__bool(param);
+            G__long valueb = G__bool(param);
             __asm__ __volatile__("push %0" :: "g" (valueb));
          }
          break;
@@ -1631,7 +1631,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
       {
          int return_val;
          __asm__ __volatile__("call *%1" : "=a" (return_val) : "g" (vaddress));
-         G__letint(result7, 'i', (long) (return_val));
+         G__letint(result7, 'i', (G__long) (return_val));
       }
       break;
 
@@ -1639,7 +1639,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
       {
          unsigned char result_val;
          __asm__ __volatile__("call *%1" : "=a" (result_val) : "g" (vaddress));
-         G__letint(result7, 'b', (long) result_val);
+         G__letint(result7, 'b', (G__long) result_val);
       }
       break;
 
@@ -1647,7 +1647,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
       {
          char return_val;
          __asm__ __volatile__("call *%1" : "=a" (return_val) : "g" (vaddress));
-         G__letint(result7, 'c', (long) (return_val));
+         G__letint(result7, 'c', (G__long) (return_val));
       }
       break;
 
@@ -1655,7 +1655,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
       {
          short return_val;
          __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
-         G__letint(result7, 's', (long) (return_val));
+         G__letint(result7, 's', (G__long) (return_val));
       }
       break;
 
@@ -1663,7 +1663,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
       {
          unsigned short return_val;
          __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
-         G__letint(result7, 'r', (long) (return_val));
+         G__letint(result7, 'r', (G__long) (return_val));
       }
       break;
 
@@ -1671,13 +1671,13 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
       {
          unsigned int return_val;
          __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
-         G__letint(result7, 'h', (long) (return_val));
+         G__letint(result7, 'h', (G__long) (return_val));
       }
       break;
 
       case 'l' : // Long
       {
-         long return_val;
+         G__long return_val;
          __asm__ __volatile__("call *%1" : "=a" (return_val): "g" (vaddress));
          G__letint(result7, 'l', return_val);
       }
@@ -1685,9 +1685,9 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
 
       case 'k':  // Unsigned Long
       {
-         unsigned long return_val;
+         G__ulong return_val;
          __asm__ __volatile__("call *%1" : "=a" (result7->obj.ulo): "g" (vaddress));
-         G__letint(result7, 'k', (long) (return_val));
+         G__letint(result7, 'k', (G__long) (return_val));
       }
       break;
 
@@ -1727,7 +1727,7 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
       {
          int result_val;
          __asm__ __volatile__("call *%1" : "=a" (result_val): "g" (vaddress));
-         G__letint(result7, 'g', (long) (result_val));
+         G__letint(result7, 'g', (G__long) (result_val));
       }
       break;
 
@@ -1757,9 +1757,9 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
          if ((ifunc->tagnum > -1) && (strcmp(ifunc->funcname[ifn], G__struct.name[ifunc->tagnum])== 0)) {
             __asm__ __volatile__("call *%0" :: "g" (vaddress));
 
-            result7->obj.i = (long) this_ptr;
+            result7->obj.i = (G__long) this_ptr;
             // Object's Reference
-            result7->ref = (long) this_ptr;
+            result7->ref = (G__long) this_ptr;
     
          }
          else{
@@ -1777,9 +1777,9 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
             // The place holder is the last parameter we have to push !!!
             __asm__ __volatile__("push %0" :: "g" ((void*) pobject));
 
-            long res=0;
+            G__long res=0;
             __asm__ __volatile__("call *%1" : "=a" (res): "g" (vaddress));
-            result7->obj.i = (long) ((void*) pobject);
+            result7->obj.i = (G__long) ((void*) pobject);
             result7->ref = result7->obj.i;
             G__store_tempobject(*result7);
          }
@@ -1802,16 +1802,16 @@ int G__stub_method_asm(G__ifunc_table_internal *ifunc, int ifn, void* this_ptr, 
    }
    else{
       //int parama = *paramref;
-      long res=0;
+      G__long res=0;
       __asm__ __volatile__("call *%1" : "=a" (res): "g" (vaddress));
 
       if(!isupper(type)) {
-         result7->ref = (long) (res);
+         result7->ref = (G__long) (res);
          if(type=='u') {
-            result7->obj.i = (long) (res);
+            result7->obj.i = (G__long) (res);
          }
          else {
-            G__letint(result7, result7->type, (*(long*)(res)));
+            G__letint(result7, result7->type, (*(G__long*)(res)));
          }
       }
       else {
@@ -1911,7 +1911,7 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
     **************************************************************************/
    struct G__dyntype { virtual ~G__dyntype() {} };
 
-   long store_struct_offset = G__store_struct_offset;
+   G__long store_struct_offset = G__store_struct_offset;
    int store_tagnum = G__tagnum;
 
    // Getting the class's name
@@ -1964,7 +1964,7 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
       osize = G__sizeof(&otype);   
 
       // Variable's pointer
-      long gvp = G__getgvp();
+      G__long gvp = G__getgvp();
 
       // Pointer to new object
       void* pobject = (void *) 0;
@@ -1978,19 +1978,19 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
       G__param para_new;
 
       // index in the ifunc
-      long pifn;
-      long poffset;
+      G__long pifn;
+      G__long poffset;
 
       // Constructor arity => Number of objects to initialize. Objects array?
       // Constructor Arity. Array Constructor? Single Constructor?
       int arity = G__getaryconstruct();
 
       // Space to allocate
-      long allocatedsize;
+      G__long allocatedsize;
       if (arity)
-         allocatedsize = ((long) osize)*arity;
+         allocatedsize = ((G__long) osize)*arity;
       else
-         allocatedsize = (long) osize;
+         allocatedsize = (G__long) osize;
     
       // New Operator ifunc entry
       G__ifunc_table_internal * new_oper;
@@ -2016,7 +2016,7 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
          para_new.para[1].type = 'Y';
          para_new.para[1].tagnum = 0;
        
-         G__letint(&para_new.para[1],(int) 'Y', (long) gvp);
+         G__letint(&para_new.para[1],(int) 'Y', (G__long) gvp);
                
       }
 
@@ -2075,15 +2075,15 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
       /* n = constructor arity (see array constructor) */
       for (int i=0;i<arity;i++){
 #ifdef __x86_64__
-         G__stub_method_asm_x86_64(ifunc, ifn, ((void*)((long)pobject + (i*osize))), &rpara, result7);
+         G__stub_method_asm_x86_64(ifunc, ifn, ((void*)((G__long)pobject + (i*osize))), &rpara, result7);
 #else      
-         G__stub_method_asm(ifunc, ifn, ((void*)((long)pobject + (i*osize))), &rpara, result7);
+         G__stub_method_asm(ifunc, ifn, ((void*)((G__long)pobject + (i*osize))), &rpara, result7);
 #endif
       }
 
-      result7->obj.i = (long) pobject;
+      result7->obj.i = (G__long) pobject;
       // Object's Reference
-      result7->ref = (long) pobject;
+      result7->ref = (G__long) pobject;
       // Object's Type
       result7->type = 'u';
    }
@@ -2155,8 +2155,8 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
          //if (tagnum>=0 && (G__isbaseclass(tagnum, gtagnum) || G__isbaseclass(gtagnum, tagnum))  /*tagnum!=gtagnum*/) {
          if (tagnum>=0 && tagnum!=gtagnum) {
             struct G__ifunc_table_internal *new_ifunc;
-            long poffset;
-            long pifn = ifn;
+            G__long poffset;
+            G__long pifn = ifn;
 
             if(!(G__isbaseclass(tagnum, gtagnum) || G__isbaseclass(gtagnum, tagnum))){
                G__fprinterr(G__serr,"Warning: static type is %s but dynamic type is %s. Are you casting two different objects? \n", 
@@ -2251,14 +2251,14 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
 
       // Destructor? Method's Name == ~ClassName?
       if (ifunc->funcname[ifn][0]=='~'){
-         long gvp = G__getgvp();
-         long soff = G__getstructoffset();
+         G__long gvp = G__getgvp();
+         G__long soff = G__getstructoffset();
          int arity = G__getaryconstruct();
          G__param para_del;
 
          int osize;
-         long pifn;
-         long poffset;
+         G__long pifn;
+         G__long poffset;
          G__value otype;
          otype.type   = 'u';
          otype.tagnum = gtagnum;
@@ -2278,12 +2278,12 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
          for(int idx = 0; idx < arity; idx++){
          
             if ((gvp != G__PVOID) && (gvp != 0))
-               G__setgvp((long) G__PVOID);
+               G__setgvp((G__long) G__PVOID);
 
 #ifdef __x86_64__
-            G__stub_method_asm_x86_64(ifunc, ifn, ((void*)((long)soff + (idx*osize))), libp, result7);     
+            G__stub_method_asm_x86_64(ifunc, ifn, ((void*)((G__long)soff + (idx*osize))), libp, result7);     
 #else          
-            G__stub_method_asm(ifunc, ifn, ((void*)((long)soff + (idx*osize))), libp, result7);
+            G__stub_method_asm(ifunc, ifn, ((void*)((G__long)soff + (idx*osize))), libp, result7);
 
 #endif      
 
@@ -2310,7 +2310,7 @@ int G__stub_method_calling(G__value *result7, G__param *libp,
                del_oper = G__get_methodhandle4("operator delete", &para_del, ifunc, &pifn, &poffset,0,1,0);
       
             // Setting up parameter
-            G__letint(&para_del.para[0],(int) 'Y', (long) soff);
+            G__letint(&para_del.para[0],(int) 'Y', (G__long) soff);
       
             // Return parameter
             op_return.type = 'Y';
@@ -2511,16 +2511,16 @@ int G__call_cppfunc(G__value *result7,G__param *libp,G__ifunc_table_internal *if
       }
 #endif // G__ASM_DBG
       G__asm_inst[G__asm_cp] = G__LD_FUNC;
-      G__asm_inst[G__asm_cp+1] = (long) ifunc;
+      G__asm_inst[G__asm_cp+1] = (G__long) ifunc;
       G__asm_inst[G__asm_cp+2] = ifn;
       G__asm_inst[G__asm_cp+3] = libp->paran;
-      G__asm_inst[G__asm_cp+4] = (long) cppfunc;
+      G__asm_inst[G__asm_cp+4] = (G__long) cppfunc;
       G__asm_inst[G__asm_cp+5] = 0;
       if (ifunc->pentry[ifn]) {
          G__asm_inst[G__asm_cp+5] = ifunc->pentry[ifn]->ptradjust;
       }
-      G__asm_inst[G__asm_cp+6] = (long) ifunc;
-      G__asm_inst[G__asm_cp+6] = (long) ifn;
+      G__asm_inst[G__asm_cp+6] = (G__long) ifunc;
+      G__asm_inst[G__asm_cp+6] = (G__long) ifn;
       G__inc_cp_asm(8, 0);
     }
     else {
@@ -2543,13 +2543,13 @@ int G__call_cppfunc(G__value *result7,G__param *libp,G__ifunc_table_internal *if
       G__asm_inst[G__asm_cp+1] = ifunc->p_tagtable[ifn];
       G__asm_inst[G__asm_cp+2] = -(ifunc->type[ifn]);
       G__asm_inst[G__asm_cp+3] = libp->paran;
-      G__asm_inst[G__asm_cp+4] = (long) cppfunc;
+      G__asm_inst[G__asm_cp+4] = (G__long) cppfunc;
       G__asm_inst[G__asm_cp+5] = 0;
       if (ifunc->pentry[ifn]) {
          G__asm_inst[G__asm_cp+5] = ifunc->pentry[ifn]->ptradjust;
       }
-      G__asm_inst[G__asm_cp+6] = (long) ifunc;
-      G__asm_inst[G__asm_cp+7] = (long) ifn;
+      G__asm_inst[G__asm_cp+6] = (G__long) ifunc;
+      G__asm_inst[G__asm_cp+7] = (G__long) ifn;
       G__inc_cp_asm(8, 0);
     }
   }
@@ -2602,11 +2602,11 @@ int G__call_cppfunc(G__value *result7,G__param *libp,G__ifunc_table_internal *if
     int store_asm_noverflow = G__asm_noverflow;
     G__suspendbytecode();
 
-    long lifn = ifn;
+    G__long lifn = ifn;
     G__CurrentCall(G__SETMEMFUNCENV, ifunc, &lifn);
 
     // We store the this-pointer
-    long save_offset = G__store_struct_offset;
+    G__long save_offset = G__store_struct_offset;
 
     // We launch the method/function here!!! Either stubs or wrappers (via G__ExceptionWrapper) or direct call
     if (!G__execute_call(result7,libp,ifunc,ifn))
@@ -6110,8 +6110,8 @@ void G__cppif_genconstructor(FILE *fp, FILE * /* hfp */, int tagnum, int ifn, G_
   {
     struct G__ifunc_table* iref = G__get_ifunc_ref(G__struct.memfunc[tagnum]);
     struct G__ifunc_table* ireffound = 0;
-    long index;
-    long offset;
+    G__long index;
+    G__long offset;
     ireffound = G__get_methodhandle("operator new", "size_t", iref,
                                 &index, &offset, 0, 0);
     has_own_new1arg = (ireffound != 0);
@@ -6213,7 +6213,7 @@ void G__cppif_genconstructor(FILE *fp, FILE * /* hfp */, int tagnum, int ifn, G_
 #elif defined(__hpux)
           //FIXME:  This loops only 99 times, the other clause loops 100 times.
           int i;
-          for (i = G__VAARG_SIZE / sizeof(long) - 1; i > G__VAARG_SIZE / sizeof(long) - 100; --i) {
+          for (i = G__VAARG_SIZE / sizeof(G__long) - 1; i > G__VAARG_SIZE / sizeof(G__long) - 100; --i) {
             fprintf(fp,     ", G__va_arg_bufobj.x.i[%d]", i);
           }
 #elif ((defined(__sparc) || defined(__i386)) && defined(__SUNPRO_CC)) || \
@@ -6253,7 +6253,7 @@ void G__cppif_genconstructor(FILE *fp, FILE * /* hfp */, int tagnum, int ifn, G_
 #elif defined(__hpux)
           //FIXME:  This loops only 99 times, the other clause loops 100 times.
           int i;
-          for (i = G__VAARG_SIZE / sizeof(long) - 1; i > G__VAARG_SIZE / sizeof(long) - 100; --i) {
+          for (i = G__VAARG_SIZE / sizeof(G__long) - 1; i > G__VAARG_SIZE / sizeof(G__long) - 100; --i) {
             fprintf(fp,     ", G__va_arg_bufobj.x.i[%d]", i);
           }
 #elif ((defined(__sparc) || defined(__i386)) && defined(__SUNPRO_CC)) || \
@@ -6304,7 +6304,7 @@ void G__cppif_genconstructor(FILE *fp, FILE * /* hfp */, int tagnum, int ifn, G_
 #elif defined(__hpux)
       //FIXME:  This loops only 99 times, the other clause loops 100 times.
       int i;
-      for (i = G__VAARG_SIZE / sizeof(long) - 1; i > G__VAARG_SIZE / sizeof(long) - 100; --i) {
+      for (i = G__VAARG_SIZE / sizeof(G__long) - 1; i > G__VAARG_SIZE / sizeof(G__long) - 100; --i) {
         fprintf(fp,         ", G__va_arg_bufobj.x.i[%d]", i);
       }
 #elif ((defined(__sparc) || defined(__i386)) && defined(__SUNPRO_CC)) || \
@@ -6343,7 +6343,7 @@ void G__cppif_genconstructor(FILE *fp, FILE * /* hfp */, int tagnum, int ifn, G_
 #elif defined(__hpux)
       //FIXME:  This loops only 99 times, the other clause loops 100 times.
       int i;
-      for (i = G__VAARG_SIZE / sizeof(long) - 1; i > G__VAARG_SIZE / sizeof(long) - 100; --i) {
+      for (i = G__VAARG_SIZE / sizeof(G__long) - 1; i > G__VAARG_SIZE / sizeof(G__long) - 100; --i) {
         fprintf(fp,         ", G__va_arg_bufobj.x.i[%d]", i);
       }
 #elif ((defined(__sparc) || defined(__i386)) && defined(__SUNPRO_CC)) || \
@@ -6836,8 +6836,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
 #ifdef G__NOSTUBS
     if(G__dicttype==kNoWrappersDictionary){
       // index in the ifunc
-      long pifn;
-      long poffset;
+      G__long pifn;
+      G__long poffset;
 
       // Single Constructor has only a parameter. The size of the object
       G__param para_cons;
@@ -6867,8 +6867,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
           // I can think of to use the default constructor is to create an object 	 
 	  	 
           // index in the ifunc 	 
-          long pifn; 	 
-          long poffset; 	 
+          G__long pifn; 	 
+          G__long poffset; 	 
 	  	 
           // Single Constructor has only a parameter. The size of the object 	 
           G__param para_new; 	 
@@ -6919,8 +6919,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
       {
         struct G__ifunc_table* iref = G__get_ifunc_ref(G__struct.memfunc[tagnum]);
         struct G__ifunc_table* ireffound = 0;
-        long index;
-        long offset;
+        G__long index;
+        G__long offset;
         ireffound = G__get_methodhandle("operator new", "size_t", iref, &index, &offset, 0, 0);
         has_own_new1arg = (ireffound != 0);
         ireffound = G__get_methodhandle("operator new", "size_t, void*", iref, &index, &offset, 0, 0);
@@ -7011,8 +7011,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
 #ifdef G__NOSTUBS
     if(G__dicttype==kNoWrappersDictionary){
       // index in the ifunc
-      long pifn;
-      long poffset;
+      G__long pifn;
+      G__long poffset;
 
       // Single Constructor has only a parameter. The size of the object
       G__param para_cons;
@@ -7044,8 +7044,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
           // I can think of to use the default constructor is to create an object 	 
 	  	 
           // index in the ifunc 	 
-          long pifn; 	 
-          long poffset; 	 
+          G__long pifn; 	 
+          G__long poffset; 	 
 	  	 
           // Single Constructor has only a parameter. The size of the object 	 
           G__param para_new; 	 
@@ -7120,8 +7120,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
 #ifdef G__NOSTUBS
     if(G__dicttype==kNoWrappersDictionary){
       // index in the ifunc
-      long pifn;
-      long poffset;
+      G__long pifn;
+      G__long poffset;
       G__FastAllocString funcname(G__MAXNAME*6);
       funcname.Format("~%s", G__struct.name[tagnum]);
 
@@ -7163,8 +7163,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
       {
         struct G__ifunc_table* iref = G__get_ifunc_ref(G__struct.memfunc[tagnum]);
         struct G__ifunc_table* ireffound = 0;
-        long index;
-        long offset;
+        G__long index;
+        G__long offset;
         ireffound = G__get_methodhandle("operator delete", "void*", iref, &index, &offset, 0, 0);
         has_own_delete1arg = (ireffound != 0);
         ireffound = G__get_methodhandle("operator delete", "void*, size_t", iref, &index, &offset, 0, 0);
@@ -7251,8 +7251,8 @@ void G__cppif_gendefault(FILE *fp, FILE* /*hfp*/, int tagnum,
 #ifdef G__NOSTUBS
     if(G__dicttype==kNoWrappersDictionary){
       // index in the ifunc
-      long pifn;
-      long poffset;
+      G__long pifn;
+      G__long poffset;
 
       // Single Constructor has only a parameter. The size of the object
       G__param para_op;
@@ -7582,7 +7582,7 @@ void G__cppif_genfunc(FILE *fp, FILE * /* hfp */, int tagnum, int ifn, G__ifunc_
 #elif defined(__hpux)
         //FIXME:  This loops only 99 times, the other clause loops 100 times.
         int i;
-        for (i = G__VAARG_SIZE/sizeof(long) - 1; i > G__VAARG_SIZE/sizeof(long) - 100; i--)
+        for (i = G__VAARG_SIZE/sizeof(G__long) - 1; i > G__VAARG_SIZE/sizeof(G__long) - 100; i--)
           fprintf(fp, ", G__va_arg_bufobj.x.i[%d]", i);
 #elif ((defined(__sparc) || defined(__i386)) && defined(__SUNPRO_CC)) || \
       ((defined(__PPC__) || defined(__ppc__)) && (defined(_AIX) || defined(__APPLE__)))
@@ -7660,7 +7660,7 @@ void G__cppif_genfunc(FILE *fp, FILE * /* hfp */, int tagnum, int ifn, G__ifunc_
 #elif defined(__hpux)
       //FIXME:  This loops only 99 times, the other clause loops 100 times.
       int i;
-      for (i = G__VAARG_SIZE/sizeof(long) - 1; i > G__VAARG_SIZE/sizeof(long) - 100; --i) fprintf(fp, ", G__va_arg_bufobj.x.i[%d]", i);
+      for (i = G__VAARG_SIZE/sizeof(G__long) - 1; i > G__VAARG_SIZE/sizeof(G__long) - 100; --i) fprintf(fp, ", G__va_arg_bufobj.x.i[%d]", i);
 #elif ((defined(__sparc) || defined(__i386)) && defined(__SUNPRO_CC)) || \
       ((defined(__PPC__) || defined(__ppc__)) && (defined(_AIX) || defined(__APPLE__)))
       int i;
@@ -8537,12 +8537,12 @@ void G__cpplink_inheritance(FILE *fp)
             temp = G__mark_linked_tagnum(basetagnum);
             if(G__struct.baseclass[i]->herit[basen]->property&G__ISVIRTUALBASE) {
               G__FastAllocString temp2(G__vbo_funcname(i,basetagnum,basen));
-              fprintf(fp,"       G__inheritance_setup(G__get_linked_tagnum(&%s),G__get_linked_tagnum(&%s),(long)%s,%d,%ld);\n"
+              fprintf(fp,"       G__inheritance_setup(G__get_linked_tagnum(&%s),G__get_linked_tagnum(&%s),(long)%s,%d,%" G__LFMT "d);\n"
                       ,G__mark_linked_tagnum(i)
                       ,temp()
                       ,temp2()
                       ,G__struct.baseclass[i]->herit[basen]->baseaccess
-                      ,(long)G__struct.baseclass[i]->herit[basen]->property
+                      ,(G__long)G__struct.baseclass[i]->herit[basen]->property
                       );
             }
             else {
@@ -8570,11 +8570,11 @@ void G__cpplink_inheritance(FILE *fp)
                         ,temp(),G__fulltagname(basetagnum,1));
               }
               temp = G__mark_linked_tagnum(basetagnum);
-              fprintf(fp,"       G__inheritance_setup(G__get_linked_tagnum(&%s),G__get_linked_tagnum(&%s),(long)G__Lpbase-(long)G__Lderived,%d,%ld);\n"
+              fprintf(fp,"       G__inheritance_setup(G__get_linked_tagnum(&%s),G__get_linked_tagnum(&%s),(long)G__Lpbase-(long)G__Lderived,%d,%" G__LFMT "d);\n"
                       ,G__mark_linked_tagnum(i)
                       ,temp()
                       ,G__struct.baseclass[i]->herit[basen]->baseaccess
-                      ,(long)G__struct.baseclass[i]->herit[basen]->property
+                      ,(G__long)G__struct.baseclass[i]->herit[basen]->property
                       );
             }
 #else
@@ -8588,7 +8588,7 @@ void G__cpplink_inheritance(FILE *fp)
                       ,temp(),G__fulltagname(basetagnum,1));
             }
             temp = G__mark_linked_tagnum(basetagnum);
-            fprintf(fp,"       G__inheritance_setup(G__get_linked_tagnum(&%s),G__get_linked_tagnum(&%s),(long)pbase-(long)G__Lderived,%d,%ld);\n"
+            fprintf(fp,"       G__inheritance_setup(G__get_linked_tagnum(&%s),G__get_linked_tagnum(&%s),(long)pbase-(long)G__Lderived,%d,%" G__LFMT "d);\n"
                     ,G__mark_linked_tagnum(i)
                     ,temp()
                     ,G__struct.baseclass[i]->herit[basen]->baseaccess
@@ -8689,9 +8689,9 @@ void G__cpplink_typetable(FILE *fp, FILE *hfp)
        else buf = "NULL";
        if(G__newtype.nindex[i]>G__MAXVARDIM) {
           /* This is just a work around */
-          G__fprinterr(G__serr,"CINT INTERNAL ERROR? typedef %s[%d] 0x%lx\n"
+          G__fprinterr(G__serr,"CINT INTERNAL ERROR? typedef %s[%d] 0x%" G__LFMT "x\n"
                        ,G__newtype.name[i],G__newtype.nindex[i]
-                       ,(long)G__newtype.index[i]);
+                       ,(G__long)G__newtype.index[i]);
           G__newtype.nindex[i] = 0;
           if(G__newtype.index[i]) free((void*)G__newtype.index[i]);
        }
@@ -8773,9 +8773,9 @@ void G__cpplink_typetable(FILE *fp, FILE *hfp)
              else buf = "NULL";
              if(G__newtype.nindex[i]>G__MAXVARDIM) {
                 /* This is just a work around */
-                G__fprinterr(G__serr,"CINT INTERNAL ERROR? typedef %s[%d] 0x%lx\n"
+                G__fprinterr(G__serr,"CINT INTERNAL ERROR? typedef %s[%d] 0x%" G__LFMT "x\n"
                              ,G__newtype.name[i],G__newtype.nindex[i]
-                             ,(long)G__newtype.index[i]);
+                             ,(G__long)G__newtype.index[i]);
                 G__newtype.nindex[i] = 0;
                 if(G__newtype.index[i]) free((void*)G__newtype.index[i]);
              }
@@ -9065,10 +9065,10 @@ void G__cpplink_memvar(FILE *fp)
                         fprintf(fp, "[]");
                      }
                      else if (var->varlabel[j][1] /* num of elements */) {
-                        fprintf(fp, "[%lu]", (unsigned long) ( var->varlabel[j][1] /* num of elements */ / var->varlabel[j][0] /* stride */ ) );
+                        fprintf(fp, "[%" G__LFMT "u]", (G__ulong) ( var->varlabel[j][1] /* num of elements */ / var->varlabel[j][0] /* stride */ ) );
                      }
                      for (int k = 1; k < var->paran[j]; ++k) {
-                        fprintf(fp, "[%lu]", (unsigned long)var->varlabel[j][k+1]);
+                        fprintf(fp, "[%" G__LFMT "u]", (G__ulong)var->varlabel[j][k+1]);
                      }
                      fprintf(fp, "=\"");
                   }
@@ -9165,10 +9165,10 @@ void G__cpplink_memvar(FILE *fp)
                               fprintf(fp , "%lluULL", (unsigned long long) *(unsigned int*)var->p[j]);
                               break;
                            case 'l': // long
-                              fprintf(fp, "%lldLL", (long long) *(long*)var->p[j]);
+                              fprintf(fp, "%lldLL", (long long) *(G__long*)var->p[j]);
                               break;
                            case 'k': // unsigned long
-                              fprintf(fp , "%lluULL", (unsigned long long) *(unsigned long*)var->p[j]);
+                              fprintf(fp , "%lluULL", (unsigned long long) *(G__ulong*)var->p[j]);
                               break;
                            case 'n': // long long
                               fprintf(fp, "%lldLL", *(long long*)var->p[j]);
@@ -9630,8 +9630,8 @@ void G__cpplink_memfunc(FILE *fp)
 
                   if(pos_tmp>1){
                     // Now look for the variable
-                    long struct_offset = 0;
-                    long store_struct_offset = 0;
+                    G__long struct_offset = 0;
+                    G__long store_struct_offset = 0;
                     int ig15 = 0;
                     int varhash = 0;
                     int isdecl = 0;
@@ -9645,7 +9645,7 @@ void G__cpplink_memfunc(FILE *fp)
                       if(var->type[ig15]=='P')
                          value.Format("%e", G__double(result3));
                       else
-                         value.Format("%ld", G__int(result3));
+                         value.Format("%" G__LFMT "d", G__int(result3));
                       res += value;
                       pos_res = strlen(res);
                     }
@@ -10112,10 +10112,10 @@ void G__cpplink_global(FILE *fp)
           fprintf(fp, "[]");
         }
         else if (var->varlabel[j][1] /* num of elements */) {
-           fprintf(fp, "[%lu]", (unsigned long)(var->varlabel[j][1] /* num of elements */ / var->varlabel[j][0] /* stride */) );
+           fprintf(fp, "[%" G__LFMT "u]", (G__ulong)(var->varlabel[j][1] /* num of elements */ / var->varlabel[j][0] /* stride */) );
         }
         for (k = 1; k < var->paran[j]; ++k) {
-           fprintf(fp, "[%lu]", (unsigned long)var->varlabel[j][k+1]);
+           fprintf(fp, "[%" G__LFMT "u]", (G__ulong)var->varlabel[j][k+1]);
         }
         if (pvoidflag) {
           buf = G__getitem(var->varnamebuf[j]);
@@ -10642,7 +10642,7 @@ int G__tagtable_setup(int tagnum,int size,int cpplink,int isabstract,const char 
 *  Used in G__cpplink.C
 **************************************************************************/
 int G__inheritance_setup(int tagnum,int basetagnum
-                         ,long baseoffset,int baseaccess
+                         ,G__long baseoffset,int baseaccess
                          ,int property
                          )
 {
@@ -10711,7 +10711,7 @@ int G__memvar_setup(void* p, int type, int reftype, int constvar, int tagnum, in
    }
    // Note: This may be a global variable address,
    // or it may be an offset into an object, possibly zero.
-   G__globalvarpointer = (long) p;
+   G__globalvarpointer = (G__long) p;
    G__var_type = type;
    G__reftype = reftype;
    G__constvar = constvar;
@@ -11073,7 +11073,7 @@ int G__memfunc_setup_imp(const char *funcname,int hash
         ifunc->param[iexist][iin]->p_typetable
           =G__p_ifunc->param[func_now][iin]->p_typetable;
         if(G__p_ifunc->param[func_now][iin]->pdefault) {
-          if(-1!=(long)G__p_ifunc->param[func_now][iin]->pdefault)
+          if(-1!=(G__long)G__p_ifunc->param[func_now][iin]->pdefault)
             free((void*)G__p_ifunc->param[func_now][iin]->pdefault);
           free((void*)G__p_ifunc->param[func_now][iin]->def);
         }
@@ -13236,7 +13236,7 @@ void G__setnewtypeindex(int j,int index)
 * G__getgvp()
 *
 **************************************************************************/
-long G__getgvp()
+G__long G__getgvp()
 {
   return(G__globalvarpointer);
 }
@@ -13245,7 +13245,7 @@ long G__getgvp()
 * G__setgvp()
 *
 **************************************************************************/
-void G__setgvp(long gvp)
+void G__setgvp(G__long gvp)
 {
   G__globalvarpointer=gvp;
 }
@@ -13365,7 +13365,7 @@ void G__setnull(G__value *result)
 * G__getstructoffset()
 *
 **************************************************************************/
-long G__getstructoffset()
+G__long G__getstructoffset()
 {
   return(G__store_struct_offset);
 }
@@ -13383,7 +13383,7 @@ int G__getaryconstruct()
 * G__gettempbufpointer()
 *
 **************************************************************************/
-long G__gettempbufpointer()
+G__long G__gettempbufpointer()
 {
   return(G__p_tempbuf->obj.obj.i);
 }
@@ -13585,7 +13585,7 @@ extern "C" {
 char* G__Charref(G__value *buf) {return G__refT<char>(buf);}
 short* G__Shortref(G__value *buf) {return G__refT<short>(buf);}
 int* G__Intref(G__value *buf) {return G__refT<int>(buf);}
-long* G__Longref(G__value *buf) {return G__refT<long>(buf);}
+G__long* G__Longref(G__value *buf) {return G__refT<G__long>(buf);}
 unsigned char* G__UCharref(G__value *buf) {return G__refT<unsigned char>(buf);}
 #ifdef G__BOOL4BYTE
 int* G__Boolref(G__value *buf) {return (int*)G__refT<bool>(buf);}
@@ -13594,7 +13594,7 @@ unsigned char* G__Boolref(G__value *buf) {return (unsigned char*)G__refT<bool>(b
 #endif // G__BOOL4BYTE
 unsigned short* G__UShortref(G__value *buf) {return G__refT<unsigned short>(buf);}
 unsigned int* G__UIntref(G__value *buf) {return G__refT<unsigned int>(buf);}
-unsigned long* G__ULongref(G__value *buf) {return G__refT<unsigned long>(buf);}
+G__ulong* G__ULongref(G__value *buf) {return G__refT<G__ulong>(buf);}
 float* G__Floatref(G__value *buf) {return G__refT<float>(buf);}
 double* G__Doubleref(G__value *buf) {return G__refT<double>(buf);}
 G__int64* G__Longlongref(G__value *buf) {return G__refT<G__int64>(buf);}

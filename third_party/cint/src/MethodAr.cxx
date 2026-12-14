@@ -47,11 +47,11 @@ const char* Cint::G__MethodArgInfo::Name()
   }
 }
 ///////////////////////////////////////////////////////////////////////////
-long Cint::G__MethodArgInfo::Property()
+G__long Cint::G__MethodArgInfo::Property()
 {
   if(IsValid()) {
     struct G__ifunc_table_internal *ifunc;
-    long property=0;
+    G__long property=0;
     ifunc = G__get_ifunc_internal((struct G__ifunc_table*)belongingmethod->handle);
     if(isupper(ifunc->param[belongingmethod->index][argn]->type)) 
       property|=G__BIT_ISPOINTER;

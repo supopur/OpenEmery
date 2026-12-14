@@ -37,7 +37,7 @@ using namespace std;
  * C wrapper to optimize G__LD_IFUNC
  ***********************************************************************/
 extern "C" int G__LD_IFUNC_optimize(struct G__ifunc_table_internal* ifunc,int ifn
-				   ,long *inst,int pc);
+				   ,G__long *inst,int pc);
 
 /***********************************************************************
  * G__bc_inst
@@ -45,7 +45,7 @@ extern "C" int G__LD_IFUNC_optimize(struct G__ifunc_table_internal* ifunc,int if
 class G__bc_inst {
 #ifdef G__NOTYET
   // not used now
-  long *m_asm_inst;
+  G__long *m_asm_inst;
   G__value *m_asm_stack;
   int  *m_pasm_cp;
   int  *m_pasm_dt;
@@ -67,14 +67,14 @@ public:
   }
 
 #ifdef G__NOTYET
-  void setenv(long* asm_inst,int* pasm_cp,G__value* asm_stack,int* pasm_dt) {
+  void setenv(G__long* asm_inst,int* pasm_cp,G__value* asm_stack,int* pasm_dt) {
     // not used now
     m_asm_inst = asm_inst;
     m_asm_stack = asm_stack;
     m_pasm_cp = pasm_cp;
     m_pasm_dt = pasm_dt;
 #else 
-    void setenv(long* ,int* ,G__value* ,int* ) {
+    void setenv(G__long* ,int* ,G__value* ,int* ) {
 #endif
   }
   int inc_cp_asm(int pcinc,int dtinc) ;
@@ -83,10 +83,10 @@ public:
   int GetDT() const { return(G__asm_dt); }
 
   // direct asccess
-  long GetInstRel(int rpc) { return(G__asm_inst[G__asm_cp+rpc]); }
-  long GetInst(int pc) { return(G__asm_inst[pc]); }
-  void Assign(int pc,long val) { G__asm_inst[pc] = val; }
-  long& operator[](int pc) { return(G__asm_inst[pc]); }
+  G__long GetInstRel(int rpc) { return(G__asm_inst[G__asm_cp+rpc]); }
+  G__long GetInst(int pc) { return(G__asm_inst[pc]); }
+  void Assign(int pc,G__long val) { G__asm_inst[pc] = val; }
+  G__long& operator[](int pc) { return(G__asm_inst[pc]); }
 
   // optimizer
   void optimizeloop(int start,int end); 
@@ -179,7 +179,7 @@ public:
   void CASE(void* x);
   /* void SETARYCTOR(int num); */
   void MEMCPY();
-  void MEMSETINT(int mode,map<long,long>& x);
+  void MEMSETINT(int mode,map<G__long,G__long>& x);
   int JMPIFVIRTUALOBJ(int offset,int addr=0);
   void VIRTUALADDSTROS(int tagnum,struct G__inheritance* baseclass,int basen);
   void cancel_VIRTUALADDSTROS();

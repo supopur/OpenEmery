@@ -48,46 +48,46 @@ void G__reftypeparam(G__ifunc_table_internal* p_ifunc, int ifn, G__param* libp)
       ) {
          switch (p_ifunc->param[ifn][itemp]->type) {
             case 'c':
-               libp->para[itemp].ref = (long) G__Charref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Charref(&libp->para[itemp]);
                break;
             case 's':
-               libp->para[itemp].ref = (long) G__Shortref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Shortref(&libp->para[itemp]);
                break;
             case 'i':
-               libp->para[itemp].ref = (long) G__Intref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Intref(&libp->para[itemp]);
                break;
             case 'l':
-               libp->para[itemp].ref = (long) G__Longref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Longref(&libp->para[itemp]);
                break;
             case 'b':
-               libp->para[itemp].ref = (long) G__UCharref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__UCharref(&libp->para[itemp]);
                break;
             case 'r':
-               libp->para[itemp].ref = (long) G__UShortref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__UShortref(&libp->para[itemp]);
                break;
             case 'h':
-               libp->para[itemp].ref = (long) G__UIntref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__UIntref(&libp->para[itemp]);
                break;
             case 'k':
-               libp->para[itemp].ref = (long) G__ULongref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__ULongref(&libp->para[itemp]);
                break;
             case 'f':
-               libp->para[itemp].ref = (long) G__Floatref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Floatref(&libp->para[itemp]);
                break;
             case 'd':
-               libp->para[itemp].ref = (long) G__Doubleref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Doubleref(&libp->para[itemp]);
                break;
             case 'g':
-               libp->para[itemp].ref = (long) G__Boolref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Boolref(&libp->para[itemp]);
                break;
             case 'n':
-               libp->para[itemp].ref = (long) G__Longlongref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Longlongref(&libp->para[itemp]);
                break;
             case 'm':
-               libp->para[itemp].ref = (long) G__ULonglongref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__ULonglongref(&libp->para[itemp]);
                break;
             case 'q':
-               libp->para[itemp].ref = (long) G__Longdoubleref(&libp->para[itemp]);
+               libp->para[itemp].ref = (G__long) G__Longdoubleref(&libp->para[itemp]);
                break;
          }
       }
@@ -143,7 +143,7 @@ void G__free_bytecode(G__bytecodefunc* bytecode)
 }
 
 //______________________________________________________________________________
-void G__asm_storebytecodefunc(G__ifunc_table_internal* ifunc, int ifn, G__var_array* var, G__value* pstack, int sp, long* pinst, int instsize)
+void G__asm_storebytecodefunc(G__ifunc_table_internal* ifunc, int ifn, G__var_array* var, G__value* pstack, int sp, G__long* pinst, int instsize)
 {
    // -- FIXME: Describe this function!
    struct G__bytecodefunc* bytecode;
@@ -161,8 +161,8 @@ void G__asm_storebytecodefunc(G__ifunc_table_internal* ifunc, int ifn, G__var_ar
    bytecode->var = var;
    bytecode->varsize = G__struct.size[G__MAXSTRUCT-1];
    /* copy instruction */
-   bytecode->pinst = (long*)malloc(sizeof(long) * instsize + 8);
-   memcpy(bytecode->pinst, pinst, sizeof(long)*instsize + 1);
+   bytecode->pinst = (G__long*)malloc(sizeof(G__long) * instsize + 8);
+   memcpy(bytecode->pinst, pinst, sizeof(G__long)*instsize + 1);
    bytecode->instsize = instsize;
    /* copy constant data stack */
    bytecode->stacksize = G__MAXSTACK - sp;
@@ -227,7 +227,7 @@ int G__compile_bytecode(G__ifunc_table* iref, int iexist)
    int store_tagdefining = G__tagdefining;
    int store_asm_noverflow = G__asm_noverflow;
    int funcstatus;
-   long store_globalvarpointer = G__globalvarpointer;
+   G__long store_globalvarpointer = G__globalvarpointer;
    G__FastAllocString funcname(G__ONELINE);
    int store_dispsource = G__dispsource;
    if (G__step || G__stepover) {
@@ -1462,14 +1462,14 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
             ifunc->isconst[iexist] |= G__p_ifunc->isconst[func_now];
             ifunc->isexplicit[iexist] |= G__p_ifunc->isexplicit[func_now];
 
-            for (iin = 0;(long)iin < paranu;iin++) {
+            for (iin = 0;(G__long)iin < paranu;iin++) {
                ifunc->param[iexist][iin]->reftype
                = G__p_ifunc->param[func_now][iin]->reftype;
                ifunc->param[iexist][iin]->p_typetable
                = G__p_ifunc->param[func_now][iin]->p_typetable;
                if (G__p_ifunc->param[func_now][iin]->pdefault) {
                   G__genericerror("Error: Redefinition of default argument");
-                  if (-1 != (long)G__p_ifunc->param[func_now][iin]->pdefault)
+                  if (-1 != (G__long)G__p_ifunc->param[func_now][iin]->pdefault)
                      free((void*)G__p_ifunc->param[func_now][iin]->pdefault);
                   free((void*)G__p_ifunc->param[func_now][iin]->def);
                }
@@ -1498,7 +1498,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
             if (iin < 0) iin = 0;
             for (; iin < G__p_ifunc->para_nu[func_now]; ++iin) {
                if (G__p_ifunc->param[func_now][iin]->pdefault) {
-                  if (-1 != (long)G__p_ifunc->param[func_now][iin]->pdefault)
+                  if (-1 != (G__long)G__p_ifunc->param[func_now][iin]->pdefault)
                      free((void*)G__p_ifunc->param[func_now][iin]->pdefault);
                   free((void*)G__p_ifunc->param[func_now][iin]->def);
                }
@@ -2462,7 +2462,7 @@ int G__param_match(char formal_type, int formal_tagnum, G__value* default_parame
                case 'u':
                   if (G__struct.type[param_tagnum] == 'e') {
                      if (param->ref) {
-                        param->obj.i = *(long*)(param->ref);
+                        param->obj.i = *(G__long*)(param->ref);
                      }
                      match = 1;
                   }
@@ -2779,11 +2779,11 @@ int G__param_match(char formal_type, int formal_tagnum, G__value* default_parame
          }
          else {
             if (param->obj.i < 0) { // Protect against sign character.
-               arg1.Format("(%s)(%ld)",
+               arg1.Format("(%s)(%" G__LFMT "d)",
                   G__fulltagname(param_tagnum, 1), param->obj.i);
             }
             else {
-               arg1.Format("(%s)%ld",
+               arg1.Format("(%s)%" G__LFMT "d",
                   G__fulltagname(param_tagnum, 1), param->obj.i);
             }
          }
@@ -2819,7 +2819,7 @@ int G__param_match(char formal_type, int formal_tagnum, G__value* default_parame
          }
 #endif // G__ASM
          // FIXME: We did not create a temporary if formal_tagnum is compiled!
-         long store_struct_offset = G__store_struct_offset;
+         G__long store_struct_offset = G__store_struct_offset;
          G__store_struct_offset = G__p_tempbuf->obj.obj.i;
          int store_tagnum = G__tagnum;
          G__tagnum = formal_tagnum;
@@ -3029,12 +3029,12 @@ int G__param_match(char formal_type, int formal_tagnum, G__value* default_parame
 #endif // G__ASM
                   if (param->obj.i < 0) {
                      // parameter is G__param::parameter[index]
-                     G__snprintf(parameter, G__ONELINE, "(%s)(%ld)",
+                     G__snprintf(parameter, G__ONELINE, "(%s)(%" G__LFMT "d)",
                         G__struct.name[formal_tagnum], param->obj.i);
                   }
                   else {
                      // parameter is G__param::parameter[index]
-                     G__snprintf(parameter, G__ONELINE, "(%s)%ld",
+                     G__snprintf(parameter, G__ONELINE, "(%s)%" G__LFMT "d",
                         G__struct.name[formal_tagnum], param->obj.i);
                   }
                }
@@ -3106,7 +3106,7 @@ int G__param_match(char formal_type, int formal_tagnum, G__value* default_parame
             if (G__asm_dbg) {
                G__fprinterr(
                     G__serr
-                  , "!!!Create temp object (%s,%d,%d) 0x%lx %d for "
+                  , "!!!Create temp object (%s,%d,%d) 0x%" G__LFMT "x %d for "
                     "implicit conversion %s  %s:%d\n"
                   , G__struct.name[G__p_tempbuf->obj.tagnum]
                   , G__p_tempbuf->obj.tagnum
@@ -3143,12 +3143,12 @@ int G__param_match(char formal_type, int formal_tagnum, G__value* default_parame
 #endif // G__ASM
             *param = G__p_tempbuf->obj;
             // parameter is G__param::parameter[index]
-            G__snprintf(parameter, G__ONELINE, "(%s)%ld",
+            G__snprintf(parameter, G__ONELINE, "(%s)%" G__LFMT "d",
                G__struct.name[formal_tagnum], G__p_tempbuf->obj.obj.i);
          }
       }
       else if (param->tagnum != -1) {
-         long store_struct_offset = G__store_struct_offset;
+         G__long store_struct_offset = G__store_struct_offset;
          int store_tagnum = G__tagnum;
          conv.Format("operator %s()",
             G__type2string(formal_type, formal_tagnum, -1, 0, 0));
@@ -3752,7 +3752,7 @@ void G__rate_parameter_match(G__param* libp, G__ifunc_table_internal* p_ifunc, i
             ifunc2 = G__struct.memfunc[formal_tagnum];
             para.paran = 1;
             para.para[0] = libp->para[i];
-            long store_struct_offset = G__store_struct_offset;
+            G__long store_struct_offset = G__store_struct_offset;
             if (param_type == 'u') {
                G__store_struct_offset = libp->para[i].obj.i;
             } else {
@@ -3779,7 +3779,7 @@ void G__rate_parameter_match(G__param* libp, G__ifunc_table_internal* p_ifunc, i
             struct G__param para;
             G__incsetup_memfunc(param_tagnum);
             para.paran = 0;
-            long store_struct_offset = G__store_struct_offset;
+            G__long store_struct_offset = G__store_struct_offset;
             G__store_struct_offset = libp->para[i].obj.i;
             /* search for  operator type */
             funcname2.Format("operator %s"
@@ -3848,7 +3848,7 @@ int G__convert_param(G__param* libp, G__ifunc_table_internal* p_ifunc, int ifn, 
    G__value* param;
    G__FastAllocString conv(G__ONELINE);
    G__FastAllocString arg1(G__ONELINE);
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_tagnum;
    int store_isconst;
    int baseoffset;
@@ -3880,7 +3880,7 @@ int G__convert_param(G__param* libp, G__ifunc_table_internal* p_ifunc, int ifn, 
             // try finding constructor
             if (param_type == 'u') {
                arg1.Format(
-                    "(%s)0x%lx"
+                    "(%s)0x%" G__LFMT "x"
                   , G__fulltagname(param_tagnum, 1)
                   , param->obj.i
                );
@@ -4313,7 +4313,7 @@ int G__convert_param(G__param* libp, G__ifunc_table_internal* p_ifunc, int ifn, 
                if (G__asm_dbg) {
                   G__fprinterr(
                        G__serr
-                     , "!!!Created temp object (%s) 0x%lx %d for "
+                     , "!!!Created temp object (%s) 0x%" G__LFMT "x %d for "
                        "implicit conversion  %s:%d\n"
                      , conv()
                      , G__p_tempbuf->obj.obj.i
@@ -4349,7 +4349,7 @@ int G__convert_param(G__param* libp, G__ifunc_table_internal* p_ifunc, int ifn, 
             }
          }
          else if (param->tagnum != -1) {
-            long store_struct_offset = G__store_struct_offset;
+            G__long store_struct_offset = G__store_struct_offset;
             int store_tagnum = G__tagnum;
             int store_isconst = G__isconst;
             conv.Format("operator %s()",
@@ -4523,7 +4523,7 @@ int G__convert_param(G__param* libp, G__ifunc_table_internal* p_ifunc, int ifn, 
                case 'f':
                   /* std conv */
                   if (G__PARAREFERENCE == formal_reftype) {
-                     param->obj.i = (long)param->obj.d;
+                     param->obj.i = (G__long)param->obj.d;
                      param->type = formal_type;
                      param->ref = 0;
                   }
@@ -4550,7 +4550,7 @@ int G__convert_param(G__param* libp, G__ifunc_table_internal* p_ifunc, int ifn, 
                case 'r':
                case 'b':
                   if (G__PARAREFERENCE == formal_reftype) {
-                     param->obj.i = (long)param->obj.i ? 1 : 0;
+                     param->obj.i = (G__long)param->obj.i ? 1 : 0;
                      param->type = formal_type;
                      param->ref = 0;
                   }
@@ -4673,7 +4673,7 @@ int G__convert_param(G__param* libp, G__ifunc_table_internal* p_ifunc, int ifn, 
                   if (0 == (rate&0xffffff00)) {
                      /* exact */
                      if ('e' == G__struct.type[param_tagnum]) {
-                        if (param->ref) param->obj.i = *(long*)(param->ref);
+                        if (param->ref) param->obj.i = *(G__long*)(param->ref);
                      }
                   }
                   else /* if(G__PARAREFERENCE==formal_reftype) */ {
@@ -5416,9 +5416,9 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    G__value buf;
    int store_var_type;
    int store_tagnum;
-   long store_struct_offset;
+   G__long store_struct_offset;
    int store_inherit_tagnum;
-   long store_inherit_offset;
+   G__long store_inherit_offset;
    int iexist, virtualtag;
    int store_def_struct_member;
    int store_var_typeB;
@@ -5429,13 +5429,13 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    int store_exec_memberfunc;
    G__UINT32 store_security;
 #ifdef G__ASM_IFUNC
-   G__FastAllocString asm_inst_g_sb(G__MAXINST * sizeof(long));
-   long *asm_inst_g = (long*) asm_inst_g_sb.data(); // p-code instruction buffer.
+   G__FastAllocString asm_inst_g_sb(G__MAXINST * sizeof(G__long));
+   G__long *asm_inst_g = (G__long*) asm_inst_g_sb.data(); // p-code instruction buffer.
    G__FastAllocString asm_stack_g_sb(G__MAXSTACK * sizeof(G__value));
    G__value *asm_stack_g = (G__value*) asm_stack_g_sb.data(); // data stack 
    G__FastAllocString asm_name_sb(G__ASM_FUNCNAMEBUF);
    char *asm_name = asm_name_sb;
-   long *store_asm_inst;
+   G__long *store_asm_inst;
    int store_asm_instsize;
    G__value *store_asm_stack;
    char *store_asm_name;
@@ -5460,7 +5460,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
 #endif
    int local_tagnum = 0;
    int specialflag = 0;
-   long store_memberfunc_struct_offset;
+   G__long store_memberfunc_struct_offset;
    int store_memberfunc_tagnum;
 #ifndef G__OLDIMPLEMENTATION2038
    G_local.enclosing_scope = 0;
@@ -5749,7 +5749,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
          G__store_struct_offset != store_inherit_offset) {
 #ifdef G__ASM_DBG
       if (G__asm_dbg) {
-         G__fprinterr(G__serr, "%3x: ADDSTROS %ld\n", G__asm_cp, G__store_struct_offset - store_inherit_offset);
+         G__fprinterr(G__serr, "%3x: ADDSTROS %" G__LFMT "d\n", G__asm_cp, G__store_struct_offset - store_inherit_offset);
       }
 #endif
       G__asm_inst[G__asm_cp] = G__ADDSTROS;
@@ -5820,7 +5820,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
             (G__struct.virtual_offset[G__tagnum] != -1) &&
             !strcmp(funcname, G__struct.name[G__tagnum])
          ) {
-            long* pvtag = (long*) (result7->obj.i + G__struct.virtual_offset[G__tagnum]);
+            G__long* pvtag = (G__long*) (result7->obj.i + G__struct.virtual_offset[G__tagnum]);
             *pvtag = G__tagnum;
          }
       }
@@ -5834,7 +5834,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
          //
 #ifdef G__ASM_DBG
          if (G__asm_dbg) {
-            G__fprinterr(G__serr, "%3x: ADDSTROS %ld\n", G__asm_cp, -G__store_struct_offset + store_inherit_offset);
+            G__fprinterr(G__serr, "%3x: ADDSTROS %" G__LFMT "d\n", G__asm_cp, -G__store_struct_offset + store_inherit_offset);
          }
 #endif
          G__asm_inst[G__asm_cp] = G__ADDSTROS;
@@ -5871,13 +5871,13 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
             G__asm_inst[G__asm_cp+1] = p_ifunc->tagnum;
             G__asm_inst[G__asm_cp+2] = (p_ifunc->vtblindex[ifn] & 0xffff) + (p_ifunc->vtblbasetagnum[ifn] * 0x10000);
             G__asm_inst[G__asm_cp+3] = libp->paran;
-            G__asm_inst[G__asm_cp+4] = (long) G__bc_exec_virtual_bytecode;
+            G__asm_inst[G__asm_cp+4] = (G__long) G__bc_exec_virtual_bytecode;
             G__asm_inst[G__asm_cp+5] = 0;
             if (p_ifunc && p_ifunc->pentry[ifn]) {
                G__asm_inst[G__asm_cp+5] = p_ifunc->pentry[ifn]->ptradjust;
             }
-            G__asm_inst[G__asm_cp+6] = (long) p_ifunc;
-            G__asm_inst[G__asm_cp+7] = (long) ifn;
+            G__asm_inst[G__asm_cp+6] = (G__long) p_ifunc;
+            G__asm_inst[G__asm_cp+7] = (G__long) ifn;
             G__inc_cp_asm(8, 0);
          }
          else {
@@ -5897,7 +5897,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
             }
 #endif // G__ASM_DBG
             G__asm_inst[G__asm_cp] = G__LD_FUNC;
-            G__asm_inst[G__asm_cp+1] = (long) p_ifunc;
+            G__asm_inst[G__asm_cp+1] = (G__long) p_ifunc;
             G__asm_inst[G__asm_cp+2] = ifn;
             G__asm_inst[G__asm_cp+3] = libp->paran;
             if ((p_ifunc->tagnum != -1) && strcmp(funcname, G__struct.name[p_ifunc->tagnum]) == 0) {
@@ -5905,18 +5905,18 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
 #ifndef G__OOLDIMPLEMENTATION2150
                G__bc_Baseclassctor_vbase(p_ifunc->tagnum);
 #endif
-               G__asm_inst[G__asm_cp+4] = (long) G__bc_exec_ctor_bytecode;
+               G__asm_inst[G__asm_cp+4] = (G__long) G__bc_exec_ctor_bytecode;
             }
             else {
-               G__asm_inst[G__asm_cp+4] = (long) G__bc_exec_normal_bytecode;
+               G__asm_inst[G__asm_cp+4] = (G__long) G__bc_exec_normal_bytecode;
             }
             G__asm_inst[G__asm_cp+5] = 0;
             if (p_ifunc && p_ifunc->pentry[ifn]) {
                G__asm_inst[G__asm_cp+5] = p_ifunc->pentry[ifn]->ptradjust;
             }
            
-            G__asm_inst[G__asm_cp+6] = (long) p_ifunc;
-            G__asm_inst[G__asm_cp+7] = (long) ifn;
+            G__asm_inst[G__asm_cp+6] = (G__long) p_ifunc;
+            G__asm_inst[G__asm_cp+7] = (G__long) ifn;
             G__inc_cp_asm(8, 0);
          }
       }
@@ -5937,13 +5937,13 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
          }
 #endif // G__ASM_DBG
          G__asm_inst[G__asm_cp] = G__LD_IFUNC;
-         G__asm_inst[G__asm_cp+1] = (long) p_ifunc->funcname[ifn];
+         G__asm_inst[G__asm_cp+1] = (G__long) p_ifunc->funcname[ifn];
          G__asm_inst[G__asm_cp+2] = hash;
          G__asm_inst[G__asm_cp+3] = libp->paran;
-         G__asm_inst[G__asm_cp+4] = (long) p_ifunc;
-         G__asm_inst[G__asm_cp+5] = (long) funcmatch;
-         G__asm_inst[G__asm_cp+6] = (long) memfunc_flag;
-         G__asm_inst[G__asm_cp+7] = (long) ifn;
+         G__asm_inst[G__asm_cp+4] = (G__long) p_ifunc;
+         G__asm_inst[G__asm_cp+5] = (G__long) funcmatch;
+         G__asm_inst[G__asm_cp+6] = (G__long) memfunc_flag;
+         G__asm_inst[G__asm_cp+7] = (G__long) ifn;
          G__inc_cp_asm(8, 0);
       }
       if (G__store_struct_offset && (G__store_struct_offset != store_inherit_offset)) {
@@ -5952,7 +5952,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
          if (G__asm_dbg) {
             G__fprinterr(
                  G__serr
-               , "%3x,%3x: ADDSTROS 0x%08lx  %s:%d\n"
+               , "%3x,%3x: ADDSTROS 0x%08" G__LFMT "x  %s:%d\n"
                , G__asm_cp
                , G__asm_dt
                , -G__store_struct_offset + store_inherit_offset
@@ -6023,7 +6023,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    // so no need to store it to temporary here.
    if (p_ifunc->isvirtual[ifn] && !G__fixedscope) {
       if (-1 != G__struct.virtual_offset[G__tagnum])
-         virtualtag = *(long*)(G__store_struct_offset /* NEED TO CHECK THIS PART */
+         virtualtag = *(G__long*)(G__store_struct_offset /* NEED TO CHECK THIS PART */
                                + G__struct.virtual_offset[G__tagnum]);
       else {
          virtualtag = G__tagnum;
@@ -6497,66 +6497,66 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                   case 'f':
                      G__Mfloat(libp->para[ipara]);
                      libp->para[ipara].type = p_ifunc->param[ifn][ipara]->type;
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.fl);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.fl);
                      break;
                   case 'd':
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.d);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.d);
                      break;
                   case 'c':
                      G__Mchar(libp->para[ipara]);
                      libp->para[ipara].type = p_ifunc->param[ifn][ipara]->type;
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.ch);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.ch);
                      break;
                   case 's':
                      G__Mshort(libp->para[ipara]);
                      libp->para[ipara].type = p_ifunc->param[ifn][ipara]->type;
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.sh);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.sh);
                      break;
                   case 'i':
                      G__Mint(libp->para[ipara]);
                      libp->para[ipara].type = p_ifunc->param[ifn][ipara]->type;
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.in);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.in);
                      break;
                   case 'l':
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.i);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.i);
                      break;
                   case 'b':
                   case 'g':
 #ifdef G__BOOL4BYTE
                      G__Mint(libp->para[ipara]);
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.i);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.i);
 #else
                      G__Muchar(libp->para[ipara]);
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.uch);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.uch);
 #endif
                      libp->para[ipara].type = p_ifunc->param[ifn][ipara]->type;
                      break;
                   case 'r':
                      G__Mushort(libp->para[ipara]);
                      libp->para[ipara].type = p_ifunc->param[ifn][ipara]->type;
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.ush);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.ush);
                      break;
                   case 'h':
                      /* G__Muint(libp->para[ipara]); */
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.i);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.i);
                      break;
                   case 'k':
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.i);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.i);
                      break;
                   case 'u':
                      G__ansipara.ref = G__ansipara.obj.i;
                      break;
                   case 'n':
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.ll);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.ll);
                      break;
                   case 'm':
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.ull);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.ull);
                      break;
                   case 'q':
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.ld);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.ld);
                      break;
                   default:
-                     G__ansipara.ref = (long)(&libp->para[ipara].obj.i);
+                     G__ansipara.ref = (G__long)(&libp->para[ipara].obj.i);
                      break;
                }
             }
@@ -6598,7 +6598,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
 #ifdef G__ASM_DBG
             if (G__asm_dbg) {
                G__fprinterr(G__serr, "%3x: ISDEFAULTPARA %x\n", G__asm_cp, G__asm_cp + 4);
-               G__fprinterr(G__serr, "%3x: LD %ld %g\n", G__asm_cp + 2, p_ifunc->param[ifn][ipara]->pdefault->obj.i, p_ifunc->param[ifn][ipara]->pdefault->obj.d);
+               G__fprinterr(G__serr, "%3x: LD %" G__LFMT "d %g\n", G__asm_cp + 2, p_ifunc->param[ifn][ipara]->pdefault->obj.i, p_ifunc->param[ifn][ipara]->pdefault->obj.d);
             }
 #endif
             G__asm_inst[G__asm_cp] = G__ISDEFAULTPARA;
@@ -6891,7 +6891,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                   )
                ) {
                   constructor_call.Format(
-                       "%s((%s)0x%lx)"
+                       "%s((%s)0x%" G__LFMT "x)"
                      , G__struct.name[p_ifunc->p_tagtable[ifn]]
                      , G__fulltagname(result7->tagnum, 1)
                      , result7->obj.i
@@ -6940,7 +6940,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                           G__serr
                         , "\n!!!Calling constructor to convert "
                           "returned value to declared return type "
-                          "(%s) 0x%lx  %s:%d\n"
+                          "(%s) 0x%" G__LFMT "x  %s:%d\n"
                         , constructor_call()
                         , G__store_struct_offset
                         , __FILE__
@@ -6951,7 +6951,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                }
                else {
                   // The declared type of the func return is a compiled class.
-                  long store_globalvarpointer = G__globalvarpointer;
+                  G__long store_globalvarpointer = G__globalvarpointer;
                   G__globalvarpointer = G__PVOID;
                   G__store_struct_offset = 0xffff;
                   if (G__dispsource) {
@@ -6959,7 +6959,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                           G__serr
                         , "\n!!!Calling constructor to convert "
                           "returned value to declared return type "
-                          " (%s) 0x%lx  %s:%d\n"
+                          " (%s) 0x%" G__LFMT "x  %s:%d\n"
                         , constructor_call()
                         , G__store_struct_offset
                         , __FILE__
@@ -6984,7 +6984,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                   if (G__asm_dbg) {
                      G__fprinterr(
                           G__serr
-                        , "!!!Created temp object (%s) 0x%lx at "
+                        , "!!!Created temp object (%s) 0x%" G__LFMT "x at "
                           "temp level %d to hold "
                           "%s() returned value  %s:%d\n"
                         , G__struct.name[G__tagnum]
@@ -7010,7 +7010,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                //  the types match, otherwise try a base class constructor.
                //
                if (!itemp && !G__xrefflag) {
-                  long offset = 0;
+                  G__long offset = 0;
                   if (result7->tagnum == p_ifunc->p_tagtable[ifn]) {
                      // Types match, do a memberwise copy.
                      if (store_p_tempobject) {
@@ -7039,7 +7039,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
                         // pointer of the returned value.
                         G__FastAllocString base_constructor_call(G__ONELINE);
                         base_constructor_call.Format(
-                             "%s((%s)0x%lx)"
+                             "%s((%s)0x%" G__LFMT "x)"
                            , G__struct.name[p_ifunc->p_tagtable[ifn]]
                            , G__fulltagname(p_ifunc->p_tagtable[ifn], 1)
                            , result7->obj.i + offset
@@ -7534,7 +7534,7 @@ struct G__ifunc_table_internal* G__ifunc_ambiguous(G__ifunc_table_internal* ifun
 // 2 (look for a const function)
 // Note: This should be put into something like an enum
 //
-struct G__ifunc_table_internal* G__get_ifunchandle(const char* funcname, G__param* libp, int hash, G__ifunc_table_internal* p_ifunc, long* pifn, int access, int funcmatch, int isconst)
+struct G__ifunc_table_internal* G__get_ifunchandle(const char* funcname, G__param* libp, int hash, G__ifunc_table_internal* p_ifunc, G__long* pifn, int access, int funcmatch, int isconst)
 {
    // -- FIXME: Describe this function!
    int ifn = 0;
@@ -7688,7 +7688,7 @@ struct G__ifunc_table_internal* G__get_ifunchandle(const char* funcname, G__para
 }
 
 //______________________________________________________________________________
-struct G__ifunc_table_internal* G__get_ifunchandle_base(const char* funcname, G__param* libp, int hash, G__ifunc_table_internal* p_ifunc, long* pifn, long* poffset, int access, int funcmatch, int withInheritance, int isconst)
+struct G__ifunc_table_internal* G__get_ifunchandle_base(const char* funcname, G__param* libp, int hash, G__ifunc_table_internal* p_ifunc, G__long* pifn, G__long* poffset, int access, int funcmatch, int withInheritance, int isconst)
 {
    // -- FIXME: Describe this function!
    int tagnum;
@@ -7787,7 +7787,7 @@ void G__argtype2param(const char* argtype, G__param* libp, int noerror, int* err
 // 1 (look for a non-const function)
 // 2 (look for a const function)
 // Note: This should be put into something like an enum
-struct G__ifunc_table* G__get_methodhandle_noerror(const char* funcname, const char* argtype, G__ifunc_table* p_iref, long* pifn, long* poffset, int withConversion, int withInheritance, int noerror, int isconst)
+struct G__ifunc_table* G__get_methodhandle_noerror(const char* funcname, const char* argtype, G__ifunc_table* p_iref, G__long* pifn, G__long* poffset, int withConversion, int withInheritance, int noerror, int isconst)
 {
    // -- FIXME: Describe this function!
    struct G__ifunc_table_internal *ifunc;
@@ -7886,14 +7886,14 @@ struct G__ifunc_table* G__get_methodhandle_noerror(const char* funcname, const c
 //
 // This will behave as the old function but is based in a new implementation
 // where "noerror" and "isconst" must be given
-struct G__ifunc_table* G__get_methodhandle(const char* funcname, const char* argtype, G__ifunc_table* p_iref, long* pifn, long* poffset, int withConversion, int withInheritance)
+struct G__ifunc_table* G__get_methodhandle(const char* funcname, const char* argtype, G__ifunc_table* p_iref, G__long* pifn, G__long* poffset, int withConversion, int withInheritance)
 {
   return G__get_methodhandle_noerror(funcname, argtype, p_iref, pifn, poffset, withConversion, withInheritance, 0, 0);
 }
 
 
 //______________________________________________________________________________
-struct G__ifunc_table* G__get_methodhandle2(char* funcname, G__param* libp, G__ifunc_table* p_iref, long* pifn, long* poffset, int withConversion, int withInheritance)
+struct G__ifunc_table* G__get_methodhandle2(char* funcname, G__param* libp, G__ifunc_table* p_iref, G__long* pifn, G__long* poffset, int withConversion, int withInheritance)
 {
    // -- FIXME: Describe this function!
    struct G__ifunc_table_internal* ifunc;
@@ -7988,7 +7988,7 @@ struct G__ifunc_table* G__get_methodhandle2(char* funcname, G__param* libp, G__i
 struct G__ifunc_table_internal* G__get_methodhandle4(char* funcname
       , struct G__param* libp
       , G__ifunc_table_internal* p_ifunc
-      , long* pifn, long* poffset
+      , G__long* pifn, G__long* poffset
       , int withConversion
       , int withInheritance
       , int isconst)

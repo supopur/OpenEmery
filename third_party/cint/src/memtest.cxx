@@ -61,8 +61,8 @@ char* comment;
   static int m=1;
   if(G__nth_memory==i) {
     if(G__mth_event==m || G__mth_event==0) {
-      printf("0x%lx=%s()\talive=%d\tuse=%d i=%d %dth FILE:%s LINE:%d\n"
-           ,(long)G__mem[i].p,comment,G__mem[i].alive,G__mem[i].use,i,m
+      printf("0x%" G__LFMT "x=%s()\talive=%d\tuse=%d i=%d %dth FILE:%s LINE:%d\n"
+           ,(G__long)G__mem[i].p,comment,G__mem[i].alive,G__mem[i].use,i,m
            ,G__ifile.name,G__ifile.line_number);
       /*G__pause();*/
     }
@@ -128,8 +128,8 @@ size_t size;
 #endif
 #ifdef G__DUMPMEMHISTORY
   fprintf(G__memhist
-          ,"0x%lx=malloc(%d)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-          ,(long)G__mem[i].p,size,G__mem[i].alive,G__mem[i].use,i
+          ,"0x%" G__LFMT "x=malloc(%d)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+          ,(G__long)G__mem[i].p,size,G__mem[i].alive,G__mem[i].use,i
           ,G__ifile.name,G__ifile.line_number);
   fflush(G__memhist);
 #ifndef G__OLDIMPLEMENTATION2226
@@ -197,8 +197,8 @@ size_t n,bsize;
 #endif
 #ifdef G__DUMPMEMHISTORY
   fprintf(G__memhist
-          ,"0x%lx=calloc(%d,%d)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-          ,(long)G__mem[i].p,n,bsize,G__mem[i].alive,G__mem[i].use,i
+          ,"0x%" G__LFMT "x=calloc(%d,%d)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+          ,(G__long)G__mem[i].p,n,bsize,G__mem[i].alive,G__mem[i].use,i
           ,G__ifile.name,G__ifile.line_number);
   fflush(G__memhist);
 #ifndef G__OLDIMPLEMENTATION2226
@@ -234,13 +234,13 @@ void *p;
 #ifdef G__DUMPMEMHISTORY
     if(G__mem[i].alive<0)
       fprintf(G__memhist
-              ,"0x%lx=free()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-              ,(long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
+              ,"0x%" G__LFMT "x=free()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+              ,(G__long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
               ,G__ifile.name,G__ifile.line_number);
     else
       fprintf(G__memhist
-              ,"0x%lx=free()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-              ,(long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
+              ,"0x%" G__LFMT "x=free()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+              ,(G__long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
               ,G__ifile.name,G__ifile.line_number);
 #ifndef G__OLDIMPLEMENTATION2226
     G__break_memtest(i,"free");
@@ -249,10 +249,10 @@ void *p;
   }
   else {
 #ifdef G__DUMPMEMHISTORY
-    fprintf(G__memhist ,"free(0x%lx) not allocated FILE:%s LINE:%d\n"
-            ,(long)p,G__ifile.name,G__ifile.line_number);
+    fprintf(G__memhist ,"free(0x%" G__LFMT "x) not allocated FILE:%s LINE:%d\n"
+            ,(G__long)p,G__ifile.name,G__ifile.line_number);
 #endif
-    G__fprinterr(G__serr,"free(0x%lx) not allocated",(long)p);
+    G__fprinterr(G__serr,"free(0x%" G__LFMT "x) not allocated",(G__long)p);
     G__printlinenum();
 #ifndef G__OLDIMPLEMENTATION2226
     G__break_memtest(-2,"free");
@@ -293,8 +293,8 @@ size_t size;
     
 #ifdef G__DUMPMEMHISTORY
     fprintf(G__memhist
-            ,"0x%lx=realloc(0x%lx,%d)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-            ,(long)tmp,(long)G__mem[i].p,size ,G__mem[i].alive,G__mem[i].use,i
+            ,"0x%" G__LFMT "x=realloc(0x%" G__LFMT "x,%d)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+            ,(G__long)tmp,(G__long)G__mem[i].p,size ,G__mem[i].alive,G__mem[i].use,i
             ,G__ifile.name,G__ifile.line_number);
 #ifndef G__OLDIMPLEMENTATION2226
     G__break_memtest(i,"realloc");
@@ -318,10 +318,10 @@ size_t size;
   }
   else {
 #ifdef G__DUMPMEMHISTORY
-    fprintf(G__memhist ,"realloc(0x%lx,%d) not allocated FILE:%s LINE:%d\n"
-            ,(long)p,size,G__ifile.name,G__ifile.line_number);
+    fprintf(G__memhist ,"realloc(0x%" G__LFMT "x,%d) not allocated FILE:%s LINE:%d\n"
+            ,(G__long)p,size,G__ifile.name,G__ifile.line_number);
 #endif
-    G__fprinterr(G__serr,"realloc(0x%lx,%ld) not allocated",(long)p,size);
+    G__fprinterr(G__serr,"realloc(0x%" G__LFMT "x,%" G__LFMT "d) not allocated",(G__long)p,size);
     G__printlinenum();
 #ifndef G__OLDIMPLEMENTATION2226
     G__break_memtest(-2,"realloc");
@@ -362,16 +362,16 @@ int G__memresult()
   for(i=0;i<G__imem;i++) {
     if(G__mem[i].alive) {
 #ifdef G__DUMPMEMHISTORY
-      fprintf(G__memhist ,"0x%lx\talive=%d\tuse=%d i=%d\tERROR %s\n"
-              ,(long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i ,G__mem[i].type);
+      fprintf(G__memhist ,"0x%" G__LFMT "x\talive=%d\tuse=%d i=%d\tERROR %s\n"
+              ,(G__long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i ,G__mem[i].type);
 #endif
-      G__fprinterr(G__serr,"0x%lx\talive=%d\tuse=%d i=%d\tERROR %s\n"
-              ,(long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i ,G__mem[i].type);
+      G__fprinterr(G__serr,"0x%" G__LFMT "x\talive=%d\tuse=%d i=%d\tERROR %s\n"
+              ,(G__long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i ,G__mem[i].type);
     }
     else {
 #ifdef G__DUMPMEMHISTORY
-      fprintf(G__memhist ,"0x%lx\talive=%d\tuse=%d i=%d %s\n"
-              ,(long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i ,G__mem[i].type);
+      fprintf(G__memhist ,"0x%" G__LFMT "x\talive=%d\tuse=%d i=%d %s\n"
+              ,(G__long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i ,G__mem[i].type);
 #endif
     }
   }
@@ -443,8 +443,8 @@ char *fname,*mode;
 #endif
 #ifdef G__DUMPMEMHISTORY
   fprintf(G__memhist
-          ,"0x%lx=fopen(%s,%s)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-          ,(long)G__mem[i].p,fname,mode,G__mem[i].alive,G__mem[i].use,i
+          ,"0x%" G__LFMT "x=fopen(%s,%s)\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+          ,(G__long)G__mem[i].p,fname,mode,G__mem[i].alive,G__mem[i].use,i
           ,G__ifile.name,G__ifile.line_number);
   fflush(G__memhist);
 #endif
@@ -467,17 +467,17 @@ FILE *p;
     
 #ifdef G__DUMPMEMHISTORY
     fprintf(G__memhist
-            ,"0x%lx=fclose()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-            ,(long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
+            ,"0x%" G__LFMT "x=fclose()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+            ,(G__long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
             ,G__ifile.name,G__ifile.line_number);
 #endif
   }
   else {
 #ifdef G__DUMPMEMHISTORY
-    fprintf(G__memhist ,"fclose(0x%lx) not opened FILE:%s LINE:%d\n"
-            ,(long)p,G__ifile.name,G__ifile.line_number);
+    fprintf(G__memhist ,"fclose(0x%" G__LFMT "x) not opened FILE:%s LINE:%d\n"
+            ,(G__long)p,G__ifile.name,G__ifile.line_number);
 #endif
-    G__fprinterr(G__serr,"fclose(0x%lx) not opened",(long)p);
+    G__fprinterr(G__serr,"fclose(0x%" G__LFMT "x) not opened",(G__long)p);
     G__printlinenum();
   }
 #ifdef G__DUMPMEMHISTORY
@@ -534,8 +534,8 @@ void *G__TEST_tmpfile()
 #endif
 #ifdef G__DUMPMEMHISTORY
   fprintf(G__memhist
-          ,"0x%lx=tmpfile()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
-          ,(long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
+          ,"0x%" G__LFMT "x=tmpfile()\talive=%d\tuse=%d i=%d FILE:%s LINE:%d\n"
+          ,(G__long)G__mem[i].p,G__mem[i].alive,G__mem[i].use,i
           ,G__ifile.name,G__ifile.line_number);
   fflush(G__memhist);
 #endif
