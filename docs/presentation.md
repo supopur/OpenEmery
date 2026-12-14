@@ -33,8 +33,10 @@ These cost little now and are expensive to retrofit:
   sky with a day-night cycle driven by the maps' time-gradient textures, many
   dynamic lights (vehicle lights, sirens, fire, street lamps) through clustered
   shading.
-- Shadows: cascaded sun shadow maps with soft filtering, shadows from local
-  lights where it matters (fire, headlights).
+- Shadows: sun shadows are built (a run-time cache of static shadows plus a
+  per-frame layer for moving things, soft filtering, Off/Low/High; see
+  [shadows.md](shadows.md), D-016). Later: shadows from local lights where it
+  matters (fire, headlights).
 - Ambient occlusion, bloom, fog, anti-aliasing, anisotropic filtering.
 - Water with reflections; GPU particles for fire, smoke and water spray.
 - A **classic** mode that keeps the original look (mod authors tuned colors to

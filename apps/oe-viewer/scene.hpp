@@ -11,6 +11,7 @@
 #include "oe/render/camera.hpp"
 #include "oe/render/frame.hpp"
 #include "oe/render/instances.hpp"
+#include "oe/render/shadows.hpp"
 
 #include <chrono>
 #include <optional>
@@ -24,6 +25,11 @@ struct ViewOptions {
     std::string clip;
     double time_ms = 0;
     std::optional<std::vector<float>> camera; // x, y, z, yaw, pitch, distance (degrees)
+    render::ShadowQuality shadows = render::ShadowQuality::High;
+    float sun_azimuth = 37;   // degrees, counter-clockwise from +X (east)
+    float sun_elevation = 45; // degrees above the horizon
+    float sun_speed = 0;      // degrees of azimuth per second (time of day)
+    bool shadow_debug = false;
 };
 
 class Scene {
@@ -34,6 +40,12 @@ class Scene {
     Aabb world_bounds;              // what the scene covers (for camera paths)
     std::vector<std::string> notes; // printed after loading
     render::InstanceSet instances;
+    Aabb shadow_bounds{{-1, -1, -1}, {1, 1, 1}}; // what can cast or receive shadows
+
+    // Sun and shadows.
+    float sun_azimuth = 37, sun_elevation = 45, sun_speed = 0; // degrees, degrees per second
+    bool shadow_debug = false;
+    render::SunShadows shadows;
 
     // Places the parts of a prototype at `world`. Returns the instance of the first part.
     std::optional<render::InstanceSet::Id> place(GpuAssets& gpu, const Prototype& p, const Mat4& world);
@@ -51,10 +63,16 @@ class Scene {
     void update(drivers::Renderer& renderer, double time_ms);
     // Camera control from input.
     void control(const drivers::InputFrame& input, float dt);
+    // Sun and shadow keys: J L azimuth, I K elevation, T time of day, O quality, V debug view.
+    void control_sun(const drivers::InputFrame& input, float dt);
+    void advance_sun(float dt); // time of day
+    void apply_view_options(const ViewOptions& view);
 
     render::FrameParams frame(float aspect) const;
     // The instances in view of the camera, grouped by mesh.
     const render::DrawList& visible(float aspect);
+    // The shadow work of this frame for a view `height` pixels high; null if shadows are off.
+    const render::ShadowFrame* shadow_frame(float aspect, std::uint32_t height, double dt);
 
     void apply_camera_option(const ViewOptions& view);
 
@@ -67,6 +85,7 @@ class Scene {
     };
 
     render::DrawList list_;
+    render::ShadowFrame shadow_frame_;
     const CpuModel* animated_ = nullptr;
     std::vector<Clip> clips_;
     std::size_t current_ = 0;

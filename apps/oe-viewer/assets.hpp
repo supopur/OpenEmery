@@ -69,6 +69,10 @@ struct Prototype {
     std::string path;
     Status status = Status::Ok;
     std::vector<PrototypePart> parts;
+    // Vehicles and persons move in the game: their shadows are drawn every frame,
+    // not cached. Taken from the prototype's folder until prototypes are typed.
+    bool movable = false;
+    bool casts_shadow = true; // the prototype's CastShadow (default 1)
 };
 
 struct AssetStats {
@@ -76,6 +80,7 @@ struct AssetStats {
     std::atomic<std::size_t> textures{0}, textures_missing{0}, textures_failed{0};
     std::atomic<std::size_t> prototypes{0}, prototypes_failed{0}, prototypes_without_model{0};
     std::atomic<std::size_t> skinned_unposed{0}, skin_influences_truncated{0};
+    std::atomic<std::size_t> no_cast_shadow{0}; // prototypes with CastShadow = 0
 };
 
 class AssetLoader {

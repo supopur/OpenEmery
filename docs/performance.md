@@ -10,7 +10,7 @@ Proposed; adjust when the first benchmarks exist.
 
 | Scene | Target | Status |
 |---|---|---|
-| KH `Maps/freeplay.e4m` with traffic and people | 60 fps or more at 1440p on a mid-range GPU (around a GeForce RTX 3060), 1% lows above 45 fps | static map only (no traffic, scripts, shadows yet), see below |
+| KH `Maps/freeplay.e4m` with traffic and people | 60 fps or more at 1440p on a mid-range GPU (around a GeForce RTX 3060), 1% lows above 45 fps | static map only (no traffic or scripts yet), see below |
 | Same scene, integrated GPU (e.g. Apple M1, Intel Iris Xe) at 1080p | 30 fps or more | not measured yet |
 | Map load, cached | under 5 s | not measured yet |
 
@@ -31,6 +31,34 @@ Release build, 4× MSAA, vsync off, a fixed camera path flown twice.
 - 0 heap allocations per frame in steady state on both.
 - Loading: 1.5 s (Windows) and 2.4 s (Mac) with the files in the OS cache; 17.5 s
   for the first read from disk on Windows.
+
+#### Sun shadows (D-016, [shadows.md](shadows.md))
+
+KH `freeplay`, Release, 2560×1440, 4× MSAA, `--offscreen` (each frame waited for,
+so the GPU's time per frame), camera path flown three times, the third with the
+sun turning at 2°/s (a re-bake started every 0.25–0.5 s, always cross-fading: far
+more than the game's day cycle would cause).
+
+| 2026-12-14, GTX 1070, Vulkan | GPU per frame, steady | 1% low | Sun turning: average | Sun turning: slowest frame | Shadow draws / triangles |
+|---|---|---|---|---|---|
+| Shadows off | 1.94 ms | 217 fps | – | – | – |
+| Low | 3.26 ms (+1.3) | 135 fps | 4.33 ms | 10.6 ms | 171 / 0.17M |
+| High | 3.64 ms (+1.7) | 125 fps | 5.00 ms | 12.0 ms | 200 / 0.18M |
+
+- **Over the ~1 ms budget**, and the cost is not where a classic shadow map pays it:
+  the shadow passes themselves cost about 0.05 ms (measured by turning sampling off).
+  Nearly all of it is per-pixel sampling in the main pass (level selection, tile
+  checks, filter taps, about 0.4 ms of it the dynamic layer), multiplied by overdraw:
+  there is no depth pre-pass, so hidden fragments are shadowed too. Next steps, in
+  order: a depth pre-pass (helps all lighting), then a screen-space shadow mask
+  (shadows computed once per pixel, at sample rate only at edges).
+- An exact early-out in the 3×3 filter (the four corner taps cover the whole footprint)
+  took High from 4.59 to 3.89 ms; a narrower level blend band (0.12 → 0.05 of the
+  window) saved about 0.3 ms more.
+- CPU: +0.1 ms culling and +0.07 ms recording per frame at High.
+- Apple M4 (Metal): measured, but the Mac was shared with other builds and its GPU
+  clock varies when every frame is waited for; GPU times varied by more than the
+  shadow cost (off 5.5–15 ms between runs). Not used for the budget.
 
 For comparison, the original game runs modded maps at about 15–20 fps (the
 maintainer's experience; not measured).
@@ -70,7 +98,11 @@ scripts interpreted by CINT; skinning probably on the CPU.
 - Culling over flat arrays of bounds (frustum first, GPU occlusion later).
 - Levels of detail generated when assets are converted.
 - Skinning on the GPU.
-- One shadow-map pass per frame; no per-light multi-pass shading.
+- Shadows of static objects are cached and re-rendered only where something
+  changed (camera scrolled, object changed, sun moved a step), within a tile budget
+  per frame; only moving casters are drawn every frame, and only into the levels
+  where their shadows can be seen ([shadows.md](shadows.md)). No per-light
+  multi-pass shading.
 - Textures block-compressed with mipmaps; converted once and cached.
 
 ### Simulation and threading

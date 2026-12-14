@@ -8,6 +8,12 @@
 // that the renderer uploads as one instance buffer and draws with one instanced
 // call per mesh and material. The same arrays can later be uploaded for culling
 // on the GPU.
+//
+// Every instance is static (placed once: buildings, trees, terrain) or dynamic
+// (may move or animate: vehicles, people, doors). Shadows depend on it: static
+// casters are cached, dynamic ones are drawn every frame (docs/shadows.md). Changes
+// to static instances are recorded so that cached shadows under them can be
+// invalidated.
 
 #include "oe/core/math.hpp"
 #include "oe/render/culling.hpp"
@@ -44,37 +50,90 @@ struct DrawList {
     void add(std::uint32_t mesh, const GpuInstance& instance);
 };
 
+enum class Mobility : std::uint8_t { Static, Dynamic };
+
+// Which instances a culling pass takes (see InstanceSet::cull).
+struct CullFilter {
+    bool statics = true;
+    bool dynamics = true;
+    float min_radius = 0;        // instances with a smaller bounding sphere are skipped
+    bool shadow_casters = false; // only instances that cast shadows
+};
+
+// Range of a value along an axis, e.g. the depth of culled instances along a light direction.
+struct AxisRange {
+    Vec3 axis{0, 0, 1};
+    float min = 1e30f;
+    float max = -1e30f;
+    bool empty() const { return max < min; }
+};
+
 class InstanceSet {
   public:
     using Id = std::uint32_t;
 
     // Places `mesh` (renderer handle) with model-space bounds `bounds`.
-    Id add(std::uint32_t mesh, const Mat4& transform, const Aabb& bounds, std::uint32_t bone_base = 0);
+    Id add(std::uint32_t mesh, const Mat4& transform, const Aabb& bounds, std::uint32_t bone_base = 0,
+           Mobility mobility = Mobility::Static, bool casts_shadow = true);
     void set_transform(Id id, const Mat4& transform);
     void set_bone_base(Id id, std::uint32_t bone_base);
     void set_mesh(Id id, std::uint32_t mesh);
+    void set_casts_shadow(Id id, bool casts_shadow);
 
     std::size_t size() const { return mesh_.size(); }
+    std::size_t dynamic_count() const;
     // World-space bounds of all instances (empty box if there are none).
     Aabb bounds() const;
 
     // Writes the instances whose bounding sphere touches the frustum into `out`
     // (cleared first), grouped by mesh. Does not allocate once `out` has grown.
     void cull(const Frustum& frustum, DrawList& out);
+    // As above, for the instances `filter` takes. If `range` is given, it is
+    // widened to the extent of the taken spheres along its axis.
+    void cull(const Frustum& frustum, DrawList& out, const CullFilter& filter, AxisRange* range = nullptr);
+
+    // Calls fn(mesh, const GpuInstance&, const Vec4& world_sphere) for every
+    // instance `filter` takes (its frustum test aside), grouped by mesh as cull() writes them.
+    template <typename Fn> void for_each(const CullFilter& filter, Fn&& fn);
+
+    // World bounding spheres (center, radius) of static shadow casters that were
+    // added, moved, changed or removed from shadows since the last call, old and
+    // new place both, appended to `out`. Returns false if more changed than is worth
+    // listing (then everything should be treated as changed); the list is reset either way.
+    bool take_static_changes(std::vector<Vec4>& out);
 
   private:
     void sort();
+    void note_static_change(std::uint32_t slot);
 
-    // Per slot, sorted by mesh after sort().
+    // Per slot, sorted by mobility, then mesh after sort().
     std::vector<std::uint32_t> mesh_;
+    std::vector<std::uint8_t> flags_; // kDynamic, kCastsShadow
     std::vector<GpuInstance> gpu_;
     std::vector<Vec4> sphere_;       // world center, radius
     std::vector<Vec4> local_sphere_; // model-space center, radius
     std::vector<Id> id_of_slot_;
     std::vector<std::uint32_t> slot_of_id_;
+    std::size_t first_dynamic_ = 0; // slots before it are static (after sort())
     bool sorted_ = true;
+    std::vector<Vec4> static_changes_;
+    bool static_changes_overflow_ = false;
 };
 
 GpuInstance make_gpu_instance(const Mat4& transform, std::uint32_t bone_base = 0);
+
+template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&& fn) {
+    if (!sorted_) {
+        sort();
+    }
+    const std::size_t begin = filter.statics ? 0 : first_dynamic_;
+    const std::size_t end = filter.dynamics ? mesh_.size() : first_dynamic_;
+    for (std::size_t s = begin; s < end; ++s) {
+        if (sphere_[s].w < filter.min_radius || (filter.shadow_casters && (flags_[s] & 2) == 0)) {
+            continue;
+        }
+        fn(mesh_[s], gpu_[s], sphere_[s]);
+    }
+}
 
 } // namespace oe::render

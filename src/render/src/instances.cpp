@@ -27,6 +27,10 @@ template <typename T> void permute(std::vector<T>& v, const std::vector<std::uin
     v = std::move(out);
 }
 
+constexpr std::uint8_t kDynamic = 1;
+constexpr std::uint8_t kCastsShadow = 2;           // also used by InstanceSet::for_each
+constexpr std::size_t kMaxStaticChanges = 1 << 16; // beyond this, everything counts as changed
+
 } // namespace
 
 GpuInstance make_gpu_instance(const Mat4& transform, std::uint32_t bone_base) {
@@ -49,20 +53,55 @@ void DrawList::add(std::uint32_t mesh, const GpuInstance& instance) {
 }
 
 InstanceSet::Id InstanceSet::add(std::uint32_t mesh, const Mat4& transform, const Aabb& bounds,
-                                 std::uint32_t bone_base) {
+                                 std::uint32_t bone_base, Mobility mobility, bool casts_shadow) {
     const Vec3 c = (bounds.min + bounds.max) * 0.5f;
     const Vec4 local{c.x, c.y, c.z, length(bounds.max - bounds.min) * 0.5f};
     const auto id = static_cast<Id>(slot_of_id_.size());
     slot_of_id_.push_back(static_cast<std::uint32_t>(mesh_.size()));
     id_of_slot_.push_back(id);
-    if (!mesh_.empty() && mesh < mesh_.back()) {
+    const std::uint8_t flags = static_cast<std::uint8_t>((mobility == Mobility::Dynamic ? kDynamic : 0) |
+                                                         (casts_shadow ? kCastsShadow : 0));
+    // Appending keeps the order (static before dynamic, then by mesh) or marks it for sorting.
+    const bool dynamic = (flags & kDynamic) != 0;
+    const bool last_dynamic = !flags_.empty() && (flags_.back() & kDynamic) != 0;
+    if (!mesh_.empty() &&
+        (last_dynamic && !dynamic ? true : last_dynamic == dynamic && mesh < mesh_.back())) {
         sorted_ = false;
+    } else if (sorted_ && (!dynamic || !last_dynamic)) {
+        first_dynamic_ = dynamic ? mesh_.size() : mesh_.size() + 1;
     }
     mesh_.push_back(mesh);
+    flags_.push_back(flags);
     gpu_.push_back(make_gpu_instance(transform, bone_base));
     local_sphere_.push_back(local);
     sphere_.push_back(world_sphere(transform, local));
+    note_static_change(static_cast<std::uint32_t>(mesh_.size() - 1));
     return id;
+}
+
+void InstanceSet::note_static_change(std::uint32_t slot) {
+    if ((flags_[slot] & (kDynamic | kCastsShadow)) != kCastsShadow || static_changes_overflow_) {
+        return;
+    }
+    if (static_changes_.size() >= kMaxStaticChanges) {
+        static_changes_overflow_ = true;
+        static_changes_.clear();
+        return;
+    }
+    static_changes_.push_back(sphere_[slot]);
+}
+
+bool InstanceSet::take_static_changes(std::vector<Vec4>& out) {
+    const bool ok = !static_changes_overflow_;
+    out.insert(out.end(), static_changes_.begin(), static_changes_.end());
+    static_changes_.clear();
+    static_changes_overflow_ = false;
+    return ok;
+}
+
+std::size_t InstanceSet::dynamic_count() const {
+    return static_cast<std::size_t>(
+        std::count_if(flags_.begin(), flags_.end(), [](std::uint8_t f) { return (f & kDynamic) != 0; }));
 }
 
 void InstanceSet::set_transform(Id id, const Mat4& transform) {
@@ -71,8 +110,10 @@ void InstanceSet::set_transform(Id id, const Mat4& transform) {
     }
     const std::uint32_t s = slot_of_id_[id];
     const std::uint32_t bone_base = gpu_[s].bone_base;
+    note_static_change(s); // the old place
     gpu_[s] = make_gpu_instance(transform, bone_base);
     sphere_[s] = world_sphere(transform, local_sphere_[s]);
+    note_static_change(s); // the new place
 }
 
 void InstanceSet::set_bone_base(Id id, std::uint32_t bone_base) {
@@ -84,7 +125,20 @@ void InstanceSet::set_bone_base(Id id, std::uint32_t bone_base) {
 void InstanceSet::set_mesh(Id id, std::uint32_t mesh) {
     if (id < slot_of_id_.size()) {
         mesh_[slot_of_id_[id]] = mesh;
+        note_static_change(slot_of_id_[id]);
         sorted_ = false;
+    }
+}
+
+void InstanceSet::set_casts_shadow(Id id, bool casts_shadow) {
+    if (id >= slot_of_id_.size()) {
+        return;
+    }
+    const std::uint32_t s = slot_of_id_[id];
+    if (((flags_[s] & kCastsShadow) != 0) != casts_shadow) {
+        flags_[s] |= kCastsShadow; // recorded as a caster, so that its shadow goes away or appears
+        note_static_change(s);
+        flags_[s] = static_cast<std::uint8_t>(casts_shadow ? flags_[s] : flags_[s] & ~kCastsShadow);
     }
 }
 
@@ -103,8 +157,12 @@ Aabb InstanceSet::bounds() const {
 void InstanceSet::sort() {
     std::vector<std::uint32_t> order(mesh_.size());
     std::iota(order.begin(), order.end(), 0u);
-    std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) { return mesh_[a] < mesh_[b]; });
+    std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
+        const int da = flags_[a] & kDynamic, db = flags_[b] & kDynamic;
+        return da != db ? da < db : mesh_[a] < mesh_[b];
+    });
     permute(mesh_, order);
+    permute(flags_, order);
     permute(gpu_, order);
     permute(sphere_, order);
     permute(local_sphere_, order);
@@ -112,6 +170,9 @@ void InstanceSet::sort() {
     for (std::uint32_t s = 0; s < id_of_slot_.size(); ++s) {
         slot_of_id_[id_of_slot_[s]] = s;
     }
+    first_dynamic_ = static_cast<std::size_t>(
+        std::find_if(flags_.begin(), flags_.end(), [](std::uint8_t f) { return (f & kDynamic) != 0; }) -
+        flags_.begin());
     sorted_ = true;
 }
 
@@ -127,6 +188,34 @@ void InstanceSet::cull(const Frustum& frustum, DrawList& out) {
         const Vec4& sp = sphere_[s];
         if (sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {
             out.add(mesh_[s], gpu_[s]);
+        }
+    }
+}
+
+void InstanceSet::cull(const Frustum& frustum, DrawList& out, const CullFilter& filter, AxisRange* range) {
+    if (!sorted_) {
+        sort();
+    }
+    out.clear();
+    const std::size_t begin = filter.statics ? 0 : first_dynamic_;
+    const std::size_t end = filter.dynamics ? mesh_.size() : first_dynamic_;
+    if (begin >= end) {
+        return;
+    }
+    out.instances.reserve(end - begin);
+    out.ranges.reserve(end - begin);
+    for (std::size_t s = begin; s < end; ++s) {
+        const Vec4& sp = sphere_[s];
+        if (sp.w < filter.min_radius || (filter.shadow_casters && (flags_[s] & kCastsShadow) == 0)) {
+            continue;
+        }
+        if (sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {
+            out.add(mesh_[s], gpu_[s]);
+            if (range) {
+                const float d = dot(range->axis, {sp.x, sp.y, sp.z});
+                range->min = std::min(range->min, d - sp.w);
+                range->max = std::max(range->max, d + sp.w);
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 // All lighting lives here: the light list, ambient light, fog and the one
-// function that lights a surface. Later features plug in at the marked places:
-// shadow maps in light_visibility(), ambient occlusion in ambient_light(),
-// clustered lights by replacing the light loop's source.
+// function that lights a surface. Features plug in at the marked places: sun
+// shadows (shadows.glsl) in light_visibility(), later ambient occlusion in
+// ambient_light(), clustered lights by replacing the light loop's source.
 //
 // Values are linear (not sRGB) and unbounded: the frame is tone-mapped at the end.
 // Fragment uniform buffer 0 (SDL_GPU: set 3, binding 0).
@@ -30,9 +30,12 @@ struct Surface {
     vec3 albedo;   // linear
 };
 
-// How much of light `index` reaches the surface (1 = all). Hook for shadow maps.
-float light_visibility(int index, Surface s) {
-    return 1.0;
+#include "shadows.glsl"
+
+// How much of light `index` reaches the surface (1 = all): sun shadows for the
+// shadowed light; later shadow maps of local lights.
+float light_visibility(int index, Surface s, float n_dot_l) {
+    return index == int(shadow_params2.w) ? sun_shadow(s, n_dot_l) : 1.0;
 }
 
 // Ambient light: a sky/ground hemisphere. Hook for ambient occlusion.
@@ -61,8 +64,10 @@ vec3 evaluate_lighting(Surface s) {
                 attenuation *= smoothstep(l.spot.w, mix(l.spot.w, 1.0, 0.2), dot(-to_light, l.spot.xyz));
             }
         }
-        float n_dot_l = max(dot(s.normal, to_light), 0.0);
-        irradiance += l.color.rgb * (n_dot_l * attenuation * light_visibility(i, s));
+        float n_dot_l = dot(s.normal, to_light);
+        if (n_dot_l > 0.0) {
+            irradiance += l.color.rgb * (n_dot_l * attenuation * light_visibility(i, s, n_dot_l));
+        }
     }
     return s.albedo * irradiance;
 }

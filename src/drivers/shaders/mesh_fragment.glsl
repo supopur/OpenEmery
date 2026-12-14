@@ -33,6 +33,6 @@ void main() {
         n = -n;
     }
     Surface s = Surface(in_world, n, c.rgb);
-    vec3 rgb = material_params.y > 0.5 ? c.rgb : evaluate_lighting(s);
+    vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
     out_color = vec4(apply_fog(rgb, in_world), 1.0);
 }
