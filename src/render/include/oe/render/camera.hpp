@@ -1,5 +1,5 @@
 #pragma once
-// Cameras and the per-frame values a renderer needs.
+// Cameras.
 
 #include "oe/core/math.hpp"
 
@@ -20,19 +20,6 @@ struct OrbitCamera {
     Mat4 projection(float aspect) const;
     // Moves the target in the ground plane, relative to the view direction.
     void pan(float right, float forward);
-};
-
-// Everything a renderer needs for one frame besides the geometry.
-struct FrameParams {
-    Mat4 view;
-    Mat4 projection;
-    Vec3 eye;
-    Vec3 sun_direction{-0.4f, -0.3f, -0.85f}; // direction the light travels
-    Vec3 sun_color{0.85f, 0.82f, 0.75f};
-    Vec3 ambient{0.42f, 0.44f, 0.48f};
-    Vec4 clear_color{0.45f, 0.58f, 0.75f, 1};
-    float fog_start = 1e30f; // world units from the eye; fog off by default
-    float fog_end = 1e31f;
 };
 
 } // namespace oe::render

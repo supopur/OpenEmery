@@ -1,7 +1,6 @@
 #include "scene.hpp"
 
 #include "oe/codec/legacy/e4m.hpp"
-#include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/texture_decode.hpp"
@@ -19,9 +18,10 @@ using render::operator+;
 using render::operator-;
 
 constexpr float kDegrees = std::numbers::pi_v<float> / 180.0f;
+constexpr Aabb kEmpty{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
 
 Aabb transform_bounds(const Aabb& b, const Mat4& m) {
-    Aabb out{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    Aabb out = kEmpty;
     for (int i = 0; i < 8; ++i) {
         const Vec3 c{i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z};
         const Vec3 p = render::transform_point(m, c);
@@ -35,8 +35,6 @@ Aabb merge(const Aabb& a, const Aabb& b) {
     return {{std::min(a.min.x, b.min.x), std::min(a.min.y, b.min.y), std::min(a.min.z, b.min.z)},
             {std::max(a.max.x, b.max.x), std::max(a.max.y, b.max.y), std::max(a.max.z, b.max.z)}};
 }
-
-constexpr Aabb kEmpty{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
 
 // Largest difference between the corners of two boxes.
 float box_distance(const Aabb& a, const Aabb& b) {
@@ -72,26 +70,40 @@ void frame_bounds(Scene& scene, const Aabb& b) {
 
 } // namespace
 
-std::size_t Scene::instance_count() const {
-    std::size_t n = 0;
-    for (const auto& [mesh, list] : instances_) {
-        n += list.size();
+std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world) {
+    std::optional<render::InstanceSet::Id> first;
+    for (const auto& part : p.parts) {
+        const GpuModel& g = gpu.model(*part.model);
+        const auto id = instances.add(g.mesh, world * part.transform * g.local, g.bounds, g.bone_base);
+        if (!first) {
+            first = id;
+        }
     }
-    return n;
+    return first;
 }
 
-void Scene::animate(const Model* model, const std::vector<const model::SkeletalAnimationSet*>& sets,
-                    const std::string& clip) {
-    animated_ = model;
+void Scene::animate(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel& model,
+                    render::InstanceSet::Id instance, const std::string& clip) {
+    animated_ = &model;
     clips_.clear();
     current_ = 0;
-    vertices_ = model->render.vertices;
-    if (model->skinned) {
-        bind_local_.assign(model->mesh.bones.size(), Mat4{});
+    if (model.skinned) {
+        const std::size_t bones = model.mesh.bones.size();
+        auto palette = renderer.allocate_bones(static_cast<std::uint32_t>(bones));
+        if (!palette) {
+            notes.push_back(model.path + ": " + palette.error().message);
+            animated_ = nullptr;
+            return;
+        }
+        palette_ = *palette;
+        instances.set_bone_base(instance, palette_);
+        bind_local_.assign(bones, Mat4{});
+        local_.assign(bones, Mat4{});
+        world_.assign(bones, Mat4{});
         bool have_bind = false;
-        for (const auto* set : sets) {
+        for (const auto* set : model.animation_sets) {
             for (const auto& c : set->clips) {
-                auto tracks = render::match_tracks(model->mesh.bones, c);
+                auto tracks = render::match_tracks(model.mesh.bones, c);
                 if (std::count(tracks.begin(), tracks.end(), -1) != 0) {
                     continue;
                 }
@@ -107,10 +119,24 @@ void Scene::animate(const Model* model, const std::vector<const model::SkeletalA
             }
         }
         if (clips_.empty()) {
-            notes.push_back("no animation fits the skeleton of " + model->path);
+            notes.push_back("no animation fits the skeleton of " + model.path);
         }
-    } else {
-        for (const auto& m : model->mesh.morph_animations) {
+    } else if (!model.mesh.morph_animations.empty()) {
+        // A dynamic copy of the mesh, drawn in place of the shared one.
+        render::RenderMesh mesh = model.render;
+        for (std::size_t i = 0; i < mesh.materials.size() && i < model.textures.size(); ++i) {
+            mesh.materials[i].texture = gpu.texture(model.textures[i].get());
+        }
+        auto dynamic = renderer.create_mesh(mesh, true);
+        if (!dynamic) {
+            notes.push_back(model.path + ": " + dynamic.error().message);
+            animated_ = nullptr;
+            return;
+        }
+        morph_mesh_ = *dynamic;
+        instances.set_mesh(instance, morph_mesh_);
+        vertices_ = model.render.vertices;
+        for (const auto& m : model.mesh.morph_animations) {
             clips_.push_back({m.name, nullptr, {}, &m});
         }
     }
@@ -165,14 +191,14 @@ void Scene::update(drivers::Renderer& renderer, double time_ms) {
     const Clip& c = clips_[current_];
     if (c.skeletal) {
         const double d = render::clip_duration_ms(*c.skeletal);
-        std::vector<Mat4> local = bind_local_;
-        render::sample_clip(*c.skeletal, c.tracks, d > 0 ? std::fmod(time_ms, d) : 0.0, local);
-        const auto world = render::bone_world_transforms(animated_->mesh.bones, local);
-        render::skin(animated_->mesh, world, vertices_);
+        std::copy(bind_local_.begin(), bind_local_.end(), local_.begin());
+        render::sample_clip(*c.skeletal, c.tracks, d > 0 ? std::fmod(time_ms, d) : 0.0, local_);
+        render::pose_bones(animated_->mesh.bones, animated_->bone_order, local_, world_, pose_scratch_);
+        renderer.update_bones(palette_, world_);
     } else if (c.morph) {
-        render::apply_morph(animated_->mesh, *c.morph, time_ms, vertices_);
+        render::apply_morph(animated_->mesh, *c.morph, time_ms, vertices_, morph_scratch_);
+        renderer.update_vertices(morph_mesh_, vertices_);
     }
-    renderer.update_vertices(animated_->gpu_mesh, vertices_);
 }
 
 void Scene::control(const drivers::InputFrame& in, float dt) {
@@ -207,12 +233,10 @@ render::FrameParams Scene::frame(float aspect) const {
     return p;
 }
 
-std::span<const drivers::DrawBatch> Scene::batches() {
-    batches_.clear();
-    for (const auto& [mesh, list] : instances_) {
-        batches_.push_back({mesh, list});
-    }
-    return batches_;
+const render::DrawList& Scene::visible(float aspect) {
+    const Mat4 vp = camera.projection(aspect) * camera.view();
+    instances.cull(render::frustum_from(vp), list_);
+    return list_;
 }
 
 void Scene::apply_camera_option(const ViewOptions& view) {
@@ -226,39 +250,44 @@ void Scene::apply_camera_option(const ViewOptions& view) {
     camera.distance = v[5];
 }
 
-Result<void> load_model_view(Assets& assets, const std::string& path, const ViewOptions& view, Scene& scene) {
-    std::vector<PrototypePart> parts;
-    if (vfs::fold_case(path).ends_with(".e4p")) {
-        parts = assets.prototype(path);
-    } else if (const Model* m = assets.model(path)) {
-        parts.push_back({m, Mat4{}});
+Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                             const std::string& path, const ViewOptions& view, Scene& scene) {
+    if (!loader.vfs().exists(path)) {
+        return make_error("not found");
     }
-    if (parts.empty()) {
-        return make_error(assets.warnings.empty() ? "nothing to show" : assets.warnings.back());
-    }
-    // The main model is animated if it can be: load a dynamic copy of it.
-    const Model* main = parts.front().model;
-    const Model* animated = nullptr;
-    if (main->skinned || !main->mesh.morph_animations.empty()) {
-        animated = assets.model(main->path, true);
+    auto proto = loader.prototype(path);
+    if (proto->status == Prototype::Status::NoModel) {
+        return make_error("the prototype has no model to show");
     }
     Aabb bounds = kEmpty;
-    for (std::size_t i = 0; i < parts.size(); ++i) {
-        const Model* m = i == 0 && animated ? animated : parts[i].model;
-        scene.add_instance(m->gpu_mesh, parts[i].transform);
-        bounds = merge(bounds, transform_bounds(m->mesh.bounds, parts[i].transform));
+    if (proto->status == Prototype::Status::Broken) {
+        const GpuModel box = gpu.placeholder({{-50, -50, 0}, {50, 50, 100}});
+        scene.instances.add(box.mesh, box.local, box.bounds);
+        bounds = transform_bounds(box.bounds, box.local);
+        scene.notes.push_back("cannot load " + path + "; showing a placeholder (see the warnings)");
+    } else {
+        const auto first = scene.place(gpu, *proto, Mat4{});
+        // The main model is animated if it can be.
+        const CpuModel& main = *proto->parts.front().model;
+        if (first && (main.skinned || !main.mesh.morph_animations.empty())) {
+            scene.animate(renderer, gpu, main, *first, view.clip);
+        }
+        for (const auto& part : proto->parts) {
+            const GpuModel& g = gpu.model(*part.model);
+            bounds = merge(bounds, transform_bounds(g.bounds, part.transform * g.local));
+        }
     }
-    if (animated) {
-        scene.animate(animated, assets.animations_for(*animated), view.clip);
-    }
+    scene.world_bounds = bounds;
     frame_bounds(scene, bounds);
     scene.apply_camera_option(view);
     return {};
 }
 
-Result<void> load_map(Assets& assets, drivers::Renderer& renderer, const std::string& path,
-                      const ViewOptions& view, Scene& scene) {
-    auto data = assets.read(path);
+Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                              const std::string& path, const ViewOptions& view, Scene& scene) {
+    loader_ = &loader;
+    gpu_ = &gpu;
+    auto data = loader.read(path);
     if (!data) {
         return make_error("not found");
     }
@@ -267,68 +296,40 @@ Result<void> load_map(Assets& assets, drivers::Renderer& renderer, const std::st
         return map.error();
     }
 
-    // Terrain, one chunk per floor texture tile.
-    auto terrain = render::build_terrain(map->terrain, 16);
-    if (!terrain) {
+    // Terrain: one mesh per chunk, textured with its floor texture tile.
+    auto chunks = render::build_terrain(map->terrain, 16);
+    if (!chunks) {
         return make_error("the terrain cannot be split into 16 x 16 chunks");
     }
-    if (auto eft_data = assets.read(map->floor_texture)) {
+    std::vector<std::uint32_t> tiles;
+    std::vector<std::int32_t> chunk_tiles;
+    if (auto eft_data = loader.read(map->floor_texture)) {
         if (auto eft = codec::legacy::read_eft(*eft_data)) {
-            std::vector<std::uint32_t> tiles;
             for (const auto& tile : eft->tiles) {
                 // Decoded so that the GPU can build mipmaps (the file has none).
                 auto handle = renderer.create_texture(render::decode_texture(tile));
-                tiles.push_back(handle ? *handle : render::kNoTexture);
+                tiles.push_back(handle ? *handle : gpu.checker_texture());
             }
-            for (std::size_t c = 0; c < eft->chunk_tiles.size() && c < terrain->materials.size(); ++c) {
-                const std::int32_t t = eft->chunk_tiles[c];
-                if (t >= 0 && static_cast<std::size_t>(t) < tiles.size()) {
-                    terrain->materials[c].texture = tiles[static_cast<std::size_t>(t)];
-                }
-            }
+            chunk_tiles.assign(eft->chunk_tiles.begin(), eft->chunk_tiles.end());
         } else {
-            scene.notes.push_back(map->floor_texture + ": " + eft.error().message);
+            loader.warn(map->floor_texture + ": " + eft.error().message);
         }
     } else {
-        scene.notes.push_back("floor texture not found: " + map->floor_texture);
+        loader.warn("floor texture not found: " + map->floor_texture);
     }
-    auto terrain_mesh = renderer.create_mesh(*terrain);
-    if (!terrain_mesh) {
-        return terrain_mesh.error();
-    }
-    scene.add_instance(*terrain_mesh, Mat4{});
-
-    // Placed objects. The stored rotation is checked against the stored world
-    // bounds both ways round, to report which convention fits (docs/formats/e4m.md).
-    std::size_t checked = 0, fits_rows = 0, fits_columns = 0;
-    for (const auto& obj : map->objects) {
-        const auto& parts = assets.prototype(obj.prototype);
-        if (parts.empty()) {
-            continue;
+    for (std::size_t c = 0; c < chunks->size(); ++c) {
+        auto& chunk = (*chunks)[c];
+        chunk.materials[0].texture = gpu.checker_texture();
+        if (c < chunk_tiles.size() && chunk_tiles[c] >= 0 &&
+            static_cast<std::size_t>(chunk_tiles[c]) < tiles.size()) {
+            chunk.materials[0].texture = tiles[static_cast<std::size_t>(chunk_tiles[c])];
         }
-        const Mat4 world = render::affine(obj.rotation, obj.position);
-        Aabb local = kEmpty;
-        for (const auto& part : parts) {
-            scene.add_instance(part.model->gpu_mesh, world * part.transform);
-            local = merge(local, transform_bounds(part.model->render.bounds, part.transform));
-        }
-        const float size = render::length(obj.bounds.max - obj.bounds.min);
-        if (size > 1) {
-            const float tolerance = 2 + size * 0.02f;
-            const bool rows = box_distance(transform_bounds(local, world), obj.bounds) < tolerance;
-            const bool columns =
-                box_distance(transform_bounds(local, render::affine(transposed(obj.rotation), obj.position)),
-                             obj.bounds) < tolerance;
-            // Only objects where the two readings differ tell them apart.
-            checked += rows != columns;
-            fits_rows += rows && !columns;
-            fits_columns += columns && !rows;
+        if (auto mesh = renderer.create_mesh(chunk)) {
+            scene.instances.add(*mesh, Mat4{}, chunk.bounds);
+        } else {
+            loader.warn("terrain chunk: " + mesh.error().message);
         }
     }
-    scene.notes.push_back("rotation check: of " + std::to_string(checked) +
-                          " objects whose stored bounds fit only one reading of the rotation, " +
-                          std::to_string(fits_rows) + " fit it as rows, " + std::to_string(fits_columns) +
-                          " as columns");
 
     // Start above the middle of the map, looking north at an angle like the game's camera.
     const auto& t = map->terrain;
@@ -343,7 +344,109 @@ Result<void> load_map(Assets& assets, drivers::Renderer& renderer, const std::st
     scene.lighting.fog_start = 30000;
     scene.lighting.fog_end = 80000;
     scene.apply_camera_option(view);
+    scene.world_bounds = scene.instances.bounds();
+
+    // Objects, and their prototypes requested nearest first.
+    std::vector<std::pair<float, std::string>> order; // distance, key
+    std::unordered_map<std::string, std::string> path_of_key;
+    objects_.reserve(map->objects.size());
+    for (const auto& obj : map->objects) {
+        const auto index = static_cast<std::uint32_t>(objects_.size());
+        objects_.push_back({obj.rotation, obj.position, obj.bounds});
+        const std::string key = asset_key(obj.prototype);
+        auto& list = waiting_[key];
+        if (list.empty()) {
+            path_of_key.emplace(key, obj.prototype);
+            order.emplace_back(1e30f, key);
+        }
+        list.push_back(index);
+    }
+    std::unordered_map<std::string, float> nearest;
+    for (const auto& [key, list] : waiting_) {
+        float best = 1e30f;
+        for (const auto i : list) {
+            const Vec3 d = objects_[i].position - scene.camera.target;
+            best = std::min(best, d.x * d.x + d.y * d.y);
+        }
+        nearest[key] = best;
+    }
+    for (auto& [dist, key] : order) {
+        dist = nearest[key];
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [dist, key] : order) {
+        loader.request(path_of_key[key]);
+    }
+    started_ = true;
     return {};
+}
+
+bool MapStream::pump(Scene& scene, double budget_ms) {
+    if (!started_) {
+        return false;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    if (ready_next_ >= ready_.size()) {
+        ready_.clear();
+        ready_next_ = 0;
+        loader_->take_finished(ready_);
+    }
+    while (ready_next_ < ready_.size()) {
+        const Prototype& p = *ready_[ready_next_++];
+        auto it = waiting_.find(asset_key(p.path));
+        if (it == waiting_.end()) {
+            continue;
+        }
+        for (const auto index : it->second) {
+            const Object& obj = objects_[index];
+            const Mat4 world = render::affine(obj.rotation, obj.position);
+            if (p.status == Prototype::Status::Broken) {
+                // A box where the map says the object is.
+                const GpuModel box = gpu_->placeholder(obj.bounds);
+                scene.instances.add(box.mesh, box.local, box.bounds);
+                ++placeholders_;
+            } else if (p.status == Prototype::Status::Ok) {
+                scene.place(*gpu_, p, world);
+                // The stored rotation is checked against the stored world bounds
+                // both ways round, to report which convention fits (docs/formats/e4m.md).
+                Aabb local = kEmpty;
+                for (const auto& part : p.parts) {
+                    local = merge(local, transform_bounds(part.model->render.bounds, part.transform));
+                }
+                const float size = render::length(obj.bounds.max - obj.bounds.min);
+                if (size > 1) {
+                    const float tolerance = 2 + size * 0.02f;
+                    const bool rows = box_distance(transform_bounds(local, world), obj.bounds) < tolerance;
+                    const bool columns =
+                        box_distance(
+                            transform_bounds(local, render::affine(transposed(obj.rotation), obj.position)),
+                            obj.bounds) < tolerance;
+                    // Only objects where the two readings differ tell them apart.
+                    checked_ += rows != columns;
+                    fits_rows_ += rows && !columns;
+                    fits_columns_ += columns && !rows;
+                }
+            }
+            ++placed_;
+        }
+        waiting_.erase(it);
+        if (budget_ms > 0 &&
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >
+                budget_ms) {
+            break;
+        }
+    }
+    return done();
+}
+
+void MapStream::finish(Scene& scene) const {
+    scene.notes.push_back("placed " + std::to_string(placed_) + " objects (" + std::to_string(placeholders_) +
+                          " as placeholder boxes)");
+    scene.notes.push_back("rotation check: of " + std::to_string(checked_) +
+                          " objects whose stored bounds fit only one reading of the rotation, " +
+                          std::to_string(fits_rows_) + " fit it as rows, " + std::to_string(fits_columns_) +
+                          " as columns");
 }
 
 } // namespace oe::viewer

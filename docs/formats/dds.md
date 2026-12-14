@@ -35,4 +35,7 @@ DXGI formats are read too, though no game file uses them.
 `tests/image/test_dds_game_data.cpp` reads all 4,669 base-game files and checks the
 format counts above.
 
-Colours are used as stored (no sRGB conversion): the original lights in gamma space.
+The codec returns colours as stored. The renderer treats colour textures as sRGB
+(sampled through `*_SRGB` formats, so it lights in linear space, D-014); the original
+engine lights the same values in gamma space (**likely**: it predates sRGB-aware
+pipelines), so our shading is close to but not identical with the original's.

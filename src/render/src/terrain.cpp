@@ -7,7 +7,8 @@
 
 namespace oe::render {
 
-std::optional<RenderMesh> build_terrain(const model::Heightfield& field, std::uint32_t chunks_per_side) {
+std::optional<std::vector<RenderMesh>> build_terrain(const model::Heightfield& field,
+                                                     std::uint32_t chunks_per_side) {
     const std::uint32_t w = field.width;
     const std::uint32_t h = field.height;
     if (w < 2 || h < 2 || chunks_per_side == 0 || field.heights.size() != std::size_t{w} * h ||
@@ -31,16 +32,17 @@ std::optional<RenderMesh> build_terrain(const model::Heightfield& field, std::ui
         return normalize(Vec3{-(r - l) / sx, -(u - d) / sy, 1});
     };
 
-    RenderMesh mesh;
     const std::uint32_t n = chunks_per_side;
-    mesh.materials.resize(std::size_t{n} * n);
+    std::vector<RenderMesh> chunks(std::size_t{n} * n);
     for (std::uint32_t crow = 0; crow < n; ++crow) {
         for (std::uint32_t ccol = 0; ccol < n; ++ccol) {
+            RenderMesh& mesh = chunks[std::size_t{crow} * n + ccol];
+            mesh.materials.resize(1);
             // Chunk row 0 is at +Y: the highest sample rows of the heightfield.
             const std::uint32_t row1 = (h - 1) - crow * cells_y; // +Y edge
             const std::uint32_t row0 = row1 - cells_y;           // -Y edge
             const std::uint32_t col0 = ccol * cells_x;
-            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+            const std::uint32_t base = 0;
             for (std::uint32_t r = row0; r <= row1; ++r) {
                 for (std::uint32_t c = col0; c <= col0 + cells_x; ++c) {
                     Vertex v;
@@ -52,7 +54,6 @@ std::optional<RenderMesh> build_terrain(const model::Heightfield& field, std::ui
                     mesh.vertices.push_back(v);
                 }
             }
-            const auto first = static_cast<std::uint32_t>(mesh.indices.size());
             const std::uint32_t stride = cells_x + 1;
             for (std::uint32_t r = 0; r < cells_y; ++r) {
                 for (std::uint32_t c = 0; c < cells_x; ++c) {
@@ -64,12 +65,11 @@ std::optional<RenderMesh> build_terrain(const model::Heightfield& field, std::ui
                     mesh.indices.insert(mesh.indices.end(), {i00, i10, i11, i00, i11, i01});
                 }
             }
-            mesh.submeshes.push_back(
-                {first, static_cast<std::uint32_t>(mesh.indices.size()) - first, crow * n + ccol});
+            mesh.submeshes.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
+            mesh.bounds = compute_bounds(mesh.vertices);
         }
     }
-    mesh.bounds = compute_bounds(mesh.vertices);
-    return mesh;
+    return chunks;
 }
 
 std::optional<float> terrain_height(const model::Heightfield& field, float x, float y) {

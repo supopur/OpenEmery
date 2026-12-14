@@ -11,10 +11,14 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <exception>
 #include <sstream>
 
 namespace oe::viewer {
 namespace {
+
+using render::operator*;
+using render::operator+;
 
 std::string file_name(const std::string& path) {
     const auto slash = path.find_last_of("/\\:");
@@ -45,6 +49,20 @@ std::optional<Mat3> parse_rotation(const std::string& s) {
     return m;
 }
 
+// Runs `fn`; an exception (bad data that slipped past a codec, out of memory)
+// becomes a warning instead of ending the program.
+template <typename Fn> bool guarded(AssetLoader& loader, const std::string& what, Fn&& fn) {
+    try {
+        fn();
+        return true;
+    } catch (const std::exception& e) {
+        loader.warn(what + ": " + e.what());
+    } catch (...) {
+        loader.warn(what + ": unknown error");
+    }
+    return false;
+}
+
 } // namespace
 
 std::string parent_path(const std::string& path) {
@@ -61,7 +79,84 @@ std::string asset_key(const std::string& path) {
     return (p.device == "base" ? "base:" : "") + vfs::fold_case(p.path);
 }
 
-std::optional<Bytes> Assets::read(const std::string& path) const {
+// --- AssetLoader ----------------------------------------------------------------
+
+template <typename T>
+std::shared_ptr<AssetLoader::Slot<T>> AssetLoader::Cache<T>::slot(const std::string& key) {
+    std::lock_guard lock(mutex_);
+    auto& s = slots_[key];
+    if (!s) {
+        s = std::make_shared<Slot<T>>();
+    }
+    return s;
+}
+
+AssetLoader::AssetLoader(const vfs::Vfs& vfs, unsigned threads) : vfs_(vfs) {
+    for (unsigned i = 0; i < std::max(1u, threads); ++i) {
+        threads_.emplace_back([this] { worker(); });
+    }
+}
+
+AssetLoader::~AssetLoader() {
+    {
+        std::lock_guard lock(queue_mutex_);
+        stop_ = true;
+    }
+    queue_cv_.notify_all();
+    for (auto& t : threads_) {
+        t.join();
+    }
+}
+
+void AssetLoader::worker() {
+    for (;;) {
+        std::string path;
+        {
+            std::unique_lock lock(queue_mutex_);
+            queue_cv_.wait(lock, [&] { return stop_ || !queue_.empty(); });
+            if (stop_) {
+                return;
+            }
+            path = std::move(queue_.front());
+            queue_.pop_front();
+        }
+        auto p = prototype(path);
+        std::lock_guard lock(queue_mutex_);
+        finished_.push_back(std::move(p));
+    }
+}
+
+void AssetLoader::request(const std::string& path) {
+    ++outstanding_;
+    {
+        std::lock_guard lock(queue_mutex_);
+        queue_.push_back(path);
+    }
+    queue_cv_.notify_one();
+}
+
+void AssetLoader::take_finished(std::vector<std::shared_ptr<const Prototype>>& out) {
+    std::lock_guard lock(queue_mutex_);
+    outstanding_ -= finished_.size();
+    for (auto& p : finished_) {
+        out.push_back(std::move(p));
+    }
+    finished_.clear();
+}
+
+void AssetLoader::warn(const std::string& message) {
+    std::lock_guard lock(warn_mutex_);
+    if (warned_.emplace(message, true).second) {
+        warnings_.push_back(message);
+    }
+}
+
+std::vector<std::string> AssetLoader::warnings() const {
+    std::lock_guard lock(warn_mutex_);
+    return warnings_;
+}
+
+std::optional<Bytes> AssetLoader::read(const std::string& path) const {
     auto data = vfs_.read(path);
     if (!data) {
         return std::nullopt;
@@ -69,36 +164,46 @@ std::optional<Bytes> Assets::read(const std::string& path) const {
     return std::move(*data);
 }
 
-std::optional<std::uint32_t> Assets::texture(const std::string& path) {
-    const std::string key = asset_key(path);
-    if (auto it = textures_.find(key); it != textures_.end()) {
-        return it->second;
-    }
-    std::optional<std::uint32_t> handle;
-    if (auto data = read(path)) {
-        Result<std::uint32_t> h = make_error("unknown");
-        if (codec::image::is_dds(*data)) {
-            auto t = codec::image::read_dds(*data);
-            h = t ? renderer_.create_texture(*t) : Result<std::uint32_t>(t.error());
-        } else {
-            auto img = codec::image::read_image(*data);
-            h = img ? renderer_.create_texture(*img) : Result<std::uint32_t>(img.error());
-        }
-        if (h) {
-            handle = *h;
-            ++stats_.textures;
-        } else {
-            ++stats_.textures_failed;
-            warnings.push_back(path + ": " + h.error().message);
-        }
-    }
-    textures_[key] = handle;
-    return handle;
+std::shared_ptr<const CpuTexture> AssetLoader::texture(const std::string& path) {
+    auto slot = textures_.slot(asset_key(path));
+    std::call_once(slot->once, [&] { slot->value = load_texture(path); });
+    return slot->value;
 }
 
-std::uint32_t Assets::texture_for_model(const std::string& model_path, const std::string& reference) {
+std::shared_ptr<const CpuTexture> AssetLoader::load_texture(const std::string& path) {
+    auto t = std::make_shared<CpuTexture>();
+    t->path = path;
+    guarded(*this, path, [&] {
+        auto data = read(path);
+        if (!data) {
+            ++stats_.textures_missing;
+            warn("texture not found: " + path);
+            return;
+        }
+        if (codec::image::is_dds(*data)) {
+            if (auto r = codec::image::read_dds(*data)) {
+                t->texture = std::move(*r);
+            } else {
+                warn(path + ": " + r.error().message);
+            }
+        } else if (auto img = codec::image::read_image(*data)) {
+            t->image = std::move(*img);
+        } else {
+            warn(path + ": " + img.error().message);
+        }
+    });
+    if (t->ok()) {
+        ++stats_.textures;
+    } else if (vfs_.exists(path)) {
+        ++stats_.textures_failed;
+    }
+    return t;
+}
+
+std::shared_ptr<const CpuTexture> AssetLoader::texture_for_model(const std::string& model_path,
+                                                                 const std::string& reference) {
     if (reference.empty() || reference == "0") {
-        return render::kNoTexture;
+        return nullptr;
     }
     // Candidate paths: as a virtual path ("mod:..."), relative to the model's
     // folder, the bare file name in the model's folder (for absolute paths of the
@@ -119,8 +224,8 @@ std::uint32_t Assets::texture_for_model(const std::string& model_path, const std
     bases.push_back("basedata/" + file_name(ref));
     for (const auto& base : bases) {
         if (vfs_.exists(base)) {
-            if (auto t = texture(base)) {
-                return *t;
+            if (auto t = texture(base); t->ok()) {
+                return t;
             }
         }
     }
@@ -128,158 +233,164 @@ std::uint32_t Assets::texture_for_model(const std::string& model_path, const std
         const std::string stem = without_extension(base);
         for (const char* ext : {".dds", ".png", ".tga", ".jpg", ".bmp"}) {
             if (vfs_.exists(stem + ext)) {
-                if (auto t = texture(stem + ext)) {
-                    return *t;
+                if (auto t = texture(stem + ext); t->ok()) {
+                    return t;
                 }
             }
         }
     }
-    ++stats_.textures_missing;
-    warnings.push_back("texture not found: " + reference + " (model " + model_path + ")");
-    return render::kNoTexture;
+    // Missing: a shared entry per reference, so it is counted and logged once.
+    auto slot = textures_.slot("missing:" + asset_key(join(dir, ref)));
+    std::call_once(slot->once, [&] {
+        ++stats_.textures_missing;
+        warn("texture not found: " + reference + " (model " + model_path + ")");
+        auto t = std::make_shared<CpuTexture>();
+        t->path = reference;
+        slot->value = std::move(t);
+    });
+    return slot->value;
 }
 
-const model::SkeletalAnimationSet* Assets::animations(const std::string& path) {
-    const std::string key = asset_key(path);
-    auto it = animations_.find(key);
-    if (it == animations_.end()) {
-        std::optional<model::SkeletalAnimationSet> set;
-        if (auto data = read(path)) {
-            if (auto r = codec::legacy::read_vmo(*data)) {
-                set = std::move(*r);
-            } else {
-                warnings.push_back(path + ": " + r.error().message);
+const model::SkeletalAnimationSet* AssetLoader::animations(const std::string& path) {
+    auto slot = animations_.slot(asset_key(path));
+    std::call_once(slot->once, [&] {
+        guarded(*this, path, [&] {
+            if (auto data = read(path)) {
+                if (auto r = codec::legacy::read_vmo(*data)) {
+                    slot->value = std::make_shared<model::SkeletalAnimationSet>(std::move(*r));
+                } else {
+                    warn(path + ": " + r.error().message);
+                }
             }
-        }
-        it = animations_.emplace(key, std::move(set)).first;
-    }
-    return it->second ? &*it->second : nullptr;
+        });
+    });
+    return slot->value.get();
 }
 
-std::vector<const model::SkeletalAnimationSet*> Assets::animations_for(const Model& m) {
-    std::vector<const model::SkeletalAnimationSet*> out;
+void AssetLoader::pose_bind(CpuModel& m) {
+    // Animation sets that fit: the .vmo next to the model, then the shared person
+    // animations for 20-bone people (docs/formats/vmo.md).
     for (const char* ext : {".vmo", ".VMO"}) {
         const std::string own = without_extension(m.path) + ext;
         if (vfs_.exists(own)) {
             if (auto* a = animations(own)) {
-                out.push_back(a);
+                m.animation_sets.push_back(a);
                 break;
             }
         }
     }
-    // Persons share one animation library (docs/formats/vmo.md).
     if (m.mesh.bones.size() == 20) {
         if (auto* a = animations("mod:Models/Persons/adult_anim.vmo")) {
-            out.push_back(a);
+            m.animation_sets.push_back(a);
         }
     }
-    return out;
-}
-
-void Assets::pose_bind(Model& m) {
-    for (const auto* set : animations_for(m)) {
+    m.bone_order = render::bone_order(m.mesh.bones);
+    for (const auto* set : m.animation_sets) {
         if (set->clips.empty()) {
             continue;
         }
-        const auto& clip = set->clips.front();
+        const auto& clip = set->clips.front(); // the bind pose comes first
         const auto tracks = render::match_tracks(m.mesh.bones, clip);
         if (std::count(tracks.begin(), tracks.end(), -1) != 0) {
             continue;
         }
         std::vector<Mat4> local(m.mesh.bones.size());
         render::sample_clip(clip, tracks, 0, local);
-        const auto world = render::bone_world_transforms(m.mesh.bones, local);
-        render::skin(m.mesh, world, m.render.vertices);
+        m.bind_pose.resize(m.mesh.bones.size());
+        std::vector<std::uint8_t> scratch;
+        render::pose_bones(m.mesh.bones, m.bone_order, local, m.bind_pose, scratch);
+        render::skin(m.mesh, m.bind_pose, m.render.vertices);
         m.render.bounds = render::compute_bounds(m.render.vertices);
-        m.posed = true;
         return;
     }
     ++stats_.skinned_unposed;
-    warnings.push_back("no bind pose for skinned model " + m.path);
+    warn("no bind pose for skinned model " + m.path);
 }
 
-const Model* Assets::model(const std::string& path, bool dynamic) {
-    const std::string key = asset_key(path) + (dynamic ? "#dynamic" : "");
-    if (auto it = models_.find(key); it != models_.end()) {
-        return it->second.get();
-    }
-    std::unique_ptr<Model> m;
-    if (auto data = read(path)) {
-        std::vector<std::string> warn;
-        if (auto mesh = codec::legacy::read_v3o(*data, &warn)) {
-            m = std::make_unique<Model>();
-            m->path = path;
-            m->mesh = std::move(*mesh);
-            m->render = render::build_render_mesh(m->mesh);
-            m->skinned = !m->mesh.skin.empty() && !m->mesh.bones.empty();
-            for (std::size_t i = 0; i < m->mesh.materials.size() && i < m->render.materials.size(); ++i) {
-                const auto& src = m->mesh.materials[i];
-                auto& dst = m->render.materials[i];
-                dst.texture = texture_for_model(path, src.texture);
-                // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md).
-                dst.alpha = src.extra.get_int("srf7").value_or(0) == 2 ? render::AlphaMode::Test
-                                                                       : render::AlphaMode::Opaque;
-            }
-            if (m->skinned && !dynamic) {
-                pose_bind(*m);
-            }
-            auto gpu = renderer_.create_mesh(m->render, dynamic);
-            if (gpu) {
-                m->gpu_mesh = *gpu;
-                ++stats_.models;
-            } else {
-                warnings.push_back(path + ": " + gpu.error().message);
-                m.reset();
-            }
-        } else {
-            warnings.push_back(path + ": " + mesh.error().message);
+std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path) {
+    auto slot = models_.slot(asset_key(path));
+    std::call_once(slot->once, [&] { slot->value = load_model(path); });
+    return slot->value;
+}
+
+std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path) {
+    std::shared_ptr<CpuModel> m;
+    guarded(*this, path, [&] {
+        auto data = read(path);
+        if (!data) {
+            warn("model not found: " + path);
+            return;
         }
+        std::vector<std::string> codec_warnings;
+        auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
+        if (!mesh) {
+            warn(path + ": " + mesh.error().message);
+            return;
+        }
+        auto out = std::make_shared<CpuModel>();
+        out->path = path;
+        out->mesh = std::move(*mesh);
+        out->render = render::build_render_mesh(out->mesh);
+        out->textures.resize(out->render.materials.size());
+        for (std::size_t i = 0; i < out->mesh.materials.size() && i < out->render.materials.size(); ++i) {
+            const auto& src = out->mesh.materials[i];
+            out->textures[i] = texture_for_model(path, src.texture);
+            // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md).
+            out->render.materials[i].alpha = src.extra.get_int("srf7").value_or(0) == 2
+                                                 ? render::AlphaMode::Test
+                                                 : render::AlphaMode::Opaque;
+        }
+        if (!out->mesh.skin.empty() && !out->mesh.bones.empty()) {
+            std::size_t truncated = 0;
+            out->render.skinned_vertices = render::build_skinned_vertices(out->mesh, &truncated);
+            out->skinned = !out->render.skinned_vertices.empty();
+            stats_.skin_influences_truncated += truncated;
+            pose_bind(*out);
+        }
+        m = std::move(out);
+    });
+    if (m) {
+        ++stats_.models;
     } else {
-        warnings.push_back("model not found: " + path);
-    }
-    if (!m) {
         ++stats_.models_failed;
     }
-    return (models_[key] = std::move(m)).get();
+    return m;
 }
 
-void Assets::collect_parts(const std::string& path, const Mat4& parent, int depth,
-                           std::vector<PrototypePart>& out) {
+bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out) {
     auto data = read(path);
     if (!data) {
-        ++stats_.prototypes_failed;
-        warnings.push_back("prototype not found: " + path);
-        return;
+        warn("prototype not found: " + path);
+        return false;
     }
     auto doc = codec::legacy::read_e4p(*data);
     if (!doc) {
-        ++stats_.prototypes_failed;
-        warnings.push_back(path + ": " + doc.error().message);
-        return;
+        warn(path + ": " + doc.error().message);
+        return false;
     }
     const model::PropertyNode* proto = doc->root.child("Prototype");
     if (!proto) {
-        ++stats_.prototypes_failed;
-        warnings.push_back(path + ": no Prototype node");
-        return;
+        warn(path + ": no Prototype node");
+        return false;
     }
     // Particle prototypes name a model but draw particles; skip them for now.
     if (proto->get_int("isparticle").value_or(0) != 0) {
-        return;
+        return true;
     }
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
-        if (const Model* m = model(model_name)) {
-            out.push_back({m, parent});
+        if (auto m = model(model_name)) {
+            out.parts.push_back({std::move(m), parent});
+        } else if (depth == 0) {
+            return false; // the prototype's own model is missing: draw a placeholder
         }
-    } else if (depth == 0) {
-        ++stats_.prototypes_without_model;
     }
     if (depth >= 4) {
-        return;
+        return true;
     }
     // Attached prototypes: "Child" nodes in lists such as Children, Wheels, Doors
-    // and Superstructures, each placed relative to this prototype.
+    // and Superstructures, each placed relative to this prototype. A broken child
+    // is skipped (its warning is logged).
     for (const auto& list : proto->children) {
         for (const auto& c : list.children) {
             const std::string file = c.name == "Child" ? c.get_string("Filename").value_or("") : "";
@@ -292,17 +403,155 @@ void Assets::collect_parts(const std::string& path, const Mat4& parent, int dept
             collect_parts(file, render::operator*(parent, render::affine(rot, pos)), depth + 1, out);
         }
     }
+    return true;
 }
 
-const std::vector<PrototypePart>& Assets::prototype(const std::string& path) {
-    const std::string key = asset_key(path);
-    if (auto it = prototypes_.find(key); it != prototypes_.end()) {
+std::shared_ptr<const Prototype> AssetLoader::prototype(const std::string& path) {
+    auto slot = prototypes_.slot(asset_key(path));
+    std::call_once(slot->once, [&] { slot->value = load_prototype(path); });
+    return slot->value;
+}
+
+std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& path) {
+    auto p = std::make_shared<Prototype>();
+    p->path = path;
+    const bool ok = guarded(*this, path, [&] {
+        if (vfs::fold_case(path).ends_with(".v3o")) {
+            if (auto m = model(path)) {
+                p->parts.push_back({std::move(m), Mat4{}});
+            } else {
+                p->status = Prototype::Status::Broken;
+            }
+            return;
+        }
+        ++stats_.prototypes;
+        if (!collect_parts(path, Mat4{}, 0, *p)) {
+            p->status = Prototype::Status::Broken;
+            p->parts.clear();
+        } else if (p->parts.empty()) {
+            p->status = Prototype::Status::NoModel;
+        }
+    });
+    if (!ok) {
+        p->status = Prototype::Status::Broken;
+        p->parts.clear();
+    }
+    if (p->status == Prototype::Status::Broken) {
+        ++stats_.prototypes_failed;
+    } else if (p->status == Prototype::Status::NoModel) {
+        ++stats_.prototypes_without_model;
+    }
+    return p;
+}
+
+// --- GpuAssets ------------------------------------------------------------------
+
+GpuAssets::GpuAssets(drivers::Renderer& renderer, AssetLoader& loader)
+    : renderer_(renderer), loader_(loader) {
+    // Checker for missing textures: unmistakable, but not painful to look at.
+    model::Image checker{64, 64, std::vector<std::uint8_t>(64 * 64 * 4)};
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const bool on = ((x / 8) + (y / 8)) % 2 == 0;
+            std::uint8_t* px = &checker.rgba[(std::size_t{y} * 64 + x) * 4];
+            px[0] = on ? 230 : 40;
+            px[1] = on ? 60 : 40;
+            px[2] = on ? 200 : 40;
+            px[3] = 255;
+        }
+    }
+    if (auto t = renderer_.create_texture(checker)) {
+        checker_ = *t;
+    }
+    // Unit box around the origin, one face per side so the normals are flat.
+    render::RenderMesh box;
+    const Vec3 n[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (const Vec3& f : n) {
+        const Vec3 u = f.z != 0 ? Vec3{1, 0, 0} : Vec3{0, 0, 1};
+        const Vec3 v = render::cross(f, u);
+        const auto base = static_cast<std::uint32_t>(box.vertices.size());
+        for (int i = 0; i < 4; ++i) {
+            const float a = (i == 1 || i == 2) ? 0.5f : -0.5f;
+            const float b = i >= 2 ? 0.5f : -0.5f;
+            render::Vertex vert;
+            vert.position = f * 0.5f + u * a + v * b;
+            vert.normal = f;
+            vert.uv = {a + 0.5f, b + 0.5f};
+            box.vertices.push_back(vert);
+        }
+        box.indices.insert(box.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    }
+    box.submeshes.push_back({0, static_cast<std::uint32_t>(box.indices.size()), 0});
+    box.materials.push_back({checker_, render::AlphaMode::Opaque, false, {1, 1, 1, 1}});
+    box.bounds = {{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}};
+    if (auto m = renderer_.create_mesh(box)) {
+        box_ = *m;
+    }
+}
+
+GpuModel GpuAssets::placeholder(const Aabb& bounds) const {
+    GpuModel g;
+    g.mesh = box_;
+    g.placeholder = true;
+    g.bounds = {{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}};
+    const Vec3 size{std::max(bounds.max.x - bounds.min.x, 1.0f), std::max(bounds.max.y - bounds.min.y, 1.0f),
+                    std::max(bounds.max.z - bounds.min.z, 1.0f)};
+    const Vec3 center = (bounds.min + bounds.max) * 0.5f;
+    Mat3 scale;
+    scale.m[0][0] = size.x;
+    scale.m[1][1] = size.y;
+    scale.m[2][2] = size.z;
+    g.local = render::affine(scale, center);
+    return g;
+}
+
+std::uint32_t GpuAssets::texture(const CpuTexture* t) {
+    if (!t) {
+        return render::kNoTexture;
+    }
+    if (auto it = textures_.find(t); it != textures_.end()) {
         return it->second;
     }
-    std::vector<PrototypePart> parts;
-    ++stats_.prototypes;
-    collect_parts(path, Mat4{}, 0, parts);
-    return prototypes_[key] = std::move(parts);
+    std::uint32_t handle = checker_;
+    if (t->ok()) {
+        auto h = t->texture ? renderer_.create_texture(*t->texture) : renderer_.create_texture(*t->image);
+        if (h) {
+            handle = *h;
+        } else {
+            loader_.warn(t->path + ": " + h.error().message);
+        }
+    }
+    textures_.emplace(t, handle);
+    return handle;
+}
+
+const GpuModel& GpuAssets::model(const CpuModel& m) {
+    if (auto it = models_.find(&m); it != models_.end()) {
+        return it->second;
+    }
+    render::RenderMesh mesh = m.render; // materials get renderer texture handles
+    for (std::size_t i = 0; i < mesh.materials.size() && i < m.textures.size(); ++i) {
+        mesh.materials[i].texture = texture(m.textures[i].get());
+    }
+    GpuModel g;
+    g.bounds = m.render.bounds;
+    if (auto h = renderer_.create_mesh(mesh)) {
+        g.mesh = *h;
+        if (m.skinned) {
+            const auto bones = static_cast<std::uint32_t>(m.mesh.bones.size());
+            if (auto base = renderer_.allocate_bones(bones)) {
+                g.bone_base = *base;
+                if (!m.bind_pose.empty()) {
+                    renderer_.update_bones(g.bone_base, m.bind_pose);
+                }
+            }
+        }
+    } else {
+        loader_.warn(m.path + ": " + h.error().message);
+        g = placeholder(m.render.bounds);
+        ++placeholders;
+    }
+    return models_.emplace(&m, g).first->second;
 }
 
 } // namespace oe::viewer

@@ -286,6 +286,12 @@ second bone through `K` weights but have no `BP` record for that `(vertex, bone)
 The reader then uses the `D` position for that bone too and warns. How the original
 engine places such a vertex is **unknown**.
 
+**Influence count (confirmed):** no skinned vertex in base, BFERF or KH has more than
+four bone influences (`oe-viewer --check-prototypes`, which loads every prototype's
+models), matching the exporter's `MaxNumBones` of 2 or 4. The renderer skins on the
+GPU with four influences per vertex (decision D-014); a vertex with more would keep
+its four strongest.
+
 ## Open questions
 
 - Exact bit definitions of `SRF[6]` (`517` vs `5`), `SRF[3]` (`0` vs `2`), `SRF[11]` (`-1, 0, 1, 4, 9, 29, 39, 79`), `SRF[12]` (`0` vs `1`), and `SRF[14..16]` (whether diffuse, ambient, or emissive color) against actual rendered output in `Em4.exe`.

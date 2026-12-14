@@ -72,8 +72,8 @@ The SDK sources are fetched fresh (they are not stored in the repo); see docs/le
 | `src/model/` | Format-free data types (`PropertyTree` so far) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
-| `src/render/` | Rendering without a GPU: meshes for drawing, animation and skinning, terrain, cameras |
-| `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders`, compiled by `tools/compile_shaders.py` |
+| `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights |
+| `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
 | `apps/` | Executables (`oe-tool`, `oe-viewer` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
@@ -94,6 +94,10 @@ window, let the viewer write a screenshot and open the PNG:
 ```bash
 ./build/dev/apps/oe-viewer/oe-viewer --screenshot out.png "reference/game/911 - First Responders" "mod:Maps/m05.e4m"
 ```
+Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame times,
+1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
+nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
+
 Before committing, build and test on all three compilers: Clang (macOS),
 MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached
 over SSH; GitHub Actions (`.github/workflows/ci.yml`) is manual-only for now. Dependencies come

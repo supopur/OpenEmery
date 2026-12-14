@@ -42,6 +42,57 @@ RenderMesh build_render_mesh(const model::Mesh& mesh) {
     return out;
 }
 
+std::vector<SkinnedVertex> build_skinned_vertices(const model::Mesh& mesh, std::size_t* truncated) {
+    std::vector<SkinnedVertex> out;
+    if (mesh.skin.empty() || mesh.bones.empty() || mesh.bones.size() > kMaxSkinBones) {
+        return out;
+    }
+    const RenderMesh plain = build_render_mesh(mesh); // for uv and color conversion
+    out.resize(mesh.vertices.size());
+    std::size_t cut = 0;
+    std::vector<const model::SkinInfluence*> sorted;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        SkinnedVertex& o = out[i];
+        o.uv = plain.vertices[i].uv;
+        o.color = plain.vertices[i].color;
+        sorted.clear();
+        if (i < mesh.skin.size()) {
+            for (const auto& inf : mesh.skin[i]) {
+                if (inf.bone < mesh.bones.size() && inf.weight > 0) {
+                    sorted.push_back(&inf);
+                }
+            }
+        }
+        std::stable_sort(sorted.begin(), sorted.end(),
+                         [](const auto* a, const auto* b) { return a->weight > b->weight; });
+        if (sorted.size() > kMaxSkinInfluences) {
+            sorted.resize(kMaxSkinInfluences);
+            ++cut;
+        }
+        float total = 0;
+        for (const auto* inf : sorted) {
+            total += inf->weight;
+        }
+        if (sorted.empty() || total <= 0) {
+            o.influence[0] = {mesh.vertices[i].position.x, mesh.vertices[i].position.y,
+                              mesh.vertices[i].position.z, 0};
+            o.normal[0] = mesh.vertices[i].normal;
+            continue;
+        }
+        for (std::size_t k = 0; k < sorted.size(); ++k) {
+            const auto& inf = *sorted[k];
+            o.influence[k] = {inf.local_position.x, inf.local_position.y, inf.local_position.z,
+                              inf.weight / total};
+            o.normal[k] = inf.local_normal;
+            o.bones[k] = static_cast<std::uint8_t>(inf.bone);
+        }
+    }
+    if (truncated) {
+        *truncated = cut;
+    }
+    return out;
+}
+
 Aabb compute_bounds(const std::vector<Vertex>& vertices) {
     if (vertices.empty()) {
         return {};

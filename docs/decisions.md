@@ -3,34 +3,79 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-013 — 2026-12-14 — Viewer stack: SDL_GPU renderer, shaders compiled offline, stb_image, CPU skinning
-For M3 (`apps/oe-viewer`):
-- **Two modules.** `render` holds everything that needs no GPU (meshes laid out for
-  drawing, clip sampling, skinning, morph playback, terrain geometry, cameras, BC
-  decoding) and is unit-tested without a display. `drivers` holds the SDL3 / SDL_GPU
-  renderer behind `oe::drivers::Renderer` (handles, no SDL types in its header); it is
-  the only code that includes SDL. Legacy lookup rules (texture fallbacks, prototype
-  children) stay in the viewer app until an `assets` layer exists.
+## D-014 — 2026-12-14 — Renderer: SDL_GPU, offline shaders, instanced and culled drawing, GPU skinning, linear HDR
+For M3 (`apps/oe-viewer`) and the game after it. Built to the priorities of D-013
+(performance and stability first, then visuals that cost little); measured with
+`oe-viewer --benchmark` on KH `freeplay` (see docs/roadmap.md).
+- **Modules.** `render` holds everything that needs no GPU and is unit-tested without
+  a display: meshes laid out for drawing, the instance set and culling, clip sampling,
+  morph playback, terrain geometry, cameras, frame and light parameters, BC decoding.
+  `drivers` holds the SDL3 / SDL_GPU renderer behind `oe::drivers::Renderer` (handles,
+  no SDL types in its header); it is the only code that includes SDL. Legacy lookup
+  rules (texture fallbacks, prototype children) stay in the viewer app until an
+  `assets` layer exists.
+- **Data-oriented scene, culled on the CPU.** `render::InstanceSet` keeps every
+  placed mesh in flat arrays sorted by mesh (transform, world bounding sphere, bone
+  palette). Each frame one pass tests the spheres against the view frustum and writes
+  the visible instances, grouped by mesh, into a `DrawList` (64 bytes per instance).
+  The same arrays can be uploaded for GPU culling later. Terrain is split into its
+  256 chunks, each a mesh that is culled on its own.
+- **Batched, instanced drawing.** Each (mesh, material) pair in view is one
+  instanced draw, so the draw count follows the distinct meshes in view, not the
+  objects (KH freeplay: about 500 draws for about 1,500 visible instances). Draws are
+  bucketed static/skinned × opaque/alpha-tested; static meshes are packed into large
+  shared vertex and index buffers, so buffers are rarely rebound and later
+  GPU-driven (indirect) drawing can reach all geometry. Per-frame data (instances,
+  bones) goes through transfer buffers that are reused every frame: no allocations in
+  steady state (checked by the benchmark's allocation counter).
+- **GPU skinning** in the vertex shader, straight from D-011: every vertex keeps up to
+  four influences, each with its position and normal in the bone's space, and the
+  shader sums weight × bone × position. Bones come from one storage buffer of
+  model-space palettes; each instance names its palette, so all people of a model
+  share the bind pose, and per-person animation is a palette each. Vertices with
+  more than four influences keep the four strongest (renormalized). The CPU skinning
+  function stays as the reference for tests and bounds.
+- **Linear HDR.** Scenes render into an RGBA16F target (4× MSAA where supported);
+  color textures are sampled as sRGB, so lighting happens in linear space; a final
+  pass applies exposure and the Khronos PBR Neutral tone curve (keeps the original
+  art's colors up to about 0.8, rolls off highlights without hue shifts) and encodes
+  sRGB. All lighting is in one shader file (`lighting.glsl`): a light list (up to 8
+  directional, point or spot lights per frame), hemisphere ambient, fog, and one
+  `evaluate_lighting` function, with marked hooks for shadow maps
+  (`light_visibility`) and ambient occlusion (`ambient_light`). Clustered lights,
+  shadows, SSAO and bloom plug in there without changing materials. Materials are a
+  small format-free description (`render::Material`: texture, alpha test, unlit,
+  color) that legacy data maps to; the original `.vsf` shaders are not emulated.
 - **Shaders** are written once in Vulkan GLSL (`src/drivers/shaders`) and compiled
   offline by `tools/compile_shaders.py` (glslangValidator to SPIR-V, spirv-cross to
-  MSL) into a committed header, so building needs no shader tools. Consequence: the
-  GPU backends are Metal (macOS) and Vulkan (Windows, Linux); D3D12 would need DXIL.
-  Rejected: SDL_shadercross (pulls DXC and SPIRV-Cross into the build), hand-writing
-  MSL and SPIR-V separately (two copies drift).
+  MSL) into a committed header, so building needs no shader tools. The script checks
+  SDL_GPU's resource layout, renumbers the MSL buffers the way SDL_GPU binds them, and
+  writes each shader's resource counts. Consequence: the GPU backends are Metal
+  (macOS) and Vulkan (Windows, Linux); D3D12 would need DXIL. Rejected:
+  SDL_shadercross (pulls DXC and SPIRV-Cross into the build), hand-writing MSL and
+  SPIR-V separately (two copies drift).
+- **Loading off the render thread.** Worker threads read and parse models,
+  textures, animations and prototypes into shared CPU caches (each file once); the
+  render thread uploads what is ready within a time budget, so a map's window opens at
+  once and objects stream in, nearest first. Anything missing or broken is logged
+  once and drawn as a placeholder (a checker texture, a box at the object's stored
+  bounds); exceptions from bad data are caught per asset.
 - **Dependencies:** SDL3 3.4.16 (zlib license) and stb_image / stb_image_write
   (public domain or MIT; PNG, JPEG, TGA, BMP textures of mods and PNG screenshots).
   Both: system package first, else a pinned download checked by SHA-256. SDL3 is only
   needed with `OE_BUILD_VIEWER` (default on).
-- **Skinning on the CPU**, straight from the per-bone local positions of D-011, and
-  uploaded per frame. Enough for one animated model; GPU skinning comes when many
-  animated people are on screen.
-- Lighting in gamma space with the textures as stored (no sRGB), like the original;
-  reversed-depth infinite projection with a 32-bit float depth buffer (maps are 32 km
-  wide, cameras get close); 4× MSAA; no back-face culling (the data's winding is not
-  consistent) and normals turned towards the camera.
-- Frames are drawn into an offscreen target, then blitted to the window. A
-  screenshot (`--screenshot`) downloads the same target, so rendering can be checked
+- Reversed-depth infinite projection with a 32-bit float depth buffer (maps are 32 km
+  wide, cameras get close); no back-face culling (the data's winding is not
+  consistent) and normals turned towards the camera. Screenshots (`--screenshot`)
+  render the same frame offscreen and download it, so rendering can be checked
   without a window, e.g. over SSH on the Windows machine.
+- **Not available:** GPU timestamps (SDL_GPU has no timer queries). The benchmark
+  reports CPU time and the time spent waiting for the swapchain, which is where a
+  GPU-bound frame shows.
+- Rejected for now: GPU culling and indirect drawing (CPU culling of 18k instances
+  takes about 0.2 ms; the data layout is ready for it), bindless textures (SDL_GPU has
+  none), per-object draw calls (what the first version of the viewer did: one draw
+  per mesh per material for every placed mesh regardless of visibility).
 
 ## D-012 — 2026-12-14 — Binary legacy layouts are written once, for reading and writing
 The `.e4m` codec describes the layout once, as templates over an archive type: an

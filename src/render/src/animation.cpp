@@ -69,10 +69,10 @@ void sample_clip(const model::AnimationClip& clip, std::span<const int> track_of
     }
 }
 
-std::vector<Mat4> bone_world_transforms(const std::vector<model::MeshBone>& bones,
-                                        std::span<const Mat4> local) {
+std::vector<std::uint32_t> bone_order(const std::vector<model::MeshBone>& bones) {
     const std::size_t n = bones.size();
-    std::vector<Mat4> world(n);
+    std::vector<std::uint32_t> order;
+    order.reserve(n);
     std::vector<std::uint8_t> state(n, 0); // 0 = todo, 1 = in progress, 2 = done
     // Iterative depth-first resolution: parents may come after their children.
     std::vector<std::size_t> stack;
@@ -84,7 +84,6 @@ std::vector<Mat4> bone_world_transforms(const std::vector<model::MeshBone>& bone
                 stack.pop_back();
                 continue;
             }
-            const Mat4 l = b < local.size() ? local[b] : Mat4{};
             const std::int32_t p = bones[b].parent;
             const bool valid_parent = p >= 0 && static_cast<std::size_t>(p) < n;
             const auto pi = static_cast<std::size_t>(p);
@@ -93,12 +92,38 @@ std::vector<Mat4> bone_world_transforms(const std::vector<model::MeshBone>& bone
                 stack.push_back(pi);
                 continue;
             }
-            // A parent still in progress means a cycle in broken data: treat b as a root.
-            world[b] = valid_parent && state[pi] == 2 ? world[pi] * l : l;
+            // A parent still in progress means a cycle in broken data: b is treated as a
+            // root by pose_bones, because its parent comes later in the order.
+            order.push_back(static_cast<std::uint32_t>(b));
             state[b] = 2;
             stack.pop_back();
         }
     }
+    return order;
+}
+
+void pose_bones(const std::vector<model::MeshBone>& bones, std::span<const std::uint32_t> order,
+                std::span<const Mat4> local, std::span<Mat4> world, std::vector<std::uint8_t>& done) {
+    const std::size_t n = std::min(bones.size(), world.size());
+    done.assign(n, 0);
+    for (const std::uint32_t b : order) {
+        if (b >= n) {
+            continue;
+        }
+        const Mat4 l = b < local.size() ? local[b] : Mat4{};
+        const std::int32_t p = bones[b].parent;
+        const bool parent_ready =
+            p >= 0 && static_cast<std::size_t>(p) < n && done[static_cast<std::size_t>(p)];
+        world[b] = parent_ready ? world[static_cast<std::size_t>(p)] * l : l;
+        done[b] = 1;
+    }
+}
+
+std::vector<Mat4> bone_world_transforms(const std::vector<model::MeshBone>& bones,
+                                        std::span<const Mat4> local) {
+    std::vector<Mat4> world(bones.size());
+    std::vector<std::uint8_t> done;
+    pose_bones(bones, bone_order(bones), local, world, done);
     return world;
 }
 
@@ -139,6 +164,12 @@ double morph_duration_ms(const model::MorphAnimation& animation) {
 
 void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation, double time_ms,
                  std::vector<Vertex>& vertices) {
+    MorphScratch scratch;
+    apply_morph(mesh, animation, time_ms, vertices, scratch);
+}
+
+void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation, double time_ms,
+                 std::vector<Vertex>& vertices, MorphScratch& scratch) {
     const std::size_t n = std::min(mesh.vertices.size(), vertices.size());
     for (std::size_t i = 0; i < n; ++i) {
         vertices[i].position = mesh.vertices[i].position;
@@ -160,8 +191,10 @@ void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation
         keys[a].duration_ms > 0 ? static_cast<float>(std::min(1.0, t / keys[a].duration_ms)) : 0.0f;
 
     // Offsets of both keys, blended; normals from the nearer key.
-    std::vector<Vec3> offset(n);
-    std::vector<std::uint8_t> touched(n, 0);
+    std::vector<Vec3>& offset = scratch.offset;
+    std::vector<std::uint8_t>& touched = scratch.touched;
+    offset.assign(n, Vec3{});
+    touched.assign(n, 0);
     auto add = [&](const model::MorphKey& key, float weight, bool take_normal) {
         for (const auto& mv : key.vertices) {
             if (mv.vertex >= n) {

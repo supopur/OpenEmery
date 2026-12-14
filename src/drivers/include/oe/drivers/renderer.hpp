@@ -1,13 +1,19 @@
 #pragma once
-// GPU renderer and window, backed by SDL3 and SDL_GPU (Metal, Vulkan or D3D12).
+// GPU renderer and window, backed by SDL3 and SDL_GPU (Metal or Vulkan).
 //
 // Callers see no SDL types. Resources are referred to by handles. A renderer
 // either owns a window (interactive) or has none (offscreen, for screenshots).
+//
+// A frame is drawn from a render::DrawList: visible instances grouped by mesh.
+// Every (mesh, material) pair in it is one instanced draw call, so the cost
+// follows the number of distinct meshes in view, not the number of objects.
+// Lighting is linear and high dynamic range; the frame is tone-mapped at the end.
 
 #include "oe/core/result.hpp"
 #include "oe/model/image.hpp"
 #include "oe/model/texture.hpp"
-#include "oe/render/camera.hpp"
+#include "oe/render/frame.hpp"
+#include "oe/render/instances.hpp"
 #include "oe/render/mesh.hpp"
 
 #include <cstdint>
@@ -59,12 +65,16 @@ struct RendererConfig {
     std::uint32_t width = 1280;
     std::uint32_t height = 720;
     std::uint32_t msaa_samples = 4; // 1 disables multisampling; lowered if unsupported
+    bool vsync = true;              // false: present as fast as possible (for measuring)
 };
 
-// Instances of one mesh to draw in a frame.
-struct DrawBatch {
-    std::uint32_t mesh = 0;
-    std::span<const Mat4> instances; // model-to-world transforms (affine)
+// What the last frame cost.
+struct FrameStats {
+    std::uint32_t draws = 0;     // draw calls of the scene pass
+    std::uint32_t instances = 0; // visible instances
+    std::uint64_t triangles = 0;
+    double record_ms = 0;  // CPU: uploading per-frame data and recording draws
+    double acquire_ms = 0; // CPU waiting for a swapchain image (the GPU or display is the limit)
 };
 
 class Renderer {
@@ -77,25 +87,36 @@ class Renderer {
 
     // Window only: reads pending window and input events.
     virtual void poll_input(InputFrame& input) = 0;
-    virtual void set_title(const std::string& title) = 0;
+    virtual void set_title(const char* title) = 0;
     // Size of the drawing area in pixels.
     virtual void drawable_size(std::uint32_t& width, std::uint32_t& height) const = 0;
 
-    // Textures. Block-compressed textures go to the GPU as they are; images get mipmaps.
-    virtual Result<std::uint32_t> create_texture(const model::Texture& texture) = 0;
-    virtual Result<std::uint32_t> create_texture(const model::Image& image) = 0;
+    // Textures. Color textures are sRGB-encoded (decoded to linear when sampled);
+    // pass srgb = false for data such as normal maps. Block-compressed textures go
+    // to the GPU as they are; images get mipmaps.
+    virtual Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb = true) = 0;
+    virtual Result<std::uint32_t> create_texture(const model::Image& image, bool srgb = true) = 0;
 
-    // Meshes. The materials are copied; a dynamic mesh may change its vertices later.
+    // Meshes. The materials are copied. A mesh with skinned_vertices is skinned on
+    // the GPU from a bone palette (see allocate_bones). A dynamic mesh may change
+    // its vertices later.
     virtual Result<std::uint32_t> create_mesh(const render::RenderMesh& mesh, bool dynamic = false) = 0;
-    // Replaces the vertices of a dynamic mesh (same count as at creation).
+    // Replaces the vertices of a dynamic, unskinned mesh (same count as at creation).
     virtual void update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) = 0;
 
+    // Bone palettes for skinned meshes: `count` consecutive model-space bone
+    // transforms. Returns the first bone, which instances name in bone_base.
+    virtual Result<std::uint32_t> allocate_bones(std::uint32_t count) = 0;
+    // Sets bones first .. first + bones.size(); uploaded with the next frame.
+    virtual void update_bones(std::uint32_t first, std::span<const Mat4> bones) = 0;
+
     // Draws a frame into the window and presents it.
-    virtual Result<void> draw(const render::FrameParams& frame, std::span<const DrawBatch> batches) = 0;
+    virtual Result<void> draw(const render::FrameParams& frame, const render::DrawList& list) = 0;
     // Draws a frame offscreen and returns its pixels.
-    virtual Result<model::Image> draw_to_image(const render::FrameParams& frame,
-                                               std::span<const DrawBatch> batches, std::uint32_t width,
-                                               std::uint32_t height) = 0;
+    virtual Result<model::Image> draw_to_image(const render::FrameParams& frame, const render::DrawList& list,
+                                               std::uint32_t width, std::uint32_t height) = 0;
+
+    virtual const FrameStats& stats() const = 0;
 };
 
 } // namespace oe::drivers

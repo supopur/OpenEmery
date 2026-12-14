@@ -1,6 +1,12 @@
 #pragma once
-// Loading of original game assets for the viewer: models with their textures and
-// animations, prototypes and their parts.
+// Loading of original game assets for the viewer, in two halves:
+//
+// - AssetLoader reads and parses files (models, textures, animations,
+//   prototypes) into CPU data, on worker threads. Every file is loaded once and
+//   shared; anything missing or broken is logged once and reported, never thrown.
+// - GpuAssets (render thread) uploads that data to the renderer on first use,
+//   and supplies placeholders: a checker texture for missing textures, a box for
+//   models that cannot be drawn.
 //
 // This is the only part of the viewer that knows the legacy formats and the
 // original game's lookup rules (where a model's textures are, which prototype
@@ -8,83 +14,171 @@
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/animation.hpp"
+#include "oe/model/image.hpp"
 #include "oe/model/mesh.hpp"
+#include "oe/model/texture.hpp"
 #include "oe/render/mesh.hpp"
 #include "oe/vfs/vfs.hpp"
 
-#include <map>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace oe::viewer {
 
-struct Model {
+struct CpuTexture {
+    std::string path;
+    std::optional<model::Texture> texture; // block-compressed or RGBA8 with its own mips
+    std::optional<model::Image> image;     // decoded image; the GPU makes mips
+    bool ok() const { return texture.has_value() || image.has_value(); }
+};
+
+struct CpuModel {
     std::string path;
     model::Mesh mesh;
-    render::RenderMesh render; // posed (bind pose) for skinned meshes
-    std::uint32_t gpu_mesh = 0;
-    bool skinned = false;
-    bool posed = false; // skinned and a bind pose was found
+    render::RenderMesh render; // static vertices posed in the bind pose for skinned models
+    // Per material: the texture, or null for none; a texture that is not ok() was
+    // referenced but is missing or broken.
+    std::vector<std::shared_ptr<const CpuTexture>> textures;
+    bool skinned = false;        // skinned on the GPU (render.skinned_vertices)
+    std::vector<Mat4> bind_pose; // model-space bone transforms; empty if none was found
+    std::vector<std::uint32_t> bone_order;
+    std::vector<const model::SkeletalAnimationSet*> animation_sets; // most specific first
 };
 
 // A model placed relative to the prototype's origin.
 struct PrototypePart {
-    const Model* model = nullptr;
+    std::shared_ptr<const CpuModel> model;
     Mat4 transform;
 };
 
-struct AssetStats {
-    std::size_t models = 0, models_failed = 0;
-    std::size_t textures = 0, textures_missing = 0, textures_failed = 0;
-    std::size_t prototypes = 0, prototypes_failed = 0, prototypes_without_model = 0;
-    std::size_t skinned_unposed = 0;
+struct Prototype {
+    enum class Status : std::uint8_t {
+        Ok,      // parts loaded (some parts may have been skipped with a warning)
+        NoModel, // nothing to draw by design (e.g. logic objects, particles)
+        Broken,  // missing or unreadable file, or its model cannot be loaded
+    };
+    std::string path;
+    Status status = Status::Ok;
+    std::vector<PrototypePart> parts;
 };
 
-class Assets {
+struct AssetStats {
+    std::atomic<std::size_t> models{0}, models_failed{0};
+    std::atomic<std::size_t> textures{0}, textures_missing{0}, textures_failed{0};
+    std::atomic<std::size_t> prototypes{0}, prototypes_failed{0}, prototypes_without_model{0};
+    std::atomic<std::size_t> skinned_unposed{0}, skin_influences_truncated{0};
+};
+
+class AssetLoader {
   public:
-    Assets(const vfs::Vfs& vfs, drivers::Renderer& renderer) : vfs_(vfs), renderer_(renderer) {}
+    // `threads` workers (at least one).
+    AssetLoader(const vfs::Vfs& vfs, unsigned threads);
+    ~AssetLoader();
+    AssetLoader(const AssetLoader&) = delete;
+    AssetLoader& operator=(const AssetLoader&) = delete;
 
-    // Loads and uploads a .v3o model (cached). Skinned models are posed in their
-    // bind pose unless `dynamic`, in which case the caller animates them.
-    const Model* model(const std::string& path, bool dynamic = false);
+    // Loads a prototype (.e4p) or a lone model (.v3o) on the calling thread.
+    std::shared_ptr<const Prototype> prototype(const std::string& path);
+    // Queues a prototype or model for the workers; it appears in take_finished().
+    void request(const std::string& path);
+    // Moves prototypes finished since the last call into `out`.
+    void take_finished(std::vector<std::shared_ptr<const Prototype>>& out);
+    // Requests not yet taken out by take_finished.
+    std::size_t outstanding() const { return outstanding_.load(); }
 
-    // The models of a prototype (.e4p): its own model and those of child
-    // prototypes, with their placement. Cached; empty if nothing can be drawn.
-    const std::vector<PrototypePart>& prototype(const std::string& path);
-
-    // Animation file (.vmo), cached; nullptr if missing or unreadable.
+    std::shared_ptr<const CpuModel> model(const std::string& path);
+    std::shared_ptr<const CpuTexture> texture(const std::string& path);
     const model::SkeletalAnimationSet* animations(const std::string& path);
 
-    // Animation sets that can pose a skinned model, most specific first: the .vmo
-    // next to the model, then the shared person animations for 20-bone people.
-    std::vector<const model::SkeletalAnimationSet*> animations_for(const Model& m);
-
-    // Texture referenced from a model, resolved by the original game's rules; the
-    // handle of a plain white texture if it cannot be found.
-    std::uint32_t texture_for_model(const std::string& model_path, const std::string& reference);
-    // Texture by full virtual path; nullopt if missing.
-    std::optional<std::uint32_t> texture(const std::string& path);
-
-    // Reads a file; nullopt if missing.
     std::optional<Bytes> read(const std::string& path) const;
+    const vfs::Vfs& vfs() const { return vfs_; }
 
+    // Logs a problem once per message (thread-safe).
+    void warn(const std::string& message);
+    std::vector<std::string> warnings() const;
     const AssetStats& stats() const { return stats_; }
-    std::vector<std::string> warnings;
 
   private:
-    void pose_bind(Model& m);
-    void collect_parts(const std::string& path, const Mat4& parent, int depth,
-                       std::vector<PrototypePart>& out);
+    template <typename T> struct Slot {
+        std::once_flag once;
+        std::shared_ptr<const T> value;
+    };
+    template <typename T> class Cache {
+      public:
+        std::shared_ptr<Slot<T>> slot(const std::string& key);
+
+      private:
+        std::mutex mutex_;
+        std::unordered_map<std::string, std::shared_ptr<Slot<T>>> slots_;
+    };
+
+    std::shared_ptr<const CpuModel> load_model(const std::string& path);
+    std::shared_ptr<const CpuTexture> load_texture(const std::string& path);
+    std::shared_ptr<const Prototype> load_prototype(const std::string& path);
+    std::shared_ptr<const CpuTexture> texture_for_model(const std::string& model_path,
+                                                        const std::string& reference);
+    void pose_bind(CpuModel& m);
+    bool collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out);
+    void worker();
 
     const vfs::Vfs& vfs_;
-    drivers::Renderer& renderer_;
-    std::map<std::string, std::unique_ptr<Model>> models_;
-    std::map<std::string, std::vector<PrototypePart>> prototypes_;
-    std::map<std::string, std::optional<model::SkeletalAnimationSet>> animations_;
-    std::map<std::string, std::optional<std::uint32_t>> textures_;
+    Cache<CpuModel> models_;
+    Cache<CpuTexture> textures_;
+    Cache<Prototype> prototypes_;
+    Cache<model::SkeletalAnimationSet> animations_;
     AssetStats stats_;
+
+    mutable std::mutex warn_mutex_;
+    std::vector<std::string> warnings_;
+    std::unordered_map<std::string, bool> warned_;
+
+    std::mutex queue_mutex_;
+    std::condition_variable queue_cv_;
+    std::deque<std::string> queue_;
+    std::vector<std::shared_ptr<const Prototype>> finished_;
+    std::atomic<std::size_t> outstanding_{0};
+    bool stop_ = false;
+    std::vector<std::thread> threads_;
+};
+
+// What the renderer holds for a model.
+struct GpuModel {
+    std::uint32_t mesh = 0;
+    std::uint32_t bone_base = 0; // bind-pose palette of skinned models
+    Aabb bounds;                 // of the mesh, in model space
+    Mat4 local;                  // placement of the mesh in the model (placeholders are scaled boxes)
+    bool placeholder = false;
+};
+
+class GpuAssets {
+  public:
+    GpuAssets(drivers::Renderer& renderer, AssetLoader& loader);
+
+    // Uploads on first use. Never fails: problems give a placeholder.
+    const GpuModel& model(const CpuModel& m);
+    std::uint32_t texture(const CpuTexture* t); // kNoTexture for null, the checker if missing
+
+    std::uint32_t checker_texture() const { return checker_; }
+    // A box in place of something that cannot be drawn, fitted to `bounds`.
+    GpuModel placeholder(const Aabb& bounds) const;
+    std::size_t placeholders = 0;
+
+  private:
+    drivers::Renderer& renderer_;
+    AssetLoader& loader_;
+    std::unordered_map<const CpuModel*, GpuModel> models_;
+    std::unordered_map<const CpuTexture*, std::uint32_t> textures_;
+    std::uint32_t checker_ = render::kNoTexture;
+    std::uint32_t box_ = 0;
 };
 
 // Directory part of a virtual path, without the trailing separator ("" for none).

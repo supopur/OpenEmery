@@ -17,14 +17,20 @@ TEST_CASE("terrain chunks run from +Y down, columns from -X") {
             f.heights.push_back(static_cast<float>(r * 100 + c));
         }
     }
-    auto mesh = render::build_terrain(f, 2);
-    REQUIRE(mesh.has_value());
-    CHECK(mesh->vertices.size() == 4 * 9);
-    CHECK(mesh->submeshes.size() == 4);
-    CHECK(mesh->materials.size() == 4);
+    auto chunks = render::build_terrain(f, 2);
+    REQUIRE(chunks.has_value());
+    REQUIRE(chunks->size() == 4);
+    for (const auto& c : *chunks) {
+        CHECK(c.vertices.size() == 9);
+        CHECK(c.submeshes.size() == 1);
+        CHECK(c.materials.size() == 1);
+    }
     // Chunk 0 is the -X, +Y quarter; texture row 0 (v = 0) lies at its +Y edge.
+    const auto* mesh = &(*chunks)[0];
     const auto& sm = mesh->submeshes[0];
     CHECK(sm.material == 0);
+    CHECK(mesh->bounds.max.x == 0);
+    CHECK(mesh->bounds.min.y == 0);
     bool found = false;
     for (std::uint32_t i = sm.first_index; i < sm.first_index + sm.index_count; ++i) {
         const auto& v = mesh->vertices[mesh->indices[i]];
@@ -42,7 +48,8 @@ TEST_CASE("terrain chunks run from +Y down, columns from -X") {
         }
     }
     CHECK(found);
-    CHECK(mesh->submeshes[1].material == 1); // +X neighbour
+    CHECK((*chunks)[1].bounds.min.x == 0); // +X neighbour
+    CHECK((*chunks)[2].bounds.max.y == 0); // -Y neighbour
     CHECK_FALSE(render::build_terrain(f, 3).has_value());
 
     CHECK(*render::terrain_height(f, -20, -20) == 0);
@@ -99,4 +106,31 @@ TEST_CASE("BC blocks decode to RGBA") {
 
     t.data.resize(3);
     CHECK(render::decode_texture(t).width == 0);
+}
+
+TEST_CASE("skinned vertices keep the four strongest influences") {
+    model::Mesh m;
+    m.bones.resize(6);
+    m.vertices.resize(2);
+    m.vertices[1].position = {7, 8, 9};
+    m.vertices[1].normal = {0, 0, 1};
+    m.skin.resize(2);
+    for (std::uint32_t b = 0; b < 6; ++b) {
+        m.skin[0].push_back({b, static_cast<float>(b + 1), {static_cast<float>(b), 0, 0}, {0, 1, 0}});
+    }
+    m.skin[0].push_back({99, 50, {}, {}}); // invalid bone: dropped
+    std::size_t truncated = 0;
+    const auto v = render::build_skinned_vertices(m, &truncated);
+    REQUIRE(v.size() == 2);
+    CHECK(truncated == 1);
+    CHECK(v[0].bones[0] == 5);
+    CHECK(v[0].bones[3] == 2);
+    CHECK(v[0].influence[0].x == 5);
+    CHECK(v[0].influence[0].w == doctest::Approx(6.0f / 18.0f));
+    CHECK(v[0].influence[0].w + v[0].influence[1].w + v[0].influence[2].w + v[0].influence[3].w ==
+          doctest::Approx(1));
+    // No influences: model-space position with weight 0.
+    CHECK(v[1].influence[0].x == 7);
+    CHECK(v[1].influence[0].w == 0);
+    CHECK(v[1].normal[0].z == 1);
 }

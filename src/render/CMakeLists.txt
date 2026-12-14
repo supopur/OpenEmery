@@ -6,6 +6,8 @@ add_library(oe_render
   src/animation.cpp
   src/terrain.cpp
   src/camera.cpp
+  src/culling.cpp
+  src/instances.cpp
   src/texture_decode.cpp
 )
 add_library(oe::render ALIAS oe_render)

@@ -35,6 +35,7 @@ target_sources(oe_tests PRIVATE
   render/test_render_math.cpp
   render/test_animation.cpp
   render/test_terrain.cpp
+  render/test_instances.cpp
   render/test_map_placement_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::render)
