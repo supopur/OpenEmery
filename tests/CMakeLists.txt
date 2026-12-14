@@ -10,6 +10,8 @@ add_executable(oe_tests
   model/test_property_tree.cpp
   codec/test_e4p.cpp
   codec/test_e4p_game_data.cpp
+  codec/test_vmo.cpp
+  codec/test_vmo_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec oe::model doctest::doctest ZLIB::ZLIB)
 # Include real standard headers instead of doctest's own forward declarations,
