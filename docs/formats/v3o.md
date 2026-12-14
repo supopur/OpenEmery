@@ -220,7 +220,23 @@ Used when `[MUSCLE]` is set (`221` base files; always paired with `[MUSCLE_USE_N
 ## Texture paths (`SRF` field 5)
 
 - **Base game:** `4,870` bare filenames (resolved relative to the `.v3o` directory) and `1` backslash relative path (`Textures\boutique01_wardrobe.dds`). Extensions: `.dds` (4,825), `.tif` (39), `.tex` (5), `.jpg` (1), `.tga` (1). Note: `.tif` references (e.g. `ap_camera01.tif`, `carwreck12.tif`) do not exist as `.tif` on disk — only `.dds` exists — confirming the engine falls back to `.dds` by stem when the named extension is missing.
+- **Shared folder (confirmed):** base-game models also take textures from `Data/basedata/`
+  (316 `.dds`): 98 texture references of base `m05`'s models (e.g. `streetpost01.dds` of
+  `Models/Objects/Road Signs/busstop01.V3O`) exist only there. With the model's folder
+  first and then `basedata/`, every texture of `m05` resolves.
 - **Mods:** Bare filenames (`4,229` BFERF, `5,402` KH), `../` relative paths (`643` BFERF, `440` KH, e.g. `../../Wachen/rohr_tex.png`), `mod:`-prefixed paths (`13` BFERF, `13` KH, e.g. `mod:\Models\Vehicles\Feuerwehr\fw_haspel.png`), `Subdir\file` / `Subdir/file`, empty strings (`45` BFERF, `29` KH), and even author machine paths (`S:\...`, `C:\...`, `15` KH). Extensions are predominantly `.png` (`3,662` BFERF, `4,551` KH) and `.dds` (`1,131` BFERF, `1,181` KH), plus `.jpg`, `.bmp`, `.tga`, `.jpeg`.
+
+How the viewer resolves a reference (`apps/oe-viewer/assets.cpp`): a `mod:` path as a
+virtual path; otherwise relative to the model's folder; then the bare file name in the
+model's folder and in `basedata/`; each first with the given extension, then with
+`.dds`, `.png`, `.tga`, `.jpg`, `.bmp`. This finds all textures of base `m05` and all but
+18 of KH `freeplay` (left: `NoMaterialFound`-style placeholders and `../` paths to
+folders the mod does not ship).
+
+`SRF` field 7 = 2 is drawn alpha-tested (alpha below one half discarded); fences,
+trees and nets look right with that (**likely**). The muscle animations play as
+rest position + key offset, interpolated linearly between keys over each key's
+duration (**likely**: flags such as KH `advertflag06.V3O` wave smoothly).
 
 ## Short payloads (3 base-game files)
 

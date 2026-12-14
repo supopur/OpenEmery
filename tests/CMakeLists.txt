@@ -27,3 +27,14 @@ target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec oe::model doctest::doct
 target_compile_definitions(oe_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
 oe_set_warnings(oe_tests)
 add_test(NAME oe_tests COMMAND oe_tests)
+
+# Image codecs and GPU-independent rendering.
+target_sources(oe_tests PRIVATE
+  image/test_dds.cpp
+  image/test_dds_game_data.cpp
+  render/test_render_math.cpp
+  render/test_animation.cpp
+  render/test_terrain.cpp
+  render/test_map_placement_game_data.cpp
+)
+target_link_libraries(oe_tests PRIVATE oe::render)

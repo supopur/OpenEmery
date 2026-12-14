@@ -1,0 +1,186 @@
+#include "oe/render/animation.hpp"
+
+#include "oe/render/math.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+namespace oe::render {
+namespace {
+
+bool equal_ascii_ci(const std::string& a, const std::string& b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return std::tolower(static_cast<unsigned char>(x)) ==
+                      std::tolower(static_cast<unsigned char>(y));
+           });
+}
+
+} // namespace
+
+std::vector<int> match_tracks(const std::vector<model::MeshBone>& bones, const model::AnimationClip& clip) {
+    std::vector<int> out(bones.size(), -1);
+    for (std::size_t b = 0; b < bones.size(); ++b) {
+        for (std::size_t t = 0; t < clip.tracks.size(); ++t) {
+            if (equal_ascii_ci(bones[b].name, clip.tracks[t].bone)) {
+                out[b] = static_cast<int>(t);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+double clip_duration_ms(const model::AnimationClip& clip) {
+    return clip.key_times_ms.empty() ? 0.0 : static_cast<double>(clip.key_times_ms.back());
+}
+
+void sample_clip(const model::AnimationClip& clip, std::span<const int> track_of_bone, double time_ms,
+                 std::vector<Mat4>& local) {
+    const auto& keys = clip.key_times_ms;
+    if (keys.empty()) {
+        return;
+    }
+    // Key a at or before the time, key b after it.
+    std::size_t a = 0;
+    std::size_t b = 0;
+    float t = 0;
+    if (time_ms >= static_cast<double>(keys.back())) {
+        a = b = keys.size() - 1;
+    } else if (time_ms > 0) {
+        const auto it = std::upper_bound(keys.begin(), keys.end(), time_ms, [](double v, std::uint32_t k) {
+            return v < static_cast<double>(k);
+        });
+        b = static_cast<std::size_t>(it - keys.begin());
+        a = b - 1;
+        const double span = static_cast<double>(keys[b]) - static_cast<double>(keys[a]);
+        t = span > 0 ? static_cast<float>((time_ms - static_cast<double>(keys[a])) / span) : 0.0f;
+    }
+    for (std::size_t bone = 0; bone < track_of_bone.size() && bone < local.size(); ++bone) {
+        const int ti = track_of_bone[bone];
+        if (ti < 0 || static_cast<std::size_t>(ti) >= clip.tracks.size()) {
+            continue;
+        }
+        const auto& m = clip.tracks[static_cast<std::size_t>(ti)].local_transforms;
+        if (b >= m.size()) {
+            continue;
+        }
+        local[bone] = interpolate_rigid(m[a], m[b], t);
+    }
+}
+
+std::vector<Mat4> bone_world_transforms(const std::vector<model::MeshBone>& bones,
+                                        std::span<const Mat4> local) {
+    const std::size_t n = bones.size();
+    std::vector<Mat4> world(n);
+    std::vector<std::uint8_t> state(n, 0); // 0 = todo, 1 = in progress, 2 = done
+    // Iterative depth-first resolution: parents may come after their children.
+    std::vector<std::size_t> stack;
+    for (std::size_t i = 0; i < n; ++i) {
+        stack.push_back(i);
+        while (!stack.empty()) {
+            const std::size_t b = stack.back();
+            if (state[b] == 2) {
+                stack.pop_back();
+                continue;
+            }
+            const Mat4 l = b < local.size() ? local[b] : Mat4{};
+            const std::int32_t p = bones[b].parent;
+            const bool valid_parent = p >= 0 && static_cast<std::size_t>(p) < n;
+            const auto pi = static_cast<std::size_t>(p);
+            if (valid_parent && state[pi] == 0) {
+                state[b] = 1;
+                stack.push_back(pi);
+                continue;
+            }
+            // A parent still in progress means a cycle in broken data: treat b as a root.
+            world[b] = valid_parent && state[pi] == 2 ? world[pi] * l : l;
+            state[b] = 2;
+            stack.pop_back();
+        }
+    }
+    return world;
+}
+
+void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector<Vertex>& vertices) {
+    const std::size_t n = std::min(mesh.skin.size(), vertices.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& influences = mesh.skin[i];
+        if (influences.empty()) {
+            continue;
+        }
+        Vec3 p{};
+        Vec3 nrm{};
+        float total = 0;
+        for (const auto& inf : influences) {
+            if (inf.bone >= bone_world.size()) {
+                continue;
+            }
+            const Mat4& m = bone_world[inf.bone];
+            p = p + transform_point(m, inf.local_position) * inf.weight;
+            nrm = nrm + transform_direction(m, inf.local_normal) * inf.weight;
+            total += inf.weight;
+        }
+        if (total <= 0) {
+            continue;
+        }
+        vertices[i].position = p * (1.0f / total);
+        vertices[i].normal = normalize(nrm);
+    }
+}
+
+double morph_duration_ms(const model::MorphAnimation& animation) {
+    double d = 0;
+    for (const auto& k : animation.keys) {
+        d += k.duration_ms;
+    }
+    return d;
+}
+
+void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation, double time_ms,
+                 std::vector<Vertex>& vertices) {
+    const std::size_t n = std::min(mesh.vertices.size(), vertices.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        vertices[i].position = mesh.vertices[i].position;
+        vertices[i].normal = mesh.vertices[i].normal;
+    }
+    const auto& keys = animation.keys;
+    if (keys.empty()) {
+        return;
+    }
+    const double total = morph_duration_ms(animation);
+    double t = total > 0 ? std::fmod(std::max(0.0, time_ms), total) : 0.0;
+    std::size_t a = 0;
+    while (a + 1 < keys.size() && t >= keys[a].duration_ms) {
+        t -= keys[a].duration_ms;
+        ++a;
+    }
+    const std::size_t b = (a + 1) % keys.size();
+    const float w =
+        keys[a].duration_ms > 0 ? static_cast<float>(std::min(1.0, t / keys[a].duration_ms)) : 0.0f;
+
+    // Offsets of both keys, blended; normals from the nearer key.
+    std::vector<Vec3> offset(n);
+    std::vector<std::uint8_t> touched(n, 0);
+    auto add = [&](const model::MorphKey& key, float weight, bool take_normal) {
+        for (const auto& mv : key.vertices) {
+            if (mv.vertex >= n) {
+                continue;
+            }
+            offset[mv.vertex] = offset[mv.vertex] + mv.position_offset * weight;
+            touched[mv.vertex] = 1;
+            if (take_normal) {
+                vertices[mv.vertex].normal = mv.normal;
+            }
+        }
+    };
+    add(keys[a], 1 - w, w < 0.5f);
+    add(keys[b], w, w >= 0.5f);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (touched[i]) {
+            vertices[i].position = vertices[i].position + offset[i];
+        }
+    }
+}
+
+} // namespace oe::render

@@ -3,6 +3,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <system_error>
 
@@ -112,22 +113,26 @@ void Vfs::add_mount(std::string name, std::unique_ptr<Mount> mount) {
     mounts_.push_back(Entry{std::move(name), std::move(mount)});
 }
 
-Result<std::string> Vfs::resolve_key(std::string_view virtual_path) const {
+Result<std::string> Vfs::resolve_key(std::string_view virtual_path, bool* base_only) const {
     ParsedPath p = parse(virtual_path);
     // "mod:" means: the active mod stack, then the base game, i.e. the whole stack.
-    // Other devices of the original ("base", "lang", "local") are not mapped yet.
-    if (!p.device.empty() && p.device != "mod") {
+    // "base:" means the base game only: the first mount. The other devices of the
+    // original ("lang", "local") are not mapped yet.
+    if (!p.device.empty() && p.device != "mod" && p.device != "base") {
         return make_error("unsupported device '" + p.device + ":' in " + std::string(virtual_path));
     }
+    *base_only = p.device == "base";
     return fold_case(p.path);
 }
 
 bool Vfs::exists(std::string_view virtual_path) const {
-    auto key = resolve_key(virtual_path);
+    bool base_only = false;
+    auto key = resolve_key(virtual_path, &base_only);
     if (!key) {
         return false;
     }
-    for (auto it = mounts_.rbegin(); it != mounts_.rend(); ++it) {
+    const auto first = base_only && !mounts_.empty() ? std::prev(mounts_.rend()) : mounts_.rbegin();
+    for (auto it = first; it != mounts_.rend(); ++it) {
         if (it->mount->find(*key)) {
             return true;
         }
@@ -136,11 +141,13 @@ bool Vfs::exists(std::string_view virtual_path) const {
 }
 
 Result<Bytes> Vfs::read_raw(std::string_view virtual_path, ReadInfo* info) const {
-    auto key = resolve_key(virtual_path);
+    bool base_only = false;
+    auto key = resolve_key(virtual_path, &base_only);
     if (!key) {
         return key.error();
     }
-    for (auto it = mounts_.rbegin(); it != mounts_.rend(); ++it) {
+    const auto first = base_only && !mounts_.empty() ? std::prev(mounts_.rend()) : mounts_.rbegin();
+    for (auto it = first; it != mounts_.rend(); ++it) {
         if (const std::string* stored = it->mount->find(*key)) {
             if (info) {
                 info->mount_name = it->name;

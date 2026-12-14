@@ -71,7 +71,10 @@ The SDK sources are fetched fresh (they are not stored in the repo); see docs/le
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
 | `src/model/` | Format-free data types (`PropertyTree` so far) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
-| `apps/` | Executables (`oe-tool` now; `openemery`, `oe-server` later) |
+| `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
+| `src/render/` | Rendering without a GPU: meshes for drawing, animation and skinning, terrain, cameras |
+| `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders`, compiled by `tools/compile_shaders.py` |
+| `apps/` | Executables (`oe-tool`, `oe-viewer` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
 
@@ -86,6 +89,11 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # 
 ```
 
 Presets: `dev` (Debug, warnings are errors) and `release`.
+`-DOE_BUILD_VIEWER=OFF` skips `oe-viewer` and SDL3. To look at rendering without a
+window, let the viewer write a screenshot and open the PNG:
+```bash
+./build/dev/apps/oe-viewer/oe-viewer --screenshot out.png "reference/game/911 - First Responders" "mod:Maps/m05.e4m"
+```
 Before committing, build and test on all three compilers: Clang (macOS),
 MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached
 over SSH; GitHub Actions (`.github/workflows/ci.yml`) is manual-only for now. Dependencies come

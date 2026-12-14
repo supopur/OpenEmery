@@ -88,7 +88,13 @@ TEST_CASE("case-insensitive lookup, mod overlay and container unwrap") {
     CHECK(vfs.exists("lang/čeština.txt"));
     CHECK(vfs.exists("Prototypes/._1.e4pe4p"));
     CHECK_FALSE(vfs.exists("Models/._packed.v3o"));
-    CHECK_FALSE(vfs.exists("base:Specs/Materials.xml")); // unknown device for now
+    // "base:" skips the mods: the base game's file, not the mod's override.
+    auto b = vfs.read("base:/Specs/Materials.xml", &info);
+    REQUIRE(b.ok());
+    CHECK(str(*b) == "base materials");
+    CHECK(info.mount_name == "base");
+    CHECK_FALSE(vfs.exists("base:Models/packed.v3o"));
+    CHECK_FALSE(vfs.exists("lang:Specs/Materials.xml")); // unknown device for now
     CHECK_FALSE(vfs.read("missing.txt").ok());
 
     CHECK(vfs.list().size() == 5);

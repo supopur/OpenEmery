@@ -3,6 +3,35 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-013 — 2026-12-14 — Viewer stack: SDL_GPU renderer, shaders compiled offline, stb_image, CPU skinning
+For M3 (`apps/oe-viewer`):
+- **Two modules.** `render` holds everything that needs no GPU (meshes laid out for
+  drawing, clip sampling, skinning, morph playback, terrain geometry, cameras, BC
+  decoding) and is unit-tested without a display. `drivers` holds the SDL3 / SDL_GPU
+  renderer behind `oe::drivers::Renderer` (handles, no SDL types in its header); it is
+  the only code that includes SDL. Legacy lookup rules (texture fallbacks, prototype
+  children) stay in the viewer app until an `assets` layer exists.
+- **Shaders** are written once in Vulkan GLSL (`src/drivers/shaders`) and compiled
+  offline by `tools/compile_shaders.py` (glslangValidator to SPIR-V, spirv-cross to
+  MSL) into a committed header, so building needs no shader tools. Consequence: the
+  GPU backends are Metal (macOS) and Vulkan (Windows, Linux); D3D12 would need DXIL.
+  Rejected: SDL_shadercross (pulls DXC and SPIRV-Cross into the build), hand-writing
+  MSL and SPIR-V separately (two copies drift).
+- **Dependencies:** SDL3 3.4.16 (zlib license) and stb_image / stb_image_write
+  (public domain or MIT; PNG, JPEG, TGA, BMP textures of mods and PNG screenshots).
+  Both: system package first, else a pinned download checked by SHA-256. SDL3 is only
+  needed with `OE_BUILD_VIEWER` (default on).
+- **Skinning on the CPU**, straight from the per-bone local positions of D-011, and
+  uploaded per frame. Enough for one animated model; GPU skinning comes when many
+  animated people are on screen.
+- Lighting in gamma space with the textures as stored (no sRGB), like the original;
+  reversed-depth infinite projection with a 32-bit float depth buffer (maps are 32 km
+  wide, cameras get close); 4× MSAA; no back-face culling (the data's winding is not
+  consistent) and normals turned towards the camera.
+- Frames are drawn into an offscreen target, then blitted to the window. A
+  screenshot (`--screenshot`) downloads the same target, so rendering can be checked
+  without a window, e.g. over SSH on the Windows machine.
+
 ## D-012 — 2026-12-14 — Binary legacy layouts are written once, for reading and writing
 The `.e4m` codec describes the layout once, as templates over an archive type: an
 `In` archive reads each value into the model, an `Out` archive writes it from the

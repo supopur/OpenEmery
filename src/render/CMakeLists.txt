@@ -1,0 +1,14 @@
+# Rendering that does not depend on a GPU API: meshes laid out for drawing,
+# animation and skinning, terrain geometry, cameras. GPU backends live in drivers.
+add_library(oe_render
+  src/math.cpp
+  src/mesh.cpp
+  src/animation.cpp
+  src/terrain.cpp
+  src/camera.cpp
+  src/texture_decode.cpp
+)
+add_library(oe::render ALIAS oe_render)
+target_include_directories(oe_render PUBLIC include)
+target_link_libraries(oe_render PUBLIC oe::core oe::model)
+oe_set_warnings(oe_render)

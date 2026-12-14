@@ -1,0 +1,8 @@
+# Platform backends. The only module that includes SDL headers.
+add_library(oe_drivers
+  src/sdl_gpu_renderer.cpp
+)
+add_library(oe::drivers ALIAS oe_drivers)
+target_include_directories(oe_drivers PUBLIC include)
+target_link_libraries(oe_drivers PUBLIC oe::core oe::model oe::render PRIVATE SDL3::SDL3)
+oe_set_warnings(oe_drivers)

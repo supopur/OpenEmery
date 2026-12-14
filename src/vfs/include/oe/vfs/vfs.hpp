@@ -87,7 +87,7 @@ private:
         std::string name;
         std::unique_ptr<Mount> mount;
     };
-    Result<std::string> resolve_key(std::string_view virtual_path) const;
+    Result<std::string> resolve_key(std::string_view virtual_path, bool* base_only) const;
     std::vector<Entry> mounts_; // in priority order: last = highest
 };
 

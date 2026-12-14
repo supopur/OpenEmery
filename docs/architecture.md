@@ -1,6 +1,8 @@
 # Architecture
 
-Status: **proposed**, nothing implemented yet. Update this file when reality differs.
+Status: **partly implemented**: `core`, `vfs`, `model`, `codec`, `render` (its GPU-independent
+part) and `drivers` (an SDL3 / SDL_GPU renderer, D-013) exist; the rest is proposed.
+Update this file when reality differs.
 
 ## The core idea: model, codecs, drivers
 
@@ -62,10 +64,10 @@ model, many representations at the edges.
 | `sim` | Game world (ECS), systems, command processing; runs headless |
 | `script` | Script hosts: `legacy` (CINT + EM4 API) and later `modern` |
 | `net` | Client/server transport, replication, sessions |
-| `render`, `audio`, `ui` | Presentation; read sim state, never write it |
+| `render`, `audio`, `ui` | Presentation; read sim state, never write it. `render` itself needs no GPU (meshes for drawing, animation, terrain, cameras); GPU code is in `drivers` |
 | `editor` | Editor tools; edits go through editor operations with undo/redo |
-| `drivers` | Backends: SDL3 window/input, GPU, audio, sockets |
-| apps | `openemery` (game + editor), `oe-server` (headless), `oe-tool` (CLI) |
+| `drivers` | Backends: SDL3 window/input, GPU (`oe::drivers::Renderer` on SDL_GPU), audio, sockets |
+| apps | `openemery` (game + editor), `oe-server` (headless), `oe-tool` (CLI), `oe-viewer` (models and maps) |
 
 ## VFS rules that matter for compatibility
 
