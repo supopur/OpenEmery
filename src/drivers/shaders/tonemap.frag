@@ -1,0 +1,39 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Tone mapping: the linear HDR frame to the display. Exposure, then the Khronos
+// PBR Neutral curve (keeps the colors of the original art up to about 0.8 and
+// rolls off highlights without hue shifts), then sRGB encoding into a UNORM
+// target. Post effects such as bloom go before the curve.
+
+#include "common.glsl"
+
+layout(location = 0) in vec2 in_uv;
+layout(location = 0) out vec4 out_color;
+
+layout(set = 2, binding = 0) uniform sampler2D hdr_frame;
+
+layout(set = 3, binding = 0) uniform Tonemap {
+    vec4 tonemap_params; // x: exposure
+};
+
+vec3 pbr_neutral(vec3 color) {
+    const float start = 0.8 - 0.04;
+    const float desaturation = 0.15;
+    float x = min(color.r, min(color.g, color.b));
+    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+    color -= offset;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < start) {
+        return color;
+    }
+    const float d = 1.0 - start;
+    float new_peak = 1.0 - d * d / (peak + d - start);
+    color *= new_peak / peak;
+    float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+    return mix(color, vec3(new_peak), g);
+}
+
+void main() {
+    vec3 hdr = texture(hdr_frame, in_uv).rgb * tonemap_params.x;
+    out_color = vec4(linear_to_srgb(pbr_neutral(hdr)), 1.0);
+}

@@ -83,7 +83,7 @@ Every placed entity in the main object array shares a common header (`124,243/12
 | `proto_path` | var | `lstr16` | Prototype reference (`mod:Prototypes/.../*.e4p`) | **confirmed** |
 | `u_placed` | 4 | `u32` | Placement/state flags | **unknown** |
 | `pos` | 12 | `3 × f32` | World position `(x, y, z)` | **confirmed** |
-| `rot` | 36 | `9 × f32` | 3×3 rotation matrix (Z-up in observed samples) | **confirmed** |
+| `rot` | 36 | `9 × f32` | 3×3 rotation matrix, stored row by row: the rows of the object-to-world rotation, `world = rot · local + pos` (see "Object placement" below) | **confirmed** |
 | `ua`, `ub` | 8 | `u32, u32` | Unknown object integers (`1, 0` typical) | **unknown** |
 | `children` | `4 + 4*n` | `u32 + u32[]` | Child object/house-child ID list (`n_child`, followed by `n_child` `u32` IDs) | **likely** |
 | `uc` | 4 | `u32` | Unknown integer | **unknown** |
@@ -102,6 +102,22 @@ Subtype suffixes immediately follow `sub_ver`:
   - `pmode in (1, 2, 5)`: `5B + u8 b_no_hall`; if `b_no_hall == 0` -> `lstr8 waiting_point + 9B`, else `14B` (**confirmed**).
   - `pmode == 3`: `48B` (**confirmed**).
   - `pmode == 4`: `16B` (**confirmed**).
+
+### Object placement
+
+An object's model is placed in the world by `world = rot · local + pos`, where `rot`
+is the 3×3 matrix whose rows are the 9 stored floats in file order (row-major, acting
+on column vectors, as in `oe/core/math.hpp`). **Confirmed** against the world-space
+`bbox` the map stores for each object: transforming the bounds of the prototype's
+models both ways and keeping the objects where only one reading matches the stored
+`bbox` (within 2 units + 2 %), base `m05` gives 537 objects for the row reading and 0
+for the transposed one, KH `freeplay` 1,230 and 7 (mod objects whose prototype
+children widen the bounds). `tests/render/test_map_placement_game_data.cpp` checks
+`m05` with the main model only (546 and 1). Rendered maps show the same: buildings sit
+on their floor-texture footprints and street furniture lines up with the roads.
+
+The `bbox` is the axis-aligned box around the placed object, including its child
+prototypes (**likely**: it fits the models' bounds transformed by `rot` and `pos`).
 
 ### Sequential Sections After Placed Objects (`32/32` files)
 
@@ -163,6 +179,22 @@ Every surveyed `.eft` file matches exact byte length `1040 + w * h * 131072` (`3
 | `0x00c` | 4 | `u32` | Tile grid height `h` (`1..16` across surveyed files) | **confirmed** |
 | `0x010` | 1024 | `i32[256]` | 16×16 chunk-to-tile index table (`0..w*h-1`; `[-3..3]` observed in KH `greenscreen.eft`) | **confirmed** |
 | `0x410` | `w*h*131072` | `u8[...]` | `w * h` raw DXT1 texture tiles, each `512×512` (`128×128` 8-byte DXT1 blocks = `131,072` bytes, no DDS header) | **confirmed** |
+
+### Chunk table and tile orientation
+
+The terrain is cut into 16 × 16 chunks of 32 × 32 heightmap cells (2,048 × 2,048
+units each). Table entry `i = row * 16 + column` names the tile drawn on chunk
+`(column, row)`, where row 0 is the chunk at **+Y** and column 0 the chunk at **−X**:
+the same order as the heightmap samples. One tile covers one chunk exactly; tile pixel
+row 0 lies along the chunk's +Y edge and pixel columns run towards +X. **Confirmed**
+visually: a top-down render of base `m05` matches the map's minimap `Maps/m05.dds`
+(same layout, not mirrored or rotated), roads and crossings continue across chunk
+borders, and buildings stand on their footprints in `m05` and KH `freeplay`. Chunks
+outside the playable area share tiles (the table repeats indices). Tiles have no mip
+levels; the viewer decodes them and lets the GPU build mipmaps.
+
+`Maps/<map>.dds` beside each map is its 256 × 256 minimap (**likely**: it shows the
+playable area of the map from above, +Y up).
 
 ---
 
@@ -258,6 +290,6 @@ totals against `tools/e4m_survey.py`, and the terrain orientation through m05.
 2. **Actor type `0x40000` (`Volume_0x40000`) & `0x1000` (`StreetOrZone_0x1000`)**: `0x40000` appears only once each in base `m08`, `m13`, and `m14` (`"Unnamed"` with position, 3×3 rotation, AABB, and floats `82.0, 100.0`); its in-game class (flood/bridge/water or cutscene volume) is unconfirmed without editor/mission verification. Similarly `0x1000` spline semantics vs `0x100` Paths need editor cross-check.
 3. **Reserved slots `0x200` and `0x400`**: Always count `0` across all 32 modern maps; their element record layout cannot be inferred from existing files.
 4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 6B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the final `16B` EOF trailer (`v2`-dependent bitfields/checksums/timestamps) parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
-5. **Rotation matrix convention**: whether the 9 floats are rows or columns of the matrix that maps object to world space. The model keeps them in file order.
-6. **Floor texture chunk order**: whether the 256-entry `.eft` table runs in the same row order as the heightmap (+Y first).
+5. ~~Rotation matrix convention~~: resolved, rows (see "Object placement").
+6. ~~Floor texture chunk order~~: resolved, same row order as the heightmap, +Y first (see "Chunk table and tile orientation").
 7. **`.lit` / `.v3d` variants**: Only one `.lit` (`empty.lit`) and one `.v3d` (`empty.v3d`) exist across all three corpora (`NUMEVENTAREAS=0`, `NUMENTITIES=0`, etc.), so non-empty `.lit` multi-page or `.v3d` sub-record syntax is unverified.

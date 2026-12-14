@@ -111,6 +111,22 @@ with `RigidBody`/`Geom` (mass, density, friction, box size, collision mode).
 
 Print any file with `python3 -I tools/e4p_tree.py <file.e4p>`.
 
+## Model and attached prototypes
+
+- `ModelName` on the `Prototype` node names the `.v3o` (**confirmed**: the viewer
+  draws base `m05` and KH `freeplay` from it). Particle prototypes (`isparticle = 1`)
+  also have one but draw particles.
+- Other prototypes are attached through `Child` nodes inside lists of the
+  `Prototype` node: `Children` (e.g. particle effects), `Wheels`, `Doors` and
+  `Superstructures` (e.g. a fire boat's cannon). Each `Child` has `Type` (0 = child,
+  2 = wheel, 3 = door, 4 = superstructure in the samples; **likely**), `ID`, `Name`,
+  `Filename` (the attached `.e4p`), `PosX/PosY/PosZ`, `Rotation`, `Instantiate`,
+  `BurnStatus` and a type-specific node (`VehicleWheel`, `Door`, `VehicleSuperstructure`).
+- `Rotation` holds the rows of the child-to-parent rotation, row by row:
+  `parent = Rotation · child + Pos` (**confirmed** visually: with this reading the
+  doors and wheels of `Vehicles/Police/stw.e4p` sit in their openings; transposed, the
+  door, rotated by 90°, sticks out of the car). Same convention as `.e4m` objects.
+
 ## Open questions
 
 - Full list of node and attribute names and their meaning (survey all files

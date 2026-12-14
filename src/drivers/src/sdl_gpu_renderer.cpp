@@ -1,0 +1,1348 @@
+// Renderer backed by SDL3 and SDL_GPU. See oe/drivers/renderer.hpp.
+//
+// Frame structure:
+//   1. copy pass: the frame's instances and changed bones go to GPU buffers
+//      through transfer buffers that are reused (cycled) every frame;
+//   2. scene pass into a linear HDR target (RGBA16F, multisampled if possible):
+//      draws sorted into four buckets (static/skinned x opaque/alpha-tested), each
+//      (mesh, material) pair one instanced draw;
+//   3. tone-mapping pass from the resolved HDR target into the swapchain (window)
+//      or an RGBA8 target that is downloaded (screenshots).
+//
+// Static meshes are packed into a few large vertex and index buffers ("blocks"),
+// so consecutive draws rarely rebind buffers and later GPU-driven drawing can
+// address all geometry. Skinned meshes have blocks of their own vertex layout.
+// Shaders: src/drivers/shaders, compiled by tools/compile_shaders.py into
+// shaders.generated.hpp.
+
+#include "oe/drivers/renderer.hpp"
+
+#include "shaders.generated.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <chrono>
+#include <cstring>
+#include <vector>
+
+namespace oe::drivers {
+namespace {
+
+// Uniform blocks, laid out as in the shaders (std140).
+struct LightUniform {
+    float position[4];
+    float color[4];
+    float spot[4];
+};
+struct LightingUniforms {
+    float eye[4];
+    float sky_ambient[4];
+    float ground_ambient[4];
+    float fog_color[4];
+    float fog_range[4];
+    std::uint32_t light_count[4];
+    LightUniform lights[render::kMaxLights];
+};
+static_assert(sizeof(LightingUniforms) == 480);
+struct MaterialUniforms {
+    float color[4];
+    float params[4]; // x: alpha cutoff, y: unlit
+    bool operator==(const MaterialUniforms&) const = default;
+};
+
+constexpr SDL_GPUTextureFormat kHdrFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+constexpr SDL_GPUTextureFormat kImageFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+constexpr std::uint32_t kStaticBlockVertexBytes = 32u << 20;
+constexpr std::uint32_t kStaticBlockIndexBytes = 16u << 20;
+constexpr std::uint32_t kSkinnedBlockVertexBytes = 16u << 20;
+constexpr std::uint32_t kSkinnedBlockIndexBytes = 4u << 20;
+constexpr std::uint32_t kStagingBytes = 32u << 20;
+constexpr std::size_t kFlushBytes = std::size_t{256} << 20;
+constexpr float kAlphaCutoff = 0.5f;
+
+std::string sdl_error(const char* what) {
+    return std::string(what) + ": " + SDL_GetError();
+}
+
+double ms_since(std::chrono::steady_clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+
+void set3(float* dst, Vec3 v, float w = 0) {
+    dst[0] = v.x;
+    dst[1] = v.y;
+    dst[2] = v.z;
+    dst[3] = w;
+}
+
+struct Target {
+    SDL_GPUTexture* hdr_ms = nullptr; // multisampled scene color, or null without MSAA
+    SDL_GPUTexture* hdr = nullptr;    // resolved (or only) scene color
+    SDL_GPUTexture* depth = nullptr;
+    SDL_GPUTexture* ldr = nullptr; // tone-mapped RGBA8, offscreen targets only
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+// A pair of vertex and index buffers that meshes are packed into.
+struct Block {
+    SDL_GPUBuffer* vertices = nullptr;
+    SDL_GPUBuffer* indices = nullptr;
+    std::uint32_t vertex_capacity = 0, vertex_used = 0; // bytes
+    std::uint32_t index_capacity = 0, index_used = 0;   // bytes
+    bool skinned = false;
+    bool dedicated = false; // one mesh only (dynamic or oversized)
+};
+
+struct GpuMesh {
+    std::uint32_t block = 0;
+    std::uint32_t first_vertex = 0; // in vertices of the block's layout
+    std::uint32_t vertex_count = 0;
+    std::uint32_t first_index = 0;
+    bool skinned = false;
+    bool dynamic = false;
+    std::vector<render::Submesh> submeshes;
+    std::vector<render::Material> materials;
+};
+
+struct DrawItem {
+    std::uint32_t mesh;
+    std::uint32_t submesh;
+    std::uint32_t first_instance;
+    std::uint32_t instance_count;
+};
+
+enum Bucket { kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha, kBucketCount };
+
+class SdlGpuRenderer final : public Renderer {
+  public:
+    ~SdlGpuRenderer() override;
+
+    Result<void> init(const RendererConfig& config);
+
+    std::string backend() const override { return SDL_GetGPUDeviceDriver(device_); }
+    void poll_input(InputFrame& input) override;
+    void set_title(const char* title) override {
+        if (window_) {
+            SDL_SetWindowTitle(window_, title);
+        }
+    }
+    void drawable_size(std::uint32_t& width, std::uint32_t& height) const override;
+
+    Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
+    Result<std::uint32_t> create_texture(const model::Image& image, bool srgb) override;
+    Result<std::uint32_t> create_mesh(const render::RenderMesh& mesh, bool dynamic) override;
+    void update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) override;
+    Result<std::uint32_t> allocate_bones(std::uint32_t count) override;
+    void update_bones(std::uint32_t first, std::span<const Mat4> bones) override;
+
+    Result<void> draw(const render::FrameParams& frame, const render::DrawList& list) override;
+    Result<model::Image> draw_to_image(const render::FrameParams& frame, const render::DrawList& list,
+                                       std::uint32_t width, std::uint32_t height) override;
+    const FrameStats& stats() const override { return stats_; }
+
+  private:
+    SDL_GPUShader* make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage);
+    Result<void> create_pipelines();
+    SDL_GPUGraphicsPipeline* tonemap_pipeline(SDL_GPUTextureFormat format);
+    Result<void> ensure_target(Target& target, std::uint32_t width, std::uint32_t height, bool offscreen);
+    void release_target(Target& target);
+
+    // Loading-time uploads, recorded into a command buffer submitted before the next frame.
+    SDL_GPUCopyPass* upload_pass();
+    bool stage_upload(const void* data, std::uint32_t size, SDL_GPUTransferBuffer*& buffer,
+                      std::uint32_t& offset);
+    void upload_buffer(SDL_GPUBuffer* buffer, std::uint32_t offset, const void* data, std::uint32_t size,
+                       bool cycle);
+    Result<void> flush_uploads();
+    Result<std::uint32_t> upload_texture(const model::Texture& texture, SDL_GPUTextureFormat format,
+                                         std::uint32_t levels, SDL_GPUTextureUsageFlags usage);
+    Result<std::uint32_t> allocate_block(bool skinned, std::uint32_t vertex_bytes, std::uint32_t index_bytes,
+                                         bool dedicated);
+
+    // Per-frame data.
+    Result<void> upload_frame_data(SDL_GPUCommandBuffer* cmd, const render::DrawList& list);
+    bool ensure_buffer(SDL_GPUBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed,
+                       SDL_GPUBufferUsageFlags usage);
+    bool ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed);
+    Result<void> record_scene(SDL_GPUCommandBuffer* cmd, const Target& target,
+                              const render::FrameParams& frame, const render::DrawList& list);
+    Result<void> record_tonemap(SDL_GPUCommandBuffer* cmd, const Target& target, SDL_GPUTexture* output,
+                                SDL_GPUTextureFormat format, std::uint32_t width, std::uint32_t height,
+                                const render::FrameParams& frame);
+
+    SDL_Window* window_ = nullptr;
+    SDL_GPUDevice* device_ = nullptr;
+    SDL_GPUGraphicsPipeline* pipelines_[kBucketCount] = {};
+    std::vector<std::pair<SDL_GPUTextureFormat, SDL_GPUGraphicsPipeline*>> tonemap_pipelines_;
+    SDL_GPUShader* fullscreen_vs_ = nullptr;
+    SDL_GPUShader* tonemap_fs_ = nullptr;
+    SDL_GPUSampler* sampler_ = nullptr;
+    SDL_GPUSampler* frame_sampler_ = nullptr;
+    SDL_GPUTextureFormat depth_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    SDL_GPUSampleCount samples_ = SDL_GPU_SAMPLECOUNT_1;
+    bool srgb_images_ = true; // sRGB textures can be mipmap targets
+    Target window_target_;
+    Target image_target_;
+    std::vector<SDL_GPUTexture*> textures_; // handle = index; 0 is plain white
+    std::vector<Block> blocks_;
+    std::vector<GpuMesh> meshes_;
+
+    // Loading-time uploads.
+    SDL_GPUCommandBuffer* upload_cmd_ = nullptr;
+    SDL_GPUCopyPass* upload_pass_ = nullptr;
+    SDL_GPUTransferBuffer* staging_ = nullptr;
+    std::uint32_t staging_used_ = 0;
+    std::size_t pending_upload_bytes_ = 0;
+    std::vector<SDL_GPUTexture*> pending_mipmaps_;
+
+    // Per-frame buffers.
+    SDL_GPUBuffer* instances_ = nullptr;
+    std::uint32_t instance_capacity_ = 0;
+    SDL_GPUTransferBuffer* instance_transfer_ = nullptr;
+    std::uint32_t instance_transfer_capacity_ = 0;
+    SDL_GPUBuffer* bones_ = nullptr;
+    std::uint32_t bone_capacity_ = 0; // bytes
+    SDL_GPUTransferBuffer* bone_transfer_ = nullptr;
+    std::uint32_t bone_transfer_capacity_ = 0;
+    std::vector<float> bone_rows_;                              // CPU copy: 12 floats per bone
+    std::uint32_t bones_dirty_begin_ = 0, bones_dirty_end_ = 0; // in bones
+    bool bones_reupload_ = false;
+    std::vector<DrawItem> buckets_[kBucketCount];
+
+    FrameStats stats_;
+};
+
+SdlGpuRenderer::~SdlGpuRenderer() {
+    if (device_) {
+        if (upload_cmd_) {
+            (void)flush_uploads();
+        }
+        SDL_WaitForGPUIdle(device_);
+        release_target(window_target_);
+        release_target(image_target_);
+        for (auto* t : textures_) {
+            SDL_ReleaseGPUTexture(device_, t);
+        }
+        for (auto& b : blocks_) {
+            SDL_ReleaseGPUBuffer(device_, b.vertices);
+            SDL_ReleaseGPUBuffer(device_, b.indices);
+        }
+        for (auto* b : {instances_, bones_}) {
+            if (b) {
+                SDL_ReleaseGPUBuffer(device_, b);
+            }
+        }
+        for (auto* t : {staging_, instance_transfer_, bone_transfer_}) {
+            if (t) {
+                SDL_ReleaseGPUTransferBuffer(device_, t);
+            }
+        }
+        for (auto* s : {sampler_, frame_sampler_}) {
+            if (s) {
+                SDL_ReleaseGPUSampler(device_, s);
+            }
+        }
+        for (auto* p : pipelines_) {
+            if (p) {
+                SDL_ReleaseGPUGraphicsPipeline(device_, p);
+            }
+        }
+        for (auto& [format, p] : tonemap_pipelines_) {
+            SDL_ReleaseGPUGraphicsPipeline(device_, p);
+        }
+        for (auto* s : {fullscreen_vs_, tonemap_fs_}) {
+            if (s) {
+                SDL_ReleaseGPUShader(device_, s);
+            }
+        }
+        if (window_) {
+            SDL_ReleaseWindowFromGPUDevice(device_, window_);
+        }
+        SDL_DestroyGPUDevice(device_);
+    }
+    if (window_) {
+        SDL_DestroyWindow(window_);
+    }
+    SDL_Quit();
+}
+
+Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        return make_error(sdl_error("SDL_Init"));
+    }
+    const bool debug = SDL_getenv("OE_GPU_DEBUG") != nullptr;
+    device_ = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL, debug, nullptr);
+    if (!device_) {
+        return make_error(sdl_error("SDL_CreateGPUDevice"));
+    }
+    if (config.window) {
+        window_ = SDL_CreateWindow(config.title.c_str(), static_cast<int>(config.width),
+                                   static_cast<int>(config.height),
+                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        if (!window_) {
+            return make_error(sdl_error("SDL_CreateWindow"));
+        }
+        if (!SDL_ClaimWindowForGPUDevice(device_, window_)) {
+            return make_error(sdl_error("SDL_ClaimWindowForGPUDevice"));
+        }
+        if (!config.vsync) {
+            for (auto mode : {SDL_GPU_PRESENTMODE_IMMEDIATE, SDL_GPU_PRESENTMODE_MAILBOX}) {
+                if (SDL_WindowSupportsGPUPresentMode(device_, window_, mode)) {
+                    SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+                    break;
+                }
+            }
+        }
+    }
+    if (!SDL_GPUTextureSupportsFormat(device_, depth_format_, SDL_GPU_TEXTURETYPE_2D,
+                                      SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
+        depth_format_ = SDL_GPU_TEXTUREFORMAT_D24_UNORM;
+    }
+    const SDL_GPUSampleCount wanted = config.msaa_samples >= 8   ? SDL_GPU_SAMPLECOUNT_8
+                                      : config.msaa_samples >= 4 ? SDL_GPU_SAMPLECOUNT_4
+                                      : config.msaa_samples >= 2 ? SDL_GPU_SAMPLECOUNT_2
+                                                                 : SDL_GPU_SAMPLECOUNT_1;
+    for (auto s : {wanted, SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_2, SDL_GPU_SAMPLECOUNT_1}) {
+        if (s <= wanted && SDL_GPUTextureSupportsSampleCount(device_, kHdrFormat, s) &&
+            SDL_GPUTextureSupportsSampleCount(device_, depth_format_, s)) {
+            samples_ = s;
+            break;
+        }
+    }
+    srgb_images_ = SDL_GPUTextureSupportsFormat(
+        device_, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D,
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+    if (auto r = create_pipelines(); !r) {
+        return r;
+    }
+    SDL_GPUSamplerCreateInfo si{};
+    si.min_filter = SDL_GPU_FILTER_LINEAR;
+    si.mag_filter = SDL_GPU_FILTER_LINEAR;
+    si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    si.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    si.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    si.max_lod = 1000;
+    si.enable_anisotropy = true;
+    si.max_anisotropy = 8;
+    sampler_ = SDL_CreateGPUSampler(device_, &si);
+    SDL_GPUSamplerCreateInfo fi{};
+    fi.min_filter = SDL_GPU_FILTER_NEAREST;
+    fi.mag_filter = SDL_GPU_FILTER_NEAREST;
+    fi.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    fi.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    fi.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    fi.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    frame_sampler_ = SDL_CreateGPUSampler(device_, &fi);
+    if (!sampler_ || !frame_sampler_) {
+        return make_error(sdl_error("SDL_CreateGPUSampler"));
+    }
+    model::Image white{1, 1, {255, 255, 255, 255}};
+    if (auto t = create_texture(white, true); !t) {
+        return t.error();
+    }
+    return {};
+}
+
+SDL_GPUShader* SdlGpuRenderer::make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage) {
+    const bool msl = (SDL_GetGPUShaderFormats(device_) & SDL_GPU_SHADERFORMAT_MSL) != 0;
+    SDL_GPUShaderCreateInfo info{};
+    if (msl) {
+        info.code = reinterpret_cast<const Uint8*>(code.msl);
+        info.code_size = std::strlen(code.msl);
+        info.entrypoint = "main0";
+        info.format = SDL_GPU_SHADERFORMAT_MSL;
+    } else {
+        info.code = code.spirv;
+        info.code_size = code.spirv_size;
+        info.entrypoint = "main";
+        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    }
+    info.stage = stage;
+    info.num_samplers = code.samplers;
+    info.num_storage_textures = code.storage_textures;
+    info.num_storage_buffers = code.storage_buffers;
+    info.num_uniform_buffers = code.uniform_buffers;
+    return SDL_CreateGPUShader(device_, &info);
+}
+
+Result<void> SdlGpuRenderer::create_pipelines() {
+    const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(device_);
+    if (!(formats & (SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_SPIRV))) {
+        return make_error("the GPU backend takes neither SPIR-V nor MSL shaders");
+    }
+    SDL_GPUShader* mesh_vs = make_shader(shaders::kMeshVert, SDL_GPU_SHADERSTAGE_VERTEX);
+    SDL_GPUShader* skinned_vs = make_shader(shaders::kSkinnedVert, SDL_GPU_SHADERSTAGE_VERTEX);
+    SDL_GPUShader* opaque_fs = make_shader(shaders::kMeshFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    SDL_GPUShader* alpha_fs = make_shader(shaders::kMeshAlphaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    fullscreen_vs_ = make_shader(shaders::kFullscreenVert, SDL_GPU_SHADERSTAGE_VERTEX);
+    tonemap_fs_ = make_shader(shaders::kTonemapFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    auto release = [&] {
+        for (auto* s : {mesh_vs, skinned_vs, opaque_fs, alpha_fs}) {
+            if (s) {
+                SDL_ReleaseGPUShader(device_, s);
+            }
+        }
+    };
+    if (!mesh_vs || !skinned_vs || !opaque_fs || !alpha_fs || !fullscreen_vs_ || !tonemap_fs_) {
+        const std::string error = sdl_error("SDL_CreateGPUShader");
+        release();
+        return make_error(error);
+    }
+
+    // Static vertices: slot 0 per vertex, slot 1 per instance (render::GpuInstance).
+    SDL_GPUVertexBufferDescription buffers[2]{};
+    buffers[0] = {0, sizeof(render::Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
+    buffers[1] = {1, sizeof(render::GpuInstance), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0};
+    const auto row = [](std::uint32_t r) { return r * 4 * static_cast<std::uint32_t>(sizeof(float)); };
+    const SDL_GPUVertexAttribute static_attrs[] = {
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(render::Vertex, position)},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(render::Vertex, normal)},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(render::Vertex, uv)},
+        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(render::Vertex, color)},
+        {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(0)},
+        {5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(1)},
+        {6, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(2)},
+    };
+    SDL_GPUVertexBufferDescription skinned_buffers[2] = {buffers[0], buffers[1]};
+    skinned_buffers[0].pitch = sizeof(render::SkinnedVertex);
+    using SV = render::SkinnedVertex;
+    const auto inf = [](std::uint32_t k) {
+        return static_cast<std::uint32_t>(offsetof(SV, influence) + k * sizeof(Vec4));
+    };
+    const auto nrm = [](std::uint32_t k) {
+        return static_cast<std::uint32_t>(offsetof(SV, normal) + k * sizeof(Vec3));
+    };
+    const SDL_GPUVertexAttribute skinned_attrs[] = {
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, inf(0)},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, inf(1)},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, inf(2)},
+        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, inf(3)},
+        {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, nrm(0)},
+        {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, nrm(1)},
+        {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, nrm(2)},
+        {7, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, nrm(3)},
+        {8, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, offsetof(SV, bones)},
+        {9, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(SV, uv)},
+        {10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(SV, color)},
+        {11, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(0)},
+        {12, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(1)},
+        {13, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(2)},
+        {14, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT4, offsetof(render::GpuInstance, bone_base)},
+    };
+
+    SDL_GPUColorTargetDescription color{};
+    color.format = kHdrFormat;
+    SDL_GPUGraphicsPipelineCreateInfo pi{};
+    pi.vertex_input_state.vertex_buffer_descriptions = buffers;
+    pi.vertex_input_state.num_vertex_buffers = 2;
+    pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE; // winding is not consistent in the data
+    pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pi.rasterizer_state.enable_depth_clip = true;
+    pi.multisample_state.sample_count = samples_;
+    pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL; // reversed depth
+    pi.depth_stencil_state.enable_depth_test = true;
+    pi.depth_stencil_state.enable_depth_write = true;
+    pi.target_info.color_target_descriptions = &color;
+    pi.target_info.num_color_targets = 1;
+    pi.target_info.depth_stencil_format = depth_format_;
+    pi.target_info.has_depth_stencil_target = true;
+    for (int b = 0; b < kBucketCount; ++b) {
+        const bool skinned = b == kSkinnedOpaque || b == kSkinnedAlpha;
+        const bool alpha = b == kStaticAlpha || b == kSkinnedAlpha;
+        pi.vertex_shader = skinned ? skinned_vs : mesh_vs;
+        pi.fragment_shader = alpha ? alpha_fs : opaque_fs;
+        pi.vertex_input_state.vertex_buffer_descriptions = skinned ? skinned_buffers : buffers;
+        pi.vertex_input_state.vertex_attributes = skinned ? skinned_attrs : static_attrs;
+        pi.vertex_input_state.num_vertex_attributes = skinned ? static_cast<Uint32>(std::size(skinned_attrs))
+                                                              : static_cast<Uint32>(std::size(static_attrs));
+        pipelines_[b] = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+        if (!pipelines_[b]) {
+            const std::string error = sdl_error("SDL_CreateGPUGraphicsPipeline");
+            release();
+            return make_error(error);
+        }
+    }
+    release();
+    return {};
+}
+
+SDL_GPUGraphicsPipeline* SdlGpuRenderer::tonemap_pipeline(SDL_GPUTextureFormat format) {
+    for (auto& [f, p] : tonemap_pipelines_) {
+        if (f == format) {
+            return p;
+        }
+    }
+    SDL_GPUColorTargetDescription color{};
+    color.format = format;
+    SDL_GPUGraphicsPipelineCreateInfo pi{};
+    pi.vertex_shader = fullscreen_vs_;
+    pi.fragment_shader = tonemap_fs_;
+    pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    pi.target_info.color_target_descriptions = &color;
+    pi.target_info.num_color_targets = 1;
+    SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    if (p) {
+        tonemap_pipelines_.emplace_back(format, p);
+    }
+    return p;
+}
+
+void SdlGpuRenderer::release_target(Target& t) {
+    for (auto* tex : {t.hdr_ms, t.hdr, t.depth, t.ldr}) {
+        if (tex) {
+            SDL_ReleaseGPUTexture(device_, tex);
+        }
+    }
+    t = {};
+}
+
+Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::uint32_t height,
+                                           bool offscreen) {
+    if (t.hdr && t.width == width && t.height == height) {
+        return {};
+    }
+    release_target(t);
+    SDL_GPUTextureCreateInfo ci{};
+    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.width = width;
+    ci.height = height;
+    ci.layer_count_or_depth = 1;
+    ci.num_levels = 1;
+    ci.format = kHdrFormat;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    ci.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    t.hdr = SDL_CreateGPUTexture(device_, &ci);
+    if (offscreen) {
+        ci.format = kImageFormat;
+        t.ldr = SDL_CreateGPUTexture(device_, &ci);
+    }
+    if (samples_ != SDL_GPU_SAMPLECOUNT_1) {
+        ci.format = kHdrFormat;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        ci.sample_count = samples_;
+        t.hdr_ms = SDL_CreateGPUTexture(device_, &ci);
+    }
+    ci.format = depth_format_;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    ci.sample_count = samples_;
+    t.depth = SDL_CreateGPUTexture(device_, &ci);
+    if (!t.hdr || !t.depth || (samples_ != SDL_GPU_SAMPLECOUNT_1 && !t.hdr_ms) || (offscreen && !t.ldr)) {
+        release_target(t);
+        return make_error(sdl_error("creating the render target"));
+    }
+    t.width = width;
+    t.height = height;
+    return {};
+}
+
+void SdlGpuRenderer::poll_input(InputFrame& input) {
+    input = {};
+    static constexpr SDL_Scancode kScancodes[] = {
+        SDL_SCANCODE_W,      SDL_SCANCODE_A,        SDL_SCANCODE_S,     SDL_SCANCODE_D,
+        SDL_SCANCODE_Q,      SDL_SCANCODE_E,        SDL_SCANCODE_R,     SDL_SCANCODE_F,
+        SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN,     SDL_SCANCODE_LEFT,  SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_SPACE, SDL_SCANCODE_LSHIFT,
+        SDL_SCANCODE_ESCAPE, SDL_SCANCODE_N,        SDL_SCANCODE_P};
+    static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+        case SDL_EVENT_QUIT:
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            input.quit = true;
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            input.mouse_dx += e.motion.xrel;
+            input.mouse_dy += e.motion.yrel;
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            input.wheel += e.wheel.y;
+            break;
+        case SDL_EVENT_KEY_DOWN:
+            if (!e.key.repeat) {
+                for (std::size_t k = 0; k < std::size(kScancodes); ++k) {
+                    if (e.key.scancode == kScancodes[k]) {
+                        input.pressed[k] = true;
+                    }
+                }
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    int count = 0;
+    const bool* keys = SDL_GetKeyboardState(&count);
+    for (std::size_t k = 0; k < std::size(kScancodes); ++k) {
+        input.held[k] = kScancodes[k] < count && keys[kScancodes[k]];
+    }
+    input.held[static_cast<int>(Key::Shift)] = input.held[static_cast<int>(Key::Shift)] ||
+                                               (SDL_SCANCODE_RSHIFT < count && keys[SDL_SCANCODE_RSHIFT]);
+    const SDL_MouseButtonFlags buttons = SDL_GetMouseState(nullptr, nullptr);
+    input.left_button = (buttons & SDL_BUTTON_LMASK) != 0;
+    input.right_button = (buttons & SDL_BUTTON_RMASK) != 0;
+    input.middle_button = (buttons & SDL_BUTTON_MMASK) != 0;
+}
+
+void SdlGpuRenderer::drawable_size(std::uint32_t& width, std::uint32_t& height) const {
+    int w = 0, h = 0;
+    if (window_) {
+        SDL_GetWindowSizeInPixels(window_, &w, &h);
+    }
+    width = static_cast<std::uint32_t>(std::max(w, 1));
+    height = static_cast<std::uint32_t>(std::max(h, 1));
+}
+
+// --- Loading-time uploads -------------------------------------------------------
+
+SDL_GPUCopyPass* SdlGpuRenderer::upload_pass() {
+    if (!upload_cmd_) {
+        upload_cmd_ = SDL_AcquireGPUCommandBuffer(device_);
+    }
+    if (upload_cmd_ && !upload_pass_) {
+        upload_pass_ = SDL_BeginGPUCopyPass(upload_cmd_);
+    }
+    return upload_pass_;
+}
+
+// Copies `data` into a transfer buffer for an upload recorded right after. Small
+// uploads share one staging buffer until the next flush; large ones get their own
+// (released once recorded: SDL keeps it alive until the GPU is done).
+bool SdlGpuRenderer::stage_upload(const void* data, std::uint32_t size, SDL_GPUTransferBuffer*& buffer,
+                                  std::uint32_t& offset) {
+    if (size > kStagingBytes / 4) {
+        SDL_GPUTransferBufferCreateInfo ti{};
+        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        ti.size = size;
+        buffer = SDL_CreateGPUTransferBuffer(device_, &ti);
+        void* p = buffer ? SDL_MapGPUTransferBuffer(device_, buffer, false) : nullptr;
+        if (!p) {
+            if (buffer) {
+                SDL_ReleaseGPUTransferBuffer(device_, buffer);
+            }
+            return false;
+        }
+        std::memcpy(p, data, size);
+        SDL_UnmapGPUTransferBuffer(device_, buffer);
+        offset = 0;
+        return true;
+    }
+    if (!staging_) {
+        SDL_GPUTransferBufferCreateInfo ti{};
+        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        ti.size = kStagingBytes;
+        staging_ = SDL_CreateGPUTransferBuffer(device_, &ti);
+        if (!staging_) {
+            return false;
+        }
+    }
+    staging_used_ = (staging_used_ + 15) & ~15u;
+    if (staging_used_ + size > kStagingBytes) {
+        if (!flush_uploads()) {
+            return false;
+        }
+    }
+    // A fresh buffer (cycled if the GPU still reads the old one) after every flush.
+    auto* p = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, staging_, staging_used_ == 0));
+    if (!p) {
+        return false;
+    }
+    std::memcpy(p + staging_used_, data, size);
+    SDL_UnmapGPUTransferBuffer(device_, staging_);
+    buffer = staging_;
+    offset = staging_used_;
+    staging_used_ += size;
+    return true;
+}
+
+void SdlGpuRenderer::upload_buffer(SDL_GPUBuffer* buffer, std::uint32_t offset, const void* data,
+                                   std::uint32_t size, bool cycle) {
+    SDL_GPUTransferBuffer* tb = nullptr;
+    std::uint32_t at = 0;
+    if (size == 0 || !stage_upload(data, size, tb, at)) {
+        return;
+    }
+    SDL_GPUTransferBufferLocation src{tb, at};
+    SDL_GPUBufferRegion dst{buffer, offset, size};
+    SDL_UploadToGPUBuffer(upload_pass(), &src, &dst, cycle);
+    if (tb != staging_) {
+        SDL_ReleaseGPUTransferBuffer(device_, tb);
+    }
+    pending_upload_bytes_ += size;
+}
+
+Result<void> SdlGpuRenderer::flush_uploads() {
+    if (!upload_cmd_) {
+        staging_used_ = 0;
+        return {};
+    }
+    if (upload_pass_) {
+        SDL_EndGPUCopyPass(upload_pass_);
+        upload_pass_ = nullptr;
+    }
+    for (auto* t : pending_mipmaps_) {
+        SDL_GenerateMipmapsForGPUTexture(upload_cmd_, t);
+    }
+    pending_mipmaps_.clear();
+    const bool ok = SDL_SubmitGPUCommandBuffer(upload_cmd_);
+    upload_cmd_ = nullptr;
+    pending_upload_bytes_ = 0;
+    staging_used_ = 0;
+    if (!ok) {
+        return make_error(sdl_error("SDL_SubmitGPUCommandBuffer"));
+    }
+    return {};
+}
+
+Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Texture& texture, bool srgb) {
+    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    switch (texture.format) {
+    case model::PixelFormat::Rgba8:
+        format = srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        break;
+    case model::PixelFormat::Bc1:
+        format = srgb ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM;
+        break;
+    case model::PixelFormat::Bc2:
+        format = srgb ? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM;
+        break;
+    case model::PixelFormat::Bc3:
+        format = srgb ? SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM;
+        break;
+    default:
+        return make_error("unsupported texture format");
+    }
+    if (!SDL_GPUTextureSupportsFormat(device_, format, SDL_GPU_TEXTURETYPE_2D,
+                                      SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
+        return make_error("the GPU cannot sample this texture format");
+    }
+    return upload_texture(texture, format, texture.mip_levels, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+}
+
+Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Image& image, bool srgb) {
+    if (!image.valid() || image.width == 0 || image.height == 0) {
+        return make_error("invalid image");
+    }
+    // Level 0 from the image; the GPU fills the other levels.
+    const model::Texture t{model::PixelFormat::Rgba8, image.width, image.height, image.rgba};
+    const auto levels = static_cast<std::uint32_t>(std::bit_width(std::max(image.width, image.height)));
+    const SDL_GPUTextureFormat format = srgb && srgb_images_ ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
+                                                             : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    auto handle =
+        upload_texture(t, format, levels, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+    if (handle && levels > 1) {
+        pending_mipmaps_.push_back(textures_[*handle]);
+    }
+    return handle;
+}
+
+Result<std::uint32_t> SdlGpuRenderer::upload_texture(const model::Texture& texture,
+                                                     SDL_GPUTextureFormat format, std::uint32_t levels,
+                                                     SDL_GPUTextureUsageFlags usage) {
+    if (texture.width == 0 || texture.height == 0 || texture.mip_levels == 0) {
+        return make_error("empty texture");
+    }
+    // Levels present in the data, all of them in one upload.
+    std::size_t total = 0;
+    for (std::uint32_t l = 0; l < texture.mip_levels; ++l) {
+        total += model::texture_level_size(texture.format, std::max(1u, texture.width >> l),
+                                           std::max(1u, texture.height >> l));
+    }
+    if (total > texture.data.size() || total > 0xffffffffu) {
+        return make_error("texture data shorter than its mip levels");
+    }
+    SDL_GPUTextureCreateInfo ci{};
+    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.format = format;
+    ci.usage = usage;
+    ci.width = texture.width;
+    ci.height = texture.height;
+    ci.layer_count_or_depth = 1;
+    ci.num_levels = std::max(levels, texture.mip_levels);
+    SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &ci);
+    if (!tex) {
+        return make_error(sdl_error("SDL_CreateGPUTexture"));
+    }
+    SDL_GPUTransferBuffer* tb = nullptr;
+    std::uint32_t at = 0;
+    if (!stage_upload(texture.data.data(), static_cast<std::uint32_t>(total), tb, at)) {
+        SDL_ReleaseGPUTexture(device_, tex);
+        return make_error(sdl_error("staging a texture upload"));
+    }
+    SDL_GPUCopyPass* pass = upload_pass();
+    std::size_t offset = at;
+    for (std::uint32_t l = 0; l < texture.mip_levels; ++l) {
+        const std::uint32_t w = std::max(1u, texture.width >> l);
+        const std::uint32_t h = std::max(1u, texture.height >> l);
+        SDL_GPUTextureTransferInfo src{};
+        src.transfer_buffer = tb;
+        src.offset = static_cast<Uint32>(offset);
+        SDL_GPUTextureRegion dst{};
+        dst.texture = tex;
+        dst.mip_level = l;
+        dst.w = w;
+        dst.h = h;
+        dst.d = 1;
+        SDL_UploadToGPUTexture(pass, &src, &dst, false);
+        offset += model::texture_level_size(texture.format, w, h);
+    }
+    if (tb != staging_) {
+        SDL_ReleaseGPUTransferBuffer(device_, tb);
+    }
+    pending_upload_bytes_ += total;
+    textures_.push_back(tex);
+    if (pending_upload_bytes_ > kFlushBytes) {
+        if (auto r = flush_uploads(); !r) {
+            return r.error();
+        }
+    }
+    return static_cast<std::uint32_t>(textures_.size() - 1);
+}
+
+Result<std::uint32_t> SdlGpuRenderer::allocate_block(bool skinned, std::uint32_t vertex_bytes,
+                                                     std::uint32_t index_bytes, bool dedicated) {
+    Block b;
+    b.skinned = skinned;
+    b.dedicated = dedicated;
+    b.vertex_capacity = vertex_bytes;
+    b.index_capacity = index_bytes;
+    SDL_GPUBufferCreateInfo bi{};
+    bi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    bi.size = vertex_bytes;
+    b.vertices = SDL_CreateGPUBuffer(device_, &bi);
+    bi.usage = SDL_GPU_BUFFERUSAGE_INDEX;
+    bi.size = index_bytes;
+    b.indices = SDL_CreateGPUBuffer(device_, &bi);
+    if (!b.vertices || !b.indices) {
+        SDL_ReleaseGPUBuffer(device_, b.vertices);
+        SDL_ReleaseGPUBuffer(device_, b.indices);
+        return make_error(sdl_error("SDL_CreateGPUBuffer"));
+    }
+    blocks_.push_back(b);
+    return static_cast<std::uint32_t>(blocks_.size() - 1);
+}
+
+Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh, bool dynamic) {
+    const bool skinned =
+        !mesh.skinned_vertices.empty() && mesh.skinned_vertices.size() == mesh.vertices.size();
+    GpuMesh g;
+    g.skinned = skinned;
+    g.dynamic = dynamic && !skinned;
+    g.vertex_count = static_cast<std::uint32_t>(mesh.vertices.size());
+    g.submeshes = mesh.submeshes;
+    g.materials = mesh.materials;
+    const std::uint32_t stride = skinned ? sizeof(render::SkinnedVertex) : sizeof(render::Vertex);
+    const std::uint64_t vbytes64 = std::uint64_t{g.vertex_count} * stride;
+    const std::uint64_t ibytes64 = mesh.indices.size() * sizeof(std::uint32_t);
+    if (vbytes64 > 0x7fffffff || ibytes64 > 0x7fffffff) {
+        return make_error("mesh too large");
+    }
+    const auto vbytes = static_cast<std::uint32_t>(vbytes64);
+    const auto ibytes = static_cast<std::uint32_t>(ibytes64);
+    if (vbytes == 0 || ibytes == 0) {
+        g.submeshes.clear();
+        meshes_.push_back(std::move(g));
+        return static_cast<std::uint32_t>(meshes_.size() - 1);
+    }
+    for (const auto& sm : g.submeshes) {
+        if (std::uint64_t{sm.first_index} + sm.index_count > mesh.indices.size()) {
+            return make_error("submesh outside the index list");
+        }
+    }
+    for (const std::uint32_t i : mesh.indices) {
+        if (i >= g.vertex_count) {
+            return make_error("index outside the vertex list");
+        }
+    }
+    const std::uint32_t block_vertex = skinned ? kSkinnedBlockVertexBytes : kStaticBlockVertexBytes;
+    const std::uint32_t block_index = skinned ? kSkinnedBlockIndexBytes : kStaticBlockIndexBytes;
+    std::uint32_t block = 0xffffffff;
+    if (g.dynamic || vbytes > block_vertex / 2 || ibytes > block_index / 2) {
+        auto b = allocate_block(skinned, vbytes, ibytes, true);
+        if (!b) {
+            return b.error();
+        }
+        block = *b;
+    } else {
+        // The newest block of this kind with room; vertex offsets are in whole vertices.
+        for (std::size_t i = blocks_.size(); i-- > 0;) {
+            const Block& b = blocks_[i];
+            if (b.skinned == skinned && !b.dedicated && b.vertex_used + vbytes <= b.vertex_capacity &&
+                b.index_used + ibytes <= b.index_capacity) {
+                block = static_cast<std::uint32_t>(i);
+                break;
+            }
+        }
+        if (block == 0xffffffff) {
+            auto b = allocate_block(skinned, block_vertex, block_index, false);
+            if (!b) {
+                return b.error();
+            }
+            block = *b;
+        }
+    }
+    Block& b = blocks_[block];
+    g.block = block;
+    g.first_vertex = b.vertex_used / stride;
+    g.first_index = b.index_used / sizeof(std::uint32_t);
+    if (skinned) {
+        upload_buffer(b.vertices, b.vertex_used, mesh.skinned_vertices.data(), vbytes, false);
+    } else {
+        upload_buffer(b.vertices, b.vertex_used, mesh.vertices.data(), vbytes, false);
+    }
+    upload_buffer(b.indices, b.index_used, mesh.indices.data(), ibytes, false);
+    b.vertex_used += vbytes;
+    b.index_used += ibytes;
+    meshes_.push_back(std::move(g));
+    if (pending_upload_bytes_ > kFlushBytes) {
+        if (auto r = flush_uploads(); !r) {
+            return r.error();
+        }
+    }
+    return static_cast<std::uint32_t>(meshes_.size() - 1);
+}
+
+void SdlGpuRenderer::update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) {
+    if (mesh >= meshes_.size() || !meshes_[mesh].dynamic || vertices.size() != meshes_[mesh].vertex_count) {
+        return;
+    }
+    upload_buffer(blocks_[meshes_[mesh].block].vertices, 0, vertices.data(),
+                  static_cast<std::uint32_t>(vertices.size_bytes()), true);
+}
+
+Result<std::uint32_t> SdlGpuRenderer::allocate_bones(std::uint32_t count) {
+    const auto first = static_cast<std::uint32_t>(bone_rows_.size() / 12);
+    if (std::uint64_t{first} + count > (1u << 22)) {
+        return make_error("too many bones");
+    }
+    bone_rows_.resize(bone_rows_.size() + std::size_t{count} * 12);
+    for (std::uint32_t b = first; b < first + count; ++b) {
+        float* r = &bone_rows_[std::size_t{b} * 12];
+        r[0] = r[5] = r[10] = 1; // identity
+    }
+    if (bones_dirty_begin_ == bones_dirty_end_) {
+        bones_dirty_begin_ = first;
+    }
+    bones_dirty_begin_ = std::min(bones_dirty_begin_, first);
+    bones_dirty_end_ = first + count;
+    return first;
+}
+
+void SdlGpuRenderer::update_bones(std::uint32_t first, std::span<const Mat4> bones) {
+    const std::size_t total = bone_rows_.size() / 12;
+    if (first >= total) {
+        return;
+    }
+    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(bones.size(), total - first));
+    for (std::uint32_t i = 0; i < n; ++i) {
+        float* r = &bone_rows_[(std::size_t{first} + i) * 12];
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t c = 0; c < 4; ++c) {
+                r[row * 4 + c] = bones[i].m[row][c];
+            }
+        }
+    }
+    if (bones_dirty_begin_ == bones_dirty_end_) {
+        bones_dirty_begin_ = first;
+        bones_dirty_end_ = first + n;
+    } else {
+        bones_dirty_begin_ = std::min(bones_dirty_begin_, first);
+        bones_dirty_end_ = std::max(bones_dirty_end_, first + n);
+    }
+}
+
+// --- Frames ---------------------------------------------------------------------
+
+bool SdlGpuRenderer::ensure_buffer(SDL_GPUBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed,
+                                   SDL_GPUBufferUsageFlags usage) {
+    if (buffer && needed <= capacity) {
+        return true;
+    }
+    if (buffer) {
+        SDL_ReleaseGPUBuffer(device_, buffer);
+    }
+    capacity = std::max<std::uint32_t>(needed + needed / 2, 64 * 1024);
+    SDL_GPUBufferCreateInfo bi{};
+    bi.usage = usage;
+    bi.size = capacity;
+    buffer = SDL_CreateGPUBuffer(device_, &bi);
+    if (!buffer) {
+        capacity = 0;
+    }
+    return buffer != nullptr;
+}
+
+bool SdlGpuRenderer::ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32_t& capacity,
+                                     std::uint32_t needed) {
+    if (buffer && needed <= capacity) {
+        return true;
+    }
+    if (buffer) {
+        SDL_ReleaseGPUTransferBuffer(device_, buffer);
+    }
+    capacity = std::max<std::uint32_t>(needed + needed / 2, 64 * 1024);
+    SDL_GPUTransferBufferCreateInfo ti{};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    ti.size = capacity;
+    buffer = SDL_CreateGPUTransferBuffer(device_, &ti);
+    if (!buffer) {
+        capacity = 0;
+    }
+    return buffer != nullptr;
+}
+
+Result<void> SdlGpuRenderer::upload_frame_data(SDL_GPUCommandBuffer* cmd, const render::DrawList& list) {
+    const auto instance_bytes =
+        static_cast<std::uint32_t>(list.instances.size() * sizeof(render::GpuInstance));
+    const auto bone_bytes = static_cast<std::uint32_t>(bone_rows_.size() * sizeof(float));
+    if (!ensure_buffer(instances_, instance_capacity_, instance_bytes, SDL_GPU_BUFFERUSAGE_VERTEX)) {
+        return make_error(sdl_error("creating the instance buffer"));
+    }
+    if (bone_bytes > bone_capacity_ || !bones_) {
+        if (!ensure_buffer(bones_, bone_capacity_, std::max<std::uint32_t>(bone_bytes, 48),
+                           SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ)) {
+            return make_error(sdl_error("creating the bone buffer"));
+        }
+        bones_reupload_ = true;
+    }
+    std::uint32_t bone_begin = 0, bone_end = 0; // in bytes
+    if (bones_reupload_) {
+        bone_end = bone_bytes;
+    } else if (bones_dirty_begin_ < bones_dirty_end_) {
+        bone_begin = bones_dirty_begin_ * 48;
+        bone_end = bones_dirty_end_ * 48;
+    }
+    if (instance_bytes == 0 && bone_end == bone_begin) {
+        return {};
+    }
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    if (instance_bytes > 0) {
+        if (!ensure_transfer(instance_transfer_, instance_transfer_capacity_, instance_bytes)) {
+            SDL_EndGPUCopyPass(copy);
+            return make_error(sdl_error("creating a transfer buffer"));
+        }
+        if (void* p = SDL_MapGPUTransferBuffer(device_, instance_transfer_, true)) {
+            std::memcpy(p, list.instances.data(), instance_bytes);
+            SDL_UnmapGPUTransferBuffer(device_, instance_transfer_);
+            SDL_GPUTransferBufferLocation src{instance_transfer_, 0};
+            SDL_GPUBufferRegion dst{instances_, 0, instance_bytes};
+            SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        }
+    }
+    if (bone_end > bone_begin) {
+        const std::uint32_t size = bone_end - bone_begin;
+        if (ensure_transfer(bone_transfer_, bone_transfer_capacity_, size)) {
+            if (void* p = SDL_MapGPUTransferBuffer(device_, bone_transfer_, true)) {
+                std::memcpy(p, reinterpret_cast<const std::uint8_t*>(bone_rows_.data()) + bone_begin, size);
+                SDL_UnmapGPUTransferBuffer(device_, bone_transfer_);
+                SDL_GPUTransferBufferLocation src{bone_transfer_, 0};
+                SDL_GPUBufferRegion dst{bones_, bone_begin, size};
+                SDL_UploadToGPUBuffer(copy, &src, &dst, false);
+                bones_dirty_begin_ = bones_dirty_end_ = 0;
+                bones_reupload_ = false;
+            }
+        }
+    }
+    SDL_EndGPUCopyPass(copy);
+    return {};
+}
+
+Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Target& target,
+                                          const render::FrameParams& frame, const render::DrawList& list) {
+    if (auto r = upload_frame_data(cmd, list); !r) {
+        return r;
+    }
+
+    // Draw items in four buckets; within a bucket in mesh order, so buffers and
+    // textures change rarely.
+    for (auto& b : buckets_) {
+        b.clear();
+    }
+    stats_.draws = 0;
+    stats_.instances = 0;
+    stats_.triangles = 0;
+    for (const auto& range : list.ranges) {
+        if (range.mesh >= meshes_.size() || range.count == 0) {
+            continue;
+        }
+        const GpuMesh& m = meshes_[range.mesh];
+        stats_.instances += range.count;
+        for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
+            const auto& sm = m.submeshes[s];
+            const bool alpha =
+                sm.material < m.materials.size() && m.materials[sm.material].alpha == render::AlphaMode::Test;
+            const int bucket = (alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0);
+            buckets_[bucket].push_back({range.mesh, s, range.first, range.count});
+            stats_.triangles += std::uint64_t{sm.index_count / 3} * range.count;
+        }
+    }
+
+    SDL_GPUColorTargetInfo color{};
+    color.clear_color = {frame.background.x, frame.background.y, frame.background.z, 1};
+    color.load_op = SDL_GPU_LOADOP_CLEAR;
+    if (target.hdr_ms) {
+        color.texture = target.hdr_ms;
+        color.store_op = SDL_GPU_STOREOP_RESOLVE;
+        color.resolve_texture = target.hdr;
+    } else {
+        color.texture = target.hdr;
+        color.store_op = SDL_GPU_STOREOP_STORE;
+    }
+    SDL_GPUDepthStencilTargetInfo depth{};
+    depth.texture = target.depth;
+    depth.clear_depth = 0; // reversed depth: 0 is infinitely far
+    depth.load_op = SDL_GPU_LOADOP_CLEAR;
+    depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
+    if (!pass) {
+        return make_error(sdl_error("SDL_BeginGPURenderPass"));
+    }
+    SDL_GPUViewport vp{0, 0, static_cast<float>(target.width), static_cast<float>(target.height), 0, 1};
+    SDL_SetGPUViewport(pass, &vp);
+
+    // GLSL matrices are column-major: upload the transpose of our row-major matrix.
+    Mat4 vp_matrix;
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = 0; j < 4; ++j) {
+            float s = 0;
+            for (std::size_t k = 0; k < 4; ++k) {
+                s += frame.projection.m[i][k] * frame.view.m[k][j];
+            }
+            vp_matrix.m[j][i] = s;
+        }
+    }
+    LightingUniforms lu{};
+    set3(lu.eye, frame.eye);
+    set3(lu.sky_ambient, frame.sky_ambient);
+    set3(lu.ground_ambient, frame.ground_ambient);
+    set3(lu.fog_color, frame.background);
+    lu.fog_range[0] = frame.fog_start;
+    lu.fog_range[1] = frame.fog_end;
+    const std::uint32_t lights = std::min(frame.light_count, render::kMaxLights);
+    lu.light_count[0] = lights;
+    for (std::uint32_t i = 0; i < lights; ++i) {
+        const render::Light& l = frame.lights[i];
+        LightUniform& o = lu.lights[i];
+        const bool directional = l.type == render::Light::Type::Directional;
+        set3(o.position, directional ? l.direction : l.position, directional ? 0.0f : 1.0f);
+        set3(o.color, l.color, l.range);
+        set3(o.spot, l.direction, l.type == render::Light::Type::Spot ? l.cone_cos : -2.0f);
+        if (directional) { // the shader expects a unit direction
+            const float len = std::sqrt(l.direction.x * l.direction.x + l.direction.y * l.direction.y +
+                                        l.direction.z * l.direction.z);
+            for (int c = 0; c < 3 && len > 0; ++c) {
+                o.position[c] /= len;
+            }
+        }
+    }
+
+    for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
+        const auto& items = buckets_[bucket];
+        if (items.empty()) {
+            continue;
+        }
+        SDL_BindGPUGraphicsPipeline(pass, pipelines_[bucket]);
+        SDL_PushGPUVertexUniformData(cmd, 0, &vp_matrix, sizeof(vp_matrix));
+        SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof(lu));
+        if (bucket == kSkinnedOpaque || bucket == kSkinnedAlpha) {
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
+        }
+        std::uint32_t bound_block = 0xffffffff;
+        SDL_GPUTexture* bound_texture = nullptr;
+        MaterialUniforms bound_material{{-1, -1, -1, -1}, {}};
+        for (const DrawItem& item : items) {
+            const GpuMesh& m = meshes_[item.mesh];
+            if (m.block != bound_block) {
+                const Block& b = blocks_[m.block];
+                const SDL_GPUBufferBinding vbs[2] = {{b.vertices, 0}, {instances_, 0}};
+                SDL_BindGPUVertexBuffers(pass, 0, vbs, 2);
+                const SDL_GPUBufferBinding ib{b.indices, 0};
+                SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                bound_block = m.block;
+            }
+            const auto& sm = m.submeshes[item.submesh];
+            const render::Material mat =
+                sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
+            SDL_GPUTexture* tex = mat.texture < textures_.size() ? textures_[mat.texture] : textures_[0];
+            if (tex != bound_texture) {
+                const SDL_GPUTextureSamplerBinding tsb{tex, sampler_};
+                SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
+                bound_texture = tex;
+            }
+            const MaterialUniforms mu{{mat.color.x, mat.color.y, mat.color.z, mat.color.w},
+                                      {kAlphaCutoff, mat.unlit ? 1.0f : 0.0f, 0, 0}};
+            if (!(mu == bound_material)) {
+                SDL_PushGPUFragmentUniformData(cmd, 1, &mu, sizeof(mu));
+                bound_material = mu;
+            }
+            SDL_DrawGPUIndexedPrimitives(pass, sm.index_count, item.instance_count,
+                                         m.first_index + sm.first_index, static_cast<Sint32>(m.first_vertex),
+                                         item.first_instance);
+            ++stats_.draws;
+        }
+    }
+    SDL_EndGPURenderPass(pass);
+    return {};
+}
+
+Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Target& target,
+                                            SDL_GPUTexture* output, SDL_GPUTextureFormat format,
+                                            std::uint32_t width, std::uint32_t height,
+                                            const render::FrameParams& frame) {
+    SDL_GPUGraphicsPipeline* pipeline = tonemap_pipeline(format);
+    if (!pipeline) {
+        return make_error(sdl_error("creating the tone-mapping pipeline"));
+    }
+    SDL_GPUColorTargetInfo color{};
+    color.texture = output;
+    color.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
+    if (!pass) {
+        return make_error(sdl_error("SDL_BeginGPURenderPass"));
+    }
+    SDL_GPUViewport vp{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
+    SDL_SetGPUViewport(pass, &vp);
+    SDL_BindGPUGraphicsPipeline(pass, pipeline);
+    const SDL_GPUTextureSamplerBinding tsb{target.hdr, frame_sampler_};
+    SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
+    const float params[4] = {frame.exposure, 0, 0, 0};
+    SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+    return {};
+}
+
+Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render::DrawList& list) {
+    if (!window_) {
+        return make_error("renderer has no window");
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    if (auto r = flush_uploads(); !r) {
+        return r;
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
+    if (!cmd) {
+        return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
+    }
+    // The scene is recorded before waiting for the swapchain, so the CPU works
+    // while the GPU finishes earlier frames.
+    std::uint32_t w = 0, h = 0;
+    drawable_size(w, h);
+    if (auto r = ensure_target(window_target_, w, h, false); !r) {
+        SDL_CancelGPUCommandBuffer(cmd);
+        return r;
+    }
+    if (auto r = record_scene(cmd, window_target_, frame, list); !r) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return r;
+    }
+    const double record_ms = ms_since(t0);
+    const auto t1 = std::chrono::steady_clock::now();
+    SDL_GPUTexture* swapchain = nullptr;
+    Uint32 sw = 0, sh = 0;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window_, &swapchain, &sw, &sh)) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return make_error(sdl_error("SDL_WaitAndAcquireGPUSwapchainTexture"));
+    }
+    stats_.acquire_ms = ms_since(t1);
+    const auto t2 = std::chrono::steady_clock::now();
+    if (swapchain && sw > 0 && sh > 0) { // null when minimized
+        if (auto r = record_tonemap(cmd, window_target_, swapchain,
+                                    SDL_GetGPUSwapchainTextureFormat(device_, window_), sw, sh, frame);
+            !r) {
+            SDL_SubmitGPUCommandBuffer(cmd);
+            return r;
+        }
+    }
+    const bool ok = SDL_SubmitGPUCommandBuffer(cmd);
+    stats_.record_ms = record_ms + ms_since(t2);
+    if (!ok) {
+        return make_error(sdl_error("SDL_SubmitGPUCommandBuffer"));
+    }
+    return {};
+}
+
+Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& frame,
+                                                   const render::DrawList& list, std::uint32_t width,
+                                                   std::uint32_t height) {
+    if (auto r = flush_uploads(); !r) {
+        return r.error();
+    }
+    if (auto r = ensure_target(image_target_, width, height, true); !r) {
+        return r.error();
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
+    if (!cmd) {
+        return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
+    }
+    if (auto r = record_scene(cmd, image_target_, frame, list); !r) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return r.error();
+    }
+    if (auto r = record_tonemap(cmd, image_target_, image_target_.ldr, kImageFormat, width, height, frame);
+        !r) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return r.error();
+    }
+    const std::uint32_t bytes = width * height * 4;
+    SDL_GPUTransferBufferCreateInfo ti{};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    ti.size = bytes;
+    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(device_, &ti);
+    if (!tb) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return make_error(sdl_error("SDL_CreateGPUTransferBuffer"));
+    }
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureRegion src{};
+    src.texture = image_target_.ldr;
+    src.w = width;
+    src.h = height;
+    src.d = 1;
+    SDL_GPUTextureTransferInfo dst{};
+    dst.transfer_buffer = tb;
+    SDL_DownloadFromGPUTexture(copy, &src, &dst);
+    SDL_EndGPUCopyPass(copy);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if (!fence) {
+        SDL_ReleaseGPUTransferBuffer(device_, tb);
+        return make_error(sdl_error("SDL_SubmitGPUCommandBufferAndAcquireFence"));
+    }
+    SDL_WaitForGPUFences(device_, true, &fence, 1);
+    SDL_ReleaseGPUFence(device_, fence);
+    model::Image img;
+    img.width = width;
+    img.height = height;
+    img.rgba.resize(bytes);
+    if (const void* p = SDL_MapGPUTransferBuffer(device_, tb, false)) {
+        std::memcpy(img.rgba.data(), p, bytes);
+        SDL_UnmapGPUTransferBuffer(device_, tb);
+    }
+    SDL_ReleaseGPUTransferBuffer(device_, tb);
+    return img;
+}
+
+} // namespace
+
+Result<std::unique_ptr<Renderer>> Renderer::create(const RendererConfig& config) {
+    auto r = std::make_unique<SdlGpuRenderer>();
+    if (auto ok = r->init(config); !ok) {
+        return ok.error();
+    }
+    return std::unique_ptr<Renderer>(std::move(r));
+}
+
+} // namespace oe::drivers

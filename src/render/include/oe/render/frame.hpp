@@ -1,0 +1,41 @@
+#pragma once
+// Everything a renderer needs for one frame besides the geometry: camera, lights,
+// ambient light, fog and exposure. Colors and intensities are linear (not sRGB);
+// the renderer works in high dynamic range and tone-maps at the end.
+
+#include "oe/core/math.hpp"
+
+#include <array>
+#include <cstdint>
+
+namespace oe::render {
+
+inline constexpr std::uint32_t kMaxLights = 8; // per frame, until lights are clustered
+
+struct Light {
+    enum class Type : std::uint8_t { Directional, Point, Spot };
+    Type type = Type::Directional;
+    Vec3 position;            // point and spot lights
+    Vec3 direction{0, 0, -1}; // direction the light travels (directional and spot)
+    Vec3 color{1, 1, 1};      // linear color times intensity
+    float range = 1000;       // point and spot: distance where the light ends
+    float cone_cos = 0.7f;    // spot: cosine of the half angle of the cone
+};
+
+struct FrameParams {
+    Mat4 view;
+    Mat4 projection;
+    Vec3 eye;
+    // A sun by default; the light list is the one place lights come from.
+    std::array<Light, kMaxLights> lights{
+        Light{Light::Type::Directional, {}, {-0.4f, -0.3f, -0.85f}, {1.35f, 1.30f, 1.20f}, 0, 0}};
+    std::uint32_t light_count = 1;
+    Vec3 sky_ambient{0.26f, 0.29f, 0.34f};    // ambient light from above
+    Vec3 ground_ambient{0.13f, 0.12f, 0.11f}; // ambient light from below
+    Vec3 background{0.17f, 0.30f, 0.52f};     // clear color, also the fog color
+    float fog_start = 1e30f;                  // world units from the eye; fog off by default
+    float fog_end = 1e31f;
+    float exposure = 1;
+};
+
+} // namespace oe::render

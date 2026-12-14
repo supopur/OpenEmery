@@ -1,0 +1,213 @@
+#include "oe/codec/image/dds.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cstring>
+#include <string>
+
+namespace oe::codec::image {
+namespace {
+
+constexpr std::uint32_t kHeaderSize = 124;
+constexpr std::uint32_t kFlagMipCount = 0x20000; // DDSD_MIPMAPCOUNT
+constexpr std::uint32_t kPfAlphaPixels = 0x1;    // DDPF_ALPHAPIXELS
+constexpr std::uint32_t kPfAlpha = 0x2;          // DDPF_ALPHA (alpha-only)
+constexpr std::uint32_t kPfFourCc = 0x4;         // DDPF_FOURCC
+constexpr std::uint32_t kPfRgb = 0x40;           // DDPF_RGB
+constexpr std::uint32_t kPfLuminance = 0x20000;  // DDPF_LUMINANCE
+
+constexpr std::uint32_t fourcc(const char (&s)[5]) {
+    return std::uint32_t(std::uint8_t(s[0])) | std::uint32_t(std::uint8_t(s[1])) << 8 |
+           std::uint32_t(std::uint8_t(s[2])) << 16 | std::uint32_t(std::uint8_t(s[3])) << 24;
+}
+
+// One channel of an uncompressed pixel: bit mask, its shift and its maximum value.
+struct Channel {
+    std::uint32_t mask = 0;
+    int shift = 0;
+    std::uint32_t max = 0;
+
+    explicit Channel(std::uint32_t m) : mask(m) {
+        if (m != 0) {
+            shift = std::countr_zero(m);
+            max = m >> shift;
+        }
+    }
+    std::uint8_t get(std::uint32_t pixel, std::uint8_t fallback) const {
+        if (max == 0) {
+            return fallback;
+        }
+        const std::uint32_t v = (pixel & mask) >> shift;
+        return static_cast<std::uint8_t>((v * 255 + max / 2) / max);
+    }
+};
+
+std::uint32_t level_side(std::uint32_t side, std::uint32_t level) {
+    return std::max<std::uint32_t>(1, side >> level);
+}
+
+} // namespace
+
+bool is_dds(ByteView data) noexcept {
+    return data.size() >= 4 && std::memcmp(data.data(), "DDS ", 4) == 0;
+}
+
+Result<model::Texture> read_dds(ByteView data) {
+    if (!is_dds(data)) {
+        return make_error("not a DDS file");
+    }
+    ByteReader r(data);
+    r.skip(4);
+    const auto size = r.u32();
+    const auto flags = r.u32();
+    const auto height = r.u32();
+    const auto width = r.u32();
+    r.skip(8); // pitch or linear size, depth
+    const auto mip_count = r.u32();
+    r.skip(44); // reserved
+    r.skip(4);  // pixel format size
+    const auto pf_flags = r.u32();
+    const auto four = r.u32();
+    const auto bits = r.u32();
+    const auto rmask = r.u32();
+    const auto gmask = r.u32();
+    const auto bmask = r.u32();
+    const auto amask = r.u32();
+    if (!size || !amask || *size != kHeaderSize) {
+        return make_error("DDS header is truncated or has the wrong size");
+    }
+    if (*width == 0 || *height == 0 || *width > 16384 || *height > 16384) {
+        return make_error("DDS size " + std::to_string(*width) + "x" + std::to_string(*height) +
+                          " out of range");
+    }
+    std::size_t offset = 4 + kHeaderSize;
+
+    model::Texture t;
+    t.width = *width;
+    t.height = *height;
+    std::uint32_t levels = (*flags & kFlagMipCount) && *mip_count > 0 ? *mip_count : 1;
+    levels = std::min<std::uint32_t>(levels, std::bit_width(std::max(*width, *height)));
+
+    // Pixel layout: either a block-compressed format, or masks for an uncompressed one.
+    bool compressed = false;
+    std::uint32_t pixel_bits = 0;
+    std::uint32_t masks[4] = {*rmask, *gmask, *bmask, *amask};
+    if (*pf_flags & kPfFourCc) {
+        std::uint32_t cc = *four;
+        if (cc == fourcc("DX10")) {
+            ByteReader x(data.subspan(offset));
+            const auto dxgi = x.u32();
+            const auto dim = x.u32();
+            if (!dim) {
+                return make_error("DDS DX10 header is truncated");
+            }
+            offset += 20;
+            switch (*dxgi) {
+            case 71:
+            case 72:
+                cc = fourcc("DXT1");
+                break;
+            case 74:
+            case 75:
+                cc = fourcc("DXT3");
+                break;
+            case 77:
+            case 78:
+                cc = fourcc("DXT5");
+                break;
+            case 28:
+            case 29:
+                cc = 0, pixel_bits = 32, masks[0] = 0xff, masks[1] = 0xff00, masks[2] = 0xff0000,
+                masks[3] = 0xff000000;
+                break;
+            case 87:
+            case 91:
+                cc = 0, pixel_bits = 32, masks[0] = 0xff0000, masks[1] = 0xff00, masks[2] = 0xff,
+                masks[3] = 0xff000000;
+                break;
+            default:
+                return make_error("unsupported DDS DXGI format " + std::to_string(*dxgi));
+            }
+        }
+        if (cc == fourcc("DXT1")) {
+            t.format = model::PixelFormat::Bc1, compressed = true;
+        } else if (cc == fourcc("DXT2") || cc == fourcc("DXT3")) {
+            t.format = model::PixelFormat::Bc2, compressed = true;
+        } else if (cc == fourcc("DXT4") || cc == fourcc("DXT5")) {
+            t.format = model::PixelFormat::Bc3, compressed = true;
+        } else if (cc != 0) {
+            char name[5] = {char(cc & 0xff), char(cc >> 8 & 0xff), char(cc >> 16 & 0xff), char(cc >> 24), 0};
+            return make_error(std::string("unsupported DDS compression '") + name + "'");
+        }
+    } else if (*pf_flags & (kPfRgb | kPfLuminance | kPfAlpha)) {
+        pixel_bits = *bits;
+        if (pixel_bits != 8 && pixel_bits != 16 && pixel_bits != 24 && pixel_bits != 32) {
+            return make_error("unsupported DDS pixel size of " + std::to_string(pixel_bits) + " bits");
+        }
+        if (!(*pf_flags & kPfAlphaPixels) && !(*pf_flags & kPfAlpha)) {
+            masks[3] = 0; // e.g. X8R8G8B8: the top byte is padding
+        }
+        if (*pf_flags & kPfLuminance) {
+            masks[1] = masks[2] = masks[0]; // grey: R = G = B
+        }
+    } else {
+        return make_error("DDS pixel format has neither FourCC nor RGB masks");
+    }
+
+    ByteView body = data.subspan(std::min(offset, data.size()));
+    if (compressed) {
+        std::size_t total = 0;
+        std::uint32_t complete = 0;
+        for (std::uint32_t l = 0; l < levels; ++l) {
+            const std::size_t n =
+                model::texture_level_size(t.format, level_side(t.width, l), level_side(t.height, l));
+            if (total + n > body.size()) {
+                break;
+            }
+            total += n;
+            ++complete;
+        }
+        if (complete == 0) {
+            return make_error("DDS data is shorter than its first mip level");
+        }
+        t.mip_levels = complete;
+        t.data.assign(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(total));
+        return t;
+    }
+
+    // Uncompressed: convert every complete level to RGBA8.
+    const Channel ch[4] = {Channel(masks[0]), Channel(masks[1]), Channel(masks[2]), Channel(masks[3])};
+    const std::size_t bytes_pp = pixel_bits / 8;
+    std::size_t pos = 0;
+    t.format = model::PixelFormat::Rgba8;
+    t.mip_levels = 0;
+    for (std::uint32_t l = 0; l < levels; ++l) {
+        const std::size_t w = level_side(t.width, l);
+        const std::size_t h = level_side(t.height, l);
+        const std::size_t n = w * h * bytes_pp;
+        if (pos + n > body.size()) {
+            break;
+        }
+        const std::size_t base = t.data.size();
+        t.data.resize(base + w * h * 4);
+        for (std::size_t i = 0; i < w * h; ++i) {
+            std::uint32_t px = 0;
+            for (std::size_t b = 0; b < bytes_pp; ++b) {
+                px |= std::uint32_t(body[pos + i * bytes_pp + b]) << (8 * b);
+            }
+            std::uint8_t* out = &t.data[base + i * 4];
+            out[0] = ch[0].get(px, 0);
+            out[1] = ch[1].get(px, 0);
+            out[2] = ch[2].get(px, 0);
+            out[3] = ch[3].get(px, 255);
+        }
+        pos += n;
+        ++t.mip_levels;
+    }
+    if (t.mip_levels == 0) {
+        return make_error("DDS data is shorter than its first mip level");
+    }
+    return t;
+}
+
+} // namespace oe::codec::image
