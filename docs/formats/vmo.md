@@ -69,7 +69,7 @@ Every clip in a multi-clip `.vmo` lists the exact same bone names in the exact s
 
 ## Variants and quirks
 
-- **`VMOTA` vs `VMOTC`:** Differ only in per-frame bounding box width (`6 × i16` = 12 bytes in `VMOTA`, `6 × i32` = 24 bytes in `VMOTC`). All 120 `VMOTA` files are 20-bone `Models/Persons/` files (118 single-clip `BindPose`, plus `alien.VMO` and `alien2.vmo` with 4 clips); `VMOTC` is used for larger bounding boxes (`crane01`, vehicles, objects) and multi-clip libraries (`adult_anim.vmo`, animals, paramedics). **Confirmed.**
+- **`VMOTA` vs `VMOTC`:** Differ only in per-frame bounding box width (`6 × i16` = 12 bytes in `VMOTA`, `6 × i32` = 24 bytes in `VMOTC`). All 120 `VMOTA` files are 20-bone `Models/Persons/` files (118 single-clip `BindPose`, plus `alien.VMO` and `alien2.vmo` with 4 clips); `VMOTC` is used for vehicles, objects (`crane01`) and multi-clip libraries (`adult_anim.vmo`, animals, paramedics). **Confirmed.** The choice is not driven by the bounds' range: all 416 files' bounds fit in `i16` (largest magnitude `1418` in the base game, `203` in both mods), including all 296 `VMOTC` files, so the variant cannot be derived from the data and a writer must be told which one to use. **Confirmed.**
 - **Zero-millisecond intervals:** Three distinct clips have `0` ms intervals (`adult_anim.vmo` `drunkenwaiting2` and `mg_shoot01`, plus `wolf01.VMO` `dead` with `(0, 33)`). Readers must avoid division by zero when interpolating across a `0` ms step. **Confirmed.**
 - **Loop endpoints:** Many looping clips (e.g., `barge10` `rotate`, `alien` `alienidle`, and 79 of 109 `mode="1"` clips in `adult_anim.vmo`) store `frame[nFrames - 1] == frame[0]`, so the `nFrames - 1` intervals cover the full loop duration. **Confirmed.**
 - **Clip 0 naming:** Single-pose reference clips are named `"BindPose"` (most persons/animals) or `"BoneReference"` (`crane01.VMO`, `superrobot01.VMO`, `sheep01.VMO`, `wolf01.VMO`). **Confirmed.**
@@ -89,8 +89,23 @@ No `.e4p`, `.v3o`, `.script`, or `Specs/*.xml` file references a `.vmo` path exp
 3. **Self-contained skeletal prototypes:** Animals, `alien`/`alien2`, `paramedic*` (42 bones: two 20-bone person rigs + 2 stretcher dummies), and animated vehicles/objects (`crane01`, `fgrb`, `flb`, `lighthouse01_light`) declare `<animation name="..." mode="..." speed="..."/>` nodes directly inside `.e4p` and store all clips in their own `.vmo`. (Minor data bugs exist in base/mods, e.g. `paramedic_upgradedinjured.e4p` references `paramedicrun2` which is absent from `paramedic_injured_upgraded.VMO`, and `deer01.e4p` references `BoneReference` while `deer01.VMO` calls it `BindPose`.)
 4. **Non-`.vmo` animations:** Prototypes using vertex (`[MUSCLE]`) animations (trees `wind`, doors `open`/`close`, `flood`, etc.) have `.v3o` vertex animation data and no `.vmo` file.
 
+## Implementation
+
+- Model: `oe::model::SkeletalAnimationSet` → `AnimationClip` (name, `key_times_ms`, `key_bounds`, `tracks`) → `BoneTrack` (bone name, one `Mat4` local transform per key), in [`src/model/include/oe/model/animation.hpp`](../../src/model/include/oe/model/animation.hpp). Key intervals become absolute key times (first key at `0`); stored integer bounds become float `Aabb`s (exact, since a `VMOTC` value above `2^24` in magnitude is rejected); matrices map index `r*4+c` to `m[r][c]`. Lengths stay in model units: their scale in metres is not known yet.
+- Codec: `read_vmo` / `write_vmo` in [`src/codec/include/oe/codec/legacy/vmo.hpp`](../../src/codec/include/oe/codec/legacy/vmo.hpp) and [`src/codec/src/legacy/vmo.cpp`](../../src/codec/src/legacy/vmo.cpp). The variant (`VmoVariant::Int16Bounds` = `VMOTA`, `Int32Bounds` = `VMOTC`) is reported by the reader and passed to the writer. Names are decoded as Windows-1252 to UTF-8 and encoded back.
+- Fields of unknown meaning are not in the model: the reader fails unless the 17 reserved bytes and the per-key block are zero and the flag is `1`. It also fails on a version other than `1`, a clip bone count different from the header, a header key total different from the sum, trailing bytes, and a file with no clips but a non-zero bone count.
+- The writer reproduces every corpus file byte for byte from the model plus the variant.
+- Tests: [`tests/codec/test_vmo.cpp`](../../tests/codec/test_vmo.cpp) (synthetic files), [`tests/codec/test_vmo_game_data.cpp`](../../tests/codec/test_vmo_game_data.cpp) (base game, needs `OE_GAME_DIR`). `oe-tool corpus` reports the read and round-trip counts.
+
+| Corpus | Read | `VMOTA` | `VMOTC` | Byte-exact round trip |
+|---|---:|---:|---:|---:|
+| Base game (`Data/`) | 170 / 170 | 56 | 114 | 170 / 170 |
+| BFERF v1.0.2 | 88 / 88 | 34 | 54 | 88 / 88 |
+| Královské Hradiště | 158 / 158 | 30 | 128 | 158 / 158 |
+
 ## Open questions
 
 - Meaning of the 17 zero bytes after each clip name, and the `u32` (`1`) + `nFrames * 24` zero bytes after the keyframe intervals (possibly unused exporter tracks such as root motion, per-frame events, or velocity bounds).
 - Exact fallback/retargering rules in `Em4.exe` when combining a per-model `BindPose` `.vmo` (or a skeletal `.v3o` with no `.vmo`, like BFERF `ADAC.V3O`) with `adult_anim.vmo` (e.g., whether translations are taken from the model's `BindPose` and only rotations from `adult_anim.vmo`, and how child models like `civilboy01_blue` are scaled).
+- What decides `VMOTA` vs `VMOTC` in the original exporter (not the bounds' range, see above).
 - Exact lookup rule for `adult_anim.vmo` (hardcoded path for 20-bone skeletons or driven by `Role`/`Gender` in `.e4p`).

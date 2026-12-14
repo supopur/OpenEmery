@@ -3,6 +3,7 @@
 
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/v3o.hpp"
+#include "oe/codec/legacy/vmo.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -73,6 +74,26 @@ void check_model(const std::string& rel, const oe::Bytes& data, FormatCheck& c) 
     ++c.variants[!mesh->bones.empty() ? "skinned" : !mesh->morph_animations.empty() ? "morph" : "rigid"];
     for (const auto& w : warnings) {
         ++c.warnings[w.substr(0, w.find(" ("))];
+    }
+}
+
+void check_animation(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    using namespace oe::codec::legacy;
+    ++c.files;
+    VmoVariant variant{};
+    auto set = read_vmo(data, &variant);
+    if (!set) {
+        c.failures.push_back(rel + ": " + set.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[variant == VmoVariant::Int16Bounds ? "VMOTA" : "VMOTC"];
+    ++c.round_trip_tested;
+    auto written = write_vmo(*set, variant);
+    if (written && *written == data) {
+        ++c.round_trip_ok;
+    } else {
+        c.failures.push_back(rel + ": round trip differs");
     }
 }
 
@@ -206,7 +227,7 @@ int cmd_corpus(const Options& opt) {
         std::size_t containers = 0, unfinished = 0, short_payload = 0, bytes = 0;
         std::map<std::string, std::size_t> container_ext;
         std::vector<std::string> failures, shorts;
-        FormatCheck prototypes, models;
+        FormatCheck prototypes, models, animations;
         for (const auto& rel : vfs.list()) {
             oe::vfs::ReadInfo info;
             auto data = vfs.read(rel, &info);
@@ -219,6 +240,9 @@ int cmd_corpus(const Options& opt) {
                 check_prototype(rel, *data, prototypes);
             } else if (ends_with_folded(rel, ".v3o")) {
                 check_model(rel, *data, models);
+            }
+            if (ends_with_folded(rel, ".vmo")) {
+                check_animation(rel, *data, animations);
             }
             if (info.was_container) {
                 ++containers;
@@ -246,11 +270,13 @@ int cmd_corpus(const Options& opt) {
         }
         print_check("prototypes (.e4p/.e3p)", prototypes);
         print_check("models (.v3o)", models);
+        print_check("animations (.vmo)", animations);
         std::printf("read failures %zu\n", failures.size());
         for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
             std::printf("  %s\n", failures[i].c_str());
         }
-        if (!failures.empty() || !prototypes.failures.empty() || !models.failures.empty()) {
+        if (!failures.empty() || !prototypes.failures.empty() || !models.failures.empty() ||
+            !animations.failures.empty()) {
             exit_code = 1;
         }
     }
