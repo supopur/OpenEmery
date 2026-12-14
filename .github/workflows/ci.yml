@@ -1,9 +1,9 @@
 name: CI
 
+# Manual only for now: day-to-day Windows builds run on a local machine
+# (see AGENTS.md). Start it from the Actions tab when a full matrix is needed.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

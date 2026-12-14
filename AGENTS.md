@@ -85,7 +85,10 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # 
 ./build/dev/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
 ```
 
-Presets: `dev` (Debug, warnings are errors) and `release`. Dependencies come
+Presets: `dev` (Debug, warnings are errors) and `release`.
+Before committing, build and test on all three compilers: Clang (macOS),
+MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached
+over SSH; GitHub Actions (`.github/workflows/ci.yml`) is manual-only for now. Dependencies come
 from the system when present, otherwise CMake fetches a pinned version
 (`cmake/Dependencies.cmake`). Adding a dependency is a decision: log it in docs/decisions.md.
 
