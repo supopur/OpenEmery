@@ -5,8 +5,11 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/smu.hpp"
+#include "oe/codec/legacy/tex.hpp"
 #include "oe/codec/legacy/v3o.hpp"
+#include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/legacy/vmo.hpp"
+#include "oe/codec/legacy/vsf.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -169,6 +172,41 @@ void check_floor_texture(const std::string& rel, const oe::Bytes& data, FormatCh
     }
 }
 
+void check_xml(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    ++c.files;
+    auto doc = oe::codec::legacy::read_legacy_xml(data);
+    if (!doc) {
+        c.failures.push_back(rel + ": " + doc.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[doc->root.children.size() == 1 ? "one-root" : "several-roots"];
+}
+
+void check_texture(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    ++c.files;
+    auto texture = oe::codec::legacy::read_tex(data);
+    if (!texture) {
+        c.failures.push_back(rel + ": " + texture.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[texture->format == oe::model::PixelFormat::R16 ? "16-bit" : "24-bit"];
+}
+
+void check_shader_library(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    ++c.files;
+    auto doc = oe::codec::legacy::read_vsf(data);
+    if (!doc) {
+        c.failures.push_back(rel + ": " + doc.error().message);
+        return;
+    }
+    ++c.ok;
+    for (const auto& block : doc->root.children) {
+        ++c.variants[block.name];
+    }
+}
+
 // One row per checked format: a label, the file extensions, and the check.
 struct FormatChecker {
     const char* label;
@@ -184,6 +222,9 @@ const std::vector<FormatChecker>& format_checkers() {
         {"smut patches (.smu)", {".smu"}, check_smu},
         {"fonts (.xff/.vfn/.def)", {".xff", ".vfn", ".def"}, check_font},
         {"maps (.e4m)", {".e4m"}, check_map},
+        {"XML (.xml)", {".xml"}, check_xml},
+        {"raw textures (.tex)", {".tex"}, check_texture},
+        {"shader libraries (.vsf)", {".vsf"}, check_shader_library},
         {"floor textures (.eft)", {".eft"}, check_floor_texture},
     };
     return checkers;

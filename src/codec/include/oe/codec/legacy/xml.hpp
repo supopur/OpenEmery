@@ -3,8 +3,9 @@
 //
 // The original engine parsed XML with TinyXML, which accepts documents a strict
 // parser rejects. Observed in game and mod data (docs/formats/specs-xml.md):
-// several top-level elements, repeated attributes, a bare '&', and "--" inside
-// comments. Text may be UTF-16LE with BOM, UTF-8, or Windows-1252.
+// several top-level elements, repeated attributes, a bare '&', "--" inside
+// comments, and a stray closing tag after the last element. Text may be
+// UTF-16LE with BOM, UTF-8, or Windows-1252.
 
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"

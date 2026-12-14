@@ -224,6 +224,13 @@ Observed facts from game binaries (string references only, no disassembly):
 
 ---
 
+## Implementation
+
+`src/codec/legacy/xml.cpp` (`read_legacy_xml`, pugixml) reads every XML file of the
+three corpora into a `PropertyDocument`: base 482/482, BFERF 792/792, KH 790/790
+(`oe-tool corpus`). Typed views (vehicle lists, freeplay parameters, strings) are
+left to the modules that use them.
+
 ## Open questions
 
 - Exact algorithm or source input used to compute `Data/Specs/xml.key` (`0a 00 12 38`) and `e4mod.key` (`ff 21 8f ea`), and whether `Em4.exe` rejects or warns on mismatch in singleplayer vs multiplayer.
@@ -243,10 +250,11 @@ Added by review, 2026-12-14. `tools/specs_catalog.py --survey <dir>` over the wh
 | BFERF | 792 | 785 | 6 | 1 |
 | KH | 790 | 771 | 8 | 11 |
 
-- **confirmed** Base `UI/Game/ingame_defs.xml` has two top-level elements
-  (`<stylesheet>` then `<dialog>`); base `UI/Game/Navigator/navigator.xml` and one BFERF
-  file repeat an attribute on one element. The game loads these, so the legacy XML reader
-  must accept several root elements and duplicate attributes (last or first wins: **unknown**).
+- **confirmed** Base `UI/Game/ingame_defs.xml` ends with a closing tag `</dialog>` that has
+  no opening tag, after the `<stylesheet>` root (an earlier version of this note called it a
+  second top-level element). Base `UI/Game/Navigator/navigator.xml` and one BFERF file repeat
+  an attribute on one element. The game loads these, so the legacy XML reader accepts stray
+  closing tags after the last element and duplicate attributes (last or first wins: **unknown**).
 - **confirmed** KH ships 10 `*.e4p.xml` files next to the `.e4p` of the same name: the
   community `BinaryPrototype` XML form (`str:`/`int:`/`float:` attribute prefixes, see e4p.md),
   leftovers of editing with that converter. The game reads the `.e4p`; these are not game data.

@@ -148,6 +148,14 @@ TEST_CASE("lenient XML: what TinyXML accepted, we accept") {
     CHECK(*doc->root.children[1].get_string("title") == "Schulte & Sohn");
 
     CHECK_FALSE(read_e4p(utf16_file("<a><b></a>")).ok());
+
+    // A stray closing tag after the last element (base UI/Game/ingame_defs.xml).
+    auto stray = read_e4p(utf16_file("<stylesheet><define id=\"x\"/></stylesheet>\r\n</dialog> \r\n"));
+    REQUIRE(stray.ok());
+    REQUIRE(stray->root.children.size() == 1);
+    CHECK(stray->root.children[0].name == "stylesheet");
+    CHECK_FALSE(read_e4p(utf16_file("<a></a></b><c/>")).ok());
+    CHECK_FALSE(read_e4p(utf16_file("<a><b></a></c>")).ok());
 }
 
 TEST_CASE("Windows-1252 and UTF-8 XML are decoded to UTF-8") {

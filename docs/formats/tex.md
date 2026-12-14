@@ -78,6 +78,15 @@ padding):
 
 Inspect or survey files with `python3 -I tools/misc_formats.py tex <file.tex | --survey DIR>`.
 
+## Implementation
+
+`src/codec/legacy/tex.cpp` (`read_tex`) reads all 4 files into `oe::model::Texture`:
+24-bit pixels become opaque `Rgba8`, read as B, G, R (the order is still unknown, see
+below); the 16-bit `floor_nos3tc.tex` becomes `R16`. The flags word at offset 4 is
+returned separately (`TexInfo`). Every other header byte must have the value all
+four files have, and the size must match exactly, so an unknown variant fails
+instead of being misread. No writer: nothing needs to produce `.tex`.
+
 ## Open questions
 
 - Exact channel ordering of 24-bpp `.tex` (RGB vs BGR; `PlainWhite` and

@@ -17,6 +17,8 @@ add_executable(oe_tests
   codec/test_vmo.cpp
   codec/test_vmo_game_data.cpp
   codec/test_smu.cpp
+  codec/test_tex_vsf.cpp
+  codec/test_tex_vsf_game_data.cpp
   codec/test_smu_game_data.cpp
   codec/test_fonts.cpp
   codec/test_fonts_game_data.cpp

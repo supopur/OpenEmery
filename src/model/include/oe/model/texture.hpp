@@ -12,6 +12,7 @@ namespace oe::model {
 enum class PixelFormat : std::uint8_t {
     Rgba8, // 4 bytes per pixel, R G B A
     Bc1,   // block compression 1 (DXT1): 8 bytes per 4x4 block
+    R16,   // one unsigned 16-bit channel per pixel, little-endian (height data)
 };
 
 struct Texture {

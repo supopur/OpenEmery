@@ -44,7 +44,8 @@ across both `.vsf` files):
      (e.g. `ModelLightUpdatePerScene`), `perpolygon_callback`, `lightsourcekey`.
    - Programmable shaders:
      - OpenGL ARB/NV vertex programs (`vertexprogram = { !!VP1.0 ... };`, `17`
-       blocks in `shader.vsf`, `34` in `dynlight.vsf`).
+       blocks in `shader.vsf`; `34` in `dynlight.vsf`, of which 17 are under the key
+       `vertexprogram_model`, a variant only `dynlight.vsf` uses).
      - GLSL shaders (`vp_syntax = glsl;`, `fragment_syntax = glsl;`,
        `fragmentshader = $SOURCECODETAG{ ... };`, `42` `void main(` programs in
        `shader.vsf`), plus uniform/constant bindings (`fragmentconst0..N`,
@@ -86,6 +87,17 @@ across both `.vsf` files):
   `"basedata\PlainWhite.tex"`, `"plainwhite.tex"`.
 
 Inspect or survey `.vsf` files with `python3 -I tools/misc_formats.py vsf <file.vsf | --survey DIR>`.
+
+## Implementation
+
+`src/codec/legacy/vsf.cpp` (`read_vsf`) reads a library into a `PropertyDocument`:
+header lines as root properties; `CONSTANTS`, `SHADER` and `EFFECT` blocks as child
+nodes (the block's title in a `name` property); `STAGE n = {...}` as child nodes of
+the shader; every `key = value;` as a string property as written; brace values
+(`FALLBACK(...)={...}`, `DESCRIPTION = {}`, `vertexprogram={...}`) and
+`$SOURCECODETAG{...}$SOURCECODETAG` code as the text between the delimiters.
+Comments are dropped; there is no writer. Both base libraries read completely:
+227 shaders, 173 effects, 51 `!!VP1.0` programs and 42 GLSL programs, as counted above.
 
 ## Open questions
 
