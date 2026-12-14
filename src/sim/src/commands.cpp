@@ -94,6 +94,9 @@ template <class A> void fields(A& a, cmd::SetFireParam& c) {
 template <class A> void fields(A& a, cmd::ExtinguishAction& c) {
     a(c.object, c.target, c.fire, c.point, c.agent, c.mode, c.rate, c.insert);
 }
+template <class A> void fields(A& a, cmd::ReceivePersonEnergy& c) {
+    a(c.person, c.is_water, c.amount);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -102,7 +105,7 @@ constexpr std::uint8_t max_enum(ExtinguishMode) {
     return static_cast<std::uint8_t>(ExtinguishMode::Air);
 }
 constexpr std::uint8_t max_enum(FireValue) {
-    return static_cast<std::uint8_t>(FireValue::BurnStatus);
+    return static_cast<std::uint8_t>(FireValue::Category);
 }
 constexpr std::uint8_t max_enum(ActionInsert) {
     return static_cast<std::uint8_t>(ActionInsert::ReplaceFirst);
@@ -382,6 +385,10 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::ExtinguishAction& c) const {
             return "ExtinguishAction " + id_text(c.object) + " on " + id_text(c.target) + fire_text(c.fire) + " " +
                    std::string(agent_name(c.agent));
+        }
+        std::string operator()(const cmd::ReceivePersonEnergy& c) const {
+            return "ReceivePersonEnergy " + id_text(c.person) + (c.is_water ? " water " : " fire ") +
+                   std::to_string(c.amount);
         }
     };
     return std::visit(Visitor{}, command);

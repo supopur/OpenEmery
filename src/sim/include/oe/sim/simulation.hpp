@@ -78,7 +78,8 @@ struct LeftVehicle {
 using Event = std::variant<event::ActionFinished, event::CommandRejected, event::Spawned, event::Removed,
                            event::EnteredVehicle, event::LeftVehicle, event::Ignited, event::Extinguished,
                            event::BurntOut, event::BurnStatusChanged, event::Exploded, event::Collapsed,
-                           event::FlaredUp, event::Destroyed, event::Injured>;
+                           event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
+                           event::Injured>;
 
 // State of one moving object at the end of a tick.
 struct ObjectState {
@@ -111,6 +112,7 @@ struct Snapshot {
     // Explosions and collapses are events.
     std::vector<FireEmitter> fire_emitters;
     std::vector<BurnAmount> burn_amounts;
+    std::vector<IgnitionProgress> ignition_progress;
     Vec3 wind_direction{1, 0, 0};
     float wind_speed = 0;
 

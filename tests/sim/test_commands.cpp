@@ -43,14 +43,15 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::Ignite{ObjectId{23}, FireId{4}, 120.5f},
         cmd::StopBurning{ObjectId{24}, FireId{}},
         cmd::ExtinguishAll{},
-        cmd::Extinguish{ObjectId{25}, FireId{2}, Agent::Foam, 12.5f, ObjectId{26}},
+        cmd::Extinguish{ObjectId{25}, FireId{2}, Agent::FoamB, 12.5f, ObjectId{26}},
         cmd::Explode{ObjectId{27}, 3500},
         cmd::ExplodeAt{{1, 2, 3}, 1000, 700},
         cmd::SetFireValue{ObjectId{28}, FireId{9}, FireValue::Class, 2},
         cmd::SetWind{{0, 1, 0}, 6.5f},
-        cmd::SetFireParam{"agent.water.solid", 0.9f},
+        cmd::SetFireParam{"agent.water_jet.solid", 0.9f},
         cmd::ExtinguishAction{ObjectId{29}, ObjectId{30}, FireId{}, {5, 6, 7}, Agent::Powder, ExtinguishMode::Cannon,
                               25, ActionInsert::NewList},
+        cmd::ReceivePersonEnergy{ObjectId{31}, false, 50.0f},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

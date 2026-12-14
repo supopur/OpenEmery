@@ -87,6 +87,10 @@ enum SDialogEventId { SDE_CLICKED = 0 };
 namespace Process {
 enum ProcessPriority { PRIORITY_REALTIME = 0 };
 }
+namespace OEFire {
+enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, FIRECLASS_METAL = 3, FIRECLASS_ELECTRICAL = 4, FIRECLASS_COOKING_OIL = 5 };
+enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT_FOAM_B = 3, AGENT_CO2 = 4, AGENT_POWDER = 5, AGENT_POWDER_D = 6, AGENT_WET_CHEMICAL = 7 };
+}
 
 extern const Vector NULLVECTOR;
 
@@ -119,6 +123,8 @@ public:
     bool IsInsideVirtualObject(Vector&);
     void GetPosition(float&, float&, float&) const;
     virtual ~Actor();
+    std::uint32_t oe_id_ = 0;
+    std::uint32_t oe_kind_ = 0; // engine handle kind (not exposed to scripts)
 };
 
 class CommandScript {
@@ -643,6 +649,8 @@ public:
     ~ActorList();
     int GetNumActors() const;
     Actor* GetActor(int) const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 class GameObjectList {
@@ -664,6 +672,8 @@ public:
     bool ContainsSquad() const;
     bool ContainsNonSquad() const;
     bool ContainsPoliceSquad() const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 class PersonList {
@@ -676,6 +686,8 @@ public:
     ~PersonList();
     int GetNumPersons() const;
     Person* GetPerson(int) const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 class VehicleList {
@@ -688,6 +700,8 @@ public:
     ~VehicleList();
     int GetNumVehicles() const;
     Vehicle* GetVehicle(int) const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 class FireObjectList {
@@ -699,6 +713,8 @@ public:
     ~FireObjectList();
     int GetNumFireObjects() const;
     FireObject* GetFireObject(int) const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 class OpenHouseList {
@@ -710,6 +726,8 @@ public:
     ~OpenHouseList();
     int GetNumOpenHouses() const;
     OpenHouse* GetOpenHouse(int) const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 class PathList {
@@ -721,6 +739,8 @@ public:
     ~PathList();
     int GetNumPaths() const;
     Path* GetPath(int) const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 class SpawnPointList {
@@ -732,6 +752,8 @@ public:
     ~SpawnPointList();
     int GetNumSpawnPoints() const;
     SpawnPoint* GetSpawnPoint(int) const;
+    std::uint32_t oe_list_id_ = 0;
+    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)
 };
 
 struct MissionScoring {
@@ -1633,6 +1655,16 @@ void SetGFXFeatureFlag(const char*, bool);
 namespace Process {
 void Kill();
 void Boost(int, Process::ProcessPriority);
+}
+
+namespace OEFire {
+bool SetFireParam(const char*, float);
+float GetFireParam(const char*);
+float GetHeatRelease(Actor*);
+float GetIgnitionDose(Actor*);
+void PushActionExtinguishWith(GameObject*, ActionInsertMode, Actor*, OEFire::Agent, float = 0.0f);
+void CutPower(Actor*);
+void CloseGasValve(Actor*);
 }
 
 

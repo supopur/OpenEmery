@@ -369,6 +369,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.target = c.target;
                     push_action(c.object, a, c.insert);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
+                if (system_only() && check(c.person)) {
+                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
+                }
             } else if constexpr (std::is_same_v<T, cmd::MoveGroup>) {
                 cmd::MoveGroup allowed_group = c;
                 std::erase_if(allowed_group.objects, [&](ObjectId id) { return !check_mover(id); });
@@ -391,11 +395,19 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.value = std::max(0.0f, c.seconds);
                     push_action(c.object, a, c.insert);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
+                if (system_only() && check(c.person)) {
+                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
+                }
             } else if constexpr (std::is_same_v<T, cmd::TurnTo>) {
                 if (check_mover(c.object)) {
                     Action a = action(Action::Type::TurnTo);
                     a.target = c.target;
                     push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
+                if (system_only() && check(c.person)) {
+                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
                 }
             } else if constexpr (std::is_same_v<T, cmd::EnterVehicle>) {
                 if (check_mover(c.person)) {
@@ -419,6 +431,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.target = c.from;
                     a.value = std::max(0.0f, c.radius);
                     push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
+                if (system_only() && check(c.person)) {
+                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ClearActions>) {
                 if (check_mover(c.object)) {
@@ -511,7 +527,10 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::Extinguish>) {
                 if (system_only()) {
-                    fire_.extinguish(c.object, c.fire, c.agent, c.amount, nullptr, c.by, fire_events_);
+                    const std::uint32_t bs = c.by ? world_.slot(c.by) : World::kNoSlot;
+                    const Vec3 by_pos = bs != World::kNoSlot ? world_.position(bs) : Vec3{};
+                    fire_.extinguish(c.object, c.fire, c.agent, c.amount,
+                                     bs != World::kNoSlot ? &by_pos : nullptr, c.by, fire_events_);
                 }
             } else if constexpr (std::is_same_v<T, cmd::Explode>) {
                 if (system_only() && check(c.object)) {
@@ -544,6 +563,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.agent = static_cast<std::uint8_t>(c.agent);
                     a.mode = static_cast<std::uint8_t>(c.mode);
                     push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
+                if (system_only() && check(c.person)) {
+                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
                 }
             }
         },
@@ -1515,7 +1538,8 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
     const auto agent = static_cast<Agent>(std::min<std::uint8_t>(a.agent, kAgentCount - 1));
     const Vec3 pos = world_.position(m.slot);
     if (mode == ExtinguishMode::Air) {
-        fire_.extinguish_area(a.target, fire_.params().air_radius, agent, a.value, fire_events_);
+        const float drop = a.value > 0.0f ? a.value : fire_.params().air_drop_litres;
+        fire_.extinguish_area(a.target, fire_.params().air_radius, agent, drop, fire_events_);
         finish_action(m, true);
         return;
     }
@@ -1524,9 +1548,9 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         return;
     }
     // Keep cooling what was put out but could flare up again.
-    const bool burning = a.fire ? (fire_.fire(a.fire) && fire_.fire(a.fire)->burning)
-                                : fire_.is_burning(a.other) || fire_.is_smouldering(a.other);
-    if (!burning) {
+    const bool agent_cools = fire_.params().agents[static_cast<std::size_t>(agent)].cools >= 0.5f;
+    const bool need = fire_.needs_extinguish(a.fire ? kNoObject : a.other, a.fire, agent_cools);
+    if (!need) {
         finish_action(m, true);
         return;
     }
@@ -1537,7 +1561,11 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
     }
     m.speed = 0;
-    fire_.extinguish(a.fire ? kNoObject : a.other, a.fire, agent, a.value * dt_, &pos, m.id, fire_events_);
+    const float rate =
+        a.value > 0.0f ? a.value
+                       : (mode == ExtinguishMode::Cannon ? fire_.params().legacy_cannon_flow
+                                                         : 20.0f * fire_.params().legacy_flow_per_energy);
+    fire_.extinguish(a.fire ? kNoObject : a.other, a.fire, agent, rate * dt_, &pos, m.id, fire_events_);
 }
 
 void Simulation::take_fire_events() {
@@ -1740,6 +1768,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     }
     fire_.write_emitters(out.fire_emitters);
     fire_.write_burn_amounts(out.burn_amounts);
+    fire_.write_ignition_progress(out.ignition_progress);
     out.wind_direction = fire_.wind_direction();
     out.wind_speed = fire_.wind_speed();
     out.watched = watched_;

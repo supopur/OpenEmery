@@ -161,7 +161,7 @@ struct ExtinguishAll {};
 struct Extinguish {
     ObjectId object;
     FireId fire;
-    Agent agent = Agent::Water;
+    Agent agent = Agent::WaterJet;
     float amount = 0;
     ObjectId by; // who uses it (an electrical fire shocks a person using water)
 };
@@ -180,7 +180,7 @@ struct ExplodeAt {
 struct SetFireValue {
     ObjectId object;
     FireId fire;
-    FireValue what = FireValue::Heat;
+    FireValue what = FireValue::Temperature;
     float value = 0;
 };
 // Wind: direction on the ground and speed in m/s.
@@ -200,10 +200,16 @@ struct ExtinguishAction {
     ObjectId target;
     FireId fire;
     Vec3 point;
-    Agent agent = Agent::Water;
+    Agent agent = Agent::WaterJet;
     ExtinguishMode mode = ExtinguishMode::Hand;
     float rate = 0;
     ActionInsert insert = ActionInsert::Append;
+};
+// Applies fire heat or water cooling to a person (Person::ReceiveEnergy).
+struct ReceivePersonEnergy {
+    ObjectId person;
+    bool is_water = false;
+    float amount = 0;
 };
 
 } // namespace cmd
@@ -214,7 +220,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetMaxSpeed, cmd::SetHidden, cmd::SetCommandable, cmd::SetOwner, cmd::Spawn,
                              cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup, cmd::Ignite,
                              cmd::StopBurning, cmd::ExtinguishAll, cmd::Extinguish, cmd::Explode, cmd::ExplodeAt,
-                             cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction>;
+                             cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction,
+                             cmd::ReceivePersonEnergy>;
 
 // A command and who gave it.
 struct CommandMessage {

@@ -14,8 +14,6 @@ FireObject::~FireObject() = default;
 MissionScript::MissionScript() = default;
 EditorScript::EditorScript() = default;
 
-const char* Actor::GetName() { return ""; }
-Vector Actor::GetPosition() const { return {}; }
 void Actor::SetPosition(const Vector&) {}
 Vector Actor::GetTargetPoint(Actor*, TargetPoint) { return {}; }
 Vector Actor::GetTargetPoint(Actor&, TargetPoint) { return {}; }
@@ -26,20 +24,14 @@ void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
 bool Actor::SetVirtualObjectTerrain(const char*) { return false; }
 bool Actor::SetTerrain(TerrainClass) { return false; }
 bool Actor::RemoveFromRouter() { return false; }
-bool Actor::IsValid() const { return false; }
-ActorType Actor::GetType() const { return static_cast<ActorType>(0); }
 void Actor::Show() {}
 void Actor::Hide() {}
 bool Actor::IsHidden() { return false; }
-int Actor::GetID() const { return 0; }
-bool Actor::HasName(const char*) { return false; }
-bool Actor::HasNamePrefix(const char*) { return false; }
 void Actor::SetUserData(int) {}
 int Actor::GetUserData() const { return 0; }
 int Actor::AttachSound(const char*) { return 0; }
 void Actor::UnattachSound(int) {}
 bool Actor::IsInsideVirtualObject(Vector&) { return false; }
-void Actor::GetPosition(float&, float&, float&) const {}
 int Audio::PlaySample(const char*) { return 0; }
 int Audio::PlaySample3D(const char*, const Vector&, bool) { return 0; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}
@@ -138,33 +130,14 @@ void CommandScript::SetPriority(int) {}
 void CommandScript::SetSelfClickActivation(bool) {}
 MoveResult Commands::CheckMoveConditions(GameObject*, Actor*, int) { return {}; }
 bool Commands::IsEnterCarPossible(GameObject*) { return false; }
-bool FireObject::IsValid() const { return false; }
-void FireObject::Burn() {}
-void FireObject::SetTemperature(float) {}
-float FireObject::GetMaxMaterialTemperature() const { return 0; }
 void FireObject::SetMaterial(const char*) {}
 void FireObject::Large() {}
 void FireObject::Small() {}
 void FireObject::StopLarge() {}
 void FireObject::StopSmall() {}
-void FireObject::Stop() {}
-bool FireObject::IsBurning() { return false; }
-bool FireObject::IsBurned() { return false; }
-void FireObject::SetActive(bool) {}
-void FireObject::Restart() {}
-Vector FireObject::GetPosition() const { return {}; }
 void FireObject::SetPosition(const Vector&) {}
-float FireObject::GetEnergy() const { return 0; }
-void FireObject::SetEnergy(float) {}
-ActorList Game::GetActors() { return {}; }
-ActorList Game::GetActors(const char*) { return {}; }
-ActorList Game::GetActors(ActorType) { return {}; }
 Actor Game::GetActor(int) { return {}; }
 int Game::GetNumActors(ActorType) { return 0; }
-GameObjectList Game::GetGameObjects() { return {}; }
-GameObjectList Game::GetGameObjects(GameObjectType) { return {}; }
-GameObjectList Game::GetGameObjects(const char*) { return {}; }
-GameObjectList Game::GetGameObjectsWithPrefix(const char*) { return {}; }
 GameObjectList Game::GetSelectedGameObjects() { return {}; }
 int Game::GetNumSelectedGameObjects() { return 0; }
 bool Game::IsParamedicWithInjuredInSelection(GameObject*) { return false; }
@@ -254,7 +227,6 @@ int Game::GetTick() { return 0; }
 bool Game::FindFreePosition(GameObject*, Vector&, float) { return false; }
 bool Game::FindAvailablePosition(GameObject*, Vector&, float, bool) { return false; }
 bool Game::GetPotentialCollisions(Actor*, ActorList&, float, unsigned int) { return false; }
-void Game::ExtinguishAllFires() {}
 void Game::ActivateSceneLens(bool) {}
 void Game::StopAmbientSound(const char*) {}
 void Game::SetAmbientSoundVolumeByName(const char*, float) {}
@@ -300,10 +272,6 @@ int Game::ShowEvent(const char*, Vector) { return 0; }
 bool Game::SetEventFinished(int, bool, int) { return false; }
 bool Game::IsPositionAcceptable(Vector) { return false; }
 ActionCallback::ActionCallback() {}
-GameObject::GameObject() {}
-GameObject::GameObject(const Actor*) {}
-GameObject::~GameObject() = default;
-bool GameObject::IsValid() const { return false; }
 bool GameObject::HasAnimation(const char*) { return false; }
 void GameObject::SetAnimation(const char*) {}
 bool GameObject::IsCurrentAnimation(const char*) { return false; }
@@ -316,7 +284,6 @@ bool GameObject::IsCommandEnabled(const char*) { return false; }
 bool GameObject::HasCommand(const char*) { return false; }
 void GameObject::SetCommandable(bool) {}
 void GameObject::EnableOnContactCallback(bool) {}
-GameObjectType GameObject::GetObjectType() const { return static_cast<GameObjectType>(0); }
 GameObjectList GameObject::GetCarriedObjects() { return {}; }
 void GameObject::UpdatePlacement() {}
 void GameObject::SetPlacementNone() {}
@@ -328,7 +295,6 @@ void GameObject::SetRotation(const GameObject*) {}
 void GameObject::SetRotation(float, float, float, float, float, float, float, float, float) {}
 void GameObject::SetRotationPutInXY(float, float, float, float, float, float, float, float, float) {}
 void GameObject::GetRotation(float&, float&, float&, float&, float&, float&, float&, float&, float&) {}
-Vector GameObject::GetPosition() const { return {}; }
 Vector GameObject::GetLookatDir() { return {}; }
 void GameObject::GetLookatDir(float&, float&, float&) {}
 void GameObject::SetLookatDir(float, float, float) {}
@@ -349,7 +315,6 @@ bool GameObject::IsInsideWater() const { return false; }
 bool GameObject::IsIdle() const { return false; }
 bool GameObject::CanStopAction() const { return false; }
 bool GameObject::IsWaiting() const { return false; }
-bool GameObject::HasFireChilds() const { return false; }
 bool GameObject::IsSelected() const { return false; }
 bool GameObject::IsShooted() const { return false; }
 bool GameObject::IsEquipped() const { return false; }
@@ -374,18 +339,6 @@ void GameObject::RemoveEquipment() {}
 int GameObject::GetFlags() const { return 0; }
 void GameObject::SetFlags(int) {}
 void GameObject::ClearFlags() {}
-ObjectBurnStatus GameObject::GetBurningStatus() const { return static_cast<ObjectBurnStatus>(0); }
-void GameObject::Burn() {}
-void GameObject::StopBurning() {}
-bool GameObject::IsBurning() { return false; }
-bool GameObject::IsCompletelyBurning() { return false; }
-bool GameObject::IsBurningInside() { return false; }
-bool GameObject::IsBurningOutside() { return false; }
-void GameObject::SetFireObjectBurning(const char*) {}
-bool GameObject::IsFireObjectBurning(const char*) { return false; }
-FireObject GameObject::GetFireChild(const char*) { return {}; }
-FireObject GameObject::GetFireChild(int) { return {}; }
-int GameObject::GetNumFireChilds() { return 0; }
 bool GameObject::IsFlagSet(int) const { return false; }
 void GameObject::SetFlag(int) {}
 void GameObject::ClearFlag(int) {}
@@ -398,8 +351,6 @@ void GameObject::SetParticleEffectSpeed(const float) {}
 void GameObject::SetParticleEffectSize(const float) {}
 bool GameObject::HasParticleEffectEnded() { return false; }
 void GameObject::StopAnimation() {}
-void GameObject::Explode() {}
-void GameObject::Explode(float) {}
 void GameObject::ApplyForce(int, const Vector&, const Vector&) {}
 void GameObject::AddExplosionForceField(const char*) {}
 void GameObject::SetObjectPath(const char*, float, bool) {}
@@ -501,7 +452,6 @@ bool GameObject::IsPontonBridge() { return false; }
 bool GameObject::IsBridgeInstalled() { return false; }
 bool GameObject::IsBridgeInUse() { return false; }
 int GameObject::GetBridgeInstallPoint() { return 0; }
-int GameObject::GetNumActiveFireChilds() const { return 0; }
 bool GameObject::IsWaitingPointCreationEnabled() const { return false; }
 void GameObject::EnableWaitingPointCreation(bool) {}
 bool GameObject::HasWaitingPoint() const { return false; }
@@ -537,7 +487,6 @@ void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionDrop(ActionInsertMode) {}
 void GameObject::PushActionGetEquipment(ActionInsertMode, Actor*, EquipmentType) {}
 void GameObject::PushActionRemoveEquipment(ActionInsertMode) {}
-void GameObject::PushActionExtinguish(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionTag(ActionInsertMode, const char*) {}
 void GameObject::PushActionLoadUp(ActionInsertMode, Actor*) {}
 void GameObject::PushActionUnload(ActionInsertMode, int) {}
@@ -568,7 +517,6 @@ void GameObject::PushActionUsePath(ActionInsertMode, Path*, bool, float, bool) {
 void GameObject::PushActionFlyTo(ActionInsertMode, const Vector&, bool, float) {}
 void GameObject::PushActionFlyTo(ActionInsertMode, Path*, int, int) {}
 void GameObject::PushActionRepair(ActionInsertMode, Actor*) {}
-void GameObject::PushActionAirExtinguish(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionInstall(ActionInsertMode, Actor*) {}
 void GameObject::PushActionInstall(ActionInsertMode, int) {}
 void GameObject::PushActionDeinstall(ActionInsertMode) {}
@@ -588,7 +536,6 @@ void GameObject::PushActionLeaveHouse(ActionInsertMode, Actor*) {}
 void GameObject::PushActionBasketUp(ActionInsertMode) {}
 void GameObject::PushActionUseCannon(ActionInsertMode) {}
 void GameObject::PushActionStopUseCannon(ActionInsertMode) {}
-void GameObject::PushActionCannonExtinguish(ActionInsertMode, Actor*, float, bool) {}
 void GameObject::PushActionTurnBase(ActionInsertMode, Actor*) {}
 void GameObject::PushActionEvacuate(ActionInsertMode, Actor*) {}
 void GameObject::PushActionHalt(ActionInsertMode, float, HaltType) {}
@@ -758,29 +705,11 @@ void ScriptInterface::ShowMessageTickerTextForAll(const char*, float, float, flo
 void ScriptInterface::ShowMessageTickerTextForSinglePlayer(const GameObject*, const char*, float, float, float) {}
 void ScriptInterface::SetRadarTexture(const char*) {}
 void ScriptInterface::HideMouseCursor(bool) {}
-ActorList::ActorList() {}
-ActorList::ActorList(const char*) {}
-ActorList::ActorList(ActorType) {}
-ActorList::~ActorList() = default;
-int ActorList::GetNumActors() const { return 0; }
-Actor* ActorList::GetActor(int) const {
-    static Actor neutral;
-    return &neutral;
-}
-GameObjectList::GameObjectList() {}
-GameObjectList::GameObjectList(const char*) {}
 GameObjectList GameObjectList::GetGameObjects() { return {}; }
 GameObjectList GameObjectList::GetGameObjects(GameObjectType) { return {}; }
 GameObjectList GameObjectList::GetGameObjects(const char*) { return {}; }
 GameObjectList GameObjectList::GetGameObjectsWithPrefix(const char*) { return {}; }
 GameObjectList GameObjectList::GetSelectedGameObjects() { return {}; }
-GameObjectList::~GameObjectList() = default;
-int GameObjectList::GetNumObjects() const { return 0; }
-GameObject* GameObjectList::GetObject(int) const {
-    static GameObject neutral;
-    return &neutral;
-}
-int GameObjectList::GetNumBurningObjects() const { return 0; }
 int GameObjectList::GetNumObjectsWithStatus(int) { return 0; }
 bool GameObjectList::ContainsSquad() const { return false; }
 bool GameObjectList::ContainsNonSquad() const { return false; }
@@ -801,14 +730,6 @@ VehicleList::~VehicleList() = default;
 int VehicleList::GetNumVehicles() const { return 0; }
 Vehicle* VehicleList::GetVehicle(int) const {
     static Vehicle neutral;
-    return &neutral;
-}
-FireObjectList::FireObjectList() {}
-FireObjectList::FireObjectList(const char*) {}
-FireObjectList::~FireObjectList() = default;
-int FireObjectList::GetNumFireObjects() const { return 0; }
-FireObject* FireObjectList::GetFireObject(int) const {
-    static FireObject neutral;
     return &neutral;
 }
 OpenHouseList::OpenHouseList() {}
@@ -883,11 +804,6 @@ void Mission::ResumeCountDown() {}
 void Mission::StopCountDown() {}
 int Mission::GetCountDownSeconds() { return 0; }
 void Mission::SetCountDownColor(float, float, float) {}
-OpenHouse::OpenHouse() {}
-OpenHouse::OpenHouse(const Actor*) {}
-OpenHouse::OpenHouse(const GameObject*) {}
-OpenHouse::~OpenHouse() = default;
-bool OpenHouse::IsValid() const { return false; }
 bool OpenHouse::IsLocked() const { return false; }
 bool OpenHouse::IsOpen() const { return false; }
 bool OpenHouse::IsDoorLocked(int) const { return false; }
@@ -917,7 +833,6 @@ bool OpenHouse::IsJumppadInstalling() const { return false; }
 bool OpenHouse::IsJumppadInstalled() const { return false; }
 bool OpenHouse::IsJumppadDeinstalling() const { return false; }
 int OpenHouse::GetJumppadID() const { return 0; }
-bool OpenHouse::GetInhouseFires(FireObjectList&) { return false; }
 void OpenHouse::SetCeilingCollision(bool) {}
 int OpenHouse::GetChildID(int) const { return 0; }
 void OpenHouse::UpdateOpenCloseState() {}
@@ -937,12 +852,6 @@ Vector Path::GetPoint(int) { return {}; }
 int Path::GetPointID(int) { return 0; }
 Vector Path::GetNearestPoint(const Vector&) { return {}; }
 int Path::GetNearestPointIndex(const Vector&) { return 0; }
-Person::Person() {}
-Person::Person(const Actor*) {}
-Person::Person(const GameObject*) {}
-Person::~Person() = default;
-bool Person::IsValid() const { return false; }
-void Person::ReceiveEnergy(EnergyType, float, Actor*) {}
 void Person::Hurt(InjuryReason, float) {}
 bool Person::Heal(float) { return false; }
 void Person::Injure(InjuryReason, bool) {}
@@ -950,7 +859,6 @@ void Person::Kill(InjuryReason) {}
 void Person::Contaminate(ContaminationType) {}
 void Person::Decontaminate(ContaminationType) {}
 void Person::ExposeContamination(ContaminationType) {}
-bool Person::IsInjured() const { return false; }
 bool Person::IsComatose() const { return false; }
 bool Person::IsDead() const { return false; }
 bool Person::IsWoundedSquad() const { return false; }
@@ -971,12 +879,10 @@ bool Person::IsBeingHealed() const { return false; }
 void Person::SetIdleAnimation() {}
 void Person::SetInjuredAnimation() {}
 void Person::SetClassified(bool) {}
-float Person::GetLife() const { return 0; }
 float Person::GetHealth() const { return 0; }
 void Person::SetHealth(float) {}
 void Person::SetMaxHealth(float) {}
 float Person::GetMaxHealth() const { return 0; }
-void Person::SetLife(float) {}
 void Person::SetMaxLife(float) {}
 float Person::GetMaxLife() { return 0; }
 void Person::SetInjuredLifeDrain(float) {}
@@ -1024,8 +930,6 @@ bool Person::GetNeverResort() const { return false; }
 void Person::SetNeverResort(bool) {}
 void Person::SetFleeing(bool, bool) {}
 bool Person::IsResorting() const { return false; }
-void Person::PushIgnoreEnergy() {}
-void Person::PopIgnoreEnergy() {}
 void Person::ClearReceivedEnergies() {}
 void Person::PlaceObjectInRightHand(const char*) {}
 void Person::RemoveObjectInRightHand() {}
@@ -1136,20 +1040,7 @@ Vector SpawnPoint::GetPosition() const { return {}; }
 void SpawnPoint::GetPosition(float&, float&, float&) {}
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
 void SpawnPoint::SetEnabled(bool) {}
-Vehicle::Vehicle() {}
-Vehicle::Vehicle(const Actor*) {}
-Vehicle::Vehicle(const GameObject*) {}
-Vehicle::~Vehicle() = default;
-bool Vehicle::IsValid() const { return false; }
-void Vehicle::SetEnergy(float) {}
-float Vehicle::GetEnergy() const { return 0; }
-float Vehicle::GetMaxEnergy() const { return 0; }
-bool Vehicle::IsDestroyed() const { return false; }
-bool Vehicle::IsSmoking() const { return false; }
 void Vehicle::Destroy() {}
-void Vehicle::SetSmoking(bool) {}
-void Vehicle::SetSmokeLevelDuration(float) {}
-float Vehicle::GetSmokeLevelDuration() { return 0; }
 int Vehicle::GetNumPassengers() const { return 0; }
 PersonList Vehicle::GetPassengers() const { return {}; }
 bool Vehicle::AddPassenger(Person&) { return false; }
@@ -1219,7 +1110,6 @@ bool Vehicle::AddRifleToGetawayCar() { return false; }
 void Vehicle::ShootOutOfGetawayCar(GameObject*, float) {}
 bool Vehicle::SetAutoShoot(bool) { return false; }
 bool Vehicle::GetAutoShoot() const { return false; }
-FireObject Vehicle::GetFireObject() { return {}; }
 void Vehicle::PlayAnimOpenDoor(DoorActionType, float, GameObject*) {}
 void Vehicle::PlayAnimCloseDoor(DoorActionType, float, GameObject*) {}
 bool Vehicle::IsConnectorFree() const { return false; }
@@ -1232,11 +1122,9 @@ bool Vehicle::IsAmbulance() const { return false; }
 bool Vehicle::IsThw() const { return false; }
 bool Vehicle::IsPolice() const { return false; }
 bool Vehicle::IsCivilCar() const { return false; }
-void Vehicle::Damage(float) {}
 bool Vehicle::AddTrainWaggon(GameObject*) { return false; }
 int Vehicle::GetHeliSound() { return 0; }
 void Vehicle::SetSirenFile(const char*) {}
-void Vehicle::SetMaxEnergy(float) {}
 void Vehicle::PlayAnimOpenDoor(const char*, float, GameObject*) {}
 void Vehicle::PlayAnimCloseDoor(const char*, float, GameObject*) {}
 int Vehicle::GetNumUsedConnectors() const { return 0; }

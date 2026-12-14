@@ -16,6 +16,7 @@
 
 #include "fire_tools.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
@@ -54,7 +55,8 @@ void usage() {
                  "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] [--no-vehicles] <game> [mods...] <map>\n"
                  "       oe-sim fire [fire options] <game> [mods...] <map>\n"
                  "       oe-sim fire-bench [fire options] <game> [mods...] <map>\n"
-                 "       oe-sim fire-line [fire options] [--material M] [--count N] [--spacing D] [--inner R] [--outer R] <game> [mods...]\n"
+                 "       oe-sim fire-line [fire options] [--material M] [--prototype P] [--hose A:L/s:S]\n"
+                 "                        [--count N] [--spacing D] [--inner R] [--outer R] <game> [mods...]\n"
                  "       oe-sim fire-params [--markdown]\n"
                  "fire options: --seconds S, --ignite NAME (repeatable), --ignite-count N, --houses, --seed N,\n"
                  "              --params FILE, --param name=value (repeatable), --wind X,Y,SPEED, --report S, --traffic\n");
@@ -64,6 +66,7 @@ struct Loaded {
     model::Map map;
     std::optional<model::TerrainTypes> types;
     std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
+    std::optional<model::FireMaterials> base_materials;
     std::optional<model::FireMaterials> materials;
     std::unordered_map<std::string, model::FirePrototype> fire_prototypes;
     std::vector<model::MapFireObject> map_fires;
@@ -75,14 +78,17 @@ sim::SimSetup make_setup(const Loaded& l) {
     setup.terrain_types = l.types ? &*l.types : nullptr;
     setup.vehicle_sizes = l.vehicle_sizes;
     setup.fire.materials = l.materials ? &*l.materials : nullptr;
+    setup.fire.base_materials = l.base_materials ? &*l.base_materials : nullptr;
     setup.fire.prototypes = l.fire_prototypes;
     setup.fire.map_fires = l.map_fires;
     return setup;
 }
 
 // positional: the game folder, mod folders and (if with_map) the map's virtual path.
-std::optional<Loaded> load(const std::vector<std::string>& positional, bool with_map = true) {
+std::optional<Loaded> load(const std::vector<std::string>& positional, bool with_map = true,
+                           const std::string& single_proto = {}) {
     vfs::Vfs vfs;
+    Loaded l;
     const std::size_t folders = with_map ? positional.size() - 1 : positional.size();
     for (std::size_t i = 0; i < folders; ++i) {
         std::filesystem::path dir = std::filesystem::path(std::u8string(positional[i].begin(), positional[i].end()));
@@ -95,14 +101,39 @@ std::optional<Loaded> load(const std::vector<std::string>& positional, bool with
             return std::nullopt;
         }
         vfs.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
+        if (i == 0) {
+            if (auto base_xml = vfs.read("Specs/materials.xml")) {
+                if (auto bm = codec::legacy::read_fire_materials(*base_xml)) {
+                    l.base_materials = std::move(bm->materials);
+                }
+            }
+        }
     }
-    Loaded l;
     if (auto xml = vfs.read("Specs/materials.xml")) {
         if (auto m = codec::legacy::read_fire_materials(*xml)) {
             l.materials = std::move(m->materials);
         } else {
             std::fprintf(stderr, "Specs/materials.xml: %s\n", m.error().message.c_str());
         }
+    }
+    if (!single_proto.empty()) {
+        auto data = vfs.read(single_proto);
+        if (!data) {
+            std::fprintf(stderr, "%s: %s\n", single_proto.c_str(), data.error().message.c_str());
+            return std::nullopt;
+        }
+        auto doc = codec::legacy::read_e4p(*data);
+        if (!doc) {
+            std::fprintf(stderr, "%s: %s\n", single_proto.c_str(), doc.error().message.c_str());
+            return std::nullopt;
+        }
+        std::string key = single_proto;
+        for (char& c : key) {
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+        l.fire_prototypes.emplace(key, codec::legacy::fire_prototype(*doc));
     }
     if (!with_map) {
         return l;
@@ -634,6 +665,26 @@ int main(int argc, char** argv) {
             fo.report = std::max(0.1f, std::strtof(next().c_str(), nullptr));
         } else if (a == "--material") {
             fo.material = next();
+        } else if (a == "--prototype") {
+            fo.prototype = next();
+        } else if (a == "--hose") {
+            const std::string h = next();
+            const auto c1 = h.find(':');
+            const auto c2 = c1 == std::string::npos ? std::string::npos : h.find(':', c1 + 1);
+            if (c1 == std::string::npos || c2 == std::string::npos) {
+                std::fprintf(stderr, "--hose needs AGENT:L_PER_S:START_S, got '%s'\n", h.c_str());
+                return 2;
+            }
+            const auto agent = sim::parse_agent(h.substr(0, c1));
+            if (!agent) {
+                std::fprintf(stderr, "unknown hose agent '%s'\n", h.substr(0, c1).c_str());
+                return 2;
+            }
+            simtool::HoseSpec hs;
+            hs.agent = *agent;
+            hs.flow = std::strtof(h.substr(c1 + 1, c2 - c1 - 1).c_str(), nullptr);
+            hs.start_s = std::strtof(h.substr(c2 + 1).c_str(), nullptr);
+            fo.hoses.push_back(hs);
         } else if (a == "--count") {
             fo.count = std::max(1, std::atoi(next().c_str()));
         } else if (a == "--spacing") {
@@ -668,10 +719,14 @@ int main(int argc, char** argv) {
     }
     if (command == "fire-line") {
         if (positional.empty()) {
-            usage();
-            return 2;
+            if (const char* env_game = std::getenv("OE_GAME_DIR")) {
+                positional.emplace_back(env_game);
+            } else {
+                usage();
+                return 2;
+            }
         }
-        const auto loaded = load(positional, false);
+        const auto loaded = load(positional, false, fo.prototype);
         return loaded ? simtool::fire_line(make_setup(*loaded), fo) : 1;
     }
     if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns" &&

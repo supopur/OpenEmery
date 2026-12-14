@@ -80,6 +80,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     setup.terrain_types = terrain_types_ ? &*terrain_types_ : nullptr;
     setup.traffic = traffic;
     setup.vehicle_sizes = codec::legacy::vehicle_sizes([&](const std::string& p) { return loader.read(p); }, *map);
+    fire_debug_.prepare_setup(loader, *map, setup, scene);
     for (const auto& o : map->objects) {
         std::string folded = o.name;
         std::transform(folded.begin(), folded.end(), folded.begin(),
@@ -103,6 +104,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
                           std::to_string(vehicle_ids_.size()) + " vehicles), roads " +
                           std::to_string(roads.streets()) + " streets, " + std::to_string(roads.edges().size()) +
                           " edges, " + std::to_string(roads.components()) + " connected parts");
+    fire_debug_.init(simulation->world(), simulation->fire(), renderer, scene);
     runner_ = std::make_unique<sim::SimRunner>(std::move(simulation));
     build_road_overlay(renderer, scene);
     runner_->start();
@@ -226,6 +228,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     if (in.was_pressed(drivers::Key::G)) {
         show_roads(scene, !overlay_);
     }
+    const auto cursor_ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
+    fire_debug_.handle_input(in, cursor_ray.origin, cursor_ray.direction, ground_hit(cursor_ray), latest, *runner_);
+    fire_debug_.update(renderer, scene, latest);
     // Traffic spawned and removed since the last frame.
     traffic_now_.clear();
     for (const auto& t : latest.spawned) {
@@ -380,10 +385,11 @@ std::string SimView::status() const {
     }
     const auto stats = runner_->last_stats();
     const auto view = runner_->view();
-    char text[160];
-    std::snprintf(text, sizeof text, "sim tick %llu %.2f ms, %u moving, %zu selected%s",
+    char text[256];
+    std::snprintf(text, sizeof text, "sim tick %llu %.2f ms, %u moving, %zu selected%s%s",
                   static_cast<unsigned long long>(view.latest ? view.latest->tick : 0), stats.total_ms,
-                  stats.moving, selected_.size(), overlay_ ? ", roads shown" : "");
+                  stats.moving, selected_.size(), overlay_ ? ", roads shown" : "",
+                  view.latest ? fire_debug_.status(*view.latest).c_str() : "");
     return text;
 }
 

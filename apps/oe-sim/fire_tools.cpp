@@ -18,8 +18,44 @@ using sim::ObjectId;
 
 struct Tally {
     std::size_t ignited = 0, burnt_out = 0, extinguished = 0, explosions = 0, collapses = 0, destroyed = 0,
-                injured = 0, half = 0, full = 0;
+                injured = 0, flashovers = 0, flares = 0, half = 0, full = 0;
 };
+
+std::string lower_ascii(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return out;
+}
+
+sim::ObjectKind infer_kind(std::string_view proto_path, const model::FirePrototype& p) {
+    const std::string low = lower_ascii(proto_path);
+    if (low.find("openhouse") != std::string::npos) {
+        return sim::ObjectKind::OpenHouse;
+    }
+    if (low.find("vehicle") != std::string::npos || low.find("/car") != std::string::npos) {
+        return sim::ObjectKind::Vehicle;
+    }
+    if (low.find("person") != std::string::npos) {
+        return sim::ObjectKind::Person;
+    }
+    if (low.find("house") != std::string::npos) {
+        return sim::ObjectKind::House;
+    }
+    if (!p.material.empty()) {
+        const auto cat = model::classify_material_category(p.material, false);
+        if (cat == model::FireCategory::Car || cat == model::FireCategory::Lorry) {
+            return sim::ObjectKind::Vehicle;
+        }
+        if (cat == model::FireCategory::Person) {
+            return sim::ObjectKind::Person;
+        }
+    }
+    return p.children.empty() ? sim::ObjectKind::Object : sim::ObjectKind::House;
+}
 
 void count(const std::vector<sim::Event>& events, Tally& t, double now,
            std::unordered_map<std::uint32_t, double>* first_burning,
@@ -40,6 +76,10 @@ void count(const std::vector<sim::Event>& events, Tally& t, double now,
             ++t.collapses;
         } else if (std::holds_alternative<sim::event::Destroyed>(e)) {
             ++t.destroyed;
+        } else if (std::holds_alternative<sim::event::Flashover>(e)) {
+            ++t.flashovers;
+        } else if (std::holds_alternative<sim::event::FlaredUp>(e)) {
+            ++t.flares;
         } else if (std::holds_alternative<sim::event::Injured>(e)) {
             ++t.injured;
         } else if (const auto* s = std::get_if<sim::event::BurnStatusChanged>(&e)) {
@@ -308,49 +348,163 @@ int fire_line(sim::SimSetup setup, const FireOptions& o) {
     if (!apply_fire_params(setup, o)) {
         return 2;
     }
-    if (!setup.fire.materials || !setup.fire.materials->find(o.material)) {
-        std::fprintf(stderr, "no material '%s' in Specs/materials.xml\n", o.material.c_str());
-        return 1;
+    std::string proto_key = "line.e4p";
+    sim::ObjectKind kind = sim::ObjectKind::House;
+    if (!o.prototype.empty()) {
+        proto_key = lower_ascii(o.prototype);
+        const auto it = setup.fire.prototypes.find(proto_key);
+        if (it == setup.fire.prototypes.end()) {
+            std::fprintf(stderr, "prototype '%s' was not loaded\n", o.prototype.c_str());
+            return 1;
+        }
+        kind = infer_kind(proto_key, it->second);
+    } else {
+        if (!setup.fire.materials || !setup.fire.materials->find(o.material)) {
+            std::fprintf(stderr, "no material '%s' in Specs/materials.xml\n", o.material.c_str());
+            return 1;
+        }
+        model::FirePrototype proto;
+        model::FireChildSpec child;
+        child.name = "FireObject";
+        child.material = o.material;
+        child.inner_radius = o.inner > 0 ? o.inner : 196.0f;
+        child.outer_radius = o.outer > 0 ? o.outer : 350.0f;
+        proto.children.push_back(child);
+        setup.fire.prototypes = {{proto_key, proto}};
     }
-    model::FirePrototype proto;
-    model::FireChildSpec child;
-    child.name = "FireObject";
-    child.material = o.material;
-    child.inner_radius = o.inner > 0 ? o.inner : 1000; // a typical house's fire child
-    child.outer_radius = o.outer > 0 ? o.outer : 1400;
-    proto.children.push_back(child);
-    setup.fire.prototypes = {{"line.e4p", proto}};
+
     sim::Simulation s(setup);
     std::vector<ObjectId> ids;
     for (int i = 0; i < o.count; ++i) {
         ids.push_back(s.world().next_id());
-        s.execute(sim::cmd::Spawn{sim::ObjectKind::House, "line.e4p", "", {static_cast<float>(i) * o.spacing, 0, 0},
-                                  0, sim::kNoPlayer});
+        s.execute(sim::cmd::Spawn{kind, proto_key, "", {static_cast<float>(i) * o.spacing, 0, 0}, 0,
+                                  sim::kNoPlayer});
     }
     s.execute(sim::cmd::SetWind{{o.wind_x, o.wind_y, 0}, o.wind_speed});
     s.execute(sim::cmd::Ignite{ids.front(), {}, 0});
-    std::unordered_map<std::uint32_t, double> caught, full;
-    caught.emplace(ids.front().value, 0.0);
-    Tally t;
+
+    struct ObjLog {
+        double caught = -1.0;
+        double flashover = -1.0;
+        double whole = -1.0;
+        double half = -1.0;
+        double full = -1.0;
+        double ext = -1.0;
+        double overhaul = -1.0;
+        double reignited = -1.0;
+        float peak_mw = 0.0f;
+        bool was_burning = false;
+        bool was_out = false;
+    };
+    std::vector<ObjLog> logs(ids.size());
+    logs.front().caught = 0.0;
+    logs.front().was_burning = s.fire().is_burning(ids.front());
+
     const int ticks = static_cast<int>(std::lround(o.seconds / s.dt()));
-    for (int i = 0; i < ticks; ++i) {
+    const double mpu = s.fire().params().metres_per_unit;
+    Tally t;
+    std::unordered_map<std::uint32_t, double> dummy_c, dummy_f;
+
+    for (int tick = 1; tick <= ticks; ++tick) {
+        const double next_t = static_cast<double>(tick) * s.dt();
+        for (const auto& h : o.hoses) {
+            if (next_t + 1e-5 < h.start_s) {
+                continue;
+            }
+            const bool cools =
+                s.fire().params().agents[static_cast<std::size_t>(h.agent)].cools >= 0.5f;
+            if (s.fire().needs_extinguish(ids.front(), {}, cools)) {
+                s.execute(sim::cmd::Extinguish{ids.front(), {}, h.agent, h.flow * s.dt(), {}});
+            }
+        }
         s.tick();
-        count(s.events(), t, s.time(), &caught, &full);
+        count(s.events(), t, s.time(), &dummy_c, &dummy_f);
+
+        for (const auto& ev : s.events()) {
+            if (const auto* f = std::get_if<sim::event::Flashover>(&ev)) {
+                for (std::size_t k = 0; k < ids.size(); ++k) {
+                    if (ids[k] == f->object && logs[k].flashover < 0.0) {
+                        logs[k].flashover = s.time();
+                    }
+                }
+            } else if (const auto* b = std::get_if<sim::event::BurnStatusChanged>(&ev)) {
+                for (std::size_t k = 0; k < ids.size(); ++k) {
+                    if (ids[k] == b->object) {
+                        if (b->status == sim::BurnStatus::HalfBurned && logs[k].half < 0.0) {
+                            logs[k].half = s.time();
+                        } else if (b->status == sim::BurnStatus::FullBurned && logs[k].full < 0.0) {
+                            logs[k].full = s.time();
+                        }
+                    }
+                }
+            }
+        }
+
+        for (std::size_t k = 0; k < ids.size(); ++k) {
+            const bool burning = s.fire().is_burning(ids[k]);
+            const bool smouldering = s.fire().is_smouldering(ids[k]);
+            logs[k].peak_mw = std::max(logs[k].peak_mw, s.fire().heat_release(ids[k]));
+            if (burning) {
+                if (logs[k].caught < 0.0) {
+                    logs[k].caught = s.time();
+                }
+                if (logs[k].was_out && logs[k].reignited < 0.0) {
+                    logs[k].reignited = s.time();
+                }
+                if (logs[k].whole < 0.0 && s.fire().is_completely_burning(ids[k])) {
+                    logs[k].whole = s.time();
+                }
+                logs[k].was_burning = true;
+                logs[k].was_out = false;
+            } else if (logs[k].was_burning) {
+                logs[k].was_out = true;
+                if (logs[k].ext < 0.0) {
+                    logs[k].ext = s.time();
+                }
+                if (!smouldering && logs[k].overhaul < 0.0) {
+                    logs[k].overhaul = s.time();
+                }
+            }
+        }
     }
-    const auto* m = setup.fire.materials->find(o.material);
-    std::printf("material %s: ignition %g, output %g/s, burn %g s, growth %g s, cooling %g/s, resistance %g/s\n",
-                m->name.c_str(), static_cast<double>(m->ignition_heat), static_cast<double>(m->heat_output),
-                static_cast<double>(m->burn_time), static_cast<double>(m->growth_time),
-                static_cast<double>(m->cooling), static_cast<double>(m->heat_resistance));
-    std::printf("%d objects %.0f units apart (fire child inner %.0f, outer %.0f), wind %.1f m/s along x\n", o.count,
-                static_cast<double>(o.spacing), static_cast<double>(child.inner_radius),
-                static_cast<double>(child.outer_radius), static_cast<double>(o.wind_speed * o.wind_x));
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        const auto c = caught.find(ids[i].value);
-        const auto f = full.find(ids[i].value);
-        std::printf("  #%zu at %6.0f: caught %s, fully burned %s\n", i, static_cast<double>(i) * o.spacing,
-                    c == caught.end() ? "never" : (std::to_string(static_cast<int>(c->second)) + " s").c_str(),
-                    f == full.end() ? "no" : (std::to_string(static_cast<int>(f->second)) + " s").c_str());
+
+    auto fmt_t = [](double v) -> std::string {
+        if (v < 0.0) {
+            return "-";
+        }
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "%.0fs", v);
+        return buf;
+    };
+
+    if (!o.prototype.empty()) {
+        std::printf("prototype %s (kind %s, %zu fires on #0), %d objects %.0f u (%.1f m) apart\n",
+                    o.prototype.c_str(), kind_name(kind),
+                    s.fire().num_fire_children(ids.front()) + (s.fire().own_fire(ids.front()) ? 1 : 0),
+                    o.count, static_cast<double>(o.spacing), static_cast<double>(o.spacing) * mpu);
+    } else {
+        const auto* m = setup.fire.materials->find(o.material);
+        std::printf("material %s (%s): %d objects %.0f u (%.1f m) apart, wind %.1f m/s along x\n",
+                    m->name.c_str(),
+                    std::string(model::fire_category_name(s.fire().category(ids.front()))).c_str(),
+                    o.count, static_cast<double>(o.spacing), static_cast<double>(o.spacing) * mpu,
+                    static_cast<double>(o.wind_speed * o.wind_x));
+    }
+    if (!o.hoses.empty()) {
+        std::printf("hoses on #0:");
+        for (const auto& h : o.hoses) {
+            std::printf(" %s %.2f L/s @ %.0fs;", std::string(sim::agent_name(h.agent)).c_str(),
+                        static_cast<double>(h.flow), static_cast<double>(h.start_s));
+        }
+        std::printf("\n");
+    }
+    for (std::size_t k = 0; k < ids.size(); ++k) {
+        std::printf("  #%zu (%5.1fm): peak %.2f MW, caught %s, flashover %s, whole %s, ext %s, overhaul %s, reignite %s, "
+                    "half %s, full %s\n",
+                    k, static_cast<double>(k) * o.spacing * mpu, static_cast<double>(logs[k].peak_mw),
+                    fmt_t(logs[k].caught).c_str(), fmt_t(logs[k].flashover).c_str(), fmt_t(logs[k].whole).c_str(),
+                    fmt_t(logs[k].ext).c_str(), fmt_t(logs[k].overhaul).c_str(), fmt_t(logs[k].reignited).c_str(),
+                    fmt_t(logs[k].half).c_str(), fmt_t(logs[k].full).c_str());
     }
     return 0;
 }

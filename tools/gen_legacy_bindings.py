@@ -96,10 +96,10 @@ class Type:
 
 
 class Api:
-    def __init__(self, sdk, extra):
+    def __init__(self, *sources):
         self.scopes = []  # dicts: kind, name, bases, functions, fields, enums, variables
         by_name = {}
-        for src in (sdk, extra):
+        for src in sources:
             for s in src["scopes"]:
                 kind = s["kind"]
                 key = (s["name"],)
@@ -497,6 +497,13 @@ def gen_header(api, fns):
                 w(f"    {api.cxx(t)} {fld['name']}{arr}{init};")
             else:
                 w(f"    {api.cxx(t)} {fld['name']}{arr}{init};")
+        if name == "Actor":
+            w("    std::uint32_t oe_id_ = 0;")
+            w("    std::uint32_t oe_kind_ = 0; // engine handle kind (not exposed to scripts)")
+        elif name in ("ActorList", "GameObjectList", "PersonList", "VehicleList",
+                      "FireObjectList", "OpenHouseList", "PathList", "SpawnPointList"):
+            w("    std::uint32_t oe_list_id_ = 0;")
+            w("    std::uint32_t oe_list_gen_ = 0; // engine-only ring handle (not exposed to scripts)")
         w("};")
         w("")
     # namespaces and global functions
@@ -1176,8 +1183,13 @@ def emit_dtor_body(w, cls):
 
 
 def main():
-    sdk = json.loads((ROOT / "api/legacy/em4-script-api.json").read_text(encoding="utf-8"))
-    extra = json.loads((ROOT / "api/legacy/em4-script-api-extra.json").read_text(encoding="utf-8"))
+    sources = [
+        json.loads((ROOT / "api/legacy/em4-script-api.json").read_text(encoding="utf-8")),
+        json.loads((ROOT / "api/legacy/em4-script-api-extra.json").read_text(encoding="utf-8")),
+    ]
+    oe_fire = ROOT / "api/openemery/fire.json"
+    if oe_fire.exists():
+        sources.append(json.loads(oe_fire.read_text(encoding="utf-8")))
     impl_path = ROOT / "src/script/legacy_api_implemented.txt"
     implemented = set()
     if impl_path.exists():
@@ -1185,7 +1197,7 @@ def main():
             line = line.split("#", 1)[0].strip()
             if line:
                 implemented.add(line)
-    api = Api(sdk, extra)
+    api = Api(*sources)
     fns = collect(api, implemented)
     unknown = implemented - {fn.key for fn in fns}
     if unknown:

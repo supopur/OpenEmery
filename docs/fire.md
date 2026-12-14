@@ -1,9 +1,9 @@
 # Fire
 
-Fire is the first core system built behind the script API (D-025). This file is the
-plan and the contract between the three sessions that build it in parallel. Each
-session fills in its part; facts about the original are marked **confirmed**, **likely** or
-**unknown** as in the format docs.
+Fire is the first core system built behind the script API (D-025). This file documents the
+physical fire model (D-033, D-060–D-064), the legacy script bridge, calibration results,
+every named parameter, and open questions for the maintainer. Facts about the original game
+data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
 ## Goal
 
@@ -14,49 +14,263 @@ session fills in its part; facts about the original are marked **confirmed**, **
   `StopBurning`, `IsBurningInside`/`IsBurningOutside`, `Explode`,
   `ExtinguishAllFires`, `GetNumBurningObjects`, `SetFireObjectBurning`,
   `PushActionExtinguish`, `PushActionCannonExtinguish`, `PushActionAirExtinguish`,
-  `SetSmokeLevelDuration`, `ReceiveEnergy(EnergyType, ...)`, `PushIgnoreEnergy`/`PopIgnoreEnergy`.
-  Usage counts per mod are in [legacy/script-api.md](legacy/script-api.md).
-- **Realistic but balanced:** fire is modelled on real fire behaviour (materials,
-  fuel, fire classes, smoke, extinguishing agents), close enough that the game can
-  serve as a rough training tool, and balanced as a game: a fire must neither take
-  over the whole map nor go out from one extinguisher in seconds. How a fire develops
-  may differ from the original; which states exist and what a script reads back at a
-  transition do not (an object a script sets burning burns; `GetBurningStatus` reaches
-  `OBS_FULLBURNED` when it burns out).
-- **The maintainer decides balance.** Real-world findings and proposed values go to
-  the maintainer first; only approved values become the defaults.
+  `SetSmokeLevelDuration`, `ReceiveEnergy(EnergyType, ...)`, `PushIgnoreEnergy`/`PopIgnoreEnergy`,
+  and `OpenHouse::GetInhouseFires`.
+- **Physical but balanced:** fires run in real SI quantities — heat release rate `Q` (MW),
+  fuel load (MJ), radiant heat flux (`kW/m²`), smoke optical extinction (`1/m`) and toxicity,
+  SFPE thermal dose, ISO 13571 Fractional Effective Dose (FED), and per-class extinguishing
+  power (`MW/(L/s)`) — compressed to game-friendly pacing via `fire_growth_time_scale` (`1.5×`)
+  and `fire_burnout_time_scale` (`3×`).
+- **Maintainer balance control:** every constant, category property and agent multiplier lives in
+  `oe::sim::FireParams`, loadable via `Specs` overrides / `OEFire::SetFireParam` / `--param`.
 
 ## Inputs from the original data
 
-- `Specs/materials.xml`: per material `combustion`, `maxtemp`, `burntime`, `chargetime`,
-  `cooling`, `heatres`, `force`, `forceradius`, `explode`. Their exact meaning in the
-  original is **unknown**; mods set them, so they must map onto our model.
-- `.e4m` FireObject entities (58 in the base maps): a material name and particle effect
-  references ([formats/e4m.md](formats/e4m.md)).
-- Prototypes: fire children and `BurnStatus` per child ([formats/e4p.md](formats/e4p.md)).
+- `Specs/materials.xml` (`src/codec/src/legacy/fire.cpp`): per material `combustion`, `maxtemp`,
+  `burntime`, `chargetime`, `cooling`, `heatres`, `force`, `forceradius`, `explode`
+  (**confirmed**). Their internal formula in `Em4.exe` is **unknown**.
+- `.e4m` FireObject entities (`58` across base maps, [formats/e4m.md](formats/e4m.md)): map-placed
+  burning/burnable objects with `position`, `inner_radius`, `outer_radius`, and material name
+  (**confirmed**).
+- Prototypes ([formats/e4p.md](formats/e4p.md)): `Material` on the prototype (vehicles, persons,
+  small objects), `SmokeLevelDuration` on vehicles, and `<FireChild>` children (`Pos`,
+  `InnerRadius`, `OuterRadius`, `Material`, `Inhouse`, `Unlink`) (**confirmed**).
 
-## Who owns what (three parallel sessions)
+## Session ownership and boundaries
 
 | Session | Owns | Files |
 |---|---|---|
-| **Logic** | Fuel, burning, fire types, spread, damage to people, vehicles and buildings, smoke, extinguishing per agent; the legacy fire functions of the script API and new, more advanced fire functions | `src/sim` (fire files), `src/codec/legacy` (typed `materials.xml`), the fire part of `src/script` |
-| **Graphics + sound** | Flames, smoke, embers, light from fire, heat haze, burn marks, explosions; fire sounds (crackle and roar by fire size, collapses, explosions, hoses and extinguishers) | `src/render`, `src/drivers`, shaders, `src/audio`, `apps/oe-viewer` (new files) |
-| **Research** | How fire behaves in real life: materials, fire classes, smoke types, agents and rates; proposes balanced game values to the maintainer | `docs/fire-research.md` (docs only) |
+| **Logic** | Physical combustion, spread, smoke, damage, agents, script bridge, `OEFire` API | `src/model` (`fire_data.*`), `src/codec/legacy` (`fire.*`), `src/sim` (`fire*`, `commands*`, `simulation*`), `src/script`, `api/openemery/fire.json` |
+| **Graphics + sound** | Flames, smoke, embers, light from fire, heat haze, burn marks, explosions, fire/hose audio | `src/render`, `src/drivers`, shaders, `src/audio`, viewer visual/audio consumers |
 
-### Boundaries
+- **Logic → graphics and sound (`oe::sim::Snapshot`):**
+  `fire_emitters` (`FireEmitter`: `fire`, `object`, `position`, `size`, `intensity`, `smoke`,
+  `heat_release` MW, `fire_class`, `category`, `inside`), `burn_amounts` (`BurnAmount`: `object`,
+  `amount`, `status`), `ignition_progress` (`IgnitionProgress`: `fire`, `object`, `position`,
+  `dose`), and events (`Ignited`, `Extinguished`, `BurntOut`, `BurnStatusChanged`, `Exploded`,
+  `Collapsed`, `Flashover`, `FlaredUp`, `Destroyed`, `Endangered{cause}`, `Injured{cause}`).
 
-- **Logic → graphics and sound.** Graphics and sound define their own GPU- and
-  device-free input (fire emitters: position, size, intensity 0–1, smoke 0–1, fire
-  type; per-instance burn amount 0–1; explosion and collapse events), developed with a
-  viewer test mode that sets fires by hand. Logic adds fire data to the simulation
-  `Snapshot`. After both merge, the viewer translates one into the other.
-- **Logic → scripts.** Script functions only call the fire API in `oe/sim/fire.hpp`;
-  every state change is a command. Logic keeps a table here mapping each legacy
-  function to that API.
-- **Research → logic.** Logic keeps every rate, threshold and constant a named,
-  documented parameter with a placeholder value. Research's values replace them once
-  the maintainer approves them.
+## Physical Fire Model
 
-## Research results
+### Material mapping & mod scaling (`FireCategory`)
 
-Filled in from `docs/fire-research.md` once the maintainer approves values.
+`oe::model::classify_material_category(material_name, inside)` maps all surveyed `Specs/materials.xml`
+names (`151` base, `152` BFERF, `154` KH) onto 18 physical categories (`FireCategory`, backed by
+6 `FireClass` classes: `Solid`, `Liquid`, `Gas`, `Metal`, `Electrical`, `CookingOil`).
+Specific material hazards (`Person`, `Explosion`, `Fryer`, `Metal`, `Room`, `Electrical`, `Gas`,
+`Petrol`, `Oil`) take precedence over `inside` so indoor kitchen or electrical panels keep their
+true class; generic or `House*` materials with `Inhouse=1` map to `Room` (`Oilrig*` names classify as
+`Building` before `"oil"`).
+
+To preserve mod tuning without inheriting placeholder ratios (`Car` `burntime=1` in base game,
+BFERF `Car` `chargetime=100` vs base `1`), `FireSystem` loads both active `Specs/materials.xml`
+and base `base:Specs/materials.xml`. Each material gets relative multipliers (`burn_ratio`,
+`growth_ratio`, `ignition_ratio`, `cooling_ratio`) equal to `mod_attr / base_attr` (or `base_median`
+of that category for mod-invented material names), clamped to `[mod_ratio_min, mod_ratio_max]`
+(`[0.25, 4.0]`). Materials with `combustion >= fireproof_combustion` (`1,000,000`) or `>= 999,999`
+with `heatres >= 99,999` (`Train`) never ignite from heat.
+
+### Growth, radiation spread, smoke & burnout
+
+- **t² growth (`Q` in MW):** Starts at `start_q_fraction * peak` (`1%`). Grows as
+  `dQ/dt = 2 * sqrt(Q * peak) / T_game` where `T_game = time_to_peak * growth_ratio / fire_growth_time_scale`.
+  Indoor fires emit `event::Flashover` once when reaching peak heat release.
+- **Burnout & decay:** Fuel decreases by `Q * fire_burnout_time_scale * dt`. Below
+  `decay_fuel_fraction` (`30%`) `Q` caps at `peak * (fuel / (0.3 * start_fuel))`; at
+  `burnt_out_fuel_fraction` (`2%`) the fire finishes cleanly (`BurntOut`) and object `BurnStatus`
+  advances through `OBS_HALFBURNED` (`50%`) to `OBS_FULLBURNED` (`98%`, emitting `Collapsed` on
+  houses). Vehicles lose energy proportional to fuel burnt, smoke below `vehicle_smoke_below`
+  (`50%`), and reach `Destroyed` without auto-exploding.
+- **Radiation & spread:** Every `spread_interval` (`0.25 s`), spatial hash cells (`grid_cell = 2048`)
+  accumulate flux `q = radiated_fraction * Q_kW / (4 * pi * r²)` with `r = max(inner_m, d_eff_m)`,
+  direct flame contact `60 * (Q / peak)` when flames touch (`d <= inner_s` externally or
+  `inner_s + inner_t` within the same object), `wall_factor = 0.35` across walls, and wind
+  `max(wind_min_factor, 1 + wind_spread * wind_kmh * cos(theta))` (`SetWind` speed is in `m/s`,
+  converted via `* 3.6`). Above `critical_flux`, `ignition_dose` accumulates `(q - q_crit) *
+  fire_growth_time_scale * dt`; below `critical_flux`, it decays with half-life `60 / cooling_ratio` s.
+- **Persons (SFPE heat dose & ISO 13571 FED):** External flux `> 1.5 kW/m²` (or burning clothes
+  at `60 kW/m²`) accumulates `(q - 1.5)^(4/3) * dt` against `max(290, heatres)` (`Endangered` at 30%,
+  `Injured{Heat}` at 100%). Smoke rate `soot_g_s = soot_yield * Q_kW / 20`, diluted outdoors/indoors
+  to `K * tox`, accumulates `0.22 * K * tox * dt / 60` (`Endangered{Smoke}` at 0.3 FED, `Injured{Smoke}`
+  at 1.0 FED). Firefighters with `heatres >= mask_heatres` (`800`) take 0 smoke FED. `PushIgnoreEnergy`
+  blocks damage.
+
+### Extinguishing agents, overhaul and hazards
+
+- **Legacy compatibility (`agents_enabled = 0`, default):** Water streams suppress all classes with
+  `agents_off_water_factor = 0.5` off Class A and all wrong-agent hazards disabled, so unmodified
+  original scripts work without surprising failures.
+- **Full agent matrix (`agents_enabled = 1`):** `WaterJet`, `WaterSpray`, `FoamA`, `FoamB`, `CO2`,
+  `Powder`, `PowderD`, and `WetChemical`. Suppression power `S` slows growth when `S <= 0.3 * Q`
+  and knocks flames down when `S > 0.3 * Q`. Cooling agents remove `residual_heat`; non-cooling
+  knocks down flames only, leaving hot embers (`is_smouldering`) that re-ignite after
+  `reignite_delay = 30 s` if `residual_heat > 0.3`. `FoamB` builds a persistent Class B blanket.
+- **Wrong-agent hazards (when `agents_enabled = 1`):** Water/foam on `CookingOil` triggers a boil-over
+  fireball (`4 m`, `2 s`, `100 kW/m²`); water/foam on `Metal` surges `Q` and causes periodic small
+  hydrogen blasts (`500` force every `5 s`); `WaterJet` on `Liquid` grows spill area/peak (`+20%/10 s`);
+  water on live `Electrical` shocks operators within `10 m` (jet) / `5 m` (spray) and resists cooling
+  until `CutPower`; `CO2` indoors suffocates unmasked operators (`0.04 FED/kg`); extinguishing a live
+  `Gas` flame without closing the valve detonates an unburnt gas cloud after `20 s` (`CloseGasValve`
+  burns it out over `5 s`); flame impingement on an exploding `Gas` container progresses toward BLEVE
+  (`160 s` game time) unless cooled at `>= 1.667 L/s`.
+
+## Legacy & `OEFire` script bridge
+
+`LegacyScriptHost::set_simulation(sim::Simulation*)` binds a `Simulation` to CINT (`oe_script`
+privately links `oe::sim`). Engine handles live on C++ types invisible to scripts:
+`Actor::{oe_id_, oe_kind_}` (`1 = ObjectId`, `2 = FireId`) and `*List::{oe_list_id_, oe_list_gen_}`
+indexing a fixed 4,096-slot host ring buffer so copied lists share handles and stale handles read
+empty. Every mutation dispatches an `oe::sim::Command`.
+
+| Script API (`src/script/src/api/`) | Engine backing (`FireSystem` / `Simulation`) |
+|---|---|
+| `Actor`, `ActorList`, `GameObjectList`, `FireObjectList`, `Game::GetActors`/`GetGameObjects` | World slots & `map_fires()`, CI name/prefix matching, 4,096-slot ring handles |
+| `GameObject::Burn`/`StopBurning`/`IsBurning*`/`GetBurningStatus` | `cmd::Ignite`, `cmd::StopBurning`, `burn_status()` |
+| `GameObject::GetFireChild`/`SetFireObjectBurning`/`IsFireObjectBurning`/`HasFireChilds`/`GetNumFireChilds`/`GetNumActiveFireChilds` | `fire_child()`, `num_fire_children()`, `num_active_fire_children()` |
+| `GameObject::Explode()`, `Explode(float)` | `cmd::Explode` |
+| `GameObject::PushActionExtinguish` | `cmd::ExtinguishAction{Hand}` (`energy * legacy_flow_per_energy` L/s) |
+| `GameObject::PushActionCannonExtinguish` | `cmd::ExtinguishAction{Cannon}`; accepts both SDK `0.25` and observed `25.0` scripts (`<= 1 ? v/0.25 : v/25` * `legacy_cannon_flow` `33.33 L/s`) |
+| `GameObject::PushActionAirExtinguish` | `cmd::ExtinguishAction{Air}` (`air_drop_litres`) |
+| `FireObject` (`Burn`, `Stop`, `SetTemperature`, `GetMaxMaterialTemperature`, `IsBurning`, `IsBurned`, `SetActive`, `Restart`, `GetEnergy`/`SetEnergy`) | Per-fire `cmd::Ignite`, `cmd::StopBurning`, `cmd::SetFireValue{Temperature/Active/Fuel}` |
+| `Vehicle` (`Energy`, `MaxEnergy`, `Smoking`, `SmokeLevelDuration`, `GetFireObject`, `IsDestroyed`, `Damage`) | `ObjectFire` energy & smoking state via `cmd::SetFireValue` |
+| `Person` (`ReceiveEnergy`, `PushIgnoreEnergy`/`PopIgnoreEnergy`, `GetLife`/`SetLife`, `IsInjured`) | `cmd::ReceivePersonEnergy`, `FireValue::IgnoreEnergy`, `FireValue::Life` |
+| `OpenHouse::GetInhouseFires(FireObjectList&)` | Filters `inside` child `FireId`s into `FireObjectList` |
+| `Game::ExtinguishAllFires()` | `cmd::ExtinguishAll` |
+| `OEFire` (`api/openemery/fire.json`: `SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`, `PushActionExtinguishWith`, `CutPower`, `CloseGasValve`) | `cmd::SetFireParam`, `heat_release()`, `ignition_dose()`, `cmd::ExtinguishAction` with `OEFire::Agent`, `FireValue::Live = 0` |
+
+## Balancing, calibration & benchmarks (`Release`, Apple M4)
+
+- **Detached open house** (`oe-sim fire-line --prototype "mod:Prototypes/OpenHouses/one_family_house_i_01/one_family_house_i_01_floor.e4p"` on base game, `burn_ignites_all=0`):
+  - Unfought: room 1 flashover `180 s`, spreads across exterior wall (`whole`) `225 s`, peaks `41.56 MW`,
+    half-burned `686 s`, full collapse `1460 s`.
+  - Two hoses (`3.33 L/s` each = `6.67 L/s` starting at `200 s`): flashover `180 s`, knocked down before
+    exterior catches (`254 s`, `9.86 MW`), overhaul done `272 s`, stays out cleanly.
+- **Detached houses 6 m apart** (`summerhouse01.e4p`, `--spacing 375`):
+  - Calm: `#0` peaks `10.00 MW`, `#1` (6 m) never ignites.
+  - `5 m/s` (`18 km/h`) downwind: `#1` catches at `485 s`, `#2` at `925 s`.
+- **Car fire** (`civilcar01_silver.e4p`):
+  - Unfought: peaks `5.00 MW` without auto-explosion, half-burned `303 s`, burns out `640 s`.
+  - One hose (`3.33 L/s` @ `250 s`, `agents_enabled=1`): knockdown `299 s` (`49 s`), overhaul `389 s`, stays out.
+- **KH `freeplay` map benchmark** (`oe-sim fire-bench`, 7,697 fires total):
+  - `120` houses lit (up to `470` burning, `1,941` active): `0.1802 ms` avg, `0.3228 ms` p99, `0.3904 ms` max, 0 ticks > 1 ms.
+  - `400` houses (`325` houses lit, up to `1,270` burning, `4,201` active): `0.4337 ms` avg, `0.8327 ms` p99, `1.1513 ms` max, 0 ticks > 2 ms.
+- **Viewer debug (`oe-viewer --sim`)**: press **`N`** to ignite the burnable object/map fire under the cursor
+  and **`P`** to toggle the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
+
+## Open questions for the maintainer
+
+1. Should `wall_factor` stay `0.35` (calibrated so flashover breaks out of single rooms across exterior
+   partition walls in ~45–120 s before room fuel exhaustion) or revert to `0.25` with lower `Building::ignition_energy`?
+2. Should `agents_enabled` stay `0` by default for base/legacy mods until command scripts specify agents,
+   or switch to `1` once `OEFire` command scripts are wired?
+3. Confirm whether legacy `PushActionCannonExtinguish` values (`0.25` in docs vs `25.0` in base/KH scripts)
+   should stay dual-normalized (`<= 1 ? v/0.25 : v/25`) or fixed once mod scripts are audited.
+4. Placeholder categories (`Explosion`, `Person`, and `Gas`/`Fryer` critical flux defaults) await
+   maintainer review before tuning campaign mission balance.
+
+## Parameters (`oe-sim fire-params --markdown`)
+
+| Parameter | Default | Unit | Meaning |
+|---|---|---|---|
+| `metres_per_unit` | 0.016 | m/unit | Metres per world unit (default 0.016 m/unit). |
+| `fire_growth_time_scale` | 1.5 | factor | Speeds up ignition, t^2 growth, spread and BLEVE countdown. |
+| `fire_burnout_time_scale` | 3 | factor | Speeds up fuel consumption (burnout). |
+| `fire_extinguish_time_scale` | 1 | factor | Speeds up knockdown suppression and overhaul cooling. |
+| `mod_ratio_min` | 0.25 | factor | Lower clamp on mod/base Specs/materials.xml attribute ratio. |
+| `mod_ratio_max` | 4 | factor | Upper clamp on mod/base Specs/materials.xml attribute ratio. |
+| `fireproof_combustion` | 1e+06 | heat | Materials at or above this combustion never ignite from heat. |
+| `fireproof_heat_resistance` | 99999 | heat | Combined with >=999999 combustion (e.g. Train) also prevents ignition. |
+| `radiated_fraction` | 0.3 | share | Fraction of Q radiated: q = radiated_fraction * Q_kW / (4*pi*r^2). |
+| `flame_contact_flux` | 60 | kW/m^2 | Heat flux delivered when emitter flames touch a target. |
+| `min_flux` | 0.5 | kW/m^2 | Radiation cutoff flux setting the neighbour search radius. |
+| `target_extent` | 0.5 | share | Share of target inner radius subtracted from centre-to-centre distance. |
+| `wall_factor` | 0.35 | share | Heat flux and smoke attenuation across an inside/outside wall. |
+| `wind_spread` | 0.03 | 1/(km/h) | Wind spread factor: 1 + wind_spread * wind_kmh * cos(theta). |
+| `wind_min_factor` | 0.2 | share | Upwind minimum radiation multiplier. |
+| `spread_interval` | 0.25 | s | Seconds between full spread passes. |
+| `grid_cell` | 2048 | world units | Spatial hash grid cell size for neighbour lookup. |
+| `heat_of_combustion` | 20 | kJ/g | Effective Delta H for soot rate: soot (g/s) = soot_yield * Q_kW / Delta H. |
+| `smoke_extinction_per_soot` | 8.7 | m^2/g | Smoke extinction coefficient K = 8.7 * soot_density. |
+| `smoke_dilution_inside` | 25 | m^3/s | Baseline indoor smoke dilution volume flow. |
+| `smoke_dilution_outside` | 40 | m^3/s | Baseline outdoor plume smoke dilution volume flow. |
+| `smoke_plume_spread` | 4 | m/s | Outdoor plume dilution growth with squared distance. |
+| `smoke_inside_spread` | 0.5 | m/s | Indoor dilution growth with squared distance. |
+| `smoke_min_toxic_k` | 0.05 | 1/m | Smoke extinction cutoff setting the person smoke search radius. |
+| `smoke_emitter_full_soot` | 40 | g/s | Soot generation rate mapped to FireEmitter::smoke = 1.0. |
+| `smoke_decay_time` | 45 | s | Time constant for lingering smoke after a fire is put out. |
+| `vehicle_smoke_below` | 0.5 | share | A vehicle starts smoking when energy/max_energy falls below this. |
+| `ignition_dose_half_life` | 60 | s | Half-life of absorbed ignition dose when flux is below critical flux. |
+| `wetted_no_ignition_time` | 60 | s | Seconds a cooled/wetted fire cannot accumulate ignition dose. |
+| `start_q_fraction` | 0.01 | share | Initial Q/peak fraction upon ignition. |
+| `decay_fuel_fraction` | 0.3 | share | Remaining fuel share below which Q decays linearly with fuel. |
+| `burnt_out_fuel_fraction` | 0.02 | share | Remaining fuel share below which an unextinguished fire burns out. |
+| `burn_ignites_all` | 1 | 0/1 | 1: Burn() on object ignites every child fire; 0: first fire only (others catch by spread). |
+| `default_heat_output` | 2000 | temp | Fallback script maxtemp when material is unknown. |
+| `object_inner_radius` | 120 | world units | Fallback flame radius for a non-vehicle/person object's own fire. |
+| `object_outer_radius` | 400 | world units | Fallback outer radius for an object's own fire. |
+| `vehicle_inner_radius` | 100 | world units | Fallback flame radius for a vehicle's own fire. |
+| `vehicle_outer_radius` | 700 | world units | Fallback outer radius for a vehicle's own fire. |
+| `person_inner_radius` | 40 | world units | Fallback flame radius for a person's own fire. |
+| `person_outer_radius` | 150 | world units | Fallback outer radius for a person's own fire. |
+| `half_burned_at` | 0.5 | 0-1 | Burnt fuel share at which burn status becomes HalfBurned. |
+| `full_burned_at` | 0.98 | 0-1 | Burnt fuel share at which burn status becomes FullBurned. |
+| `agents_enabled` | 0 | 0/1 | 0: legacy water-only (half power off Class A, no hazards); 1: full agent matrix and hazards. |
+| `agents_off_water_factor` | 0.5 | factor | Water power multiplier off Class A when agents_enabled == 0. |
+| `critical_fraction` | 0.3 | share | S <= critical_fraction*Q slows growth; S > critical_fraction*Q knocks fire down. |
+| `knockdown_below_fraction` | 0.005 | share | Q/peak below this during active suppression completes knockdown. |
+| `reignite_residual_heat` | 0.3 | 0-1 | Extinguished fire with residual_heat above this can re-ignite. |
+| `reignite_delay` | 30 | s | Seconds without cooling before hot residual heat re-ignites. |
+| `reignite_peak_fraction` | 0.2 | 0-1 | Q/peak on re-ignition from hot residual heat. |
+| `residual_cooldown_time` | 300 | s | Natural half-life of residual heat without active cooling. |
+| `foam_blanket_time` | 900 | s | Maximum duration of a Class B foam blanket suppressing ignition/re-ignition. |
+| `foam_blanket_per_litre` | 4.5 | s/L | Class B foam blanket seconds gained per litre applied. |
+| `hand_range` | 450 | world units | Reach of a person with a hose or hand extinguisher. |
+| `cannon_range` | 2500 | world units | Reach of a vehicle or turntable ladder cannon. |
+| `air_radius` | 800 | world units | Area radius covered by an aircraft extinguishing drop. |
+| `air_drop_litres` | 1500 | L | Default litres delivered by PushActionAirExtinguish. |
+| `legacy_flow_per_energy` | 0.16665 | L/(s*unit) | Litres/s per unit of legacy PushActionExtinguish energy. |
+| `legacy_cannon_flow` | 33.33 | L/s | Litres/s at legacy PushActionCannonExtinguish reference value (0.25 or 25). |
+| `hand_agent` | 1 | enum | Default Agent enum index for legacy PushActionExtinguish. |
+| `cannon_agent` | 0 | enum | Default Agent enum index for legacy PushActionCannonExtinguish. |
+| `air_agent` | 1 | enum | Default Agent enum index for legacy PushActionAirExtinguish. |
+| `fryer_fireball_radius_m` | 4 | m | Fireball radius when water or foam hits cooking oil. |
+| `fryer_fireball_duration` | 2 | s | Duration of a cooking-oil boil-over fireball. |
+| `fryer_fireball_flux` | 100 | kW/m^2 | Radiant flux inside a cooking-oil boil-over fireball. |
+| `metal_flare_fraction` | 0.5 | share | Instant Q surge when water/foam hits burning Class D metal. |
+| `metal_blast_interval` | 5 | s | Accumulated water/foam seconds on metal per small hydrogen blast. |
+| `metal_blast_force` | 500 | force | Explosion force of each metal+water hydrogen blast. |
+| `metal_blast_radius_m` | 2 | m | Blast radius of a metal+water hydrogen blast. |
+| `liquid_spread_rate` | 0.02 | 1/s | Heat-release growth rate per reference second when WaterJet hits petrol/oil. |
+| `liquid_spread_ref_flow` | 3.333 | L/s | Reference WaterJet flow scaling liquid spill area growth. |
+| `shock_distance_jet` | 10 | m | Unsafe WaterJet approach distance on live electrical fires. |
+| `shock_distance_spray` | 5 | m | Unsafe WaterSpray approach distance on live electrical fires. |
+| `shock_damage_per_litre` | 25 | life/L | Person life lost per litre of water applied inside electric shock distance. |
+| `co2_indoor_fed_per_kg` | 0.04 | FED/kg | Asphyxiation FED added to an unmasked operator per kg CO2 used indoors. |
+| `gas_cloud_delay` | 20 | s | Seconds before an unburnt gas leak cloud explodes if live flame is put out. |
+| `gas_valve_close_time` | 5 | s | Burnout time once a gas fire's live valve is closed. |
+| `bleve_time_100l` | 240 | s | Real-world flame impingement time to BLEVE before growth scaling. |
+| `bleve_cool_flow` | 1.667 | L/s | Cooling flow threshold halting or reversing BLEVE progression. |
+| `bleve_impingement_flux` | 20 | kW/m^2 | External flux counting as flame impingement for BLEVE. |
+| `bleve_default_mass_kg` | 11 | kg | Default LPG cylinder mass for BLEVE fireball scaling. |
+| `bleve_fireball_k_diam` | 5.8 | m/kg^(1/3) | BLEVE fireball diameter coefficient (5.8 * M^(1/3)). |
+| `bleve_fireball_k_dur` | 0.45 | s/kg^(1/3) | BLEVE fireball duration coefficient (0.45 * M^(1/3)). |
+| `bleve_fireball_flux` | 100 | kW/m^2 | Thermal flux inside a BLEVE fireball. |
+| `person_max_life` | 100 | life | Default starting life for persons. |
+| `person_heat_dose_threshold` | 1.5 | kW/m^2 | Flux threshold above which persons accumulate SFPE thermal dose. |
+| `person_heat_burn_dose` | 290 | TDU | Fallback thermal dose threshold to incapacitate if material lacks heatres. |
+| `person_heat_flee_fraction` | 0.3 | share | Fraction of heat/smoke threshold firing event::Endangered. |
+| `person_heat_recovery_half_life` | 30 | s | Half-life of thermal dose recovery below pain threshold. |
+| `person_burn_flux` | 60 | kW/m^2 | Heat flux from a person's own burning clothes. |
+| `person_smoke_fed_per_min` | 0.22 | 1/min | ISO 13571 FED rate per minute per (K * toxicity). |
+| `person_smoke_cough_fed` | 0.3 | FED | Smoke FED threshold for Endangered cough warning. |
+| `person_smoke_collapse_fed` | 1 | FED | Smoke FED threshold for collapse (Injured). |
+| `person_smoke_recovery_half_life` | 300 | s | Half-life of smoke FED recovery in clean air. |
+| `mask_heatres` | 800 | heat | Persons whose material heatres >= this wear breathing apparatus (zero smoke FED). |
+| `person_ignites` | 1 | 0/1 | 1: external heat can ignite a person's own fire; 0: thermal/smoke dose only. |
+| `vehicle_max_energy` | 100 | energy | Default starting energy for vehicles. |
+| `explosion_heat` | 2 | dose/force | Ignition dose delivered at blast centre per unit of explosion force. |
+| `explosion_damage` | 0.05 | dmg/force | Vehicle energy and person life damage at blast centre per unit of force. |
+| `explosion_min_radius` | 300 | world units | Minimum blast radius for explosions. |
+| `explosion_default_force` | 1000 | force | Default force when Explode() is called with force <= 0. |
+
+Category rows (`cat.<category>.*`) and agent matrix (`agent.<agent>.*`): run `oe-sim fire-params --markdown` for the full 318-row parameter table (18 categories × 9 attributes, 8 agents × 7 attributes).

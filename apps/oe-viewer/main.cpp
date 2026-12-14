@@ -109,7 +109,8 @@ options:
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
   space: pause animation    N / P: next / previous clip    Esc: quit
-  with --sim: left click select (Shift: add or remove), right click move there, G roads
+  with --sim: left click select (Shift: add or remove), right click move there, G roads,
+              N ignite object under cursor, P fire debug overlay on / off
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
   H: water off / low / high    B: decals and detail polygons on / off

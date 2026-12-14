@@ -17,4 +17,8 @@ void script_object_destroyed(void* base_object);
 // Output of System::Print/Log/Error/LogFile, attributed to the running script.
 void script_output(ScriptMessage::Severity severity, std::string text);
 
+// Active simulation bound to the host (nullable). Implemented in api/bridge.cpp.
+void set_bridge_simulation(sim::Simulation* sim);
+sim::Simulation* bridge_simulation();
+
 } // namespace oe::script::detail

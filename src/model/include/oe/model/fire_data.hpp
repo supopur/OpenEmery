@@ -27,6 +27,31 @@ enum class FireClass : std::uint8_t {
 };
 inline constexpr std::size_t kFireClassCount = static_cast<std::size_t>(FireClass::Count);
 
+// Real-world fire behaviour categories mapped from legacy material names and Inhouse
+// flags (docs/fire-research.md, "Mapping the original's material values").
+enum class FireCategory : std::uint8_t {
+    Standard,
+    Room,
+    Building,
+    Car,
+    Lorry,
+    Tree,
+    Bush,
+    Grass,
+    Petrol,
+    Oil,
+    Gas,
+    Electrical,
+    Fryer,
+    Metal,
+    Tyres,
+    Plastic,
+    Explosion,
+    Person,
+    Count
+};
+inline constexpr std::size_t kFireCategoryCount = static_cast<std::size_t>(FireCategory::Count);
+
 // How a material burns. Field names say what the engine does with each value; the
 // original's attribute names are in the comments.
 struct FireMaterial {
@@ -91,5 +116,8 @@ struct MapFireObject {
 };
 
 std::string_view fire_class_name(FireClass c);
+std::string_view fire_category_name(FireCategory c);
+FireCategory classify_material_category(std::string_view material_name, bool inside = false);
+FireClass category_fire_class(FireCategory c);
 
 } // namespace oe::model

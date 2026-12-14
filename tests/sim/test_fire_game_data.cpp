@@ -28,23 +28,34 @@ std::filesystem::path mods_dir() {
     return std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods";
 }
 
-// Game data with an optional mod over it.
-std::optional<vfs::Vfs> mount(const std::filesystem::path& mod) {
-    vfs::Vfs v;
+// Game data with an optional mod over it, plus base materials before the mod overrides them.
+struct Mounted {
+    vfs::Vfs vfs;
+    model::FireMaterials base_materials;
+};
+
+std::optional<Mounted> mount(const std::filesystem::path& mod) {
+    Mounted out;
     auto base = vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
     REQUIRE(base.ok());
-    v.add_mount("base", std::move(*base));
+    out.vfs.add_mount("base", std::move(*base));
+    auto base_xml = out.vfs.read("Specs/materials.xml");
+    REQUIRE(base_xml.ok());
+    auto parsed_base = codec::legacy::read_fire_materials(*base_xml);
+    REQUIRE(parsed_base.ok());
+    out.base_materials = std::move(parsed_base->materials);
     if (!mod.empty()) {
         auto m = vfs::DirectoryMount::open(mod);
         if (!m.ok()) {
             return std::nullopt;
         }
-        v.add_mount("mod", std::move(*m));
+        out.vfs.add_mount("mod", std::move(*m));
     }
-    return v;
+    return out;
 }
 
-void burn_freeplay(const vfs::Vfs& v, std::size_t min_houses) {
+void burn_freeplay(const Mounted& mounted, std::size_t min_houses) {
+    const vfs::Vfs& v = mounted.vfs;
     auto data = v.read("Maps/freeplay.e4m");
     REQUIRE(data.ok());
     auto map = codec::legacy::read_e4m(*data);
@@ -57,6 +68,7 @@ void burn_freeplay(const vfs::Vfs& v, std::size_t min_houses) {
 
     SimSetup setup;
     setup.fire.materials = &materials->materials;
+    setup.fire.base_materials = &mounted.base_materials;
     setup.fire.prototypes = codec::legacy::fire_prototypes(
         [&](const std::string& p) -> std::optional<Bytes> {
             auto d = v.read(p);
@@ -77,7 +89,7 @@ void burn_freeplay(const vfs::Vfs& v, std::size_t min_houses) {
     MESSAGE(sim.fire().size(), " fires, ", houses.size(), " houses with fire children");
     REQUIRE(houses.size() >= min_houses);
 
-    // Every 10th house set burning, for five minutes.
+    // Every 10th house set burning, for 15 minutes (real building burnout timescale).
     std::size_t lit = 0;
     for (std::size_t i = 0; i < houses.size(); i += 10) {
         sim.execute(cmd::Ignite{houses[i], {}, 0});
@@ -86,7 +98,7 @@ void burn_freeplay(const vfs::Vfs& v, std::size_t min_houses) {
     }
     std::size_t caught = 0, full = 0;
     Snapshot snap;
-    for (int t = 0; t < 20 * 300; ++t) {
+    for (int t = 0; t < 20 * 900; ++t) {
         sim.tick();
         for (const auto& e : sim.events()) {
             caught += std::holds_alternative<event::Ignited>(e) ? 1 : 0;
@@ -105,7 +117,8 @@ void burn_freeplay(const vfs::Vfs& v, std::size_t min_houses) {
             }
         }
     }
-    MESSAGE(lit, " houses set burning; after 10 minutes ", caught, " fires caught, ", full, " objects fully burned");
+    MESSAGE(lit, " houses set burning; after 15 minutes ", caught, " fires caught, ", full,
+            " objects fully burned");
     CHECK(caught > lit);
     CHECK(full >= 1);
     sim.execute(cmd::ExtinguishAll{});
@@ -123,7 +136,7 @@ TEST_CASE("fire on the base game's freeplay map" * doctest::skip(std::getenv("OE
 TEST_CASE("fire on the test mods' freeplay maps" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     for (const char* folder : {"BFERF v1.0.2", "Kralovske Hradiste mod"}) {
         auto v = mount(mods_dir() / folder);
-        if (!v || !v->read("Maps/freeplay.e4m").ok()) {
+        if (!v || !v->vfs.read("Maps/freeplay.e4m").ok()) {
             MESSAGE(folder, " missing, skipped");
             continue;
         }

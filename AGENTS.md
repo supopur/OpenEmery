@@ -69,6 +69,7 @@ original game.
 | [docs/legacy/script-api-usage.md](docs/legacy/script-api-usage.md) | Generated: every name the scripts use, ranked (raw survey) |
 | `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
 | `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
+| `api/openemery/fire.json` | OpenEmery fire extension API (`namespace OEFire`, merged by `tools/gen_legacy_bindings.py`) |
 
 To regenerate the API files after adding mods or SDK sources:
 ```
@@ -85,7 +86,7 @@ After changing the API model, the extras (`api/legacy/em4-script-api-extra.json`
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
-| `src/model/` | Format-free data types (`PropertyTree` so far) |
+| `src/model/` | Format-free data types (`PropertyTree`, `fire_data.hpp`) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020) |
@@ -93,7 +94,7 @@ After changing the API model, the extras (`api/legacy/em4-script-api-extra.json`
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick on its own thread (docs/sim.md) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
-| `src/script/` | Legacy script host (`LegacyScriptHost`): CINT, script preprocessing, the legacy API. `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
+| `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`. `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
 | `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it |
 | `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
@@ -123,9 +124,10 @@ Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame tim
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
 `oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
-shows the roads); `--traffic` sends everyone somewhere. Without a window,
-`oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick and
-`oe-sim roads ...` checks the road network.
+shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay); `--traffic` sends everyone somewhere. Without a window,
+`oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,
+`oe-sim fire-line [--prototype <e4p>] [--hose agent:L/s:start_s]` runs fire scenarios,
+`oe-sim fire-bench` measures fire tick cost and `oe-sim roads ...` checks the road network.
 
 Sound: `oe-viewer --audio` plays a map's ambient areas around the camera.
 `oe-sound play [--base <game>] <file or vfs path> [--flyby <speed>] [--out x.wav]`
