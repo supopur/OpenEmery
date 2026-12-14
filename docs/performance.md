@@ -10,9 +10,27 @@ Proposed; adjust when the first benchmarks exist.
 
 | Scene | Target | Status |
 |---|---|---|
-| KH `Maps/freeplay.e4m` with traffic and people | 60 fps or more at 1440p on a mid-range GPU (around a GeForce RTX 3060), 1% lows above 45 fps | not measured yet |
+| KH `Maps/freeplay.e4m` with traffic and people | 60 fps or more at 1440p on a mid-range GPU (around a GeForce RTX 3060), 1% lows above 45 fps | static map only (no traffic, scripts, shadows yet), see below |
 | Same scene, integrated GPU (e.g. Apple M1, Intel Iris Xe) at 1080p | 30 fps or more | not measured yet |
 | Map load, cached | under 5 s | not measured yet |
+
+### Measurements
+
+`oe-viewer --benchmark` (M3), KH `freeplay`, static map: placed objects and
+terrain, no traffic, people moving, scripts, water, decals or shadows yet.
+Release build, 4× MSAA, vsync off, a fixed camera path flown twice.
+
+| Date | Machine | Resolution | Average | 1% low | Slowest | CPU per frame | Draws |
+|---|---|---|---|---|---|---|---|
+| 2026-12-14 | Ryzen 7 5700X, GTX 1070, Windows, Vulkan | 3440×1369 | 2.89 ms (346 fps) | 193 fps | 5.8 ms | 0.12 ms culling + 0.4 ms recording | 644 average, 1,776 max |
+| 2026-12-14 | Apple M4, macOS, Metal | 2560×1440 | about 330 fps | about 53 fps | one display refresh | 0.2 ms culling + 0.8 ms recording | about 500 |
+
+- The GPU sets the pace on Windows; the engine's CPU work is about 0.5 ms of a 2.9 ms frame.
+- The macOS 1% low comes from frames that wait a whole display refresh in window
+  presentation, not from engine work; Windows shows no such spikes.
+- 0 heap allocations per frame in steady state on both.
+- Loading: 1.5 s (Windows) and 2.4 s (Mac) with the files in the OS cache; 17.5 s
+  for the first read from disk on Windows.
 
 For comparison, the original game runs modded maps at about 15–20 fps (the
 maintainer's experience; not measured).
