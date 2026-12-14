@@ -10,9 +10,10 @@ wherever scripts or players can observe it. Fire comes first and goes further th
 original (more physical burning and spread, better graphics) while staying 100%
 compatible with mods: the states and transitions the script API exposes (energy, burn
 status, burning children, extinguishing) behave as in the original. Work is split into
-parallel sessions along the boundaries in [fire.md](fire.md): fire simulation, fire
-graphics, measurements in the original game, the script bridge, and the design of the
-extended script API.
+three parallel sessions along the boundaries in [fire.md](fire.md): logic (with the
+script API), graphics with sound, and real-world research whose proposed values the
+maintainer approves. Fire follows real fire behaviour closely enough to work as a
+rough training tool, balanced as a game.
 Rejected: a fire model of our own whose script-visible states differ (breaks mods);
 copying the original's simplistic fire unchanged (misses the visual and gameplay goal).
 
