@@ -1,5 +1,8 @@
 # Third-party dependencies. Prefer a system package; otherwise fetch a pinned version.
 
+# zlib 1.3.1 and doctest declare very old minimum CMake versions, which CMake 4 rejects.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
+
 # zlib: needed to unwrap the original game's compressed container.
 find_package(ZLIB QUIET)
 if(NOT ZLIB_FOUND)
@@ -13,7 +16,6 @@ endif()
 
 # doctest: unit tests.
 if(OE_BUILD_TESTS)
-  set(CMAKE_POLICY_VERSION_MINIMUM 3.10) # doctest's own CMakeLists asks for an older CMake
   FetchContent_Declare(doctest GIT_REPOSITORY https://github.com/doctest/doctest.git GIT_TAG v2.4.12 GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(doctest)
 endif()
