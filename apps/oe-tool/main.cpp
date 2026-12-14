@@ -2,6 +2,7 @@
 // compatibility testing. See `oe-tool help`.
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/v3o.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -22,6 +23,7 @@ bool ends_with_folded(const std::string& path, std::string_view ext) {
 struct FormatCheck {
     std::size_t files = 0, ok = 0, round_trip_ok = 0, round_trip_tested = 0;
     std::map<std::string, std::size_t> variants;
+    std::map<std::string, std::size_t> warnings; // warning kind -> files with it
     std::vector<std::string> failures;
 };
 
@@ -58,6 +60,22 @@ void check_prototype(const std::string& rel, const oe::Bytes& data, FormatCheck&
     }
 }
 
+void check_model(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    ++c.files;
+    std::vector<std::string> warnings;
+    auto mesh = oe::codec::legacy::read_v3o(data, &warnings);
+    if (!mesh) {
+        c.failures.push_back(rel + ": " + mesh.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[warnings.empty() ? "clean" : "with-warnings"];
+    ++c.variants[!mesh->bones.empty() ? "skinned" : !mesh->morph_animations.empty() ? "morph" : "rigid"];
+    for (const auto& w : warnings) {
+        ++c.warnings[w.substr(0, w.find(" ("))];
+    }
+}
+
 void print_check(const char* name, const FormatCheck& c) {
     if (c.files == 0) {
         return;
@@ -70,6 +88,9 @@ void print_check(const char* name, const FormatCheck& c) {
         std::printf(", byte-exact round trip %zu/%zu", c.round_trip_ok, c.round_trip_tested);
     }
     std::printf("\n");
+    for (const auto& [w, n] : c.warnings) {
+        std::printf("  warning in %zu files: %s\n", n, w.c_str());
+    }
     for (std::size_t i = 0; i < c.failures.size() && i < 20; ++i) {
         std::printf("  fail: %s\n", c.failures[i].c_str());
     }
@@ -185,7 +206,7 @@ int cmd_corpus(const Options& opt) {
         std::size_t containers = 0, unfinished = 0, short_payload = 0, bytes = 0;
         std::map<std::string, std::size_t> container_ext;
         std::vector<std::string> failures, shorts;
-        FormatCheck prototypes;
+        FormatCheck prototypes, models;
         for (const auto& rel : vfs.list()) {
             oe::vfs::ReadInfo info;
             auto data = vfs.read(rel, &info);
@@ -196,6 +217,8 @@ int cmd_corpus(const Options& opt) {
             bytes += data->size();
             if (ends_with_folded(rel, ".e4p") || ends_with_folded(rel, ".e3p")) {
                 check_prototype(rel, *data, prototypes);
+            } else if (ends_with_folded(rel, ".v3o")) {
+                check_model(rel, *data, models);
             }
             if (info.was_container) {
                 ++containers;
@@ -222,11 +245,12 @@ int cmd_corpus(const Options& opt) {
             std::printf("  short: %s\n", s.c_str());
         }
         print_check("prototypes (.e4p/.e3p)", prototypes);
+        print_check("models (.v3o)", models);
         std::printf("read failures %zu\n", failures.size());
         for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
             std::printf("  %s\n", failures[i].c_str());
         }
-        if (!failures.empty() || !prototypes.failures.empty()) {
+        if (!failures.empty() || !prototypes.failures.empty() || !models.failures.empty()) {
             exit_code = 1;
         }
     }

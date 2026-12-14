@@ -29,3 +29,6 @@ __pycache__/
 *.7z
 *.rar
 *.e4mod
+
+# Agent worktrees (Claude Code)
+/.claude/worktrees/
