@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-025 — 2026-12-14 — M5 is about making the script API work; fire first, compatible but more advanced
+The maintainer's direction: the main goal now is that the legacy script API actually
+works, which needs the core systems behind it. Core logic matches the original game
+wherever scripts or players can observe it. Fire comes first and goes further than the
+original (more physical burning and spread, better graphics) while staying 100%
+compatible with mods: the states and transitions the script API exposes (energy, burn
+status, burning children, extinguishing) behave as in the original. Work is split into
+parallel sessions along the boundaries in [fire.md](fire.md): fire simulation, fire
+graphics, measurements in the original game, the script bridge, and the design of the
+extended script API.
+Rejected: a fire model of our own whose script-visible states differ (breaks mods);
+copying the original's simplistic fire unchanged (misses the visual and gameplay goal).
+
 ## D-032 — 2026-12-14 — Depth pre-pass before the scene's shading
 The scene pass first draws the opaque surfaces' depth only (a fragment shader that
 does nothing), then shades them with depth test EQUAL and no depth writes, so the

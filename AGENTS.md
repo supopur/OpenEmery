@@ -58,6 +58,7 @@ original game.
 | [docs/architecture.md](docs/architecture.md) | Layers, model/codec/driver split, threading, multiplayer |
 | [docs/performance.md](docs/performance.md) | Performance targets, measurement and stability rules |
 | [docs/presentation.md](docs/presentation.md) | Graphics and sound: what is built now, the later visual target |
+| [docs/fire.md](docs/fire.md) | Fire: compatibility goal, inputs, and which session owns which part |
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
