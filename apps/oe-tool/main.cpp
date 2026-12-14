@@ -2,6 +2,7 @@
 // compatibility testing. See `oe-tool help`.
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/smu.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/vfs/path.hpp"
@@ -95,6 +96,40 @@ void check_animation(const std::string& rel, const oe::Bytes& data, FormatCheck&
     } else {
         c.failures.push_back(rel + ": round trip differs");
     }
+}
+
+void check_smu(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    ++c.files;
+    auto mesh = oe::codec::legacy::read_smu(data);
+    if (!mesh) {
+        c.failures.push_back(rel + ": " + mesh.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[mesh->vertices.empty() ? "empty" : "non-empty"];
+    ++c.round_trip_tested;
+    if (oe::codec::legacy::write_smu(*mesh) == data) {
+        ++c.round_trip_ok;
+    } else {
+        c.failures.push_back(rel + ": round trip differs");
+    }
+}
+
+// One row per checked format: a label, the file extensions, and the check.
+struct FormatChecker {
+    const char* label;
+    std::vector<std::string_view> extensions;
+    void (*check)(const std::string&, const oe::Bytes&, FormatCheck&);
+};
+
+const std::vector<FormatChecker>& format_checkers() {
+    static const std::vector<FormatChecker> checkers = {
+        {"prototypes (.e4p/.e3p)", {".e4p", ".e3p"}, check_prototype},
+        {"models (.v3o)", {".v3o"}, check_model},
+        {"animations (.vmo)", {".vmo"}, check_animation},
+        {"smut patches (.smu)", {".smu"}, check_smu},
+    };
+    return checkers;
 }
 
 void print_check(const char* name, const FormatCheck& c) {
@@ -227,7 +262,8 @@ int cmd_corpus(const Options& opt) {
         std::size_t containers = 0, unfinished = 0, short_payload = 0, bytes = 0;
         std::map<std::string, std::size_t> container_ext;
         std::vector<std::string> failures, shorts;
-        FormatCheck prototypes, models, animations;
+        const auto& checkers = format_checkers();
+        std::vector<FormatCheck> checks(checkers.size());
         for (const auto& rel : vfs.list()) {
             oe::vfs::ReadInfo info;
             auto data = vfs.read(rel, &info);
@@ -236,13 +272,12 @@ int cmd_corpus(const Options& opt) {
                 continue;
             }
             bytes += data->size();
-            if (ends_with_folded(rel, ".e4p") || ends_with_folded(rel, ".e3p")) {
-                check_prototype(rel, *data, prototypes);
-            } else if (ends_with_folded(rel, ".v3o")) {
-                check_model(rel, *data, models);
-            }
-            if (ends_with_folded(rel, ".vmo")) {
-                check_animation(rel, *data, animations);
+            for (std::size_t k = 0; k < checkers.size(); ++k) {
+                const auto& exts = checkers[k].extensions;
+                if (std::any_of(exts.begin(), exts.end(), [&](std::string_view e) { return ends_with_folded(rel, e); })) {
+                    checkers[k].check(rel, *data, checks[k]);
+                    break;
+                }
             }
             if (info.was_container) {
                 ++containers;
@@ -268,15 +303,16 @@ int cmd_corpus(const Options& opt) {
         for (const auto& s : shorts) {
             std::printf("  short: %s\n", s.c_str());
         }
-        print_check("prototypes (.e4p/.e3p)", prototypes);
-        print_check("models (.v3o)", models);
-        print_check("animations (.vmo)", animations);
+        for (std::size_t k = 0; k < checkers.size(); ++k) {
+            print_check(checkers[k].label, checks[k]);
+        }
         std::printf("read failures %zu\n", failures.size());
         for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
             std::printf("  %s\n", failures[i].c_str());
         }
-        if (!failures.empty() || !prototypes.failures.empty() || !models.failures.empty() ||
-            !animations.failures.empty()) {
+        const bool format_failures =
+            std::any_of(checks.begin(), checks.end(), [](const FormatCheck& c) { return !c.failures.empty(); });
+        if (!failures.empty() || format_failures) {
             exit_code = 1;
         }
     }
