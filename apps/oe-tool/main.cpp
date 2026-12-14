@@ -2,6 +2,7 @@
 // compatibility testing. See `oe-tool help`.
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fonts.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -56,6 +57,21 @@ void check_prototype(const std::string& rel, const oe::Bytes& data, FormatCheck&
             c.failures.push_back(rel + ": binary round trip differs");
         }
     }
+}
+
+// Bitmap fonts. `.def` is checked everywhere: no other kind of .def file exists
+// in the known corpora.
+void check_font(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    using namespace oe::codec::legacy;
+    ++c.files;
+    const bool xff = ends_with_folded(rel, ".xff"), vfn = ends_with_folded(rel, ".vfn");
+    auto font = xff ? read_xff(data) : vfn ? read_vfn(data) : read_def(data);
+    if (!font) {
+        c.failures.push_back(rel + ": " + font.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[xff ? "xff" : vfn ? "vfn" : "def"];
 }
 
 void print_check(const char* name, const FormatCheck& c) {
@@ -186,6 +202,7 @@ int cmd_corpus(const Options& opt) {
         std::map<std::string, std::size_t> container_ext;
         std::vector<std::string> failures, shorts;
         FormatCheck prototypes;
+        FormatCheck fonts;
         for (const auto& rel : vfs.list()) {
             oe::vfs::ReadInfo info;
             auto data = vfs.read(rel, &info);
@@ -196,6 +213,10 @@ int cmd_corpus(const Options& opt) {
             bytes += data->size();
             if (ends_with_folded(rel, ".e4p") || ends_with_folded(rel, ".e3p")) {
                 check_prototype(rel, *data, prototypes);
+            }
+            if (ends_with_folded(rel, ".xff") || ends_with_folded(rel, ".vfn") ||
+                ends_with_folded(rel, ".def")) {
+                check_font(rel, *data, fonts);
             }
             if (info.was_container) {
                 ++containers;
@@ -222,11 +243,12 @@ int cmd_corpus(const Options& opt) {
             std::printf("  short: %s\n", s.c_str());
         }
         print_check("prototypes (.e4p/.e3p)", prototypes);
+        print_check("fonts (.xff/.vfn/.def)", fonts);
         std::printf("read failures %zu\n", failures.size());
         for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
             std::printf("  %s\n", failures[i].c_str());
         }
-        if (!failures.empty() || !prototypes.failures.empty()) {
+        if (!failures.empty() || !prototypes.failures.empty() || !fonts.failures.empty()) {
             exit_code = 1;
         }
     }
