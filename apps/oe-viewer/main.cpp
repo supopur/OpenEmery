@@ -103,6 +103,11 @@ options:
   --fire <q>               fire, smoke and explosion effects: off, low or high (default)
   --fire-demo <n>          maps: set n objects burning across the map once it has loaded
                            (types in turn), with an explosion now and then
+  --fire-test <type|all>   maps: light one fire (solid, plastic, liquid, gas, electrical,
+                           vegetation, metal) or all 7 in a row at the camera target,
+                           fully developed, with fixed time for repeatable shots
+  --fire-test-agent <kind> with --fire-test: apply an agent (jet, spray, foam, powder, co2)
+  --fire-test-event <kind> with --fire-test: trigger an event (explosion, flareup, arc)
   --sim                    maps: run the simulation; click to select and order units
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
                            persons that follow their path); named objects (callout assets,
@@ -421,6 +426,7 @@ struct Options {
     bool depth_prepass = true;
     oe::render::FireQuality fire = oe::render::FireQuality::High;
     std::uint32_t fire_demo = 0; // fires lit across the map
+    oe::viewer::FireTestConfig fire_test;
 };
 
 } // namespace
@@ -532,6 +538,65 @@ int main(int argc, char** argv) {
             }
         } else if (a == "--fire-demo") {
             opt.fire_demo = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
+        } else if (a == "--fire-test") {
+            const std::string t = oe::vfs::fold_case(next());
+            opt.fire_test.enabled = true;
+            if (t == "all") {
+                opt.fire_test.all_types = true;
+            } else {
+                opt.fire_test.has_fire = true;
+                if (t == "solid") {
+                    opt.fire_test.type = oe::model::FireType::Solid;
+                } else if (t == "plastic") {
+                    opt.fire_test.type = oe::model::FireType::Plastic;
+                } else if (t == "liquid") {
+                    opt.fire_test.type = oe::model::FireType::Liquid;
+                } else if (t == "gas") {
+                    opt.fire_test.type = oe::model::FireType::Gas;
+                } else if (t == "electrical") {
+                    opt.fire_test.type = oe::model::FireType::Electrical;
+                } else if (t == "vegetation") {
+                    opt.fire_test.type = oe::model::FireType::Vegetation;
+                } else if (t == "metal") {
+                    opt.fire_test.type = oe::model::FireType::Metal;
+                } else {
+                    std::fprintf(stderr, "--fire-test takes solid, plastic, liquid, gas, electrical, "
+                                         "vegetation, metal or all\n");
+                    return 2;
+                }
+            }
+        } else if (a == "--fire-test-agent") {
+            const std::string k = oe::vfs::fold_case(next());
+            opt.fire_test.enabled = true;
+            if (k == "jet") {
+                opt.fire_test.agent = oe::model::AgentKind::Water;
+                opt.fire_test.agent_spray = false;
+            } else if (k == "spray") {
+                opt.fire_test.agent = oe::model::AgentKind::Water;
+                opt.fire_test.agent_spray = true;
+            } else if (k == "foam") {
+                opt.fire_test.agent = oe::model::AgentKind::Foam;
+            } else if (k == "powder") {
+                opt.fire_test.agent = oe::model::AgentKind::Powder;
+            } else if (k == "co2") {
+                opt.fire_test.agent = oe::model::AgentKind::CO2;
+            } else {
+                std::fprintf(stderr, "--fire-test-agent takes jet, spray, foam, powder or co2\n");
+                return 2;
+            }
+        } else if (a == "--fire-test-event") {
+            const std::string ev = oe::vfs::fold_case(next());
+            opt.fire_test.enabled = true;
+            if (ev == "explosion") {
+                opt.fire_test.event = oe::model::FireEventKind::Explosion;
+            } else if (ev == "flareup") {
+                opt.fire_test.event = oe::model::FireEventKind::FlareUp;
+            } else if (ev == "arc") {
+                opt.fire_test.event = oe::model::FireEventKind::Arc;
+            } else {
+                std::fprintf(stderr, "--fire-test-event takes explosion, flareup or arc\n");
+                return 2;
+            }
         } else if (a == "--shadow-debug") {
             opt.view.shadow_debug = true;
         } else if (a == "--sim") {
@@ -636,7 +701,7 @@ int main(int argc, char** argv) {
         sim_view.show_roads(scene, opt.roads);
     }
     oe::viewer::FireDemo fire;
-    fire.configure(opt.fire, is_map ? opt.fire_demo : 0);
+    fire.configure(opt.fire, is_map ? opt.fire_demo : 0, is_map ? opt.fire_test : oe::viewer::FireTestConfig{});
     bool load_reported = false;
     auto report_load = [&] {
         if (is_map) {

@@ -46,83 +46,117 @@ std::array<FireLook, model::kFireTypeCount> make_looks() {
     solid = FireLook{};
 
     FireLook& plastic = l[static_cast<int>(FireType::Plastic)];
-    plastic.flame_core = {1.0f, 0.55f, 0.16f};
-    plastic.flame_tip = {0.85f, 0.18f, 0.02f};
-    plastic.flame_brightness = 1.9f;
-    plastic.smoke_color = {0.075f, 0.07f, 0.066f};
-    plastic.smoke_opacity = 0.6f;
-    plastic.smoke_size = 1.2f;
-    plastic.embers = 0.4f;
-    plastic.light_color = {1.0f, 0.42f, 0.12f};
+    plastic.flame_core = {1.0f, 0.52f, 0.08f};
+    plastic.flame_tip = {0.72f, 0.06f, 0.006f};
+    plastic.flame_brightness = 2.3f;
+    plastic.flame_absorption = 0.24f;
+    plastic.flame_height = 2.0f;
+    plastic.smoke_color = {0.042f, 0.040f, 0.039f};
+    plastic.smoke_opacity = 0.82f;
+    plastic.smoke_rise = 1.15f;
+    plastic.smoke_size = 1.35f;
+    plastic.smoke_start = 0.40f;
+    plastic.embers = 0.25f;
+    plastic.light_color = {1.0f, 0.38f, 0.09f};
 
     FireLook& liquid = l[static_cast<int>(FireType::Liquid)];
-    liquid.flame_core = {1.0f, 0.7f, 0.25f};
-    liquid.flame_tip = {0.95f, 0.22f, 0.03f};
-    liquid.flame_brightness = 2.6f;
-    liquid.flame_height = 3.0f;
-    liquid.flame_density = 1.4f;
-    liquid.smoke_color = {0.065f, 0.06f, 0.056f};
-    liquid.smoke_opacity = 0.65f;
-    liquid.smoke_rise = 1.3f;
-    liquid.smoke_size = 1.4f;
-    liquid.embers = 0.2f;
+    liquid.flame_core = {1.0f, 0.76f, 0.18f};
+    liquid.flame_tip = {0.88f, 0.11f, 0.01f};
+    liquid.flame_brightness = 2.9f;
+    liquid.flame_absorption = 0.22f;
+    liquid.flame_height = 2.5f;
+    liquid.flame_density = 1.25f;
+    liquid.flame_spread = 1.0f;
+    liquid.flame_speed = 1.2f;
+    liquid.smoke_color = {0.036f, 0.034f, 0.033f};
+    liquid.smoke_opacity = 0.85f;
+    liquid.smoke_rise = 1.4f;
+    liquid.smoke_size = 1.55f;
+    liquid.smoke_start = 0.42f;
+    liquid.embers = 0.1f;
+    liquid.light_color = {1.0f, 0.48f, 0.14f};
     liquid.light_power = 1.5f;
-    liquid.flicker = 0.25f;
-    liquid.haze = 1.4f;
+    liquid.flicker = 0.38f;
+    liquid.flicker_speed = 1.6f;
+    liquid.haze = 0.75f;
 
     FireLook& gas = l[static_cast<int>(FireType::Gas)];
-    gas.flame_core = {0.95f, 0.85f, 0.7f};
-    gas.flame_tip = {1.0f, 0.45f, 0.1f};
-    gas.flame_base = {0.15f, 0.35f, 1.6f};
-    gas.flame_brightness = 4;
-    gas.flame_height = 2.6f;
-    gas.smoke_color = {0.5f, 0.5f, 0.5f};
-    gas.smoke_opacity = 0.12f;
+    gas.flame_core = {1.0f, 0.82f, 0.34f};
+    gas.flame_tip = {1.0f, 0.36f, 0.04f};
+    gas.flame_base = {0.08f, 0.48f, 1.55f};
+    gas.flame_brightness = 2.4f;
+    gas.flame_absorption = 0.04f;
+    gas.flame_height = 2.7f;
+    gas.flame_density = 0.9f;
+    gas.flame_spread = 0.38f;
+    gas.flame_speed = 2.0f;
+    gas.smoke_color = {0.6f, 0.6f, 0.6f};
+    gas.smoke_opacity = 0.03f;
     gas.embers = 0;
-    gas.light_color = {1.0f, 0.62f, 0.32f};
+    gas.light_color = {1.0f, 0.64f, 0.32f};
     gas.light_power = 1.2f;
-    gas.flicker = 0.12f;
-    gas.flicker_speed = 2.5f;
-    gas.haze = 1.6f;
+    gas.flicker = 0.2f;
+    gas.flicker_speed = 3.0f;
+    gas.haze = 0.75f;
 
     FireLook& electrical = l[static_cast<int>(FireType::Electrical)];
-    electrical.flame_core = {1.0f, 0.75f, 0.45f};
-    electrical.flame_tip = {0.8f, 0.3f, 0.08f};
-    electrical.flame_brightness = 2.5f;
-    electrical.flame_height = 1.4f;
-    electrical.flame_density = 0.6f;
-    electrical.smoke_color = {0.16f, 0.16f, 0.17f};
-    electrical.smoke_opacity = 0.6f;
-    electrical.embers = 0.3f;
-    electrical.sparks = 1.5f;
-    electrical.light_color = {0.75f, 0.8f, 1.0f};
-    electrical.flicker = 0.8f;
-    electrical.flicker_speed = 3;
+    electrical.flame_core = {1.0f, 0.68f, 0.16f};
+    electrical.flame_tip = {0.85f, 0.15f, 0.02f};
+    electrical.flame_base = {0.20f, 0.68f, 1.9f};
+    electrical.flame_brightness = 2.1f;
+    electrical.flame_absorption = 0.14f;
+    electrical.flame_height = 1.3f;
+    electrical.flame_density = 0.55f;
+    electrical.flame_spread = 0.65f;
+    electrical.smoke_color = {0.12f, 0.13f, 0.16f};
+    electrical.smoke_opacity = 0.62f;
+    electrical.smoke_start = 0.42f;
+    electrical.embers = 0.25f;
+    electrical.sparks = 3.2f;
+    electrical.spark_color = {0.55f, 0.85f, 1.0f};
+    electrical.light_color = {0.65f, 0.82f, 1.0f};
+    electrical.flicker = 0.85f;
+    electrical.flicker_speed = 4.0f;
+    electrical.haze = 0.35f;
 
     FireLook& vegetation = l[static_cast<int>(FireType::Vegetation)];
-    vegetation.flame_core = {1.0f, 0.66f, 0.24f};
-    vegetation.flame_tip = {0.95f, 0.3f, 0.05f};
-    vegetation.flame_height = 2.6f;
-    vegetation.smoke_color = {0.5f, 0.48f, 0.44f};
-    vegetation.smoke_opacity = 0.5f;
-    vegetation.smoke_size = 1.3f;
-    vegetation.embers = 2.5f;
-    vegetation.flicker = 0.45f;
+    vegetation.flame_core = {1.0f, 0.74f, 0.16f};
+    vegetation.flame_tip = {0.92f, 0.18f, 0.015f};
+    vegetation.flame_brightness = 2.4f;
+    vegetation.flame_absorption = 0.12f;
+    vegetation.flame_height = 2.3f;
+    vegetation.flame_density = 0.9f;
+    vegetation.flame_spread = 0.9f;
+    vegetation.flame_speed = 1.35f;
+    vegetation.smoke_color = {0.52f, 0.49f, 0.44f};
+    vegetation.smoke_opacity = 0.52f;
+    vegetation.smoke_rise = 1.15f;
+    vegetation.smoke_size = 1.35f;
+    vegetation.smoke_start = 0.50f;
+    vegetation.embers = 4.0f;
+    vegetation.flicker = 0.55f;
+    vegetation.flicker_speed = 1.8f;
 
     FireLook& metal = l[static_cast<int>(FireType::Metal)];
-    metal.flame_core = {1.0f, 1.0f, 0.95f};
-    metal.flame_tip = {1.0f, 0.85f, 0.6f};
-    metal.flame_brightness = 7;
-    metal.flame_height = 1.2f;
-    metal.flame_density = 0.7f;
-    metal.smoke_color = {0.75f, 0.75f, 0.74f};
-    metal.smoke_opacity = 0.6f;
-    metal.embers = 0.5f;
-    metal.sparks = 2;
-    metal.light_color = {1.0f, 0.95f, 0.9f};
-    metal.light_power = 2;
+    metal.flame_core = {0.95f, 0.98f, 1.0f};
+    metal.flame_tip = {1.0f, 0.86f, 0.52f};
+    metal.flame_brightness = 3.4f;
+    metal.flame_absorption = 0.0f;
+    metal.flame_height = 1.15f;
+    metal.flame_density = 0.65f;
+    metal.flame_spread = 0.55f;
+    metal.smoke_color = {0.78f, 0.78f, 0.77f};
+    metal.smoke_opacity = 0.68f;
+    metal.smoke_size = 1.25f;
+    metal.smoke_start = 0.42f;
+    metal.embers = 0.4f;
+    metal.sparks = 3.5f;
+    metal.spark_color = {1.0f, 0.96f, 0.85f};
+    metal.light_color = {0.95f, 0.97f, 1.0f};
+    metal.light_power = 2.4f;
     metal.flicker = 0.5f;
-    metal.flicker_speed = 2;
+    metal.flicker_speed = 2.2f;
+    metal.haze = 0.5f;
     return l;
 }
 
@@ -130,63 +164,76 @@ const std::array<FireLook, model::kFireTypeCount> kLooks = make_looks();
 
 std::array<AgentLook, model::kAgentKindCount> make_agent_looks() {
     std::array<AgentLook, model::kAgentKindCount> l{};
-    // Water: the default (old mods only use water): a clear, slightly blue jet that
-    // breaks into droplets, white steam on fire.
+    AgentLook& water = l[static_cast<std::size_t>(model::AgentKind::Water)];
+    water.opacity = 0.36f;
+    water.size0 = 9;
+    water.size1 = 50;
+    water.scatter = 35;
+    water.particles = 256;
+    water.spray_scatter = 5.5f;
+    water.spray_size = 2.0f;
+    water.fire_cloud_opacity = 0.55f;
+    water.fire_cloud_size = 280;
+
     AgentLook& foam = l[static_cast<std::size_t>(model::AgentKind::Foam)];
     foam.color = {0.95f, 0.95f, 0.92f};
-    foam.opacity = 0.6f;
+    foam.opacity = 0.68f;
     foam.speed = 1100;
-    foam.size0 = 10;
-    foam.size1 = 55;
-    foam.stretch = 0.015f;
+    foam.size0 = 12;
+    foam.size1 = 68;
+    foam.scatter = 45;
+    foam.stretch = 0.012f;
+    foam.particles = 256;
     foam.cloud_color = {0.95f, 0.95f, 0.93f};
-    foam.cloud_opacity = 0.2f;
-    foam.cloud_size = 90;
+    foam.cloud_opacity = 0.28f;
+    foam.cloud_size = 110;
     foam.cloud_rise = 10;
-    foam.fire_cloud_opacity = 0.3f; // foam smothers: less steam than water
-    foam.fire_cloud_size = 180;
+    foam.fire_cloud_opacity = 0.35f;
+    foam.fire_cloud_size = 200;
     foam.fire_cloud_rise = 90;
     foam.blanket = 1;
+
     AgentLook& powder = l[static_cast<std::size_t>(model::AgentKind::Powder)];
     powder.color = {0.95f, 0.95f, 0.97f};
-    powder.opacity = 0.32f;
-    powder.speed = 700;
-    powder.gravity = 0.1f;
-    powder.size0 = 15;
-    powder.size1 = 120;
-    powder.scatter = 90;
+    powder.opacity = 0.52f;
+    powder.speed = 750;
+    powder.gravity = 0.08f;
+    powder.size0 = 22;
+    powder.size1 = 160;
+    powder.scatter = 110;
     powder.stretch = 0;
-    powder.particles = 64;
+    powder.particles = 128;
     powder.spray_scatter = 2;
     powder.spray_size = 1.5f;
     powder.cloud_color = {0.93f, 0.93f, 0.94f};
-    powder.cloud_opacity = 0.45f; // a thick white cloud that hangs
-    powder.cloud_size = 240;
+    powder.cloud_opacity = 0.62f;
+    powder.cloud_size = 280;
     powder.cloud_rise = 15;
     powder.cloud_lifetime = 5;
-    powder.fire_cloud_opacity = 0.5f;
-    powder.fire_cloud_size = 300;
+    powder.fire_cloud_opacity = 0.68f;
+    powder.fire_cloud_size = 340;
     powder.fire_cloud_rise = 60;
     powder.fire_cloud_lifetime = 5;
+
     AgentLook& co2 = l[static_cast<std::size_t>(model::AgentKind::CO2)];
     co2.color = {0.97f, 0.98f, 1.0f};
-    co2.opacity = 0.28f;
-    co2.speed = 800;
-    co2.gravity = -0.05f; // cold gas sinks a little... but the jet carries it; snow-white
-    co2.size0 = 12;
-    co2.size1 = 110;
-    co2.scatter = 70;
+    co2.opacity = 0.48f;
+    co2.speed = 850;
+    co2.gravity = -0.05f;
+    co2.size0 = 14;
+    co2.size1 = 130;
+    co2.scatter = 85;
     co2.stretch = 0;
-    co2.particles = 64;
+    co2.particles = 128;
     co2.spray_scatter = 2;
     co2.spray_size = 1.5f;
     co2.cloud_color = {0.97f, 0.98f, 1.0f};
-    co2.cloud_opacity = 0.18f; // vanishes quickly
-    co2.cloud_size = 160;
+    co2.cloud_opacity = 0.28f;
+    co2.cloud_size = 180;
     co2.cloud_rise = -10;
     co2.cloud_lifetime = 1.5f;
-    co2.fire_cloud_opacity = 0.22f;
-    co2.fire_cloud_size = 200;
+    co2.fire_cloud_opacity = 0.34f;
+    co2.fire_cloud_size = 220;
     co2.fire_cloud_rise = 20;
     co2.fire_cloud_lifetime = 1.8f;
     return l;
@@ -281,6 +328,16 @@ float fire_flicker(double time, std::uint32_t seed, float strength, float speed)
     return 1 + strength * s;
 }
 
+float smoke_height(float u, float v, std::uint32_t seed) {
+    const float r = std::sqrt(u * u + v * v);
+    const float n1 = fbm((u + 1.0f) * 1.8f, (v + 1.0f) * 1.8f, 4, seed, 4);
+    const float b1 = 1.0f - std::abs(fbm((u + 1.0f) * 2.6f, (v + 1.0f) * 2.6f, 4, seed + 17u, 4) * 2.0f - 1.0f);
+    const float b2 = 1.0f - std::abs(fbm((u + 1.0f) * 5.2f, (v + 1.0f) * 5.2f, 6, seed + 31u, 3) * 2.0f - 1.0f);
+    const float lobes = 0.35f * n1 + 0.40f * b1 + 0.25f * b2;
+    const float radial = smoothstep(0.96f, 0.14f, r + (n1 - 0.5f) * 0.38f + (0.5f - b1) * 0.16f);
+    return radial * (0.28f + 0.78f * lobes);
+}
+
 std::vector<model::Image> build_particle_textures(std::uint32_t size) {
     std::vector<model::Image> layers(kParticleTextureLayers);
     const float inv = 1.0f / static_cast<float>(size);
@@ -294,32 +351,54 @@ std::vector<model::Image> build_particle_textures(std::uint32_t size) {
                 const float u = (static_cast<float>(x) + 0.5f) * inv * 2 - 1;
                 const float v = 1 - (static_cast<float>(y) + 0.5f) * inv * 2;
                 const float r = std::sqrt(u * u + v * v);
-                float grey = 1, alpha = 0, rr = 0.5f, gg = 0.5f;
+                float grey = 1, alpha = 0, rr = 0.5f, gg = 0.5f, bb = 0.5f;
+                bool color_channels = false;
                 const auto tex = static_cast<ParticleTexture>(l);
                 switch (tex) {
                 case ParticleTexture::FlameA:
                 case ParticleTexture::FlameB: {
-                    // A tongue of flame: wide at the bottom, pointed at the top, torn
-                    // by noise; grey = heat (bright core), alpha = coverage.
+                    // Turbulent sheet of flame: grounded wide base tapering into sharp
+                    // licking tongues, R = temperature, G = crisp filament ribs, A = coverage.
+                    color_channels = true;
                     const std::uint32_t seed = tex == ParticleTexture::FlameA ? 11u : 23u;
-                    const float n = fbm((u + 1) * 3, (v + 1) * 2.5f, 6, seed, 4);
-                    const float h = (v + 1) * 0.5f; // 0 bottom .. 1 top
-                    const float width = 0.75f * std::pow(std::max(0.0f, 1 - h), 0.7f) + 0.05f;
-                    const float d = std::abs(u + (n - 0.5f) * 0.5f * h) / width;
-                    const float body = smoothstep(1.0f, 0.35f, d) * smoothstep(0.0f, 0.15f, h + 0.05f);
-                    const float torn = smoothstep(0.25f, 0.6f, n + 0.35f * (1 - h));
-                    alpha = std::clamp(body * torn, 0.0f, 1.0f);
-                    grey = std::clamp(0.35f + 0.65f * smoothstep(1.0f, 0.0f, d) * (1 - 0.6f * h), 0.0f, 1.0f);
+                    const float h = (v + 1.0f) * 0.5f; // 0 bottom .. 1 top
+                    const float wx = fbm((u + 1.0f) * 2.4f, (v + 1.0f) * 1.5f, 4, seed, 4) - 0.5f;
+                    const float wy = fbm((u + 1.0f) * 2.4f, (v + 1.0f) * 2.0f, 4, seed + 7u, 4) - 0.5f;
+                    const float u_w = u + wx * (0.22f + 0.42f * h);
+                    const float h_w = std::clamp(h + wy * 0.18f, 0.0f, 1.0f);
+                    const float fil = fbm((u_w + 1.0f) * 4.2f, h_w * 2.6f, 6, seed + 19u, 5);
+                    const float fil2 = fbm((u_w + 1.0f) * 7.5f, h_w * 4.5f, 8, seed + 41u, 4);
+                    const float ridge = 1.0f - std::abs(fil * 2.0f - 1.0f);
+                    const float tongue = 0.42f * fil + 0.58f * ridge * ridge;
+                    const float width = 0.68f * std::pow(std::max(0.0f, 1.0f - h * 0.85f), 0.55f);
+                    const float d = std::abs(u_w) / std::max(width, 0.08f);
+                    const float radial = smoothstep(1.0f, 0.12f, d);
+                    const float v_env = smoothstep(0.01f, 0.14f, h) * smoothstep(0.99f, 0.55f, h);
+                    const float border = smoothstep(1.0f, 0.86f, std::max(std::abs(u), std::abs(v)));
+                    const float mask_field = radial * v_env * (0.35f + 0.95f * tongue);
+                    alpha = std::clamp(smoothstep(0.22f, 0.58f, mask_field) * border, 0.0f, 1.0f);
+                    rr = std::clamp(smoothstep(0.92f, 0.05f, d) * std::pow(std::max(0.0f, 1.0f - h * 0.72f), 0.85f) *
+                                        (0.45f + 0.75f * tongue),
+                                    0.0f, 1.0f);
+                    gg = std::clamp(0.2f + 0.8f * tongue * fil2 * 1.4f, 0.0f, 1.0f);
+                    bb = 0.0f;
                     break;
                 }
                 case ParticleTexture::SmokeA:
                 case ParticleTexture::SmokeB: {
-                    // A billowing puff: a soft disc with fractal edges and inner shading.
+                    // Billowing puff: R = ambient cavity (lobes vs crevices), GB = tangent normal XY
+                    // from finite differences on the heightfield, A = curly coverage.
+                    color_channels = true;
                     const std::uint32_t seed = tex == ParticleTexture::SmokeA ? 37u : 53u;
-                    const float n = fbm((u + 1) * 2, (v + 1) * 2, 4, seed, 5);
-                    const float edge = r + (n - 0.5f) * 0.55f;
-                    alpha = smoothstep(0.95f, 0.35f, edge);
-                    grey = std::clamp(0.55f + 0.45f * (n - 0.5f) * 2 + 0.25f * v, 0.25f, 1.0f);
+                    const float h0 = smoke_height(u, v, seed);
+                    const float eps = 2.0f * inv;
+                    const float dhx = smoke_height(u + eps, v, seed) - smoke_height(u - eps, v, seed);
+                    const float dhy = smoke_height(u, v + eps, seed) - smoke_height(u, v - eps, seed);
+                    const float border = smoothstep(1.0f, 0.88f, std::max(std::abs(u), std::abs(v)));
+                    alpha = std::clamp(smoothstep(0.06f, 0.48f, h0) * border, 0.0f, 1.0f);
+                    rr = std::clamp(0.22f + 0.78f * h0, 0.0f, 1.0f);
+                    gg = std::clamp(0.5f - dhx * 3.2f, 0.0f, 1.0f);
+                    bb = std::clamp(0.5f - dhy * 3.2f, 0.0f, 1.0f);
                     break;
                 }
                 case ParticleTexture::Dot: {
@@ -330,6 +409,7 @@ std::vector<model::Image> build_particle_textures(std::uint32_t size) {
                 }
                 case ParticleTexture::Haze: {
                     // Signed offsets from noise gradients, faded towards the edge.
+                    color_channels = true;
                     const float e = 0.08f;
                     const float n0 = fbm((u + 1) * 3, (v + 1) * 3, 6, 71u, 3);
                     const float nx = fbm((u + e + 1) * 3, (v + 1) * 3, 6, 71u, 3);
@@ -337,8 +417,8 @@ std::vector<model::Image> build_particle_textures(std::uint32_t size) {
                     const float fade = smoothstep(1.0f, 0.3f, r);
                     rr = 0.5f + std::clamp((nx - n0) / e * 0.35f, -0.5f, 0.5f) * fade;
                     gg = 0.5f + std::clamp((ny - n0) / e * 0.35f, -0.5f, 0.5f) * fade;
+                    bb = 0.5f;
                     alpha = fade;
-                    grey = 0;
                     break;
                 }
                 case ParticleTexture::Scorch: {
@@ -359,10 +439,10 @@ std::vector<model::Image> build_particle_textures(std::uint32_t size) {
                 }
                 }
                 std::uint8_t* p = &img.rgba[(std::size_t{y} * size + x) * 4];
-                if (tex == ParticleTexture::Haze) {
+                if (color_channels) {
                     p[0] = static_cast<std::uint8_t>(std::lround(std::clamp(rr, 0.0f, 1.0f) * 255));
                     p[1] = static_cast<std::uint8_t>(std::lround(std::clamp(gg, 0.0f, 1.0f) * 255));
-                    p[2] = 128;
+                    p[2] = static_cast<std::uint8_t>(std::lround(std::clamp(bb, 0.0f, 1.0f) * 255));
                 } else {
                     const auto g = static_cast<std::uint8_t>(std::lround(std::clamp(grey, 0.0f, 1.0f) * 255));
                     p[0] = p[1] = p[2] = g;
@@ -451,18 +531,18 @@ void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, st
         p.lod = base_lod;
         const float rise = 180 * look.smoke_rise * std::sqrt(radius / 50) * (0.5f + 0.5f * intensity);
         const float drag = 0.35f;
-        set4(p.e.origin, f.position + Vec3{0, 0, flame_h * 0.6f}, radius * 0.6f);
-        set4(p.e.velocity, Vec3{0, 0, rise * 0.6f}, rise * 0.2f);
+        set4(p.e.origin, f.position + Vec3{0, 0, flame_h * look.smoke_start}, radius * 0.65f);
+        set4(p.e.velocity, Vec3{0, 0, rise * 0.6f}, rise * 0.22f);
         set4(p.e.accel, wind * drag + Vec3{0, 0, rise * 0.4f * drag}, drag);
-        const float size0 = radius * 1.2f * look.smoke_size, size1 = (radius * 3.5f + 150) * look.smoke_size;
+        const float size0 = radius * 1.25f * look.smoke_size, size1 = (radius * 3.8f + 160) * look.smoke_size;
         set4(p.e.shape, size0, size1, 0, 0);
         const Vec3 c = look.smoke_color;
         const float opacity = look.smoke_opacity * (0.35f + 0.65f * smoke);
-        set4(p.e.color0, c * 0.6f, opacity);
-        set4(p.e.color1, c * 1.1f, 0);
-        set4(p.e.light, fire_light * (f.inside ? 1.4f : 1.0f), 0.25f);
+        set4(p.e.color0, c * 0.5f, opacity);
+        set4(p.e.color1, c * 1.25f, 0);
+        set4(p.e.light, fire_light * (f.inside ? 1.4f : 1.0f), 0.35f);
         p.e.extra[0] = flame_h * 0.3f;
-        p.e.extra[1] = 0.25f;
+        p.e.extra[1] = 0.35f;
         p.e.misc[3] = bits(kFlagTexB);
         continuous(p, 9.0f * std::sqrt(look.smoke_rise));
         p.e.timing[3] = std::clamp(0.3f + 0.7f * smoke, 0.0f, 1.0f);
@@ -473,7 +553,8 @@ void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, st
         set4(p.e.origin, f.position + Vec3{0, 0, flame_h * 0.35f}, 0);
         const float size = radius * 3.5f + flame_h * 1.5f;
         set4(p.e.shape, size, size, 1, 1);
-        const Vec3 c = look.light_color * (0.06f * look.flame_brightness * intensity * (f.inside ? 1.5f : 1.0f));
+        const Vec3 c = look.light_color * (0.045f * look.flame_brightness * look.light_power * intensity *
+                                           (f.inside ? 1.5f : 1.0f));
         set4(p.e.color0, c, 0);
         set4(p.e.color1, c, 0);
         set4(p.e.light, 0, 0, 0, look.flicker);
@@ -486,22 +567,24 @@ void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, st
     }
     // Flames.
     if (intensity > 0.02f && !f.inside) {
-        const std::uint32_t full = pow2_floor(64 * scale * look.flame_density);
+        const std::uint32_t full = pow2_floor(32 * scale * look.flame_density);
         Pending& p = push(ParticleKind::Flame, seed ^ 0x71u, full, distance, group, 2);
         p.lod = base_lod;
-        const float lifetime = 0.55f + 0.25f * std::sqrt(radius / 50);
-        const float rise = flame_h / lifetime * 1.4f;
-        set4(p.e.origin, f.position, radius * 0.75f);
-        set4(p.e.velocity, Vec3{0, 0, rise * 0.4f}, rise * 0.15f);
-        set4(p.e.accel, wind * 0.6f + Vec3{0, 0, rise * 1.6f}, 0.6f);
-        const float size = std::max(radius * 0.8f, 18.0f) * (0.6f + 0.4f * intensity);
-        set4(p.e.shape, size, size * 0.35f, 0, 0);
-        const float b = look.flame_brightness * (0.4f + 0.6f * intensity);
-        set4(p.e.color0, look.flame_core * b, 0);
-        set4(p.e.color1, look.flame_tip * (b * 0.5f), 0);
-        set4(p.e.light, look.flame_base * b, 0.6f);
-        p.e.extra[0] = radius * 0.1f;
-        p.e.extra[1] = 1.2f;
+        const float lifetime = (0.65f + 0.25f * std::sqrt(radius / 50)) / std::max(look.flame_speed, 0.2f);
+        const float rise = flame_h / lifetime * 1.35f;
+        set4(p.e.origin, f.position, radius * look.flame_spread);
+        set4(p.e.velocity, Vec3{0, 0, rise * 0.45f}, rise * 0.14f);
+        set4(p.e.accel, wind * 0.45f + Vec3{0, 0, rise * 1.35f}, 0.65f);
+        const float size =
+            std::max(radius * 1.15f * (0.6f + 0.4f * look.flame_spread), 24.0f) * (0.65f + 0.35f * intensity);
+        set4(p.e.shape, size, size * 0.72f, 0, 0);
+        const float b = look.flame_brightness * (0.45f + 0.55f * intensity);
+        set4(p.e.color0, look.flame_core * b, look.flame_absorption);
+        set4(p.e.color1, look.flame_tip * b, 0);
+        set4(p.e.light, look.flame_base * b, 0.7f);
+        p.e.extra[0] = radius * 0.08f;
+        p.e.extra[1] = look.flicker_speed;
+        p.e.extra[2] = look.flicker;
         p.e.misc[3] = bits(kFlagTexB);
         continuous(p, lifetime);
         p.e.timing[3] = 0.5f + 0.5f * intensity;
@@ -512,11 +595,13 @@ void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, st
         set4(p.e.origin, f.position, radius * 0.5f);
         set4(p.e.velocity, Vec3{0, 0, radius}, radius * 0.3f);
         set4(p.e.accel, wind * 0.6f + Vec3{0, 0, radius * 2}, 0.6f);
-        set4(p.e.shape, radius * 0.6f, radius * 0.2f, 0, 0);
+        set4(p.e.shape, radius * 0.7f, radius * 0.45f, 0, 0);
         const float b = look.flame_brightness * intensity;
-        set4(p.e.color0, look.flame_core * b, 0);
-        set4(p.e.color1, look.flame_tip * (b * 0.5f), 0);
+        set4(p.e.color0, look.flame_core * b, look.flame_absorption);
+        set4(p.e.color1, look.flame_tip * b, 0);
         set4(p.e.light, 0, 0, 0, 0.6f);
+        p.e.extra[1] = look.flicker_speed;
+        p.e.extra[2] = look.flicker;
         p.e.misc[3] = bits(kFlagTexB);
         continuous(p, 0.6f);
         p.e.timing[3] = intensity;
@@ -527,27 +612,27 @@ void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, st
         const std::uint32_t full = pow2_floor(16 * scale * ember_amount);
         Pending& p = push(ParticleKind::Ember, seed ^ 0x81u, full, distance, group, 3);
         p.lod = base_lod;
-        const float rise = 120 + flame_h * 0.6f;
-        set4(p.e.origin, f.position + Vec3{0, 0, flame_h * 0.3f}, radius * 0.8f);
-        set4(p.e.velocity, Vec3{0, 0, rise}, rise * 0.5f);
-        set4(p.e.accel, wind * 0.8f + Vec3{0, 0, -20}, 0.8f);
-        set4(p.e.shape, 4, 2, 0, 0);
-        set4(p.e.color0, Vec3{1.0f, 0.45f, 0.1f} * 12, 0);
-        set4(p.e.color1, Vec3{0.8f, 0.12f, 0.01f} * 4, 0);
-        set4(p.e.light, 0, 0, 0, 1.5f);
-        continuous(p, 3.0f);
+        const float rise = 130 + flame_h * 0.65f;
+        set4(p.e.origin, f.position + Vec3{0, 0, flame_h * 0.3f}, radius * 0.85f);
+        set4(p.e.velocity, Vec3{0, 0, rise}, rise * 0.55f);
+        set4(p.e.accel, wind * 0.9f + Vec3{0, 0, -15}, 0.8f);
+        set4(p.e.shape, 6.5f, 2.8f, 0, 0);
+        set4(p.e.color0, Vec3{1.0f, 0.45f, 0.08f} * 9, 0);
+        set4(p.e.color1, Vec3{0.8f, 0.12f, 0.01f} * 3, 0);
+        set4(p.e.light, 0, 0, 0, 1.8f);
+        continuous(p, 3.2f);
         p.e.timing[3] = 1;
     }
     if (look.sparks * intensity > 0.05f) {
         const std::uint32_t full = pow2_floor(16 * scale * look.sparks * intensity);
         Pending& p = push(ParticleKind::Spark, seed ^ 0x91u, full, distance, group, 4);
         p.lod = base_lod;
-        set4(p.e.origin, f.position + Vec3{0, 0, flame_h * 0.4f}, radius * 0.3f);
-        set4(p.e.velocity, Vec3{0, 0, 150}, 350);
+        set4(p.e.origin, f.position + Vec3{0, 0, flame_h * 0.35f}, radius * 0.35f);
+        set4(p.e.velocity, Vec3{0, 0, 170}, 390);
         set4(p.e.accel, Vec3{0, 0, kGravity}, 0.5f);
-        set4(p.e.shape, 3, 1.5f, 0, 0);
-        set4(p.e.color0, Vec3{1.0f, 0.9f, 0.7f} * 20, 0);
-        set4(p.e.color1, Vec3{1.0f, 0.4f, 0.1f} * 6, 0);
+        set4(p.e.shape, 4.5f, 2.0f, 0, 0);
+        set4(p.e.color0, look.spark_color * 16, 0);
+        set4(p.e.color1, Vec3{look.spark_color.x * 4.0f, look.spark_color.y * 2.2f, look.spark_color.z}, 0);
         p.e.extra[2] = 0.06f; // stretch: seconds of motion the streak shows
         continuous(p, 0.9f);
         p.e.timing[3] = 1;
@@ -598,9 +683,9 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     set4(p.e.accel, Vec3{0, 0, g}, 0);
     const float size1 = look.size1 * (1.0f + (look.spray_size - 1.0f) * spray);
     set4(p.e.shape, look.size0, size1, 0, 0);
-    const float opacity = look.opacity * (1.0f - 0.6f * spray); // a mist is thin
+    const float opacity = look.opacity * (1.0f - 0.30f * spray);
     set4(p.e.color0, look.color, opacity);
-    set4(p.e.color1, look.color, opacity * 0.2f);
+    set4(p.e.color1, look.color, opacity * (s.kind == model::AgentKind::CO2 ? 0.08f : 0.35f));
     p.e.extra[2] = look.stretch * (1.0f - spray);
     p.lifetime = flight;
     p.e.timing[3] = flow;
@@ -616,7 +701,7 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     const Vec3 c_color = on_fire && look.blanket <= 0 && s.kind == model::AgentKind::Water
                              ? Vec3{0.9f, 0.91f, 0.93f}
                              : look.cloud_color;
-    Pending& c = push(ParticleKind::Smoke, seed ^ 0x5u, on_fire ? 32u : 16u, distance, group, 7);
+    Pending& c = push(ParticleKind::Smoke, seed ^ 0x5u, on_fire ? 48u : 24u, distance, group, 7);
     c.lod = lod;
     set4(c.e.origin, s.target, 30 + 60 * spray);
     set4(c.e.velocity, Vec3{0, 0, c_rise}, 40 + 40 * spray);
@@ -655,31 +740,33 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
     };
     switch (ev.kind) {
     case model::FireEventKind::Explosion: {
-        Pending& smoke = burst(ParticleKind::Smoke, 64, 0, 0.6f, 9);
-        set4(smoke.e.origin, ev.position + Vec3{0, 0, r * 0.3f}, r * 0.5f);
-        set4(smoke.e.velocity, Vec3{0, 0, r * 1.2f}, r * 1.5f);
+        Pending& smoke = burst(ParticleKind::Smoke, 64, 0, 0.08f, 9);
+        set4(smoke.e.origin, ev.position + Vec3{0, 0, r * 0.35f}, r * 0.65f);
+        set4(smoke.e.velocity, Vec3{0, 0, r * 1.6f}, r * 2.6f);
         set4(smoke.e.accel, settings_.wind * 0.4f + Vec3{0, 0, r * 0.1f}, 0.9f);
-        set4(smoke.e.shape, r * 0.8f, r * 3.5f, 9, 0);
-        set4(smoke.e.color0, Vec3{0.06f, 0.055f, 0.05f}, 0.85f);
-        set4(smoke.e.color1, Vec3{0.2f, 0.19f, 0.18f}, 0);
-        set4(smoke.e.light, look.light_color * 3, 0.4f);
+        set4(smoke.e.shape, r * 1.8f, r * 4.5f, 9, 0);
+        set4(smoke.e.color0, Vec3{0.035f, 0.032f, 0.030f}, 0.95f);
+        set4(smoke.e.color1, Vec3{0.18f, 0.17f, 0.16f}, 0);
+        set4(smoke.e.light, look.light_color * 2.5f, 0.4f);
         smoke.e.misc[3] = bits(kFlagBurst | kFlagTexB);
-        Pending& fire = burst(ParticleKind::Flame, 64, 1, 0.12f, 1.1f);
-        set4(fire.e.origin, ev.position + Vec3{0, 0, r * 0.2f}, r * 0.3f);
-        set4(fire.e.velocity, Vec3{0, 0, r * 1.5f}, r * 4.0f);
-        set4(fire.e.accel, Vec3{0, 0, r * 1.5f}, 3.0f);
-        set4(fire.e.shape, r * 0.9f, r * 1.6f, 1.1f, 0);
-        set4(fire.e.color0, Vec3{1.0f, 0.75f, 0.35f} * 14, 0);
-        set4(fire.e.color1, Vec3{0.8f, 0.2f, 0.03f} * 3, 0);
+        Pending& fire = burst(ParticleKind::Flame, 48, 1, 0.10f, 1.1f);
+        set4(fire.e.origin, ev.position + Vec3{0, 0, r * 0.25f}, r * 0.35f);
+        set4(fire.e.velocity, Vec3{0, 0, r * 1.6f}, r * 4.0f);
+        set4(fire.e.accel, Vec3{0, 0, r * 1.4f}, 2.8f);
+        set4(fire.e.shape, r * 1.1f, r * 1.8f, 1.1f, 0);
+        set4(fire.e.color0, Vec3{1.0f, 0.82f, 0.28f} * 4.2f, 0.16f);
+        set4(fire.e.color1, Vec3{0.85f, 0.12f, 0.015f} * 1.4f, 0);
         set4(fire.e.light, 0, 0, 0, 0.5f);
+        fire.e.extra[1] = 1.5f;
+        fire.e.extra[2] = 0.4f;
         fire.e.misc[3] = bits(kFlagBurst | kFlagTexB);
         Pending& sparks = burst(ParticleKind::Spark, 64, 2, 0.05f, 1.6f);
         set4(sparks.e.origin, ev.position + Vec3{0, 0, r * 0.3f}, r * 0.2f);
         set4(sparks.e.velocity, Vec3{0, 0, r * 2}, r * 6);
         set4(sparks.e.accel, Vec3{0, 0, kGravity}, 0.4f);
-        set4(sparks.e.shape, 5, 3, 1.6f, 0);
-        set4(sparks.e.color0, Vec3{1.0f, 0.85f, 0.5f} * 25, 0);
-        set4(sparks.e.color1, Vec3{1.0f, 0.3f, 0.05f} * 5, 0);
+        set4(sparks.e.shape, 6, 3, 1.6f, 0);
+        set4(sparks.e.color0, Vec3{1.0f, 0.85f, 0.45f} * 14, 0);
+        set4(sparks.e.color1, Vec3{1.0f, 0.3f, 0.05f} * 4, 0);
         sparks.e.extra[2] = 0.05f;
         Pending& debris = burst(ParticleKind::Debris, 32, 3, 0.05f, 2.5f);
         set4(debris.e.origin, ev.position + Vec3{0, 0, r * 0.3f}, r * 0.3f);
@@ -689,17 +776,17 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
         set4(debris.e.color0, Vec3{0.05f, 0.045f, 0.04f}, 1);
         set4(debris.e.color1, Vec3{0.05f, 0.045f, 0.04f}, 1);
         debris.e.extra[1] = 6;
-        Pending& flash = burst(ParticleKind::Glow, 1, 4, 0, 0.7f);
+        Pending& flash = burst(ParticleKind::Glow, 1, 4, 0, 0.6f);
         set4(flash.e.origin, ev.position + Vec3{0, 0, r * 0.5f}, 0);
-        set4(flash.e.shape, r * 7, r * 9, 0.7f, 0);
-        set4(flash.e.color0, Vec3{1.0f, 0.7f, 0.35f} * 3, 0);
+        set4(flash.e.shape, r * 6, r * 8, 0.6f, 0);
+        set4(flash.e.color0, Vec3{1.0f, 0.65f, 0.25f} * 1.4f, 0);
         set4(flash.e.color1, Vec3{1.0f, 0.4f, 0.1f} * 0, 0);
         if (settings_.quality == FireQuality::High) {
-            Pending& shock = burst(ParticleKind::Haze, 8, 5, 0.05f, 0.6f);
+            Pending& shock = burst(ParticleKind::Haze, 8, 5, 0.05f, 0.5f);
             set4(shock.e.origin, ev.position + Vec3{0, 0, r * 0.5f}, r * 0.2f);
-            set4(shock.e.velocity, Vec3{}, r * 6);
-            set4(shock.e.shape, r * 2, r * 8, 0.6f, 0);
-            set4(shock.e.color0, 4, 4, 0, 0);
+            set4(shock.e.velocity, Vec3{}, r * 5);
+            set4(shock.e.shape, r * 1.5f, r * 5.5f, 0.5f, 0);
+            set4(shock.e.color0, 1.3f, 1.3f, 0, 0);
             frame_.haze = true;
         }
         break;
@@ -718,8 +805,8 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
         set4(embers.e.origin, ev.position + Vec3{0, 0, 30}, r * 0.8f);
         set4(embers.e.velocity, Vec3{0, 0, 300}, 250);
         set4(embers.e.accel, settings_.wind + Vec3{0, 0, -30}, 0.8f);
-        set4(embers.e.shape, 5, 2, 4, 0);
-        set4(embers.e.color0, Vec3{1.0f, 0.5f, 0.1f} * 14, 0);
+        set4(embers.e.shape, 6, 2.5f, 4, 0);
+        set4(embers.e.color0, Vec3{1.0f, 0.5f, 0.1f} * 10, 0);
         set4(embers.e.color1, Vec3{0.8f, 0.12f, 0.01f} * 3, 0);
         set4(embers.e.light, 0, 0, 0, 1.5f);
         Pending& debris = burst(ParticleKind::Debris, 32, 2, 0.4f, 1.5f);
@@ -733,14 +820,16 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
         break;
     }
     case model::FireEventKind::Flashover: {
-        Pending& fire = burst(ParticleKind::Flame, 64, 0, 0.4f, 1.4f);
+        Pending& fire = burst(ParticleKind::Flame, 48, 0, 0.4f, 1.4f);
         set4(fire.e.origin, ev.position, r * 0.6f);
         set4(fire.e.velocity, Vec3{0, 0, r * 1.5f}, r * 2.0f);
         set4(fire.e.accel, Vec3{0, 0, r * 2}, 1.5f);
-        set4(fire.e.shape, r * 0.8f, r * 0.5f, 1.4f, 0);
-        set4(fire.e.color0, look.flame_core * (look.flame_brightness * 1.6f), 0);
+        set4(fire.e.shape, r * 1.0f, r * 0.8f, 1.4f, 0);
+        set4(fire.e.color0, look.flame_core * (look.flame_brightness * 1.2f), look.flame_absorption);
         set4(fire.e.color1, look.flame_tip * look.flame_brightness, 0);
         set4(fire.e.light, 0, 0, 0, 0.6f);
+        fire.e.extra[1] = 1.5f;
+        fire.e.extra[2] = 0.5f;
         fire.e.misc[3] = bits(kFlagBurst | kFlagTexB);
         Pending& smoke = burst(ParticleKind::Smoke, 32, 1, 1.0f, 6);
         set4(smoke.e.origin, ev.position + Vec3{0, 0, r}, r * 0.6f);
@@ -756,31 +845,33 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
     case model::FireEventKind::FlareUp: {
         // Water flashing to steam under burning fat throws the fuel up as burning
         // droplets: a tall fireball, white steam, falling burning drops.
-        Pending& fire = burst(ParticleKind::Flame, 64, 0, 0.35f, 1.4f);
-        set4(fire.e.origin, ev.position, r * 0.4f);
-        set4(fire.e.velocity, Vec3{0, 0, r * 3.5f}, r * 2.0f);
+        Pending& fire = burst(ParticleKind::Flame, 48, 0, 0.20f, 1.4f);
+        set4(fire.e.origin, ev.position, r * 0.45f);
+        set4(fire.e.velocity, Vec3{0, 0, r * 3.8f}, r * 2.0f);
         set4(fire.e.accel, Vec3{0, 0, r * 1.0f}, 1.2f);
-        set4(fire.e.shape, r * 0.6f, r * 1.0f, 1.4f, 0);
-        set4(fire.e.color0, look.flame_core * (look.flame_brightness * 0.9f), 0);
-        set4(fire.e.color1, look.flame_tip * (look.flame_brightness * 0.6f), 0);
+        set4(fire.e.shape, r * 0.9f, r * 1.35f, 1.4f, 0);
+        set4(fire.e.color0, Vec3{1.0f, 0.75f, 0.20f} * 3.6f, 0.16f);
+        set4(fire.e.color1, Vec3{0.85f, 0.14f, 0.02f} * 1.2f, 0);
         set4(fire.e.light, 0, 0, 0, 0.7f);
+        fire.e.extra[1] = 1.6f;
+        fire.e.extra[2] = 0.5f;
         fire.e.misc[3] = bits(kFlagBurst | kFlagTexB);
-        Pending& steam = burst(ParticleKind::Smoke, 32, 1, 0.4f, 4);
-        set4(steam.e.origin, ev.position + Vec3{0, 0, r * 0.5f}, r * 0.5f);
-        set4(steam.e.velocity, Vec3{0, 0, r * 2.5f}, r * 1.2f);
+        Pending& steam = burst(ParticleKind::Smoke, 32, 1, 0.25f, 4);
+        set4(steam.e.origin, ev.position + Vec3{0, 0, r * 0.6f}, r * 0.5f);
+        set4(steam.e.velocity, Vec3{0, 0, r * 2.6f}, r * 1.2f);
         set4(steam.e.accel, settings_.wind * 0.5f, 0.8f);
-        set4(steam.e.shape, r * 0.6f, r * 3.0f, 4, 0);
-        set4(steam.e.color0, Vec3{0.85f, 0.85f, 0.86f}, 0.5f);
+        set4(steam.e.shape, r * 0.7f, r * 3.2f, 4, 0);
+        set4(steam.e.color0, Vec3{0.88f, 0.88f, 0.90f}, 0.65f);
         set4(steam.e.color1, look.smoke_color, 0);
-        set4(steam.e.light, look.light_color * 3, 0.3f);
+        set4(steam.e.light, look.light_color * 2.5f, 0.3f);
         steam.e.misc[3] = bits(kFlagBurst | kFlagTexB);
-        Pending& drops = burst(ParticleKind::Ember, 64, 2, 0.2f, 2.2f);
+        Pending& drops = burst(ParticleKind::Ember, 64, 2, 0.08f, 2.2f);
         set4(drops.e.origin, ev.position + Vec3{0, 0, r * 0.5f}, r * 0.4f);
-        set4(drops.e.velocity, Vec3{0, 0, r * 3.0f}, r * 3.0f);
-        set4(drops.e.accel, Vec3{0, 0, kGravity}, 0.3f);
-        set4(drops.e.shape, 8, 4, 2.2f, 0);
-        set4(drops.e.color0, Vec3{1.0f, 0.55f, 0.12f} * 16, 0);
-        set4(drops.e.color1, Vec3{0.8f, 0.15f, 0.02f} * 4, 0);
+        set4(drops.e.velocity, Vec3{0, 0, r * 3.4f}, r * 3.4f);
+        set4(drops.e.accel, Vec3{0, 0, kGravity}, 0.25f);
+        set4(drops.e.shape, 18, 8, 2.2f, 0);
+        set4(drops.e.color0, Vec3{1.0f, 0.55f, 0.08f} * 14, 0);
+        set4(drops.e.color1, Vec3{0.8f, 0.14f, 0.02f} * 4, 0);
         set4(drops.e.light, 0, 0, 0, 0.5f);
         break;
     }
@@ -788,25 +879,25 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
         // Water on live equipment: a blue-white flash, a shower of sparks, a puff of
         // acrid smoke.
         Pending& flash = burst(ParticleKind::Glow, 1, 0, 0, 0.35f);
-        set4(flash.e.origin, ev.position, 0);
-        set4(flash.e.shape, r * 4, r * 5, 0.35f, 0);
-        set4(flash.e.color0, Vec3{0.6f, 0.75f, 1.0f} * 6, 0);
-        set4(flash.e.color1, Vec3{0.6f, 0.75f, 1.0f} * 0, 0);
-        Pending& sparks = burst(ParticleKind::Spark, 64, 1, 0.3f, 1.0f);
-        set4(sparks.e.origin, ev.position, r * 0.1f);
-        set4(sparks.e.velocity, Vec3{0, 0, r * 1.5f}, r * 5);
+        set4(flash.e.origin, ev.position + Vec3{0, 0, r * 0.3f}, 0);
+        set4(flash.e.shape, r * 4.5f, r * 6, 0.35f, 0);
+        set4(flash.e.color0, Vec3{0.35f, 0.72f, 1.0f} * 5.2f, 0);
+        set4(flash.e.color1, Vec3{0.35f, 0.72f, 1.0f} * 0, 0);
+        Pending& sparks = burst(ParticleKind::Spark, 96, 1, 0.20f, 1.0f);
+        set4(sparks.e.origin, ev.position + Vec3{0, 0, r * 0.2f}, r * 0.15f);
+        set4(sparks.e.velocity, Vec3{0, 0, r * 2.2f}, r * 6.0f);
         set4(sparks.e.accel, Vec3{0, 0, kGravity}, 0.5f);
-        set4(sparks.e.shape, 4, 2, 1.0f, 0);
-        set4(sparks.e.color0, Vec3{0.75f, 0.85f, 1.0f} * 30, 0);
-        set4(sparks.e.color1, Vec3{1.0f, 0.5f, 0.15f} * 5, 0);
-        sparks.e.extra[2] = 0.04f;
-        Pending& smoke = burst(ParticleKind::Smoke, 16, 2, 0.4f, 4);
-        set4(smoke.e.origin, ev.position, r * 0.3f);
-        set4(smoke.e.velocity, Vec3{0, 0, r * 0.8f}, r * 0.5f);
+        set4(sparks.e.shape, 7, 3, 1.0f, 0);
+        set4(sparks.e.color0, Vec3{0.45f, 0.82f, 1.0f} * 18, 0);
+        set4(sparks.e.color1, Vec3{0.9f, 0.6f, 0.3f} * 3, 0);
+        sparks.e.extra[2] = 0.075f;
+        Pending& smoke = burst(ParticleKind::Smoke, 24, 2, 0.3f, 4);
+        set4(smoke.e.origin, ev.position + Vec3{0, 0, r * 0.2f}, r * 0.3f);
+        set4(smoke.e.velocity, Vec3{0, 0, r * 0.9f}, r * 0.6f);
         set4(smoke.e.accel, settings_.wind * 0.5f, 0.6f);
-        set4(smoke.e.shape, r * 0.5f, r * 2.0f, 4, 0);
-        set4(smoke.e.color0, Vec3{0.2f, 0.2f, 0.21f}, 0.5f);
-        set4(smoke.e.color1, Vec3{0.3f, 0.3f, 0.31f}, 0);
+        set4(smoke.e.shape, r * 0.6f, r * 2.4f, 4, 0);
+        set4(smoke.e.color0, Vec3{0.10f, 0.11f, 0.13f}, 0.65f);
+        set4(smoke.e.color1, Vec3{0.22f, 0.23f, 0.25f}, 0);
         smoke.e.misc[3] = bits(kFlagBurst | kFlagTexB);
         break;
     }

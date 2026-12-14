@@ -16,15 +16,26 @@
 #include "oe/render/fire.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace oe::viewer {
 
+struct FireTestConfig {
+    bool enabled = false;
+    bool all_types = false;
+    bool has_fire = false;
+    model::FireType type = model::FireType::Solid;
+    std::optional<model::AgentKind> agent;
+    bool agent_spray = false;
+    std::optional<model::FireEventKind> event;
+};
+
 class FireDemo {
   public:
     // `quality`: --fire; `demo_fires`: fires lit across the map when it has loaded.
-    void configure(render::FireQuality quality, std::uint32_t demo_fires);
+    void configure(render::FireQuality quality, std::uint32_t demo_fires, FireTestConfig test = {});
     bool enabled() const { return quality_ != render::FireQuality::Off; }
 
     // Lights the demo fires (call once after the map has loaded).
@@ -63,7 +74,10 @@ class FireDemo {
 
     render::FireQuality quality_ = render::FireQuality::Off;
     std::uint32_t demo_fires_ = 0;
+    FireTestConfig test_;
     bool demo_started_ = false;
+    bool test_event_fired_ = false;
+    double next_test_event_ = 49.4;
     model::FireType next_type_ = model::FireType::Solid;
     std::vector<Burning> burning_;
     std::vector<model::AgentStream> hoses_; // target: the hose's fire, by index into burning_

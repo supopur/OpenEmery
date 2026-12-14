@@ -39,10 +39,12 @@ layout(set = 1, binding = 0) uniform ParticleCamera {
 };
 
 layout(location = 0) out vec2 out_uv;
-layout(location = 1) out vec4 out_color;           // premultiplied: rgb * opacity, a: opacity
-layout(location = 2) flat out vec4 out_info;       // x: texture layer; y: kind; z: soft range; w: haze
+layout(location = 1) out vec4 out_color;     // premultiplied rgb, a; Flame: core rgb, absorption; Smoke: albedo, a
+layout(location = 2) flat out vec4 out_info; // x: texture layer; y: kind; z: soft range; w: haze
 layout(location = 3) out vec3 out_world;
-layout(location = 4) flat out vec4 out_decal;      // scorch: centre xyz, radius
+layout(location = 4) flat out vec4 out_decal; // Scorch: centre, radius; Flame: tip rgb, life_fade; Smoke: sun_local
+layout(location = 5) flat out vec4 out_aux;   // Flame: base rgb, age t; Smoke: sun_color
+layout(location = 6) flat out vec4 out_aux2;  // Smoke: ambient + fire light
 
 const uint kBlock = 16u;
 const uint kFlagBurst = 1u;
@@ -59,6 +61,8 @@ void hide() {
     out_info = vec4(0.0);
     out_world = vec3(0.0);
     out_decal = vec4(0.0);
+    out_aux = vec4(0.0);
+    out_aux2 = vec4(0.0);
 }
 
 float rnd(uint h, uint k) {
@@ -152,29 +156,34 @@ void main() {
     vec3 smoke_sun = vec3(0.0), smoke_rest = vec3(0.0);
     float stretch = 0.0;
     float time = eye.w;
+    out_decal = vec4(0.0);
+    out_aux = vec4(0.0);
+    out_aux2 = vec4(0.0);
+
     if (kind == kFlame) {
         layer = ((flags & kFlagTexB) != 0u && rnd(h, 10u) > 0.5) ? kTexFlameA + 1.0 : kTexFlameA;
-        size *= smoothstep(0.0, 0.18, t) * (1.0 - 0.3 * t);
-        // Hot near the base, flickering per particle; blue at the base for gas.
-        float flick = 0.8 + 0.4 * sin(time * 17.0 + rnd(h, 14u) * 40.0);
-        rgb = rgb * flick * (1.0 - smoothstep(0.55, 1.0, t)) + e.light.rgb * pow(1.0 - t, 6.0);
-        opacity = 0.0;
-        upright = true;
-        angle = (rnd(h, 9u) - 0.5) * 0.5;
+        size *= smoothstep(0.0, 0.16, t) * (1.0 - 0.22 * t);
+        float flick = max(0.35, 1.0 + e.extra.z * 0.45 * sin(time * 13.0 * max(e.extra.y, 0.5) + rnd(h, 14u) * 40.0));
+        float life_fade = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.42, 1.0, t));
+        upright = (flags & kFlagBurst) == 0u || e.velocity.z > e.velocity.w;
+        float sway = 0.16 * sin(time * 4.5 * max(e.extra.y, 0.5) + rnd(h, 15u) * 6.2831853);
+        angle = upright ? (rnd(h, 9u) - 0.5) * 0.65 + sway : rnd(h, 9u) * 6.2831853 + spin * age;
+        out_color = vec4(e.color0.rgb * (flick * intensity_fade), e.color0.a);
+        out_decal = vec4(e.color1.rgb * (flick * intensity_fade), life_fade);
+        out_aux = vec4(e.light.rgb * intensity_fade, t);
     } else if (kind == kSmoke) {
         layer = ((flags & kFlagTexB) != 0u && rnd(h, 10u) > 0.5) ? kTexSmokeA + 1.0 : kTexSmokeA;
-        // Opacity rises quickly and thins out as the puff spreads.
-        opacity *= smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.4, 1.0, t));
-        // Lit by the sky, the sun (more when looking towards it through the smoke)
-        // and its own fire from below while it is young and low.
+        float fade_in = (flags & kFlagBurst) != 0u ? smoothstep(0.0, 0.025, t) : smoothstep(0.0, 0.08, t);
+        opacity *= fade_in * (1.0 - smoothstep(0.42, 1.0, t));
+        rgb = mix(e.color0.rgb, e.color1.rgb, smoothstep(0.0, 0.75, t));
         vec3 to_eye = normalize(eye.xyz - pos);
         float forward = max(0.0, dot(-sun_dir.xyz, -to_eye));
-        float density = clamp(opacity * 1.5, 0.0, 1.0);
-        smoke_sun = sun_color.rgb * ((0.9 + 0.8 * pow(forward, 6.0)) * (1.0 - 0.45 * density));
-        smoke_rest = ambient.rgb * 1.2 + e.light.rgb * exp(-t * 6.0) * (1.0 + density);
+        float density = clamp(opacity * 1.4, 0.0, 1.0);
+        smoke_sun = sun_color.rgb * ((0.90 + 0.85 * pow(forward, 6.0)) * (1.0 - 0.40 * density));
+        smoke_rest = ambient.rgb * 1.15 + e.light.rgb * exp(-t * 5.0) * (1.0 + density);
         smoke = true;
     } else if (kind == kEmber) {
-        size *= 1.0 - t * 0.5;
+        size *= 1.0 - t * 0.45;
         float flick = 0.6 + 0.4 * sin(time * 23.0 + rnd(h, 14u) * 60.0);
         rgb *= flick * (1.0 - smoothstep(0.7, 1.0, t));
         opacity = 0.0;
@@ -203,35 +212,31 @@ void main() {
     } else if (kind == kScorch) {
         layer = kTexScorch;
         size = e.shape.x * 1.5; // the quad covers the mark's volume seen from any side
-        // Soot is black; foam is its colour, lit by the sky and the sun from above.
         rgb = e.color0.rgb * (ambient.rgb * 1.2 + sun_color.rgb * (0.25 + 0.75 * clamp(-sun_dir.z, 0.0, 1.0)));
         opacity = e.color0.a;
         angle = 0.0;
         out_decal = vec4(e.origin.xyz, e.shape.x);
     } else if (kind == kSpray) {
         stretch = e.extra.z;
-        // Streaks for a jet; soft dots (mist, powder) otherwise.
-        layer = stretch > 0.0 ? kTexStreak : kTexDot;
-        opacity *= smoothstep(0.0, 0.1, t);
-        rgb = rgb * (ambient.rgb * 1.2 + sun_color.rgb * 0.6);
+        layer = stretch > 0.0 ? kTexStreak : kTexSmokeA;
+        opacity *= smoothstep(0.0, 0.08, t);
+        rgb = rgb * (ambient.rgb * 1.2 + sun_color.rgb * 0.65);
     } else if (kind == kDebris) {
         layer = kTexDot;
         rgb = rgb * (ambient.rgb + sun_color.rgb * 0.5);
         opacity = 1.0 - smoothstep(0.85, 1.0, t);
         soft = 2.0;
     }
-    opacity *= intensity_fade;
-    rgb *= intensity_fade;
-    if (kind != kScorch) {
-        out_decal = vec4(0.0);
+
+    if (kind != kFlame) {
+        opacity *= intensity_fade;
+        rgb *= intensity_fade;
     }
 
     // Sizes are diameters; the quad's corners are at +-1 half sizes.
     if (kind != kScorch) {
         size *= 0.5;
     }
-    // The quad: camera-facing; flames stay upright; sparks and jets stretch along
-    // their motion.
     vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
     vec2 c = corners[corner];
     vec3 right = cam_right.xyz;
@@ -260,22 +265,22 @@ void main() {
         side = sl > 1e-4 ? side / sl * size : right * size;
         world = pos + side * c.x + dir * (c.y * 0.5) + normalize(dir) * size * c.y;
     } else if (upright) {
-        // Flames: the base of the texture at the particle, the tip above it.
-        world = pos + r2 * (c.x * size) + u2 * ((c.y + 0.7) * size * 1.3);
+        world = pos + r2 * (c.x * size) + u2 * ((c.y + 0.92) * size * 1.35);
     } else {
         world = pos + r2 * (c.x * size) + u2 * (c.y * size);
     }
 
     if (smoke) {
-        // Each puff is shaded as a rough sphere: a normal per corner, bent towards the
-        // eye, lit by the sun; the colour is interpolated across the quad.
         vec3 to_eye = normalize(eye.xyz - pos);
-        vec3 normal = normalize(r2 * c.x + u2 * c.y + to_eye * 0.8);
-        float lambert = 0.3 + 0.7 * max(dot(normal, -sun_dir.xyz), 0.0);
-        rgb *= smoke_sun * lambert + smoke_rest;
+        vec3 sun_local = vec3(dot(-sun_dir.xyz, r2), dot(-sun_dir.xyz, u2), dot(-sun_dir.xyz, to_eye));
+        out_color = vec4(rgb, opacity);
+        out_decal = vec4(sun_local, 0.0);
+        out_aux = vec4(smoke_sun, 0.0);
+        out_aux2 = vec4(smoke_rest, 0.0);
+    } else if (kind != kFlame) {
+        out_color = vec4(rgb * (opacity > 0.0 ? opacity : 1.0), opacity);
     }
     out_uv = vec2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
-    out_color = vec4(rgb * (opacity > 0.0 ? opacity : 1.0), opacity);
     out_info = vec4(layer, kind, max(soft, 1.0), haze);
     out_world = world;
     gl_Position = view_projection * vec4(world, 1.0);

@@ -47,23 +47,28 @@ const char* to_string(FireQuality quality);
 // (HDR, before exposure), smoke colours are the smoke's albedo. Values are
 // placeholders chosen by eye until docs/fire-research.md has approved ones.
 struct FireLook {
-    Vec3 flame_core{1.0f, 0.5f, 0.14f};  // the hot base of the flames
-    Vec3 flame_tip{0.8f, 0.17f, 0.025f}; // the cooler tips
-    float flame_brightness = 2.2f;        // emission scale of the flames
-    float flame_height = 2.2f;           // flame height in fire radii
-    float flame_density = 1;             // flame particles relative to other types
-    Vec3 flame_base{0, 0, 0};            // gas: blue at the base (added near the bottom)
-    Vec3 smoke_color{0.22f, 0.2f, 0.19f};
-    float smoke_opacity = 0.55f;
-    float smoke_rise = 1;                // rise speed relative to other types
-    float smoke_size = 1;                // puff size relative to other types
-    float embers = 1;                    // glowing embers carried up, relative
-    float sparks = 0;                    // fast sparks that fall back (electrical, metal)
-    Vec3 light_color{1.0f, 0.48f, 0.16f};
+    Vec3 flame_core{1.0f, 0.68f, 0.14f};  // the hot base of the flames
+    Vec3 flame_tip{0.82f, 0.09f, 0.01f};  // the cooler tips
+    float flame_brightness = 2.6f;        // emission scale of the flames
+    float flame_absorption = 0.18f;       // optical opacity in the flame core (prevents blowout)
+    float flame_height = 2.1f;            // flame height in fire radii
+    float flame_density = 1;              // flame particles relative to other types
+    float flame_spread = 0.8f;            // horizontal spawn radius in fire radii
+    float flame_speed = 1.0f;             // upward speed relative to other types
+    Vec3 flame_base{0, 0, 0};             // gas / electrical: base tint added near the bottom
+    Vec3 smoke_color{0.20f, 0.18f, 0.16f};
+    float smoke_opacity = 0.58f;
+    float smoke_rise = 1;                 // rise speed relative to other types
+    float smoke_size = 1;                 // puff size relative to other types
+    float smoke_start = 0.45f;            // height in flame_h where smoke begins
+    float embers = 1.2f;                  // glowing embers carried up, relative
+    float sparks = 0;                     // fast sparks that fall back (electrical, metal)
+    Vec3 spark_color{1.0f, 0.9f, 0.7f};
+    Vec3 light_color{1.0f, 0.45f, 0.12f};
     float light_power = 1;
-    float flicker = 0.35f;               // 0 steady .. 1 strong
-    float flicker_speed = 1;             // relative
-    float haze = 1;                      // heat haze strength
+    float flicker = 0.35f;                // 0 steady .. 1 strong
+    float flicker_speed = 1;              // relative
+    float haze = 0.55f;                   // heat haze strength
 };
 
 // The built-in look of a fire type (a table in fire.cpp).

@@ -67,10 +67,15 @@ smoke, type), agent streams and events, plus a burn amount per instance.
   bursts for explosions, collapses and flashovers. Stateless, computed in the vertex
   shader, all in one draw; a fixed budget (24,576 High, 8,192 Low) with level of detail
   by screen size. Soft where they meet surfaces, from the scene's distance target.
-- **Smoke** is lit by the sun (each puff shaded as a rough sphere, brighter when
-  looking towards the sun through it), the sky and its own fire from below. Its colour
-  and density follow the fire type: black for plastics and fuels, grey-brown for wood,
-  light for vegetation, white steam where water hits.
+  Flames map per-pixel temperature and turbulent filaments through a core-to-tip colour
+  ramp with partial optical absorption (`flame_absorption`) so overlapping sheets hold
+  rich orange/red tones without blowing out to pale cream.
+- **Smoke** is lit per pixel by the sun (256×256 billow heightfield normals + cavity
+  shading in `SmokeA`/`SmokeB`, brighter when looking towards the sun through it),
+  the sky and its own fire from below. Its colour, start height and density follow the
+  fire type: black soot rolling straight out of plastics and fuels, charcoal-to-grey-brown
+  for wood, light tan-grey for vegetation, dense white oxide for metal, white steam
+  where water hits.
 - **Fire light:** up to 8 flickering lights (4 on Low) in the light list, fires close
   together merged; explosions flash.
 - **Char:** burning objects char in blotches that grow with their burn amount, with
@@ -85,10 +90,12 @@ smoke, type), agent streams and events, plus a burn amount per instance.
 - **Fire types** look different through `render::FireLook`, a table of numbers
   (colours, brightness, flame height, smoke colour, opacity, rise, embers, sparks,
   light colour, flicker), so research values replace numbers, not code.
-- `oe-viewer --fire off|low|high`; `--fire-demo <n>` lights n fires on a map; keys X
-  (set the object at the cursor burning, again: put it out), M (next fire type),
-  C (explosion), U (hose on the fire at the cursor; again: spray, foam, powder, CO2,
-  off). `OE_FIRE_DEMO_AGENTS=1` starts the demo with every agent in use and the
+- `oe-viewer --fire off|low|high`; `--fire-demo <n>` lights n fires on a map; `--fire-test <type|all>`
+  lights one fire of the given type (or all 7 in a row) on open ground at the camera
+  target with fixed time for repeatable shots (`--fire-test-agent`, `--fire-test-event`
+  exercise agents and events); keys X (set the object at the cursor burning, again: put it out),
+  M (next fire type), C (explosion), U (hose on the fire at the cursor; again: spray, foam,
+  powder, CO2, off). `OE_FIRE_DEMO_AGENTS=1` starts the demo with every agent in use and the
   demo's stand-in reactions (water on fuel fires flares up, on electrical fires arcs).
 - **Sound** (`audio::FireSounds`): crackle and roar loops per cluster of fires, mixed
   by size and fire type; the loudest 10 clusters heard; heard to about 70 m

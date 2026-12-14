@@ -305,10 +305,16 @@ TEST_CASE("fire types look different: plastic smoke is darker than vegetation sm
     const auto& plastic = render::default_fire_look(model::FireType::Plastic);
     const auto& veg = render::default_fire_look(model::FireType::Vegetation);
     const auto& gas = render::default_fire_look(model::FireType::Gas);
+    const auto& elec = render::default_fire_look(model::FireType::Electrical);
+    const auto& liquid = render::default_fire_look(model::FireType::Liquid);
+    const auto& metal = render::default_fire_look(model::FireType::Metal);
     CHECK(plastic.smoke_color.x < veg.smoke_color.x * 0.5f);
     CHECK(gas.smoke_opacity < plastic.smoke_opacity);
     CHECK(gas.flame_base.z > 0);
-    CHECK(render::default_fire_look(model::FireType::Electrical).sparks > 0);
+    CHECK(gas.flame_spread < liquid.flame_spread);
+    CHECK(elec.sparks > 0);
+    CHECK(elec.spark_color.z > elec.spark_color.x);
+    CHECK(metal.flame_absorption < plastic.flame_absorption);
 }
 
 TEST_CASE("particle textures are generated, deterministic and shaped") {
@@ -319,13 +325,27 @@ TEST_CASE("particle textures are generated, deterministic and shaped") {
     for (const auto& img : a) {
         CHECK(img.valid());
     }
-    auto alpha = [&](render::ParticleTexture t, std::uint32_t x, std::uint32_t y) {
-        return a[static_cast<std::size_t>(t)].rgba[(std::size_t{y} * 64 + x) * 4 + 3];
+    auto channel = [&](render::ParticleTexture t, std::uint32_t x, std::uint32_t y, std::size_t ch) {
+        return a[static_cast<std::size_t>(t)].rgba[(std::size_t{y} * 64 + x) * 4 + ch];
     };
+    auto alpha = [&](render::ParticleTexture t, std::uint32_t x, std::uint32_t y) { return channel(t, x, y, 3); };
     CHECK(alpha(render::ParticleTexture::Dot, 32, 32) > 200);
     CHECK(alpha(render::ParticleTexture::Dot, 0, 0) == 0);
     CHECK(alpha(render::ParticleTexture::SmokeA, 0, 0) == 0);
     CHECK(alpha(render::ParticleTexture::SmokeA, 32, 32) > 100);
+    CHECK(alpha(render::ParticleTexture::FlameA, 0, 0) == 0);
+    CHECK(alpha(render::ParticleTexture::FlameA, 32, 63) == 0); // soft bottom fade at border
+    CHECK(channel(render::ParticleTexture::FlameA, 32, 44, 0) > 100); // hot core temperature
+    // Smoke normals (G, B) stay centered around 128 across the puff.
+    int g_sum = 0;
+    for (std::uint32_t y = 16; y < 48; ++y) {
+        for (std::uint32_t x = 16; x < 48; ++x) {
+            g_sum += channel(render::ParticleTexture::SmokeA, x, y, 1);
+        }
+    }
+    const int g_avg = g_sum / (32 * 32);
+    CHECK(g_avg > 100);
+    CHECK(g_avg < 156);
 }
 
 TEST_CASE("flicker stays within its strength") {

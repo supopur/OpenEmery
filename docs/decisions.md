@@ -3,6 +3,30 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-077 — 2026-12-14 — Temperature-ramped flame absorption and billow-normal smoke
+Critique of the initial fire visuals (`docs/fire-look-review.md`) showed three structural
+causes behind uniform pale-cream spikes and flat dark smoke slabs: pure additive flame
+blending stacked 5–10 quads into `pbr_neutral` desaturation, `particles.frag` multiplied
+a single particle tint rather than mapping temperature per pixel, and `SmokeA`/`SmokeB`
+left `G`/`B` unused at 128×128. Without adding passes or per-particle CPU state:
+- **Multi-channel 256×256 particle textures:** `FlameA`/`FlameB` pack spatial temperature
+  (`R`), turbulent filament ribs (`G`) and border-faded ragged coverage (`A`); `SmokeA`/`SmokeB`
+  pack ambient cavity (`R`) and tangent-space billow normal XY (`G`, `B`) from heightfield
+  gradients for per-pixel sun/fire shading in `particles.frag`.
+- **Partial optical absorption in flames:** `FireLook::flame_absorption` sets premultiplied
+  alpha inside the dense flame heart so overlapping layers converge to saturated amber/red
+  instead of blowing out to cream (0 for pure radiative metal/gas); `particles.frag` maps
+  pixel temperature along a curved `flame_tip` → orange mid → `flame_core` ramp and confines
+  `flame_base` (gas blue, electrical arc) to the lower young zone.
+- **Data-driven fire-type geometry cues:** `FireLook` gains `flame_spread`, `flame_speed`,
+  `smoke_start` and `spark_color` so gas jets stay tight/fast, liquid pools wide, and
+  electrical/metal sparks carry their own colour without shader branches per type.
+- **Viewer `--fire-test <type|all>`** (plus `--fire-test-agent`, `--fire-test-event`)
+  places repeatable, open-ground test fires at fixed time for visual verification.
+Rejected: per-type shader variants or extra render passes (breaks the single-draw particle
+budget); pure tone-mapper changes (would alter scene lighting); keeping pure additive flames
+at lower brightness (loses daylight contrast against sunlit concrete).
+
 ## D-076 — 2026-12-14 — Extinguishing agents and fire reactions are data per agent
 The maintainer's direction: agents are distinct (water, foam, powder, CO2...), and some
 fail on the wrong fire (water on electrical or fat fires). Graphics and sound therefore

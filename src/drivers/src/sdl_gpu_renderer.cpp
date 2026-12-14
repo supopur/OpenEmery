@@ -93,7 +93,7 @@ constexpr SDL_GPUTextureFormat kImageFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNO
 // The scene's distance from the eye (soft particles, scorch marks), and heat haze offsets.
 constexpr SDL_GPUTextureFormat kHazeFormat = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
 constexpr float kFarDistance = 65000; // what the distance target holds where nothing was drawn
-constexpr std::uint32_t kParticleTextureSize = 128;
+constexpr std::uint32_t kParticleTextureSize = 256;
 constexpr float kHazePixels = 6; // the strongest heat haze offset, in pixels at 1080p
 // Shadow maps: the cache keeps one depth range for the whole map (32-bit float);
 // the dynamic layer fits its range to the casters of each level every frame (16 bits).
