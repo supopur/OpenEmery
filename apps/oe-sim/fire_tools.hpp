@@ -1,0 +1,44 @@
+#pragma once
+// oe-sim fire commands: a scenario runner for balancing fire, a cost benchmark and the
+// parameter table (docs/fire.md, "Balancing").
+
+#include "oe/model/map.hpp"
+#include "oe/sim/simulation.hpp"
+
+#include <string>
+#include <vector>
+
+namespace oe::simtool {
+
+struct FireOptions {
+    float seconds = 600;               // simulated time
+    std::vector<std::string> ignite;   // objects to set burning, by name
+    int ignite_count = 0;              // or this many objects with fires, picked at random
+    bool houses_only = false;          // pick only houses
+    unsigned seed = 1;
+    std::string params_file;           // "name = value" lines (FireParams::read_text)
+    std::vector<std::string> params;   // name=value overrides
+    float wind_x = 1, wind_y = 0, wind_speed = 0;
+    float report = 30;                 // seconds between progress lines
+    bool traffic = false;
+    // fire-line: a row of objects of one material
+    std::string material = "HouseMiddle";
+    int count = 10;
+    float spacing = 1500;
+    float inner = 0, outer = 0;        // 0: the material's prototype default
+};
+
+// Applies params_file and params to setup.fire.params; false (with a message) on error.
+bool apply_fire_params(sim::SimSetup& setup, const FireOptions& o);
+
+// Sets fires on the map and reports how they develop and spread.
+int fire_run(const model::Map& map, sim::SimSetup setup, const FireOptions& o);
+// Many fires at once on the map: the cost of fire per tick.
+int fire_bench(const model::Map& map, sim::SimSetup setup, const FireOptions& o);
+// A row of objects of one material, the first one set burning: when each catches and
+// burns out. Needs only the materials (setup.fire.materials).
+int fire_line(sim::SimSetup setup, const FireOptions& o);
+// Prints the parameters: as "name = value" text, or as a Markdown table.
+int fire_params(bool markdown);
+
+} // namespace oe::simtool

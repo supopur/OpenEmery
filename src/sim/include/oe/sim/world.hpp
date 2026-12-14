@@ -35,11 +35,13 @@ enum ObjectFlag : std::uint32_t {
 
 // One queued action of a mover.
 struct Action {
-    enum class Type : std::uint8_t { Move, FollowPath, Wait, TurnTo, EnterVehicle, LeaveVehicle, Flee };
+    enum class Type : std::uint8_t { Move, FollowPath, Wait, TurnTo, EnterVehicle, LeaveVehicle, Flee, Extinguish };
     Type type = Type::Move;
-    Vec3 target;          // Move, TurnTo: the point; Flee: the danger
-    ObjectId other;       // EnterVehicle: the vehicle
-    float value = 0;      // Wait: seconds left; Flee: radius
+    Vec3 target;          // Move, TurnTo: the point; Flee: the danger; Extinguish: the point (Air)
+    ObjectId other;       // EnterVehicle: the vehicle; Extinguish: the target
+    float value = 0;      // Wait: seconds left; Flee: radius; Extinguish: agent units per second
+    FireId fire;          // Extinguish: one fire of the target, if set
+    std::uint8_t agent = 0, mode = 0; // Extinguish: Agent, ExtinguishMode
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths
     bool started = false; // the route is planned
     std::uint8_t tries = 0;

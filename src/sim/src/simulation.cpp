@@ -99,6 +99,7 @@ MoverParams Simulation::default_params(ObjectKind kind) {
 
 Simulation::Simulation(const SimSetup& setup) : setup_(setup) {
     dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
+    fire_.build(world_, std::move(setup_.fire));
 }
 
 Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulation(setup) {
@@ -161,6 +162,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
     build_spawners(map);
+    // The delegated constructor built fires for an empty world; now for the map's objects.
+    for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        fire_.add_object(world_, world_.id(s));
+    }
 }
 
 MoverParams Simulation::vehicle_params(const std::string& prototype) const {
@@ -484,12 +489,61 @@ void Simulation::apply(const CommandMessage& msg) {
                             m.max_passengers = 4;
                         }
                     }
+                    fire_.add_object(world_, id);
                     events_.push_back(event::Spawned{id});
                 }
             } else if constexpr (std::is_same_v<T, cmd::Remove>) {
                 if (system_only() && check(c.object)) {
                     world_.remove(c.object);
                     events_.push_back(event::Removed{c.object});
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Ignite>) {
+                if (system_only()) {
+                    fire_.ignite(world_, c.object, c.fire, c.heat, fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::StopBurning>) {
+                if (system_only()) {
+                    fire_.stop_burning(c.object, c.fire, fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ExtinguishAll>) {
+                if (system_only()) {
+                    fire_.extinguish_all(fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Extinguish>) {
+                if (system_only()) {
+                    fire_.extinguish(c.object, c.fire, c.agent, c.amount, nullptr, c.by, fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Explode>) {
+                if (system_only() && check(c.object)) {
+                    fire_.explode(world_, c.object, c.force, fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ExplodeAt>) {
+                if (system_only()) {
+                    fire_.explode_at(c.position, c.force > 0 ? c.force : fire_.params().explosion_default_force,
+                                     c.radius, kNoObject, fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetFireValue>) {
+                if (system_only() && !fire_.set_value(world_, c.object, c.fire, c.what, c.value, fire_events_)) {
+                    reject("no such fire or value");
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetWind>) {
+                if (system_only()) {
+                    fire_.set_wind(c.direction, c.speed);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetFireParam>) {
+                if (system_only() && !fire_.set_param(c.name, c.value)) {
+                    reject("no fire parameter named '" + c.name + "'");
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ExtinguishAction>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::Extinguish);
+                    a.other = c.target;
+                    a.fire = c.fire;
+                    a.target = c.point;
+                    a.value = std::max(0.0f, c.rate);
+                    a.agent = static_cast<std::uint8_t>(c.agent);
+                    a.mode = static_cast<std::uint8_t>(c.mode);
+                    push_action(c.object, a, c.insert);
                 }
             }
         },
@@ -576,6 +630,44 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::Wait:
     case Action::Type::TurnTo:
         return true;
+    case Action::Type::Extinguish: {
+        if (inside && !m.vehicle_like()) {
+            return false;
+        }
+        const auto mode = static_cast<ExtinguishMode>(a.mode);
+        Vec3 goal = a.target;
+        if (mode != ExtinguishMode::Air) {
+            const std::uint32_t ts = world_.slot(a.other);
+            if (a.fire) {
+                const auto f = fire_.fire(a.fire);
+                if (!f) {
+                    return false;
+                }
+                goal = f->position;
+            } else if (ts == World::kNoSlot) {
+                return false;
+            } else {
+                goal = world_.position(ts);
+            }
+        }
+        a.target = goal;
+        const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range
+                            : mode == ExtinguishMode::Air  ? 100.0f
+                                                           : fire_.params().hand_range;
+        // Close enough: deliver from here; else move to a point within reach first.
+        if (mode == ExtinguishMode::Air || distance_xy(pos, goal) > reach) {
+            Vec3 spot = goal;
+            if (mode != ExtinguishMode::Air) {
+                const float d = distance_xy(pos, goal);
+                spot = d > 1 ? goal + (pos - goal) * ((reach * 0.8f) / d) : goal;
+            }
+            if (mode != ExtinguishMode::Air && distance_xy(pos, goal) <= reach) {
+                return true;
+            }
+            return plan_move(m, spot) || mode == ExtinguishMode::Air;
+        }
+        return true;
+    }
     }
     return false;
 }
@@ -1403,7 +1495,64 @@ void Simulation::update(Mover& m) {
     case Action::Type::LeaveVehicle:
         finish_action(m, true); // done when it started
         break;
+    case Action::Type::Extinguish:
+        extinguish_step(m, a);
+        break;
     }
+}
+
+void Simulation::extinguish_step(Mover& m, Action& a) {
+    // Still on the way into reach.
+    if (m.next < m.route.size()) {
+        const bool there = m.vehicle_like() ? drive(m) : walk(m, 1);
+        if (!there) {
+            return;
+        }
+        m.route.clear();
+        m.next = 0;
+    }
+    const auto mode = static_cast<ExtinguishMode>(a.mode);
+    const auto agent = static_cast<Agent>(std::min<std::uint8_t>(a.agent, kAgentCount - 1));
+    const Vec3 pos = world_.position(m.slot);
+    if (mode == ExtinguishMode::Air) {
+        fire_.extinguish_area(a.target, fire_.params().air_radius, agent, a.value, fire_events_);
+        finish_action(m, true);
+        return;
+    }
+    if (!a.fire && !world_.exists(a.other)) {
+        finish_action(m, false);
+        return;
+    }
+    // Keep cooling what was put out but could flare up again.
+    const bool burning = a.fire ? (fire_.fire(a.fire) && fire_.fire(a.fire)->burning)
+                                : fire_.is_burning(a.other) || fire_.is_smouldering(a.other);
+    if (!burning) {
+        finish_action(m, true);
+        return;
+    }
+    // Face the fire, then deliver.
+    if (!m.vehicle_like()) {
+        m.heading = heading_to(pos, a.target);
+        world_.set_rotation(m.slot, rotation_z(m.heading));
+        world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+    }
+    m.speed = 0;
+    fire_.extinguish(a.fire ? kNoObject : a.other, a.fire, agent, a.value * dt_, &pos, m.id, fire_events_);
+}
+
+void Simulation::take_fire_events() {
+    for (auto& e : fire_events_) {
+        std::visit([&](auto& ev) { events_.push_back(ev); }, e);
+    }
+    fire_events_.clear();
+}
+
+void Simulation::execute(const CommandMessage& message) {
+    // Events of commands applied between ticks go out with the next tick's events.
+    events_.swap(early_events_);
+    apply(message);
+    take_fire_events();
+    events_.swap(early_events_);
 }
 
 // --- Traffic ----------------------------------------------------------------------
@@ -1466,6 +1615,7 @@ void Simulation::run_spawners() {
         traffic_.push_back({id, i, spec.prototype});
         ++sp.alive;
         ++stats_.traffic_spawned;
+        fire_.add_object(world_, id);
         events_.push_back(event::Spawned{id});
         sp.timer = sp.interval;
     }
@@ -1524,11 +1674,13 @@ void Simulation::tick() {
     const auto t0 = Clock::now();
     stats_ = {};
     events_.clear();
+    events_.swap(early_events_);
     applying_.swap(pending_);
     pending_.clear();
     for (const auto& c : applying_) {
         apply(c);
     }
+    take_fire_events();
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
@@ -1557,6 +1709,10 @@ void Simulation::tick() {
     }
     retire_traffic();
     stats_.movement_ms = ms_since(t1);
+    const auto t2 = Clock::now();
+    fire_.update(world_, dt_, fire_events_);
+    take_fire_events();
+    stats_.fire_ms = ms_since(t2);
     ++tick_;
     stats_.total_ms = ms_since(t0);
 }
@@ -1582,6 +1738,10 @@ void Simulation::write_snapshot(Snapshot& out) const {
         out.spawned[i].id = traffic_[i].id;
         out.spawned[i].prototype = traffic_[i].prototype;
     }
+    fire_.write_emitters(out.fire_emitters);
+    fire_.write_burn_amounts(out.burn_amounts);
+    out.wind_direction = fire_.wind_direction();
+    out.wind_speed = fire_.wind_speed();
     out.watched = watched_;
     out.watched_route.clear();
     if (const Mover* m = world_.mover(watched_)) {

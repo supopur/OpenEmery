@@ -1,0 +1,133 @@
+// Fire on the game's own freeplay map and on the test mods' freeplay maps: the fire
+// data loads, houses catch fire, fires spread and burn down, and the snapshot's
+// emitters are sane. Needs OE_GAME_DIR; skipped otherwise. Mods are looked for in
+// OE_MODS_DIR, or else in reference/mods next to the game, and skipped if missing.
+
+#include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/fire.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+std::filesystem::path mods_dir() {
+    if (const char* d = std::getenv("OE_MODS_DIR")) {
+        return d;
+    }
+    return std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods";
+}
+
+// Game data with an optional mod over it.
+std::optional<vfs::Vfs> mount(const std::filesystem::path& mod) {
+    vfs::Vfs v;
+    auto base = vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(base.ok());
+    v.add_mount("base", std::move(*base));
+    if (!mod.empty()) {
+        auto m = vfs::DirectoryMount::open(mod);
+        if (!m.ok()) {
+            return std::nullopt;
+        }
+        v.add_mount("mod", std::move(*m));
+    }
+    return v;
+}
+
+void burn_freeplay(const vfs::Vfs& v, std::size_t min_houses) {
+    auto data = v.read("Maps/freeplay.e4m");
+    REQUIRE(data.ok());
+    auto map = codec::legacy::read_e4m(*data);
+    REQUIRE(map.ok());
+    auto xml = v.read("Specs/materials.xml");
+    REQUIRE(xml.ok());
+    auto materials = codec::legacy::read_fire_materials(*xml);
+    REQUIRE(materials.ok());
+    CHECK(materials->bad_values == 0);
+
+    SimSetup setup;
+    setup.fire.materials = &materials->materials;
+    setup.fire.prototypes = codec::legacy::fire_prototypes(
+        [&](const std::string& p) -> std::optional<Bytes> {
+            auto d = v.read(p);
+            return d.ok() ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
+        },
+        *map);
+    setup.fire.map_fires = codec::legacy::map_fire_objects(*map);
+    Simulation sim(*map, setup);
+
+    std::vector<ObjectId> houses;
+    for (std::uint32_t s = 0; s < sim.world().size(); ++s) {
+        const ObjectKind k = sim.world().kind(s);
+        if ((k == ObjectKind::House || k == ObjectKind::OpenHouse) &&
+            sim.fire().num_fire_children(sim.world().id(s)) > 0) {
+            houses.push_back(sim.world().id(s));
+        }
+    }
+    MESSAGE(sim.fire().size(), " fires, ", houses.size(), " houses with fire children");
+    REQUIRE(houses.size() >= min_houses);
+
+    // Every 10th house set burning, for five minutes.
+    std::size_t lit = 0;
+    for (std::size_t i = 0; i < houses.size(); i += 10) {
+        sim.execute(cmd::Ignite{houses[i], {}, 0});
+        CHECK(sim.fire().is_burning(houses[i]));
+        ++lit;
+    }
+    std::size_t caught = 0, full = 0;
+    Snapshot snap;
+    for (int t = 0; t < 20 * 300; ++t) {
+        sim.tick();
+        for (const auto& e : sim.events()) {
+            caught += std::holds_alternative<event::Ignited>(e) ? 1 : 0;
+            if (const auto* b = std::get_if<event::BurnStatusChanged>(&e)) {
+                full += b->status == BurnStatus::FullBurned ? 1 : 0;
+            }
+        }
+        if (t % 400 == 0) {
+            sim.write_snapshot(snap);
+            for (const auto& em : snap.fire_emitters) {
+                REQUIRE(std::isfinite(em.position.x));
+                REQUIRE(em.intensity >= 0);
+                REQUIRE(em.intensity <= 1);
+                REQUIRE(em.smoke >= 0);
+                REQUIRE(em.smoke <= 1);
+            }
+        }
+    }
+    MESSAGE(lit, " houses set burning; after 10 minutes ", caught, " fires caught, ", full, " objects fully burned");
+    CHECK(caught > lit);
+    CHECK(full >= 1);
+    sim.execute(cmd::ExtinguishAll{});
+    CHECK(sim.fire().num_burning_objects() == 0);
+}
+
+} // namespace
+
+TEST_CASE("fire on the base game's freeplay map" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount({});
+    REQUIRE(v);
+    burn_freeplay(*v, 50);
+}
+
+TEST_CASE("fire on the test mods' freeplay maps" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    for (const char* folder : {"BFERF v1.0.2", "Kralovske Hradiste mod"}) {
+        auto v = mount(mods_dir() / folder);
+        if (!v || !v->read("Maps/freeplay.e4m").ok()) {
+            MESSAGE(folder, " missing, skipped");
+            continue;
+        }
+        CAPTURE(folder);
+        burn_freeplay(*v, 30);
+    }
+}

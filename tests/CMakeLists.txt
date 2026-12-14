@@ -12,6 +12,7 @@ add_executable(oe_tests
   codec/test_e4m_game_data.cpp
   codec/test_e4p.cpp
   codec/test_e4p_game_data.cpp
+  codec/test_fire_game_data.cpp
   codec/test_v3o.cpp
   codec/test_v3o_game_data.cpp
   codec/test_vmo.cpp
@@ -66,6 +67,8 @@ target_link_libraries(oe_tests PRIVATE oe::script)
 target_sources(oe_tests PRIVATE
   codec/test_terrain_types.cpp
   sim/test_commands.cpp
+  sim/test_fire.cpp
+  sim/test_fire_game_data.cpp
   sim/test_navigation.cpp
   sim/test_simulation.cpp
   sim/test_sim_game_data.cpp

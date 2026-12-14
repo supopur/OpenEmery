@@ -3,11 +3,20 @@
 //   oe-sim roads <game> [mods...] <map>   the road network: size, connected parts, streets left out
 //   oe-sim bench [options] <game> [mods...] <map>
 //                                        orders every vehicle and person somewhere and measures the ticks
+//   oe-sim fire [options] <game> [mods...] <map>
+//                                        sets fires and reports how they grow and spread (docs/fire.md)
+//   oe-sim fire-bench [options] <game> [mods...] <map>
+//                                        many fires at once: the cost of fire per tick
+//   oe-sim fire-line [options] <game> [mods...]
+//                                        a row of objects of one material: when each catches and burns out
+//   oe-sim fire-params [--markdown]      the fire parameters and their defaults
 //
 // <game> is the install folder (or its Data folder); mods are mod folders, later ones
 // overriding earlier ones; <map> is a virtual path such as Maps/freeplay.e4m.
 
+#include "fire_tools.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 #include "oe/sim/simulation.hpp"
@@ -42,18 +51,40 @@ double ms_since(Clock::time_point t) {
 void usage() {
     std::fprintf(stderr,
                  "usage: oe-sim roads <game> [mods...] <map>\n"
-                 "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] [--no-vehicles] <game> [mods...] <map>\n");
+                 "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] [--no-vehicles] <game> [mods...] <map>\n"
+                 "       oe-sim fire [fire options] <game> [mods...] <map>\n"
+                 "       oe-sim fire-bench [fire options] <game> [mods...] <map>\n"
+                 "       oe-sim fire-line [fire options] [--material M] [--count N] [--spacing D] [--inner R] [--outer R] <game> [mods...]\n"
+                 "       oe-sim fire-params [--markdown]\n"
+                 "fire options: --seconds S, --ignite NAME (repeatable), --ignite-count N, --houses, --seed N,\n"
+                 "              --params FILE, --param name=value (repeatable), --wind X,Y,SPEED, --report S, --traffic\n");
 }
 
 struct Loaded {
     model::Map map;
     std::optional<model::TerrainTypes> types;
     std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
+    std::optional<model::FireMaterials> materials;
+    std::unordered_map<std::string, model::FirePrototype> fire_prototypes;
+    std::vector<model::MapFireObject> map_fires;
 };
 
-std::optional<Loaded> load(const std::vector<std::string>& positional) {
+// The setup every command shares: ground types, vehicle sizes and fire data.
+sim::SimSetup make_setup(const Loaded& l) {
+    sim::SimSetup setup;
+    setup.terrain_types = l.types ? &*l.types : nullptr;
+    setup.vehicle_sizes = l.vehicle_sizes;
+    setup.fire.materials = l.materials ? &*l.materials : nullptr;
+    setup.fire.prototypes = l.fire_prototypes;
+    setup.fire.map_fires = l.map_fires;
+    return setup;
+}
+
+// positional: the game folder, mod folders and (if with_map) the map's virtual path.
+std::optional<Loaded> load(const std::vector<std::string>& positional, bool with_map = true) {
     vfs::Vfs vfs;
-    for (std::size_t i = 0; i + 1 < positional.size(); ++i) {
+    const std::size_t folders = with_map ? positional.size() - 1 : positional.size();
+    for (std::size_t i = 0; i < folders; ++i) {
         std::filesystem::path dir = std::filesystem::path(std::u8string(positional[i].begin(), positional[i].end()));
         if (i == 0 && std::filesystem::is_directory(dir / "Data")) {
             dir /= "Data";
@@ -64,6 +95,17 @@ std::optional<Loaded> load(const std::vector<std::string>& positional) {
             return std::nullopt;
         }
         vfs.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
+    }
+    Loaded l;
+    if (auto xml = vfs.read("Specs/materials.xml")) {
+        if (auto m = codec::legacy::read_fire_materials(*xml)) {
+            l.materials = std::move(m->materials);
+        } else {
+            std::fprintf(stderr, "Specs/materials.xml: %s\n", m.error().message.c_str());
+        }
+    }
+    if (!with_map) {
+        return l;
     }
     const std::string& path = positional.back();
     auto data = vfs.read(path);
@@ -76,13 +118,14 @@ std::optional<Loaded> load(const std::vector<std::string>& positional) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), map.error().message.c_str());
         return std::nullopt;
     }
-    Loaded l{std::move(*map), std::nullopt, {}};
-    l.vehicle_sizes = codec::legacy::vehicle_sizes(
-        [&](const std::string& p) -> std::optional<Bytes> {
-            auto d = vfs.read(p);
-            return d ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
-        },
-        l.map);
+    l.map = std::move(*map);
+    const codec::legacy::FileReader reader = [&](const std::string& p) -> std::optional<Bytes> {
+        auto d = vfs.read(p);
+        return d ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
+    };
+    l.vehicle_sizes = codec::legacy::vehicle_sizes(reader, l.map);
+    l.fire_prototypes = codec::legacy::fire_prototypes(reader, l.map);
+    l.map_fires = codec::legacy::map_fire_objects(l.map);
     if (auto xml = vfs.read("Specs/terrain.xml")) {
         if (auto types = codec::legacy::read_terrain_types(*xml)) {
             l.types = std::move(*types);
@@ -319,9 +362,7 @@ void write_scene_svg(const sim::Simulation& s, sim::ObjectId id, const char* fil
 }
 
 int bench(const Loaded& l, const BenchOptions& o) {
-    sim::SimSetup setup;
-    setup.terrain_types = l.types ? &*l.types : nullptr;
-    setup.vehicle_sizes = l.vehicle_sizes;
+    sim::SimSetup setup = make_setup(l);
     setup.traffic = o.traffic;
     const auto t0 = Clock::now();
     sim::Simulation s(l.map, setup);
@@ -560,6 +601,8 @@ int main(int argc, char** argv) {
     }
     const std::string command = argv[1];
     BenchOptions bo;
+    simtool::FireOptions fo;
+    bool markdown = false;
     std::vector<std::string> positional;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
@@ -568,10 +611,44 @@ int main(int argc, char** argv) {
             bo.ticks = std::max(2, std::atoi(next().c_str()));
         } else if (a == "--seed") {
             bo.seed = static_cast<unsigned>(std::atoi(next().c_str()));
+            fo.seed = bo.seed;
+        } else if (a == "--seconds") {
+            fo.seconds = std::max(0.1f, std::strtof(next().c_str(), nullptr));
+        } else if (a == "--ignite") {
+            fo.ignite.push_back(next());
+        } else if (a == "--ignite-count") {
+            fo.ignite_count = std::max(0, std::atoi(next().c_str()));
+        } else if (a == "--houses") {
+            fo.houses_only = true;
+        } else if (a == "--params") {
+            fo.params_file = next();
+        } else if (a == "--param") {
+            fo.params.push_back(next());
+        } else if (a == "--wind") {
+            const std::string w = next();
+            if (std::sscanf(w.c_str(), "%f,%f,%f", &fo.wind_x, &fo.wind_y, &fo.wind_speed) != 3) {
+                std::fprintf(stderr, "--wind needs X,Y,SPEED\n");
+                return 2;
+            }
+        } else if (a == "--report") {
+            fo.report = std::max(0.1f, std::strtof(next().c_str(), nullptr));
+        } else if (a == "--material") {
+            fo.material = next();
+        } else if (a == "--count") {
+            fo.count = std::max(1, std::atoi(next().c_str()));
+        } else if (a == "--spacing") {
+            fo.spacing = std::strtof(next().c_str(), nullptr);
+        } else if (a == "--inner") {
+            fo.inner = std::strtof(next().c_str(), nullptr);
+        } else if (a == "--outer") {
+            fo.outer = std::strtof(next().c_str(), nullptr);
+        } else if (a == "--markdown") {
+            markdown = true;
         } else if (a == "--vehicles") {
             bo.max_vehicles = static_cast<std::size_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--traffic") {
             bo.traffic = true;
+            fo.traffic = true;
         } else if (a == "--hide-named") {
             bo.hide_named = true;
         } else if (a == "--no-people") {
@@ -586,7 +663,19 @@ int main(int argc, char** argv) {
             positional.push_back(a);
         }
     }
-    if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns")) {
+    if (command == "fire-params") {
+        return simtool::fire_params(markdown);
+    }
+    if (command == "fire-line") {
+        if (positional.empty()) {
+            usage();
+            return 2;
+        }
+        const auto loaded = load(positional, false);
+        return loaded ? simtool::fire_line(make_setup(*loaded), fo) : 1;
+    }
+    if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns" &&
+                                  command != "fire" && command != "fire-bench")) {
         usage();
         return 2;
     }
@@ -596,6 +685,12 @@ int main(int argc, char** argv) {
     }
     if (command == "spawns") {
         return spawns(*loaded);
+    }
+    if (command == "fire") {
+        return simtool::fire_run(loaded->map, make_setup(*loaded), fo);
+    }
+    if (command == "fire-bench") {
+        return simtool::fire_bench(loaded->map, make_setup(*loaded), fo);
     }
     return command == "roads" ? roads(*loaded) : bench(*loaded, bo);
 }
