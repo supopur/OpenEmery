@@ -140,6 +140,11 @@ backward path), vehicles in the right-hand lane and only when no vehicle is with
 `Removed`) at its end. The snapshot lists the traffic alive with its prototype, so
 views create and drop what they draw.
 
+**Giving up near the goal**: a vehicle (any vehicle, players' too) that has hardly
+moved for 4 s within 1.5 of its lengths (400 to 800 units) of the end of its route
+counts as arrived: the spot is taken or a queue stands ahead. For path traffic that
+ends its path (and it is removed).
+
 **Stuck NPC vehicles are removed**: spawned traffic standing for 30 s, and placed
 NPC vehicles (no owner) driving a map path that stand for 30 s. Never a player's
 units, never parked vehicles. In base `freeplay` most such removals are placed path

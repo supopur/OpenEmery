@@ -63,6 +63,9 @@ constexpr float kVehicleCell = 1024;     // vehicle index cell size
 constexpr float kTrafficStuck = 30;      // seconds standing before NPC traffic is removed
 constexpr float kSpawnClear = 500;       // a vehicle spawns only with no vehicle this close to the start
 constexpr float kJamTime = 8;            // seconds hardly moving before passing through (gridlock)
+constexpr float kGiveUpTime = 4;         // seconds hardly moving near the goal before giving up there
+constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths, at least this
+constexpr float kGiveUpMax = 800;        // and at most this
 constexpr float kGhostTime = 3;          // seconds of passing through
 constexpr float kClearance = 0.8f;       // of the half widths: how close vehicles may pass (narrow streets)
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
@@ -1083,6 +1086,15 @@ bool Simulation::drive(Mover& m) {
     };
     if (to_end < 1.5f * p.turn_radius && inside_turn(end) && std::abs(m.speed) < 60) {
         m.speed = 0; // close enough: park rather than shunt back and forth
+        return true;
+    }
+    // Stuck just short of the goal (the spot is taken, a queue ahead): give up there,
+    // it counts as arrived, rather than wait, shunt or push through.
+    if (m.jam_time > kGiveUpTime && to_end < std::clamp(p.length * 1.5f, kGiveUpMin, kGiveUpMax) &&
+        m.ghost_time <= 0) {
+        m.speed = 0;
+        m.reverse_time = 0;
+        m.jam_time = 0;
         return true;
     }
     if (m.reverse_time <= 0 && std::abs(err) > 1.2f && std::abs(m.speed) < 60 && inside_turn(aim)) {

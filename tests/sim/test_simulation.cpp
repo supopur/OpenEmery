@@ -97,6 +97,26 @@ TEST_CASE("simulation: a vehicle without streets drives straight over open groun
     CHECK(distance_xy(position_of(sim, car), {600, 0, 0}) < 50);
 }
 
+TEST_CASE("simulation: a vehicle stuck just short of its goal gives up there") {
+    Simulation sim(SimSetup{});
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "parked", {1500, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    const ObjectId car = sim.world().find_by_name("CAR");
+    const ObjectId parked = sim.world().find_by_name("PARKED");
+    REQUIRE(car);
+    REQUIRE(parked);
+    sim.submit(cmd::MoveTo{car, {1500, 0, 0}}); // the spot is taken
+    CHECK(run_until_idle(sim, car, 20));
+    const auto* f = last_finished(sim);
+    REQUIRE(f != nullptr);
+    CHECK(f->success);
+    const float left = distance_xy(position_of(sim, car), {1500, 0, 0});
+    CHECK(left < 800);
+    CHECK(left > 200); // stopped behind it, not driven through
+    CHECK(distance_xy(position_of(sim, parked), {1500, 0, 0}) < 1);
+}
+
 TEST_CASE("simulation: people walk around obstacles to their target") {
     auto map = test::flat_map();
     // A water band across the map with one bridge (a street) at x = 1000.
