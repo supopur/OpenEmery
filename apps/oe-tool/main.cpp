@@ -2,6 +2,7 @@
 // compatibility testing. See `oe-tool help`.
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/smu.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -55,6 +56,23 @@ void check_prototype(const std::string& rel, const oe::Bytes& data, FormatCheck&
         } else {
             c.failures.push_back(rel + ": binary round trip differs");
         }
+    }
+}
+
+void check_smu(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    ++c.files;
+    auto mesh = oe::codec::legacy::read_smu(data);
+    if (!mesh) {
+        c.failures.push_back(rel + ": " + mesh.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[mesh->vertices.empty() ? "empty" : "non-empty"];
+    ++c.round_trip_tested;
+    if (oe::codec::legacy::write_smu(*mesh) == data) {
+        ++c.round_trip_ok;
+    } else {
+        c.failures.push_back(rel + ": round trip differs");
     }
 }
 
@@ -186,6 +204,7 @@ int cmd_corpus(const Options& opt) {
         std::map<std::string, std::size_t> container_ext;
         std::vector<std::string> failures, shorts;
         FormatCheck prototypes;
+        FormatCheck smut;
         for (const auto& rel : vfs.list()) {
             oe::vfs::ReadInfo info;
             auto data = vfs.read(rel, &info);
@@ -196,6 +215,9 @@ int cmd_corpus(const Options& opt) {
             bytes += data->size();
             if (ends_with_folded(rel, ".e4p") || ends_with_folded(rel, ".e3p")) {
                 check_prototype(rel, *data, prototypes);
+            }
+            if (ends_with_folded(rel, ".smu")) {
+                check_smu(rel, *data, smut);
             }
             if (info.was_container) {
                 ++containers;
@@ -222,11 +244,12 @@ int cmd_corpus(const Options& opt) {
             std::printf("  short: %s\n", s.c_str());
         }
         print_check("prototypes (.e4p/.e3p)", prototypes);
+        print_check("smut patches (.smu)", smut);
         std::printf("read failures %zu\n", failures.size());
         for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
             std::printf("  %s\n", failures[i].c_str());
         }
-        if (!failures.empty() || !prototypes.failures.empty()) {
+        if (!failures.empty() || !prototypes.failures.empty() || !smut.failures.empty()) {
             exit_code = 1;
         }
     }
