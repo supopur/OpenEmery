@@ -11,6 +11,9 @@
 // Sun shadows come from a render::ShadowFrame (oe/render/shadows.hpp): the
 // renderer draws its rectangles into the cached and dynamic shadow maps before the
 // scene and samples them in the scene's lighting.
+// Order within the scene pass: a depth pre-pass of the opaque surfaces (optional),
+// opaque and alpha-tested surfaces, overlays (materials with AlphaMode::Blend, by
+// layer), then water (Shading::Water), which reads the terrain's heights.
 
 #include "oe/core/result.hpp"
 #include "oe/model/image.hpp"
@@ -19,6 +22,7 @@
 #include "oe/render/instances.hpp"
 #include "oe/render/mesh.hpp"
 #include "oe/render/shadows.hpp"
+#include "oe/render/water.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -54,6 +58,8 @@ enum class Key : std::uint8_t {
     O,
     T,
     V,
+    B,
+    H,
     Count
 };
 
@@ -78,11 +84,17 @@ struct RendererConfig {
     std::uint32_t msaa_samples = 4; // 1 disables multisampling; lowered if unsupported
     bool vsync = true;              // false: present as fast as possible (for measuring)
     bool wait_for_gpu = false; // wait for the scene's GPU work every frame (measures GPU time with a window)
+    // Draw the opaque surfaces' depth first, so that the shading pass (lighting,
+    // shadow sampling) runs once per pixel instead of once per overlapping surface.
+    bool depth_prepass = true;
 };
 
 // What the last frame cost.
 struct FrameStats {
-    std::uint32_t draws = 0;     // draw calls of the scene pass
+    std::uint32_t draws = 0;     // draw calls of the scene pass (pre-pass, overlays and water included)
+    std::uint32_t prepass_draws = 0;
+    std::uint32_t overlay_draws = 0;
+    std::uint32_t water_draws = 0;
     std::uint32_t instances = 0; // visible instances
     std::uint64_t triangles = 0;
     std::uint32_t shadow_draws = 0;  // draw calls into shadow maps
@@ -120,6 +132,10 @@ class Renderer {
     virtual Result<std::uint32_t> create_mesh(const render::RenderMesh& mesh, bool dynamic = false) = 0;
     // Replaces the vertices of a dynamic, unskinned mesh (same count as at creation).
     virtual void update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) = 0;
+
+    // The terrain's heights, for the depth of the water (render::build_height_texture).
+    // Without them water is drawn as if it were deep everywhere.
+    virtual Result<void> set_terrain_heights(const render::HeightTexture& heights) = 0;
 
     // Bone palettes for skinned meshes: `count` consecutive model-space bone
     // transforms. Returns the first bone, which instances name in bone_base.

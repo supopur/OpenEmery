@@ -12,6 +12,7 @@
 #include "oe/render/frame.hpp"
 #include "oe/render/instances.hpp"
 #include "oe/render/shadows.hpp"
+#include "oe/render/water.hpp"
 
 #include <chrono>
 #include <optional>
@@ -30,6 +31,8 @@ struct ViewOptions {
     float sun_elevation = 45; // degrees above the horizon
     float sun_speed = 0;      // degrees of azimuth per second (time of day)
     bool shadow_debug = false;
+    render::WaterQuality water = render::WaterQuality::High;
+    bool overlays = true; // decals and detail polygons
 };
 
 class Scene {
@@ -47,6 +50,11 @@ class Scene {
     bool shadow_debug = false;
     render::SunShadows shadows;
 
+    // Water and overlays (map_surfaces.hpp); time animates the water.
+    render::WaterQuality water = render::WaterQuality::High;
+    bool overlays = true;
+    double time_s = 0;
+
     // Places the parts of a prototype at `world`. Returns the instance of the first part.
     std::optional<render::InstanceSet::Id> place(GpuAssets& gpu, const Prototype& p, const Mat4& world);
 
@@ -63,7 +71,8 @@ class Scene {
     void update(drivers::Renderer& renderer, double time_ms);
     // Camera control from input.
     void control(const drivers::InputFrame& input, float dt);
-    // Sun and shadow keys: J L azimuth, I K elevation, T time of day, O quality, V debug view.
+    // Sun and shadow keys: J L azimuth, I K elevation, T time of day, O quality, V debug view;
+    // H water quality, B decals on / off.
     void control_sun(const drivers::InputFrame& input, float dt);
     void advance_sun(float dt); // time of day
     void apply_view_options(const ViewOptions& view);

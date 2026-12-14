@@ -86,8 +86,8 @@ def main() -> int:
         for src in sorted(SHADERS.glob("*.vert")) + sorted(SHADERS.glob("*.frag")):
             spv = pathlib.Path(tmp) / (src.name + ".spv")
             subprocess.run(["glslangValidator", "-V", "--quiet", "-o", str(spv), str(src)], check=True)
-            # Bindings as MSL indices: SDL_GPU binds sampler slot n to [[texture(n)]] and [[sampler(n)]].
-            msl = subprocess.run(["spirv-cross", str(spv), "--msl", "--msl-version", "20000",
+            # MSL 2.1: invariant positions (depth pre-pass). Bindings as MSL indices: SDL_GPU binds sampler slot n to [[texture(n)]] and [[sampler(n)]].
+            msl = subprocess.run(["spirv-cross", str(spv), "--msl", "--msl-version", "20100",
                                   "--msl-decoration-binding"],
                                  check=True, capture_output=True, text=True).stdout
             refl = json.loads(subprocess.run(["spirv-cross", str(spv), "--reflect"], check=True,

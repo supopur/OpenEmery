@@ -141,7 +141,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 14 | `0x40000` Volume (`m08,m13,m14`) | 3 | Before `actor_hdr`: `u32 sub_ver (0x102)` + `actor_hdr` + `118B` (bbox, floats `82.0, 100.0`, `3f` pos, `9f` rot, bounds, 2B; only 1 each in base `m08, m13, m14`) | **confirmed** |
 | 15 | `0x80000` StoppingPoint | 27 | `24B` bbox + `u32 sv (0x102)` + `60B` (`6f` + `9f` rot) + `poly` + `lstr16` + `5B` (bus stops / civil targets) | **confirmed** |
 | 16 | Minimap/Pair Lists | 32 maps | `16B` (`4 × f32`) + `u32 (3)` + `4 × (u32 n + n×8B)` + `u8 (0)` | **confirmed** |
-| 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox. `ni = 3 × nt`, a triangle list (**confirmed**, all decals). Vertices and the final bbox are in decal-local units (e.g. ±64); the `24B` before the counts likely place the decal (**unknown**) | **confirmed** |
+| 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox. `ni = 3 × nt`, a triangle list (**confirmed**, all decals). Vertices and the final bbox are offsets from the position in the `24B` placement block before the counts (see "Decals" below) | **confirmed** |
 | 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` grid) | **confirmed** |
 | 19 | Post-grid Extras (`m03,m04`) | 2 | `u32 n_extra` + `n_extra×(lstr8 + u8 flag + (8B if 0 else 76B))` (`n_extra=1` in `m03, m04`, `0` elsewhere) | **confirmed** |
 | 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally `16B` trailer to EOF | **confirmed** |
@@ -163,7 +163,95 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 
 In all 33 maps the low 24 bits of the color are `0xFFFFFF`; the top byte takes all
 256 values (**confirmed**). It is most likely alpha (the color read as
-`0xAARRGGBB`), fading the detail texture out at polygon edges (**likely**).
+`0xAARRGGBB`), fading the detail texture out at polygon edges (**likely**). About 198,000 of
+KH `freeplay`'s 1.45 million detail vertices have alpha 0, all on polygon edges;
+the rest are `0xE0..0xFF`.
+
+### Liquids (`0x20`)
+
+Studied on all 141 liquids of the three corpora; drawn by `oe-viewer` (decision
+D-030).
+
+- **Polygon**: the area of the water. Its points carry their own heights: most
+  liquids are flat, but streams slope (KH `BACHC` falls from `−806` to `−1102`
+  along its length) (**confirmed**). The surface is the polygon itself,
+  triangulated; the original also moves its vertices (below).
+- **Head** `28B`: the world bbox, then `u32 0x105` in all 141 (**confirmed**).
+  The polygon's 27-byte tail always has color `ffffff` (**confirmed**).
+- **Reference** (`lstr8`): the name of an `EFFECT` in `Data/shader.vsf`:
+  `Liquid0..8`, `River0`, `River2`, `River4` (**confirmed**: every name found
+  there; no mod ships its own `shader.vsf` or liquid textures).
+- **`12B`** after the polygon: three values; `(150.0, 50.0, 0|1)` is the most common;
+  KH `Fluss` has `(550, 50, 0)`, base freeplay's `River2` `(1050, 1.0, 1)`
+  (**unknown**). Not the depth: KH `Fluss` lies 209 units above the lowest
+  terrain under it, `PoolHotel` 119, yet both other values are 150 and 550.
+- **`6B`** at the end: `u8 1`, `u32` (100, 200, 180, 10, …), `u8 0|1` (**unknown**).
+
+What the shader library says about liquids (read from `shader.vsf`, described in
+our own words):
+
+- Each `LiquidN`/`RiverN` effect falls back through a main shader and an `_Env`
+  shader (**confirmed**). The main shader is alpha-blended (source alpha, one
+  minus source alpha), does not write depth, and draws `Textures\liquidN.dds` in two
+  stages, each scrolled over time (`texturescroll`, about 0.005 to 0.015 repeats
+  per second; rivers flow faster in one direction, `Liquid5` scrolls at 0.13).
+  A vertex program moves the vertices along their normal by a polynomial wave of
+  the texture coordinate (`frq 0.2`, `amp 8`) (**likely**: read from parameter
+  names). The `_Env` pass adds a `water*.tga` reflection and noise.
+- The "extreme" variants (`Liquid4`, `River4`) use `liquid11.dds` plus an additive
+  sky-box cube map reflection (**confirmed** in the file). There is no
+  `liquid4.dds`; `Liquid2`'s first stage uses `liquid1.dds`.
+- The liquid textures are 512² dark noise with alpha 204..255 (mean linear color
+  from about 0.006, `liquid7`, near black, to 0.06 in blue for `liquid6`).
+- So the original's water moves: scrolling textures and vertex waves (**likely**;
+  not checked against the running game).
+
+### Decals (`0x100000`)
+
+Studied on KH `freeplay` (308 decals, 37 textures) and the base maps.
+
+- The `24B` before the counts is six `f32`: an angle in radians (unbounded, e.g.
+  `7.9`), `64`, `256`, then the decal's position `x, y, z` (**confirmed**: the
+  position plus the stored vertices give exactly the world bbox before it, in
+  every decal). The vertices are already rotated; the angle is only kept for
+  the editor (**likely**). The meaning of `64` and `256` is **unknown** (likely the
+  editor's size and texture size).
+- Normals are `(0, 0, 1)`; a typical decal has 10 vertices and 24 indices
+  (**confirmed** for KH).
+- Decals lie a few units above what they mark (2.98 above the position in a KH
+  sample, on a street model) and are not projected onto the ground at run time
+  (**likely**: the geometry is stored ready to draw).
+- `shader.vsf`'s decal shader blends by source alpha, alpha test 0.1, no depth
+  writes, back faces culled, a depth offset of −1000, lit by the map's time
+  gradient (**confirmed** in the file).
+
+### Detail polygons (`0x8000`)
+
+Studied on KH `freeplay` (474 polygons, 483,432 triangles) and base `freeplay`
+(31).
+
+- The triangles are in world space, already cut along the 64-unit terrain grid,
+  and lie 1 unit above the terrain (**confirmed** on flat ground: `z = −781`
+  over `−782`).
+- Texture: a bare file name found in `Textures/Detailpoly/` of the game or the mod
+  (**confirmed** for all KH names).
+- The textures are detail maps, not pictures: mid grey on average (linear mean
+  about 0.2, sRGB about 0.5), with alpha 0 in 24 of the 25 textures KH uses
+  (**confirmed**; `Elberfeld06.dds` has alpha 1). The shader library's `DetailPoly` shader takes its blend function and
+  its texture scale as parameters per polygon (`blendmode`, `texscale2`); it does
+  not write depth and has a depth offset of −20 (**confirmed** in the file).
+  With alpha-0 textures only a multiplying blend shows anything, so detail
+  polygons multiply the terrain by twice the texture ("modulate 2x": mid grey
+  changes nothing), faded by the vertex alpha (**likely**; drawn that way the KH
+  roads, paths and beach look right, while blending them as colors paints the
+  ground grey).
+- `28B` head: zeros and `258` in KH (**unknown**).
+- `20B` after the polygon: `f32` (150, or 8, 60 in a few), `f32 1.0`, `u8` flag
+  (0 or 1; 1 on 122 of 474 KH polygons, mostly sidewalk stones), three zero
+  bytes, `u32 1`, `f32` texture scale (5.6, 6.8, 5.0, 4.0, 12.0, …)
+  (**likely**: the scale gives tiles of a plausible size).
+- Texture coordinates: world `xy / 2048` for 85% of the vertices (**confirmed** for
+  KH); the texture repeats `scale` times over that.
 
 ---
 

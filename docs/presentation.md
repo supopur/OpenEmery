@@ -38,7 +38,16 @@ These cost little now and are expensive to retrofit:
   [shadows.md](shadows.md), D-016). Later: shadows from local lights where it
   matters (fire, headlights).
 - Ambient occlusion, bloom, fog, anti-aliasing, anisotropic filtering.
-- Water with reflections; GPU particles for fire, smoke and water spray.
+- Water: built (D-030): the original's liquid textures, scrolled as the original
+  scrolls them, under animated waves, Fresnel with a sky reflection, the sun's
+  highlight, sun shadows, and color and transparency by the water's depth (read
+  from the terrain's heights), Off/Low/High. Later: reflections of the scene (SSR
+  or planar) and refraction as higher quality levels, a real sky to reflect.
+- Decals and detail polygons: built (D-031), batched by texture, blended (decals,
+  lit and shadowed) or multiplied (detail polygons, as the original), pulled
+  towards the camera by a fraction of their distance so they never fight the
+  surface under them.
+- GPU particles for fire, smoke and water spray.
 - A **classic** mode that keeps the original look (mod authors tuned colors to
   it) and a **modern** mode with the features above.
 - Optional HD replacement packs through the native formats; never shipped by us.

@@ -36,6 +36,11 @@ struct FrameParams {
     float fog_start = 1e30f;                  // world units from the eye; fog off by default
     float fog_end = 1e31f;
     float exposure = 1;
+    double time = 0; // seconds; animates water
+    // What else is drawn (oe-viewer --water, --decals): water surfaces (Shading::Water)
+    // at this quality, overlays (AlphaMode::Blend) or not.
+    std::uint8_t water_quality = 2; // 0 off, 1 low, 2 high (render::WaterQuality)
+    bool overlays = true;
 };
 
 } // namespace oe::render

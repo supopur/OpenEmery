@@ -94,6 +94,9 @@ options:
   --sun-speed <deg/s>      turn the sun (time of day); with --benchmark the speed of
                            its third pass (default 2)
   --shadow-debug           show shadow levels and cache tiles
+  --water <q>              water: off, low or high (default)
+  --decals <on|off>        decals and detail polygons (default on)
+  --depth-prepass <on|off> draw opaque depth first, then shade each pixel once (default on)
   --audio                  play the map's ambient sound areas around the camera
 
 controls:
@@ -101,6 +104,7 @@ controls:
   space: pause animation    N / P: next / previous clip    Esc: quit
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
+  H: water off / low / high    B: decals and detail polygons on / off
 The window title shows frame time, draw calls, triangles, visible instances and
 the shadow work (cache tiles rendered, re-baking).
 )",
@@ -396,6 +400,7 @@ struct Options {
     std::uint32_t msaa = 4;
     float benchmark_sun_speed = 2;
     bool audio = false;
+    bool depth_prepass = true;
 };
 
 } // namespace
@@ -474,6 +479,25 @@ int main(int argc, char** argv) {
         } else if (a == "--sun-speed") {
             opt.view.sun_speed = static_cast<float>(std::atof(next().c_str()));
             opt.benchmark_sun_speed = opt.view.sun_speed;
+        } else if (a == "--water") {
+            const std::string q = next();
+            if (q == "off") {
+                opt.view.water = oe::render::WaterQuality::Off;
+            } else if (q == "low") {
+                opt.view.water = oe::render::WaterQuality::Low;
+            } else if (q == "high") {
+                opt.view.water = oe::render::WaterQuality::High;
+            } else {
+                std::fprintf(stderr, "--water takes off, low or high\n");
+                return 2;
+            }
+        } else if (a == "--decals" || a == "--depth-prepass") {
+            const std::string v = next();
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "%s takes on or off\n", a.c_str());
+                return 2;
+            }
+            (a == "--decals" ? opt.view.overlays : opt.depth_prepass) = v == "on";
         } else if (a == "--shadow-debug") {
             opt.view.shadow_debug = true;
         } else if (a == "--threads") {
@@ -530,6 +554,7 @@ int main(int argc, char** argv) {
     config.vsync = opt.vsync || opt.force_vsync;
     config.wait_for_gpu = opt.gpu_wait;
     config.msaa_samples = opt.msaa;
+    config.depth_prepass = opt.depth_prepass;
     config.title = "oe-viewer - " + path;
     auto renderer = oe::drivers::Renderer::create(config);
     if (!renderer) {
@@ -626,9 +651,11 @@ int main(int argc, char** argv) {
         const auto& s = gpu.stats();
         std::fprintf(
             stderr,
-            "frame: %u draws, %u instances, %llu triangles; shadows: %u draws, %u passes, %llu triangles\n",
-            s.draws, s.instances, static_cast<unsigned long long>(s.triangles), s.shadow_draws,
-            s.shadow_passes, static_cast<unsigned long long>(s.shadow_triangles));
+            "frame: %u draws (%u depth pre-pass, %u overlays, %u water), %u instances, %llu triangles; shadows: "
+            "%u draws, %u passes, %llu triangles\n",
+            s.draws, s.prepass_draws, s.overlay_draws, s.water_draws, s.instances,
+            static_cast<unsigned long long>(s.triangles), s.shadow_draws, s.shadow_passes,
+            static_cast<unsigned long long>(s.shadow_triangles));
         auto png = oe::codec::image::write_png(*img);
         if (!png) {
             std::fprintf(stderr, "%s\n", png.error().message.c_str());
@@ -822,14 +849,15 @@ int main(int argc, char** argv) {
         }
         std::printf("benchmark: %s [%s] %ux%u%s, MSAA %u, vsync %s, %zu instances in the scene (%zu "
                     "dynamic), shadows "
-                    "%s, camera path of %.0f s flown %d times\n",
+                    "%s, water %s, decals %s, depth pre-pass %s, camera path of %.0f s flown %d times\n",
                     path.c_str(), gpu.backend().c_str(), w, h,
                     opt.offscreen  ? " offscreen, each frame waited for"
                     : opt.gpu_wait ? ", each frame waited for"
                                    : "",
                     opt.msaa, config.vsync && !opt.offscreen ? "on" : "off", scene.instances.size(),
-                    scene.instances.dynamic_count(), oe::render::to_string(opt.view.shadows), opt.benchmark_s,
-                    passes);
+                    scene.instances.dynamic_count(), oe::render::to_string(opt.view.shadows),
+                    oe::render::to_string(opt.view.water), opt.view.overlays ? "on" : "off",
+                    opt.depth_prepass ? "on" : "off", opt.benchmark_s, passes);
         print_pass("first pass (every view new to the GPU)", records, 0);
         print_pass("second pass (steady state)", records, 1);
         if (passes > 2) {

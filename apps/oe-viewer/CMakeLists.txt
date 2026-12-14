@@ -6,3 +6,6 @@ oe_set_warnings(oe-viewer)
 # --audio (D-020).
 target_sources(oe-viewer PRIVATE audio.cpp)
 target_link_libraries(oe-viewer PRIVATE oe::audio)
+
+# Water, decals and detail polygons of maps (D-030, D-031).
+target_sources(oe-viewer PRIVATE map_surfaces.cpp)
