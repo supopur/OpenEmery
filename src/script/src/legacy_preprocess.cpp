@@ -1,0 +1,369 @@
+#include "oe/script/legacy_preprocess.hpp"
+
+#include "oe/core/text.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+
+namespace oe::script {
+namespace {
+
+enum class Tok { Ident, Punct, Other, End };
+
+struct Token {
+    Tok kind = Tok::End;
+    std::size_t begin = 0;
+    std::size_t end = 0;
+};
+
+// A C++ token scanner that skips comments, string and character literals and
+// preprocessor lines. Enough for finding `object` declarations and braces.
+class Scanner {
+public:
+    explicit Scanner(std::string_view s) : s_(s) {}
+
+    Token next()
+    {
+        skip_space_and_comments();
+        Token t;
+        t.begin = pos_;
+        if (pos_ >= s_.size()) {
+            t.kind = Tok::End;
+            t.end = pos_;
+            return t;
+        }
+        const char c = s_[pos_];
+        if (is_ident_start(c)) {
+            while (pos_ < s_.size() && is_ident_char(s_[pos_])) ++pos_;
+            t.kind = Tok::Ident;
+        } else if (std::isdigit(static_cast<unsigned char>(c))) {
+            while (pos_ < s_.size() && (is_ident_char(s_[pos_]) || s_[pos_] == '.')) ++pos_;
+            t.kind = Tok::Other;
+        } else if (c == '"' || c == '\'') {
+            skip_literal(c);
+            t.kind = Tok::Other;
+        } else {
+            ++pos_;
+            t.kind = Tok::Punct;
+        }
+        t.end = pos_;
+        return t;
+    }
+
+    std::size_t pos() const { return pos_; }
+    void set_pos(std::size_t p) { pos_ = p; }
+
+private:
+    static bool is_ident_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
+    static bool is_ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+    void skip_literal(char quote)
+    {
+        ++pos_;
+        while (pos_ < s_.size() && s_[pos_] != quote && s_[pos_] != '\n') {
+            if (s_[pos_] == '\\' && pos_ + 1 < s_.size()) ++pos_;
+            ++pos_;
+        }
+        if (pos_ < s_.size() && s_[pos_] == quote) ++pos_;
+    }
+
+    void skip_space_and_comments()
+    {
+        bool line_start = pos_ == 0 || s_[pos_ - 1] == '\n';
+        while (pos_ < s_.size()) {
+            const char c = s_[pos_];
+            if (c == '\n') {
+                line_start = true;
+                ++pos_;
+            } else if (std::isspace(static_cast<unsigned char>(c))) {
+                ++pos_;
+            } else if (c == '/' && pos_ + 1 < s_.size() && s_[pos_ + 1] == '/') {
+                while (pos_ < s_.size() && s_[pos_] != '\n') ++pos_;
+            } else if (c == '/' && pos_ + 1 < s_.size() && s_[pos_ + 1] == '*') {
+                const std::size_t close = s_.find("*/", pos_ + 2);
+                pos_ = close == std::string_view::npos ? s_.size() : close + 2;
+            } else if (c == '#' && line_start) {
+                while (pos_ < s_.size() && s_[pos_] != '\n') {
+                    if (s_[pos_] == '\\' && pos_ + 1 < s_.size()) ++pos_;
+                    ++pos_;
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    std::string_view s_;
+    std::size_t pos_ = 0;
+};
+
+struct Edit {
+    std::size_t begin;
+    std::size_t end;
+    std::string text;
+};
+
+std::uint32_t fnv1a(std::string_view s)
+{
+    std::uint32_t h = 2166136261u;
+    for (char c : s) {
+        h ^= static_cast<std::uint8_t>(std::tolower(static_cast<unsigned char>(c)));
+        h *= 16777619u;
+    }
+    return h;
+}
+
+std::string namespace_for(std::string_view path)
+{
+    std::size_t slash = path.find_last_of("/\\:");
+    std::string_view file = slash == std::string_view::npos ? path : path.substr(slash + 1);
+    std::size_t dot = file.find('.');
+    if (dot != std::string_view::npos) file = file.substr(0, dot);
+    std::string name = "_";
+    for (char c : file) {
+        name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    }
+    char hash[16];
+    std::snprintf(hash, sizeof hash, "_%08x", static_cast<unsigned>(fnv1a(path)));
+    return name + hash;
+}
+
+std::string newlines_in(std::string_view s)
+{
+    return std::string(static_cast<std::size_t>(std::count(s.begin(), s.end(), '\n')), '\n');
+}
+
+int line_of(std::string_view s, std::size_t pos)
+{
+    return 1 + static_cast<int>(std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(pos), '\n'));
+}
+
+} // namespace
+
+std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_view data, std::string_view path,
+                                                                  int process_id)
+{
+    // u32 (unknown, varies), then three strings, each a u32 length and its bytes: the
+    // script's path with a hash appended, its namespace, and the preprocessed source,
+    // which ends the file.
+    auto u32_at = [&](std::size_t pos) -> std::optional<std::size_t> {
+        if (pos + 4 > data.size()) return std::nullopt;
+        std::uint32_t v = 0;
+        for (int i = 3; i >= 0; --i) v = (v << 8) | static_cast<std::uint8_t>(data[pos + static_cast<std::size_t>(i)]);
+        return v;
+    };
+    std::size_t pos = 4;
+    std::string_view fields[3];
+    for (std::string_view& field : fields) {
+        const auto len = u32_at(pos);
+        if (!len || *len > data.size() - pos - 4) return std::nullopt;
+        field = data.substr(pos + 4, *len);
+        pos += 4 + *len;
+    }
+    if (pos != data.size()) return std::nullopt;
+    const std::string_view original_path = fields[0];
+    const std::string_view original_ns = fields[1];
+    if (original_path.empty() || original_ns.empty() || original_ns.front() != '_') return std::nullopt;
+    for (char c : original_path) {
+        if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
+    }
+    const std::string head = "namespace " + std::string(original_ns);
+    if (fields[2].substr(0, head.size()) != head) return std::nullopt;
+
+    PreprocessedScript out;
+    out.namespace_name = namespace_for(path);
+    std::string text = text::decode_legacy_text(
+        ByteView(reinterpret_cast<const std::uint8_t*>(fields[2].data()), fields[2].size()));
+    // Own namespace (scripts copied from each other share the original's) and PROCESS_ID.
+    text.replace(0, head.size(), "namespace " + out.namespace_name);
+    const std::string pid = "const int PROCESS_ID=";
+    const std::size_t at = text.find(pid);
+    if (at != std::string::npos && at < 200) {
+        std::size_t end = at + pid.size();
+        while (end < text.size() && std::isdigit(static_cast<unsigned char>(text[end]))) ++end;
+        text.replace(at + pid.size(), end - at - pid.size(), std::to_string(process_id));
+    }
+    // Objects: "class CLASS_<name> :  public  <base>".
+    Scanner sc(text);
+    const std::string_view sv = text;
+    Token prev2{}, prev{};
+    for (Token t = sc.next(); t.kind != Tok::End; t = sc.next()) {
+        if (prev2.kind == Tok::Ident && sv.substr(prev2.begin, prev2.end - prev2.begin) == "class" &&
+            prev.kind == Tok::Ident && sv.substr(prev.begin, 6) == "CLASS_" && sv.substr(t.begin, 1) == ":") {
+            Token pub = sc.next();
+            Token base = sc.next();
+            if (sv.substr(pub.begin, pub.end - pub.begin) == "public" && base.kind == Tok::Ident) {
+                LegacyObjectDecl d;
+                d.name = std::string(sv.substr(prev.begin + 6, prev.end - prev.begin - 6));
+                d.base = std::string(sv.substr(base.begin, base.end - base.begin));
+                d.line = line_of(sv, prev.begin);
+                d.had_constructor = true;
+                out.objects.push_back(std::move(d));
+            }
+        }
+        prev2 = prev;
+        prev = t;
+    }
+    out.source = std::move(text);
+    out.warnings.push_back("the file holds a script the original engine had already preprocessed (from " +
+                           std::string(original_path) + "); used as it is");
+    return out;
+}
+
+std::string legacy_object_class_name(std::string_view object_name)
+{
+    return "CLASS_" + std::string(object_name);
+}
+
+PreprocessedScript preprocess_legacy_script(std::string_view input, std::string_view path, int process_id)
+{
+    PreprocessedScript out;
+    out.namespace_name = namespace_for(path);
+
+    // Line ends become '\n'; a UTF-8 byte order mark goes.
+    std::string text;
+    text.reserve(input.size());
+    if (input.substr(0, 3) == "\xEF\xBB\xBF") input.remove_prefix(3);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '\r') {
+            text += '\n';
+            if (i + 1 < input.size() && input[i + 1] == '\n') ++i;
+        } else {
+            text += input[i];
+        }
+    }
+    const std::string_view s = text;
+
+    std::vector<Edit> edits;
+    Scanner sc(s);
+    int depth = 0;
+    auto tok_is = [&](const Token& t, std::string_view what) {
+        return t.end - t.begin == what.size() && s.substr(t.begin, t.end - t.begin) == what;
+    };
+    auto str = [&](const Token& t) { return std::string(s.substr(t.begin, t.end - t.begin)); };
+
+    for (Token t = sc.next(); t.kind != Tok::End; t = sc.next()) {
+        if (t.kind == Tok::Punct) {
+            if (s[t.begin] == '{') ++depth;
+            if (s[t.begin] == '}') depth = std::max(0, depth - 1);
+            continue;
+        }
+        // KH writes "Object" three times; whether the original accepts that is unknown
+        // (docs/legacy/engine.md). The pattern after it must match all the same.
+        if (depth != 0 || t.kind != Tok::Ident || !(tok_is(t, "object") || tok_is(t, "Object"))) continue;
+
+        // object Name : Base {
+        const std::size_t after_keyword = sc.pos();
+        Token name = sc.next();
+        Token colon = sc.next();
+        Token base = sc.next();
+        Token open = sc.next();
+        if (name.kind != Tok::Ident || !tok_is(colon, ":") || base.kind != Tok::Ident || !tok_is(open, "{")) {
+            sc.set_pos(after_keyword);
+            continue;
+        }
+        LegacyObjectDecl decl;
+        decl.name = str(name);
+        decl.base = str(base);
+        decl.line = line_of(s, t.begin);
+        const std::string cls = legacy_object_class_name(decl.name);
+        const std::string init = decl.base + "(\"" + cls + "\", \"" + decl.name + "\")";
+
+        edits.push_back({t.begin, base.end,
+                         "class " + cls + " : public " + decl.base + newlines_in(s.substr(t.begin, base.end - t.begin))});
+        edits.push_back({open.end, open.end, " public:"});
+
+        // The body: rename the constructor and destructor, give the constructor its base initializer.
+        int body_depth = 1;
+        int paren = 0;
+        Token prev{};
+        Token close{};
+        while (true) {
+            Token b = sc.next();
+            if (b.kind == Tok::End) break;
+            if (b.kind == Tok::Punct) {
+                const char c = s[b.begin];
+                if (c == '{') ++body_depth;
+                if (c == '}' && --body_depth == 0) {
+                    close = b;
+                    break;
+                }
+                if (c == '(') ++paren;
+                if (c == ')') --paren;
+            } else if (b.kind == Tok::Ident && body_depth == 1 && paren == 0 && tok_is(b, decl.name)) {
+                const bool is_dtor = prev.kind == Tok::Punct && s[prev.begin] == '~';
+                const std::size_t save = sc.pos();
+                Token lp = sc.next();
+                if (!tok_is(lp, "(")) {
+                    sc.set_pos(save);
+                } else {
+                    edits.push_back({b.begin, b.end, cls});
+                    // Skip to the matching ')'.
+                    int p = 1;
+                    Token q;
+                    while (p > 0) {
+                        q = sc.next();
+                        if (q.kind == Tok::End) break;
+                        if (tok_is(q, "(")) ++p;
+                        if (tok_is(q, ")")) --p;
+                    }
+                    if (!is_dtor) {
+                        const std::size_t after = sc.pos();
+                        Token n = sc.next();
+                        if (tok_is(n, "{")) {
+                            edits.push_back({n.begin, n.begin, ": " + init + " "});
+                            decl.had_constructor = true;
+                        } else if (tok_is(n, ":")) {
+                            edits.push_back({n.end, n.end, " " + init + ","});
+                            decl.had_constructor = true;
+                        }
+                        sc.set_pos(after);
+                    }
+                    prev = q;
+                    continue;
+                }
+            }
+            prev = b;
+        }
+        if (close.kind == Tok::End) {
+            out.warnings.push_back("line " + std::to_string(decl.line) + ": object " + decl.name +
+                                   " has no closing brace");
+            out.objects.push_back(decl);
+            break;
+        }
+        if (!decl.had_constructor) {
+            edits.push_back({close.begin, close.begin, " public: " + cls + "() : " + init + " {} "});
+        }
+        // The single instance follows the class.
+        const std::size_t after_close = sc.pos();
+        Token semi = sc.next();
+        if (tok_is(semi, ";")) {
+            edits.push_back({semi.end, semi.end, " " + cls + " " + decl.name + ";"});
+        } else {
+            out.warnings.push_back("line " + std::to_string(line_of(s, close.begin)) + ": object " + decl.name +
+                                   " is not followed by ';'");
+            edits.push_back({close.end, close.end, "; " + cls + " " + decl.name + ";"});
+            sc.set_pos(after_close);
+        }
+        out.objects.push_back(std::move(decl));
+    }
+
+    std::stable_sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return a.begin < b.begin; });
+    std::string result = "namespace " + out.namespace_name + " { const int PROCESS_ID = " +
+                         std::to_string(process_id) + "; ";
+    result.reserve(s.size() + 256);
+    std::size_t at = 0;
+    for (const Edit& e : edits) {
+        result.append(s.substr(at, e.begin - at));
+        result += e.text;
+        at = e.end;
+    }
+    result.append(s.substr(at));
+    result += "\n}\n";
+    out.source = std::move(result);
+    return out;
+}
+
+} // namespace oe::script

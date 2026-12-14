@@ -83,11 +83,12 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 
 ### Script dialect (what CINT accepts and mods rely on)
 
-- `object Name : Base { … }` declares a script class; `class` and `struct` also
-  occur. The base needs no `public`. `object` is not a CINT keyword, and its
-  members are called from outside without `public:`, so it behaves like
-  `struct` (see spikes/cint/README.md).
+- `object Name : Base { … }` declares a script object; `class` and `struct` also
+  occur. The base needs no `public`, and members need no `public:`. `object` is
+  not C++: the engine rewrites it before CINT runs (Preprocessing, below).
 - `snprintf`, `StrCompare`, `StrFind` are engine-provided (CINT lacks `snprintf`).
+  `StrCompare` behaves like `strcmp` and `StrFind` like `strstr` (**likely**, from
+  how scripts test the results).
 - **No `#include` anywhere** (512 scripts surveyed). Code is shared only through
   `.lib` libraries (above) or by copying.
 - Mods put shared "helper" code in a class in the same file and call its
@@ -99,3 +100,94 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - Default arguments, `Vehicle v(Caller)` construction from a `GameObject*`,
   pointer and value use mixed freely.
 - Source encoding: ANSI (assumed Windows-1252), CRLF.
+- `Object` with a capital O: Králové Hradiště writes it 3 times (`Object
+  Alarm_Flughafen : CommandScript`). Unpreprocessed, CINT reads the file without these
+  commands. Whether the original accepts `Object` is **unknown**; we accept it.
+- A constructor written with a return type, `void FOXCM0() {...}` (KH, 39 objects),
+  is treated as the constructor.
+- Objects without a constructor (33 in the surveyed corpus) get one from the
+  preprocessor; class members with initializers (`DialogResult mDialog = 0;` in the
+  base game's editor `sprayer.script`) are accepted by CINT.
+- Scripts use operators of `Vector` that the SDK does not declare (`+`, `-`, `*`
+  and `/` by a float, unary `-`, the compound forms, `==`, `!=`, `float * Vector`),
+  `Mission::MissionScoring` (the SDK lists `MissionScoring` at global scope) and
+  `RESTRICT2_CANBEPICKEDUP` (not in the SDK; value **unknown**, we use 3). These are in
+  `api/legacy/em4-script-api-extra.json`, each with the scripts that use it.
+- Scripts copy engine objects by value (`Actor a; a = *list.GetActor(0);`,
+  `Vehicle v = Game::CreateVehicle(...)`). CINT copies such objects byte for byte, so
+  the engine's script-facing classes must be plain handles that survive a `memcpy`
+  (an id, not a pointer that owns something). This constrains M5.
+- Function bodies are parsed when a function first runs, not when the file loads, so
+  a script with errors in a function body loads, and fails only when that function is
+  called. Mods rely on this: they ship code that never compiled (see below).
+
+### Preprocessing
+
+The engine rewrites every script before CINT sees it; the stored result is the
+`.pscript` layout ([formats/pscript.md](../formats/pscript.md)). **Confirmed** from the
+21 base game `.pscript` files:
+
+- The file is wrapped in its own namespace (`_` + stem + hash), which starts with
+  `const int PROCESS_ID = <n>;`. Scripts use `PROCESS_ID`.
+- `object Name : Base { ... };` becomes `class CLASS_Name : public Base { public: ... };`
+  followed by the global instance `CLASS_Name Name;`. The constructor `Name()`
+  becomes `CLASS_Name()` with the base initializer `: Base("CLASS_Name", "Name")`, so
+  the engine learns each object's name from its base class constructor.
+- `#line` directives keep CINT's line numbers equal to the file's.
+
+The legacy host (`src/script`, decision D-022) does the same rewrite on the source
+text and keeps line numbers by editing within lines instead of `#line`. Its namespace
+names are `_<stem>_<hash>` (its own hash). Files already in the preprocessed layout
+are used as they are, with this host's namespace and `PROCESS_ID` put in.
+
+### What the legacy host runs today (M4)
+
+`oe-tool scripts <game dir> [mod dir...]` loads every `.script` of the base game and
+of each mod (on top of the base game), then calls every function and every object
+method once with neutral arguments against the stub API. Results on 2026-12-14:
+
+| Corpus | Scripts loaded | Objects | Calls ok, mod as shipped | Calls ok, mod bugs fixed |
+|---|---|---|---|---|
+| Base game | 125 / 125 | 128 (100 commands, 23 missions, 5 editor) | 895 / 895 | — |
+| BFERF v1.0.2 | 95 / 95 | 511 | 1210 / 1218 | 1211 / 1218 |
+| Králové Hradiště | 149 / 150 (150 / 150 fixed) | 1192 | 3228 / 3254 | 3254 / 3256 (2 more calls: the script that now loads) |
+
+What still fails is a division by zero (BFERF 7, KH 2): `Math::rand() %
+list.GetNumObjects()` and the like, with a stub that returns 0 objects. These go away
+with real implementations (on a map without such objects they fail in the original
+too; the mods do not check for an empty list).
+
+**Bugs in the mods.** The maintainer allowed fixing them in the local test copies
+(`reference/mods/`; originals kept in `reference/backup-originals-2026-12-14/`). They
+are bugs in any engine; mod authors may want them:
+- **BFERF `VCmdChange.script`**, object `ChangePA`: `CheckGroupVisibility(GameObject
+  *Caller)` declares `Vehicle v(Target);`, but `Target` is not a parameter (and `v` is
+  unused). Fails whenever it runs (lazy parsing, above). Fixed by commenting the line
+  out; the file is container-wrapped and preprocessed, so it was unwrapped and wrapped
+  again (the first 4 bytes of the payload, possibly a checksum, were kept unchanged).
+- **KH `FOXGSteuerung.script`** (did not load): declares `char * SoundOpen[MaxSounds];`
+  and then "assigns" the elements with `const char SoundOpen[0] = "...";`, a
+  redeclaration that CINT 5.18 rejects. Whether the original's CINT accepted it is
+  **unknown**. Fixed with an initializer list.
+- **KH `FOXCMUtils.script`** (23 calls): the helper declares
+  `void Adjust(int num; int call)` (`;` instead of `,`), so every
+  `FOXCMOBJHelper::Adjust(n, call)` finds no function.
+- **KH `PCmdPylon.script`**, `AbortSetPylon`: declares `Vehicle v` inside an `if`
+  in a loop and uses it after the loop; when no vehicle matched it was never
+  constructed (the host refuses the call on a null object). Fixed by declaring `v`
+  before the loop and stopping when none was found.
+- **KH `move.script`**: calls `Xmlutil::DreheUm`, but defines no `Xmlutil`; several
+  other KH scripts each define their own `Xmlutil`, only two of them with `DreheUm`.
+  CINT resolves a class name it does not find in the file's namespace to a class of
+  that name in another script, so which one it gets depends on load order. Fixed by
+  giving `move.script` its own `Xmlutil` with `DreheUm` (copied from
+  `FOXBFEPers.script`).
+
+**Host bug found this way:** after a script failed to load in the middle of its
+namespace, CINT kept declaring the next file's globals in the failed file's scope
+(KH `FOXPersonal.script`: `FM`, `RH`, `Personal` "not defined" or 0). Fixed in CINT
+(third_party/cint/README.md, change 16).
+
+Behaviour of CINT itself that we changed is listed in
+[third_party/cint/README.md](../../third_party/cint/README.md) (crashes on 64-bit and
+with the game's scripts; the whole-function bytecode compiler is off, D-022).

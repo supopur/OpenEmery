@@ -75,6 +75,11 @@ python3 -I tools/script_api_survey.py --out docs/legacy/script-api-usage.md --js
 python3 -I tools/gen_api_doc.py api/legacy/em4-script-api.json api/legacy/script-api-usage.json docs/legacy/script-api.md
 ```
 The SDK sources are fetched fresh (they are not stored in the repo); see docs/legacy/engine.md for URLs.
+After changing the API model, the extras (`api/legacy/em4-script-api-extra.json`) or
+`src/script/legacy_api_implemented.txt`, regenerate the bindings and commit the output:
+`python3 -I tools/gen_legacy_bindings.py`. Check scripts with
+`oe-tool scripts <game dir> [mod dir...]` (`OE_SCRIPTS_VERBOSE=1` lists every call,
+`OE_SCRIPTS_FILTER=<text>` keeps only matching script paths).
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
@@ -85,6 +90,8 @@ The SDK sources are fetched fresh (they are not stored in the repo); see docs/le
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
+| `src/script/` | Legacy script host (`LegacyScriptHost`): CINT, script preprocessing, the legacy API. `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
+| `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it |
 | `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-sound` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |

@@ -1,0 +1,115 @@
+#pragma once
+// Host for the original game's C++ scripts (`.script`), run by the CINT interpreter
+// like the original engine does (decision D-004). Scripts reach the engine only through
+// the legacy API (oe/script/legacy_api_table.hpp lists it); until M5 most of that API is
+// generated stubs that count their calls and return neutral values.
+//
+// This header does not include CINT. CINT keeps its state in globals, so a process has
+// at most one host at a time, used from one thread.
+//
+// Errors in a script never stop the host: loading or calling reports them as an error
+// result and as messages of that script, and the other scripts keep working.
+
+#include "oe/core/result.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace oe::vfs {
+class Vfs;
+}
+
+namespace oe::script {
+
+struct ScriptMessage {
+    enum class Severity { Error, Warning, Log };
+    Severity severity = Severity::Error;
+    std::string file; // script path as the host loaded it ("" if unknown)
+    int line = 0;     // 1-based, 0 if unknown
+    std::string text;
+};
+
+// An `object Name : Base` declared by a script; the host has its single instance.
+struct ScriptObjectInfo {
+    std::string name; // "VcmdRapidDeployment"
+    std::string base; // "CommandScript", "MissionScript", "EditorScript"
+};
+
+// An engine object passed to a script: the legacy API class name ("GameObject") and the
+// address of an object of that class (oe::legacy_api::GameObject*), or null.
+struct ObjectRef {
+    std::string type;
+    void* address = nullptr;
+};
+
+// Arguments and results of calls into scripts. Numbers are converted to the declared
+// parameter type of the script function (int, float, bool, enums...).
+using Value = std::variant<std::monostate, bool, std::int64_t, double, std::string, ObjectRef>;
+
+using ScriptId = std::uint32_t;
+
+class LegacyScriptHost {
+public:
+    struct Options {
+        // A call into a script that runs longer than this is stopped with an error
+        // (endless loops). 0 disables the watchdog.
+        std::uint32_t call_time_limit_ms = 5000;
+        // Receives System::Print/Log/Error output and script errors as they happen.
+        std::function<void(const ScriptMessage&)> on_message;
+    };
+
+    // Fails if another host exists. `vfs` must outlive the host; script paths are
+    // virtual paths ("Scripts/startup.script", "mod:Scripts/Game/Command/Foo.script").
+    static Result<std::unique_ptr<LegacyScriptHost>> create(const vfs::Vfs& vfs, Options options);
+    static Result<std::unique_ptr<LegacyScriptHost>> create(const vfs::Vfs& vfs);
+    ~LegacyScriptHost();
+    LegacyScriptHost(const LegacyScriptHost&) = delete;
+    LegacyScriptHost& operator=(const LegacyScriptHost&) = delete;
+
+    // Reads, preprocesses and loads a script, and constructs its objects. On failure the
+    // script is unloaded again; its messages stay readable through the error's id.
+    Result<ScriptId> load(std::string_view path);
+    // Same, with the source given (UTF-8 or Windows-1252); `path` only names it.
+    Result<ScriptId> load_source(std::string_view path, std::string_view source);
+    // Destroys the script's objects and removes its code.
+    void unload(ScriptId id);
+
+    std::string_view path(ScriptId id) const;
+    std::vector<ScriptObjectInfo> objects(ScriptId id) const;
+    // Messages of a script: load errors, runtime errors, its own log output.
+    std::span<const ScriptMessage> messages(ScriptId id) const;
+    // The id the last failed load used, to read its messages.
+    ScriptId last_failed_load() const;
+
+    // Free functions of the script (`bool OnLoad()` in startup.script).
+    bool has_function(ScriptId id, std::string_view name) const;
+    Result<Value> call_function(ScriptId id, std::string_view name, std::span<const Value> args = {});
+
+    // Methods of a script object (CheckPossible, PushActions, OnTimer...).
+    bool has_method(ScriptId id, std::string_view object, std::string_view method) const;
+    Result<Value> call_method(ScriptId id, std::string_view object, std::string_view method,
+                              std::span<const Value> args = {});
+    // What a script defines: its free functions, and the methods of one of its objects
+    // (constructors and destructors left out). Types as CINT spells them ("GameObject*").
+    struct FunctionSignature {
+        std::string name;
+        std::string returns;
+        std::vector<std::string> parameters;
+    };
+    std::vector<FunctionSignature> functions(ScriptId id) const;
+    std::vector<FunctionSignature> methods(ScriptId id, std::string_view object) const;
+
+    struct Impl;
+
+private:
+    explicit LegacyScriptHost(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace oe::script

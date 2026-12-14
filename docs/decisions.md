@@ -3,6 +3,49 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-022 — 2026-12-14 — Legacy script host: one CINT per process, original preprocessing, contained errors
+How `src/script` (M4) runs the original `.script` files.
+- **One host per process.** CINT keeps all its state in globals, so there is one
+  `LegacyScriptHost` at a time (`create` refuses a second). It runs on the thread that
+  calls it (the sim thread, see architecture.md). Scripts share one dictionary; each
+  script gets its own namespace, so equal names in two scripts do not clash.
+- **Preprocessing as the original does it.** The original rewrites `object Name : Base`
+  to `class CLASS_Name : public Base`, adds a global instance `CLASS_Name Name;` and
+  passes `("CLASS_Name", "Name")` to the base constructor; the file is wrapped in a
+  namespace that defines `PROCESS_ID` (seen in its `.pscript` cache files, see
+  docs/formats/pscript.md). We do the same and keep every line where it was, so CINT's
+  line numbers are the file's. Supersedes the `object` → `struct` rewrite of D-009.
+- **Errors are contained.** A script that fails to load is unloaded again; an error in
+  a call ends that call with an error result and the interpreter is reset. Calls
+  through null (or never-constructed) engine objects are refused by the bindings, not
+  executed. A watchdog stops a call after `call_time_limit_ms` (default 5 s): CINT asks
+  it on every backward jump.
+- **CINT's whole-function bytecode compiler is off** (`G__optimizemode(3)`, loops are
+  still compiled). Level 4 crashes on 64-bit with base game scripts (`Aim.script`);
+  levels 0 to 3 run them. The interpreter is fast enough for now; revisit with
+  measurements in M5.
+- **Process-wide signal handlers** that CINT installs are put back after its start.
+- Not sandboxed: scripts are C++ and can reach memory through pointers, as in the
+  original. The bindings check what they can (null and small addresses).
+Rejected: one CINT per script (CINT cannot be instantiated twice in a process);
+running scripts unpreprocessed (objects would not exist, `PROCESS_ID` undefined).
+
+## D-021 — 2026-12-14 — Script API bindings: our own generator writes CINT dictionaries
+`tools/gen_legacy_bindings.py` reads `api/legacy/em4-script-api.json` (the SDK) plus
+`api/legacy/em4-script-api-extra.json` (what scripts use that the SDK lacks, each with
+evidence) and writes `src/script/generated/`: a C++ header of the API
+(`oe::legacy_api`), a neutral stub for every function, the CINT dictionary (the setup
+functions and call wrappers `makecint` would write) and a table of every function with
+a call counter. `src/script/legacy_api_implemented.txt` lists the functions that have
+a real implementation (in `src/script/src/api/`); everything else stays a stub that
+counts its calls and returns a neutral value (0, false, empty string, a neutral object).
+M5 replaces stubs one at a time by adding to that list.
+Reasons: `makecint` needs CINT's preprocessor setup, cannot express our neutral stubs,
+null checks and call counters, and is not part of our build (D-015). A Python
+generator is small, runs anywhere, and its output is committed so the build needs no
+Python. Rejected: Reflex/Cling dictionaries (not CINT 5), hand-written bindings
+(1,354 functions).
+
 ## D-020 — 2026-12-14 — Audio: own mixer on SDL3 audio, stb_vorbis, virtual voices
 The audio engine (`src/audio`, `drivers::AudioDevice`), built to D-013: cheap,
 never crashing on bad files, better sound than the original without much CPU.
@@ -73,6 +116,17 @@ Design and answers to the maintainer's questions in [shadows.md](shadows.md).
   knows each instance's mobility and whether it casts shadows, and records static
   changes. Future mesh LODs must pick their LOD per cache level, not per camera distance.
   Local-light shadows are a separate, later system.
+
+## D-015 — 2026-12-14 — CINT is vendored in `third_party/cint`, pruned and patched
+CINT 5.18 (ROOT `v5-34-00-patches`), MIT license (compatible with GPL-3.0-or-later),
+built by our CMake as the static library `oe::cint`. Only the interpreter library is
+kept; the import commit holds it unmodified, and every OpenEmery change is listed in
+[third_party/cint/README.md](../third_party/cint/README.md) (LLP64 port for 64-bit
+Windows, source hook, watchdog, error API, fixes for crashes found with the game's
+scripts). Reasons: no package manager ships CINT 5; we must patch it (64-bit
+Windows, crashes, containment); upstream is frozen, so there is nothing to track.
+Rejected: fetching ROOT at configure time (huge, needs patches anyway), a git
+submodule of ROOT (same), CINT 7 / Cling (different dialect, see D-004).
 
 ## D-014 — 2026-12-14 — Renderer: SDL_GPU, offline shaders, instanced and culled drawing, GPU skinning, linear HDR
 For M3 (`apps/oe-viewer`) and the game after it. Built to the priorities of D-013

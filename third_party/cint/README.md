@@ -1,0 +1,92 @@
+# CINT 5.18 for OpenEmery
+
+The C/C++ interpreter that the original game embeds to run `.script` files
+(decisions D-004, D-009, D-015). Only `src/script` uses it; no other engine code
+includes these headers.
+
+- **Origin:** ROOT, branch `v5-34-00-patches`, commit
+  `8943a403dfda3a5a46890c41757f4207526f7048`, folder `cint/cint`.
+- **License:** MIT, Copyright (c) 2006 Masaharu Goto, see [COPYING](COPYING).
+  Compatible with OpenEmery's GPL-3.0-or-later.
+- **What was copied:** the interpreter library only: `inc/`, `src/` (without the
+  generated `*_tmp.cxx` copies), the dictionaries `src/dict/Apiif`, `stdstrct`,
+  `fakestrm` (no iostream binding: legacy scripts do not use iostreams), the
+  portable `strlcpy`/`strlcat`/`snprintf`, `config/winnt.cxx`, `main/G__setup.c`.
+  Not copied: build system, `cint`/`makecint` programs, runtime headers
+  (`include/`, `lib/`, `stl/`), Reflex, other platforms' stream dictionaries,
+  readline. The import commit holds these files unmodified, so `git diff` against
+  it shows every OpenEmery change.
+
+## Building
+
+`CMakeLists.txt` builds the static library `oe::cint`: C as gnu89 and C++ as
+gnu++98 (MSVC: its default C++ mode), CINT's own warnings off, and without the
+sanitizers of the `asan` preset. `inc/configcint.h` replaces the file that
+CINT's `configure` script writes. Macros: `G__SHAREDLIB G__ANSI G__ERRORCALLBACK
+G__SIGNEDCHAR G__NEWSTDHEADER G__CINT_VER6 G__NATIVELONGLONG G__P2FCAST
+G__STD_EXCEPTION G__HAVE_CONFIG G__NOMAKEINFO`, plus `G__64BIT`, and `G__OSFDLL`
+(Unix) or `G__WIN32` (Windows), as configure sets them; `G__CINTBODY` only
+while compiling the library itself. Code that includes CINT
+headers needs the same macros: they are PUBLIC on the target.
+
+## Changes for OpenEmery
+
+1. **64-bit Windows (LLP64).** CINT keeps pointers in `long`, which has 32 bits on
+   Windows x64. `tools/cint_llp64.py` rewrote every `long` of these sources to
+   `G__long` (and `unsigned long` to `G__ulong`), printf/scanf `%l` conversions in
+   string literals to `%" G__LFMT "`, and `strtol`, `strtoul`, `atol`, `labs`,
+   `LONG_MAX`, `LONG_MIN`, `ULONG_MAX` to `G__` macros. `inc/G__long.h` (new)
+   makes these `long` on LP64 platforms (macOS, Linux: no change from upstream)
+   and `long long` on 64-bit Windows. Where CINT overloads both `long` and
+   `long long` the second overload is skipped when they are one type
+   (`G__LONG_IS_INT64`; `src/value.h`, `inc/CallFunc.h`, `src/CallFunc.cxx`,
+   `src/dict/Apiif.cxx`). The script type `long` is therefore 64 bits on every
+   64-bit platform. Define `OE_CINT_LLP64` to compile the Windows variant on any
+   platform.
+2. `inc/G__ci_fproto.h`: `register` removed from two parameters (C++17 rejects it
+   in headers our C++20 code includes).
+3. `src/dict/stdstr.h` copied from upstream `lib/stdstrct/` (needed by `stdstrct.cxx`).
+4. **Source hook** (`src/loadfile.cxx`, `inc/G__ci.h`, `src/global.h`):
+   `G__oe_set_source_hook(hook)`. `G__loadfile` asks the hook for a file's source
+   before it looks at the disk, so the host can serve scripts from its virtual
+   file system (inside compressed containers, with `mod:` paths).
+5. **MSVC:** `G__CINTBODY` defined for the library (as upstream's build does);
+   `src/g__cfunc.c` built with `/Od` (as upstream); `G__gets` uses `fgets`
+   (`gets` is gone from the C runtime).
+6. **Error callback** (`src/disp.cxx`, `G__fprinterr`): with a callback set,
+   messages are formatted in memory (`vsnprintf`) instead of being measured by
+   printing into `/dev/null` and re-reading a consumed `va_list`.
+7. **No interactive debugger** (`src/pause.cxx`): `G__pause` returns at once. Upstream
+   drops into a prompt that reads stdin after some errors.
+8. **Watchdog** (`src/loadfile.cxx`, `src/parse.cxx`, `src/bc_exec_asm.h`):
+   `G__oe_set_loop_hook(hook)`. Every 1024 backward jumps of a loop (interpreted
+   loops, and the bytecode jumps `JMP`, `CNDJMP`, `CMPJMP`, `INCJMP`) CINT asks the
+   hook; when it says stop, CINT reports "script stopped by the watchdog" and leaves
+   all functions as after an error.
+9. **Error state** (`src/loadfile.cxx`): `G__oe_error_state()` and
+   `G__oe_clear_error()` let the host see and reset an error after a call.
+10. **Null objects** (`src/var.cxx`): assigning to or from a null object of class
+    type (`G__letstruct`, `G__classassign`) is an error instead of a `memcpy` through
+    the null pointer.
+11. **Namespace variables seen from member functions** (`src/var.cxx`,
+    `G__searchvariable`): a variable found in an enclosing namespace keeps an
+    absolute address. Upstream kept the object's offset and read `object + address`
+    (crash in mission 10: `for (i = 0; i < MAX_HINTS; ...)` in a constructor).
+12. **Character arrays in a namespace** (`src/var.cxx`, `G__allocvariable`):
+    `const char NAME[] = "...";` at namespace scope got no storage (a null array;
+    bytecode that passed it to a function then read below its stack). Upstream
+    treated namespace members like class members, whose address is an offset.
+13. **Bytecode stack guard** (`src/bc_exec_asm.h`, `LD_FUNC`): a call whose
+    arguments are missing from the stack is an error instead of a read below it.
+14. **Zeroed runtime storage** (`src/malloc.cxx`): variables created while running
+    get zeroed memory, as variables created while loading already did. Scripts print
+    char buffers they never filled; garbage there read past the buffer.
+15. **Arrays of compiled objects in a namespace** (`src/scrupto.cxx`,
+    `G__free_struct_upto`): destroyed with one destructor call that knows the count
+    (they were made by one `new[]`), as globals are; upstream deleted each element on
+    its own. The element size of interpreted arrays is now that of their class.
+16. **Declaration state after a failed load** (`src/loadfile.cxx`, `G__loadfile`): the
+    scope being defined (`G__tagdefining`, `G__def_tagnum`, `G__def_struct_member`, the
+    static/const flags, ...) is saved and restored, like the rest of the parser state
+    already was. An error in the middle of a namespace left it set, and the next file's
+    globals were declared in the failed file's scope (not found, or read as 0).

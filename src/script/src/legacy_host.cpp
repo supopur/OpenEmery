@@ -1,0 +1,697 @@
+#include "oe/script/legacy_host.hpp"
+
+#include "cint_support.hpp"
+#include "host_hooks.hpp"
+#include "oe/core/text.hpp"
+#include "oe/script/legacy_preprocess.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <map>
+
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <signal.h>
+#endif
+
+namespace oe::script {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+struct ScriptObject {
+    std::string name;
+    std::string base;
+    std::string class_name; // "CLASS_<name>", qualified by the script's namespace in CINT
+    void* base_address = nullptr;
+    G__long address = 0;
+};
+
+struct Script {
+    std::string path;
+    std::string cint_name; // the name CINT knows the file by
+    std::string ns;
+    std::unique_ptr<std::string> source; // preprocessed; CINT reads it as long as the script is loaded
+    std::vector<LegacyObjectDecl> decls;
+    std::vector<ScriptObject> objects;
+    std::vector<ScriptMessage> messages;
+    bool loaded = false;
+};
+
+// Objects constructed while a script loads, before the host knows their address.
+struct Constructed {
+    void* base_address;
+    std::string base;
+    std::string class_name;
+    std::string object_name;
+    ScriptId script;
+};
+
+bool g_cint_initialized = false;
+
+} // namespace
+
+struct LegacyScriptHost::Impl {
+    const vfs::Vfs& vfs;
+    Options options;
+    std::map<ScriptId, Script> scripts;
+    ScriptId next_id = 1;
+    ScriptId current = 0; // script being loaded or called
+    ScriptId loading = 0; // script whose source the CINT source hook serves
+    ScriptId last_failed = 0;
+    std::string pending; // CINT output not yet ended by a newline
+    std::vector<Constructed> constructed;
+    bool deadline_active = false;
+    Clock::time_point deadline{};
+
+    Impl(const vfs::Vfs& v, Options o) : vfs(v), options(std::move(o)) {}
+
+    Script* find(ScriptId id)
+    {
+        auto it = scripts.find(id);
+        return it == scripts.end() ? nullptr : &it->second;
+    }
+
+    void add_message(ScriptId id, ScriptMessage m)
+    {
+        if (options.on_message) options.on_message(m);
+        if (Script* s = find(id)) s->messages.push_back(std::move(m));
+    }
+
+    std::size_t error_count(ScriptId id)
+    {
+        Script* s = find(id);
+        if (s == nullptr) return 0;
+        return static_cast<std::size_t>(std::count_if(s->messages.begin(), s->messages.end(), [](const ScriptMessage& m) {
+            return m.severity == ScriptMessage::Severity::Error;
+        }));
+    }
+
+    // One line of CINT diagnostics. CINT writes a message, then " FILE:<name> LINE:<n>".
+    void cint_line(std::string line)
+    {
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+        std::size_t start = 0;
+        while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
+        line.erase(0, start);
+        if (line.empty() || line.rfind("*** Interpreter error recovered", 0) == 0) return;
+
+        std::string file;
+        int line_number = 0;
+        const std::size_t f = line.find("FILE:");
+        if (f != std::string::npos) {
+            const std::size_t l = line.find(" LINE:", f);
+            if (l != std::string::npos) {
+                file = line.substr(f + 5, l - f - 5);
+                line_number = std::atoi(line.c_str() + l + 6);
+                line.erase(f);
+                while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+            }
+        }
+        ScriptId owner = current;
+        if (!file.empty()) {
+            for (auto& [id, s] : scripts) {
+                if (s.cint_name == file) {
+                    owner = id;
+                    file = s.path;
+                    break;
+                }
+            }
+        }
+        // CINT's own bookkeeping after an error ("!!!Dictionary position rewound...",
+        // "!!!Error recovered!!!") says nothing about the script.
+        if (line.rfind("!!!", 0) == 0) return;
+        Script* s = find(owner);
+        if (line.empty()) {
+            // Location of the previous message.
+            if (s != nullptr && !s->messages.empty() && s->messages.back().line == 0) {
+                s->messages.back().file = file;
+                s->messages.back().line = line_number;
+            }
+            return;
+        }
+        ScriptMessage m;
+        m.severity = (line.find("Warning") != std::string::npos || line.rfind("Note", 0) == 0)
+                         ? ScriptMessage::Severity::Warning
+                         : ScriptMessage::Severity::Error;
+        m.file = file.empty() && s != nullptr ? s->path : file;
+        m.line = line_number;
+        m.text = std::move(line);
+        add_message(owner, std::move(m));
+    }
+
+    void cint_output(const char* text)
+    {
+        pending += text;
+        std::size_t nl;
+        while ((nl = pending.find('\n')) != std::string::npos) {
+            std::string line = pending.substr(0, nl);
+            pending.erase(0, nl + 1);
+            cint_line(std::move(line));
+        }
+    }
+
+    void flush_output()
+    {
+        if (!pending.empty()) {
+            std::string line;
+            line.swap(pending);
+            cint_line(std::move(line));
+        }
+    }
+
+    Result<ScriptId> load(std::string_view path, std::string_view raw);
+    void unload(ScriptId id);
+    Result<Value> invoke(ScriptId id, G__ClassInfo& scope, G__long address, std::string_view function,
+                         std::span<const Value> args);
+};
+
+namespace {
+
+LegacyScriptHost::Impl* g_host = nullptr;
+
+void on_cint_message(char* text)
+{
+    if (g_host != nullptr && text != nullptr) g_host->cint_output(text);
+}
+
+int on_loop_check()
+{
+    return g_host != nullptr && g_host->deadline_active && Clock::now() > g_host->deadline ? 1 : 0;
+}
+
+FILE* open_from_memory(const std::string& text)
+{
+#if defined(_WIN32)
+    // No fmemopen: a temporary file that Windows deletes when CINT closes it.
+    static unsigned counter = 0;
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
+    if (ec) return nullptr;
+    const std::filesystem::path file =
+        dir / ("openemery-script-" + std::to_string(::_getpid()) + "-" + std::to_string(++counter) + ".tmp");
+    FILE* fp = ::_wfopen(file.c_str(), L"w+bTD");
+    if (fp == nullptr) return nullptr;
+    std::fwrite(text.data(), 1, text.size(), fp);
+    std::rewind(fp);
+    return fp;
+#else
+    if (text.empty()) return std::tmpfile();
+    return ::fmemopen(const_cast<char*>(text.data()), text.size(), "r");
+#endif
+}
+
+FILE* open_source(const char* name)
+{
+    if (g_host == nullptr || name == nullptr) return nullptr;
+    Script* s = g_host->find(g_host->loading);
+    if (s == nullptr || s->cint_name != name) return nullptr;
+    return open_from_memory(*s->source);
+}
+
+std::string type_name_of(int tagnum)
+{
+    if (tagnum < 0) return {};
+    const char* n = G__fulltagname(tagnum, 1);
+    return n != nullptr ? n : "";
+}
+
+std::int64_t as_integer(const Value& v)
+{
+    if (const auto* b = std::get_if<bool>(&v)) return *b ? 1 : 0;
+    if (const auto* i = std::get_if<std::int64_t>(&v)) return *i;
+    if (const auto* d = std::get_if<double>(&v)) return static_cast<std::int64_t>(*d);
+    return 0;
+}
+
+double as_double(const Value& v)
+{
+    if (const auto* d = std::get_if<double>(&v)) return *d;
+    return static_cast<double>(as_integer(v));
+}
+
+Value from_cint(const G__value& r)
+{
+    switch (r.type) {
+    case 0:
+    case 'y':
+        return std::monostate{};
+    case 'g':
+        return G__int(r) != 0;
+    case 'f':
+    case 'd':
+    case 'q':
+        return G__double(r);
+    case 'C': {
+        const char* s = reinterpret_cast<const char*>(G__int(r));
+        if (s == nullptr) return std::monostate{};
+        return std::string(s);
+    }
+    case 'n':
+    case 'm':
+        return static_cast<std::int64_t>(G__Longlong(r));
+    default:
+        if (std::isupper(r.type) || r.type == 'u') {
+            return ObjectRef{type_name_of(r.tagnum), reinterpret_cast<void*>(G__int(r))};
+        }
+        return static_cast<std::int64_t>(G__int(r));
+    }
+}
+
+#if !defined(_WIN32)
+// CINT installs process-wide signal handlers when it starts. The engine keeps its own.
+struct SavedSignals {
+    static constexpr int kSignals[] = {SIGINT, SIGFPE, SIGSEGV, SIGBUS, SIGALRM};
+    struct sigaction saved[std::size(kSignals)]{};
+    SavedSignals()
+    {
+        for (std::size_t i = 0; i < std::size(kSignals); ++i) sigaction(kSignals[i], nullptr, &saved[i]);
+    }
+    ~SavedSignals()
+    {
+        for (std::size_t i = 0; i < std::size(kSignals); ++i) sigaction(kSignals[i], &saved[i], nullptr);
+    }
+};
+#else
+struct SavedSignals {
+    using Handler = void (*)(int);
+    static constexpr int kSignals[] = {SIGINT, SIGFPE, SIGSEGV};
+    Handler saved[std::size(kSignals)]{};
+    SavedSignals()
+    {
+        for (std::size_t i = 0; i < std::size(kSignals); ++i) {
+            saved[i] = std::signal(kSignals[i], SIG_DFL);
+            std::signal(kSignals[i], saved[i]);
+        }
+    }
+    ~SavedSignals()
+    {
+        for (std::size_t i = 0; i < std::size(kSignals); ++i) std::signal(kSignals[i], saved[i]);
+    }
+};
+#endif
+
+Result<void> init_cint()
+{
+    if (g_cint_initialized) return {};
+    G__set_errmsgcallback(G__func2void(&on_cint_message));
+    G__add_setup_func("OeLegacyApi", reinterpret_cast<G__incsetup>(&detail::setup_legacy_api_dictionary));
+    G__oe_set_source_hook(&open_source);
+    G__oe_set_loop_hook(&on_loop_check);
+    {
+        SavedSignals keep;
+        char arg0[] = "openemery";
+        if (G__init_cint(arg0) == G__INIT_CINT_FAILURE) return make_error("the script interpreter failed to start");
+    }
+    // Level 4, CINT's default, compiles whole functions to bytecode; that compiler
+    // miscompiles calls on 64-bit (crashes in Aim.script, docs/legacy/engine.md). Level 3
+    // compiles loops only and interprets the rest.
+    G__optimizemode(3);
+    g_cint_initialized = true;
+    return {};
+}
+
+} // namespace
+
+Result<ScriptId> LegacyScriptHost::Impl::load(std::string_view path, std::string_view raw)
+{
+    const ScriptId id = next_id++;
+    Script& s = scripts[id];
+    s.path = std::string(path);
+    // CINT knows the file by a name that is unique, has no ':' and ends like C++.
+    std::string stem;
+    for (char c : path.substr(path.find_last_of("/\\:") == std::string_view::npos ? 0 : path.find_last_of("/\\:") + 1)) {
+        stem += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    }
+    s.cint_name = "oe" + std::to_string(id) + "_" + stem + ".cxx";
+
+    std::optional<PreprocessedScript> pre = read_preprocessed_legacy_script(raw, path, static_cast<int>(id));
+    PreprocessedScript pp = pre ? std::move(*pre)
+                                : preprocess_legacy_script(text::decode_legacy_text(ByteView(
+                                                               reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size())),
+                                                           path, static_cast<int>(id));
+    s.ns = pp.namespace_name;
+    s.decls = std::move(pp.objects);
+    s.source = std::make_unique<std::string>(std::move(pp.source));
+    for (std::string& w : pp.warnings) {
+        add_message(id, ScriptMessage{ScriptMessage::Severity::Warning, s.path, 0, std::move(w)});
+    }
+
+    const ScriptId saved_current = current;
+    current = id;
+    loading = id;
+    G__oe_clear_error();
+    const std::size_t errors_before = error_count(id);
+    if (options.call_time_limit_ms != 0) {
+        deadline = Clock::now() + std::chrono::milliseconds(options.call_time_limit_ms);
+        deadline_active = true;
+    }
+    const int status = G__loadfile(s.cint_name.c_str());
+    deadline_active = false;
+    flush_output();
+    loading = 0;
+    G__oe_clear_error();
+
+    Script& sr = scripts[id];
+    if (status != G__LOADFILE_SUCCESS) {
+        G__unloadfile(sr.cint_name.c_str());
+        G__oe_clear_error();
+        flush_output();
+        current = saved_current;
+        last_failed = id;
+        std::erase_if(constructed, [id](const Constructed& c) { return c.script == id; });
+        std::string why = "cannot load " + sr.path;
+        for (const ScriptMessage& m : sr.messages) {
+            if (m.severity == ScriptMessage::Severity::Error) {
+                why += ": " + m.text + (m.line > 0 ? " (line " + std::to_string(m.line) + ")" : "");
+                break;
+            }
+        }
+        if (error_count(id) == errors_before) {
+            add_message(id, ScriptMessage{ScriptMessage::Severity::Error, sr.path, 0,
+                                          "the interpreter rejected the script without saying why"});
+        }
+        return make_error(why);
+    }
+    sr.loaded = true;
+
+    // The objects the script constructed.
+    for (const LegacyObjectDecl& d : sr.decls) {
+        ScriptObject o;
+        o.name = d.name;
+        o.base = d.base;
+        o.class_name = legacy_object_class_name(d.name);
+        for (const Constructed& c : constructed) {
+            if (c.script == id && c.object_name == d.name) o.base_address = c.base_address;
+        }
+        const std::string expr = "(long)&" + sr.ns + "::" + d.name;
+        o.address = G__int(G__calc(expr.c_str()));
+        G__oe_clear_error();
+        flush_output();
+        if (o.address == 0) {
+            add_message(id, ScriptMessage{ScriptMessage::Severity::Error, sr.path, d.line,
+                                          "object " + d.name + " was not created"});
+        }
+        sr.objects.push_back(std::move(o));
+    }
+    std::erase_if(constructed, [id](const Constructed& c) { return c.script == id; });
+    current = saved_current;
+    return id;
+}
+
+void LegacyScriptHost::Impl::unload(ScriptId id)
+{
+    Script* s = find(id);
+    if (s == nullptr) return;
+    if (s->loaded) {
+        const ScriptId saved = current;
+        current = id;
+        G__unloadfile(s->cint_name.c_str());
+        G__oe_clear_error();
+        flush_output();
+        current = saved;
+    }
+    scripts.erase(id);
+}
+
+Result<Value> LegacyScriptHost::Impl::invoke(ScriptId id, G__ClassInfo& scope, G__long address,
+                                             std::string_view function, std::span<const Value> args)
+{
+    G__MethodInfo method(scope);
+    bool found = false;
+    while (method.Next()) {
+        if (function != method.Name()) continue;
+        const auto n = static_cast<std::size_t>(method.NArg());
+        const auto defaults = static_cast<std::size_t>(method.NDefaultArg());
+        if (args.size() <= n && args.size() + defaults >= n) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return make_error("no function " + std::string(function) + " with " + std::to_string(args.size()) +
+                          " parameters in " + std::string(scope.Name()));
+    }
+
+    G__CallFunc call;
+    call.SetFunc(method);
+    call.ResetArg();
+    G__MethodArgInfo param(method);
+    for (const Value& arg : args) {
+        if (!param.Next()) break;
+        G__TypeInfo* t = param.Type();
+        const int type = t->Type();
+        G__value v = G__null;
+        if (const auto* obj = std::get_if<ObjectRef>(&arg)) {
+            const auto p = reinterpret_cast<G__long>(obj->address);
+            G__letint(&v, type == 'u' || std::isupper(type) ? type : 'U', p);
+            v.ref = type == 'u' ? p : 0;
+        } else if (const auto* str = std::get_if<std::string>(&arg)) {
+            G__letint(&v, 'C', reinterpret_cast<G__long>(str->c_str()));
+        } else if (type == 'f' || type == 'd') {
+            G__letdouble(&v, type, as_double(arg));
+        } else {
+            G__letint(&v, type, static_cast<G__long>(as_integer(arg)));
+        }
+        v.tagnum = t->Tagnum();
+        v.typenum = t->Typenum();
+        call.SetArg(v);
+    }
+
+    const ScriptId saved_current = current;
+    current = id;
+    const std::size_t errors_before = error_count(id);
+    G__oe_clear_error();
+    if (options.call_time_limit_ms != 0) {
+        deadline = Clock::now() + std::chrono::milliseconds(options.call_time_limit_ms);
+        deadline_active = true;
+    }
+    // Like G__calc: remember the dictionary, and after an error undo what the failed
+    // call half-defined and reset the interpreter's error state.
+    G__storerewindposition();
+    G__value result = call.Execute(reinterpret_cast<void*>(address));
+    deadline_active = false;
+    const bool cint_error = G__oe_error_state() != 0;
+    G__security_recover(nullptr);
+    G__oe_clear_error();
+    flush_output();
+    current = saved_current;
+
+    if (cint_error || error_count(id) > errors_before) {
+        std::string why = std::string(function) + " failed";
+        if (Script* s = find(id)) {
+            for (std::size_t i = errors_before; i < s->messages.size(); ++i) {
+                if (s->messages[i].severity == ScriptMessage::Severity::Error) {
+                    why += ": " + s->messages[i].text;
+                    if (s->messages[i].line > 0) why += " (line " + std::to_string(s->messages[i].line) + ")";
+                    break;
+                }
+            }
+        }
+        return make_error(why);
+    }
+    return from_cint(result);
+}
+
+// ---------------------------------------------------------------- public interface
+
+LegacyScriptHost::LegacyScriptHost(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+Result<std::unique_ptr<LegacyScriptHost>> LegacyScriptHost::create(const vfs::Vfs& vfs)
+{
+    return create(vfs, Options{});
+}
+
+Result<std::unique_ptr<LegacyScriptHost>> LegacyScriptHost::create(const vfs::Vfs& vfs, Options options)
+{
+    if (g_host != nullptr) return make_error("a legacy script host exists already (one per process)");
+    auto impl = std::make_unique<Impl>(vfs, std::move(options));
+    g_host = impl.get();
+    if (Result<void> r = init_cint(); !r) {
+        g_host = nullptr;
+        return r.error();
+    }
+    return std::unique_ptr<LegacyScriptHost>(new LegacyScriptHost(std::move(impl)));
+}
+
+LegacyScriptHost::~LegacyScriptHost()
+{
+    // Unload in reverse order; CINT itself stays initialized for the next host.
+    while (!impl_->scripts.empty()) impl_->unload(std::prev(impl_->scripts.end())->first);
+    g_host = nullptr;
+}
+
+Result<ScriptId> LegacyScriptHost::load(std::string_view path)
+{
+    Result<Bytes> data = impl_->vfs.read(path);
+    if (!data) return make_error("cannot read " + std::string(path) + ": " + data.error().message);
+    return impl_->load(path, std::string_view(reinterpret_cast<const char*>(data->data()), data->size()));
+}
+
+Result<ScriptId> LegacyScriptHost::load_source(std::string_view path, std::string_view source)
+{
+    return impl_->load(path, source);
+}
+
+void LegacyScriptHost::unload(ScriptId id) { impl_->unload(id); }
+
+std::string_view LegacyScriptHost::path(ScriptId id) const
+{
+    const Script* s = impl_->find(id);
+    return s != nullptr ? std::string_view(s->path) : std::string_view();
+}
+
+std::vector<ScriptObjectInfo> LegacyScriptHost::objects(ScriptId id) const
+{
+    std::vector<ScriptObjectInfo> out;
+    if (const Script* s = impl_->find(id)) {
+        for (const ScriptObject& o : s->objects) out.push_back({o.name, o.base});
+    }
+    return out;
+}
+
+std::span<const ScriptMessage> LegacyScriptHost::messages(ScriptId id) const
+{
+    const Script* s = impl_->find(id);
+    return s != nullptr ? std::span<const ScriptMessage>(s->messages) : std::span<const ScriptMessage>();
+}
+
+ScriptId LegacyScriptHost::last_failed_load() const { return impl_->last_failed; }
+
+namespace {
+
+bool scope_has(G__ClassInfo& scope, std::string_view name)
+{
+    if (!scope.IsValid()) return false;
+    G__MethodInfo m(scope);
+    while (m.Next()) {
+        if (name == m.Name()) return true;
+    }
+    return false;
+}
+
+const ScriptObject* find_object(const Script& s, std::string_view name)
+{
+    for (const ScriptObject& o : s.objects) {
+        if (o.name == name) return &o;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+bool LegacyScriptHost::has_function(ScriptId id, std::string_view name) const
+{
+    const Script* s = impl_->find(id);
+    if (s == nullptr || !s->loaded) return false;
+    G__ClassInfo scope(s->ns.c_str());
+    return scope_has(scope, name);
+}
+
+Result<Value> LegacyScriptHost::call_function(ScriptId id, std::string_view name, std::span<const Value> args)
+{
+    const Script* s = impl_->find(id);
+    if (s == nullptr || !s->loaded) return make_error("no such script");
+    G__ClassInfo scope(s->ns.c_str());
+    if (!scope.IsValid()) return make_error("the script's namespace is missing");
+    return impl_->invoke(id, scope, 0, name, args);
+}
+
+bool LegacyScriptHost::has_method(ScriptId id, std::string_view object, std::string_view method) const
+{
+    const Script* s = impl_->find(id);
+    if (s == nullptr || !s->loaded) return false;
+    const ScriptObject* o = find_object(*s, object);
+    if (o == nullptr) return false;
+    G__ClassInfo cls((s->ns + "::" + o->class_name).c_str());
+    return scope_has(cls, method);
+}
+
+Result<Value> LegacyScriptHost::call_method(ScriptId id, std::string_view object, std::string_view method,
+                                            std::span<const Value> args)
+{
+    const Script* s = impl_->find(id);
+    if (s == nullptr || !s->loaded) return make_error("no such script");
+    const ScriptObject* o = find_object(*s, object);
+    if (o == nullptr || o->address == 0) return make_error("no object " + std::string(object) + " in " + s->path);
+    G__ClassInfo cls((s->ns + "::" + o->class_name).c_str());
+    if (!cls.IsValid()) return make_error("the class of object " + std::string(object) + " is missing");
+    return impl_->invoke(id, cls, o->address, method, args);
+}
+
+namespace {
+
+std::vector<LegacyScriptHost::FunctionSignature> signatures_of(G__ClassInfo& scope, std::string_view class_name)
+{
+    std::vector<LegacyScriptHost::FunctionSignature> out;
+    if (!scope.IsValid()) return out;
+    G__MethodInfo m(scope);
+    while (m.Next()) {
+        const std::string_view name = m.Name();
+        if (name.empty() || name == class_name || name.front() == '~' || name.rfind("operator", 0) == 0) continue;
+        LegacyScriptHost::FunctionSignature sig;
+        sig.name = std::string(name);
+        sig.returns = m.Type()->Name() != nullptr ? m.Type()->Name() : "";
+        G__MethodArgInfo a(m);
+        while (a.Next()) sig.parameters.emplace_back(a.Type()->Name());
+        out.push_back(std::move(sig));
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<LegacyScriptHost::FunctionSignature> LegacyScriptHost::functions(ScriptId id) const
+{
+    const Script* s = impl_->find(id);
+    if (s == nullptr || !s->loaded) return {};
+    G__ClassInfo scope(s->ns.c_str());
+    return signatures_of(scope, {});
+}
+
+std::vector<LegacyScriptHost::FunctionSignature> LegacyScriptHost::methods(ScriptId id, std::string_view object) const
+{
+    const Script* s = impl_->find(id);
+    if (s == nullptr || !s->loaded) return {};
+    const ScriptObject* o = find_object(*s, object);
+    if (o == nullptr) return {};
+    G__ClassInfo cls((s->ns + "::" + o->class_name).c_str());
+    return signatures_of(cls, o->class_name);
+}
+
+// ---------------------------------------------------------------- hooks for the API implementations
+
+namespace detail {
+
+void script_object_constructed(void* base_object, const char* base, const char* class_name, const char* object_name)
+{
+    if (g_host == nullptr) return;
+    g_host->constructed.push_back({base_object, base != nullptr ? base : "", class_name != nullptr ? class_name : "",
+                                   object_name != nullptr ? object_name : "", g_host->current});
+}
+
+void script_object_destroyed(void* base_object)
+{
+    if (g_host == nullptr) return;
+    std::erase_if(g_host->constructed, [base_object](const Constructed& c) { return c.base_address == base_object; });
+}
+
+void script_output(ScriptMessage::Severity severity, std::string text)
+{
+    if (g_host == nullptr) return;
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+    Script* s = g_host->find(g_host->current);
+    g_host->add_message(g_host->current, ScriptMessage{severity, s != nullptr ? s->path : "", 0, std::move(text)});
+}
+
+} // namespace detail
+
+} // namespace oe::script

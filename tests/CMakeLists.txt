@@ -52,3 +52,10 @@ target_sources(oe_tests PRIVATE
   audio/test_engine.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::audio)
+
+# Legacy script host.
+target_sources(oe_tests PRIVATE
+  script/test_legacy_host.cpp
+  script/test_legacy_scripts_game_data.cpp
+)
+target_link_libraries(oe_tests PRIVATE oe::script)

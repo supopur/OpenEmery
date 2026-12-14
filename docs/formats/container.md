@@ -34,5 +34,6 @@ transparently (**likely**). Our VFS does the same: codecs never see the containe
 ## Payloads
 
 - `.v3o`: Vision text model, see [v3o.md](v3o.md).
-- `.pscript`: script source, identical in form to `.script` (mission scripts
-  shipped "protected" by compressing them).
+- `.pscript`: the script after the engine's preprocessing, see [pscript.md](pscript.md)
+  (corrected 2026-12-14: it is not the plain `.script` source). 92 of BFERF's 95
+  `.script` files hold the same layout.

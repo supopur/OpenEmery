@@ -1,0 +1,29 @@
+# Legacy script host: CINT (third_party/cint) with the generated bindings of the
+# Emergency 4 script API. Only this library sees CINT; its public headers do not.
+add_library(oe_script
+  src/legacy_host.cpp
+  src/legacy_preprocess.cpp
+  src/cint_support.cpp
+  src/api/math.cpp
+  src/api/script_objects.cpp
+  src/api/strings.cpp
+  src/api/system.cpp
+  generated/legacy_api_dict.cpp
+  generated/legacy_api_stubs.cpp
+  generated/legacy_api_table.cpp
+)
+add_library(oe::script ALIAS oe_script)
+target_include_directories(oe_script
+  PUBLIC include
+  PRIVATE src generated)
+target_link_libraries(oe_script PUBLIC oe::core PRIVATE oe::vfs oe::cint)
+oe_set_warnings(oe_script)
+
+# The generated dictionary follows CINT's conventions (C casts, unused parameters,
+# a function per API entry): our warnings would only be noise there.
+if(MSVC)
+  set_source_files_properties(generated/legacy_api_dict.cpp PROPERTIES COMPILE_OPTIONS "/W1;/bigobj")
+else()
+  set_source_files_properties(generated/legacy_api_dict.cpp PROPERTIES
+    COMPILE_OPTIONS "-Wno-old-style-cast;-Wno-unused-parameter;-Wno-shadow;-Wno-conversion")
+endif()

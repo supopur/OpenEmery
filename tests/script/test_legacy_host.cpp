@@ -1,0 +1,339 @@
+#include "oe/script/legacy_api_table.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/script/legacy_preprocess.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstring>
+#include <string>
+
+using namespace oe::script;
+
+namespace {
+
+std::size_t count_lines(const std::string& s) { return static_cast<std::size_t>(std::count(s.begin(), s.end(), '\n')); }
+
+std::uint64_t calls_of(std::string_view scope, std::string_view name)
+{
+    std::uint64_t total = 0;
+    for (std::size_t i = 0; i < oe::legacy_api::kFunctionCount; ++i) {
+        if (scope == oe::legacy_api::kFunctions[i].scope && name == oe::legacy_api::kFunctions[i].name) {
+            total += oe::legacy_api::g_call_counts[i];
+        }
+    }
+    return total;
+}
+
+bool has_error(const LegacyScriptHost& host, ScriptId id, std::string_view part)
+{
+    for (const ScriptMessage& m : host.messages(id)) {
+        if (m.severity == ScriptMessage::Severity::Error && m.text.find(part) != std::string::npos) return true;
+    }
+    return false;
+}
+
+Value neutral(std::string_view type) { return ObjectRef{std::string(type), oe::legacy_api::neutral_object(type)}; }
+
+const char* kCommand = R"(// A command in the original dialect.
+object VcmdTest : CommandScript
+{
+	VcmdTest()
+	{
+		SetIcon("test");
+	}
+
+	bool CheckPossible(GameObject *Caller)
+	{
+		if (!Caller->IsValid())
+			return false;
+		return true;
+	}
+
+	int Twice(int v) { return 2 * v; }
+	float Half(float v) { return v / 2.0f; }
+	const char* Name() { return "object VcmdTest in a string"; }
+};
+)";
+
+} // namespace
+
+TEST_CASE("legacy preprocessing turns objects into classes and keeps line numbers")
+{
+    const PreprocessedScript pp = preprocess_legacy_script(kCommand, "mod:Scripts/Game/Command/Test.script", 7);
+    REQUIRE(pp.objects.size() == 1);
+    CHECK(pp.objects[0].name == "VcmdTest");
+    CHECK(pp.objects[0].base == "CommandScript");
+    CHECK(pp.objects[0].line == 2);
+    CHECK(pp.objects[0].had_constructor);
+    CHECK(pp.source.find("class CLASS_VcmdTest : public CommandScript") != std::string::npos);
+    CHECK(pp.source.find("CLASS_VcmdTest()") != std::string::npos);
+    CHECK(pp.source.find(": CommandScript(\"CLASS_VcmdTest\", \"VcmdTest\")") != std::string::npos);
+    CHECK(pp.source.find("}; CLASS_VcmdTest VcmdTest;") != std::string::npos);
+    CHECK(pp.source.find("const int PROCESS_ID = 7;") != std::string::npos);
+    CHECK(pp.source.rfind("namespace " + pp.namespace_name + " {", 0) == 0);
+    // Strings and comments are left alone; lines stay where they were (+2 for the end).
+    CHECK(pp.source.find("\"object VcmdTest in a string\"") != std::string::npos);
+    CHECK(count_lines(pp.source) == count_lines(kCommand) + 2);
+}
+
+TEST_CASE("legacy preprocessing adds a constructor when the object has none")
+{
+    const std::string src = "object\r\nNoCtor :CommandScript\r\n{\r\n\tint x;\r\n};\r\n";
+    const PreprocessedScript pp = preprocess_legacy_script(src, "a.script", 1);
+    REQUIRE(pp.objects.size() == 1);
+    CHECK_FALSE(pp.objects[0].had_constructor);
+    CHECK(pp.source.find("CLASS_NoCtor() : CommandScript(\"CLASS_NoCtor\", \"NoCtor\") {}") != std::string::npos);
+    CHECK(pp.source.find('\r') == std::string::npos);
+    CHECK(count_lines(pp.source) == 5 + 2);
+}
+
+TEST_CASE("legacy preprocessing: \"Object\" spelling and void constructors")
+{
+    const std::string src = "Object Upper : CommandScript\n{\n\tUpper() {}\n};\n"
+                            "object VoidCtor: CommandScript\n{\n\tvoid VoidCtor() { }\n};\n";
+    const PreprocessedScript pp = preprocess_legacy_script(src, "a.script", 1);
+    REQUIRE(pp.objects.size() == 2);
+    CHECK(pp.objects[0].name == "Upper");
+    CHECK(pp.objects[1].name == "VoidCtor");
+    CHECK(pp.objects[1].had_constructor);
+}
+
+TEST_CASE("scripts the original engine preprocessed are recognized")
+{
+    const std::string source = "namespace _x1234 { const int PROCESS_ID=99;\nclass CLASS_A :  public  CommandScript\n{\npublic:\n"
+                               "CLASS_A() : CommandScript(\"CLASS_A\", \"A\") {}\n};\nCLASS_A A;\n};\n";
+    auto put = [](std::string& out, std::string_view s) {
+        const auto n = static_cast<std::uint32_t>(s.size());
+        for (int i = 0; i < 4; ++i) out += static_cast<char>((n >> (8 * i)) & 0xFF);
+        out += s;
+    };
+    std::string blob = "\x01\x02\x03\x04";
+    put(blob, "mod:Scripts/x.script1234");
+    put(blob, "_x1234");
+    put(blob, source);
+    const auto pp = read_preprocessed_legacy_script(blob, "Scripts/Game/Command/A.script", 5);
+    REQUIRE(pp.has_value());
+    REQUIRE(pp->objects.size() == 1);
+    CHECK(pp->objects[0].name == "A");
+    CHECK(pp->objects[0].base == "CommandScript");
+    CHECK(pp->source.find("namespace " + pp->namespace_name + " {") == 0);
+    CHECK(pp->source.find("PROCESS_ID=5;") != std::string::npos);
+    CHECK_FALSE(read_preprocessed_legacy_script("object A : CommandScript {};", "a.script", 1).has_value());
+    CHECK_FALSE(read_preprocessed_legacy_script(blob.substr(0, blob.size() - 1), "a.script", 1).has_value());
+}
+
+TEST_CASE("the legacy script host loads scripts and calls into them")
+{
+    oe::vfs::Vfs vfs;
+    std::vector<std::string> log;
+    LegacyScriptHost::Options options;
+    options.call_time_limit_ms = 1000;
+    options.on_message = [&](const ScriptMessage& m) { log.push_back(m.text); };
+    auto created = LegacyScriptHost::create(vfs, options);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+
+    SUBCASE("only one host at a time")
+    {
+        CHECK_FALSE(LegacyScriptHost::create(vfs));
+    }
+
+    SUBCASE("objects, methods and argument conversion")
+    {
+        auto id = host.load_source("Scripts/Game/Command/Test.script", kCommand);
+        REQUIRE(id);
+        const auto objects = host.objects(*id);
+        REQUIRE(objects.size() == 1);
+        CHECK(objects[0].name == "VcmdTest");
+        CHECK(objects[0].base == "CommandScript");
+        CHECK(host.has_method(*id, "VcmdTest", "CheckPossible"));
+        CHECK_FALSE(host.has_method(*id, "VcmdTest", "PushActions"));
+
+        const std::uint64_t is_valid_before = calls_of("Actor", "IsValid") + calls_of("GameObject", "IsValid");
+        const Value caller[] = {neutral("GameObject")};
+        auto r = host.call_method(*id, "VcmdTest", "CheckPossible", caller);
+        REQUIRE(r);
+        // The stub says the object is not valid.
+        CHECK(std::get<bool>(*r) == false);
+        CHECK(calls_of("Actor", "IsValid") + calls_of("GameObject", "IsValid") == is_valid_before + 1);
+
+        const Value seven[] = {std::int64_t{7}};
+        auto twice = host.call_method(*id, "VcmdTest", "Twice", seven);
+        REQUIRE(twice);
+        CHECK(std::get<std::int64_t>(*twice) == 14);
+        const Value three[] = {3.0};
+        auto half = host.call_method(*id, "VcmdTest", "Half", three);
+        REQUIRE(half);
+        CHECK(std::get<double>(*half) == doctest::Approx(1.5));
+        auto name = host.call_method(*id, "VcmdTest", "Name");
+        REQUIRE(name);
+        CHECK(std::get<std::string>(*name) == "object VcmdTest in a string");
+
+        CHECK_FALSE(host.call_method(*id, "VcmdTest", "NoSuchMethod"));
+        CHECK_FALSE(host.call_method(*id, "NoSuchObject", "CheckPossible", caller));
+        host.unload(*id);
+        CHECK(host.objects(*id).empty());
+    }
+
+    SUBCASE("free functions, engine output and variadic formatting")
+    {
+        const char* src = R"(
+char gText[128];
+bool OnLoad()
+{
+	snprintf(gText, 128, "%s=%d %.2f %u", "n", -3, 0.5f, 7);
+	System::Log("log %d", 42);
+	return true;
+}
+const char* Text() { return gText; }
+)";
+        auto id = host.load_source("Scripts/startup.script", src);
+        REQUIRE(id);
+        CHECK(host.has_function(*id, "OnLoad"));
+        auto r = host.call_function(*id, "OnLoad");
+        REQUIRE(r);
+        CHECK(std::get<bool>(*r));
+        auto text = host.call_function(*id, "Text");
+        REQUIRE(text);
+        CHECK(std::get<std::string>(*text) == "n=-3 0.50 7");
+        REQUIRE_FALSE(host.messages(*id).empty());
+        CHECK(host.messages(*id).back().severity == ScriptMessage::Severity::Log);
+        CHECK(host.messages(*id).back().text == "log 42");
+        CHECK(std::find(log.begin(), log.end(), "log 42") != log.end());
+        // Same names in another script do not clash: every script has its own namespace.
+        auto other = host.load_source("Scripts/other.script", src);
+        REQUIRE(other);
+        CHECK(host.call_function(*other, "OnLoad"));
+    }
+
+    SUBCASE("script errors are reported and contained")
+    {
+        auto bad = host.load_source("bad.script", "int f() { return 1 }\n}}}");
+        CHECK_FALSE(bad);
+        auto runtime = host.load_source("runtime.script", "int Broken() { return UndefinedThing + 1; }\nint Fine() { return 5; }\n");
+        REQUIRE(runtime);
+        auto r = host.call_function(*runtime, "Broken");
+        CHECK_FALSE(r);
+        CHECK(has_error(host, *runtime, "UndefinedThing"));
+        auto fine = host.call_function(*runtime, "Fine");
+        REQUIRE(fine);
+        CHECK(std::get<std::int64_t>(*fine) == 5);
+
+        // A null engine object: CINT refuses to call through it instead of crashing.
+        auto null_call = host.load_source("null.script", "bool F(GameObject* o) { return o->IsValid(); }\n");
+        REQUIRE(null_call);
+        const Value null_arg[] = {ObjectRef{"GameObject", nullptr}};
+        CHECK_FALSE(host.call_function(*null_call, "F", null_arg));
+        CHECK(has_error(host, *null_call, "illegal pointer to class object"));
+        // Copying from a null object is refused too (by the bindings).
+        auto null_copy = host.load_source("nullcopy.script", "bool G(Actor* a) { Actor b; b = *a; return true; }\n");
+        REQUIRE(null_copy);
+        const Value null_actor[] = {ObjectRef{"Actor", nullptr}};
+        CHECK_FALSE(host.call_function(*null_copy, "G", null_actor));
+        CHECK(has_error(host, *null_copy, "null object"));
+        for (const ScriptMessage& m : host.messages(*null_copy)) CHECK(m.text.rfind("!!!", 0) == std::string::npos);
+    }
+
+    SUBCASE("a script that fails to load does not break the next one")
+    {
+        // KH FOXGSteuerung.script: an error in the middle of the file's namespace left
+        // CINT declaring the next file's globals in the failed file's scope.
+        const char* bad = "const int MaxSounds = 4;\nchar * SoundOpen[MaxSounds];\n"
+                          "const char SoundOpen[0] = \"a.wav\";\nint after = 1;\n";
+        CHECK_FALSE(host.load_source("broken.script", bad));
+        const char* good = "const int Personal = 8;\nconst int FM = 5;\nconst int RH = 32;\n"
+                           "object Uses : CommandScript\n{\n\tint Get(bool t) { return (t ? FM : RH) + Personal; }\n};\n";
+        auto id = host.load_source("good.script", good);
+        REQUIRE(id);
+        const Value yes[] = {true};
+        auto r = host.call_method(*id, "Uses", "Get", yes);
+        REQUIRE(r);
+        CHECK(std::get<std::int64_t>(*r) == 13);
+    }
+
+    SUBCASE("the watchdog stops endless loops")
+    {
+        auto id = host.load_source("loop.script",
+                                   "int Forever() { int i = 0; while (true) { i++; } return i; }\n"
+                                   "int Nested() { for (int a = 0; a >= 0; a++) { for (int b = 0; b < 2; b++) {} } return 1; }\n"
+                                   "int Ok() { int s = 0; for (int i = 0; i < 1000; i++) s += i; return s; }\n");
+        REQUIRE(id);
+        auto r = host.call_function(*id, "Forever");
+        CHECK_FALSE(r);
+        CHECK(has_error(host, *id, "watchdog"));
+        CHECK_FALSE(host.call_function(*id, "Nested"));
+        auto ok = host.call_function(*id, "Ok");
+        REQUIRE(ok);
+        CHECK(std::get<std::int64_t>(*ok) == 499500);
+    }
+
+    SUBCASE("character arrays in the script's namespace have storage")
+    {
+        // The original scripts name things with `const char NAME[] = "...";` at file
+        // level, which is inside the script's namespace (CINT left these null).
+        const char* src = "const char A[] = \"dealer\";\nchar B[] = \"b\";\nconst char C[10] = \"ccc\";\n"
+                          "static const char D[] = \"d\";\nint Sizes() { return sizeof(C); }\n"
+                          "const char* Get(int i) { if (i == 0) return A; if (i == 1) return B; if (i == 2) return C; return D; }\n";
+        auto id = host.load_source("arrays.script", src);
+        REQUIRE(id);
+        const char* expected[] = {"dealer", "b", "ccc", "d"};
+        for (int i = 0; i < 4; ++i) {
+            const Value arg[] = {std::int64_t{i}};
+            auto r = host.call_function(*id, "Get", arg);
+            REQUIRE(r);
+            REQUIRE(std::holds_alternative<std::string>(*r));
+            CHECK(std::get<std::string>(*r) == expected[i]);
+        }
+        auto size = host.call_function(*id, "Sizes");
+        REQUIRE(size);
+        CHECK(std::get<std::int64_t>(*size) == 10);
+    }
+
+    SUBCASE("engine objects at file level, single and in arrays, are built and destroyed")
+    {
+        const char* src = "Vehicle gOne;\nVehicle gMany[4];\nPerson p; Actor a, b;\n"
+                          "int Count() { gMany[2] = gOne; return 4; }\n";
+        for (int round = 0; round < 2; ++round) {
+            auto id = host.load_source("globals.script", src);
+            REQUIRE(id);
+            auto r = host.call_function(*id, "Count");
+            REQUIRE(r);
+            CHECK(std::get<std::int64_t>(*r) == 4);
+            host.unload(*id);
+        }
+    }
+
+    SUBCASE("loops over member arrays of engine objects")
+    {
+        // Mission 3 of the base game: methods with default arguments on array elements,
+        // inside a loop that CINT compiles to bytecode.
+        const char* src = R"(
+const int MAX_DEALERS = 2;
+const char NAME_PATH_HIDE[] = "dealer_hide";
+object LoopTest : MissionScript
+{
+	Person mDealers[MAX_DEALERS];
+	LoopTest() {}
+	int Run()
+	{
+		for (int i = 0; i < MAX_DEALERS; ++i)
+		{
+			mDealers[i].SetObjectPath(NAME_PATH_HIDE);
+			mDealers[i].SetFleeing(true, false);
+			mDealers[i].SetEquipment(EQUIP_PISTOL);
+		}
+		return MAX_DEALERS;
+	}
+};
+)";
+        auto id = host.load_source("Scripts/Game/Mission/looptest.script", src);
+        REQUIRE(id);
+        for (int round = 0; round < 3; ++round) {
+            auto r = host.call_method(*id, "LoopTest", "Run");
+            REQUIRE(r);
+            CHECK(std::get<std::int64_t>(*r) == 2);
+        }
+    }
+}
