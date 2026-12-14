@@ -1,0 +1,155 @@
+# Architecture
+
+Status: **proposed**, nothing implemented yet. Update this file when reality differs.
+
+## The core idea: model, codecs, drivers
+
+The original game mixes data, file format and engine. We separate them:
+
+```
+           ┌─────────────────────────────────────────────┐
+ files ──► │ codecs  (serializers: bytes  ⇄  model)       │
+           └─────────────────────────────────────────────┘
+                               │ model types (format-free, UTF-8)
+           ┌─────────────────────────────────────────────┐
+           │ assets  (resolve IDs, mod overlays, cache)   │
+           └─────────────────────────────────────────────┘
+                               │
+           ┌─────────────────────────────────────────────┐
+ commands ►│ sim     (game logic, the only state owner)   │◄─ scripts (legacy CINT, modern)
+           └─────────────────────────────────────────────┘
+                               │ read-only state views
+           ┌─────────────────────────────────────────────┐
+           │ render / audio / ui / editor                 │
+           └─────────────────────────────────────────────┘
+                               │
+           ┌─────────────────────────────────────────────┐
+           │ drivers (platform backends: GPU, window,     │
+           │ input, audio out, filesystem, network)       │
+           └─────────────────────────────────────────────┘
+```
+
+- **Model**: plain C++ types that describe *what* something is: `Prototype`,
+  `Mesh`, `Skeleton`, `Animation`, `Map`, `VehicleSpec`, `FreeplayParams`,
+  `StringTable`, `Settings`. No file format details, no encodings: every string is UTF-8.
+  Each model type has a schema (reflection metadata), so that generic code
+  (editor property panels, text serializers, network replication, diffing)
+  works on any type without hand-written glue.
+- **Codecs**: each codec converts one file format to and from one model type.
+  A codec declares what it can do: `read`, `write`, and whether a
+  read→write round trip is **byte-exact** (needed to edit a legacy mod without
+  breaking it). Codecs are registered in a registry keyed by
+  `(model type, format)`; the format is detected by magic bytes, then by extension.
+  - `codec/legacy/*`: Emergency 4 formats (`.v3o`, `.vmo`, `.e4p`, `.e4m`,
+    UTF-16 XML specs, `em4.cfg`, fonts, language files).
+  - `codec/native/*`: OpenEmery's own formats (see "New formats" below).
+  - Converting a mod is just *legacy codec read → native codec write*.
+- **Drivers**: interfaces for everything platform-specific, each with one or
+  more backends. Game code never includes SDL, Vulkan or OS headers.
+
+This is the same split for configs, assets, scripts and network: one canonical
+model, many representations at the edges.
+
+## Layers (each is a CMake library; a layer may only depend on layers above it in this list)
+
+| Layer | Responsibility |
+|---|---|
+| `core` | UTF-8 strings, math, logging, error type, job system, memory, IDs |
+| `vfs` | Virtual filesystem: mounts, mod overlays, path normalization |
+| `model` | Format-free data types + schema/reflection |
+| `codec` | Legacy and native serializers, codec registry |
+| `assets` | Asset IDs → VFS → codec → model; caching, hot reload, dependency tracking |
+| `sim` | Game world (ECS), systems, command processing; runs headless |
+| `script` | Script hosts: `legacy` (CINT + EM4 API) and later `modern` |
+| `net` | Client/server transport, replication, sessions |
+| `render`, `audio`, `ui` | Presentation; read sim state, never write it |
+| `editor` | Editor tools; edits go through editor operations with undo/redo |
+| `drivers` | Backends: SDL3 window/input, GPU, audio, sockets |
+| apps | `openemery` (game + editor), `oe-server` (headless), `oe-tool` (CLI) |
+
+## VFS rules that matter for compatibility
+
+The original is a Windows game, and mods rely on Windows behavior:
+
+- Paths are **case-insensitive** and use `\` or `/`. The VFS normalizes both and
+  resolves case-insensitively with a cached index, on every OS.
+- The original mounts named devices (`local`, `base`, `lang`) and uses a `mod:`
+  path prefix (seen in `.e4p` and `em4.cfg`). The VFS reproduces these prefixes:
+  `mod:` resolves through the active mod overlay, then the base game.
+- Legacy file names may be in a Windows code page, not UTF-8. The legacy mount
+  translates names to UTF-8 when building its index.
+- Any file may be wrapped in the compressed container (see
+  [formats/container.md](formats/container.md)); the VFS unwraps it on open, so
+  codecs always receive plain bytes.
+
+## Text and encodings
+
+- Engine-internal strings: UTF-8 (`std::string`, `std::string_view`).
+- Legacy XML is UTF-16LE with BOM; legacy scripts and text are probably
+  Windows-1252 (German) — the legacy codecs detect and convert.
+- Text rendering: FreeType + HarfBuzz with signed-distance-field glyph atlases
+  and fallback fonts, so Czech, German, Japanese and other scripts all render.
+  The original bitmap fonts (`.xff`, `.vfn`, `.def`) are only used by legacy UI
+  that asks for them by name.
+
+## Commands: the one protocol for changing game state
+
+Every change to the game world is a **command**: a small, serializable message
+such as `MoveUnit{unit, target}`, `ExtinguishFire{unit, target}`, `SpawnVehicle{...}`.
+
+- UI input, AI, legacy scripts, modern scripts and remote players all produce commands.
+- `sim` validates each command against the **control policy** (who may control
+  what), applies it on the next tick and emits events.
+- Because everything is a command: multiplayer, replays, logging, automated
+  tests and server-side validation come mostly for free.
+- The editor works on the map *document*, not on a running game, and has its
+  own operations with undo/redo. "Play in editor" starts a sim from the current document.
+
+## Simulation and threading
+
+- Fixed-timestep simulation (target 20–30 Hz) decoupled from rendering, which
+  interpolates between sim states.
+- ECS world (EnTT or similar). Systems declare which components they read and
+  write; the job system runs non-conflicting systems in parallel.
+- Pathfinding, fire spread, physics (Jolt) and asset loading run on worker threads.
+- Legacy scripts run on the sim thread in the order the original game used,
+  because mods depend on that ordering. Order details go to `docs/legacy/`.
+
+## Multiplayer
+
+- **Server-authoritative client/server.** Clients send commands, the server
+  simulates and replicates state (snapshots + deltas, interest management).
+  Lockstep was rejected: interpreted legacy scripts and floating point
+  across compilers make bit-exact determinism unrealistic.
+- Listen server (host plays) and dedicated `oe-server`.
+- Player count is a setting, not a constant. The original allows 4 (its config
+  has exactly four chat colors); our target is 16+.
+- **Control policy** is pluggable per session:
+  - `legacy` — the original rule: a unit is controlled only by the player who owns it.
+  - `shared` — anyone can control any unit.
+  - `roles` — permissions per role or agency (e.g. dispatcher, fire, EMS, police).
+- No compatibility with the original network protocol.
+
+## Scripting
+
+- **Legacy host**: embeds **CINT**, the same C/C++ interpreter the original
+  game uses. We expose the EM4 script API classes to CINT, and implement them as
+  thin adapters over our engine API. Mods keep the exact interpreter dialect
+  they were written for. (CINT's license must be confirmed before we embed it; see decisions.)
+- **Modern host** (later): a sandboxed, fast scripting language over the same
+  engine API, plus new APIs that the legacy host can also reach as extensions.
+- Both hosts call one internal **engine API**; the legacy API is an adapter over it.
+
+## New formats (native codecs)
+
+| Data | Format | Why |
+|---|---|---|
+| Hand-edited configs, mod manifest, definitions (prototypes, specs) | TOML (UTF-8) | Readable, comments, diffs well in git |
+| Meshes, skeletons, animations | glTF 2.0 (`.glb`/`.gltf`) | Blender and every other DCC tool exports it |
+| Textures | KTX2 (runtime), PNG (source); DDS still read | GPU-ready compression, mipmaps |
+| Audio | Ogg Vorbis / Opus, WAV | Free, widely supported |
+| Maps | Chunked binary container + TOML sidecar for metadata | Maps are too big for text |
+| Runtime cache | Engine-private binary, rebuilt from sources | Fast loading; never edited by hand |
+
+Legacy formats stay readable forever; writing them is needed only for byte-exact
+editing of legacy mods.

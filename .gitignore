@@ -1,0 +1,31 @@
+# Original game data and mods are copyrighted and NEVER go in the repo.
+# The engine reads them from the user's own install.
+# reference/ holds the game, mods and third-party tools used for research.
+/reference/
+/em4_sdk/
+*.e4m
+*.v3o
+*.e4p
+*.vmo
+*.pscript
+
+# Build output
+/build/
+/build-*/
+/out/
+/.cache/
+compile_commands.json
+
+# OS / editor noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+__pycache__/
+
+# Mod archives
+*.tar.gz
+*.zip
+*.7z
+*.rar
+*.e4mod

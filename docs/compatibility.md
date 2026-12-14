@@ -1,0 +1,67 @@
+# Compatibility
+
+## Game versions
+
+- **Reference install**: "911: First Responders" (the US release of Emergency 4)
+  in `reference/game/911 - First Responders/`. Contains both `Data/Lang/us` and `Data/Lang/de`.
+  Exact patch level unknown; engine reports Vision `PC-4, 7, 28, 0`.
+  `Em4.exe` has been patched with the community **mempatch** (memory patch);
+  the unpatched exe is `Em4_backup.exe`. Big mods need the patch because the
+  original 32-bit process runs out of memory — not an issue for a 64-bit engine.
+- **German Emergency 4 / Emergency 4 Deluxe**: must be supported too. Differences
+  between versions are recorded here once we have a German install to compare.
+
+## Target mods
+
+| Mod | Role |
+|---|---|
+| LA Mod (Los Angeles) | Primary target |
+| Bieberfelde | Primary target |
+| The maintainer's own mods | Primary target, first to test |
+| Wegberg | The final benchmark: tightly coupled to original quirks. **Not a target yet.** |
+
+Mod files are never committed. They live in the gitignored `reference/mods/` folder.
+
+### Installed test mods
+
+| Folder | Mod | Version | Needs game | Notes |
+|---|---|---|---|---|
+| `reference/mods/BFERF v1.0.2/` | BFERF (Bieberfelde, by BFEMP-Team and Team-RetroFitting) | 1.0.2 Final | 1.3 (`e4mod.info`) | 2.7 GB, German |
+| `reference/mods/Kralovske Hradiste mod/` | Králové Hradiště, the maintainer's mod (authors: voj, Antiphon, OG Experience) | 0.1 | 1.3 | 4.5 GB; Czech; appears to build on BFERF (ships its FMS tool and `1_TOOLS_BY_BFEMP`, scripts reference `__ Bieberfelde` prototypes) |
+
+### Corpus results
+
+| Check | Base game | BFERF 1.0.2 | Králové Hradiště 0.1 |
+|---|---|---|---|
+| Compressed container unpacks | 3691/3691 (3 short) | 210/210 | 72/72 (1 short: `Models/objects/Plants/Grass04.dds`) |
+| `.e4p` binary grammar | 4293/4293 (+2 XML) | 3000/3000 (+1 XML) | 3118/3118 |
+| Script files surveyed | 146 | 96 | 151 |
+
+LA Mod is not installed locally, but 119 of its scripts (103 commands, 15
+missions, 1 library) are in the test folder of the em4-vscode repository and
+are included in the script API survey as corpus `LA`.
+
+macOS copies can add `._*` AppleDouble files (magic `00 05 16 07`); they were
+removed from `reference/`. The VFS must ignore `._*` and `.DS_Store` when
+indexing, because players on macOS will have them too. Do not skip every name
+starting with `._`: Králové Hradiště contains a real prototype named
+`Prototypes/Vehicles/__ TechOrg/._1.e4pe4p`. Check the magic.
+
+### Things mods depend on beyond file formats
+
+- **`logfile.txt` output.** BFERF ships `1_FMS_TOOL/EmLogSyncer.exe`, an
+  external tool configured by JSON that apparently reads the game log (FMS =
+  German radio status system). If it parses log lines, our log format for those
+  lines is part of the compatibility surface. **Open:** find which lines it reads.
+- **Mod installers** (`1_TOOLS/gui_installer_1.1.exe`) that modify the game
+  folder. To check what they change.
+
+## Rules
+
+- A behavior difference that breaks a target mod is a bug, even if the original
+  behavior looks wrong. Record such quirks in `docs/legacy/` with the mod and
+  the script or file that depends on them.
+- "Compatible" is measured, not claimed: the `oe-tool` corpus test parses every
+  file of the base game and of each target mod, and reports failures per format.
+- Script API coverage comes from scanning target mods for every API call they
+  make, ranked by how often each is used.

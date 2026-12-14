@@ -1,0 +1,80 @@
+# OpenEmery — instructions for AI agents
+
+OpenEmery is an open-source, cross-platform reimplementation of the engine of
+**Emergency 4** (sold in the US as **911: First Responders**), in the spirit of
+OpenTTD and OpenMW. Players supply their own copy of the original game; we ship
+only our engine, tools and docs.
+
+The project is maintained by one person and is developed mostly with AI agents.
+These docs are the shared memory of the project: **keep them correct and up to date
+as part of every change.** If you learn something about a format or the original
+engine, write it down in `docs/` in the same change.
+
+## Goals, in priority order
+
+1. Existing mods work unchanged (maps, prototypes, models and C++ `.script` files).
+   Target mods are listed in [docs/compatibility.md](docs/compatibility.md).
+2. Runs natively on Windows, Linux and macOS, 64-bit.
+3. Fast: multithreaded, modern GPU API.
+4. Multiplayer beyond the original 4 players, with flexible unit control rules.
+5. A modding API that is a superset of the original one and easier to use.
+6. An in-engine editor that is far better than the original `Em4.exe -editor`.
+
+Explicit non-goals: loading original save games, and network play against the
+original game.
+
+## Hard rules
+
+- **Never commit original game data or mod files.** All of it lives in the
+  gitignored `reference/` folder:
+  - `reference/game/911 - First Responders/` — the original game install
+  - `reference/mods/<mod>/` — test mods (see docs/compatibility.md)
+  - `reference/tools/` — third-party community tools (e.g. `blender/io_scene_e4p.zip`)
+
+  Treat `reference/` as read-only: research tools read it and write their output
+  elsewhere. Tests that need game data find it through the `OE_GAME_DIR`
+  environment variable and skip when it is missing.
+- **Never paste decompiled or disassembled code from `Em4.exe` or the Vision
+  engine.** Describing file formats and observed behavior in our own words is
+  fine and expected. Implement from those descriptions.
+- **UTF-8 everywhere inside the engine.** UTF-16, code pages and other legacy
+  encodings exist only inside legacy codecs. See [docs/architecture.md](docs/architecture.md).
+- **Legacy formats are an edge concern.** Code outside `codec/legacy/` must
+  never know that `.v3o`, `.e4p`, `.e4m` or UTF-16 XML exist. It works on the
+  format-independent model types.
+- **All game state changes go through commands** (see architecture). UI,
+  scripts, network, replays and AI all speak the same protocol.
+
+## Where things are
+
+| Path | Content |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Layers, model/codec/driver split, threading, multiplayer |
+| [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
+| [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
+| [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
+| [docs/legacy/engine.md](docs/legacy/engine.md) | Facts about the original engine (Vision 4.7, CINT, filesystem, script dialect) |
+| [docs/legacy/script-api.md](docs/legacy/script-api.md) | Generated: the full legacy script API (every class, namespace, function, enum) with per-mod usage counts |
+| [docs/legacy/script-api-usage.md](docs/legacy/script-api-usage.md) | Generated: every name the scripts use, ranked (raw survey) |
+| `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
+| `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
+
+To regenerate the API files after adding mods or SDK sources:
+```
+python3 -I tools/sdk_extract.py api/legacy/em4-script-api.json <sdk_html_dir> <em4-vscode/sdk dir>
+python3 -I tools/script_api_survey.py --out docs/legacy/script-api-usage.md --json api/legacy/script-api-usage.json NAME=DIR ...
+python3 -I tools/gen_api_doc.py api/legacy/em4-script-api.json api/legacy/script-api-usage.json docs/legacy/script-api.md
+```
+The SDK sources are fetched fresh (they are not stored in the repo); see docs/legacy/engine.md for URLs.
+| [docs/formats/](docs/formats/README.md) | One file per original file format |
+| `tools/` | Research scripts (Python) used to study formats |
+
+## Conventions
+
+- C++20, CMake + Ninja. Code style and build instructions will be added to this
+  file when the first code lands.
+- Doc format: Markdown, one topic per file, facts first. In format docs, mark
+  each field as **confirmed** (checked against many files), **likely** or
+  **unknown**. Never present a guess as a fact.
+- Research scripts in `tools/` take the game path as an argument and must
+  never write into the game folder.
