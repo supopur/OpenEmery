@@ -2,6 +2,7 @@ add_executable(oe_tests
   main.cpp
   core/test_bytes.cpp
   core/test_text.cpp
+  core/test_math.cpp
   vfs/test_path.cpp
   vfs/test_container.cpp
   vfs/test_vfs.cpp
@@ -10,7 +11,7 @@ add_executable(oe_tests
   codec/test_e4p.cpp
   codec/test_e4p_game_data.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec doctest::doctest ZLIB::ZLIB)
+target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec oe::model doctest::doctest ZLIB::ZLIB)
 # Include real standard headers instead of doctest's own forward declarations,
 # which new MSVC versions reject (C5285).
 target_compile_definitions(oe_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
