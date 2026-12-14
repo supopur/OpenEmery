@@ -231,6 +231,15 @@ three corpora into a `PropertyDocument`: base 482/482, BFERF 792/792, KH 790/790
 (`oe-tool corpus`). Typed views (vehicle lists, freeplay parameters, strings) are
 left to the modules that use them.
 
+`src/codec/legacy/terrain_types.cpp` (`read_terrain_types`) reads `Specs/terrain.xml`
+into `model::TerrainTypes` for the simulation (D-023): per `<terrain name>`, the
+`value` of each class element (`anything`, `car`, `truck`, `offroad`, `track`, `boat`,
+`ship`, `diver`, `airplane`, `civilian`, `squad`, `squadcar`, `helilanding`, `animal`,
+`virtualfloor`, `traffic`, case ignored) as a speed factor; classes not listed are 0.
+Base has 28 types, e.g. `Land` (car 0.5, civilian 1), `Barricade` (only aircraft),
+`Freely accessible` (all 1 except `virtualfloor`; `diver` not listed). KH ships its own
+`terrain.xml`. How the types are used: [../sim.md](../sim.md).
+
 ## Open questions
 
 - Exact algorithm or source input used to compute `Data/Specs/xml.key` (`0a 00 12 38`) and `e4mod.key` (`ff 21 8f ea`), and whether `Em4.exe` rejects or warns on mismatch in singleplayer vs multiplayer.

@@ -255,23 +255,27 @@ def parse_e4m(data: bytes) -> dict:
         r.u8()
         tname = r.lstr16()
         sub_ver = r.u32()
+        obj_path = ""
+        sub = {}
         if atype in (0x2, 0x4, 0x2000):
             if sub_ver != 0x101:
                 raise ParseError(f"Unexpected object sub_ver={sub_ver:#x} at {r.p - 4:#x}")
         elif atype == 0x8:
             if sub_ver != 0x108:
                 raise ParseError(f"Unexpected vehicle sub_ver={sub_ver:#x} at {r.p - 4:#x}")
-            r.raw(10)
-            r.lstr16()
-            r.raw(6)
-            r.lstr16()
-            r.raw(8)
+            veh_a = r.raw(10)
+            obj_path = r.lstr16()
+            veh_b = r.raw(6)
+            veh_pair = r.lstr16()
+            veh_c = r.raw(8)
+            sub = {"a": veh_a, "b": veh_b, "pair": veh_pair, "c": veh_c}
         elif atype == 0x10:
             if sub_ver != 0x10C:
                 raise ParseError(f"Unexpected person sub_ver={sub_ver:#x} at {r.p - 4:#x}")
-            r.raw(120)
-            r.lstr16()
-            r.lstr16()
+            person_a = r.raw(120)
+            obj_path = r.lstr16()
+            person_s2 = r.lstr16()
+            sub = {"a": person_a, "s2": person_s2}
             pver = r.u32()
             if pver != 0x101:
                 raise ParseError(f"Unexpected person pver={pver:#x} at {r.p - 4:#x}")
@@ -300,6 +304,9 @@ def parse_e4m(data: bytes) -> dict:
             "rot": rot,
             "cmds": cmds,
             "flags": flags,
+            "bbox": bbox,
+            "path": obj_path,
+            "sub": sub,
         })
 
     # 1. 0x20 Liquids
@@ -322,14 +329,18 @@ def parse_e4m(data: bytes) -> dict:
         r.raw(8 if vover >= 0x104 else 2)
 
     # 3. 0x100 Paths
+    paths = []
     for _ in range(r.u32()):
-        _read_actor_header(r, actor_counts)
-        r.raw(32)
+        _, _, aid, name = _read_actor_header(r, actor_counts)
+        head = r.raw(32)
         cnt = r.u32()
-        r.raw(12 * cnt + 28)
+        pts = [r.f32n(3) for _ in range(cnt)]
+        b28 = r.raw(28)
         pm = r.u32()
         seg = cnt if pm == 2 else max(0, cnt - 1)
-        r.raw(4 * (seg + 1) + 1)
+        tail = r.raw(4 * (seg + 1) + 1)
+        paths.append({"id": aid, "name": name, "head": head, "points": pts, "b28": b28, "pm": pm,
+                      "tail": tail})
 
     # 4. 0x80 FireObjects
     for _ in range(r.u32()):
@@ -357,23 +368,30 @@ def parse_e4m(data: bytes) -> dict:
         r.poly()
 
     # 7. 0x1000 Street/Zone polygons
+    streets = []
     for _ in range(r.u32()):
-        _read_actor_header(r, actor_counts)
-        r.raw(32)
+        _, _, aid, name = _read_actor_header(r, actor_counts)
+        head = r.raw(32)
         cnt = r.u32()
-        r.raw(12 * cnt + 28 + 4 * max(1, cnt))
+        pts = [r.f32n(3) for _ in range(cnt)]
+        b28 = r.raw(28)
+        tail = r.raw(4 * max(1, cnt))
+        streets.append({"id": aid, "name": name, "head": head, "points": pts, "b28": b28, "tail": tail})
 
     # 8. 0x4000 SpawnPoints
+    spawn_points = []
     for _ in range(r.u32()):
-        _read_actor_header(r, actor_counts)
-        r.raw(42)
-        r.lstr16()
-        r.lstr16()
-        r.raw(16)
+        _, _, aid, name = _read_actor_header(r, actor_counts)
+        b42 = r.raw(42)
+        s1 = r.lstr16()
+        s2 = r.lstr16()
+        b16 = r.raw(16)
+        choices = []
         for _ in range(r.u32()):
-            r.lstr16()
-            r.raw(4)
-        r.raw(8)
+            choices.append((r.lstr16(), r.f32()))
+        tail = r.raw(8)
+        spawn_points.append({"id": aid, "name": name, "b42": b42, "str1": s1, "str2": s2, "b16": b16,
+                             "choices": choices, "tail": tail})
 
     # 9. Time of day / entry points / timegradient
     r.raw(12)
@@ -394,9 +412,10 @@ def parse_e4m(data: bytes) -> dict:
         r.raw(108 * nv)
 
     # 11. 0x10000 WaitingPoints
+    waiting_points = []
     for _ in range(r.u32()):
-        _read_actor_header(r, actor_counts)
-        r.raw(77)
+        _, _, aid, name = _read_actor_header(r, actor_counts)
+        waiting_points.append({"id": aid, "name": name, "data": r.raw(77)})
 
     # 12. 0x20000 Sound emitters
     sounds = []
@@ -461,7 +480,8 @@ def parse_e4m(data: bytes) -> dict:
         r.raw(nv * 32 + ni * 2 + 24)
 
     # 18. Env/incident config (125B) + 256x256 uint8 grid (65536B)
-    r.raw(125 + 65536)
+    r.raw(125)
+    cell_grid = r.raw(65536)
 
     # 19. Post-grid extra entries (present in m03, m04)
     for _ in range(r.u32()):
@@ -506,6 +526,11 @@ def parse_e4m(data: bytes) -> dict:
         "sounds": sounds,
         "decals": decals,
         "regions": regions,
+        "paths": paths,
+        "streets": streets,
+        "spawn_points": spawn_points,
+        "waiting_points": waiting_points,
+        "cell_grid": cell_grid,
         "bytes_total": len(data),
     }
 

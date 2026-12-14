@@ -10,6 +10,8 @@ add_library(oe_codec
   src/legacy/tex.cpp
   src/legacy/vsf.cpp
   src/legacy/fonts.cpp
+  src/legacy/terrain_types.cpp
+  src/legacy/vehicle_sizes.cpp
 )
 add_library(oe::codec ALIAS oe_codec)
 target_include_directories(oe_codec PUBLIC include)

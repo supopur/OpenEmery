@@ -61,7 +61,7 @@ model, many representations at the edges.
 | `model` | Format-free data types + schema/reflection |
 | `codec` | Legacy and native serializers, codec registry |
 | `assets` | Asset IDs → VFS → codec → model; caching, hot reload, dependency tracking |
-| `sim` | Game world (ECS), systems, command processing; runs headless |
+| `sim` | Game world (flat arrays, stable ids), commands, navigation, fixed-tick update; runs headless ([sim.md](sim.md)) |
 | `script` | Script hosts: `legacy` (CINT + EM4 API) and later `modern` |
 | `net` | Client/server transport, replication, sessions |
 | `render`, `audio`, `ui` | Presentation; read sim state, never write it. `render` itself needs no GPU (meshes for drawing, the instance set and frustum culling, animation, terrain, cameras, frame and light parameters); GPU code is in `drivers` |
@@ -97,11 +97,13 @@ The original is a Windows game, and mods rely on Windows behavior:
 ## Commands: the one protocol for changing game state
 
 Every change to the game world is a **command**: a small, serializable message
-such as `MoveUnit{unit, target}`, `ExtinguishFire{unit, target}`, `SpawnVehicle{...}`.
+such as `MoveTo{object, target}`, `EnterVehicle{person, vehicle}`, `Spawn{...}`
+(`oe::sim::Command`, a variant of plain structs with a binary encoding, D-018).
 
 - UI input, AI, legacy scripts, modern scripts and remote players all produce commands.
 - `sim` validates each command against the **control policy** (who may control
-  what), applies it on the next tick and emits events.
+  what: `Shared`, or `Owner` as in the original), applies it on the next tick and
+  emits events (a refused command becomes a `CommandRejected` event).
 - Because everything is a command: multiplayer, replays, logging, automated
   tests and server-side validation come mostly for free.
 - The editor works on the map *document*, not on a running game, and has its
@@ -109,10 +111,12 @@ such as `MoveUnit{unit, target}`, `ExtinguishFire{unit, target}`, `SpawnVehicle{
 
 ## Simulation and threading
 
-- Fixed-timestep simulation (target 20–30 Hz) decoupled from rendering, which
-  interpolates between sim states.
-- ECS world (EnTT or similar). Systems declare which components they read and
-  write; the job system runs non-conflicting systems in parallel.
+- Fixed-timestep simulation (20 Hz now, D-017) decoupled from rendering: `SimRunner`
+  ticks on its own thread and publishes snapshots; the renderer interpolates between
+  the last two.
+- World in flat arrays keyed by stable ids (D-017); an ECS library may replace it
+  when there are enough systems. Systems will declare what they read and write;
+  the job system runs non-conflicting systems in parallel.
 - Pathfinding, fire spread, physics (Jolt) and asset loading run on worker threads.
 - Legacy scripts run on the sim thread in the order the original game used,
   because mods depend on that ordering. Order details go to `docs/legacy/`.

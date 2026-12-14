@@ -1,5 +1,6 @@
 add_library(oe_model
   src/property_tree.cpp
+  src/terrain_types.cpp
 )
 add_library(oe::model ALIAS oe_model)
 target_include_directories(oe_model PUBLIC include)

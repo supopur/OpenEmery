@@ -1,0 +1,15 @@
+# The game simulation: world state, commands, navigation, fixed-tick update.
+# Runs headless; no GPU or SDL.
+find_package(Threads REQUIRED)
+add_library(oe_sim
+  src/commands.cpp
+  src/world.cpp
+  src/nav_grid.cpp
+  src/road_graph.cpp
+  src/simulation.cpp
+  src/runner.cpp
+)
+add_library(oe::sim ALIAS oe_sim)
+target_include_directories(oe_sim PUBLIC include)
+target_link_libraries(oe_sim PUBLIC oe::core oe::model Threads::Threads)
+oe_set_warnings(oe_sim)

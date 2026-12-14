@@ -1,0 +1,133 @@
+#include "oe/sim/world.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace oe::sim {
+
+ObjectId World::create(const ObjectSpec& spec) {
+    ObjectId id = spec.id ? spec.id : ObjectId{next_id_};
+    if (!id || slots_.count(id)) {
+        return kNoObject;
+    }
+    next_id_ = std::max(next_id_, id.value + 1);
+    const auto s = static_cast<std::uint32_t>(ids_.size());
+    ids_.push_back(id);
+    kinds_.push_back(spec.kind);
+    positions_.push_back(spec.position);
+    rotations_.push_back(spec.rotation);
+    flags_.push_back(spec.flags);
+    owners_.push_back(spec.owner);
+    movers_of_.push_back(kNoSlot);
+    names_.push_back(spec.name);
+    prototypes_.push_back(spec.prototype);
+    slots_.emplace(id, s);
+    return id;
+}
+
+bool World::remove(ObjectId id) {
+    const std::uint32_t s = slot(id);
+    if (s == kNoSlot) {
+        return false;
+    }
+    // Passengers go with their vehicle; a person leaves the vehicle it is in.
+    if (Mover* m = mover(id)) {
+        const std::vector<ObjectId> passengers = m->passengers;
+        const ObjectId vehicle = m->vehicle;
+        for (ObjectId p : passengers) {
+            remove(p);
+        }
+        if (Mover* v = mover(vehicle)) {
+            std::erase(v->passengers, id);
+        }
+    }
+    const std::uint32_t s2 = slot(id); // unchanged unless a passenger was swapped into it
+    const std::uint32_t mi = movers_of_[s2];
+    if (mi != kNoSlot) {
+        movers_.erase(movers_.begin() + mi);
+        reindex_movers(mi);
+    }
+    // Swap with the last slot.
+    const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
+    if (s2 != last) {
+        ids_[s2] = ids_[last];
+        kinds_[s2] = kinds_[last];
+        positions_[s2] = positions_[last];
+        rotations_[s2] = rotations_[last];
+        flags_[s2] = flags_[last];
+        owners_[s2] = owners_[last];
+        movers_of_[s2] = movers_of_[last];
+        names_[s2] = std::move(names_[last]);
+        prototypes_[s2] = std::move(prototypes_[last]);
+        slots_[ids_[s2]] = s2;
+        if (movers_of_[s2] != kNoSlot) {
+            movers_[movers_of_[s2]].slot = s2;
+        }
+    }
+    ids_.pop_back();
+    kinds_.pop_back();
+    positions_.pop_back();
+    rotations_.pop_back();
+    flags_.pop_back();
+    owners_.pop_back();
+    movers_of_.pop_back();
+    names_.pop_back();
+    prototypes_.pop_back();
+    slots_.erase(id);
+    return true;
+}
+
+std::uint32_t World::slot(ObjectId id) const {
+    const auto it = slots_.find(id);
+    return it == slots_.end() ? kNoSlot : it->second;
+}
+
+ObjectId World::find_by_name(const std::string& name) const {
+    auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    for (std::size_t s = 0; s < names_.size(); ++s) {
+        const std::string& n = names_[s];
+        if (n.size() == name.size() &&
+            std::equal(n.begin(), n.end(), name.begin(), [&](char a, char b) { return lower(a) == lower(b); })) {
+            return ids_[s];
+        }
+    }
+    return kNoObject;
+}
+
+Mover* World::mover(ObjectId id) {
+    const std::uint32_t s = slot(id);
+    return s == kNoSlot || movers_of_[s] == kNoSlot ? nullptr : &movers_[movers_of_[s]];
+}
+
+const Mover* World::mover(ObjectId id) const {
+    const std::uint32_t s = slot(id);
+    return s == kNoSlot || movers_of_[s] == kNoSlot ? nullptr : &movers_[movers_of_[s]];
+}
+
+Mover& World::ensure_mover(ObjectId id, const MoverParams& params) {
+    if (Mover* m = mover(id)) {
+        return *m;
+    }
+    const std::uint32_t s = slot(id);
+    Mover m;
+    m.id = id;
+    m.slot = s;
+    m.params = params;
+    m.default_max_speed = params.max_speed;
+    const Mat3& r = rotations_[s];
+    m.heading = r.m[0][0] == 0 && r.m[1][0] == 0 ? 0.0f : std::atan2(r.m[1][0], r.m[0][0]);
+    const auto it = std::lower_bound(movers_.begin(), movers_.end(), id,
+                                     [](const Mover& a, ObjectId b) { return a.id < b; });
+    const auto index = static_cast<std::size_t>(it - movers_.begin());
+    movers_.insert(it, std::move(m));
+    reindex_movers(index);
+    return movers_[index];
+}
+
+void World::reindex_movers(std::size_t from) {
+    for (std::size_t i = from; i < movers_.size(); ++i) {
+        movers_of_[movers_[i].slot] = static_cast<std::uint32_t>(i);
+    }
+}
+
+} // namespace oe::sim

@@ -7,6 +7,7 @@
 
 #include "assets.hpp"
 #include "scene.hpp"
+#include "sim_view.hpp"
 
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
@@ -93,10 +94,17 @@ options:
   --sun-speed <deg/s>      turn the sun (time of day); with --benchmark the speed of
                            its third pass (default 2)
   --shadow-debug           show shadow levels and cache tiles
+  --sim                    maps: run the simulation; click to select and order units
+  --traffic                with --sim: the map's spawn points make traffic (vehicles and
+                           persons that follow their path); named objects (callout assets,
+                           which the mods' freeplay scripts hide) are hidden
+  --sim-time <s>           with --screenshot: let the simulation run this long first
+  --roads                  with --sim: show the road network (also key G)
 
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
   space: pause animation    N / P: next / previous clip    Esc: quit
+  with --sim: left click select (Shift: add or remove), right click move there, G roads
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
 The window title shows frame time, draw calls, triangles, visible instances and
@@ -393,6 +401,10 @@ struct Options {
     unsigned threads = 0;
     std::uint32_t msaa = 4;
     float benchmark_sun_speed = 2;
+    bool sim = false;         // run the map's simulation
+    bool sim_traffic = false; // send every vehicle and person somewhere at the start
+    float sim_seconds = 0;    // with --screenshot: let the simulation run this long first
+    bool roads = false;       // show the road network overlay
 };
 
 } // namespace
@@ -471,6 +483,15 @@ int main(int argc, char** argv) {
             opt.benchmark_sun_speed = opt.view.sun_speed;
         } else if (a == "--shadow-debug") {
             opt.view.shadow_debug = true;
+        } else if (a == "--sim") {
+            opt.sim = true;
+        } else if (a == "--traffic") {
+            opt.sim = opt.sim_traffic = true;
+        } else if (a == "--sim-time") {
+            opt.sim = true;
+            opt.sim_seconds = static_cast<float>(std::atof(next().c_str()));
+        } else if (a == "--roads") {
+            opt.sim = opt.roads = true;
         } else if (a == "--threads") {
             opt.threads = static_cast<unsigned>(std::max(1, std::atoi(next().c_str())));
         } else if (a == "-h" || a == "--help") {
@@ -551,6 +572,17 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().message.c_str());
         return 1;
     }
+    oe::viewer::SimView sim_view;
+    if (opt.sim && is_map) {
+        if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic); !started) {
+            std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
+            return 1;
+        }
+        if (opt.sim_traffic) {
+            sim_view.hide_named(scene); // STOPGAP: see docs/sim.md, "Temporary stopgaps"
+        }
+        sim_view.show_roads(scene, opt.roads);
+    }
     bool load_reported = false;
     auto report_load = [&] {
         if (is_map) {
@@ -577,6 +609,11 @@ int main(int argc, char** argv) {
 
     if (!opt.screenshot.empty()) {
         load_all();
+        if (sim_view.running() && opt.sim_seconds > 0) {
+            std::this_thread::sleep_for(std::chrono::duration<double>(opt.sim_seconds));
+        }
+        oe::drivers::InputFrame no_input;
+        sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
         scene.update(gpu, opt.view.time_ms);
         const float aspect = static_cast<float>(opt.width) / static_cast<float>(opt.height);
         // Draws a frame that prepares the screenshot: offscreen, or in the window
@@ -585,6 +622,7 @@ int main(int argc, char** argv) {
             if (opt.show) {
                 oe::drivers::InputFrame in;
                 gpu.poll_input(in);
+                sim_view.frame(in, stream, scene, gpu, opt.width, opt.height);
                 return gpu.draw(scene.frame(aspect), scene.visible(aspect), sf);
             }
             return gpu.draw_and_wait(scene.frame(aspect), scene.visible(aspect), opt.width, opt.height, sf);
@@ -749,6 +787,7 @@ int main(int argc, char** argv) {
             gpu.drawable_size(w, h);
         }
         const float aspect = static_cast<float>(w) / static_cast<float>(h);
+        sim_view.frame(in, stream, scene, gpu, w, h);
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
         scene.update(gpu, time_ms);
@@ -790,6 +829,10 @@ int main(int argc, char** argv) {
                 shadows ? shadows->stats.cache_tiles : 0u,
                 shadows && shadows->stats.rebaking ? " re-baking" : "", scene.sun_azimuth,
                 scene.sun_elevation, load_reported || !is_map ? "" : " | loading");
+            if (sim_view.running()) {
+                const std::size_t len = std::strlen(title);
+                std::snprintf(title + len, sizeof title - len, " | %s", sim_view.status().c_str());
+            }
             if (is_map && !load_reported) {
                 const std::size_t len = std::strlen(title);
                 std::snprintf(title + len, sizeof title - len, " %zu/%zu", stream.objects_placed(),

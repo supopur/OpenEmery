@@ -99,3 +99,39 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - Default arguments, `Vehicle v(Caller)` construction from a `GameObject*`,
   pointer and value use mixed freely.
 - Source encoding: ANSI (assumed Windows-1252), CRLF.
+
+## Movement and navigation
+
+Facts given by the maintainer from playing the original (2026-12-14); they cannot
+be read from the data files. Treat them as **confirmed** behaviour to reproduce,
+except where a point says we deliberately do better.
+
+- **NPCs on paths** (civilians placed on a map path, and civilian traffic cars spawned
+  onto traffic paths) follow their path blindly: they stay on it, stop for traffic
+  lights and obstacles, and do not re-route. Crowded areas may need many NPCs on one
+  path close together (something better than single file is wanted later).
+- **NPCs react to danger**: fires, explosions, shootings make them flee or panic: they
+  leave their path for a safe place where the danger does not reach them. Scripts also
+  make them flee (evacuations), so calm/panic must be scriptable.
+- **Player persons** ignore the predefined paths and find their way over the terrain
+  around objects and obstacles.
+- **Player persons protect themselves**: a unit does not let itself burn to death. Some
+  units resist heat to a degree (firefighters), some fully.
+- **Persons pass through each other** in the original; there is no avoidance. Many units
+  sent to one point line up in single file along the one shortest route, which takes
+  long. OpenEmery adds avoidance and spreads groups out on purpose.
+- **Player vehicles follow the streets** and can overtake. When the road gets them as
+  close as it can to the target, they decide between going off-road (the target is close
+  enough and the ground in between is passable for them) and parking on the road.
+- **Responding** means driving with emergency lights *or* siren. Lights only is the
+  calmer response, still fast; lights and siren is the aggressive one.
+- **Lanes**: vehicles drive in the right-hand lane when not responding (patrolling,
+  normal driving), and also when responding with little traffic; when responding they
+  take the middle of the road if that is faster. (Which of the two response levels
+  allows what exactly is **unknown**; ask.)
+- **Vehicles collide** with each other.
+- **Helicopters and other aircraft** ignore streets entirely.
+
+`Specs/terrain.xml` sets, per terrain type, a speed factor for each class of mover (0:
+may not enter); map areas (virtual objects) name a terrain type. See
+[../formats/specs-xml.md](../formats/specs-xml.md).

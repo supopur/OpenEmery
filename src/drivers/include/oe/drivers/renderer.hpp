@@ -54,6 +54,7 @@ enum class Key : std::uint8_t {
     O,
     T,
     V,
+    G,
     Count
 };
 
@@ -63,6 +64,9 @@ struct InputFrame {
     float mouse_dx = 0, mouse_dy = 0; // pixels
     float wheel = 0;                  // scroll steps, positive away from the user
     bool left_button = false, right_button = false, middle_button = false;
+    float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
+    // A button went down and up again without the mouse moving much (a click, not a drag).
+    bool left_clicked = false, right_clicked = false;
     bool held[static_cast<int>(Key::Count)] = {};
     bool pressed[static_cast<int>(Key::Count)] = {}; // went down since the last poll
 

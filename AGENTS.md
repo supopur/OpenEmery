@@ -59,6 +59,7 @@ original game.
 | [docs/performance.md](docs/performance.md) | Performance targets, measurement and stability rules |
 | [docs/presentation.md](docs/presentation.md) | Graphics and sound: what is built now, the later visual target |
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
+| [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
@@ -82,8 +83,9 @@ The SDK sources are fetched fresh (they are not stored in the repo); see docs/le
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights |
+| `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick on its own thread (docs/sim.md) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
-| `apps/` | Executables (`oe-tool`, `oe-viewer` now; `openemery`, `oe-server` later) |
+| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-sim` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
 
@@ -110,6 +112,10 @@ window, let the viewer write a screenshot and open the PNG:
 Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame times,
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
+`oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
+shows the roads); `--traffic` sends everyone somewhere. Without a window,
+`oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick and
+`oe-sim roads ...` checks the road network.
 
 Before committing, build and test on all three compilers: Clang (macOS),
 MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached

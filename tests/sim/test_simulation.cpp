@@ -1,0 +1,445 @@
+#include "sim_test_maps.hpp"
+
+#include "oe/sim/runner.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <thread>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+model::MapObject placed(model::MapObjectKind kind, std::uint32_t id, Vec3 position, float heading = 0) {
+    model::MapObject o;
+    o.kind = kind;
+    o.id = id;
+    o.position = position;
+    o.rotation = rotation_z(heading);
+    o.bounds = {position - Vec3{120, 55, 0}, position + Vec3{120, 55, 150}};
+    return o;
+}
+
+Vec3 position_of(const Simulation& sim, ObjectId id) {
+    return sim.world().position(sim.world().slot(id));
+}
+
+template <class E> std::size_t count_events(const Simulation& sim) {
+    std::size_t n = 0;
+    for (const auto& e : sim.events()) {
+        n += std::holds_alternative<E>(e);
+    }
+    return n;
+}
+
+// Ticks until `id` has no actions left, at most `seconds`; returns whether it got there.
+bool run_until_idle(Simulation& sim, ObjectId id, float seconds) {
+    const auto ticks = static_cast<int>(seconds / sim.dt());
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+        if (sim.world().mover(id)->actions.empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const event::ActionFinished* last_finished(const Simulation& sim) {
+    for (auto it = sim.events().rbegin(); it != sim.events().rend(); ++it) {
+        if (const auto* f = std::get_if<event::ActionFinished>(&*it)) {
+            return f;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("simulation: a vehicle drives along the streets to a clicked point") {
+    auto map = test::cross_map();
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1400, -60, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    REQUIRE(sim.world().mover(car));
+    CHECK(sim.world().mover(car)->vehicle_like());
+
+    sim.submit(cmd::MoveTo{car, {800, 900, 0}});
+    sim.tick();
+    REQUIRE(sim.world().mover(car)->route.size() >= 3); // planned along the road
+    bool finished = false, success = false;
+    float max_speed = 0;
+    for (int i = 0; i < 60 * 20 && !finished; ++i) {
+        sim.tick();
+        max_speed = std::max(max_speed, sim.world().mover(car)->speed);
+        if (const auto* f = last_finished(sim)) {
+            finished = true;
+            success = f->success;
+        }
+    }
+    CHECK(finished);
+    CHECK(success);
+    CHECK(max_speed > 200);
+    CHECK(distance_xy(position_of(sim, car), {800, 900, 0}) < 150);
+}
+
+TEST_CASE("simulation: a vehicle without streets drives straight over open ground") {
+    Simulation sim(SimSetup{});
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    const ObjectId car = sim.world().find_by_name("CAR");
+    REQUIRE(car);
+    sim.submit(cmd::MoveTo{car, {600, 0, 0}});
+    CHECK(run_until_idle(sim, car, 20));
+    CHECK(distance_xy(position_of(sim, car), {600, 0, 0}) < 50);
+}
+
+TEST_CASE("simulation: people walk around obstacles to their target") {
+    auto map = test::flat_map();
+    // A water band across the map with one bridge (a street) at x = 1000.
+    test::set_area(map, 0, 120, 255, 135, 253);
+    test::add_street(map, {{1000, -500, 0}, {1000, 500, 0}}, 100, "bridge");
+    map.objects.push_back(placed(model::MapObjectKind::Person, 3, {-1000, -800, 0}));
+    Simulation sim(map, {});
+    const ObjectId person{3};
+    sim.submit(cmd::MoveTo{person, {-1000, 800, 0}});
+    REQUIRE(run_until_idle(sim, person, 120));
+    CHECK(last_finished(sim)->success);
+    CHECK(distance_xy(position_of(sim, person), {-1000, 800, 0}) < 70);
+}
+
+TEST_CASE("simulation: action queue insert modes") {
+    Simulation sim(SimSetup{});
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "p", {0, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    const ObjectId p = sim.world().find_by_name("p");
+    REQUIRE(p);
+    auto waits = [&] {
+        std::vector<float> v;
+        for (const auto& a : sim.world().mover(p)->actions) {
+            v.push_back(std::round(a.value));
+        }
+        return v;
+    };
+    sim.submit(cmd::Wait{p, 10, ActionInsert::NewList});
+    sim.submit(cmd::Wait{p, 20, ActionInsert::Append});
+    sim.submit(cmd::Wait{p, 30, ActionInsert::Insert});
+    sim.submit(cmd::Wait{p, 40, ActionInsert::InsertAfterFirst});
+    sim.submit(cmd::Wait{p, 50, ActionInsert::InsertBeforeLast});
+    sim.tick();
+    CHECK(waits() == std::vector<float>{30, 40, 10, 50, 20});
+    sim.submit(cmd::Wait{p, 60, ActionInsert::ReplaceFirst});
+    sim.tick();
+    CHECK(waits() == std::vector<float>{60, 40, 10, 50, 20});
+    sim.submit(cmd::Wait{p, 1, ActionInsert::NewList});
+    sim.tick();
+    CHECK(waits() == std::vector<float>{1});
+    CHECK(run_until_idle(sim, p, 2));
+    sim.submit(cmd::Wait{p, 5});
+    sim.submit(cmd::ClearActions{p});
+    sim.tick();
+    CHECK(sim.world().mover(p)->actions.empty());
+}
+
+TEST_CASE("simulation: who may command what") {
+    SimSetup setup;
+    setup.policy = ControlPolicy::Owner;
+    Simulation sim(setup);
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "mine", {0, 0, 0}, 0, PlayerId{1}});
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "civilian", {100, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(count_events<event::Spawned>(sim) == 2);
+    const ObjectId mine = sim.world().find_by_name("mine"), civilian = sim.world().find_by_name("civilian");
+
+    // Not commandable yet: players are refused, the game is not.
+    sim.submit({PlayerId{1}, cmd::MoveTo{mine, {500, 0, 0}}});
+    sim.tick();
+    CHECK(count_events<event::CommandRejected>(sim) == 1);
+    sim.submit(cmd::SetCommandable{mine, true});
+    sim.submit(cmd::SetCommandable{civilian, true});
+    sim.tick();
+    sim.submit({PlayerId{1}, cmd::MoveTo{mine, {500, 0, 0}}});
+    sim.submit({PlayerId{2}, cmd::MoveTo{mine, {500, 0, 0}}});       // someone else's unit
+    sim.submit({PlayerId{1}, cmd::SetOwner{civilian, PlayerId{1}}}); // only the game
+    sim.submit({PlayerId{1}, cmd::MoveTo{ObjectId{999}, {}}});        // no such object
+    sim.tick();
+    CHECK(count_events<event::CommandRejected>(sim) == 3);
+    CHECK_FALSE(sim.world().mover(mine)->actions.empty());
+
+    // With shared control anybody may command any commandable unit.
+    Simulation shared(SimSetup{});
+    shared.submit(cmd::Spawn{ObjectKind::Person, "", "unit", {0, 0, 0}, 0, PlayerId{1}});
+    shared.tick();
+    const ObjectId unit = shared.world().find_by_name("unit");
+    shared.submit(cmd::SetCommandable{unit, true});
+    shared.submit({PlayerId{2}, cmd::MoveTo{unit, {500, 0, 0}}});
+    shared.tick();
+    CHECK(count_events<event::CommandRejected>(shared) == 0);
+}
+
+TEST_CASE("simulation: people get into a vehicle, ride along and get out") {
+    Simulation sim(SimSetup{});
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "", "rtw", {0, 0, 0}, 0, kNoPlayer});
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "medic", {-300, -400, 0}, 0, kNoPlayer});
+    sim.tick();
+    const ObjectId rtw = sim.world().find_by_name("rtw"), medic = sim.world().find_by_name("medic");
+    sim.submit(cmd::EnterVehicle{medic, rtw});
+    bool entered = false;
+    for (int i = 0; i < 400 && !entered; ++i) {
+        sim.tick();
+        entered = count_events<event::EnteredVehicle>(sim) == 1;
+    }
+    REQUIRE(entered);
+    const std::uint32_t ms = sim.world().slot(medic);
+    CHECK((sim.world().flags(ms) & kInVehicle) != 0);
+    CHECK((sim.world().flags(ms) & kHidden) != 0);
+    CHECK(sim.world().mover(rtw)->passengers == std::vector<ObjectId>{medic});
+
+    // A person inside may not walk; the vehicle carries it.
+    sim.submit(cmd::MoveTo{medic, {0, 500, 0}});
+    sim.tick();
+    CHECK_FALSE(last_finished(sim)->success);
+    sim.submit(cmd::MoveTo{rtw, {700, 0, 0}});
+    REQUIRE(run_until_idle(sim, rtw, 20));
+    CHECK(distance_xy(position_of(sim, medic), position_of(sim, rtw)) < 1);
+
+    sim.submit(cmd::LeaveVehicle{medic});
+    sim.tick();
+    CHECK(count_events<event::LeftVehicle>(sim) == 1);
+    CHECK((sim.world().flags(ms) & (kHidden | kInVehicle)) == 0);
+    CHECK(sim.world().mover(rtw)->passengers.empty());
+    const float d = distance_xy(position_of(sim, medic), position_of(sim, rtw));
+    CHECK(d > 50);
+    CHECK(d < 300);
+
+    // Removing a vehicle removes the people in it.
+    sim.submit(cmd::EnterVehicle{medic, rtw});
+    for (int i = 0; i < 200 && sim.world().mover(medic)->vehicle == kNoObject; ++i) {
+        sim.tick();
+    }
+    sim.submit(cmd::Remove{rtw});
+    sim.tick();
+    CHECK_FALSE(sim.world().exists(rtw));
+    CHECK_FALSE(sim.world().exists(medic));
+}
+
+TEST_CASE("simulation: a group sent to one point spreads out") {
+    Simulation sim(SimSetup{});
+    std::vector<ObjectId> group;
+    for (int i = 0; i < 9; ++i) {
+        sim.submit(cmd::Spawn{ObjectKind::Person, "", "p" + std::to_string(i),
+                              {-1000, static_cast<float>(i) * 60, 0}, 0, kNoPlayer});
+    }
+    sim.tick();
+    for (int i = 0; i < 9; ++i) {
+        group.push_back(sim.world().find_by_name("p" + std::to_string(i)));
+    }
+    sim.submit(cmd::MoveGroup{group, {500, 0, 0}});
+    for (int i = 0; i < 20 * 30; ++i) {
+        sim.tick();
+    }
+    float closest = 1e9f, farthest = 0;
+    for (std::size_t i = 0; i < group.size(); ++i) {
+        CHECK(sim.world().mover(group[i])->actions.empty());
+        farthest = std::max(farthest, distance_xy(position_of(sim, group[i]), {500, 0, 0}));
+        for (std::size_t j = i + 1; j < group.size(); ++j) {
+            closest = std::min(closest, distance_xy(position_of(sim, group[i]), position_of(sim, group[j])));
+        }
+    }
+    CHECK(closest > 60);
+    CHECK(farthest < 300);
+}
+
+TEST_CASE("simulation: placed objects follow their map path") {
+    auto map = test::flat_map();
+    model::MapEntity loop;
+    loop.kind = model::MapEntityKind::Path;
+    loop.name = "Walk_Loop";
+    loop.points = {{0, 0, 0}, {400, 0, 0}, {400, 400, 0}, {0, 400, 0}};
+    loop.path_mode = 2;
+    map.entities.push_back(loop);
+    model::MapEntity once = loop;
+    once.name = "once";
+    once.path_mode = 0;
+    map.entities.push_back(once);
+    auto walker = placed(model::MapObjectKind::Person, 5, {0, 0, 0});
+    walker.path = "walk_loop";
+    map.objects.push_back(walker);
+    map.objects.push_back(placed(model::MapObjectKind::Person, 6, {0, 0, 0}));
+
+    Simulation sim(map, {});
+    const ObjectId a{5}, b{6};
+    REQUIRE(sim.world().mover(a)->actions.size() == 1);
+    CHECK(sim.world().mover(b)->actions.empty());
+    sim.submit(cmd::FollowPath{b, "ONCE"});
+    sim.submit(cmd::FollowPath{b, "missing", ActionInsert::Append});
+    bool corners[4] = {};
+    for (int i = 0; i < 20 * 40; ++i) {
+        sim.tick();
+        const Vec3 p = position_of(sim, a);
+        for (std::size_t k = 0; k < 4; ++k) {
+            corners[k] = corners[k] || distance_xy(p, loop.points[k]) < 10;
+        }
+    }
+    CHECK(corners[0]);
+    CHECK(corners[1]);
+    CHECK(corners[2]);
+    CHECK(corners[3]);
+    CHECK(sim.world().mover(a)->actions.size() == 1); // a loop goes on
+    CHECK(sim.world().mover(b)->actions.empty());     // "once" ended
+    CHECK(distance_xy(position_of(sim, b), {0, 400, 0}) < 10);
+}
+
+TEST_CASE("simulation: spawn points make traffic that leaves at the end of its path") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.kind = model::MapEntityKind::Path;
+    path.name = "Traffic_A";
+    path.points = {{0, 0, 0}, {3000, 0, 0}};
+    map.entities.push_back(path);
+    model::MapEntity spawn;
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.name = "spawn_a";
+    spawn.reference = "TRAFFIC_A";
+    spawn.points = {{0, 0, 0}};
+    spawn.spawn.kind = 1;
+    spawn.spawn.interval = 2;
+    spawn.spawn.limit = 2;
+    spawn.spawns = {{"Mod:Units/Car.e4p", 1}, {"Mod:Units/Never.e4p", 0}};
+    map.entities.push_back(spawn);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {1500, 2000, 0})); // parked
+
+    SimSetup setup;
+    setup.traffic = true;
+    setup.vehicle_sizes["mod:units/car.e4p"] = {600.0f, 250.0f};
+    Simulation sim(map, setup);
+    REQUIRE(sim.spawners() == 1);
+    const Vec3 parked = position_of(sim, ObjectId{7});
+    std::size_t spawned = 0, removed = 0, most = 0;
+    std::vector<ObjectId> seen;
+    for (int i = 0; i < 20 * 120; ++i) {
+        sim.tick();
+        for (const auto& e : sim.events()) {
+            if (const auto* s = std::get_if<event::Spawned>(&e)) {
+                ++spawned;
+                seen.push_back(s->object);
+                const Mover* m = sim.world().mover(s->object);
+                REQUIRE(m != nullptr);
+                CHECK(m->params.length == doctest::Approx(600));
+                CHECK(distance_xy(position_of(sim, s->object), {0, 0, 0}) < 1);
+            }
+            removed += std::holds_alternative<event::Removed>(e);
+        }
+        most = std::max(most, sim.traffic_alive());
+    }
+    CHECK(spawned >= 3);
+    CHECK(removed >= 2);
+    CHECK(most <= 2);
+    CHECK(seen.front() != ObjectId{7});
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.spawned.size() == sim.traffic_alive());
+    for (const auto& t : snap.spawned) {
+        CHECK(t.prototype == "Mod:Units/Car.e4p");
+    }
+    // Parked vehicles never drive off, and are never removed.
+    CHECK(sim.world().mover(ObjectId{7})->actions.empty());
+    CHECK(distance_xy(position_of(sim, ObjectId{7}), parked) < 1);
+
+    setup.traffic = false;
+    Simulation quiet(map, setup);
+    for (int i = 0; i < 20 * 30; ++i) {
+        quiet.tick();
+    }
+    CHECK(quiet.traffic_alive() == 0);
+}
+
+TEST_CASE("simulation: people flee from danger and go back to what they did") {
+    Simulation sim(SimSetup{});
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "p", {0, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    const ObjectId p = sim.world().find_by_name("p");
+    sim.submit(cmd::Wait{p, 100});
+    sim.submit(cmd::Flee{p, {-100, 0, 0}, 500});
+    sim.tick();
+    REQUIRE(sim.world().mover(p)->actions.size() == 2);
+    CHECK(sim.world().mover(p)->actions.front().type == Action::Type::Flee);
+    for (int i = 0; i < 20 * 10 && sim.world().mover(p)->actions.size() == 2; ++i) {
+        sim.tick();
+    }
+    CHECK(distance_xy(position_of(sim, p), {-100, 0, 0}) > 500);
+    REQUIRE(sim.world().mover(p)->actions.size() == 1);
+    CHECK(sim.world().mover(p)->actions.front().type == Action::Type::Wait);
+}
+
+TEST_CASE("simulation: snapshots are sorted by id") {
+    auto map = test::flat_map();
+    for (std::uint32_t id : {40u, 3u, 17u, 8u}) {
+        map.objects.push_back(placed(id % 2 ? model::MapObjectKind::Person : model::MapObjectKind::Vehicle, id,
+                                     {static_cast<float>(id) * 10, 0, 0}));
+    }
+    map.objects.push_back(placed(model::MapObjectKind::Object, 2, {}));
+    Simulation sim(map, {});
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "new", {}, 0, kNoPlayer});
+    sim.tick();
+    Snapshot s;
+    sim.write_snapshot(s);
+    REQUIRE(s.objects.size() == 5); // the four movers and the spawned person
+    for (std::size_t i = 1; i < s.objects.size(); ++i) {
+        CHECK(s.objects[i - 1].id < s.objects[i].id);
+    }
+    CHECK(s.objects.back().id == ObjectId{41});
+    REQUIRE(s.find(ObjectId{17}));
+    CHECK(s.find(ObjectId{17})->position.x == doctest::Approx(170));
+    CHECK_FALSE(s.find(ObjectId{2}));
+    CHECK(s.tick == 1);
+}
+
+TEST_CASE("simulation runner: ticks on its own thread and hands out snapshots") {
+    auto sim = std::make_unique<Simulation>(SimSetup{});
+    SimRunner runner(std::move(sim));
+    runner.submit(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kNoPlayer});
+    runner.set_time_scale(10);
+    runner.start();
+    std::shared_ptr<const Snapshot> latest;
+    for (int i = 0; i < 200; ++i) {
+        latest = runner.view().latest;
+        if (latest && latest->tick >= 5 && !latest->objects.empty()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(latest);
+    REQUIRE_FALSE(latest->objects.empty());
+    const ObjectId p = latest->objects.front().id;
+    runner.submit(cmd::MoveTo{p, {300, 0, 0}});
+    for (int i = 0; i < 400; ++i) {
+        latest = runner.view().latest;
+        if (latest->objects.front().position.x > 299) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(latest->objects.front().position.x == doctest::Approx(300).epsilon(0.01));
+    const auto view = runner.view();
+    CHECK(view.alpha >= 0);
+    CHECK(view.alpha <= 1);
+    runner.stop();
+    runner.stop(); // twice is fine
+
+    ObjectState a, b;
+    a.position = {0, 0, 0};
+    b.position = {10, 20, 0};
+    a.flags = b.flags = kUpright;
+    a.heading = 0;
+    b.heading = 1;
+    Vec3 pos;
+    Mat3 rot;
+    interpolate(a, b, 0.5f, pos, rot);
+    CHECK(pos.x == doctest::Approx(5));
+    CHECK(pos.y == doctest::Approx(10));
+    CHECK(heading_of(rot) == doctest::Approx(0.5f));
+}

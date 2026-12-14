@@ -47,8 +47,16 @@ class Scene {
     bool shadow_debug = false;
     render::SunShadows shadows;
 
+    // An instance and its transform relative to the object it belongs to.
+    struct Part {
+        render::InstanceSet::Id id = 0;
+        Mat4 offset;
+    };
     // Places the parts of a prototype at `world`. Returns the instance of the first part.
-    std::optional<render::InstanceSet::Id> place(GpuAssets& gpu, const Prototype& p, const Mat4& world);
+    // `dynamic`: as a moving object even if the prototype is not one; `parts`: receives
+    // the instances placed.
+    std::optional<render::InstanceSet::Id> place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
+                                                 bool dynamic = false, std::vector<Part>* parts = nullptr);
 
     // Animates the instance `instance` of `model`: skeletal clips from its
     // animation sets on a bone palette of its own, or its morph animations on a
@@ -116,12 +124,40 @@ class MapStream {
     // Adds the placement summary to the scene's notes.
     void finish(Scene& scene) const;
 
+    // Objects placed so far that the simulation view may move or hide, in the order
+    // placed: vehicles and persons (always dynamic instances) and named objects
+    // (scripts find objects by name; "Unnamed" is the editor's default).
+    struct PlacedObject {
+        std::uint32_t map_id = 0; // MapObject::id
+        bool mover = false;       // a vehicle or person
+        Mat4 world;               // where the map put it
+        std::vector<Scene::Part> parts;
+    };
+    const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
+
+    // Run-time objects (the simulation's traffic): placed as a dynamic mover once
+    // the prototype has loaded (pump() places it), with map_id = id. A dropped
+    // object's instances are hidden and reused for the next of its prototype;
+    // its entry stays with map_id 0.
+    void spawn(std::uint32_t id, const std::string& prototype, Scene& scene);
+    void despawn(std::uint32_t id, Scene& scene);
+
   private:
     struct Object {
         Mat3 rotation;
         Vec3 position;
         Aabb bounds; // as stored in the map, world space
+        std::uint32_t id = 0;
+        bool mover = false;   // a vehicle or person
+        bool tracked = false; // a mover or a named object
     };
+    void place_spawn(std::uint32_t id, const Prototype& p, Scene& scene);
+    std::vector<PlacedObject> tracked_;
+    std::unordered_map<std::string, std::shared_ptr<const Prototype>> movable_; // loaded vehicles and persons
+    std::unordered_map<std::string, std::vector<std::uint32_t>> spawn_waiting_; // prototype key -> ids
+    std::unordered_map<std::uint32_t, std::string> spawn_key_;                 // id -> prototype key
+    std::unordered_map<std::uint32_t, std::size_t> spawn_entry_;               // id -> index in tracked_
+    std::unordered_map<std::string, std::vector<std::vector<Scene::Part>>> spawn_pool_; // hidden, reusable
     AssetLoader* loader_ = nullptr;
     GpuAssets* gpu_ = nullptr;
     bool started_ = false;

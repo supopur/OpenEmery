@@ -1,0 +1,167 @@
+#pragma once
+// Commands: the only way to change the simulation's state.
+//
+// UI input, scripts, AI, remote players and replays all produce the same
+// commands (docs/architecture.md). A command names its objects by ObjectId and
+// is a plain value: it can be copied to another thread, written to a replay or
+// sent over the network with encode() / decode().
+//
+// Actions follow the legacy script API: every vehicle and person has a queue of
+// actions (move, wait, turn, enter or leave a vehicle, follow a path), and a
+// command adds an action to that queue in one of the legacy insert modes.
+
+#include "oe/core/bytes.hpp"
+#include "oe/core/math.hpp"
+#include "oe/core/result.hpp"
+#include "oe/sim/ids.hpp"
+
+#include <cstdint>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace oe::sim {
+
+// Where a new action goes in the queue. Values as the legacy ActionInsertMode.
+enum class ActionInsert : std::uint8_t {
+    Append = 0,           // after the last action
+    Insert = 1,           // before the current action, which resumes afterwards
+    InsertAfterFirst = 2, // after the current action
+    InsertBeforeLast = 3, // before the last action
+    NewList = 4,          // replaces every action
+    ReplaceFirst = 5,     // replaces the current action
+};
+
+// How a vehicle responds. Responding is driving with emergency lights or siren.
+enum class Response : std::uint8_t {
+    None = 0,           // normal driving, right-hand lane
+    Lights = 1,         // emergency lights only: calmer, but fast
+    LightsAndSiren = 2, // lights and siren: the aggressive response
+};
+
+namespace cmd {
+
+// Drive or walk to `target`. Vehicles use the road network, people the walk grid.
+struct MoveTo {
+    ObjectId object;
+    Vec3 target;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// Follow the map path named `path` from its first point to its last.
+struct FollowPath {
+    ObjectId object;
+    std::string path;
+    ActionInsert insert = ActionInsert::NewList;
+};
+struct Wait {
+    ObjectId object;
+    float seconds = 0;
+    ActionInsert insert = ActionInsert::Append;
+};
+// Turn on the spot (people) or in place (vehicles, for now) to face `target`.
+struct TurnTo {
+    ObjectId object;
+    Vec3 target;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The person walks to the vehicle and gets in.
+struct EnterVehicle {
+    ObjectId person;
+    ObjectId vehicle;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The person gets out of the vehicle it is in.
+struct LeaveVehicle {
+    ObjectId person;
+    ActionInsert insert = ActionInsert::NewList;
+};
+struct ClearActions {
+    ObjectId object;
+};
+struct SetPosition {
+    ObjectId object;
+    Vec3 position;
+};
+struct SetHeading {
+    ObjectId object;
+    float heading = 0; // radians around +Z, 0 along +X
+};
+// Top speed in world units per second; 0 restores the default of the object's kind.
+struct SetMaxSpeed {
+    ObjectId object;
+    float speed = 0;
+};
+struct SetHidden {
+    ObjectId object;
+    bool hidden = false;
+};
+struct SetCommandable {
+    ObjectId object;
+    bool commandable = true;
+};
+struct SetOwner {
+    ObjectId object;
+    PlayerId owner;
+};
+// Creates an object. Its id is the next free id; an ObjectSpawned event reports it.
+struct Spawn {
+    ObjectKind kind = ObjectKind::Object;
+    std::string prototype;
+    std::string name;
+    Vec3 position;
+    float heading = 0;
+    PlayerId owner;
+};
+struct Remove {
+    ObjectId object;
+};
+// How urgently a vehicle drives (docs/legacy/engine.md, "Movement and navigation").
+struct SetResponse {
+    ObjectId object;
+    Response response = Response::None;
+};
+// The object runs from danger at `from` to a reachable place at least `radius`
+// away. Inserted before the current action by default, so that what it was doing
+// (e.g. following its path) resumes afterwards. Scripts and danger sources (fire,
+// explosions) use it.
+struct Flee {
+    ObjectId object;
+    Vec3 from;
+    float radius = 0;
+    ActionInsert insert = ActionInsert::Insert;
+};
+// Sends several objects to one place, each to its own spot around `target`, so
+// that a group spreads out instead of queueing for one point.
+struct MoveGroup {
+    std::vector<ObjectId> objects;
+    Vec3 target;
+    ActionInsert insert = ActionInsert::NewList;
+};
+
+} // namespace cmd
+
+// The order of the alternatives is part of the encoded form: only append.
+using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnTo, cmd::EnterVehicle,
+                             cmd::LeaveVehicle, cmd::ClearActions, cmd::SetPosition, cmd::SetHeading,
+                             cmd::SetMaxSpeed, cmd::SetHidden, cmd::SetCommandable, cmd::SetOwner, cmd::Spawn,
+                             cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup>;
+
+// A command and who gave it.
+struct CommandMessage {
+    PlayerId issuer = kSystemPlayer;
+    Command command;
+};
+
+// Appends the encoded message to `out`: u8 type, u32 issuer, then the fields in
+// declaration order, little-endian (ids u32, floats IEEE 754, bools and enums u8,
+// strings u32 byte count + UTF-8, lists u32 count + items).
+void encode(const CommandMessage& message, Bytes& out);
+// Reads one message. Fails on unknown types, enum values out of range, numbers
+// that are not finite, strings over 4096 bytes, lists over 4096 items and
+// truncated input.
+Result<CommandMessage> decode(ByteReader& in);
+
+// Short text for logs and tests, e.g. "MoveTo #12 (100, 200, 0)".
+std::string describe(const Command& command);
+
+} // namespace oe::sim

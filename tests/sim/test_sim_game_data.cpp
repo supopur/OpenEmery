@@ -1,0 +1,146 @@
+// The simulation on the game's own maps and on the test mods' maps.
+// Needs OE_GAME_DIR; skipped otherwise. Mod maps are looked for in OE_MODS_DIR, or
+// else in the reference/mods folder next to the game (docs/compatibility.md), and
+// skipped if missing.
+
+#include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+std::optional<vfs::Vfs> mount(const std::filesystem::path& dir) {
+    auto m = vfs::DirectoryMount::open(dir);
+    if (!m.ok()) {
+        return std::nullopt;
+    }
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*m));
+    return v;
+}
+
+std::filesystem::path mods_dir() {
+    if (const char* d = std::getenv("OE_MODS_DIR")) {
+        return d;
+    }
+    return std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods";
+}
+
+struct Loaded {
+    model::Map map;
+    std::optional<model::TerrainTypes> types;
+};
+
+std::optional<Loaded> load(const vfs::Vfs& v, const char* map_path) {
+    auto data = v.read(map_path);
+    if (!data.ok()) {
+        return std::nullopt;
+    }
+    auto map = codec::legacy::read_e4m(*data);
+    REQUIRE(map.ok());
+    Loaded l{std::move(*map), std::nullopt};
+    if (auto xml = v.read("Specs/terrain.xml"); xml.ok()) {
+        auto types = codec::legacy::read_terrain_types(*xml);
+        REQUIRE(types.ok());
+        l.types = std::move(*types);
+    }
+    return l;
+}
+
+// Sends every vehicle to a road point some way off, and checks that most get a route.
+void drive_everyone(const Loaded& l, std::size_t min_streets) {
+    SimSetup setup;
+    setup.terrain_types = l.types ? &*l.types : nullptr;
+    Simulation sim(l.map, setup);
+    const auto& roads = sim.roads();
+    CHECK(roads.streets() >= min_streets);
+    CHECK(roads.edges().size() > roads.streets());
+    MESSAGE("streets ", roads.streets(), ", nodes ", roads.nodes().size(), ", edges ", roads.edges().size(),
+            ", crossings ", roads.crossings(), ", joins ", roads.joins(), ", components ", roads.components());
+
+    std::vector<ObjectId> vehicles;
+    for (const auto& m : sim.world().movers()) {
+        if (m.vehicle_like()) {
+            vehicles.push_back(m.id);
+        }
+    }
+    REQUIRE_FALSE(vehicles.empty());
+    // Targets: road nodes, each vehicle to one a fixed stride away in the node list.
+    const auto& nodes = roads.nodes();
+    for (std::size_t i = 0; i < vehicles.size(); ++i) {
+        sim.submit(cmd::MoveTo{vehicles[i], nodes[(i * 7919 + 13) % nodes.size()]});
+    }
+    sim.tick();
+    std::size_t failed = 0;
+    for (const auto& e : sim.events()) {
+        if (const auto* f = std::get_if<event::ActionFinished>(&e)) {
+            failed += !f->success;
+        }
+    }
+    MESSAGE(vehicles.size(), " vehicles, ", failed, " found no route; first tick ", sim.stats().total_ms, " ms");
+    CHECK(failed * 4 < vehicles.size());
+    double worst = 0;
+    for (int i = 0; i < 100; ++i) {
+        sim.tick();
+        worst = std::max(worst, sim.stats().total_ms);
+    }
+    MESSAGE("worst of 100 ticks: ", worst, " ms");
+}
+
+} // namespace
+
+TEST_CASE("sim: the base game's maps" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto types = codec::legacy::read_terrain_types(*v->read("Specs/terrain.xml"));
+    REQUIRE(types.ok());
+    CHECK(types->types.size() >= 20);
+    const auto* land = types->find("land");
+    REQUIRE(land);
+    CHECK(land->speed_of(MoverClass::Civilian) == doctest::Approx(1));
+    CHECK(land->speed_of(MoverClass::Car) == doctest::Approx(0.5));
+    REQUIRE(types->find("Barricade"));
+    CHECK(types->find("Barricade")->speed_of(MoverClass::Car) == 0);
+
+    for (const char* path : {"Maps/freeplay.e4m", "Maps/m05.e4m"}) {
+        CAPTURE(path);
+        auto l = load(*v, path);
+        REQUIRE(l);
+        // Every street has one width per point.
+        for (const auto& e : l->map.entities) {
+            if (e.kind == model::MapEntityKind::Street && !e.points.empty()) {
+                CHECK(e.widths.size() == e.points.size());
+            }
+        }
+        drive_everyone(*l, 10);
+    }
+}
+
+TEST_CASE("sim: the test mods' freeplay maps" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    for (const char* mod : {"Kralovske Hradiste mod", "BFERF v1.0.2"}) {
+        CAPTURE(mod);
+        const auto dir = mods_dir() / mod;
+        if (!std::filesystem::exists(dir)) {
+            MESSAGE("skipped, not found: ", mod);
+            continue;
+        }
+        auto v = mount(dir);
+        REQUIRE(v);
+        auto l = load(*v, "Maps/freeplay.e4m");
+        if (!l) {
+            continue;
+        }
+        drive_everyone(*l, 50);
+    }
+}
