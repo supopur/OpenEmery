@@ -3,6 +3,32 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-024 — 2026-12-14 — NPC traffic from spawn points; stuck NPC vehicles are removed
+Traffic is made by the map's spawn points (typed as `model::MapSpawnSettings`), which
+the simulation runs itself (`SimSetup::traffic`): spawned objects follow their path
+and are removed at its end. Parked vehicles never drive. NPC vehicles that stand 30 s
+while following a path (spawned or placed, never owned by a player) are removed.
+Vehicle sizes come from the prototypes' models, read by
+`codec::legacy::vehicle_sizes` and handed in as a table.
+- **Why.** The maintainer: vehicles come from spawners, parked vehicles never start
+  driving, stuck NPC vehicles should be removed but never the player's. Spawning in
+  the simulation keeps it deterministic and the same for every client; views follow
+  the snapshot's list of traffic alive.
+- **Rejected.** Sending parked vehicles to random destinations (the first traffic
+  test: wrong, and it jammed). Spawning from the viewer (not replayable, not
+  networked). Computing sizes in `sim` (it would need the legacy model format).
+
+## D-023 — 2026-12-14 — Typed street widths, path modes and terrain types
+`model::MapEntity` gains `widths` (streets: one value per point, as stored) and
+`path_mode` (paths); the `.e4m` codec reads and writes them instead of keeping them as
+hex in `extra` (round trips stay byte-exact). `model::TerrainTypes` holds
+`Specs/terrain.xml` (speed factor per type and mover class, `MoverClass` numbered as
+the legacy `TerrainClass`), read by `codec::legacy::read_terrain_types`.
+- **Why.** The simulation needs them; code outside `codec/legacy/` must not parse
+  legacy bytes. Whether the stored street width is half or full is decided in one
+  function, `sim::street_half_width()`, so a correction is one line.
+- **Rejected.** Reading them in `sim` from `extra` (legacy knowledge outside codecs).
+
 ## D-022 — 2026-12-14 — Legacy script host: one CINT per process, original preprocessing, contained errors
 How `src/script` (M4) runs the original `.script` files.
 - **One host per process.** CINT keeps all its state in globals, so there is one
@@ -89,6 +115,63 @@ never crashing on bad files, better sound than the original without much CPU.
   are converted while mixing), a mixer thread of our own feeding SDL (one more hop
   of latency for no gain), mixing every voice (cost grows with the map instead of
   with what is audible).
+
+## D-019 — 2026-12-14 — Navigation: a road graph for vehicles, a terrain grid for people (first step)
+Vehicles route on a graph built from the map's streets (A*); people on a grid of
+64-unit cells typed from the area grid, the map's areas and the streets (A* with
+line-of-sight smoothing). Aircraft fly straight. Details in [sim.md](sim.md).
+- **Why.** The original's vehicles follow streets and people walk over terrain and
+  around obstacles (maintainer, [legacy/engine.md](legacy/engine.md)). The streets are
+  in the map; a grid from data we can already read gives working movement now. Both
+  searches reuse buffers: no allocation per search, about 0.02 ms per route on KH.
+- **Rejected for now.** A navigation mesh right away (needs object footprints and
+  a mesh builder; planned next, see sim.md); flow fields (good for many units to one
+  goal, but each unit has its own goal here).
+- **Consequences.** People walk through buildings until object footprints and the
+  mesh come. The road graph ignores barricades and gates (open question).
+- **Vehicle traffic (same day, after watching KH).** Vehicles collide (capsule
+  bodies), queue single file, pass only parked vehicles, back up out of tight turns,
+  and take junctions one at a time (an all-way stop). Last resort against gridlock:
+  a vehicle jammed for 8 s passes through the one driving vehicle in its way.
+  **Why:** the first version piled cars into heaps at junctions and spun them in
+  circles round unreachable points. **Rejected for now:** traffic lights and right
+  of way (how the original does it is an open question), and full local avoidance
+  (planned with the navigation mesh).
+
+## D-018 — 2026-12-14 — Commands: a variant of plain structs with a binary encoding; legacy action queues
+`sim::Command` is a `std::variant` of small structs naming objects by `ObjectId`,
+sent with the issuing player (`CommandMessage`). `encode`/`decode` write a compact
+little-endian form (type byte, issuer, fields in order); decoding refuses unknown
+types, out-of-range enums, non-finite numbers, oversized strings and lists, and
+truncation. Movers keep legacy-style action queues filled in the legacy
+`ActionInsertMode`s.
+- **Why.** One protocol for UI, scripts, AI, network and replays (architecture). The
+  variant gives exhaustive handling at compile time; the field lists are written
+  once for both directions, so encoding and decoding cannot disagree. Legacy scripts
+  map onto the queues directly (`PushActionMove` with an insert mode).
+- **Rejected.** Virtual command classes (allocation per command, no exhaustiveness
+  check); a schema compiler such as protobuf or flatbuffers (a dependency and a
+  build step for a few dozen small structs; can come later if the protocol must be
+  read by other programs).
+
+## D-017 — 2026-12-14 — Simulation core: flat arrays, stable ids, 20 Hz fixed tick on its own thread
+`src/sim` keeps objects in flat arrays (structure of arrays) found through a hash map
+from a stable 32-bit `ObjectId` (map ids kept; new objects get the next id). Moving
+objects have a `Mover`, sorted by id. `Simulation::tick()` runs at a fixed 20 Hz;
+`SimRunner` runs it on a thread of its own and publishes immutable snapshots from a
+reused pool; the renderer interpolates between the last two.
+- **Why.** Determinism and replays need a fixed step; 20 Hz is the low end of the
+  20–30 Hz target and leaves 50 ms per tick (the movement of KH's 1,672 movers costs
+  0.2 ms). Snapshots let the renderer read without locks while the next tick runs.
+  Sorted ids make snapshots comparable in one pass. Flat arrays keep the hot loops
+  cache-friendly without a library.
+- **Rejected for now.** An ECS library (EnTT, named as an option in
+  architecture.md): the first systems are few and the layout is easy to move to one
+  later; adding a dependency is its own decision. Locking the world for the
+  renderer (stalls both sides).
+- **Consequences.** `sim` depends only on `core` and `model`. Systems such as fire,
+  physics and scripts plug into `tick()` later; parallel systems come with the job
+  system.
 
 ## D-016 — 2026-12-14 — Sun shadows: a run-time cache of static shadows plus a per-frame dynamic layer
 Design and answers to the maintainer's questions in [shadows.md](shadows.md).

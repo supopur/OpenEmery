@@ -124,6 +124,13 @@ scripts interpreted by CINT; skinning probably on the CPU.
 
 ### Simulation and threading
 
+Measured (`oe-sim bench`, Release, Apple M4; details in [sim.md](sim.md#cost)): KH
+`freeplay` with 271 vehicles and 1,023 people on the move (vehicles avoiding each
+other, junctions taken one at a time) costs 0.17 ms per tick on average (p99
+0.28 ms) of the 50 ms a 20 Hz tick allows; planning 1,180 routes in one tick costs
+20 ms, so mass orders must spread planning over ticks or threads. Spawn-point
+traffic alone (KH, BFERF) costs 0.02–0.03 ms per tick.
+
 - Fixed simulation tick (20–30 Hz), separate from rendering, which interpolates.
 - Work runs as jobs on all cores: pathfinding, physics, AI, asset loading, culling.
 - Render-frame preparation overlaps the next simulation tick.

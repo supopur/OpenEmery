@@ -929,7 +929,8 @@ template <class IO> void map_layout(IO& io, Map& m) {
         x_bytes(io, e.extra, "b8", 8);
         list(io, e.points, 12, [&](Vec3& v) { vec3(io, v); });
         x_bytes(io, e.extra, "b28", 28);
-        const std::uint32_t mode = x_u32(io, e.extra, "pm");
+        io.u32(e.path_mode);
+        const std::uint32_t mode = e.path_mode;
         const std::size_t n = e.points.size();
         const std::size_t segments = mode == 2 ? n : (n == 0 ? 0 : n - 1);
         x_bytes(io, e.extra, "tail", 4 * (segments + 1) + 1);
@@ -964,19 +965,42 @@ template <class IO> void map_layout(IO& io, Map& m) {
         x_bytes(io, e.extra, "b8", 8);
         list(io, e.points, 12, [&](Vec3& v) { vec3(io, v); });
         x_bytes(io, e.extra, "b28", 28);
-        x_bytes(io, e.extra, "tail", 4 * std::max<std::size_t>(1, e.points.size()));
+        // One width per point (one value if there are none).
+        if constexpr (IO::kReading) {
+            e.widths.resize(std::max<std::size_t>(1, e.points.size()));
+        } else if (e.widths.size() != std::max<std::size_t>(1, e.points.size())) {
+            io.fail("a street has one width per point (one if it has no points)");
+            return;
+        }
+        for (float& w : e.widths) {
+            io.f32(w);
+        }
     });
     section(io, m, MapEntityKind::SpawnPoint, [&](MapEntity& e) {
         actor_header(io, e);
-        x_bytes(io, e.extra, "b42", 42);
-        x_lstr16(io, e.extra, "str1");
+        x_bytes(io, e.extra, "b24", 24); // zeros in every file (an empty bbox, likely)
+        x_u32(io, e.extra, "sver");      // 0x103
+        io.u32(e.spawn.kind);
+        io.f32(e.spawn.interval);
+        io.f32(e.spawn.limit);
+        x_u8(io, e.extra, "flag_a"); // 1 in every file
+        io.u8(e.spawn.active);
+        io.lstr16(e.reference); // the path
         x_lstr16(io, e.extra, "str2");
-        x_bytes(io, e.extra, "b16", 16);
+        if constexpr (IO::kReading) {
+            e.points.resize(1);
+        } else if (e.points.size() != 1) {
+            io.fail("a spawn point has one position");
+            return;
+        }
+        vec3(io, e.points[0]);
+        x_f32(io, e.extra, "radius"); // 100 in every file
         list(io, e.spawns, 10, [&](model::MapSpawnChoice& c) {
             io.lstr16(c.prototype);
             io.f32(c.weight);
         });
-        x_bytes(io, e.extra, "tail", 8);
+        io.f32(e.spawn.speed);
+        x_u32(io, e.extra, "tail_u32");
     });
 
     x_bytes(io, m.extra, "time", 12);

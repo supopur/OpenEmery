@@ -1,0 +1,259 @@
+#pragma once
+// Simulation: the world, the navigation data and the fixed-tick update.
+//
+// tick() applies the commands submitted since the last tick, in order, then
+// advances every mover by one fixed step (20 ticks per second by default) and
+// records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
+// a thread of its own and hands snapshots to the renderer.
+
+#include "oe/model/map.hpp"
+#include "oe/model/terrain_types.hpp"
+#include "oe/sim/commands.hpp"
+#include "oe/sim/nav_grid.hpp"
+#include "oe/sim/road_graph.hpp"
+#include "oe/sim/world.hpp"
+
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace oe::sim {
+
+// Who may command which object (docs/architecture.md, "Multiplayer").
+enum class ControlPolicy : std::uint8_t {
+    Shared, // any player may command any commandable object
+    Owner,  // a player may command only the commandable objects it owns (the original's rule)
+};
+
+struct SimSetup {
+    int tick_rate = 20;
+    ControlPolicy policy = ControlPolicy::Shared;
+    const model::TerrainTypes* terrain_types = nullptr; // Specs/terrain.xml, if loaded
+    float grid_cell = 64;
+    // Movement parameters of a vehicle or person placed on the map; defaults by kind if empty.
+    std::function<MoverParams(const model::MapObject&)> mover_params;
+    // Vehicles and persons placed on a map path start following it (what the original does).
+    bool start_placed_paths = true;
+    // NPC traffic: the map's spawn points make vehicles and persons that follow
+    // their path and are removed at its end (docs/sim.md, "Traffic").
+    bool traffic = false;
+    // Length (along the heading) and width of vehicle prototypes, keyed by the
+    // prototype path in ASCII lower case; the app fills it from the models.
+    std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
+    std::uint32_t seed = 1; // for the spawners' choices
+};
+
+namespace event {
+struct ActionFinished {
+    ObjectId object;
+    Action::Type action = Action::Type::Move;
+    bool success = true;
+};
+struct CommandRejected {
+    PlayerId issuer;
+    std::uint8_t command = 0; // index of the Command alternative
+    std::string reason;
+};
+struct Spawned {
+    ObjectId object;
+};
+struct Removed {
+    ObjectId object;
+};
+struct EnteredVehicle {
+    ObjectId person, vehicle;
+};
+struct LeftVehicle {
+    ObjectId person, vehicle;
+};
+} // namespace event
+
+using Event = std::variant<event::ActionFinished, event::CommandRejected, event::Spawned, event::Removed,
+                           event::EnteredVehicle, event::LeftVehicle>;
+
+// State of one moving object at the end of a tick.
+struct ObjectState {
+    ObjectId id;
+    std::uint32_t flags = 0; // ObjectFlag
+    Vec3 position;
+    float heading = 0;
+    float speed = 0;
+    Mat3 rotation; // rotation_z(heading) if kUpright is set
+};
+
+// What the renderer (and later the network) reads: the movers' states, sorted by
+// id, and the tick's events.
+struct Snapshot {
+    std::uint64_t tick = 0;
+    double time = 0; // simulated seconds
+    std::vector<ObjectState> objects;
+    std::vector<Event> events;
+    // Route of the watched object (see Simulation::watch), for debug drawing.
+    ObjectId watched;
+    std::vector<Vec3> watched_route;
+    // Traffic alive, with its prototype (views create and drop what they draw from it).
+    struct Spawned {
+        ObjectId id;
+        std::string prototype;
+    };
+    std::vector<Spawned> spawned;
+
+    const ObjectState* find(ObjectId id) const; // binary search
+};
+
+// Cost of the last tick.
+struct TickStats {
+    double total_ms = 0;
+    double commands_ms = 0;
+    double movement_ms = 0;
+    double planning_ms = 0; // part of movement: route searches
+    std::uint32_t commands = 0;
+    std::uint32_t moving = 0; // movers with an action or speed
+    std::uint32_t routes_planned = 0;
+    std::uint32_t traffic_spawned = 0, traffic_arrived = 0, traffic_stuck = 0; // this tick
+};
+
+class Simulation {
+  public:
+    // Builds the world and the navigation data from a map.
+    Simulation(const model::Map& map, const SimSetup& setup);
+    // An empty world on flat ground without streets (tests).
+    explicit Simulation(const SimSetup& setup);
+
+    void submit(CommandMessage message) { pending_.push_back(std::move(message)); }
+    void submit(Command command) { pending_.push_back({kSystemPlayer, std::move(command)}); }
+    void tick();
+
+    std::uint64_t tick_count() const { return tick_; }
+
+    // Road junctions (three streets or more meet): one vehicle at a time drives
+    // through each, so crossing traffic does not lock up.
+    struct Junction {
+        Vec3 centre;
+        float radius = 0;
+        ObjectId holder;        // the vehicle allowed in
+        std::uint64_t seen = 0; // tick the holder last confirmed its claim
+    };
+    const std::vector<Junction>& junctions() const { return junctions_; }
+    std::size_t spawners() const { return spawners_.size(); }
+    std::size_t traffic_alive() const { return traffic_.size(); }
+    double time() const { return static_cast<double>(tick_) * dt_; }
+    float dt() const { return dt_; }
+    const World& world() const { return world_; }
+    const RoadGraph& roads() const { return roads_; }
+    const NavGrid& grid() const { return grid_; }
+    const TickStats& stats() const { return stats_; }
+    const std::vector<Event>& events() const { return events_; } // of the last tick
+
+    // Includes the route of `id` in snapshots.
+    void watch(ObjectId id) { watched_ = id; }
+    // Writes the movers' states and the last tick's events; reuses the vectors' storage.
+    void write_snapshot(Snapshot& out) const;
+
+    // Ground height at x, y: a street deck if there is one, else the terrain.
+    float ground_height(float x, float y) const;
+
+    // Default movement parameters of a kind.
+    static MoverParams default_params(ObjectKind kind);
+
+  private:
+    struct MapPath {
+        std::string name;
+        std::vector<Vec3> points;
+        std::uint8_t mode = 0; // 0 forward, 1 backward, 2 loop, 3 ping-pong (likely, docs/formats/e4m.md)
+    };
+
+    void apply(const CommandMessage& message);
+    bool allowed(PlayerId issuer, ObjectId object, std::string& reason) const;
+    void push_action(ObjectId object, const Action& action, ActionInsert insert);
+    void move_group(const cmd::MoveGroup& c);
+
+    void update(Mover& m);
+    bool start_action(Mover& m, Action& a);
+    void finish_action(Mover& m, bool success);
+    bool plan_move(Mover& m, Vec3 target);
+    bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
+    bool plan_walk(Mover& m, Vec3 from, Vec3 target);
+    void plan_path(Mover& m, const MapPath& path);
+    // Moves along the route; true when the end is reached.
+    bool drive(Mover& m);
+    bool walk(Mover& m, float speed_factor);
+    void place(Mover& m, Vec3 position);
+    struct Gap {
+        float distance = 1e30f; // free length ahead to the nearest vehicle in the way
+        float heading = 0, speed = 0; // of that vehicle
+        ObjectId id;
+        bool parked = false; // it has nothing to do
+        float side = 0;        // its centre to the right (+) or left (-) of my heading line
+        float half_extent = 0; // its half size across my heading
+    };
+    Gap gap_ahead(const Mover& m) const;
+    // True if moving `m` from `from` to `to` (facing `heading`; direction +1 forwards,
+    // -1 backwards) runs into a vehicle in the direction of travel.
+    // The vehicle hit goes to *hit_by.
+    bool collides(const Mover& m, Vec3 from, Vec3 to, float heading, float direction,
+                  ObjectId* hit_by = nullptr) const;
+    template <typename Fn> void for_each_vehicle_near(Vec3 p, Fn&& fn) const;
+    void build_vehicle_index();
+    // Traffic (SimSetup::traffic).
+    struct Spawner {
+        std::uint32_t path = 0;
+        bool vehicles = false;
+        float interval = 0, limit = 0;
+        std::vector<model::MapSpawnChoice> choices;
+        float total_weight = 0;
+        float timer = 0; // seconds to the next spawn
+        std::uint32_t alive = 0;
+    };
+    struct TrafficObject {
+        ObjectId id;
+        std::uint32_t spawner = 0;
+        std::string prototype;
+    };
+    void build_spawners(const model::Map& map);
+    void set_path_lanes(std::vector<Waypoint>& route) const;
+    void run_spawners();
+    void retire_traffic();
+    float random01();
+    MoverParams vehicle_params(const std::string& prototype) const;
+    std::vector<Spawner> spawners_;
+    std::vector<TrafficObject> traffic_;
+    std::vector<ObjectId> stuck_scratch_;
+    std::uint64_t rng_ = 1;
+
+    static constexpr std::uint32_t kNoJunction = 0xffffffffu;
+    void build_junctions();
+    // The junction whose centre is within `radius_share` of its radius from p, if any.
+    std::uint32_t junction_at(Vec3 p, float radius_share) const;
+    // Speed limit from the junctions ahead: one vehicle at a time in each.
+    float junction_limit(Mover& m, Vec3 pos, float free_ahead);
+
+    SimSetup setup_;
+    float dt_ = 0.05f;
+    World world_;
+    NavGrid grid_;
+    RoadGraph roads_;
+    model::Heightfield terrain_;
+    std::vector<MapPath> paths_;
+    std::vector<CommandMessage> pending_, applying_;
+    std::vector<Event> events_;
+    std::uint64_t tick_ = 0;
+    TickStats stats_;
+    ObjectId watched_;
+
+    RouteScratch route_scratch_;
+    GridSearchScratch grid_scratch_;
+    std::vector<RoutePoint> route_points_;
+    std::vector<Vec3> walk_points_;
+
+    // Vehicles by area, rebuilt every tick (cell, mover index), for following distance.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> vehicle_cells_;
+
+    std::vector<Junction> junctions_;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> junction_cells_; // (cell, junction)
+};
+
+} // namespace oe::sim

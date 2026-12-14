@@ -1,0 +1,319 @@
+#include "oe/sim/commands.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <type_traits>
+
+namespace oe::sim {
+namespace {
+
+constexpr std::uint32_t kMaxString = 4096;
+
+// The fields of each command, listed once for writing and reading.
+template <class A> void fields(A& a, cmd::MoveTo& c) {
+    a(c.object, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::FollowPath& c) {
+    a(c.object, c.path, c.insert);
+}
+template <class A> void fields(A& a, cmd::Wait& c) {
+    a(c.object, c.seconds, c.insert);
+}
+template <class A> void fields(A& a, cmd::TurnTo& c) {
+    a(c.object, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::EnterVehicle& c) {
+    a(c.person, c.vehicle, c.insert);
+}
+template <class A> void fields(A& a, cmd::LeaveVehicle& c) {
+    a(c.person, c.insert);
+}
+template <class A> void fields(A& a, cmd::ClearActions& c) {
+    a(c.object);
+}
+template <class A> void fields(A& a, cmd::SetPosition& c) {
+    a(c.object, c.position);
+}
+template <class A> void fields(A& a, cmd::SetHeading& c) {
+    a(c.object, c.heading);
+}
+template <class A> void fields(A& a, cmd::SetMaxSpeed& c) {
+    a(c.object, c.speed);
+}
+template <class A> void fields(A& a, cmd::SetHidden& c) {
+    a(c.object, c.hidden);
+}
+template <class A> void fields(A& a, cmd::SetCommandable& c) {
+    a(c.object, c.commandable);
+}
+template <class A> void fields(A& a, cmd::SetOwner& c) {
+    a(c.object, c.owner);
+}
+template <class A> void fields(A& a, cmd::Spawn& c) {
+    a(c.kind, c.prototype, c.name, c.position, c.heading, c.owner);
+}
+template <class A> void fields(A& a, cmd::Remove& c) {
+    a(c.object);
+}
+template <class A> void fields(A& a, cmd::SetResponse& c) {
+    a(c.object, c.response);
+}
+template <class A> void fields(A& a, cmd::Flee& c) {
+    a(c.object, c.from, c.radius, c.insert);
+}
+template <class A> void fields(A& a, cmd::MoveGroup& c) {
+    a(c.objects, c.target, c.insert);
+}
+
+constexpr std::uint8_t max_enum(ActionInsert) {
+    return static_cast<std::uint8_t>(ActionInsert::ReplaceFirst);
+}
+constexpr std::uint8_t max_enum(Response) {
+    return static_cast<std::uint8_t>(Response::LightsAndSiren);
+}
+constexpr std::uint8_t max_enum(ObjectKind) {
+    return static_cast<std::uint8_t>(ObjectKind::Person);
+}
+
+class Writer {
+  public:
+    explicit Writer(Bytes& out) : out_(out) {}
+    template <class... T> void operator()(T&... v) { (put(v), ...); }
+
+    void u8(std::uint8_t v) { out_.push_back(v); }
+    void u32(std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            out_.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        }
+    }
+
+  private:
+    void put(ObjectId v) { u32(v.value); }
+    void put(PlayerId v) { u32(v.value); }
+    void put(bool v) { u8(v ? 1 : 0); }
+    void put(float v) {
+        std::uint32_t bits;
+        std::memcpy(&bits, &v, 4);
+        u32(bits);
+    }
+    void put(Vec3 v) {
+        put(v.x);
+        put(v.y);
+        put(v.z);
+    }
+    void put(const std::string& s) {
+        u32(static_cast<std::uint32_t>(s.size()));
+        out_.insert(out_.end(), s.begin(), s.end());
+    }
+    template <class E> requires std::is_enum_v<E> void put(E v) { u8(static_cast<std::uint8_t>(v)); }
+    void put(const std::vector<ObjectId>& v) {
+        u32(static_cast<std::uint32_t>(v.size()));
+        for (auto id : v) {
+            put(id);
+        }
+    }
+
+    Bytes& out_;
+};
+
+class Reader {
+  public:
+    explicit Reader(ByteReader& in) : in_(in) {}
+    template <class... T> void operator()(T&... v) { (get(v), ...); }
+    bool ok() const { return error_.empty(); }
+    const std::string& error() const { return error_; }
+    void fail(std::string what) {
+        if (error_.empty()) {
+            error_ = std::move(what);
+        }
+    }
+
+  private:
+    void get(ObjectId& v) { take(in_.u32(), v.value); }
+    void get(PlayerId& v) { take(in_.u32(), v.value); }
+    void get(bool& v) {
+        std::uint8_t b = 0;
+        take(in_.u8(), b);
+        if (b > 1) {
+            fail("bad boolean");
+        }
+        v = b != 0;
+    }
+    void get(float& v) {
+        take(in_.f32(), v);
+        if (ok() && !std::isfinite(v)) {
+            fail("number is not finite");
+        }
+    }
+    void get(Vec3& v) {
+        get(v.x);
+        get(v.y);
+        get(v.z);
+    }
+    void get(std::string& s) {
+        std::uint32_t n = 0;
+        take(in_.u32(), n);
+        if (!ok()) {
+            return;
+        }
+        if (n > kMaxString) {
+            fail("string too long");
+            return;
+        }
+        auto bytes = in_.bytes(n);
+        if (!bytes) {
+            fail("truncated");
+            return;
+        }
+        s.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    }
+    void get(std::vector<ObjectId>& v) {
+        std::uint32_t n = 0;
+        take(in_.u32(), n);
+        if (!ok()) {
+            return;
+        }
+        if (n > kMaxString) {
+            fail("list too long");
+            return;
+        }
+        v.resize(n);
+        for (auto& id : v) {
+            get(id);
+        }
+    }
+    template <class E> requires std::is_enum_v<E> void get(E& v) {
+        std::uint8_t b = 0;
+        take(in_.u8(), b);
+        if (ok() && b > max_enum(E{})) {
+            fail("enum value out of range");
+        }
+        v = static_cast<E>(b);
+    }
+    template <class T, class U> void take(std::optional<T> got, U& v) {
+        if (!ok()) {
+            return;
+        }
+        if (!got) {
+            fail("truncated");
+            return;
+        }
+        v = static_cast<U>(*got);
+    }
+
+    ByteReader& in_;
+    std::string error_;
+};
+
+template <std::size_t I = 0> bool decode_alternative(std::size_t index, Reader& r, Command& out) {
+    if constexpr (I < std::variant_size_v<Command>) {
+        if (index == I) {
+            std::variant_alternative_t<I, Command> c{};
+            fields(r, c);
+            out = std::move(c);
+            return true;
+        }
+        return decode_alternative<I + 1>(index, r, out);
+    } else {
+        return false;
+    }
+}
+
+std::string id_text(ObjectId id) {
+    return "#" + std::to_string(id.value);
+}
+std::string vec_text(Vec3 v) {
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "(%g, %g, %g)", static_cast<double>(v.x), static_cast<double>(v.y),
+                  static_cast<double>(v.z));
+    return buf;
+}
+
+} // namespace
+
+void encode(const CommandMessage& message, Bytes& out) {
+    Writer w(out);
+    w.u8(static_cast<std::uint8_t>(message.command.index()));
+    w.u32(message.issuer.value);
+    std::visit(
+        [&](const auto& c) {
+            auto copy = c; // fields() takes references for reading and writing alike
+            fields(w, copy);
+        },
+        message.command);
+}
+
+Result<CommandMessage> decode(ByteReader& in) {
+    auto type = in.u8();
+    auto issuer = in.u32();
+    if (!type || !issuer) {
+        return make_error("command: truncated");
+    }
+    CommandMessage m;
+    m.issuer = PlayerId{*issuer};
+    Reader r(in);
+    if (!decode_alternative(*type, r, m.command)) {
+        return make_error("command: unknown type " + std::to_string(*type));
+    }
+    if (!r.ok()) {
+        return make_error("command: " + r.error());
+    }
+    return m;
+}
+
+std::string describe(const Command& command) {
+    struct Visitor {
+        std::string operator()(const cmd::MoveTo& c) const {
+            return "MoveTo " + id_text(c.object) + " " + vec_text(c.target);
+        }
+        std::string operator()(const cmd::FollowPath& c) const {
+            return "FollowPath " + id_text(c.object) + " '" + c.path + "'";
+        }
+        std::string operator()(const cmd::Wait& c) const {
+            return "Wait " + id_text(c.object) + " " + std::to_string(c.seconds) + " s";
+        }
+        std::string operator()(const cmd::TurnTo& c) const {
+            return "TurnTo " + id_text(c.object) + " " + vec_text(c.target);
+        }
+        std::string operator()(const cmd::EnterVehicle& c) const {
+            return "EnterVehicle " + id_text(c.person) + " into " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::LeaveVehicle& c) const { return "LeaveVehicle " + id_text(c.person); }
+        std::string operator()(const cmd::ClearActions& c) const { return "ClearActions " + id_text(c.object); }
+        std::string operator()(const cmd::SetPosition& c) const {
+            return "SetPosition " + id_text(c.object) + " " + vec_text(c.position);
+        }
+        std::string operator()(const cmd::SetHeading& c) const {
+            return "SetHeading " + id_text(c.object) + " " + std::to_string(c.heading);
+        }
+        std::string operator()(const cmd::SetMaxSpeed& c) const {
+            return "SetMaxSpeed " + id_text(c.object) + " " + std::to_string(c.speed);
+        }
+        std::string operator()(const cmd::SetHidden& c) const {
+            return std::string(c.hidden ? "Hide " : "Show ") + id_text(c.object);
+        }
+        std::string operator()(const cmd::SetCommandable& c) const {
+            return "SetCommandable " + id_text(c.object) + (c.commandable ? " on" : " off");
+        }
+        std::string operator()(const cmd::SetOwner& c) const {
+            return "SetOwner " + id_text(c.object) + " player " + std::to_string(c.owner.value);
+        }
+        std::string operator()(const cmd::Spawn& c) const {
+            return "Spawn '" + c.prototype + "' at " + vec_text(c.position);
+        }
+        std::string operator()(const cmd::Remove& c) const { return "Remove " + id_text(c.object); }
+        std::string operator()(const cmd::SetResponse& c) const {
+            return "SetResponse " + id_text(c.object) + " " + std::to_string(static_cast<int>(c.response));
+        }
+        std::string operator()(const cmd::Flee& c) const {
+            return "Flee " + id_text(c.object) + " from " + vec_text(c.from);
+        }
+        std::string operator()(const cmd::MoveGroup& c) const {
+            return "MoveGroup of " + std::to_string(c.objects.size()) + " to " + vec_text(c.target);
+        }
+    };
+    return std::visit(Visitor{}, command);
+}
+
+} // namespace oe::sim

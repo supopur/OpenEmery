@@ -1,0 +1,601 @@
+// oe-sim: runs the simulation on a map without drawing it.
+//
+//   oe-sim roads <game> [mods...] <map>   the road network: size, connected parts, streets left out
+//   oe-sim bench [options] <game> [mods...] <map>
+//                                        orders every vehicle and person somewhere and measures the ticks
+//
+// <game> is the install folder (or its Data folder); mods are mod folders, later ones
+// overriding earlier ones; <map> is a virtual path such as Maps/freeplay.e4m.
+
+#include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/codec/legacy/vehicle_sizes.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+#include "oe/vfs/path.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <random>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace {
+
+using namespace oe;
+using Clock = std::chrono::steady_clock;
+
+double ms_since(Clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
+}
+
+void usage() {
+    std::fprintf(stderr,
+                 "usage: oe-sim roads <game> [mods...] <map>\n"
+                 "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] [--no-vehicles] <game> [mods...] <map>\n");
+}
+
+struct Loaded {
+    model::Map map;
+    std::optional<model::TerrainTypes> types;
+    std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
+};
+
+std::optional<Loaded> load(const std::vector<std::string>& positional) {
+    vfs::Vfs vfs;
+    for (std::size_t i = 0; i + 1 < positional.size(); ++i) {
+        std::filesystem::path dir = std::filesystem::path(std::u8string(positional[i].begin(), positional[i].end()));
+        if (i == 0 && std::filesystem::is_directory(dir / "Data")) {
+            dir /= "Data";
+        }
+        auto mount = vfs::DirectoryMount::open(dir);
+        if (!mount) {
+            std::fprintf(stderr, "%s\n", mount.error().message.c_str());
+            return std::nullopt;
+        }
+        vfs.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
+    }
+    const std::string& path = positional.back();
+    auto data = vfs.read(path);
+    if (!data) {
+        std::fprintf(stderr, "%s: %s\n", path.c_str(), data.error().message.c_str());
+        return std::nullopt;
+    }
+    auto map = codec::legacy::read_e4m(*data);
+    if (!map) {
+        std::fprintf(stderr, "%s: %s\n", path.c_str(), map.error().message.c_str());
+        return std::nullopt;
+    }
+    Loaded l{std::move(*map), std::nullopt, {}};
+    l.vehicle_sizes = codec::legacy::vehicle_sizes(
+        [&](const std::string& p) -> std::optional<Bytes> {
+            auto d = vfs.read(p);
+            return d ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
+        },
+        l.map);
+    if (auto xml = vfs.read("Specs/terrain.xml")) {
+        if (auto types = codec::legacy::read_terrain_types(*xml)) {
+            l.types = std::move(*types);
+        } else {
+            std::fprintf(stderr, "Specs/terrain.xml: %s\n", types.error().message.c_str());
+        }
+    }
+    return l;
+}
+
+// Lists the spawn points: the path each feeds, its prototypes, the raw fields.
+int spawns(const Loaded& l) {
+    std::map<std::string, const model::MapEntity*> paths;
+    for (const auto& e : l.map.entities) {
+        if (e.kind == model::MapEntityKind::Path) {
+            paths[vfs::fold_case(e.name)] = &e;
+        }
+    }
+    for (const auto& e : l.map.entities) {
+        if (e.kind != model::MapEntityKind::SpawnPoint) {
+            continue;
+        }
+        const auto& path_name = e.reference;
+        const auto it = paths.find(vfs::fold_case(path_name));
+        std::printf("%s: path %s", e.name.c_str(),
+                    it == paths.end() ? "MISSING" : (std::to_string(it->second->points.size()) + " points, mode " +
+                                                     std::to_string(it->second->path_mode)).c_str());
+        if (it != paths.end() && !it->second->points.empty()) {
+            const auto& a = it->second->points.front();
+            std::printf(" from (%.0f, %.0f)", static_cast<double>(a.x), static_cast<double>(a.y));
+        }
+        std::printf("\n    %s%s every %.0f, limit %.0f, speed %.1f, at (%.0f, %.0f);",
+                    e.spawn.active ? "" : "(inactive) ", e.spawn.kind ? "vehicles" : "persons",
+                    static_cast<double>(e.spawn.interval), static_cast<double>(e.spawn.limit),
+                    static_cast<double>(e.spawn.speed), static_cast<double>(e.points.empty() ? 0 : e.points[0].x),
+                    static_cast<double>(e.points.empty() ? 0 : e.points[0].y));
+        for (const auto& p : e.extra.properties) {
+            if (const auto* v = std::get_if<std::string>(&p.value)) {
+                std::printf(" %s=%s", p.key.c_str(), v->c_str());
+            }
+        }
+        std::printf("\n   ");
+        for (const auto& c : e.spawns) {
+            std::printf(" %s (%.2f)", c.prototype.c_str(), static_cast<double>(c.weight));
+        }
+        std::printf("\n");
+    }
+    return 0;
+}
+
+int roads(const Loaded& l) {
+    sim::SimSetup setup;
+    setup.terrain_types = l.types ? &*l.types : nullptr;
+    sim::Simulation s(l.map, setup);
+    const auto& g = s.roads();
+    std::vector<std::string> names;
+    for (const auto& e : l.map.entities) {
+        if (e.kind == model::MapEntityKind::Street) {
+            names.push_back(e.name);
+        }
+    }
+    std::printf("streets %zu, nodes %zu, edges %zu, crossings %zu, joins %zu, road parts %zu\n", g.streets(),
+                g.nodes().size(), g.edges().size(), g.crossings(), g.joins(), g.components());
+
+    // Connected parts, largest first, with their streets.
+    std::vector<std::uint32_t> parent(g.nodes().size());
+    std::iota(parent.begin(), parent.end(), 0u);
+    std::function<std::uint32_t(std::uint32_t)> root = [&](std::uint32_t x) {
+        return parent[x] == x ? x : parent[x] = root(parent[x]);
+    };
+    for (const auto& e : g.edges()) {
+        parent[root(e.a)] = root(e.b);
+    }
+    struct Part {
+        std::size_t nodes = 0;
+        float length = 0;
+        bool water = false;
+        std::vector<std::uint32_t> streets;
+    };
+    std::map<std::uint32_t, Part> parts;
+    for (std::uint32_t i = 0; i < g.nodes().size(); ++i) {
+        ++parts[root(i)].nodes;
+    }
+    for (const auto& e : g.edges()) {
+        Part& p = parts[root(e.a)];
+        p.length += e.length;
+        p.water = p.water || e.water;
+        if (std::find(p.streets.begin(), p.streets.end(), e.street) == p.streets.end()) {
+            p.streets.push_back(e.street);
+        }
+    }
+    std::vector<Part> sorted;
+    for (auto& [r, p] : parts) {
+        if (!p.streets.empty()) {
+            sorted.push_back(std::move(p));
+        }
+    }
+    std::sort(sorted.begin(), sorted.end(), [](const Part& a, const Part& b) { return a.length > b.length; });
+    for (const auto& p : sorted) {
+        std::printf("  part: %s%zu streets, %zu nodes, %.0f units:", p.water ? "waterway, " : "", p.streets.size(),
+                    p.nodes, static_cast<double>(p.length));
+        for (std::size_t i = 0; i < p.streets.size() && i < 8; ++i) {
+            std::printf(" %s", p.streets[i] < names.size() ? names[p.streets[i]].c_str() : "?");
+        }
+        std::printf("%s\n", p.streets.size() > 8 ? " ..." : "");
+    }
+
+    // The ground: cells by type, and streets that touch water.
+    const auto& grid = s.grid();
+    std::vector<std::size_t> by_type(grid.types().size());
+    for (std::uint32_t c = 0; c < grid.width() * grid.height(); ++c) {
+        ++by_type[grid.type_of_cell(c)];
+    }
+    std::printf("grid %ux%u cells of %.0f:", grid.width(), grid.height(), static_cast<double>(grid.cell_size()));
+    for (std::size_t t = 0; t < by_type.size(); ++t) {
+        if (by_type[t]) {
+            std::printf(" %s %zu,", grid.types()[t].name.c_str(), by_type[t]);
+        }
+    }
+    std::printf("\n");
+    for (const auto& e : l.map.entities) {
+        if (e.kind != model::MapEntityKind::Street || e.points.empty()) {
+            continue;
+        }
+        std::size_t wet = 0, outside = 0;
+        for (const auto& p : e.points) {
+            const auto cell = grid.cell_at(p.x, p.y);
+            wet += cell && grid.water_cell(*cell);
+            outside += !cell;
+        }
+        if (wet || outside) {
+            std::printf("  street %s: %zu points, %zu on water, %zu off the grid\n", e.name.c_str(), e.points.size(),
+                        wet, outside);
+        }
+    }
+
+    // Vehicles: how far from the network they stand.
+    std::size_t near = 0, mid = 0, far = 0;
+    for (const auto& m : s.world().movers()) {
+        if (!m.vehicle_like()) {
+            continue;
+        }
+        const auto place = g.nearest(s.world().position(m.slot), false, 1e9f);
+        const float d = place ? place->distance : 1e9f;
+        (d < 300 ? near : d < 4000 ? mid : far) += 1;
+    }
+    std::printf("vehicles within 300 of a road %zu, within 4000 %zu, farther %zu\n", near, mid, far);
+    return 0;
+}
+
+struct BenchOptions {
+    int ticks = 600;
+    unsigned seed = 1;
+    bool people = true, vehicles = true;
+    std::size_t max_vehicles = 1u << 30;
+    bool traffic = false;    // spawn points make NPC traffic
+    bool hide_named = false; // STOPGAP (docs/sim.md, "Temporary stopgaps"): remove with the script host
+};
+
+// Debugging aid: an SVG of the streets, vehicles and one vehicle's route around it.
+void write_scene_svg(const sim::Simulation& s, sim::ObjectId id, const char* file) {
+    const sim::Mover* t = s.world().mover(id);
+    if (!t) {
+        return;
+    }
+    const Vec3 c = s.world().position(t->slot);
+    constexpr float kRange = 1800, kScale = 0.3f;
+    const auto X = [&](float x) { return static_cast<double>((x - c.x + kRange) * kScale); };
+    const auto Y = [&](float y) { return static_cast<double>((c.y + kRange - y) * kScale); };
+    std::FILE* f = std::fopen(file, "w");
+    if (!f) {
+        return;
+    }
+    const double size = static_cast<double>(2 * kRange * kScale);
+    std::fprintf(f, "<svg xmlns='http://www.w3.org/2000/svg' width='%.0f' height='%.0f'>"
+                    "<rect width='100%%' height='100%%' fill='#333'/>\n", size, size);
+    const auto& roads = s.roads();
+    for (const auto& e : roads.edges()) {
+        const Vec3 a = roads.nodes()[e.a], b = roads.nodes()[e.b];
+        if (std::abs(a.x - c.x) > 3 * kRange && std::abs(b.x - c.x) > 3 * kRange) {
+            continue;
+        }
+        std::fprintf(f, "<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='#666' stroke-width='%.1f' "
+                        "stroke-linecap='round'/>\n",
+                     X(a.x), Y(a.y), X(b.x), Y(b.y), static_cast<double>(2 * e.half_width * kScale));
+        std::fprintf(f, "<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='#cc0' stroke-width='1'/>\n", X(a.x),
+                     Y(a.y), X(b.x), Y(b.y));
+    }
+    for (const auto& j : s.junctions()) {
+        if (std::abs(j.centre.x - c.x) > kRange + j.radius || std::abs(j.centre.y - c.y) > kRange + j.radius) {
+            continue;
+        }
+        const bool held = j.holder && j.seen + 1 >= s.tick_count();
+        std::fprintf(f, "<circle cx='%.1f' cy='%.1f' r='%.1f' fill='none' stroke='%s' stroke-width='%d'/>\n",
+                     X(j.centre.x), Y(j.centre.y), static_cast<double>(j.radius * kScale), held ? "#f80" : "#08f",
+                     held ? 3 : 1);
+        if (held) {
+            if (const sim::Mover* h = s.world().mover(j.holder)) {
+                const Vec3 hp = s.world().position(h->slot);
+                std::fprintf(f, "<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='#f80' stroke-width='2'/>\n",
+                             X(j.centre.x), Y(j.centre.y), X(hp.x), Y(hp.y));
+            }
+        }
+    }
+    for (std::size_t k = 0; k + 1 < t->route.size(); ++k) {
+        const Vec3 a = t->route[k].position, b = t->route[k + 1].position;
+        std::fprintf(f, "<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='%s' stroke-width='2'/>\n", X(a.x),
+                     Y(a.y), X(b.x), Y(b.y), k + 1 == t->next ? "#f0f" : "#0cf");
+    }
+    for (const auto& m : s.world().movers()) {
+        if (!m.vehicle_like()) {
+            continue;
+        }
+        const Vec3 p = s.world().position(m.slot);
+        if (std::abs(p.x - c.x) > kRange || std::abs(p.y - c.y) > kRange) {
+            continue;
+        }
+        const char* colour = m.id == id                         ? "#f44"
+                             : (s.world().flags(m.slot) & sim::kHidden) != 0 ? "#235"
+                             : s.world().name(m.slot) != "Unnamed" && !s.world().name(m.slot).empty() ? "#c80"
+                             : m.actions.empty()                ? "#aaa"
+                                                                : "#4c4";
+        const double deg = -static_cast<double>(m.heading) * 180 / 3.14159265;
+        std::fprintf(f, "<g transform='translate(%.1f %.1f) rotate(%.1f)'><rect x='%.1f' y='%.1f' width='%.1f' "
+                        "height='%.1f' fill='%s' fill-opacity='0.8'/><line x1='0' y1='0' x2='%.1f' y2='0' "
+                        "stroke='#000'/></g>\n",
+                     X(p.x), Y(p.y), deg, static_cast<double>(-m.params.length * 0.5f * kScale),
+                     static_cast<double>(-m.params.width * 0.5f * kScale),
+                     static_cast<double>(m.params.length * kScale), static_cast<double>(m.params.width * kScale),
+                     colour, static_cast<double>(m.params.length * 0.5f * kScale));
+    }
+    std::fprintf(f, "</svg>\n");
+    std::fclose(f);
+}
+
+int bench(const Loaded& l, const BenchOptions& o) {
+    sim::SimSetup setup;
+    setup.terrain_types = l.types ? &*l.types : nullptr;
+    setup.vehicle_sizes = l.vehicle_sizes;
+    setup.traffic = o.traffic;
+    const auto t0 = Clock::now();
+    sim::Simulation s(l.map, setup);
+    const double build_ms = ms_since(t0);
+    std::size_t vehicle_count = 0, person_count = 0;
+    for (const auto& m : s.world().movers()) {
+        (m.vehicle_like() ? vehicle_count : person_count) += 1;
+    }
+    std::printf("built in %.1f ms: %zu objects, %zu vehicles, %zu people; roads: %zu nodes, %zu edges; grid %ux%u\n",
+                build_ms, s.world().size(), vehicle_count, person_count, s.roads().nodes().size(),
+                s.roads().edges().size(), s.grid().width(), s.grid().height());
+
+    // Orders: vehicles to a random road node, people to a random spot up to 1500 units away.
+    std::mt19937 rng(o.seed);
+    const auto& nodes = s.roads().nodes();
+    std::uniform_real_distribution<float> offset(-1500, 1500);
+    std::size_t ordered = 0, sent_vehicles = 0, hidden = 0;
+    if (o.hide_named) {
+        for (std::uint32_t slot = 0; slot < s.world().size(); ++slot) {
+            std::string name = s.world().name(slot);
+            std::transform(name.begin(), name.end(), name.begin(),
+                           [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+            if (!name.empty() && name != "unnamed") {
+                s.submit(sim::cmd::SetHidden{s.world().id(slot), true});
+                ++hidden;
+            }
+        }
+        s.tick(); // apply before ordering
+        std::printf("hid %zu named objects (callout assets)\n", hidden);
+        if (std::getenv("OE_SIM_DUMP")) {
+            for (const auto& m : s.world().movers()) {
+                if (m.vehicle_like() && !(s.world().flags(m.slot) & sim::kHidden) && s.world().name(m.slot) != "Unnamed") {
+                    std::printf("  visible named vehicle #%u '%s'\n", m.id.value, s.world().name(m.slot).c_str());
+                }
+            }
+        }
+    }
+    for (const auto& m : s.world().movers()) {
+        if (o.hide_named && (s.world().flags(m.slot) & sim::kHidden)) {
+            continue;
+        }
+        if (m.vehicle_like() && o.vehicles && !nodes.empty() && sent_vehicles < o.max_vehicles &&
+            s.roads().nearest(s.world().position(m.slot), false, 600)) { // parked on or next to a street
+            ++sent_vehicles;
+            s.submit(sim::cmd::MoveTo{m.id, nodes[rng() % nodes.size()]});
+            ++ordered;
+        } else if (!m.vehicle_like() && o.people) {
+            const Vec3 p = s.world().position(m.slot);
+            s.submit(sim::cmd::MoveTo{m.id, {p.x + offset(rng), p.y + offset(rng), p.z}});
+            ++ordered;
+        }
+    }
+
+    // Turning per vehicle (signed, summed; to find vehicles circling) and overlaps at the end.
+    // By id: traffic comes and goes.
+    constexpr std::size_t kWindow = 10; // seconds
+    struct Turning {
+        float turned = 0, last_heading = 0, max_circling = 0;
+        std::array<float, kWindow> at{};
+        bool seen = false;
+    };
+    std::unordered_map<std::uint32_t, Turning> turning;
+    std::size_t circling = 0, traffic_spawned = 0, traffic_arrived = 0, traffic_stuck = 0;
+    std::vector<double> total;
+    double planning = 0, first_ms = 0;
+    std::size_t moving_sum = 0, routes = 0, failed = 0, arrived = 0;
+    for (int i = 0; i < o.ticks; ++i) {
+        s.tick();
+        const auto& st = s.stats();
+        const auto& movers = s.world().movers();
+        if (const char* scene = std::getenv("OE_SIM_SCENE")) {
+            // "id,tick,file.svg": draws the streets, vehicles and route around one vehicle.
+            unsigned sid = 0, stick = 0;
+            char file[512] = {};
+            if (std::sscanf(scene, "%u,%u,%511s", &sid, &stick, file) == 3 && static_cast<unsigned>(i) == stick) {
+                write_scene_svg(s, sim::ObjectId{sid}, file);
+            }
+        }
+        if (const char* trace = std::getenv("OE_SIM_TRACE"); trace && i % 10 == 0) {
+            if (const sim::Mover* t = s.world().mover(sim::ObjectId{static_cast<std::uint32_t>(std::atol(trace))})) {
+                const Vec3 tp = s.world().position(t->slot);
+                const Vec3 goal = t->route.empty() ? tp : t->route.back().position;
+                std::printf("t=%5.1f (%7.0f,%7.0f) v=%5.0f h=%5.2f pt %u/%zu back %.1f blk %.1f ovt %.1f lane %.0f->%.0f "
+                            "goal (%.0f,%.0f) actions %zu\n",
+                            static_cast<double>(static_cast<float>(i) * s.dt()), static_cast<double>(tp.x),
+                            static_cast<double>(tp.y), static_cast<double>(t->speed), static_cast<double>(t->heading),
+                            t->next, t->route.size(), static_cast<double>(t->reverse_time),
+                            static_cast<double>(t->blocked_time), static_cast<double>(t->overtake_time),
+                            static_cast<double>(t->lane_offset), static_cast<double>(t->lane_target),
+                            static_cast<double>(goal.x), static_cast<double>(goal.y), t->actions.size());
+            }
+        }
+        traffic_spawned += st.traffic_spawned;
+        traffic_arrived += st.traffic_arrived;
+        traffic_stuck += st.traffic_stuck;
+        for (const auto& m : movers) {
+            if (!m.vehicle_like()) {
+                continue;
+            }
+            Turning& t = turning[m.id.value];
+            if (t.seen) {
+                t.turned += sim::wrap_angle(m.heading - t.last_heading);
+            }
+            t.seen = true;
+            t.last_heading = m.heading;
+        }
+        if (i % 20 == 0) { // once a second: net turning over the last 10 s
+            const std::size_t slot = (static_cast<std::size_t>(i) / 20) % kWindow;
+            for (auto& [id, t] : turning) {
+                if (static_cast<std::size_t>(i) / 20 >= kWindow) {
+                    t.max_circling = std::max(t.max_circling, std::abs(t.turned - t.at[slot]));
+                }
+                t.at[slot] = t.turned;
+            }
+        }
+        for (const auto& e : s.events()) {
+            if (const auto* f = std::get_if<sim::event::ActionFinished>(&e)) {
+                (f->success ? arrived : failed) += 1;
+            }
+        }
+        if (i == 0) {
+            first_ms = st.total_ms;
+            routes = st.routes_planned;
+            planning = st.planning_ms;
+            continue; // the first tick plans every route: reported apart
+        }
+        total.push_back(st.total_ms);
+        moving_sum += st.moving;
+    }
+    std::printf("ordered %zu: first tick %.2f ms (%zu routes planned in %.2f ms, %.3f ms each)\n", ordered, first_ms,
+                routes, planning, routes ? planning / static_cast<double>(routes) : 0.0);
+    if (!total.empty()) {
+        std::vector<double> sorted = total;
+        std::sort(sorted.begin(), sorted.end());
+        const double avg = std::accumulate(total.begin(), total.end(), 0.0) / static_cast<double>(total.size());
+        auto pct = [&](double q) { return sorted[std::min(sorted.size() - 1, static_cast<std::size_t>(q * static_cast<double>(sorted.size())))]; };
+        std::printf("%zu ticks (%.1f s simulated): avg %.3f ms, median %.3f, p99 %.3f, max %.3f; moving %.0f on average\n",
+                    total.size(), static_cast<double>(total.size()) * s.dt(), avg, pct(0.5), pct(0.99), sorted.back(),
+                    static_cast<double>(moving_sum) / static_cast<double>(total.size()));
+    }
+    std::printf("finished actions: %zu arrived, %zu failed; still moving %u\n", arrived, failed, s.stats().moving);
+    std::size_t overlapping = 0;
+    const auto& movers = s.world().movers();
+    for (const auto& [id, t] : turning) {
+        circling += t.max_circling > 3 * sim::kPi;
+    }
+    if (o.traffic) {
+        // How far driving traffic is from the street's centre line (it keeps to its lane).
+        double off_sum = 0, width_sum = 0;
+        std::size_t off_n = 0;
+        for (const auto& m : movers) {
+            const std::uint32_t f = s.world().flags(m.slot);
+            if (!m.vehicle_like() || !(f & sim::kTraffic) || std::abs(m.speed) < 100) {
+                continue;
+            }
+            if (const auto on = s.roads().nearest(s.world().position(m.slot), false, 1000)) {
+                off_sum += on->distance;
+                width_sum += s.roads().edges()[on->edge].half_width;
+                ++off_n;
+            }
+        }
+        if (off_n) {
+            std::printf("driving traffic: %.0f from the street centre on average (half width %.0f; %zu vehicles)\n",
+                        off_sum / static_cast<double>(off_n), width_sum / static_cast<double>(off_n), off_n);
+        }
+        std::printf("traffic: %zu spawn points; %zu spawned, %zu reached the end of their path, %zu removed stuck, "
+                    "%zu on the way\n",
+                    s.spawners(), traffic_spawned, traffic_arrived, traffic_stuck, s.traffic_alive());
+    }
+    for (std::size_t a = 0; a < movers.size(); ++a) {
+        for (std::size_t b = a + 1; b < movers.size(); ++b) {
+            if (!movers[a].vehicle_like() || !movers[b].vehicle_like()) {
+                continue;
+            }
+            const float d = sim::distance_xy(s.world().position(movers[a].slot), s.world().position(movers[b].slot));
+            if (d < (movers[a].params.width + movers[b].params.width) * 0.35f) {
+                ++overlapping;
+            }
+        }
+    }
+    std::printf("vehicles that turned 1.5 circles within 10 s: %zu; vehicle pairs on top of each other: %zu\n",
+                circling, overlapping);
+    std::size_t standing = 0, backing = 0, blocked_long = 0, at_start = 0, vehicles = 0;
+    for (const auto& m : movers) {
+        if (!m.vehicle_like() || m.actions.empty()) {
+            continue;
+        }
+        ++vehicles;
+        standing += std::abs(m.speed) < 5;
+        backing += m.reverse_time > 0;
+        blocked_long += m.blocked_time > 10;
+        at_start += m.next <= 1;
+        if (std::getenv("OE_SIM_DUMP") && std::abs(m.speed) < 5) {
+            const Vec3 p = s.world().position(m.slot);
+            std::printf("  #%u at (%.0f, %.0f) heading %.2f, point %u of %zu, blocked %.0f s, overtake %.1f, stuck %.1f\n", m.id.value,
+                        static_cast<double>(p.x), static_cast<double>(p.y), static_cast<double>(m.heading), m.next,
+                        m.route.size(), static_cast<double>(m.blocked_time), static_cast<double>(m.overtake_time), static_cast<double>(m.stuck_time));
+            // The nearest vehicle in front.
+            const Vec3 f{std::cos(m.heading), std::sin(m.heading), 0};
+            const sim::Mover* best = nullptr;
+            float best_d = 1e9f, best_side = 0;
+            for (const auto& other : s.world().movers()) {
+                if (&other == &m || !other.vehicle_like()) {
+                    continue;
+                }
+                const Vec3 op = s.world().position(other.slot);
+                const Vec3 rel{op.x - p.x, op.y - p.y, 0};
+                const float ahead = rel.x * f.x + rel.y * f.y, side = rel.x * f.y - rel.y * f.x;
+                if (ahead > 0 && ahead < best_d && std::abs(side) < 200) {
+                    best_d = ahead;
+                    best = &other;
+                    best_side = side;
+                }
+            }
+            if (best) {
+                std::printf("     ahead %.0f, side %.0f: #%u %s, speed %.0f, heading %.2f, blocked %.0f s, back %.1f\n",
+                            static_cast<double>(best_d), static_cast<double>(best_side), best->id.value,
+                            best->actions.empty() ? "parked" : "driving", static_cast<double>(best->speed),
+                            static_cast<double>(best->heading), static_cast<double>(best->blocked_time),
+                            static_cast<double>(best->reverse_time));
+            }
+        }
+    }
+    std::printf("vehicles still on the way %zu: standing %zu, backing up %zu, blocked over 10 s %zu, still on the "
+                "first leg %zu\n",
+                vehicles, standing, backing, blocked_long, at_start);
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        usage();
+        return 2;
+    }
+    const std::string command = argv[1];
+    BenchOptions bo;
+    std::vector<std::string> positional;
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+        if (a == "--ticks") {
+            bo.ticks = std::max(2, std::atoi(next().c_str()));
+        } else if (a == "--seed") {
+            bo.seed = static_cast<unsigned>(std::atoi(next().c_str()));
+        } else if (a == "--vehicles") {
+            bo.max_vehicles = static_cast<std::size_t>(std::max(0, std::atoi(next().c_str())));
+        } else if (a == "--traffic") {
+            bo.traffic = true;
+        } else if (a == "--hide-named") {
+            bo.hide_named = true;
+        } else if (a == "--no-people") {
+            bo.people = false;
+        } else if (a == "--no-vehicles") {
+            bo.vehicles = false;
+        } else if (a.starts_with("--")) {
+            std::fprintf(stderr, "unknown option %s\n", a.c_str());
+            usage();
+            return 2;
+        } else {
+            positional.push_back(a);
+        }
+    }
+    if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns")) {
+        usage();
+        return 2;
+    }
+    const auto loaded = load(positional);
+    if (!loaded) {
+        return 1;
+    }
+    if (command == "spawns") {
+        return spawns(*loaded);
+    }
+    return command == "roads" ? roads(*loaded) : bench(*loaded, bo);
+}

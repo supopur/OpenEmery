@@ -1,0 +1,1597 @@
+#include "oe/sim/simulation.hpp"
+
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace oe::sim {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double ms_since(Clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
+}
+
+bool equal_ci(const std::string& a, const std::string& b) {
+    auto l = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return l(x) == l(y); });
+}
+
+ObjectKind kind_of(model::MapObjectKind k) {
+    switch (k) {
+    case model::MapObjectKind::House: return ObjectKind::House;
+    case model::MapObjectKind::OpenHouse: return ObjectKind::OpenHouse;
+    case model::MapObjectKind::Vehicle: return ObjectKind::Vehicle;
+    case model::MapObjectKind::Person: return ObjectKind::Person;
+    case model::MapObjectKind::Object: break;
+    }
+    return ObjectKind::Object;
+}
+
+// Footprint of a vehicle from its world bounds and heading: the box whose rotated
+// outline fits the bounds. Near 45 degrees the two are not separable; then nullopt.
+std::optional<std::pair<float, float>> footprint(const Aabb& b, float heading) {
+    const float ex = (b.max.x - b.min.x) * 0.5f, ey = (b.max.y - b.min.y) * 0.5f;
+    const float c = std::abs(std::cos(heading)), s = std::abs(std::sin(heading));
+    const float det = c * c - s * s;
+    if (std::abs(det) < 0.3f || ex <= 0 || ey <= 0) {
+        return std::nullopt;
+    }
+    const float half_l = (c * ex - s * ey) / det, half_w = (c * ey - s * ex) / det;
+    if (half_l <= 0 || half_w <= 0) {
+        return std::nullopt;
+    }
+    return std::pair{half_l * 2, half_w * 2};
+}
+
+std::string lower_ascii(std::string s) {
+    for (char& c : s) {
+        c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    return s;
+}
+
+Vec3 right_of(Vec3 a, Vec3 b) {
+    const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
+    return len > 0 ? Vec3{dy / len, -dx / len, 0} : Vec3{};
+}
+
+constexpr float kVehicleCell = 1024;     // vehicle index cell size
+constexpr float kTrafficStuck = 30;      // seconds standing before NPC traffic is removed
+constexpr float kSpawnClear = 500;       // a vehicle spawns only with no vehicle this close to the start
+constexpr float kJamTime = 8;            // seconds hardly moving before passing through (gridlock)
+constexpr float kGiveUpTime = 4;         // seconds hardly moving near the goal before giving up there
+constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths, at least this
+constexpr float kGiveUpMax = 800;        // and at most this
+constexpr float kGhostTime = 3;          // seconds of passing through
+constexpr float kClearance = 0.8f;       // of the half widths: how close vehicles may pass (narrow streets)
+constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
+constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
+constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
+constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
+
+} // namespace
+
+const ObjectState* Snapshot::find(ObjectId id) const {
+    const auto it = std::lower_bound(objects.begin(), objects.end(), id,
+                                     [](const ObjectState& s, ObjectId v) { return s.id < v; });
+    return it != objects.end() && it->id == id ? &*it : nullptr;
+}
+
+MoverParams Simulation::default_params(ObjectKind kind) {
+    MoverParams p;
+    if (kind == ObjectKind::Vehicle) {
+        // Placeholders until the vehicle specs are read (docs/sim.md, "Units and speeds").
+        p.mover_class = MoverClass::Car;
+        p.max_speed = 500;
+        p.acceleration = 220;
+        p.deceleration = 500;
+        p.turn_rate = 0;
+        p.turn_radius = 120; // about half a car length: arcade-tight, like the original
+        p.length = 240;
+        p.width = 110;
+    }
+    return p;
+}
+
+Simulation::Simulation(const SimSetup& setup) : setup_(setup) {
+    dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
+}
+
+Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulation(setup) {
+    terrain_ = map.terrain;
+    grid_ = NavGrid::build(map, {setup.grid_cell, setup.terrain_types});
+    RoadGraph::Options ro;
+    ro.grid = &grid_;
+    roads_ = RoadGraph::build(map, ro);
+    build_junctions();
+    for (const auto& e : map.entities) {
+        if (e.kind == model::MapEntityKind::Path && !e.points.empty()) {
+            paths_.push_back({e.name, e.points, static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3))});
+        }
+    }
+    std::vector<std::pair<ObjectId, std::uint32_t>> on_paths;
+    for (const auto& o : map.objects) {
+        World::ObjectSpec spec;
+        spec.id = ObjectId{o.id};
+        spec.kind = kind_of(o.kind);
+        spec.name = o.name;
+        spec.prototype = o.prototype;
+        spec.position = o.position;
+        spec.rotation = o.rotation;
+        ObjectId id = world_.create(spec);
+        if (!id) { // a duplicate id: give it a fresh one
+            spec.id = kNoObject;
+            id = world_.create(spec);
+        }
+        if (spec.kind != ObjectKind::Vehicle && spec.kind != ObjectKind::Person) {
+            continue;
+        }
+        MoverParams p = setup.mover_params                 ? setup.mover_params(o)
+                         : spec.kind == ObjectKind::Vehicle ? vehicle_params(o.prototype)
+                                                            : default_params(spec.kind);
+        if (!setup.mover_params && spec.kind == ObjectKind::Vehicle &&
+            !setup.vehicle_sizes.contains(lower_ascii(o.prototype))) {
+            if (auto f = footprint(o.bounds, heading_of(o.rotation))) {
+                p.length = std::clamp(f->first, 50.0f, 3000.0f);
+                p.width = std::clamp(f->second, 30.0f, 600.0f);
+            }
+        }
+        Mover& m = world_.ensure_mover(id, p);
+        if (spec.kind == ObjectKind::Vehicle) {
+            m.max_passengers = 4;
+        }
+        if (setup.start_placed_paths && !o.path.empty()) {
+            for (std::uint32_t i = 0; i < paths_.size(); ++i) {
+                if (equal_ci(paths_[i].name, o.path)) {
+                    on_paths.emplace_back(id, i);
+                    break;
+                }
+            }
+        }
+    }
+    for (const auto& [id, path] : on_paths) {
+        Action a;
+        a.type = Action::Type::FollowPath;
+        a.path = path;
+        push_action(id, a, ActionInsert::NewList);
+    }
+    rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
+    build_spawners(map);
+}
+
+MoverParams Simulation::vehicle_params(const std::string& prototype) const {
+    MoverParams p = default_params(ObjectKind::Vehicle);
+    if (const auto it = setup_.vehicle_sizes.find(lower_ascii(prototype)); it != setup_.vehicle_sizes.end()) {
+        p.length = std::clamp(it->second.first, 50.0f, 3000.0f);
+        p.width = std::clamp(it->second.second, 30.0f, 600.0f);
+    }
+    // Long vehicles (buses, trucks) turn wider.
+    p.turn_radius = std::max(p.turn_radius, p.length * 0.5f);
+    return p;
+}
+
+float Simulation::random01() {
+    rng_ = rng_ * 6364136223846793005ull + 1442695040888963407ull;
+    return static_cast<float>(rng_ >> 40) / static_cast<float>(1u << 24);
+}
+
+void Simulation::build_spawners(const model::Map& map) {
+    for (const auto& e : map.entities) {
+        if (e.kind != model::MapEntityKind::SpawnPoint) {
+            continue;
+        }
+        const std::string& path_name = e.reference.empty() ? e.name : e.reference;
+        const auto it = std::find_if(paths_.begin(), paths_.end(),
+                                     [&](const MapPath& p) { return equal_ci(p.name, path_name); });
+        if (it == paths_.end() || it->points.size() < 2) {
+            continue; // spawn points without a path are for scripts
+        }
+        Spawner s;
+        s.path = static_cast<std::uint32_t>(it - paths_.begin());
+        s.vehicles = e.spawn.kind == 1;
+        s.interval = std::max(1.0f, e.spawn.interval);
+        s.limit = std::max(1.0f, e.spawn.limit);
+        for (const auto& c : e.spawns) {
+            if (c.weight > 0 && !c.prototype.empty()) {
+                s.choices.push_back(c);
+                s.total_weight += c.weight;
+            }
+        }
+        if (s.choices.empty() || !e.spawn.active) {
+            continue; // inactive ones wait for a script (later)
+        }
+        s.timer = random01() * std::min(s.interval, 10.0f); // the first ones soon, not all at once
+        spawners_.push_back(std::move(s));
+    }
+}
+
+float Simulation::ground_height(float x, float y) const {
+    if (auto deck = grid_.deck_height(x, y)) {
+        return *deck;
+    }
+    const auto& t = terrain_;
+    if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
+        return 0;
+    }
+    const float fx = std::clamp((x - t.origin.x) / t.spacing, 0.0f, static_cast<float>(t.width - 1));
+    const float fy = std::clamp((y - t.origin.y) / t.spacing, 0.0f, static_cast<float>(t.height - 1));
+    const auto c = std::min(static_cast<std::uint32_t>(fx), t.width - 2);
+    const auto r = std::min(static_cast<std::uint32_t>(fy), t.height - 2);
+    const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
+    const float* h = t.heights.data() + std::size_t{r} * t.width + c;
+    return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[t.width] * (1 - u) + h[t.width + 1] * u) * v;
+}
+
+// --- Commands -------------------------------------------------------------------
+
+bool Simulation::allowed(PlayerId issuer, ObjectId object, std::string& reason) const {
+    const std::uint32_t s = world_.slot(object);
+    if (s == World::kNoSlot) {
+        reason = "no such object";
+        return false;
+    }
+    if (issuer == kSystemPlayer) {
+        return true;
+    }
+    if ((world_.flags(s) & kCommandable) == 0) {
+        reason = "not commandable";
+        return false;
+    }
+    if (setup_.policy == ControlPolicy::Owner && world_.owner(s) != issuer) {
+        reason = "owned by another player";
+        return false;
+    }
+    return true;
+}
+
+void Simulation::push_action(ObjectId id, const Action& action, ActionInsert insert) {
+    Mover* m = world_.mover(id);
+    if (!m) {
+        return;
+    }
+    auto& q = m->actions;
+    auto reset_front = [&] {
+        m->route.clear();
+        m->next = 0;
+        if (!q.empty()) {
+            q.front().started = false;
+        }
+    };
+    switch (insert) {
+    case ActionInsert::Append: q.push_back(action); break;
+    case ActionInsert::NewList:
+        q.clear();
+        q.push_back(action);
+        reset_front();
+        break;
+    case ActionInsert::Insert:
+        q.insert(q.begin(), action);
+        if (q.size() > 1) {
+            q[1].started = false; // resumes, planned anew, after the inserted action
+        }
+        reset_front();
+        break;
+    case ActionInsert::InsertAfterFirst: q.insert(q.begin() + (q.empty() ? 0 : 1), action); break;
+    case ActionInsert::InsertBeforeLast: q.insert(q.empty() ? q.begin() : q.end() - 1, action); break;
+    case ActionInsert::ReplaceFirst:
+        if (q.empty()) {
+            q.push_back(action);
+        } else {
+            q.front() = action;
+        }
+        reset_front();
+        break;
+    }
+    if (q.size() == 1) {
+        reset_front();
+    }
+}
+
+void Simulation::move_group(const cmd::MoveGroup& c) {
+    // Spots on rings around the target, nearest objects to the nearest spots.
+    std::vector<std::pair<float, ObjectId>> order;
+    for (ObjectId id : c.objects) {
+        if (const std::uint32_t s = world_.slot(id); s != World::kNoSlot && world_.mover(id)) {
+            order.emplace_back(distance_sq_xy(world_.position(s), c.target), id);
+        }
+    }
+    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::size_t index = 0;
+    for (std::size_t ring = 0; index < order.size(); ++ring) {
+        const std::size_t count = ring == 0 ? 1 : ring * 6;
+        for (std::size_t k = 0; k < count && index < order.size(); ++k, ++index) {
+            const Mover* m = world_.mover(order[index].second);
+            const float spacing = m->vehicle_like() ? std::max(m->params.length, 250.0f) * 1.2f : 90.0f;
+            const float angle = 2 * kPi * static_cast<float>(k) / static_cast<float>(count);
+            Vec3 spot = c.target + Vec3{std::cos(angle), std::sin(angle), 0} * (spacing * static_cast<float>(ring));
+            if (auto p = grid_.nearest_passable(m->params.mover_class, spot, spacing * 2)) {
+                spot = *p;
+            }
+            Action a;
+            a.type = Action::Type::Move;
+            a.target = spot;
+            push_action(order[index].second, a, c.insert);
+        }
+    }
+}
+
+void Simulation::apply(const CommandMessage& msg) {
+    std::string reason;
+    auto reject = [&](std::string why) {
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+                                                 std::move(why)});
+    };
+    auto check = [&](ObjectId id) {
+        if (!allowed(msg.issuer, id, reason)) {
+            reject(reason);
+            return false;
+        }
+        return true;
+    };
+    auto check_mover = [&](ObjectId id) {
+        if (!check(id)) {
+            return false;
+        }
+        if (!world_.mover(id)) {
+            reject("the object cannot act");
+            return false;
+        }
+        return true;
+    };
+    auto system_only = [&] {
+        if (msg.issuer != kSystemPlayer) {
+            reject("only the game may do this");
+            return false;
+        }
+        return true;
+    };
+    auto action = [](Action::Type t) {
+        Action a;
+        a.type = t;
+        return a;
+    };
+
+    std::visit(
+        [&](const auto& c) {
+            using T = std::decay_t<decltype(c)>;
+            if constexpr (std::is_same_v<T, cmd::MoveTo>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::Move);
+                    a.target = c.target;
+                    push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::MoveGroup>) {
+                cmd::MoveGroup allowed_group = c;
+                std::erase_if(allowed_group.objects, [&](ObjectId id) { return !check_mover(id); });
+                move_group(allowed_group);
+            } else if constexpr (std::is_same_v<T, cmd::FollowPath>) {
+                if (check_mover(c.object)) {
+                    const auto it = std::find_if(paths_.begin(), paths_.end(),
+                                                 [&](const MapPath& p) { return equal_ci(p.name, c.path); });
+                    if (it == paths_.end()) {
+                        reject("no path named '" + c.path + "'");
+                    } else {
+                        Action a = action(Action::Type::FollowPath);
+                        a.path = static_cast<std::uint32_t>(it - paths_.begin());
+                        push_action(c.object, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Wait>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::Wait);
+                    a.value = std::max(0.0f, c.seconds);
+                    push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::TurnTo>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::TurnTo);
+                    a.target = c.target;
+                    push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::EnterVehicle>) {
+                if (check_mover(c.person)) {
+                    const std::uint32_t ps = world_.slot(c.person), vs = world_.slot(c.vehicle);
+                    if (world_.kind(ps) != ObjectKind::Person || vs == World::kNoSlot ||
+                        world_.kind(vs) != ObjectKind::Vehicle) {
+                        reject("a person enters a vehicle");
+                    } else {
+                        Action a = action(Action::Type::EnterVehicle);
+                        a.other = c.vehicle;
+                        push_action(c.person, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::LeaveVehicle>) {
+                if (check_mover(c.person)) {
+                    push_action(c.person, action(Action::Type::LeaveVehicle), c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Flee>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::Flee);
+                    a.target = c.from;
+                    a.value = std::max(0.0f, c.radius);
+                    push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ClearActions>) {
+                if (check_mover(c.object)) {
+                    Mover* m = world_.mover(c.object);
+                    m->actions.clear();
+                    m->route.clear();
+                    m->next = 0;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetPosition>) {
+                if (check(c.object)) {
+                    Mover& m = world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
+                    m.route.clear();
+                    m.next = 0;
+                    if (!m.actions.empty()) {
+                        m.actions.front().started = false;
+                    }
+                    world_.set_position(m.slot, c.position);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetHeading>) {
+                if (check(c.object)) {
+                    Mover& m = world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
+                    m.heading = wrap_angle(c.heading);
+                    world_.set_rotation(m.slot, rotation_z(m.heading));
+                    world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetMaxSpeed>) {
+                if (check_mover(c.object)) {
+                    Mover* m = world_.mover(c.object);
+                    m->params.max_speed = c.speed > 0 ? c.speed : m->default_max_speed;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetHidden>) {
+                if (check(c.object)) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    world_.set_flags(s, c.hidden ? world_.flags(s) | kHidden : world_.flags(s) & ~kHidden);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetCommandable>) {
+                if (system_only() && check(c.object)) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    world_.set_flags(s, c.commandable ? world_.flags(s) | kCommandable : world_.flags(s) & ~kCommandable);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetOwner>) {
+                if (system_only() && check(c.object)) {
+                    world_.set_owner(world_.slot(c.object), c.owner);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetResponse>) {
+                if (check_mover(c.object)) {
+                    world_.mover(c.object)->response = c.response;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Spawn>) {
+                if (system_only()) {
+                    World::ObjectSpec spec;
+                    spec.kind = c.kind;
+                    spec.name = c.name;
+                    spec.prototype = c.prototype;
+                    spec.position = c.position;
+                    spec.rotation = rotation_z(c.heading);
+                    spec.owner = c.owner;
+                    spec.flags = kUpright;
+                    const ObjectId id = world_.create(spec);
+                    if (c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person) {
+                        MoverParams p = default_params(c.kind);
+                        if (c.kind == ObjectKind::Person && c.owner != kNoPlayer) {
+                            p.mover_class = MoverClass::Squad;
+                        }
+                        Mover& m = world_.ensure_mover(id, p);
+                        m.heading = wrap_angle(c.heading);
+                        if (c.kind == ObjectKind::Vehicle) {
+                            m.max_passengers = 4;
+                        }
+                    }
+                    events_.push_back(event::Spawned{id});
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Remove>) {
+                if (system_only() && check(c.object)) {
+                    world_.remove(c.object);
+                    events_.push_back(event::Removed{c.object});
+                }
+            }
+        },
+        msg.command);
+}
+
+// --- Actions --------------------------------------------------------------------
+
+void Simulation::finish_action(Mover& m, bool success) {
+    if (m.actions.empty()) {
+        return;
+    }
+    events_.push_back(event::ActionFinished{m.id, m.actions.front().type, success});
+    m.actions.erase(m.actions.begin());
+    m.route.clear();
+    m.next = 0;
+    if (!m.actions.empty()) {
+        m.actions.front().started = false;
+    }
+}
+
+void Simulation::place(Mover& m, Vec3 position) {
+    world_.set_position(m.slot, position);
+}
+
+bool Simulation::start_action(Mover& m, Action& a) {
+    const Vec3 pos = world_.position(m.slot);
+    const bool inside = static_cast<bool>(m.vehicle);
+    switch (a.type) {
+    case Action::Type::Move:
+        return !inside && plan_move(m, a.target);
+    case Action::Type::Flee: {
+        if (inside || m.vehicle_like()) {
+            return false;
+        }
+        Vec3 away = pos - a.target;
+        away.z = 0;
+        const float len = length_xy(away);
+        away = len > 1 ? away * (1 / len) : Vec3{1, 0, 0};
+        Vec3 safe = a.target + away * (a.value + 150);
+        if (len > a.value + 150) {
+            safe = pos; // already safe: nowhere to go
+        }
+        auto spot = grid_.empty() ? std::optional<Vec3>(safe) // no grid: open ground
+                                  : grid_.nearest_passable(m.params.mover_class, safe, 2000);
+        return spot && plan_walk(m, pos, *spot);
+    }
+    case Action::Type::FollowPath:
+        if (inside || a.path >= paths_.size()) {
+            return false;
+        }
+        plan_path(m, paths_[a.path]);
+        return true;
+    case Action::Type::EnterVehicle: {
+        const std::uint32_t vs = world_.slot(a.other);
+        const Mover* v = world_.mover(a.other);
+        if (inside || vs == World::kNoSlot || !v || m.vehicle_like()) {
+            return false;
+        }
+        const float h = v->heading;
+        const Vec3 door = world_.position(vs) + Vec3{std::sin(h), -std::cos(h), 0} * (v->params.width * 0.5f + 50);
+        return plan_walk(m, pos, door) || plan_walk(m, pos, world_.position(vs));
+    }
+    case Action::Type::LeaveVehicle: {
+        Mover* v = world_.mover(m.vehicle);
+        if (!inside || !v) {
+            return false;
+        }
+        const Vec3 vp = world_.position(v->slot);
+        const float h = v->heading;
+        Vec3 door = vp + Vec3{std::sin(h), -std::cos(h), 0} * (v->params.width * 0.5f + 50);
+        if (auto p = grid_.nearest_passable(m.params.mover_class, door, 300)) {
+            door = *p;
+        }
+        door.z = ground_height(door.x, door.y);
+        const ObjectId vehicle = m.vehicle;
+        std::erase(v->passengers, m.id);
+        m.vehicle = kNoObject;
+        world_.set_position(m.slot, door);
+        world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle));
+        events_.push_back(event::LeftVehicle{m.id, vehicle});
+        return true;
+    }
+    case Action::Type::Wait:
+    case Action::Type::TurnTo:
+        return true;
+    }
+    return false;
+}
+
+bool Simulation::plan_move(Mover& m, Vec3 target) {
+    const Vec3 pos = world_.position(m.slot);
+    if (m.params.mover_class == MoverClass::Airplane) { // aircraft ignore roads and ground
+        m.route = {{pos, 0, false}, {target, 0, false}};
+        m.next = 1;
+        return true;
+    }
+    return m.vehicle_like() ? plan_vehicle(m, pos, target) : plan_walk(m, pos, target);
+}
+
+bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
+    const auto t0 = Clock::now();
+    ++stats_.routes_planned;
+    const MoverClass cls = m.params.mover_class;
+    const bool water = cls == MoverClass::Boat || cls == MoverClass::Ship;
+    target.z = ground_height(target.x, target.y);
+    m.route.clear();
+    m.next = 1;
+    const bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
+    auto straight = [&] {
+        m.route = {{from, 0, true}, {target, 0, true}};
+        stats_.planning_ms += ms_since(t0);
+        return true;
+    };
+    if (distance_xy(from, target) < kDirectDrive && direct_ok) {
+        return straight();
+    }
+    const auto start = roads_.nearest(from, water, kRoadReach);
+    const auto goal = roads_.nearest(target, water, 1e9f);
+    if (!start || !goal || !roads_.find_route(*start, *goal, route_scratch_, route_points_)) {
+        stats_.planning_ms += ms_since(t0);
+        return direct_ok && straight();
+    }
+    // Onto the road (if not on it), along it, then off-road to the target if it is
+    // close enough to the road and the ground allows; otherwise park at the road's
+    // nearest point (docs/legacy/engine.md, "Movement and navigation").
+    if (start->distance > 30) {
+        m.route.push_back({from, 0, true});
+    }
+    for (const auto& p : route_points_) {
+        m.route.push_back({p.position, p.half_width, false});
+    }
+    if (goal->distance > 30 && goal->distance <= kMaxOffroad && grid_.line_passable(cls, goal->point, target)) {
+        m.route.back().ground = true;
+        m.route.back().half_width = 0;
+        m.route.push_back({target, 0, true});
+    }
+    if (m.route.size() < 2) {
+        m.route.insert(m.route.begin(), {from, 0, true});
+    }
+    stats_.planning_ms += ms_since(t0);
+    return true;
+}
+
+bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
+    const auto t0 = Clock::now();
+    ++stats_.routes_planned;
+    const MoverClass cls = m.params.mover_class;
+    m.route.clear();
+    m.next = 1;
+    auto goal = grid_.nearest_passable(cls, target, 600);
+    bool ok = false;
+    if (goal && grid_.find_path(cls, from, *goal, grid_scratch_, walk_points_, kGridBudget)) {
+        ok = true;
+    } else if (!grid_.passable(cls, from.x, from.y) || grid_.empty()) {
+        // Standing somewhere the grid says it cannot be (or no grid): walk straight.
+        walk_points_ = {target};
+        ok = true;
+    }
+    if (ok) {
+        m.route.push_back({from, 0, true});
+        for (Vec3 p : walk_points_) {
+            p.z = ground_height(p.x, p.y);
+            m.route.push_back({p, 0, true});
+        }
+    }
+    stats_.planning_ms += ms_since(t0);
+    return ok;
+}
+
+void Simulation::plan_path(Mover& m, const MapPath& path) {
+    const Vec3 pos = world_.position(m.slot);
+    const std::size_t n = path.points.size();
+    std::size_t nearest = 0;
+    for (std::size_t i = 1; i < n; ++i) {
+        if (distance_sq_xy(pos, path.points[i]) < distance_sq_xy(pos, path.points[nearest])) {
+            nearest = i;
+        }
+    }
+    if (path.mode == 1 && m.path_direction > 0) {
+        m.path_direction = -1;
+    }
+    m.route.clear();
+    m.route.push_back({pos, 0, false});
+    if (path.mode == 2) { // a loop: once around from the nearest point
+        for (std::size_t k = 1; k <= n; ++k) {
+            m.route.push_back({path.points[(nearest + k) % n], 0, false});
+        }
+    } else if (m.path_direction > 0) {
+        for (std::size_t i = nearest; i < n; ++i) {
+            m.route.push_back({path.points[i], 0, false});
+        }
+    } else {
+        for (std::size_t i = nearest + 1; i-- > 0;) {
+            m.route.push_back({path.points[i], 0, false});
+        }
+    }
+    m.next = 1;
+    if (m.vehicle_like()) {
+        set_path_lanes(m.route);
+    }
+}
+
+// Map paths run along the middle of the streets; a vehicle keeps to its lane: a
+// segment that lies on a street's centre line gets the street's width (the lane
+// offset comes from it). A path drawn off the centre is followed as drawn.
+void Simulation::set_path_lanes(std::vector<Waypoint>& route) const {
+    for (std::size_t i = 0; i + 1 < route.size(); ++i) {
+        const Vec3 a = route[i].position, b = route[i + 1].position;
+        if (distance_xy(a, b) < 1) {
+            continue;
+        }
+        const Vec3 mid = (a + b) * 0.5f;
+        const auto on = roads_.nearest(mid, false, 400);
+        if (!on) {
+            continue;
+        }
+        const RoadEdge& e = roads_.edges()[on->edge];
+        const Vec3 ea = roads_.nodes()[e.a], eb = roads_.nodes()[e.b];
+        const Vec3 along{eb.x - ea.x, eb.y - ea.y, 0}, dir{b.x - a.x, b.y - a.y, 0};
+        const float cos_angle = std::abs(along.x * dir.x + along.y * dir.y) /
+                                std::max(1e-3f, std::hypot(along.x, along.y) * std::hypot(dir.x, dir.y));
+        if (on->distance < e.half_width * 0.3f && cos_angle > 0.9f) {
+            route[i].half_width = e.half_width;
+        }
+    }
+}
+
+// --- Movement -------------------------------------------------------------------
+
+namespace {
+
+constexpr float kJunctionCell = 1024;
+
+std::uint32_t junction_cell(float x, float y) {
+    const auto cx = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(x / kJunctionCell)) + 1024);
+    const auto cy = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(y / kJunctionCell)) + 1024);
+    return (cy << 16) | (cx & 0xffff);
+}
+
+} // namespace
+
+void Simulation::build_junctions() {
+    junctions_.clear();
+    junction_cells_.clear();
+    const auto& nodes = roads_.nodes();
+    std::vector<std::uint8_t> degree(nodes.size(), 0);
+    std::vector<float> width(nodes.size(), 0);
+    for (const auto& e : roads_.edges()) {
+        if (e.water) {
+            continue;
+        }
+        for (const std::uint32_t n : {e.a, e.b}) {
+            degree[n] = static_cast<std::uint8_t>(std::min(255, degree[n] + 1));
+            width[n] = std::max(width[n], e.half_width);
+        }
+    }
+    // Nodes close together (a crossing split into several nodes) make one junction.
+    for (std::uint32_t n = 0; n < nodes.size(); ++n) {
+        if (degree[n] < 3) {
+            continue;
+        }
+        const float radius = std::max(width[n], 100.0f) + 60;
+        const std::uint32_t near = junctions_.empty() ? kNoJunction : junction_at(nodes[n], 1.0f);
+        if (near != kNoJunction) {
+            Junction& j = junctions_[near];
+            j.radius = std::max(j.radius, distance_xy(j.centre, nodes[n]) + radius);
+            continue;
+        }
+        junctions_.push_back({nodes[n], radius, {}, 0});
+        junction_cells_.emplace_back(junction_cell(nodes[n].x, nodes[n].y),
+                                     static_cast<std::uint32_t>(junctions_.size() - 1));
+        std::sort(junction_cells_.begin(), junction_cells_.end());
+    }
+}
+
+std::uint32_t Simulation::junction_at(Vec3 p, float radius_share) const {
+    const auto cx = static_cast<std::int32_t>(std::floor(p.x / kJunctionCell));
+    const auto cy = static_cast<std::int32_t>(std::floor(p.y / kJunctionCell));
+    std::uint32_t best = kNoJunction;
+    float best_d = 1e30f;
+    for (std::int32_t dy = -1; dy <= 1; ++dy) {
+        for (std::int32_t dx = -1; dx <= 1; ++dx) {
+            const std::uint32_t key =
+                (static_cast<std::uint32_t>(cy + dy + 1024) << 16) | (static_cast<std::uint32_t>(cx + dx + 1024) & 0xffff);
+            auto it = std::lower_bound(junction_cells_.begin(), junction_cells_.end(), std::pair{key, 0u});
+            for (; it != junction_cells_.end() && it->first == key; ++it) {
+                const Junction& j = junctions_[it->second];
+                const float d = distance_xy(p, j.centre);
+                if (d < j.radius * radius_share && d < best_d) {
+                    best = it->second;
+                    best_d = d;
+                }
+            }
+        }
+    }
+    return best;
+}
+
+float Simulation::junction_limit(Mover& m, Vec3 pos, float free_ahead) {
+    const auto& r = m.route;
+    if (junctions_.empty() || m.next == 0 || m.next >= r.size()) {
+        return 1e30f;
+    }
+    const auto claim = [&](Junction& j) {
+        j.holder = m.id;
+        j.seen = tick_;
+    };
+    const auto is_free = [&](const Junction& j) {
+        if (j.holder == m.id || !j.holder || j.seen + 1 < tick_) {
+            return true;
+        }
+        // A holder that cannot move on (blocked inside) gives up its claim, so the
+        // others can clear the way for it.
+        const Mover* h = world_.mover(j.holder);
+        return !h || h->blocked_time > 4;
+    };
+    const bool on_path = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
+    // The junction the vehicle is in: keep it until out.
+    if (const std::uint32_t in = junction_at(pos, 1.0f); in != kNoJunction && junctions_[in].holder == m.id) {
+        claim(junctions_[in]);
+    }
+    // The next junction on the route within reach.
+    constexpr float kReach = 700;
+    float along = distance_xy(pos, r[m.next].position);
+    for (std::size_t k = m.next; k < r.size() && along < kReach; ++k) {
+        if (!on_path && r[k - 1].half_width <= 0 && r[k].half_width <= 0) {
+            break; // off the road: no junction rules (map paths, such as traffic's, keep them)
+        }
+        if (const std::uint32_t ji = junction_at(r[k].position, 0.6f); ji != kNoJunction) {
+            Junction& j = junctions_[ji];
+            const float to_edge = along - j.radius;
+            if (to_edge <= 0) {
+                if (is_free(j)) {
+                    claim(j); // in it (or almost): carry on
+                }
+                return 1e30f;
+            }
+            const float braking = m.speed * m.speed / (2 * m.params.deceleration);
+            // Claim when close, and only if the road up to the junction is clear (so a
+            // vehicle queued behind others does not hold the junction they wait for).
+            if (to_edge < braking + 150 && free_ahead > to_edge && is_free(j)) {
+                claim(j);
+                return 1e30f;
+            }
+            if (is_free(j) && to_edge >= braking + 150) {
+                return 1e30f; // not close yet
+            }
+            if (j.holder == m.id) {
+                return 1e30f;
+            }
+            const float stop_at = to_edge - m.params.length * 0.5f - 10;
+            return std::sqrt(2 * m.params.deceleration * std::max(0.0f, stop_at));
+        }
+        if (k + 1 < r.size()) {
+            along += distance_xy(r[k].position, r[k + 1].position);
+        }
+    }
+    return 1e30f;
+}
+
+void Simulation::build_vehicle_index() {
+    vehicle_cells_.clear();
+    const auto& movers = world_.movers();
+    for (std::uint32_t i = 0; i < movers.size(); ++i) {
+        const Mover& v = movers[i];
+        if (!v.vehicle_like() || (world_.flags(v.slot) & kHidden)) {
+            continue;
+        }
+        const Vec3 p = world_.position(v.slot);
+        const auto cx = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(p.x / kVehicleCell)) + 1024);
+        const auto cy = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(p.y / kVehicleCell)) + 1024);
+        vehicle_cells_.emplace_back((cy << 16) | (cx & 0xffff), i);
+    }
+    std::sort(vehicle_cells_.begin(), vehicle_cells_.end());
+}
+
+template <typename Fn> void Simulation::for_each_vehicle_near(Vec3 p, Fn&& fn) const {
+    const auto cx = static_cast<std::int32_t>(std::floor(p.x / kVehicleCell)) + 1024;
+    const auto cy = static_cast<std::int32_t>(std::floor(p.y / kVehicleCell)) + 1024;
+    const auto& movers = world_.movers();
+    for (std::int32_t dy = -1; dy <= 1; ++dy) {
+        for (std::int32_t dx = -1; dx <= 1; ++dx) {
+            const std::uint32_t key =
+                (static_cast<std::uint32_t>(cy + dy) << 16) | (static_cast<std::uint32_t>(cx + dx) & 0xffff);
+            auto it = std::lower_bound(vehicle_cells_.begin(), vehicle_cells_.end(), std::pair{key, 0u});
+            for (; it != vehicle_cells_.end() && it->first == key; ++it) {
+                fn(movers[it->second]);
+            }
+        }
+    }
+}
+
+namespace {
+
+// Distance on the ground between segments ab and cd.
+float segment_distance(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
+    auto point_segment = [](Vec3 p, Vec3 s0, Vec3 s1) {
+        const float dx = s1.x - s0.x, dy = s1.y - s0.y, len = dx * dx + dy * dy;
+        const float t = len > 0 ? std::clamp(((p.x - s0.x) * dx + (p.y - s0.y) * dy) / len, 0.0f, 1.0f) : 0.0f;
+        const float ex = s0.x + dx * t - p.x, ey = s0.y + dy * t - p.y;
+        return std::sqrt(ex * ex + ey * ey);
+    };
+    auto side = [](Vec3 o, Vec3 p, Vec3 q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
+    const float d1 = side(a, b, c), d2 = side(a, b, d), d3 = side(c, d, a), d4 = side(c, d, b);
+    if (((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))) {
+        return 0;
+    }
+    return std::min({point_segment(a, c, d), point_segment(b, c, d), point_segment(c, a, b), point_segment(d, a, b)});
+}
+
+// A vehicle's footprint as a capsule: the segment along its length (less the
+// rounded ends), radius half its width.
+std::pair<Vec3, Vec3> spine(Vec3 centre, float heading, const MoverParams& p) {
+    const float half = std::max(0.0f, (p.length - p.width) * 0.5f);
+    const Vec3 d{std::cos(heading) * half, std::sin(heading) * half, 0};
+    return {centre - d, centre + d};
+}
+
+} // namespace
+
+Simulation::Gap Simulation::gap_ahead(const Mover& m) const {
+    // The path ahead as a segment from the vehicle's centre; a vehicle whose
+    // footprint comes within the clearance of it is in the way.
+    constexpr float kLookAhead = 900;
+    const Vec3 p = world_.position(m.slot);
+    const Vec3 fwd{std::cos(m.heading), std::sin(m.heading), 0};
+    const Vec3 probe_end = p + fwd * (m.params.length * 0.5f + kLookAhead);
+    Gap gap;
+    for_each_vehicle_near(p, [&](const Mover& o) {
+        if (o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker)) {
+            return;
+        }
+        const Vec3 op = world_.position(o.slot);
+        const Vec3 rel = op - p;
+        if (std::abs(rel.z) > 300) {
+            return; // on a bridge above or a road below
+        }
+        const auto [c, d] = spine(op, o.heading, o.params);
+        const float clearance = (m.params.width + o.params.width) * 0.5f * kClearance;
+        if (segment_distance(p, probe_end, c, d) >= clearance) {
+            return;
+        }
+        // Distance along the path to the nearest end of its footprint.
+        const float ac = (c.x - p.x) * fwd.x + (c.y - p.y) * fwd.y;
+        const float ad = (d.x - p.x) * fwd.x + (d.y - p.y) * fwd.y;
+        const float ahead = std::min(ac, ad);
+        if (std::max(ac, ad) <= 0) {
+            return; // behind
+        }
+        const float g = ahead - m.params.length * 0.5f - o.params.width * 0.5f;
+        if (g < 0) {
+            // Already alongside: in the way only if going on brings the two closer.
+            const auto [a, b] = spine(p, m.heading, m.params);
+            const Vec3 step = fwd * 50;
+            if (segment_distance(a + step, b + step, c, d) >= segment_distance(a, b, c, d) - 1) {
+                return;
+            }
+        }
+        if (g < gap.distance) {
+            const float across = std::abs(std::sin(o.heading - m.heading));
+            gap.distance = g;
+            gap.heading = o.heading;
+            gap.speed = o.speed;
+            gap.id = o.id;
+            gap.parked = o.actions.empty();
+            gap.side = rel.x * fwd.y - rel.y * fwd.x;
+            gap.half_extent = (o.params.width * (1 - across) + o.params.length * across) * 0.5f;
+        }
+    });
+    return gap;
+}
+
+bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, float direction,
+                          ObjectId* hit_by) const {
+    const auto [a_new, b_new] = spine(to, heading, m.params);
+    const auto [a_old, b_old] = spine(from, m.heading, m.params);
+    const Vec3 travel{std::cos(heading) * direction, std::sin(heading) * direction, 0};
+    bool hit = false;
+    for_each_vehicle_near(to, [&](const Mover& o) {
+        if (hit || o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker)) {
+            return;
+        }
+        const Vec3 op = world_.position(o.slot);
+        const Vec3 rel = op - to;
+        if (std::abs(rel.z) > 300 || rel.x * travel.x + rel.y * travel.y <= 0) {
+            return; // another level, or behind: only what lies in the direction of travel stops a vehicle
+        }
+        const auto [c, d] = spine(op, o.heading, o.params);
+        const float clearance = (m.params.width + o.params.width) * 0.5f * kClearance;
+        const float now = segment_distance(a_new, b_new, c, d);
+        // Blocked if this step comes too close, unless it keeps the distance or moves
+        // apart (already close: alongside in a narrow street, or overlapping).
+        hit = now < clearance && now < segment_distance(a_old, b_old, c, d) - 1e-3f;
+        if (hit && hit_by) {
+            *hit_by = o.id;
+        }
+    });
+    return hit;
+}
+
+bool Simulation::drive(Mover& m) {
+    auto& r = m.route;
+    if (r.size() < 2 || m.next >= r.size()) {
+        m.speed = 0;
+        return true;
+    }
+    Vec3 pos = world_.position(m.slot);
+    const float dt = dt_;
+    const MoverParams& p = m.params;
+
+    // Lane: right-hand lane normally, the middle when responding with siren,
+    // the oncoming lane while overtaking.
+    float lane = m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
+    if (m.overtake_time > 0) {
+        lane = -0.5f;
+        m.overtake_time = std::max(0.0f, m.overtake_time - dt);
+    }
+    auto offset_point = [&](std::size_t seg, float t) { // seg: index of the segment's first point
+        const Vec3 a = r[seg].position, b = r[seg + 1].position;
+        const Vec3 q = lerp(a, b, t);
+        return q + right_of(a, b) * (r[seg].half_width * lane + m.lane_offset);
+    };
+    auto project_t = [&](std::size_t seg) {
+        const Vec3 a = r[seg].position, b = r[seg + 1].position;
+        const float dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+        return len > 0 ? ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / len : 1.0f;
+    };
+    auto distance_to = [&](std::size_t seg) {
+        const Vec3 a = r[seg].position, b = r[seg + 1].position;
+        const Vec3 q = lerp(a, b, std::clamp(project_t(seg), 0.0f, 1.0f));
+        return distance_xy(pos, q);
+    };
+
+    // Progress: past segments whose end is behind, and on to a later segment that is
+    // clearly nearer (a corner taken wide or cut). Never backwards.
+    while (m.next < r.size() - 1 && project_t(m.next - 1) >= 1) {
+        ++m.next;
+    }
+    {
+        const std::size_t current = m.next - 1;
+        std::size_t best = current;
+        float best_d = distance_to(current);
+        for (std::size_t k = current + 1; k < std::min(current + 5, r.size() - 1); ++k) {
+            if (const float d = distance_to(k); d + 20 < best_d) {
+                best = k;
+                best_d = d;
+            }
+        }
+        m.next = static_cast<std::uint32_t>(best + 1);
+    }
+    const std::size_t seg = m.next - 1;
+    const float t_now = std::clamp(project_t(seg), 0.0f, 1.0f);
+    const Vec3 end = offset_point(r.size() - 2, 1);
+
+    // Remaining length and the speed the corners ahead allow.
+    float remaining = distance_xy(pos, r[seg + 1].position);
+    float corner_limit = 1e30f;
+    const float brake = p.max_speed * p.max_speed / (2 * p.deceleration) + 200;
+    for (std::size_t k = seg + 1; k + 1 < r.size(); ++k) {
+        if (remaining < brake) {
+            const Vec3 a = r[k - 1].position, b = r[k].position, c = r[k + 1].position;
+            const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
+            const float v = p.max_speed * std::clamp(1 - turn / 2.0f, 0.2f, 1.0f);
+            corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * p.deceleration * remaining));
+        }
+        remaining += distance_xy(r[k].position, r[k + 1].position);
+    }
+
+    // Steer towards a point ahead on the route (pure pursuit).
+    float look = std::clamp(std::abs(m.speed) * 0.7f, 150.0f, 600.0f);
+    Vec3 aim = end;
+    {
+        std::size_t k = seg;
+        float t = t_now;
+        for (; k + 1 < r.size(); ++k, t = 0) {
+            const float len = distance_xy(r[k].position, r[k + 1].position);
+            const float left = len * (1 - t);
+            if (look <= left && len > 0) {
+                aim = offset_point(k, t + look / len);
+                break;
+            }
+            look -= left;
+        }
+    }
+    const float to_end = distance_xy(pos, end);
+    const float err = wrap_angle(heading_to(pos, aim) - m.heading);
+
+    // Points inside either turning circle cannot be reached driving forwards.
+    auto inside_turn = [&](Vec3 q) {
+        const Vec3 left{-std::sin(m.heading) * p.turn_radius, std::cos(m.heading) * p.turn_radius, 0};
+        const float r2 = p.turn_radius * p.turn_radius * 0.95f;
+        return distance_sq_xy(q, pos + left) < r2 || distance_sq_xy(q, pos - left) < r2;
+    };
+    if (to_end < 1.5f * p.turn_radius && inside_turn(end) && std::abs(m.speed) < 60) {
+        m.speed = 0; // close enough: park rather than shunt back and forth
+        return true;
+    }
+    // Stuck just short of the goal (the spot is taken, a queue ahead): give up there,
+    // it counts as arrived, rather than wait, shunt or push through.
+    if (m.jam_time > kGiveUpTime && to_end < std::clamp(p.length * 1.5f, kGiveUpMin, kGiveUpMax) &&
+        m.ghost_time <= 0) {
+        m.speed = 0;
+        m.reverse_time = 0;
+        m.jam_time = 0;
+        return true;
+    }
+    if (m.reverse_time <= 0 && std::abs(err) > 1.2f && std::abs(m.speed) < 60 && inside_turn(aim)) {
+        m.reverse_time = 3; // out of a parking space, or a three-point turn
+    }
+
+    float new_heading = m.heading;
+    if (m.reverse_time > 0) {
+        // Backwards with the wheels turned: the nose swings towards the aim.
+        m.reverse_time -= dt;
+        const float target = -std::min(150.0f, p.max_speed * 0.3f);
+        m.speed = m.speed > target ? std::max(target, m.speed - p.deceleration * dt) : target;
+        const float yaw = std::abs(m.speed) / p.turn_radius * dt;
+        new_heading = wrap_angle(m.heading + std::clamp(err, -yaw, yaw));
+        if (std::abs(err) < 0.5f) {
+            m.reverse_time = 0;
+        }
+    } else {
+        const float max_yaw = std::max(m.speed, 100.0f) / p.turn_radius;
+        new_heading = wrap_angle(m.heading + std::clamp(err, -max_yaw * dt, max_yaw * dt));
+
+        // Speed: top speed, less for sharp steering, corners, the end, and vehicles ahead.
+        float target = p.max_speed * std::clamp(1 - std::abs(err) / 1.6f, 0.15f, 1.0f);
+        if (std::abs(err) > 1.2f) {
+            target = std::min(target, 50.0f); // nearly behind: slow, so it turns on the spot or backs up
+        }
+        target = std::min(target, corner_limit);
+        target = std::min(target, std::sqrt(2 * p.deceleration * std::max(0.0f, to_end - 20)));
+        const Gap gap = gap_ahead(m);
+        if (m.ghost_time <= 0 && gap.distance < 300) {
+            m.blocker = gap.id;
+        }
+        const bool standing = gap.distance < 400 && std::abs(gap.speed) < 5;
+        // Something standing partly in the way: shift sideways past it, as far as the
+        // road (and a little of its edge) allows, and keep the shift a while.
+        const float needed = (p.width * 0.5f + gap.half_extent) * kClearance + 15;
+        const float room = r[seg].half_width + 80;
+        bool nudging = false;
+        if (standing && gap.parked && std::abs(gap.side) > 15 && std::abs(gap.side) < needed) {
+            const float move = gap.side > 0 ? -(needed - gap.side) : needed + gap.side;
+            const float base = r[seg].half_width * lane;
+            const float want = std::clamp(m.lane_offset + move, -room - base, room - base);
+            if (std::abs(want - m.lane_offset) >= std::abs(move) - 1) { // there is room
+                m.lane_target = want;
+                m.lane_hold = 3;
+                nudging = true;
+            }
+        }
+        m.lane_hold = std::max(0.0f, m.lane_hold - dt);
+        if (m.lane_hold <= 0) {
+            m.lane_target = 0;
+        }
+        const float lane_step = 150 * dt;
+        m.lane_offset += std::clamp(m.lane_target - m.lane_offset, -lane_step, lane_step);
+        nudging = nudging || std::abs(m.lane_target - m.lane_offset) > 1;
+        // Two waiting vehicles in each other's way (at a crossing, face to face): the one
+        // with the lower id edges on; the collision check still keeps them apart.
+        const bool crossing = std::abs(wrap_angle(gap.heading - m.heading)) > 0.7f;
+        const bool priority = standing && !gap.parked && crossing && m.blocked_time > 2 && m.id < gap.id;
+        const float gap_limit = std::sqrt(2 * p.deceleration * std::max(0.0f, gap.distance - 60));
+        if (gap_limit < target && !priority) {
+            target = gap_limit;
+        }
+        // Go round a parked vehicle in the way on a road, in the other lane. Vehicles
+        // that wait (in a queue, at a junction) are not overtaken.
+        if (!nudging && m.blocked_time > 2 && r[seg].half_width > 0 && m.overtake_time <= 0 && standing &&
+            gap.parked) {
+            m.overtake_time = 5;
+            m.blocked_time = 0;
+        }
+        const bool passing = m.overtake_time > 0 && gap.parked;
+        if (priority || passing || (nudging && gap.distance > 20)) {
+            target = std::max(target, 60.0f); // creep on; the collision check has the last word
+        }
+        if (m.ghost_time <= 0) {
+            target = std::min(target, junction_limit(m, pos, gap.distance));
+        }
+        m.speed = m.speed < target ? std::min(target, m.speed + p.acceleration * dt)
+                                   : std::max(target, m.speed - p.deceleration * dt);
+    }
+
+    // Last resort against gridlock (two vehicles in each other's way that backing up
+    // did not untangle): a vehicle jammed for long passes through the driving vehicle
+    // in its way for a moment (never through a parked one).
+    if (std::abs(m.speed) < 100) {
+        m.jam_time += dt;
+    } else {
+        m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
+    }
+    if (m.ghost_time > 0) {
+        m.ghost_time = std::max(0.0f, m.ghost_time - dt);
+        m.ghost_total += dt;
+        // Go on until clear of the other vehicle (within reason).
+        if (const Mover* b = world_.mover(m.blocker); m.ghost_time <= 0 && b && m.ghost_total < 10) {
+            const auto [a1, b1] = spine(pos, m.heading, p);
+            const Vec3 bp = world_.position(b->slot);
+            const auto [c1, d1] = spine(bp, b->heading, b->params);
+            if (segment_distance(a1, b1, c1, d1) < (p.width + b->params.width) * 0.5f * kClearance) {
+                m.ghost_time = dt;
+            }
+        }
+    } else if (m.jam_time > kJamTime && m.blocker) {
+        const Mover* b = world_.mover(m.blocker);
+        if (!b || b->actions.empty()) {
+            m.jam_time = 0; // parked: going round it is the way
+        } else {
+            m.ghost_time = kGhostTime;
+            m.ghost_total = 0;
+            m.jam_time = 0;
+            m.reverse_time = 0;
+        }
+    }
+
+    // Move; a step into another vehicle is not taken.
+    Vec3 next = pos;
+    next.x += std::cos(new_heading) * m.speed * dt;
+    next.y += std::sin(new_heading) * m.speed * dt;
+    if (m.speed != 0 && collides(m, pos, next, new_heading, m.speed > 0 ? 1.0f : -1.0f, &m.blocker)) {
+        // Two vehicles in each other's way back off in turn (their ids stagger the wait).
+        if (m.reverse_time > 0) {
+            m.reverse_time = 0;
+        } else if (m.blocked_time > 2 + static_cast<float>(m.id.value % 5) * 0.5f) {
+            m.reverse_time = 1.5f;
+            m.blocked_time = 0;
+        }
+        m.speed = 0;
+        m.blocked_time += dt;
+        return false;
+    }
+    if (std::abs(m.speed) < 30 && m.reverse_time <= 0) {
+        m.blocked_time += dt;
+    } else {
+        m.blocked_time = 0;
+    }
+    m.heading = new_heading;
+    pos = next;
+    const float t_new = std::clamp(project_t(seg), 0.0f, 1.0f);
+    pos.z = r[seg].ground ? ground_height(pos.x, pos.y)
+                          : r[seg].position.z + (r[seg + 1].position.z - r[seg].position.z) * t_new;
+    place(m, pos);
+    world_.set_rotation(m.slot, rotation_z(m.heading));
+    world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+
+    // Arrived, or circling the end: park.
+    if (to_end < 40 && std::abs(m.speed) < 60) {
+        m.speed = 0;
+        return true;
+    }
+    if (to_end < 2 * p.turn_radius && std::abs(err) > 1.75f && m.reverse_time <= 0) {
+        m.stuck_time += dt;
+        if (m.stuck_time > 3) {
+            m.stuck_time = 0;
+            m.speed = 0;
+            return true;
+        }
+    } else {
+        m.stuck_time = 0;
+    }
+    return false;
+}
+
+bool Simulation::walk(Mover& m, float factor) {
+    auto& r = m.route;
+    if (r.size() < 2 || m.next >= r.size()) {
+        m.speed = 0;
+        return true;
+    }
+    Vec3 pos = world_.position(m.slot);
+    const MoverParams& p = m.params;
+    const float dt = dt_;
+    m.speed = std::min(p.max_speed * factor, m.speed + p.acceleration * dt);
+    float step = m.speed * dt;
+    // Walk through as many route points as this step reaches.
+    while (m.next < r.size()) {
+        const Vec3 target = r[m.next].position;
+        const float d = distance_xy(pos, target);
+        if (d > 0.01f) {
+            const float desired = heading_to(pos, target);
+            const float err = wrap_angle(desired - m.heading);
+            m.heading = wrap_angle(m.heading + std::clamp(err, -p.turn_rate * dt, p.turn_rate * dt));
+        }
+        if (step < d) {
+            const float t = step / d;
+            pos.x += (target.x - pos.x) * t;
+            pos.y += (target.y - pos.y) * t;
+            break;
+        }
+        step -= d;
+        pos.x = target.x;
+        pos.y = target.y;
+        ++m.next;
+    }
+    const std::size_t seg = std::min<std::size_t>(m.next, r.size() - 1) - 1;
+    if (r[seg].ground) {
+        pos.z = ground_height(pos.x, pos.y);
+    } else {
+        const Vec3 a = r[seg].position, b = r[seg + 1].position;
+        const float len = distance_xy(a, b);
+        pos.z = len > 0 ? a.z + (b.z - a.z) * std::clamp(distance_xy(a, pos) / len, 0.0f, 1.0f) : b.z;
+    }
+    place(m, pos);
+    world_.set_rotation(m.slot, rotation_z(m.heading));
+    world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+    if (m.next >= r.size()) {
+        m.speed = 0;
+        return true;
+    }
+    return false;
+}
+
+void Simulation::update(Mover& m) {
+    if (m.actions.empty()) {
+        if (m.speed != 0) {
+            m.speed = 0;
+        }
+        return;
+    }
+    Action& a = m.actions.front();
+    if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait) {
+        finish_action(m, false); // inside a vehicle: only getting out or waiting
+        return;
+    }
+    if (!a.started) {
+        a.started = true;
+        if (!start_action(m, a)) {
+            finish_action(m, false);
+            return;
+        }
+    }
+    switch (a.type) {
+    case Action::Type::Move:
+        if (m.vehicle_like() ? drive(m) : walk(m, 1)) {
+            finish_action(m, true);
+        }
+        break;
+    case Action::Type::Flee:
+        if (walk(m, 2.2f)) {
+            finish_action(m, true);
+        }
+        break;
+    case Action::Type::FollowPath: {
+        if (!(m.vehicle_like() ? drive(m) : walk(m, 1))) {
+            break;
+        }
+        const MapPath& path = paths_[a.path];
+        if (path.mode == 2 || path.mode == 3) {
+            if (path.mode == 3) {
+                m.path_direction = static_cast<std::int8_t>(-m.path_direction);
+            }
+            plan_path(m, path); // round again, or back
+        } else {
+            finish_action(m, true);
+        }
+        break;
+    }
+    case Action::Type::Wait:
+        a.value -= dt_;
+        if (a.value <= 0) {
+            finish_action(m, true);
+        }
+        break;
+    case Action::Type::TurnTo: {
+        const float err = wrap_angle(heading_to(world_.position(m.slot), a.target) - m.heading);
+        const float rate = m.vehicle_like() ? 1.5f : m.params.turn_rate;
+        m.heading = wrap_angle(m.heading + std::clamp(err, -rate * dt_, rate * dt_));
+        world_.set_rotation(m.slot, rotation_z(m.heading));
+        world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+        if (std::abs(err) < 0.02f) {
+            finish_action(m, true);
+        }
+        break;
+    }
+    case Action::Type::EnterVehicle: {
+        if (!walk(m, 1)) {
+            break;
+        }
+        const ObjectId vehicle_id = a.other;
+        Mover* v = world_.mover(vehicle_id);
+        const std::uint32_t vs = world_.slot(vehicle_id);
+        if (!v || vs == World::kNoSlot) {
+            finish_action(m, false);
+            break;
+        }
+        const float reach = v->params.length * 0.5f + 200;
+        if (distance_xy(world_.position(m.slot), world_.position(vs)) > reach) {
+            if (++a.tries > 3) { // the vehicle drove off
+                finish_action(m, false);
+            } else {
+                a.started = false;
+            }
+            break;
+        }
+        if (v->passengers.size() >= v->max_passengers) {
+            finish_action(m, false);
+            break;
+        }
+        v->passengers.push_back(m.id);
+        m.vehicle = vehicle_id;
+        m.speed = 0;
+        world_.set_flags(m.slot, world_.flags(m.slot) | kHidden | kInVehicle);
+        world_.set_position(m.slot, world_.position(vs));
+        events_.push_back(event::EnteredVehicle{m.id, vehicle_id});
+        finish_action(m, true);
+        break;
+    }
+    case Action::Type::LeaveVehicle:
+        finish_action(m, true); // done when it started
+        break;
+    }
+}
+
+// --- Traffic ----------------------------------------------------------------------
+
+void Simulation::run_spawners() {
+    for (std::uint32_t i = 0; i < spawners_.size(); ++i) {
+        Spawner& sp = spawners_[i];
+        sp.timer -= dt_;
+        if (sp.timer > 0 || static_cast<float>(sp.alive) >= sp.limit) {
+            continue;
+        }
+        const MapPath& path = paths_[sp.path];
+        const bool backward = path.mode == 1;
+        const std::size_t n = path.points.size();
+        const Vec3 start = backward ? path.points[n - 1] : path.points[0];
+        const Vec3 toward = backward ? path.points[n - 2] : path.points[1];
+        Vec3 at = start; // vehicles: in the right-hand lane
+        if (sp.vehicles) {
+            if (const auto on = roads_.nearest(start, false, 400);
+                on && on->distance < roads_.edges()[on->edge].half_width * 0.3f) {
+                at = start + right_of(start, toward) * (roads_.edges()[on->edge].half_width * 0.5f);
+            }
+        }
+        if (sp.vehicles) {
+            bool clear = true;
+            for_each_vehicle_near(start, [&](const Mover& o) {
+                clear = clear && distance_xy(world_.position(o.slot), start) >= kSpawnClear;
+            });
+            if (!clear) {
+                sp.timer = 1; // try again in a second
+                continue;
+            }
+        }
+        float pick = random01() * sp.total_weight;
+        const model::MapSpawnChoice* choice = &sp.choices.back();
+        for (const auto& c : sp.choices) {
+            if (pick < c.weight) {
+                choice = &c;
+                break;
+            }
+            pick -= c.weight;
+        }
+        World::ObjectSpec spec;
+        spec.kind = sp.vehicles ? ObjectKind::Vehicle : ObjectKind::Person;
+        spec.prototype = choice->prototype;
+        spec.position = at;
+        const float heading = heading_to(start, toward);
+        spec.rotation = rotation_z(heading);
+        spec.flags = kUpright | kTraffic;
+        const ObjectId id = world_.create(spec);
+        if (!id) {
+            continue;
+        }
+        Mover& m = world_.ensure_mover(id, sp.vehicles ? vehicle_params(spec.prototype) : default_params(spec.kind));
+        m.heading = heading;
+        Action a;
+        a.type = Action::Type::FollowPath;
+        a.path = sp.path;
+        push_action(id, a, ActionInsert::NewList);
+        traffic_.push_back({id, i, spec.prototype});
+        ++sp.alive;
+        ++stats_.traffic_spawned;
+        events_.push_back(event::Spawned{id});
+        sp.timer = sp.interval;
+    }
+}
+
+void Simulation::retire_traffic() {
+    for (std::size_t k = 0; k < traffic_.size();) {
+        TrafficObject& t = traffic_[k];
+        Mover* m = world_.mover(t.id);
+        bool drop = m == nullptr; // removed by a command
+        if (m && m->actions.empty()) {
+            drop = true; // the end of its path
+            ++stats_.traffic_arrived;
+        } else if (m) {
+            m->idle_time = std::abs(m->speed) < 20 ? m->idle_time + dt_ : 0.0f;
+            if (m->idle_time > kTrafficStuck) {
+                drop = true; // hopelessly stuck: NPC traffic only, never placed or player units
+                ++stats_.traffic_stuck;
+            }
+        }
+        if (!drop) {
+            ++k;
+            continue;
+        }
+        if (m) {
+            world_.remove(t.id);
+            events_.push_back(event::Removed{t.id});
+        }
+        --spawners_[t.spawner].alive;
+        if (k + 1 < traffic_.size()) {
+            t = std::move(traffic_.back());
+        }
+        traffic_.pop_back();
+    }
+    // Placed NPC vehicles driving a map path that have stood that long go too; never
+    // a player's units, and never parked ones (no path to follow).
+    stuck_scratch_.clear();
+    for (auto& m : world_.movers()) {
+        if (!m.vehicle_like() || m.actions.empty() || m.actions.front().type != Action::Type::FollowPath ||
+            world_.owner(m.slot) != kNoPlayer || (world_.flags(m.slot) & kTraffic)) {
+            continue;
+        }
+        m.idle_time = std::abs(m.speed) < 20 ? m.idle_time + dt_ : 0.0f;
+        if (m.idle_time > kTrafficStuck) {
+            stuck_scratch_.push_back(m.id);
+        }
+    }
+    for (const ObjectId id : stuck_scratch_) {
+        world_.remove(id);
+        events_.push_back(event::Removed{id});
+        ++stats_.traffic_stuck;
+    }
+}
+
+void Simulation::tick() {
+    const auto t0 = Clock::now();
+    stats_ = {};
+    events_.clear();
+    applying_.swap(pending_);
+    pending_.clear();
+    for (const auto& c : applying_) {
+        apply(c);
+    }
+    stats_.commands = static_cast<std::uint32_t>(applying_.size());
+    applying_.clear();
+    stats_.commands_ms = ms_since(t0);
+
+    const auto t1 = Clock::now();
+    build_vehicle_index();
+    auto& movers = world_.movers();
+    for (auto& m : movers) {
+        if (!m.actions.empty() || m.speed != 0) {
+            ++stats_.moving;
+            update(m);
+        }
+    }
+    // Passengers ride along.
+    for (auto& v : movers) {
+        for (ObjectId pid : v.passengers) {
+            if (const std::uint32_t ps = world_.slot(pid); ps != World::kNoSlot) {
+                world_.set_position(ps, world_.position(v.slot));
+            }
+        }
+    }
+    // Traffic: new vehicles and persons first (the vehicle index is this tick's),
+    // then those done or stuck leave.
+    if (setup_.traffic) {
+        run_spawners();
+    }
+    retire_traffic();
+    stats_.movement_ms = ms_since(t1);
+    ++tick_;
+    stats_.total_ms = ms_since(t0);
+}
+
+void Simulation::write_snapshot(Snapshot& out) const {
+    out.tick = tick_;
+    out.time = time();
+    const auto& movers = world_.movers();
+    out.objects.resize(movers.size());
+    for (std::size_t i = 0; i < movers.size(); ++i) {
+        const Mover& m = movers[i];
+        ObjectState& s = out.objects[i];
+        s.id = m.id;
+        s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy));
+        s.position = world_.position(m.slot);
+        s.heading = m.heading;
+        s.speed = m.speed;
+        s.rotation = world_.rotation(m.slot);
+    }
+    out.events.assign(events_.begin(), events_.end());
+    out.spawned.resize(traffic_.size());
+    for (std::size_t i = 0; i < traffic_.size(); ++i) {
+        out.spawned[i].id = traffic_[i].id;
+        out.spawned[i].prototype = traffic_[i].prototype;
+    }
+    out.watched = watched_;
+    out.watched_route.clear();
+    if (const Mover* m = world_.mover(watched_)) {
+        if (m->next < m->route.size()) {
+            out.watched_route.push_back(world_.position(m->slot));
+            for (std::size_t i = m->next; i < m->route.size(); ++i) {
+                out.watched_route.push_back(m->route[i].position);
+            }
+        }
+    }
+}
+
+} // namespace oe::sim

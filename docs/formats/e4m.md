@@ -127,22 +127,22 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 |---|---|---|---|---|
 | 1 | `0x20` Liquid | 141 | `28B` (bbox + `u32`) + `poly(always_bbox=True)` + `12B` + `lstr8` (type/mat) + `6B` | **confirmed** |
 | 2 | `0x40` VirtualObject | 3,337 | `24B` bbox + `u32 vover` + `4B` (height) + `lstr8` (terrain) + `poly` + (`8B` if `vover >= 0x104` else `2B`) | **confirmed** |
-| 3 | `0x100` Path | 1,357 | `32B` (bbox + `8B`) + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `u32 pm` + `4*(seg+1)+1` B (`seg = cnt` if `pm==2` else `max(0, cnt-1)`). The `28B` look like a polygon tail: `u8` flag, 3-byte tint (`a0 a0 a0`), bbox (**likely**, from samples) | **confirmed** |
+| 3 | `0x100` Path | 1,357 | `32B` (bbox + `8B`) + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `u32 pm` + `4*(seg+1)+1` B (`seg = cnt` if `pm==2` else `max(0, cnt-1)`). The `28B` look like a polygon tail: `u8` flag, 3-byte tint (`a0 a0 a0`), bbox (**likely**, from samples). Field meanings: see "Streets, paths and the area grid" | **confirmed** |
 | 4 | `0x80` FireObject | 58 | `48B` + `lstr8 mat` (e.g. `"kazonka8"`) + `4B` + `u32 c1` + `c1×(lstr8+24B)` + `u32 c2` + `c2×(lstr8+24B)` (particles) | **confirmed** |
 | 5 | `0x200`, `0x400` | 0, 0 | Two `u32` counts; `0, 0` in all `32/32` maps | **confirmed** |
 | 6 | `0x800` Trigger | 232 | `36B` (bbox + `u32` ver `0x102` + `f32` height, e.g. `1500.0` + `u32` flags, e.g. `0x30`, `0x0c`) + `lstr16 target` + `poly` | **confirmed** |
-| 7 | `0x1000` Street/Zone | 944 | `32B` + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `4*max(1, cnt)` B (likely street/crosswalk/zone splines) | **confirmed** |
-| 8 | `0x4000` SpawnPoint | 338 | `42B` + `lstr16` + `lstr16` + `16B` + `u32 n_sp` + `n_sp×(lstr16 proto + f32 weight)` + `8B` | **confirmed** |
+| 7 | `0x1000` Street | 944 | `32B` + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `max(1, cnt) × f32` widths. Streets: centre lines with a width per segment; see "Streets, paths and the area grid" | **confirmed** |
+| 8 | `0x4000` SpawnPoint | 338 | actor header + `24B` + `u32 0x103` + `u32 kind` + `f32 interval` + `f32 limit` + `u8 1` + `u8 active` + `lstr16 path` + `lstr16` + `3f position` + `f32 100` + `u32 n_sp` + `n_sp×(lstr16 proto + f32 weight)` + `f32 speed` + `u32` | **confirmed** (layout) |
 | 9 | Time / EntryPoints | 32 maps | No `actor_hdr`: `12B` (time h,m,s) + `u32 n_ep` + `n_ep×44B` + `23B` + `lstr8 timegradient` (e.g. `"Textures/Timegradients/timegradient_satur.tga"`) | **confirmed** |
 | 10 | `0x8000` DetailPolygon | 1,564 | `28B` + `poly` + `20B` + `lstr8 tex` + `5B` + `u32 n` + `n×108B`: `n` unindexed triangles of 3 vertices of 36 bytes: `3f` position, `u32` color, `2f` uv, `3f` normal (see below) | **confirmed** |
-| 11 | `0x10000` WaitingPoint | 382 | `77B` (position/rotation/flags) | **confirmed** |
+| 11 | `0x10000` WaitingPoint | 382 | `77B`: bbox `6f`, `u32 0x104`, direction `3f`, centre `3f`, radius `f32`, then bytes and floats, ending with the radius again (**likely**, see below) | **confirmed** |
 | 12 | `0x20000` Sound | 323 | `28B` + `poly` + `lstr16 wav` (e.g. `"Wind01.wav"`) | **confirmed** |
 | 13 | Camera & Squad Groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
 | 14 | `0x40000` Volume (`m08,m13,m14`) | 3 | Before `actor_hdr`: `u32 sub_ver (0x102)` + `actor_hdr` + `118B` (bbox, floats `82.0, 100.0`, `3f` pos, `9f` rot, bounds, 2B; only 1 each in base `m08, m13, m14`) | **confirmed** |
 | 15 | `0x80000` StoppingPoint | 27 | `24B` bbox + `u32 sv (0x102)` + `60B` (`6f` + `9f` rot) + `poly` + `lstr16` + `5B` (bus stops / civil targets) | **confirmed** |
 | 16 | Minimap/Pair Lists | 32 maps | `16B` (`4 × f32`) + `u32 (3)` + `4 × (u32 n + n×8B)` + `u8 (0)` | **confirmed** |
 | 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox. `ni = 3 × nt`, a triangle list (**confirmed**, all decals). Vertices and the final bbox are in decal-local units (e.g. ±64); the `24B` before the counts likely place the decal (**unknown**) | **confirmed** |
-| 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` grid) | **confirmed** |
+| 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` area grid: outside / land / water, see below) | **confirmed** |
 | 19 | Post-grid Extras (`m03,m04`) | 2 | `u32 n_extra` + `n_extra×(lstr8 + u8 flag + (8B if 0 else 76B))` (`n_extra=1` in `m03, m04`, `0` elsewhere) | **confirmed** |
 | 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally `16B` trailer to EOF | **confirmed** |
 
@@ -248,6 +248,95 @@ Unlike [`.e4p`](e4p.md), `.e4m` files do **not** reference `.v3o` mesh paths dir
 
 ---
 
+### Streets, paths and the area grid
+
+Studied for the simulation (M5) with `tools/e4m_survey.py` (which parses these
+records) on base `freeplay` and `m05`, BFERF `freeplay` and KH `freeplay`, and
+checked in `oe-viewer --sim --roads`, which draws the street centre lines and,
+at the stored width on each side, the street edges.
+
+**Streets (`0x1000`).** What vehicles drive on. Counts: base `freeplay` 28 streets /
+242 points, `m05` 17, KH 108 / 1,085, BFERF 102 / 1,331.
+
+| Field | Meaning | Confidence |
+|---|---|---|
+| `32B` head | bbox (all zeros in every file) + `u32 0x101`, `u32 0x102` | **confirmed** (all files) |
+| points | centre line, world units; `z` is the street surface (bridges and ramps are higher than the ground) | **confirmed** (lines lie on the roads in the viewer) |
+| `28B` | `u8 0` + 3-byte tint (`a0 a0 a0` or `ff ff ff`) + `6f` bbox (min, max) of the points | **likely** |
+| widths | one `f32` per point: value `i` is the width of the segment from point `i` to `i+1`; the last value is unused (`0` in base; some KH streets store a non-zero last value) | **confirmed** (count); meaning **likely** |
+
+- Values: base median 132 (0.16 to 251), KH median 101 (up to 498), BFERF up to 607.
+  A car is about 100–110 wide and 200–315 long in these maps.
+- What the value measures is **unknown**; two readings were seen. From a distance,
+  lines drawn at that distance on each side of the centre line fall near the kerbs
+  of two-lane roads in base `m05`. A close top-down view of `m05` puts them at the
+  middle of each lane instead, with the kerb at about twice the value, and parked
+  cars along KH streets stand just outside twice the value. The engine takes twice
+  the value as the half width (the value is the lane offset), in one place:
+  `sim::street_half_width()`. To be confirmed in the original editor.
+- Streets do not store their connections. Their ends lie on or beside another
+  street (a T junction): in KH 4 ends lie within 10 units of another street's point,
+  24 within 50, 107 within that street's width, 80 match nothing (dead ends and
+  gates). Streets also cross each other (base `freeplay` 39 crossings between
+  segments, `m05` 13, KH 147, BFERF 132), some at a shared point, some mid-segment.
+  Bridges cross other streets at a different height.
+- Names: KH uses names like `HauptstrasseA`, `Kreuzung ...` (crossroads),
+  `Spurwechseln ...` (lane change), gate names (`W1Tor5`), and `Fluss` (river): a
+  street whose points are all on water, so boats have streets too (**likely**).
+
+**Paths (`0x100`).** Routes that civilians and traffic follow.
+
+| Field | Meaning | Confidence |
+|---|---|---|
+| `32B` head | bbox (zeros) + `u32 0x105`, `u32 0x102` | **confirmed** |
+| `pm` | `0`/`2` in the files; `2` closes the path (one more segment, last point to first), so `pm` is most likely the legacy `PathType`: 0 forward, 1 backward, 2 loop, 3 ping-pong | **likely** |
+| tail floats | one `f32` per segment: around 100–150 on base traffic paths, lower at bends (**likely** a speed); about 0.2 on KH's two-point paths; about 2.7 on base "suicide" paths | **unknown** |
+| last `f32`, `u8` | values 5.0, 6.0, 2.0...; a flag | **unknown** |
+
+Placed vehicles and persons name the path they follow (`MapObject::path`). Base
+`freeplay` traffic and pedestrians use this; all 649 vehicles and 1,023 persons of KH
+`freeplay` have an empty path.
+
+**SpawnPoints (`0x4000`).** Typed in `model::MapEntity` (`reference`, `points[0]`,
+`spawn`, `spawns`); the rest stays in `extra`. Every base and mod map round-trips byte
+for byte. After the actor header:
+
+| Field | Values seen | Meaning | Confidence |
+|---|---|---|---|
+| `24B` | zeros in every file | perhaps an empty bounding box | **unknown** |
+| `u32` | `0x103` | record version | **likely** |
+| `u32 kind` | 1, 0 | 1 spawns vehicles, 0 persons (matches the prototypes listed) | **confirmed** |
+| `f32 interval` | 14–40 for traffic, 400 street sweeper, 10,000 balloon | seconds between spawns | **likely** |
+| `f32 limit` | 5 in most | most objects of this point alive at once | **unknown** |
+| `u8` | 1 in every file | | **unknown** |
+| `u8 active` | 1; 0 on 16 base `freeplay` points (the script-driven `firecheck…` ones and `traffic_car06`) | spawns from the start; 0 waits for a script | **likely** |
+| `lstr16 path` | `traffic_car02` | the path spawned objects follow; usually the name, but differs in some maps. All 22 KH and 31 BFERF points find their path; 14 base `freeplay` points name none that exists (script-driven) | **confirmed** |
+| `lstr16` | empty | | **unknown** |
+| `3f` | | the position, at the path's start (its end for a backward path, mode 1) | **confirmed** |
+| `f32` | 100 in every file | perhaps a radius | **unknown** |
+| choices | | prototypes with weights | **confirmed** |
+| `f32 speed` | 6 cars, 8.5–14 motorway, 1.7–2 persons | speed of what spawns; unit unknown | **likely** |
+| `u32` | 0 | | **unknown** |
+
+**WaitingPoints (`0x10000`, 77 bytes).** bbox `6f`, `u32 0x104`, a direction `3f`, the
+centre `3f`, a radius `f32`, then bytes and floats (0.4/0.7/1.0, 5.0, 3.0), ending with
+the radius again. KH names them `LandingPoint` (helicopters); base has
+`traffic_person` waiting points (**likely**: places where traffic or pedestrians wait).
+
+**Area grid (section 18, `256×256` bytes).** One byte per block of the map:
+the terrain extent divided into 256 × 256 (in base maps 128 × 128 world units).
+
+| Value | Meaning | Confidence |
+|---|---|---|
+| 255 | outside the playable area | **likely** (m05: 42,054 blocks, the map's edge) |
+| 254 | land | **likely** |
+| 253 | water | **likely** (KH: the river) |
+
+Row 0 lies at **−Y** (the heightmap's row 0 is at +Y): with this order 11 KH vehicles
+and persons stand on water (boats, wrecks, people on bridges), with the other order
+102 (**likely**). Rivers and lakes are also drawn as virtual objects with the terrain
+type `Deep Water` (KH: 12,000 cells of 64 units), which the grid does not show.
+
 ## Implementation
 
 `src/codec/legacy/e4m.cpp` reads `.e4m` into `oe::model::Map` and `.eft` into
@@ -265,7 +354,7 @@ disagree.
   texture path, the two boundary polygons, precache list, placed objects (kind, id,
   name, category, prototype, bounds, position, rotation, children, animation,
   commands, vehicle/person path), the other entities (bounds, polygon, points,
-  spawn lists, a reference string per kind), decal and detail polygon geometry as
+  street widths, path mode, spawn lists, a reference string per kind), decal and detail polygon geometry as
   `Mesh` (detail colors in `Mesh::vertex_colors`), squad groups, freeplay regions,
   time gradient, preset, the 256×256 grid.
 - **Strict.** Unknown versions, types, person modes and post-grid flags fail; so do
@@ -287,7 +376,7 @@ totals against `tools/e4m_survey.py`, and the terrain orientation through m05.
 ## Open Questions
 
 1. **`default/default.e4m` (`v2 = 0x105`) trailing 52 bytes**: Exact field meaning of the final 52 bytes (including `u32 12` and `u32 1`) cannot be confirmed from a single file.
-2. **Actor type `0x40000` (`Volume_0x40000`) & `0x1000` (`StreetOrZone_0x1000`)**: `0x40000` appears only once each in base `m08`, `m13`, and `m14` (`"Unnamed"` with position, 3×3 rotation, AABB, and floats `82.0, 100.0`); its in-game class (flood/bridge/water or cutscene volume) is unconfirmed without editor/mission verification. Similarly `0x1000` spline semantics vs `0x100` Paths need editor cross-check.
+2. **Actor type `0x40000` (`Volume_0x40000`)**: appears only once each in base `m08`, `m13`, and `m14` (`"Unnamed"` with position, 3×3 rotation, AABB, and floats `82.0, 100.0`); its in-game class (flood/bridge/water or cutscene volume) is unconfirmed without editor/mission verification. (`0x1000` is the street network: see "Streets, paths and the area grid"; whether the width is the lane offset, the half or the full width is still to be confirmed in the original editor.)
 3. **Reserved slots `0x200` and `0x400`**: Always count `0` across all 32 modern maps; their element record layout cannot be inferred from existing files.
 4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 6B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the final `16B` EOF trailer (`v2`-dependent bitfields/checksums/timestamps) parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
 5. ~~Rotation matrix convention~~: resolved, rows (see "Object placement").

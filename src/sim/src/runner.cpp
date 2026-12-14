@@ -1,0 +1,127 @@
+#include "oe/sim/runner.hpp"
+
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+
+namespace oe::sim {
+
+using Clock = std::chrono::steady_clock;
+
+SimRunner::SimRunner(std::unique_ptr<Simulation> simulation) : sim_(std::move(simulation)) {
+    latest_ = std::make_shared<Snapshot>();
+    sim_->write_snapshot(*latest_);
+    previous_ = latest_;
+    latest_time_ = Clock::now();
+}
+
+SimRunner::~SimRunner() {
+    stop();
+}
+
+void SimRunner::start() {
+    if (running_.exchange(true)) {
+        return;
+    }
+    thread_ = std::thread([this] { run(); });
+}
+
+void SimRunner::stop() {
+    if (!running_.exchange(false)) {
+        return;
+    }
+    wake_.notify_all();
+    if (thread_.joinable()) {
+        thread_.join();
+    }
+}
+
+void SimRunner::submit(CommandMessage message) {
+    std::lock_guard lock(mutex_);
+    inbox_.push_back(std::move(message));
+}
+
+SimRunner::View SimRunner::view() const {
+    std::lock_guard lock(mutex_);
+    View v;
+    v.previous = previous_;
+    v.latest = latest_;
+    const double period = static_cast<double>(sim_->dt()) / time_scale_.load();
+    const double since = std::chrono::duration<double>(Clock::now() - latest_time_).count();
+    v.alpha = paused_.load() ? 1.0f : static_cast<float>(std::clamp(since / period, 0.0, 1.0));
+    return v;
+}
+
+TickStats SimRunner::last_stats() const {
+    std::lock_guard lock(mutex_);
+    return stats_;
+}
+
+std::shared_ptr<Snapshot> SimRunner::free_snapshot() {
+    // A pooled snapshot nobody else holds (not the latest two, not a reader's copy).
+    for (auto& s : pool_) {
+        if (s.use_count() == 1) {
+            return s;
+        }
+    }
+    pool_.push_back(std::make_shared<Snapshot>());
+    return pool_.back();
+}
+
+void SimRunner::run() {
+    std::vector<CommandMessage> commands;
+    auto next = Clock::now();
+    while (running_.load()) {
+        if (paused_.load()) {
+            std::unique_lock lock(mutex_);
+            wake_.wait_for(lock, std::chrono::milliseconds(10));
+            next = Clock::now();
+            continue;
+        }
+        const auto period = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(static_cast<double>(sim_->dt()) / time_scale_.load()));
+        {
+            std::unique_lock lock(mutex_);
+            wake_.wait_until(lock, next, [this] { return !running_.load(); });
+            if (!running_.load()) {
+                break;
+            }
+            commands.swap(inbox_);
+        }
+        for (auto& c : commands) {
+            sim_->submit(std::move(c));
+        }
+        commands.clear();
+        sim_->watch(ObjectId{watched_.load()});
+        sim_->tick();
+        std::shared_ptr<Snapshot> snap;
+        {
+            std::lock_guard lock(mutex_);
+            snap = free_snapshot();
+        }
+        sim_->write_snapshot(*snap);
+        {
+            std::lock_guard lock(mutex_);
+            previous_ = std::move(latest_);
+            latest_ = std::move(snap);
+            latest_time_ = Clock::now();
+            stats_ = sim_->stats();
+        }
+        next += period;
+        const auto now = Clock::now();
+        if (now - next > period * 5) {
+            next = now; // too far behind (a slow tick, a debugger): do not try to catch up
+        }
+    }
+}
+
+void interpolate(const ObjectState& a, const ObjectState& b, float t, Vec3& position, Mat3& rotation) {
+    position = lerp(a.position, b.position, t);
+    if ((a.flags & kUpright) && (b.flags & kUpright)) {
+        rotation = rotation_z(a.heading + wrap_angle(b.heading - a.heading) * t);
+    } else {
+        rotation = t < 0.5f ? a.rotation : b.rotation;
+    }
+}
+
+} // namespace oe::sim

@@ -190,7 +190,7 @@ TEST_CASE("e4m: every record kind round-trips") {
     path.points = {{0, 0, 0}, {1, 1, 0}, {2, 0, 0}};
     set_hex(path.extra, "b8", 8);
     set_hex(path.extra, "b28", 28);
-    path.extra.set("pm", 1);
+    path.path_mode = 1;
     set_hex(path.extra, "tail", 4 * 3 + 1);
     m.entities.push_back(path);
 
@@ -202,13 +202,23 @@ TEST_CASE("e4m: every record kind round-trips") {
     trigger.extra.set("height", 1500.0f);
     m.entities.push_back(trigger);
 
+    MapEntity street = entity(MapEntityKind::Street, 26);
+    street.bounds = Aabb{};
+    street.points = {{0, 0, -781}, {100, 0, -781}, {100, 50, -781}};
+    street.widths = {120.5f, 99.0f, 0.0f};
+    set_hex(street.extra, "b8", 8);
+    set_hex(street.extra, "b28", 28);
+    m.entities.push_back(street);
+
     MapEntity spawn = entity(MapEntityKind::SpawnPoint, 22);
     spawn.spawns = {{"mod:Prototypes/Persons/civil.e4p", 0.5f}};
-    set_hex(spawn.extra, "b42", 42);
-    set_hex(spawn.extra, "b16", 16);
-    set_hex(spawn.extra, "tail", 8);
-    spawn.extra.set("str1", std::string());
+    spawn.reference = "traffic_person01";
+    spawn.points = {{-16061, 8156, -700}};
+    spawn.spawn = {0, 14, 5, 2, 0};
+    set_hex(spawn.extra, "b24", 24);
+    set_ints(spawn.extra, {{"sver", 0x103}, {"tail_u32", 0}, {"flag_a", 1}});
     spawn.extra.set("str2", std::string());
+    spawn.extra.set("radius", 100.0f);
     m.entities.push_back(spawn);
 
     MapEntity detail = entity(MapEntityKind::DetailPolygon, 23);
@@ -257,7 +267,7 @@ TEST_CASE("e4m: every record kind round-trips") {
     std::stable_sort(m.entities.begin(), m.entities.end(), [](const MapEntity& a, const MapEntity& b) {
         auto rank = [](MapEntityKind k) {
             constexpr MapEntityKind kOrder[] = {MapEntityKind::Path, MapEntityKind::FireObject, MapEntityKind::Trigger,
-                                                MapEntityKind::SpawnPoint, MapEntityKind::DetailPolygon,
+                                                MapEntityKind::Street, MapEntityKind::SpawnPoint, MapEntityKind::DetailPolygon,
                                                 MapEntityKind::Decal};
             return std::find(std::begin(kOrder), std::end(kOrder), k) - std::begin(kOrder);
         };

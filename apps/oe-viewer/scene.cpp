@@ -70,14 +70,18 @@ void frame_bounds(Scene& scene, const Aabb& b) {
 
 } // namespace
 
-std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world) {
+std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
+                                                    bool dynamic, std::vector<Part>* parts) {
     std::optional<render::InstanceSet::Id> first;
     for (const auto& part : p.parts) {
         const GpuModel& g = gpu.model(*part.model);
-        const auto mobility =
-            p.movable || part.model->skinned ? render::Mobility::Dynamic : render::Mobility::Static;
-        const auto id = instances.add(g.mesh, world * part.transform * g.local, g.bounds, g.bone_base,
-                                      mobility, p.casts_shadow);
+        const auto mobility = dynamic || p.movable || part.model->skinned ? render::Mobility::Dynamic
+                                                                          : render::Mobility::Static;
+        const Mat4 offset = part.transform * g.local;
+        const auto id = instances.add(g.mesh, world * offset, g.bounds, g.bone_base, mobility, p.casts_shadow);
+        if (parts) {
+            parts->push_back({id, offset});
+        }
         if (!first) {
             first = id;
         }
@@ -438,7 +442,9 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     objects_.reserve(map->objects.size());
     for (const auto& obj : map->objects) {
         const auto index = static_cast<std::uint32_t>(objects_.size());
-        objects_.push_back({obj.rotation, obj.position, obj.bounds});
+        const bool mover = obj.kind == model::MapObjectKind::Vehicle || obj.kind == model::MapObjectKind::Person;
+        const bool named = !obj.name.empty() && vfs::fold_case(obj.name) != "unnamed";
+        objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover, mover || named});
         const std::string key = asset_key(obj.prototype);
         auto& list = waiting_[key];
         if (list.empty()) {
@@ -479,21 +485,45 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
         loader_->take_finished(ready_);
     }
     while (ready_next_ < ready_.size()) {
-        const Prototype& p = *ready_[ready_next_++];
-        auto it = waiting_.find(asset_key(p.path));
+        const std::shared_ptr<const Prototype> loaded = ready_[ready_next_++];
+        const Prototype& p = *loaded;
+        const std::string key = asset_key(p.path);
+        if (p.movable) {
+            movable_[key] = loaded;
+        }
+        if (auto sw = spawn_waiting_.find(key); sw != spawn_waiting_.end()) {
+            const std::vector<std::uint32_t> ids = std::move(sw->second);
+            spawn_waiting_.erase(sw);
+            for (const auto id : ids) {
+                place_spawn(id, p, scene);
+            }
+        }
+        auto it = waiting_.find(key);
         if (it == waiting_.end()) {
             continue;
         }
         for (const auto index : it->second) {
             const Object& obj = objects_[index];
             const Mat4 world = render::affine(obj.rotation, obj.position);
+            PlacedObject* mover = nullptr; // tracked, mover or not
+            if (obj.tracked && p.status != Prototype::Status::NoModel) {
+                mover = &tracked_.emplace_back();
+                mover->map_id = obj.id;
+                mover->mover = obj.mover;
+                mover->world = world;
+            }
             if (p.status == Prototype::Status::Broken) {
                 // A box where the map says the object is.
                 const GpuModel box = gpu_->placeholder(obj.bounds);
-                scene.instances.add(box.mesh, box.local, box.bounds);
+                const auto id = scene.instances.add(
+                    box.mesh, box.local, box.bounds, 0,
+                    obj.mover ? render::Mobility::Dynamic : render::Mobility::Static);
+                if (mover) {
+                    mover->parts.push_back({id, render::inverse_rigid(world) * box.local});
+                }
                 ++placeholders_;
             } else if (p.status == Prototype::Status::Ok) {
-                scene.place(*gpu_, p, world);
+                scene.place(*gpu_, p, world, obj.mover, mover ? &mover->parts : nullptr);
                 // The stored rotation is checked against the stored world bounds
                 // both ways round, to report which convention fits (docs/formats/e4m.md).
                 Aabb local = kEmpty;
@@ -524,6 +554,63 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
         }
     }
     return done();
+}
+
+void MapStream::spawn(std::uint32_t id, const std::string& prototype, Scene& scene) {
+    if (!started_ || spawn_key_.contains(id)) {
+        return;
+    }
+    const std::string key = asset_key(prototype);
+    spawn_key_.emplace(id, key);
+    if (const auto it = movable_.find(key); it != movable_.end()) {
+        place_spawn(id, *it->second, scene);
+        return;
+    }
+    auto& list = spawn_waiting_[key];
+    if (list.empty() && !waiting_.contains(key)) {
+        loader_->request(prototype); // the map's own requests bring the others
+    }
+    list.push_back(id);
+}
+
+void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) {
+    const auto key = spawn_key_.find(id);
+    if (key == spawn_key_.end()) {
+        return; // dropped while its prototype loaded
+    }
+    PlacedObject& o = tracked_.emplace_back();
+    o.map_id = id;
+    o.mover = true;
+    auto& pool = spawn_pool_[key->second];
+    if (!pool.empty()) {
+        o.parts = std::move(pool.back());
+        pool.pop_back();
+    } else if (p.status == Prototype::Status::Ok) {
+        scene.place(*gpu_, p, Mat4{}, true, &o.parts);
+    }
+    spawn_entry_[id] = tracked_.size() - 1;
+}
+
+void MapStream::despawn(std::uint32_t id, Scene& scene) {
+    const auto key = spawn_key_.find(id);
+    if (key == spawn_key_.end()) {
+        return;
+    }
+    if (const auto e = spawn_entry_.find(id); e != spawn_entry_.end()) {
+        PlacedObject& o = tracked_[e->second];
+        const Mat4 hidden = render::translation({0, 0, -1e7f}); // far below the map: culled
+        for (const auto& part : o.parts) {
+            scene.instances.set_transform(part.id, hidden);
+        }
+        spawn_pool_[key->second].push_back(std::move(o.parts));
+        o.parts.clear();
+        o.map_id = 0;
+        o.mover = false;
+        spawn_entry_.erase(e);
+    } else if (auto w = spawn_waiting_.find(key->second); w != spawn_waiting_.end()) {
+        std::erase(w->second, id);
+    }
+    spawn_key_.erase(key);
 }
 
 void MapStream::finish(Scene& scene) const {

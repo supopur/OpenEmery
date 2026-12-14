@@ -98,6 +98,19 @@ struct MapSpawnChoice {
     bool operator==(const MapSpawnChoice&) const = default;
 };
 
+// What a SpawnPoint makes, and how often (docs/formats/e4m.md, "SpawnPoints").
+struct MapSpawnSettings {
+    std::uint32_t kind = 0; // 1: vehicles, 0: persons (likely)
+    float interval = 0;     // likely: seconds between spawns (14 to 40 for traffic)
+    float limit = 0;        // unknown: 5 in most; perhaps the most alive at once
+    float speed = 0;        // likely: speed of what spawns (6 cars, 1.7 persons; unit unknown)
+    // likely: 1 spawns from the start, 0 waits for a script (the base freeplay's
+    // script-driven spawn points have 0; every mod traffic spawn point has 1).
+    std::uint8_t active = 1;
+
+    bool operator==(const MapSpawnSettings&) const = default;
+};
+
 // Any other map entity. Fields a kind does not have stay empty.
 struct MapEntity {
     MapEntityKind kind = MapEntityKind::Liquid;
@@ -105,11 +118,20 @@ struct MapEntity {
     std::string name;
     std::optional<Aabb> bounds;
     std::optional<MapPolygon> area; // ground polygon of areas, triggers, sounds
-    std::vector<Vec3> points;       // Path, Street: the line's points
+    std::vector<Vec3> points;       // Path, Street: the line's points; SpawnPoint: its position
+    // Street: one value per point as stored (one value if there are no points). Value i
+    // is the width of the street from point i to point i + 1; the last one is unused
+    // (usually 0). Whether it is the full or the half width: see docs/formats/e4m.md.
+    std::vector<float> widths;
+    // Path: how it is followed; likely the legacy PathType: 0 forward, 1 backward,
+    // 2 loop (the last point joins the first), 3 ping-pong.
+    std::uint32_t path_mode = 0;
     // Liquid: material; VirtualObject: terrain type; FireObject: fire material;
-    // Trigger: target name; Sound: sound file; StoppingPoint: target name.
+    // Trigger: target name; Sound: sound file; StoppingPoint: target name;
+    // SpawnPoint: the path what it spawns follows.
     std::string reference;
     std::vector<MapSpawnChoice> spawns; // SpawnPoint
+    MapSpawnSettings spawn;             // SpawnPoint
     // Decal, DetailPolygon: geometry, with the texture in materials[0].
     std::optional<Mesh> mesh;
     PropertyNode extra;

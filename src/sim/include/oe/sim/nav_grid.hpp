@@ -1,0 +1,103 @@
+#pragma once
+// NavGrid: what kind of ground each spot of the map is, and paths across it.
+//
+// The map is covered by square cells (64 world units by default). Each cell has a
+// terrain type, and each terrain type a speed factor per class of mover (see
+// model::TerrainTypes; 0: may not enter). The types come from, in order:
+//   1. the map's 256 x 256 area grid: outside the playable area, land, water
+//      (docs/formats/e4m.md, "Area grid");
+//   2. the map's virtual objects, areas that name a terrain type (barricades,
+//      "No vehicles", deep water...), when the terrain types are known;
+//   3. streets, which make their cells road (bridges cross water this way), except
+//      streets mostly over water (waterways).
+// People find their way across the grid with A* (8 neighbours) and shorten the
+// result by line of sight. This is the first, coarse step: it knows nothing of
+// buildings or objects yet. The plan for a navigation mesh is in docs/sim.md.
+
+#include "oe/core/math.hpp"
+#include "oe/model/map.hpp"
+#include "oe/model/terrain_types.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace oe::sim {
+
+using model::MoverClass;
+
+// Reused buffers of a grid search; one per thread.
+struct GridSearchScratch {
+    std::vector<float> cost;
+    std::vector<std::uint32_t> parent;
+    std::vector<std::uint32_t> stamp;
+    std::uint32_t generation = 0;
+    std::vector<std::pair<float, std::uint32_t>> open; // heap of (estimate, cell)
+    std::vector<std::uint32_t> cells;
+};
+
+class NavGrid {
+  public:
+    // Built-in terrain types, always present at these indices.
+    static constexpr std::uint8_t kOutside = 0; // nothing may enter
+    static constexpr std::uint8_t kLand = 1;    // every ground class
+    static constexpr std::uint8_t kWater = 2;   // boats, divers, aircraft
+    static constexpr std::uint8_t kRoad = 3;    // as land; replaced by the "Road" type if given
+
+    struct Options {
+        float cell_size = 64;
+        const model::TerrainTypes* terrain_types = nullptr; // for virtual objects and "Road"
+    };
+
+    NavGrid() = default;
+    static NavGrid build(const model::Map& map, const Options& options);
+    static NavGrid build(const model::Map& map) { return build(map, Options{}); }
+
+    std::uint32_t width() const { return width_; }
+    std::uint32_t height() const { return height_; }
+    float cell_size() const { return cell_; }
+    Vec2 origin() const { return origin_; }
+    bool empty() const { return types_.empty(); }
+
+    // Cell (column, row) of a world position, or nullopt outside the grid.
+    std::optional<std::uint32_t> cell_at(float x, float y) const;
+    Vec3 cell_center(std::uint32_t cell) const; // z = 0
+    std::uint8_t type_of_cell(std::uint32_t cell) const { return types_[cell]; }
+    // Water: boats may enter, cars may not (the area grid's water, "Deep Water" areas...).
+    bool water_cell(std::uint32_t cell) const {
+        const std::uint16_t mask = class_mask_[types_[cell]];
+        return (mask & (1u << static_cast<unsigned>(MoverClass::Boat))) != 0 &&
+               (mask & (1u << static_cast<unsigned>(MoverClass::Car))) == 0;
+    }
+    // Speed factor of `c` at a world position (0 outside the grid).
+    float speed(MoverClass c, float x, float y) const;
+    bool passable(MoverClass c, float x, float y) const { return speed(c, x, y) > 0; }
+    const std::vector<model::TerrainType>& types() const { return table_; }
+
+    // Height of the street surface in a road cell (bridges, ramps), or nullopt off the streets.
+    std::optional<float> deck_height(float x, float y) const;
+
+    // True if a straight line from a to b crosses only cells `c` may enter.
+    bool line_passable(MoverClass c, Vec3 a, Vec3 b) const;
+
+    // The passable cell centre nearest to `p` within `max_distance` (a ring search), or nullopt.
+    std::optional<Vec3> nearest_passable(MoverClass c, Vec3 p, float max_distance) const;
+
+    // A path for `c` from `from` to `to` as ground points (z = 0; callers set heights),
+    // from the start (excluded) to `to` (included), shortened by line of sight. Empty
+    // result: no path within `max_cells` expanded cells. Does not allocate once the
+    // scratch buffers have grown.
+    bool find_path(MoverClass c, Vec3 from, Vec3 to, GridSearchScratch& scratch, std::vector<Vec3>& out,
+                   std::uint32_t max_cells = 200000) const;
+
+  private:
+    std::uint32_t width_ = 0, height_ = 0;
+    float cell_ = 64;
+    Vec2 origin_; // world X, Y of the minimum corner
+    std::vector<std::uint8_t> types_;         // per cell: index into table_
+    std::vector<float> deck_;                 // per cell: street height, NaN off the streets
+    std::vector<model::TerrainType> table_;   // terrain types
+    std::vector<std::uint16_t> class_mask_;   // per type: bit c set if MoverClass c may enter
+};
+
+} // namespace oe::sim

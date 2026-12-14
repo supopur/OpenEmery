@@ -1,0 +1,73 @@
+#pragma once
+// SimRunner: runs a Simulation at its fixed tick rate on a thread of its own.
+//
+// Other threads submit commands (queued, applied at the next tick) and read the
+// two latest snapshots plus how far real time has moved between them, to
+// interpolate what they draw. Snapshots come from a small pool and are reused,
+// so the steady state does not allocate.
+
+#include "oe/sim/simulation.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace oe::sim {
+
+class SimRunner {
+  public:
+    explicit SimRunner(std::unique_ptr<Simulation> simulation);
+    ~SimRunner();
+    SimRunner(const SimRunner&) = delete;
+    SimRunner& operator=(const SimRunner&) = delete;
+
+    void start();
+    void stop();
+
+    void submit(CommandMessage message);
+    void submit(Command command) { submit({kSystemPlayer, std::move(command)}); }
+    void watch(ObjectId id) { watched_.store(id.value); }
+    void set_paused(bool paused) { paused_.store(paused); }
+    bool paused() const { return paused_.load(); }
+    void set_time_scale(double scale) { time_scale_.store(std::max(scale, 0.01)); }
+
+    struct View {
+        std::shared_ptr<const Snapshot> previous, latest;
+        float alpha = 1; // 0: show `previous`, 1: show `latest`
+    };
+    View view() const;
+    TickStats last_stats() const;
+
+    // Read-only data that does not change while the simulation runs.
+    const RoadGraph& roads() const { return sim_->roads(); }
+    const NavGrid& grid() const { return sim_->grid(); }
+    float dt() const { return sim_->dt(); }
+    float ground_height(float x, float y) const { return sim_->ground_height(x, y); }
+
+  private:
+    void run();
+    std::shared_ptr<Snapshot> free_snapshot();
+
+    std::unique_ptr<Simulation> sim_;
+    std::thread thread_;
+    std::atomic<bool> running_{false}, paused_{false};
+    std::atomic<double> time_scale_{1.0};
+    std::atomic<std::uint32_t> watched_{0};
+
+    mutable std::mutex mutex_;
+    std::condition_variable wake_;
+    std::vector<CommandMessage> inbox_;
+    std::vector<std::shared_ptr<Snapshot>> pool_;
+    std::shared_ptr<Snapshot> previous_, latest_;
+    std::chrono::steady_clock::time_point latest_time_{};
+    TickStats stats_;
+};
+
+// Position and rotation between two states of an object, t from 0 (a) to 1 (b).
+void interpolate(const ObjectState& a, const ObjectState& b, float t, Vec3& position, Mat3& rotation);
+
+} // namespace oe::sim

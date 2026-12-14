@@ -1,0 +1,169 @@
+#pragma once
+// World: the state of the game world, owned by the simulation.
+//
+// Objects (everything placed on the map or created later) live in flat arrays
+// indexed by slot; a hash map finds the slot of a stable ObjectId. Objects that
+// move (vehicles, people, and anything a command moved) also have a Mover with
+// their speed, heading, action queue and current route. Movers are kept sorted by
+// id, so snapshots come out sorted and the renderer can match two of them
+// cheaply. Only the simulation changes the world (through commands); everything
+// else reads snapshots.
+
+#include "oe/core/math.hpp"
+#include "oe/model/terrain_types.hpp"
+#include "oe/sim/commands.hpp"
+#include "oe/sim/ids.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace oe::sim {
+
+using model::MoverClass;
+
+enum ObjectFlag : std::uint32_t {
+    kHidden = 1u << 0,
+    kCommandable = 1u << 1,
+    kInVehicle = 1u << 2, // a person inside a vehicle (also hidden)
+    kUpright = 1u << 3,   // rotation is rotation_z(heading)
+    kBusy = 1u << 4,      // in snapshots: a mover with actions to do
+    kTraffic = 1u << 5,   // NPC traffic from a spawn point (removed when done or stuck)
+};
+
+// One queued action of a mover.
+struct Action {
+    enum class Type : std::uint8_t { Move, FollowPath, Wait, TurnTo, EnterVehicle, LeaveVehicle, Flee };
+    Type type = Type::Move;
+    Vec3 target;          // Move, TurnTo: the point; Flee: the danger
+    ObjectId other;       // EnterVehicle: the vehicle
+    float value = 0;      // Wait: seconds left; Flee: radius
+    std::uint32_t path = 0; // FollowPath: index into the simulation's paths
+    bool started = false; // the route is planned
+    std::uint8_t tries = 0;
+};
+
+// A point of a mover's route.
+struct Waypoint {
+    Vec3 position;
+    float half_width = 0; // road half width from here to the next point; 0 off the road
+    bool ground = false;  // the leg to the next point follows the ground (z from terrain or street deck)
+};
+
+// Movement parameters (world units, seconds, radians).
+struct MoverParams {
+    MoverClass mover_class = MoverClass::Civilian;
+    float max_speed = 110;
+    float acceleration = 400;
+    float deceleration = 600;
+    float turn_rate = 10;     // people: radians per second
+    float turn_radius = 0;    // vehicles: smallest turning circle radius; 0 for people
+    float length = 0, width = 0; // vehicles: footprint on the ground
+};
+
+struct Mover {
+    ObjectId id;
+    std::uint32_t slot = 0; // of the object
+    MoverParams params;
+    float default_max_speed = 0;
+    float speed = 0;   // current, along the heading (negative: backing up)
+    float heading = 0; // radians around +Z, 0 along +X
+    Response response = Response::None;
+
+    std::vector<Action> actions; // front: the current action
+    std::vector<Waypoint> route;
+    std::uint32_t next = 0;  // route point being driven or walked to
+    float lane_offset = 0;   // vehicles: sideways shift (world units, + right) to pass something standing
+    float lane_target = 0;   // where lane_offset is going
+    float lane_hold = 0;     // seconds to keep lane_target
+    float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
+    float ghost_time = 0;    // vehicles: seconds left passing through `blocker`
+    float ghost_total = 0;   // vehicles: seconds of the current passing through
+    float idle_time = 0;     // seconds standing (traffic stuck that long is removed)
+    ObjectId blocker;        // vehicles: the vehicle last in the way
+    float blocked_time = 0;  // vehicles: seconds spent stopped behind another vehicle
+    float overtake_time = 0; // vehicles: seconds left in the oncoming lane
+    float stuck_time = 0;
+    float reverse_time = 0;  // vehicles: seconds left backing up (out of a space, a three-point turn)
+    std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
+
+    ObjectId vehicle;                 // people: the vehicle they are in
+    std::vector<ObjectId> passengers; // vehicles
+    std::uint32_t max_passengers = 0;
+
+    bool vehicle_like() const { return params.turn_radius > 0; }
+    bool moving() const { return speed != 0 || !actions.empty(); }
+};
+
+class World {
+  public:
+    static constexpr std::uint32_t kNoSlot = 0xffffffffu;
+
+    struct ObjectSpec {
+        ObjectId id; // kNoObject: the next free id
+        ObjectKind kind = ObjectKind::Object;
+        std::string name;
+        std::string prototype;
+        Vec3 position;
+        Mat3 rotation;
+        PlayerId owner = kNoPlayer;
+        std::uint32_t flags = 0;
+    };
+
+    // Adds an object; fails (returns kNoObject) if the id is taken.
+    ObjectId create(const ObjectSpec& spec);
+    // Removes an object and its mover. Persons inside a removed vehicle are removed too.
+    bool remove(ObjectId id);
+
+    std::size_t size() const { return ids_.size(); }
+    std::uint32_t slot(ObjectId id) const;
+    bool exists(ObjectId id) const { return slot(id) != kNoSlot; }
+    ObjectId next_id() const { return ObjectId{next_id_}; }
+
+    // Per slot.
+    ObjectId id(std::uint32_t s) const { return ids_[s]; }
+    ObjectKind kind(std::uint32_t s) const { return kinds_[s]; }
+    Vec3 position(std::uint32_t s) const { return positions_[s]; }
+    const Mat3& rotation(std::uint32_t s) const { return rotations_[s]; }
+    std::uint32_t flags(std::uint32_t s) const { return flags_[s]; }
+    PlayerId owner(std::uint32_t s) const { return owners_[s]; }
+    const std::string& name(std::uint32_t s) const { return names_[s]; }
+    const std::string& prototype(std::uint32_t s) const { return prototypes_[s]; }
+    std::uint32_t mover_index(std::uint32_t s) const { return movers_of_[s]; }
+
+    void set_position(std::uint32_t s, Vec3 p) { positions_[s] = p; }
+    void set_rotation(std::uint32_t s, const Mat3& r) { rotations_[s] = r; }
+    void set_flags(std::uint32_t s, std::uint32_t f) { flags_[s] = f; }
+    void set_owner(std::uint32_t s, PlayerId p) { owners_[s] = p; }
+
+    // The first object with this name (ASCII case ignored, as the legacy API), or kNoObject.
+    ObjectId find_by_name(const std::string& name) const;
+
+    // Movers, sorted by id.
+    std::vector<Mover>& movers() { return movers_; }
+    const std::vector<Mover>& movers() const { return movers_; }
+    Mover* mover(ObjectId id);
+    const Mover* mover(ObjectId id) const;
+    // The object's mover, created with `params` if it has none.
+    Mover& ensure_mover(ObjectId id, const MoverParams& params);
+
+  private:
+    void reindex_movers(std::size_t from);
+
+    std::vector<ObjectId> ids_;
+    std::vector<ObjectKind> kinds_;
+    std::vector<Vec3> positions_;
+    std::vector<Mat3> rotations_;
+    std::vector<std::uint32_t> flags_;
+    std::vector<PlayerId> owners_;
+    std::vector<std::uint32_t> movers_of_; // index into movers_, or kNoSlot
+    std::vector<std::string> names_;
+    std::vector<std::string> prototypes_;
+    std::unordered_map<ObjectId, std::uint32_t> slots_;
+    std::vector<Mover> movers_;
+    std::uint32_t next_id_ = 1;
+};
+
+} // namespace oe::sim

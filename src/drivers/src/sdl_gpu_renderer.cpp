@@ -228,6 +228,11 @@ class SdlGpuRenderer final : public Renderer {
                                 const render::FrameParams& frame);
 
     SDL_Window* window_ = nullptr;
+    struct Press {
+        float x = 0, y = 0; // window coordinates where the button went down
+        bool down = false;
+    };
+    Press press_[2]; // left, right: for telling clicks from drags
     bool wait_for_gpu_ = false;
     SDL_GPUDevice* device_ = nullptr;
     SDL_GPUGraphicsPipeline* pipelines_[kBucketCount] = {};
@@ -769,7 +774,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_SPACE, SDL_SCANCODE_LSHIFT,
         SDL_SCANCODE_ESCAPE, SDL_SCANCODE_N,        SDL_SCANCODE_P,     SDL_SCANCODE_I,
         SDL_SCANCODE_J,      SDL_SCANCODE_K,        SDL_SCANCODE_L,     SDL_SCANCODE_O,
-        SDL_SCANCODE_T,      SDL_SCANCODE_V};
+        SDL_SCANCODE_T,      SDL_SCANCODE_V,        SDL_SCANCODE_G};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -784,6 +789,21 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             input.wheel += e.wheel.y;
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT) {
+                const int b = e.button.button == SDL_BUTTON_LEFT ? 0 : 1;
+                if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                    press_[b] = {e.button.x, e.button.y, true};
+                } else if (press_[b].down) {
+                    press_[b].down = false;
+                    const float dx = e.button.x - press_[b].x, dy = e.button.y - press_[b].y;
+                    if (dx * dx + dy * dy <= 25) {
+                        (b == 0 ? input.left_clicked : input.right_clicked) = true;
+                    }
+                }
+            }
             break;
         case SDL_EVENT_KEY_DOWN:
             if (!e.key.repeat) {
@@ -805,7 +825,11 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
     }
     input.held[static_cast<int>(Key::Shift)] = input.held[static_cast<int>(Key::Shift)] ||
                                                (SDL_SCANCODE_RSHIFT < count && keys[SDL_SCANCODE_RSHIFT]);
-    const SDL_MouseButtonFlags buttons = SDL_GetMouseState(nullptr, nullptr);
+    float mx = 0, my = 0;
+    const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
+    const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;
+    input.mouse_x = mx * (density > 0 ? density : 1.0f);
+    input.mouse_y = my * (density > 0 ? density : 1.0f);
     input.left_button = (buttons & SDL_BUTTON_LMASK) != 0;
     input.right_button = (buttons & SDL_BUTTON_RMASK) != 0;
     input.middle_button = (buttons & SDL_BUTTON_MMASK) != 0;

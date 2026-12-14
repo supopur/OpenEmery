@@ -1,0 +1,291 @@
+# Simulation (`src/sim`)
+
+The game world and how it changes: objects, vehicles and people, the commands
+that change them, navigation, and the fixed-tick update. Runs without a GPU or a
+window (`oe-sim`, tests). Decisions: D-017 to D-019, D-023 and D-024 in [decisions.md](decisions.md).
+What the original game does, as far as known: [legacy/engine.md](legacy/engine.md),
+"Movement and navigation". Street, path and area grid data:
+[formats/e4m.md](formats/e4m.md), "Streets, paths and the area grid".
+
+## What is there (M5 foundations)
+
+| Part | File | What it does |
+|---|---|---|
+| World | `world.hpp` | Every object in flat arrays by slot (id, kind, position, rotation, flags, owner, name, prototype); a hash map from the stable `ObjectId` to the slot. Vehicles and people (and anything a command moved) also have a `Mover`: speed, heading, action queue, route. Movers are sorted by id. |
+| Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`. Binary encoding for replays and the network. |
+| Simulation | `simulation.hpp` | Builds the world and the navigation data from a `model::Map`; `tick()` applies the queued commands, then moves every mover one step; events (`ActionFinished`, `CommandRejected`, `Spawned`, `Removed`, `EnteredVehicle`, `LeftVehicle`); snapshots for the renderer. |
+| Runner | `runner.hpp` | Runs a `Simulation` on its own thread at the tick rate; any thread submits commands and reads the two latest snapshots plus an interpolation factor. Snapshots are reused from a pool. |
+| Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
+| Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
+
+### Ticks and snapshots
+
+- 20 ticks per second (`SimSetup::tick_rate`). Commands submitted during a tick are
+  applied, in order, at the start of the next one.
+- A `Snapshot` holds every mover's state (id, flags, position, heading, speed,
+  rotation), sorted by id, the tick's events and the route of one watched object
+  (debug drawing). The renderer draws between the previous and the latest snapshot
+  (`interpolate()`), so movement is smooth at any frame rate.
+- The runner catches up at most 5 ticks at once (a stalled machine slows the game
+  instead of spiralling).
+
+### Actions
+
+Like the legacy script API, every mover has a queue of actions, and a command adds
+one in a legacy `ActionInsertMode` (`Append`, `Insert`, `InsertAfterFirst`,
+`InsertBeforeLast`, `NewList`, `ReplaceFirst`, same numbers). An action that is
+interrupted (an `Insert` before it) is planned again when it resumes. `Flee` is
+inserted before the current action by default, so what the object was doing (e.g.
+following its path) carries on afterwards.
+
+### Control
+
+Each object has an owner and a commandable flag. The game itself
+(`kSystemPlayer`: scripts, AI, the map) may command anything. A player may command
+commandable objects; with `ControlPolicy::Owner` (the original's rule) only those
+it owns. Refused commands become `CommandRejected` events. `Spawn`, `Remove`,
+`SetOwner` and `SetCommandable` are for the game only.
+
+## Navigation
+
+### Vehicles: the road graph
+
+- Built from the map's streets: one node per street point; where two streets cross
+  at the same height (z within 150), both segments are split at a shared node (also
+  where one street passes through another's point); a street end within
+  max(60, the other street's half width) of another street joins it with a short
+  edge. Bridges stay apart from the roads below them.
+- Streets mostly over water (water cells of the nav grid) are waterways, a network
+  of their own for boats (KH's river `Fluss`).
+- Routing: the nearest point of the network to the vehicle (within 4,000 units)
+  and to the target, A* between them over virtual start and goal points on their
+  edges.
+- Following: progress along the route by projection (on to a later segment that is
+  clearly nearer when a corner is cut; never backwards), then pure pursuit on a
+  point ahead, offset into the right-hand lane (`+0.5 × half width`), the middle with
+  `Response::LightsAndSiren`, the left lane while overtaking. Turning is limited by a
+  turning radius (120 by default, about half a car length; at least 100 units/s of
+  turning speed, so a slow car still turns); speed by the steering angle (an aim
+  nearly behind: 50 at most), corners ahead within
+  braking distance, the end of the route, and the gap to the vehicle ahead (a
+  spatial hash of vehicles, 1,024-unit cells). Speed is negative while backing up.
+- Turning: an aim point inside the turning circle cannot be reached forwards, so the
+  vehicle backs up for up to 3 s with the nose swinging towards it (out of a parking
+  space, a three-point turn); near the end it parks instead. A vehicle circling
+  its end point for 3 s parks. (This replaced driving in circles round such
+  points.)
+- Vehicles collide: each body is a capsule (its centre line, `length − width`
+  long, and a clearance of 0.8 × the two half widths, so lanes of narrow streets
+  pass). A step that brings a vehicle closer to another one in its direction of
+  travel is not taken; keeping the distance or moving apart is.
+- Parked vehicles (no actions) in the lane: shifted past sideways within the road
+  (and 80 units of its edge) when they stand partly in the way, else overtaken in
+  the left lane for 5 s after 2 s of waiting. Vehicles that wait (in a queue, at a
+  junction) are never overtaken: queues stay single file.
+- Junctions (three or more streets meet; nodes close together count as one): one
+  vehicle at a time. A vehicle claims the next junction on its route when it is
+  within braking distance + 150 of its edge and the road up to it is clear (so a
+  vehicle in a queue never holds the junction the queue waits for); the others stop
+  before the edge. A holder blocked for 4 s loses its claim. This is an all-way stop;
+  the original's right of way and traffic lights are an open question.
+- Deadlocks: a vehicle blocked by a collision backs up for 1.5 s after
+  2–4 s (staggered by id). Last resort against gridlock (two vehicles nose to nose
+  that backing up did not untangle): a vehicle that has hardly moved for 8 s passes
+  through the one driving vehicle in its way until clear of it (3–10 s); never
+  through a parked one.
+- Off the network: targets closer than 800 units are driven to straight if the
+  ground allows. Otherwise the vehicle drives along the roads to the point nearest
+  the target, then leaves the road if the target is at most 1,500 units away and the
+  straight line there is passable for its class, else parks on the road. (The
+  maintainer: "distance + terrain"; the exact rule of the original is **unknown**.)
+- Aircraft (`MoverClass::Airplane`) fly straight and ignore the ground.
+
+### People: the nav grid
+
+- Cells of 64 units over the terrain (512 × 512 for a 32,768-unit map). Each cell has
+  a terrain type with a speed factor per mover class (`model::TerrainTypes`, from
+  `Specs/terrain.xml`; 0 = may not enter). Built in three steps: the map's area grid
+  (outside, land, water); then the map's virtual objects whose terrain type restricts
+  someone (barricades, "No vehicles", "Deep Water", diver zones...); then streets,
+  which make their cells road over land and water (bridges), but not over areas that
+  restrict the road (gates, barricades). Types that let both cars and boats in (e.g.
+  "Freely accessible", used for script areas) change nothing.
+- A* over 8 neighbours (no cutting corners), cost divided by the speed factor,
+  octile heuristic, a budget of 150,000 expanded cells; the result is shortened by
+  line of sight. Searches reuse their buffers and do not allocate in steady state.
+- Heights: on a street cell the street's surface (bridges), else the terrain.
+- `MoveGroup` gives each object its own spot on rings around the target (persons
+  90 units apart), nearest object to the nearest spot, so a group spreads out
+  instead of queueing for one point. Persons do not avoid each other yet.
+
+### Map paths
+
+Vehicles and persons placed on a map path follow it from the nearest point, blindly,
+as in the original (traffic and pedestrians). Path modes as the legacy `PathType`:
+0 forward, 1 backward, 2 loop, 3 ping-pong (**likely**; see the e4m doc). Paths run
+along the middle of the streets, so a vehicle keeps to the right-hand lane: a path
+segment that lies on a street's centre line (within 0.3 of its half width, roughly
+parallel) gets the street's width, from which the lane offset follows; a path drawn
+off the centre is driven as drawn. Junction claims apply to path routes as well.
+
+### Traffic
+
+NPC traffic comes from the map's spawn points (`SimSetup::traffic`; the viewer's
+and `oe-sim bench`'s `--traffic`), never from parked vehicles: parked vehicles
+never start driving (the maintainer). Each active spawn point whose path exists
+spawns, every `interval` seconds while fewer than `limit` of its objects are alive,
+a weighted random choice of its prototypes at the path's start (its end for a
+backward path), vehicles in the right-hand lane and only when no vehicle is within
+500 units. Spawned objects carry `kTraffic`, follow the path and are removed (event
+`Removed`) at its end. The snapshot lists the traffic alive with its prototype, so
+views create and drop what they draw.
+
+**Giving up near the goal**: a vehicle (any vehicle, players' too) that has hardly
+moved for 4 s within 1.5 of its lengths (400 to 800 units) of the end of its route
+counts as arrived: the spot is taken or a queue stands ahead. For path traffic that
+ends its path (and it is removed).
+
+**Stuck NPC vehicles are removed**: spawned traffic standing for 30 s, and placed
+NPC vehicles (no owner) driving a map path that stand for 30 s. Never a player's
+units, never parked vehicles. In base `freeplay` most such removals are placed path
+vehicles queued at dead ends at the map's edge, behind one that has reached the end
+of its path and stays there (see the open questions).
+
+Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: the
+model's x extent is the length, y the width), filled in by the apps into
+`SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
+Vehicles turn no tighter than half their length (buses and trucks swing wider).
+
+## Units and speeds (placeholders)
+
+Until the vehicle specs and prototypes are read for movement, defaults stand in:
+vehicles (class Car) 500 units/s top speed, 220 acceleration, 500 deceleration,
+turning radius 120 (300 at first: far too wide, the maintainer), footprint from the map's bounds; persons 110 units/s. These are
+guesses that look right in the viewer, not the original's values.
+`Specs/vehicles.xml` has a `speed` attribute (NEF 120, RTW 100, ITW 80, RHC 160)
+whose unit is **unknown**; a person in KH is about 113 units tall, so a unit is
+probably about 1.6 cm.
+
+## Cost
+
+With `--traffic` (spawn points only, nothing sent, 300 simulated seconds, Release,
+Apple M4):
+
+| Map | Spawn points | Per tick: average | p99 | max | Spawned | Reached the end | Removed stuck |
+|---|---|---|---|---|---|---|---|
+| KH `freeplay` | 22 | 0.023 ms | 0.045 ms | 0.12 ms | 136 | 77 | 0 |
+| BFERF `freeplay` | 31 | 0.031 ms | 0.056 ms | 0.095 ms | 194 | 102 | 1 |
+
+Driving traffic stays about half a half width from the centre line (KH 186 units
+for a half width of 374).
+
+Sending everyone (the older load test):
+
+Measured with `oe-sim bench --hide-named` (Release, Apple M4): named objects hidden
+(see "Temporary stopgaps"), every other vehicle within 600 units of a street sent to
+a random road node and every other person to a random point up to 1,500 units
+away, 60 simulated seconds:
+
+| Map | Vehicles / sent | Persons | Build | First tick (all routes) | Per tick: average | p99 | max | Arrived in 60 s |
+|---|---|---|---|---|---|---|---|---|
+| KH `freeplay` | 649 / 271 | 1,023 | 8.0 ms | 20 ms (1,180 routes) | 0.17 ms | 0.28 ms | 0.36 ms | 934 of 1,180 |
+| BFERF `freeplay` | 826 / 129 | 695 | 7.0 ms | 4.2 ms (824 routes) | 0.18 ms | 0.23 ms | 0.30 ms | 553 of 824 |
+| base `freeplay` | 249 / ~100 | 192 | 2.8 ms | 6.0 ms (340 routes) | 0.051 ms | 0.064 ms | 0.075 ms | 222 of 340 |
+
+The bench also reports vehicles that turned 1.5 circles within 10 s (none since
+the driving rewrite), vehicle pairs on top of each other (BFERF places 58 such pairs
+in the map itself), and why vehicles still on the way stand.
+
+One core, a 50 ms tick budget: the movement itself is far below it. Planning all
+routes in one tick is the only spike; when many units get orders at once, planning
+should be spread over ticks (a per-tick budget) or moved to worker threads.
+
+## Viewer
+
+`oe-viewer --sim` runs the simulation of the map being viewed: left click selects a
+vehicle or person (on the selected one or empty ground: deselects; Shift: add or
+remove), right click sends the selection there (several: `MoveGroup`), G shows the
+road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
+waterways) and the route of the first selected unit. `--traffic` hides named objects (a stopgap, see below) and lets the spawn points
+make traffic (see "Traffic"); spawned objects are placed when their prototype has
+loaded, and the parts of removed ones are reused for the next of the same
+prototype. `--roads` shows the network from the start. Code: `apps/oe-viewer/sim_view.cpp`.
+
+## Debugging traffic
+
+`oe-sim bench` options: `--traffic` runs the spawn points (with `--no-vehicles
+--no-people` nothing else moves), `--vehicles N` sends only N vehicles,
+`--hide-named` hides named objects first, `--no-people`, `--no-vehicles`.
+`oe-sim spawns` lists the spawn points with their path and settings. Environment variables:
+
+- `OE_SIM_TRACE=<id>`: one line per half second for that vehicle (position, speed,
+  heading, route point, backing up, blocked time, overtaking, lane shift).
+- `OE_SIM_SCENE=<id>,<tick>,<file.svg>`: draws streets (at their width), junctions
+  (orange: claimed, with a line to the holder), vehicles (red: that one; green:
+  driving; grey: parked; orange: named; dark blue: hidden) and its route, 3,600 units
+  around it. `rsvg-convert` makes a PNG.
+- `OE_SIM_DUMP=1`: lists vehicles still standing at the end and the nearest vehicle
+  in front of each.
+
+## Temporary stopgaps (remove later)
+
+Quick fixes that stand in for missing parts. Each must be removed when the part
+it stands in for exists; search the code for `STOPGAP`.
+
+- **Hiding named objects in traffic mode** (`SimView::hide_named`, used by
+  `oe-viewer --sim --traffic`). The mods' freeplay scripts
+  (`Scripts/Game/Mission/fp_freeplay.script` in KH and Bieberfelde) hide their
+  callout assets when the game starts: objects named with prefixes such as `FCM_`,
+  `POS_`, `gsg`, `EINSATZGEBER`, oil-spill dummies, bombs. Until the script host
+  (M4) runs those scripts, traffic mode hides every object whose name is not
+  `Unnamed`, which also hides some objects the scripts would leave. **Remove** once
+  the freeplay mission script runs in the simulation; then the script decides what
+  is hidden.
+
+## Plan: a navigation mesh
+
+The grid is the first, coarse step: it knows the area grid, areas and streets, but
+not buildings, fences or other objects, so people walk through houses. Next:
+
+1. **Obstacles from objects.** Footprints of placed objects (prototype collision or
+   render meshes, projected to the ground, buildings with their doors) rasterized
+   into the grid, then into a mesh.
+2. **A navigation mesh** built from the terrain, the object footprints and the area
+   types, Recast/Detour style: polygons tagged with the terrain type, so each mover
+   class has its own cost; rebuilt per tile when objects change (doors, debris,
+   collapsed buildings). Paths along the polygon corridor, smoothed with the funnel
+   algorithm. Rebuilds and searches on worker threads.
+3. **Local avoidance** for people and vehicles (velocity obstacles such as ORCA),
+   so units walk past each other instead of through each other (the original lets
+   people overlap; the maintainer wants better).
+4. **Formations for groups**: ordered spots around the target (started with
+   `MoveGroup`), several lanes of movement instead of one queue, slots kept while
+   walking.
+5. **Danger**: flee targets chosen on the mesh, away from fire, explosions and
+   shootings, using each unit's heat resistance.
+
+## Open questions
+
+Facts to get from the maintainer or the original game (not to guess):
+
+- What exactly each response level allows: lights only vs lights and siren (lanes,
+  red lights, speed). Today only `LightsAndSiren` drives in the middle.
+- The rule for leaving the road vs parking at the road's end.
+- Units of `Specs/vehicles.xml` `speed` and of the path tail floats.
+- What the stored street width is. A close top-down view of `m05` puts the stored
+  value at the middle of each lane and the kerb at about twice it; parked cars along
+  KH streets stand just outside twice the value. The engine now reads twice the
+  stored value as the half width (`street_half_width()`).
+- Right of way at junctions: does the original have priority rules, stop signs or
+  traffic lights that AI traffic obeys (some mods place traffic lights)? Today every
+  junction is an all-way stop, one vehicle at a time.
+- How the original resolves gridlock: do vehicles pass through each other, wait, or
+  get removed? Today a vehicle jammed for 8 s passes through the vehicle in its way.
+- Does the original remove a vehicle at the end of its path? Spawned traffic is
+  removed there today; a placed vehicle stays where its path ends, and in base
+  `freeplay` the vehicles behind it queue at the map's edge until removed as stuck.
+- The meaning of a spawn point's `limit` (most alive at once?) and `active` flag
+  (spawns only once a script enables it?), and the unit of its `speed`.
+- How the original handles barricades and gates on streets: do vehicles route
+  around them, wait, or are gates script-controlled? (The road graph ignores areas
+  today; the walk grid respects them.)

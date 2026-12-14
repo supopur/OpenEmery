@@ -1,0 +1,106 @@
+#include "oe/sim/commands.hpp"
+
+#include <doctest/doctest.h>
+
+#include <limits>
+
+using namespace oe::sim;
+
+namespace {
+
+CommandMessage round_trip(const CommandMessage& m) {
+    oe::Bytes bytes;
+    encode(m, bytes);
+    oe::ByteReader r(bytes);
+    auto back = decode(r);
+    REQUIRE_MESSAGE(back.ok(), (back.ok() ? "" : back.error().message));
+    CHECK(r.at_end());
+    return *back;
+}
+
+} // namespace
+
+TEST_CASE("sim commands: every command survives encode and decode") {
+    std::vector<Command> all = {
+        cmd::MoveTo{ObjectId{7}, {1.5f, -2, 3}, ActionInsert::Append},
+        cmd::FollowPath{ObjectId{8}, "traffic_car04", ActionInsert::NewList},
+        cmd::Wait{ObjectId{9}, 2.5f, ActionInsert::InsertAfterFirst},
+        cmd::TurnTo{ObjectId{10}, {4, 5, 6}, ActionInsert::Insert},
+        cmd::EnterVehicle{ObjectId{11}, ObjectId{12}, ActionInsert::ReplaceFirst},
+        cmd::LeaveVehicle{ObjectId{11}, ActionInsert::InsertBeforeLast},
+        cmd::ClearActions{ObjectId{13}},
+        cmd::SetPosition{ObjectId{14}, {7, 8, 9}},
+        cmd::SetHeading{ObjectId{15}, 1.25f},
+        cmd::SetMaxSpeed{ObjectId{16}, 300},
+        cmd::SetHidden{ObjectId{17}, true},
+        cmd::SetCommandable{ObjectId{18}, false},
+        cmd::SetOwner{ObjectId{19}, PlayerId{3}},
+        cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/Vehicles/rtw.e4p", "RTW 1", {1, 2, 3}, 0.5f, PlayerId{2}},
+        cmd::Remove{ObjectId{20}},
+        cmd::SetResponse{ObjectId{21}, Response::LightsAndSiren},
+        cmd::Flee{ObjectId{22}, {10, 20, 0}, 500, ActionInsert::Insert},
+        cmd::MoveGroup{{ObjectId{1}, ObjectId{2}, ObjectId{3}}, {9, 9, 0}, ActionInsert::NewList},
+    };
+    REQUIRE(all.size() == std::variant_size_v<Command>);
+    for (const auto& c : all) {
+        CAPTURE(describe(c));
+        const CommandMessage m{PlayerId{42}, c};
+        const CommandMessage back = round_trip(m);
+        CHECK(back.issuer == m.issuer);
+        CHECK(back.command.index() == c.index());
+        // Encoding the decoded message gives the same bytes.
+        oe::Bytes a, b;
+        encode(m, a);
+        encode(back, b);
+        CHECK(a == b);
+    }
+}
+
+TEST_CASE("sim commands: a stream of several messages decodes in order") {
+    oe::Bytes bytes;
+    encode({kSystemPlayer, cmd::Wait{ObjectId{1}, 1}}, bytes);
+    encode({PlayerId{5}, cmd::Remove{ObjectId{2}}}, bytes);
+    oe::ByteReader r(bytes);
+    auto a = decode(r);
+    auto b = decode(r);
+    REQUIRE(a.ok());
+    REQUIRE(b.ok());
+    CHECK(std::holds_alternative<cmd::Wait>(a->command));
+    CHECK(std::get<cmd::Remove>(b->command).object == ObjectId{2});
+    CHECK(b->issuer == PlayerId{5});
+    CHECK(r.at_end());
+}
+
+TEST_CASE("sim commands: bad input is refused, never read out of bounds") {
+    oe::Bytes good;
+    encode({PlayerId{1}, cmd::Spawn{ObjectKind::Person, "p.e4p", "n", {1, 2, 3}, 0, PlayerId{1}}}, good);
+    // Every truncation fails cleanly.
+    for (std::size_t n = 0; n < good.size(); ++n) {
+        oe::Bytes cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n));
+        oe::ByteReader r(cut);
+        CHECK_FALSE(decode(r).ok());
+    }
+    SUBCASE("unknown type") {
+        oe::Bytes b = {200, 0, 0, 0, 0};
+        oe::ByteReader r(b);
+        CHECK_FALSE(decode(r).ok());
+    }
+    SUBCASE("enum out of range") {
+        oe::Bytes b;
+        encode({PlayerId{1}, cmd::MoveTo{ObjectId{1}, {}, ActionInsert::Append}}, b);
+        b.back() = 9; // the insert mode
+        oe::ByteReader r(b);
+        CHECK_FALSE(decode(r).ok());
+    }
+    SUBCASE("not a finite number") {
+        oe::Bytes b;
+        encode({PlayerId{1}, cmd::Wait{ObjectId{1}, std::numeric_limits<float>::infinity()}}, b);
+        oe::ByteReader r(b);
+        CHECK_FALSE(decode(r).ok());
+    }
+    SUBCASE("huge string") {
+        oe::Bytes b = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f};
+        oe::ByteReader r(b);
+        CHECK_FALSE(decode(r).ok());
+    }
+}
