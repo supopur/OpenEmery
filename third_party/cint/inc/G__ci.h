@@ -25,6 +25,13 @@ extern "C" {
 #include <stdio.h>
 typedef FILE* (*G__OpenSourceHook)(const char* name);
 void G__oe_set_source_hook(G__OpenSourceHook hook);
+/* OpenEmery: watchdog. The hook returns nonzero to stop the running script. */
+typedef int (*G__OeLoopHook)(void);
+void G__oe_set_loop_hook(G__OeLoopHook hook);
+int G__oe_check_loop(void);
+/* OpenEmery: the interpreter's error state (nonzero after a script error), and its reset. */
+int G__oe_error_state(void);
+void G__oe_clear_error(void);
 #ifdef __cplusplus
 }
 #endif

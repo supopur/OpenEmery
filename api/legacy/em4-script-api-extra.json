@@ -1,0 +1,585 @@
+{
+  "note": "Engine API that the scripts of the base game and the target mods use but that the community SDK (em4-script-api.json) does not list. Written by hand from the scripts themselves; merged with the SDK model by tools/gen_legacy_bindings.py. Each entry names its evidence. Types and enum values that no script shows are guesses and marked 'unknown' in 'status'.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "Process",
+      "evidence": "base: Scripts/startup.script (Process::Kill), Scripts/Editor/*/*.script (Process::Kill, Process::Boost(PROCESS_ID, Process::PRIORITY_REALTIME)). Every script has a 'const int PROCESS_ID' (see docs/legacy/engine.md).",
+      "functions": [
+        {
+          "name": "Kill",
+          "returns": "void",
+          "params": [],
+          "status": "likely: ends the calling script's process"
+        },
+        {
+          "name": "Boost",
+          "returns": "void",
+          "params": [
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "ProcessPriority",
+              "default": null
+            }
+          ],
+          "status": "parameter types likely, return type unknown"
+        }
+      ],
+      "enums": [
+        {
+          "name": "ProcessPriority",
+          "values": [
+            [
+              "PRIORITY_REALTIME",
+              0
+            ]
+          ],
+          "status": "name of the enum and its value unknown"
+        }
+      ]
+    },
+    {
+      "kind": "union",
+      "name": "ActionParameters",
+      "evidence": "ActionCallback::Parameters[8] in the SDK; scripts read .iValue (302 uses), .pValue (16, cast to float*/char*), .fValue (6), .bValue (4).",
+      "status": "union likely (one value per parameter), member types likely",
+      "fields": [
+        "int iValue",
+        "float fValue",
+        "bool bValue",
+        "void* pValue"
+      ]
+    },
+    {
+      "kind": "global",
+      "name": "",
+      "evidence": "Enums used without qualification: GameMode (SDK return type of Game::GetGameMode, no script uses its values); ETEditMode and ScriptResult (editor scripts, inside EditorScript objects); SDialogEventId (sprayer.script). Whether the original declares the last three inside a class is unknown; global names resolve the same way in the scripts.",
+      "enums": [
+        {
+          "name": "GameMode",
+          "values": [],
+          "status": "values unknown"
+        },
+        {
+          "name": "ETEditMode",
+          "values": [
+            [
+              "TERRAIN_RAISE",
+              0
+            ],
+            [
+              "TERRAIN_LOWER",
+              1
+            ],
+            [
+              "TERRAIN_SOFTEN",
+              2
+            ]
+          ],
+          "status": "random_terrain.script picks a mode from 0..2 and compares it with TERRAIN_SOFTEN; TERRAIN_LOWER and all values unknown",
+          "evidence_scope": "EditorScript"
+        },
+        {
+          "name": "ScriptResult",
+          "values": [
+            [
+              "CONTINUE",
+              0
+            ]
+          ],
+          "status": "values unknown; sprayer.script returns CONTINUE ('continue with other scripts')",
+          "evidence_scope": "EditorScript"
+        },
+        {
+          "name": "SDialogEventId",
+          "values": [
+            [
+              "SDE_CLICKED",
+              0
+            ]
+          ],
+          "status": "name of the enum and its value unknown",
+          "evidence_scope": "SDialogEvent"
+        },
+        {
+          "name": "CommandRestriction2",
+          "values": [
+            [
+              "RESTRICT2_CANBEPICKEDUP",
+              3
+            ]
+          ],
+          "status": "name confirmed by base Scripts/Game/Command/pickup.script; value unknown (next after RESTRICT2_ISHYDRANTORSELF = 2)"
+        }
+      ],
+      "functions": [
+        {
+          "name": "operator*",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "const Vector&",
+              "default": null
+            }
+          ],
+          "status": "likely: scalar times vector, the mirror of Vector::operator*(float)"
+        }
+      ]
+    },
+    {
+      "kind": "class",
+      "name": "Actor",
+      "evidence": "base: Scripts/Editor/Tools/sprayer.script calls a.GetPosition(ax, ay, az) on an Actor.",
+      "functions": [
+        {
+          "name": "GetPosition",
+          "returns": "void",
+          "params": [
+            {
+              "type": "float&",
+              "default": null
+            },
+            {
+              "type": "float&",
+              "default": null
+            },
+            {
+              "type": "float&",
+              "default": null
+            }
+          ],
+          "const": true,
+          "status": "likely"
+        }
+      ]
+    },
+    {
+      "kind": "class",
+      "name": "EditorScript",
+      "evidence": "base: Scripts/Editor/Terrain/*.script, Scripts/Editor/Tools/sprayer.script ('object X : EditorScript'). The preprocessor passes (class name, object name) to the base constructor, as for CommandScript and MissionScript.",
+      "functions": [
+        {
+          "name": "EditorScript",
+          "returns": null,
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "~EditorScript",
+          "returns": null,
+          "params": [],
+          "qualifiers": [
+            "virtual"
+          ]
+        },
+        {
+          "name": "LoadDialog",
+          "returns": "SDialog*",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ],
+          "status": "likely"
+        },
+        {
+          "name": "GetMousePrototype",
+          "returns": "void*",
+          "params": [],
+          "status": "likely"
+        },
+        {
+          "name": "GetMouseObject",
+          "returns": "Actor",
+          "params": [],
+          "status": "likely"
+        },
+        {
+          "name": "PlaceObject",
+          "returns": "void",
+          "params": [
+            {
+              "type": "void*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ],
+          "status": "parameters likely, return type unknown"
+        },
+        {
+          "name": "BeginTerrainPaint",
+          "returns": "void",
+          "params": [],
+          "status": "return type unknown"
+        },
+        {
+          "name": "EndTerrainPaint",
+          "returns": "void",
+          "params": [],
+          "status": "return type unknown"
+        },
+        {
+          "name": "TerrainPaint",
+          "returns": "void",
+          "params": [
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ],
+          "status": "return type unknown"
+        },
+        {
+          "name": "AddTerrainBitmap",
+          "returns": "void",
+          "params": [
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "unsigned short*",
+              "default": null
+            }
+          ],
+          "status": "return type unknown"
+        },
+        {
+          "name": "ChangeTerrainMode",
+          "returns": "void",
+          "params": [
+            {
+              "type": "ETEditMode",
+              "default": null
+            }
+          ],
+          "status": "return type unknown"
+        },
+        {
+          "name": "SetTerrainBrushSize",
+          "returns": "void",
+          "params": [
+            {
+              "type": "int",
+              "default": null
+            }
+          ],
+          "status": "return type unknown"
+        },
+        {
+          "name": "SetTerrainBrushStrength",
+          "returns": "void",
+          "params": [
+            {
+              "type": "int",
+              "default": null
+            }
+          ],
+          "status": "return type unknown"
+        },
+        {
+          "name": "SetTerrainBrush",
+          "returns": "void",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ],
+          "status": "return type unknown"
+        }
+      ]
+    },
+    {
+      "kind": "class",
+      "name": "SDialog",
+      "evidence": "base: Scripts/Editor/Tools/sprayer.script (EditorScript::LoadDialog, 'delete mDialog').",
+      "functions": [
+        {
+          "name": "~SDialog",
+          "returns": null,
+          "params": [],
+          "qualifiers": [
+            "virtual"
+          ]
+        },
+        {
+          "name": "Show",
+          "returns": "void",
+          "params": [
+            {
+              "type": "bool",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "CheckboxSetChecked",
+          "returns": "void",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            },
+            {
+              "type": "bool",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "CheckboxIsChecked",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "GetEvent",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "SDialogEvent&",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "GetControl",
+          "returns": "void*",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ],
+          "status": "return type unknown (compared with SDialogEvent::sender)"
+        },
+        {
+          "name": "GetCaption",
+          "returns": "const char*",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        }
+      ],
+      "status": "return types of Show and CheckboxSetChecked unknown"
+    },
+    {
+      "kind": "struct",
+      "name": "SDialogEvent",
+      "evidence": "base: Scripts/Editor/Tools/sprayer.script (Event.id == SDE_CLICKED, Event.sender == mDialog->GetControl(...)).",
+      "fields": [
+        "int id",
+        "void* sender"
+      ]
+    },
+    {
+      "kind": "class",
+      "name": "Vector",
+      "evidence": "base: Scripts/Game/Mission/tutorial.script (pos1 - pos2), Scripts/Game/Command/UploadVehicle.script (Vector - Vector * float); the SDK lists no operators",
+      "functions": [
+        {
+          "name": "operator+",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "const Vector&",
+              "default": null
+            }
+          ],
+          "const": true,
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator-",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "const Vector&",
+              "default": null
+            }
+          ],
+          "const": true,
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator*",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "float",
+              "default": null
+            }
+          ],
+          "const": true,
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator/",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "float",
+              "default": null
+            }
+          ],
+          "const": true,
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator-",
+          "returns": "Vector",
+          "params": [],
+          "const": true,
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator+=",
+          "returns": "Vector&",
+          "params": [
+            {
+              "type": "const Vector&",
+              "default": null
+            }
+          ],
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator-=",
+          "returns": "Vector&",
+          "params": [
+            {
+              "type": "const Vector&",
+              "default": null
+            }
+          ],
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator*=",
+          "returns": "Vector&",
+          "params": [
+            {
+              "type": "float",
+              "default": null
+            }
+          ],
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator/=",
+          "returns": "Vector&",
+          "params": [
+            {
+              "type": "float",
+              "default": null
+            }
+          ],
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator==",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "const Vector&",
+              "default": null
+            }
+          ],
+          "const": true,
+          "status": "likely: component-wise vector arithmetic"
+        },
+        {
+          "name": "operator!=",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "const Vector&",
+              "default": null
+            }
+          ],
+          "const": true,
+          "status": "likely: component-wise vector arithmetic"
+        }
+      ]
+    },
+    {
+      "kind": "namespace",
+      "name": "Mission",
+      "evidence": "base: every mission script declares GetSuccessComment(Mission::MissionScoring *scoring); the SDK lists MissionScoring at global scope",
+      "typedefs": [
+        {
+          "name": "MissionScoring",
+          "type": "MissionScoring",
+          "status": "likely: the struct lives in namespace Mission"
+        }
+      ]
+    }
+  ]
+}

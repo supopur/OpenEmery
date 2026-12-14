@@ -923,6 +923,8 @@ int G__init_process_cmd()
 ******************************************************************/
 int G__pause()
 {
+   /* OpenEmery: the interactive debugger prompt never runs inside the engine. */
+   if (1) return G__PAUSE_NORMAL;
    int ignore = G__PAUSE_NORMAL;
    int more = 0;
    void(*oldhandler)(int) = 0;

@@ -2295,6 +2295,11 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                   return;
                }
 #endif // G__ASM
+               if (!G__int(*result)) { /* OpenEmery: never copy from a null object */
+                  G__fprinterr(G__serr, "Error: Assignment to %s from a null object", item);
+                  G__genericerror(0);
+                  return;
+               }
                if (result->tagnum == var->p_tagtable[ig15]) {
                   std::memcpy((void*) (G__struct_offset + var->p[ig15] + (linear_index * G__struct.size[var->p_tagtable[ig15]])), (void*) G__int(*result), (size_t) G__struct.size[var->p_tagtable[ig15]]);
                }
@@ -2570,6 +2575,12 @@ G__value G__classassign(G__long pdest, int tagnum, G__value result)
    G__long store_asm_inst = 0;
    int letvvalflag = 0;
    G__long addstros_value = 0;
+   if (!pdest || (!G__int(result) && (result.type == 'u' || isupper(result.type)))) {
+      /* OpenEmery: never copy from or to a null object */
+      G__fprinterr(G__serr, "Error: Assignment from or to a null object");
+      G__genericerror(0);
+      return result;
+   }
    if (G__asm_exec) {
       memcpy((void*) pdest, (void*) G__int(result), (size_t) G__struct.size[tagnum]);
       return result;
@@ -4468,7 +4479,9 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
                // -- Not whole func compilation, allocate mem and copy initializer in.
                if (
                   !G__funcheader && // Not in a function header (we share value with caller), and
-                  !G__def_struct_member && // Not defining a member variable (var->p[ig15] is an offset), and
+                  /* OpenEmery: a namespace member has an absolute address too (it was left
+                     without storage: a null array). */
+                  (!G__def_struct_member || (G__tagdefining != -1 && G__struct.type[G__tagdefining] == 'n')) &&
                   !(G__static_alloc && (G__func_now > -1) && !G__prerun) // Not a static variable in function scope at runtime (init was done in prerun).
                ) {
                   size_t len = strlen((char*) result.obj.i);
@@ -7727,6 +7740,11 @@ struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array*
                basen = 0;
                baseclass = G__struct.baseclass[scope_tagnum];
                var = G__struct.memvar[scope_tagnum];
+               if (G__struct.type[scope_tagnum] == 'n') {
+                  /* OpenEmery: a variable of an enclosing namespace is not a member of the
+                     object; its address is absolute (was read at object + address). */
+                  *pG__struct_offset = 0;
+               }
                goto next_base;
             }
             isbase = 0;

@@ -20,9 +20,11 @@ endif()
 
 add_library(oe_cint STATIC ${OE_CINT_C_SOURCES} ${OE_CINT_CXX_SOURCES})
 add_library(oe::cint ALIAS oe_cint)
+# SYSTEM: CINT's headers do not pass our warning flags; users see them as system headers.
 target_include_directories(oe_cint
-  PUBLIC inc
-  PRIVATE src src/dict src/config)
+  SYSTEM INTERFACE inc)
+target_include_directories(oe_cint
+  PRIVATE inc src src/dict src/config)
 set_target_properties(oe_cint PROPERTIES
   C_STANDARD 90 C_EXTENSIONS ON
   CXX_STANDARD 98 CXX_EXTENSIONS ON CXX_STANDARD_REQUIRED OFF

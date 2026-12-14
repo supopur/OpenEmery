@@ -697,6 +697,10 @@ int G__exec_asm(int start, int stack, G__value* presult, G__long localmem)
             if (
                !(*((int (*)(int*, int*)) G__asm_inst[pc+1]))((int*) G__asm_inst[pc+2], (int*) G__asm_inst[pc+3])
             ) {
+               if (G__asm_inst[pc+4] <= pc && G__oe_check_loop()) { /* OpenEmery: watchdog */
+                  G__asm_exec = 0;
+                  return 1;
+               }
                pc = G__asm_inst[pc+4];
             }
             else {
@@ -721,6 +725,10 @@ int G__exec_asm(int start, int stack, G__value* presult, G__long localmem)
 #endif
             cntr = (int*) G__asm_inst[pc+1];
             *cntr = *cntr + G__asm_inst[pc+2];
+            if (G__asm_inst[pc+3] <= pc && G__oe_check_loop()) { /* OpenEmery: watchdog */
+               G__asm_exec = 0;
+               return 1;
+            }
             pc = G__asm_inst[pc+3];
             sp = 0;
             strosp = 0;
@@ -747,6 +755,10 @@ int G__exec_asm(int start, int stack, G__value* presult, G__long localmem)
 #endif
             result = &G__asm_stack[sp-1];
             if (G__doubleM(result) == 0.0) {
+               if (G__asm_inst[pc+1] <= pc && G__oe_check_loop()) { /* OpenEmery: watchdog */
+                  G__asm_exec = 0;
+                  return 1;
+               }
                pc = G__asm_inst[pc+1];
             }
             else {
@@ -768,6 +780,10 @@ int G__exec_asm(int start, int stack, G__value* presult, G__long localmem)
 #ifdef G__ASM_DBG
             if (G__asm_dbg) G__fprinterr(G__serr, "%3x,%d: JMP %x\n", pc, sp, G__asm_inst[pc+1]);
 #endif
+            if (G__asm_inst[pc+1] <= pc && G__oe_check_loop()) { /* OpenEmery: watchdog */
+               G__asm_exec = 0;
+               return 1;
+            }
             pc = G__asm_inst[pc+1];
 #ifdef G__ASM_DBG
             break;
@@ -848,6 +864,12 @@ int G__exec_asm(int start, int stack, G__value* presult, G__long localmem)
             funcname = (char*) G__asm_inst[pc+1];
             fpara.paran = G__asm_inst[pc+3];
             pfunc = (G__InterfaceMethod) G__asm_inst[pc+4];
+            if (fpara.paran > sp) { /* OpenEmery: arguments missing from the stack; never read below it */
+               G__genericerror("Error: bytecode is missing function arguments (internal error)");
+               G__return = G__RETURN_EXIT1;
+               G__asm_exec = 0;
+               return 1;
+            }
             for (int i = 0; i < fpara.paran; ++i) {
                fpara.para[i] = G__asm_stack[sp-fpara.paran+i];
                if (!fpara.para[i].ref) {

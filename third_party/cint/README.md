@@ -56,3 +56,32 @@ headers needs the same macros: they are PUBLIC on the target.
 6. **Error callback** (`src/disp.cxx`, `G__fprinterr`): with a callback set,
    messages are formatted in memory (`vsnprintf`) instead of being measured by
    printing into `/dev/null` and re-reading a consumed `va_list`.
+7. **No interactive debugger** (`src/pause.cxx`): `G__pause` returns at once. Upstream
+   drops into a prompt that reads stdin after some errors.
+8. **Watchdog** (`src/loadfile.cxx`, `src/parse.cxx`, `src/bc_exec_asm.h`):
+   `G__oe_set_loop_hook(hook)`. Every 1024 backward jumps of a loop (interpreted
+   loops, and the bytecode jumps `JMP`, `CNDJMP`, `CMPJMP`, `INCJMP`) CINT asks the
+   hook; when it says stop, CINT reports "script stopped by the watchdog" and leaves
+   all functions as after an error.
+9. **Error state** (`src/loadfile.cxx`): `G__oe_error_state()` and
+   `G__oe_clear_error()` let the host see and reset an error after a call.
+10. **Null objects** (`src/var.cxx`): assigning to or from a null object of class
+    type (`G__letstruct`, `G__classassign`) is an error instead of a `memcpy` through
+    the null pointer.
+11. **Namespace variables seen from member functions** (`src/var.cxx`,
+    `G__searchvariable`): a variable found in an enclosing namespace keeps an
+    absolute address. Upstream kept the object's offset and read `object + address`
+    (crash in mission 10: `for (i = 0; i < MAX_HINTS; ...)` in a constructor).
+12. **Character arrays in a namespace** (`src/var.cxx`, `G__allocvariable`):
+    `const char NAME[] = "...";` at namespace scope got no storage (a null array;
+    bytecode that passed it to a function then read below its stack). Upstream
+    treated namespace members like class members, whose address is an offset.
+13. **Bytecode stack guard** (`src/bc_exec_asm.h`, `LD_FUNC`): a call whose
+    arguments are missing from the stack is an error instead of a read below it.
+14. **Zeroed runtime storage** (`src/malloc.cxx`): variables created while running
+    get zeroed memory, as variables created while loading already did. Scripts print
+    char buffers they never filled; garbage there read past the buffer.
+15. **Arrays of compiled objects in a namespace** (`src/scrupto.cxx`,
+    `G__free_struct_upto`): destroyed with one destructor call that knows the count
+    (they were made by one `new[]`), as globals are; upstream deleted each element on
+    its own. The element size of interpreted arrays is now that of their class.

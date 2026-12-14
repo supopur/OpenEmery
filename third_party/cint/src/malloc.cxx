@@ -206,7 +206,10 @@ G__long G__malloc(int n, int bsize, const char* item)
             allocmem = (G__long) calloc((size_t) n, (size_t) bsize);
          }
          else {
-            allocmem = (G__long) malloc((size_t) size);
+            /* OpenEmery: zeroed like prerun storage. Scripts read buffers they never
+               filled (an uninitialized `char buf[40]` printed with %s); with garbage
+               that reads past the end. */
+            allocmem = (G__long) calloc(1, (size_t) size);
          }
          if (!allocmem) {
             G__malloc_error(item);

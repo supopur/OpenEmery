@@ -137,10 +137,12 @@ Rendering and audio design: [presentation.md](presentation.md).
 
 ## Scripting
 
-- **Legacy host**: embeds **CINT**, the same C/C++ interpreter the original
-  game uses. We expose the EM4 script API classes to CINT, and implement them as
-  thin adapters over our engine API. Mods keep the exact interpreter dialect
-  they were written for. (CINT's license must be confirmed before we embed it; see decisions.)
+- **Legacy host** (`src/script`, D-015 to D-017): embeds **CINT**, the same C/C++
+  interpreter the original game uses (MIT license). We expose the EM4 script API
+  classes to CINT, and implement them as thin adapters over our engine API. Mods keep
+  the exact interpreter dialect they were written for. One host per process; it runs
+  on the thread that calls it. Script errors and endless loops end the call, not the
+  engine. Until M5 the API is stubs that record their calls.
 - **Modern host** (later): a sandboxed, fast scripting language over the same
   engine API, plus new APIs that the legacy host can also reach as extensions.
 - Both hosts call one internal **engine API**; the legacy API is an adapter over it.

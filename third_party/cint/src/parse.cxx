@@ -2098,6 +2098,7 @@ static G__value G__exec_do()
    int brace_level = 0;
    // Call the parser.
    G__value result = G__exec_statement(&brace_level);
+   G__oe_check_loop(); /* OpenEmery: watchdog */
    //fprintf(stderr, "G__exec_do: Just finished body.  result.type: %d isbreak: %d\n", result.type, result.type == G__block_break.type);
    //
    //  Finished, check return code.
@@ -3066,6 +3067,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
          int brace_level = 0;
          // And call the parser.
          result = G__exec_statement(&brace_level);
+         G__oe_check_loop(); /* OpenEmery: watchdog */
          //fprintf(stderr, "G__exec_loop: end execution of body.\n");
          //
          //  Check if the user asked for an immediate exit.

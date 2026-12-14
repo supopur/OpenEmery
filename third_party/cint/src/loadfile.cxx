@@ -1518,6 +1518,32 @@ extern "C" {
    The hook returns a readable, seekable FILE* that CINT owns (closes), or NULL
    to fall back to the file system. */
 G__OpenSourceHook G__oe_source_hook = 0;
+G__OeLoopHook G__oe_loop_hook = 0;
+static unsigned int G__oe_loop_counter = 0;
+void G__oe_set_loop_hook(G__OeLoopHook hook)
+{
+   G__oe_loop_hook = hook;
+}
+/* Called on every backward jump of a loop. Asks the hook every 1024 jumps; when it
+   says stop, reports an error and makes the interpreter leave all functions. */
+int G__oe_check_loop()
+{
+   if (!G__oe_loop_hook || (++G__oe_loop_counter & 0x3FF)) return 0;
+   if (!(*G__oe_loop_hook)()) return 0;
+   G__fprinterr(G__serr, "Error: script stopped by the watchdog: it ran too long (endless loop?)");
+   G__genericerror((char*)NULL);
+   G__return = G__RETURN_EXIT1;
+   return 1;
+}
+int G__oe_error_state()
+{
+   return G__security_error;
+}
+void G__oe_clear_error()
+{
+   G__security_error = G__NOERROR;
+   G__return = G__RETURN_NON;
+}
 void G__oe_set_source_hook(G__OpenSourceHook hook) { G__oe_source_hook = hook; }
 
 int G__loadfile(const char *filenamein)

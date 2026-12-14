@@ -11,6 +11,7 @@
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/legacy/vsf.hpp"
 #include "oe/vfs/path.hpp"
+#include "scripts.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
@@ -256,6 +257,8 @@ Usage:
   oe-tool ls     --base <dir> [--mod <dir>]...          list visible files (mods override base)
   oe-tool cat    --base <dir> [--mod <dir>]... <path>   write a file to stdout, container unwrapped
   oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
+  oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
+                                                        functions against the stub API, report per corpus
 
 <path> may use '\' or '/', any letter case, and the "mod:" prefix.
 <dir> for the base game is its Data folder; for a mod, the mod's root folder.
@@ -437,6 +440,9 @@ int main(int argc, char** argv) {
     }
     if (cmd == "corpus") {
         return cmd_corpus(opt);
+    }
+    if (cmd == "scripts") {
+        return cmd_scripts(opt.positional);
     }
     std::fprintf(stderr, "unknown command '%s'\n%s", argv[1], kUsage);
     return 2;

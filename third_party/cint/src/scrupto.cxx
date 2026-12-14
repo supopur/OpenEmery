@@ -440,6 +440,16 @@ static int G__free_struct_upto(int tagnum)
                         G__fprinterr(G__serr, "!!!Destroy static member object 0x%" G__LFMT "x %s::~%s()\n", var->p[i], G__struct.name[ialltag], G__struct.name[i]);
                      }
                      int j = var->varlabel[i][1] /* number of elements */;
+                     if (G__struct.iscpplink[var->p_tagtable[i]] == G__CPPLINK) {
+                        /* OpenEmery: a compiled class's array was made by one new[]; destroy it
+                           with one call that knows the count, as G__scratch_upto does for
+                           globals (deleting each element on its own frees inside a block). */
+                        int done = 0;
+                        G__cpp_aryconstruct = j;
+                        G__getfunction(com, &done, G__TRYDESTRUCTOR);
+                        G__cpp_aryconstruct = 0;
+                        j = -1;
+                     }
                      if (!j) {
                         j = 1;
                      }
@@ -450,7 +460,9 @@ static int G__free_struct_upto(int tagnum)
                         if (!done) {
                            break;
                         }
-                        G__store_struct_offset += G__struct.size[i];
+                        /* OpenEmery: the element size is the variable's class's, not that
+                           of the class numbered like the variable. */
+                        G__store_struct_offset += G__struct.size[var->p_tagtable[i]];
                      }
                      G__store_struct_offset = store_struct_offset;
                      G__tagnum = store_tagnum;

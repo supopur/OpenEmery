@@ -1,0 +1,77 @@
+# Legacy API functions with a real implementation (in src/script/src/api/). Every other
+# function of the API gets a generated neutral stub. One key per line, as
+# tools/gen_legacy_bindings.py spells them: Scope::Name(parameter types)[ const].
+# After a change, run: python3 -I tools/gen_legacy_bindings.py
+
+# Stdutil (api/strings.cpp)
+::snprintf(char*,unsigned int,const char*,...)
+::StrCompare(const char*,const char*)
+::StrFind(const char*,const char*)
+
+# Script base classes (api/script_objects.cpp)
+CommandScript::CommandScript(const char*,const char*)
+CommandScript::~CommandScript()
+MissionScript::MissionScript(const char*,const char*)
+MissionScript::~MissionScript()
+EditorScript::EditorScript(const char*,const char*)
+EditorScript::~EditorScript()
+
+# System output (api/system.cpp)
+System::Print(const char*,...)
+System::Error(const char*,...)
+System::Log(const char*,...)
+System::LogFile(const char*,...)
+
+# Vector (api/math.cpp)
+Vector::Vector()
+Vector::Vector(float,float,float)
+Vector::Set(float,float,float)
+Vector::GetLen()
+Vector::GetNormal()
+
+# Math (api/math.cpp)
+Math::sqrt(float)
+Math::sqrti(int)
+Math::sqr(float)
+Math::VectorLen(float,float,float)
+Math::NormalizeVector(float&,float&,float&)
+Math::rand()
+Math::abs(int)
+Math::acos(float)
+Math::asin(float)
+Math::atan(float)
+Math::atan2(float,float)
+Math::cos(float)
+Math::cosh(float)
+Math::exp(float)
+Math::fabs(float)
+Math::fmod(float,float)
+Math::log(float)
+Math::log10(float)
+Math::pow(float,float)
+Math::sin(float)
+Math::sinh(float)
+Math::tan(float)
+Math::tanh(float)
+Math::atof(const char*)
+Math::atoi(const char*)
+Math::ceil(float)
+Math::floor(float)
+Math::dist2(float,float,float,float)
+Math::dist(float,float,float,float)
+Math::dist2(float,float,float,float,float,float)
+Math::dist(float,float,float,float,float,float)
+
+# Vector arithmetic (api/math.cpp)
+Vector::operator+(const Vector&) const
+Vector::operator-(const Vector&) const
+Vector::operator*(float) const
+Vector::operator/(float) const
+Vector::operator-() const
+Vector::operator+=(const Vector&)
+Vector::operator-=(const Vector&)
+Vector::operator*=(float)
+Vector::operator/=(float)
+Vector::operator==(const Vector&) const
+Vector::operator!=(const Vector&) const
+::operator*(float,const Vector&)
