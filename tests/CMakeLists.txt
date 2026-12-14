@@ -8,6 +8,8 @@ add_executable(oe_tests
   vfs/test_vfs.cpp
   vfs/test_game_data.cpp
   model/test_property_tree.cpp
+  codec/test_e4m.cpp
+  codec/test_e4m_game_data.cpp
   codec/test_e4p.cpp
   codec/test_e4p_game_data.cpp
   codec/test_v3o.cpp

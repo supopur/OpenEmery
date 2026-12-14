@@ -2,6 +2,7 @@
 # codec/legacy: Emergency 4 formats. Nothing outside this library may know them.
 add_library(oe_codec
   src/legacy/xml.cpp
+  src/legacy/e4m.cpp
   src/legacy/e4p.cpp
   src/legacy/v3o.cpp
   src/legacy/vmo.cpp

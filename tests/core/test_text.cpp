@@ -54,3 +54,16 @@ TEST_CASE("Windows-1252 single bytes to code points") {
     CHECK(windows1252_to_unicode(0x81) == U'\u0081');
     CHECK(windows1252_to_unicode(0xDF) == U'ß');
 }
+
+TEST_CASE("UTF-8 to Windows-1252") {
+    CHECK(utf8_to_windows1252("abc") == std::optional<std::string>("abc"));
+    CHECK(utf8_to_windows1252("\xE2\x82\xAC\xC3\xA9") == std::optional<std::string>("\x80\xE9"));
+    CHECK(utf8_to_windows1252("\xC2\x81") == std::optional<std::string>("\x81"));
+    CHECK_FALSE(utf8_to_windows1252("\xC4\x8D").has_value()); // U+010D is not in Windows-1252
+    CHECK_FALSE(utf8_to_windows1252("\xC3").has_value());     // truncated sequence
+    std::string all;
+    for (int b = 1; b < 256; ++b) {
+        all += static_cast<char>(b);
+    }
+    CHECK(utf8_to_windows1252(windows1252_to_utf8(all)) == std::optional<std::string>(all));
+}

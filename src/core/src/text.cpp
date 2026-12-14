@@ -1,5 +1,6 @@
 #include "oe/core/text.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -122,6 +123,28 @@ char32_t windows1252_to_unicode(std::uint8_t byte) noexcept {
         return kCp1252High[byte - 0x80];
     }
     return byte; // ASCII, and 0xA0..0xFF equal Latin-1 / Unicode
+}
+
+std::optional<std::string> utf8_to_windows1252(std::string_view utf8) {
+    std::string out;
+    out.reserve(utf8.size());
+    for (std::size_t i = 0; i < utf8.size();) {
+        const std::size_t start = i;
+        const char32_t cp = decode_utf8(utf8, i);
+        if (cp == kReplacement && utf8.substr(start, i - start) != "\xEF\xBF\xBD") {
+            return std::nullopt; // invalid UTF-8
+        }
+        if (cp < 0x80 || (cp >= 0xA0 && cp <= 0xFF)) {
+            out += static_cast<char>(cp);
+            continue;
+        }
+        const auto it = std::find(kCp1252High.begin(), kCp1252High.end(), static_cast<char16_t>(cp));
+        if (cp > 0xFFFF || it == kCp1252High.end()) {
+            return std::nullopt;
+        }
+        out += static_cast<char>(0x80 + (it - kCp1252High.begin()));
+    }
+    return out;
 }
 
 std::string windows1252_to_utf8(std::string_view data) {

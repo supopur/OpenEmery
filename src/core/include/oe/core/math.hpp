@@ -25,6 +25,13 @@ struct Vec4 {
     bool operator==(const Vec4&) const = default;
 };
 
+struct Mat3 {
+    std::array<std::array<float, 3>, 3> m{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+
+    bool operator==(const Mat3&) const = default;
+    static Mat3 identity() { return {}; }
+};
+
 struct Mat4 {
     std::array<std::array<float, 4>, 4> m{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
     bool operator==(const Mat4&) const = default;

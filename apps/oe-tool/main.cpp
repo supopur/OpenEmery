@@ -1,6 +1,7 @@
 // oe-tool: command-line access to the engine's file layers, for development and
 // compatibility testing. See `oe-tool help`.
 
+#include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/smu.hpp"
@@ -131,6 +132,43 @@ void check_font(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
     ++c.variants[xff ? "xff" : vfn ? "vfn" : "def"];
 }
 
+void check_map(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    using namespace oe::codec::legacy;
+    ++c.files;
+    auto map = read_e4m(data);
+    if (!map) {
+        c.failures.push_back(rel + ": " + map.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants["v" + std::to_string(map->extra.get_int("v2").value_or(0))];
+    ++c.round_trip_tested;
+    auto written = write_e4m(*map);
+    if (written && *written == data) {
+        ++c.round_trip_ok;
+    } else {
+        c.failures.push_back(rel + ": round trip differs" + (written ? "" : " (" + written.error().message + ")"));
+    }
+}
+
+void check_floor_texture(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    using namespace oe::codec::legacy;
+    ++c.files;
+    auto texture = read_eft(data);
+    if (!texture) {
+        c.failures.push_back(rel + ": " + texture.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.round_trip_tested;
+    auto written = write_eft(*texture);
+    if (written && *written == data) {
+        ++c.round_trip_ok;
+    } else {
+        c.failures.push_back(rel + ": round trip differs");
+    }
+}
+
 // One row per checked format: a label, the file extensions, and the check.
 struct FormatChecker {
     const char* label;
@@ -145,6 +183,8 @@ const std::vector<FormatChecker>& format_checkers() {
         {"animations (.vmo)", {".vmo"}, check_animation},
         {"smut patches (.smu)", {".smu"}, check_smu},
         {"fonts (.xff/.vfn/.def)", {".xff", ".vfn", ".def"}, check_font},
+        {"maps (.e4m)", {".e4m"}, check_map},
+        {"floor textures (.eft)", {".eft"}, check_floor_texture},
     };
     return checkers;
 }

@@ -1,0 +1,355 @@
+// Maps (.e4m) and floor textures (.eft): layout details and round trips on
+// synthetic data. Game data is covered by test_e4m_game_data.cpp.
+
+#include "oe/codec/legacy/e4m.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstring>
+#include <string>
+
+using namespace oe;
+using namespace oe::codec::legacy;
+using model::Map;
+using model::MapEntity;
+using model::MapEntityKind;
+using model::MapObject;
+using model::MapObjectKind;
+using model::PropertyNode;
+
+namespace {
+
+void set_ints(PropertyNode& n, std::initializer_list<std::pair<const char*, std::int32_t>> values) {
+    for (const auto& [k, v] : values) {
+        n.set(k, v);
+    }
+}
+
+void set_hex(PropertyNode& n, const char* key, std::size_t bytes) {
+    n.set(key, std::string(bytes * 2, '0'));
+}
+
+model::MapPolygon square(float size) {
+    model::MapPolygon p;
+    p.points = {{0, 0, 0}, {size, 0, 0}, {size, size, 0}, {0, size, 0}};
+    p.bounds = Aabb{{0, 0, 0}, {size, size, 0}};
+    set_ints(p.extra, {{"version", 0x102}, {"flag", 1}});
+    p.extra.set("tint", std::string("ffffff"));
+    return p;
+}
+
+// A version 0x124 map with a 3 x 2 terrain, no objects and no entities.
+Map minimal_map() {
+    Map m;
+    set_ints(m.extra, {{"v1", 0x103}, {"v2", 0x124}, {"hdr_byte", 0}, {"v3", 7}, {"pairs_flag", 0}});
+    for (const auto& [key, size] : {std::pair{"time", 12}, {"env_a", 23}, {"start_camera", 24}, {"minimap", 16},
+                                    {"environment", 125}, {"freeplay_bounds", 20}, {"freeplay_camera", 24},
+                                    {"trailer", 16}}) {
+        set_hex(m.extra, key, static_cast<std::size_t>(size));
+    }
+    for (const char* key : {"entry_points", "pairs_0", "pairs_1", "pairs_2", "pairs_3"}) {
+        m.extra.set(key, std::string());
+    }
+    m.terrain = {3, 2, 64, {-64, -32}, {-782, -782, -781.9375f, 0, 1, 2}};
+    m.floor_texture = "mod:Maps/test.eft";
+    m.boundaries = {square(100), square(50)};
+    m.cell_grid.assign(256 * 256, 0);
+    m.time_gradient = "Textures/Timegradients/timegradient_satur.tga";
+    m.preset = "default";
+    return m;
+}
+
+MapObject object(MapObjectKind kind, std::uint32_t id) {
+    MapObject o;
+    o.kind = kind;
+    o.id = id;
+    o.name = "Unnamed";
+    o.category = "Street";
+    o.prototype = "mod:Prototypes/Objects/bench.e4p";
+    o.position = {10, 20, -782};
+    o.commands = {"Move"};
+    set_ints(o.extra, {{"aver", 0x103}, {"gover", 0x118}, {"gflag", 0}, {"u_placed", 0}, {"ua", 1}, {"ub", 0},
+                       {"uc", 0}, {"m1", -1}, {"u1", 1}, {"b0", 0}, {"flags", 0x80}, {"m2", -1},
+                       {"b_has_lights", 0}, {"b1", 0}, {"b2", 0}});
+    for (const char* key : {"l1", "l2", "lights", "tname"}) {
+        o.extra.set(key, std::string());
+    }
+    return o;
+}
+
+MapEntity entity(MapEntityKind kind, std::uint32_t id) {
+    MapEntity e;
+    e.kind = kind;
+    e.id = id;
+    e.name = "e" + std::to_string(id);
+    e.extra.set("aver", 0x103);
+    return e;
+}
+
+// The reader stores extra values in file order; tests build them in any order.
+void sort_extra(PropertyNode& n) {
+    std::stable_sort(n.properties.begin(), n.properties.end(),
+                     [](const model::Property& a, const model::Property& b) { return a.key < b.key; });
+    for (auto& c : n.children) {
+        sort_extra(c);
+    }
+}
+
+Map canonical(Map m) {
+    sort_extra(m.extra);
+    for (auto& p : m.boundaries) {
+        sort_extra(p.extra);
+    }
+    for (auto& o : m.objects) {
+        sort_extra(o.extra);
+    }
+    for (auto& e : m.entities) {
+        sort_extra(e.extra);
+        if (e.area) {
+            sort_extra(e.area->extra);
+        }
+    }
+    return m;
+}
+
+std::uint32_t u32_at(const Bytes& b, std::size_t at) {
+    std::uint32_t v = 0;
+    std::memcpy(&v, b.data() + at, 4);
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("e4m: header and terrain layout") {
+    const Map m = minimal_map();
+    auto bytes = write_e4m(m);
+    REQUIRE(bytes.ok());
+    CHECK(std::memcmp(bytes->data(), "EM3M", 4) == 0);
+    CHECK(u32_at(*bytes, 4) == 0x103);
+    CHECK(u32_at(*bytes, 8) == 0x124);
+    CHECK((*bytes)[12] == 0); // header byte of version 0x124
+    CHECK(u32_at(*bytes, 13) == 7);
+    CHECK(u32_at(*bytes, 17) == 3);
+    CHECK(u32_at(*bytes, 21) == 2);
+    // File rows run from +Y to -Y: the model's last row comes first.
+    // Height z is stored as z * 16 + 32512.
+    auto sample = [&](std::size_t i) {
+        return static_cast<std::uint16_t>((*bytes)[25 + 2 * i] | ((*bytes)[26 + 2 * i] << 8));
+    };
+    CHECK(sample(0) == 32512);
+    CHECK(sample(1) == 32528);
+    CHECK(sample(2) == 32544);
+    CHECK(sample(3) == 20000);
+    CHECK(sample(5) == 20001);
+
+    auto back = read_e4m(*bytes);
+    REQUIRE(back.ok());
+    CHECK(canonical(*back) == canonical(m));
+}
+
+TEST_CASE("e4m: every record kind round-trips") {
+    Map m = minimal_map();
+    m.precache = {"mod:Prototypes/Objects/bench.e4p"};
+    m.objects.push_back(object(MapObjectKind::Object, 1));
+    m.objects.push_back(object(MapObjectKind::House, 2));
+    m.objects.back().children = {1};
+
+    MapObject car = object(MapObjectKind::Vehicle, 3);
+    car.path = "traffic_car04";
+    set_ints(car.extra, {{"sub_ver", 0x108}});
+    set_hex(car.extra, "vehicle_a", 10);
+    set_hex(car.extra, "vehicle_b", 6);
+    set_hex(car.extra, "vehicle_c", 8);
+    car.extra.set("linked_object", std::string("ccarp_10"));
+    m.objects.push_back(car);
+
+    for (std::int32_t mode : {1, 3, 4}) {
+        MapObject person = object(MapObjectKind::Person, 10 + static_cast<std::uint32_t>(mode));
+        set_ints(person.extra, {{"sub_ver", 0x10C}, {"pver", 0x101}, {"pmode", mode}});
+        set_hex(person.extra, "person_a", 120);
+        person.extra.set("person_str2", std::string());
+        if (mode == 1) {
+            set_hex(person.extra, "person_b", 5);
+            person.extra.set("b_no_hall", 0);
+            person.extra.set("waiting_point", std::string("wp_1"));
+            set_hex(person.extra, "person_c", 9);
+        } else {
+            set_hex(person.extra, "person_b", mode == 3 ? 48 : 16);
+        }
+        m.objects.push_back(person);
+    }
+    for (auto& o : m.objects) {
+        if (!o.extra.find("sub_ver")) {
+            o.extra.set("sub_ver", 0x101);
+        }
+    }
+
+    MapEntity path = entity(MapEntityKind::Path, 20);
+    path.bounds = Aabb{};
+    path.points = {{0, 0, 0}, {1, 1, 0}, {2, 0, 0}};
+    set_hex(path.extra, "b8", 8);
+    set_hex(path.extra, "b28", 28);
+    path.extra.set("pm", 1);
+    set_hex(path.extra, "tail", 4 * 3 + 1);
+    m.entities.push_back(path);
+
+    MapEntity trigger = entity(MapEntityKind::Trigger, 21);
+    trigger.bounds = Aabb{{0, 0, -781}, {5, 5, 719}};
+    trigger.area = square(5);
+    trigger.reference = "fire_zone";
+    set_ints(trigger.extra, {{"ver", 0x102}, {"flags", 0x30}});
+    trigger.extra.set("height", 1500.0f);
+    m.entities.push_back(trigger);
+
+    MapEntity spawn = entity(MapEntityKind::SpawnPoint, 22);
+    spawn.spawns = {{"mod:Prototypes/Persons/civil.e4p", 0.5f}};
+    set_hex(spawn.extra, "b42", 42);
+    set_hex(spawn.extra, "b16", 16);
+    set_hex(spawn.extra, "tail", 8);
+    spawn.extra.set("str1", std::string());
+    spawn.extra.set("str2", std::string());
+    m.entities.push_back(spawn);
+
+    MapEntity detail = entity(MapEntityKind::DetailPolygon, 23);
+    detail.area = square(4);
+    set_hex(detail.extra, "b28", 28);
+    set_hex(detail.extra, "b20", 20);
+    set_hex(detail.extra, "b5", 5);
+    detail.mesh.emplace();
+    detail.mesh->materials.push_back({"", "detail_512_grass10.dds", {}});
+    detail.mesh->vertices = {{{0, 0, 0}, {0, 0, 1}, {0, 0}}, {{4, 0, 0}, {0, 0, 1}, {1, 0}},
+                             {{0, 4, 0}, {0, 0, 1}, {0, 1}}};
+    detail.mesh->vertex_colors = {0xFFFFFFFF, 0xFF808080, 0x80FFFFFF};
+    detail.mesh->triangles = {{{0, 1, 2}, 0}};
+    m.entities.push_back(detail);
+
+    MapEntity decal = entity(MapEntityKind::Decal, 24);
+    decal.bounds = Aabb{};
+    decal.extra.set("dver", 0x102);
+    set_hex(decal.extra, "placement", 24);
+    decal.mesh.emplace();
+    decal.mesh->materials.push_back({"", "mod:/Textures/Decals/oil.dds", {}});
+    decal.mesh->vertices = detail.mesh->vertices;
+    decal.mesh->triangles = {{{0, 1, 2}, 0}, {{2, 1, 0}, 0}};
+    decal.mesh->bounds = Aabb{{0, 0, 0}, {4, 4, 0}};
+    m.entities.push_back(decal);
+
+    MapEntity fire = entity(MapEntityKind::FireObject, 25);
+    fire.reference = "kazonka8";
+    set_hex(fire.extra, "b48", 48);
+    set_hex(fire.extra, "b4", 4);
+    PropertyNode particle;
+    particle.name = "particles_b";
+    particle.set("name", std::string("smoke01"));
+    set_hex(particle, "data", 24);
+    fire.extra.children.push_back(particle);
+    m.entities.push_back(fire);
+
+    m.groups = {{"squad", {"unit_1", "unit_2"}}};
+    m.regions = {{"Downtown", {1, 2, 3}, 4}};
+
+    auto bytes = write_e4m(m);
+    REQUIRE_MESSAGE(bytes.ok(), (bytes.ok() ? "" : bytes.error().message));
+    auto back = read_e4m(*bytes);
+    REQUIRE_MESSAGE(back.ok(), (back.ok() ? "" : back.error().message));
+    // Entities come back grouped by section, in section order.
+    std::stable_sort(m.entities.begin(), m.entities.end(), [](const MapEntity& a, const MapEntity& b) {
+        auto rank = [](MapEntityKind k) {
+            constexpr MapEntityKind kOrder[] = {MapEntityKind::Path, MapEntityKind::FireObject, MapEntityKind::Trigger,
+                                                MapEntityKind::SpawnPoint, MapEntityKind::DetailPolygon,
+                                                MapEntityKind::Decal};
+            return std::find(std::begin(kOrder), std::end(kOrder), k) - std::begin(kOrder);
+        };
+        return rank(a.kind) < rank(b.kind);
+    });
+    CHECK(canonical(*back) == canonical(m));
+    auto again = write_e4m(*back);
+    REQUIRE(again.ok());
+    CHECK(*again == *bytes);
+}
+
+TEST_CASE("e4m: version 0x105 template map") {
+    Map m;
+    set_ints(m.extra, {{"v1", 0x102}, {"v2", 0x105}, {"v3", 0}});
+    set_hex(m.extra, "legacy_tail", 52);
+    m.terrain = {2, 2, 64, {-32, -32}, {-782, -782, -782, -782}};
+    m.floor_texture = "base:/maps/default/default.eft";
+    auto bytes = write_e4m(m);
+    REQUIRE(bytes.ok());
+    CHECK(bytes->size() == 12 + 4 + 8 + 8 + 4 + m.floor_texture.size() + 1 + 52);
+    auto back = read_e4m(*bytes);
+    REQUIRE(back.ok());
+    CHECK(canonical(*back) == canonical(m));
+}
+
+TEST_CASE("e4m: malformed input fails cleanly") {
+    auto bytes = write_e4m(minimal_map());
+    REQUIRE(bytes.ok());
+
+    Bytes truncated(bytes->begin(), bytes->end() - 1);
+    CHECK_FALSE(read_e4m(truncated).ok());
+    Bytes extended = *bytes;
+    extended.push_back(0);
+    auto e = read_e4m(extended);
+    REQUIRE_FALSE(e.ok());
+    CHECK(e.error().message.find("unread") != std::string::npos);
+    Bytes bad_magic = *bytes;
+    bad_magic[0] = 'X';
+    CHECK_FALSE(read_e4m(bad_magic).ok());
+    Bytes bad_version = *bytes;
+    bad_version[8] = 0x30;
+    CHECK_FALSE(read_e4m(bad_version).ok());
+    Bytes huge_terrain = *bytes;
+    huge_terrain[19] = 0x7F; // width
+    CHECK_FALSE(read_e4m(huge_terrain).ok());
+    for (std::size_t n = 0; n < bytes->size(); n += 997) {
+        CHECK_FALSE(read_e4m(ByteView(bytes->data(), n)).ok());
+    }
+}
+
+TEST_CASE("e4m: maps the format cannot hold are refused") {
+    Map m = minimal_map();
+    m.terrain.heights[0] = 0.01f; // not a multiple of 1/16
+    CHECK_FALSE(write_e4m(m).ok());
+
+    m = minimal_map();
+    m.extra.properties.erase(m.extra.properties.begin()); // "v1"
+    auto r = write_e4m(m);
+    REQUIRE_FALSE(r.ok());
+    CHECK(r.error().message.find("'v1'") != std::string::npos);
+
+    m = minimal_map();
+    m.time_gradient = "\xC4\x8D"; // U+010D has no Windows-1252 byte
+    CHECK_FALSE(write_e4m(m).ok());
+
+    m = minimal_map();
+    m.boundaries.pop_back();
+    CHECK_FALSE(write_e4m(m).ok());
+}
+
+TEST_CASE("eft: layout and round trip") {
+    model::TerrainTexture t;
+    t.tiles_x = 2;
+    t.tiles_y = 1;
+    t.chunk_tiles.fill(1);
+    t.chunk_tiles[0] = 0;
+    for (std::uint8_t fill : {std::uint8_t{0x11}, std::uint8_t{0x22}}) {
+        t.tiles.push_back({model::PixelFormat::Bc1, 512, 512, Bytes(131072, fill)});
+    }
+    auto bytes = write_eft(t);
+    REQUIRE(bytes.ok());
+    CHECK(bytes->size() == 1040 + 2 * 131072);
+    CHECK(u32_at(*bytes, 4) == 0x101);
+    CHECK(u32_at(*bytes, 8) == 2);
+    CHECK(u32_at(*bytes, 20) == 1);
+    CHECK((*bytes)[1040] == 0x11);
+    auto back = read_eft(*bytes);
+    REQUIRE(back.ok());
+    CHECK(*back == t);
+
+    Bytes short_file(bytes->begin(), bytes->end() - 8);
+    CHECK_FALSE(read_eft(short_file).ok());
+    t.tiles[1].width = 256;
+    CHECK_FALSE(write_eft(t).ok());
+}

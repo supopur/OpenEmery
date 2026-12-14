@@ -5,6 +5,7 @@
 #include "oe/core/bytes.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -25,6 +26,11 @@ std::string windows1252_to_utf8(std::string_view data);
 
 // The Unicode code point of one Windows-1252 byte (same mapping as above).
 char32_t windows1252_to_unicode(std::uint8_t byte) noexcept;
+
+// UTF-8 to Windows-1252, the inverse of windows1252_to_utf8 (bytes 0x81, 0x8D,
+// 0x8F, 0x90 and 0x9D come back from U+0081 etc.). nullopt if a character has no
+// Windows-1252 byte or the input is not valid UTF-8.
+std::optional<std::string> utf8_to_windows1252(std::string_view utf8);
 
 bool is_valid_utf8(std::string_view data);
 

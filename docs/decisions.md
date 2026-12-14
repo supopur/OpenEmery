@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-012 — 2026-12-14 — Binary legacy layouts are written once, for reading and writing
+The `.e4m` codec describes the layout once, as templates over an archive type: an
+`In` archive reads each value into the model, an `Out` archive writes it from the
+model. Reader and writer cannot drift apart, and the byte-exact writer comes almost
+for free, which proves the reader keeps every byte. Unknown values live in
+`extra` property nodes (raw blocks as hex strings) so an editor can save maps it
+does not fully understand. Rejected: a separate hand-written writer (twice the code
+and a second place for layout mistakes), and keeping only the understood fields
+(an editor would silently drop data from mod maps).
+
 ## D-011 — 2026-12-14 — Mesh model keeps per-bone local vertex positions
 `.v3o` stores a skinned vertex once per influencing bone, in that bone's local space,
 and no bind pose (the rest pose comes from the `.vmo` `BindPose` clip). The

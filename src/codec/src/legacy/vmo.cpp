@@ -247,38 +247,14 @@ private:
     std::uint32_t total_keys_ = 0;
 };
 
-// UTF-8 to Windows-1252, the inverse of text::windows1252_to_utf8. Fails on code
-// points the code page cannot hold and on NUL (names are NUL-terminated).
+// UTF-8 to Windows-1252. Fails on code points the code page cannot hold and on
+// NUL (names are NUL-terminated).
 bool encode_windows1252(std::string_view utf8, std::string& out) {
-    // UTF-8 of each byte 0x80..0xFF; UTF-8 is prefix-free, so at most one entry matches.
-    static const std::array<std::string, 128> kHigh = [] {
-        std::array<std::string, 128> t;
-        for (std::size_t i = 0; i < t.size(); ++i) {
-            t[i] = text::windows1252_to_utf8(std::string(1, static_cast<char>(0x80 + i)));
-        }
-        return t;
-    }();
-    out.clear();
-    std::size_t i = 0;
-    while (i < utf8.size()) {
-        const auto c = static_cast<unsigned char>(utf8[i]);
-        if (c == 0) {
-            return false;
-        }
-        if (c < 0x80) {
-            out.push_back(static_cast<char>(c));
-            ++i;
-            continue;
-        }
-        const auto rest = utf8.substr(i);
-        const auto it =
-            std::find_if(kHigh.begin(), kHigh.end(), [&](const std::string& s) { return rest.starts_with(s); });
-        if (it == kHigh.end()) {
-            return false;
-        }
-        out.push_back(static_cast<char>(0x80 + (it - kHigh.begin())));
-        i += it->size();
+    auto encoded = text::utf8_to_windows1252(utf8);
+    if (!encoded || encoded->find('\0') != std::string::npos) {
+        return false;
     }
+    out = std::move(*encoded);
     return true;
 }
 

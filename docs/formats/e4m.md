@@ -11,7 +11,7 @@ Little-endian binary and ASCII formats used for Emergency 4 / 911: First Respond
 
 ## File Counts & Compression
 
-Surveyed across all three corpora using [tools/e4m_survey.py](file:///Users/matoussmekal/Desktop/OpenEmery/tools/e4m_survey.py):
+Surveyed across all three corpora using [tools/e4m_survey.py](../../tools/e4m_survey.py):
 
 | Corpus | `.e4m` | `.eft` | `.lit` | `.v3d` | Container (`D3 C0 37 13`) | Complete Parse Rate |
 |---|---|---|---|---|---|---|
@@ -29,7 +29,7 @@ None of the 65 surveyed files are wrapped in the `D3 C0 37 13` zlib container (u
 ### Shared Primitive Types (`32/32` modern maps; `lstr8` also in `0x105`)
 
 - **`lstr8`**: `u32 char_count` + `char_count` Latin-1 bytes + `u8 0x00` null terminator (**confirmed** `33/33`; empty string = `5` bytes).
-- **`lstr16`**: `u32 char_count` + `char_count * 2` UTF-16LE bytes + `u16 0x0000` null terminator (**confirmed** `32/32`; empty string = `6` bytes). Differs from [`.e4p`](file:///Users/matoussmekal/Desktop/OpenEmery/docs/formats/e4p.md), which omits the null terminator.
+- **`lstr16`**: `u32 char_count` + `char_count * 2` UTF-16LE bytes + `u16 0x0000` null terminator (**confirmed** `32/32`; empty string = `6` bytes). Differs from [`.e4p`](e4p.md), which omits the null terminator.
 - **`bbox`**: `6 × f32` (`min_x, min_y, min_z, max_x, max_y, max_z`), 24 bytes (**confirmed**).
 - **`poly` (`always_bbox` parameter)**:
   - `u32 ver` (`0x101` or `0x102`), `u32 count`, `count × 3 × f32` points (12 bytes/point), `u8 flag`.
@@ -58,7 +58,7 @@ Note: Both mods (BFERF and KH) exclusively use `v1=0x103, v2=0x124`, the newest 
 | `0x0c` / `0x0d` | 4 | `u32` | `v3` — next/max actor ID counter (`0` in `0x105`; matches max/initial `aid`, e.g. `89` in KH `autosave`) | **likely** (`32/32`) |
 | `0x10` / `0x11` | 4 | `u32` | Heightmap width `w` (`513` in all `33/33` files) | **confirmed** (`33/33`) |
 | `0x14` / `0x15` | 4 | `u32` | Heightmap height `h` (`513` in all `33/33` files) | **confirmed** (`33/33`) |
-| `0x18` / `0x19` | `2*w*h` | `u16[w*h]` | Terrain heightmap (`526,338` bytes for `513×513`; `20000` flat baseline in `default.e4m`) | **confirmed** (`33/33`) |
+| `0x18` / `0x19` | `2*w*h` | `u16[w*h]` | Terrain heightmap (`526,338` bytes for `513×513`; `20000` flat baseline in `default.e4m`). See "Terrain heights" below | **confirmed** (`33/33`) |
 | var | `lstr8` | `lstr8` | Floor `.eft` texture path (e.g. `"mod:Maps/m01.eft"`, `"base:/maps/default/default.eft"`) | **confirmed** (`33/33`) |
 | var | 2 × `poly` | `poly[2]` | Two boundary polygons (map perimeter and playable/camera area; `0`, `4`, `6`, `7`, or `10` pts, `flag=1`) | **confirmed** (`32/32`) |
 | var | 4 + 4 | `u32, u32` | `n_objs` (placed object count) and `n_protos` (precache entry count) | **confirmed** (`32/32`) |
@@ -111,24 +111,43 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 |---|---|---|---|---|
 | 1 | `0x20` Liquid | 141 | `28B` (bbox + `u32`) + `poly(always_bbox=True)` + `12B` + `lstr8` (type/mat) + `6B` | **confirmed** |
 | 2 | `0x40` VirtualObject | 3,337 | `24B` bbox + `u32 vover` + `4B` (height) + `lstr8` (terrain) + `poly` + (`8B` if `vover >= 0x104` else `2B`) | **confirmed** |
-| 3 | `0x100` Path | 1,357 | `32B` (bbox + `8B`) + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `u32 pm` + `4*(seg+1)+1` B (`seg = cnt` if `pm==2` else `max(0, cnt-1)`) | **confirmed** |
+| 3 | `0x100` Path | 1,357 | `32B` (bbox + `8B`) + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `u32 pm` + `4*(seg+1)+1` B (`seg = cnt` if `pm==2` else `max(0, cnt-1)`). The `28B` look like a polygon tail: `u8` flag, 3-byte tint (`a0 a0 a0`), bbox (**likely**, from samples) | **confirmed** |
 | 4 | `0x80` FireObject | 58 | `48B` + `lstr8 mat` (e.g. `"kazonka8"`) + `4B` + `u32 c1` + `c1×(lstr8+24B)` + `u32 c2` + `c2×(lstr8+24B)` (particles) | **confirmed** |
 | 5 | `0x200`, `0x400` | 0, 0 | Two `u32` counts; `0, 0` in all `32/32` maps | **confirmed** |
-| 6 | `0x800` Trigger | 232 | `36B` (bbox + ver + `f32` height + flags) + `lstr16 target` + `poly` | **confirmed** |
+| 6 | `0x800` Trigger | 232 | `36B` (bbox + `u32` ver `0x102` + `f32` height, e.g. `1500.0` + `u32` flags, e.g. `0x30`, `0x0c`) + `lstr16 target` + `poly` | **confirmed** |
 | 7 | `0x1000` Street/Zone | 944 | `32B` + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `4*max(1, cnt)` B (likely street/crosswalk/zone splines) | **confirmed** |
 | 8 | `0x4000` SpawnPoint | 338 | `42B` + `lstr16` + `lstr16` + `16B` + `u32 n_sp` + `n_sp×(lstr16 proto + f32 weight)` + `8B` | **confirmed** |
 | 9 | Time / EntryPoints | 32 maps | No `actor_hdr`: `12B` (time h,m,s) + `u32 n_ep` + `n_ep×44B` + `23B` + `lstr8 timegradient` (e.g. `"Textures/Timegradients/timegradient_satur.tga"`) | **confirmed** |
-| 10 | `0x8000` DetailPolygon | 1,564 | `28B` + `poly` + `20B` + `lstr8 tex` + `5B` + `u32 nv` + `nv×108B` (triangles: 3×36B vertices) | **confirmed** |
+| 10 | `0x8000` DetailPolygon | 1,564 | `28B` + `poly` + `20B` + `lstr8 tex` + `5B` + `u32 n` + `n×108B`: `n` unindexed triangles of 3 vertices of 36 bytes: `3f` position, `u32` color, `2f` uv, `3f` normal (see below) | **confirmed** |
 | 11 | `0x10000` WaitingPoint | 382 | `77B` (position/rotation/flags) | **confirmed** |
 | 12 | `0x20000` Sound | 323 | `28B` + `poly` + `lstr16 wav` (e.g. `"Wind01.wav"`) | **confirmed** |
 | 13 | Camera & Squad Groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
 | 14 | `0x40000` Volume (`m08,m13,m14`) | 3 | Before `actor_hdr`: `u32 sub_ver (0x102)` + `actor_hdr` + `118B` (bbox, floats `82.0, 100.0`, `3f` pos, `9f` rot, bounds, 2B; only 1 each in base `m08, m13, m14`) | **confirmed** |
 | 15 | `0x80000` StoppingPoint | 27 | `24B` bbox + `u32 sv (0x102)` + `60B` (`6f` + `9f` rot) + `poly` + `lstr16` + `5B` (bus stops / civil targets) | **confirmed** |
 | 16 | Minimap/Pair Lists | 32 maps | `16B` (`4 × f32`) + `u32 (3)` + `4 × (u32 n + n×8B)` + `u8 (0)` | **confirmed** |
-| 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox | **confirmed** |
+| 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox. `ni = 3 × nt`, a triangle list (**confirmed**, all decals). Vertices and the final bbox are in decal-local units (e.g. ±64); the `24B` before the counts likely place the decal (**unknown**) | **confirmed** |
 | 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` grid) | **confirmed** |
 | 19 | Post-grid Extras (`m03,m04`) | 2 | `u32 n_extra` + `n_extra×(lstr8 + u8 flag + (8B if 0 else 76B))` (`n_extra=1` in `m03, m04`, `0` elsewhere) | **confirmed** |
 | 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally `16B` trailer to EOF | **confirmed** |
+
+### Terrain heights
+
+- World height of a sample: `z = (sample − 32512) / 16` (**likely**). On level
+  ground the bottoms of placed objects' bounds sit at this height: flat
+  `20000` gives `−782`, matching the `−781`/`−782` z of boundary polygons and of
+  most objects; KH `freeplay` hills at `28964` give `−219.75`, where objects stand
+  at about `−220`.
+- Rows run from **+Y to −Y**, columns from −X to +X (**likely**). With this order
+  532 of 699 objects on level, non-default ground in base `m05` stand within 36
+  units of the terrain; with rows reversed, 30 of 466.
+- Spacing 64 units, `513 × 513` samples covering `−16384..+16384` on both axes
+  (**likely**; matches `Maps/empty.v3d`).
+
+### Detail polygon vertex colors
+
+In all 33 maps the low 24 bits of the color are `0xFFFFFF`; the top byte takes all
+256 values (**confirmed**). It is most likely alpha (the color read as
+`0xAARRGGBB`), fading the detail texture out at polygon edges (**likely**).
 
 ---
 
@@ -167,7 +186,7 @@ Binary Vision Engine lightmap atlas metadata accompanying `empty.v3d`. All offse
 
 ## `Maps/empty.v3d` Format (`[VNUM=1.72]`, `1/1` file, `574` lines)
 
-ASCII Vision Engine world geometry template (`71,141` bytes) representing a flat 16×16 grid of terrain heightfields matching `.e4m`'s `512×512` cell coordinates (`-1638400..+1638400` in `D` vertices = `±16384.0` when scaled by `/100` as in [`.v3o`](file:///Users/matoussmekal/Desktop/OpenEmery/docs/formats/v3o.md)).
+ASCII Vision Engine world geometry template (`71,141` bytes) representing a flat 16×16 grid of terrain heightfields matching `.e4m`'s `512×512` cell coordinates (`-1638400..+1638400` in `D` vertices = `±16384.0` when scaled by `/100` as in [`.v3o`](v3o.md)).
 
 - **Header tags (`[KEY=VALUE]`)**: `[VNUM=1.72]`, `[NUMSURFACES=1]`, `[NUMVERTICES=289]`, `[NUMHEIGHTFIELDS=256]`, `[NUMHEIGHTMAPS=1]`, `[NUMVERTEXREFS=1024]`, plus 18 zero-count section declarations (`TEXTUREPLANES`, `POLYGONS`, `PATCHES`, `LIGHTS`, `EVENTAREAS*`, `VISAREAS*`, `ENTITIES`, `TRILISTS`, `PATHNODES`, `PATHS`, `SHADOWMODELS`, `WALLMARKS`).
 - **Body records**:
@@ -182,7 +201,7 @@ ASCII Vision Engine world geometry template (`71,141` bytes) representing a flat
 
 ## External File References & Prefixes
 
-Unlike [`.e4p`](file:///Users/matoussmekal/Desktop/OpenEmery/docs/formats/e4p.md), `.e4m` files do **not** reference `.v3o` mesh paths directly; geometry is resolved indirectly through `.e4p` prototype paths.
+Unlike [`.e4p`](e4p.md), `.e4m` files do **not** reference `.v3o` mesh paths directly; geometry is resolved indirectly through `.e4p` prototype paths.
 
 | Asset Kind | Format & Field | Encoding | Exact Prefix / Form Observed |
 |---|---|---|---|
@@ -197,10 +216,48 @@ Unlike [`.e4p`](file:///Users/matoussmekal/Desktop/OpenEmery/docs/formats/e4p.md
 
 ---
 
+## Implementation
+
+`src/codec/legacy/e4m.cpp` reads `.e4m` into `oe::model::Map` and `.eft` into
+`oe::model::TerrainTexture`, and writes both back. The `.e4m` layout is written
+once, as templates over a reading and a writing archive, so the two cannot
+disagree.
+
+- **Lossless.** Values whose meaning is unknown go into the records' `extra`
+  nodes, under the field names of this document (`aver`, `gover`, `u_placed`,
+  `m1`, `l1`, `pmode`, …). Raw blocks are lowercase hex strings (`person_a` =
+  the person's 120 bytes, `b28`, `tail`, …); counted lists of fixed-size items
+  (`l1`, `lights`, `entry_points`, `pairs_0`) are hex of the items. Fire particles,
+  camera bookmarks and post-grid entries are child nodes.
+- **Typed:** terrain (heights in world units, rows from −Y; see above), floor
+  texture path, the two boundary polygons, precache list, placed objects (kind, id,
+  name, category, prototype, bounds, position, rotation, children, animation,
+  commands, vehicle/person path), the other entities (bounds, polygon, points,
+  spawn lists, a reference string per kind), decal and detail polygon geometry as
+  `Mesh` (detail colors in `Mesh::vertex_colors`), squad groups, freeplay regions,
+  time gradient, preset, the 256×256 grid.
+- **Strict.** Unknown versions, types, person modes and post-grid flags fail; so do
+  trailing bytes.
+- `.eft` tiles become 512×512 BC1 `Texture`s; the chunk table is kept as stored.
+- Single-byte strings are read as Windows-1252.
+
+`oe-tool corpus`:
+
+| Corpus | `.e4m` read | Byte-exact round trip | `.eft` read | Byte-exact round trip |
+|---|---|---|---|---|
+| Base | 26/26 | 26/26 | 25/25 | 25/25 |
+| BFERF | 4/4 | 4/4 | 3/3 | 3/3 |
+| KH | 3/3 | 3/3 | 2/2 | 2/2 |
+
+`tests/codec/test_e4m_game_data.cpp` also checks the base-game object and entity
+totals against `tools/e4m_survey.py`, and the terrain orientation through m05.
+
 ## Open Questions
 
 1. **`default/default.e4m` (`v2 = 0x105`) trailing 52 bytes**: Exact field meaning of the final 52 bytes (including `u32 12` and `u32 1`) cannot be confirmed from a single file.
 2. **Actor type `0x40000` (`Volume_0x40000`) & `0x1000` (`StreetOrZone_0x1000`)**: `0x40000` appears only once each in base `m08`, `m13`, and `m14` (`"Unnamed"` with position, 3×3 rotation, AABB, and floats `82.0, 100.0`); its in-game class (flood/bridge/water or cutscene volume) is unconfirmed without editor/mission verification. Similarly `0x1000` spline semantics vs `0x100` Paths need editor cross-check.
 3. **Reserved slots `0x200` and `0x400`**: Always count `0` across all 32 modern maps; their element record layout cannot be inferred from existing files.
 4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 6B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the final `16B` EOF trailer (`v2`-dependent bitfields/checksums/timestamps) parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
-5. **`.lit` / `.v3d` variants**: Only one `.lit` (`empty.lit`) and one `.v3d` (`empty.v3d`) exist across all three corpora (`NUMEVENTAREAS=0`, `NUMENTITIES=0`, etc.), so non-empty `.lit` multi-page or `.v3d` sub-record syntax is unverified.
+5. **Rotation matrix convention**: whether the 9 floats are rows or columns of the matrix that maps object to world space. The model keeps them in file order.
+6. **Floor texture chunk order**: whether the 256-entry `.eft` table runs in the same row order as the heightmap (+Y first).
+7. **`.lit` / `.v3d` variants**: Only one `.lit` (`empty.lit`) and one `.v3d` (`empty.v3d`) exist across all three corpora (`NUMEVENTAREAS=0`, `NUMENTITIES=0`, etc.), so non-empty `.lit` multi-page or `.v3d` sub-record syntax is unverified.

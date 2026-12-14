@@ -96,6 +96,8 @@ struct Mesh {
     std::vector<std::vector<SkinInfluence>> skin;
 
     std::vector<MorphAnimation> morph_animations;
+    // Per-vertex colors, packed 0xAARRGGBB; empty if the source has none.
+    std::vector<std::uint32_t> vertex_colors;
 
     Aabb bounds; // in model space, also for skinned meshes (rest pose)
     Vec3 sphere_center;
