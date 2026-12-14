@@ -59,4 +59,55 @@ session fills in its part; facts about the original are marked **confirmed**, **
 
 ## Research results
 
-Filled in from `docs/fire-research.md` once the maintainer approves values.
+Summary of [fire-research.md](fire-research.md), which has the sources, the model in full,
+the per-category and per-agent tables and the open questions. Decisions by the maintainer
+on 2026-12-14:
+
+- Realistic but a bit forgiving; wildfires that get out of hand take 30–60 minutes.
+- **Cars never explode on their own** (`explode` is ignored for vehicle materials; a
+  script's `Explode()` still works).
+- Extinguishing agents per fire class, with realistic consequences for the wrong agent
+  (fireball, flare-up, electric shock) and a warning before such an order. Old mods without
+  agent units: water works on everything, at half power outside class A, with no hazards,
+  so scripted penalties (KH) are not doubled.
+- Foam concentrate and water are native vehicle properties; European D, C and B hoses.
+- Smoke is dangerous (masks needed, no air limit); weather is random per incident.
+- Mods' `burntime`/`chargetime`/`combustion` count relative to the base game's value of
+  the same material, clamped to 0.25×–4×.
+
+Global parameters:
+
+| Parameter | Value | Unit | Status |
+|---|---|---|---|
+| `fire_growth_time_scale` | 1.5 | × real speed (ignition, growth, spread) | approved |
+| `fire_burnout_time_scale` | 3.0 | × real speed (fuel consumption) | approved |
+| `fire_extinguish_time_scale` | 1.0 | × real speed (agent needed) | approved |
+| `mod_timing_ratio_clamp` | 0.25–4 | × | approved |
+| `radiated_fraction` | 0.3 | of heat release, point source `q = 0.3 Q / 4πr²` | proposed |
+| `flame_contact_heat_flux` | 60 | kW/m² | proposed |
+| `ignition_dose_half_life` | 60 | s, below the critical flux | proposed |
+| `wetted_no_ignition_time` | 60 | s after water or foam reached a place | proposed |
+| `critical_fraction` | 0.3 | below `0.3 × heat_release` of suppression power a fire only slows | proposed |
+| `water_power_jet` / `_spray` | 0.9 / 1.6 | MW per L/s (2.6 × efficiency 0.35 / 0.6) | proposed |
+| `agents_off_water_factor` | 0.5 | × class A power on other classes | approved |
+| `reignite_residual_heat` | 0.3 | re-ignites at 20 % peak after 30 s without cooling | proposed |
+| `person_heat_dose_threshold` | 1.5 | kW/m² | approved |
+| `person_heat_burn_dose` | material `heatres`, default 290 | (kW/m²)^(4/3)·s | approved |
+| `person_heat_flee_fraction` | 0.3 | of the burn dose | approved |
+| `person_smoke_fed_per_min` | 0.22 × K × `smoke_toxicity` | FED/min, K in 1/m | approved |
+| `person_smoke_cough_fed` / `_collapse_fed` | 0.3 / 1.0 | FED | approved |
+| `smoke_extinction_per_soot` | 8.7 | m²/g (visibility = 3/K) | proposed |
+| `bleve_time_100l` | 240 | s of flame impingement, real (÷ growth scale) | proposed |
+| `bleve_fireball_diameter` / `_duration` | 5.8 / 0.45 × M^(1/3) | m / s, M in kg | proposed |
+
+Calibration targets (game time; the logic tunes the per-category values in
+fire-research.md until they come out):
+
+| Scenario | Without intervention | With intervention | Status |
+|---|---|---|---|
+| Room fire, detached house | flashover ≈ 3 min, whole house ≈ 10 min, roof collapse 5–10 min later, burned out ≈ 20 min; neighbours ≥ 6 m away do not catch | one C line before flashover ≈ 1 min; after it 2–3 lines, 10–15 min | approved |
+| Car | cabin ≈ 4 min, burned out ≈ 12 min, neighbour car 6–13 min, no explosion | extinguisher only in the first ≈ 2 min; one C line ≈ 5 min with cooling | approved |
+| Forest edge | front 1.5–7 m/min by weather; 200 m wood 30–120 min | ≈ 20 m of front per line; 4–8 lines or 30–60 min | approved in outline |
+| Fuel spill, 20 m² petrol | full size in seconds, out in 20 s–1 min unless fed | foam C line ≈ 1 min; water jet spreads it | proposed |
+| Terraced row | next house after 7–13 min | spray on neighbours stops spread | proposed |
+| Gas cylinder in a fire | BLEVE after ≈ 3 min | ≈ 100 L/min of spray stops it | proposed |

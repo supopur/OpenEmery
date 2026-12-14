@@ -3,6 +3,21 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-033 — 2026-12-14 — Fire balance: realistic pace, no exploding cars, agents per fire class
+The maintainer set the balance of fire (details and sources in docs/fire-research.md):
+fire grows and spreads 1.5× faster than in reality, fuel burns out 3× faster, and
+extinguishing takes as long as in reality, because fighting the fire is the game; units
+move at real speed. Cars never explode on their own. Extinguishing agents (water jet and
+spray, foam from vehicle tanks, powder, CO2, wet chemical, D powder) work per fire class,
+and a wrong agent has a realistic consequence (fireball, flare-up, electric shock) after a
+warning. Old mods without agent units get water that works on everything (half power
+outside class A, no hazards), so script-made penalties are not doubled. Mods' timing
+values count relative to the base game's, clamped to 0.25×–4×. Persons' `heatres` is a
+thermal burn dose; smoke dose follows ISO 13571; masks have no air limit.
+Rejected: one time factor for everything (fire would outrun real-speed units, or
+extinguishing would take seconds); the original's exploding cars; using mods' timings as
+absolute seconds (base houses would burn 5 minutes, BFERF houses 50); ignoring them.
+
 ## D-025 — 2026-12-14 — M5 is about making the script API work; fire first, compatible but more advanced
 The maintainer's direction: the main goal now is that the legacy script API actually
 works, which needs the core systems behind it. Core logic matches the original game
