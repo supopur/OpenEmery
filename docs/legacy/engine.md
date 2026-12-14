@@ -146,33 +146,47 @@ are used as they are, with this host's namespace and `PROCESS_ID` put in.
 of each mod (on top of the base game), then calls every function and every object
 method once with neutral arguments against the stub API. Results on 2026-12-14:
 
-| Corpus | Scripts loaded | Objects | Calls ok |
-|---|---|---|---|
-| Base game | 125 / 125 | 128 (100 commands, 23 missions, 5 editor) | 895 / 895 |
-| BFERF v1.0.2 | 95 / 95 | 511 | 1210 / 1218 |
-| Králové Hradiště | 149 / 150 | 1191 | 3223 / 3254 |
+| Corpus | Scripts loaded | Objects | Calls ok, mod as shipped | Calls ok, mod bugs fixed |
+|---|---|---|---|---|
+| Base game | 125 / 125 | 128 (100 commands, 23 missions, 5 editor) | 895 / 895 | — |
+| BFERF v1.0.2 | 95 / 95 | 511 | 1210 / 1218 | 1211 / 1218 |
+| Králové Hradiště | 149 / 150 (150 / 150 fixed) | 1192 | 3228 / 3254 | 3254 / 3256 (2 more calls: the script that now loads) |
 
-Every remaining failure is a bug in the mod's script or a stub returning 0; none is a
-host problem:
-- **Division by zero** (BFERF 7, KH 2): `Math::rand() % list.GetNumObjects()` with a
-  stub that returns 0 objects. Goes away with real implementations.
-- **BFERF `VCmdChange.script`** `CheckGroupVisibility(GameObject *Caller)` uses
-  `Target`, which is not a parameter: fails whenever it runs (lazy parsing, above).
-- **KH `FOXGSteuerung.script`** (the one load failure) declares
-  `char * SoundOpen[MaxSounds];` and then "assigns" the elements with
-  `const char SoundOpen[0] = "...";`. CINT 5.18 rejects the redeclaration. Whether
-  the original's CINT accepted it is **unknown**.
+What still fails is a division by zero (BFERF 7, KH 2): `Math::rand() %
+list.GetNumObjects()` and the like, with a stub that returns 0 objects. These go away
+with real implementations (on a map without such objects they fail in the original
+too; the mods do not check for an empty list).
+
+**Bugs in the mods.** The maintainer allowed fixing them in the local test copies
+(`reference/mods/`; originals kept in `reference/backup-originals-2026-12-14/`). They
+are bugs in any engine; mod authors may want them:
+- **BFERF `VCmdChange.script`**, object `ChangePA`: `CheckGroupVisibility(GameObject
+  *Caller)` declares `Vehicle v(Target);`, but `Target` is not a parameter (and `v` is
+  unused). Fails whenever it runs (lazy parsing, above). Fixed by commenting the line
+  out; the file is container-wrapped and preprocessed, so it was unwrapped and wrapped
+  again (the first 4 bytes of the payload, possibly a checksum, were kept unchanged).
+- **KH `FOXGSteuerung.script`** (did not load): declares `char * SoundOpen[MaxSounds];`
+  and then "assigns" the elements with `const char SoundOpen[0] = "...";`, a
+  redeclaration that CINT 5.18 rejects. Whether the original's CINT accepted it is
+  **unknown**. Fixed with an initializer list.
 - **KH `FOXCMUtils.script`** (23 calls): the helper declares
-  `void Adjust(int num; int call)` (a `;` in the parameter list), so every
-  `FOXCMOBJHelper::Adjust(n, call)` call finds no function.
-- **KH `FOXPersonal.script`** (5): uses `FM`, `RH` and `Personal`, which nothing
-  defines.
-- **KH `PCmdPylon.script`** `AbortSetPylon`: uses `Vehicle v` after the `if` that
-  declares it; when that `if` never ran the object was never constructed. The host
-  reports a call on a null object.
+  `void Adjust(int num; int call)` (`;` instead of `,`), so every
+  `FOXCMOBJHelper::Adjust(n, call)` finds no function.
+- **KH `PCmdPylon.script`**, `AbortSetPylon`: declares `Vehicle v` inside an `if`
+  in a loop and uses it after the loop; when no vehicle matched it was never
+  constructed (the host refuses the call on a null object). Fixed by declaring `v`
+  before the loop and stopping when none was found.
+- **KH `move.script`**: calls `Xmlutil::DreheUm`, but defines no `Xmlutil`; several
+  other KH scripts each define their own `Xmlutil`, only two of them with `DreheUm`.
+  CINT resolves a class name it does not find in the file's namespace to a class of
+  that name in another script, so which one it gets depends on load order. Fixed by
+  giving `move.script` its own `Xmlutil` with `DreheUm` (copied from
+  `FOXBFEPers.script`).
 
-Names that scripts use but neither they nor the API define, all in code that is not
-reached in these runs: `DreheUm`, `OldCivilPath`, `wlfDFac` (KH).
+**Host bug found this way:** after a script failed to load in the middle of its
+namespace, CINT kept declaring the next file's globals in the failed file's scope
+(KH `FOXPersonal.script`: `FM`, `RH`, `Personal` "not defined" or 0). Fixed in CINT
+(third_party/cint/README.md, change 16).
 
 Behaviour of CINT itself that we changed is listed in
 [third_party/cint/README.md](../../third_party/cint/README.md) (crashes on 64-bit and

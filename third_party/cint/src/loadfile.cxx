@@ -1546,6 +1546,52 @@ void G__oe_clear_error()
 }
 void G__oe_set_source_hook(G__OpenSourceHook hook) { G__oe_source_hook = hook; }
 
+/* OpenEmery: parser state of a declaration in progress (see G__loadfile). */
+struct G__oe_decl_context {
+   int def_struct_member, tmplt_def_tagnum, def_tagnum, tagdefining, decl, access,
+       exec_memberfunc, memberfunc_tagnum, reftype, dynconst;
+   short constvar, using_alloc, static_alloc;
+   G__long globalvarpointer, store_struct_offset, memberfunc_struct_offset;
+};
+static void G__oe_save_decl_context(struct G__oe_decl_context* c)
+{
+   c->def_struct_member = G__def_struct_member;
+   c->tmplt_def_tagnum = G__tmplt_def_tagnum;
+   c->def_tagnum = G__def_tagnum;
+   c->tagdefining = G__tagdefining;
+   c->decl = G__decl;
+   c->access = G__access;
+   c->exec_memberfunc = G__exec_memberfunc;
+   c->memberfunc_tagnum = G__memberfunc_tagnum;
+   c->reftype = G__reftype;
+   c->dynconst = G__dynconst;
+   c->constvar = G__constvar;
+   c->using_alloc = G__using_alloc;
+   c->static_alloc = G__static_alloc;
+   c->globalvarpointer = G__globalvarpointer;
+   c->store_struct_offset = G__store_struct_offset;
+   c->memberfunc_struct_offset = G__memberfunc_struct_offset;
+}
+static void G__oe_restore_decl_context(const struct G__oe_decl_context* c)
+{
+   G__def_struct_member = c->def_struct_member;
+   G__tmplt_def_tagnum = c->tmplt_def_tagnum;
+   G__def_tagnum = c->def_tagnum;
+   G__tagdefining = c->tagdefining;
+   G__decl = c->decl;
+   G__access = c->access;
+   G__exec_memberfunc = c->exec_memberfunc;
+   G__memberfunc_tagnum = c->memberfunc_tagnum;
+   G__reftype = c->reftype;
+   G__dynconst = c->dynconst;
+   G__constvar = c->constvar;
+   G__using_alloc = c->using_alloc;
+   G__static_alloc = c->static_alloc;
+   G__globalvarpointer = c->globalvarpointer;
+   G__store_struct_offset = c->store_struct_offset;
+   G__memberfunc_struct_offset = c->memberfunc_struct_offset;
+}
+
 int G__loadfile(const char *filenamein)
 {
   FILE *tmpfp;
@@ -2320,6 +2366,11 @@ int G__loadfile(const char *filenamein)
   store_asm_noverflow = G__asm_noverflow;
   store_no_exec_compile = G__no_exec_compile;
   store_asm_exec = G__asm_exec;
+  /* OpenEmery: the declaration context too. An error in the middle of a class or
+     namespace left it set, and the next file's globals were declared as members of
+     the failed file's (scratched) scope: not found, or read as 0. */
+  struct G__oe_decl_context store_decl_context;
+  G__oe_save_decl_context(&store_decl_context);
   G__asm_noverflow = 0;
   G__no_exec_compile = 0;
   G__asm_exec = 0;
@@ -2487,6 +2538,7 @@ G__loadfile_cleanup:
   G__asm_noverflow = store_asm_noverflow;
   G__no_exec_compile = store_no_exec_compile;
   G__asm_exec = store_asm_exec;
+  G__oe_restore_decl_context(&store_decl_context);
 
   /******************************************************
    * restore input file information to G__ifile

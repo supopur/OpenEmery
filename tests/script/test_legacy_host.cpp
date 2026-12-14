@@ -236,6 +236,23 @@ const char* Text() { return gText; }
         for (const ScriptMessage& m : host.messages(*null_copy)) CHECK(m.text.rfind("!!!", 0) == std::string::npos);
     }
 
+    SUBCASE("a script that fails to load does not break the next one")
+    {
+        // KH FOXGSteuerung.script: an error in the middle of the file's namespace left
+        // CINT declaring the next file's globals in the failed file's scope.
+        const char* bad = "const int MaxSounds = 4;\nchar * SoundOpen[MaxSounds];\n"
+                          "const char SoundOpen[0] = \"a.wav\";\nint after = 1;\n";
+        CHECK_FALSE(host.load_source("broken.script", bad));
+        const char* good = "const int Personal = 8;\nconst int FM = 5;\nconst int RH = 32;\n"
+                           "object Uses : CommandScript\n{\n\tint Get(bool t) { return (t ? FM : RH) + Personal; }\n};\n";
+        auto id = host.load_source("good.script", good);
+        REQUIRE(id);
+        const Value yes[] = {true};
+        auto r = host.call_method(*id, "Uses", "Get", yes);
+        REQUIRE(r);
+        CHECK(std::get<std::int64_t>(*r) == 13);
+    }
+
     SUBCASE("the watchdog stops endless loops")
     {
         auto id = host.load_source("loop.script",

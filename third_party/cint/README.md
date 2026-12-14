@@ -85,3 +85,8 @@ headers needs the same macros: they are PUBLIC on the target.
     `G__free_struct_upto`): destroyed with one destructor call that knows the count
     (they were made by one `new[]`), as globals are; upstream deleted each element on
     its own. The element size of interpreted arrays is now that of their class.
+16. **Declaration state after a failed load** (`src/loadfile.cxx`, `G__loadfile`): the
+    scope being defined (`G__tagdefining`, `G__def_tagnum`, `G__def_struct_member`, the
+    static/const flags, ...) is saved and restored, like the rest of the parser state
+    already was. An error in the middle of a namespace left it set, and the next file's
+    globals were declared in the failed file's scope (not found, or read as 0).
