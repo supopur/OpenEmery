@@ -7,6 +7,7 @@
 
 #include "assets.hpp"
 #include "audio.hpp"
+#include "fire_demo.hpp"
 #include "scene.hpp"
 #include "sim_view.hpp"
 
@@ -98,7 +99,10 @@ options:
   --water <q>              water: off, low or high (default)
   --decals <on|off>        decals and detail polygons (default on)
   --depth-prepass <on|off> draw opaque depth first, then shade each pixel once (default on)
-  --audio                  play the map's ambient sound areas around the camera
+  --audio                  play the map's ambient sound areas around the camera (and fire sounds)
+  --fire <q>               fire, smoke and explosion effects: off, low or high (default)
+  --fire-demo <n>          maps: set n objects burning across the map once it has loaded
+                           (types in turn), with an explosion now and then
   --sim                    maps: run the simulation; click to select and order units
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
                            persons that follow their path); named objects (callout assets,
@@ -113,6 +117,8 @@ controls:
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
   H: water off / low / high    B: decals and detail polygons on / off
+  X: set the object under the cursor burning (again: put it out)    M: next fire type
+  C: explosion at the cursor    U: hose onto the fire under the cursor (again: spray, foam, powder, CO2, off)
 The window title shows frame time, draw calls, triangles, visible instances and
 the shadow work (cache tiles rendered, re-baking).
 )",
@@ -413,6 +419,8 @@ struct Options {
     float sim_seconds = 0;    // with --screenshot: let the simulation run this long first
     bool roads = false;       // show the road network overlay
     bool depth_prepass = true;
+    oe::render::FireQuality fire = oe::render::FireQuality::High;
+    std::uint32_t fire_demo = 0; // fires lit across the map
 };
 
 } // namespace
@@ -510,6 +518,20 @@ int main(int argc, char** argv) {
                 return 2;
             }
             (a == "--decals" ? opt.view.overlays : opt.depth_prepass) = v == "on";
+        } else if (a == "--fire") {
+            const std::string q = next();
+            if (q == "off") {
+                opt.fire = oe::render::FireQuality::Off;
+            } else if (q == "low") {
+                opt.fire = oe::render::FireQuality::Low;
+            } else if (q == "high") {
+                opt.fire = oe::render::FireQuality::High;
+            } else {
+                std::fprintf(stderr, "--fire takes off, low or high\n");
+                return 2;
+            }
+        } else if (a == "--fire-demo") {
+            opt.fire_demo = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--shadow-debug") {
             opt.view.shadow_debug = true;
         } else if (a == "--sim") {
@@ -613,6 +635,8 @@ int main(int argc, char** argv) {
         }
         sim_view.show_roads(scene, opt.roads);
     }
+    oe::viewer::FireDemo fire;
+    fire.configure(opt.fire, is_map ? opt.fire_demo : 0);
     bool load_reported = false;
     auto report_load = [&] {
         if (is_map) {
@@ -620,6 +644,7 @@ int main(int argc, char** argv) {
         }
         print_load_summary(path, gpu.backend(), ms_since(load_start) / 1000, loader, assets, scene);
         load_reported = true;
+        fire.start_demo(scene);
     };
     // Everything at once (screenshots, benchmarks): place prototypes as they come.
     auto load_all = [&] {
@@ -646,6 +671,18 @@ int main(int argc, char** argv) {
         sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
         scene.update(gpu, opt.view.time_ms);
         const float aspect = static_cast<float>(opt.width) / static_cast<float>(opt.height);
+        // Fire: let the stand-in logic run a while (fires develop, char), then draw at
+        // an arbitrary moment (particles are a function of time, nothing to warm up).
+        double fire_time = 20;
+        for (int i = 0; fire.enabled() && i < 120; ++i) {
+            fire.update(scene, aspect, opt.height, fire_time, 0.25f);
+            fire_time += 0.25;
+        }
+        auto frame_params = [&] {
+            auto p = scene.frame(aspect);
+            fire.apply(p);
+            return p;
+        };
         // Draws a frame that prepares the screenshot: offscreen, or in the window
         // with --show.
         auto draw_frame = [&](const oe::render::ShadowFrame* sf) {
@@ -653,9 +690,9 @@ int main(int argc, char** argv) {
                 oe::drivers::InputFrame in;
                 gpu.poll_input(in);
                 sim_view.frame(in, stream, scene, gpu, opt.width, opt.height);
-                return gpu.draw(scene.frame(aspect), scene.visible(aspect), sf);
+                return gpu.draw(frame_params(), scene.visible(aspect), sf);
             }
-            return gpu.draw_and_wait(scene.frame(aspect), scene.visible(aspect), opt.width, opt.height, sf);
+            return gpu.draw_and_wait(frame_params(), scene.visible(aspect), opt.width, opt.height, sf);
         };
         // The shadow cache fills within a budget per frame: bake it completely first
         // (frames drawn and thrown away).
@@ -680,8 +717,7 @@ int main(int argc, char** argv) {
             }
         }
         const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
-        auto img =
-            gpu.draw_to_image(scene.frame(aspect), scene.visible(aspect), opt.width, opt.height, shadows);
+        auto img = gpu.draw_to_image(frame_params(), scene.visible(aspect), opt.width, opt.height, shadows);
         if (!img) {
             std::fprintf(stderr, "drawing failed: %s\n", img.error().message.c_str());
             return 1;
@@ -689,9 +725,9 @@ int main(int argc, char** argv) {
         const auto& s = gpu.stats();
         std::fprintf(
             stderr,
-            "frame: %u draws (%u depth pre-pass, %u overlays, %u water), %u instances, %llu triangles; shadows: "
-            "%u draws, %u passes, %llu triangles\n",
-            s.draws, s.prepass_draws, s.overlay_draws, s.water_draws, s.instances,
+            "frame: %u draws (%u depth pre-pass, %u overlays, %u water, %u particles: %u), %u instances, %llu "
+            "triangles; shadows: %u draws, %u passes, %llu triangles\n",
+            s.draws, s.prepass_draws, s.overlay_draws, s.water_draws, s.particle_draws, s.particles, s.instances,
             static_cast<unsigned long long>(s.triangles), s.shadow_draws, s.shadow_passes,
             static_cast<unsigned long long>(s.shadow_triangles));
         auto png = oe::codec::image::write_png(*img);
@@ -746,6 +782,7 @@ int main(int argc, char** argv) {
     double time_ms = opt.view.time_ms;
     bool paused = false;
     auto last = Clock::now();
+    const auto start_time = last;
     auto title_time = last;
     long title_frames = 0;
     double title_ms = 0, title_cpu = 0;
@@ -814,7 +851,7 @@ int main(int argc, char** argv) {
         }
         scene.advance_sun(dt);
         if (audio) {
-            audio->update(scene.camera);
+            audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr, static_cast<float>(dt));
         }
         if (!paused) {
             time_ms += dt * 1000.0;
@@ -825,9 +862,13 @@ int main(int argc, char** argv) {
         }
         const float aspect = static_cast<float>(w) / static_cast<float>(h);
         sim_view.frame(in, stream, scene, gpu, w, h);
+        if (!benchmark) {
+            fire.control(in, scene, w, h);
+        }
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
         scene.update(gpu, time_ms);
+        fire.update(scene, aspect, h, std::chrono::duration<double>(now - start_time).count() + 20, dt);
         const auto& visible = scene.visible(aspect);
         const auto* shadows = scene.shadow_frame(aspect, h, dt);
         if (measuring) {
@@ -840,8 +881,10 @@ int main(int argc, char** argv) {
                 current.fading = shadows->stats.fading;
             }
         }
-        const auto drawn = opt.offscreen ? gpu.draw_and_wait(scene.frame(aspect), visible, w, h, shadows)
-                                         : gpu.draw(scene.frame(aspect), visible, shadows);
+        auto params = scene.frame(aspect);
+        fire.apply(params);
+        const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
+                                         : gpu.draw(params, visible, shadows);
         if (!drawn) {
             std::fprintf(stderr, "drawing failed: %s\n", drawn.error().message.c_str());
             return 1;
@@ -866,6 +909,10 @@ int main(int argc, char** argv) {
                 shadows ? shadows->stats.cache_tiles : 0u,
                 shadows && shadows->stats.rebaking ? " re-baking" : "", scene.sun_azimuth,
                 scene.sun_elevation, load_reported || !is_map ? "" : " | loading");
+            if (fire.enabled()) {
+                const std::size_t len = std::strlen(title);
+                std::snprintf(title + len, sizeof title - len, " | %s", fire.status().c_str());
+            }
             if (sim_view.running()) {
                 const std::size_t len = std::strlen(title);
                 std::snprintf(title + len, sizeof title - len, " | %s", sim_view.status().c_str());

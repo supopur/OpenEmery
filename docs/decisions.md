@@ -3,6 +3,110 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-076 — 2026-12-14 — Extinguishing agents and fire reactions are data per agent
+The maintainer's direction: agents are distinct (water, foam, powder, CO2...), and some
+fail on the wrong fire (water on electrical or fat fires). Graphics and sound therefore
+look every agent up in a table: `render::AgentLook` (jet colour, speed, gravity,
+sizes, scatter, streaks; the cloud where it lands and the larger one over fire;
+foam's blanket) and `audio::FireSoundSet::agents` (start, loop, monitor loop, on-fire
+loop, volume, pitch). `AgentStream::spray` turns a jet into a wide spray (slower,
+scattered mist, hissing higher). Foam leaves blankets on the surfaces it lands on:
+patches on a 200-unit grid that grow while fed and decay over four minutes, drawn as
+coloured projected marks with the soot marks. Two reaction events, which the logic
+raises when an agent does not suit the fire: `FlareUp` (water on burning fat or fuel: a
+fireball, steam, burning drops, an orange flash; the flashover whoosh lower) and `Arc`
+(water on live equipment: a blue-white flash, sparks, smoke; the original's
+`electricity01.wav`). Water stays the default in both tables, because old mods only use
+water. The original has no foam, powder or CO2 sounds: foam reuses the water recordings
+lower, powder and CO2 the one extinguisher pair (CO2 higher).
+Rejected: hard-coded looks per agent in the shader or code (research values would need
+code changes); reactions decided inside graphics or sound (they are fire logic; the
+viewer's demo only stands in for it).
+
+## D-075 — 2026-12-14 — Fire sound: clustered loops, events delayed by distance
+`audio::FireSounds` turns the same `model::FireFrame` into voices. Fires are grouped by
+a 1,500-unit ground grid; each cluster's sound is a crackle loop and a roar loop at its
+area-weighted centre, mixed by the cluster's equivalent radius (the square root of its
+summed burning area) and by the dominant fire type (`audio::FireVoice`: crackle, roar,
+pitch, loudness). Only the `max_clusters` (10) loudest clusters at the listener get
+voices; a playing cluster's score gets a 25 % bonus so that two similar clusters do not
+swap voices back and forth. A big cluster near the listener spreads around them.
+Explosions, collapses and flashovers play once after the time sound needs to reach the
+listener (about 17,000 units per second), from 32 waiting at most. Hoses, monitors and
+extinguishers loop at the nozzle, with a hiss where water hits fire. The sounds come in
+a `FireSoundSet` that the caller fills (the viewer: the original files the engine names
+itself, [formats/fire-sounds.md](formats/fire-sounds.md)); `synthesize_fire_sounds`
+fills anything missing with shaped noise, so fire is never silent without game data.
+Rejected: one voice per fire (100 fires would take 200 voices; the engine would
+virtualize most, but the cost of positioning and sorting them remains, and distant fires
+in one place sound like one fire anyway); distance-dependent cluster sizes (fires would
+change clusters as the camera moves, restarting loops).
+
+## D-074 — 2026-12-14 — Burn per instance: char and embers in the mesh shader
+`GpuInstance` carries `burn` (char, 0–1) and `heat` (ember glow, 0–1)
+(`InstanceSet::set_burn`). The mesh fragment shader chars the surface in blotches of 3D
+value noise that grow with `burn`, darkens it with soot before that, and while `heat` is
+above 0 adds a thin glowing band at the char front and sparse glowing cracks in the
+char. No textures and no extra draws; instances that do not burn pay one branch.
+Rejected: decals for char (do not follow complex models, cost draws); the original's
+smut patches (`.smu`) alone (fixed soot spots, no char progression; they can still be
+drawn as decals later).
+
+## D-073 — 2026-12-14 — Fire lights: up to 16 lights, a budget, merged and flickering
+`kMaxLights` rises from 8 to 16. `render::FireEffects` adds at most 8 fire lights on
+High and 4 on Low, merging fires closer than 600 units into one light (weighted by
+strength), picking the strongest by strength over distance, and flickering each with a
+sum of sines. Point lights now fall off as window² / (d² + 0.01 range²), so a light
+close to a surface has no hot spot. An explosion adds a short bright flash.
+A shadow for the strongest fire light is not built yet (planned: a cached cube shadow on
+High). Rejected: clustered lighting now (the light count is still small; the light list
+stays the one place to change when it arrives).
+
+## D-072 — 2026-12-14 — Scene distance target, soft particles in their own pass
+The scene pass gets a second colour target: the distance from the eye (R16F, R32F where
+R16F cannot be multisampled), cleared to 65,000 and resolved. The depth pre-pass,
+opaque surfaces when the pre-pass is off, and alpha-tested surfaces write it; overlays,
+water and detail do not. Particles are drawn after the scene pass in a single-sample
+pass on the resolved HDR image, without a depth buffer: the fragment shader compares
+its distance with the scene's to hide particles behind surfaces and to fade them where
+they meet one. Scorch marks are projected decals rebuilt from the same distance. Heat
+haze writes screen offsets (RG16F) in the same pass; the tone mapper offsets its lookup
+by them. Rejected: sampling the MSAA depth buffer (SDL_GPU can neither sample nor resolve
+multisampled depth); drawing particles inside the MSAA scene pass with depth testing (no
+soft edges, and four times the fill cost of the large smoke quads).
+
+## D-071 — 2026-12-14 — Stateless GPU particles, one draw for all fire
+Every fire, smoke column, ember stream, hose jet, explosion and scorch mark is an
+emitter of 160 bytes (`render::ParticleEmitterGpu`) in a storage buffer; a block table
+names the emitter of every 16 particles. One instanced draw (6 vertices per particle)
+computes each particle in the vertex shader from its emitter, its index and the time:
+continuous emitters give birth at a fixed rate and particle 0 is always the newest, so
+no particle state is kept and nothing runs on the CPU per particle. Counts are powers of
+two; level-of-detail by screen size shifts birth indices (a coarser level keeps every
+second particle, which grows to cover). A fixed budget (24,576 particles on High, 8,192
+on Low) coarsens the farthest emitters first, then drops them. Premultiplied blending
+lets added light (flames, embers, sparks: alpha 0) and smoke (alpha = opacity) share the
+draw, sorted far to near by emitter. Looks are data (`render::FireLook` per
+`model::FireType`) so that research values change numbers, not code. `--fire off|low|high`.
+Rejected: CPU particles (per-particle work and uploads every frame); compute-shader
+simulation with persistent buffers (state to keep, more passes, no gain for effects
+whose motion has a closed form); the original's emitter XML as the primary look (its
+textures and curves are tuned for its renderer; [formats/emitters.md](formats/emitters.md)
+documents it for a later import).
+
+## D-070 — 2026-12-14 — Fire's input to graphics and sound: `model::FireFrame`
+Graphics and sound read one device-free description (`oe/model/fire.hpp`): fire
+emitters (id, position, radius, intensity 0–1, smoke 0–1, `FireType`, inside), agent
+streams (water, foam, powder, CO2; nozzle, target, flow, monitor, hits fire) and events
+(explosion, collapse, flashover), plus a burn amount per instance (D-074). Fire types are
+what eyes and ears tell apart (solid, plastic, liquid, gas, electrical, vegetation,
+metal), not the legal fire classes. It lives in `src/model` so that `src/render` and
+`src/audio` share it without depending on `src/sim`; the viewer fills it by hand
+(`--fire-demo`, keys X, M, C, U) until the simulation's snapshot feeds it.
+Rejected: render and audio reading `sim` types (couples them to the simulation's
+internals and threads); separate inputs for graphics and sound (two translations of the
+same state).
+
 ## D-025 — 2026-12-14 — M5 is about making the script API work; fire first, compatible but more advanced
 The maintainer's direction: the main goal now is that the legacy script API actually
 works, which needs the core systems behind it. Core logic matches the original game

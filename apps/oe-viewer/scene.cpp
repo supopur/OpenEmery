@@ -433,6 +433,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         }
     }
 
+    scene.terrain = map->terrain;
+
     // Water, decals and detail polygons.
     add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes);
 

@@ -45,6 +45,12 @@ session fills in its part; facts about the original are marked **confirmed**, **
 
 ### Boundaries
 
+The graphics + sound side is built: input types in `oe/model/fire.hpp` (D-070), drawing
+in `render::FireEffects`, sound in `audio::FireSounds`; see
+[presentation.md](presentation.md#fire). What the original data says about fire looks
+and sounds: [formats/emitters.md](formats/emitters.md),
+[formats/fire-sounds.md](formats/fire-sounds.md), [formats/smu.md](formats/smu.md).
+
 - **Logic → graphics and sound.** Graphics and sound define their own GPU- and
   device-free input (fire emitters: position, size, intensity 0–1, smoke 0–1, fire
   type; per-instance burn amount 0–1; explosion and collapse events), developed with a

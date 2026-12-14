@@ -43,6 +43,7 @@ class Scene {
     Aabb world_bounds;              // what the scene covers (for camera paths)
     std::vector<std::string> notes; // printed after loading
     render::InstanceSet instances;
+    std::optional<model::Heightfield> terrain; // maps: the ground's heights
     Aabb shadow_bounds{{-1, -1, -1}, {1, 1, 1}}; // what can cast or receive shadows
 
     // Sun and shadows.

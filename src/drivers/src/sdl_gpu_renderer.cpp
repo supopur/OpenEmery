@@ -27,6 +27,7 @@
 
 #include "shaders.generated.hpp"
 
+#include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
 
 #include <SDL3/SDL.h>
@@ -57,7 +58,7 @@ struct LightingUniforms {
     std::uint32_t light_count[4];
     LightUniform lights[render::kMaxLights];
 };
-static_assert(sizeof(LightingUniforms) == 480);
+static_assert(sizeof(LightingUniforms) == 96 + 48 * render::kMaxLights);
 struct MaterialUniforms {
     float color[4];
     float params[4]; // x: alpha cutoff, y: unlit
@@ -68,6 +69,19 @@ struct VertexFrameUniforms {
     Mat4 view_projection;
     float params[4]; // x: overlay pull (fraction of the distance), y: least pull (units)
 };
+struct ParticleCameraUniforms {
+    Mat4 view_projection;
+    float eye[4]; // w: time
+    float right[4];
+    float up[4];
+    float sun_dir[4];
+    float sun_color[4];
+    float ambient[4];
+};
+struct ParticleScreenUniforms {
+    float screen[4]; // xy: 1 / target size; z: haze scale
+    float eye[4];
+};
 struct WaterUniforms {
     float params[4];   // x: time, y: quality, z: terrain heights bound
     float terrain[4];  // xy: origin, z: 1 / spacing
@@ -76,6 +90,11 @@ struct WaterUniforms {
 
 constexpr SDL_GPUTextureFormat kHdrFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 constexpr SDL_GPUTextureFormat kImageFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+// The scene's distance from the eye (soft particles, scorch marks), and heat haze offsets.
+constexpr SDL_GPUTextureFormat kHazeFormat = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
+constexpr float kFarDistance = 65000; // what the distance target holds where nothing was drawn
+constexpr std::uint32_t kParticleTextureSize = 128;
+constexpr float kHazePixels = 6; // the strongest heat haze offset, in pixels at 1080p
 // Shadow maps: the cache keeps one depth range for the whole map (32-bit float);
 // the dynamic layer fits its range to the casters of each level every frame (16 bits).
 constexpr SDL_GPUTextureFormat kShadowDynamicFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
@@ -127,6 +146,9 @@ struct Target {
     SDL_GPUTexture* hdr = nullptr;    // resolved (or only) scene color
     SDL_GPUTexture* depth = nullptr;
     SDL_GPUTexture* ldr = nullptr; // tone-mapped RGBA8, offscreen targets only
+    SDL_GPUTexture* dist_ms = nullptr; // multisampled distance from the eye, or null without MSAA
+    SDL_GPUTexture* dist = nullptr;    // resolved (or only) distance from the eye
+    SDL_GPUTexture* haze = nullptr;    // heat haze offsets (particles)
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
@@ -252,6 +274,11 @@ class SdlGpuRenderer final : public Renderer {
     Result<void> record_tonemap(SDL_GPUCommandBuffer* cmd, const Target& target, SDL_GPUTexture* output,
                                 SDL_GPUTextureFormat format, std::uint32_t width, std::uint32_t height,
                                 const render::FrameParams& frame);
+    // Particles: the texture array, the per-frame upload and the pass after the scene.
+    Result<void> create_particle_resources();
+    Result<void> upload_particles(SDL_GPUCommandBuffer* cmd, const render::ParticleFrame& particles);
+    void record_particles(SDL_GPUCommandBuffer* cmd, const Target& target, const render::FrameParams& frame,
+                          const render::ParticleFrame& particles);
 
     SDL_Window* window_ = nullptr;
     struct Press {
@@ -268,6 +295,16 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUGraphicsPipeline* overlay_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* detail_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* water_pipeline_ = nullptr;
+    SDL_GPUTextureFormat dist_format_ = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
+    SDL_GPUGraphicsPipeline* particle_pipeline_ = nullptr;
+    SDL_GPUTexture* particle_textures_ = nullptr; // 2D array, render::build_particle_textures
+    SDL_GPUBuffer* particle_emitters_ = nullptr;
+    std::uint32_t particle_emitter_capacity_ = 0;
+    SDL_GPUBuffer* particle_blocks_ = nullptr;
+    std::uint32_t particle_block_capacity_ = 0;
+    SDL_GPUTransferBuffer* particle_transfer_ = nullptr;
+    std::uint32_t particle_transfer_capacity_ = 0;
+    bool haze_this_frame_ = false;
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
     WaterUniforms water_{};
@@ -347,23 +384,24 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             SDL_ReleaseGPUBuffer(device_, b.vertices);
             SDL_ReleaseGPUBuffer(device_, b.indices);
         }
-        for (auto* b : {instances_, bones_}) {
+        for (auto* b : {instances_, bones_, particle_emitters_, particle_blocks_}) {
             if (b) {
                 SDL_ReleaseGPUBuffer(device_, b);
             }
         }
-        for (auto* t : {staging_, instance_transfer_, bone_transfer_}) {
+        for (auto* t : {staging_, instance_transfer_, bone_transfer_, particle_transfer_}) {
             if (t) {
                 SDL_ReleaseGPUTransferBuffer(device_, t);
             }
         }
-        for (auto* t : {wave_map_, terrain_heights_}) {
+        for (auto* t : {wave_map_, terrain_heights_, particle_textures_}) {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
         }
         for (auto* p : {prepass_pipelines_[0], prepass_pipelines_[1], after_prepass_pipelines_[0],
-                        after_prepass_pipelines_[1], overlay_pipeline_, detail_pipeline_, water_pipeline_}) {
+                        after_prepass_pipelines_[1], overlay_pipeline_, detail_pipeline_, water_pipeline_,
+                        particle_pipeline_}) {
             if (p) {
                 SDL_ReleaseGPUGraphicsPipeline(device_, p);
             }
@@ -445,9 +483,14 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
                                       : config.msaa_samples >= 4 ? SDL_GPU_SAMPLECOUNT_4
                                       : config.msaa_samples >= 2 ? SDL_GPU_SAMPLECOUNT_2
                                                                  : SDL_GPU_SAMPLECOUNT_1;
+    if (!SDL_GPUTextureSupportsFormat(device_, dist_format_, SDL_GPU_TEXTURETYPE_2D,
+                                      SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
+        dist_format_ = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
+    }
     for (auto s : {wanted, SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_2, SDL_GPU_SAMPLECOUNT_1}) {
         if (s <= wanted && SDL_GPUTextureSupportsSampleCount(device_, kHdrFormat, s) &&
-            SDL_GPUTextureSupportsSampleCount(device_, depth_format_, s)) {
+            SDL_GPUTextureSupportsSampleCount(device_, depth_format_, s) &&
+            SDL_GPUTextureSupportsSampleCount(device_, dist_format_, s)) {
             samples_ = s;
             break;
         }
@@ -465,6 +508,9 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         return r;
     }
     if (auto r = create_shadow_pipelines(); !r) {
+        return r;
+    }
+    if (auto r = create_particle_resources(); !r) {
         return r;
     }
     SDL_GPUSamplerCreateInfo si{};
@@ -640,6 +686,7 @@ Result<void> SdlGpuRenderer::create_pipelines() {
         {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(0)},
         {5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(1)},
         {6, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(2)},
+        {7, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(render::GpuInstance, burn)},
     };
     SDL_GPUVertexBufferDescription skinned_buffers[2] = {buffers[0], buffers[1]};
     skinned_buffers[0].pitch = sizeof(render::SkinnedVertex);
@@ -668,8 +715,17 @@ Result<void> SdlGpuRenderer::create_pipelines() {
         {14, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT4, offsetof(render::GpuInstance, bone_base)},
     };
 
+    // Two targets in the scene pass: the HDR colour and the distance from the eye
+    // (written by surfaces that set depth: the pre-pass, or the opaque surfaces without
+    // it, and alpha-tested ones; masked for blended surfaces).
     SDL_GPUColorTargetDescription color{};
     color.format = kHdrFormat;
+    SDL_GPUColorTargetDescription dist_write{};
+    dist_write.format = dist_format_;
+    SDL_GPUColorTargetDescription dist_masked = dist_write;
+    dist_masked.blend_state.enable_color_write_mask = true;
+    dist_masked.blend_state.color_write_mask = 0;
+    SDL_GPUColorTargetDescription targets[2] = {color, dist_write};
     SDL_GPUGraphicsPipelineCreateInfo pi{};
     pi.vertex_input_state.vertex_buffer_descriptions = buffers;
     pi.vertex_input_state.num_vertex_buffers = 2;
@@ -682,8 +738,8 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL; // reversed depth
     pi.depth_stencil_state.enable_depth_test = true;
     pi.depth_stencil_state.enable_depth_write = true;
-    pi.target_info.color_target_descriptions = &color;
-    pi.target_info.num_color_targets = 1;
+    pi.target_info.color_target_descriptions = targets;
+    pi.target_info.num_color_targets = 2;
     pi.target_info.depth_stencil_format = depth_format_;
     pi.target_info.has_depth_stencil_target = true;
     for (int b = 0; b < kBucketCount; ++b) {
@@ -719,12 +775,14 @@ Result<void> SdlGpuRenderer::create_pipelines() {
         SDL_GPUColorTargetDescription no_color = color;
         no_color.blend_state.enable_color_write_mask = true;
         no_color.blend_state.color_write_mask = 0;
-        pi.target_info.color_target_descriptions = &no_color;
+        const SDL_GPUColorTargetDescription prepass_targets[2] = {no_color, dist_write};
+        pi.target_info.color_target_descriptions = prepass_targets;
         pi.fragment_shader = depth_fs;
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
         pi.depth_stencil_state.enable_depth_write = true;
         prepass_pipelines_[k] = SDL_CreateGPUGraphicsPipeline(device_, &pi);
-        pi.target_info.color_target_descriptions = &color;
+        const SDL_GPUColorTargetDescription shade_targets[2] = {color, dist_masked};
+        pi.target_info.color_target_descriptions = shade_targets;
         pi.fragment_shader = opaque_fs;
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_EQUAL;
         pi.depth_stencil_state.enable_depth_write = false;
@@ -747,19 +805,20 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     blended.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     blended.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     blended.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-    pi.target_info.color_target_descriptions = &blended;
+    SDL_GPUColorTargetDescription overlay_targets[2] = {blended, dist_masked};
+    pi.target_info.color_target_descriptions = overlay_targets;
     pi.vertex_shader = overlay_vs;
     pi.fragment_shader = overlay_fs;
     overlay_pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
     SDL_GPUColorTargetDescription multiply = blended;
     multiply.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_DST_COLOR;
     multiply.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_COLOR;
-    pi.target_info.color_target_descriptions = &multiply;
+    overlay_targets[0] = multiply;
     pi.fragment_shader = detail_fs;
     detail_pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
     SDL_GPUColorTargetDescription premultiplied = blended;
     premultiplied.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    pi.target_info.color_target_descriptions = &premultiplied;
+    overlay_targets[0] = premultiplied;
     pi.vertex_shader = mesh_vs;
     pi.fragment_shader = water_fs;
     water_pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
@@ -894,7 +953,7 @@ SDL_GPUGraphicsPipeline* SdlGpuRenderer::tonemap_pipeline(SDL_GPUTextureFormat f
 }
 
 void SdlGpuRenderer::release_target(Target& t) {
-    for (auto* tex : {t.hdr_ms, t.hdr, t.depth, t.ldr}) {
+    for (auto* tex : {t.hdr_ms, t.hdr, t.depth, t.ldr, t.dist_ms, t.dist, t.haze}) {
         if (tex) {
             SDL_ReleaseGPUTexture(device_, tex);
         }
@@ -922,17 +981,25 @@ Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::
         ci.format = kImageFormat;
         t.ldr = SDL_CreateGPUTexture(device_, &ci);
     }
+    ci.format = dist_format_;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    t.dist = SDL_CreateGPUTexture(device_, &ci);
+    ci.format = kHazeFormat;
+    t.haze = SDL_CreateGPUTexture(device_, &ci);
     if (samples_ != SDL_GPU_SAMPLECOUNT_1) {
         ci.format = kHdrFormat;
         ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
         ci.sample_count = samples_;
         t.hdr_ms = SDL_CreateGPUTexture(device_, &ci);
+        ci.format = dist_format_;
+        t.dist_ms = SDL_CreateGPUTexture(device_, &ci);
     }
     ci.format = depth_format_;
     ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     ci.sample_count = samples_;
     t.depth = SDL_CreateGPUTexture(device_, &ci);
-    if (!t.hdr || !t.depth || (samples_ != SDL_GPU_SAMPLECOUNT_1 && !t.hdr_ms) || (offscreen && !t.ldr)) {
+    if (!t.hdr || !t.depth || !t.dist || !t.haze ||
+        (samples_ != SDL_GPU_SAMPLECOUNT_1 && (!t.hdr_ms || !t.dist_ms)) || (offscreen && !t.ldr)) {
         release_target(t);
         return make_error(sdl_error("creating the render target"));
     }
@@ -951,7 +1018,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_ESCAPE, SDL_SCANCODE_N,        SDL_SCANCODE_P,     SDL_SCANCODE_I,
         SDL_SCANCODE_J,      SDL_SCANCODE_K,        SDL_SCANCODE_L,     SDL_SCANCODE_O,
         SDL_SCANCODE_T,      SDL_SCANCODE_V,        SDL_SCANCODE_G,     SDL_SCANCODE_B,
-        SDL_SCANCODE_H};
+        SDL_SCANCODE_H,      SDL_SCANCODE_X,        SDL_SCANCODE_C,     SDL_SCANCODE_M,
+        SDL_SCANCODE_U};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1525,6 +1593,16 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     if (auto r = upload_frame_data(cmd, list, shadows); !r) {
         return r;
     }
+    const render::ParticleFrame* particles =
+        frame.particles && frame.particles->particles > 0 && particle_pipeline_ ? frame.particles : nullptr;
+    stats_.particle_draws = 0;
+    stats_.particles = 0;
+    haze_this_frame_ = false;
+    if (particles) {
+        if (auto r = upload_particles(cmd, *particles); !r) {
+            return r;
+        }
+    }
     if (shadows) {
         record_shadows(cmd, *shadows);
     }
@@ -1591,6 +1669,17 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         color.texture = target.hdr;
         color.store_op = SDL_GPU_STOREOP_STORE;
     }
+    SDL_GPUColorTargetInfo colors[2] = {color, {}};
+    colors[1].clear_color = {kFarDistance, 0, 0, 0};
+    colors[1].load_op = SDL_GPU_LOADOP_CLEAR;
+    if (target.dist_ms) {
+        colors[1].texture = target.dist_ms;
+        colors[1].store_op = SDL_GPU_STOREOP_RESOLVE;
+        colors[1].resolve_texture = target.dist;
+    } else {
+        colors[1].texture = target.dist;
+        colors[1].store_op = SDL_GPU_STOREOP_STORE;
+    }
     SDL_GPUDepthStencilTargetInfo depth{};
     depth.texture = target.depth;
     depth.clear_depth = 0; // reversed depth: 0 is infinitely far
@@ -1598,7 +1687,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, colors, 2, &depth);
     if (!pass) {
         return make_error(sdl_error("SDL_BeginGPURenderPass"));
     }
@@ -1650,6 +1739,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             }
             SDL_BindGPUGraphicsPipeline(pass, prepass_pipelines_[k]);
             SDL_PushGPUVertexUniformData(cmd, 0, &vfu, sizeof(vfu));
+            SDL_PushGPUFragmentUniformData(cmd, 0, lu.eye, sizeof(lu.eye)); // depth_only.frag: the eye
             if (k == 1) {
                 SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
             }
@@ -1713,6 +1803,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         stats_.water_draws = stats_.draws - before;
     }
     SDL_EndGPURenderPass(pass);
+    if (particles) {
+        record_particles(cmd, target, frame, *particles);
+    }
     return {};
 }
 
@@ -1981,6 +2074,181 @@ void SdlGpuRenderer::record_shadows(SDL_GPUCommandBuffer* cmd, const render::Sha
     }
 }
 
+// --- Particles (render::FireEffects) ----------------------------------------------
+
+Result<void> SdlGpuRenderer::create_particle_resources() {
+    // The texture array: generated once, mipmapped on the GPU.
+    const auto layers = render::build_particle_textures(kParticleTextureSize);
+    SDL_GPUTextureCreateInfo ci{};
+    ci.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
+    ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; // shapes and coverage, not colours
+    ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    ci.width = ci.height = kParticleTextureSize;
+    ci.layer_count_or_depth = render::kParticleTextureLayers;
+    ci.num_levels = static_cast<Uint32>(std::bit_width(kParticleTextureSize));
+    particle_textures_ = SDL_CreateGPUTexture(device_, &ci);
+    const std::uint32_t layer_bytes = kParticleTextureSize * kParticleTextureSize * 4;
+    SDL_GPUTransferBufferCreateInfo ti{};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    ti.size = layer_bytes * render::kParticleTextureLayers;
+    SDL_GPUTransferBuffer* tb = particle_textures_ ? SDL_CreateGPUTransferBuffer(device_, &ti) : nullptr;
+    if (!tb) {
+        return make_error(sdl_error("creating the particle textures"));
+    }
+    if (auto* p = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, tb, false))) {
+        for (std::uint32_t l = 0; l < layers.size(); ++l) {
+            std::memcpy(p + std::size_t{l} * layer_bytes, layers[l].rgba.data(), layer_bytes);
+        }
+        SDL_UnmapGPUTransferBuffer(device_, tb);
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
+    if (!cmd) {
+        SDL_ReleaseGPUTransferBuffer(device_, tb);
+        return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
+    }
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    for (std::uint32_t l = 0; l < render::kParticleTextureLayers; ++l) {
+        SDL_GPUTextureTransferInfo src{};
+        src.transfer_buffer = tb;
+        src.offset = l * layer_bytes;
+        SDL_GPUTextureRegion dst{};
+        dst.texture = particle_textures_;
+        dst.layer = l;
+        dst.w = dst.h = kParticleTextureSize;
+        dst.d = 1;
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    }
+    SDL_EndGPUCopyPass(copy);
+    SDL_GenerateMipmapsForGPUTexture(cmd, particle_textures_);
+    SDL_SubmitGPUCommandBuffer(cmd);
+    SDL_ReleaseGPUTransferBuffer(device_, tb);
+
+    // The pipeline: no vertex buffers, no depth buffer, premultiplied colour and
+    // added haze offsets.
+    SDL_GPUShader* vs = make_shader(shaders::kParticlesVert, SDL_GPU_SHADERSTAGE_VERTEX);
+    SDL_GPUShader* fs = make_shader(shaders::kParticlesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    if (!vs || !fs) {
+        const std::string error = sdl_error("SDL_CreateGPUShader (particles)");
+        for (auto* sh : {vs, fs}) {
+            if (sh) {
+                SDL_ReleaseGPUShader(device_, sh);
+            }
+        }
+        return make_error(error);
+    }
+    SDL_GPUColorTargetDescription targets[2]{};
+    targets[0].format = kHdrFormat;
+    targets[0].blend_state.enable_blend = true;
+    targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    targets[0].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    targets[0].blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    targets[0].blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    targets[0].blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    targets[0].blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    targets[1].format = kHazeFormat;
+    targets[1].blend_state.enable_blend = true;
+    targets[1].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    targets[1].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    targets[1].blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    targets[1].blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    targets[1].blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    targets[1].blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    SDL_GPUGraphicsPipelineCreateInfo pi{};
+    pi.vertex_shader = vs;
+    pi.fragment_shader = fs;
+    pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    pi.target_info.color_target_descriptions = targets;
+    pi.target_info.num_color_targets = 2;
+    particle_pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    SDL_ReleaseGPUShader(device_, vs);
+    SDL_ReleaseGPUShader(device_, fs);
+    if (!particle_pipeline_) {
+        return make_error(sdl_error("SDL_CreateGPUGraphicsPipeline (particles)"));
+    }
+    return {};
+}
+
+Result<void> SdlGpuRenderer::upload_particles(SDL_GPUCommandBuffer* cmd, const render::ParticleFrame& particles) {
+    const auto emitter_bytes =
+        static_cast<std::uint32_t>(particles.emitters.size() * sizeof(render::ParticleEmitterGpu));
+    const auto block_bytes = static_cast<std::uint32_t>(particles.blocks.size() * sizeof(std::uint32_t));
+    if (emitter_bytes == 0 || block_bytes == 0) {
+        return {};
+    }
+    if (!ensure_buffer(particle_emitters_, particle_emitter_capacity_, emitter_bytes,
+                       SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) ||
+        !ensure_buffer(particle_blocks_, particle_block_capacity_, block_bytes,
+                       SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) ||
+        !ensure_transfer(particle_transfer_, particle_transfer_capacity_, emitter_bytes + block_bytes)) {
+        return make_error(sdl_error("creating the particle buffers"));
+    }
+    auto* p = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, particle_transfer_, true));
+    if (!p) {
+        return make_error(sdl_error("SDL_MapGPUTransferBuffer"));
+    }
+    std::memcpy(p, particles.emitters.data(), emitter_bytes);
+    std::memcpy(p + emitter_bytes, particles.blocks.data(), block_bytes);
+    SDL_UnmapGPUTransferBuffer(device_, particle_transfer_);
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTransferBufferLocation src{particle_transfer_, 0};
+    SDL_GPUBufferRegion dst{particle_emitters_, 0, emitter_bytes};
+    SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+    src.offset = emitter_bytes;
+    dst = {particle_blocks_, 0, block_bytes};
+    SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+    SDL_EndGPUCopyPass(copy);
+    return {};
+}
+
+void SdlGpuRenderer::record_particles(SDL_GPUCommandBuffer* cmd, const Target& target,
+                                      const render::FrameParams& frame, const render::ParticleFrame& particles) {
+    SDL_GPUColorTargetInfo colors[2]{};
+    colors[0].texture = target.hdr;
+    colors[0].load_op = SDL_GPU_LOADOP_LOAD;
+    colors[0].store_op = SDL_GPU_STOREOP_STORE;
+    colors[1].texture = target.haze;
+    colors[1].clear_color = {0, 0, 0, 0};
+    colors[1].load_op = SDL_GPU_LOADOP_CLEAR;
+    colors[1].store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, colors, 2, nullptr);
+    if (!pass) {
+        return;
+    }
+    SDL_GPUViewport vp{0, 0, static_cast<float>(target.width), static_cast<float>(target.height), 0, 1};
+    SDL_SetGPUViewport(pass, &vp);
+    SDL_BindGPUGraphicsPipeline(pass, particle_pipeline_);
+    ParticleCameraUniforms cu{};
+    cu.view_projection = gpu_matrix(render::operator*(frame.projection, frame.view));
+    set3(cu.eye, frame.eye, particles.time);
+    // The camera's axes in world space: the rows of the view matrix.
+    set3(cu.right, {frame.view.m[0][0], frame.view.m[0][1], frame.view.m[0][2]});
+    set3(cu.up, {frame.view.m[1][0], frame.view.m[1][1], frame.view.m[1][2]});
+    set3(cu.sun_dir, particles.sun_direction);
+    set3(cu.sun_color, particles.sun_color);
+    set3(cu.ambient, particles.ambient);
+    SDL_PushGPUVertexUniformData(cmd, 0, &cu, sizeof(cu));
+    ParticleScreenUniforms su{};
+    su.screen[0] = 1.0f / static_cast<float>(target.width);
+    su.screen[1] = 1.0f / static_cast<float>(target.height);
+    // Haze offsets in pixels, scaled with the frame's height (1080p reference).
+    su.screen[2] = kHazePixels * static_cast<float>(target.height) / 1080.0f;
+    set3(su.eye, frame.eye);
+    SDL_PushGPUFragmentUniformData(cmd, 0, &su, sizeof(su));
+    SDL_GPUBuffer* storage[2] = {particle_emitters_, particle_blocks_};
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 2);
+    const SDL_GPUTextureSamplerBinding maps[2] = {{particle_textures_, sampler_}, {target.dist, frame_sampler_}};
+    SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
+    SDL_DrawGPUPrimitives(pass, 6, particles.particles, 0, 0);
+    stats_.particle_draws = 1;
+    stats_.particles = particles.particles;
+    ++stats_.draws;
+    SDL_EndGPURenderPass(pass);
+    haze_this_frame_ = particles.haze;
+}
+
 Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Target& target,
                                             SDL_GPUTexture* output, SDL_GPUTextureFormat format,
                                             std::uint32_t width, std::uint32_t height,
@@ -2000,9 +2268,10 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     SDL_GPUViewport vp{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
     SDL_SetGPUViewport(pass, &vp);
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
-    const SDL_GPUTextureSamplerBinding tsb{target.hdr, frame_sampler_};
-    SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
-    const float params[4] = {frame.exposure, 0, 0, 0};
+    const SDL_GPUTextureSamplerBinding tsb[2] = {{target.hdr, clamp_linear_}, {target.haze, frame_sampler_}};
+    SDL_BindGPUFragmentSamplers(pass, 0, tsb, 2);
+    const float params[4] = {frame.exposure, haze_this_frame_ ? 1.0f : 0.0f, 1.0f / static_cast<float>(target.width),
+                             1.0f / static_cast<float>(target.height)};
     SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);

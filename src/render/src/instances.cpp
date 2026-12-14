@@ -122,6 +122,49 @@ void InstanceSet::set_bone_base(Id id, std::uint32_t bone_base) {
     }
 }
 
+Vec4 InstanceSet::sphere(Id id) const {
+    return id < slot_of_id_.size() ? sphere_[slot_of_id_[id]] : Vec4{};
+}
+
+std::optional<InstanceSet::Pick> InstanceSet::pick(Vec3 origin, Vec3 direction, float max_radius) const {
+    std::optional<Pick> best;
+    for (std::size_t s = 0; s < sphere_.size(); ++s) {
+        const Vec4& sp = sphere_[s];
+        if (sp.w <= 0 || sp.w > max_radius) {
+            continue;
+        }
+        const Vec3 rel{sp.x - origin.x, sp.y - origin.y, sp.z - origin.z};
+        const float along = dot(rel, direction);
+        const float d2 = dot(rel, rel) - along * along;
+        if (d2 > sp.w * sp.w || along + sp.w < 0) {
+            continue;
+        }
+        const float enter = along - std::sqrt(std::max(0.0f, sp.w * sp.w - d2));
+        if (!best || enter < best->distance) {
+            best = Pick{id_of_slot_[s], sp, enter};
+        }
+    }
+    return best;
+}
+
+void InstanceSet::find_inside(Vec3 center, float radius, float max_radius, std::vector<Id>& out) const {
+    for (std::size_t s = 0; s < sphere_.size(); ++s) {
+        const Vec4& sp = sphere_[s];
+        const Vec3 rel{sp.x - center.x, sp.y - center.y, sp.z - center.z};
+        if (sp.w > 0 && sp.w <= max_radius && dot(rel, rel) <= radius * radius) {
+            out.push_back(id_of_slot_[s]);
+        }
+    }
+}
+
+void InstanceSet::set_burn(Id id, float burn, float heat) {
+    if (id < slot_of_id_.size()) {
+        GpuInstance& g = gpu_[slot_of_id_[id]];
+        g.burn = std::clamp(burn, 0.0f, 1.0f);
+        g.heat = std::clamp(heat, 0.0f, 1.0f);
+    }
+}
+
 void InstanceSet::set_mesh(Id id, std::uint32_t mesh) {
     if (id < slot_of_id_.size()) {
         mesh_[slot_of_id_[id]] = mesh;

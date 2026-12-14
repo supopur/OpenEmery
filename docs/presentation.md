@@ -47,13 +47,59 @@ These cost little now and are expensive to retrofit:
   lit and shadowed) or multiplied (detail polygons, as the original), pulled
   towards the camera by a fraction of their distance so they never fight the
   surface under them.
-- GPU particles for fire, smoke and water spray.
+- GPU particles: built for fire, smoke and water spray (see "Fire" below). Later:
+  rain, dust, vehicle exhaust on the same emitters.
 - A **classic** mode that keeps the original look (mod authors tuned colors to
   it) and a **modern** mode with the features above.
 - Optional HD replacement packs through the native formats; never shipped by us.
 
 Each feature has a performance budget and a quality switch; see
 [performance.md](performance.md).
+
+## Fire
+
+Built (D-070 to D-075; input and ownership in [fire.md](fire.md)). Graphics and sound
+read one device-free `model::FireFrame`: fire emitters (position, radius, intensity,
+smoke, type), agent streams and events, plus a burn amount per instance.
+
+- **Particles** (`render::FireEffects`, `particles.vert`/`.frag`): flames, smoke,
+  embers, sparks, glow, heat haze, scorch marks, water and powder jets, steam, and
+  bursts for explosions, collapses and flashovers. Stateless, computed in the vertex
+  shader, all in one draw; a fixed budget (24,576 High, 8,192 Low) with level of detail
+  by screen size. Soft where they meet surfaces, from the scene's distance target.
+- **Smoke** is lit by the sun (each puff shaded as a rough sphere, brighter when
+  looking towards the sun through it), the sky and its own fire from below. Its colour
+  and density follow the fire type: black for plastics and fuels, grey-brown for wood,
+  light for vegetation, white steam where water hits.
+- **Fire light:** up to 8 flickering lights (4 on Low) in the light list, fires close
+  together merged; explosions flash.
+- **Char:** burning objects char in blotches that grow with their burn amount, with
+  thin glowing cracks and a glowing front while hot (mesh shader, no extra draws).
+- **Heat haze** distorts the image above flames (High).
+- **Extinguishing agents** (D-076) look and sound as their table entry says
+  (`render::AgentLook`, `audio::FireSoundSet::agents`): a water jet or a wide spray
+  with white steam over fire, a foam jet that leaves a white blanket on surfaces for
+  minutes, a hanging white powder cloud, a cold CO2 cloud that vanishes quickly. Water
+  is the default (old mods use only water). Reactions the logic raises: a flare-up
+  (water on burning fat or fuel) and an arc (water on live equipment).
+- **Fire types** look different through `render::FireLook`, a table of numbers
+  (colours, brightness, flame height, smoke colour, opacity, rise, embers, sparks,
+  light colour, flicker), so research values replace numbers, not code.
+- `oe-viewer --fire off|low|high`; `--fire-demo <n>` lights n fires on a map; keys X
+  (set the object at the cursor burning, again: put it out), M (next fire type),
+  C (explosion), U (hose on the fire at the cursor; again: spray, foam, powder, CO2,
+  off). `OE_FIRE_DEMO_AGENTS=1` starts the demo with every agent in use and the
+  demo's stand-in reactions (water on fuel fires flares up, on electrical fires arcs).
+- **Sound** (`audio::FireSounds`): crackle and roar loops per cluster of fires, mixed
+  by size and fire type; the loudest 10 clusters heard; heard to about 70 m
+  (3,500 units); explosions, collapses and flashovers delayed by the speed of sound;
+  hoses, monitors and extinguishers at the nozzle with a hiss on the fire. The viewer
+  plays the original files ([formats/fire-sounds.md](formats/fire-sounds.md));
+  synthesized stand-ins fill gaps.
+
+Later: a shadow from the strongest fire light (High); the original's emitter effects
+([formats/emitters.md](formats/emitters.md)) and smut patches ([formats/smu.md](formats/smu.md))
+for mods that define their own; fire children's positions from prototypes.
 
 ## Sound
 

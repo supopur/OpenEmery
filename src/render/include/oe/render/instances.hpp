@@ -19,6 +19,7 @@
 #include "oe/render/culling.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace oe::render {
@@ -27,7 +28,9 @@ namespace oe::render {
 struct GpuInstance {
     float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}; // affine model-to-world, three rows
     std::uint32_t bone_base = 0;                                   // first bone of the palette (skinned)
-    std::uint32_t reserved[3] = {};
+    float burn = 0; // 0 .. 1: how charred the surface is (fire, docs/presentation.md)
+    float heat = 0; // 0 .. 1: glow of embers at the edge of the char (burning now)
+    std::uint32_t reserved = 0;
 };
 static_assert(sizeof(GpuInstance) == 64);
 
@@ -79,8 +82,25 @@ class InstanceSet {
     void set_bone_base(Id id, std::uint32_t bone_base);
     void set_mesh(Id id, std::uint32_t mesh);
     void set_casts_shadow(Id id, bool casts_shadow);
+    // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
+    // `heat` 0 .. 1 (embers glowing along the char while it burns). Values are clamped.
+    void set_burn(Id id, float burn, float heat = 0);
 
     std::size_t size() const { return mesh_.size(); }
+    // World bounding sphere (center, radius) of an instance.
+    Vec4 sphere(Id id) const;
+
+    // The instance whose bounding sphere the ray (unit `direction`) enters first,
+    // among those no larger than `max_radius` (to skip terrain chunks and the like).
+    struct Pick {
+        Id id = 0;
+        Vec4 sphere;
+        float distance = 0; // along the ray to the sphere
+    };
+    std::optional<Pick> pick(Vec3 origin, Vec3 direction, float max_radius) const;
+    // Appends the instances whose bounding sphere has its center inside the sphere
+    // (center, radius) and is no larger than `max_radius`.
+    void find_inside(Vec3 center, float radius, float max_radius, std::vector<Id>& out) const;
     std::size_t dynamic_count() const;
     // World-space bounds of all instances (empty box if there are none).
     Aabb bounds() const;

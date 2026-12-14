@@ -88,9 +88,9 @@ After changing the API model, the extras (`api/legacy/em4-script-api-extra.json`
 | `src/model/` | Format-free data types (`PropertyTree` so far) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
-| `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020) |
+| `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075) |
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
-| `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights |
+| `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071) |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick on its own thread (docs/sim.md) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
 | `src/script/` | Legacy script host (`LegacyScriptHost`): CINT, script preprocessing, the legacy API. `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
@@ -132,6 +132,9 @@ Sound: `oe-viewer --audio` plays a map's ambient areas around the camera.
 plays one file (positioned, passing by for Doppler, or rendered to WAV without a
 device), `oe-sound check <dir>...` decodes every sound of a corpus, and
 `oe-sound bench` measures the mixer (Release; numbers go into docs/performance.md).
+
+Fire: `oe-viewer --fire-demo 60 <map>` lights 60 fires (`--fire off|low|high`; keys X,
+M, C, U, see docs/presentation.md "Fire"); add `--audio` to hear them.
 
 Before committing, build and test on all three compilers: Clang (macOS),
 MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached
