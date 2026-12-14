@@ -2388,7 +2388,9 @@ char *G__gets(char *buffer)
   char *result;
   G__lockstdio=1;
   if(G__autoconsole&&0==G__isconsole) G__AllocConsole();
-  result=gets(buffer);
+  /* OpenEmery: gets() no longer exists in the C runtime. Interactive use only. */
+  result=fgets(buffer,G__ONELINE,stdin);
+  if(result) { size_t n=strlen(buffer); if(n&&buffer[n-1]=='\n') buffer[n-1]='\0'; }
   G__lockstdio=0;
   return(result);
 }

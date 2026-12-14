@@ -25,7 +25,8 @@ sanitizers of the `asan` preset. `inc/configcint.h` replaces the file that
 CINT's `configure` script writes. Macros: `G__SHAREDLIB G__ANSI G__ERRORCALLBACK
 G__SIGNEDCHAR G__NEWSTDHEADER G__CINT_VER6 G__NATIVELONGLONG G__P2FCAST
 G__STD_EXCEPTION G__HAVE_CONFIG G__NOMAKEINFO`, plus `G__64BIT`, and `G__OSFDLL`
-(Unix) or `G__WIN32` (Windows), as configure sets them. Code that includes CINT
+(Unix) or `G__WIN32` (Windows), as configure sets them; `G__CINTBODY` only
+while compiling the library itself. Code that includes CINT
 headers needs the same macros: they are PUBLIC on the target.
 
 ## Changes for OpenEmery
@@ -49,6 +50,9 @@ headers needs the same macros: they are PUBLIC on the target.
    `G__oe_set_source_hook(hook)`. `G__loadfile` asks the hook for a file's source
    before it looks at the disk, so the host can serve scripts from its virtual
    file system (inside compressed containers, with `mod:` paths).
-5. **Error callback** (`src/disp.cxx`, `G__fprinterr`): with a callback set,
+5. **MSVC:** `G__CINTBODY` defined for the library (as upstream's build does);
+   `src/g__cfunc.c` built with `/Od` (as upstream); `G__gets` uses `fgets`
+   (`gets` is gone from the C runtime).
+6. **Error callback** (`src/disp.cxx`, `G__fprinterr`): with a callback set,
    messages are formatted in memory (`vsnprintf`) instead of being measured by
    printing into `/dev/null` and re-reading a consumed `va_list`.

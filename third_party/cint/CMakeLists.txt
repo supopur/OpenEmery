@@ -46,9 +46,12 @@ else()
   endif()
 endif()
 target_compile_definitions(oe_cint PUBLIC ${OE_CINT_DEFINES})
+target_compile_definitions(oe_cint PRIVATE G__CINTBODY)
 
 if(MSVC)
   target_compile_options(oe_cint PRIVATE /w /EHsc /bigobj)
+  # As upstream: newer MSVC optimizers miscompile this file.
+  set_source_files_properties(src/g__cfunc.c PROPERTIES COMPILE_OPTIONS /Od)
 else()
   target_compile_options(oe_cint PRIVATE -w -fsigned-char -fno-common)
   # The sanitizer presets instrument everything; CINT itself is not ours to fix
