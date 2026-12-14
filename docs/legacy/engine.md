@@ -135,7 +135,7 @@ The engine rewrites every script before CINT sees it; the stored result is the
   the engine learns each object's name from its base class constructor.
 - `#line` directives keep CINT's line numbers equal to the file's.
 
-The legacy host (`src/script`, decision D-017) does the same rewrite on the source
+The legacy host (`src/script`, decision D-022) does the same rewrite on the source
 text and keeps line numbers by editing within lines instead of `#line`. Its namespace
 names are `_<stem>_<hash>` (its own hash). Files already in the preprocessed layout
 are used as they are, with this host's namespace and `PROCESS_ID` put in.
@@ -190,4 +190,4 @@ namespace, CINT kept declaring the next file's globals in the failed file's scop
 
 Behaviour of CINT itself that we changed is listed in
 [third_party/cint/README.md](../../third_party/cint/README.md) (crashes on 64-bit and
-with the game's scripts; the whole-function bytecode compiler is off, D-017).
+with the game's scripts; the whole-function bytecode compiler is off, D-022).

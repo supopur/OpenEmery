@@ -137,7 +137,7 @@ Rendering and audio design: [presentation.md](presentation.md).
 
 ## Scripting
 
-- **Legacy host** (`src/script`, D-015 to D-017): embeds **CINT**, the same C/C++
+- **Legacy host** (`src/script`, D-015, D-021 and D-022): embeds **CINT**, the same C/C++
   interpreter the original game uses (MIT license). We expose the EM4 script API
   classes to CINT, and implement them as thin adapters over our engine API. Mods keep
   the exact interpreter dialect they were written for. One host per process; it runs

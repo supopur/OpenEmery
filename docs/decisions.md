@@ -3,7 +3,7 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-017 — 2026-12-14 — Legacy script host: one CINT per process, original preprocessing, contained errors
+## D-022 — 2026-12-14 — Legacy script host: one CINT per process, original preprocessing, contained errors
 How `src/script` (M4) runs the original `.script` files.
 - **One host per process.** CINT keeps all its state in globals, so there is one
   `LegacyScriptHost` at a time (`create` refuses a second). It runs on the thread that
@@ -30,7 +30,7 @@ How `src/script` (M4) runs the original `.script` files.
 Rejected: one CINT per script (CINT cannot be instantiated twice in a process);
 running scripts unpreprocessed (objects would not exist, `PROCESS_ID` undefined).
 
-## D-016 — 2026-12-14 — Script API bindings: our own generator writes CINT dictionaries
+## D-021 — 2026-12-14 — Script API bindings: our own generator writes CINT dictionaries
 `tools/gen_legacy_bindings.py` reads `api/legacy/em4-script-api.json` (the SDK) plus
 `api/legacy/em4-script-api-extra.json` (what scripts use that the SDK lacks, each with
 evidence) and writes `src/script/generated/`: a C++ header of the API
