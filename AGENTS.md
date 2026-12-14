@@ -15,10 +15,16 @@ engine, write it down in `docs/` in the same change.
 1. Existing mods work unchanged (maps, prototypes, models and C++ `.script` files).
    Target mods are listed in [docs/compatibility.md](docs/compatibility.md).
 2. Runs natively on Windows, Linux and macOS, 64-bit.
-3. Fast: multithreaded, modern GPU API.
+3. Fast and stable: multithreaded, modern GPU API, never crashes on bad mod data
+   ([docs/performance.md](docs/performance.md)).
 4. Multiplayer beyond the original 4 players, with flexible unit control rules.
 5. A modding API that is a superset of the original one and easier to use.
 6. An in-engine editor that is far better than the original `Em4.exe -editor`.
+
+Among engine qualities, **performance and stability come first**, then **visuals
+and sound** (re-imagined lighting, better shadows and audio,
+[docs/presentation.md](docs/presentation.md)), which must not cost much
+performance. The visual target is later, but build now so it needs no rewrite.
 
 Explicit non-goals: loading original save games, and network play against the
 original game.
@@ -50,6 +56,8 @@ original game.
 | Path | Content |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Layers, model/codec/driver split, threading, multiplayer |
+| [docs/performance.md](docs/performance.md) | Performance targets, measurement and stability rules |
+| [docs/presentation.md](docs/presentation.md) | Graphics and sound: what is built now, the later visual target |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
@@ -85,7 +93,10 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # 
 ./build/dev/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
 ```
 
-Presets: `dev` (Debug, warnings are errors) and `release`.
+Presets: `dev` (Debug, warnings are errors), `release`, and `asan` (Debug with
+AddressSanitizer and UndefinedBehaviorSanitizer; Clang/GCC only). Run the tests under
+`asan` after risky changes to parsers or memory handling:
+`cmake --preset asan && cmake --build --preset asan && ctest --preset asan`.
 Before committing, build and test on all three compilers: Clang (macOS),
 MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached
 over SSH; GitHub Actions (`.github/workflows/ci.yml`) is manual-only for now. Dependencies come

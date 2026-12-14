@@ -115,6 +115,9 @@ such as `MoveUnit{unit, target}`, `ExtinguishFire{unit, target}`, `SpawnVehicle{
 - Legacy scripts run on the sim thread in the order the original game used,
   because mods depend on that ordering. Order details go to `docs/legacy/`.
 
+Targets, measurement and stability rules: [performance.md](performance.md).
+Rendering and audio design: [presentation.md](presentation.md).
+
 ## Multiplayer
 
 - **Server-authoritative client/server.** Clients send commands, the server

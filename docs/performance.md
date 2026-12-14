@@ -1,0 +1,88 @@
+# Performance and stability
+
+Performance and stability are the project's first concern among engine qualities
+(decision D-013). Visuals come second ([presentation.md](presentation.md)) and may
+not cost much performance. Every design choice is checked against this file.
+
+## Targets
+
+Proposed; adjust when the first benchmarks exist.
+
+| Scene | Target | Status |
+|---|---|---|
+| KH `Maps/freeplay.e4m` with traffic and people | 60 fps or more at 1440p on a mid-range GPU (around a GeForce RTX 3060), 1% lows above 45 fps | not measured yet |
+| Same scene, integrated GPU (e.g. Apple M1, Intel Iris Xe) at 1080p | 30 fps or more | not measured yet |
+| Map load, cached | under 5 s | not measured yet |
+
+For comparison, the original game runs modded maps at about 15–20 fps (the
+maintainer's experience; not measured).
+
+## Why the scenes are heavy
+
+Counted with `tools/e4m_survey.py` (**confirmed**):
+
+| Map | Placed objects | Persons | Vehicles | Distinct prototypes |
+|---|---|---|---|---|
+| Base `freeplay` | 6,224 | 192 | 249 | 2,176 |
+| BFERF `freeplay` | 7,012 | 695 | 826 | 4,552 |
+| KH `freeplay` | 7,290 | 1,023 | 649 | 4,892 |
+
+Static objects grow little in the mods; persons and vehicles grow three to five
+times. Those are the costly ones: animated, path-finding and scripted every tick.
+
+Likely causes of the original's slowness (**likely**, from the data, not profiled):
+one thread for everything; one draw call per object, several times per object
+for the multi-pass effects in `shader.vsf` (e.g. "2 pass Shadows"); no instancing;
+scripts interpreted by CINT; skinning probably on the CPU.
+
+## Rules
+
+### Measure
+
+- Every app that renders has a frame-time display (CPU and GPU), draw-call and
+  triangle counts, and a `--benchmark` mode with a fixed camera path that prints
+  average and 1%-low frame times. Benchmark numbers go into this file.
+- Optimizations come with before/after numbers. No "should be faster".
+- Profile zones (Tracy or similar, behind a compile switch) in the main loops.
+
+### Rendering throughput
+
+- Draw count scales with distinct mesh/material pairs, not with objects:
+  batch by mesh and material, draw repeats instanced.
+- Culling over flat arrays of bounds (frustum first, GPU occlusion later).
+- Levels of detail generated when assets are converted.
+- Skinning on the GPU.
+- One shadow-map pass per frame; no per-light multi-pass shading.
+- Textures block-compressed with mipmaps; converted once and cached.
+
+### Simulation and threading
+
+- Fixed simulation tick (20–30 Hz), separate from rendering, which interpolates.
+- Work runs as jobs on all cores: pathfinding, physics, AI, asset loading, culling.
+- Render-frame preparation overlaps the next simulation tick.
+- Data-oriented storage for entities (arrays of components, not object graphs).
+- No allocations per frame in steady state.
+
+### Scripts
+
+- Legacy scripts run in CINT (D-009). Script time is measured per mod and per
+  script. If it is a bottleneck, compiling the mods' C++ scripts to native code is
+  the planned fallback; scripts change state only through commands either way.
+
+### Loading
+
+- Legacy files are read once and converted into an engine cache (keyed by
+  content), so a map loads from GPU-ready data. Mods stay unchanged on disk.
+
+## Stability
+
+- Bad mod data never crashes the engine. Codecs return errors (`oe::Result`),
+  never read out of bounds (`oe::ByteReader`), and the asset layer replaces a
+  broken asset with a placeholder and logs it once.
+- Codecs are tested against the whole corpus (`oe-tool corpus`) and with
+  truncated and corrupted input; fuzzing comes next.
+- Tests also run under AddressSanitizer and UndefinedBehaviorSanitizer (the
+  `asan` preset) before releases and after risky changes.
+- Script errors and endless loops in mod scripts are contained: a watchdog stops
+  the script and reports it, the game continues.
+- Crashes write a report with a stack trace (later: crash handler per platform).

@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-013 — 2026-12-14 — Performance and stability first, then visuals
+The maintainer's priorities among engine qualities: performance and stability
+first; great visuals second (re-imagined lighting, better shadows, better sound),
+without a large performance cost. The visual target is later, but the renderer is
+built from the start for it: linear HDR with tone mapping, lighting through one
+light list, legacy materials mapped to a material description (no `.vsf`
+emulation), batched and instanced drawing, GPU skinning, measurement in every
+renderer app. Details: docs/performance.md, docs/presentation.md.
+Rejected: a simple renderer first and a rewrite for the visual target (the
+renderer's data layout is hard to change later); emulating the original `.vsf`
+multi-pass shaders (slow, and it locks us into the old look).
+
 ## D-012 — 2026-12-14 — Binary legacy layouts are written once, for reading and writing
 The `.e4m` codec describes the layout once, as templates over an archive type: an
 `In` archive reads each value into the model, an `Out` archive writes it from the
