@@ -1,0 +1,7 @@
+add_library(oe_model
+  src/property_tree.cpp
+)
+add_library(oe::model ALIAS oe_model)
+target_include_directories(oe_model PUBLIC include)
+target_link_libraries(oe_model PUBLIC oe::core)
+oe_set_warnings(oe_model)

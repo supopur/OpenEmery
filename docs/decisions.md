@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-010 — 2026-12-14 — Prototypes read into a generic PropertyTree; pugixml for legacy XML
+- `oe::model::PropertyTree` (`PropertyDocument`/`PropertyNode`) is the lossless model
+  for prototype-like data: named nodes, ordered typed properties (int32, float,
+  string), children. Both `.e4p` encodings and the legacy XML files read into it.
+  A typed `Prototype` view with a schema comes later and reads from the tree, so
+  unknown or mod-specific keys are never lost.
+- Values from XML stay strings; typed accessors convert on demand (C locale).
+- The legacy XML reader uses **pugixml** (MIT): it is fast and, like TinyXML in the
+  original engine, accepts several root elements, duplicate attributes, a bare `&`
+  and `--` in comments. Rejected: a strict parser (mod data would fail), our own parser
+  (no benefit).
+
 ## D-009 — 2026-12-14 — CINT confirmed on arm64; bindings generated from the API model
 The spike in [spikes/cint/](../spikes/cint/README.md) ran EM4-style scripts in
 CINT embedded in a C++20 host on Apple Silicon, including compiled base classes,

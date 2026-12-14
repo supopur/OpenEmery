@@ -41,10 +41,29 @@ No other type ids occur in the base game. Some numbers are stored as strings:
 
 ### Groups
 
-Children are stored in groups; each group holds `count` nodes. In the base game
-every group seen so far has `count = 1`, which looks like the writer emitting
-one group per child. **Open:** check mods for `count > 1`; a byte-exact writer
-must keep the original grouping.
+Children are stored in groups; each group holds `count` nodes. **Confirmed:**
+every group in all 10,411 binary files of the base game, BFERF and KH has
+`count = 1`, so the writer emits one group per child. Our model still keeps
+any other grouping (`PropertyNode::child_groups`) so that such a file would
+also round-trip.
+
+### Telling binary from XML
+
+**Confirmed:** do not test for a leading `<`. The binary form starts with the
+path length, and a path of 60 characters gives `3C 00 00 00`, which begins
+with `<` (base game: 25 files). Binary files always have a zero byte in their
+first 8 bytes; 8-bit text XML never does; UTF-16 XML starts with a BOM.
+
+## Implementation
+
+`src/codec/legacy/e4p.cpp` reads both forms into `oe::model::PropertyDocument`
+and writes the binary form. `oe-tool corpus` checks every prototype:
+
+| Corpus | Files | Binary | XML | Binary byte-exact round trip |
+|---|---|---|---|---|
+| Base | 4295 | 4293 | 2 | 4293/4293 |
+| BFERF | 3044 | 3000 | 44 | 3000/3000 |
+| KH | 3161 | 3118 | 43 | 3118/3118 |
 
 Independently confirmed by the community Blender add-on
 (`reference/tools/blender/io_scene_e4p.zip`), whose binary writer emits exactly
@@ -96,4 +115,4 @@ Print any file with `python3 -I tools/e4p_tree.py <file.e4p>`.
 
 - Full list of node and attribute names and their meaning (survey all files
   and mods, write a schema).
-- Companion `.smu` files next to some prototypes.
+- Companion `.smu` files: see [smu.md](smu.md).

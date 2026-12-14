@@ -14,6 +14,15 @@ if(NOT ZLIB_FOUND)
   add_library(ZLIB::ZLIB ALIAS zlibstatic)
 endif()
 
+# pugixml: lenient XML parsing for the original game's XML files.
+find_package(pugixml CONFIG QUIET)
+if(NOT pugixml_FOUND)
+  message(STATUS "pugixml not found on the system, fetching v1.14")
+  set(PUGIXML_NO_EXCEPTIONS ON CACHE BOOL "" FORCE)
+  FetchContent_Declare(pugixml GIT_REPOSITORY https://github.com/zeux/pugixml.git GIT_TAG v1.14 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(pugixml)
+endif()
+
 # doctest: unit tests.
 if(OE_BUILD_TESTS)
   FetchContent_Declare(doctest GIT_REPOSITORY https://github.com/doctest/doctest.git GIT_TAG v2.4.12 GIT_SHALLOW TRUE)

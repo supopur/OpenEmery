@@ -1,0 +1,169 @@
+#include "oe/codec/legacy/e4p.hpp"
+#include "oe/core/text.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstring>
+#include <string>
+
+using namespace oe;
+using namespace oe::codec::legacy;
+using namespace oe::model;
+
+namespace {
+PropertyNode named(std::string name) {
+    PropertyNode n;
+    n.name = std::move(name);
+    return n;
+}
+} // namespace
+
+namespace {
+
+PropertyDocument sample() {
+    PropertyDocument doc;
+    doc.path = "mod:Prototypes/Test/žebřík.e4p";
+    PropertyNode proto{"Prototype", {}, {}, {}};
+    proto.set("Name", std::string("Žebřík 消防"));
+    proto.set("Placement", 3);
+    proto.set("mass", 1250.5f);
+    proto.set("color", static_cast<std::int32_t>(0xFF102030u)); // negative as int32
+    proto.children.push_back(PropertyNode{"Children", {}, {}, {}});
+    proto.children.push_back(PropertyNode{"animations", {}, {}, {}});
+    doc.root.children.push_back(std::move(proto));
+    return doc;
+}
+
+Bytes utf16_file(const std::string& utf8) {
+    Bytes b = {0xFF, 0xFE};
+    const Bytes body = text::utf8_to_utf16le(utf8);
+    b.insert(b.end(), body.begin(), body.end());
+    return b;
+}
+
+} // namespace
+
+TEST_CASE("binary write then read gives the same document") {
+    const PropertyDocument doc = sample();
+    auto bytes = write_e4p_binary(doc);
+    REQUIRE(bytes.ok());
+    CHECK(detect_e4p(*bytes) == E4pEncoding::Binary);
+    auto back = read_e4p(*bytes);
+    REQUIRE(back.ok());
+    CHECK(*back == doc);
+    auto again = write_e4p_binary(*back);
+    REQUIRE(again.ok());
+    CHECK(*again == *bytes);
+}
+
+TEST_CASE("binary layout matches the documented grammar") {
+    PropertyDocument doc;
+    doc.path = "p";
+    doc.root.children.push_back(PropertyNode{"N", {Property{"k", 7}}, {}, {}});
+    auto bytes = write_e4p_binary(doc);
+    REQUIRE(bytes.ok());
+    const Bytes expected = {
+        1, 0, 0, 0, 'p', 0, // path
+        1, 0, 0, 0,         // 1 group
+        1, 0, 0, 0,         // of 1 node
+        1, 0, 0, 0, 'N', 0, // node name
+        0, 0, 0, 0,         // no child groups
+        1, 0, 0, 0,         // 1 attribute
+        1, 0, 0, 0, 'k', 0, // key
+        1, 0, 0, 0,         // type int
+        7, 0, 0, 0,         // value
+    };
+    CHECK(*bytes == expected);
+}
+
+TEST_CASE("non-trivial child grouping is preserved") {
+    PropertyDocument doc;
+    doc.path = "p";
+    PropertyNode n{"N", {}, {named("a"), named("b"), named("c")}, {2, 0, 1}};
+    doc.root.children.push_back(n);
+    auto bytes = write_e4p_binary(doc);
+    REQUIRE(bytes.ok());
+    auto back = read_e4p_binary(*bytes);
+    REQUIRE(back.ok());
+    CHECK(back->root.children[0].child_groups == std::vector<std::uint32_t>{2, 0, 1});
+    CHECK(*write_e4p_binary(*back) == *bytes);
+
+    doc.root.children[0].child_groups = {5};
+    CHECK_FALSE(write_e4p_binary(doc).ok());
+}
+
+TEST_CASE("malformed binary input is rejected without crashing") {
+    auto bytes = *write_e4p_binary(sample());
+    for (std::size_t cut = 0; cut < bytes.size(); cut += 3) {
+        const ByteView part(bytes.data(), cut);
+        CHECK_FALSE(read_e4p_binary(part).ok());
+    }
+    Bytes extra = bytes;
+    extra.push_back(0);
+    CHECK_FALSE(read_e4p_binary(extra).ok());
+
+    const Bytes huge_count = {0xFF, 0xFF, 0xFF, 0x7F, 0, 0, 0, 0};
+    CHECK_FALSE(read_e4p_binary(huge_count).ok());
+
+    Bytes bad_type = *write_e4p_binary([] {
+        PropertyDocument d;
+        d.path = "p";
+        d.root.children.push_back(PropertyNode{"N", {Property{"k", 7}}, {}, {}});
+        return d;
+    }());
+    bad_type[bad_type.size() - 8] = 3; // type 3 does not exist
+    auto r = read_e4p_binary(bad_type);
+    REQUIRE_FALSE(r.ok());
+    CHECK(r.error().message.find("unknown attribute type 3") != std::string::npos);
+}
+
+TEST_CASE("XML prototype as the original game writes it") {
+    const std::string xml = "<Prototype Name=\"Person Physics\">\r\n"
+                            "\t<PhysicsObject version=\"0.1\" collMode=\"4\" x=\"0.00000000\">\r\n"
+                            "\t\t<RigidBody name=\"pelvis\" R0=\"1.00000000\" />\r\n"
+                            "\t</PhysicsObject>\r\n"
+                            "</Prototype>\r\n";
+    E4pEncoding enc{};
+    auto doc = read_e4p(utf16_file(xml), &enc);
+    REQUIRE(doc.ok());
+    CHECK(enc == E4pEncoding::Xml);
+    const PropertyNode* proto = doc->root.child("Prototype");
+    REQUIRE(proto);
+    CHECK(*proto->get_string("Name") == "Person Physics");
+    const PropertyNode* phys = proto->child("PhysicsObject");
+    REQUIRE(phys);
+    CHECK(*phys->get_int("collMode") == 4);
+    CHECK(*phys->child("RigidBody")->get_float("R0") == 1.0f);
+}
+
+TEST_CASE("lenient XML: what TinyXML accepted, we accept") {
+    const std::string xml = "<!-- old -- block -->\n"
+                            "<stylesheet a=\"1\" a=\"2\"/>\n"
+                            "<dialog title=\"Schulte & Sohn\"/>\n";
+    auto doc = read_e4p(utf16_file(xml));
+    REQUIRE(doc.ok());
+    REQUIRE(doc->root.children.size() == 2);
+    CHECK(doc->root.children[0].properties.size() == 2); // duplicates kept, first wins on lookup
+    CHECK(*doc->root.children[0].get_int("a") == 1);
+    CHECK(*doc->root.children[1].get_string("title") == "Schulte & Sohn");
+
+    CHECK_FALSE(read_e4p(utf16_file("<a><b></a>")).ok());
+}
+
+TEST_CASE("Windows-1252 and UTF-8 XML are decoded to UTF-8") {
+    const std::string cp1252 = "<s n=\"Gr\xFC\xDF" "e\"/>";
+    auto doc = read_e4p(Bytes(cp1252.begin(), cp1252.end()));
+    REQUIRE(doc.ok());
+    CHECK(*doc->root.children[0].get_string("n") == "Grüße");
+}
+
+TEST_CASE("a binary file whose path length byte is '<' is still binary") {
+    PropertyDocument doc;
+    doc.path = std::string(60, 'x'); // length 60 = 0x3C = '<'
+    doc.root.children.push_back(named("Prototype"));
+    auto bytes = write_e4p_binary(doc);
+    REQUIRE(bytes.ok());
+    CHECK((*bytes)[0] == '<');
+    CHECK(detect_e4p(*bytes) == E4pEncoding::Binary);
+    CHECK(read_e4p(*bytes).ok());
+}

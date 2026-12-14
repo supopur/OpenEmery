@@ -69,6 +69,8 @@ The SDK sources are fetched fresh (they are not stored in the repo); see docs/le
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
+| `src/model/` | Format-free data types (`PropertyTree` so far) |
+| `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `apps/` | Executables (`oe-tool` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |

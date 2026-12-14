@@ -6,7 +6,10 @@ add_executable(oe_tests
   vfs/test_container.cpp
   vfs/test_vfs.cpp
   vfs/test_game_data.cpp
+  model/test_property_tree.cpp
+  codec/test_e4p.cpp
+  codec/test_e4p_game_data.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::vfs doctest::doctest ZLIB::ZLIB)
+target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec doctest::doctest ZLIB::ZLIB)
 oe_set_warnings(oe_tests)
 add_test(NAME oe_tests COMMAND oe_tests)

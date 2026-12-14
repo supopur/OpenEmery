@@ -15,6 +15,8 @@ include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/core)
 add_subdirectory(src/vfs)
+add_subdirectory(src/model)
+add_subdirectory(src/codec)
 add_subdirectory(apps/oe-tool)
 
 if(OE_BUILD_TESTS)

@@ -1,6 +1,7 @@
 // oe-tool: command-line access to the engine's file layers, for development and
 // compatibility testing. See `oe-tool help`.
 
+#include "oe/codec/legacy/e4p.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -13,12 +14,73 @@
 
 namespace {
 
+bool ends_with_folded(const std::string& path, std::string_view ext) {
+    return path.size() >= ext.size() && oe::vfs::fold_case(path.substr(path.size() - ext.size())) == ext;
+}
+
+// Result of checking files of one format with its codec.
+struct FormatCheck {
+    std::size_t files = 0, ok = 0, round_trip_ok = 0, round_trip_tested = 0;
+    std::map<std::string, std::size_t> variants;
+    std::vector<std::string> failures;
+};
+
+std::size_t count_grouped_nodes(const oe::model::PropertyNode& n) {
+    std::size_t total = n.child_groups.empty() ? 0 : 1;
+    for (const auto& c : n.children) {
+        total += count_grouped_nodes(c);
+    }
+    return total;
+}
+
+void check_prototype(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
+    using namespace oe::codec::legacy;
+    ++c.files;
+    E4pEncoding enc{};
+    auto doc = read_e4p(data, &enc);
+    if (!doc) {
+        c.failures.push_back(rel + ": " + doc.error().message);
+        return;
+    }
+    ++c.ok;
+    ++c.variants[enc == E4pEncoding::Binary ? "binary" : "xml"];
+    if (enc == E4pEncoding::Binary) {
+        if (count_grouped_nodes(doc->root) != 0) {
+            ++c.variants["binary-with-multi-node-groups"];
+        }
+        ++c.round_trip_tested;
+        auto written = write_e4p_binary(*doc);
+        if (written && *written == data) {
+            ++c.round_trip_ok;
+        } else {
+            c.failures.push_back(rel + ": binary round trip differs");
+        }
+    }
+}
+
+void print_check(const char* name, const FormatCheck& c) {
+    if (c.files == 0) {
+        return;
+    }
+    std::printf("%s: read %zu/%zu", name, c.ok, c.files);
+    for (const auto& [v, n] : c.variants) {
+        std::printf(" %s=%zu", v.c_str(), n);
+    }
+    if (c.round_trip_tested) {
+        std::printf(", byte-exact round trip %zu/%zu", c.round_trip_ok, c.round_trip_tested);
+    }
+    std::printf("\n");
+    for (std::size_t i = 0; i < c.failures.size() && i < 20; ++i) {
+        std::printf("  fail: %s\n", c.failures[i].c_str());
+    }
+}
+
 constexpr const char* kUsage = R"(oe-tool - OpenEmery development tool
 
 Usage:
   oe-tool ls     --base <dir> [--mod <dir>]...          list visible files (mods override base)
   oe-tool cat    --base <dir> [--mod <dir>]... <path>   write a file to stdout, container unwrapped
-  oe-tool corpus <dir>...                               read every file through the VFS and report
+  oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
 
 <path> may use '\' or '/', any letter case, and the "mod:" prefix.
 <dir> for the base game is its Data folder; for a mod, the mod's root folder.
@@ -123,6 +185,7 @@ int cmd_corpus(const Options& opt) {
         std::size_t containers = 0, unfinished = 0, short_payload = 0, bytes = 0;
         std::map<std::string, std::size_t> container_ext;
         std::vector<std::string> failures, shorts;
+        FormatCheck prototypes;
         for (const auto& rel : vfs.list()) {
             oe::vfs::ReadInfo info;
             auto data = vfs.read(rel, &info);
@@ -131,6 +194,9 @@ int cmd_corpus(const Options& opt) {
                 continue;
             }
             bytes += data->size();
+            if (ends_with_folded(rel, ".e4p") || ends_with_folded(rel, ".e3p")) {
+                check_prototype(rel, *data, prototypes);
+            }
             if (info.was_container) {
                 ++containers;
                 const auto dot = rel.rfind('.');
@@ -155,11 +221,12 @@ int cmd_corpus(const Options& opt) {
         for (const auto& s : shorts) {
             std::printf("  short: %s\n", s.c_str());
         }
-        std::printf("failures %zu\n", failures.size());
+        print_check("prototypes (.e4p/.e3p)", prototypes);
+        std::printf("read failures %zu\n", failures.size());
         for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
             std::printf("  %s\n", failures[i].c_str());
         }
-        if (!failures.empty()) {
+        if (!failures.empty() || !prototypes.failures.empty()) {
             exit_code = 1;
         }
     }
