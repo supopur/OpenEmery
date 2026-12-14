@@ -127,11 +127,12 @@ class Reader:
         cnt = self.u32()
         if cnt > 100000:
             raise ParseError(f"Implausible poly point count {cnt} at {pos:#x}")
-        self.raw(cnt * 12)
+        pts = self.f32n(cnt * 3) if cnt else ()
+        self.last_points = [pts[i:i + 3] for i in range(0, len(pts), 3)]
         flag = self.u8()
+        self.last_tail = b""
         if flag != 0 or always_bbox:
-            self.raw(3)
-            self.raw(24)
+            self.last_tail = self.raw(27)
         return ver, cnt, flag
 
 
@@ -310,13 +311,17 @@ def parse_e4m(data: bytes) -> dict:
         })
 
     # 1. 0x20 Liquids
+    liquids = []
     for _ in range(r.u32()):
-        _read_actor_header(r, actor_counts)
-        r.raw(28)
+        _, _, aid, name = _read_actor_header(r, actor_counts)
+        head = r.raw(28)
         r.poly(always_bbox=True)
-        r.raw(12)
-        r.lstr8()
-        r.raw(6)
+        points, tail = r.last_points, r.last_tail
+        b12 = r.raw(12)
+        ref = r.lstr8()
+        b6 = r.raw(6)
+        liquids.append({"id": aid, "name": name, "head": head, "points": points, "poly_tail": tail,
+                        "b12": b12, "ref": ref, "b6": b6})
 
     # 2. 0x40 VirtualObjects
     for _ in range(r.u32()):
@@ -401,15 +406,19 @@ def parse_e4m(data: bytes) -> dict:
 
     # 10. 0x8000 DetailPolygons
     detail_textures = []
+    detail_records = []
     for _ in range(r.u32()):
-        _read_actor_header(r, actor_counts)
-        r.raw(28)
+        _, _, aid, name = _read_actor_header(r, actor_counts)
+        b28 = r.raw(28)
         r.poly()
-        r.raw(20)
+        points = r.last_points
+        b20 = r.raw(20)
         detail_textures.append(r.lstr8())
-        r.raw(5)
+        b5 = r.raw(5)
         nv = r.u32()
-        r.raw(108 * nv)
+        tris = r.raw(108 * nv)
+        detail_records.append({"id": aid, "name": name, "b28": b28, "points": points, "b20": b20,
+                               "tex": detail_textures[-1], "b5": b5, "tris": tris, "n": nv})
 
     # 11. 0x10000 WaitingPoints
     waiting_points = []
@@ -468,16 +477,21 @@ def parse_e4m(data: bytes) -> dict:
 
     # 17. 0x100000 Decals
     decals = []
+    decal_records = []
     for _ in range(r.u32()):
-        _read_actor_header(r, actor_counts)
-        r.raw(24)
+        _, _, aid, name = _read_actor_header(r, actor_counts)
+        box = r.f32n(6)
         dver = r.u32()
         if dver != 0x102:
             raise ParseError(f"Unexpected decal ver={dver:#x} at {r.p - 4:#x}")
         decals.append(r.lstr16())
-        r.raw(24)
+        placement = r.raw(24)
         nv, ni, _nt = r.u32(), r.u32(), r.u32()
-        r.raw(nv * 32 + ni * 2 + 24)
+        verts = r.raw(nv * 32)
+        idx = r.raw(ni * 2)
+        box2 = r.f32n(6)
+        decal_records.append({"id": aid, "name": name, "bbox": box, "tex": decals[-1], "placement": placement,
+                              "verts": verts, "indices": idx, "nv": nv, "ni": ni, "local_bbox": box2})
 
     # 18. Env/incident config (125B) + 256x256 uint8 grid (65536B)
     r.raw(125)
@@ -525,6 +539,10 @@ def parse_e4m(data: bytes) -> dict:
         "detail_textures": detail_textures,
         "sounds": sounds,
         "decals": decals,
+        "liquids": liquids,
+        "decal_records": decal_records,
+        "detail_records": detail_records,
+        "heights": hvals,
         "regions": regions,
         "paths": paths,
         "streets": streets,

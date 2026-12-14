@@ -60,6 +60,27 @@ more than the game's day cycle would cause).
   clock varies when every frame is waited for; GPU times varied by more than the
   shadow cost (off 5.5–15 ms between runs). Not used for the budget.
 
+#### Water, decals, detail polygons, depth pre-pass (D-030 to D-032)
+
+KH `freeplay` (8 liquids, 308 decals, 474 detail polygons = 496k overlay triangles in
+291 batches), Release, 2560×1440, 4× MSAA, `--offscreen`, steady-state pass, water
+High, decals on.
+
+| 2026-12-14, GTX 1070, Vulkan, shadows off | Frame (GPU waited for) | 1% low | Allocations per frame |
+|---|---|---|---|
+| Before (no water, no overlays) | 2.25 ms | 221 fps | 0 |
+| Water + overlays, depth pre-pass on | 2.66 ms | 190 fps | 0 |
+| Water + overlays, depth pre-pass off | 2.62 ms | 194 fps | 0 |
+
+- Water and overlays together cost about 0.4 ms at 1440p; draws per frame rise from
+  about 1,400 to about 1,900–2,600 (overlay batches and the pre-pass).
+- Without shadows the pre-pass does not pay: the extra depth-only draws cost about
+  as much as the shading they save. Its purpose is shadow sampling on overdraw;
+  **the runs with shadows (High, pre-pass on and off) were not finished**, so whether
+  it fixes the shadow cost recorded above is still open. Measure before changing its
+  default.
+- Mac (Metal) runs were stopped before they finished; no numbers.
+
 For comparison, the original game runs modded maps at about 15–20 fps (the
 maintainer's experience; not measured).
 

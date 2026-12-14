@@ -32,12 +32,16 @@ layout(std430, set = 0, binding = 0) readonly buffer Bones {
 
 layout(set = 1, binding = 0) uniform Frame {
     mat4 view_projection;
+    vec4 frame_params; // see mesh_vertex.glsl
 };
 
 layout(location = 0) out vec3 out_world;
 layout(location = 1) out vec3 out_normal;
 layout(location = 2) out vec2 out_uv;
 layout(location = 3) out vec4 out_color;
+
+// The depth pre-pass and the main pass must compute bit-identical depths.
+invariant gl_Position;
 
 void add_influence(uint bone, vec4 influence, vec3 normal, inout vec3 p, inout vec3 n) {
     if (influence.w > 0.0) {

@@ -45,6 +45,16 @@ inline constexpr std::uint32_t kNoTexture = 0xffffffff;
 enum class AlphaMode : std::uint8_t {
     Opaque, // alpha ignored
     Test,   // pixels with alpha below one half are discarded
+    Blend,  // an overlay on other surfaces (decals): blended over them, drawn after
+            // everything opaque, slightly towards the camera so it never fights them
+};
+
+// How a surface is shaded.
+enum class Shading : std::uint8_t {
+    Surface, // textured and lit (or unlit), lighting.glsl
+    Water,   // the water shader (water.frag): waves, Fresnel, sky, sun, depth from the terrain
+    Detail,  // with AlphaMode::Blend: a detail texture multiplied onto what is under it, twice
+             // the texture's color (mid grey changes nothing), faded by the vertex alpha
 };
 
 // What a surface looks like, independent of the source format: legacy material
@@ -55,6 +65,10 @@ struct Material {
     AlphaMode alpha = AlphaMode::Opaque;
     bool unlit = false;     // drawn with its own color, without lighting
     Vec4 color{1, 1, 1, 1}; // linear; multiplies the texture
+    Shading shading = Shading::Surface;
+    std::uint8_t layer = 0; // Blend: overlays are drawn in increasing layer order
+    // Water: texture scroll of its two layers, texture repeats per second (x, y and z, w).
+    Vec4 scroll{};
 };
 
 struct Submesh {

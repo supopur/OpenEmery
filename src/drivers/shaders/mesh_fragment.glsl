@@ -1,5 +1,6 @@
 // Body of the mesh fragment shaders: a textured surface lit by lighting.glsl.
-// mesh.frag is the opaque variant, mesh_alpha.frag defines ALPHA_TEST.
+// mesh.frag is the opaque variant, mesh_alpha.frag defines ALPHA_TEST and
+// mesh_overlay.frag defines BLEND (output alpha for blending).
 
 #include "common.glsl"
 #include "lighting.glsl"
@@ -18,11 +19,12 @@ layout(set = 2, binding = 0) uniform sampler2D albedo_map;
 layout(set = 3, binding = 1) uniform Material {
     vec4 material_color; // linear, multiplies the texture
     vec4 material_params; // x: alpha cutoff; y: 1 for unlit
+    vec4 material_extra;  // water: texture scroll (water.frag)
 };
 
 void main() {
     vec4 c = texture(albedo_map, in_uv) * material_color * in_color;
-#ifdef ALPHA_TEST
+#if defined(ALPHA_TEST) || defined(BLEND)
     if (c.a < material_params.x) {
         discard;
     }
@@ -34,5 +36,9 @@ void main() {
     }
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
+#ifdef BLEND
+    out_color = vec4(apply_fog(rgb, in_world), c.a);
+#else
     out_color = vec4(apply_fog(rgb, in_world), 1.0);
+#endif
 }

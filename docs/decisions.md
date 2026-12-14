@@ -3,6 +3,71 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-032 — 2026-12-14 — Depth pre-pass before the scene's shading
+The scene pass first draws the opaque surfaces' depth only (a fragment shader that
+does nothing), then shades them with depth test EQUAL and no depth writes, so the
+lighting and the shadow sampling run once per visible pixel instead of once per
+overlapping surface. Alpha-tested surfaces are not in the pre-pass (their shader must
+run to discard), and are shaded as before. Mesh vertex shaders declare
+`invariant gl_Position` so that both passes compute the same depth (MSL 2.1 for
+`[[invariant]]`). `RendererConfig::depth_prepass`, `oe-viewer --depth-prepass on|off`;
+on by default. It is the fix recorded in docs/shadows.md for the cost of shadow
+sampling on overdraw; numbers in docs/performance.md (without shadows it does not
+pay; the measurement with shadows is still to be done, and may turn it off by default).
+Rejected: a pre-pass that includes alpha-tested surfaces (doubles their texture work
+for little coverage in our maps); sorting front to back instead (the instanced draws
+are grouped by mesh; sorting would break the batching).
+
+## D-031 — 2026-12-14 — Decals and detail polygons: world-space batches by texture
+Decals and detail polygons (stored ready to draw in the map, docs/formats/e4m.md)
+are copied into world-space vertex buffers at load, grouped by layer, texture and
+8192-unit cell (`render::OverlayBatcher`): KH freeplay's 308 decals and 474 detail
+polygons (496,000 triangles) become 291 meshes, one instanced draw each, culled by
+cell. No draw per decal and no projection at run time.
+- **Decals** blend by alpha over everything opaque, lit and shadowed like other
+  surfaces, without writing depth.
+- **Detail polygons** are detail maps: they multiply what is under them by twice
+  their texture (mid grey changes nothing), faded by the vertex alpha (blend
+  destination color times source color; no lighting of their own since the surface
+  under them is lit). Drawn before decals.
+- **No z-fighting at any distance**: overlays are drawn as if closer to the camera by
+  0.2% of their distance, at least 0.5 units (in the vertex shader, on the reversed
+  depth value). A fixed depth bias fails with reversed infinite depth: what it is
+  worth in world units grows with the square of the distance.
+- `oe-viewer --decals on|off`, key B.
+Rejected: projected (deferred) decals (the original's are geometry, and projection
+needs a depth copy and per-pixel matrix work); a draw per decal (8,908 decals in the
+corpus); hardware depth bias (see above).
+
+## D-030 — 2026-12-14 — Water: the original's liquids, shaded as water
+A liquid's polygon is triangulated (`render::triangulate_polygon`, ear clipping; the
+points keep their heights, streams slope) and drawn after everything else with
+premultiplied blending by `water.frag`:
+- **The original's look as the base**: the effect named by the liquid in `shader.vsf`
+  gives the texture and how its two layers scroll. The liquid textures are very dark
+  (the original lit them twice over and added an environment pass), so the viewer
+  scales them to a body color of fixed brightness, keeping their hue, and gives
+  nearly grey ones a river green-blue.
+- **Added**: waves from a generated tileable normal map (`render::build_wave_normal_map`,
+  sums of cosines with integer wave vectors), two layers (three on High) drifting
+  with the flow; Fresnel (Schlick, F0 0.02) between the water's body and the
+  reflected sky (a gradient from the fog color, the hook for a real sky later); GGX
+  sun highlight; sun shadows on the light inside the water and on the highlight.
+- **Depth from the terrain**: the terrain's heights go to the GPU once
+  (`render::build_height_texture`, R16 UNORM); the shader knows the water's depth
+  per pixel, so shallow water is clear and shows the ground, deep water takes the
+  liquid's color (absorption, `exp` of path length), and the edge fades out over
+  10 units instead of cutting the terrain. On High, foam in the last units.
+  This needs no depth pre-pass and no copy of the scene's depth.
+- **Quality** `render::WaterQuality` Off / Low / High (`oe-viewer --water`, key H).
+  Reflections of the scene (SSR or planar) and refraction are left for later levels.
+- The original's vertex waves are not reproduced: the polygons are coarse (a few
+  dozen points per river) and the normal map gives the motion.
+Rejected: a flat textured plane (the original's own look, reads as "bare ground"
+in a modern renderer); reading depth from a copy of the depth buffer (costs a
+resolve of the multisampled depth every frame; the terrain is the only thing under
+water that matters).
+
 ## D-024 — 2026-12-14 — NPC traffic from spawn points; stuck NPC vehicles are removed
 Traffic is made by the map's spawn points (typed as `model::MapSpawnSettings`), which
 the simulation runs itself (`SimSetup::traffic`): spawned objects follow their path

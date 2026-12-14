@@ -1,5 +1,7 @@
 #include "scene.hpp"
 
+#include "map_surfaces.hpp"
+
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
@@ -249,10 +251,19 @@ void Scene::control_sun(const drivers::InputFrame& in, float dt) {
     if (in.was_pressed(Key::V)) {
         shadow_debug = !shadow_debug;
     }
+    if (in.was_pressed(Key::H)) {
+        water = water == render::WaterQuality::Off   ? render::WaterQuality::Low
+                : water == render::WaterQuality::Low ? render::WaterQuality::High
+                                                     : render::WaterQuality::Off;
+    }
+    if (in.was_pressed(Key::B)) {
+        overlays = !overlays;
+    }
 }
 
 void Scene::advance_sun(float dt) {
     sun_azimuth = std::fmod(sun_azimuth + sun_speed * dt, 360.0f);
+    time_s += dt;
 }
 
 void Scene::apply_view_options(const ViewOptions& view) {
@@ -262,6 +273,8 @@ void Scene::apply_view_options(const ViewOptions& view) {
     sun_elevation = view.sun_elevation;
     sun_speed = view.sun_speed;
     shadow_debug = view.shadow_debug;
+    water = view.water;
+    overlays = view.overlays;
 }
 
 render::FrameParams Scene::frame(float aspect) const {
@@ -274,6 +287,9 @@ render::FrameParams Scene::frame(float aspect) const {
     p.view = camera.view();
     p.projection = camera.projection(aspect);
     p.eye = camera.eye();
+    p.time = time_s;
+    p.water_quality = static_cast<std::uint8_t>(water);
+    p.overlays = overlays;
     return p;
 }
 
@@ -416,6 +432,9 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
             loader.warn("terrain chunk: " + mesh.error().message);
         }
     }
+
+    // Water, decals and detail polygons.
+    add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes);
 
     // Start above the middle of the map, looking north at an angle like the game's camera.
     const auto& t = map->terrain;

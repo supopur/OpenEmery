@@ -1,0 +1,315 @@
+#include "map_surfaces.hpp"
+
+#include "oe/codec/legacy/vsf.hpp"
+#include "oe/render/overlays.hpp"
+#include "oe/render/terrain.hpp"
+#include "oe/render/texture_decode.hpp"
+#include "oe/render/water.hpp"
+#include "oe/vfs/path.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
+#include <unordered_map>
+
+namespace oe::viewer {
+namespace {
+
+// World size one repeat of a liquid's texture covers (our choice: the original's
+// mapping of polygon to texture coordinates is not known).
+constexpr float kLiquidTextureSize = 1024;
+// Linear luminance of the water's body color on average: the liquid textures are
+// dark (their mean is 0.01 to 0.06 in linear terms) because the original lit them
+// twice over (modulate2x) and added an environment pass on top.
+constexpr float kWaterBodyLuminance = 0.07f;
+
+std::optional<std::vector<std::uint8_t>> from_hex(const std::string& s) {
+    if (s.size() % 2 != 0) {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> out(s.size() / 2);
+    auto nibble = [](char c) -> int {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    };
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const int hi = nibble(s[2 * i]), lo = nibble(s[2 * i + 1]);
+        if (hi < 0 || lo < 0) {
+            return std::nullopt;
+        }
+        out[i] = static_cast<std::uint8_t>(hi * 16 + lo);
+    }
+    return out;
+}
+
+// Little-endian float `index` of a raw hex block in `extra`.
+std::optional<float> extra_float(const model::PropertyNode& extra, const char* key, std::size_t index) {
+    const auto hex = extra.get_string(key);
+    if (!hex) {
+        return std::nullopt;
+    }
+    const auto bytes = from_hex(*hex);
+    if (!bytes || bytes->size() < (index + 1) * 4) {
+        return std::nullopt;
+    }
+    float f = 0;
+    std::memcpy(&f, bytes->data() + index * 4, 4);
+    return std::isfinite(f) ? std::optional<float>(f) : std::nullopt;
+}
+
+std::vector<float> parse_floats(const std::string& s) {
+    std::vector<float> out;
+    const char* p = s.c_str();
+    while (*p) {
+        char* end = nullptr;
+        const float f = std::strtof(p, &end);
+        if (end == p) {
+            ++p;
+            continue;
+        }
+        out.push_back(f);
+        p = end;
+    }
+    return out;
+}
+
+// What the shader library says about a liquid effect: its texture and how the
+// texture's two layers scroll (repeats per second).
+struct LiquidLook {
+    std::string texture;
+    Vec4 scroll{0.01f, 0.005f, -0.005f, -0.01f};
+};
+
+class ShaderLibrary {
+  public:
+    explicit ShaderLibrary(AssetLoader& loader) {
+        auto data = loader.read("shader.vsf");
+        if (!data) {
+            loader.warn("shader.vsf not found: liquids get a default look");
+            return;
+        }
+        auto doc = codec::legacy::read_vsf(*data);
+        if (!doc) {
+            loader.warn("shader.vsf: " + doc.error().message);
+            return;
+        }
+        for (const auto& node : doc->root.children) {
+            if (const auto name = node.get_string("name")) {
+                if (node.name == "SHADER") {
+                    shaders_[*name] = node;
+                } else if (node.name == "EFFECT") {
+                    effects_[*name] = node;
+                }
+            }
+        }
+    }
+
+    // The first fallback's first shader: the original's best quality.
+    std::optional<LiquidLook> liquid(const std::string& effect) const {
+        auto e = effects_.find(effect);
+        if (e == effects_.end()) {
+            return std::nullopt;
+        }
+        for (const auto& p : e->second.properties) {
+            if (!p.key.starts_with("FALLBACK")) {
+                continue;
+            }
+            const std::string list = model::to_string(p.value);
+            auto s = shaders_.find(list.substr(0, list.find(',')));
+            if (s == shaders_.end()) {
+                return std::nullopt;
+            }
+            LiquidLook look;
+            std::vector<Vec2> scrolls;
+            for (const auto& stage : s->second.children) {
+                const auto tex = stage.get_string("textureindex");
+                if (!tex || stage.get_string("texgen_s")) { // texture coordinates from normals: lighting, not the liquid
+                    continue;
+                }
+                const auto q1 = tex->find('"');
+                const auto q2 = q1 == std::string::npos ? q1 : tex->find('"', q1 + 1);
+                if (q2 == std::string::npos) {
+                    continue;
+                }
+                if (look.texture.empty()) {
+                    look.texture = tex->substr(q1 + 1, q2 - q1 - 1);
+                }
+                if (const auto scroll = stage.get_string("texturescroll")) {
+                    const auto v = parse_floats(*scroll);
+                    if (v.size() >= 2) {
+                        scrolls.push_back({v[0], v[1]});
+                    }
+                }
+            }
+            if (look.texture.empty()) {
+                return std::nullopt;
+            }
+            if (!scrolls.empty()) {
+                const Vec2 b = scrolls.size() > 1 ? scrolls[1] : Vec2{-scrolls[0].y, scrolls[0].x};
+                look.scroll = {scrolls[0].x, scrolls[0].y, b.x, b.y};
+            }
+            return look;
+        }
+        return std::nullopt;
+    }
+
+  private:
+    std::unordered_map<std::string, model::PropertyNode> shaders_, effects_;
+};
+
+float srgb_to_linear(float c) {
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+// Per-channel scale that turns the liquid texture into the water's body color: the
+// texture's hue where it has one, a natural river green-blue where it is nearly grey
+// (the dark liquids), at the body luminance kWaterBodyLuminance.
+Vec4 water_tint(const CpuTexture& t) {
+    model::Image img = t.image ? *t.image : t.texture ? render::decode_texture(*t.texture) : model::Image{};
+    if (img.rgba.empty()) {
+        return {1, 1, 1, 1};
+    }
+    double sum[3] = {0, 0, 0};
+    std::size_t n = 0;
+    for (std::size_t i = 0; i + 3 < img.rgba.size(); i += 4 * 7) {
+        for (int c = 0; c < 3; ++c) {
+            sum[c] += srgb_to_linear(img.rgba[i + c] / 255.0f);
+        }
+        ++n;
+    }
+    float mean[3];
+    for (int c = 0; c < 3; ++c) {
+        mean[c] = std::max(static_cast<float>(sum[c] / static_cast<double>(std::max<std::size_t>(n, 1))), 1e-4f);
+    }
+    const float hi = std::max({mean[0], mean[1], mean[2]});
+    const float lo = std::min({mean[0], mean[1], mean[2]});
+    const float saturation = 1 - lo / hi;
+    const float own = std::clamp((saturation - 0.15f) / 0.45f, 0.0f, 1.0f);
+    constexpr float kRiver[3] = {0.32f, 0.62f, 0.58f}; // hue of a clear river, linear
+    float hue[3];
+    for (int c = 0; c < 3; ++c) {
+        hue[c] = own * (mean[c] / hi) + (1 - own) * kRiver[c];
+    }
+    const float luma = 0.2126f * hue[0] + 0.7152f * hue[1] + 0.0722f * hue[2];
+    Vec4 tint{1, 1, 1, 1};
+    float* out[3] = {&tint.x, &tint.y, &tint.z};
+    for (int c = 0; c < 3; ++c) {
+        *out[c] = std::clamp(hue[c] * kWaterBodyLuminance / luma / mean[c], 0.0f, 200.0f);
+    }
+    return tint;
+}
+
+} // namespace
+
+MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                                  const model::Map& map, render::InstanceSet& instances,
+                                  std::vector<std::string>& notes) {
+    MapSurfaceCounts counts;
+    if (auto r = renderer.set_terrain_heights(render::build_height_texture(map.terrain)); !r) {
+        loader.warn("terrain heights for water: " + r.error().message);
+    }
+    auto add_mesh = [&](const render::RenderMesh& mesh, const char* what) {
+        if (mesh.indices.empty()) {
+            return false;
+        }
+        auto handle = renderer.create_mesh(mesh);
+        if (!handle) {
+            loader.warn(std::string(what) + ": " + handle.error().message);
+            return false;
+        }
+        instances.add(*handle, Mat4{}, mesh.bounds, 0, render::Mobility::Static, false);
+        return true;
+    };
+
+    // Water.
+    const ShaderLibrary library(loader);
+    const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
+    for (const auto& e : map.entities) {
+        if (e.kind != model::MapEntityKind::Liquid || !e.area) {
+            continue;
+        }
+        ++counts.liquids;
+        const auto look = library.liquid(e.reference);
+        std::string texture_path = look ? look->texture : "Textures/liquid0.dds";
+        std::replace(texture_path.begin(), texture_path.end(), '\\', '/');
+        if (!look) {
+            loader.warn("liquid effect '" + e.reference + "' not in shader.vsf; drawn with " + texture_path);
+        }
+        auto cpu = loader.texture(texture_path);
+        render::RenderMesh mesh = render::build_water_mesh(e.area->points, kLiquidTextureSize);
+        if (mesh.indices.empty()) {
+            loader.warn("liquid '" + e.name + "' has no area");
+            continue;
+        }
+        auto& m = mesh.materials[0];
+        m.shading = render::Shading::Water;
+        m.texture = gpu.texture(cpu.get());
+        m.color = water_tint(*cpu);
+        m.scroll = look ? look->scroll : LiquidLook{}.scroll;
+        counts.liquid_meshes += add_mesh(mesh, "liquid") ? 1 : 0;
+        if (verbose) {
+            // Research: the water level against the terrain under the polygon.
+            float lowest = 1e30f;
+            for (const auto& p : e.area->points) {
+                lowest = std::min(lowest, render::terrain_height(map.terrain, p.x, p.y).value_or(1e30f));
+            }
+            notes.push_back("liquid '" + e.name + "' " + e.reference + ": level " +
+                            std::to_string(mesh.bounds.min.z) + ".." + std::to_string(mesh.bounds.max.z) +
+                            ", terrain at its points from " + std::to_string(lowest) + ", b12[0] " +
+                            std::to_string(extra_float(e.extra, "b12", 0).value_or(-1)));
+        }
+    }
+
+    // Overlays: detail polygons (layer 0) under decals (layer 1).
+    render::OverlayBatcher overlays;
+    std::unordered_map<std::string, std::uint32_t> textures;
+    auto texture_of = [&](const std::string& path, const std::string& fallback) {
+        const std::string key = asset_key(path);
+        if (auto it = textures.find(key); it != textures.end()) {
+            return it->second;
+        }
+        auto cpu = loader.vfs().exists(path) || fallback.empty() ? loader.texture(path) : loader.texture(fallback);
+        const std::uint32_t handle = gpu.texture(cpu.get());
+        textures.emplace(key, handle);
+        return handle;
+    };
+    for (const auto& e : map.entities) {
+        if (!e.mesh || e.mesh->materials.empty()) {
+            continue;
+        }
+        if (e.kind == model::MapEntityKind::DetailPolygon) {
+            const std::string& name = e.mesh->materials[0].texture;
+            const std::uint32_t tex = texture_of("Textures/Detailpoly/" + name, "Textures/" + name);
+            // The last float of the 20-byte block: how often the texture repeats (likely).
+            const float repeat = extra_float(e.extra, "b20", 4).value_or(1);
+            overlays.add(*e.mesh, {}, tex, 0, repeat > 0 && repeat < 1000 ? repeat : 1);
+            ++counts.details;
+        } else if (e.kind == model::MapEntityKind::Decal) {
+            // Vertices are offsets from the position in floats 3..5 of the placement block.
+            const auto x = extra_float(e.extra, "placement", 3);
+            const auto y = extra_float(e.extra, "placement", 4);
+            const auto z = extra_float(e.extra, "placement", 5);
+            if (!x || !y || !z) {
+                loader.warn("decal '" + e.name + "' has no placement");
+                continue;
+            }
+            overlays.add(*e.mesh, {*x, *y, *z}, texture_of(e.mesh->materials[0].texture, ""), 1);
+            ++counts.decals;
+        }
+    }
+    counts.overlay_triangles = overlays.triangles();
+    for (auto& batch : overlays.build()) {
+        if (batch.materials[0].layer == 0) {
+            batch.materials[0].shading = render::Shading::Detail;
+        }
+        counts.overlay_batches += add_mesh(batch, "overlay batch") ? 1 : 0;
+    }
+    notes.push_back("water: " + std::to_string(counts.liquid_meshes) + " of " + std::to_string(counts.liquids) +
+                    " liquids; overlays: " + std::to_string(counts.details) + " detail polygons and " +
+                    std::to_string(counts.decals) + " decals, " + std::to_string(counts.overlay_triangles) +
+                    " triangles in " + std::to_string(counts.overlay_batches) + " batches");
+    return counts;
+}
+
+} // namespace oe::viewer
