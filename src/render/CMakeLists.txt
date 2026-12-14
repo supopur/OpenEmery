@@ -8,6 +8,7 @@ add_library(oe_render
   src/camera.cpp
   src/culling.cpp
   src/instances.cpp
+  src/shadows.cpp
   src/texture_decode.cpp
 )
 add_library(oe::render ALIAS oe_render)

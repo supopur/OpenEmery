@@ -3,6 +3,33 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-016 — 2026-12-14 — Sun shadows: a run-time cache of static shadows plus a per-frame dynamic layer
+Design and answers to the maintainer's questions in [shadows.md](shadows.md).
+- **Decision.** Static shadows are rendered at run time into a cache and kept until
+  something changes; nothing is baked into files. The cache is a clipmap of square,
+  world-aligned windows around the camera's focus (High: six 2048² levels, level 0 is
+  31 m with 1.5 cm texels, the last covers the map; Low: five 1024² levels), addressed
+  toroidally, so camera movement renders only newly exposed tiles. Static changes
+  invalidate the tiles under the caster's shadow; a sun change (quantized to 0.5° or 1°)
+  is baked into a second copy over several frames within a tile budget, then
+  cross-faded. Moving casters (vehicles, people, anything skinned) are drawn every frame
+  into a separate dynamic layer with the same windows, culled per level to where their
+  shadows can be seen; the shader takes the darker of the two layers.
+- **Why.** Most of a map is static and the sun moves slowly, so a cache turns the
+  heaviest pass into a one-off cost, frees the per-frame budget for higher resolution
+  and softer filtering, and gives stable (world-locked) texels. Measured on KH freeplay:
+  see docs/performance.md.
+- **Rejected.** Per-frame cascaded shadow maps (re-draw every caster each frame:
+  about 4M triangles per frame on KH); virtual shadow maps (need GPU-driven paging and
+  indirect drawing we do not have yet; the tile cache is a step toward them); baked
+  lightmaps (no time of day, a bake step per map); copying the cache into one map per
+  frame (a full copy per level costs more than a second texture read); a separate
+  terrain horizon map (terrain is in the cache, whose coarsest level covers the map).
+- **Consequences.** About 240 MB of video memory at High, 50 MB at Low. `InstanceSet`
+  knows each instance's mobility and whether it casts shadows, and records static
+  changes. Future mesh LODs must pick their LOD per cache level, not per camera distance.
+  Local-light shadows are a separate, later system.
+
 ## D-014 — 2026-12-14 — Renderer: SDL_GPU, offline shaders, instanced and culled drawing, GPU skinning, linear HDR
 For M3 (`apps/oe-viewer`) and the game after it. Built to the priorities of D-013
 (performance and stability first, then visuals that cost little); measured with

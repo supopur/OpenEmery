@@ -377,6 +377,16 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     if (proto->get_int("isparticle").value_or(0) != 0) {
         return true;
     }
+    if (depth == 0) {
+        out.casts_shadow = proto->get_int("CastShadow").value_or(1) != 0;
+        if (!out.casts_shadow) {
+            ++stats_.no_cast_shadow;
+        }
+        std::string folded = vfs::fold_case(path);
+        std::replace(folded.begin(), folded.end(), '\\', '/');
+        out.movable = folded.find("prototypes/vehicles/") != std::string::npos ||
+                      folded.find("prototypes/persons/") != std::string::npos;
+    }
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
         if (auto m = model(model_name)) {

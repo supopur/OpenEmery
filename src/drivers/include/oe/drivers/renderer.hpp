@@ -8,6 +8,9 @@
 // Every (mesh, material) pair in it is one instanced draw call, so the cost
 // follows the number of distinct meshes in view, not the number of objects.
 // Lighting is linear and high dynamic range; the frame is tone-mapped at the end.
+// Sun shadows come from a render::ShadowFrame (oe/render/shadows.hpp): the
+// renderer draws its rectangles into the cached and dynamic shadow maps before the
+// scene and samples them in the scene's lighting.
 
 #include "oe/core/result.hpp"
 #include "oe/model/image.hpp"
@@ -15,6 +18,7 @@
 #include "oe/render/frame.hpp"
 #include "oe/render/instances.hpp"
 #include "oe/render/mesh.hpp"
+#include "oe/render/shadows.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -43,6 +47,13 @@ enum class Key : std::uint8_t {
     Escape,
     N,
     P,
+    I,
+    J,
+    K,
+    L,
+    O,
+    T,
+    V,
     Count
 };
 
@@ -66,6 +77,7 @@ struct RendererConfig {
     std::uint32_t height = 720;
     std::uint32_t msaa_samples = 4; // 1 disables multisampling; lowered if unsupported
     bool vsync = true;              // false: present as fast as possible (for measuring)
+    bool wait_for_gpu = false; // wait for the scene's GPU work every frame (measures GPU time with a window)
 };
 
 // What the last frame cost.
@@ -73,8 +85,13 @@ struct FrameStats {
     std::uint32_t draws = 0;     // draw calls of the scene pass
     std::uint32_t instances = 0; // visible instances
     std::uint64_t triangles = 0;
-    double record_ms = 0;  // CPU: uploading per-frame data and recording draws
-    double acquire_ms = 0; // CPU waiting for a swapchain image (the GPU or display is the limit)
+    std::uint32_t shadow_draws = 0;  // draw calls into shadow maps
+    std::uint32_t shadow_passes = 0; // render passes into shadow maps
+    std::uint64_t shadow_triangles = 0;
+    double record_ms = 0;   // CPU: uploading per-frame data and recording draws
+    double acquire_ms = 0;  // CPU waiting for a swapchain image (the GPU or display is the limit)
+    double gpu_wait_ms = 0; // with RendererConfig::wait_for_gpu: waiting for the scene's GPU work (shadows
+                            // included, tone mapping and presenting not)
 };
 
 class Renderer {
@@ -110,11 +127,19 @@ class Renderer {
     // Sets bones first .. first + bones.size(); uploaded with the next frame.
     virtual void update_bones(std::uint32_t first, std::span<const Mat4> bones) = 0;
 
-    // Draws a frame into the window and presents it.
-    virtual Result<void> draw(const render::FrameParams& frame, const render::DrawList& list) = 0;
+    // Draws a frame into the window and presents it. Without `shadows` (or with
+    // shadows off) nothing is shadowed.
+    virtual Result<void> draw(const render::FrameParams& frame, const render::DrawList& list,
+                              const render::ShadowFrame* shadows = nullptr) = 0;
     // Draws a frame offscreen and returns its pixels.
     virtual Result<model::Image> draw_to_image(const render::FrameParams& frame, const render::DrawList& list,
-                                               std::uint32_t width, std::uint32_t height) = 0;
+                                               std::uint32_t width, std::uint32_t height,
+                                               const render::ShadowFrame* shadows = nullptr) = 0;
+    // Draws a frame offscreen and waits until the GPU has finished it: for
+    // measuring the GPU's work without a window or the display's pacing.
+    virtual Result<void> draw_and_wait(const render::FrameParams& frame, const render::DrawList& list,
+                                       std::uint32_t width, std::uint32_t height,
+                                       const render::ShadowFrame* shadows = nullptr) = 0;
 
     virtual const FrameStats& stats() const = 0;
 };

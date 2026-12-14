@@ -74,7 +74,10 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
     std::optional<render::InstanceSet::Id> first;
     for (const auto& part : p.parts) {
         const GpuModel& g = gpu.model(*part.model);
-        const auto id = instances.add(g.mesh, world * part.transform * g.local, g.bounds, g.bone_base);
+        const auto mobility =
+            p.movable || part.model->skinned ? render::Mobility::Dynamic : render::Mobility::Static;
+        const auto id = instances.add(g.mesh, world * part.transform * g.local, g.bounds, g.bone_base,
+                                      mobility, p.casts_shadow);
         if (!first) {
             first = id;
         }
@@ -225,8 +228,45 @@ void Scene::control(const drivers::InputFrame& in, float dt) {
     camera.distance = std::clamp(camera.distance * std::pow(0.88f, zoom), zoom_min, zoom_max);
 }
 
+void Scene::control_sun(const drivers::InputFrame& in, float dt) {
+    using drivers::Key;
+    sun_azimuth += static_cast<float>(in.is_held(Key::L) - in.is_held(Key::J)) * 30 * dt;
+    sun_elevation = std::clamp(
+        sun_elevation + static_cast<float>(in.is_held(Key::I) - in.is_held(Key::K)) * 20 * dt, 3.0f, 90.0f);
+    if (in.was_pressed(Key::T)) {
+        sun_speed = sun_speed == 0 ? 3.0f : 0.0f;
+    }
+    if (in.was_pressed(Key::O)) {
+        const auto q = shadows.quality();
+        shadows.configure(q == render::ShadowQuality::Off   ? render::ShadowQuality::Low
+                          : q == render::ShadowQuality::Low ? render::ShadowQuality::High
+                                                            : render::ShadowQuality::Off);
+    }
+    if (in.was_pressed(Key::V)) {
+        shadow_debug = !shadow_debug;
+    }
+}
+
+void Scene::advance_sun(float dt) {
+    sun_azimuth = std::fmod(sun_azimuth + sun_speed * dt, 360.0f);
+}
+
+void Scene::apply_view_options(const ViewOptions& view) {
+    apply_camera_option(view);
+    shadows.configure(view.shadows);
+    sun_azimuth = view.sun_azimuth;
+    sun_elevation = view.sun_elevation;
+    sun_speed = view.sun_speed;
+    shadow_debug = view.shadow_debug;
+}
+
 render::FrameParams Scene::frame(float aspect) const {
     render::FrameParams p = lighting;
+    // The sun (light 0) from azimuth and elevation; dimmer and warmer near the horizon.
+    const float az = sun_azimuth * kDegrees, el = sun_elevation * kDegrees;
+    p.lights[0].direction = {-std::cos(el) * std::cos(az), -std::cos(el) * std::sin(az), -std::sin(el)};
+    const float low = std::clamp(std::sin(el) * 3.0f, 0.0f, 1.0f);
+    p.lights[0].color = lighting.lights[0].color * low;
     p.view = camera.view();
     p.projection = camera.projection(aspect);
     p.eye = camera.eye();
@@ -237,6 +277,28 @@ const render::DrawList& Scene::visible(float aspect) {
     const Mat4 vp = camera.projection(aspect) * camera.view();
     instances.cull(render::frustum_from(vp), list_);
     return list_;
+}
+
+const render::ShadowFrame* Scene::shadow_frame(float aspect, std::uint32_t height, double dt) {
+    const render::FrameParams f = frame(aspect);
+    render::ShadowView v;
+    v.sun_direction = f.lights[0].direction;
+    v.eye = camera.eye();
+    v.focus = camera.target;
+    v.pixel_angle = 2 * std::tan(camera.vertical_fov * 0.5f) / static_cast<float>(std::max(height, 1u));
+    // The nearest ground in view: along the lowest ray of the view, from the eye's height.
+    const float eye_height = camera.distance * std::sin(camera.pitch);
+    const float lowest =
+        std::min(camera.pitch + camera.vertical_fov * 0.5f, std::numbers::pi_v<float> * 0.5f);
+    v.near_distance = std::max(camera.distance * 0.1f, eye_height / std::max(std::sin(lowest), 0.1f));
+    v.dt = dt;
+    v.view_frustum = render::frustum_from(camera.projection(aspect) * camera.view());
+    v.use_view_frustum = true;
+    v.light_index = 0;
+    v.debug_view = shadow_debug ? 1 : 0;
+    shadows.set_world_bounds(shadow_bounds);
+    shadows.prepare(v, instances, shadow_frame_);
+    return shadow_frame_.quality == render::ShadowQuality::Off ? nullptr : &shadow_frame_;
 }
 
 void Scene::apply_camera_option(const ViewOptions& view) {
@@ -277,9 +339,29 @@ Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Rende
             bounds = merge(bounds, transform_bounds(g.bounds, part.transform * g.local));
         }
     }
+    // A ground under the model, to catch its shadow.
+    {
+        const float r = std::max(render::length(bounds.max - bounds.min), 1.0f) * 3;
+        const Vec3 c = (bounds.min + bounds.max) * 0.5f;
+        const float z = bounds.min.z;
+        render::RenderMesh ground;
+        const Vec3 corners[4] = {
+            {c.x - r, c.y - r, z}, {c.x + r, c.y - r, z}, {c.x + r, c.y + r, z}, {c.x - r, c.y + r, z}};
+        for (const Vec3& p : corners) {
+            ground.vertices.push_back({p, {0, 0, 1}, {0, 0}, 0xff8c9496});
+        }
+        ground.indices = {0, 1, 2, 0, 2, 3};
+        ground.submeshes.push_back({0, 6, 0});
+        ground.materials.emplace_back();
+        ground.bounds = {{c.x - r, c.y - r, z}, {c.x + r, c.y + r, z}};
+        if (auto mesh = renderer.create_mesh(ground)) {
+            scene.instances.add(*mesh, Mat4{}, ground.bounds);
+        }
+        scene.shadow_bounds = {{c.x - r, c.y - r, z - 10}, {c.x + r, c.y + r, bounds.max.z + r}};
+    }
     scene.world_bounds = bounds;
     frame_bounds(scene, bounds);
-    scene.apply_camera_option(view);
+    scene.apply_view_options(view);
     return {};
 }
 
@@ -343,8 +425,12 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     scene.zoom_max = 60000;
     scene.lighting.fog_start = 30000;
     scene.lighting.fog_end = 80000;
-    scene.apply_camera_option(view);
+    scene.apply_view_options(view);
     scene.world_bounds = scene.instances.bounds();
+    // Shadows: the terrain's area, from below it to well above the tallest buildings.
+    scene.shadow_bounds = scene.world_bounds;
+    scene.shadow_bounds.min.z -= 500;
+    scene.shadow_bounds.max.z += 10000;
 
     // Objects, and their prototypes requested nearest first.
     std::vector<std::pair<float, std::string>> order; // distance, key

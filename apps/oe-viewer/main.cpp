@@ -65,6 +65,8 @@ stream in: the window opens at once and objects appear as they load.
 
 options:
   --screenshot <file.png>  draw one frame offscreen (after loading), save it and exit
+  --show                   with --screenshot: also draw in a window while preparing it,
+                           and keep the window open for 3 s after saving
   --size <w>x<h>           window or screenshot size (default 1280x720)
   --clip <name>            animation clip for skinned models (default: walk, or
                            the first clip that is not the bind pose)
@@ -80,11 +82,25 @@ options:
   --threads <n>            loader threads (default: cores - 1)
   --check-prototypes       load and upload every .e4p of the game and mods (no path
                            argument), report what fails, and exit (stability check)
+  --gpu-wait               wait for the GPU after drawing each frame's scene, so
+                           --benchmark shows the GPU's time (shadows included,
+                           presenting not) with the window shown
+  --offscreen              with --benchmark: no window; every frame is drawn offscreen at
+                           --size and waited for, so frame times show the GPU's work
+                           without the display's pacing
+  --shadows <q>            sun shadows: off, low or high (default)
+  --sun <azimuth,elevation>  sun direction in degrees (default 37,45)
+  --sun-speed <deg/s>      turn the sun (time of day); with --benchmark the speed of
+                           its third pass (default 2)
+  --shadow-debug           show shadow levels and cache tiles
 
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
   space: pause animation    N / P: next / previous clip    Esc: quit
-The window title shows frame time, draw calls, triangles and visible instances.
+  J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
+  O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
+The window title shows frame time, draw calls, triangles, visible instances and
+the shadow work (cache tiles rendered, re-baking).
 )",
                stderr);
 }
@@ -138,6 +154,10 @@ void print_load_summary(const std::string& path, const std::string& backend, dou
                      "%zu models that could not be uploaded\n",
                      st.skinned_unposed.load(), st.skin_influences_truncated.load(), gpu.placeholders);
     }
+    if (st.no_cast_shadow) {
+        std::fprintf(stderr, "%zu prototypes with CastShadow = 0 (cast no shadow)\n",
+                     st.no_cast_shadow.load());
+    }
     for (const auto& line : scene.notes) {
         std::fprintf(stderr, "%s\n", line.c_str());
     }
@@ -173,9 +193,12 @@ void benchmark_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& s
 // One measured benchmark frame.
 struct FrameRecord {
     float t = 0; // position on the camera path; the second pass runs from 1 to 2
-    double ms = 0, record_ms = 0, acquire_ms = 0, update_ms = 0;
+    double ms = 0, record_ms = 0, acquire_ms = 0, gpu_ms = 0, update_ms = 0;
     std::uint32_t draws = 0, instances = 0;
     std::uint64_t triangles = 0;
+    std::uint32_t shadow_draws = 0, cache_tiles = 0, dynamic_casters = 0;
+    std::uint64_t shadow_triangles = 0;
+    bool rebaking = false, fading = false;
     std::uint64_t allocations_before = 0, allocations_after = 0, scene_allocations = 0;
 };
 
@@ -191,7 +214,7 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass)
     }
     const std::size_t n = r.size();
     const double dn = static_cast<double>(n);
-    double total = 0, record = 0, acquire = 0, update = 0, draws = 0, instances = 0, triangles = 0;
+    double total = 0, record = 0, acquire = 0, gpu = 0, update = 0, draws = 0, instances = 0, triangles = 0;
     double scene_alloc = 0, alloc = 0;
     std::uint32_t max_draws = 0;
     std::uint64_t max_triangles = 0;
@@ -200,6 +223,7 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass)
         total += f.ms;
         record += f.record_ms;
         acquire += f.acquire_ms;
+        gpu += f.gpu_ms;
         update += f.update_ms;
         draws += f.draws;
         instances += f.instances;
@@ -223,12 +247,58 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass)
                 avg, 1000.0 / avg, sorted[n / 2], sorted[std::min(n - 1, n * 99 / 100)],
                 1000.0 / (worst_sum / static_cast<double>(worst)), sorted.back());
     std::printf("  CPU per frame: culling and animation %.3f ms, upload and draw recording %.3f ms, "
-                "waiting for the swapchain %.2f ms\n",
+                "waiting for the swapchain %.2f ms",
                 update / dn, record / dn, acquire / dn);
+    if (gpu > 0) {
+        std::vector<double> g;
+        for (const auto& f : r) {
+            g.push_back(f.gpu_ms);
+        }
+        std::sort(g.begin(), g.end());
+        std::printf(", waiting for the GPU %.2f ms (median %.2f, 99th percentile %.2f, slowest %.2f)",
+                    gpu / dn, g[n / 2], g[std::min(n - 1, n * 99 / 100)], g.back());
+    }
+    std::printf("\n");
     std::printf(
         "  per frame: %.0f draw calls (max %u), %.0f visible instances, %.2fM triangles (max %.2fM)\n",
         draws / dn, max_draws, instances / dn, triangles / dn / 1e6,
         static_cast<double>(max_triangles) / 1e6);
+    double shadow_draws = 0, shadow_tris = 0, tiles = 0, dynamic = 0, rebake_ms = 0, rebake_worst = 0,
+           rebake_gpu = 0, rebake_gpu_worst = 0;
+    std::uint32_t max_tiles = 0;
+    std::size_t rebake_frames = 0, rebakes = 0;
+    bool was_rebaking = false;
+    for (const auto& f : r) {
+        shadow_draws += f.shadow_draws;
+        shadow_tris += static_cast<double>(f.shadow_triangles);
+        tiles += f.cache_tiles;
+        dynamic += f.dynamic_casters;
+        max_tiles = std::max(max_tiles, f.cache_tiles);
+        if (f.rebaking || f.fading) {
+            ++rebake_frames;
+            rebake_ms += f.ms;
+            rebake_worst = std::max(rebake_worst, f.ms);
+            rebake_gpu += f.gpu_ms;
+            rebake_gpu_worst = std::max(rebake_gpu_worst, f.gpu_ms);
+        }
+        rebakes += f.rebaking && !was_rebaking ? 1 : 0;
+        was_rebaking = f.rebaking;
+    }
+    if (shadow_draws > 0) {
+        std::printf("  shadows per frame: %.0f draw calls, %.2fM triangles, %.2f cache tiles (max %u), %.0f "
+                    "dynamic casters\n",
+                    shadow_draws / dn, shadow_tris / dn / 1e6, tiles / dn, max_tiles, dynamic / dn);
+    }
+    if (rebake_frames > 0) {
+        std::printf(
+            "  sun re-bakes started: %zu; frames re-baking or cross-fading: %zu, average %.2f ms, slowest "
+            "%.1f ms\n",
+            rebakes, rebake_frames, rebake_ms / static_cast<double>(rebake_frames), rebake_worst);
+        if (gpu > 0) {
+            std::printf("  GPU wait in those frames: average %.2f ms, slowest %.2f ms\n",
+                        rebake_gpu / static_cast<double>(rebake_frames), rebake_gpu_worst);
+        }
+    }
     std::printf("  C++ heap allocations per frame on the main thread: %.3f in culling and animation, %.2f in "
                 "total (the rest inside SDL and the GPU driver)\n",
                 scene_alloc / dn, alloc / dn);
@@ -311,14 +381,18 @@ int check_prototypes(const oe::vfs::Vfs& vfs, oe::viewer::AssetLoader& loader, o
 struct Options {
     oe::viewer::ViewOptions view;
     std::string screenshot;
+    bool show = false; // screenshot with a visible window
     std::uint32_t width = 1280, height = 720;
     bool list_clips = false;
     double benchmark_s = 0;
     bool vsync = true;
     bool force_vsync = false;
     bool check_prototypes = false;
+    bool offscreen = false;
+    bool gpu_wait = false;
     unsigned threads = 0;
     std::uint32_t msaa = 4;
+    float benchmark_sun_speed = 2;
 };
 
 } // namespace
@@ -331,6 +405,8 @@ int main(int argc, char** argv) {
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : std::string(); };
         if (a == "--screenshot") {
             opt.screenshot = next();
+        } else if (a == "--show") {
+            opt.show = true;
         } else if (a == "--size") {
             const std::string s = next();
             if (std::sscanf(s.c_str(), "%ux%u", &opt.width, &opt.height) != 2 || opt.width == 0 ||
@@ -366,6 +442,35 @@ int main(int argc, char** argv) {
             opt.vsync = false;
         } else if (a == "--msaa") {
             opt.msaa = static_cast<std::uint32_t>(std::max(1, std::atoi(next().c_str())));
+        } else if (a == "--offscreen") {
+            opt.offscreen = true;
+        } else if (a == "--gpu-wait") {
+            opt.gpu_wait = true;
+        } else if (a == "--shadows") {
+            const std::string q = next();
+            if (q == "off") {
+                opt.view.shadows = oe::render::ShadowQuality::Off;
+            } else if (q == "low") {
+                opt.view.shadows = oe::render::ShadowQuality::Low;
+            } else if (q == "high") {
+                opt.view.shadows = oe::render::ShadowQuality::High;
+            } else {
+                std::fprintf(stderr, "--shadows takes off, low or high\n");
+                return 2;
+            }
+        } else if (a == "--sun") {
+            std::vector<float> v;
+            if (!parse_floats(next(), v) || v.size() != 2) {
+                std::fprintf(stderr, "--sun needs azimuth,elevation\n");
+                return 2;
+            }
+            opt.view.sun_azimuth = v[0];
+            opt.view.sun_elevation = std::clamp(v[1], 3.0f, 90.0f);
+        } else if (a == "--sun-speed") {
+            opt.view.sun_speed = static_cast<float>(std::atof(next().c_str()));
+            opt.benchmark_sun_speed = opt.view.sun_speed;
+        } else if (a == "--shadow-debug") {
+            opt.view.shadow_debug = true;
         } else if (a == "--threads") {
             opt.threads = static_cast<unsigned>(std::max(1, std::atoi(next().c_str())));
         } else if (a == "-h" || a == "--help") {
@@ -409,10 +514,16 @@ int main(int argc, char** argv) {
     }
 
     oe::drivers::RendererConfig config;
-    config.window = opt.screenshot.empty() && !opt.list_clips && !opt.check_prototypes;
+    config.window = (opt.screenshot.empty() || opt.show) && !opt.list_clips && !opt.check_prototypes &&
+                    !opt.offscreen;
+    if (opt.offscreen && opt.benchmark_s <= 0) {
+        std::fprintf(stderr, "--offscreen needs --benchmark\n");
+        return 2;
+    }
     config.width = opt.width;
     config.height = opt.height;
     config.vsync = opt.vsync || opt.force_vsync;
+    config.wait_for_gpu = opt.gpu_wait;
     config.msaa_samples = opt.msaa;
     config.title = "oe-viewer - " + path;
     auto renderer = oe::drivers::Renderer::create(config);
@@ -468,14 +579,51 @@ int main(int argc, char** argv) {
         load_all();
         scene.update(gpu, opt.view.time_ms);
         const float aspect = static_cast<float>(opt.width) / static_cast<float>(opt.height);
-        auto img = gpu.draw_to_image(scene.frame(aspect), scene.visible(aspect), opt.width, opt.height);
+        // Draws a frame that prepares the screenshot: offscreen, or in the window
+        // with --show.
+        auto draw_frame = [&](const oe::render::ShadowFrame* sf) {
+            if (opt.show) {
+                oe::drivers::InputFrame in;
+                gpu.poll_input(in);
+                return gpu.draw(scene.frame(aspect), scene.visible(aspect), sf);
+            }
+            return gpu.draw_and_wait(scene.frame(aspect), scene.visible(aspect), opt.width, opt.height, sf);
+        };
+        // The shadow cache fills within a budget per frame: bake it completely first
+        // (frames drawn and thrown away).
+        // Every prepared shadow frame must be drawn: its tiles count as rendered.
+        for (int i = 0; i < 400; ++i) {
+            const auto* sf = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
+            if (!sf) {
+                break;
+            }
+            if (auto r = draw_frame(sf); !r) {
+                std::fprintf(stderr, "drawing failed: %s\n", r.error().message.c_str());
+                return 1;
+            }
+            if (sf->stats.missing_tiles == 0 && !sf->stats.rebaking && !sf->stats.fading) {
+                break;
+            }
+        }
+        // The debug view marks tiles rendered in the last 30 frames: let them age.
+        for (int i = 0; opt.view.shadow_debug && i < 32; ++i) {
+            if (auto r = draw_frame(scene.shadow_frame(aspect, opt.height, 1.0 / 60)); !r) {
+                return 1;
+            }
+        }
+        const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
+        auto img =
+            gpu.draw_to_image(scene.frame(aspect), scene.visible(aspect), opt.width, opt.height, shadows);
         if (!img) {
             std::fprintf(stderr, "drawing failed: %s\n", img.error().message.c_str());
             return 1;
         }
         const auto& s = gpu.stats();
-        std::fprintf(stderr, "frame: %u draws, %u instances, %llu triangles\n", s.draws, s.instances,
-                     static_cast<unsigned long long>(s.triangles));
+        std::fprintf(
+            stderr,
+            "frame: %u draws, %u instances, %llu triangles; shadows: %u draws, %u passes, %llu triangles\n",
+            s.draws, s.instances, static_cast<unsigned long long>(s.triangles), s.shadow_draws,
+            s.shadow_passes, static_cast<unsigned long long>(s.shadow_triangles));
         auto png = oe::codec::image::write_png(*img);
         if (!png) {
             std::fprintf(stderr, "%s\n", png.error().message.c_str());
@@ -488,6 +636,13 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::fprintf(stderr, "wrote %s\n", opt.screenshot.c_str());
+        for (const auto shown = Clock::now(); opt.show && ms_since(shown) < 3000;) {
+            oe::drivers::InputFrame in;
+            gpu.poll_input(in);
+            if (in.quit || !draw_frame(scene.shadow_frame(aspect, opt.height, 1.0 / 60))) {
+                break;
+            }
+        }
         return 0;
     }
 
@@ -498,13 +653,17 @@ int main(int argc, char** argv) {
 
     // Frame loop. With --benchmark: warm-up frames, then the camera path flown
     // twice: the first pass meets every view for the first time (textures and
-    // buffers the GPU has not used yet), the second shows the steady state. All
-    // per-frame storage is allocated before the loop.
+    // buffers the GPU has not used yet), the second shows the steady state. With
+    // shadows, a third pass flies it again while the sun turns, so that the
+    // shadow cache is re-baked again and again. All per-frame storage is
+    // allocated before the loop.
     std::vector<FrameRecord> records;
     records.reserve(1 << 20);
     FrameRecord current;
     const oe::render::OrbitCamera start_camera = scene.camera;
     constexpr int kWarmupFrames = 60;
+    const int passes = opt.view.shadows != oe::render::ShadowQuality::Off ? 3 : 2;
+    const float start_azimuth = scene.sun_azimuth;
     int warmup = benchmark ? kWarmupFrames : 0;
     Clock::time_point measure_start{};
     bool measuring = false;
@@ -536,9 +695,12 @@ int main(int argc, char** argv) {
                 current.ms = frame_time;
                 current.record_ms = s.record_ms;
                 current.acquire_ms = s.acquire_ms;
+                current.gpu_ms = opt.offscreen ? s.acquire_ms : s.gpu_wait_ms;
                 current.draws = s.draws;
                 current.instances = s.instances;
                 current.triangles = s.triangles;
+                current.shadow_draws = s.shadow_draws;
+                current.shadow_triangles = s.shadow_triangles;
                 current.allocations_after = t_allocations;
                 records.push_back(current);
             }
@@ -548,13 +710,17 @@ int main(int argc, char** argv) {
             }
             if (measuring) {
                 const double t = std::chrono::duration<double>(now - measure_start).count() / opt.benchmark_s;
-                if (t >= 2) {
+                if (t >= passes) {
                     break;
                 }
                 current = {};
                 current.t = static_cast<float>(t);
                 current.allocations_before = t_allocations;
                 benchmark_camera(scene, start_camera, is_map, t - std::floor(t));
+                scene.sun_speed = t >= 2 ? opt.benchmark_sun_speed : 0;
+                if (t < 2) {
+                    scene.sun_azimuth = start_azimuth;
+                }
             }
         } else {
             if (is_map && !load_reported && stream.pump(scene, 4)) {
@@ -572,23 +738,36 @@ int main(int argc, char** argv) {
                 time_ms = 0;
             }
             scene.control(in, dt);
+            scene.control_sun(in, dt);
         }
+        scene.advance_sun(dt);
         if (!paused) {
             time_ms += dt * 1000.0;
         }
-        std::uint32_t w = 0, h = 0;
-        gpu.drawable_size(w, h);
+        std::uint32_t w = opt.width, h = opt.height;
+        if (!opt.offscreen) {
+            gpu.drawable_size(w, h);
+        }
         const float aspect = static_cast<float>(w) / static_cast<float>(h);
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
         scene.update(gpu, time_ms);
         const auto& visible = scene.visible(aspect);
+        const auto* shadows = scene.shadow_frame(aspect, h, dt);
         if (measuring) {
             current.update_ms = ms_since(update_start);
             current.scene_allocations = t_allocations - allocations_before;
+            if (shadows) {
+                current.cache_tiles = shadows->stats.cache_tiles;
+                current.dynamic_casters = shadows->stats.dynamic_casters;
+                current.rebaking = shadows->stats.rebaking;
+                current.fading = shadows->stats.fading;
+            }
         }
-        if (auto r = gpu.draw(scene.frame(aspect), visible); !r) {
-            std::fprintf(stderr, "drawing failed: %s\n", r.error().message.c_str());
+        const auto drawn = opt.offscreen ? gpu.draw_and_wait(scene.frame(aspect), visible, w, h, shadows)
+                                         : gpu.draw(scene.frame(aspect), visible, shadows);
+        if (!drawn) {
+            std::fprintf(stderr, "drawing failed: %s\n", drawn.error().message.c_str());
             return 1;
         }
 
@@ -600,14 +779,17 @@ int main(int argc, char** argv) {
             const auto& s = gpu.stats();
             const double avg = title_ms / static_cast<double>(title_frames);
             const std::string clip = scene.clip_label();
+            const char* q = oe::render::to_string(scene.shadows.quality());
             std::snprintf(
                 title, sizeof title,
                 "oe-viewer - %s%s%s | %.1f fps %.2f ms (render cpu %.2f ms) | %u draws, %.2fM tris, "
-                "%u instances%s",
+                "%u instances | shadows %s: %u draws, %u tiles%s, sun %.0f/%.0f%s",
                 path.c_str(), clip.empty() ? "" : " - ", clip.c_str(), 1000.0 / avg, avg,
                 title_cpu / static_cast<double>(title_frames), s.draws,
-                static_cast<double>(s.triangles) / 1e6, s.instances,
-                load_reported || !is_map ? "" : " | loading");
+                static_cast<double>(s.triangles) / 1e6, s.instances, q, s.shadow_draws,
+                shadows ? shadows->stats.cache_tiles : 0u,
+                shadows && shadows->stats.rebaking ? " re-baking" : "", scene.sun_azimuth,
+                scene.sun_elevation, load_reported || !is_map ? "" : " | loading");
             if (is_map && !load_reported) {
                 const std::size_t len = std::strlen(title);
                 std::snprintf(title + len, sizeof title - len, " %zu/%zu", stream.objects_placed(),
@@ -624,16 +806,26 @@ int main(int argc, char** argv) {
     }
 
     if (benchmark && !records.empty()) {
-        std::uint32_t w = 0, h = 0;
-        gpu.drawable_size(w, h);
-        std::printf(
-            "benchmark: %s [%s] %ux%u, MSAA %u, vsync %s, %zu instances in the scene, camera path of %.0f s "
-            "flown twice\n",
-            path.c_str(), gpu.backend().c_str(), w, h, opt.msaa, config.vsync ? "on" : "off",
-            scene.instances.size(), opt.benchmark_s);
+        std::uint32_t w = opt.width, h = opt.height;
+        if (!opt.offscreen) {
+            gpu.drawable_size(w, h);
+        }
+        std::printf("benchmark: %s [%s] %ux%u%s, MSAA %u, vsync %s, %zu instances in the scene (%zu "
+                    "dynamic), shadows "
+                    "%s, camera path of %.0f s flown %d times\n",
+                    path.c_str(), gpu.backend().c_str(), w, h,
+                    opt.offscreen  ? " offscreen, each frame waited for"
+                    : opt.gpu_wait ? ", each frame waited for"
+                                   : "",
+                    opt.msaa, config.vsync && !opt.offscreen ? "on" : "off", scene.instances.size(),
+                    scene.instances.dynamic_count(), oe::render::to_string(opt.view.shadows), opt.benchmark_s,
+                    passes);
         print_pass("first pass (every view new to the GPU)", records, 0);
         print_pass("second pass (steady state)", records, 1);
-        std::fprintf(stderr, "%ld frames\n", frames);
+        if (passes > 2) {
+            std::printf("third pass: the sun turns at %.1f degrees per second\n", opt.benchmark_sun_speed);
+            print_pass("third pass (sun turning)", records, 2);
+        }
     }
     return 0;
 }
