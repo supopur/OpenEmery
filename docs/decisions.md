@@ -3,6 +3,21 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-011 — 2026-12-14 — Mesh model keeps per-bone local vertex positions
+`.v3o` stores a skinned vertex once per influencing bone, in that bone's local space,
+and no bind pose (the rest pose comes from the `.vmo` `BindPose` clip). The
+`oe::model::Mesh` keeps exactly that (`SkinInfluence::local_position`) instead of
+converting to the usual "model-space vertex + inverse bind matrices": the
+conversion needs the animation, which the mesh codec does not have, and would lose
+precision. A renderer can skin from local positions directly (sum of weight × bone
+pose × local position), or the asset layer can bake bind-space data once mesh and
+animation are both loaded.
+
+Also decided: model readers for legacy formats are **lenient** where mods ship broken
+files (skip and warn; `.v3o`, XML), and **strict** where every known file is clean
+and a writer reproduces it byte for byte (`.e4p` binary, `.vmo`, `.smu`). Strict
+readers fail on unknown values so that a mismatch is found instead of silently lost.
+
 ## D-010 — 2026-12-14 — Prototypes read into a generic PropertyTree; pugixml for legacy XML
 - `oe::model::PropertyTree` (`PropertyDocument`/`PropertyNode`) is the lossless model
   for prototype-like data: named nodes, ordered typed properties (int32, float,

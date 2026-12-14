@@ -234,6 +234,42 @@ All 3 files listed in [container.md](container.md) decompress cleanly up to the 
 
 (Note: BFERF ships an uncompressed `Models/objects/Equipment/jumppad01.V3O` whose final 86,835 bytes after `A, 384` are zero-padded with `0x00` bytes.)
 
+## Implementation
+
+`src/codec/legacy/v3o.cpp` reads `.v3o` into `oe::model::Mesh` (no writer: models
+are converted to the native format, not written back).
+
+- **Lenient by design.** Lines that cannot be used are skipped and reported as
+  warnings (grouped by kind, with a count); the reader fails only when the file has
+  no model records (e.g. the DDS texture misnamed `emcase2.v3o`). `[NUM*]` counts
+  and flag lines are ignored; records are read to the end of the file.
+- **Skinning.** `Mesh::skin[v]` lists `(bone, weight, local position, local normal)`
+  per vertex, exactly what the file stores: the first bone in `K` order takes the `D`
+  position, every further bone the `BP` record for `(vertex, bone)`.
+- **Muscle animation** becomes `Mesh::morph_animations`: keys grouped by the name
+  prefix of `M` lines, each key holding sparse `(vertex, position offset, normal)`.
+- **Unknown `SRF` fields** are kept in `MeshMaterial::extra` as `srf<N>` (N = field
+  number in the table above), so nothing is lost until their meaning is known.
+- Normals are normalized on read (this also repairs `ModelConverter`'s huge normals).
+
+`oe-tool corpus`:
+
+| Corpus | Read | Clean | With warnings | Rigid / morph / skinned |
+|---|---|---|---|---|
+| Base | 3670/3670 | 3666 | 4 | 3284 / 221 / 165 |
+| BFERF | 2829/2830 | 2801 | 28 | 2374 / 339 / 116 |
+| KH | 3203/3204 | 3176 | 27 | 2603 / 412 / 188 |
+
+The game-data test (`tests/codec/test_v3o_game_data.cpp`) checks the base-game totals
+against the survey above: 1,507,646 vertices, 943,242 triangles, 3,207 bones,
+3,543 morph keys, 756,956 morph vertices, 89,903 skinned vertices with weights
+summing to 1, and every rigid vertex inside `CBOX`.
+
+**New finding (confirmed):** 20 BFERF and 17 KH skinned models give a vertex a
+second bone through `K` weights but have no `BP` record for that `(vertex, bone)`.
+The reader then uses the `D` position for that bone too and warns. How the original
+engine places such a vertex is **unknown**.
+
 ## Open questions
 
 - Exact bit definitions of `SRF[6]` (`517` vs `5`), `SRF[3]` (`0` vs `2`), `SRF[11]` (`-1, 0, 1, 4, 9, 29, 39, 79`), `SRF[12]` (`0` vs `1`), and `SRF[14..16]` (whether diffuse, ambient, or emissive color) against actual rendered output in `Em4.exe`.
