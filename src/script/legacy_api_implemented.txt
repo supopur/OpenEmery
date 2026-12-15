@@ -761,3 +761,31 @@ Person::CanLeaveDLK()
 Person::CanEnterHouseFromDLK(const OpenHouse*)
 Person::CanStopUseDLKCannon()
 Person::CheckDLKExtinguishDistance(const Actor*)
+Vehicle::FindLandingStage(bool,Vector&,float) const
+Vehicle::FindLandingStage(bool,float&,float&,float&,float)
+Vehicle::FindLandingStageFMB(Vector&,float) const
+Vehicle::FindLandingStageFMB(float&,float&,float&,float)
+Vehicle::IsInLandingStage(bool,Vector&,float) const
+Vehicle::IsInLandingStage(bool,float&,float&,float&,float)
+Vehicle::GetValidLandingAngle(GameObject*,const Vector&) const
+Vehicle::GetHeliSound()
+Vehicle::GetFollowTarget() const
+Vehicle::HasEngineerOnBoard() const
+Vehicle::IsValidEngineerDropPosition(GameObject*,const Vector&) const
+Vehicle::IsFGRBEmpty()
+GameObject::PushActionDive(ActionInsertMode,float)
+GameObject::PushActionEmptyBoat(ActionInsertMode)
+GameObject::PushActionLiftWithRope(ActionInsertMode,Actor*)
+GameObject::PushActionLetDownEngineer(ActionInsertMode)
+GameObject::PushActionHeliFollow(ActionInsertMode,Actor*)
+GameObject::IsInsideWater() const
+GameObject::SetInsideWater(bool)
+GameObject::SetFloatage(float)
+GameObject::IsBridge() const
+GameObject::GetBridgeInstallPoint()
+Game::ExistsFreeLandingStage(bool)
+Game::ExistsDiveArea()
+Game::IsSubmergible(const Vector&)
+Game::ExistsFreeBridgeInstallPoint()
+Game::ExistsEmptyFGRR_RL()
+Game::ExistsEmptyFGRR_TRL()

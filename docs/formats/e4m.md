@@ -438,6 +438,11 @@ for byte. After the actor header:
 centre `3f`, a radius `f32`, then bytes and floats (0.4/0.7/1.0, 5.0, 3.0), ending with
 the radius again. KH names them `LandingPoint` (helicopters); base has
 `traffic_person` waiting points (**likely**: places where traffic or pedestrians wait).
+The byte at offset 57 of the 77 bytes is the type (**likely**, base and KH maps): 0 civil wait,
+6 landing stage of the boat trailer (`tfmb1`, `LandingStage1`), 7 of the fire boat (`fmb1`,
+`LandingPoint1`). `model::MapWaitingPoint` is a read-only view of direction, centre, radius and type.
+Bridge install points (editor manual) have no record we could identify: **unknown**. The engine
+treats entities named `bridge_install*` as such, as a stopgap.
 
 **Area grid (section 18, `256×256` bytes).** One byte per block of the map:
 the terrain extent divided into 256 × 256 (in base maps 128 × 128 world units).

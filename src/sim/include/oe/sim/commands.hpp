@@ -19,6 +19,7 @@
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/violence.hpp"
+#include "oe/sim/water_air.hpp"
 
 #include <cstdint>
 #include <string>
@@ -775,6 +776,21 @@ struct PushLadder {
     bool flag = false;
     ActionInsert insert = ActionInsert::NewList;
 };
+// --- Water and air (water_air.hpp, docs/sim.md "Water and air"). The actions are the game's. ---
+// `object` does a WaterAirKind; `target` and `value` as that kind says.
+struct WaterAirAction {
+    ObjectId object;
+    WaterAirKind kind = WaterAirKind::Dive;
+    ObjectId target;
+    float value = 0;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// Changes one value of an object's WaterAirState (WaterAirValue); the game only.
+struct SetWaterAir {
+    ObjectId object;
+    WaterAirValue what = WaterAirValue::InsideWater;
+    float value = 0;
+};
 
 } // namespace cmd
 
@@ -814,7 +830,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetCombat, cmd::SetLight, cmd::LightOnAction,
                              cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation,
                              cmd::SetTrainWaggon,
-                             cmd::PushLadder>;
+                             cmd::PushLadder, cmd::WaterAirAction, cmd::SetWaterAir>;
 
 // A command and who gave it.
 struct CommandMessage {

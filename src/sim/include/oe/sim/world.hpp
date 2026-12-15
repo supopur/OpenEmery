@@ -99,6 +99,7 @@ struct Action {
         AimEnd,
         LightOn, // value: 1 on, 0 off
         Ladder, // ladder, basket, cannon, install, bucket; `mode` is the LadderOp
+        WaterAir, // `mode` is the WaterAirKind; other: the target; value: seconds left (Dive, hoisting)
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -313,6 +314,9 @@ class World {
     const LadderState& ladder(ObjectId id) const;
     LadderState& edit_ladder(ObjectId id) { return ladders_[id]; }
     const std::map<ObjectId, LadderState>& ladders() const { return ladders_; }
+    // Water and air state (water_air.hpp): a default state for an object never changed.
+    const WaterAirState& water_air(ObjectId id) const;
+    WaterAirState& edit_water_air(ObjectId id) { return water_air_[id]; }
 
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
@@ -346,6 +350,7 @@ class World {
     std::unordered_map<ObjectId, LightState> lights_;
     std::map<ObjectId, AnimState> anims_;
     std::map<ObjectId, LadderState> ladders_;
+    std::map<ObjectId, WaterAirState> water_air_;
     std::uint32_t next_id_ = 1;
 };
 

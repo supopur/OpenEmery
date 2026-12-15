@@ -111,6 +111,19 @@ struct MapSpawnSettings {
     bool operator==(const MapSpawnSettings&) const = default;
 };
 
+// A waiting point read from its record (docs/formats/e4m.md, "WaitingPoints"). A read-only
+// view: the record's bytes stay in MapEntity::extra and are what gets written back.
+struct MapWaitingPoint {
+    Vec3 direction;        // the way it faces (the arrow of the editor): towards the water for landing stages
+    Vec3 centre;
+    float radius = 0;
+    // likely: 0 civil wait, 6 landing stage of the boat trailer (TFMB), 7 of the fire boat (FMB);
+    // the names of base and mod waiting points agree (tfmb1, fmb2, LandingStage1, LandingPoint1).
+    std::uint8_t type = 0;
+
+    bool operator==(const MapWaitingPoint&) const = default;
+};
+
 // Any other map entity. Fields a kind does not have stay empty.
 struct MapEntity {
     MapEntityKind kind = MapEntityKind::Liquid;
@@ -134,6 +147,7 @@ struct MapEntity {
     MapSpawnSettings spawn;             // SpawnPoint
     // Decal, DetailPolygon: geometry, with the texture in materials[0].
     std::optional<Mesh> mesh;
+    std::optional<MapWaitingPoint> waiting; // WaitingPoint
     PropertyNode extra;
 
     bool operator==(const MapEntity&) const = default;

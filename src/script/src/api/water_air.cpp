@@ -1,0 +1,293 @@
+// Water and air (Stage S5): landing stages, diving, boats, rescue helicopters and bridge
+// points. State lives in sim::World / sim::Simulation (water_air.hpp); every change goes
+// through a sim command.
+#include "api/bridge.hpp"
+
+#include "legacy_api.hpp"
+
+#include <cmath>
+
+namespace oe::legacy_api {
+namespace {
+
+constexpr float kLandingReach = 300; // likely: a click this far outside a stage's circle still finds it
+constexpr std::int32_t kVtBridgeLayer = 2;
+constexpr std::int32_t kVtBulldozer = 100; // VT_THW_FGRR_RL
+constexpr std::int32_t kVtLowLoader = 101; // VT_THW_FGRR_TRL
+
+sim::Simulation* sim_of(const Actor& a, sim::ObjectId& id) {
+    sim::Simulation* s = bridge::simulation();
+    id = bridge::as_object(a);
+    return s && id && s->world().exists(id) ? s : nullptr;
+}
+
+GameObject object_handle(sim::ObjectId id) {
+    GameObject g;
+    if (id) {
+        g.oe_id_ = id.value;
+        g.oe_kind_ = bridge::kObject;
+    }
+    return g;
+}
+
+void push(sim::cmd::WaterAirAction c) {
+    bridge::execute(std::move(c));
+}
+
+void set_value(sim::ObjectId id, sim::WaterAirValue what, float v) {
+    bridge::execute(sim::cmd::SetWaterAir{id, what, v});
+}
+
+// likely: the point of a stage where a boat floats is `factor` radii out from the centre along the
+// stage's direction (towards the water); a negative factor goes the other way.
+oe::Vec3 stage_point(const sim::LandingStage& s, float factor) {
+    const float len = std::hypot(s.direction.x, s.direction.y);
+    const float dx = len > 1e-4f ? s.direction.x / len : 0.0f, dy = len > 1e-4f ? s.direction.y / len : 0.0f;
+    return {s.centre.x + dx * s.radius * factor, s.centre.y + dy * s.radius * factor, s.centre.z};
+}
+
+// Shared by the Vector and the three-float overloads: finds the stage near `pos` and rewrites it.
+int find_stage(const Vehicle& v, bool trailer, bool free_only, Vector& pos, float factor) {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(v, id);
+    if (!s) {
+        return -1;
+    }
+    const sim::LandingStage* st = s->nearest_landing_stage(trailer, bridge::vec_from_legacy(pos), kLandingReach, free_only);
+    if (!st) {
+        return -1;
+    }
+    pos = bridge::vec_to_legacy(stage_point(*st, factor));
+    return static_cast<int>(st->id);
+}
+
+int in_stage(const Vehicle& v, bool trailer) {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(v, id);
+    if (!s) {
+        return -1;
+    }
+    const oe::Vec3 p = s->world().position(s->world().slot(id));
+    for (const sim::LandingStage& st : s->landing_stages()) {
+        if (st.trailer == trailer && std::hypot(p.x - st.centre.x, p.y - st.centre.y) <= st.radius) {
+            return static_cast<int>(st.id);
+        }
+    }
+    return -1;
+}
+
+} // namespace
+
+// --- Game --------------------------------------------------------------------
+
+bool Game::ExistsFreeLandingStage(bool trailer) {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    for (const sim::LandingStage& st : s->landing_stages()) {
+        if (st.trailer == trailer && s->landing_stage_free(st)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Game::ExistsDiveArea() {
+    const sim::Simulation* s = bridge::simulation();
+    return s && s->exists_dive_area();
+}
+
+bool Game::IsSubmergible(const Vector& pos) {
+    const sim::Simulation* s = bridge::simulation();
+    return s && s->is_submergible(bridge::vec_from_legacy(pos));
+}
+
+bool Game::ExistsFreeBridgeInstallPoint() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    for (const sim::BridgePoint& p : s->bridge_points()) {
+        if (s->bridge_point_free(p)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Game::ExistsEmptyFGRR_RL() {
+    const sim::Simulation* s = bridge::simulation();
+    return s && s->exists_empty_vehicle_of_type(kVtBulldozer);
+}
+
+bool Game::ExistsEmptyFGRR_TRL() {
+    const sim::Simulation* s = bridge::simulation();
+    return s && s->exists_empty_vehicle_of_type(kVtLowLoader);
+}
+
+// --- GameObject --------------------------------------------------------------
+
+bool GameObject::IsInsideWater() const {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    return s && s->inside_water(id);
+}
+
+void GameObject::SetInsideWater(bool inside) {
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (id) {
+        set_value(id, sim::WaterAirValue::InsideWater, inside ? 1.0f : 0.0f);
+    }
+}
+
+void GameObject::SetFloatage(float floatage) {
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (id && std::isfinite(floatage)) {
+        set_value(id, sim::WaterAirValue::Floatage, floatage);
+    }
+}
+
+// likely: a laid bridge (set by the bridge layer) or an object whose prototype is called a bridge.
+bool GameObject::IsBridge() const {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    if (!s) {
+        return false;
+    }
+    if (s->world().water_air(id).is_bridge) {
+        return true;
+    }
+    const std::string& proto = s->world().prototype(s->world().slot(id));
+    return bridge::starts_with_ci(proto.substr(proto.find_last_of("/\\") == std::string::npos ? 0 : proto.find_last_of("/\\") + 1), "bridge");
+}
+
+// likely: the id of the bridge point the object lies on, -1 if none.
+int GameObject::GetBridgeInstallPoint() {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    if (!s) {
+        return -1;
+    }
+    const oe::Vec3 p = s->world().position(s->world().slot(id));
+    for (const sim::BridgePoint& b : s->bridge_points()) {
+        if (std::hypot(p.x - b.centre.x, p.y - b.centre.y) <= 300) {
+            return static_cast<int>(b.id);
+        }
+    }
+    return -1;
+}
+
+void GameObject::PushActionDive(ActionInsertMode mode, float seconds) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        push({id, sim::WaterAirKind::Dive, sim::kNoObject, seconds, bridge::insert_mode(mode)});
+    }
+}
+
+void GameObject::PushActionEmptyBoat(ActionInsertMode mode) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        push({id, sim::WaterAirKind::EmptyBoat, sim::kNoObject, 0, bridge::insert_mode(mode)});
+    }
+}
+
+void GameObject::PushActionLiftWithRope(ActionInsertMode mode, Actor* target) {
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (id && bridge::valid_ptr(target)) {
+        push({id, sim::WaterAirKind::LiftWithRope, bridge::as_object(*target), 0, bridge::insert_mode(mode)});
+    }
+}
+
+void GameObject::PushActionLetDownEngineer(ActionInsertMode mode) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        push({id, sim::WaterAirKind::LetDownEngineer, sim::kNoObject, 0, bridge::insert_mode(mode)});
+    }
+}
+
+void GameObject::PushActionHeliFollow(ActionInsertMode mode, Actor* target) {
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (id && bridge::valid_ptr(target)) {
+        push({id, sim::WaterAirKind::HeliFollow, bridge::as_object(*target), 0, bridge::insert_mode(mode)});
+    }
+}
+
+// --- Vehicle -----------------------------------------------------------------
+
+// likely: the bridge layer (FGRB) carries its bridge until it has laid it.
+bool Vehicle::IsFGRBEmpty() {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    return s && s->vehicle_type(id) == kVtBridgeLayer && s->bridge_layer_empty(id);
+}
+
+float Vehicle::GetValidLandingAngle(GameObject* obj, const Vector& pos) const {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    if (!s) {
+        return -1;
+    }
+    const sim::ObjectId clicked = bridge::valid_ptr(obj) ? bridge::as_object(*obj) : sim::kNoObject;
+    return s->valid_landing_angle(id, clicked, bridge::vec_from_legacy(pos));
+}
+
+bool Vehicle::IsValidEngineerDropPosition(GameObject*, const Vector& pos) const {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    return s && s->valid_engineer_drop(id, bridge::vec_from_legacy(pos));
+}
+
+int Vehicle::FindLandingStage(bool trailer, Vector& pos, float factor) const {
+    return find_stage(*this, trailer, true, pos, factor);
+}
+
+int Vehicle::FindLandingStage(bool trailer, float& x, float& y, float& z, float factor) {
+    Vector p(x, y, z);
+    const int r = find_stage(*this, trailer, true, p, factor);
+    x = p.x;
+    y = p.y;
+    z = p.z;
+    return r;
+}
+
+bool Vehicle::FindLandingStageFMB(Vector& pos, float factor) const {
+    return find_stage(*this, false, false, pos, factor) >= 0;
+}
+
+bool Vehicle::FindLandingStageFMB(float& x, float& y, float& z, float factor) {
+    Vector p(x, y, z);
+    const bool r = find_stage(*this, false, false, p, factor) >= 0;
+    x = p.x;
+    y = p.y;
+    z = p.z;
+    return r;
+}
+
+// likely: the id of the stage of the kind the vehicle stands in, -1 if none; `pos` is left alone.
+int Vehicle::IsInLandingStage(bool trailer, Vector&, float) const {
+    return in_stage(*this, trailer);
+}
+
+int Vehicle::IsInLandingStage(bool trailer, float&, float&, float&, float) {
+    return in_stage(*this, trailer);
+}
+
+bool Vehicle::HasEngineerOnBoard() const {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    return s && s->has_engineer_on_board(id);
+}
+
+GameObject Vehicle::GetFollowTarget() const {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    return object_handle(s ? s->follow_target(id) : sim::kNoObject);
+}
+
+// likely: 1 while the helicopter is in the air, else 0 (no sound handles yet).
+int Vehicle::GetHeliSound() {
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    const sim::Mover* m = s ? s->world().mover(id) : nullptr;
+    return m && m->airborne ? 1 : 0;
+}
+
+} // namespace oe::legacy_api

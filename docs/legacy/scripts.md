@@ -651,6 +651,8 @@ Compared line by line after unwrapping, without comments:
 - The other 46 keep 65–99 % of BFERF's lines; KH's `1.script` and `mp_challenge` are nearly
   identical to BFERF's.
 
+Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Water and air"): `FindLandingStage`, `FindLandingStageFMB`, `IsInLandingStage` (**likely**: the argument is how many radii out from the stage centre, along its direction, the returned point lies; -1 when none), `GetValidLandingAngle` (degrees; **likely**), `GetHeliSound` (**likely**: 1 airborne), `GetFollowTarget`, `HasEngineerOnBoard`, `IsValidEngineerDropPosition`, `PushActionDive/EmptyBoat/LiftWithRope/LetDownEngineer/HeliFollow`, `IsInsideWater`, `SetInsideWater`, `SetFloatage`, `IsBridge`, `GetBridgeInstallPoint`, `Game::ExistsFreeLandingStage/ExistsDiveArea/IsSubmergible/ExistsFreeBridgeInstallPoint/ExistsEmptyFGRR_RL/_TRL`, `IsFGRBEmpty`. Bridge install points: where the map stores them is **unknown**; entities named `bridge_install*` stand in. `IsFGRBEmpty` is false until the (not yet written) install code sets the bridge-empty value.
+
 ## Questions for the maintainer
 
 - Right-click on another unit or object without a picked command: does the original choose

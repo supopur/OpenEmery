@@ -361,6 +361,34 @@ class Simulation {
     // Whether the person holds a pistol or a rifle (or is a gangster, who is always armed).
     bool is_armed(ObjectId person) const;
 
+    // --- Water and air (water_air.cpp; docs/sim.md, "Water and air") ---
+    const std::vector<LandingStage>& landing_stages() const { return landing_stages_; }
+    const std::vector<BridgePoint>& bridge_points() const { return bridge_points_; }
+    // No vehicle stands on the stage / near the bridge point (and no laid bridge on the point).
+    bool landing_stage_free(const LandingStage& stage) const;
+    bool bridge_point_free(const BridgePoint& point) const;
+    // The nearest stage of the kind to `p` (within its radius plus `reach`), or nullptr.
+    const LandingStage* nearest_landing_stage(bool trailer, Vec3 p, float reach, bool free_only) const;
+    // A diver may go under at `p` (terrain type "Diver" and the like); whether the map has such a place.
+    bool is_submergible(Vec3 p) const;
+    bool exists_dive_area() const { return dive_area_; }
+    // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
+    bool inside_water(ObjectId object) const;
+    // The legacy vehicle type of the object (0 if not a vehicle with one).
+    std::int32_t vehicle_type(ObjectId object) const;
+    // A rescue helicopter (VT_THW_FGRT_BH) that has not let its engineer down.
+    bool has_engineer_on_board(ObjectId vehicle) const;
+    // Whom the helicopter follows now (its current action), or none.
+    ObjectId follow_target(ObjectId vehicle) const;
+    // The heading in degrees a helicopter may land with at `p`, or a negative number if it may not.
+    float valid_landing_angle(ObjectId vehicle, ObjectId clicked, Vec3 p) const;
+    // The engineer may be let down at `p`.
+    bool valid_engineer_drop(ObjectId vehicle, Vec3 p) const;
+    // A bridge layer that carries its bridge (not laid).
+    bool bridge_layer_empty(ObjectId vehicle) const;
+    // A vehicle of the type (100 bulldozer, 101 low-loader) that carries nothing exists.
+    bool exists_empty_vehicle_of_type(std::int32_t type) const;
+
     // --- Equipment and hoses (equipment.cpp; docs/sim.md, "Equipment and hoses") ---
     // What a person holds (model::Equipment; 0 for anything else).
     std::uint32_t equipment(ObjectId person) const;
@@ -426,6 +454,14 @@ class Simulation {
     void face(Mover& m, Vec3 at);
     // Puts a pistol in the person's hand unless it holds a weapon already.
     void arm(Mover& m);
+    // Water and air commands and actions (water_air.cpp); false if the command is another one.
+    bool apply_water_air(const CommandMessage& message);
+    bool start_water_air(Mover& m, Action& a);
+    void water_air_step(Mover& m, Action& a);
+    void build_water_air(const model::Map& map);
+    std::vector<LandingStage> landing_stages_;
+    std::vector<BridgePoint> bridge_points_;
+    bool dive_area_ = false;
     // Equipment and hose commands (equipment.cpp); false if the command is another one.
     bool apply_equipment(const CommandMessage& message);
     bool start_equipment(Mover& m, Action& a);

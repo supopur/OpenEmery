@@ -1,0 +1,154 @@
+// Water and air: landing stages, diving, boats, rescue helicopters, bridge points.
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+#include "sim_test_maps.hpp"
+
+#include <doctest/doctest.h>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+SimSetup setup() {
+    SimSetup s;
+    model::UnitPrototype person;
+    person.person = model::PersonPrototype{};
+    s.units["p.e4p"] = person;
+    model::UnitPrototype heli;
+    heli.type = 102; // VT_THW_FGRT_BH
+    heli.mover_class = model::MoverClass::Airplane;
+    s.units["heli.e4p"] = heli;
+    model::UnitPrototype boat;
+    boat.type = 12;
+    boat.mover_class = model::MoverClass::Boat;
+    s.units["boat.e4p"] = boat;
+    s.vehicle_sizes["heli.e4p"] = {600, 120};
+    s.vehicle_sizes["boat.e4p"] = {600, 120};
+    return s;
+}
+
+model::Map water_map() {
+    auto map = test::flat_map();
+    test::set_area(map, 0, 120, 255, 135, 253); // water: y from -128 to +128
+    model::MapEntity stage;
+    stage.kind = model::MapEntityKind::WaitingPoint;
+    stage.id = 77;
+    stage.name = "tfmb1";
+    stage.waiting = model::MapWaitingPoint{{0, 1, 0}, {1000, 600, 0}, 300, 6};
+    map.entities.push_back(stage);
+    model::MapEntity civil = stage;
+    civil.id = 78;
+    civil.waiting->type = 0;
+    map.entities.push_back(civil);
+    model::MapEntity bridge;
+    bridge.kind = model::MapEntityKind::Trigger;
+    bridge.id = 90;
+    bridge.name = "Bridge_Install_1";
+    bridge.points = {{-800, 0, 0}};
+    map.entities.push_back(bridge);
+    return map;
+}
+
+ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, Vec3 at) {
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, proto, "", at, 0, kNoPlayer});
+    return id;
+}
+
+void run(Simulation& sim, float seconds) {
+    for (int i = 0, n = static_cast<int>(seconds / sim.dt()); i < n; ++i) {
+        sim.tick();
+    }
+}
+
+} // namespace
+
+TEST_CASE("water air: landing stages come from typed waiting points and are free until a vehicle stands on them") {
+    Simulation sim(water_map(), setup());
+    REQUIRE(sim.landing_stages().size() == 1);
+    CHECK(sim.landing_stages()[0].trailer);
+    CHECK(sim.nearest_landing_stage(true, {1000, 100, 0}, 300, true) != nullptr); // 500 from the centre: within r + reach
+    CHECK(sim.nearest_landing_stage(false, {1000, 600, 0}, 300, true) == nullptr);
+    spawn(sim, ObjectKind::Vehicle, "boat.e4p", {1000, 700, 0});
+    CHECK_FALSE(sim.landing_stage_free(sim.landing_stages()[0]));
+    REQUIRE(sim.bridge_points().size() == 1);
+    CHECK(sim.bridge_point_free(sim.bridge_points()[0]));
+    CHECK(sim.exists_dive_area());
+}
+
+TEST_CASE("water air: a diver goes under in water only, and surfaces") {
+    Simulation sim(water_map(), setup());
+    const ObjectId in = spawn(sim, ObjectKind::Person, "p.e4p", {0, 0, 0});
+    const ObjectId out = spawn(sim, ObjectKind::Person, "p.e4p", {0, 1500, 0});
+    CHECK(sim.is_submergible({0, 0, 0}));
+    CHECK_FALSE(sim.is_submergible({0, 1500, 0}));
+    CHECK(sim.inside_water(in));
+    CHECK_FALSE(sim.inside_water(out));
+    sim.execute(cmd::WaterAirAction{in, WaterAirKind::Dive, kNoObject, 1.0f, ActionInsert::NewList});
+    sim.execute(cmd::WaterAirAction{out, WaterAirKind::Dive, kNoObject, 1.0f, ActionInsert::NewList});
+    run(sim, 0.5f);
+    CHECK(sim.world().water_air(in).inside_water == 1);
+    CHECK(sim.world().water_air(out).inside_water == -1);
+    run(sim, 1.0f);
+    CHECK(sim.world().water_air(in).inside_water == -1);
+    CHECK(sim.world().mover(in)->actions.empty());
+    sim.execute(cmd::SetWaterAir{out, WaterAirValue::InsideWater, 1});
+    CHECK(sim.inside_water(out));
+}
+
+TEST_CASE("water air: a boat puts everyone ashore") {
+    Simulation sim(water_map(), setup());
+    const ObjectId boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {0, 0, 0});
+    const ObjectId p = spawn(sim, ObjectKind::Person, "p.e4p", {10, 0, 0});
+    sim.execute(cmd::SetMaxPassengers{boat, 2, true});
+    sim.execute(cmd::AddPassenger{boat, p});
+    REQUIRE(sim.world().mover(p)->vehicle == boat);
+    sim.execute(cmd::WaterAirAction{boat, WaterAirKind::EmptyBoat, kNoObject, 0, ActionInsert::NewList});
+    run(sim, 0.5f);
+    CHECK(!sim.world().mover(p)->vehicle);
+    CHECK(sim.world().mover(boat)->passengers.empty());
+}
+
+TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, follows") {
+    Simulation sim(water_map(), setup());
+    const ObjectId heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 1000, 0});
+    const ObjectId p = spawn(sim, ObjectKind::Person, "p.e4p", {600, 1000, 0});
+    sim.execute(cmd::SetMaxTransports{heli, 1, true});
+    CHECK(sim.has_engineer_on_board(heli));
+    CHECK(sim.valid_engineer_drop(heli, {0, 1000, 0}));
+    CHECK(sim.valid_landing_angle(heli, kNoObject, {0, 1000, 0}) >= 0);
+    CHECK(sim.valid_landing_angle(heli, kNoObject, {0, 0, 0}) < 0); // water
+
+    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, p, 0, ActionInsert::NewList});
+    run(sim, 0.2f);
+    CHECK(sim.follow_target(heli) == p);
+    run(sim, 8);
+    CHECK(distance_xy(sim.world().position(sim.world().slot(heli)), sim.world().position(sim.world().slot(p))) < 450);
+
+    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LiftWithRope, p, 0, ActionInsert::NewList});
+    run(sim, 20);
+    CHECK(sim.world().mover(p)->vehicle == heli);
+    CHECK(sim.world().mover(heli)->transports.size() == 1);
+    CHECK(sim.follow_target(heli) == kNoObject);
+
+    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LetDownEngineer, kNoObject, 0, ActionInsert::NewList});
+    run(sim, 5);
+    CHECK_FALSE(sim.has_engineer_on_board(heli));
+    sim.execute(cmd::SetWaterAir{heli, WaterAirValue::EngineerOnBoard, 1});
+    CHECK(sim.has_engineer_on_board(heli));
+}
+
+TEST_CASE("water air: bridges and empty transporters") {
+    Simulation sim(water_map(), setup());
+    const ObjectId b = spawn(sim, ObjectKind::Object, "bridge_a.e4p", {-800, 0, 0});
+    CHECK(sim.bridge_point_free(sim.bridge_points()[0]));
+    sim.execute(cmd::SetWaterAir{b, WaterAirValue::IsBridge, 1});
+    CHECK_FALSE(sim.bridge_point_free(sim.bridge_points()[0]));
+    sim.execute(cmd::SetWaterAir{b, WaterAirValue::Floatage, 0.5f});
+    CHECK(sim.world().water_air(b).floatage == doctest::Approx(0.5f));
+    // Only the game sets these.
+    sim.execute(CommandMessage{PlayerId{3}, cmd::SetWaterAir{b, WaterAirValue::IsBridge, 0}});
+    CHECK(sim.world().water_air(b).is_bridge);
+    CHECK_FALSE(sim.exists_empty_vehicle_of_type(100));
+}
