@@ -62,6 +62,7 @@ target_link_libraries(oe_tests PRIVATE oe::audio)
 target_sources(oe_tests PRIVATE
   script/test_fire_bridge.cpp
   script/test_legacy_commands.cpp
+  script/test_command_dispatch.cpp
   script/test_unit_bridge.cpp
   script/test_legacy_host.cpp
   script/test_legacy_scripts_game_data.cpp

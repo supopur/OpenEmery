@@ -69,6 +69,17 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             out.doors.push_back(door);
         }
     }
+    // <commands><command name="MoveTo"/>...</commands>
+    if (const model::PropertyNode* commands = find_child_ci(*proto, "commands")) {
+        for (const auto& c : commands->children) {
+            if (!equal_ci(c.name, "command")) {
+                continue;
+            }
+            if (auto name = c.get_string("name"); name && !name->empty()) {
+                out.commands.push_back(std::move(*name));
+            }
+        }
+    }
     return out;
 }
 
@@ -101,7 +112,8 @@ Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(
 
 std::unordered_map<std::string, model::UnitPrototype>
 unit_prototypes(const FileReader& read, const model::Map& map,
-                const std::unordered_map<std::string, std::pair<int, int>>& seats) {
+                const std::unordered_map<std::string, std::pair<int, int>>& seats,
+                const std::vector<std::string>& more) {
     std::unordered_map<std::string, model::UnitPrototype> out;
     std::unordered_map<std::string, bool> tried;
     const auto add = [&](const std::string& path) {
@@ -146,6 +158,9 @@ unit_prototypes(const FileReader& read, const model::Map& map,
     }
     // The catalogue's vehicles: the player's units, created while the game runs.
     for (const auto& [path, seat] : seats) {
+        add(path);
+    }
+    for (const auto& path : more) {
         add(path);
     }
     return out;

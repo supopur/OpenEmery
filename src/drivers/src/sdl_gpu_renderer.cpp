@@ -209,6 +209,12 @@ class SdlGpuRenderer final : public Renderer {
             SDL_SetWindowTitle(window_, title);
         }
     }
+    void show_cursor(bool show) override {
+        if (window_ && show != cursor_shown_) {
+            cursor_shown_ = show;
+            show ? SDL_ShowCursor() : SDL_HideCursor();
+        }
+    }
     void drawable_size(std::uint32_t& width, std::uint32_t& height) const override;
 
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
@@ -294,6 +300,7 @@ class SdlGpuRenderer final : public Renderer {
         bool down = false;
     };
     Press press_[2]; // left, right: for telling clicks from drags
+    bool cursor_shown_ = true;
     bool wait_for_gpu_ = false;
     SDL_GPUDevice* device_ = nullptr;
     SDL_GPUGraphicsPipeline* pipelines_[kBucketCount] = {};
@@ -1173,6 +1180,9 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                     const float dx = e.button.x - press_[b].x, dy = e.button.y - press_[b].y;
                     if (dx * dx + dy * dy <= 25) {
                         (b == 0 ? input.left_clicked : input.right_clicked) = true;
+                        if (b == 0 && e.button.clicks >= 2) {
+                            input.left_double_clicked = true;
+                        }
                     }
                 }
             }

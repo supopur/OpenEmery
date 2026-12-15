@@ -5,6 +5,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
@@ -13,6 +14,8 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 
@@ -181,8 +184,9 @@ TEST_CASE("base game: MoveTo, EnterCar, EmptyCar, GoHome and FlyTo move units" *
     {
         const auto a = args(medic, rtw);
         // With fire data the RTW is whole (EnterCar refuses a vehicle at 10 % energy or
-        // less). CheckTarget itself still refuses here: it asks HasCommand("Heal"), which
-        // the command-script work makes real.
+        // less). This medic has no prototype and so no commands: CheckTarget would refuse
+        // (it asks HasCommand("Heal")), so PushActions is called directly. The command
+        // bar test below runs the whole check with a real doctor.
         CHECK(sim.fire().energy(rtw) > 0.1f * sim.fire().max_energy(rtw));
         REQUIRE(host.call_method(enter, "EnterCar", "PushActions", a));
         const auto& q = sim.world().mover(medic)->actions;
@@ -229,4 +233,121 @@ TEST_CASE("base game: MoveTo, EnterCar, EmptyCar, GoHome and FlyTo move units" *
     CHECK(pos(sim, rhc).x == doctest::Approx(2000));
     CHECK(sim.world().mover(rhc)->airborne);
     host.set_simulation(nullptr);
+}
+
+TEST_CASE("base game: the command bar and default right clicks run the game's own scripts" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto m = vfs::DirectoryMount::open(game_data());
+    REQUIRE(m);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*m));
+    const codec::legacy::FileReader read = [&](const std::string& p) -> std::optional<Bytes> {
+        auto r = v.read(p);
+        return r ? std::optional<Bytes>(std::move(*r)) : std::nullopt;
+    };
+    auto xml = v.read("Specs/vehicles.xml");
+    REQUIRE(xml);
+    auto seats = codec::legacy::read_vehicle_seats(*xml);
+    REQUIRE(seats);
+    constexpr const char* kMedic = "mod:Prototypes/Persons/Ambulance/doctor_m.e4p"; // has Heal
+    constexpr const char* kFirefighter = "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p";
+    SimSetup setup;
+    setup.units = codec::legacy::unit_prototypes(read, model::Map{}, *seats, {kMedic, kFirefighter});
+    auto materials_xml = v.read("Specs/materials.xml");
+    REQUIRE(materials_xml);
+    auto materials = codec::legacy::read_fire_materials(*materials_xml);
+    REQUIRE(materials);
+    setup.fire.materials = &materials->materials;
+    for (const char* p : {kRtw, kRhc}) {
+        auto doc = codec::legacy::read_e4p(*read(p));
+        REQUIRE(doc);
+        std::string key = p;
+        for (char& c : key) c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        setup.fire.prototypes.emplace(key, codec::legacy::fire_prototype(*doc));
+    }
+    Simulation sim(setup);
+    const ObjectId rtw = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, kRtw, "rtw", {0, 0, 0}, 0, PlayerId{1}});
+    const ObjectId rhc = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, kRhc, "rhc", {0, 3000, 0}, 0, PlayerId{1}});
+    const ObjectId medic = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kMedic, "medic", {800, -800, 0}, 0, PlayerId{1}});
+    const ObjectId ff = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kFirefighter, "ff", {900, -800, 0}, 0, PlayerId{1}});
+
+    auto host_res = LegacyScriptHost::create(v);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    std::size_t files = 0;
+    for (const auto& path : v.list()) {
+        std::string folded = path;
+        for (char& c : folded) c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        if (folded.starts_with("scripts/game/command/") && folded.ends_with(".script")) {
+            ++files;
+            CHECK_MESSAGE(host.load(path), path);
+        }
+    }
+    CHECK(files == 96);
+    CHECK(host.commands().size() == 100);
+
+    const auto names = [](const std::vector<CommandButton>& bar) {
+        std::vector<std::string> out;
+        for (const auto& b : bar) out.push_back(b.name);
+        return out;
+    };
+    {
+        const ObjectId units[] = {medic};
+        const auto doctor = names(command_bar(host, sim, units));
+        REQUIRE(!doctor.empty());
+        CHECK(doctor.front() == "MoveTo");
+        CHECK(std::find(doctor.begin(), doctor.end(), "EnterCar") != doctor.end());
+        const ObjectId heli[] = {rhc};
+        const auto bar = command_bar(host, sim, heli);
+        CHECK(names(bar) == std::vector<std::string>{"FlyTo", "FlyToLanding", "GoHome"});
+        CHECK(bar[0].icon == "moveto");
+        CHECK(bar[2].self_execute);
+        const ObjectId firefighter[] = {ff};
+        std::size_t equipment = 0;
+        for (const auto& b : command_bar(host, sim, firefighter)) equipment += b.equipment;
+        CHECK(equipment == 6); // GetExtinguisher, GetFirehose, GetShears, GetJumppad, GetChainsaw, GetAxe
+        // What one bar costs on the simulation thread (reported, not checked: the viewer
+        // rebuilds it every 0.3 s at most).
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 50; ++i) {
+            (void)command_bar(host, sim, firefighter);
+        }
+        MESSAGE("firefighter command bar: "
+                << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 50
+                << " ms");
+        // Several units: the commands they all have, in the first one's order.
+        const ObjectId both[] = {medic, ff};
+        const auto shared = names(command_bar(host, sim, both));
+        REQUIRE(!shared.empty());
+        CHECK(shared.front() == "MoveTo");
+        for (const auto& n : shared) {
+            CHECK(std::find(doctor.begin(), doctor.end(), n) != doctor.end());
+        }
+    }
+
+    // Right clicks with no picked command.
+    CHECK(default_command(host, sim, medic, kNoObject, {1500, -1500, 0}) == "MoveTo");
+    CHECK(default_command(host, sim, rhc, kNoObject, {1500, 3000, 0}) == "FlyTo"); // its first command
+    CHECK(default_command(host, sim, medic, rtw, {0, 0, 0}) == "EnterCar");            // on a vehicle
+
+    // The default on the ambulance: EnterCar's CheckTarget then PushActions, and it gets in.
+    const CommandRun run = run_command(host, sim, "EnterCar", medic, rtw, pos(sim, rtw));
+    CHECK(run.ran);
+    CHECK(run.deselect); // EnterCar keeps the default: the unit is deselected
+    REQUIRE(run_until_idle(sim, medic, 30));
+    CHECK(sim.world().mover(rtw)->passengers == std::vector<ObjectId>{medic});
+    // With someone inside, a double click on the ambulance lets them out (EmptyCar).
+    CHECK(default_command(host, sim, rtw, rtw, pos(sim, rtw)) == "EmptyCar");
+
+    // A picked command (MoveTo keeps the unit selected) on the ground.
+    const CommandRun move = run_command(host, sim, "MoveTo", ff, kNoObject, {2000, -2000, 0});
+    CHECK(move.ran);
+    CHECK_FALSE(move.deselect);
+    REQUIRE(run_until_idle(sim, ff, 30));
+    CHECK(distance_xy(pos(sim, ff), {2000, -2000, 0}) < 1);
 }

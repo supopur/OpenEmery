@@ -63,6 +63,7 @@ struct UiListItem {
     std::array<std::string, 4> button_images;
     std::vector<std::string> hidden; // template elements not shown for this row
     bool enabled = true;
+    bool blink = false; // the row's button blinks (a script highlights the unit)
 };
 
 class Panel {

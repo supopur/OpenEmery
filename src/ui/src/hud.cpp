@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <utility>
 
 namespace oe::ui {
@@ -144,15 +145,24 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
 
     // Parts of the panels the game fills at run time that OpenEmery does not yet:
     // hidden until they have something to show.
+    // The command and equipment buttons have no pictures of their own: the selection's
+    // commands give them theirs.
+    command_ids_.fill(-1);
+    equipment_ids_.fill(-1);
     Panel& nav = slot(Part::Navigator).panel;
     if (!nav.empty()) {
         for (int i = 0; i < 10; ++i) {
-            nav.set_visible(nav.find("buttonEqu" + std::to_string(i)), false);
+            equipment_ids_[static_cast<std::size_t>(i)] = nav.find("buttonEqu" + std::to_string(i));
+            nav.set_visible(equipment_ids_[static_cast<std::size_t>(i)], false);
+        }
+        for (int i = 0; i < 20; ++i) {
+            command_ids_[static_cast<std::size_t>(i)] = nav.find("button" + std::to_string(i));
+            nav.set_visible(command_ids_[static_cast<std::size_t>(i)], false);
         }
     }
     Panel& info = slot(Part::Infobar).panel;
     if (!info.empty()) {
-        for (const char* id : {"dlg/info", "dlg/transports", "dlg/passengers", "dlg/selection/transrep",
+        for (const char* id : {"dlg/transports", "dlg/passengers", "dlg/selection/transrep",
                                "dlg/selection/transrepon", "dlg/selection/transprtw", "dlg/selection/transprtwon",
                                "dlg/selection/transprtwoff", "dlg/selection/transprhc", "dlg/selection/transprhcon",
                                "dlg/selection/transprhcoff", "dlg/selection/contam"}) {
@@ -183,6 +193,18 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
         ids_.group = nav.find("btnGroup");
     }
     if (!info.empty()) {
+        info_.box = info.find("dlg/info");
+        info_.flat = info.find("dlg/info/ekg/0");
+        info_.pulse = info.find("dlg/info/ekg/1");
+        info_.repair = info.find("dlg/info/repair");
+        info_.health = info.find("dlg/info/selstate");
+        if (info_.health >= 0) {
+            info_.health_top = info.rect(info_.health).y0;
+            info_.health_bottom = info.rect(info_.health).y1;
+        }
+        if (info_.pulse >= 0) {
+            info_.pulse_x = info.rect(info_.pulse).x0;
+        }
         ids_.selection = info.find("dlg/selection");
         ids_.portrait = info.find("dlg/selection/selected");
         ids_.health = info.find("dlg/selection/selstate");
@@ -233,6 +255,16 @@ void Hud::init_slot(Part p, std::optional<model::UiDialog>& dialog, const char* 
     s.close = s.panel.find("btnClose");
 }
 
+UiRect Hud::command_rect(int i) const {
+    const Slot& s = slot(Part::Navigator);
+    if (s.panel.empty() || i < 0 || i >= static_cast<int>(command_ids_.size()) ||
+        command_ids_[static_cast<std::size_t>(i)] < 0) {
+        return {};
+    }
+    const UiRect r = s.panel.rect(command_ids_[static_cast<std::size_t>(i)]);
+    return {s.at.sx(r.x0), s.at.sy(r.y0), s.at.sx(r.x1), s.at.sy(r.y1)};
+}
+
 UiRect Hud::screen_rect(Part p) const {
     const Slot& s = slot(p);
     if (s.panel.empty() || !s.shown) {
@@ -251,8 +283,9 @@ void Hud::place(float width, float height) {
     // bottom edge (mods leave part of the picture transparent: BFERF has no service
     // tabs). Collapsed, only its tab stays at the bottom edge.
     Slot& nav = slot(Part::Navigator);
+    nav.shown = !navigator_hidden_;
     float bar_right = 0, bar_top = height;
-    if (!nav.panel.empty()) {
+    if (!nav.panel.empty() && nav.shown) {
         nav.at.scale = k;
         nav.at.x = 0;
         nav.at.y = collapsed(Part::Navigator) ? height - tab(nav).y1 * k : height - nav.frame.y1 * k;
@@ -325,6 +358,8 @@ void Hud::fill_vehicle_list() {
             item.hidden = {"textCount", "imgCountBG"};
         }
         item.hidden.emplace_back("imgSlots");
+        item.blink = std::any_of(blinking_units_.begin(), blinking_units_.end(),
+                                 [&](const std::string& id) { return eq(id, u.id); });
         n.items.push_back(std::move(item));
     }
 }
@@ -337,7 +372,52 @@ void Hud::open_service(model::Service s) {
 void Hud::show(const HudData& data) {
     // Navigator.
     Panel& nav = slot(Part::Navigator).panel;
+    navigator_hidden_ = data.navigator_hidden;
+    navigator_disabled_ = data.navigator_disabled;
+    if (data.navigator_open_requests != open_requests_) {
+        open_requests_ = data.navigator_open_requests;
+        set_collapsed(Part::Navigator, false);
+    }
+    cursor_ = data.cursor;
+    if (data.blinking_units != blinking_units_) {
+        blinking_units_ = data.blinking_units;
+        fill_vehicle_list();
+    }
     if (!nav.empty()) {
+        // Commands and equipment: one button each, its pictures by state.
+        const Panel::Hit hover = hover_part_ == Part::Navigator ? nav.hover() : Panel::Hit{};
+        const bool held_here = held_part_ == Part::Navigator && !held_right_;
+        auto fill = [&](std::span<const int> ids, const std::vector<HudData::Command>& list, int& hovered) {
+            hovered = -1;
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                const int b = ids[i];
+                if (b < 0) {
+                    continue;
+                }
+                const bool used = i < list.size();
+                nav.set_visible(b, used);
+                if (!used) {
+                    continue;
+                }
+                const HudData::Command& c = list[i];
+                const bool over = hover.node == b;
+                if (over) {
+                    hovered = static_cast<int>(i);
+                }
+                const std::size_t state = !c.enabled                                      ? 3
+                                          : (over && held_here && held_.node == b) || c.current ? 2
+                                          : over                                         ? 1
+                                                                                         : 0;
+                const std::string& img = c.images[state].empty() ? c.images[0] : c.images[state];
+                auto& image = nav.node(b).image;
+                if (!image || *image != img) {
+                    image = img;
+                }
+                nav.node(b).enabled = c.enabled && !navigator_disabled_;
+            }
+        };
+        fill(command_ids_, data.commands, hovered_command_);
+        fill(equipment_ids_, data.equipment, hovered_equipment_);
         if (data.money != shown_money_) {
             shown_money_ = data.money;
             nav.set_text(ids_.budget, thousands(data.money));
@@ -371,6 +451,8 @@ void Hud::show(const HudData& data) {
             }
             if (const int b = ids_.service[static_cast<std::size_t>(i)]; b >= 0) {
                 nav.node(b).checked = static_cast<int>(service_) == i;
+                nav.node(b).enabled = data.service_enabled[static_cast<std::size_t>(i)] && !navigator_disabled_;
+                nav.node(b).blink = data.service_blink[static_cast<std::size_t>(i)];
             }
         }
         if (ids_.group >= 0) {
@@ -380,6 +462,37 @@ void Hud::show(const HudData& data) {
 
     // Selected unit.
     Panel& info = slot(Part::Infobar).panel;
+    if (!info.empty() && info_.box >= 0) {
+        // The casualty box: a heartbeat strip that runs to the left (its picture holds four
+        // beats in 128 texels each), a flat line for the dead, the repair picture for a
+        // vehicle, and the life bar.
+        const auto& c = data.casualty;
+        info.set_visible(info_.box, c.has_value());
+        if (c) {
+            info.set_visible(info_.flat, !c->vehicle && c->dead);
+            info.set_visible(info_.pulse, !c->vehicle && !c->dead);
+            info.set_visible(info_.repair, c->vehicle);
+            if (info_.pulse >= 0 && !c->vehicle && !c->dead) {
+                render::UiRect r = info.rect(info_.pulse);
+                const float w = r.x1 - r.x0, period = w / 4;
+                const float x = info_.pulse_x - static_cast<float>(std::fmod(data.real_time * 40.0, period));
+                if (r.x0 != x) {
+                    r.x1 = x + w;
+                    r.x0 = x;
+                    info.set_rect(info_.pulse, r);
+                }
+            }
+            if (info_.health >= 0) {
+                const float health = std::clamp(c->health, 0.0f, 1.0f);
+                render::UiRect r = info.rect(info_.health);
+                const float y0 = info_.health_bottom - (info_.health_bottom - info_.health_top) * health;
+                if (r.y0 != y0) {
+                    r.y0 = y0;
+                    info.set_rect(info_.health, r);
+                }
+            }
+        }
+    }
     if (!info.empty()) {
         info.set_visible(ids_.selection, data.selection.has_value());
         if (ids_.status >= 0) {
@@ -503,6 +616,9 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
     }
     switch (p) {
     case Part::Navigator: {
+        if (navigator_disabled_ || !s.panel.node(hit.node).enabled) {
+            return;
+        }
         for (std::size_t i = 0; i < std::size(kServiceButtons); ++i) {
             if (eq(id, kServiceButtons[i])) {
                 const auto service = static_cast<model::Service>(i);
@@ -531,6 +647,8 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
         }
         if (const int c = numbered(id, "button"); c >= 0 && c < 20) {
             out.command = c;
+        } else if (const int e = numbered(id, "buttonEqu"); e >= 0 && e < 10) {
+            out.equipment = e;
         }
         return;
     }
@@ -597,6 +715,8 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
 
 HudEvents Hud::update(const HudInput& input, const HudData& data, float width, float height) {
     HudEvents out;
+    mouse_x_ = input.mouse_x;
+    mouse_y_ = input.mouse_y;
     camera_slots_ = data.camera_slots;
     place(width, height);
 
@@ -703,6 +823,13 @@ void Hud::draw(render::UiDrawList& list, double time) const {
                           {0, 0, iw / static_cast<float>(img->width), ih / static_cast<float>(img->height)},
                           img->texture, color, clip);
             }
+        }
+    }
+    // The command's cursor at the pointer, over everything (not over the interface).
+    if (!cursor_.empty() && !captures_ && mouse_x_ >= 0) {
+        if (const UiImage* img = resources_->image(cursor_); img && img->width > 0) {
+            const float w = static_cast<float>(img->width) * scale_, h = static_cast<float>(img->height) * scale_;
+            list.quad({mouse_x_, mouse_y_, mouse_x_ + w, mouse_y_ + h}, {0, 0, 1, 1}, img->texture, 0xffffffffu, screen);
         }
     }
 }

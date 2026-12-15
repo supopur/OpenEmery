@@ -3,6 +3,23 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-079 — 2026-12-15 — Command bar and orders through the command scripts, on the sim thread
+The HUD drives orders only through the game's command scripts, as the original does:
+`script::command_bar`, `check_target`, `run_command` and `default_command`
+(`oe/script/legacy_command_dispatch.hpp`) run on the simulation thread, posted by the viewer;
+the main thread reads their results (bar, cursor) under a lock and never calls a script.
+- **Cost bounded by time, not frames:** the bar is rebuilt on a selection change and every
+  0.3 s; the hover check every 0.15 s or when the target changes. A unit's command calls
+  `CheckPossible` per command, so a frame never pays for it.
+- **No engine shortcuts:** what a click does is whatever the scripts decide (priorities,
+  valid targets, deselecting). The viewer's hardcoded MoveTo/EnterCar/FlyTo choice and the
+  F1–F3 test keys are gone, and so is the HasCommand stopgap.
+- **Picking matches drawing:** an element that cuts its children when drawn (dialogs and
+  boxes included) cuts them for the pointer too; before, the collapsed message window took
+  right clicks in the middle of wide screens.
+Rejected: an engine-side table of default actions per unit type (would not follow mods);
+calling scripts from the main thread (races with the simulation tick).
+
 ## D-078 — 2026-12-15 — In-game interface: the original's dialogs, our own small UI layer
 The HUD is built from the game's own `UI/*.xml` dialogs, pictures, fonts and text tables,
 so mods that change the interface keep working and it looks like the original.

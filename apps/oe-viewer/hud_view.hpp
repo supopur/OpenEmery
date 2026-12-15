@@ -8,6 +8,10 @@
 //        selection into the group
 //   camera buttons under the minimap: left click saves the view, then brings it
 //        back; right click forgets it. A click or drag on the minimap moves the view.
+//   command bar: the selection's commands (SimView::command_bar); a click picks one or
+//        runs it at once; the status line names the command under the pointer.
+//   vehicle list: a click buys the unit (its price) and it drives in at the map's entry.
+//   scripts hide, open, disable and highlight the navigator (oe/script/legacy_interface.hpp).
 //
 // Mouse input over the interface does not reach the world.
 
@@ -16,6 +20,7 @@
 #include "sim_view.hpp"
 
 #include "oe/drivers/renderer.hpp"
+#include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/ui/hud.hpp"
@@ -25,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace oe::viewer {
 
@@ -57,6 +63,11 @@ class HudView {
   private:
     // The minimap symbol of a unit (a ui::RadarSymbol), or -1; found once per unit.
     int symbol_kind(const SimView& sim, sim::ObjectId id);
+    // The pictures of a command icon (normal, over, pressed, disabled), found once.
+    const std::array<std::string, 4>& command_images(const std::string& icon);
+    // A cursor picture path, or "" if the game has none of that name.
+    const std::string& cursor_image(const std::string& cursor);
+    void commands(SimView& sim);
 
     std::unique_ptr<HudResources> resources_;
     std::unique_ptr<ui::Hud> hud_;
@@ -70,6 +81,18 @@ class HudView {
     std::array<std::optional<render::OrbitCamera>, 3> cameras_;
     bool left_was_down_ = false, right_was_down_ = false;
     double last_ms_ = 0;
+    drivers::Renderer* renderer_ = nullptr;
+    // The command bar shown: the buttons behind data_.commands and data_.equipment.
+    std::uint64_t bar_serial_ = ~0ull;
+    std::string bar_current_;
+    std::vector<sim::ObjectId> bar_units_;
+    std::vector<script::CommandButton> command_buttons_, equipment_buttons_;
+    std::unordered_map<std::string, std::array<std::string, 4>> command_images_;
+    std::unordered_map<std::string, std::string> cursor_images_;
+    std::string unit_name_;          // the selected unit's name, for the status line
+    int status_command_ = -2;        // what the status line shows now (-1: no command)
+    double money_blink_until_ = 0;   // a purchase was refused: the money blinks
+    double last_time_ = 0;
 };
 
 } // namespace oe::viewer

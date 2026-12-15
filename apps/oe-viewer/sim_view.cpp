@@ -10,6 +10,7 @@
 #include "oe/script/legacy_dispatch.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -98,6 +99,38 @@ std::array<float, 4> minimap_bounds_of(const model::Map& map) {
 
 } // namespace
 
+void SimView::choose_entry(const model::Map& map, sim::SimSetup& setup) {
+    // Called units arrive at an entry point and leave at an exit (docs/formats/e4m.md,
+    // "Entry points"). Which entry the original picks is unknown: the one farthest from
+    // the map's centre (a road at the edge, so units drive in), and the exit nearest
+    // to it as the base units return to.
+    const auto points = codec::legacy::map_entry_points(map);
+    const Vec3 centre{(minimap_bounds_[0] + minimap_bounds_[2]) * 0.5f, (minimap_bounds_[1] + minimap_bounds_[3]) * 0.5f,
+                      0};
+    const model::MapEntryPoint* best = nullptr;
+    for (const auto& p : points) {
+        if (p.distance > 0 && length(p.direction) > 0.5f &&
+            (!best || length(p.position - centre) > length(best->position - centre))) {
+            best = &p;
+        }
+    }
+    if (!best) {
+        return;
+    }
+    entry_ = best->position;
+    entry_direction_ = normalize(Vec3{best->direction.x, best->direction.y, 0});
+    entry_distance_ = best->distance;
+    const model::MapEntryPoint* exit = nullptr;
+    for (const auto& p : points) {
+        if (p.distance <= 0 && (!exit || length(p.position - best->position) < length(exit->position - best->position))) {
+            exit = &p;
+        }
+    }
+    if (exit && !setup.base) {
+        setup.base = exit->position;
+    }
+}
+
 SimView::~SimView() {
     if (runner_) {
         runner_->stop();
@@ -135,9 +168,13 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             scene.notes.push_back("Specs/vehicles.xml: " + parsed.error().message);
         }
     }
-    setup.units = codec::legacy::unit_prototypes(read, *map, seats);
+    std::vector<std::string> more = callable_;
+    more.push_back(kSquadFirefighter);
+    more.push_back(kSquadParamedic);
+    setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
     setup.money = start_money_;
     minimap_bounds_ = minimap_bounds_of(*map);
+    choose_entry(*map, setup);
     fire_debug_.prepare_setup(loader, *map, setup, scene);
     // Units that the map does not place but that can be spawned (every vehicle of the
     // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's
@@ -214,26 +251,25 @@ void SimView::load_command_scripts(const vfs::Vfs& vfs, Scene& scene) {
     }
     scripts_ = std::move(*host);
     *started = true;
-    // The base game's unit commands; a mod's script of the same path replaces the game's.
-    static constexpr std::pair<const char*, const char*> kCommands[] = {
-        {"MoveTo", "Scripts/Game/Command/move.script"},
-        {"EnterCar", "Scripts/Game/Command/entercar.script"},
-        {"EmptyCar", "Scripts/Game/Command/emptycar.script"},
-        {"GoHome", "Scripts/Game/Command/gohome.script"},
-        {"FlyTo", "Scripts/Game/Command/FlyTo.script"},
-        {"FlyToLanding", "Scripts/Game/Command/FlyToLanding.script"},
-    };
-    std::string missing;
-    for (const auto& [object, path] : kCommands) {
-        auto id = scripts_->load(path);
-        if (id && scripts_->has_method(*id, object, "PushActions")) {
-            commands_.emplace_back(object, *id);
-        } else {
-            missing += missing.empty() ? object : std::string(", ") + object;
+    // Every command script of the game and the mod (Scripts/Game/Command/, a mod's file
+    // replacing the game's of the same path), as the original loads them at the start.
+    const auto t0 = std::chrono::steady_clock::now();
+    std::size_t files = 0, failed = 0;
+    for (const auto& path : vfs.list()) {
+        const std::string folded = lower_ascii(path);
+        if (!folded.starts_with("scripts/game/command/") || !folded.ends_with(".script")) {
+            continue;
+        }
+        ++files;
+        if (!scripts_->load(path)) {
+            ++failed;
         }
     }
-    scene.notes.push_back("command scripts: " + std::to_string(commands_.size()) + " loaded" +
-                          (missing.empty() ? std::string() : " (not found or failed: " + missing + ")"));
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    char line[160];
+    std::snprintf(line, sizeof line, "command scripts: %zu files, %zu commands, %zu failed, loaded in %.0f ms", files,
+                  scripts_->commands().size(), failed, ms);
+    scene.notes.push_back(line);
 }
 
 const SimView::UnitInfo* SimView::unit(sim::ObjectId id) const {
@@ -241,7 +277,7 @@ const SimView::UnitInfo* SimView::unit(sim::ObjectId id) const {
     return it == units_.end() ? nullptr : &it->second;
 }
 
-bool SimView::select_by_name(const std::string& name) {
+sim::ObjectId SimView::find_by_name(const std::string& name) const {
     auto fold = [](std::string s) {
         std::transform(s.begin(), s.end(), s.begin(),
                        [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
@@ -254,12 +290,17 @@ bool SimView::select_by_name(const std::string& name) {
             best = id;
         }
     }
-    if (best == 0) {
+    return sim::ObjectId{best};
+}
+
+bool SimView::select_by_name(const std::string& name) {
+    const sim::ObjectId id = find_by_name(name);
+    if (!id) {
         return false;
     }
-    selected_ = {sim::ObjectId{best}};
+    selected_ = {id};
     if (runner_) {
-        runner_->submit(sim::cmd::SetHidden{sim::ObjectId{best}, false});
+        runner_->submit(sim::cmd::SetHidden{id, false});
     }
     return true;
 }
@@ -326,14 +367,14 @@ void SimView::place_squad(const Scene& scene) {
     };
     std::vector<Unit> list(std::begin(units), std::end(units));
     runner_->post([this, list](sim::Simulation& sim) {
-        std::vector<std::pair<std::uint32_t, std::string>> made;
+        std::vector<Spawned> made;
         for (const Unit& u : list) {
             const sim::ObjectId id = sim.world().next_id();
             Vec3 at = u.position;
             at.z = sim.ground_height(at.x, at.y);
             sim.execute(sim::cmd::Spawn{u.kind, u.prototype, u.name, at, 0, sim::PlayerId{1}});
             if (sim.world().exists(id)) {
-                made.emplace_back(id.value, u.prototype);
+                made.push_back({id.value, u.prototype, u.name, u.kind == sim::ObjectKind::Vehicle});
             }
         }
         std::lock_guard lock(spawned_mutex_);
@@ -419,104 +460,206 @@ void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
 
 namespace {
 
-bool truthy(const Result<script::Value>& v) {
-    if (!v) {
-        return false;
+// Spots around `centre` for `n` units, so that a group spreads out instead of queueing
+// for one point: the first at the centre, the others on rings around it.
+std::vector<Vec3> spread(Vec3 centre, std::size_t n) {
+    std::vector<Vec3> out;
+    out.reserve(n);
+    if (n > 0) {
+        out.push_back(centre);
     }
-    if (const bool* b = std::get_if<bool>(&*v)) {
-        return *b;
-    }
-    if (const std::int64_t* i = std::get_if<std::int64_t>(&*v)) {
-        return *i != 0;
-    }
-    return true; // void or another type: no objection
-}
-
-// One command script for one unit, on the simulation thread: CheckPossible and
-// CheckTarget, then PushActions. Refusals and errors go to stderr.
-// `push_if_refused`: STOPGAP (docs/sim.md, "Temporary stopgaps"), see order_click.
-void run_command(script::LegacyScriptHost& host, script::ScriptId script, const std::string& object,
-                 sim::ObjectId unit, sim::ObjectId target, bool push_if_refused = false) {
-    auto args = [&] { // fresh references for every call: the bridge lends them from a ring
-        return std::vector<script::Value>{script::game_object_ref(unit), script::game_object_ref(target),
-                                          std::int64_t{0}};
-    };
-    if (host.has_method(script, object, "CheckPossible") &&
-        !truthy(host.call_method(script, object, "CheckPossible", std::span(args().data(), 1)))) {
-        std::fprintf(stderr, "%s: not possible for unit %u\n", object.c_str(), unit.value);
-        return;
-    }
-    if (host.has_method(script, object, "CheckTarget") &&
-        !truthy(host.call_method(script, object, "CheckTarget", args()))) {
-        std::fprintf(stderr, "%s: target refused for unit %u%s\n", object.c_str(), unit.value,
-                     push_if_refused ? " (HasCommand is still a stub: ordered anyway)" : "");
-        if (!push_if_refused) {
-            return;
+    constexpr float kSpacing = 250;
+    for (int ring = 1; out.size() < n; ++ring) {
+        const float radius = kSpacing * static_cast<float>(ring);
+        const int count = 6 * ring;
+        for (int k = 0; k < count && out.size() < n; ++k) {
+            const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(k) / static_cast<float>(count);
+            out.push_back(centre + Vec3{radius * std::cos(a), radius * std::sin(a), 0});
         }
     }
-    if (auto done = host.call_method(script, object, "PushActions", args()); !done) {
-        std::fprintf(stderr, "%s: %s\n", object.c_str(), done.error().message.c_str());
-    }
+    return out;
 }
 
 } // namespace
 
-std::optional<script::ScriptId> SimView::script_of(std::string_view object) const {
-    for (const auto& [name, id] : commands_) {
-        if (name == object) {
-            return id;
-        }
-    }
-    return std::nullopt;
-}
-
-void SimView::order(const std::string& object, sim::ObjectId target, Vec3 position, bool on_self,
-                    bool push_if_refused) {
-    const auto script = script_of(object);
-    if (!script || selected_.empty()) {
+void SimView::order(std::vector<sim::ObjectId> units, const std::string& command, sim::ObjectId target,
+                    Vec3 position, bool on_self) {
+    if (!scripts_ || units.empty()) {
         return;
     }
-    runner_->post([host = scripts_.get(), script = *script, object, target, position, on_self, push_if_refused,
-                   units = selected_](sim::Simulation& sim) {
-        script::set_command_position(position);
-        for (const auto unit : units) {
-            if (sim.world().exists(unit)) {
-                run_command(*host, script, object, unit, on_self ? unit : target, push_if_refused);
+    runner_->post([this, host = scripts_.get(), units = std::move(units), command, target, position,
+                   on_self](sim::Simulation& sim) {
+        // On the ground several units spread out; each command script gets its own point.
+        const std::vector<Vec3> spots =
+            !target && !on_self ? spread(position, units.size()) : std::vector<Vec3>(units.size(), position);
+        std::vector<sim::ObjectId> deselect;
+        bool drop = false, ran_any = false;
+        for (std::size_t i = 0; i < units.size(); ++i) {
+            const sim::ObjectId unit = units[i];
+            if (!sim.world().exists(unit)) {
+                continue;
+            }
+            Vec3 at = spots[i];
+            at.z = sim.ground_height(at.x, at.y);
+            const sim::ObjectId on = on_self ? unit : target;
+            const std::string name = command.empty() ? script::default_command(*host, sim, unit, on, at) : command;
+            if (name.empty()) {
+                continue;
+            }
+            const script::CommandRun r = script::run_command(*host, sim, name, unit, on, at);
+            if (!r.ran) {
+                std::fprintf(stderr, "%s: refused for unit %u\n", name.c_str(), unit.value);
+                continue;
+            }
+            ran_any = true;
+            if (r.deselect) {
+                deselect.push_back(unit);
+            }
+            if (!command.empty() && !r.keep_current) {
+                drop = true;
             }
         }
+        std::lock_guard lock(ui_mutex_);
+        to_deselect_.insert(to_deselect_.end(), deselect.begin(), deselect.end());
+        drop_current_ = drop_current_ || (drop && ran_any);
+        bar_.serial = 0; // the order may change the bar (equipment taken, lights on)
     });
 }
 
-void SimView::order_click(sim::ObjectId target, Vec3 position) {
-    const sim::ObjectId unit = selected_.front();
-    const auto move = script_of("MoveTo");
-    if (!move) { // no scripts: the plain sim command
-        runner_->submit(sim::cmd::MoveTo{unit, position});
+void SimView::request_bar(double now) {
+    if (!scripts_ || bar_pending_) {
         return;
     }
-    if (!is_vehicle(unit) && target && target != unit && is_vehicle(target)) {
-        // STOPGAP (docs/sim.md, "Temporary stopgaps"): EnterCar's CheckTarget lets a person
-        // in only with the right commands (HasCommand "Extinguish", "Heal"...), a stub on
-        // this branch, so it refuses everybody. Ordered anyway until HasCommand is real and
-        // spawned units get their prototype's commands; then drop push_if_refused.
-        order("EnterCar", target, position, false, true);
+    const bool changed = selected_ != bar_selection_;
+    if (!changed && now - bar_requested_ < 0.3) {
         return;
     }
-    // A helicopter flies (FlyTo), everything else walks or drives (MoveTo). The unit
-    // data is read on the simulation thread.
-    runner_->post([host = scripts_.get(), move = *move, fly = script_of("FlyTo"), unit, target,
+    bar_selection_ = selected_;
+    bar_requested_ = now;
+    bar_pending_ = true;
+    runner_->post([this, host = scripts_.get(), units = selected_](sim::Simulation& sim) {
+        CommandBar bar;
+        bar.buttons = script::command_bar(*host, sim, units);
+        bar.units = units;
+        std::lock_guard lock(ui_mutex_);
+        bar.serial = bar_.serial + 1;
+        if (bar.buttons != bar_.buttons || bar.units != bar_.units) {
+            bar_ = std::move(bar);
+        }
+        bar_pending_ = false;
+    });
+}
+
+SimView::CommandBar SimView::command_bar() const {
+    std::lock_guard lock(ui_mutex_);
+    return bar_;
+}
+
+void SimView::press_command(const script::CommandButton& button) {
+    if (!button.enabled || selected_.empty()) {
+        return;
+    }
+    if (button.self_execute) { // runs on the units at once (EmptyCar, LightOn, GoHome)
+        order(selected_, button.name, sim::kNoObject, {}, true);
+        return;
+    }
+    if (script::same_command_name(current_, button.name)) {
+        drop_current_command();
+        return;
+    }
+    current_ = button.name;
+    current_left_click_ = button.left_click;
+    runner_->post([host = scripts_.get(), name = button.name](sim::Simulation&) { host->set_current_command(name); });
+}
+
+void SimView::drop_current_command() {
+    if (current_.empty()) {
+        return;
+    }
+    current_.clear();
+    current_left_click_ = false;
+    runner_->post([host = scripts_.get()](sim::Simulation&) { host->set_current_command(""); });
+}
+
+void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now) {
+    if (!scripts_ || pointer_pending_ || selected_.empty()) {
+        if (selected_.empty()) {
+            std::lock_guard lock(ui_mutex_);
+            pointer_ = {};
+        }
+        return;
+    }
+    if (target == pointer_target_ && current_ == pointer_command_ && now - pointer_requested_ < 0.15) {
+        return;
+    }
+    pointer_target_ = target;
+    pointer_command_ = current_;
+    pointer_requested_ = now;
+    pointer_pending_ = true;
+    runner_->post([this, host = scripts_.get(), unit = selected_.front(), command = current_, target,
                    position](sim::Simulation& sim) {
-        if (!sim.world().exists(unit)) {
+        Pointer p;
+        if (sim.world().exists(unit)) {
+            Vec3 at = position;
+            at.z = sim.ground_height(at.x, at.y);
+            const std::string name = command.empty() ? script::default_command(*host, sim, unit, target, at) : command;
+            if (!name.empty()) {
+                const script::TargetCheck t = script::check_target(*host, sim, name, unit, target, at);
+                p.valid = t.valid;
+                p.cursor = t.cursor;
+            }
+        }
+        std::lock_guard lock(ui_mutex_);
+        pointer_ = std::move(p);
+        pointer_pending_ = false;
+    });
+}
+
+std::uint64_t SimView::command_bar_serial() const {
+    std::lock_guard lock(ui_mutex_);
+    return bar_.serial;
+}
+
+SimView::Pointer SimView::pointer() const {
+    std::lock_guard lock(ui_mutex_);
+    return pointer_;
+}
+
+bool SimView::call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle) {
+    if (!runner_ || prototype.empty()) {
+        return false;
+    }
+    if (const auto view = runner_->view(); view.latest && view.latest->money < price) {
+        return false; // the button refuses at once; the simulation checks again below
+    }
+    const Vec3 centre{(minimap_bounds_[0] + minimap_bounds_[2]) * 0.5f, (minimap_bounds_[1] + minimap_bounds_[3]) * 0.5f, 0};
+    const Vec3 at = entry_.value_or(centre);
+    const Vec3 dir = entry_direction_;
+    const float distance = entry_ ? entry_distance_ : 0;
+    last_called_ = name;
+    runner_->post([this, prototype, name, price, vehicle, at, dir, distance](sim::Simulation& sim) {
+        if (sim.money() < price) {
             return;
         }
-        script::set_command_position(position);
-        const model::UnitPrototype* u = sim.unit(unit);
-        if (u && u->flying() && fly) {
-            run_command(*host, *fly, "FlyTo", unit, target);
-        } else {
-            run_command(*host, move, "MoveTo", unit, target);
+        const sim::ObjectId id = sim.world().next_id();
+        Vec3 start = at;
+        start.z = sim.ground_height(start.x, start.y);
+        sim.execute(sim::cmd::AddMoney{-price});
+        sim.execute(sim::cmd::Spawn{vehicle ? sim::ObjectKind::Vehicle : sim::ObjectKind::Person, prototype, name,
+                                    start, std::atan2(dir.y, dir.x), sim::PlayerId{1}});
+        if (!sim.world().exists(id)) {
+            sim.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
+            return;
         }
+        if (distance > 0) { // drive (walk) in from the entry
+            Vec3 goal = start + dir * distance;
+            goal.z = sim.ground_height(goal.x, goal.y);
+            sim.execute(sim::cmd::MoveTo{id, goal});
+        }
+        std::lock_guard lock(spawned_mutex_);
+        spawned_.push_back({id.value, prototype, name, vehicle});
     });
+    return true;
 }
 
 void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& scene,
@@ -537,38 +680,60 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     {
         std::lock_guard lock(spawned_mutex_);
-        for (const auto& [id, prototype] : spawned_) {
-            stream.spawn(id, prototype, scene);
-            if (prototype.find("/Vehicles/") != std::string::npos) {
-                vehicle_ids_.insert(std::upper_bound(vehicle_ids_.begin(), vehicle_ids_.end(), id), id);
+        for (const Spawned& sp : spawned_) {
+            stream.spawn(sp.id, sp.prototype, scene);
+            if (sp.vehicle) {
+                vehicle_ids_.insert(std::upper_bound(vehicle_ids_.begin(), vehicle_ids_.end(), sp.id), sp.id);
             }
+            units_[sp.id] = {sp.prototype, sp.name, sp.vehicle};
         }
         spawned_.clear();
     }
-    if (in.left_clicked) {
-        pick(ray_at(scene, in.mouse_x, in.mouse_y, width, height), latest, in.is_held(drivers::Key::Shift));
+    // What the simulation thread's orders did to the selection and the picked command.
+    bool drop = false;
+    {
+        std::lock_guard lock(ui_mutex_);
+        for (const sim::ObjectId id : to_deselect_) {
+            std::erase(selected_, id);
+        }
+        to_deselect_.clear();
+        drop = drop_current_;
+        drop_current_ = false;
     }
-    if (in.right_clicked && !selected_.empty()) {
-        const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
-        const sim::ObjectId on = object_at(ray, latest);
-        if (auto target = ground_hit(ray)) {
-            if (selected_.size() == 1) {
-                order_click(on, *target);
-            } else {
-                runner_->submit(sim::cmd::MoveGroup{selected_, *target});
-            }
+    if (drop || selected_.empty()) {
+        drop_current_command();
+    }
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
+    const sim::ObjectId hovered = object_at(ray, latest);
+    hovered_ = pointer_over_world_ ? hovered : sim::ObjectId{};
+    const std::optional<Vec3> ground = ground_hit(ray);
+    const Vec3 point = hovered && latest.find(hovered) ? latest.find(hovered)->position : ground.value_or(Vec3{});
+    if (in.left_double_clicked && hovered) {
+        // Like a left click and then a right click on the unit: its default action on itself.
+        selected_ = {hovered};
+        order(selected_, "", hovered, point, true);
+    } else if (in.left_clicked) {
+        if (!current_.empty() && current_left_click_ && (hovered || ground)) {
+            order(selected_, current_, hovered, point);
+        } else {
+            pick(ray, latest, in.is_held(drivers::Key::Shift));
         }
     }
-    if (in.was_pressed(drivers::Key::F1)) {
-        order("EmptyCar", sim::kNoObject, {}, true);
-    }
-    if (in.was_pressed(drivers::Key::F2)) {
-        order("GoHome", sim::kNoObject, {}, true);
-    }
-    if (in.was_pressed(drivers::Key::F3)) {
-        if (auto target = ground_hit(ray_at(scene, in.mouse_x, in.mouse_y, width, height))) {
-            order("FlyToLanding", sim::kNoObject, *target);
+    if (in.right_clicked && !selected_.empty() && (hovered || ground)) {
+        const bool on_selected = std::find(selected_.begin(), selected_.end(), hovered) != selected_.end();
+        if (current_.empty() && on_selected) {
+            order({hovered}, "", hovered, point, true); // a unit's default action on itself
+        } else {
+            order(selected_, current_, hovered, point);
         }
+    }
+    if (in.was_pressed(drivers::Key::Escape)) {
+        drop_current_command();
+    }
+    request_bar(now);
+    if (pointer_over_world_ && (hovered || ground)) {
+        request_pointer(hovered, point, now);
     }
     if (in.was_pressed(drivers::Key::G)) {
         show_roads(scene, !overlay_);

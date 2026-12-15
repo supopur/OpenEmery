@@ -268,16 +268,33 @@ make traffic (see "Traffic"); spawned objects are placed when their prototype ha
 loaded, and the parts of removed ones are reused for the next of the same
 prototype. `--roads` shows the network from the start. Code: `apps/oe-viewer/sim_view.cpp` and `apps/oe-viewer/fire_debug.cpp`.
 
-Orders go through the game's own command scripts (`Scripts/Game/Command/`, run by the
-legacy script host on the simulation thread): with one unit selected, a right click on
-a vehicle makes a person get in (`EnterCar`), a helicopter flies to the click (`FlyTo`),
-everything else goes there (`MoveTo`); several units spread out around the point
-(`MoveGroup`, no script). Keys **`F1`** let everybody out of the selected vehicles
-(`EmptyCar`), **`F2`** sends the selection home (`GoHome`), **`F3`** lands a selected
-helicopter at the cursor (`FlyToLanding`). The scripts' refusals and messages go to
-stderr. `--squad` puts a test squad of the player's on the roads nearest the camera (TLF,
-RTW, RHC, two firefighters, two paramedics), because maps place no squad. This is a test
-harness, not the command bar: that and hover targeting come with the in-game interface.
+Orders go through the game's own command scripts (`Scripts/Game/Command/`, every
+file loaded at start, run by the legacy script host on the simulation thread) and the
+HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them),
+`oe/script/legacy_command_dispatch.hpp`):
+
+- The bar shows the selection's commands (`script::command_bar`, refreshed on a
+  selection change and every 0.3 s). A click picks one (`set_current_command`, its
+  cursor at the pointer); a self-executing one (`RESTRICT_SELFEXECUTE`: GoHome,
+  EmptyCar, LightOn…) runs on the unit at once. **Esc** drops the picked command.
+- A right click runs the picked command on the target for each selected unit
+  (`CheckTarget`, then `PushActions` at once); with none picked, each unit's default
+  (`script::default_command`: the highest priority among the commands whose
+  `CheckTarget` accepts the target). On the ground several units spread out around
+  the point, each with its own command position. A double click on a unit runs its
+  own default (a vehicle with people inside lets them out).
+- Hover runs `CheckTarget` (every 0.15 s or when the target changes) for the cursor.
+- Units bought in the vehicle list pay their price (`AddMoney`, refused when money is
+  short) and appear at the map's entry point (the entry farthest from the map's
+  centre, [formats/e4m.md](formats/e4m.md)), driving its distance in.
+
+Objects get their commands from their prototype's `<commands>` list, then the map's
+own list; spawned objects (traffic, bought units, `cmd::Spawn`) get their prototype's.
+The scripts' refusals and messages go to stderr. `--squad` puts a test squad of the
+player's on the roads nearest the camera (TLF, RTW, RHC, two firefighters, two
+paramedics), because maps place no squad. `--input <file>` plays timed clicks, keys and
+screenshots in the window (`apps/oe-viewer/input_script.hpp`) to check orders without a
+person at the controls.
 
 ## Debugging traffic
 
@@ -310,14 +327,6 @@ it stands in for exists; search the code for `STOPGAP`.
   the freeplay mission script runs in the simulation; then the script decides what
   is hidden.
 
-- **EnterCar ordered although its CheckTarget refuses** (`SimView::order_click`,
-  `oe-viewer --sim`). The base EnterCar lets a person into a squad vehicle only if the
-  person has the right commands (`HasCommand("Extinguish")` for a TLF, `"Heal"` for an
-  RTW), and `HasCommand` is a stub on the unit-actions branch, so every person is
-  refused. The viewer prints the refusal and runs `PushActions` anyway. **Remove** once
-  `HasCommand` is real (the command-script work, `World::commands`) and spawned units get
-  the commands of their prototype (`<commands>` in the `.e4p`; the map's `cmds` list
-  covers only placed objects).
 
 ## Plan: a navigation mesh
 

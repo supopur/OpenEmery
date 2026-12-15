@@ -102,6 +102,21 @@ inside the tone-mapping pass.
 - The 13 extra allocations come from the interface's copy pass and draws inside the
   GPU driver (measured: zero inside `HudView::frame` after loading).
 
+**Command bar (D-079), 2026-12-15, Apple M4, Release.** Main thread, same benchmark with
+the test squad's firefighter selected (`--squad --select squad_ff1`): 78 UI draws and 467
+vertices (62 and 395 without a selection); interface CPU 0.012 ms against 0.010 ms
+without a selection on a quiet machine, 0.17 ms against 0.14 ms with other builds running
+(load average 4.5–8). No allocation per frame: the bar is copied from the simulation view
+only when it changed (copying it every frame cost 2 allocations).
+
+Simulation thread: one firefighter's bar costs **0.94 ms** (Release, base scripts: about
+20 commands, each with its `CheckPossible` interpreted by CINT;
+`test_unit_scripts_game_data.cpp` reports it). The viewer rebuilds it on a selection
+change and at most every 0.3 s, so about 1 ms every sixth 50 ms tick for one unit;
+several selected units cost that per unit. If large selections show up in tick times,
+rebuild only the units whose state changed or spread the units over ticks. The hover
+check (`CheckTarget` of each selected unit's candidates) runs at most every 0.15 s.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000

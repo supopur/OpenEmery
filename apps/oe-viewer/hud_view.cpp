@@ -4,6 +4,7 @@
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/render/texture_decode.hpp"
+#include "oe/script/legacy_interface.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -153,6 +154,15 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     // Units that can be called, for the vehicle list and the portraits.
     catalog_ = std::make_unique<model::UnitCatalog>(codec::legacy::load_unit_catalog(loader.vfs().list(), read,
                                                                                    &warnings));
+    std::vector<std::string> callable;
+    for (const auto& u : catalog_->units) {
+        if (!u.prototype.empty()) {
+            callable.push_back(u.prototype);
+        }
+    }
+    sim.set_callable(std::move(callable));
+    renderer_ = &renderer;
+    script::reset_navigator();
 
     // Dialogs; "mod:" so a mod's own copy wins.
     ui::HudDialogs dialogs;
@@ -227,6 +237,104 @@ int HudView::symbol_kind(const SimView& sim, sim::ObjectId id) {
     return kind;
 }
 
+const std::array<std::string, 4>& HudView::command_images(const std::string& icon) {
+    if (const auto it = command_images_.find(icon); it != command_images_.end()) {
+        return it->second;
+    }
+    // UI/Game/Icons/Commands/<icon>_normal|_over|_mousedown|_disable.dds; missing.dds
+    // for an icon the game does not have.
+    static constexpr const char* kStates[4] = {"_normal.dds", "_over.dds", "_mousedown.dds", "_disable.dds"};
+    std::array<std::string, 4> images;
+    const std::string base = "mod:UI/Game/Icons/Commands/" + icon;
+    for (std::size_t i = 0; i < 4; ++i) {
+        images[i] = base + kStates[i];
+        if (!resources_->image(images[i])) {
+            images[i] = i == 0 ? "mod:UI/Game/Icons/Commands/missing.dds" : std::string();
+        }
+    }
+    return command_images_.emplace(icon, std::move(images)).first->second;
+}
+
+const std::string& HudView::cursor_image(const std::string& cursor) {
+    if (const auto it = cursor_images_.find(cursor); it != cursor_images_.end()) {
+        return it->second;
+    }
+    std::string path = "mod:UI/Game/Icons/Cursor/" + cursor + ".dds";
+    if (!resources_->image(path)) {
+        path.clear();
+    }
+    return cursor_images_.emplace(cursor, std::move(path)).first->second;
+}
+
+void HudView::commands(SimView& sim) {
+    ui::HudData& data = data_;
+    // The bar, rebuilt when the simulation made a new one, the selection or the picked
+    // command changed (copied from the simulation view only then: no allocations per frame).
+    if (sim.command_bar_serial() != bar_serial_ || sim.current_command() != bar_current_ ||
+        bar_units_ != sim.selection()) {
+        const SimView::CommandBar bar = sim.command_bar();
+        const bool for_selection = bar.units == sim.selection();
+        bar_serial_ = bar.serial;
+        bar_units_ = sim.selection();
+        bar_current_ = sim.current_command();
+        command_buttons_.clear();
+        equipment_buttons_.clear();
+        data.commands.clear();
+        data.equipment.clear();
+        if (for_selection && !sim.selection().empty()) {
+            for (const auto& b : bar.buttons) {
+                auto& buttons = b.equipment ? equipment_buttons_ : command_buttons_;
+                auto& shown = b.equipment ? data.equipment : data.commands;
+                if (shown.size() >= (b.equipment ? 10u : 20u)) {
+                    continue;
+                }
+                ui::HudData::Command c;
+                c.images = command_images(b.icon);
+                c.enabled = b.enabled;
+                c.current = script::same_command_name(b.name, bar_current_);
+                shown.push_back(std::move(c));
+                buttons.push_back(b);
+            }
+        }
+        status_command_ = -2;
+    }
+    // The status line: the unit, and the command under the pointer.
+    if (data.selection) {
+        const int hovered = hud_->hovered_command() >= 0 ? hud_->hovered_command()
+                            : hud_->hovered_equipment() >= 0 ? 100 + hud_->hovered_equipment()
+                                                             : -1;
+        if (hovered != status_command_) {
+            status_command_ = hovered;
+            const script::CommandButton* b =
+                hovered >= 100 && static_cast<std::size_t>(hovered - 100) < equipment_buttons_.size()
+                    ? &equipment_buttons_[static_cast<std::size_t>(hovered - 100)]
+                : hovered >= 0 && static_cast<std::size_t>(hovered) < command_buttons_.size()
+                    ? &command_buttons_[static_cast<std::size_t>(hovered)]
+                    : nullptr;
+            data.selection->name = unit_name_;
+            if (b) {
+                const std::string& label = resources_->strings().text(b->label);
+                data.selection->name += unit_name_.empty() ? label : " - " + label;
+            }
+        }
+    }
+    // The pointer over the world: the cursor of the command a right click would run.
+    const SimView::Pointer p = sim.pointer();
+    data.cursor = p.valid && !p.cursor.empty() && !sim.selection().empty() ? cursor_image(p.cursor) : std::string();
+    // Money that cannot pay blinks.
+    data.money_blink = money_blink_until_ > 0 && last_time_ < money_blink_until_;
+    // The navigator as scripts set it.
+    const script::NavigatorState st = script::navigator_state();
+    data.navigator_hidden = st.hidden;
+    data.navigator_disabled = st.disabled;
+    data.navigator_open_requests = st.open_requests;
+    data.service_enabled = {st.fire_enabled, true, st.ambulance_enabled, true};
+    data.service_blink = {st.fire_blink, false, st.ambulance_blink, false};
+    if (data.blinking_units != st.blinking_vehicles) {
+        data.blinking_units = st.blinking_vehicles;
+    }
+}
+
 bool HudView::open(const std::string& what) {
     if (!hud_) {
         return false;
@@ -250,6 +358,7 @@ bool HudView::open(const std::string& what) {
 
 drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& sim, Scene& scene,
                                    std::uint32_t width, std::uint32_t height, double time) {
+    last_time_ = time;
     if (!hud_) {
         return input;
     }
@@ -319,6 +428,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                         s.name = resources_->strings().text(it->second.text);
                     }
                 }
+                unit_name_ = s.name;
+                status_command_ = -2;
                 data.selection = std::move(s);
             }
             data.selection->health = o->health;
@@ -326,6 +437,20 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         }
     }
 
+    // The casualty under the pointer.
+    data.casualty.reset();
+    data.real_time = time;
+    if (view.latest) {
+        const sim::ObjectState* h = view.latest->find(sim.hovered());
+        const SimView::UnitInfo* u = h ? sim.unit(h->id) : nullptr;
+        if (h && (h->flags & (sim::kInjured | sim::kDead)) != 0) {
+            data.casualty = ui::HudData::Casualty{h->health, (h->flags & sim::kDead) != 0, false};
+        } else if (h && u && u->vehicle && h->health < 1) {
+            data.casualty = ui::HudData::Casualty{h->health, false, true};
+        }
+    }
+
+    commands(sim);
     // Pointer, in the window's pixels.
     ui::HudInput in;
     in.mouse_x = input.mouse_x;
@@ -383,9 +508,40 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         scene.camera.target.x = ev.minimap_jump->first;
         scene.camera.target.y = ev.minimap_jump->second;
     }
-    if (!ev.call_unit.empty()) {
-        scene.notes.push_back("hud: calling units is not built yet (" + ev.call_unit + ")");
+    if (ev.command >= 0 && static_cast<std::size_t>(ev.command) < command_buttons_.size()) {
+        sim.press_command(command_buttons_[static_cast<std::size_t>(ev.command)]);
     }
+    if (ev.equipment >= 0 && static_cast<std::size_t>(ev.equipment) < equipment_buttons_.size()) {
+        sim.press_command(equipment_buttons_[static_cast<std::size_t>(ev.equipment)]);
+    }
+    if (!ev.call_unit.empty()) {
+        for (const auto& u : catalog_->units) {
+            if (u.service == hud_->open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
+                std::string name = u.id;
+                if (!sim.call_unit(u.prototype, name, u.price, u.vehicle)) {
+                    money_blink_until_ = time + 2; // not enough money
+                }
+                if (u.service == model::Service::Fire) {
+                    script::change_navigator([&](script::NavigatorState& st) { st.selected_vehicle = u.id; });
+                }
+                break;
+            }
+        }
+    }
+    // What scripts ask of the navigator, and what they may read back.
+    {
+        const bool open = !hud_->collapsed(ui::Hud::Part::Navigator) && !data.navigator_hidden;
+        const bool fire = hud_->open_service() == model::Service::Fire;
+        script::change_navigator([&](script::NavigatorState& st) {
+            st.window_open = open;
+            st.fire_window_open = fire;
+        });
+    }
+    // The command's cursor replaces the system's over the world.
+    if (renderer_) {
+        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse());
+    }
+    sim.set_pointer_over_world(!hud_->captures_mouse());
 
     list_.clear();
     hud_->draw(list_, time);
@@ -394,7 +550,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     // The world gets the mouse only where the HUD is not.
     drivers::InputFrame world = input;
     if (hud_->captures_mouse()) {
-        world.left_clicked = world.right_clicked = false;
+        world.left_clicked = world.right_clicked = world.left_double_clicked = false;
         world.left_pressed = world.right_pressed = false;
         world.left_button = world.right_button = world.middle_button = false;
         world.mouse_dx = world.mouse_dy = 0;

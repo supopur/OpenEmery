@@ -154,6 +154,17 @@ struct MapRegion {
     bool operator==(const MapRegion&) const = default;
 };
 
+// A place where units arrive on or leave the map (docs/formats/e4m.md, "Entry
+// points"): records with a distance are entries (units appear here and move that far
+// along `direction`), records without one are exits (likely).
+struct MapEntryPoint {
+    Vec3 position;
+    Vec3 direction;
+    float distance = 0;
+
+    bool operator==(const MapEntryPoint&) const = default;
+};
+
 struct Map {
     Heightfield terrain;
     std::string floor_texture; // reference to the TerrainTexture file

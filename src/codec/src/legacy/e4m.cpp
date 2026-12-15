@@ -1178,4 +1178,27 @@ Result<Bytes> write_eft(const model::TerrainTexture& t) {
     return out;
 }
 
+std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map) {
+    std::vector<model::MapEntryPoint> out;
+    const auto bytes = from_hex(map.extra.get_string("entry_points").value_or(""));
+    if (!bytes) {
+        return out;
+    }
+    // u32 ×3 (0 in every map seen), position 3f, direction 3f, distance f32, u32 (0).
+    constexpr std::size_t kSize = 44;
+    for (std::size_t at = 0; at + kSize <= bytes->size(); at += kSize) {
+        float f[11];
+        std::memcpy(f, bytes->data() + at, sizeof f);
+        model::MapEntryPoint e{{f[3], f[4], f[5]}, {f[6], f[7], f[8]}, f[9]};
+        bool finite = true;
+        for (int k = 3; k < 10; ++k) {
+            finite = finite && std::isfinite(f[k]) && std::fabs(f[k]) < 1e7f;
+        }
+        if (finite) {
+            out.push_back(e);
+        }
+    }
+    return out;
+}
+
 } // namespace oe::codec::legacy

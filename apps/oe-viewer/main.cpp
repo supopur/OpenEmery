@@ -10,6 +10,7 @@
 #include "fire_demo.hpp"
 #include "scene.hpp"
 #include "hud_view.hpp"
+#include "input_script.hpp"
 #include "sim_view.hpp"
 
 #include "oe/codec/image/image.hpp"
@@ -121,15 +122,20 @@ options:
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
                            messages at the start (repeatable)
+  --command <name>         with --select and --screenshot: press this command button of the
+                           selection's command bar first
+  --pointer <x>,<y>        with --screenshot: the mouse pointer there (pixels), for its cursor
+  --input <file>           with --sim: play timed clicks, keys and screenshots in the window
+                           (format in apps/oe-viewer/input_script.hpp)
 
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
   space: pause animation    N / P: next / previous clip    Esc: quit
-  with --sim: left click select (Shift: add or remove), right click order: the game's
-              command scripts (one unit: on a vehicle a person gets in, a helicopter
-              flies, else MoveTo; several units: they spread out around the point),
-              1 let everybody out (EmptyCar), 2 go home (GoHome), 3 land the
-              helicopter at the cursor (FlyToLanding), G roads,
+  with --sim: left click select (Shift: add or remove); the command bar shows the
+              selection's commands: click one to pick it, then right click its target
+              (Esc drops it); right click with none picked: the default command (the
+              game's command scripts decide); double click a unit: its own default
+              (a vehicle lets everybody out); 1-6 groups, G roads,
               N ignite object under cursor, P fire debug overlay on / off
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
@@ -450,6 +456,9 @@ struct Options {
     bool squad = false;       // spawn a test squad near the camera
     std::string select;       // with --sim: select this unit at the start
     std::vector<std::string> hud_open; // with --sim: parts of the interface to open at the start
+    std::string command;      // with --screenshot: press this command button first
+    float pointer_x = -1, pointer_y = -1; // with --screenshot: where the mouse is
+    std::string input;        // --input: a script of clicks and screenshots
     bool depth_prepass = true;
     oe::render::FireQuality fire = oe::render::FireQuality::High;
     std::uint32_t fire_demo = 0; // fires lit across the map
@@ -645,6 +654,18 @@ int main(int argc, char** argv) {
         } else if (a == "--hud-open") {
             opt.sim = true;
             opt.hud_open.push_back(next());
+        } else if (a == "--input") {
+            opt.sim = true;
+            opt.input = next();
+        } else if (a == "--command") {
+            opt.sim = true;
+            opt.command = next();
+        } else if (a == "--pointer") {
+            const std::string v = next();
+            if (std::sscanf(v.c_str(), "%f,%f", &opt.pointer_x, &opt.pointer_y) != 2) {
+                std::fprintf(stderr, "--pointer wants x,y\n");
+                return 2;
+            }
         } else if (a == "--threads") {
             opt.threads = static_cast<unsigned>(std::max(1, std::atoi(next().c_str())));
         } else if (a == "-h" || a == "--help") {
@@ -743,7 +764,7 @@ int main(int argc, char** argv) {
         if (opt.squad) {
             sim_view.spawn_squad(scene);
         }
-        if (!opt.select.empty() && !sim_view.select_by_name(opt.select)) {
+        if (!opt.select.empty() && !sim_view.select_by_name(opt.select) && !opt.squad) {
             std::fprintf(stderr, "--select: no vehicle or person named %s\n", opt.select.c_str());
         }
         for (const auto& part : opt.hud_open) {
@@ -785,13 +806,38 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::duration<double>(opt.sim_seconds));
         }
         oe::drivers::InputFrame no_input;
-        no_input.mouse_x = no_input.mouse_y = -1;
+        no_input.mouse_x = opt.pointer_x;
+        no_input.mouse_y = opt.pointer_y;
         sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
         if (sim_view.running()) { // units the simulation spawned (--squad): let their prototypes load
+            bool pressed = opt.command.empty();
             for (int i = 0; i < 100; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 stream.pump(scene, 0);
-                sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
+                if (!opt.select.empty() && sim_view.selection().empty()) {
+                    sim_view.select_by_name(opt.select); // a squad unit, spawned meanwhile
+                }
+                if (!pressed) { // the command bar arrives from the simulation thread
+                    for (const auto& b : sim_view.command_bar().buttons) {
+                        if (oe::script::same_command_name(b.name, opt.command) &&
+                            sim_view.command_bar().units == sim_view.selection()) {
+                            sim_view.press_command(b);
+                            pressed = true;
+                        }
+                    }
+                }
+                const auto world = hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0);
+                sim_view.frame(world, stream, scene, gpu, opt.width, opt.height);
+            }
+            if (!pressed) {
+                std::fprintf(stderr, "--command: %s is not on the selection's command bar\n", opt.command.c_str());
+            }
+            if (std::getenv("OE_PRINT_BAR")) {
+                for (const auto& b : sim_view.command_bar().buttons) {
+                    std::fprintf(stderr, "bar: %s icon=%s label=%s%s%s%s\n", b.name.c_str(), b.icon.c_str(),
+                                 b.label.c_str(), b.equipment ? " equipment" : "", b.self_execute ? " self" : "",
+                                 b.enabled ? "" : " disabled");
+                }
             }
         }
         hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0);
@@ -915,10 +961,74 @@ int main(int argc, char** argv) {
     long title_frames = 0;
     double title_ms = 0, title_cpu = 0;
     char title[512];
+    oe::viewer::InputScript script;
+    if (!opt.input.empty()) {
+        std::string error;
+        if (!script.load(opt.input, error)) {
+            std::fprintf(stderr, "--input: %s\n", error.c_str());
+            return 2;
+        }
+    }
+    std::optional<Clock::time_point> script_start;
+    std::string pending_shot;
+    // --select of a --squad unit: it exists only once the simulation has spawned it.
+    bool select_pending = !opt.select.empty() && opt.squad && sim_view.selection().empty();
     for (;;) {
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
-        if (in.quit || in.was_pressed(oe::drivers::Key::Escape)) {
+        if (select_pending && sim_view.select_by_name(opt.select)) {
+            select_pending = false;
+        }
+        if (!script.empty() && load_reported) {
+            if (!script_start) {
+                script_start = Clock::now();
+            }
+            std::uint32_t sw = opt.width, sh = opt.height;
+            if (!opt.offscreen) {
+                gpu.drawable_size(sw, sh);
+            }
+            const double t = std::chrono::duration<double>(Clock::now() - *script_start).count();
+            bool quit = false;
+            for (const auto& a : script.apply(in, t, static_cast<float>(sw), static_cast<float>(sh))) {
+                using Kind = oe::viewer::InputScript::Action::Kind;
+                if (a.kind == Kind::Quit) {
+                    quit = true;
+                } else if (a.kind == Kind::Select && !sim_view.select_by_name(a.arg)) {
+                    std::fprintf(stderr, "--input: no unit named %s\n", a.arg.c_str());
+                } else if (a.kind == Kind::Look) {
+                    const auto* runner = sim_view.runner();
+                    const auto view = runner ? runner->view() : oe::sim::SimRunner::View{};
+                    std::string name = a.arg;
+                    float distance = 0;
+                    if (const auto space = name.rfind(' '); space != std::string::npos) {
+                        if (std::sscanf(name.c_str() + space + 1, "%f", &distance) == 1) {
+                            name.resize(space);
+                        }
+                    }
+                    if (name == "last") {
+                        name = sim_view.last_called();
+                    }
+                    const auto* o = view.latest ? view.latest->find(sim_view.find_by_name(name)) : nullptr;
+                    if (o && distance > 0) {
+                        scene.camera.distance = distance;
+                    }
+                    if (o) {
+                        scene.camera.target.x = o->position.x;
+                        scene.camera.target.y = o->position.y;
+                        scene.camera.target.z = o->position.z;
+                    } else {
+                        std::fprintf(stderr, "--input: no unit named %s\n", a.arg.c_str());
+                    }
+                } else if (a.kind == Kind::Shot) {
+                    pending_shot = a.arg;
+                }
+            }
+            if (quit) {
+                break;
+            }
+        }
+        // Escape quits, unless it drops a picked command.
+        if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty())) {
             break;
         }
         const auto now = Clock::now();
@@ -1030,6 +1140,16 @@ int main(int argc, char** argv) {
         if (!drawn) {
             std::fprintf(stderr, "drawing failed: %s\n", drawn.error().message.c_str());
             return 1;
+        }
+        if (!pending_shot.empty()) { // --input: the frame just drawn, again into a picture
+            if (auto img = gpu.draw_to_image(params, visible, w, h, nullptr)) {
+                if (auto png = oe::codec::image::write_png(*img)) {
+                    std::ofstream out(to_path(pending_shot), std::ios::binary);
+                    out.write(reinterpret_cast<const char*>(png->data()), static_cast<std::streamsize>(png->size()));
+                    std::fprintf(stderr, "wrote %s\n", pending_shot.c_str());
+                }
+            }
+            pending_shot.clear();
         }
 
         // Statistics in the title, twice a second.

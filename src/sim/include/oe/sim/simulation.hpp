@@ -234,6 +234,8 @@ class Simulation {
     // Moves a flying unit towards a.target; true when there (and landed, if a.land).
     bool fly(Mover& m, const Action& a);
     // Gives a new mover of a vehicle its seats and how it moves from SimSetup::units.
+    // The commands objects made from this prototype get (SimSetup::units).
+    std::vector<std::string> prototype_commands(const std::string& prototype) const;
     void init_unit(Mover& m, const std::string& prototype);
     // Where a vehicle's person door is (for getting in and out), on the ground.
     Vec3 vehicle_door(const Mover& v, Vec3 from) const;

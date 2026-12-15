@@ -1,0 +1,91 @@
+#pragma once
+// How the engine uses command scripts for the player's units: which buttons the
+// command bar shows, which command a right click runs, and running a command on a
+// target (docs/legacy/scripts.md, "Command scripts"). Every function calls into the
+// scripts, so it runs where the scripts run: on the simulation thread, with the host
+// attached to `sim` (LegacyScriptHost::set_simulation).
+
+#include "oe/core/math.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/ids.hpp"
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace oe::sim {
+class Simulation;
+}
+
+namespace oe::script {
+
+// Legacy API values (api/legacy/em4-enum-values.json) the dispatch reads.
+inline constexpr std::uint32_t kActorFloor = 1;                // ACTOR_FLOOR
+inline constexpr std::uint32_t kActorObject = 2;               // ACTOR_OBJECT
+inline constexpr std::uint32_t kActorHouse = 4;                // ACTOR_HOUSE
+inline constexpr std::uint32_t kActorVehicle = 8;              // ACTOR_VEHICLE
+inline constexpr std::uint32_t kActorOpenHouse = 8192;         // ACTOR_OPEN_HOUSE
+inline constexpr std::uint32_t kActorPerson = 16;              // ACTOR_PERSON
+inline constexpr std::uint32_t kRestrictSelfExecute = 1u << 31; // RESTRICT_SELFEXECUTE
+inline constexpr std::int32_t kGroupEquipment = 100;            // CGROUP_GETEQUIPMENT
+
+// One button of the command bar.
+struct CommandButton {
+    std::string name;        // the command, as its script spells it
+    std::string icon;        // SetIcon, else the name in lower case (UI/Game/Icons/Commands/<icon>_*.dds)
+    std::string label;       // SetCommandName, else the name: the text id of the label (Lang/*/command.xml)
+    bool enabled = true;     // false: the object has it, disabled (EnableCommand(…, false))
+    bool self_execute = false; // RESTRICT_SELFEXECUTE: pressing the button runs it on the units at once
+    bool equipment = false;  // CGROUP_GETEQUIPMENT: fetching equipment, shown in the equipment row (likely)
+    bool left_click = false; // SetActivationByLeftClick: once picked, a left click runs it (likely)
+
+    bool operator==(const CommandButton&) const = default;
+};
+
+// The command bar for these units: the commands every one of them shows, in the order
+// of the first unit's list (its prototype's `<commands>`, then commands assigned
+// later). For one unit and one command: the caller types the command allows
+// (SetPossibleCallers), then CheckPossible; of a command group (SetGroupID) one
+// member per unit shows: the first in list order whose CheckGroupVisibility passes,
+// else the group leader. Commands without a script (flags) never show.
+std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& sim,
+                                       std::span<const sim::ObjectId> units);
+
+// What a command says about a target under the cursor.
+struct TargetCheck {
+    bool valid = false;
+    std::string cursor;     // SetCursor, else the name in lower case (UI/Game/Icons/Cursor/<cursor>.dds)
+    std::int32_t priority = 0;
+    bool highlight = true;  // SetHighlightingEnabled
+};
+
+// CheckTarget alone (hover). `target` kNoObject: the ground at `position` (scripts get
+// a non-null but invalid Target and read the point with Game::GetCommandPos).
+TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                         sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child = 0);
+
+// What happened when a command ran for one unit.
+struct CommandRun {
+    bool ran = false;          // CheckTarget accepted and PushActions was called
+    bool keep_current = false; // SetKeepAsCurrentCommand(true)
+    bool deselect = true;      // the unit is deselected afterwards (SetDeselectCaller(false) keeps it)
+};
+
+// CheckTarget, then at once PushActions with the same arguments (scripts keep results
+// of CheckTarget in members for PushActions: nothing may call the command in between).
+// The unit must have the command, enabled.
+CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                       sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child = 0);
+
+// The command a right click with no picked command runs for `unit` on `target`
+// (kNoObject: the ground at `position`); "" if none. On the unit itself: among its
+// commands that are double-clickable (SetDoubleClickable), the one of highest
+// priority whose CheckTarget passes. Elsewhere: the same over the commands with
+// SetSelfClickActivation; when none accepts, the unit's first command (its move
+// command: MoveTo, FlyTo) if its CheckTarget passes. Priorities are read after each
+// CheckTarget (scripts change them there); a tie goes to the earlier command.
+std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit,
+                            sim::ObjectId target, Vec3 position);
+
+} // namespace oe::script

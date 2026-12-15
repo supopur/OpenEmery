@@ -82,7 +82,8 @@ top edge (**confirmed**).
 3. **Commands.** The command buttons of the selected unit, or the commands that all selected
    units share, in a grid (5 per row). Picking one makes it the active command (right-click
    then runs it). Script side: `EnableCommand`, `IsCommandEnabled`, `SetCurrentCommand`,
-   `IsCurrentCommand`, `SetCommandable`, `BlinkPopupMenuCommand`.
+   `IsCurrentCommand`, `SetCommandable`, `BlinkPopupMenuCommand`. How OpenEmery fills and
+   runs the bar, and what is still a guess: [scripts.md](scripts.md#as-openemery-runs-them).
 4. **Selected unit.** Portrait and health bar of the selected unit. For a paramedic treating
    someone, the casualty is shown next to it, with its own health bar and icons for the
    transport it needs (ambulance, helicopter). A status line shows the unit's name and the
@@ -94,6 +95,14 @@ service colour, fires as a heat map (see Minimap above).
 
 **Top centre:** a collapsible panel for messages and mission objectives
 (**confirmed**; `BlinkNavigatorObjectivesButton` makes its button blink).
+
+**As built (2026-12-15).** The command bar, the command cursor, default right clicks,
+buying from the vehicle list (price paid, refused without the money, the unit comes in at
+the map's entry point) and the script navigator functions work in `oe-viewer --sim`. The
+infobar's second box (`info`: EKG strip `puls1.dds` scrolling, flat line `puls0.dds` for
+the dead, `repair.dds` for a vehicle, a life bar) shows the casualty or damaged vehicle
+under the pointer; which unit the original shows there is **unknown**
+([questions](scripts.md#questions-for-the-maintainer)).
 
 **What the UI files say, compared** (OpenEmery's HUD, D-078, [formats/ui-xml.md](../formats/ui-xml.md)):
 the bottom bar is two dialogs with one collapse tab each: `navigator.xml` holds panels 1–3
