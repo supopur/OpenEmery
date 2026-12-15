@@ -90,8 +90,9 @@ void GpuBloom::release_textures() {
     count_ = width_ = height_ = 0;
 }
 
-bool GpuBloom::ensure(std::uint32_t width, std::uint32_t height) {
-    if (count_ > 0 && width == width_ && height == height_) {
+bool GpuBloom::ensure(std::uint32_t width, std::uint32_t height, std::uint32_t levels) {
+    levels = std::clamp(levels, 1u, kLevels);
+    if (count_ > 0 && width == width_ && height == height_ && levels == wanted_) {
         return true;
     }
     release_textures();
@@ -102,7 +103,7 @@ bool GpuBloom::ensure(std::uint32_t width, std::uint32_t height) {
     ci.layer_count_or_depth = 1;
     ci.num_levels = 1;
     std::uint32_t w = width, h = height;
-    while (count_ < kLevels) {
+    while (count_ < levels) {
         w = std::max(w / 2, 1u);
         h = std::max(h / 2, 1u);
         if (count_ > 0 && std::min(w, h) < 8) {
@@ -121,6 +122,7 @@ bool GpuBloom::ensure(std::uint32_t width, std::uint32_t height) {
     }
     width_ = width;
     height_ = height;
+    wanted_ = levels;
     return true;
 }
 
@@ -136,8 +138,8 @@ SDL_GPURenderPass* GpuBloom::draw(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipe
     if (!pass) {
         return nullptr;
     }
-    const SDL_GPUViewport vp{0, 0, static_cast<float>(widths_[level]), static_cast<float>(heights_[level]), 0,
-                             1};
+    const SDL_GPUViewport vp{0, 0, static_cast<float>(widths_[level]), static_cast<float>(heights_[level]),
+                             0, 1};
     SDL_SetGPUViewport(pass, &vp);
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     const SDL_GPUTextureSamplerBinding binding{source, linear_};
@@ -150,8 +152,8 @@ SDL_GPURenderPass* GpuBloom::draw(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipe
 }
 
 SDL_GPURenderPass* GpuBloom::begin(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, std::uint32_t width,
-                                   std::uint32_t height, float exposure) {
-    if (!down_ || !ensure(width, height)) {
+                                   std::uint32_t height, float exposure, std::uint32_t levels) {
+    if (!down_ || !ensure(width, height, levels)) {
         return nullptr;
     }
     return draw(cmd, down_, hdr, width, height, 0, false, exposure);

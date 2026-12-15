@@ -65,8 +65,8 @@ void main() {
             if (count[s] < uint(CLUSTER_CAPACITY)) {
                 uint c = s * tiles.x * tiles.y + tile;
                 cluster_indices[c * uint(CLUSTER_CAPACITY) + count[s]] = i;
-                ++count[s];
             }
+            ++count[s]; // also what did not fit: the readers take no more than the capacity
         }
     }
     for (uint s = 0u; s < uint(CLUSTER_SLICES); ++s) {

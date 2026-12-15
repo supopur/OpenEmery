@@ -16,6 +16,7 @@
 
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
+#include "oe/drivers/renderer.hpp"
 #include "oe/render/lights.hpp"
 
 #include <SDL3/SDL.h>
@@ -39,8 +40,8 @@ struct LiveLightGpu {
     float position[3] = {};
     float range = 0;
     float direction[3] = {0, 0, -1};
-    float cone_cos = -2; // all round
-    float color[3] = {}; // linear, times intensity
+    float cone_cos = -2;     // all round
+    float color[3] = {};     // linear, times intensity
     float softening = 0.01f; // of the falloff: part of range^2
 };
 static_assert(sizeof(LiveLightGpu) == 48);
@@ -89,6 +90,8 @@ class GpuLights {
     Result<void> record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUTexture* distance,
                                 SDL_GPUTextureFormat format, bool bloom = false);
 
+    ClusterStats read_clusters(); // see Renderer::cluster_stats
+
     std::uint32_t draws() const { return draws_; }
     std::uint32_t corona_slots() const { return corona_slots_; }
     std::uint32_t memory() const; // bytes of the buffers and textures on the GPU
@@ -119,6 +122,11 @@ class GpuLights {
     std::vector<std::pair<SDL_GPUTextureFormat, SDL_GPUGraphicsPipeline*>> coronas_;
     SDL_GPUShader* corona_vs_ = nullptr;
     SDL_GPUShader* corona_fs_ = nullptr;
+    // read_clusters(): the download under way and what the last one said.
+    SDL_GPUTransferBuffer* readback_ = nullptr;
+    SDL_GPUFence* readback_fence_ = nullptr;
+    std::uint32_t readback_size_ = 0, readback_counts_ = 0;
+    ClusterStats cluster_stats_;
     SDL_GPUShader* corona_bloom_fs_ = nullptr;
     SDL_GPUSampler* linear_ = nullptr;  // clamped, mipmapped: light textures
     SDL_GPUSampler* nearest_ = nullptr; // the distance target

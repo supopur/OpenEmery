@@ -10,16 +10,17 @@
 #include "debug_hud.hpp"
 #include "debug_panels/panels.hpp"
 #include "fire_demo.hpp"
-#include "scene.hpp"
 #include "hud_view.hpp"
 #include "input_script.hpp"
+#include "light_tuning.hpp"
+#include "scene.hpp"
 #include "sim_view.hpp"
 #include "view_lights.hpp"
 
-#include "oe/render/texture_decode.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -151,6 +152,9 @@ options:
                            rescue helicopter, two firefighters, two paramedics)
   --no-hud                 with --sim: without the game's interface
   --debug-hud              start with the developer debug overlay visible (F12 or ` toggles)
+  --debug-panel <title>    ... and with this panel of it open, e.g. Lights
+  --measure-lights         in a window: what each light feature costs the GPU (the Lights
+                           panel's "Measure"), printed once the map has loaded
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
                            messages at the start (repeatable)
@@ -294,17 +298,18 @@ struct LightVariant {
     bool shadows = true; // the hero lights' real shadows
     bool bloom = true, wet = true, fog = true;
 };
-constexpr LightVariant kLightVariants[] = {{"none", 0, false},
-                                           {"enhanced", oe::render::kLightAllParts, true},
-                                           {"no lamp map", oe::render::kLightAllParts, true, false},
-                                           {"no light shadows", oe::render::kLightAllParts, true, true, false},
-                                           {"no bloom", oe::render::kLightAllParts, true, true, true, false},
-                                           {"no wet road", oe::render::kLightAllParts, true, true, true, true, false},
-                                           {"no fog light", oe::render::kLightAllParts, true, true, true, true, true, false},
-                                           {"legacy", oe::render::kLightAllParts, false},
-                                           {"coronas", oe::render::kLightCoronas, false},
-                                           {"lit polygons", oe::render::kLightPolygons, false},
-                                           {"radiation", oe::render::kLightRadiation, false}};
+constexpr LightVariant kLightVariants[] = {
+    {"none", 0, false},
+    {"enhanced", oe::render::kLightAllParts, true},
+    {"no lamp map", oe::render::kLightAllParts, true, false},
+    {"no light shadows", oe::render::kLightAllParts, true, true, false},
+    {"no bloom", oe::render::kLightAllParts, true, true, true, false},
+    {"no wet road", oe::render::kLightAllParts, true, true, true, true, false},
+    {"no fog light", oe::render::kLightAllParts, true, true, true, true, true, false},
+    {"legacy", oe::render::kLightAllParts, false},
+    {"coronas", oe::render::kLightCoronas, false},
+    {"lit polygons", oe::render::kLightPolygons, false},
+    {"radiation", oe::render::kLightRadiation, false}};
 
 // One measured benchmark frame.
 struct FrameRecord {
@@ -363,7 +368,8 @@ void print_light_comparison(const std::vector<FrameRecord>& r, float from, float
         fast_none = k == 0 ? fast : fast_none;
         std::printf("  lights drawn: %-12s GPU median %.2f ms, difference to none %+.3f ms; fastest tenth "
                     "%.2f ms, %+.3f ms (%zu frames)\n",
-                    kLightVariants[k].name, middle, quantile(differences, 0.5), fast, fast - fast_none, frames);
+                    kLightVariants[k].name, middle, quantile(differences, 0.5), fast, fast - fast_none,
+                    frames);
     }
 }
 
@@ -612,30 +618,31 @@ struct Options {
     std::uint32_t msaa = 4;
     float benchmark_sun_speed = 2;
     bool audio = false;
-    bool sim = false;         // run the map's simulation
-    bool sim_traffic = false; // send every vehicle and person somewhere at the start
-    bool hud = true;          // with --sim: the game's interface
-    bool debug_hud = false;   // --debug-hud: start with the developer debug overlay visible
-    float sim_seconds = 0;    // with --screenshot: let the simulation run this long first
-    float sim_speed = 1;      // with --sim: the simulation runs this many times faster than real time
-    bool roads = false;       // show the road network overlay
-    bool squad = false;       // spawn a test squad near the camera
-    std::string select;       // with --sim: select this unit at the start
-    std::vector<std::string> hud_open; // with --sim: parts of the interface to open at the start
-    std::string command;      // with --screenshot: press this command button first
+    bool sim = false;            // run the map's simulation
+    bool sim_traffic = false;    // send every vehicle and person somewhere at the start
+    bool hud = true;             // with --sim: the game's interface
+    bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
+    std::string debug_panel;     // --debug-panel: a panel of it open from the start
+    bool measure_lights = false; // --measure-lights
+    float sim_seconds = 0;       // with --screenshot: let the simulation run this long first
+    float sim_speed = 1;         // with --sim: the simulation runs this many times faster than real time
+    bool roads = false;          // show the road network overlay
+    bool squad = false;          // spawn a test squad near the camera
+    std::string select;          // with --sim: select this unit at the start
+    std::vector<std::string> hud_open;    // with --sim: parts of the interface to open at the start
+    std::string command;                  // with --screenshot: press this command button first
     float pointer_x = -1, pointer_y = -1; // with --screenshot: where the mouse is
-    std::string input;        // --input: a script of clicks and screenshots
+    std::string input;                    // --input: a script of clicks and screenshots
     bool depth_prepass = true;
     oe::render::FireQuality fire = oe::render::FireQuality::High;
     std::uint32_t fire_demo = 0; // fires lit across the map
     oe::viewer::FireTestConfig fire_test;
-    std::uint16_t lights = 0; // --lights: groups shown switched on
-    bool lineup = false;      // --lineup: the path is prototype folders
-    bool lights_off = false;  // --lights off
-    bool lights_enhanced = true; // --lights legacy: the original's look
-    bool light_shadows = true;   // --light-shadows: the better look's hero lights
-    float bloom = 1;             // --bloom: the better look's glow around bright things
-    float wet = 0, fog = 0;      // --wet, --fog: the engine reads no weather yet
+    std::uint16_t lights = 0;       // --lights: groups shown switched on
+    bool lineup = false;            // --lineup: the path is prototype folders
+    bool lights_off = false;        // --lights off
+    bool lights_enhanced = true;    // --lights legacy: the original's look
+    bool light_shadows = true;      // --light-shadows: the better look's hero lights
+    oe::viewer::LightExtras extras; // --bloom, --wet, --fog
     std::size_t light_stress = 0;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
@@ -689,8 +696,9 @@ int main(int argc, char** argv) {
             if (list == "off") {
                 opt.lights_off = true;
             } else if (!oe::viewer::ViewLights::parse(list, opt.lights, opt.lights_enhanced)) {
-                std::fprintf(stderr, "--lights takes blue, head, brake, special, search, left, right, hazard, "
-                                     "green, yellow, red, legacy, enhanced, off\n");
+                std::fprintf(stderr,
+                             "--lights takes blue, head, brake, special, search, left, right, hazard, "
+                             "green, yellow, red, legacy, enhanced, off\n");
                 return 2;
             }
         } else if (a == "--light-shadows") {
@@ -707,13 +715,14 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "%s takes a number from 0 to 8\n", a.c_str());
                 return 2;
             }
-            (a == "--bloom" ? opt.bloom : a == "--wet" ? opt.wet : opt.fog) = amount;
+            (a == "--bloom" ? opt.extras.bloom : a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
             if (value == "off") {
                 opt.view.daylight = false;
-            } else if (std::sscanf(value.c_str(), "%d:%d", &h, &m) >= 1 && h >= 0 && h < 24 && m >= 0 && m < 60) {
+            } else if (std::sscanf(value.c_str(), "%d:%d", &h, &m) >= 1 && h >= 0 && h < 24 && m >= 0 &&
+                       m < 60) {
                 opt.view.time_of_day = h * 3600.0 + m * 60.0;
             } else {
                 std::fprintf(stderr, "--time-of-day: expected HH:MM or off\n");
@@ -878,6 +887,11 @@ int main(int argc, char** argv) {
             opt.hud = false;
         } else if (a == "--debug-hud") {
             opt.debug_hud = true;
+        } else if (a == "--measure-lights") {
+            opt.measure_lights = true;
+        } else if (a == "--debug-panel") {
+            opt.debug_hud = true;
+            opt.debug_panel = next();
         } else if (a == "--select") {
             opt.sim = true;
             opt.select = next();
@@ -940,8 +954,8 @@ int main(int argc, char** argv) {
     }
 
     oe::drivers::RendererConfig config;
-    config.window = (opt.screenshot.empty() || opt.show) && !opt.list_clips && !opt.check_prototypes &&
-                    !opt.offscreen;
+    config.window =
+        (opt.screenshot.empty() || opt.show) && !opt.list_clips && !opt.check_prototypes && !opt.offscreen;
     if (opt.offscreen && opt.benchmark_s <= 0) {
         std::fprintf(stderr, "--offscreen needs --benchmark\n");
         return 2;
@@ -1049,7 +1063,8 @@ int main(int argc, char** argv) {
     model_lights.parts = opt.light_parts;
     model_lights.enhanced = opt.lights_enhanced;
     model_lights.shadows = opt.light_shadows;
-    const std::shared_ptr<const oe::viewer::Prototype> viewed = is_map || opt.lineup ? nullptr : loader.prototype(path);
+    const std::shared_ptr<const oe::viewer::Prototype> viewed =
+        is_map || opt.lineup ? nullptr : loader.prototype(path);
     auto view_lights = [&](float aspect, std::uint32_t height, double seconds,
                            double frame_seconds) -> const oe::render::LightFrame* {
         if (opt.lights_off || model_lights.parts == 0) {
@@ -1092,10 +1107,12 @@ int main(int argc, char** argv) {
     // The better look's extras of one frame.
     auto set_extras = [&](oe::render::FrameParams& p) {
         const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
-        p.bloom = on && bloom_variant ? opt.bloom : 0.0f;
-        p.wetness = on && wet_variant ? std::min(opt.wet, 1.0f) : 0.0f;
+        p.bloom = on && bloom_variant ? opt.extras.bloom : 0.0f;
+        p.wetness = on && wet_variant ? std::min(opt.extras.wet, 1.0f) : 0.0f;
         // Rain alone brings a little mist.
-        p.fog = on && fog_variant ? std::max(opt.fog, 0.35f * std::min(opt.wet, 1.0f)) : 0.0f;
+        p.fog = on && fog_variant ? std::max(opt.extras.fog, 0.35f * std::min(opt.extras.wet, 1.0f)) : 0.0f;
+        p.bloom_levels = static_cast<std::uint8_t>(opt.extras.bloom_levels);
+        p.fog_divide = static_cast<std::uint8_t>(opt.extras.fog_divide);
     };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {
@@ -1180,13 +1197,14 @@ int main(int argc, char** argv) {
                 }
             }
             if (!pressed) {
-                std::fprintf(stderr, "--command: %s is not on the selection's command bar\n", opt.command.c_str());
+                std::fprintf(stderr, "--command: %s is not on the selection's command bar\n",
+                             opt.command.c_str());
             }
             if (std::getenv("OE_PRINT_BAR")) {
                 for (const auto& b : sim_view.command_bar().buttons) {
                     std::fprintf(stderr, "bar: %s icon=%s label=%s%s%s%s\n", b.name.c_str(), b.icon.c_str(),
-                                 b.label.c_str(), b.equipment ? " equipment" : "", b.self_execute ? " self" : "",
-                                 b.enabled ? "" : " disabled");
+                                 b.label.c_str(), b.equipment ? " equipment" : "",
+                                 b.self_execute ? " self" : "", b.enabled ? "" : " disabled");
                 }
             }
         }
@@ -1258,13 +1276,13 @@ int main(int argc, char** argv) {
             return 1;
         }
         const auto& s = gpu.stats();
-        std::fprintf(
-            stderr,
-            "frame: %u draws (%u depth pre-pass, %u overlays, %u water, %u particles: %u), %u instances, %llu "
-            "triangles; shadows: %u draws, %u passes, %llu triangles\n",
-            s.draws, s.prepass_draws, s.overlay_draws, s.water_draws, s.particle_draws, s.particles, s.instances,
-            static_cast<unsigned long long>(s.triangles), s.shadow_draws, s.shadow_passes,
-            static_cast<unsigned long long>(s.shadow_triangles));
+        std::fprintf(stderr,
+                     "frame: %u draws (%u depth pre-pass, %u overlays, %u water, %u particles: %u), %u "
+                     "instances, %llu "
+                     "triangles; shadows: %u draws, %u passes, %llu triangles\n",
+                     s.draws, s.prepass_draws, s.overlay_draws, s.water_draws, s.particle_draws, s.particles,
+                     s.instances, static_cast<unsigned long long>(s.triangles), s.shadow_draws,
+                     s.shadow_passes, static_cast<unsigned long long>(s.shadow_triangles));
         auto png = oe::codec::image::write_png(*img);
         if (!png) {
             std::fprintf(stderr, "%s\n", png.error().message.c_str());
@@ -1336,6 +1354,8 @@ int main(int argc, char** argv) {
     // --select of a --squad unit: it exists only once the simulation has spawned it.
     bool select_pending = !opt.select.empty() && opt.squad && sim_view.selection().empty();
     oe::viewer::DebugHud debug_hud;
+    oe::viewer::LightProbe probe;                     // the debug HUD's "measure"
+    int measure_wait = opt.measure_lights ? 240 : -1; // frames after loading, then start
     if (config.debug_ui) {
         oe::viewer::add_frame_panels(debug_hud);
         oe::viewer::add_lights_panels(debug_hud);
@@ -1345,6 +1365,9 @@ int main(int argc, char** argv) {
         oe::viewer::add_fire_panels(debug_hud);
         oe::viewer::add_sim_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
+        if (!opt.debug_panel.empty() && !debug_hud.open(opt.debug_panel)) {
+            std::fprintf(stderr, "--debug-panel: no panel %s\n", opt.debug_panel.c_str());
+        }
     }
     for (;;) {
         oe::drivers::InputFrame in;
@@ -1436,7 +1459,8 @@ int main(int argc, char** argv) {
             if (!opt.offscreen) {
                 gpu.drawable_size(hw, hh);
             }
-            in = hud.frame(in, sim_view, scene, hw, hh, std::chrono::duration<double>(now - start_time).count());
+            in = hud.frame(in, sim_view, scene, hw, hh,
+                           std::chrono::duration<double>(now - start_time).count());
         }
         if (in.debug_ui_mouse) {
             gpu.show_cursor(true);
@@ -1501,7 +1525,8 @@ int main(int argc, char** argv) {
         }
         scene.advance_sun(dt);
         if (audio) {
-            audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr, static_cast<float>(dt));
+            audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
+                          static_cast<float>(dt));
         }
         if (!paused) {
             time_ms += dt * 1000.0;
@@ -1551,6 +1576,23 @@ int main(int argc, char** argv) {
             wet_variant = kLightVariants[current.variant].wet;
             fog_variant = kLightVariants[current.variant].fog;
         }
+        if (load_reported && measure_wait >= 0 && measure_wait-- == 0) {
+            probe.start();
+        }
+        // The debug HUD's measurement: this frame without one of the features, waited for.
+        oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
+        const bool shown_shadows = shown.shadows;
+        const bool probing = probe.running();
+        if (probing) {
+            using P = oe::viewer::LightProbe;
+            const P::Variant v = probe.variant();
+            shown.no_lamps = v == P::NoLampMap;
+            shown.shadows = shown_shadows && v != P::NoShadows;
+            bloom_variant = v != P::NoBloom;
+            wet_variant = v != P::NoWet;
+            fog_variant = v != P::NoFog;
+        }
+        gpu.set_wait_for_gpu(config.wait_for_gpu || probing);
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
         params.lamps = lamp_frame(dt, false);
@@ -1561,7 +1603,8 @@ int main(int argc, char** argv) {
             current.hero_ms = ms_since(hero_start);
             current.heroes = params.hero->count;
             for (std::uint32_t k = 0; k < params.hero->count; ++k) {
-                current.hero_casters += static_cast<std::uint32_t>(params.hero->renders[k].list.instances.size());
+                current.hero_casters +=
+                    static_cast<std::uint32_t>(params.hero->renders[k].list.instances.size());
             }
         }
         params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
@@ -1577,9 +1620,15 @@ int main(int argc, char** argv) {
             }
             current.hud_ms = hud.last_ms();
         }
+        if (probing) { // the settings as the player left them
+            shown.no_lamps = false;
+            shown.shadows = shown_shadows;
+            bloom_variant = wet_variant = fog_variant = true;
+        }
         if (config.debug_ui && debug_hud.visible()) {
             gpu.debug_ui_begin();
-            oe::viewer::DebugContext ctx{gpu, scene, sim_view, &fire, audio.get(), &model_lights, dt, frame_time};
+            oe::viewer::DebugContext ctx{gpu,           scene, sim_view,   &fire,       audio.get(),
+                                         &model_lights, dt,    frame_time, &opt.extras, &probe};
             debug_hud.frame(ctx);
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
@@ -1588,11 +1637,27 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "drawing failed: %s\n", drawn.error().message.c_str());
             return 1;
         }
+        if (probing) {
+            probe.add(gpu.stats().gpu_wait_ms);
+            if (probe.done() && opt.measure_lights) {
+                using P = oe::viewer::LightProbe;
+                const auto cost = [&](P::Variant without) {
+                    return probe.median(P::All) - probe.median(without);
+                };
+                std::printf(
+                    "GPU median %.2f ms with all on; hero shadows %+.2f, lamp map %+.2f, bloom %+.2f, "
+                    "wet road %+.2f, fog light %+.2f ms\n",
+                    probe.median(P::All), cost(P::NoShadows), cost(P::NoLampMap), cost(P::NoBloom),
+                    cost(P::NoWet), cost(P::NoFog));
+                std::fflush(stdout);
+            }
+        }
         if (!pending_shot.empty()) { // --input: the frame just drawn, again into a picture
             if (auto img = gpu.draw_to_image(params, visible, w, h, nullptr)) {
                 if (auto png = oe::codec::image::write_png(*img)) {
                     std::ofstream out(to_path(pending_shot), std::ios::binary);
-                    out.write(reinterpret_cast<const char*>(png->data()), static_cast<std::streamsize>(png->size()));
+                    out.write(reinterpret_cast<const char*>(png->data()),
+                              static_cast<std::streamsize>(png->size()));
                     std::fprintf(stderr, "wrote %s\n", pending_shot.c_str());
                 }
             }

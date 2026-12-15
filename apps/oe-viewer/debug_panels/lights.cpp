@@ -1,4 +1,5 @@
 #include "debug_hud.hpp"
+#include "light_tuning.hpp"
 #include "panels.hpp"
 #include "scene.hpp"
 #include "sim_view.hpp"
@@ -39,10 +40,9 @@ void format_hhmm(double seconds, char* buf, std::size_t size) {
 }
 
 std::uint16_t snapshot_groups(const sim::Snapshot& snap, sim::ObjectId id) {
-    const auto it = std::lower_bound(snap.lights.begin(), snap.lights.end(), id,
-                                     [](const sim::ObjectLights& l, sim::ObjectId v) {
-                                         return l.id.value < v.value;
-                                     });
+    const auto it =
+        std::lower_bound(snap.lights.begin(), snap.lights.end(), id,
+                         [](const sim::ObjectLights& l, sim::ObjectId v) { return l.id.value < v.value; });
     return (it != snap.lights.end() && it->id == id) ? it->groups : 0;
 }
 
@@ -89,10 +89,19 @@ void draw_selection_section(DebugContext& ctx) {
     toggle_group("Brake", model::LightGroup::Brake, sim::LightKind::Brake);
     ImGui::SameLine();
     toggle_group("Special", model::LightGroup::Special, sim::LightKind::Special);
+    bool search = false;
+    for (const sim::SearchlightState& s : snap.searchlights) {
+        search = search || std::find(sel.begin(), sel.end(), s.id) != sel.end();
+    }
+    if (ImGui::Checkbox("Searchlight", &search)) {
+        for (sim::ObjectId id : sel) {
+            runner->submit(sim::cmd::SetLight{id, sim::LightKind::Searchlight, search ? 1u : 0u});
+        }
+    }
+    help_marker("On a helicopter the special lights are the searchlight (D-087).");
 
-    const std::uint32_t blinker =
-        ((any_groups & sim::light_bit(model::LightGroup::BlinkerLeft)) ? 1u : 0u) |
-        ((any_groups & sim::light_bit(model::LightGroup::BlinkerRight)) ? 2u : 0u);
+    const std::uint32_t blinker = ((any_groups & sim::light_bit(model::LightGroup::BlinkerLeft)) ? 1u : 0u) |
+                                  ((any_groups & sim::light_bit(model::LightGroup::BlinkerRight)) ? 2u : 0u);
     ImGui::Text("Blinkers (F3):");
     auto blinker_btn = [&](const char* label, std::uint32_t mode) {
         ImGui::SameLine();
@@ -261,6 +270,130 @@ void draw_stats_section(DebugContext& ctx, const ViewLights& vl) {
     }
 }
 
+// A measured cost against its budget, or that it is not measured yet.
+void cost_line(const DebugContext& ctx, LightProbe::Variant without, float budget_ms) {
+    const LightProbe* p = ctx.probe;
+    if (!p || !p->done()) {
+        ImGui::TextDisabled("GPU: not measured (budget %.1f ms)", budget_ms);
+        return;
+    }
+    const float ms = p->median(LightProbe::All) - p->median(without);
+    const ImVec4 colour = ms <= budget_ms ? ImVec4(0.5f, 0.9f, 0.5f, 1) : ImVec4(1.0f, 0.55f, 0.4f, 1);
+    ImGui::TextColored(colour, "GPU: %+.2f ms (budget %.1f ms)", static_cast<double>(ms),
+                       static_cast<double>(budget_ms));
+}
+
+double megabytes(std::uint32_t bytes) {
+    return static_cast<double>(bytes) / (1024.0 * 1024.0);
+}
+
+void draw_measure_section(DebugContext& ctx) {
+    if (!ctx.probe || !ImGui::CollapsingHeader("GPU cost", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    if (ctx.probe->running()) {
+        ImGui::TextDisabled("Measuring...");
+    } else if (ImGui::Button("Measure")) {
+        ctx.probe->start();
+    }
+    help_marker("Draws 720 frames, all features on and each one off in turn, waiting for the GPU after "
+                "each, and compares the medians. Hold the camera still; off features read as about 0. "
+                "The budgets are for the GTX 1070.");
+}
+
+void draw_lamp_map_section(DebugContext& ctx, ViewLights& vl) {
+    if (!ImGui::CollapsingHeader("Lamp map (baked street lamps)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    bool on = !vl.no_lamps;
+    if (ImGui::Checkbox("On##lampmap", &on)) {
+        vl.no_lamps = !on;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Re-bake")) {
+        vl.rebake_lamps();
+    }
+    const render::LampMap& map = vl.lamp_map();
+    ImGui::Text("%zu lamps, %u chunks, %s, %.1f MB", map.lamps().size(), map.chunks(),
+                map.baked() ? "baked" : "baking", megabytes(ctx.gpu.stats().lamp_map_bytes));
+    cost_line(ctx, LightProbe::NoLampMap, 0.2f);
+    help_marker("Without the map there are no lamp hero shadows either, so their cost is in this.");
+}
+
+void draw_hero_section(DebugContext& ctx, ViewLights& vl) {
+    if (!ImGui::CollapsingHeader("Hero shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    ImGui::Checkbox("On##hero", &vl.shadows);
+    help_marker("As --light-shadows: off keeps the searchlight, unshadowed.");
+    int limit = static_cast<int>(vl.hero_limit);
+    if (ImGui::SliderInt("Most lights", &limit, 0, static_cast<int>(render::kMaxHeroLights))) {
+        vl.hero_limit = static_cast<std::uint32_t>(limit);
+    }
+    std::size_t searchlights = 0;
+    if (const sim::SimRunner* runner = ctx.sim.runner()) {
+        if (const auto latest = runner->view().latest) {
+            searchlights = latest->searchlights.size();
+        }
+    }
+    ImGui::Text("%u chosen, %zu searchlight(s) on", vl.hero_count(), searchlights);
+    ImGui::Text("CPU: %.3f ms (budget 0.1 ms)", vl.hero_cpu_ms());
+    cost_line(ctx, LightProbe::NoShadows, 0.5f);
+}
+
+void draw_extras_section(DebugContext& ctx) {
+    if (!ctx.extras || !ImGui::CollapsingHeader("Bloom, wet road, fog", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    LightExtras& e = *ctx.extras;
+    const drivers::FrameStats& gs = ctx.gpu.stats();
+    // On and off keep the strength chosen: off sets 0, on brings back the default.
+    auto feature = [](const char* label, float& value, float normal, float max) {
+        ImGui::PushID(label);
+        bool on = value > 0;
+        if (ImGui::Checkbox(label, &on)) {
+            value = on ? normal : 0.0f;
+        }
+        ImGui::SliderFloat("Strength", &value, 0.0f, max, "%.2f");
+        ImGui::PopID();
+    };
+    feature("Bloom", e.bloom, 1.0f, 4.0f);
+    ImGui::SliderInt("Levels##bloom", &e.bloom_levels, 1, 6);
+    help_marker("Quality: halved textures; fewer give a tighter glow for less.");
+    ImGui::Text("%.1f MB (budget 12 MB)", megabytes(gs.bloom_bytes));
+    cost_line(ctx, LightProbe::NoBloom, 0.5f);
+    ImGui::Separator();
+    feature("Wet road (rain)", e.wet, 1.0f, 1.0f);
+    cost_line(ctx, LightProbe::NoWet, 0.4f);
+    ImGui::Separator();
+    feature("Fog light", e.fog, 1.0f, 4.0f);
+    ImGui::SliderInt("Frame divided by##fog", &e.fog_divide, 2, 16);
+    help_marker("Quality: the fog's pass is this much smaller than the frame; higher is cheaper.");
+    ImGui::Text("%.2f MB (budget 8 MB); rain alone adds a little mist", megabytes(gs.fog_bytes));
+    cost_line(ctx, LightProbe::NoFog, 0.8f);
+}
+
+void draw_grid_section(DebugContext& ctx, const ViewLights& vl) {
+    if (!ImGui::CollapsingHeader("Light grid", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    const render::LightFrame* lf = vl.frame();
+    ImGui::Text("Lights with surface light in view: %u", lf ? lf->surface_lights : 0);
+    const drivers::ClusterStats c = ctx.gpu.cluster_stats();
+    if (c.clusters == 0) {
+        ImGui::TextDisabled("No grid (original's look, or nothing lit)");
+        return;
+    }
+    ImGui::Text("Clusters lit: %u of %u", c.lit, c.clusters);
+    ImGui::Text("Most lights in one: %u (a list holds %u)", c.most, c.capacity);
+    if (c.full > 0) {
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "Overflowing: %u clusters drop lights", c.full);
+    } else {
+        ImGui::TextUnformatted("No overflow");
+    }
+    ImGui::Text("Light memory on the GPU: %.1f MB", megabytes(ctx.gpu.stats().light_bytes));
+}
+
 void draw_lights_panel(DebugContext& ctx) {
     ViewLights* vl = ctx.sim.running() ? &ctx.sim.view_lights() : ctx.model_lights;
     draw_selection_section(ctx);
@@ -274,10 +407,27 @@ void draw_lights_panel(DebugContext& ctx) {
     }
 }
 
+// What the enhanced look adds, with what each part costs.
+void draw_features_panel(DebugContext& ctx) {
+    ViewLights* vl = ctx.sim.running() ? &ctx.sim.view_lights() : ctx.model_lights;
+    if (!vl) {
+        return;
+    }
+    if (!vl->enhanced) {
+        ImGui::TextDisabled("The original's look is on (F4): none of these is drawn");
+    }
+    draw_measure_section(ctx);
+    draw_hero_section(ctx, *vl);
+    draw_extras_section(ctx);
+    draw_lamp_map_section(ctx, *vl);
+    draw_grid_section(ctx, *vl);
+}
+
 } // namespace
 
 void add_lights_panels(DebugHud& hud) {
     hud.add_panel("Lights/Lights", draw_lights_panel);
+    hud.add_panel("Lights/Light features", draw_features_panel);
 }
 
 } // namespace oe::viewer

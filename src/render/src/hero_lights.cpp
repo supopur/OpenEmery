@@ -9,10 +9,10 @@ namespace oe::render {
 namespace {
 
 constexpr float kFadeSeconds = 0.4f;
-constexpr float kHeld = 0.8f;       // a chosen lamp counts as this much nearer: no flickering between two
-constexpr float kLampReach = 4000;  // lamps farther from the focus throw no shadows worth a tile
-constexpr float kLampRange = 300;   // weaker lamps (bare coronas) neither
-constexpr float kLampFov = 2.62f;   // 150 degrees, looking straight down
+constexpr float kHeld = 0.8f;      // a chosen lamp counts as this much nearer: no flickering between two
+constexpr float kLampReach = 4000; // lamps farther from the focus throw no shadows worth a tile
+constexpr float kLampRange = 300;  // weaker lamps (bare coronas) neither
+constexpr float kLampFov = 2.62f;  // 150 degrees, looking straight down
 constexpr float kLampNear = 40;
 constexpr float kSpotCos = 0.975f; // a searchlight's cone, 13 degrees from its axis
 constexpr float kSpotRange = 5000;
@@ -49,7 +49,8 @@ const HeroFrame& HeroLights::prepare(InstanceSet& instances, std::span<const Sea
     };
     std::array<Wanted, kMaxHeroLights> wanted{};
     std::uint32_t count = 0;
-    for (std::size_t i = 0; i < searchlights.size() && count < kMaxHeroLights; ++i) {
+    const std::uint32_t most = std::min(limit, kMaxHeroLights);
+    for (std::size_t i = 0; i < searchlights.size() && count < most; ++i) {
         wanted[count++] = {kSpotKey + searchlights[i].id, 0, i, true};
     }
     const std::uint32_t spots = count;
@@ -70,10 +71,10 @@ const HeroFrame& HeroLights::prepare(InstanceSet& instances, std::span<const Sea
         while (at > spots && wanted[at - 1].distance > distance) {
             --at;
         }
-        if (at >= kMaxHeroLights) {
+        if (at >= most) {
             continue;
         }
-        count = std::min(count + 1, kMaxHeroLights);
+        count = std::min(count + 1, most);
         for (std::uint32_t k = count - 1; k > at; --k) {
             wanted[k] = wanted[k - 1];
         }
@@ -169,7 +170,8 @@ const HeroFrame& HeroLights::prepare(InstanceSet& instances, std::span<const Sea
             r.list.clear(); // an empty tile: nothing shaded
         }
         // Clip space to the tile of the atlas: u = x / 4 + .. , v downwards.
-        const float u = 0.25f + 0.5f * static_cast<float>(i % 2), v = 0.25f + 0.5f * static_cast<float>(i / 2);
+        const float u = 0.25f + 0.5f * static_cast<float>(i % 2),
+                    v = 0.25f + 0.5f * static_cast<float>(i / 2);
         const auto& m = r.view_projection.m;
         for (std::size_t c = 0; c < 4; ++c) {
             g.matrix[0][c] = 0.25f * m[0][c] + u * m[3][c];

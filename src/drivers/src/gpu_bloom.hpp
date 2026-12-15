@@ -24,7 +24,7 @@ class GpuBloom {
     // Writes the bright parts of `hdr` (width x height) into the first level and returns its
     // pass, still open, for the caller to add to and end; null if there is nothing to draw into.
     SDL_GPURenderPass* begin(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, std::uint32_t width,
-                             std::uint32_t height, float exposure);
+                             std::uint32_t height, float exposure, std::uint32_t levels);
     // After that pass has ended: the chain down and up again.
     void finish(SDL_GPUCommandBuffer* cmd);
 
@@ -36,7 +36,7 @@ class GpuBloom {
   private:
     static constexpr std::uint32_t kLevels = 6;
 
-    bool ensure(std::uint32_t width, std::uint32_t height);
+    bool ensure(std::uint32_t width, std::uint32_t height, std::uint32_t levels);
     void release_textures();
     SDL_GPURenderPass* draw(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline,
                             SDL_GPUTexture* source, std::uint32_t source_width, std::uint32_t source_height,
@@ -49,7 +49,7 @@ class GpuBloom {
     SDL_GPUGraphicsPipeline* up_ = nullptr;
     std::array<SDL_GPUTexture*, kLevels> levels_{};
     std::array<std::uint32_t, kLevels> widths_{}, heights_{};
-    std::uint32_t count_ = 0, width_ = 0, height_ = 0;
+    std::uint32_t count_ = 0, width_ = 0, height_ = 0, wanted_ = 0;
 };
 
 } // namespace oe::drivers

@@ -3,6 +3,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cctype>
 
 namespace oe::viewer {
 
@@ -17,6 +18,17 @@ void DebugHud::add_panel(std::string menu, DrawFn draw, bool open_by_default) {
         menus_.push_back(menu_name);
     }
     panels_.push_back({std::move(menu_name), std::move(title), std::move(draw), open_by_default});
+}
+
+bool DebugHud::open(std::string_view title) {
+    for (auto& panel : panels_) {
+        if (std::equal(panel.title.begin(), panel.title.end(), title.begin(), title.end(),
+                       [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); })) {
+            panel.open = true;
+            return true;
+        }
+    }
+    return false;
 }
 
 void DebugHud::frame(DebugContext& ctx) {

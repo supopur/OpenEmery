@@ -47,6 +47,7 @@ struct HeroFrame {
 
 class HeroLights {
   public:
+    std::uint32_t limit = kMaxHeroLights; // fewer for a lower setting
     // `lamps`: the fixed lamps of the lamp map, `lamp_strength` how much it shows (0: by day).
     // `focus`: what the camera looks at. `all`: no fading (screenshots). Without `shadows`
     // (the player's setting) the searchlights still shine, and no lamp is chosen.

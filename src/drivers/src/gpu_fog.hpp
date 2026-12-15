@@ -29,10 +29,10 @@ class GpuFog {
     Result<void> create(SDL_GPUDevice* device, SDL_GPUSampler* nearest);
     void release();
 
-    // The pass for a frame of width x height, left open for the caller to bind the lamp map's two
-    // textures (slot 1) and the grid's three buffers before draw(); null if it cannot be made.
+    // The pass for a frame of width x height at 1/`divide` of its size, left open for the caller to bind the
+    // lamp map's two textures (slot 1) and the grid's three buffers before draw(); null if it cannot be made.
     SDL_GPURenderPass* begin(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, std::uint32_t width,
-                             std::uint32_t height);
+                             std::uint32_t height, std::uint32_t divide);
     // Draws and ends the pass.
     void draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const FogUniforms& uniforms);
 

@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace oe::drivers {
@@ -17,6 +18,8 @@ class Scene;
 class SimView;
 class ViewLights;
 class ViewerAudio;
+struct LightExtras;
+struct LightProbe;
 
 struct DebugContext {
     drivers::Renderer& gpu;
@@ -25,8 +28,10 @@ struct DebugContext {
     FireDemo* fire = nullptr;     // the fire effects (fire_demo.hpp), if any
     ViewerAudio* audio = nullptr; // with --audio
     ViewLights* model_lights = nullptr;
-    float dt = 0;                 // seconds since the last frame
+    float dt = 0; // seconds since the last frame
     double frame_ms = 0;
+    LightExtras* extras = nullptr; // bloom, wet roads, fog (light_tuning.hpp)
+    LightProbe* probe = nullptr;   // the GPU cost of the light features
 };
 
 class DebugHud {
@@ -35,6 +40,8 @@ class DebugHud {
 
     // menu: "View/Render", "Sim/Selection", ... (the part before '/' is the menu).
     void add_panel(std::string menu, DrawFn draw, bool open_by_default = false);
+    // Opens the panel of that title ("Lights"), without case; false when there is none.
+    bool open(std::string_view title);
     // Call between gpu.debug_ui_begin() and gpu.draw(). Does nothing when hidden.
     void frame(DebugContext& ctx);
     bool visible() const { return visible_; }

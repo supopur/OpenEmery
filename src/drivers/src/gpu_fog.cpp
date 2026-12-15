@@ -53,8 +53,9 @@ void GpuFog::release() {
 }
 
 SDL_GPURenderPass* GpuFog::begin(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, std::uint32_t width,
-                                 std::uint32_t height) {
-    const std::uint32_t w = std::max(width / 8, 1u), h = std::max(height / 8, 1u);
+                                 std::uint32_t height, std::uint32_t divide) {
+    divide = std::clamp(divide, 2u, 32u);
+    const std::uint32_t w = std::max(width / divide, 1u), h = std::max(height / divide, 1u);
     if (!texture_ || w != width_ || h != height_) {
         if (texture_) {
             SDL_ReleaseGPUTexture(device_, texture_);

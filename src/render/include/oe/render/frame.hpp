@@ -12,7 +12,8 @@
 
 namespace oe::render {
 
-inline constexpr std::uint32_t kMaxLights = 16; // per frame (sun, fire lights, ...), until lights are clustered
+inline constexpr std::uint32_t kMaxLights =
+    16; // per frame (sun, fire lights, ...), until lights are clustered
 
 struct ParticleFrame; // oe/render/fire.hpp
 struct UiDrawList;    // oe/render/ui.hpp
@@ -72,10 +73,12 @@ struct FrameParams {
     float fog_end = 1e31f;
     float exposure = 1;
     // The better look's extras (docs/presentation.md "Lights"), 0: off.
-    float bloom = 0;   // bright lamps, coronas and fire bleed light; 1 as designed
-    float wetness = 0; // rain on the ground: lamps streak on it, 0..1
-    float fog = 0;     // light scattered in fog and rain: halos and cones; 1 a light mist
-    double time = 0; // seconds; animates water
+    float bloom = 0;               // bright lamps, coronas and fire bleed light; 1 as designed
+    float wetness = 0;             // rain on the ground: lamps streak on it, 0..1
+    float fog = 0;                 // light scattered in fog and rain: halos and cones; 1 a light mist
+    std::uint8_t bloom_levels = 6; // quality: halved textures of the bloom, 1..6
+    std::uint8_t fog_divide = 8;   // quality: the fog's pass is the frame divided by this
+    double time = 0;               // seconds; animates water
     // When on, surfaces take their sun and ambient light from `daylight` (lights[0] still gives the
     // sun's direction and shadows).
     // What shiny materials (Material::reflective) reflect, seen as on a mirrored ball; a texture

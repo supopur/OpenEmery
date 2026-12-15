@@ -4,8 +4,9 @@
 #include "oe/render/texture_decode.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <chrono>
+#include <cmath>
 #include <vector>
 
 namespace oe::viewer {
@@ -38,8 +39,8 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enh
             enhanced = word == "enhanced";
             continue;
         }
-        const auto* found = std::find_if(std::begin(names), std::end(names),
-                                         [&](const auto& n) { return word == n.first; });
+        const auto* found =
+            std::find_if(std::begin(names), std::end(names), [&](const auto& n) { return word == n.first; });
         if (found == std::end(names)) {
             return false;
         }
@@ -57,14 +58,15 @@ void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, f
 }
 
 void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches,
-                    bool fixed) {
+                     bool fixed) {
     auto it = sets_.find(&prototype);
     if (it == sets_.end()) {
         it = sets_.emplace(&prototype, bake(prototype)).first;
     }
     if (it->second) {
         switches.groups |= forced_groups;
-        builder_.add(*it->second, world, switches, fixed && enhanced && lamp_frame_ && lamp_frame_->strength > 0);
+        builder_.add(*it->second, world, switches,
+                     fixed && enhanced && lamp_frame_ && lamp_frame_->strength > 0);
     }
 }
 
@@ -145,11 +147,13 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
     for (const PrototypePart& part : prototype.parts) {
         const Aabb& b = part.model->render.bounds;
         for (int corner = 0; corner < 8; ++corner) {
-            const Vec3 p = render::transform_point(
-                part.transform, {corner & 1 ? b.max.x : b.min.x, corner & 2 ? b.max.y : b.min.y,
-                                 corner & 4 ? b.max.z : b.min.z});
-            bounds.min = {std::min(bounds.min.x, p.x), std::min(bounds.min.y, p.y), std::min(bounds.min.z, p.z)};
-            bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y), std::max(bounds.max.z, p.z)};
+            const Vec3 p = render::transform_point(part.transform, {corner & 1 ? b.max.x : b.min.x,
+                                                                    corner & 2 ? b.max.y : b.min.y,
+                                                                    corner & 4 ? b.max.z : b.min.z});
+            bounds.min = {std::min(bounds.min.x, p.x), std::min(bounds.min.y, p.y),
+                          std::min(bounds.min.z, p.z)};
+            bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y),
+                          std::max(bounds.max.z, p.z)};
         }
     }
     std::vector<render::PlacedLights> placed;
@@ -167,10 +171,16 @@ const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,
     if (!enhanced) {
         return nullptr;
     }
-    const std::span<const render::LampGpu> lamps = lamp_frame_ ? std::span(lamp_map_.lamps())
-                                                               : std::span<const render::LampGpu>{};
+    const std::span<const render::LampGpu> lamps =
+        lamp_frame_ ? std::span(lamp_map_.lamps()) : std::span<const render::LampGpu>{};
     const float strength = lamp_frame_ ? lamp_frame_->strength : 0.0f;
-    return &heroes_.prepare(instances, searchlights, lamps, strength, focus, dt, all, shadows);
+    heroes_.limit = hero_limit;
+    const auto start = std::chrono::steady_clock::now();
+    const render::HeroFrame& heroes =
+        heroes_.prepare(instances, searchlights, lamps, strength, focus, dt, all, shadows);
+    hero_cpu_ms_ =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    return &heroes;
 }
 
 const model::Image* ViewLights::image(render::LightTextureKind kind, const std::string& name) {

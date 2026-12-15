@@ -89,8 +89,21 @@ one line in `main.cpp`).
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | done |
 | Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | done |
-| Lights | Lights: groups of the selection, forced groups, night | hud-lights | done |
+| Lights | Lights: groups of the selection (searchlight too), forced groups, night, look, flash speed, counts | hud-lights | done |
+| Lights | Light features: GPU cost, hero shadows, bloom, wet road, fog, lamp map, light grid | hud-lights | done |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
+
+### Lights: what the numbers mean
+
+- **GPU cost** is measured, not read: SDL_GPU has no timestamp queries. "Measure" draws 120
+  frames with everything on and 120 with each feature off, in turn, waiting for the GPU after
+  each (`light_tuning.hpp`), and shows the difference of the medians against the budget of
+  presentation.md "Lights". Keep the camera still. A feature that is off reads about 0; on a
+  laptop the noise is around a millisecond.
+- **Light grid** is read back from the GPU without waiting (`Renderer::cluster_stats`), so it
+  is a few frames old; it is read only while the panel is open.
+- `--debug-panel <title>` starts with a panel open ("Light features").
+- `--measure-lights` (in a window) runs "Measure" once the map has loaded and prints the result.
 
 ## Missing
 

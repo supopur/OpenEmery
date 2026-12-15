@@ -135,9 +135,18 @@ struct RendererConfig {
     bool debug_ui = false; // create Dear ImGui context and backends (interactive window only)
 };
 
+// The light grid of a frame a little while ago (Renderer::cluster_stats).
+struct ClusterStats {
+    std::uint32_t clusters = 0; // of the grid; 0: no grid
+    std::uint32_t lit = 0;      // with a light
+    std::uint32_t full = 0;     // with more lights than a list holds, which drops some
+    std::uint32_t most = 0;     // lights reaching one cluster
+    std::uint32_t capacity = 0; // of a cluster's list
+};
+
 // What the last frame cost.
 struct FrameStats {
-    std::uint32_t draws = 0;     // draw calls of the scene pass (pre-pass, overlays and water included)
+    std::uint32_t draws = 0; // draw calls of the scene pass (pre-pass, overlays and water included)
     std::uint32_t prepass_draws = 0;
     std::uint32_t overlay_draws = 0;
     std::uint32_t water_draws = 0;
@@ -146,9 +155,10 @@ struct FrameStats {
     std::uint32_t light_draws = 0;    // lit polygons, radiation quads and coronas of objects' lights
     std::uint32_t corona_slots = 0;   // corona sprites drawn (lit or not: the GPU decides)
     std::uint32_t light_bytes = 0;    // GPU memory of the lights' buffers and textures
-    std::uint32_t instances = 0; // visible instances
+    std::uint32_t lamp_map_bytes = 0, bloom_bytes = 0, fog_bytes = 0; // parts of light_bytes
+    std::uint32_t instances = 0;                                      // visible instances
     std::uint64_t triangles = 0;
-    std::uint32_t ui_draws = 0;      // interface draws (render::UiDrawList batches)
+    std::uint32_t ui_draws = 0; // interface draws (render::UiDrawList batches)
     std::uint32_t ui_vertices = 0;
     std::uint32_t shadow_draws = 0;  // draw calls into shadow maps
     std::uint32_t shadow_passes = 0; // render passes into shadow maps
@@ -215,6 +225,11 @@ class Renderer {
                                        const render::ShadowFrame* shadows = nullptr) = 0;
 
     virtual const FrameStats& stats() const = 0;
+    // For developers: reads the light grid back without waiting, so the answer is some frames old.
+    virtual ClusterStats cluster_stats() { return {}; }
+    // Wait for the GPU in every frame drawn to the window, which makes stats().gpu_wait_ms its
+    // time (RendererConfig::wait_for_gpu).
+    virtual void set_wait_for_gpu(bool wait) { (void)wait; }
     virtual bool depth_prepass() const { return false; }
     virtual void set_depth_prepass(bool enabled) { (void)enabled; }
 };

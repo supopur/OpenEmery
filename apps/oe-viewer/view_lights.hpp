@@ -13,9 +13,9 @@
 #include "oe/render/lamps.hpp"
 #include "oe/render/lights.hpp"
 
-#include <span>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -33,9 +33,10 @@ class ViewLights {
     // The better look (lamps shine on the surroundings and reflective stripes answer them), or
     // the original's (--lights legacy, F4 switches).
     bool enhanced = true;
-    bool no_lamps = false; // --light-compare: the better look without the lamp map
+    bool no_lamps = false;    // --light-compare: the better look without the lamp map
     float flash_speed = 1.0f; // debug HUD: how fast flashing lights run (1: as made)
-    bool shadows = true;   // --light-shadows: the hero lights' real shadows
+    bool shadows = true;      // --light-shadows: the hero lights' real shadows
+    std::uint32_t hero_limit = render::kMaxHeroLights; // debug HUD: at most this many
 
     // The names --lights takes, comma separated: blue, head, brake, special, left, right,
     // hazard (both blinkers), green, yellow, red, and the looks legacy and enhanced. False on a
@@ -53,8 +54,9 @@ class ViewLights {
     // (render::LampMap). Call every frame that draws them; `all`: bake everything at once. Null
     // while loading, without lamps to show and in the original's look. `hidden`: map ids (sorted)
     // of objects that are gone; when they change, the light is baked again.
-    const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream, render::InstanceSet& instances,
-                                   bool night, double dt, bool all, std::span<const std::uint32_t> hidden = {});
+    const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream,
+                                   render::InstanceSet& instances, bool night, double dt, bool all,
+                                   std::span<const std::uint32_t> hidden = {});
     void end();
     // The frame's lights, or null if nothing is lit. Valid until the next begin().
     const render::LightFrame* frame() const;
@@ -65,7 +67,14 @@ class ViewLights {
                                     std::span<const render::Searchlight> searchlights, Vec3 focus, double dt,
                                     bool all);
 
+    // For the debug HUD.
+    std::uint32_t hero_count() const { return heroes_.frame().count; }
+    double hero_cpu_ms() const { return hero_cpu_ms_; } // choosing them and culling, last frame
+    const render::LampMap& lamp_map() const { return lamp_map_; }
+    void rebake_lamps() { lamp_map_.invalidate(); }
+
   private:
+    double hero_cpu_ms_ = 0;
     std::optional<std::uint32_t> bake(const Prototype& prototype);
     const model::Image* image(render::LightTextureKind kind, const std::string& name);
 
