@@ -220,6 +220,12 @@ template <class A> void fields(A& a, cmd::SetObjectsSelectable& c) {
 template <class A> void fields(A& a, cmd::SetFirePosition& c) {
     a(c.fire, c.position);
 }
+template <class A> void fields(A& a, cmd::SetHouseState& c) {
+    a(c.object, c.door, c.open, c.locked);
+}
+template <class A> void fields(A& a, cmd::ShowCeiling& c) {
+    a(c.object, c.show);
+}
 template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
     a(c.seconds);
 }
@@ -647,6 +653,13 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetFirePosition& c) const {
             return "SetFirePosition" + fire_text(c.fire) + " " + vec_text(c.position);
+        }
+        std::string operator()(const cmd::SetHouseState& c) const {
+            return "SetHouseState " + id_text(c.object) + " door " + std::to_string(c.door) +
+                   (c.open ? " open" : " closed") + (c.locked ? " locked" : " unlocked");
+        }
+        std::string operator()(const cmd::ShowCeiling& c) const {
+            return "ShowCeiling " + id_text(c.object) + (c.show ? " on" : " off");
         }
         std::string operator()(const cmd::SetTimeOfDay& c) const {
             return "SetTimeOfDay " + std::to_string(c.seconds);

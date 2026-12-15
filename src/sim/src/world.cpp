@@ -36,6 +36,12 @@ ObjectId World::create(const ObjectSpec& spec) {
     return id;
 }
 
+const HouseState& World::house_state(ObjectId id) const {
+    static const HouseState kDefault;
+    const auto it = houses_.find(id);
+    return it == houses_.end() ? kDefault : it->second;
+}
+
 bool World::remove(ObjectId id) {
     const std::uint32_t s = slot(id);
     if (s == kNoSlot) {
@@ -60,6 +66,7 @@ bool World::remove(ObjectId id) {
         movers_.erase(movers_.begin() + mi);
         reindex_movers(mi);
     }
+    houses_.erase(id);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
     if (s2 != last) {

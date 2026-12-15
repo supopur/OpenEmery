@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace oe::sim {
@@ -164,6 +165,13 @@ struct Mover {
     bool moving() const { return speed != 0 || !actions.empty(); }
 };
 
+// What changes about an open house while playing (SetHouseState, ShowCeiling). Doors are
+// 1-based; a door not listed is closed and unlocked.
+struct HouseState {
+    bool ceiling_hidden = false;
+    std::unordered_map<std::int32_t, std::pair<bool, bool>> doors; // door -> (open, locked)
+};
+
 class World {
   public:
     static constexpr std::uint32_t kNoSlot = 0xffffffffu;
@@ -219,6 +227,10 @@ class World {
     // The first object with this name (ASCII case ignored, as the legacy API), or kNoObject.
     ObjectId find_by_name(const std::string& name) const;
 
+    // State of an open house; a default state for one never changed.
+    const HouseState& house_state(ObjectId id) const;
+    HouseState& edit_house_state(ObjectId id) { return houses_[id]; }
+
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
     const std::vector<Mover>& movers() const { return movers_; }
@@ -245,6 +257,7 @@ class World {
     std::vector<std::vector<ObjectCommand>> commands_;
     std::unordered_map<ObjectId, std::uint32_t> slots_;
     std::vector<Mover> movers_;
+    std::unordered_map<ObjectId, HouseState> houses_;
     std::uint32_t next_id_ = 1;
 };
 

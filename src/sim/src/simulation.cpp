@@ -476,6 +476,19 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only()) {
                     time_of_day_ = wrap_time_of_day(c.seconds);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetHouseState>) {
+                if (system_only() && check(c.object) &&
+                    world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
+                    const model::UnitPrototype* u = unit(c.object);
+                    if (u && c.door >= 1 && static_cast<std::size_t>(c.door) <= u->doors.size()) {
+                        world_.edit_house_state(c.object).doors[c.door] = {c.open, c.locked};
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ShowCeiling>) {
+                if (system_only() && check(c.object) &&
+                    world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
+                    world_.edit_house_state(c.object).ceiling_hidden = !c.show;
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetMoney>) {
                 if (system_only()) {
                     money_ = c.amount;

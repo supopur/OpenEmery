@@ -11,8 +11,6 @@
 #include <cstdint>
 #include <string_view>
 #include <tuple>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -24,31 +22,6 @@ using sim::operator*;
 
 constexpr float kDoorGap = 60.0f; // likely: matches units.cpp kDoorGap
 constexpr std::size_t kHouseBorrowRingSize = 256;
-
-struct HouseKey {
-    const sim::Simulation* sim = nullptr;
-    sim::ObjectId id;
-
-    bool operator==(const HouseKey&) const = default;
-};
-
-struct HouseKeyHash {
-    std::size_t operator()(const HouseKey& k) const noexcept {
-        const auto a = reinterpret_cast<std::uintptr_t>(k.sim);
-        return std::hash<std::uintptr_t>{}(a) ^ (std::hash<std::uint32_t>{}(k.id.value) << 1);
-    }
-};
-
-struct HouseState {
-    bool ceiling_open = false;
-    std::unordered_set<int> open_doors;
-    std::unordered_set<int> locked_doors;
-};
-
-std::unordered_map<HouseKey, HouseState, HouseKeyHash>& house_states() {
-    static std::unordered_map<HouseKey, HouseState, HouseKeyHash> states;
-    return states;
-}
 
 OpenHouse* borrow_open_house(sim::ObjectId id) {
     static std::array<OpenHouse, kHouseBorrowRingSize> ring{};
@@ -241,15 +214,19 @@ bool OpenHouse::IsOpen() const {
     if (!s) {
         return false;
     }
-    const auto it = house_states().find({s, id});
-    if (it == house_states().end()) {
-        return false;
-    }
+    const sim::HouseState& st = s->world().house_state(id);
     const int eid = entrance_door_id(*s, id);
     if (eid != 0) {
-        return it->second.open_doors.contains(eid);
+        const auto it = st.doors.find(eid);
+        return it != st.doors.end() && it->second.first;
     }
-    return !it->second.open_doors.empty();
+    // Likely: without an entrance door, the house is open when any door is.
+    for (const auto& [door, flags] : st.doors) {
+        if (flags.first) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool OpenHouse::IsLocked() const {
@@ -263,8 +240,9 @@ bool OpenHouse::IsDoorLocked(int door_id) const {
     if (!s || !has_door(*s, id, door_id)) {
         return false;
     }
-    const auto it = house_states().find({s, id});
-    return it != house_states().end() && it->second.locked_doors.contains(door_id);
+    const auto& doors = s->world().house_state(id).doors;
+    const auto it = doors.find(door_id);
+    return it != doors.end() && it->second.second;
 }
 
 void OpenHouse::OpenDoor(int door_id) {
@@ -273,20 +251,14 @@ void OpenHouse::OpenDoor(int door_id) {
     if (!s || !has_door(*s, id, door_id)) {
         return;
     }
-    // Likely: stored in script bridge state until sim::World carries per-house door state.
-    HouseState& st = house_states()[{s, id}];
-    st.open_doors.insert(door_id);
-    st.locked_doors.erase(door_id);
+    // Likely: opening a door also unlocks it.
+    bridge::execute(sim::cmd::SetHouseState{id, door_id, true, false});
 }
 
 bool OpenHouse::IsCeilingOpen() const {
     sim::ObjectId id;
     sim::Simulation* s = bound_house(*this, id);
-    if (!s) {
-        return false;
-    }
-    const auto it = house_states().find({s, id});
-    return it != house_states().end() && it->second.ceiling_open;
+    return s && s->world().house_state(id).ceiling_hidden;
 }
 
 void OpenHouse::ShowCeiling(bool show, bool, bool) const {
@@ -295,8 +267,8 @@ void OpenHouse::ShowCeiling(bool show, bool, bool) const {
     if (!s) {
         return;
     }
-    // Likely: ShowCeiling(false) hides/opens the ceiling; ShowCeiling(true) closes it.
-    house_states()[{s, id}].ceiling_open = !show;
+    // Likely: ShowCeiling(false) hides ("opens") the ceiling; the other two flags are ignored.
+    bridge::execute(sim::cmd::ShowCeiling{id, show});
 }
 
 int OpenHouse::NumSquadPersonsInside() const {
