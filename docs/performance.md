@@ -224,6 +224,25 @@ Kralovske Hradiste freeplay at 23:00, GTX 1070 at 2560x1440, `--benchmark 30 --l
 - Not measured: the CPU time of choosing and culling (budget 0.1 ms; the benchmark now
   prints it) and the cost of a searchlight, whose tile also draws the static scene.
 
+### Bloom, wet roads, fog light (step 7, D-088)
+
+Kralovske Hradiste freeplay at 23:00 with `--squad`, `--wet 1 --fog 1`, MacBook Air M4, Metal,
+Debug build, a 1600x1000 window: `--measure-lights` (the debug HUD's "Measure": GPU time waited
+for, each feature off in turn, medians), two runs, 2026-12-15. All on: 13.9 ms.
+
+| Feature | GPU, MacBook | Budget (GTX 1070) | Memory |
+|---|---|---|---|
+| Bloom | -0.04 and 0.24 ms | 0.5 ms | 6.1 MB (budget 12) |
+| Wet road | 0.67 to 0.69 ms | 0.4 ms | none |
+| Fog light | 0.05 to 0.08 ms | 0.8 ms | 0.6 MB (budget 8) |
+| Hero shadows (step 6) | 1.15 ms | 0.5 ms | |
+| Lamp map with its lamps' hero shadows (step 5) | 1.75 to 1.82 ms | 0.2 ms + share of 0.5 | 6.3 MB |
+
+- **Not measured on the GTX 1070** (the machine was off), so no budget is checked for step 7.
+- The same view: 658 lights with surface light, 4,988 of 28,704 clusters lit, at most 44 in one
+  (a list holds 64), no overflow; 28 MB of GPU memory for all lights.
+- Choosing hero lights took 0.35 ms of CPU (budget 0.1 ms), in a Debug build.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000
@@ -364,6 +383,10 @@ costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
 
 - Legacy files are read once and converted into an engine cache (keyed by
   content), so a map loads from GPU-ready data. Mods stay unchanged on disk.
+- **Open: memory.** Kralovske Hradiste freeplay with BFERF takes 6.1 GB (macOS `footprint`,
+  Debug, 2026-12-15): about 3.6 GB of graphics memory and 2.2 GB of heap. The lights are not
+  the cause (the same with `--lights off`), and it does not grow once loaded. macOS has
+  killed a benchmark of this map on the 16 GB MacBook.
 
 ## Stability
 
