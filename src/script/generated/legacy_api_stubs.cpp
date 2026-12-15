@@ -458,9 +458,6 @@ bool Input::RightButtonPressed() { return false; }
 bool Input::MiddleButtonPressed() { return false; }
 Vector Input::GetFloorPos() { return {}; }
 void Input::GetFloorPos(float&, float&, float&) {}
-bool Input::RShiftPressed() { return false; }
-bool Input::LCtrlPressed() { return false; }
-bool Input::RCtrlPressed() { return false; }
 void ScriptInterface::CloseObjectives() {}
 void ScriptInterface::SetMission(const char*) {}
 void ScriptInterface::DisableMap(bool) {}
@@ -555,14 +552,6 @@ OpenHouse* OpenHouseList::GetOpenHouse(int) const {
     static OpenHouse neutral;
     return &neutral;
 }
-PathList::PathList() {}
-PathList::PathList(const char*) {}
-PathList::~PathList() = default;
-int PathList::GetNumPaths() const { return 0; }
-Path* PathList::GetPath(int) const {
-    static Path neutral;
-    return &neutral;
-}
 SpawnPointList::SpawnPointList() {}
 SpawnPointList::SpawnPointList(const char*) {}
 SpawnPointList::~SpawnPointList() = default;
@@ -571,10 +560,7 @@ SpawnPoint* SpawnPointList::GetSpawnPoint(int) const {
     static SpawnPoint neutral;
     return &neutral;
 }
-void Math::RotateVector(float&, float&, float&, const float*) {}
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
-void Math::EulerToMatrix(float, float, float, float*) {}
-void Math::MultiplyMatrices(float*, const float*) {}
 void Mission::AddObjective(const char*, const char*, const char*) {}
 void Mission::AddObjectivePlayComment(const char*, const char*, const char*) {}
 void Mission::RemoveObjective(const char*) {}
@@ -651,22 +637,10 @@ int OpenHouse::GetJumppadID() const { return 0; }
 void OpenHouse::SetCeilingCollision(bool) {}
 int OpenHouse::GetChildID(int) const { return 0; }
 void OpenHouse::UpdateOpenCloseState() {}
-Path::Path() {}
-Path::Path(const Actor*) {}
-Path::~Path() = default;
-bool Path::IsValid() const { return false; }
 void Path::SetOnFinishDeleteObject(bool) {}
 bool Path::GetOnFinishDeleteObject() const { return false; }
 void Path::SetPathType(PathType) {}
 PathType Path::GetPathType() const { return static_cast<PathType>(0); }
-Vector Path::GetStartPosition() const { return {}; }
-float Path::GetDistance(const Vector&) const { return 0; }
-float Path::GetPathSpeed() { return 0; }
-int Path::GetNumPoints() { return 0; }
-Vector Path::GetPoint(int) { return {}; }
-int Path::GetPointID(int) { return 0; }
-Vector Path::GetNearestPoint(const Vector&) { return {}; }
-int Path::GetNearestPointIndex(const Vector&) { return 0; }
 bool Person::Heal(float) { return false; }
 bool Person::IsComatose() const { return false; }
 bool Person::IsArrested() const { return false; }
@@ -748,57 +722,6 @@ bool Person::IsVictim() const { return false; }
 ScriptSerializer::ScriptSerializer() {}
 ScriptSerializer::~ScriptSerializer() = default;
 bool ScriptSerializer::IsValid() const { return false; }
-int ScriptSerializer::Write(const char*) { return 0; }
-int ScriptSerializer::Write(int) { return 0; }
-int ScriptSerializer::Write(unsigned int) { return 0; }
-int ScriptSerializer::Write(long) { return 0; }
-int ScriptSerializer::Write(float) { return 0; }
-int ScriptSerializer::Write(char) { return 0; }
-int ScriptSerializer::Write(unsigned char) { return 0; }
-int ScriptSerializer::Write(unsigned short) { return 0; }
-int ScriptSerializer::Write(bool) { return 0; }
-int ScriptSerializer::Write(Actor&) { return 0; }
-int ScriptSerializer::Write(GameObject&) { return 0; }
-int ScriptSerializer::Write(Person&) { return 0; }
-int ScriptSerializer::Write(Vehicle&) { return 0; }
-int ScriptSerializer::Write(OpenHouse&) { return 0; }
-int ScriptSerializer::Write(FireObject&) { return 0; }
-int ScriptSerializer::Write(SpawnPoint&) { return 0; }
-int ScriptSerializer::Write(Path&) { return 0; }
-int ScriptSerializer::Write(ActorList&) { return 0; }
-int ScriptSerializer::Write(GameObjectList&) { return 0; }
-int ScriptSerializer::Write(PersonList&) { return 0; }
-int ScriptSerializer::Write(VehicleList&) { return 0; }
-int ScriptSerializer::Write(FireObjectList&) { return 0; }
-int ScriptSerializer::Write(OpenHouseList&) { return 0; }
-int ScriptSerializer::Write(PathList&) { return 0; }
-int ScriptSerializer::Write(Vector&) { return 0; }
-int ScriptSerializer::Read(char*&) { return 0; }
-int ScriptSerializer::Read(int&) { return 0; }
-int ScriptSerializer::Read(unsigned int&) { return 0; }
-int ScriptSerializer::Read(long&) { return 0; }
-int ScriptSerializer::Read(float&) { return 0; }
-int ScriptSerializer::Read(char&) { return 0; }
-int ScriptSerializer::Read(unsigned char&) { return 0; }
-int ScriptSerializer::Read(unsigned short&) { return 0; }
-int ScriptSerializer::Read(bool&) { return 0; }
-bool ScriptSerializer::ReadBool() { return false; }
-int ScriptSerializer::Read(Actor&) { return 0; }
-int ScriptSerializer::Read(GameObject&) { return 0; }
-int ScriptSerializer::Read(Person&) { return 0; }
-int ScriptSerializer::Read(Vehicle&) { return 0; }
-int ScriptSerializer::Read(OpenHouse&) { return 0; }
-int ScriptSerializer::Read(FireObject&) { return 0; }
-int ScriptSerializer::Read(SpawnPoint&) { return 0; }
-int ScriptSerializer::Read(Path&) { return 0; }
-int ScriptSerializer::Read(ActorList&) { return 0; }
-int ScriptSerializer::Read(GameObjectList&) { return 0; }
-int ScriptSerializer::Read(PersonList&) { return 0; }
-int ScriptSerializer::Read(VehicleList&) { return 0; }
-int ScriptSerializer::Read(FireObjectList&) { return 0; }
-int ScriptSerializer::Read(OpenHouseList&) { return 0; }
-int ScriptSerializer::Read(PathList&) { return 0; }
-int ScriptSerializer::Read(Vector&) { return 0; }
 unsigned int ScriptSerializer::GetVersion() const { return 0; }
 SpawnPoint::SpawnPoint() {}
 SpawnPoint::SpawnPoint(const Actor*) {}
@@ -931,9 +854,6 @@ float System::GetEnvFloat(const char*) { return 0; }
 bool System::SetEnv(const char*, int) { return false; }
 bool System::SetEnv(const char*, const char*) { return false; }
 bool System::SetEnv(const char*, float) { return false; }
-const char* System::GetGFXVendorString() { return ""; }
-const char* System::GetGFXExtensionsString() { return ""; }
-const char* System::GetGFXRendererString() { return ""; }
 void System::SetGFXFeatureFlag(const char*, bool) {}
 void Process::Kill() {}
 void Process::Boost(int, Process::ProcessPriority) {}
