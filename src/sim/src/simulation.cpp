@@ -1052,6 +1052,32 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     push_action(c.object, action(Action::Type::DeleteOwner), c.insert);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetLight>) {
+                if (system_only() && check(c.object)) {
+                    LightState& l = world_.edit_lights(c.object);
+                    const bool two_state = c.kind != LightKind::Blinker && c.kind != LightKind::TrafficLight;
+                    if (c.value > (two_state ? 1 : 3)) {
+                        reject("bad light value");
+                    } else {
+                        switch (c.kind) {
+                        case LightKind::Blue: l.blue = c.value != 0; break;
+                        case LightKind::Head: l.head = c.value != 0; break;
+                        case LightKind::Brake: l.brake = c.value != 0; break;
+                        case LightKind::Special: l.special = c.value != 0; break;
+                        case LightKind::Blinker: l.blinker = static_cast<std::uint8_t>(c.value); break;
+                        case LightKind::TrafficLight: l.traffic = static_cast<std::uint8_t>(c.value); break;
+                        case LightKind::Work: l.work = c.value != 0; break;
+                        case LightKind::Searchlight: l.searchlight = c.value != 0; break;
+                        }
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::LightOnAction>) {
+                if (system_only() && check(c.object)) {
+                    world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
+                    Action a = action(Action::Type::LightOn);
+                    a.value = c.on ? 1.0f : 0.0f;
+                    push_action(c.object, a, c.insert);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SwitchAnim>) {
                 if (check(c.object)) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
@@ -1361,6 +1387,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return plan_move(m, *setup_.base);
     case Action::Type::DeleteOwner:
     case Action::Type::SwitchAnim:
+    case Action::Type::LightOn:
     case Action::Type::ExecuteCommand:
         return true;
     case Action::Type::Order:
@@ -2411,6 +2438,16 @@ void Simulation::update(Mover& m) {
         m.animation = a.path;
         finish_action(m, true);
         break;
+    case Action::Type::LightOn: {
+        // **likely**: the work light of any vehicle; a flying unit's is its searchlight.
+        LightState& l = world_.edit_lights(m.id);
+        l.work = a.value != 0;
+        if (m.params.mover_class == MoverClass::Airplane) {
+            l.searchlight = l.work;
+        }
+        finish_action(m, true);
+        break;
+    }
     case Action::Type::Flee:
         if (walk(m, 2.2f)) {
             finish_action(m, true);

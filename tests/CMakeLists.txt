@@ -73,6 +73,7 @@ target_sources(oe_tests PRIVATE
   script/test_arrest_scripts_game_data.cpp
   script/test_unit_kinds_bridge.cpp
   script/test_vehicle_load_bridge.cpp
+  script/test_vehicle_lights_bridge.cpp
   script/test_equipment_bridge.cpp
   script/test_execute_command_bridge.cpp
   script/test_objects_in_range_bridge.cpp

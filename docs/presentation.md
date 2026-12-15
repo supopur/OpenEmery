@@ -27,6 +27,13 @@ These cost little now and are expensive to retrofit:
 - **Quality settings** select features per pass, so weaker machines turn off
   effects instead of getting a different renderer.
 
+## Vehicle lights
+
+The light state (blue lights, headlights, brake lights, special lights, blinker,
+traffic light, work light, searchlight) is kept per object in `sim::World::lights(id)`
+and set by scripts (docs/legacy/scripts.md). The renderer has no hook for vehicle lights
+yet, so the viewer does not draw them: when it does, read `World::lights` per frame.
+
 ## Later: the visual target
 
 - Lighting: physically based shading approximated from legacy materials, sun and

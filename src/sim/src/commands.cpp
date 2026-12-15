@@ -307,6 +307,12 @@ template <class A> void fields(A& a, cmd::AimAction& c) {
 template <class A> void fields(A& a, cmd::SetCombat& c) {
     a(c.object, c.what, c.value, c.target);
 }
+template <class A> void fields(A& a, cmd::SetLight& c) {
+    a(c.object, c.kind, c.value);
+}
+template <class A> void fields(A& a, cmd::LightOnAction& c) {
+    a(c.object, c.on, c.insert);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -343,6 +349,9 @@ constexpr std::uint8_t max_enum(ThrowKind) {
 }
 constexpr std::uint8_t max_enum(CombatValue) {
     return kCombatValueCount - 1;
+}
+constexpr std::uint8_t max_enum(LightKind) {
+    return kLightKindCount - 1;
 }
 constexpr std::uint8_t max_enum(ObjectKind) {
     return static_cast<std::uint8_t>(ObjectKind::Person);
@@ -831,6 +840,13 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetCombat& c) const {
             return "SetCombat " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
                    std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetLight& c) const {
+            return "SetLight " + id_text(c.object) + " kind " + std::to_string(static_cast<int>(c.kind)) + " = " +
+                   std::to_string(c.value);
+        }
+        std::string operator()(const cmd::LightOnAction& c) const {
+            return std::string(c.on ? "LightOn " : "LightOff ") + id_text(c.object);
         }
     };
     return std::visit(Visitor{}, command);
