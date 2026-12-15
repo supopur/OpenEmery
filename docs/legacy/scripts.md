@@ -527,6 +527,11 @@ heading (**likely**), and `IsIdle` / `IsWaiting` / `GetDestination` inspect the 
 action queue and route (**likely**). `HasArrived`, `HasChild`, and `GetChildPosition` remain
 stubs (pending `Simulation` path lookup and object child storage).
 
+**Object lifecycle** (`src/script/src/api/create_objects.cpp`): `Game::CreateObject`,
+`Game::CreatePerson`, `Game::CreateVehicle` (`sim::cmd::Spawn` at the origin with no owner,
+**likely**), `Game::RemoveGameObject` (`sim::cmd::Remove`), and `Vehicle::Destroy`
+(`sim::cmd::SetFireValue` energy to 0 without removing the object, **likely**) are real.
+
 **5. Arresting** (Arrest, PutInCar, DriveAwayPerson, ReleaseArrested; BFERF adds custody and
 jail):
 
