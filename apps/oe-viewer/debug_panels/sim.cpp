@@ -169,8 +169,7 @@ void draw_sim_panel(DebugContext& ctx) {
         ImGui::Text("  Commands: %.2f ms (%u applied)", st.commands_ms, st.commands);
         ImGui::Text("  Movement: %.2f ms (plan %.2f ms, %u routes, %u moving)", st.movement_ms,
                     st.planning_ms, st.routes_planned, st.moving);
-        ImGui::Text("  Fire: %.2f ms  |  Physics: %.2f ms (%u bodies)", st.fire_ms, st.physics_ms,
-                    st.bodies);
+        ImGui::Text("  Fire: %.2f ms  |  Physics: %.2f ms (%u bodies)", st.fire_ms, st.physics_ms, st.bodies);
         ImGui::Text("Traffic tick: +%u spawned, -%u arrived, %u stuck", st.traffic_spawned,
                     st.traffic_arrived, st.traffic_stuck);
     }
@@ -183,8 +182,8 @@ void draw_sim_panel(DebugContext& ctx) {
         ImGui::Text("Movers in snapshot: %zu  |  Traffic alive: %zu", snap.objects.size(),
                     snap.spawned.size());
 
-        std::uint32_t busy = 0, traffic_m = 0, injured = 0, dead = 0, hidden = 0, in_veh = 0,
-                      in_house = 0, airborne = 0, carried = 0;
+        std::uint32_t busy = 0, traffic_m = 0, injured = 0, dead = 0, hidden = 0, in_veh = 0, in_house = 0,
+                      airborne = 0, carried = 0;
         for (const sim::ObjectState& o : snap.objects) {
             if (o.flags & sim::kBusy)
                 ++busy;
@@ -205,8 +204,7 @@ void draw_sim_panel(DebugContext& ctx) {
             if (o.flags & sim::kCarried)
                 ++carried;
         }
-        ImGui::Text("Mover flags: %u busy, %u traffic, %u injured, %u dead", busy, traffic_m, injured,
-                    dead);
+        ImGui::Text("Mover flags: %u busy, %u traffic, %u injured, %u dead", busy, traffic_m, injured, dead);
         ImGui::Text("             %u hidden, %u in_veh, %u in_house, %u air, %u carried", hidden, in_veh,
                     in_house, airborne, carried);
     }
@@ -234,19 +232,22 @@ void draw_sim_panel(DebugContext& ctx) {
         const auto& callable = ctx.sim.callable();
         if (callable.empty()) {
             ImGui::TextDisabled("No callable units loaded.");
-        } else if (ImGui::BeginChild("CallableUnits", ImVec2(0, 140), ImGuiChildFlags_Borders)) {
-            for (std::size_t i = 0; i < callable.size(); ++i) {
+        } else {
+            // EndChild belongs to every BeginChild, also to one scrolled out of view (false).
+            const bool shown = ImGui::BeginChild("CallableUnits", ImVec2(0, 140), ImGuiChildFlags_Borders);
+            for (std::size_t i = 0; shown && i < callable.size(); ++i) {
                 const auto& u = callable[i];
                 if (filter[0] != '\0') {
                     // Case-insensitive substring check.
-                    auto it = std::search(
-                        u.prototype.begin(), u.prototype.end(), filter, filter + std::strlen(filter),
-                        [](char a, char b) {
-                            auto lo = [](char c) {
-                                return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-                            };
-                            return lo(a) == lo(b);
-                        });
+                    auto it = std::search(u.prototype.begin(), u.prototype.end(), filter,
+                                          filter + std::strlen(filter), [](char a, char b) {
+                                              auto lo = [](char c) {
+                                                  return c >= 'A' && c <= 'Z'
+                                                             ? static_cast<char>(c - 'A' + 'a')
+                                                             : c;
+                                              };
+                                              return lo(a) == lo(b);
+                                          });
                     if (it == u.prototype.end()) {
                         continue;
                     }
@@ -256,8 +257,7 @@ void draw_sim_panel(DebugContext& ctx) {
                     ctx.sim.call_unit(u.prototype, "", free_call ? 0 : 100, u.vehicle);
                 }
                 ImGui::SameLine();
-                ImGui::Text("[%s%s] %s", service_name(u.service), u.vehicle ? "" : "/P",
-                            u.prototype.c_str());
+                ImGui::Text("[%s%s] %s", service_name(u.service), u.vehicle ? "" : "/P", u.prototype.c_str());
                 ImGui::PopID();
             }
             ImGui::EndChild();
