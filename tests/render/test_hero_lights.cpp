@@ -92,3 +92,14 @@ TEST_CASE("hero lights: a point on the light's axis lands in the middle of its t
     CHECK(f.renders[1].x == kHeroTile);
     CHECK(f.renders[1].y == 0);
 }
+
+TEST_CASE("hero lights: with shadows off the searchlight still shines, no lamp is chosen") {
+    InstanceSet instances;
+    HeroLights heroes;
+    const Searchlight search{1, {0, 0, 2000}, {600, 800, 0}};
+    const std::vector<LampGpu> lamps{lamp(100)};
+    const HeroFrame& f = heroes.prepare(instances, {&search, 1}, lamps, 1, {0, 0, 0}, 1, true, false);
+    REQUIRE(f.count == 1);
+    CHECK(f.lights[0].color[3] > 0.9f);
+    CHECK(f.renders[0].list.instances.empty());
+}

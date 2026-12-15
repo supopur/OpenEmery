@@ -310,6 +310,8 @@ struct FrameRecord {
     std::uint64_t light_allocations = 0;
     std::uint32_t lit_objects = 0, coronas = 0, polygon_vertices = 0, radiation_vertices = 0;
     std::uint32_t surface_lights = 0; // the better look's, before the flash switches them
+    double hero_ms = 0;               // CPU time to choose the hero lights and cull for them
+    std::uint32_t heroes = 0, hero_casters = 0;
 };
 
 // The value `q` (0..1) of the way up the sorted values; reorders them.
@@ -476,6 +478,22 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass,
         if (surface_most > 0) {
             std::printf("  surface lights in a frame: %u at most\n", surface_most);
         }
+    }
+    double hero_frames = 0, heroes = 0, hero_casters = 0, hero_ms = 0, hero_worst = 0;
+    for (const auto& f : r) {
+        if (f.heroes == 0) {
+            continue;
+        }
+        hero_frames += 1;
+        heroes += f.heroes;
+        hero_casters += f.hero_casters;
+        hero_ms += f.hero_ms;
+        hero_worst = std::max(hero_worst, f.hero_ms);
+    }
+    if (hero_frames > 0) {
+        std::printf("  lights with real shadows: %.1f per frame, %.0f casters drawn into them; %.3f ms CPU "
+                    "(slowest %.3f ms)\n",
+                    heroes / hero_frames, hero_casters / hero_frames, hero_ms / hero_frames, hero_worst);
     }
     double hud = 0, hud_worst = 0, ui_draws = 0, ui_vertices = 0;
     for (const auto& f : r) {
@@ -1480,7 +1498,15 @@ int main(int argc, char** argv) {
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
         params.lamps = lamp_frame(dt, false);
+        const auto hero_start = Clock::now();
         params.hero = hero_frame(dt, false);
+        if (measuring && params.hero) {
+            current.hero_ms = ms_since(hero_start);
+            current.heroes = params.hero->count;
+            for (std::uint32_t k = 0; k < params.hero->count; ++k) {
+                current.hero_casters += static_cast<std::uint32_t>(params.hero->renders[k].list.instances.size());
+            }
+        }
         params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
         if (measuring) {
             current.light_ms = ms_since(light_start);

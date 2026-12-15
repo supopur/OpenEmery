@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-086 — 2026-12-15 — Hero shadows
+Step 6 of the lights (presentation.md "Shadows from lights").
+- **A lamp's tile holds only what moves**, and the shader takes that lamp's light away from
+  the lamp map where it is shaded. Its static shadows are already baked. Rejected: taking the
+  chosen lamps out of the map and drawing them whole (a re-bake at every change of choice).
+- **Lamps are chosen by distance to the camera's focus**, not by size on screen: simpler and
+  steady. A chosen lamp counts as a fifth nearer, so two do not swap back and forth.
+- **A searchlight is a flying unit's special lights** (**likely** the same in the original;
+  the game's `SearchLightOn` switches the special lights on). Its lamp sits under the nose
+  and points at the followed unit, else down and ahead: the prototypes have no lamp for it.
+
 ## D-085 — 2026-12-15 — How fixed lamps are baked
 Step 5 of the lights (presentation.md "Static lights").
 - **One texture over what the lamps reach**, about 1 m a texel, not a 0.5 m texture addressed

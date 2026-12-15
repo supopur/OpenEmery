@@ -208,6 +208,22 @@ enhanced look with the original's flat glow quads instead.
   allocations once baked. The textures take about 6 MB (target 8 MB).
 - The whole map is baked in about 110 frames after loading.
 
+### Hero shadows (step 6, D-086)
+
+Kralovske Hradiste freeplay at 23:00, GTX 1070 at 2560x1440, `--benchmark 30 --light-compare`
+(2026-12-15): the enhanced look with hero shadows against without.
+
+| Scene | GPU for the shadows | Budget |
+|---|---|---|
+| Plain map | 0.01 to 0.02 ms | 0.5 ms |
+| `--light-stress 150` | 0.17 to 0.23 ms | 0.5 ms |
+
+- The atlas takes 2 MB (budget 4 MB).
+- The MacBook showed about 1.2 to 1.6 ms (median, noisy runs): over the budget there, not
+  looked into.
+- Not measured: the CPU time of choosing and culling (budget 0.1 ms; the benchmark now
+  prints it) and the cost of a searchlight, whose tile also draws the static scene.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000

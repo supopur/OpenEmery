@@ -163,13 +163,13 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
 const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,
                                             std::span<const render::Searchlight> searchlights, Vec3 focus,
                                             double dt, bool all) {
-    if (!enhanced || !shadows) {
+    if (!enhanced) {
         return nullptr;
     }
     const std::span<const render::LampGpu> lamps = lamp_frame_ ? std::span(lamp_map_.lamps())
                                                                : std::span<const render::LampGpu>{};
     const float strength = lamp_frame_ ? lamp_frame_->strength : 0.0f;
-    return &heroes_.prepare(instances, searchlights, lamps, strength, focus, dt, all);
+    return &heroes_.prepare(instances, searchlights, lamps, strength, focus, dt, all, shadows);
 }
 
 const model::Image* ViewLights::image(render::LightTextureKind kind, const std::string& name) {

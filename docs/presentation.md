@@ -34,7 +34,8 @@ map objects, plus the reflective materials that answer to them. Facts about the 
 [legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights), 2
 (night and surroundings), 3 (150 vehicles, measured in
 [performance.md](performance.md)) and 4 (the enhanced look for switched lamps: clusters,
-retroreflection, fire lights) are built; steps 5 to 8 are not.
+retroreflection, fire lights), 5 (the baked lamp map) and 6 (hero shadows) are built; steps 7
+and 8 are not.
 
 ### What is drawn now
 
@@ -318,6 +319,11 @@ map), with a second texture for the lamp height and the direction it comes from.
   Vehicle prototypes have no searchlight lamp in their data, so that step defines where it
   sits.
 - **Flashing lights stay shadowless.**
+
+Built (D-086, `render/hero_lights`): searchlights first, then the fixed lamps within 4,000 units
+of what the camera looks at, nearest first, faded over 0.4 s; 4 tiles of 512 texels, drawn
+every frame. No rotating beacons yet (step 8). `--light-shadows off` keeps the searchlight,
+unshadowed.
 
 #### Retroreflection
 

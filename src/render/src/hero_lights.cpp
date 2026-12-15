@@ -36,7 +36,10 @@ Mat4 perspective(float fov, float near_plane, float far_plane) {
 
 const HeroFrame& HeroLights::prepare(InstanceSet& instances, std::span<const Searchlight> searchlights,
                                      std::span<const LampGpu> lamps, float lamp_strength, Vec3 focus,
-                                     double dt, bool all) {
+                                     double dt, bool all, bool shadows) {
+    if (!shadows) {
+        lamp_strength = 0;
+    }
     // The wanted lights: searchlights first, then the nearest lamps.
     struct Wanted {
         std::uint64_t key = 0;
@@ -160,7 +163,11 @@ const HeroFrame& HeroLights::prepare(InstanceSet& instances, std::span<const Sea
         CullFilter filter;
         filter.statics = s.spot;
         filter.shadow_casters = true;
-        instances.cull(frustum_from(r.view_projection), r.list, filter);
+        if (shadows) {
+            instances.cull(frustum_from(r.view_projection), r.list, filter);
+        } else {
+            r.list.clear(); // an empty tile: nothing shaded
+        }
         // Clip space to the tile of the atlas: u = x / 4 + .. , v downwards.
         const float u = 0.25f + 0.5f * static_cast<float>(i % 2), v = 0.25f + 0.5f * static_cast<float>(i / 2);
         const auto& m = r.view_projection.m;

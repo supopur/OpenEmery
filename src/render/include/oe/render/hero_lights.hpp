@@ -48,10 +48,11 @@ struct HeroFrame {
 class HeroLights {
   public:
     // `lamps`: the fixed lamps of the lamp map, `lamp_strength` how much it shows (0: by day).
-    // `focus`: what the camera looks at. `all`: no fading (screenshots).
+    // `focus`: what the camera looks at. `all`: no fading (screenshots). Without `shadows`
+    // (the player's setting) the searchlights still shine, and no lamp is chosen.
     const HeroFrame& prepare(InstanceSet& instances, std::span<const Searchlight> searchlights,
                              std::span<const LampGpu> lamps, float lamp_strength, Vec3 focus, double dt,
-                             bool all = false);
+                             bool all = false, bool shadows = true);
     const HeroFrame& frame() const { return frame_; }
 
   private:
