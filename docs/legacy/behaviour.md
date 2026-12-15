@@ -149,6 +149,24 @@ Answered by the maintainer (2026-12-15) and how OpenEmery implements it
   maintainer does not know. OpenEmery treats doctors and paramedics alike and leaves it
   to the scripts (BFERF's triage colours read life: under 100, 400 and 900).
 
+## Arrest
+
+Answered by the maintainer (2026-12-15); the numbers are **likely** (not measured):
+
+- While an arrested person is led away, the officer **holds** the suspect: the suspect
+  copies the officer's position and rotation at a fixed offset (maybe with an animation).
+  OpenEmery: 40 units ahead and 45 to the left of the officer, same rotation, ground
+  height from the terrain; the suspect cannot take orders while held.
+- The base `Arrest` script moves the officer to the suspect (`TARGET_FOLLOW`) and then
+  pushes `PushActionArrest` (with `fight` set for gangsters, ignored for now: the arrest
+  just happens, the fist fight is not built). `ReleaseArrested` pushes `PushActionRelease`.
+  `PutInCar` walks to the van's rear door and `PushActionPutInCar`: the suspect goes into a
+  transport place, the hold ends, and the person stays arrested.
+- The hold also ends when the officer is injured, gets into a vehicle or is removed.
+- `PushActionLinkPerson` (campaign missions) holds a person like an arrest but does not
+  mark it arrested. `PushActionUnfastenPerson` is the stretcher command of vehicles
+  (UnfastenPerson script) and is not built yet; for a person caller it releases.
+
 ## Equipment and hoses
 
 Answered by the maintainer 2026-12-15. Each rule is one field of `sim::HoseRules` (in

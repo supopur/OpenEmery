@@ -83,6 +83,8 @@ struct Action {
         Lift,
         UnloadPerson,
         ExecuteCommand,
+        Arrest,
+        Release,
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -90,13 +92,14 @@ struct Action {
     ObjectId other;       // EnterVehicle, PutInVehicle: the vehicle; Extinguish, Cool: the target;
                           // EnterHouse, LeaveHouse: the house; GetEquipment: the source;
                           // UseEquipment: the target; CheckFreeConnector: the vehicle;
-                          // Heal, Lift: the person
+                          // Heal, Lift, Arrest: the person
     ObjectId subject;     // PutInVehicle: the person put in (none: Mover::linked)
     float value = 0;      // Wait, UseEquipment: seconds left; Flee: radius;
                           // Extinguish, Cool: agent units per second;
                           // Fly: heading after landing (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
-    std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only
+    std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only;
+                                      // Arrest: mode 1 only links (not arrested)
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
     bool land = false;    // Fly: land at the target

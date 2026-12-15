@@ -204,6 +204,12 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         if (p.carried_by && !find(p.carried_by)) {
             p.carried_by = kNoObject;
         }
+        if (p.leading && !find(p.leading)) {
+            p.leading = kNoObject;
+        }
+        if (p.led_by && !find(p.led_by)) {
+            p.led_by = kNoObject;
+        }
         if (p.dead) {
             continue;
         }

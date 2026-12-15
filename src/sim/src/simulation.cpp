@@ -109,6 +109,8 @@ constexpr float kClimbRate = 300;        // flying units: height change per seco
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
 constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
 constexpr float kPersonReach = 150;      // treating or lifting a person: from at most this far
+constexpr float kHoldForward = 40;     // an arrested person walks this far ahead of the officer (**likely**)
+constexpr float kHoldSide = 45;        // and this far to the left
 constexpr float kPutDown = 60;           // a carried person is put down this far in front
 
 Vec3 rotate(const Mat3& r, Vec3 v) {
@@ -465,6 +467,21 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                         push_action(c.object, a, c.insert);
                     }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Arrest>) {
+                if (check_mover(c.object)) {
+                    if (!persons_.find(c.object) || !persons_.find(c.target) || c.object == c.target) {
+                        reject("a person arrests another person");
+                    } else {
+                        Action a = action(Action::Type::Arrest);
+                        a.other = c.target;
+                        a.mode = c.link_only ? 1 : 0;
+                        push_action(c.object, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Release>) {
+                if (check_mover(c.object)) {
+                    push_action(c.object, action(Action::Type::Release), c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::UnloadPerson>) {
                 if (check_mover(c.object)) {
@@ -1235,13 +1252,18 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::ExecuteCommand:
         return true;
     case Action::Type::Heal:
-    case Action::Type::Lift: {
+    case Action::Type::Lift:
+    case Action::Type::Arrest: {
         const std::uint32_t ts = world_.slot(a.other);
         const PersonState* t = persons_.find(a.other);
         const PersonState* me = persons_.find(m.id);
         const Mover* tm = world_.mover(a.other);
         if (inside || m.vehicle_like() || !me || !t || ts == World::kNoSlot || a.other == m.id || t->carried_by ||
-            (tm && tm->vehicle)) {
+            t->led_by || (tm && tm->vehicle)) {
+            return false;
+        }
+        if (a.type == Action::Type::Arrest && (t->dead || (tm && tm->vehicle_like()) || me->leading || me->led_by ||
+                                               me->carrying || me->carried_by)) {
             return false;
         }
         if (a.type == Action::Type::Lift && (me->carrying || me->carried_by || !(t->injured || t->drowning()))) {
@@ -1261,6 +1283,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::UnloadPerson: {
         const PersonState* me = persons_.find(m.id);
         return !inside && me && me->carrying;
+    }
+    case Action::Type::Release: {
+        const PersonState* me = persons_.find(m.id);
+        return !inside && me && me->leading;
     }
     case Action::Type::Flee: {
         if (inside || m.vehicle_like()) {
@@ -2125,8 +2151,8 @@ void Simulation::update(Mover& m) {
     }
     if (!m.vehicle_like() && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim) {
-        if (const PersonState* p = persons_.find(m.id); p && (p->injured || p->carried_by)) {
-            finish_action(m, false); // lying injured or carried: no walking, no work
+        if (const PersonState* p = persons_.find(m.id); p && (p->injured || p->carried_by || p->led_by)) {
+            finish_action(m, false); // lying injured, carried or held: no walking, no work
             return;
         }
     }
@@ -2308,6 +2334,13 @@ void Simulation::update(Mover& m) {
         drop_carried(m);
         finish_action(m, true);
         break;
+    case Action::Type::Arrest:
+        arrest_step(m, a);
+        break;
+    case Action::Type::Release:
+        release_led(m, true);
+        finish_action(m, true);
+        break;
     case Action::Type::ExecuteCommand:
         pending_script_commands_.push_back(
             ScriptCommandCall{m.id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id, a.check_target});
@@ -2446,6 +2479,71 @@ void Simulation::drop_carried(Mover& carrier) {
     world_.set_flags(ps, world_.flags(ps) & ~kCarried);
 }
 
+Vec3 Simulation::hold_point(const Mover& officer) const {
+    const Vec3 at = world_.position(officer.slot);
+    const float c = std::cos(officer.heading), s = std::sin(officer.heading);
+    return {at.x + c * kHoldForward - s * kHoldSide, at.y + s * kHoldForward + c * kHoldSide, at.z};
+}
+
+void Simulation::release_led(Mover& officer, bool free_person) {
+    PersonState* me = persons_.find(officer.id);
+    if (!me || !me->leading) {
+        return;
+    }
+    const ObjectId pid = me->leading;
+    me->leading = kNoObject;
+    if (officer.linked == pid) {
+        officer.linked = kNoObject;
+    }
+    if (PersonState* p = persons_.find(pid)) {
+        p->led_by = kNoObject;
+        if (free_person) {
+            p->arrested = false;
+        }
+    }
+}
+
+void Simulation::arrest_step(Mover& m, Action& a) {
+    if (m.next < m.route.size()) {
+        if (!walk(m, 1)) {
+            return;
+        }
+        m.route.clear();
+        m.next = 0;
+    }
+    PersonState* me = persons_.find(m.id);
+    PersonState* t = persons_.find(a.other);
+    Mover* tm = world_.mover(a.other);
+    const std::uint32_t ts = world_.slot(a.other);
+    if (!me || !t || !tm || ts == World::kNoSlot || me->leading || t->led_by || t->carried_by || tm->vehicle ||
+        t->dead) {
+        finish_action(m, false);
+        return;
+    }
+    if (distance_xy(world_.position(m.slot), world_.position(ts)) > kPersonReach * 1.5f) {
+        if (++a.tries > 3) {
+            finish_action(m, false);
+        } else {
+            a.started = false; // the target walked off: follow
+        }
+        return;
+    }
+    me->leading = a.other;
+    t->led_by = m.id;
+    t->arrested = a.mode == 0;
+    m.linked = a.other;
+    m.speed = 0;
+    tm->actions.clear();
+    tm->route.clear();
+    tm->next = 0;
+    tm->speed = 0;
+    tm->house = m.house;
+    world_.set_position(ts, hold_point(m));
+    world_.set_rotation(ts, world_.rotation(m.slot));
+    tm->heading = m.heading;
+    finish_action(m, true);
+}
+
 void Simulation::put_in_transport(Mover& v, ObjectId person) {
     Mover* p = world_.mover(person);
     const std::uint32_t ps = world_.slot(person);
@@ -2460,6 +2558,11 @@ void Simulation::put_in_transport(Mover& v, ObjectId person) {
             cm->linked = kNoObject;
         }
         st->carried_by = kNoObject;
+    }
+    if (PersonState* st = persons_.find(person); st && st->led_by) {
+        if (Mover* om = world_.mover(st->led_by)) {
+            release_led(*om, false); // stays arrested, sits in the car
+        }
     }
     v.transports.push_back(person);
     p->vehicle = v.id;
@@ -2716,6 +2819,30 @@ void Simulation::tick() {
         if (ps != World::kNoSlot && cs != World::kNoSlot) {
             world_.set_position(ps, world_.position(cs));
             world_.set_rotation(ps, world_.rotation(cs));
+        }
+    }
+    // Held people (arrested, linked) walk beside their officer; one that cannot (the officer is
+    // hurt, inside a vehicle or gone) is let go.
+    for (const PersonState& p : persons_.all()) {
+        if (!p.led_by) {
+            continue;
+        }
+        Mover* om = world_.mover(p.led_by);
+        const PersonState* op = persons_.find(p.led_by);
+        if (!om || !op || op->injured || om->vehicle) {
+            if (om) {
+                release_led(*om, false);
+            }
+            continue;
+        }
+        if (const std::uint32_t ps = world_.slot(p.id); ps != World::kNoSlot) {
+            Vec3 at = hold_point(*om);
+            at.z = ground_height(at.x, at.y);
+            world_.set_position(ps, at);
+            world_.set_rotation(ps, world_.rotation(om->slot));
+            if (Mover* pm = world_.mover(p.id)) {
+                pm->heading = om->heading;
+            }
         }
     }
     // Passengers and transported people ride along.

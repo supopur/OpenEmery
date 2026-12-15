@@ -182,6 +182,12 @@ built, at `Spawn` and for traffic people:
   picks it up; the carried person (`kCarried`) moves with the carrier. `UnloadPerson`
   puts it down 60 units in front. Entering a vehicle with a free transport place
   (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does.
+- **Arrest** (`Arrest`, `Release`): an officer next to a person (it walks up first, within
+  225 units) takes hold of it: `PersonState::leading` / `led_by`, `Mover::linked` of the
+  officer, `arrested` on the suspect (not for `link_only`). Each tick the held person is put
+  at a fixed offset (40 ahead, 45 left, **likely**) with the officer's rotation; its orders
+  are refused. `Release` frees it. `PutInVehicle` of the held person ends the hold and
+  keeps `arrested`. An injured officer, or one inside a vehicle, lets go.
 - **Contamination** (atomic, chemical, biological bits): drains health, then life.
 - Role (civilian, squad, gangster, drowning, animal), injury reason, paramedic team and
   rescue dog come from the prototype (`model::PersonPrototype`, [formats/e4p.md](formats/e4p.md),
@@ -200,6 +206,8 @@ built, at `Spawn` and for traffic people:
 | `Heal` | unit | Walks within 150 of the patient, then treats it each tick until it is stable or healed; fails when the patient is dead, carried or in a vehicle |
 | `Lift` | unit | Walks within 150 of an injured or drowning person, picks it up; fails if the carrier already carries someone |
 | `UnloadPerson` | unit | Puts the carried person down |
+| `Arrest` | unit | Walks up to a person and holds it (arrested, or only linked); fails if either already holds or is held, or the target is dead, carried or in a vehicle |
+| `Release` | unit | Lets go of the held person |
 
 Events: `PersonInjured`, `PersonDied` (with the reason), `PersonTreated` (with the
 healer). Snapshot: a person's `health` is its life share while injured, else its health

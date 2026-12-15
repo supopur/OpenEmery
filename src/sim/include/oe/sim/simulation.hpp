@@ -460,6 +460,11 @@ class Simulation {
     void drop_carried(Mover& carrier);
     // Puts `person` into a transport place of `v` (the caller checked there is room).
     void put_in_transport(Mover& v, ObjectId person);
+    // Where a person held by `officer` stands.
+    Vec3 hold_point(const Mover& officer) const;
+    // The officer lets go of the person it holds; `free_person` ends the arrest too.
+    void release_led(Mover& officer, bool free_person);
+    void arrest_step(Mover& m, Action& a);
     void heal_step(Mover& m, Action& a);
     void lift_step(Mover& m, Action& a);
     void extinguish_step(Mover& m, Action& a);
