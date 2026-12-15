@@ -3,8 +3,8 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-083 — 2026-12-15 — Lights: legacy look by default, flash computed on the GPU
-One system for vehicles, street lamps, windows and map objects. Design in
+## D-083 — 2026-12-15 — Lights: legacy look by default, clustered and baked enhanced look
+One system for vehicles, street lamps, windows and map objects. Design, budgets and steps in
 [presentation.md](presentation.md#lights), facts about the original in
 [legacy/vehicle-lights.md](legacy/vehicle-lights.md) (survey: `tools/light_survey.py`).
 - **Legacy look is the default:** coronas, lit polygons, radiation quads, the flash curve and
@@ -13,28 +13,50 @@ One system for vehicles, street lamps, windows and map objects. Design in
   are drawn after tone mapping.
 - **Data in `model`, converted by `codec::legacy`** (flash rate and phase in cycles, so the
   uncertain legacy units live in one place). **The sim holds switches and their switch-on
-  times only**; `src/render` draws.
+  times only**; `src/render` draws. Flash is evaluated on the GPU.
 - **"Active at night"** is each light's schedule (from `lightvis`) against the map's day
   cycle, taken from its time gradient.
-- **Built for 150 flashing vehicles:** light data baked per prototype, flash evaluated in
-  shaders, coronas in one draw, radiation single-sample, static lamps baked per map chunk, no
-  shadows from flashing lights.
-- **Better look as a setting** (D-026): surface lights merged per vehicle in screen tiles, a
-  low-resolution path for distant ones, static lamps in a light texture, and fake
-  retroreflection in the same light loop, masked only by the `AlphaReflection` alpha
-  (maintainer: a livery without that alpha channel is not supported).
-- **Sides are faked:** depth test and outward direction for coronas, a half space for surface
-  lights, a box for interior lights.
-- **Extensions in a TOML file beside the prototype:** switchable flash patterns (several at
-  once), optional flashing in step, rotating beacons.
-Rejected: one real light per legacy light as the default (changes every vehicle's look, and
-thousands of lights per frame); flashing evaluated on the CPU; one global flash clock (the
-original starts each vehicle at switch-on); lights as particles (the fire particle budget and
-soft fading do not fit coronas); ray-traced or shadow-mapped lamp occlusion; mask pictures
-or guessed masks for liveries without the alpha; a deferred renderer for this alone; a separate pass for
-reflective surfaces; physically based retroreflection (from the game's high camera it would
-rarely show); extra attributes inside `.e4p` (the original editor may drop them); turning
-faked multi-corona beacons into rotating ones automatically.
+
+**The engine architecture of the enhanced look is the maintainer's choice:**
+- **Dynamic lights: clustered forward, binned on the GPU** (3D screen clusters, compute
+  shaders, bounds from a separate depth pre-pass through the scene distance target, since
+  SDL_GPU cannot sample or resolve MSAA depth). No CPU work per light.
+- **Static lights: a baked top-down light texture per map chunk** (about 0.5 m per texel),
+  baked on the GPU at load, re-baked only for a chunk whose lamps change.
+- **Shadows from lights: baked plus a few hero lights.** Lamp occlusion is baked into that
+  texture; up to about 4 searchlights or nearby rotating beacons get a small shadow atlas.
+  Flashing lights are shadowless.
+- **Extras, each an optional quality setting:** wet-road reflections of lamps in rain (from
+  the cluster lists; screen-space reflections later), light in fog and rain (a low-resolution
+  froxel volume on the cluster grid), HDR bloom (the legacy coronas stay).
+
+Also: **fake retroreflection** in the same light loop, masked only by the `AlphaReflection`
+alpha (maintainer: a livery without that alpha is not supported); **sides are faked** (depth
+test and outward direction for coronas, a half space for surface lights, a box for interior
+lights); **extensions in a TOML file beside the prototype** (switchable patterns, several at
+once, flashing in step, rotating beacons).
+
+Rejected, for the architecture (the maintainer's choices; the reasons are the design's):
+- **CPU-filled screen tiles:** CPU work that grows with the number of lights, and no depth
+  slices, so tiles collect lights in front of and behind what they show.
+- **A half-resolution light buffer** for distant lights: a second lighting path with edge
+  artefacts against MSAA geometry; light LOD by screen size does the job.
+- **Deferred shading:** a second shading path and large buffers, a poor fit with MSAA on
+  SDL_GPU, and transparent things would stay forward anyway.
+- **Light probes** for static light (maybe later): more bake machinery and blurrier light.
+- **All static lamps as dynamic lights:** thousands of lamps binned and shaded every frame
+  for light that never changes.
+- **No shadows from lights:** street lamps would shine through buildings. **Baked shadows
+  only:** searchlights and beacons move.
+- **An automatic quality scaler:** not chosen.
+
+Rejected, otherwise: one real light per legacy light as the default (changes every vehicle's
+look); flashing evaluated on the CPU; one global flash clock (the original starts each
+vehicle at switch-on); lights as particles (the fire particle budget and soft fading do not
+fit coronas); mask pictures or guessed masks for liveries without the alpha; physically based
+retroreflection (from the game's high camera it would rarely show); extra attributes inside
+`.e4p` (the original editor may drop them); turning faked multi-corona beacons into rotating
+ones automatically.
 
 ## D-082 — 2026-12-15 — Rigid bodies with Jolt Physics, inside the sim tick
 The maintainer chose Jolt Physics (MIT) for rigid bodies (S5). Version 5.5.0, found as a system

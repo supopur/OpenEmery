@@ -46,8 +46,8 @@ few objects.
   game's day speed the sun moves 0.5° every few seconds, so a re-bake is always
   finished before the next one is needed. Turning the sun fast (the debug key T,
   or `--sun-speed`) re-bakes continuously and still never shows a missing tile.
-- *Dynamic lights* (sirens, fire, headlights) are local lights; they get their
-  own shadow maps later and do not touch this cache.
+- *Dynamic lights* (sirens, fire, headlights) are local lights and do not touch this cache.
+  Which of them get shadows is decided in D-083 (see "Later").
 - *Moving things* (vehicles, people, anything animated) never enter the cache.
   They are drawn every frame into a separate dynamic layer with the same windows,
   and the shader takes the darker of the two.
@@ -170,8 +170,10 @@ pre-pass and a screen-space shadow mask; see [performance.md](performance.md).
 
 ## Later
 
-- Local light shadows (fire, headlights, street lamps): a cube or spot shadow atlas
-  with the same static/dynamic split.
+- Local light shadows are decided (D-083, [presentation.md](presentation.md#lights)): street
+  lamps have their occlusion baked into the static light texture; up to about 4 hero lights
+  (searchlights, rotating beacons near the camera) use a small shadow atlas; flashing lights
+  have none. Fire and headlight shadows are not planned yet.
 - Contact-hardening (PCSS) for the High setting, screen-space contact shadows for
   small details.
 - GPU culling of casters per dirty rectangle once the renderer draws indirectly.

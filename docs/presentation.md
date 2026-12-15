@@ -14,7 +14,7 @@ These cost little now and are expensive to retrofit:
   floating-point target; textures are decoded as sRGB; a tone-mapping pass
   produces the final image. Post effects plug in before tone mapping.
 - **One lighting function, one light list.** Shaders get lights from a list
-  (sun, ambient, later point and spot lights in clusters), not baked into each
+  (sun, ambient, later point and spot lights in clusters), not written into each
   material. Adding shadows, more lights or new light types does not touch
   material code.
 - **Material description, not legacy shaders.** Each legacy material (texture,
@@ -46,12 +46,14 @@ in daylight.
 - **A better look as a setting** (D-026): real light on the ground and nearby surfaces, also
   for vehicles without radiation, and reflective stripes and liveries that light up when a
   lamp points at them.
-- **Looks right without real occlusion:** no lamp glows through a body, light from inside
-  does not leak out, and outside light does not light interiors.
+- **Looks right:** no lamp glows through a body, light from inside does not leak out, and
+  outside light does not light interiors. Real shadows only where they are cheap.
 - **Extensions for new and modded vehicles:** several switchable flash patterns, optional
   flashing in step, real rotating beacons.
 - **Very high frame rates with about 150 flashing vehicles on screen**, in a city at night.
   Flashing lights never cast shadows.
+- **No CPU work per light:** the CPU writes records per vehicle and per prototype; the GPU
+  evaluates, culls and bins the lights.
 
 ### Data
 
@@ -113,22 +115,23 @@ half of them lit (share unknown), so all clients agree and nothing is stored. A 
 applies to `Standard` lights; the other groups follow their switch.
 
 **Render (`render/lights`, GPU-free, unit-tested).** Per prototype, baked once at load and
-kept on the GPU: a light record table (position, flash, group, schedule, colour, corona size
-and texture layer), the lit polygons as one vertex buffer (each vertex names its light), the
-radiation quads, and all corona textures in one 2D array.
+kept on the GPU: a light record table (position, direction, flash, group, schedule, colour,
+corona size and texture layer), the lit polygons as one vertex buffer (each vertex names its
+light), the radiation quads, and all corona textures in one 2D array.
 
-- **Moving or switched objects** (vehicles, traffic lights): per frame, the transform, the
-  mask of groups on, the switch-on times and the disabled lights of each visible object, and
-  the list of (light, object) pairs to draw. Whether a light is lit at this instant is
-  computed in the shaders; the CPU never evaluates a flash (the tests keep a CPU copy of the
+- **Moving or switched objects** (vehicles, traffic lights): per frame the CPU writes one
+  record per visible object (transform, prototype, groups on, switch-on times, disabled
+  lights, patterns). Shaders find the (object, light) pair from the instance or thread index
+  through a block table, as the particles do (D-071). Whether a light is lit at this instant
+  is computed on the GPU; the CPU never evaluates a flash (the tests keep a CPU copy of the
   function).
-- **Static lamps** (steady `Standard` lights of houses and map objects): merged at map load
-  into world-space buffers per map chunk, one for polygons and one for quads. The night flag
-  is a uniform and the random choice a per-vertex seed, so dusk costs nothing and a frame
+- **Static lamps** (steady `Standard` lights of houses and map objects): their lit polygons
+  and quads are merged at map load into world-space buffers per map chunk. The night flag is
+  a uniform and the random choice a per-vertex seed, so dusk costs nothing here and a frame
   costs one draw per visible chunk. A removed or hidden object rebuilds its chunk.
 - Flash time is sim time, so lights stop while the game is paused (as in the original):
-  `now - switch-on time`, both modulo 1024 s, with rates rounded to
-  1/1024 Hz, so the wrap is seamless and float precision holds.
+  `now - switch-on time`, both modulo 1024 s, with rates rounded to 1/1024 Hz, so the wrap is
+  seamless and float precision holds.
 - A flash never falls between two frames: the threshold used is
   `min(threshold, cos(π · rate · frame_time))`. This changes nothing at 60 fps and above
   for nearly all surveyed lights.
@@ -156,7 +159,7 @@ radiation quads, and all corona textures in one 2D array.
 
 ### Which side a light shows on
 
-No ray tests and no shadows; cheap fakes instead, in both looks:
+Cheap fakes, in both looks; real shadows are only the two cases under "Shadows" below.
 
 - **Coronas** are hidden where the scene is nearer than the lamp (the distance target, with a
   tolerance because lamps sit on or just inside the body). Each also gets an outward direction
@@ -171,37 +174,100 @@ No ray tests and no shadows; cheap fakes instead, in both looks:
 ### Better look (`lights: legacy | enhanced`)
 
 Off by default. Coronas and lit polygons stay; radiation quads are replaced by (or added to)
-surface lights, and coronas may also be drawn into the HDR frame so bloom can catch them.
+surface lights. The architecture below is the maintainer's choice (2026-12-15, D-083).
 
-- **Surface lights, merged per prototype at bake time:** lights of one group with the same
-  flash within 1 m become one (colour from radiation or polygon colour, range and direction
-  from the radiation quad, else 5 m and all round), at most 8 per vehicle. Vehicles without
-  radiation get ground light this way.
-- **Tiled forward:** screen tiles of 64 px, filled on the CPU, at most 32 lights per tile;
-  the light loop in `lighting.glsl` reads the tile's list (D-014). Flash evaluated in the
-  shader.
-- **Distant path:** lights smaller than about 24 px on screen, and tile overflow, are
-  splatted into a quarter-resolution light buffer instead.
-- **Static lamps** are baked into a top-down light texture of the map (about 0.5 m per texel,
-  with a height falloff) that `lighting.glsl` samples: no cost per lamp. If walls look wrong,
-  they go into the tile lists, binned once.
-- **Retroreflection:** masked areas light up in the same light loop, so no pass and no light
-  is added: `mask · mix(texture colour, white, 0.3) · light colour · level · attenuation ·
-  facing · beam · gain`, where `facing` is how much the surface faces the lamp and `beam` the
-  cone of a directed lamp (headlights). The texture's colour keeps blue and yellow stripes
-  blue and yellow under headlights; the bit of white lets them answer a blue lamp too. It is
-  fake on purpose (no dependence on the camera), so stripes show from the game's high view
-  whenever a lamp points at them: headlights, blue lights, street lamps, flashes. The gain is
-  high enough that stripes are the brightest thing on a dark vehicle at night, about a quarter
-  of that by day. Baked street lamps feed it through the light texture, without a direction.
-- No shadows from flashing lights. Shadows of steady local lights, if ever, follow the
-  cached design of [shadows.md](shadows.md).
+**Surface lights** are merged per prototype at bake time: lights of one group with the same
+flash within 1 m become one (colour from radiation or polygon colour, range and direction from
+the radiation quad, else 5 m and all round), at most 8 per vehicle. Vehicles without
+radiation get ground light this way.
+
+#### Dynamic lights: clustered forward, binned on the GPU
+
+The view is cut into 3D clusters (screen tiles of 64 px times 24 depth slices; about 22,000
+at 1440p), filled each frame by compute shaders (SDL_GPU compute):
+
+1. **Expand:** each thread takes one (object, light), evaluates its schedule and flash, and
+   drops it if it is dark or its range misses the view.
+2. **Bin, count then fill:** count the lights per cluster, lay the lists out with a prefix
+   sum, then write them, so nothing is dropped at random and nothing flickers. A cluster
+   holds at most 64 lights; the benchmark counts any overflow.
+3. The light loop in `lighting.glsl` reads the list of the pixel's cluster (the place D-014
+   left for it). Fire lights move into the same lists, replacing the per-frame array of 16;
+   the sun stays a uniform.
+
+Clusters behind everything opaque are skipped with the farthest distance per tile. SDL_GPU can
+neither sample nor resolve MSAA depth (D-072), so the depth pre-pass (D-032) becomes its own
+pass, which resolves the scene distance target; a compute shader reduces that to one value per
+tile, and the shading pass loads the stored depth. Only the far bound is used: alpha-tested
+surfaces and water are not in the pre-pass, but they lie in front of it, so it stays safe (one
+slice of margin for the averaged edges). Without the pre-pass every cluster is kept.
+
+#### Static lights: a baked top-down light texture
+
+Street lamps, windows and other objects lit at night do not go into the clusters. Their light
+is baked on the GPU into a top-down texture of the map, addressed by map chunk (16 × 16
+chunks of 2,048 units, 64 × 64 texels each, about 0.5 m per texel: 1024² for a whole 490 m
+map), with a second texture for the lamp height and the direction it comes from.
+
+- `lighting.glsl` samples it once per pixel: a fixed cost, whatever the number of lamps.
+  Height gives the vertical falloff (roofs above a lamp stay dark); the sample point is moved
+  along the surface normal so walls read the light in front of them.
+- Baked at load, and re-baked only for a chunk whose lamps change: switching at dusk or
+  dawn, a lamp destroyed, an object hidden. A few chunks per frame, cross-faded, as the
+  shadow cache does (D-016); nothing is baked into files.
+- Flashing and switchable lights are never baked.
+
+#### Shadows from lights: baked, plus a few hero lights
+
+- **Static lamps:** occlusion is part of the bake (each lamp is rendered looking down and the
+  texels test against that depth), redone only with the chunk.
+- **Hero lights:** up to about 4 searchlights and rotating beacons near the camera get real
+  shadows from a small atlas (4 × 512²), chosen by size on screen with some hysteresis.
+  Vehicle prototypes have no searchlight lamp in their data, so that step defines where it
+  sits.
+- **Flashing lights stay shadowless.**
+
+#### Retroreflection
+
+Masked areas light up in the same cluster light loop, so no pass and no light is added:
+`mask · mix(texture colour, white, 0.3) · light colour · level · attenuation · facing · beam ·
+gain`, where `facing` is how much the surface faces the lamp and `beam` the cone of a directed
+lamp (headlights). The texture's colour keeps blue and yellow stripes blue and yellow under
+headlights; the bit of white lets them answer a blue lamp too. It is fake on purpose (no
+dependence on the camera), so stripes show from the game's high view whenever a lamp points at
+them. The gain is high enough that stripes are the brightest thing on a dark vehicle at night,
+about a quarter of that by day. Baked street lamps feed it through the light texture.
 
 **Where the mask comes from:** only the original's way, the alpha of the diffuse textures of a
 prototype flagged `AlphaReflection`. Each attached part (doors, superstructures) is its own
 prototype with its own flag. A livery without such an alpha channel does not reflect, and no
 mask is guessed (maintainer). The target mods' liveries carry none (flag on 1 BFERF and 3 KH
 vehicle prototypes); new liveries made with it also shine in the original.
+
+#### Extras, each an optional quality setting
+
+They read the same cluster lists, which are built whenever a setting needs them.
+
+- **Wet-road reflections:** in rain, blue lights and headlights streak on wet asphalt, as an
+  analytic glossy term stretched towards the camera (next to the glossy variant water uses).
+  Baked lamps do not streak. Screen-space reflections come later.
+- **Light in fog and rain:** halos around lamps and cones from headlights, from a small
+  froxel volume (the cluster grid at 4 × 4 per tile, same slices) filled from the cluster
+  lists and integrated along the view. Off when the map has neither fog nor rain.
+- **HDR bloom:** bright lamps, coronas and fire bleed light. The legacy sprite coronas stay
+  as they are; they are also drawn into the bloom's input.
+
+### Optimisation
+
+| Strategy | Here |
+|---|---|
+| GPU-driven binning | flash, schedule, culling and cluster lists in compute; indirect dispatch and draws where they save CPU work |
+| Per-prototype bake | light records, merged surface lights, polygon and quad buffers, facing: once at load |
+| Instanced coronas | one draw; occlusion in the vertex shader from the distance target (a Hi-Z mip chain if the taps prove too few); dark and hidden ones become degenerate |
+| Persistent upload buffers | the per-frame transfer buffers are kept and cycled (D-014); no allocations |
+| Static/dynamic split | per-chunk geometry and light texture, invalidated by events (dusk, dawn, destroyed, hidden) |
+| Light LOD by screen size | vehicles under about 24 px on screen keep 2 merged surface lights, under about 8 px none; hero shadows only when large |
+| Amortised far work | chunk re-bakes under a per-frame budget; far slices of the fog volume every other frame, reprojected; farther hero shadow maps every second or third frame |
 
 ### Patterns, sync and rotating beacons (extension)
 
@@ -241,7 +307,7 @@ replaces = [26, 27, 30, 31]     # legacy light ids hidden while this beacon is s
 - Cost: a table of step bit masks per prototype and up to 4 active patterns per vehicle,
   evaluated in the same shaders.
 - The corona of a beacon brightens as a beam sweeps past the eye; the beam lights the
-  surroundings as a rotating spot in the tile lists, in both looks. A setting turns rotating
+  surroundings as a rotating spot in the cluster lists, in both looks. A setting turns rotating
   beacons off, which shows the replaced legacy lights again. Old faked multi-corona beacons
   are never converted.
 - Choosing patterns needs buttons in the interface and script functions (`OE` namespace).
@@ -267,18 +333,33 @@ radiation quads. Flashing lights are lit 5–25 % of the time.
 - **City at night** (the three `freeplay` maps): 900–1,200 static lamp quads, 1,600–3,200
   static polygons on night lamps and windows and up to 200 night coronas. Chunk draws, no
   CPU work, under 2 MB; about 0.5 ms at the widest view.
-- **Retroreflection:** a few instructions per light on the few pixels of flagged materials:
-  about 0.1 ms.
-- **Buffers:** under 10 MB baked for all of KH or BFERF; under 100 kB uploaded per frame.
-  The enhanced static light texture adds about 16 MB.
-- **Targets** (1440p, GTX 1070): legacy lights ≤ 1 ms GPU and ≤ 0.2 ms CPU, plus ≤ 0.5 ms
-  for a night city; enhanced ≤ 2.5 ms GPU in all; no heap allocations per frame, and the
-  stress scene within the frame rate targets of [performance.md](performance.md).
+
+Targets per feature (1440p, GTX 1070, the 150-vehicle night scene), all estimates:
+
+| Feature | Setting | GPU | CPU | GPU memory |
+|---|---|---|---|---|
+| Legacy vehicle lights (polygons, quads, coronas) | always | ≤ 1.0 ms | ≤ 0.2 ms | ≤ 10 MB |
+| Night city, legacy static geometry | always | ≤ 0.5 ms | about 0 | ≤ 2 MB |
+| Expand and bin (tile bounds included) | enhanced | ≤ 0.3 ms | ≤ 0.05 ms | ≤ 8 MB |
+| Clustered shading of surface lights | enhanced | ≤ 1.2 ms | 0 | – |
+| Retroreflection | enhanced | ≤ 0.1 ms | 0 | – |
+| Baked light texture: sampling | enhanced | ≤ 0.2 ms | 0 | ≤ 8 MB |
+| Baked light texture: re-bake, only in frames that do it | enhanced | ≤ 0.3 ms | ≤ 0.1 ms | scratch ≤ 4 MB |
+| Hero shadows (≤ 4) | light shadows | ≤ 0.5 ms | ≤ 0.1 ms | 4 MB |
+| Wet-road reflections, in rain | own setting | ≤ 0.4 ms | 0 | – |
+| Light in fog and rain | own setting | ≤ 0.8 ms | 0 | ≤ 8 MB |
+| HDR bloom | own setting | ≤ 0.5 ms | 0 | ≤ 12 MB |
+
+- The enhanced look without the extras (the enhanced rows and hero shadows) stays within
+  **2.5 ms**; the legacy rows within 1 ms plus 0.5 ms for the night city; the three extras add
+  at most 1.7 ms. No heap allocations per frame, under 100 kB uploaded per frame, and the
+  stress scene stays within the frame rate targets of [performance.md](performance.md).
 
 ### Benchmark plan
 
 `oe-viewer --benchmark <s> --offscreen --light-stress 150 --time-of-day 23:00
---lights off|legacy|enhanced <map>`:
+--lights off|legacy|enhanced <map>`, with `--light-shadows`, `--wet`, `--fog` and `--bloom` to
+switch each feature (rain and fog forced on):
 
 - 150 vehicles in a grid, cycling through the
   [reference vehicles](legacy/vehicle-lights.md#reference-vehicles) (BFERF and KH mounted;
@@ -287,9 +368,10 @@ radiation quads. Flashing lights are lit 5–25 % of the time.
 - Two camera phases: the whole grid on screen, then close along one row. The flash clock
   follows the frame number, so runs are comparable.
 - The same map without the stress vehicles measures the night city alone, at noon and 23:00.
-- Report: GPU time per frame for each setting and the difference to `off`, CPU time of the
-  light lists, draws, coronas, polygons and quads submitted, allocations. Numbers go into
-  [performance.md](performance.md).
+- Report: GPU time per frame for each setting and the difference to `off` (the budget table
+  row by row), CPU time for the light records, draws, coronas, polygons and quads submitted,
+  lights binned, the fullest cluster and overflows, chunks re-baked, allocations. Numbers go
+  into [performance.md](performance.md).
 - Screenshots: each reference vehicle with `--time <ms>` driving the flash clock, at two
   instants a quarter second apart, compared with screenshots from the original.
 
@@ -304,17 +386,24 @@ Each is its own session, in this order.
    headlights and blinkers of the selection. Done when the reference vehicles look like the
    original in screenshots (the maintainer compares) and `--benchmark` on a freeplay map
    shows no allocations.
-2. **Night and surroundings.** Time-of-day light from the gradient, `DayCycle` and
-   schedules, headlights at night, static lamps and windows baked per chunk, traffic and
-   other switched lights of objects, legacy reflective materials. Done when a night map looks
-   like the original in screenshots.
+2. **Night and surroundings** (still the legacy look). Time-of-day light from the gradient,
+   `DayCycle` and schedules, headlights at night, static lamps and windows merged per chunk,
+   traffic and other switched lights of objects, legacy reflective materials. Done when a
+   night map looks like the original in screenshots.
 3. **150 vehicles.** `--light-stress`, the benchmark above on the Windows and Mac machines,
-   optimisation until the targets hold, without visible change to earlier screenshots.
-4. **Better look.** Surface lights with their facing, tiles, distant path, baked static light,
-   retroreflection, `lights: enhanced`, its benchmark.
-5. **Extensions.** The sidecar format (a TOML parser is a new dependency: its own
-   decision), patterns and their switching, flashing in step, rotating beacons, a short page
-   for modders.
+   optimisation until the legacy targets hold, without visible change to earlier screenshots.
+4. **Clustered core.** Compute shaders in `tools/compile_shaders.py` and the driver; the
+   separate depth pre-pass and tile bounds; expand and bin on the GPU; fire lights in the
+   clusters; surface lights with their facing, light LOD, retroreflection,
+   `lights: enhanced` for moving lights. Done when its budget rows hold.
+5. **Baked light texture.** The per-chunk bake with occlusion, sampling, re-bake on events,
+   static lamps in `lights: enhanced`.
+6. **Hero shadows.** The shadow atlas, choosing the lights, the searchlight's lamp.
+7. **Extras.** Bloom, then wet-road reflections, then light in fog and rain, each with its
+   setting and budget.
+8. **Extensions.** The sidecar format (a TOML parser is a new dependency: its own decision),
+   patterns and their switching, flashing in step, interior lights, rotating beacons, a short
+   page for modders.
 
 ## Later: the visual target
 
@@ -324,9 +413,10 @@ Each is its own session, in this order.
   shading.
 - Shadows: sun shadows are built (a run-time cache of static shadows plus a
   per-frame layer for moving things, soft filtering, Off/Low/High; see
-  [shadows.md](shadows.md), D-016). Later: shadows from local lights where it
-  matters (fire, headlights).
-- Ambient occlusion, bloom, fog, anti-aliasing, anisotropic filtering.
+  [shadows.md](shadows.md), D-016). Shadows from local lights are baked for
+  street lamps and real for a few hero lights ([Lights](#lights)).
+- Ambient occlusion, bloom (designed under [Lights](#lights)), fog,
+  anti-aliasing, anisotropic filtering.
 - Water: built (D-030): the original's liquid textures, scrolled as the original
   scrolls them, under animated waves, Fresnel with a sky reflection, the sun's
   highlight, sun shadows, and color and transparency by the water's depth (read
