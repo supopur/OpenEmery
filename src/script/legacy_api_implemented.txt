@@ -124,6 +124,8 @@ Actor::GetPosition() const
 Actor::GetPosition(float&,float&,float&) const
 Actor::HasName(const char*)
 Actor::HasNamePrefix(const char*)
+Actor::SetUserData(int)
+Actor::GetUserData() const
 ActorList::ActorList()
 ActorList::ActorList(const char*)
 ActorList::ActorList(ActorType)
@@ -156,6 +158,7 @@ GameObject::~GameObject()
 GameObject::IsValid() const
 GameObject::GetObjectType() const
 GameObject::GetPosition() const
+GameObject::GetObjectsInRange(float,int)
 GameObject::GetBurningStatus() const
 GameObject::Burn()
 GameObject::StopBurning()
@@ -373,3 +376,9 @@ Game::ExistsNonInjuredPerson()
 Game::ExistsDrowningPerson()
 Game::ExistsWoundedSquad()
 Game::GetNumInjuredPersonNotOnTransport(bool)
+VehicleList::VehicleList()
+VehicleList::VehicleList(const char*)
+VehicleList::VehicleList(VehicleType,VehicleType)
+VehicleList::~VehicleList()
+VehicleList::GetNumVehicles() const
+VehicleList::GetVehicle(int) const

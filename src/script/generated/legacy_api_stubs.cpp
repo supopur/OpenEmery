@@ -25,8 +25,6 @@ bool Actor::RemoveFromRouter() { return false; }
 void Actor::Show() {}
 void Actor::Hide() {}
 bool Actor::IsHidden() { return false; }
-void Actor::SetUserData(int) {}
-int Actor::GetUserData() const { return 0; }
 int Actor::AttachSound(const char*) { return 0; }
 void Actor::UnattachSound(int) {}
 bool Actor::IsInsideVirtualObject(Vector&) { return false; }
@@ -333,7 +331,6 @@ bool GameObject::SetPhysicsPosition(const Vector&) { return false; }
 bool GameObject::HasPhysicsCollision() { return false; }
 Vector GameObject::RelativeToWorldPosition(const Vector&) const { return {}; }
 void GameObject::SetAnimationTime(float, bool) {}
-GameObjectList GameObject::GetObjectsInRange(float, int) { return {}; }
 GameObject GameObject::GetClosestObjectInRange(float, int) { return {}; }
 GameObject GameObject::GetClosestObjectInRange(float, float, int) { return {}; }
 bool GameObject::IsBridge() const { return false; }
@@ -512,7 +509,6 @@ bool Input::RightButtonPressed() { return false; }
 bool Input::MiddleButtonPressed() { return false; }
 Vector Input::GetFloorPos() { return {}; }
 void Input::GetFloorPos(float&, float&, float&) {}
-bool Input::LShiftPressed() { return false; }
 bool Input::RShiftPressed() { return false; }
 bool Input::LCtrlPressed() { return false; }
 bool Input::RCtrlPressed() { return false; }
@@ -605,15 +601,6 @@ bool GameObjectList::ContainsSquad() const { return false; }
 bool GameObjectList::ContainsNonSquad() const { return false; }
 bool GameObjectList::ContainsPoliceSquad() const { return false; }
 PersonList::PersonList(PersonRole) {}
-VehicleList::VehicleList() {}
-VehicleList::VehicleList(const char*) {}
-VehicleList::VehicleList(VehicleType, VehicleType) {}
-VehicleList::~VehicleList() = default;
-int VehicleList::GetNumVehicles() const { return 0; }
-Vehicle* VehicleList::GetVehicle(int) const {
-    static Vehicle neutral;
-    return &neutral;
-}
 OpenHouseList::OpenHouseList() {}
 OpenHouseList::OpenHouseList(const char*) {}
 OpenHouseList::~OpenHouseList() = default;
@@ -775,8 +762,6 @@ void Person::SetNeverResort(bool) {}
 void Person::SetFleeing(bool, bool) {}
 bool Person::IsResorting() const { return false; }
 void Person::ClearReceivedEnergies() {}
-void Person::PlaceObjectInRightHand(const char*) {}
-void Person::RemoveObjectInRightHand() {}
 void Person::StopMovement() {}
 void Person::SetDefaultMessageGroup() {}
 void Person::SetMessageGroup(const char*) {}

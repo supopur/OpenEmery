@@ -312,3 +312,37 @@ TEST_CASE("script: unit actions move units in the simulation") {
 
     host->set_simulation(nullptr);
 }
+
+TEST_CASE("script: PlaceObjectInRightHand and LShiftPressed") {
+    Simulation sim(SimSetup{});
+    const ObjectId p = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "ff.e4p", "ff", {0, 0, 0}, 0, PlayerId{1}});
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    auto& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/hand_test.script", R"(
+void Place(GameObject *Obj, const char *model) { Person p(Obj); p.PlaceObjectInRightHand(model); }
+void Clear(GameObject *Obj) { Person p(Obj); p.RemoveObjectInRightHand(); }
+bool Shift() { return Input::LShiftPressed(); }
+)");
+    REQUIRE(sid);
+    const std::vector<Value> place{game_object_ref(p), std::string("Equipment/Besen.v3o")};
+    REQUIRE(host.call_function(*sid, "Place", place));
+    const Mover* m = sim.world().mover(p);
+    REQUIRE(m);
+    CHECK(sim.animation_name(m->hand_model) == "Equipment/Besen.v3o");
+    const std::vector<Value> clear{game_object_ref(p)};
+    REQUIRE(host.call_function(*sid, "Clear", clear));
+    CHECK(sim.world().mover(p)->hand_model == 0);
+
+    auto shift = host.call_function(*sid, "Shift");
+    REQUIRE(shift);
+    CHECK(std::get<bool>(*shift) == false);
+    set_left_shift(true);
+    shift = host.call_function(*sid, "Shift");
+    CHECK(std::get<bool>(*shift) == true);
+    set_left_shift(false);
+    host.set_simulation(nullptr);
+}

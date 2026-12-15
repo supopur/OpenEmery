@@ -63,6 +63,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::ReturnToBase{ObjectId{138}, ActionInsert::NewList},
         cmd::DeleteOwner{ObjectId{139}, ActionInsert::Append},
         cmd::SwitchAnim{ObjectId{140}, "kneeldown", ActionInsert::Insert},
+        cmd::PlaceInRightHand{ObjectId{141}, "Equipment/Besen.v3o"},
         cmd::SetGameSpeed{2.0f},
         cmd::SetMoney{75000},
         cmd::AddMoney{-1250},
@@ -87,6 +88,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::Heal{ObjectId{345}, ObjectId{346}, true, ActionInsert::Append},
         cmd::Lift{ObjectId{347}, ObjectId{348}, ActionInsert::InsertAfterFirst},
         cmd::UnloadPerson{ObjectId{349}, ActionInsert::NewList},
+        cmd::SetUserData{ObjectId{350}, -42},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {
