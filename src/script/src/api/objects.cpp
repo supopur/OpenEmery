@@ -2,6 +2,13 @@
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace oe::legacy_api {
 namespace {
@@ -186,6 +193,51 @@ GameObjectType GameObject::GetObjectType() const {
 
 Vector GameObject::GetPosition() const {
     return bridge::position_of(*this);
+}
+
+GameObjectList GameObject::GetObjectsInRange(float range, int actor_types) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId caller_id = bridge::as_object(*this);
+    if (!s || !caller_id || !(range >= 0.0f)) {
+        return {};
+    }
+    const std::uint32_t caller_slot = s->world().slot(caller_id);
+    if (caller_slot == sim::World::kNoSlot) {
+        return {};
+    }
+    const Vec3 origin = s->world().position(caller_slot);
+    const float max_dist_sq = range * range;
+    const auto type_mask = static_cast<std::uint32_t>(actor_types);
+
+    struct Entry {
+        float dist_sq;
+        std::uint32_t id;
+    };
+    std::vector<Entry> matches;
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        if (slot == caller_slot) {
+            continue;
+        }
+        const auto type_bit = static_cast<std::uint32_t>(bridge::actor_type_of(s->world().kind(slot)));
+        if ((type_mask & type_bit) == 0) {
+            continue;
+        }
+        const float dist_sq = sim::distance_sq_xy(origin, s->world().position(slot));
+        if (dist_sq <= max_dist_sq) {
+            matches.push_back({dist_sq, s->world().id(slot).value});
+        }
+    }
+    std::stable_sort(matches.begin(), matches.end(),
+                     [](const Entry& a, const Entry& b) { return a.dist_sq < b.dist_sq; });
+
+    std::vector<bridge::HandleItem> items;
+    items.reserve(matches.size());
+    for (const Entry& m : matches) {
+        items.push_back({bridge::kObject, m.id});
+    }
+    GameObjectList out;
+    std::tie(out.oe_list_id_, out.oe_list_gen_) = bridge::alloc_list(std::move(items));
+    return out;
 }
 
 // --- Lists -------------------------------------------------------------------
