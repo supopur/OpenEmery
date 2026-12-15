@@ -67,7 +67,7 @@ model, many representations at the edges.
 | `net` | Client/server transport, replication, sessions |
 | `render`, `audio`, `ui` | Presentation; read sim state, never write it. `audio` needs no device either: the mixer (voices, priorities, positional sound, streaming) renders into a buffer; `drivers` plays it. `render` itself needs no GPU (meshes for drawing, the instance set and frustum culling, animation, terrain, cameras, frame and light parameters); GPU code is in `drivers`. `ui` (D-078) lays out the original's dialogs into a `render::UiDrawList` and reports clicks as events; the app turns them into sim commands |
 | `editor` | Editor tools; edits go through editor operations with undo/redo |
-| `drivers` | Backends: SDL3 window/input, GPU (`oe::drivers::Renderer` on SDL_GPU: instanced draws from a culled `DrawList`, GPU skinning, linear HDR with tone mapping, D-014), audio out (`oe::drivers::AudioDevice`, calls `audio::Engine::render` on the device thread, D-020), sockets |
+| `drivers` | Backends: SDL3 window/input, GPU (`oe::drivers::Renderer` on SDL_GPU: instanced draws from a culled `DrawList`, GPU skinning, linear HDR with tone mapping, D-014, and Dear ImGui backends for the developer debug HUD, D-084), audio out (`oe::drivers::AudioDevice`, calls `audio::Engine::render` on the device thread, D-020), sockets |
 | apps | `openemery` (game + editor), `oe-server` (headless), `oe-tool` (CLI), `oe-viewer` (models and maps), `oe-sound` (play, check and benchmark sounds) |
 
 ## VFS rules that matter for compatibility
