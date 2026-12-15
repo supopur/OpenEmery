@@ -212,6 +212,55 @@ struct ReceivePersonEnergy {
     float amount = 0;
 };
 
+
+// --- Units: the rest of the legacy unit actions (docs/sim.md, "Unit actions"). ---
+
+// Flies straight to `target` at flying height (helicopters, planes). With `land`, lands
+// there, facing `heading` (radians around +Z, 0 to 2 pi) unless it is negative.
+struct FlyTo {
+    ObjectId object;
+    Vec3 target;
+    bool land = false;
+    float heading = -1;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The person goes into a building (an open house) where it stands, or comes out of it.
+struct EnterHouse {
+    ObjectId person;
+    ObjectId house;
+    ActionInsert insert = ActionInsert::NewList;
+};
+struct LeaveHouse {
+    ObjectId person;
+    ObjectId house; // the house it is in; none: whichever
+    ActionInsert insert = ActionInsert::NewList;
+};
+// `object` walks to the vehicle and puts `person` into one of its transport places
+// (a prisoner, a dog). Without `person`, the one it leads (Mover::linked).
+struct PutInVehicle {
+    ObjectId object;
+    ObjectId vehicle;
+    ObjectId person;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// Goes back to base: drives (or flies, or walks) to SimSetup::base and leaves the game
+// there with everyone inside; without a base it leaves at once.
+struct ReturnToBase {
+    ObjectId object;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The object removes itself when this action comes up (end of a scripted walk).
+struct DeleteOwner {
+    ObjectId object;
+    ActionInsert insert = ActionInsert::Append;
+};
+// Plays an animation by name (Mover::animation); done at once for now.
+struct SwitchAnim {
+    ObjectId object;
+    std::string animation;
+    ActionInsert insert = ActionInsert::Append;
+};
+
 } // namespace cmd
 
 // The order of the alternatives is part of the encoded form: only append.
@@ -221,7 +270,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup, cmd::Ignite,
                              cmd::StopBurning, cmd::ExtinguishAll, cmd::Extinguish, cmd::Explode, cmd::ExplodeAt,
                              cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction,
-                             cmd::ReceivePersonEnergy>;
+                             cmd::ReceivePersonEnergy, cmd::FlyTo, cmd::EnterHouse, cmd::LeaveHouse,
+                             cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim>;
 
 // A command and who gave it.
 struct CommandMessage {

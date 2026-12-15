@@ -8,6 +8,7 @@
 
 #include "oe/model/map.hpp"
 #include "oe/model/terrain_types.hpp"
+#include "oe/model/unit.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/nav_grid.hpp"
@@ -15,6 +16,7 @@
 #include "oe/sim/world.hpp"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -48,6 +50,13 @@ struct SimSetup {
     // Fire: materials, the fire part of prototypes, the map's FireObjects and the
     // parameters (docs/fire.md). Empty: objects have no fires except vehicles and persons.
     FireSetup fire;
+    // Unit data of prototypes (type, seats, doors, flying), keyed by the prototype path
+    // in ASCII lower case (docs/sim.md, "Unit prototypes"). Missing: 4 seats, no
+    // transport places, no doors.
+    std::unordered_map<std::string, model::UnitPrototype> units;
+    // Where units going back to base go before they leave the game (the map's exit).
+    // Unset: they leave at once.
+    std::optional<Vec3> base;
 };
 
 namespace event {
@@ -181,6 +190,22 @@ class Simulation {
     // Default movement parameters of a kind.
     static MoverParams default_params(ObjectKind kind);
 
+    // Unit data of an object's prototype, or nullptr.
+    const model::UnitPrototype* unit(ObjectId id) const;
+    // Where a person standing at `from` stands to use a door of `object`: `gap` units
+    // in front of its nearest door of that use (any use if `use` is None; entrance doors
+    // only if `entrance`; a negative gap is behind the door, inside), on the ground.
+    // nullopt if the object has no such door.
+    std::optional<Vec3> door_point(ObjectId object, model::DoorUse use, Vec3 from, bool entrance = false,
+                                   float gap = 60) const;
+    // The point `gap` units outside the object's footprint on the side facing `from`,
+    // on the ground (vehicles: their length and width; other objects: a small circle).
+    Vec3 approach_point(ObjectId object, Vec3 from, float gap) const;
+    // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
+    const std::string& animation_name(std::uint32_t index) const;
+    // Flying height above the ground.
+    static constexpr float kFlyHeight = 1000;
+
   private:
     struct MapPath {
         std::string name;
@@ -195,6 +220,16 @@ class Simulation {
 
     void update(Mover& m);
     bool start_action(Mover& m, Action& a);
+    // Moves a flying unit towards a.target; true when there (and landed, if a.land).
+    bool fly(Mover& m, const Action& a);
+    // Gives a new mover of a vehicle its seats and how it moves from SimSetup::units.
+    void init_unit(Mover& m, const std::string& prototype);
+    // Where a vehicle's person door is (for getting in and out), on the ground.
+    Vec3 vehicle_door(const Mover& v, Vec3 from) const;
+    void remove_doomed();
+    std::uint32_t animation_index(const std::string& name);
+    std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
+    std::vector<std::string> animations_{std::string{}};
     void finish_action(Mover& m, bool success);
     bool plan_move(Mover& m, Vec3 target);
     bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);

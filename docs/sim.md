@@ -12,9 +12,9 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | Part | File | What it does |
 |---|---|---|
 | World | `world.hpp` | Every object in flat arrays by slot (id, kind, position, rotation, flags, owner, name, prototype); a hash map from the stable `ObjectId` to the slot. Vehicles and people (and anything a command moved) also have a `Mover`: speed, heading, action queue, route. Movers are sorted by id. |
-| Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`. Binary encoding for replays and the network. |
+| Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`, then the unit actions (see "Unit actions") `FlyTo`, `EnterHouse`, `LeaveHouse`, `PutInVehicle`, `ReturnToBase`, `DeleteOwner`, `SwitchAnim`. Binary encoding for replays and the network; new commands are only appended. |
 | Simulation | `simulation.hpp` | Builds the world and the navigation data from a `model::Map`; `tick()` applies the queued commands, then moves every mover one step; events (`ActionFinished`, `CommandRejected`, `Spawned`, `Removed`, `EnteredVehicle`, `LeftVehicle`); snapshots for the renderer. |
-| Runner | `runner.hpp` | Runs a `Simulation` on its own thread at the tick rate; any thread submits commands and reads the two latest snapshots plus an interpolation factor. Snapshots are reused from a pool. |
+| Runner | `runner.hpp` | Runs a `Simulation` on its own thread at the tick rate; any thread submits commands and reads the two latest snapshots plus an interpolation factor. Snapshots are reused from a pool. `post()` runs a task on the simulation thread before the next tick (the viewer's script host calls into the simulation that way). |
 | Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
 | Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
 
@@ -37,6 +37,37 @@ one in a legacy `ActionInsertMode` (`Append`, `Insert`, `InsertAfterFirst`,
 interrupted (an `Insert` before it) is planned again when it resumes. `Flee` is
 inserted before the current action by default, so what the object was doing (e.g.
 following its path) carries on afterwards.
+
+### Unit actions
+
+What the legacy `GameObject::PushAction…` calls of command scripts become
+(`src/script/src/api/units.cpp`; [legacy/scripts.md](legacy/scripts.md), chains 1 and 2):
+
+| Action | Command | What it does |
+|---|---|---|
+| Move | `MoveTo` | Vehicles on the road graph, people on the grid; a unit of the airplane class flies there instead. |
+| Turn, wait | `TurnTo`, `Wait` | |
+| Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends and stands on the ground facing `heading` (radians 0..2π, negative: any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
+| Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
+| Put in a vehicle | `PutInVehicle` | A unit walks to the vehicle's door and puts the person it leads (or the given person) into a transport place (`max_transports`). Transports ride along like passengers. |
+| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Marks the person inside the house (`kInHouse`, still drawn; see the open questions) or outside again. The scripts walk to the entrance door first (`GetTargetPoint` with the entrance door of the open house). Inside a house people walk straight lines. |
+| Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
+| Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
+| Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); drawing it is the renderer's job later. |
+
+People inside a vehicle accept only `LeaveVehicle`, `Wait`, `DeleteOwner` and
+`SwitchAnim`; other actions are rejected.
+
+### Unit data
+
+`SimSetup::units` maps a prototype path (lower case) to a `model::UnitPrototype`: the
+legacy vehicle type, the mover class, seats, transport places and doors
+([formats/e4p.md](formats/e4p.md), "Unit data"). `codec::legacy::unit_prototypes()` fills
+it from the prototypes the map places or spawns and every vehicle of
+`Specs/vehicles.xml`, whose `space` / `loadspace` give the seats most squad prototypes
+leave at 0. Without data a vehicle has 4 seats and no transport places.
+`Simulation::door_point()` and `approach_point()` give where a unit stands to use a door
+or reach an object; `Actor::GetTargetPoint` uses them.
 
 ### Control
 
@@ -222,6 +253,17 @@ make traffic (see "Traffic"); spawned objects are placed when their prototype ha
 loaded, and the parts of removed ones are reused for the next of the same
 prototype. `--roads` shows the network from the start. Code: `apps/oe-viewer/sim_view.cpp` and `apps/oe-viewer/fire_debug.cpp`.
 
+Orders go through the game's own command scripts (`Scripts/Game/Command/`, run by the
+legacy script host on the simulation thread): with one unit selected, a right click on
+a vehicle makes a person get in (`EnterCar`), a helicopter flies to the click (`FlyTo`),
+everything else goes there (`MoveTo`); several units spread out around the point
+(`MoveGroup`, no script). Keys **`1`** let everybody out of the selected vehicles
+(`EmptyCar`), **`2`** sends the selection home (`GoHome`), **`3`** lands a selected
+helicopter at the cursor (`FlyToLanding`). The scripts' refusals and messages go to
+stderr. `--squad` puts a test squad of the player's on the roads nearest the camera (TLF,
+RTW, RHC, two firefighters, two paramedics), because maps place no squad. This is a test
+harness, not the command bar: that and hover targeting come with the in-game interface.
+
 ## Debugging traffic
 
 `oe-sim bench` options: `--traffic` runs the spawn points (with `--no-vehicles
@@ -278,6 +320,11 @@ not buildings, fences or other objects, so people walk through houses. Next:
 ## Open questions
 
 Facts to get from the maintainer or the original game (not to guess):
+
+- Units: where a squad vehicle comes from and goes back to (`ReturnToBase`; no map field
+  for it is known), whether people inside open houses can be seen, which door the
+  original picks when a vehicle has several of one kind, and how fast helicopters climb
+  and turn (today 300 units/s and 2 rad/s, placeholders).
 
 - What exactly each response level allows: lights only vs lights and siren (lanes,
   red lights, speed). Today only `LightsAndSiren` drives in the middle.

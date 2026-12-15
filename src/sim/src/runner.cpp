@@ -38,7 +38,12 @@ void SimRunner::stop() {
 
 void SimRunner::submit(CommandMessage message) {
     std::lock_guard lock(mutex_);
-    inbox_.push_back(std::move(message));
+    inbox_.push_back({std::move(message), {}});
+}
+
+void SimRunner::post(std::function<void(Simulation&)> task) {
+    std::lock_guard lock(mutex_);
+    inbox_.push_back({{}, std::move(task)});
 }
 
 SimRunner::View SimRunner::view() const {
@@ -69,7 +74,7 @@ std::shared_ptr<Snapshot> SimRunner::free_snapshot() {
 }
 
 void SimRunner::run() {
-    std::vector<CommandMessage> commands;
+    std::vector<Inbox> commands;
     auto next = Clock::now();
     while (running_.load()) {
         if (paused_.load()) {
@@ -89,7 +94,11 @@ void SimRunner::run() {
             commands.swap(inbox_);
         }
         for (auto& c : commands) {
-            sim_->submit(std::move(c));
+            if (c.task) {
+                c.task(*sim_);
+            } else {
+                sim_->submit(std::move(c.message));
+            }
         }
         commands.clear();
         sim_->watch(ObjectId{watched_.load()});

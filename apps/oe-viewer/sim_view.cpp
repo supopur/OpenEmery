@@ -2,14 +2,19 @@
 
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 #include "oe/render/math.hpp"
+#include "oe/script/legacy_dispatch.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <memory>
 #include <random>
+#include <span>
+#include <unordered_map>
 
 namespace oe::viewer {
 namespace {
@@ -79,7 +84,18 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     sim::SimSetup setup;
     setup.terrain_types = terrain_types_ ? &*terrain_types_ : nullptr;
     setup.traffic = traffic;
-    setup.vehicle_sizes = codec::legacy::vehicle_sizes([&](const std::string& p) { return loader.read(p); }, *map);
+    const codec::legacy::FileReader read = [&](const std::string& p) { return loader.read(p); };
+    setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
+    // Unit data (doors, seats, flying): the prototypes, with seats from Specs/vehicles.xml.
+    std::unordered_map<std::string, std::pair<int, int>> seats;
+    if (auto xml = loader.read("Specs/vehicles.xml")) {
+        if (auto parsed = codec::legacy::read_vehicle_seats(*xml)) {
+            seats = std::move(*parsed);
+        } else {
+            scene.notes.push_back("Specs/vehicles.xml: " + parsed.error().message);
+        }
+    }
+    setup.units = codec::legacy::unit_prototypes(read, *map, seats);
     fire_debug_.prepare_setup(loader, *map, setup, scene);
     for (const auto& o : map->objects) {
         std::string folded = o.name;
@@ -105,10 +121,56 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
                           std::to_string(roads.streets()) + " streets, " + std::to_string(roads.edges().size()) +
                           " edges, " + std::to_string(roads.components()) + " connected parts");
     fire_debug_.init(simulation->world(), simulation->fire(), renderer, scene);
+    load_command_scripts(loader.vfs(), scene);
+    if (scripts_) {
+        scripts_->set_simulation(simulation.get()); // only called on the simulation thread from now on
+    }
     runner_ = std::make_unique<sim::SimRunner>(std::move(simulation));
     build_road_overlay(renderer, scene);
     runner_->start();
     return {};
+}
+
+void SimView::load_command_scripts(const vfs::Vfs& vfs, Scene& scene) {
+    script::LegacyScriptHost::Options options;
+    // CINT reports some complaints about the API dictionary while it starts; those are
+    // not about the command scripts, so only messages after the start are shown.
+    auto started = std::make_shared<bool>(false);
+    options.on_message = [started](const script::ScriptMessage& m) {
+        if (!*started) {
+            return;
+        }
+        static constexpr const char* kSeverity[] = {"error", "warning", "log"};
+        std::fprintf(stderr, "script %s: %s:%d: %s\n", kSeverity[static_cast<int>(m.severity)], m.file.c_str(),
+                     m.line, m.text.c_str());
+    };
+    auto host = script::LegacyScriptHost::create(vfs, std::move(options));
+    if (!host) {
+        scene.notes.push_back("command scripts: " + host.error().message);
+        return;
+    }
+    scripts_ = std::move(*host);
+    *started = true;
+    // The base game's unit commands; a mod's script of the same path replaces the game's.
+    static constexpr std::pair<const char*, const char*> kCommands[] = {
+        {"MoveTo", "Scripts/Game/Command/move.script"},
+        {"EnterCar", "Scripts/Game/Command/entercar.script"},
+        {"EmptyCar", "Scripts/Game/Command/emptycar.script"},
+        {"GoHome", "Scripts/Game/Command/gohome.script"},
+        {"FlyTo", "Scripts/Game/Command/FlyTo.script"},
+        {"FlyToLanding", "Scripts/Game/Command/FlyToLanding.script"},
+    };
+    std::string missing;
+    for (const auto& [object, path] : kCommands) {
+        auto id = scripts_->load(path);
+        if (id && scripts_->has_method(*id, object, "PushActions")) {
+            commands_.emplace_back(object, *id);
+        } else {
+            missing += missing.empty() ? object : std::string(", ") + object;
+        }
+    }
+    scene.notes.push_back("command scripts: " + std::to_string(commands_.size()) + " loaded" +
+                          (missing.empty() ? std::string() : " (not found or failed: " + missing + ")"));
 }
 
 bool SimView::is_vehicle(sim::ObjectId id) const {
@@ -128,6 +190,64 @@ void SimView::hide_named(Scene& scene) {
     }
     scene.notes.push_back("simulation: " + std::to_string(named_ids_.size()) +
                           " named objects hidden (callout assets; the freeplay scripts hide them)");
+}
+
+void SimView::spawn_squad(Scene& scene) {
+    squad_pending_ = true; // at the first frame, where the camera is
+    scene.notes.push_back("squad: a fire engine, an ambulance, a rescue helicopter and four crew near the camera");
+}
+
+void SimView::place_squad(const Scene& scene) {
+    // Road nodes nearest to the camera's target, at least a vehicle length apart.
+    const Vec3 centre = scene.camera.target;
+    std::vector<Vec3> nodes = runner_->roads().nodes();
+    std::sort(nodes.begin(), nodes.end(), [&](Vec3 a, Vec3 b) { return length(a - centre) < length(b - centre); });
+    std::vector<Vec3> spots;
+    for (const Vec3 n : nodes) {
+        if (spots.size() == 3) {
+            break;
+        }
+        if (std::all_of(spots.begin(), spots.end(), [&](Vec3 s) { return length(s - n) > 900; })) {
+            spots.push_back(n);
+        }
+    }
+    while (spots.size() < 3) { // no roads: in a row at the camera's target
+        spots.push_back(centre + Vec3{1000.0f * static_cast<float>(spots.size()), 0, 0});
+    }
+    struct Unit {
+        sim::ObjectKind kind;
+        const char* prototype;
+        const char* name;
+        Vec3 position;
+    };
+    const Unit units[] = {
+        {sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p", "squad_tlf", spots[0]},
+        {sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Ambulance/rtw.e4p", "squad_rtw", spots[1]},
+        {sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Ambulance/rhc.e4p", "squad_rhc", spots[2]},
+        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p", "squad_ff1",
+         spots[0] + Vec3{0, 350, 0}},
+        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p", "squad_ff2",
+         spots[0] + Vec3{120, 350, 0}},
+        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p", "squad_pm1",
+         spots[1] + Vec3{0, 350, 0}},
+        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p", "squad_pm2",
+         spots[1] + Vec3{120, 350, 0}},
+    };
+    std::vector<Unit> list(std::begin(units), std::end(units));
+    runner_->post([this, list](sim::Simulation& sim) {
+        std::vector<std::pair<std::uint32_t, std::string>> made;
+        for (const Unit& u : list) {
+            const sim::ObjectId id = sim.world().next_id();
+            Vec3 at = u.position;
+            at.z = sim.ground_height(at.x, at.y);
+            sim.execute(sim::cmd::Spawn{u.kind, u.prototype, u.name, at, 0, sim::PlayerId{1}});
+            if (sim.world().exists(id)) {
+                made.emplace_back(id.value, u.prototype);
+            }
+        }
+        std::lock_guard lock(spawned_mutex_);
+        spawned_.insert(spawned_.end(), made.begin(), made.end());
+    });
 }
 
 SimView::Ray SimView::ray_at(const Scene& scene, float x, float y, std::uint32_t width,
@@ -163,7 +283,7 @@ std::optional<Vec3> SimView::ground_hit(const Ray& ray) const {
     return std::nullopt;
 }
 
-void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
+sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) const {
     // The object nearest to the ray, measured against its size.
     sim::ObjectId best;
     float best_score = 1;
@@ -185,6 +305,11 @@ void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
             best = o.id;
         }
     }
+    return best;
+}
+
+void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
+    const sim::ObjectId best = object_at(ray, snapshot);
     const auto it = std::find(selected_.begin(), selected_.end(), best);
     if (!best) {
         if (!add) {
@@ -201,6 +326,99 @@ void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
     runner_->watch(selected_.empty() ? sim::kNoObject : selected_.front());
 }
 
+namespace {
+
+bool truthy(const Result<script::Value>& v) {
+    if (!v) {
+        return false;
+    }
+    if (const bool* b = std::get_if<bool>(&*v)) {
+        return *b;
+    }
+    if (const std::int64_t* i = std::get_if<std::int64_t>(&*v)) {
+        return *i != 0;
+    }
+    return true; // void or another type: no objection
+}
+
+// One command script for one unit, on the simulation thread: CheckPossible and
+// CheckTarget, then PushActions. Refusals and errors go to stderr.
+void run_command(script::LegacyScriptHost& host, script::ScriptId script, const std::string& object,
+                 sim::ObjectId unit, sim::ObjectId target) {
+    auto args = [&] { // fresh references for every call: the bridge lends them from a ring
+        return std::vector<script::Value>{script::game_object_ref(unit), script::game_object_ref(target),
+                                          std::int64_t{0}};
+    };
+    if (host.has_method(script, object, "CheckPossible") &&
+        !truthy(host.call_method(script, object, "CheckPossible", std::span(args().data(), 1)))) {
+        std::fprintf(stderr, "%s: not possible for unit %u\n", object.c_str(), unit.value);
+        return;
+    }
+    if (host.has_method(script, object, "CheckTarget") &&
+        !truthy(host.call_method(script, object, "CheckTarget", args()))) {
+        std::fprintf(stderr, "%s: target refused for unit %u\n", object.c_str(), unit.value);
+        return;
+    }
+    if (auto done = host.call_method(script, object, "PushActions", args()); !done) {
+        std::fprintf(stderr, "%s: %s\n", object.c_str(), done.error().message.c_str());
+    }
+}
+
+} // namespace
+
+std::optional<script::ScriptId> SimView::script_of(std::string_view object) const {
+    for (const auto& [name, id] : commands_) {
+        if (name == object) {
+            return id;
+        }
+    }
+    return std::nullopt;
+}
+
+void SimView::order(const std::string& object, sim::ObjectId target, Vec3 position, bool on_self) {
+    const auto script = script_of(object);
+    if (!script || selected_.empty()) {
+        return;
+    }
+    runner_->post([host = scripts_.get(), script = *script, object, target, position, on_self,
+                   units = selected_](sim::Simulation& sim) {
+        script::set_command_position(position);
+        for (const auto unit : units) {
+            if (sim.world().exists(unit)) {
+                run_command(*host, script, object, unit, on_self ? unit : target);
+            }
+        }
+    });
+}
+
+void SimView::order_click(sim::ObjectId target, Vec3 position) {
+    const sim::ObjectId unit = selected_.front();
+    const auto move = script_of("MoveTo");
+    if (!move) { // no scripts: the plain sim command
+        runner_->submit(sim::cmd::MoveTo{unit, position});
+        return;
+    }
+    if (!is_vehicle(unit) && target && target != unit && is_vehicle(target)) {
+        order("EnterCar", target, position);
+        return;
+    }
+    // A helicopter flies (FlyTo), everything else walks or drives (MoveTo). The unit
+    // data is read on the simulation thread.
+    runner_->post([host = scripts_.get(), move = *move, fly = script_of("FlyTo"), unit, target,
+                   position](sim::Simulation& sim) {
+        if (!sim.world().exists(unit)) {
+            return;
+        }
+        script::set_command_position(position);
+        const model::UnitPrototype* u = sim.unit(unit);
+        if (u && u->flying() && fly) {
+            run_command(*host, *fly, "FlyTo", unit, target);
+        } else {
+            run_command(*host, move, "MoveTo", unit, target);
+        }
+    });
+}
+
 void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& scene,
                     drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height) {
     if (!runner_) {
@@ -213,16 +431,43 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const sim::Snapshot& latest = *view.latest;
     const sim::Snapshot& previous = view.previous ? *view.previous : latest;
 
+    if (squad_pending_) {
+        squad_pending_ = false;
+        place_squad(scene);
+    }
+    {
+        std::lock_guard lock(spawned_mutex_);
+        for (const auto& [id, prototype] : spawned_) {
+            stream.spawn(id, prototype, scene);
+            if (prototype.find("/Vehicles/") != std::string::npos) {
+                vehicle_ids_.insert(std::upper_bound(vehicle_ids_.begin(), vehicle_ids_.end(), id), id);
+            }
+        }
+        spawned_.clear();
+    }
     if (in.left_clicked) {
         pick(ray_at(scene, in.mouse_x, in.mouse_y, width, height), latest, in.is_held(drivers::Key::Shift));
     }
     if (in.right_clicked && !selected_.empty()) {
-        if (auto target = ground_hit(ray_at(scene, in.mouse_x, in.mouse_y, width, height))) {
+        const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
+        const sim::ObjectId on = object_at(ray, latest);
+        if (auto target = ground_hit(ray)) {
             if (selected_.size() == 1) {
-                runner_->submit(sim::cmd::MoveTo{selected_.front(), *target});
+                order_click(on, *target);
             } else {
                 runner_->submit(sim::cmd::MoveGroup{selected_, *target});
             }
+        }
+    }
+    if (in.was_pressed(drivers::Key::Digit1)) {
+        order("EmptyCar", sim::kNoObject, {}, true);
+    }
+    if (in.was_pressed(drivers::Key::Digit2)) {
+        order("GoHome", sim::kNoObject, {}, true);
+    }
+    if (in.was_pressed(drivers::Key::Digit3)) {
+        if (auto target = ground_hit(ray_at(scene, in.mouse_x, in.mouse_y, width, height))) {
+            order("FlyToLanding", sim::kNoObject, *target);
         }
     }
     if (in.was_pressed(drivers::Key::G)) {

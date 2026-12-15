@@ -58,6 +58,11 @@ const std::vector<HandleItem>* read_list(std::uint32_t id, std::uint32_t gen);
 
 Actor* borrow_actor(std::uint32_t kind, std::uint32_t id);
 GameObject* borrow_game_object(sim::ObjectId id);
+Person* borrow_person(sim::ObjectId id);
+
+// What the command being dispatched clicked (oe/script/legacy_dispatch.hpp).
+oe::Vec3 command_pos();
+bool priority_key();
 FireObject* borrow_fire_object(sim::FireId id);
 const char* intern_name(std::string_view name);
 

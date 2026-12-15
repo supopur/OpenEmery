@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -30,6 +31,11 @@ class SimRunner {
 
     void submit(CommandMessage message);
     void submit(Command command) { submit({kSystemPlayer, std::move(command)}); }
+    // Runs `task` on the simulation thread before the next tick (commands it executes
+    // apply at once; submitted ones wait for the tick). For hosts that must call into the simulation directly,
+    // such as the legacy script host; the task changes state only through commands
+    // (Simulation::execute).
+    void post(std::function<void(Simulation&)> task);
     void watch(ObjectId id) { watched_.store(id.value); }
     void set_paused(bool paused) { paused_.store(paused); }
     bool paused() const { return paused_.load(); }
@@ -60,7 +66,11 @@ class SimRunner {
 
     mutable std::mutex mutex_;
     std::condition_variable wake_;
-    std::vector<CommandMessage> inbox_;
+    struct Inbox {
+        CommandMessage message;
+        std::function<void(Simulation&)> task; // set: run this instead of the message
+    };
+    std::vector<Inbox> inbox_;
     std::vector<std::shared_ptr<Snapshot>> pool_;
     std::shared_ptr<Snapshot> previous_, latest_;
     std::chrono::steady_clock::time_point latest_time_{};

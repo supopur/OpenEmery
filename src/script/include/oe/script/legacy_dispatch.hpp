@@ -1,0 +1,22 @@
+#pragma once
+// What the command dispatch (command bar, clicks) hands to legacy command scripts
+// besides the call arguments: the clicked point and the priority key, which scripts
+// read back with Game::GetCommandPos() and Input::PriorityKeyPressed(), and engine
+// objects to pass as the Caller and Target of CheckTarget and PushActions.
+
+#include "oe/core/math.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/ids.hpp"
+
+namespace oe::script {
+
+// The world point of the click being handled (Game::GetCommandPos).
+void set_command_position(Vec3 position);
+// Whether the priority key is held for the click being handled (Input::PriorityKeyPressed).
+void set_priority_key(bool pressed);
+
+// A GameObject* for a world object, to pass to call_method. It stays valid for the
+// next 1024 objects handed out this way or returned to scripts.
+ObjectRef game_object_ref(sim::ObjectId id);
+
+} // namespace oe::script

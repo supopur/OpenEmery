@@ -132,6 +132,27 @@ Print any file with `python3 -I tools/e4p_tree.py <file.e4p>`.
 - `<Prototype>` carries `Material` (e.g. `"Car"`, `"Person"`, `"HouseSmall"`; empty when only children burn) and `SmokeLevelDuration` (seconds, on vehicles) (**confirmed** across surveyed base/BFERF/KH `.e4p` files).
 - `<FireChild>` nodes (either directly under `<Prototype>` or inside `<Children>`) define places that catch fire (`Name`, `ID`, `PosX/PosY/PosZ` in prototype space, `InnerRadius`, `OuterRadius`, `Material`, `Inhouse` `0`/`1`, `Unlink` `0`/`1`) (**confirmed**, read in `src/codec/src/legacy/fire.cpp`; zero missing materials across 4,295 base, 3,001 BFERF and 3,118 KH prototypes).
 
+### Unit data (vehicles, people, open houses)
+
+Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) into
+`model::UnitPrototype`:
+
+- `TaskType` on `<Prototype>` is the legacy `VehicleType` enum number (**confirmed** on
+  the base squad: TLF 8, STW 17, MTW 15, PHC 16, ITW 20, NEF 21, RHC 22, RTW 24, ASF 4,
+  cab 25; civil cars 0). `Vehicle::GetVehicleType` returns it.
+- `TerrainClass` follows the order of the legacy terrain/mover classes; 8 is the
+  airplane class (**confirmed** for LF, RHC and PHC, the flying ones in the base game).
+- `NumPassengers` / `NumTransports`: mostly 0 on squad vehicles (**confirmed**; ITW 4 / 9
+  is an exception). The seats then come from `Specs/vehicles.xml` `space` / `loadspace`
+  ([specs-xml.md](specs-xml.md)); OpenEmery treats 0 as "not given".
+- Doors: each `Doors` `Child` has `PosX/PosY/PosZ` and a `<Door>` node with `ActionType`
+  and `Entrance`. `ActionType` 1 = equipment door, 2 = person (passenger) door,
+  3 = special (rear door, loading) (**likely**: matches where the doors sit on TLF, RTW,
+  STW). `Entrance = 1` marks the doors of open houses (`*_floor.e4p`) that people walk
+  through (**confirmed** on `OpenHouses/ruin10/ruin10_floor.e4p` and others).
+- Model space: x forward, +y to the left (**likely**: the passenger doors of the squad
+  vehicles sit at -y, the right-hand side).
+
 ## Open questions
 
 - Full list of node and attribute names and their meaning (survey all files
