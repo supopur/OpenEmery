@@ -111,6 +111,22 @@ says otherwise. There is no separate dead counter in the files (`survivors` only
   grade) can resuscitate them; when it runs out, they die. Implemented in scripts (BFERF's
   paramedic healing scripts).
 
+Answered by the maintainer (2026-12-15) and how OpenEmery implements it
+([sim.md](../sim.md), "Casualties"):
+
+- **Time to death: about 8 minutes.** A downed person's life (1000) drains at 2 per
+  second, 500 s from full, as the data's defaults say. Health (1000) is the counter that
+  takes the person down at 0.
+- **A fully treated casualty stays stable:** it no longer dies and waits to be carried off.
+  Treatment raises life at 10 per second; at full life the patient is stable.
+- **The dead are carried only to the hearse.** BFERF does this in its scripts (its lift
+  command lets only the hearse crew, named `BSW`, or firefighters lift the dead), so the
+  engine lets anyone lift the dead and leaves the rule to the scripts. The dead still
+  count as injured (the scripts test `IsInjured` before `IsDead`).
+- **Injury grades** (which casualty needs a doctor, which a paramedic team): the
+  maintainer does not know. OpenEmery treats doctors and paramedics alike and leaves it
+  to the scripts (BFERF's triage colours read life: under 100, 400 and 900).
+
 ## Civilians
 
 - **Onlookers** gather at incidents in the original. That logic is wanted, but the

@@ -3,6 +3,7 @@
 // Needs OE_GAME_DIR; skipped otherwise.
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -146,4 +147,40 @@ TEST_CASE("all base game floor textures read and round-trip" *
     CHECK(files == 25);
     CHECK(tiles > 0);
     MESSAGE(tiles << " floor texture tiles");
+}
+
+TEST_CASE("base game maps: person traits" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    using namespace oe::codec::legacy;
+    auto vfs = base_game();
+    std::size_t persons = 0, injured = 0, defaults = 0, drowning_reason = 0;
+    for (const auto& rel : vfs.list()) {
+        if (!has_extension(rel, ".e4m")) {
+            continue;
+        }
+        auto data = vfs.read(rel);
+        REQUIRE(data.ok());
+        auto map = read_e4m(*data);
+        REQUIRE(map.ok());
+        for (const auto& o : map->objects) {
+            const auto t = person_traits(o);
+            CHECK(t.has_value() == (o.kind == oe::model::MapObjectKind::Person));
+            if (!t) {
+                continue;
+            }
+            ++persons;
+            injured += t->injured;
+            if (t->injured) {
+                CHECK(t->health == 0); // the injured have no health left, only life
+            }
+            defaults += t->injured_life_drain == 2 && t->contamination_life_drain == 2 && t->medical_life_gain == 10;
+            drowning_reason += !t->injured && t->injury_reason == 4;
+            CHECK(t->life >= 0);
+            CHECK(t->life <= 1000);
+        }
+    }
+    // As tools/e4m_survey.py finds them (docs/formats/e4m.md, "Person traits").
+    CHECK(persons == 3080);
+    CHECK(injured == 280);
+    CHECK(defaults == 2833);
+    CHECK(drowning_reason == 9); // m20's drowning people (the script makes them ROLE_DROWNING)
 }

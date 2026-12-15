@@ -75,6 +75,8 @@ constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
 constexpr float kClimbRate = 300;        // flying units: height change per second
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
 constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
+constexpr float kPersonReach = 150;      // treating or lifting a person: from at most this far
+constexpr float kPutDown = 60;           // a carried person is put down this far in front
 
 Vec3 rotate(const Mat3& r, Vec3 v) {
     return {r.m[0][0] * v.x + r.m[0][1] * v.y + r.m[0][2] * v.z, r.m[1][0] * v.x + r.m[1][1] * v.y + r.m[1][2] * v.z,
@@ -153,6 +155,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         Mover& m = world_.ensure_mover(id, p);
         if (spec.kind == ObjectKind::Vehicle) {
             init_unit(m, o.prototype);
+        } else {
+            const std::optional<model::PersonTraits> traits =
+                setup.person_traits ? setup.person_traits(o) : std::nullopt;
+            add_person(id, o.prototype, traits ? &*traits : nullptr, false);
         }
         if (setup.start_placed_paths && !o.path.empty()) {
             for (std::uint32_t i = 0; i < paths_.size(); ++i) {
@@ -382,6 +388,44 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.person)) {
                     fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::HurtPerson>) {
+                if (system_only() && check(c.person)) {
+                    persons_.hurt(c.person, c.reason, c.amount, person_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::InjurePerson>) {
+                if (system_only() && check(c.person)) {
+                    persons_.injure(c.person, c.reason, person_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::KillPerson>) {
+                if (system_only() && check(c.person)) {
+                    persons_.kill(c.person, c.reason, person_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetPersonValue>) {
+                if (system_only() && check(c.person)) {
+                    persons_.set_value(c.person, c.what, c.value, person_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Contaminate>) {
+                if (system_only() && check(c.person)) {
+                    persons_.contaminate(c.person, static_cast<std::uint8_t>(1u << static_cast<unsigned>(c.kind)),
+                                         c.on);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Heal> || std::is_same_v<T, cmd::Lift>) {
+                if (check_mover(c.object)) {
+                    if (!persons_.find(c.object) || !persons_.find(c.target) || c.object == c.target) {
+                        reject("a person acts on another person");
+                    } else {
+                        Action a = action(std::is_same_v<T, cmd::Heal> ? Action::Type::Heal : Action::Type::Lift);
+                        a.other = c.target;
+                        if constexpr (std::is_same_v<T, cmd::Heal>) {
+                            a.mode = c.keep_alive ? 1 : 0;
+                        }
+                        push_action(c.object, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::UnloadPerson>) {
+                if (check_mover(c.object)) {
+                    push_action(c.object, action(Action::Type::UnloadPerson), c.insert);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetGameSpeed>) {
                 game_speed_ = std::clamp(c.speed, 0.0f, 8.0f);
             } else if constexpr (std::is_same_v<T, cmd::SetMoney>) {
@@ -560,6 +604,8 @@ void Simulation::apply(const CommandMessage& msg) {
                         m.heading = wrap_angle(c.heading);
                         if (c.kind == ObjectKind::Vehicle) {
                             init_unit(m, c.prototype);
+                        } else {
+                            add_person(id, c.prototype, nullptr, c.owner != kNoPlayer);
                         }
                     }
                     fire_.add_object(world_, id);
@@ -948,6 +994,34 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::DeleteOwner:
     case Action::Type::SwitchAnim:
         return true;
+    case Action::Type::Heal:
+    case Action::Type::Lift: {
+        const std::uint32_t ts = world_.slot(a.other);
+        const PersonState* t = persons_.find(a.other);
+        const PersonState* me = persons_.find(m.id);
+        const Mover* tm = world_.mover(a.other);
+        if (inside || m.vehicle_like() || !me || !t || ts == World::kNoSlot || a.other == m.id || t->carried_by ||
+            (tm && tm->vehicle)) {
+            return false;
+        }
+        if (a.type == Action::Type::Lift && (me->carrying || me->carried_by || !(t->injured || t->drowning()))) {
+            return false;
+        }
+        if (a.type == Action::Type::Heal && (t->dead || !(t->injured || t->wounded_squad()))) {
+            return false;
+        }
+        // Out of reach: walk up to the person first (the scripts usually did).
+        const Vec3 tp = world_.position(ts);
+        if (distance_xy(pos, tp) > kPersonReach) {
+            const Vec3 spot = approach_point(a.other, pos, kPersonReach * 0.5f);
+            return plan_walk(m, pos, spot) || plan_walk(m, pos, tp);
+        }
+        return true;
+    }
+    case Action::Type::UnloadPerson: {
+        const PersonState* me = persons_.find(m.id);
+        return !inside && me && me->carrying;
+    }
     case Action::Type::Flee: {
         if (inside || m.vehicle_like()) {
             return false;
@@ -1804,6 +1878,13 @@ void Simulation::update(Mover& m) {
         finish_action(m, false); // inside a vehicle: only getting out, waiting, animating, going away
         return;
     }
+    if (!m.vehicle_like() && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
+        a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim) {
+        if (const PersonState* p = persons_.find(m.id); p && (p->injured || p->carried_by)) {
+            finish_action(m, false); // lying injured or carried: no walking, no work
+            return;
+        }
+    }
     if (!a.started) {
         a.started = true;
         if (!start_action(m, a)) {
@@ -1846,19 +1927,10 @@ void Simulation::update(Mover& m) {
             finish_action(m, false);
             break;
         }
-        v->transports.push_back(pid);
-        p->vehicle = v->id;
-        p->house = kNoObject;
-        p->actions.clear();
-        p->route.clear();
-        p->next = 0;
-        p->speed = 0;
+        put_in_transport(*v, pid);
         if (m.linked == pid) {
             m.linked = kNoObject;
         }
-        world_.set_flags(ps, (world_.flags(ps) | kHidden | kInVehicle) & ~kInHouse);
-        world_.set_position(ps, world_.position(v->slot));
-        events_.push_back(event::EnteredVehicle{pid, v->id});
         finish_action(m, true);
         break;
     }
@@ -1945,9 +2017,15 @@ void Simulation::update(Mover& m) {
             }
             break;
         }
-        if (v->passengers.size() >= v->max_passengers) {
+        PersonState* me = persons_.find(m.id);
+        const ObjectId carried = me ? me->carrying : kNoObject;
+        if (v->passengers.size() >= v->max_passengers ||
+            (carried && v->transports.size() >= v->max_transports)) {
             finish_action(m, false);
             break;
+        }
+        if (carried) { // the person carried goes into a transport place (a stretcher)
+            put_in_transport(*v, carried);
         }
         v->passengers.push_back(m.id);
         m.vehicle = vehicle_id;
@@ -1963,6 +2041,16 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Extinguish:
         extinguish_step(m, a);
+        break;
+    case Action::Type::Heal:
+        heal_step(m, a);
+        break;
+    case Action::Type::Lift:
+        lift_step(m, a);
+        break;
+    case Action::Type::UnloadPerson:
+        drop_carried(m);
+        finish_action(m, true);
         break;
     }
 }
@@ -2015,16 +2103,192 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
 
 void Simulation::take_fire_events() {
     for (auto& e : fire_events_) {
+        // A person the fire system brings down is injured (life drains from now on).
+        if (const auto* inj = std::get_if<event::Injured>(&e)) {
+            const InjuryReason reason = inj->cause == InjuryCause::Shock || inj->cause == InjuryCause::Blast
+                                            ? InjuryReason::Energy
+                                            : InjuryReason::Fire;
+            persons_.injure(inj->object, reason, person_events_);
+        }
         std::visit([&](auto& ev) { events_.push_back(ev); }, e);
     }
     fire_events_.clear();
+    take_person_events();
+}
+
+void Simulation::take_person_events() {
+    for (auto& e : person_events_) {
+        // Who goes down stops what it was doing and lets go of whom it carried.
+        if (const auto* inj = std::get_if<event::PersonInjured>(&e)) {
+            if (Mover* m = world_.mover(inj->object)) {
+                if (!m->vehicle) {
+                    m->actions.clear();
+                    m->route.clear();
+                    m->next = 0;
+                    m->speed = 0;
+                }
+                drop_carried(*m);
+            }
+        }
+        std::visit([&](auto& ev) { events_.push_back(ev); }, e);
+    }
+    person_events_.clear();
+}
+
+// --- Casualties -------------------------------------------------------------------
+
+void Simulation::add_person(ObjectId id, const std::string& prototype, const model::PersonTraits* traits,
+                            bool squad) {
+    const auto it = setup_.units.find(lower_ascii(prototype));
+    const model::PersonPrototype* proto =
+        it != setup_.units.end() && it->second.person ? &*it->second.person : nullptr;
+    persons_.add(id, proto, traits, squad);
+}
+
+bool Simulation::being_treated(ObjectId person) const {
+    const PersonState* p = persons_.find(person);
+    return p && persons_.being_treated(*p, tick_);
+}
+
+void Simulation::drop_carried(Mover& carrier) {
+    PersonState* me = persons_.find(carrier.id);
+    if (!me || !me->carrying) {
+        return;
+    }
+    const ObjectId pid = me->carrying;
+    me->carrying = kNoObject;
+    if (carrier.linked == pid) {
+        carrier.linked = kNoObject;
+    }
+    PersonState* p = persons_.find(pid);
+    const std::uint32_t ps = world_.slot(pid);
+    if (!p || ps == World::kNoSlot) {
+        return;
+    }
+    p->carried_by = kNoObject;
+    const Vec3 at = world_.position(carrier.slot);
+    Vec3 spot = at + Vec3{std::cos(carrier.heading), std::sin(carrier.heading), 0} * kPutDown;
+    if (Mover* pm = world_.mover(pid)) {
+        if (auto q = grid_.nearest_passable(pm->params.mover_class, spot, 200)) {
+            spot = *q;
+        }
+        pm->heading = carrier.heading;
+    }
+    spot.z = ground_height(spot.x, spot.y);
+    world_.set_position(ps, spot);
+    world_.set_rotation(ps, rotation_z(carrier.heading));
+    world_.set_flags(ps, world_.flags(ps) & ~kCarried);
+}
+
+void Simulation::put_in_transport(Mover& v, ObjectId person) {
+    Mover* p = world_.mover(person);
+    const std::uint32_t ps = world_.slot(person);
+    if (!p || ps == World::kNoSlot) {
+        return;
+    }
+    if (PersonState* st = persons_.find(person); st && st->carried_by) {
+        if (PersonState* carrier = persons_.find(st->carried_by)) {
+            carrier->carrying = kNoObject;
+        }
+        if (Mover* cm = world_.mover(st->carried_by); cm && cm->linked == person) {
+            cm->linked = kNoObject;
+        }
+        st->carried_by = kNoObject;
+    }
+    v.transports.push_back(person);
+    p->vehicle = v.id;
+    p->house = kNoObject;
+    p->actions.clear();
+    p->route.clear();
+    p->next = 0;
+    p->speed = 0;
+    world_.set_flags(ps, (world_.flags(ps) | kHidden | kInVehicle) & ~(kInHouse | kCarried));
+    world_.set_position(ps, world_.position(v.slot));
+    events_.push_back(event::EnteredVehicle{person, v.id});
+}
+
+void Simulation::heal_step(Mover& m, Action& a) {
+    if (m.next < m.route.size()) { // still walking up
+        if (!walk(m, 1)) {
+            return;
+        }
+        m.route.clear();
+        m.next = 0;
+    }
+    PersonState* t = persons_.find(a.other);
+    const Mover* tm = world_.mover(a.other);
+    const std::uint32_t ts = world_.slot(a.other);
+    if (!t || ts == World::kNoSlot || t->dead || t->carried_by || (tm && tm->vehicle)) {
+        finish_action(m, false);
+        return;
+    }
+    const bool keep_alive = a.mode != 0;
+    if ((!t->injured && !t->wounded_squad()) || (t->injured && t->stable && !keep_alive)) {
+        finish_action(m, true); // done: back to full life (or health)
+        return;
+    }
+    const Vec3 pos = world_.position(m.slot), tp = world_.position(ts);
+    if (distance_xy(pos, tp) > kPersonReach * 1.5f) {
+        if (++a.tries > 3) {
+            finish_action(m, false);
+        } else {
+            a.started = false; // walk up again
+        }
+        return;
+    }
+    m.speed = 0;
+    m.heading = heading_to(pos, tp);
+    world_.set_rotation(m.slot, rotation_z(m.heading));
+    world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+    persons_.treat(*t, m.id, keep_alive, tick_);
+}
+
+void Simulation::lift_step(Mover& m, Action& a) {
+    if (m.next < m.route.size()) {
+        if (!walk(m, 1)) {
+            return;
+        }
+        m.route.clear();
+        m.next = 0;
+    }
+    PersonState* me = persons_.find(m.id);
+    PersonState* t = persons_.find(a.other);
+    Mover* tm = world_.mover(a.other);
+    const std::uint32_t ts = world_.slot(a.other);
+    if (!me || !t || ts == World::kNoSlot || me->carrying || t->carried_by || (tm && tm->vehicle) ||
+        !(t->injured || t->drowning())) {
+        finish_action(m, false);
+        return;
+    }
+    if (distance_xy(world_.position(m.slot), world_.position(ts)) > kPersonReach * 1.5f) {
+        if (++a.tries > 3) {
+            finish_action(m, false);
+        } else {
+            a.started = false;
+        }
+        return;
+    }
+    me->carrying = a.other;
+    t->carried_by = m.id;
+    m.linked = a.other;
+    m.speed = 0;
+    if (tm) {
+        tm->actions.clear();
+        tm->route.clear();
+        tm->next = 0;
+        tm->speed = 0;
+        tm->house = m.house;
+    }
+    world_.set_flags(ts, (world_.flags(ts) | kCarried) & ~kInHouse);
+    world_.set_position(ts, world_.position(m.slot));
+    finish_action(m, true);
 }
 
 void Simulation::execute(const CommandMessage& message) {
     // Events of commands applied between ticks go out with the next tick's events.
     events_.swap(early_events_);
     apply(message);
-    take_fire_events();
+    take_fire_events(); // and the persons' events
     events_.swap(early_events_);
 }
 
@@ -2089,6 +2353,9 @@ void Simulation::run_spawners() {
         ++sp.alive;
         ++stats_.traffic_spawned;
         fire_.add_object(world_, id);
+        if (!sp.vehicles) {
+            add_person(id, spec.prototype, nullptr, false);
+        }
         events_.push_back(event::Spawned{id});
         sp.timer = sp.interval;
     }
@@ -2153,7 +2420,7 @@ void Simulation::tick() {
     for (const auto& c : applying_) {
         apply(c);
     }
-    take_fire_events();
+    take_fire_events(); // and the persons' events
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
@@ -2169,6 +2436,17 @@ void Simulation::tick() {
         if (!m.actions.empty() || m.speed != 0) {
             ++stats_.moving;
             update(m);
+        }
+    }
+    // Carried people go with their carrier.
+    for (const PersonState& p : persons_.all()) {
+        if (!p.carried_by) {
+            continue;
+        }
+        const std::uint32_t ps = world_.slot(p.id), cs = world_.slot(p.carried_by);
+        if (ps != World::kNoSlot && cs != World::kNoSlot) {
+            world_.set_position(ps, world_.position(cs));
+            world_.set_rotation(ps, world_.rotation(cs));
         }
     }
     // Passengers and transported people ride along.
@@ -2193,6 +2471,8 @@ void Simulation::tick() {
     fire_.update(world_, dt_, fire_events_);
     take_fire_events();
     stats_.fire_ms = ms_since(t2);
+    persons_.update(world_, fire_, tick_, dt_, person_events_);
+    take_person_events();
     ++tick_;
     stats_.total_ms = ms_since(t0);
 }
@@ -2212,14 +2492,11 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.speed = m.speed;
         s.rotation = world_.rotation(m.slot);
         s.health = 1;
-        if (const float max_life = fire_.max_life(m.id); max_life > 0) {
-            const float life = fire_.life(m.id);
-            s.health = std::clamp(life / max_life, 0.0f, 1.0f);
-            if (life <= 0) {
-                s.flags |= kDead;
-            } else if (fire_.injured(m.id)) {
-                s.flags |= kInjured;
-            }
+        if (const PersonState* p = persons_.find(m.id)) {
+            s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
+                                  : std::clamp(p->health / p->max_health, 0.0f, 1.0f);
+            s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
+            s.flags |= p->carried_by ? kCarried : 0u;
         } else if (const float max_energy = fire_.max_energy(m.id); max_energy > 0) {
             s.health = std::clamp(fire_.energy(m.id) / max_energy, 0.0f, 1.0f);
         }

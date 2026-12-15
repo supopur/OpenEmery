@@ -1,0 +1,157 @@
+#pragma once
+// Persons: health, injuries, life, treatment, carrying (docs/sim.md, "Casualties").
+//
+// A person has health. Damage (fire, shots, scripts) takes health; at 0 the person is
+// injured: it lies down and its life drains (InjuredLifeDrain per second, plus the
+// contamination drain while contaminated). Treatment adds MedicalLifeGain per second
+// instead; once life is full again the person is stable and drains no more. At life 0
+// the person is dead (and still injured). This is the original's model as far as the
+// editor and the scripts show it (docs/legacy/behaviour.md, "Units and casualties").
+//
+// The state lives here, sorted by id; the Simulation changes it for commands and runs
+// the actions (Heal, Lift, UnloadPerson) that use it.
+
+#include "oe/model/person.hpp"
+#include "oe/sim/ids.hpp"
+
+#include <array>
+#include <cstdint>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace oe::sim {
+
+class World;
+class FireSystem;
+
+// Legacy InjuryReason values.
+enum class InjuryReason : std::uint8_t {
+    Unknown = 0,
+    Fire = 1,
+    Shot = 2,
+    Energy = 3,
+    Drown = 4,
+    ContamAtomic = 5,
+    ContamChemical = 6,
+    ContamBiological = 7,
+};
+inline constexpr std::uint8_t kInjuryReasonCount = 8;
+std::string_view injury_reason_name(InjuryReason r);
+
+// Legacy PersonRole values.
+enum class PersonRole : std::uint8_t {
+    Unknown = 0,
+    Civilian = 1,
+    Squad = 2,
+    Gangster = 3,
+    Drowning = 4,
+    Animal = 5,
+};
+inline constexpr std::uint8_t kPersonRoleCount = 6;
+
+// Contamination kinds, as bits (legacy ContaminationType 0, 1, 2 shifted).
+enum Contamination : std::uint8_t {
+    kContamAtomic = 1u << 0,
+    kContamChemical = 1u << 1,
+    kContamBiological = 1u << 2,
+};
+
+// A value cmd::SetPersonValue changes.
+enum class PersonValue : std::uint8_t {
+    Health,
+    MaxHealth,
+    Life,     // at 0: injured and dead
+    MaxLife,
+    InjuredLifeDrain,
+    ContaminationLifeDrain,
+    MedicalLifeGain,
+    Role,       // a PersonRole number
+    Classified, // 0 or 1 (triage done)
+};
+inline constexpr std::uint8_t kPersonValueCount = 9;
+
+struct PersonState {
+    ObjectId id;
+    float health = 1000, max_health = 1000;
+    float life = 1000, max_life = 1000;
+    float injured_drain = 2;      // life per second while injured and untreated
+    float contamination_drain = 2; // life per second while contaminated (health while not injured)
+    float medical_gain = 10;      // life per second while treated
+    std::array<float, kInjuryReasonCount> resistance{};
+    InjuryReason reason = InjuryReason::Unknown;
+    PersonRole role = PersonRole::Civilian;
+    std::uint8_t contamination = 0; // Contamination bits
+    bool injured = false;
+    bool dead = false;
+    bool classified = false; // triage done (a treatment started, or a script said so)
+    bool stable = false;     // treated until life was full: drains no more
+    bool keep_alive = false; // the current treatment only holds life (PushActionHeal's flag)
+    bool paramedic_team = false, rescue_dog = false; // from the prototype
+    bool blood_puddle = false;
+    ObjectId healer;               // who treated it last
+    std::uint64_t treated_tick = 0; // 1 + the tick it was last treated in; 0: never
+    ObjectId carried_by;           // who carries it
+    ObjectId carrying;             // whom it carries
+    float fire_condition = 1;      // last life share the fire system reported (fire damage)
+
+    bool wounded_squad() const { return role == PersonRole::Squad && !injured && health < max_health; }
+    bool drowning() const { return role == PersonRole::Drowning && !dead; }
+};
+
+namespace event {
+// A person's health reached 0: it lies injured and its life drains.
+struct PersonInjured {
+    ObjectId object;
+    InjuryReason reason = InjuryReason::Unknown;
+};
+// A person's life reached 0.
+struct PersonDied {
+    ObjectId object;
+    InjuryReason reason = InjuryReason::Unknown;
+};
+// A treatment brought a person back to full life (injured) or health (wounded squad).
+struct PersonTreated {
+    ObjectId object;
+    ObjectId by;
+};
+} // namespace event
+
+using PersonEvent = std::variant<event::PersonInjured, event::PersonDied, event::PersonTreated>;
+
+class PersonSystem {
+  public:
+    // Adds a person; `prototype` and `traits` may be null (defaults).
+    void add(ObjectId id, const model::PersonPrototype* prototype, const model::PersonTraits* traits,
+             bool squad);
+    PersonState* find(ObjectId id);
+    const PersonState* find(ObjectId id) const;
+    const std::vector<PersonState>& all() const { return persons_; }
+
+    // Takes `amount` health; at 0 the person is injured.
+    void hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events);
+    // Injured now (health 0), life as it is. Nothing if already injured.
+    void injure(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
+    void kill(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
+    void set_value(ObjectId id, PersonValue what, float value, std::vector<PersonEvent>& events);
+    void contaminate(ObjectId id, std::uint8_t bits, bool on);
+
+    // True while someone treats the person: it was treated in the tick before `tick`
+    // (Simulation::tick_count() between ticks) or in it.
+    bool being_treated(const PersonState& p, std::uint64_t tick) const {
+        return p.treated_tick != 0 && p.treated_tick >= tick;
+    }
+    // Marks a treatment in this tick (the Heal action, every tick it treats).
+    void treat(PersonState& p, ObjectId by, bool keep_alive, std::uint64_t tick);
+
+    // One tick: fire damage becomes health loss (and fire collapse an injury), life
+    // drains or grows, the dead die. Persons that no longer exist are dropped.
+    void update(const World& world, const FireSystem& fire, std::uint64_t tick, float dt,
+                std::vector<PersonEvent>& events);
+
+  private:
+    void set_dead(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events);
+    std::vector<PersonState> persons_; // sorted by id
+};
+
+} // namespace oe::sim

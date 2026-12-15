@@ -10,6 +10,7 @@ add_library(oe_sim
   src/runner.cpp
   src/fire.cpp
   src/fire_params.cpp
+  src/persons.cpp
 )
 add_library(oe::sim ALIAS oe_sim)
 target_include_directories(oe_sim PUBLIC include)

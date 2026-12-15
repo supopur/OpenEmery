@@ -14,6 +14,7 @@ add_library(oe_script
   src/api/strings.cpp
   src/api/system.cpp
   src/api/units.cpp
+  src/api/persons.cpp
   generated/legacy_api_dict.cpp
   generated/legacy_api_stubs.cpp
   generated/legacy_api_table.cpp

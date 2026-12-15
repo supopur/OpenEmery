@@ -34,8 +34,9 @@ enum ObjectFlag : std::uint32_t {
     kTraffic = 1u << 5,   // NPC traffic from a spawn point (removed when done or stuck)
     kInHouse = 1u << 6,   // a person inside a building (Mover::house)
     kAirborne = 1u << 7,  // a flying unit off the ground
-    kInjured = 1u << 8,   // in snapshots: a person injured or collapsed (fire system), alive
+    kInjured = 1u << 8,   // in snapshots: a person injured (lying, its life draining), alive
     kDead = 1u << 9,      // in snapshots: a person whose life has run out
+    kCarried = 1u << 10,  // in snapshots: a person carried by another (PersonState::carried_by)
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)
@@ -68,16 +69,19 @@ struct Action {
         ReturnToBase,
         DeleteOwner,
         SwitchAnim,
+        Heal,
+        Lift,
+        UnloadPerson,
     };
     Type type = Type::Move;
     Vec3 target;          // Move, TurnTo, Fly: the point; Flee: the danger; Extinguish: the point (Air)
     ObjectId other;       // EnterVehicle, PutInVehicle: the vehicle; Extinguish: the target;
-                          // EnterHouse, LeaveHouse: the house
+                          // EnterHouse, LeaveHouse: the house; Heal, Lift: the person
     ObjectId subject;     // PutInVehicle: the person put in (none: Mover::linked)
     float value = 0;      // Wait: seconds left; Flee: radius; Extinguish: agent units per second;
                           // Fly: heading after landing (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
-    std::uint8_t agent = 0, mode = 0; // Extinguish: Agent, ExtinguishMode
+    std::uint8_t agent = 0, mode = 0; // Extinguish: Agent, ExtinguishMode; Heal: mode 1 keeps alive only
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index
     bool land = false;    // Fly: land at the target
     bool started = false; // the route is planned
@@ -134,7 +138,7 @@ struct Mover {
     std::vector<ObjectId> transports; // vehicles: people carried in transport places (patients, prisoners)
     std::uint32_t max_transports = 0;
     ObjectId house;                   // people: the building they are in
-    ObjectId linked;                  // people: the person they lead or carry (arresting, carrying: later)
+    ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
 

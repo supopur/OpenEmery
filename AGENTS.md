@@ -95,7 +95,7 @@ script calls (stubs marked), which prototypes list each command and which maps a
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
-| `src/model/` | Format-free data types (`PropertyTree`, `fire_data.hpp`, `unit.hpp`: doors, seats, vehicle type) |
+| `src/model/` | Format-free data types (`PropertyTree`, `fire_data.hpp`, `unit.hpp`: doors, seats, vehicle type; `person.hpp`: person prototype and map traits) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075) |

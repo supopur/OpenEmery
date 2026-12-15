@@ -19,6 +19,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -81,6 +82,7 @@ sim::SimSetup make_setup(const Loaded& l) {
     setup.fire.base_materials = l.base_materials ? &*l.base_materials : nullptr;
     setup.fire.prototypes = l.fire_prototypes;
     setup.fire.map_fires = l.map_fires;
+    setup.person_traits = codec::legacy::person_traits; // map casualties drain from the start
     return setup;
 }
 

@@ -211,9 +211,6 @@ Person::IsValid() const
 Person::ReceiveEnergy(EnergyType,float,Actor*)
 Person::PushIgnoreEnergy()
 Person::PopIgnoreEnergy()
-Person::GetLife() const
-Person::SetLife(float)
-Person::IsInjured() const
 OpenHouse::OpenHouse()
 OpenHouse::OpenHouse(const Actor*)
 OpenHouse::OpenHouse(const GameObject*)
@@ -276,3 +273,53 @@ Game::GetCommandPos()
 Input::PriorityKeyPressed()
 Commands::CheckMoveConditions(GameObject*,Actor*,int)
 Commands::IsEnterCarPossible(GameObject*)
+
+# Casualties: health, injuries, life, treatment, carrying (api/persons.cpp)
+Person::GetLife() const
+Person::SetLife(float)
+Person::GetMaxLife()
+Person::SetMaxLife(float)
+Person::GetHealth() const
+Person::SetHealth(float)
+Person::GetMaxHealth() const
+Person::SetMaxHealth(float)
+Person::SetInjuredLifeDrain(float)
+Person::GetInjuredLifeDrain()
+Person::SetMedicalLifeGain(float)
+Person::GetMedicalLifeGain()
+Person::IsInjured() const
+Person::IsDead() const
+Person::IsWoundedSquad() const
+Person::GetInjuryReason() const
+Person::GetResistance(InjuryReason) const
+Person::IsDrowning() const
+Person::IsHealing() const
+Person::IsBeingHealed() const
+Person::IsClassified() const
+Person::SetClassified(bool)
+Person::GetRole() const
+Person::SetRole(PersonRole)
+Person::IsParamedicTeam() const
+Person::IsRescueDog() const
+Person::IsContaminated() const
+Person::IsContaminated(ContaminationType) const
+Person::IsCarryingPerson() const
+Person::IsCarryingContaminatedPerson() const
+Person::IsCarried() const
+Person::GetCarried() const
+GameObject::IsCarried() const
+GameObject::IsCarryingAnything() const
+Person::Hurt(InjuryReason,float)
+Person::Injure(InjuryReason,bool)
+Person::Kill(InjuryReason)
+Person::Contaminate(ContaminationType)
+Person::Decontaminate(ContaminationType)
+Person::ExposeContamination(ContaminationType)
+GameObject::PushActionHeal(ActionInsertMode,Actor*,bool)
+GameObject::PushActionLift(ActionInsertMode,Actor*)
+GameObject::PushActionUnloadPerson(ActionInsertMode)
+Game::ExistsInjuredPerson()
+Game::ExistsNonInjuredPerson()
+Game::ExistsDrowningPerson()
+Game::ExistsWoundedSquad()
+Game::GetNumInjuredPersonNotOnTransport(bool)

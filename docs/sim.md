@@ -12,10 +12,11 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | Part | File | What it does |
 |---|---|---|
 | World | `world.hpp` | Every object in flat arrays by slot (id, kind, position, rotation, flags, owner, name, prototype); a hash map from the stable `ObjectId` to the slot. Vehicles and people (and anything a command moved) also have a `Mover`: speed, heading, action queue, route. Movers are sorted by id. |
-| Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`, then the unit actions (see "Unit actions") `FlyTo`, `EnterHouse`, `LeaveHouse`, `PutInVehicle`, `ReturnToBase`, `DeleteOwner`, `SwitchAnim`. Binary encoding for replays and the network; new commands are only appended. |
-| Simulation | `simulation.hpp` | Builds the world and the navigation data from a `model::Map`; `tick()` applies the queued commands, then moves every mover one step; events (`ActionFinished`, `CommandRejected`, `Spawned`, `Removed`, `EnteredVehicle`, `LeftVehicle`); snapshots for the renderer. |
+| Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`, then the unit actions (see "Unit actions") `FlyTo`, `EnterHouse`, `LeaveHouse`, `PutInVehicle`, `ReturnToBase`, `DeleteOwner`, `SwitchAnim`, then the casualty commands (see "Casualties") `HurtPerson`, `InjurePerson`, `KillPerson`, `SetPersonValue`, `Contaminate`, `Heal`, `Lift`, `UnloadPerson`. Binary encoding for replays and the network; new commands are only appended. |
+| Simulation | `simulation.hpp` | Builds the world and the navigation data from a `model::Map`; `tick()` applies the queued commands, then moves every mover one step; events (`ActionFinished`, `CommandRejected`, `Spawned`, `Removed`, `EnteredVehicle`, `LeftVehicle`, `PersonInjured`, `PersonDied`, `PersonTreated`); snapshots for the renderer. |
 | Runner | `runner.hpp` | Runs a `Simulation` on its own thread at the tick rate; any thread submits commands and reads the two latest snapshots plus an interpolation factor. Snapshots are reused from a pool. `post()` runs a task on the simulation thread before the next tick (the viewer's script host calls into the simulation that way). |
 | Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
+| Persons | `persons.hpp` | Health, injuries, life, treatment and carrying of every person (`PersonSystem`; see "Casualties"). |
 | Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
 
 ### Ticks and snapshots
@@ -91,6 +92,65 @@ has already changes nothing (it stays disabled if it was); enabling a command it
 does nothing. A map object starts with its map `cmds` list. Not yet: the prototype's
 `<commands>` list for placed and spawned objects (the sim does not read prototypes'
 commands), and the command bar that shows them.
+
+## Casualties
+
+What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,
+`PushActionUnloadPerson` become (`src/script/src/api/persons.cpp`;
+[legacy/scripts.md](legacy/scripts.md), chain 3). The values and their defaults come from
+the [editor manual](legacy/editor-manual.md#people-prototype-and-instance-traits) and the
+map's person records ([formats/e4m.md](formats/e4m.md), "Person traits"); how they change
+over time is OpenEmery's reading of the scripts. What the original does where the scripts
+do not show it is in [legacy/behaviour.md](legacy/behaviour.md), "Units and casualties".
+
+`PersonSystem` (`persons.hpp`) keeps one `PersonState` per person, added when the map is
+built, at `Spawn` and for traffic people:
+
+- **Health** (default 1000): damage lowers it (`HurtPerson`, fire, contamination). At 0
+  the person is **injured**: lies down, drops what it carries, loses its actions, and
+  accepts only `LeaveVehicle`, `Wait`, `DeleteOwner` and `SwitchAnim`.
+- **Life** (default 1000) counts only while injured: it drains at the injured life drain
+  (default 2 per second, so 500 s from full) and the contamination drain while
+  contaminated. At 0 the person is **dead**, for good. A dead person is still injured
+  (the scripts test `IsInjured` before `IsDead`).
+- **Treatment** (`Heal`): each tick a healer is next to the patient, life rises at the
+  patient's medical gain (default 10 per second) instead of draining. Full life makes the
+  patient **stable**: it no longer drains, stays injured (lying, to be carried off) and
+  `PersonTreated` is sent. With `keep_alive` (the script's `bool`) life only stops
+  draining. Treating a wounded squad member (not injured, health below full) raises
+  health. Treatment marks the patient **classified** (triage done).
+- **Carrying** (`Lift`, `UnloadPerson`): a carrier next to an injured or drowning person
+  picks it up; the carried person (`kCarried`) moves with the carrier. `UnloadPerson`
+  puts it down 60 units in front. Entering a vehicle with a free transport place
+  (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does.
+- **Contamination** (atomic, chemical, biological bits): drains health, then life.
+- Role (civilian, squad, gangster, drowning, animal), injury reason, paramedic team and
+  rescue dog come from the prototype (`model::PersonPrototype`, [formats/e4p.md](formats/e4p.md),
+  "Person data") and the map (`SimSetup::person_traits`, read by
+  `codec::legacy::person_traits`). Squad members are people with an owner when spawned.
+- Fire keeps its own person life (D-071); a fire collapse (`event::Injured`) injures the
+  person with reason fire (energy for shock and blast), and fire life lost before it
+  lowers health in proportion.
+
+| Command | Who | What it does |
+|---|---|---|
+| `HurtPerson` | game | Lowers health (or the injured's life) by an amount, with a reason |
+| `InjurePerson`, `KillPerson` | game | Injures (life back to full if it was 0) or kills at once |
+| `SetPersonValue` | game | Sets health, max health, life, max life, the drains, the gain, the role or classified; life 0 kills |
+| `Contaminate` | game | Sets or clears one contamination kind |
+| `Heal` | unit | Walks within 150 of the patient, then treats it each tick until it is stable or healed; fails when the patient is dead, carried or in a vehicle |
+| `Lift` | unit | Walks within 150 of an injured or drowning person, picks it up; fails if the carrier already carries someone |
+| `UnloadPerson` | unit | Puts the carried person down |
+
+Events: `PersonInjured`, `PersonDied` (with the reason), `PersonTreated` (with the
+healer). Snapshot: a person's `health` is its life share while injured, else its health
+share; flags `kInjured` (alive and injured), `kDead`, `kCarried`. `Simulation::persons()`
+gives the full state (the HUD reads it), `being_treated()` whether someone treats a
+person this tick.
+
+Not yet: resistances are read but not applied to damage; `GetPersonType` and
+`SetResistance` are stubs; persons a script spawns get prototype data only when their
+prototype is in `SimSetup::units`.
 
 ## Navigation
 

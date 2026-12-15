@@ -193,6 +193,9 @@ const char* action_class(sim::Action::Type t) {
     case T::ReturnToBase: return "EActionReturnToBase";
     case T::DeleteOwner: return "EActionDeleteOwner";
     case T::SwitchAnim: return "EActionSwitchAnim";
+    case T::Heal: return "EActionTreatPerson"; // as BFERF and KH test it
+    case T::Lift: return "EActionLiftPerson";  // likely; no script tests it
+    case T::UnloadPerson: return "EActionUnloadPerson";
     }
     return "";
 }

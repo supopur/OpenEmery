@@ -2,10 +2,13 @@
 // synthetic data. Game data is covered by test_e4m_game_data.cpp.
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/units.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstring>
 #include <string>
 
@@ -362,4 +365,55 @@ TEST_CASE("eft: layout and round trip") {
     CHECK_FALSE(read_eft(short_file).ok());
     t.tiles[1].width = 256;
     CHECK_FALSE(write_eft(t).ok());
+}
+
+TEST_CASE("e4m: person traits from the person record") {
+    // A 120-byte record laid out as docs/formats/e4m.md "Person traits" describes.
+    std::array<std::uint8_t, 120> b{};
+    auto put_u32 = [&](std::size_t at, std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
+        }
+    };
+    auto put_f32 = [&](std::size_t at, float v) { put_u32(at, std::bit_cast<std::uint32_t>(v)); };
+    put_u32(4, 1);       // injured
+    put_f32(8, 0);       // health
+    put_f32(12, 650);    // life
+    put_u32(16, 2);      // INJUREREASON_SHOT
+    put_u32(20, 3);
+    put_u32(39, 8);      // resistances
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        put_u32(43 + i * 8, i);
+        put_f32(47 + i * 8, i == 1 ? 3000.0f : 0.0f);
+    }
+    put_f32(107, 0.5f);  // injured life drain
+    put_f32(111, 2.0f);  // contamination life drain
+    put_f32(115, 7.0f);  // medical life gain
+    b[119] = 1;          // blood puddle
+    static const char* kHex = "0123456789abcdef";
+    std::string hex;
+    for (const std::uint8_t c : b) {
+        hex += kHex[c >> 4];
+        hex += kHex[c & 15];
+    }
+    MapObject p = object(MapObjectKind::Person, 5);
+    p.extra.set("person_a", hex);
+    const auto t = oe::codec::legacy::person_traits(p);
+    REQUIRE(t);
+    CHECK(t->injured);
+    CHECK(t->health == 0);
+    CHECK(t->life == 650);
+    CHECK(t->injury_reason == 2);
+    CHECK(t->resistance[1] == 3000);
+    CHECK(t->injured_life_drain == 0.5f);
+    CHECK(t->contamination_life_drain == 2);
+    CHECK(t->medical_life_gain == 7);
+    CHECK(t->blood_puddle);
+
+    // Not a person, or a broken record: nothing.
+    MapObject o = object(MapObjectKind::Object, 6);
+    o.extra.set("person_a", hex);
+    CHECK_FALSE(oe::codec::legacy::person_traits(o));
+    p.extra.set("person_a", std::string("00ff"));
+    CHECK_FALSE(oe::codec::legacy::person_traits(p));
 }

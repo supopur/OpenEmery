@@ -409,17 +409,37 @@ something and says so:
 | `GameObject::PushActionEnterCar`, `PushActionLeaveCar` — real | 5, 5 | 8, 17 |
 | `PushActionPutInCar`, `PushActionReturnToBase`, `Commands::IsEnterCarPossible` (base only), `Input::PriorityKeyPressed` — real | 1–2 | 1–4 |
 
-**3. Treating a casualty** (Heal, Lift, UnloadPerson; BFERF adds stretcher, triage, hospital):
+**3. Treating a casualty** (Heal, Lift, UnloadPerson; BFERF adds stretcher, triage, hospital) — real except what the last row lists; the
+functions are in `src/script/src/api/persons.cpp` and map to sim commands ([sim.md](../sim.md),
+"Casualties"). The base game's Heal, Lift and UnloadPerson run unchanged in
+`tests/script/test_unit_scripts_game_data.cpp`. Also real for them: `GetHealth`/`SetHealth`,
+`GetMaxLife`/`SetMaxLife`, `GetMaxHealth`/`SetMaxHealth`, `GetInjuredLifeDrain`,
+`GetMedicalLifeGain`, `IsWoundedSquad`, `GetInjuryReason`, `GetResistance`, `IsHealing`,
+`IsBeingHealed`, `SetClassified`, `SetRole`, `Hurt`, `Kill`, `Contaminate`, `Decontaminate`,
+`ExposeContamination`, `IsContaminated`, `IsCarryingContaminatedPerson`,
+`GameObject::IsCarried`, `IsCarryingAnything`, `Game::ExistsNonInjuredPerson`,
+`ExistsDrowningPerson`, `ExistsWoundedSquad`, `GetNumInjuredPersonNotOnTransport`, and
+`IsCurrentAction("EActionTreatPerson")` (BFERF and KH ask it). OpenEmery's choices where
+the original's meaning is not known:
+
+- `Injure(reason, bool)`: the `bool` is ignored (**unknown**).
+- `PushActionHeal(target, bool)`: `true` keeps the patient alive without raising life
+  (BFERF's stabilising command passes it) (**likely**).
+- A dead person still counts as injured (`IsInjured` true): BFERF's lift and heal scripts
+  test `IsInjured` first and `IsDead` after (**likely**).
+- `SetLife` changes the injured's life; it does not make a person get up (**likely**).
+
 
 | Function | Base | BFERF |
 |---|---|---|
 | `Person::IsInjured`, `GetLife`, `SetLife` | real | real |
-| `Person::GetRole` | 26 | 34 |
-| `Person::IsCarryingPerson`, `IsCarried`, `GetCarried` | 22, 11, 4 | 33, 13, 3 |
-| `Person::IsDead`, `IsDrowning`, `IsRescueDog`, `IsParamedicTeam`, `IsClassified` | 10, 8, 5, 3, 3 | 21, 8, 8, 5, 2 |
-| `Person::Injure`, `SetInjuredLifeDrain`, `SetMedicalLifeGain` (drain 2.0, gain 10.0 by default per the [editor manual](editor-manual.md#people-prototype-and-instance-traits)) | 10, 1, 1 | 11, 3, 1 |
-| `GameObject::PushActionHeal`, `PushActionLift`, `PushActionUnloadPerson` | 1, 3, 2 | 1, 5, 2 |
-| `Game::ExistsInjuredPerson` (or `SetPossibleExists`) | 3 | 3 |
+| `Person::GetRole` — real | 26 | 34 |
+| `Person::IsCarryingPerson`, `IsCarried`, `GetCarried` — real | 22, 11, 4 | 33, 13, 3 |
+| `Person::IsDead`, `IsDrowning`, `IsRescueDog`, `IsParamedicTeam`, `IsClassified` — real | 10, 8, 5, 3, 3 | 21, 8, 8, 5, 2 |
+| `Person::Injure`, `SetInjuredLifeDrain`, `SetMedicalLifeGain` (drain 2.0, gain 10.0 by default per the [editor manual](editor-manual.md#people-prototype-and-instance-traits)) — real | 10, 1, 1 | 11, 3, 1 |
+| `GameObject::PushActionHeal`, `PushActionLift`, `PushActionUnloadPerson` — real | 1, 3, 2 | 1, 5, 2 |
+| `Game::ExistsInjuredPerson` (or `SetPossibleExists`) — real | 3 | 3 |
+| Still stubs: `Person::GetPersonType`, `SetResistance`, `Heal(float)`, `Vehicle::RemoveTransport`/`AddTransport`, and what BFERF's stretcher and hospital scripts add (`Game::CreatePerson`, `ExecuteCommand`, equipment) | | |
 
 **4. Extinguishing** (GetFirehose, GetExtinguisher, AttachFireHose, Extinguish, Cool,
 RemoveFirehose; BFERF adds its water supply):
