@@ -481,7 +481,8 @@ the original's meaning is not known:
 | `Person::Injure`, `SetInjuredLifeDrain`, `SetMedicalLifeGain` (drain 2.0, gain 10.0 by default per the [editor manual](editor-manual.md#people-prototype-and-instance-traits)) — real | 10, 1, 1 | 11, 3, 1 |
 | `GameObject::PushActionHeal`, `PushActionLift`, `PushActionUnloadPerson` — real | 1, 3, 2 | 1, 5, 2 |
 | `Game::ExistsInjuredPerson` (or `SetPossibleExists`) — real | 3 | 3 |
-| Still stubs: `Person::GetPersonType`, `SetResistance`, `Heal(float)`, `Vehicle::RemoveTransport`/`AddTransport`, and what BFERF's stretcher and hospital scripts add (`Game::CreatePerson`, `ExecuteCommand`, equipment) | | |
+| `Person::GetPersonType`, `IsDoctor`, `IsEngineer`, `IsFireFighterABC`, `IsPolarBear`, `GetGender`, and `Vehicle::IsPolice`, `IsAmbulance`, `IsFirefighter`, `IsThw`, `IsCivilCar` — real (`src/script/src/api/unit_kinds.cpp`; person `.e4p` files have no `TaskType`, so `GetPersonType` infers from `squad_type`, commands, resistances and prototype path — **likely**; `IsPolarBear` checks `Animal` + `AnimalRole == 12` — **likely**) | | |
+| Still stubs: `SetResistance`, `Heal(float)`, `Vehicle::RemoveTransport`/`AddTransport`, and what BFERF's stretcher and hospital scripts add (`Game::CreatePerson`, `ExecuteCommand`, equipment) | | |
 
 **4. Extinguishing** (GetFirehose, GetExtinguisher, AttachFireHose, Extinguish, Cool,
 RemoveFirehose; BFERF adds its water supply). **Real** (2026-12-15): the functions are in
