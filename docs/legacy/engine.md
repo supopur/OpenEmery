@@ -194,6 +194,9 @@ with the game's scripts; the whole-function bytecode compiler is off, D-022).
 
 ## Movement and navigation
 
+More facts from the maintainer (selection, orders, casualties, traffic, camera):
+[behaviour.md](behaviour.md).
+
 Facts given by the maintainer from playing the original (2026-12-14); they cannot
 be read from the data files. Treat them as **confirmed** behaviour to reproduce,
 except where a point says we deliberately do better.

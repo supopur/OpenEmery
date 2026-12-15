@@ -1,0 +1,106 @@
+# How the original plays: facts from the maintainer
+
+Facts about the original game's behaviour that cannot be read from the data files,
+given by the maintainer from playing it (2026-12-15). Treat them as **confirmed**
+behaviour to reproduce unless a point says we do better. Movement facts from
+2026-12-14 are in [engine.md](engine.md#movement-and-navigation).
+
+The general rule: OpenEmery plays 1:1 like the original. Where exact reproduction is
+not possible because the original's internals are unknown (fire maths, pathfinding),
+we build something better that keeps what scripts and players observe, and each such
+feature can be switched between `legacy` and `enhanced` (D-026).
+
+## Much of the game is in the scripts
+
+Most gameplay is not engine code: it lives in the `.script` files (base game and mods)
+and their XML and prototypes. The engine's job is to run those scripts faithfully. The
+maintainer named these as script-driven:
+
+- **Moving units.** Right-clicking the map with a unit selected runs the active command
+  script, which is the move command by default. Movement is a script, not engine logic.
+- **Calling in vehicles** (where they appear, how long, what they cost, sending them
+  back): scripts and XML.
+- **Hoses** (hydrant or vehicle connection, length): scripts; KH has the most complete
+  version.
+- **Seats and who may drive**: vehicle and unit prototypes, scripts, XML.
+- **Injuries and treatment**: health, downing, resuscitation, treatment, transport, the
+  dead: scripts (BFERF's healing scripts for paramedics).
+- **Criminals and police**: shooting, fleeing, arresting: scripts.
+- **Freeplay and missions**: events, escalation, money, score, ending: scripts.
+- **Gates, barriers and doors**: scripts and maps.
+
+So these need the engine functions those scripts call, behaving as the original does,
+rather than engine-side logic of our own.
+
+## Selection and orders (engine)
+
+- **Left click** on a unit selects it and drops the previous selection. **Shift + left
+  click** adds it and keeps the previous selection.
+- **Left click on empty ground** clears the selection. (The maintainer's wording: clicking
+  away selects the new unit and removes the old one; **unknown** whether a click on bare
+  ground also clears.)
+- **Drag** draws a selection rectangle for units. When the rectangle holds both downed and
+  standing people, only the standing ones are selected.
+- **Downed people** (own units or civilians) can be selected with a left click, to see their
+  health in the interface.
+- **Right click on a selected unit** runs its default action, defined in its script (e.g.
+  everyone out of a vehicle, draw or holster a weapon).
+- **Double click on a unit** runs its default action, like a left click followed by a
+  right click.
+- **Right click on the map** with units selected sets their new goal by running the active
+  command (normally move).
+- **Right click with a command active** (picked in the command bar) runs that command on the
+  clicked target.
+
+## Units and casualties (scripts)
+
+- Own units can be injured and killed. People have a health counter; below 0 they are
+  downed, and a timer starts during which a doctor or paramedic (depending on the injury
+  grade) can resuscitate them; when it runs out, they die. Implemented in scripts (BFERF's
+  paramedic healing scripts).
+
+## Civilians
+
+- **Onlookers** gather at incidents in the original. That logic is wanted, but the
+  original's version was basic: it made circles of people who died because they stood in a
+  dangerous place. OpenEmery keeps onlookers and places them sensibly (enhanced).
+
+## Traffic
+
+- **Civilian cars do not react to sirens or lights** in the original. The maintainer wants
+  this as an enhanced feature (pulling over, stopping), switchable (D-026).
+- **Blocked vehicles:** in the original they get stuck and cause large traffic jams.
+  OpenEmery: civilian (NPC) vehicles that are stuck despawn; player vehicles try to find a
+  way around and stop if they cannot.
+
+## Camera
+
+- Moving: arrow keys and WASD. Q, E, R and F turn and tilt (exact mapping per key
+  **unknown**; check `Specs/keys.xml`).
+- Edge scrolling on by default; adjustable and switchable in the settings.
+- Zoom: yes.
+- Rotation: the original's limits annoyed the maintainer. OpenEmery allows free rotation,
+  limited only so the camera never looks into the sky or under the map.
+
+## Minimap
+
+- Shows dots for units, coloured by service (fire, police, EMS), fires (as a heat map),
+  people, injured casualties and more. Each layer can be toggled with buttons. Layout,
+  colours and buttons come from the UI XML and its graphics.
+
+## Game speed
+
+- Pause, normal and 2×.
+
+## Mods
+
+- KH's call system is the mod feature that matters first; the aim for now is that the mod
+  works, not that OpenEmery implements the call system itself.
+
+## Open
+
+- Fire behaviour of the original (burning people, smoke, burning houses, timings): not
+  answered yet.
+- Whether any mod relies on an original quirk: unknown.
+- Version: the US *911: First Responders* and Emergency 4 Deluxe behave the same for our
+  purposes.

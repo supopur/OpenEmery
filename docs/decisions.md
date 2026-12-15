@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-026 — 2026-12-15 — 1:1 with the original; enhanced features switchable per feature
+The maintainer's rule: OpenEmery plays 1:1 like the original. Where that is not possible
+because the original's internals are unknown and cannot be reproduced exactly (fire maths,
+pathfinding), we build something better that keeps what scripts and players observe. Every
+such feature, and every new behaviour (civilian cars yielding to sirens, sensible onlooker
+placement), has a setting that switches between `legacy` and `enhanced` or turns it off, so
+players can disable what breaks their mods and keep what they like. New features beyond the
+original are not a goal right now. Gameplay that lives in the original's scripts is not
+reimplemented in the engine: the engine runs those scripts faithfully
+([legacy/behaviour.md](legacy/behaviour.md)).
+Rejected: one global "classic/modern" switch (too coarse for mods that break on one feature
+only); enhanced behaviour without a switch.
+
 ## D-077 — 2026-12-14 — Temperature-ramped flame absorption and billow-normal smoke
 Critique of the initial fire visuals (`docs/fire-look-review.md`) showed three structural
 causes behind uniform pale-cream spikes and flat dark smoke slabs: pure additive flame
