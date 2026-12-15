@@ -222,6 +222,13 @@ TEST_CASE("persons: a doctor treats an injured person until life is full") {
     CHECK(person(sim, pat).healer == doc);
     CHECK(person(sim, pat).classified);
     CHECK(distance_xy(pos(sim, doc), pos(sim, pat)) < 250);
+    {
+        Snapshot snap; // the infobar shows the patient beside the selected doctor
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(doc));
+        CHECK(snap.find(doc)->patient == pat);
+        CHECK_FALSE(snap.find(pat)->patient);
+    }
     const float during = person(sim, pat).life;
     CHECK(during > 300);
 

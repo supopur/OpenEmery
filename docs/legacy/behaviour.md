@@ -88,6 +88,8 @@ top edge (**confirmed**).
    someone, the casualty is shown next to it, with its own health bar and icons for the
    transport it needs (ambulance, helicopter). A status line shows the unit's name and the
    command under the mouse or in progress (e.g. "paramedic – enter vehicle").
+   OpenEmery shows, beside a selected unit, the casualty it is treating or carrying
+   (`ObjectState::patient`), otherwise the casualty under the pointer.
 
 **Top right: minimap**, collapsible. Below it, toggle buttons: three eye buttons for saved
 camera positions (**confirmed**) and layers for fire, injured, people and vehicles. Dots by

@@ -437,11 +437,18 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         }
     }
 
-    // The casualty under the pointer.
+    // The casualty a selected paramedic or doctor is treating (or carrying), else the
+    // one under the pointer.
     data.casualty.reset();
     data.real_time = time;
     if (view.latest) {
         const sim::ObjectState* h = view.latest->find(sim.hovered());
+        if (const sim::ObjectState* me = sim.selection().empty() ? nullptr : view.latest->find(sim.selection().front());
+            me && me->patient) {
+            if (const sim::ObjectState* patient = view.latest->find(me->patient)) {
+                h = patient;
+            }
+        }
         const SimView::UnitInfo* u = h ? sim.unit(h->id) : nullptr;
         if (h && (h->flags & (sim::kInjured | sim::kDead)) != 0) {
             data.casualty = ui::HudData::Casualty{h->health, (h->flags & sim::kDead) != 0, false};

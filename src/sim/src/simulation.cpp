@@ -2553,8 +2553,19 @@ void Simulation::write_snapshot(Snapshot& out) const {
                                   : std::clamp(p->health / p->max_health, 0.0f, 1.0f);
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
             s.flags |= p->carried_by ? kCarried : 0u;
+            s.patient = p->carrying;
         } else if (const float max_energy = fire_.max_energy(m.id); max_energy > 0) {
             s.health = std::clamp(fire_.energy(m.id) / max_energy, 0.0f, 1.0f);
+        }
+    }
+    // Who treats whom this tick.
+    for (const PersonState& p : persons_.all()) {
+        if (p.healer && persons_.being_treated(p, tick_)) {
+            const auto it = std::lower_bound(out.objects.begin(), out.objects.end(), p.healer,
+                                             [](const ObjectState& o, ObjectId id) { return o.id < id; });
+            if (it != out.objects.end() && it->id == p.healer) {
+                it->patient = p.id;
+            }
         }
     }
     out.game_speed = game_speed_;

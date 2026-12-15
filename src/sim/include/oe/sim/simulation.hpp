@@ -151,6 +151,9 @@ struct ObjectState {
     // Persons: health / maximum health, or while injured life / maximum life (kInjured,
     // kDead); vehicles: energy / maximum energy; 1 if the object has neither.
     float health = 1;
+    // Persons: the casualty it is treating right now (the infobar shows it beside a
+    // selected paramedic or doctor), or the person it carries; none otherwise.
+    ObjectId patient;
 };
 
 // What the renderer (and later the network) reads: the movers' states, sorted by
