@@ -56,6 +56,13 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::RemoveCommand{ObjectId{33}, "VcmdAlarm"},
         cmd::EnableCommand{ObjectId{34}, "Extinguish", false},
         cmd::DisableAllCommands{ObjectId{35}},
+        cmd::FlyTo{ObjectId{132}, {100, 200, 0}, true, 1.5f, ActionInsert::Append},
+        cmd::EnterHouse{ObjectId{133}, ObjectId{134}, ActionInsert::Append},
+        cmd::LeaveHouse{ObjectId{133}, ObjectId{134}, ActionInsert::NewList},
+        cmd::PutInVehicle{ObjectId{135}, ObjectId{136}, ObjectId{137}, ActionInsert::Append},
+        cmd::ReturnToBase{ObjectId{138}, ActionInsert::NewList},
+        cmd::DeleteOwner{ObjectId{139}, ActionInsert::Append},
+        cmd::SwitchAnim{ObjectId{140}, "kneeldown", ActionInsert::Insert},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

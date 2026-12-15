@@ -114,11 +114,17 @@ options:
                            which the mods' freeplay scripts hide) are hidden
   --sim-time <s>           with --screenshot: let the simulation run this long first
   --roads                  with --sim: show the road network (also key G)
+  --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
+                           rescue helicopter, two firefighters, two paramedics)
 
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
   space: pause animation    N / P: next / previous clip    Esc: quit
-  with --sim: left click select (Shift: add or remove), right click move there, G roads,
+  with --sim: left click select (Shift: add or remove), right click order: the game's
+              command scripts (one unit: on a vehicle a person gets in, a helicopter
+              flies, else MoveTo; several units: they spread out around the point),
+              1 let everybody out (EmptyCar), 2 go home (GoHome), 3 land the
+              helicopter at the cursor (FlyToLanding), G roads,
               N ignite object under cursor, P fire debug overlay on / off
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
@@ -424,6 +430,7 @@ struct Options {
     bool sim_traffic = false; // send every vehicle and person somewhere at the start
     float sim_seconds = 0;    // with --screenshot: let the simulation run this long first
     bool roads = false;       // show the road network overlay
+    bool squad = false;       // spawn a test squad near the camera
     bool depth_prepass = true;
     oe::render::FireQuality fire = oe::render::FireQuality::High;
     std::uint32_t fire_demo = 0; // fires lit across the map
@@ -609,6 +616,8 @@ int main(int argc, char** argv) {
             opt.sim_seconds = static_cast<float>(std::atof(next().c_str()));
         } else if (a == "--roads") {
             opt.sim = opt.roads = true;
+        } else if (a == "--squad") {
+            opt.sim = opt.squad = true;
         } else if (a == "--threads") {
             opt.threads = static_cast<unsigned>(std::max(1, std::atoi(next().c_str())));
         } else if (a == "-h" || a == "--help") {
@@ -700,6 +709,9 @@ int main(int argc, char** argv) {
             sim_view.hide_named(scene); // STOPGAP: see docs/sim.md, "Temporary stopgaps"
         }
         sim_view.show_roads(scene, opt.roads);
+        if (opt.squad) {
+            sim_view.spawn_squad(scene);
+        }
     }
     oe::viewer::FireDemo fire;
     fire.configure(opt.fire, is_map ? opt.fire_demo : 0, is_map ? opt.fire_test : oe::viewer::FireTestConfig{});
@@ -735,6 +747,13 @@ int main(int argc, char** argv) {
         }
         oe::drivers::InputFrame no_input;
         sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
+        if (sim_view.running()) { // units the simulation spawned (--squad): let their prototypes load
+            for (int i = 0; i < 100; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                stream.pump(scene, 0);
+                sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
+            }
+        }
         scene.update(gpu, opt.view.time_ms);
         const float aspect = static_cast<float>(opt.width) / static_cast<float>(opt.height);
         // Fire: let the stand-in logic run a while (fires develop, char), then draw at

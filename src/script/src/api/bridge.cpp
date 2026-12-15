@@ -1,6 +1,7 @@
 #include "api/bridge.hpp"
 
 #include "host_hooks.hpp"
+#include "oe/script/legacy_dispatch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,6 +35,11 @@ struct BridgeState {
     std::size_t game_cursor = 0;
     std::array<FireObject, kBorrowRingSize> fire_objects{};
     std::size_t fire_cursor = 0;
+    std::array<Person, kBorrowRingSize> persons{};
+    std::size_t person_cursor = 0;
+
+    oe::Vec3 command_pos;
+    bool priority_key = false;
 
     std::array<std::string, kNameRingSize> names{};
     std::size_t name_cursor = 0;
@@ -246,6 +252,25 @@ GameObject* borrow_game_object(sim::ObjectId id) {
     return &slot;
 }
 
+Person* borrow_person(sim::ObjectId id) {
+    BridgeState& st = state();
+    Person& slot = st.persons[st.person_cursor++ % kBorrowRingSize];
+    slot = Person{};
+    if (id) {
+        slot.oe_kind_ = kObject;
+        slot.oe_id_ = id.value;
+    }
+    return &slot;
+}
+
+oe::Vec3 command_pos() {
+    return state().command_pos;
+}
+
+bool priority_key() {
+    return state().priority_key;
+}
+
 FireObject* borrow_fire_object(sim::FireId id) {
     BridgeState& st = state();
     FireObject& slot = st.fire_objects[st.fire_cursor++ % kBorrowRingSize];
@@ -282,6 +307,7 @@ void set_bridge_simulation(sim::Simulation* sim) {
     st.actor_cursor = 0;
     st.game_cursor = 0;
     st.fire_cursor = 0;
+    st.person_cursor = 0;
 }
 
 sim::Simulation* bridge_simulation() {
@@ -289,3 +315,19 @@ sim::Simulation* bridge_simulation() {
 }
 
 } // namespace oe::script::detail
+
+namespace oe::script {
+
+void set_command_position(Vec3 position) {
+    legacy_api::bridge::state().command_pos = position;
+}
+
+void set_priority_key(bool pressed) {
+    legacy_api::bridge::state().priority_key = pressed;
+}
+
+ObjectRef game_object_ref(sim::ObjectId id) {
+    return ObjectRef{"GameObject", legacy_api::bridge::borrow_game_object(id)};
+}
+
+} // namespace oe::script

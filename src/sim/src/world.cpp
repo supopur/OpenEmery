@@ -40,13 +40,15 @@ bool World::remove(ObjectId id) {
     }
     // Passengers go with their vehicle; a person leaves the vehicle it is in.
     if (Mover* m = mover(id)) {
-        const std::vector<ObjectId> passengers = m->passengers;
+        std::vector<ObjectId> inside = m->passengers;
+        inside.insert(inside.end(), m->transports.begin(), m->transports.end());
         const ObjectId vehicle = m->vehicle;
-        for (ObjectId p : passengers) {
+        for (ObjectId p : inside) {
             remove(p);
         }
         if (Mover* v = mover(vehicle)) {
             std::erase(v->passengers, id);
+            std::erase(v->transports, id);
         }
     }
     const std::uint32_t s2 = slot(id); // unchanged unless a passenger was swapped into it

@@ -72,6 +72,14 @@ constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets 
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
+constexpr float kClimbRate = 300;        // flying units: height change per second
+constexpr float kFlyTurnRate = 2;        // flying units: radians per second
+constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
+
+Vec3 rotate(const Mat3& r, Vec3 v) {
+    return {r.m[0][0] * v.x + r.m[0][1] * v.y + r.m[0][2] * v.z, r.m[1][0] * v.x + r.m[1][1] * v.y + r.m[1][2] * v.z,
+            r.m[2][0] * v.x + r.m[2][1] * v.y + r.m[2][2] * v.z};
+}
 
 } // namespace
 
@@ -144,7 +152,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         }
         Mover& m = world_.ensure_mover(id, p);
         if (spec.kind == ObjectKind::Vehicle) {
-            m.max_passengers = 4;
+            init_unit(m, o.prototype);
         }
         if (setup.start_placed_paths && !o.path.empty()) {
             for (std::uint32_t i = 0; i < paths_.size(); ++i) {
@@ -520,14 +528,15 @@ void Simulation::apply(const CommandMessage& msg) {
                     spec.flags = kUpright;
                     const ObjectId id = world_.create(spec);
                     if (c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person) {
-                        MoverParams p = default_params(c.kind);
+                        MoverParams p = c.kind == ObjectKind::Vehicle ? vehicle_params(c.prototype)
+                                                                      : default_params(c.kind);
                         if (c.kind == ObjectKind::Person && c.owner != kNoPlayer) {
                             p.mover_class = MoverClass::Squad;
                         }
                         Mover& m = world_.ensure_mover(id, p);
                         m.heading = wrap_angle(c.heading);
                         if (c.kind == ObjectKind::Vehicle) {
-                            m.max_passengers = 4;
+                            init_unit(m, c.prototype);
                         }
                     }
                     fire_.add_object(world_, id);
@@ -593,6 +602,61 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.person)) {
                     fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::FlyTo>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::Fly);
+                    a.target = c.target;
+                    a.land = c.land;
+                    a.value = c.heading;
+                    push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::EnterHouse>) {
+                if (check_mover(c.person)) {
+                    const std::uint32_t hs = world_.slot(c.house);
+                    if (world_.kind(world_.slot(c.person)) != ObjectKind::Person || hs == World::kNoSlot ||
+                        (world_.kind(hs) != ObjectKind::House && world_.kind(hs) != ObjectKind::OpenHouse)) {
+                        reject("a person enters a house");
+                    } else {
+                        Action a = action(Action::Type::EnterHouse);
+                        a.other = c.house;
+                        push_action(c.person, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::LeaveHouse>) {
+                if (check_mover(c.person)) {
+                    Action a = action(Action::Type::LeaveHouse);
+                    a.other = c.house;
+                    push_action(c.person, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::PutInVehicle>) {
+                if (check_mover(c.object)) {
+                    const std::uint32_t vs = world_.slot(c.vehicle);
+                    if (vs == World::kNoSlot || world_.kind(vs) != ObjectKind::Vehicle) {
+                        reject("a person is put into a vehicle");
+                    } else {
+                        Action a = action(Action::Type::PutInVehicle);
+                        a.other = c.vehicle;
+                        a.subject = c.person;
+                        push_action(c.object, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ReturnToBase>) {
+                if (check_mover(c.object)) {
+                    push_action(c.object, action(Action::Type::ReturnToBase), c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::DeleteOwner>) {
+                // Any object has an action list in the original (doors, barriers, props).
+                if (check(c.object)) {
+                    world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
+                    push_action(c.object, action(Action::Type::DeleteOwner), c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SwitchAnim>) {
+                if (check(c.object)) {
+                    world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
+                    Action a = action(Action::Type::SwitchAnim);
+                    a.path = animation_index(c.animation);
+                    push_action(c.object, a, c.insert);
+                }
             }
         },
         msg.command);
@@ -617,12 +681,250 @@ void Simulation::place(Mover& m, Vec3 position) {
     world_.set_position(m.slot, position);
 }
 
+// --- Units ------------------------------------------------------------------------
+
+const model::UnitPrototype* Simulation::unit(ObjectId id) const {
+    const std::uint32_t s = world_.slot(id);
+    if (s == World::kNoSlot || setup_.units.empty()) {
+        return nullptr;
+    }
+    const auto it = setup_.units.find(lower_ascii(world_.prototype(s)));
+    return it != setup_.units.end() ? &it->second : nullptr;
+}
+
+void Simulation::init_unit(Mover& m, const std::string& prototype) {
+    m.max_passengers = 4;
+    m.max_transports = 0;
+    const auto it = setup_.units.find(lower_ascii(prototype));
+    if (it == setup_.units.end()) {
+        return;
+    }
+    const model::UnitPrototype& u = it->second;
+    if (u.passengers >= 0) {
+        m.max_passengers = static_cast<std::uint32_t>(u.passengers);
+    }
+    if (u.transports >= 0) {
+        m.max_transports = static_cast<std::uint32_t>(u.transports);
+    }
+    // Only flying is taken from the prototype's terrain class for now: ground vehicles
+    // keep the class their movement parameters gave them.
+    if (u.flying()) {
+        m.params.mover_class = MoverClass::Airplane;
+    }
+}
+
+std::optional<Vec3> Simulation::door_point(ObjectId object, model::DoorUse use, Vec3 from, bool entrance,
+                                            float gap) const {
+    const model::UnitPrototype* u = unit(object);
+    const std::uint32_t s = world_.slot(object);
+    if (!u || s == World::kNoSlot) {
+        return std::nullopt;
+    }
+    const Mover* mv = world_.mover(object);
+    const float half_l = mv && mv->params.length > 0 ? mv->params.length * 0.5f : 0.0f;
+    const float half_w = mv && mv->params.width > 0 ? mv->params.width * 0.5f : 0.0f;
+    const Mat3& r = world_.rotation(s);
+    const Vec3 origin = world_.position(s);
+    std::optional<Vec3> best;
+    float best_d = 0;
+    for (const model::UnitDoor& d : u->doors) {
+        if (entrance ? !d.entrance : (use != model::DoorUse::None && d.use != use)) {
+            continue;
+        }
+        // Outward: across the side the door is on (vehicles: the side of the box it is
+        // nearest to; other objects: away from the centre).
+        Vec3 out{d.position.x, d.position.y, 0};
+        if (half_l > 0 && half_w > 0) {
+            out = std::abs(d.position.x) / half_l > std::abs(d.position.y) / half_w
+                      ? Vec3{d.position.x < 0 ? -1.0f : 1.0f, 0, 0}
+                      : Vec3{0, d.position.y < 0 ? -1.0f : 1.0f, 0};
+        } else if (const float len = length_xy(out); len > 1) {
+            out = out * (1 / len);
+        } else {
+            out = {1, 0, 0};
+        }
+        Vec3 p = origin + rotate(r, d.position) + rotate(r, out) * gap;
+        p.z = ground_height(p.x, p.y);
+        const float dist = distance_sq_xy(p, from);
+        if (!best || dist < best_d) {
+            best = p;
+            best_d = dist;
+        }
+    }
+    return best;
+}
+
+Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
+    const std::uint32_t s = world_.slot(object);
+    if (s == World::kNoSlot) {
+        return from;
+    }
+    const Vec3 centre = world_.position(s);
+    const Mover* mv = world_.mover(object);
+    Vec3 p;
+    if (mv && mv->vehicle_like()) {
+        // The nearest point of the vehicle's box, pushed out by `gap`.
+        const float h = mv->heading, c = std::cos(h), sn = std::sin(h);
+        const Vec3 rel = from - centre;
+        const float lx = rel.x * c + rel.y * sn, ly = -rel.x * sn + rel.y * c;
+        const float hl = mv->params.length * 0.5f, hw = mv->params.width * 0.5f;
+        float px = std::clamp(lx, -hl, hl), py = std::clamp(ly, -hw, hw);
+        if (std::abs(lx) <= hl && std::abs(ly) <= hw) { // `from` inside: out across the nearest side
+            if (hl - std::abs(lx) < hw - std::abs(ly)) {
+                px = lx < 0 ? -hl : hl;
+            } else {
+                py = ly < 0 ? -hw : hw;
+            }
+        }
+        float ox = lx - px, oy = ly - py;
+        const float olen = std::sqrt(ox * ox + oy * oy);
+        if (olen > 0.5f) {
+            ox /= olen;
+            oy /= olen;
+        } else {
+            ox = std::abs(px) >= hl ? (px < 0 ? -1.0f : 1.0f) : 0.0f;
+            oy = ox == 0 ? (py < 0 ? -1.0f : 1.0f) : 0.0f;
+        }
+        px += ox * gap;
+        py += oy * gap;
+        p = centre + Vec3{px * c - py * sn, px * sn + py * c, 0};
+    } else {
+        const float radius = world_.kind(s) == ObjectKind::Person ? 25.0f : 50.0f;
+        Vec3 dir = from - centre;
+        dir.z = 0;
+        const float len = length_xy(dir);
+        dir = len > 1 ? dir * (1 / len) : Vec3{1, 0, 0};
+        p = centre + dir * (radius + gap);
+    }
+    p.z = ground_height(p.x, p.y);
+    return p;
+}
+
+Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from) const {
+    if (auto p = door_point(v.id, model::DoorUse::Person, from)) {
+        return *p;
+    }
+    // No door known: the right-hand side, the middle.
+    const float h = v.heading;
+    Vec3 door = world_.position(v.slot) + Vec3{std::sin(h), -std::cos(h), 0} * (v.params.width * 0.5f + 50);
+    door.z = ground_height(door.x, door.y);
+    return door;
+}
+
+std::uint32_t Simulation::animation_index(const std::string& name) {
+    if (name.empty()) {
+        return 0;
+    }
+    for (std::uint32_t i = 1; i < animations_.size(); ++i) {
+        if (equal_ci(animations_[i], name)) {
+            return i;
+        }
+    }
+    animations_.push_back(name);
+    return static_cast<std::uint32_t>(animations_.size() - 1);
+}
+
+const std::string& Simulation::animation_name(std::uint32_t index) const {
+    return index < animations_.size() ? animations_[index] : animations_[0];
+}
+
+bool Simulation::fly(Mover& m, const Action& a) {
+    Vec3 pos = world_.position(m.slot);
+    const float ground_here = ground_height(pos.x, pos.y);
+    const float cruise = std::max(ground_here, ground_height(a.target.x, a.target.y)) + kFlyHeight;
+    const float climb = kClimbRate * dt_;
+    const float d = distance_xy(pos, a.target);
+    bool done = false;
+    if (d > 1) {
+        if (pos.z < ground_here + kFlyHeight * 0.5f) { // take off first
+            pos.z = std::min(cruise, pos.z + climb);
+            m.speed = 0;
+        } else {
+            const float desired = heading_to(pos, a.target);
+            const float err = wrap_angle(desired - m.heading);
+            m.heading = wrap_angle(m.heading + std::clamp(err, -kFlyTurnRate * dt_, kFlyTurnRate * dt_));
+            // Slow down to stop at the target.
+            const float stop_speed = std::sqrt(2 * m.params.deceleration * d);
+            m.speed = std::min({m.params.max_speed, m.speed + m.params.acceleration * dt_, stop_speed});
+            const float step = std::min(d, std::max(m.speed, 1.0f) * dt_);
+            pos.x += (a.target.x - pos.x) * (step / d);
+            pos.y += (a.target.y - pos.y) * (step / d);
+            pos.z += std::clamp(cruise - pos.z, -climb, climb);
+        }
+    } else {
+        m.speed = 0;
+        pos.x = a.target.x;
+        pos.y = a.target.y;
+        const float goal_z = a.land ? ground_height(pos.x, pos.y) : std::max(pos.z, cruise);
+        pos.z += std::clamp(goal_z - pos.z, -climb, climb);
+        bool facing = true;
+        if (a.land && a.value >= 0) {
+            const float err = wrap_angle(a.value - m.heading);
+            m.heading = wrap_angle(m.heading + std::clamp(err, -kFlyTurnRate * dt_, kFlyTurnRate * dt_));
+            facing = std::abs(err) < 0.02f;
+        }
+        done = std::abs(goal_z - pos.z) < 0.5f && facing;
+    }
+    m.airborne = pos.z > ground_height(pos.x, pos.y) + 1;
+    place(m, pos);
+    world_.set_rotation(m.slot, rotation_z(m.heading));
+    world_.set_flags(m.slot, (world_.flags(m.slot) | kUpright) & ~kAirborne);
+    if (m.airborne) {
+        world_.set_flags(m.slot, world_.flags(m.slot) | kAirborne);
+    }
+    return done;
+}
+
+void Simulation::remove_doomed() {
+    for (const ObjectId id : doomed_) {
+        if (world_.exists(id)) {
+            // Its passengers go with it (World::remove): report them too.
+            if (const Mover* m = world_.mover(id)) {
+                for (const auto* inside : {&m->passengers, &m->transports}) {
+                    for (ObjectId p : *inside) {
+                        events_.push_back(event::Removed{p});
+                    }
+                }
+            }
+            world_.remove(id);
+            events_.push_back(event::Removed{id});
+        }
+    }
+    doomed_.clear();
+}
+
 bool Simulation::start_action(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool inside = static_cast<bool>(m.vehicle);
     switch (a.type) {
     case Action::Type::Move:
+        if (m.params.mover_class == MoverClass::Airplane) {
+            return !inside; // flies there (update)
+        }
         return !inside && plan_move(m, a.target);
+    case Action::Type::Fly:
+        return !inside && m.params.mover_class == MoverClass::Airplane;
+    case Action::Type::EnterHouse: {
+        const std::uint32_t hs = world_.slot(a.other);
+        return !inside && hs != World::kNoSlot;
+    }
+    case Action::Type::LeaveHouse:
+        return !inside;
+    case Action::Type::PutInVehicle: {
+        const Mover* v = world_.mover(a.other);
+        if (inside || !v || m.vehicle_like()) {
+            return false;
+        }
+        return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(v->slot));
+    }
+    case Action::Type::ReturnToBase:
+        if (inside || !setup_.base || m.params.mover_class == MoverClass::Airplane) {
+            return !inside; // leaves at once, or flies there (update)
+        }
+        return plan_move(m, *setup_.base);
+    case Action::Type::DeleteOwner:
+    case Action::Type::SwitchAnim:
+        return true;
     case Action::Type::Flee: {
         if (inside || m.vehicle_like()) {
             return false;
@@ -651,24 +953,40 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || vs == World::kNoSlot || !v || m.vehicle_like()) {
             return false;
         }
-        const float h = v->heading;
-        const Vec3 door = world_.position(vs) + Vec3{std::sin(h), -std::cos(h), 0} * (v->params.width * 0.5f + 50);
-        return plan_walk(m, pos, door) || plan_walk(m, pos, world_.position(vs));
+        return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(vs));
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
-        if (!inside || !v) {
+        if (!inside || !v || v->airborne) {
             return false;
         }
         const Vec3 vp = world_.position(v->slot);
-        const float h = v->heading;
-        Vec3 door = vp + Vec3{std::sin(h), -std::cos(h), 0} * (v->params.width * 0.5f + 50);
+        Vec3 door = vehicle_door(*v, vp);
+        // People getting out one after another stand side by side along the vehicle.
+        const Vec3 along{std::cos(v->heading), std::sin(v->heading), 0};
+        for (int k = 0; k < 12; ++k) {
+            const float shift = static_cast<float>((k + 1) / 2) * kPersonSpacing * (k % 2 == 1 ? 1.0f : -1.0f);
+            const Vec3 spot = door + along * shift;
+            bool free = true;
+            for (const Mover& o : world_.movers()) {
+                if (o.id != m.id && !o.vehicle && !o.vehicle_like() &&
+                    distance_xy(world_.position(o.slot), spot) < kPersonSpacing) {
+                    free = false;
+                    break;
+                }
+            }
+            if (free) {
+                door = spot;
+                break;
+            }
+        }
         if (auto p = grid_.nearest_passable(m.params.mover_class, door, 300)) {
             door = *p;
         }
         door.z = ground_height(door.x, door.y);
         const ObjectId vehicle = m.vehicle;
         std::erase(v->passengers, m.id);
+        std::erase(v->transports, m.id);
         m.vehicle = kNoObject;
         world_.set_position(m.slot, door);
         world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle));
@@ -780,9 +1098,14 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     const MoverClass cls = m.params.mover_class;
     m.route.clear();
     m.next = 1;
-    auto goal = grid_.nearest_passable(cls, target, 600);
     bool ok = false;
-    if (goal && grid_.find_path(cls, from, *goal, grid_scratch_, walk_points_, kGridBudget)) {
+    // Inside a building the walk grid (which sees the building as an obstacle) does not
+    // apply: walk straight (docs/sim.md, "Unit actions").
+    auto goal = m.house ? std::optional<Vec3>{} : grid_.nearest_passable(cls, target, 600);
+    if (m.house) {
+        walk_points_ = {target};
+        ok = true;
+    } else if (goal && grid_.find_path(cls, from, *goal, grid_scratch_, walk_points_, kGridBudget)) {
         ok = true;
     } else if (!grid_.passable(cls, from.x, from.y) || grid_.empty()) {
         // Standing somewhere the grid says it cannot be (or no grid): walk straight.
@@ -1453,8 +1776,9 @@ void Simulation::update(Mover& m) {
         return;
     }
     Action& a = m.actions.front();
-    if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait) {
-        finish_action(m, false); // inside a vehicle: only getting out or waiting
+    if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
+        a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim) {
+        finish_action(m, false); // inside a vehicle: only getting out, waiting, animating, going away
         return;
     }
     if (!a.started) {
@@ -1466,9 +1790,80 @@ void Simulation::update(Mover& m) {
     }
     switch (a.type) {
     case Action::Type::Move:
-        if (m.vehicle_like() ? drive(m) : walk(m, 1)) {
+        if (m.params.mover_class == MoverClass::Airplane ? fly(m, a) : m.vehicle_like() ? drive(m) : walk(m, 1)) {
             finish_action(m, true);
         }
+        break;
+    case Action::Type::Fly:
+        if (fly(m, a)) {
+            finish_action(m, true);
+        }
+        break;
+    case Action::Type::EnterHouse:
+        m.house = a.other;
+        world_.set_flags(m.slot, world_.flags(m.slot) | kInHouse);
+        finish_action(m, true);
+        break;
+    case Action::Type::LeaveHouse:
+        m.house = kNoObject;
+        world_.set_flags(m.slot, world_.flags(m.slot) & ~kInHouse);
+        finish_action(m, true);
+        break;
+    case Action::Type::PutInVehicle: {
+        if (!walk(m, 1)) {
+            break;
+        }
+        Mover* v = world_.mover(a.other);
+        const ObjectId pid = a.subject ? a.subject : m.linked;
+        Mover* p = world_.mover(pid);
+        const std::uint32_t ps = world_.slot(pid);
+        if (!v || !p || ps == World::kNoSlot || world_.kind(ps) != ObjectKind::Person || p->vehicle ||
+            p->vehicle_like() || v->transports.size() >= v->max_transports ||
+            distance_xy(world_.position(m.slot), world_.position(v->slot)) > v->params.length * 0.5f + 200) {
+            finish_action(m, false);
+            break;
+        }
+        v->transports.push_back(pid);
+        p->vehicle = v->id;
+        p->house = kNoObject;
+        p->actions.clear();
+        p->route.clear();
+        p->next = 0;
+        p->speed = 0;
+        if (m.linked == pid) {
+            m.linked = kNoObject;
+        }
+        world_.set_flags(ps, (world_.flags(ps) | kHidden | kInVehicle) & ~kInHouse);
+        world_.set_position(ps, world_.position(v->slot));
+        events_.push_back(event::EnteredVehicle{pid, v->id});
+        finish_action(m, true);
+        break;
+    }
+    case Action::Type::ReturnToBase: {
+        bool there = true;
+        if (setup_.base) {
+            if (m.params.mover_class == MoverClass::Airplane) {
+                Action fly_to = a;
+                fly_to.target = *setup_.base;
+                fly_to.land = false;
+                there = fly(m, fly_to);
+            } else {
+                there = m.vehicle_like() ? drive(m) : walk(m, 1);
+            }
+        }
+        if (there) {
+            doomed_.push_back(m.id);
+            finish_action(m, true);
+        }
+        break;
+    }
+    case Action::Type::DeleteOwner:
+        doomed_.push_back(m.id);
+        finish_action(m, true);
+        break;
+    case Action::Type::SwitchAnim:
+        m.animation = a.path;
+        finish_action(m, true);
         break;
     case Action::Type::Flee:
         if (walk(m, 2.2f)) {
@@ -1749,14 +2144,17 @@ void Simulation::tick() {
             update(m);
         }
     }
-    // Passengers ride along.
+    // Passengers and transported people ride along.
     for (auto& v : movers) {
-        for (ObjectId pid : v.passengers) {
-            if (const std::uint32_t ps = world_.slot(pid); ps != World::kNoSlot) {
-                world_.set_position(ps, world_.position(v.slot));
+        for (const auto* inside : {&v.passengers, &v.transports}) {
+            for (ObjectId pid : *inside) {
+                if (const std::uint32_t ps = world_.slot(pid); ps != World::kNoSlot) {
+                    world_.set_position(ps, world_.position(v.slot));
+                }
             }
         }
     }
+    remove_doomed();
     // Traffic: new vehicles and persons first (the vehicle index is this tick's),
     // then those done or stuck leave.
     if (setup_.traffic) {

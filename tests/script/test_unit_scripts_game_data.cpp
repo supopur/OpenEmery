@@ -1,0 +1,232 @@
+// The base game's own unit commands (MoveTo, EnterCar, EmptyCar, GoHome, FlyTo) move
+// units in the simulation, with unit data read from the game's prototypes and
+// Specs/vehicles.xml. Needs OE_GAME_DIR; skipped otherwise.
+
+#include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/units.hpp"
+#include "oe/script/legacy_dispatch.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstdlib>
+#include <filesystem>
+
+using namespace oe;
+using namespace oe::script;
+using namespace oe::sim;
+
+namespace {
+
+std::filesystem::path game_data() {
+    std::filesystem::path p = std::getenv("OE_GAME_DIR");
+    return std::filesystem::is_directory(p / "Data") ? p / "Data" : p;
+}
+
+constexpr const char* kRtw = "mod:Prototypes/Vehicles/Ambulance/rtw.e4p";
+constexpr const char* kRhc = "mod:Prototypes/Vehicles/Ambulance/rhc.e4p";
+constexpr const char* kTlf = "mod:Prototypes/Vehicles/Fire Department/tlf.e4p";
+constexpr const char* kItw = "mod:Prototypes/Vehicles/Ambulance/itw.e4p";
+
+bool run_until_idle(Simulation& sim, ObjectId id, float seconds) {
+    const auto ticks = static_cast<int>(seconds / sim.dt());
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+        const Mover* m = sim.world().mover(id);
+        if (!m || m->actions.empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Vec3 pos(const Simulation& sim, ObjectId id) {
+    return sim.world().position(sim.world().slot(id));
+}
+
+} // namespace
+
+TEST_CASE("base game: unit data of prototypes and vehicles.xml" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto m = vfs::DirectoryMount::open(game_data());
+    REQUIRE(m);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*m));
+    auto xml = v.read("Specs/vehicles.xml");
+    REQUIRE(xml);
+    auto seats = codec::legacy::read_vehicle_seats(*xml);
+    REQUIRE(seats);
+    CHECK(seats->size() == 29);
+    CHECK(seats->at("mod:prototypes/vehicles/fire department/tlf.e4p") == std::pair{3, 0});
+    CHECK(seats->at("mod:prototypes/vehicles/ambulance/itw.e4p") == std::pair{4, 9});
+
+    const codec::legacy::FileReader read = [&](const std::string& p) -> std::optional<Bytes> {
+        auto r = v.read(p);
+        return r ? std::optional<Bytes>(std::move(*r)) : std::nullopt;
+    };
+    const auto units = codec::legacy::unit_prototypes(read, model::Map{}, *seats);
+    CHECK(units.size() == 29); // every vehicle of the catalogue reads
+    const auto& tlf = units.at("mod:prototypes/vehicles/fire department/tlf.e4p");
+    CHECK(tlf.type == 8); // VT_FIREFIGHTERS_TLF
+    CHECK(tlf.passengers == 3);
+    CHECK(tlf.transports == 0);
+    CHECK_FALSE(tlf.flying());
+    std::size_t equipment = 0, person = 0;
+    for (const auto& d : tlf.doors) {
+        equipment += d.use == model::DoorUse::Equipment;
+        person += d.use == model::DoorUse::Person;
+    }
+    CHECK(person == 1);
+    CHECK(equipment >= 2);
+    const auto& rhc = units.at("mod:prototypes/vehicles/ambulance/rhc.e4p");
+    CHECK(rhc.type == 22); // VT_AMBULANCE_RHC
+    CHECK(rhc.flying());
+    const auto& itw = units.at("mod:prototypes/vehicles/ambulance/itw.e4p");
+    CHECK(itw.type == 20); // VT_AMBULANCE_ITW
+    CHECK(itw.passengers == 4); // from the prototype itself
+    CHECK(itw.transports == 9);
+    // A building's entrance door (open house floors).
+    auto floor = v.read("Prototypes/OpenHouses/ruin10/ruin10_floor.e4p");
+    REQUIRE(floor);
+    auto doc = codec::legacy::read_e4p(*floor);
+    REQUIRE(doc);
+    bool entrance = false;
+    for (const auto& d : codec::legacy::unit_prototype(*doc).doors) {
+        entrance = entrance || d.entrance;
+    }
+    CHECK(entrance);
+}
+
+TEST_CASE("base game: MoveTo, EnterCar, EmptyCar, GoHome and FlyTo move units" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto m = vfs::DirectoryMount::open(game_data());
+    REQUIRE(m);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*m));
+    auto xml = v.read("Specs/vehicles.xml");
+    REQUIRE(xml);
+    auto seats = codec::legacy::read_vehicle_seats(*xml);
+    REQUIRE(seats);
+    const codec::legacy::FileReader read = [&](const std::string& p) -> std::optional<Bytes> {
+        auto r = v.read(p);
+        return r ? std::optional<Bytes>(std::move(*r)) : std::nullopt;
+    };
+    SimSetup setup;
+    setup.units = codec::legacy::unit_prototypes(read, model::Map{}, *seats);
+    setup.base = Vec3{5000, 0, 0};
+    // Fire data and materials: a vehicle's energy comes from them, and EnterCar refuses a
+    // vehicle at 10 % energy or less.
+    auto materials_xml = v.read("Specs/materials.xml");
+    REQUIRE(materials_xml);
+    auto materials = codec::legacy::read_fire_materials(*materials_xml);
+    REQUIRE(materials);
+    setup.fire.materials = &materials->materials;
+    for (const char* p : {kRtw, kRhc}) {
+        auto bytes = read(p);
+        REQUIRE(bytes);
+        auto doc = codec::legacy::read_e4p(*bytes);
+        REQUIRE(doc);
+        std::string key = p;
+        for (char& c : key) {
+            c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+        setup.fire.prototypes.emplace(key, codec::legacy::fire_prototype(*doc));
+    }
+    Simulation sim(setup);
+    const ObjectId rtw = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, kRtw, "rtw", {0, 0, 0}, 0, PlayerId{1}});
+    const ObjectId rhc = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, kRhc, "rhc", {0, 3000, 0}, 0, PlayerId{1}});
+    const ObjectId medic = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "medic", {800, -800, 0}, 0, PlayerId{1}});
+    REQUIRE(sim.world().mover(rtw)->max_passengers == 2); // vehicles.xml: RTW space 2
+    (void)kTlf;
+    (void)kItw;
+
+    auto host_res = LegacyScriptHost::create(v);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto load = [&](const char* path) {
+        auto id = host.load(path);
+        REQUIRE_MESSAGE(id, path);
+        return *id;
+    };
+    const ScriptId move = load("Scripts/Game/Command/move.script");
+    const ScriptId enter = load("Scripts/Game/Command/entercar.script");
+    const ScriptId empty = load("Scripts/Game/Command/emptycar.script");
+    const ScriptId home = load("Scripts/Game/Command/gohome.script");
+    const ScriptId fly = load("Scripts/Game/Command/FlyTo.script");
+
+    auto args = [](ObjectId caller, ObjectId target) {
+        return std::vector<Value>{game_object_ref(caller), game_object_ref(target), std::int64_t{0}};
+    };
+
+    // MoveTo: CheckTarget asks CheckMoveConditions, PushActions walks to the click.
+    set_command_position({1500, -1500, 0});
+    {
+        const auto a = args(medic, kNoObject);
+        auto ok = host.call_method(move, "MoveTo", "CheckTarget", a);
+        REQUIRE(ok);
+        CHECK(std::get<bool>(*ok));
+        REQUIRE(host.call_method(move, "MoveTo", "PushActions", a));
+    }
+    REQUIRE(run_until_idle(sim, medic, 30));
+    CHECK(distance_xy(pos(sim, medic), {1500, -1500, 0}) < 1);
+
+    // EnterCar: walk to the RTW's passenger door, turn, get in.
+    {
+        const auto a = args(medic, rtw);
+        // With fire data the RTW is whole (EnterCar refuses a vehicle at 10 % energy or
+        // less). CheckTarget itself still refuses here: it asks HasCommand("Heal"), which
+        // the command-script work makes real.
+        CHECK(sim.fire().energy(rtw) > 0.1f * sim.fire().max_energy(rtw));
+        REQUIRE(host.call_method(enter, "EnterCar", "PushActions", a));
+        const auto& q = sim.world().mover(medic)->actions;
+        REQUIRE(q.size() == 3);
+        const auto door = sim.door_point(rtw, model::DoorUse::Person, pos(sim, medic));
+        REQUIRE(door);
+        CHECK(distance_xy(q[0].target, *door) < 1);
+    }
+    REQUIRE(run_until_idle(sim, medic, 30));
+    CHECK(sim.world().mover(rtw)->passengers == std::vector<ObjectId>{medic});
+
+    // EmptyCar on the vehicle itself: everybody out.
+    {
+        const auto a = args(rtw, rtw);
+        auto possible = host.call_method(empty, "EmptyCar", "CheckPossible", std::span(a).first(1));
+        REQUIRE(possible);
+        CHECK(std::get<bool>(*possible));
+        REQUIRE(host.call_method(empty, "EmptyCar", "PushActions", a));
+    }
+    sim.tick();
+    CHECK(sim.world().mover(rtw)->passengers.empty());
+    CHECK_FALSE(sim.world().mover(medic)->vehicle);
+
+    // GoHome: the vehicle drives to base and leaves the game.
+    {
+        const auto a = args(rtw, rtw);
+        auto ok = host.call_method(home, "GoHome", "CheckTarget", a);
+        REQUIRE(ok);
+        CHECK(std::get<bool>(*ok));
+        REQUIRE(host.call_method(home, "GoHome", "PushActions", a));
+    }
+    for (int i = 0; i < 2000 && sim.world().exists(rtw); ++i) {
+        sim.tick();
+    }
+    CHECK_FALSE(sim.world().exists(rtw));
+
+    // FlyTo: the helicopter flies to the clicked point and stays in the air.
+    set_command_position({2000, 3000, 0});
+    {
+        const auto a = args(rhc, kNoObject);
+        REQUIRE(host.call_method(fly, "FlyTo", "PushActions", a));
+    }
+    REQUIRE(run_until_idle(sim, rhc, 60));
+    CHECK(pos(sim, rhc).x == doctest::Approx(2000));
+    CHECK(sim.world().mover(rhc)->airborne);
+    host.set_simulation(nullptr);
+}

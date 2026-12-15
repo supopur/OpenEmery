@@ -95,7 +95,7 @@ script calls (stubs marked), which prototypes list each command and which maps a
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
-| `src/model/` | Format-free data types (`PropertyTree`, `fire_data.hpp`) |
+| `src/model/` | Format-free data types (`PropertyTree`, `fire_data.hpp`, `unit.hpp`: doors, seats, vehicle type) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075) |
@@ -133,7 +133,7 @@ Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame tim
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
 `oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
-shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay); `--traffic` sends everyone somewhere. Without a window,
+shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay; orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew). Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,
 `oe-sim fire-line [--prototype <e4p>] [--hose agent:L/s:start_s]` runs fire scenarios,
 `oe-sim fire-bench` measures fire tick cost and `oe-sim roads ...` checks the road network.

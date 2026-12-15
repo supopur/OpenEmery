@@ -109,6 +109,27 @@ template <class A> void fields(A& a, cmd::DisableAllCommands& c) {
 template <class A> void fields(A& a, cmd::ReceivePersonEnergy& c) {
     a(c.person, c.is_water, c.amount);
 }
+template <class A> void fields(A& a, cmd::FlyTo& c) {
+    a(c.object, c.target, c.land, c.heading, c.insert);
+}
+template <class A> void fields(A& a, cmd::EnterHouse& c) {
+    a(c.person, c.house, c.insert);
+}
+template <class A> void fields(A& a, cmd::LeaveHouse& c) {
+    a(c.person, c.house, c.insert);
+}
+template <class A> void fields(A& a, cmd::PutInVehicle& c) {
+    a(c.object, c.vehicle, c.person, c.insert);
+}
+template <class A> void fields(A& a, cmd::ReturnToBase& c) {
+    a(c.object, c.insert);
+}
+template <class A> void fields(A& a, cmd::DeleteOwner& c) {
+    a(c.object, c.insert);
+}
+template <class A> void fields(A& a, cmd::SwitchAnim& c) {
+    a(c.object, c.animation, c.insert);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -413,6 +434,22 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::ReceivePersonEnergy& c) const {
             return "ReceivePersonEnergy " + id_text(c.person) + (c.is_water ? " water " : " fire ") +
                    std::to_string(c.amount);
+        }
+        std::string operator()(const cmd::FlyTo& c) const {
+            return "FlyTo " + id_text(c.object) + " " + vec_text(c.target) + (c.land ? " and land" : "");
+        }
+        std::string operator()(const cmd::EnterHouse& c) const {
+            return "EnterHouse " + id_text(c.person) + " into " + id_text(c.house);
+        }
+        std::string operator()(const cmd::LeaveHouse& c) const { return "LeaveHouse " + id_text(c.person); }
+        std::string operator()(const cmd::PutInVehicle& c) const {
+            return "PutInVehicle " + id_text(c.object) + " puts " + id_text(c.person) + " into " +
+                   id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::ReturnToBase& c) const { return "ReturnToBase " + id_text(c.object); }
+        std::string operator()(const cmd::DeleteOwner& c) const { return "DeleteOwner " + id_text(c.object); }
+        std::string operator()(const cmd::SwitchAnim& c) const {
+            return "SwitchAnim " + id_text(c.object) + " '" + c.animation + "'";
         }
     };
     return std::visit(Visitor{}, command);

@@ -13,6 +13,7 @@ add_library(oe_script
   src/api/script_objects.cpp
   src/api/strings.cpp
   src/api/system.cpp
+  src/api/units.cpp
   generated/legacy_api_dict.cpp
   generated/legacy_api_stubs.cpp
   generated/legacy_api_table.cpp
@@ -21,7 +22,7 @@ add_library(oe::script ALIAS oe_script)
 target_include_directories(oe_script
   PUBLIC include
   PRIVATE src generated)
-target_link_libraries(oe_script PUBLIC oe::core PRIVATE oe::vfs oe::cint oe::sim)
+target_link_libraries(oe_script PUBLIC oe::core oe::sim PRIVATE oe::vfs oe::cint)
 oe_set_warnings(oe_script)
 
 # The generated dictionary follows CINT's conventions (C casts, unused parameters,

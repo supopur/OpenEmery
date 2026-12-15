@@ -232,3 +232,47 @@ OEFire::CutPower(Actor*)
 OEFire::CloseGasValve(Actor*)
 OEFire::SetFireClass(Actor*,FireClass)
 OEFire::GetFireClass(Actor*)
+
+# Unit actions and queries: moving, houses, vehicles (api/units.cpp)
+Actor::GetTargetPoint(Actor*,TargetPoint)
+Actor::GetTargetPoint(Actor&,TargetPoint)
+GameObject::PushActionMove(ActionInsertMode,const Vector&,bool)
+GameObject::PushActionMove(ActionInsertMode,Actor*,TargetPoint,bool)
+GameObject::PushActionMove(ActionInsertMode,int,TargetPoint,bool)
+GameObject::PushActionTurnTo(ActionInsertMode,Actor*,float)
+GameObject::PushActionTurnTo(ActionInsertMode,const Vector&,float)
+GameObject::PushActionWait(ActionInsertMode,float)
+GameObject::PushActionFlyTo(ActionInsertMode,const Vector&,bool,float)
+GameObject::PushActionEnterHouse(ActionInsertMode,Actor*)
+GameObject::PushActionEnterHouse(ActionInsertMode,int)
+GameObject::PushActionLeaveHouse(ActionInsertMode,Actor*)
+GameObject::PushActionEnterCar(ActionInsertMode,Actor*)
+GameObject::PushActionLeaveCar(ActionInsertMode,Actor*)
+GameObject::PushActionPutInCar(ActionInsertMode,Actor*)
+GameObject::PushActionReturnToBase(ActionInsertMode)
+GameObject::PushActionDeleteOwner(ActionInsertMode)
+GameObject::PushActionSwitchAnim(ActionInsertMode,const char*)
+GameObject::ClearActions()
+GameObject::IsMoving() const
+GameObject::HasAnyAction() const
+GameObject::GetNumActions() const
+GameObject::IsCurrentAction(const char*) const
+Person::GetEnteredCarID() const
+Person::GetEnteredHouseID() const
+Vehicle::GetVehicleType() const
+Vehicle::IsOnGround() const
+Vehicle::GetNumPassengers() const
+Vehicle::GetPassengers() const
+Vehicle::GetFreePassengers() const
+Vehicle::GetNumTransported() const
+Vehicle::GetTransports() const
+Vehicle::GetFreeTransports() const
+PersonList::PersonList()
+PersonList::PersonList(const char*)
+PersonList::~PersonList()
+PersonList::GetNumPersons() const
+PersonList::GetPerson(int) const
+Game::GetCommandPos()
+Input::PriorityKeyPressed()
+Commands::CheckMoveConditions(GameObject*,Actor*,int)
+Commands::IsEnterCarPossible(GameObject*)

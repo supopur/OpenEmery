@@ -69,6 +69,9 @@ enum class Key : std::uint8_t {
     C,
     M,
     U,
+    Digit1, // the number row
+    Digit2,
+    Digit3,
     Count
 };
 

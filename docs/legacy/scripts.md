@@ -365,29 +365,49 @@ command bar, `CheckTarget` on hover, `CheckTarget` → `PushActions` on click, d
 Then the five chains. Counts are scripts that call the function: base game, and BFERF
 together with the base scripts it keeps. Everything is a stub today unless marked real.
 
+**Chains 1 and 2 are real** (2026-12-15) except `PushActionMoveWithHose`: the functions
+are in `src/script/src/api/units.cpp` and map to sim commands ([sim.md](../sim.md), "Unit
+actions"). The base game's MoveTo, EnterCar, EmptyCar, GoHome, FlyTo and FlyToLanding
+run unchanged in `oe-viewer --sim` and in `tests/script/test_unit_scripts_game_data.cpp`.
+Also real for them: `ClearActions`, `IsMoving`, `HasAnyAction`, `GetNumActions`,
+`IsCurrentAction`, `Person::GetEnteredHouseID`, `PushActionDeleteOwner`,
+`PushActionSwitchAnim`. Where the original's meaning is not known OpenEmery picks
+something and says so:
+
+- `PushActionMove`'s `bool` and `PushActionTurnTo`'s `float` are ignored (meaning
+  **unknown**).
+- `PushActionFlyTo`'s landing direction is read as degrees (FlyToLanding passes
+  `Vehicle::GetValidLandingAngle`, still a stub that returns 0) (**unknown**).
+- `GetTargetPoint` gaps: doors and the engine 60 units out, treatment 40, megaphone
+  400, safe distance from a house 600, extinguishing at 0.7 of the hose range, others
+  30 (placeholders).
+- `CheckMoveConditions` handles to-position, into-house, house-to-house and
+  house-to-position moves through the houses' entrance doors; no hose, basket or
+  equipment checks yet.
+
 **1. Moving a unit** (MoveTo, FlyTo, and the first step of nearly every other command):
 
 | Function | Base | BFERF |
 |---|---|---|
-| `GameObject::PushActionMove` (to a point, to an actor's target point; the `bool` flag) | 63 | 95 |
-| `GameObject::PushActionTurnTo` | 43 | 69 |
-| `Actor::GetTargetPoint` (door, treatment, hose hook-up and extinguish points of prototypes) | 24 | 32 |
-| `Game::GetCommandPos` | 16 | 24 |
-| `GameObject::PushActionWait` | 15 | 73 |
-| `GameObject::PushActionFlyTo` | 11 | 11 |
-| `GameObject::PushActionEnterHouse`, `PushActionLeaveHouse` | 8, 4 | 10, 6 |
-| `Commands::CheckMoveConditions` and `MoveResult`; `PushActionMoveWithHose` | 2 | 2 |
+| `GameObject::PushActionMove` (to a point, to an actor's target point; the `bool` flag) — real | 63 | 95 |
+| `GameObject::PushActionTurnTo` — real | 43 | 69 |
+| `Actor::GetTargetPoint` (door, treatment, hose hook-up and extinguish points of prototypes) — real | 24 | 32 |
+| `Game::GetCommandPos` — real | 16 | 24 |
+| `GameObject::PushActionWait` — real | 15 | 73 |
+| `GameObject::PushActionFlyTo` — real | 11 | 11 |
+| `GameObject::PushActionEnterHouse`, `PushActionLeaveHouse` — real | 8, 4 | 10, 6 |
+| `Commands::CheckMoveConditions` and `MoveResult` — real; `PushActionMoveWithHose` — stub | 2 | 2 |
 
 **2. Entering and leaving vehicles** (EnterCar, EmptyCar, GoHome):
 
 | Function | Base | BFERF |
 |---|---|---|
-| `Person::GetEnteredCarID` | 53 | 66 |
-| `Vehicle::GetVehicleType` | 35 | 49 |
-| `Vehicle::GetPassengers`, `GetNumPassengers`, `GetTransports`, `GetNumTransported`, `GetFreeTransports`, `GetFreePassengers` and `PersonList` | 3–5 each | 6–19 each |
-| `Vehicle::IsOnGround` | 11 | 13 |
-| `GameObject::PushActionEnterCar`, `PushActionLeaveCar` | 5, 5 | 8, 17 |
-| `PushActionPutInCar`, `PushActionReturnToBase`, `Commands::IsEnterCarPossible` (base only), `Input::PriorityKeyPressed` | 1–2 | 1–4 |
+| `Person::GetEnteredCarID` — real | 53 | 66 |
+| `Vehicle::GetVehicleType` — real | 35 | 49 |
+| `Vehicle::GetPassengers`, `GetNumPassengers`, `GetTransports`, `GetNumTransported`, `GetFreeTransports`, `GetFreePassengers` and `PersonList` — real | 3–5 each | 6–19 each |
+| `Vehicle::IsOnGround` — real | 11 | 13 |
+| `GameObject::PushActionEnterCar`, `PushActionLeaveCar` — real | 5, 5 | 8, 17 |
+| `PushActionPutInCar`, `PushActionReturnToBase`, `Commands::IsEnterCarPossible` (base only), `Input::PriorityKeyPressed` — real | 1–2 | 1–4 |
 
 **3. Treating a casualty** (Heal, Lift, UnloadPerson; BFERF adds stretcher, triage, hospital):
 
@@ -461,5 +481,9 @@ Compared line by line after unwrapping, without comments:
 - When a unit has a command that was disabled (`EnableCommand(…, false)`,
   `DisableAllCommands`), does assigning it again enable it? Our host leaves it disabled.
 - What do `PushActionMove(…, true)` and `PushActionReturnToBase` do in the original?
+- Where does a unit sent home (`GoHome`, `PushActionReturnToBase`) drive to before it
+  disappears: the map edge it came from, a base, or does it vanish where it stands?
+- What is `PushActionTurnTo`'s `float`, and in what unit is `PushActionFlyTo`'s landing
+  direction? Do people inside an open house stay visible?
 - The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
   works; reproduce it as it is.
