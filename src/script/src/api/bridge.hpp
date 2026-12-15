@@ -10,7 +10,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace oe::legacy_api::bridge {
@@ -28,10 +30,27 @@ struct HandleItem {
 
 sim::Simulation* simulation();
 
-inline void execute(sim::Command cmd) {
-    if (sim::Simulation* s = simulation()) {
-        s->execute(sim::CommandMessage{sim::kSystemPlayer, std::move(cmd)});
-    }
+// Sends a command to the simulation as the system player. Callers never build a sim::Command:
+// with its ~110 alternatives, every translation unit that instantiated the variant's copy, move
+// and destroy tables paid ~70 MB of object file (symbol names carry the whole type list). The
+// command is boxed here and turned into the variant once, in bridge.cpp.
+void execute_boxed(std::size_t index, void* owned);
+
+template <class C> constexpr std::size_t command_index() {
+    return []<class... Ts>(const std::variant<Ts...>*) {
+        constexpr bool same[] = {std::is_same_v<C, Ts>...};
+        for (std::size_t i = 0; i < sizeof...(Ts); ++i) {
+            if (same[i]) {
+                return i;
+            }
+        }
+        return sizeof...(Ts);
+    }(static_cast<const sim::Command*>(nullptr));
+}
+
+template <class C> void execute(C cmd) {
+    static_assert(command_index<C>() < std::variant_size_v<sim::Command>, "not a sim::Command alternative");
+    execute_boxed(command_index<C>(), new C(std::move(cmd)));
 }
 
 bool valid_ptr(const void* p);

@@ -152,7 +152,7 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
     return {};
 }
 
-void push(sim::Command c) {
+template <class C> void push(C c) {
     bridge::execute(std::move(c));
 }
 

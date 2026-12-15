@@ -6,6 +6,7 @@ add_library(oe_script
   src/legacy_preprocess.cpp
   src/cint_support.cpp
   src/api/bridge.cpp
+  src/api/command_box.cpp
   src/api/object_animation.cpp
   src/api/commands.cpp
   src/api/create_objects.cpp
@@ -58,11 +59,4 @@ if(MSVC)
 else()
   set_source_files_properties(generated/legacy_api_dict.cpp PROPERTIES
     COMPILE_OPTIONS "-Wno-old-style-cast;-Wno-unused-parameter;-Wno-shadow;-Wno-conversion")
-endif()
-
-# Every API file includes the whole command variant; with full debug info each object is over
-# 100 MB and the archive passes 4 GB, which Apple's ranlib cannot index. Fewer debug details
-# keep it small (Clang only; line tables and function names are still there).
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  target_compile_options(oe_script PRIVATE -g1)
 endif()
