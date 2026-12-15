@@ -488,7 +488,8 @@ void SimView::place_squad(const Scene& scene) {
         {sim::ObjectKind::Person, squad_.paramedic, "squad_rtw", "squad_pm2", spots[1] + Vec3{120, 350, 0}},
     };
     std::vector<Unit> list(std::begin(units), std::end(units));
-    runner_->post([this, list](sim::Simulation& sim) {
+    const bool search = (lights_.forced_groups & kForcedSearch) != 0;
+    runner_->post([this, list, search](sim::Simulation& sim) {
         std::vector<Spawned> made;
         for (const Unit& u : list) {
             const sim::ObjectId id = sim.world().next_id();
@@ -498,6 +499,19 @@ void SimView::place_squad(const Scene& scene) {
             if (sim.world().exists(id)) {
                 made.push_back({id.value, u.prototype, u.name, u.kind == sim::ObjectKind::Vehicle, u.label});
             }
+        }
+        if (search) { // --lights search: the helicopter lights up its firefighters
+            sim::ObjectId heli{}, crew{};
+            for (const auto& m : made) {
+                if (m.label == "squad_rhc") {
+                    heli.value = m.id;
+                } else if (m.label == "squad_ff1") {
+                    crew.value = m.id;
+                }
+            }
+            sim.execute(sim::cmd::SetLight{heli, sim::LightKind::Searchlight, 1});
+            sim.execute(sim::cmd::WaterAirAction{heli, sim::WaterAirKind::HeliFollow, crew, 0,
+                                                 sim::ActionInsert::NewList});
         }
         std::lock_guard lock(spawned_mutex_);
         spawned_.insert(spawned_.end(), made.begin(), made.end());
@@ -952,6 +966,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     std::sort(hidden_lamps_.begin(), hidden_lamps_.end());
+    searchlights_.clear();
     for (std::size_t i = 0; i < placed.size(); ++i) {
         const sim::ObjectId id{placed[i].map_id};
         if (!placed[i].mover) {
@@ -978,6 +993,23 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
         const Mat4 world = render::affine(rotation, position);
         add_lights(placed[i], world);
+        const auto on = std::lower_bound(
+            latest.searchlights.begin(), latest.searchlights.end(), id,
+            [](const sim::SearchlightState& s, sim::ObjectId v) { return s.id.value < v.value; });
+        if (on != latest.searchlights.end() && on->id == id) {
+            // The lamp under the nose (vehicle prototypes have none of their own), on what the
+            // unit follows, else down and ahead.
+            render::Searchlight light;
+            light.id = id.value;
+            light.position = render::transform_point(world, {110, 0, -12});
+            const sim::ObjectState* target = latest.find(on->target);
+            if (target && !(target->flags & sim::kHidden)) {
+                light.target = target->position + Vec3{0, 0, 50};
+            } else {
+                light.target = light.position + Vec3{world.m[0][0] * 450, world.m[1][0] * 450, -1000};
+            }
+            searchlights_.push_back(light);
+        }
         for (const auto& part : placed[i].parts) {
             scene.instances.set_transform(part.id, world * part.offset);
             if (part.model && part.model->skinned) {

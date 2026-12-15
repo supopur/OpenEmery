@@ -17,6 +17,7 @@ add_library(oe_render
   src/ui.cpp
   src/lights.cpp
   src/lamps.cpp
+  src/hero_lights.cpp
   src/daylight.cpp
 )
 add_library(oe::render ALIAS oe_render)

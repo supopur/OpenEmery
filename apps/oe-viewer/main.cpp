@@ -94,7 +94,9 @@ options:
   --light-compare          with --benchmark: change what is drawn of the lights from
                            frame to frame (nothing, all, each part) and report the
                            difference in GPU time, which other load cannot hide
-  --lights <list>          show these lights switched on: blue, head, brake, special, left,
+  --light-shadows on|off   the better look's real shadows of searchlights and near lamps
+  --lights <list>          show these lights switched on: blue, head, brake, special, search,
+                           left,
                            right, hazard, green, yellow, red (comma separated); in a model or
                            prototype view, or on every vehicle with --sim
   --camera <x,y,z,yaw,pitch,distance>
@@ -281,11 +283,13 @@ struct LightVariant {
     const char* name;
     std::uint8_t parts;
     bool enhanced;
-    bool lamps = true; // the fixed lamps from the lamp map, not the original's flat glow
+    bool lamps = true;   // the fixed lamps from the lamp map, not the original's flat glow
+    bool shadows = true; // the hero lights' real shadows
 };
 constexpr LightVariant kLightVariants[] = {{"none", 0, false},
                                            {"enhanced", oe::render::kLightAllParts, true},
                                            {"no lamp map", oe::render::kLightAllParts, true, false},
+                                           {"no light shadows", oe::render::kLightAllParts, true, true, false},
                                            {"legacy", oe::render::kLightAllParts, false},
                                            {"coronas", oe::render::kLightCoronas, false},
                                            {"lit polygons", oe::render::kLightPolygons, false},
@@ -599,6 +603,7 @@ struct Options {
     bool lineup = false;      // --lineup: the path is prototype folders
     bool lights_off = false;  // --lights off
     bool lights_enhanced = true; // --lights legacy: the original's look
+    bool light_shadows = true;   // --light-shadows: the better look's hero lights
     std::size_t light_stress = 0;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
@@ -652,10 +657,17 @@ int main(int argc, char** argv) {
             if (list == "off") {
                 opt.lights_off = true;
             } else if (!oe::viewer::ViewLights::parse(list, opt.lights, opt.lights_enhanced)) {
-                std::fprintf(stderr, "--lights takes blue, head, brake, special, left, right, hazard, green, "
-                                     "yellow, red, legacy, enhanced, off\n");
+                std::fprintf(stderr, "--lights takes blue, head, brake, special, search, left, right, hazard, "
+                                     "green, yellow, red, legacy, enhanced, off\n");
                 return 2;
             }
+        } else if (a == "--light-shadows") {
+            const std::string v = next();
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "--light-shadows takes on or off\n");
+                return 2;
+            }
+            opt.light_shadows = v == "on";
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -949,6 +961,7 @@ int main(int argc, char** argv) {
         sim_view.show_roads(scene, opt.roads);
         sim_view.force_lights(opt.lights);
         sim_view.enhance_lights(opt.lights_enhanced);
+        sim_view.light_shadows(opt.light_shadows);
         if (opt.squad) {
             sim_view.spawn_squad(scene);
         }
@@ -992,6 +1005,7 @@ int main(int argc, char** argv) {
     model_lights.forced_groups = opt.lights;
     model_lights.parts = opt.light_parts;
     model_lights.enhanced = opt.lights_enhanced;
+    model_lights.shadows = opt.light_shadows;
     const std::shared_ptr<const oe::viewer::Prototype> viewed = is_map || opt.lineup ? nullptr : loader.prototype(path);
     auto view_lights = [&](float aspect, std::uint32_t height, double seconds,
                            double frame_seconds) -> const oe::render::LightFrame* {
@@ -1029,6 +1043,16 @@ int main(int argc, char** argv) {
             return sim_view.lamps(loader, stream, scene.instances, scene.night(), frame_seconds, all);
         }
         return model_lights.lamps(loader, stream, scene.instances, scene.night(), frame_seconds, all);
+    };
+    // The better look's lights with real shadows. Call after lamp_frame().
+    auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
+        if (!is_map || opt.lights_off || model_lights.parts == 0) {
+            return nullptr;
+        }
+        if (opt.sim) {
+            return sim_view.heroes(scene.instances, scene.camera.target, frame_seconds, all);
+        }
+        return model_lights.heroes(scene.instances, {}, scene.camera.target, frame_seconds, all);
     };
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
@@ -1129,6 +1153,7 @@ int main(int argc, char** argv) {
             fire.apply(p);
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
             p.lamps = lamp_frame(0, true);
+            p.hero = hero_frame(0, true);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             return p;
         };
@@ -1450,10 +1475,12 @@ int main(int argc, char** argv) {
             model_lights.parts = kLightVariants[current.variant].parts;
             model_lights.enhanced = kLightVariants[current.variant].enhanced;
             model_lights.no_lamps = !kLightVariants[current.variant].lamps;
+            model_lights.shadows = opt.light_shadows && kLightVariants[current.variant].shadows;
         }
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
         params.lamps = lamp_frame(dt, false);
+        params.hero = hero_frame(dt, false);
         params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
         if (measuring) {
             current.light_ms = ms_since(light_start);

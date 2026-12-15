@@ -212,6 +212,12 @@ struct ObjectLights {
     std::vector<std::uint32_t> disabled; // light ids switched off, sorted
 };
 
+// A searchlight that is on.
+struct SearchlightState {
+    ObjectId id;     // of the unit that carries it
+    ObjectId target; // what it follows (kNoObject: nothing)
+};
+
 // What the renderer (and later the network) reads: the movers' states, sorted by
 // id, and the tick's events.
 struct Snapshot {
@@ -236,6 +242,8 @@ struct Snapshot {
     std::vector<Spawned> spawned;
     // Objects with lights switched on (vehicles, traffic lights), sorted by id.
     std::vector<ObjectLights> lights;
+    // Searchlights that are on, sorted by id.
+    std::vector<SearchlightState> searchlights;
     // Names of ObjectState::animation (index 0 is ""); shared, replaced when one is added.
     std::shared_ptr<const std::vector<std::string>> animation_names;
     // Fire (docs/fire.md, "Logic to graphics and sound"): what burns or smokes,

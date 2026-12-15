@@ -9,6 +9,7 @@
 #include "scene.hpp"
 
 #include "oe/render/camera.hpp"
+#include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
 #include "oe/render/lights.hpp"
 
@@ -20,6 +21,10 @@
 
 namespace oe::viewer {
 
+// --lights search: the squad's helicopter switches its searchlight on and follows its crew.
+// A bit of ViewLights::forced_groups beside the light groups.
+inline constexpr std::uint16_t kForcedSearch = 1u << 15;
+
 class ViewLights {
   public:
     // Groups switched on whatever the simulation says (bits as sim::ObjectLights::groups).
@@ -29,6 +34,7 @@ class ViewLights {
     // the original's (--lights legacy, F4 switches).
     bool enhanced = true;
     bool no_lamps = false; // --light-compare: the better look without the lamp map
+    bool shadows = true;   // --light-shadows: the hero lights' real shadows
 
     // The names --lights takes, comma separated: blue, head, brake, special, left, right,
     // hazard (both blinkers), green, yellow, red, and the looks legacy and enhanced. False on a
@@ -52,6 +58,12 @@ class ViewLights {
     // The frame's lights, or null if nothing is lit. Valid until the next begin().
     const render::LightFrame* frame() const;
 
+    // The better look's lights with real shadows (render::HeroLights): the searchlights, then
+    // the lamps nearest `focus`. Call after lamps(), in a frame that is drawn. Null without.
+    const render::HeroFrame* heroes(render::InstanceSet& instances,
+                                    std::span<const render::Searchlight> searchlights, Vec3 focus, double dt,
+                                    bool all);
+
   private:
     std::optional<std::uint32_t> bake(const Prototype& prototype);
     const model::Image* image(render::LightTextureKind kind, const std::string& name);
@@ -65,6 +77,7 @@ class ViewLights {
     render::LampMap lamp_map_;
     const MapStream* lamp_stream_ = nullptr; // whose lamps are in it
     const render::LampFrame* lamp_frame_ = nullptr;
+    render::HeroLights heroes_;
     std::vector<std::uint32_t> lamp_hidden_; // the gone objects the lamps were collected without
 };
 

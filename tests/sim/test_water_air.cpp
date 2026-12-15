@@ -110,6 +110,27 @@ TEST_CASE("water air: a boat puts everyone ashore") {
     CHECK(sim.world().mover(boat)->passengers.empty());
 }
 
+TEST_CASE("water air: a helicopter's special lights are its searchlight") {
+    Simulation sim(water_map(), setup());
+    const ObjectId heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 1000, 0});
+    const ObjectId p = spawn(sim, ObjectKind::Person, "p.e4p", {600, 1000, 0});
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.searchlights.empty());
+    sim.execute(cmd::SetLight{heli, LightKind::Special, 1});
+    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, p, 0, ActionInsert::NewList});
+    run(sim, 0.2f);
+    sim.write_snapshot(snap);
+    REQUIRE(snap.searchlights.size() == 1);
+    CHECK(snap.searchlights[0].id == heli);
+    CHECK(snap.searchlights[0].target == p);
+    CHECK(sim.world().lights(heli).searchlight);
+    sim.execute(cmd::SetLight{heli, LightKind::Special, 0});
+    run(sim, 0.2f);
+    sim.write_snapshot(snap);
+    CHECK(snap.searchlights.empty());
+}
+
 TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, follows") {
     Simulation sim(water_map(), setup());
     const ObjectId heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 1000, 0});
