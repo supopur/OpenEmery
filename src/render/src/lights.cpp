@@ -309,6 +309,7 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     frame_.time = static_cast<float>(wrapped);
     frame_.frame_time = static_cast<float>(frame_time);
     frame_.night = night;
+    frame_.coronas = frame_.polygon_vertices = frame_.radiation_vertices = 0;
     frame_.objects.clear();
     frame_.draws.clear();
     frame_.blocks.clear();
@@ -357,7 +358,8 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
     scratch_.push_back(o);
 }
 
-const LightFrame& LightFrameBuilder::end() {
+const LightFrame& LightFrameBuilder::end(std::uint8_t parts) {
+    frame_.parts = parts;
     // Objects of one prototype together, for one instanced draw each.
     std::sort(pending_.begin(), pending_.end(), [](const Pending& a, const Pending& b) {
         return a.set != b.set ? a.set < b.set : a.object < b.object;
@@ -370,6 +372,9 @@ const LightFrame& LightFrameBuilder::end() {
         }
         ++frame_.draws.back().count;
         const LightSetRange& s = frame_.library->set(p.set);
+        frame_.coronas += s.corona_count;
+        frame_.polygon_vertices += s.brighten_count + s.darken_count;
+        frame_.radiation_vertices += s.glow_count;
         for (std::uint32_t first = 0; first < s.corona_count; first += kLightBlock) {
             frame_.blocks.push_back(
                 {index, s.first_record + first, std::min(kLightBlock, s.corona_count - first), 0});

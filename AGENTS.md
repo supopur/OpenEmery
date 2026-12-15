@@ -156,7 +156,8 @@ shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
 any view; `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;
-`--time-of-day 23:00` shows night); orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
+`--time-of-day 23:00` shows night; `--light-stress 150` with `--benchmark` and `--light-compare`
+measures the lights, docs/presentation.md "Lights"); orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and
 `--hud-open fire|police|ambulance|technical|messages` for screenshots). Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,

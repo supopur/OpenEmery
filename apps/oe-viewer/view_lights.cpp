@@ -61,7 +61,7 @@ void ViewLights::add(const Prototype& prototype, const Mat4& world, render::Ligh
 }
 
 void ViewLights::end() {
-    builder_.end();
+    builder_.end(parts);
 }
 
 const render::LightFrame* ViewLights::frame() const {

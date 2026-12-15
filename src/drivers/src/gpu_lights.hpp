@@ -54,6 +54,7 @@ class GpuLights {
 
     std::uint32_t draws() const { return draws_; }
     std::uint32_t corona_slots() const { return corona_slots_; }
+    std::uint32_t memory() const; // bytes of the buffers and textures on the GPU
 
   private:
     struct Buffer {

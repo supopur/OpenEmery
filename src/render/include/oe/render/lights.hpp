@@ -148,6 +148,9 @@ struct LightBlockGpu {
 };
 
 // Everything about the lights of one frame.
+// What of a LightFrame is drawn (to measure each part's cost).
+inline constexpr std::uint8_t kLightCoronas = 1, kLightPolygons = 2, kLightRadiation = 4, kLightAllParts = 7;
+
 struct LightFrame {
     const LightLibrary* library = nullptr;
     std::vector<LightObjectGpu> objects;
@@ -156,6 +159,9 @@ struct LightFrame {
     float time = 0;     // seconds, modulo kLightTimeWrap
     float frame_time = 0; // seconds between frames: a flash never falls between two
     bool night = false;
+    std::uint8_t parts = kLightAllParts;
+    // What `draws` and `blocks` submit, dark lights included.
+    std::uint32_t coronas = 0, polygon_vertices = 0, radiation_vertices = 0;
 
     bool empty() const { return !library || objects.empty(); }
 };
@@ -166,7 +172,7 @@ class LightFrameBuilder {
     // `frustum` culls whole objects; null keeps every object.
     void begin(const LightLibrary& library, const Frustum* frustum, double time, double frame_time, bool night);
     void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches);
-    const LightFrame& end();
+    const LightFrame& end(std::uint8_t parts = kLightAllParts);
     const LightFrame& frame() const { return frame_; }
 
   private:

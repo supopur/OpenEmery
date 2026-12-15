@@ -142,6 +142,17 @@ struct LineupItem {
 Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                                                  const std::string& folders, const ViewOptions& view, Scene& scene);
 
+// --light-stress: `count` flashing vehicles of the reference set (docs/legacy/vehicle-lights.md)
+// in a grid around the view's target, with firefighters among them. `worst`: only the five-corona
+// one. No simulation: the caller switches their lights on.
+struct LightStress {
+    std::vector<LineupItem> items;
+    Vec3 center{};
+    Vec2 half{}; // half the grid's size
+};
+Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::size_t count, bool worst,
+                                     Scene& scene);
+
 // A map. start() builds the terrain and asks the loader for every prototype,
 // nearest to the starting view first; pump() places what has finished loading.
 class MapStream {

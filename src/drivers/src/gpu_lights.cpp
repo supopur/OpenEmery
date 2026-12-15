@@ -413,7 +413,7 @@ void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, 
 }
 
 void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) {
-    if (!frame_) {
+    if (!frame_ || !(frame_->parts & render::kLightPolygons)) {
         return;
     }
     bool any[2] = {};
@@ -440,7 +440,7 @@ void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pa
 }
 
 void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_GPUTexture* distance) {
-    if (!frame_ || std::none_of(frame_->draws.begin(), frame_->draws.end(), [&](const render::LightDraw& d) {
+    if (!frame_ || !(frame_->parts & render::kLightRadiation) || std::none_of(frame_->draws.begin(), frame_->draws.end(), [&](const render::LightDraw& d) {
             return library_->set(d.set).glow_count > 0;
         })) {
         return;
@@ -502,7 +502,7 @@ SDL_GPUGraphicsPipeline* GpuLights::corona_pipeline(SDL_GPUTextureFormat format)
 
 Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUTexture* distance,
                                        SDL_GPUTextureFormat format) {
-    if (!frame_ || frame_->blocks.empty()) {
+    if (!frame_ || !(frame_->parts & render::kLightCoronas) || frame_->blocks.empty()) {
         return {};
     }
     SDL_GPUGraphicsPipeline* pipeline = corona_pipeline(format);
@@ -522,6 +522,14 @@ Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderP
     corona_slots_ = slots;
     ++draws_;
     return {};
+}
+
+std::uint32_t GpuLights::memory() const {
+    std::uint32_t bytes = records_.capacity + vertices_.capacity + objects_.capacity + blocks_.capacity;
+    for (const Textures* t : {&corona_textures_, &lightmaps_}) {
+        bytes += layer_bytes(t->size) * t->layers / 3 * 4; // with mipmaps
+    }
+    return bytes;
 }
 
 } // namespace oe::drivers

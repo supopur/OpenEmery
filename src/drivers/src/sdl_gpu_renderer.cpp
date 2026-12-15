@@ -2483,6 +2483,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     Result<void> coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, format);
     stats_.light_draws = gpu_lights_.draws();
     stats_.corona_slots = gpu_lights_.corona_slots();
+    stats_.light_bytes = gpu_lights_.memory();
     stats_.draws += gpu_lights_.draws();
     if (ui && ui_uploaded_) {
         SDL_BindGPUGraphicsPipeline(pass, ui);

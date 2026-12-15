@@ -21,6 +21,7 @@ class ViewLights {
   public:
     // Groups switched on whatever the simulation says (bits as sim::ObjectLights::groups).
     std::uint16_t forced_groups = 0;
+    std::uint8_t parts = render::kLightAllParts; // --light-parts
 
     // The names --lights takes, comma separated: blue, head, brake, special, left, right,
     // hazard (both blinkers), green, yellow, red. False on a name it does not know.

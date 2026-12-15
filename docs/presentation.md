@@ -31,8 +31,9 @@ These cost little now and are expensive to retrofit:
 
 Design (D-083) for every light emitter: vehicles, street lamps, windows, traffic lights and
 map objects, plus the reflective materials that answer to them. Facts about the original:
-[legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights) and 2
-(night and surroundings) are built; the later steps and the enhanced look are not.
+[legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights), 2
+(night and surroundings) and 3 (150 vehicles, measured in
+[performance.md](performance.md)) are built; the later steps and the enhanced look are not.
 
 ### What is drawn now
 
@@ -79,8 +80,15 @@ map objects, plus the reflective materials that answer to them. Facts about the 
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.
-- **Not as designed yet:** lamps and windows are not merged per map chunk; each lit object in
-  view costs one record per frame.
+- **Stress scene:** `--light-stress 150` puts that many flashing reference vehicles on a map
+  (`--light-worst`: only the five-corona one). With `--benchmark` the camera sees the whole grid,
+  then flies along one row, and the flash clock follows the frame number. `--light-compare`
+  changes what is drawn of the lights from frame to frame (nothing, all, each part) and reports
+  the GPU time against nothing, which holds up when other programs use the machine.
+  `--light-parts coronas,polygons,radiation` and `--lights off` draw less.
+- **Not as designed:** lamps and windows are not merged per map chunk; each lit object in view
+  costs one record per frame. Step 3 measured this as cheap (night city: under 0.1 ms CPU), so
+  it stays until a map needs it.
 
 ### Requirements
 
