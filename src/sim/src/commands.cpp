@@ -142,6 +142,39 @@ template <class A> void fields(A& a, cmd::AddMoney& c) {
 template <class A> void fields(A& a, cmd::SetGroup& c) {
     a(c.group, c.objects);
 }
+template <class A> void fields(A& a, cmd::GetEquipment& c) {
+    a(c.person, c.source, c.equipment, c.insert);
+}
+template <class A> void fields(A& a, cmd::RemoveEquipment& c) {
+    a(c.person, c.insert);
+}
+template <class A> void fields(A& a, cmd::SetEquipment& c) {
+    a(c.person, c.equipment);
+}
+template <class A> void fields(A& a, cmd::UseEquipment& c) {
+    a(c.person, c.target, c.child, c.point, c.seconds, c.insert);
+}
+template <class A> void fields(A& a, cmd::CheckFreeConnector& c) {
+    a(c.person, c.vehicle, c.insert);
+}
+template <class A> void fields(A& a, cmd::ConnectHose& c) {
+    a(c.person, c.source, c.connector);
+}
+template <class A> void fields(A& a, cmd::DisconnectHose& c) {
+    a(c.person);
+}
+template <class A> void fields(A& a, cmd::MoveWithHose& c) {
+    a(c.object, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::CoolAction& c) {
+    a(c.object, c.target, c.agent, c.mode, c.rate, c.insert);
+}
+template <class A> void fields(A& a, cmd::TurnBase& c) {
+    a(c.object, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::SetObjectFlags& c) {
+    a(c.object, c.flags);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -180,6 +213,7 @@ class Writer {
     void put(FireId v) { u32(v.value); }
     void put(bool v) { u8(v ? 1 : 0); }
     void put(std::int32_t v) { u32(static_cast<std::uint32_t>(v)); }
+    void put(std::uint32_t v) { u32(v); }
     void put(float v) {
         std::uint32_t bits;
         std::memcpy(&bits, &v, 4);
@@ -226,6 +260,7 @@ class Reader {
         take(in_.u32(), u);
         v = static_cast<std::int32_t>(u);
     }
+    void get(std::uint32_t& v) { take(in_.u32(), v); }
     void get(bool& v) {
         std::uint8_t b = 0;
         take(in_.u8(), b);
@@ -476,6 +511,39 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::AddMoney& c) const { return "AddMoney " + std::to_string(c.amount); }
         std::string operator()(const cmd::SetGroup& c) const {
             return "SetGroup " + std::to_string(c.group) + " of " + std::to_string(c.objects.size());
+        }
+        std::string operator()(const cmd::GetEquipment& c) const {
+            return "GetEquipment " + id_text(c.person) + " takes " + std::to_string(c.equipment) + " from " +
+                   id_text(c.source);
+        }
+        std::string operator()(const cmd::RemoveEquipment& c) const {
+            return "RemoveEquipment " + id_text(c.person);
+        }
+        std::string operator()(const cmd::SetEquipment& c) const {
+            return "SetEquipment " + id_text(c.person) + " " + std::to_string(c.equipment);
+        }
+        std::string operator()(const cmd::UseEquipment& c) const {
+            return "UseEquipment " + id_text(c.person) + " on " + id_text(c.target) + " for " +
+                   std::to_string(c.seconds) + " s";
+        }
+        std::string operator()(const cmd::CheckFreeConnector& c) const {
+            return "CheckFreeConnector " + id_text(c.person) + " at " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::ConnectHose& c) const {
+            return "ConnectHose " + id_text(c.person) + " to " + id_text(c.source);
+        }
+        std::string operator()(const cmd::DisconnectHose& c) const { return "DisconnectHose " + id_text(c.person); }
+        std::string operator()(const cmd::MoveWithHose& c) const {
+            return "MoveWithHose " + id_text(c.object) + " " + vec_text(c.target);
+        }
+        std::string operator()(const cmd::CoolAction& c) const {
+            return "CoolAction " + id_text(c.object) + " cools " + id_text(c.target);
+        }
+        std::string operator()(const cmd::SetObjectFlags& c) const {
+            return "SetObjectFlags " + id_text(c.object) + " " + std::to_string(c.flags);
+        }
+        std::string operator()(const cmd::TurnBase& c) const {
+            return "TurnBase " + id_text(c.object) + " " + vec_text(c.target);
         }
     };
     return std::visit(Visitor{}, command);

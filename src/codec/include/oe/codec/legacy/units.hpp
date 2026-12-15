@@ -12,13 +12,21 @@
 #include "oe/model/unit.hpp"
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace oe::codec::legacy {
 
-// The unit part of a prototype document (read_e4p). Passengers and transports are -1
+// Whether a prototype with this Name is a hydrant (legacy GameObject::IsHydrant). The
+// prototypes carry no flag for it; the hydrants of the base game and the mods are named
+// "Hydrant 1", "Hydrant 2", "Hydrant 2 open", while "Hydrant Sign" and "Hydrantenschild"
+// are signs (likely: docs/formats/e4p.md, "Unit data").
+bool is_hydrant_name(std::string_view name);
+
+// The unit part of a prototype document (read_e4p): also object flags, carried
+// equipment, hose connectors and whether it is a hydrant. Passengers and transports are -1
 // when the prototype gives 0 (most squad vehicles leave it to the catalogue).
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc);
 
@@ -27,9 +35,10 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc);
 Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(ByteView data);
 
 // The unit part of every prototype the map places or spawns, of the catalogue's
-// vehicles and of the `more` prototypes (units that can be called, crews), keyed by
-// the prototype path in ASCII lower case, with seats the prototype leaves open taken
-// from `seats`. Prototypes that cannot be read are left out.
+// vehicles and of the `more` prototypes (units that can be called, crews), and of placed
+// objects and houses that have flags, connectors or doors, or are hydrants, keyed by the
+// prototype path in ASCII lower case, with seats the prototype leaves open taken from
+// `seats`. Prototypes that cannot be read are left out.
 std::unordered_map<std::string, model::UnitPrototype>
 unit_prototypes(const FileReader& read, const model::Map& map,
                 const std::unordered_map<std::string, std::pair<int, int>>& seats = {},

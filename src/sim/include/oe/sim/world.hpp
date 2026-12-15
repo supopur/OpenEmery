@@ -68,17 +68,28 @@ struct Action {
         ReturnToBase,
         DeleteOwner,
         SwitchAnim,
+        GetEquipment,
+        RemoveEquipment,
+        UseEquipment,
+        CheckFreeConnector,
+        MoveWithHose,
+        Cool,
+        TurnBase,
     };
     Type type = Type::Move;
-    Vec3 target;          // Move, TurnTo, Fly: the point; Flee: the danger; Extinguish: the point (Air)
-    ObjectId other;       // EnterVehicle, PutInVehicle: the vehicle; Extinguish: the target;
-                          // EnterHouse, LeaveHouse: the house
+    Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
+                          // Extinguish: the point (Air); UseEquipment: the point without a target
+    ObjectId other;       // EnterVehicle, PutInVehicle: the vehicle; Extinguish, Cool: the target;
+                          // EnterHouse, LeaveHouse: the house; GetEquipment: the source;
+                          // UseEquipment: the target; CheckFreeConnector: the vehicle
     ObjectId subject;     // PutInVehicle: the person put in (none: Mover::linked)
-    float value = 0;      // Wait: seconds left; Flee: radius; Extinguish: agent units per second;
+    float value = 0;      // Wait, UseEquipment: seconds left; Flee: radius;
+                          // Extinguish, Cool: agent units per second;
                           // Fly: heading after landing (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
-    std::uint8_t agent = 0, mode = 0; // Extinguish: Agent, ExtinguishMode
-    std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index
+    std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode
+    std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
+                            // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
     bool land = false;    // Fly: land at the target
     bool started = false; // the route is planned
     std::uint8_t tries = 0;
@@ -137,6 +148,9 @@ struct Mover {
     ObjectId linked;                  // people: the person they lead or carry (arresting, carrying: later)
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
+    std::uint32_t equipment = 0;      // people: what they hold (model::Equipment, one item)
+    float base_heading = 0;           // turntable ladders: where the ladder base points (TurnBase)
+    float equipment_used = 0;         // people: seconds the held extinguisher has sprayed
 
     bool vehicle_like() const { return params.turn_radius > 0; }
     bool moving() const { return speed != 0 || !actions.empty(); }

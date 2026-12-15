@@ -1,0 +1,388 @@
+// Equipment and hoses in the simulation: taking equipment from vehicles, hoses on
+// hydrants and vehicle connectors, the hose's length, no water without a connected hose,
+// cooling (docs/sim.md, "Equipment and hoses").
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+model::FireMaterial material(const char* name, float ignition, float output, float res = 0) {
+    model::FireMaterial m;
+    m.name = name;
+    m.ignition_heat = ignition;
+    m.heat_output = output;
+    m.burn_time = 120;
+    m.growth_time = 20;
+    m.cooling = 100;
+    m.heat_resistance = res;
+    return m;
+}
+
+const model::FireMaterials& materials() {
+    static const model::FireMaterials m{{
+        material("Wood", 2000, 1500),
+        material("Car", 50000, 2000, 150),
+        material("Person", 1, 1, 50),
+    }};
+    return m;
+}
+
+// A water tender 600 long and 120 wide with two hose connectors, hoses and extinguishers in
+// its lockers; a hydrant; a crate that burns.
+SimSetup setup() {
+    SimSetup s;
+    model::UnitPrototype gtf;
+    gtf.type = 200; // VT_FIREFIGHTERS_GTF
+    gtf.passengers = 2;
+    gtf.carries = model::kEquipFireHose | model::kEquipFireExtinguisher;
+    gtf.object_flags = (1u << 19) | (1u << 16); // OF_HAS_HOSE, OF_HAS_FIRE_EXTINGUISHER
+    gtf.connectors = {{-140, 45, 30}, {-140, -45, 30}};
+    gtf.doors = {{{-60, -60, 60}, model::DoorUse::Equipment, false}};
+    s.units["gtf.e4p"] = gtf;
+    s.vehicle_sizes["gtf.e4p"] = {600, 120};
+    model::UnitPrototype hydrant;
+    hydrant.hydrant = true;
+    s.units["hydrant.e4p"] = hydrant;
+    s.fire.materials = &materials();
+    s.fire.prototypes["gtf.e4p"].material = "Car";
+    s.fire.prototypes["crate.e4p"].material = "Wood";
+    s.hoses.hose_length = 2000;
+    return s;
+}
+
+ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, Vec3 at) {
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, proto, "", at, 0, kNoPlayer});
+    return id;
+}
+
+Vec3 pos(const Simulation& sim, ObjectId id) {
+    return sim.world().position(sim.world().slot(id));
+}
+
+bool run_until_idle(Simulation& sim, ObjectId id, float seconds) {
+    const auto ticks = static_cast<int>(seconds / sim.dt());
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+        const Mover* m = sim.world().mover(id);
+        if (!m || m->actions.empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void run(Simulation& sim, float seconds) {
+    const auto ticks = static_cast<int>(seconds / sim.dt());
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+    }
+}
+
+bool last_action(const Simulation& sim, ObjectId id, Action::Type type, bool success) {
+    for (const auto& e : sim.events()) {
+        if (const auto* f = std::get_if<event::ActionFinished>(&e); f && f->object == id && f->action == type) {
+            return f->success == success;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("sim equipment: data of units, hydrants and connectors") {
+    Simulation sim(setup());
+    const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
+    const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {1000, 0, 0});
+    const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {0, 1000, 0});
+    CHECK(sim.carried_equipment(gtf) == (model::kEquipFireHose | model::kEquipFireExtinguisher));
+    CHECK((sim.object_flags(gtf) & (1u << 19)) != 0);
+    CHECK(sim.is_hydrant(hydrant));
+    CHECK_FALSE(sim.is_hydrant(crate));
+    CHECK_FALSE(sim.hydrant_in_use(hydrant));
+    CHECK(sim.connector_count(gtf) == 2);
+    CHECK(sim.connector_count(hydrant) == 0);
+    // Heading 0: the connector at +y is on the left, the nearest to a person there.
+    CHECK(sim.free_connector(gtf, {0, 500, 0}) == 0);
+    CHECK(sim.free_connector(gtf, {0, -500, 0}) == 1);
+    const auto stand = sim.connector_stand_point(gtf, 1, 40);
+    REQUIRE(stand);
+    CHECK(stand->x == doctest::Approx(-140));
+    CHECK(stand->y == doctest::Approx(-100));
+
+    sim.execute(cmd::SetObjectFlags{crate, 128}); // OF_COOLABLE
+    CHECK(sim.object_flags(crate) == 128);
+}
+
+TEST_CASE("sim equipment: taking and putting away equipment") {
+    Simulation sim(setup());
+    const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "", {-60, -200, 0});
+    const ObjectId far = spawn(sim, ObjectKind::Person, "", {3000, 0, 0});
+
+    sim.execute(cmd::GetEquipment{ff, gtf, model::kEquipFireHose, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.equipment(ff) == model::kEquipFireHose);
+    // Swap for an extinguisher; the vehicle carries no axe; too far away.
+    sim.execute(cmd::GetEquipment{ff, gtf, model::kEquipFireExtinguisher, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.equipment(ff) == model::kEquipFireExtinguisher);
+    sim.execute(cmd::GetEquipment{ff, gtf, model::kEquipFireAxe, ActionInsert::NewList});
+    sim.tick();
+    CHECK(last_action(sim, ff, Action::Type::GetEquipment, false));
+    CHECK(sim.equipment(ff) == model::kEquipFireExtinguisher);
+    sim.execute(cmd::GetEquipment{far, gtf, model::kEquipFireHose, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.equipment(far) == 0);
+
+    sim.execute(cmd::RemoveEquipment{ff, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.equipment(ff) == 0);
+
+    // Players may take equipment; only the game sets it directly.
+    sim.execute(CommandMessage{PlayerId{1}, cmd::SetEquipment{ff, model::kEquipFireAxe}});
+    CHECK(sim.equipment(ff) == 0);
+}
+
+TEST_CASE("sim equipment: hoses on hydrants and connectors") {
+    Simulation sim(setup());
+    const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
+    const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {1000, 0, 0});
+    const ObjectId a = spawn(sim, ObjectKind::Person, "", {1100, 0, 0});
+    const ObjectId b = spawn(sim, ObjectKind::Person, "", {1000, 120, 0});
+    const ObjectId c = spawn(sim, ObjectKind::Person, "", {-140, 150, 0});
+    const ObjectId d = spawn(sim, ObjectKind::Person, "", {-140, -150, 0});
+    const ObjectId e = spawn(sim, ObjectKind::Person, "", {-100, -150, 0});
+
+    // Without a hose nothing connects.
+    sim.execute(cmd::UseEquipment{a, hydrant, 0, {}, 1, ActionInsert::NewList});
+    run(sim, 1.2f);
+    CHECK_FALSE(sim.hydrant_in_use(hydrant));
+    for (const ObjectId p : {a, b, c, d, e}) {
+        sim.execute(cmd::SetEquipment{p, model::kEquipFireHose});
+    }
+    // UseEquipment takes its time, then connects.
+    sim.execute(cmd::UseEquipment{a, hydrant, 0, {}, 1, ActionInsert::NewList});
+    run(sim, 0.5f);
+    CHECK_FALSE(sim.hydrant_in_use(hydrant));
+    run(sim, 0.7f);
+    REQUIRE(sim.hose_of(a));
+    CHECK(sim.hose_of(a)->source == hydrant);
+    CHECK(sim.hose_of(a)->id != 0);
+    CHECK(sim.hydrant_in_use(hydrant));
+    CHECK(sim.hose_at(hydrant) == sim.hose_of(a));
+    // One hose per hydrant.
+    sim.execute(cmd::UseEquipment{b, hydrant, 0, {}, 0, ActionInsert::NewList});
+    sim.tick();
+    CHECK_FALSE(sim.hose_of(b));
+    CHECK(last_action(sim, b, Action::Type::UseEquipment, false));
+
+    // Two connectors on the tender: the nearest free one each, then none is left.
+    sim.execute(cmd::UseEquipment{c, gtf, 0, {}, 0, ActionInsert::NewList});
+    sim.execute(cmd::UseEquipment{d, gtf, 0, {}, 0, ActionInsert::NewList});
+    sim.tick();
+    REQUIRE(sim.hose_of(c));
+    REQUIRE(sim.hose_of(d));
+    CHECK(sim.hose_of(c)->connector == 0);
+    CHECK(sim.hose_of(d)->connector == 1);
+    CHECK(sim.used_connectors(gtf) == 2);
+    CHECK(sim.free_connector(gtf, {}) == -1);
+    // CheckFreeConnector drops the rest of the order when the tender is full.
+    sim.execute(cmd::CheckFreeConnector{e, gtf, ActionInsert::NewList});
+    sim.execute(cmd::UseEquipment{e, gtf, 0, {}, 0, ActionInsert::Append});
+    sim.tick();
+    CHECK(sim.world().mover(e)->actions.empty());
+    CHECK_FALSE(sim.hose_of(e));
+
+    // Using the hose on what it is connected to takes it off; the person keeps the hose.
+    sim.execute(cmd::UseEquipment{a, hydrant, 0, {}, 0, ActionInsert::NewList});
+    sim.tick();
+    CHECK_FALSE(sim.hose_of(a));
+    CHECK_FALSE(sim.hydrant_in_use(hydrant));
+    CHECK(sim.equipment(a) == model::kEquipFireHose);
+    // Putting the hose away disconnects it; the game can do both directly.
+    sim.execute(cmd::RemoveEquipment{c, ActionInsert::NewList});
+    sim.tick();
+    CHECK_FALSE(sim.hose_of(c));
+    CHECK(sim.used_connectors(gtf) == 1);
+    sim.execute(cmd::ConnectHose{b, hydrant, -1});
+    CHECK(sim.hose_of(b));
+    sim.execute(cmd::DisconnectHose{b});
+    CHECK_FALSE(sim.hose_of(b));
+
+    // Snapshots draw each hose from its start to the holder.
+    Snapshot snap;
+    sim.tick();
+    sim.write_snapshot(snap);
+    REQUIRE(snap.hoses.size() == 1);
+    CHECK(snap.hoses[0].holder == d);
+    CHECK(distance_xy(snap.hoses[0].from, *sim.connector_position(gtf, 1)) < 1);
+}
+
+TEST_CASE("sim equipment: a hose holder stops where the hose ends") {
+    Simulation sim(setup());
+    const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {0, 0, 0});
+    const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 1000, 0});
+    const ObjectId a = spawn(sim, ObjectKind::Person, "", {100, 0, 0});
+    const ObjectId b = spawn(sim, ObjectKind::Person, "", {-140, 1150, 0});
+    sim.execute(cmd::SetEquipment{a, model::kEquipFireHose});
+    sim.execute(cmd::SetEquipment{b, model::kEquipFireHose});
+    sim.execute(cmd::ConnectHose{a, hydrant, -1});
+    sim.execute(cmd::ConnectHose{b, gtf, -1});
+    REQUIRE(sim.hose_of(a));
+    REQUIRE(sim.hose_of(b));
+
+    sim.execute(cmd::MoveWithHose{a, {5000, 0, 0}, ActionInsert::NewList});
+    CHECK(run_until_idle(sim, a, 60));
+    CHECK(distance_xy(pos(sim, a), {0, 0, 0}) == doctest::Approx(2000).epsilon(0.01));
+    CHECK(sim.hose_of(a)); // still connected
+    // A plain move is held back the same way.
+    sim.execute(cmd::MoveTo{a, {0, -5000, 0}, ActionInsert::NewList});
+    CHECK(run_until_idle(sim, a, 60));
+    CHECK(distance_xy(pos(sim, a), {0, 0, 0}) <= 2001);
+
+    // The tender is moved far away: its hose comes off.
+    sim.execute(cmd::SetPosition{gtf, {0, 8000, 0}});
+    sim.tick();
+    CHECK_FALSE(sim.hose_of(b));
+    CHECK(sim.used_connectors(gtf) == 0);
+    // The holder is removed: its hose comes off the hydrant.
+    sim.execute(cmd::Remove{a});
+    sim.tick();
+    CHECK_FALSE(sim.hydrant_in_use(hydrant));
+}
+
+TEST_CASE("sim equipment: no water without a connected hose") {
+    Simulation sim(setup());
+    const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {0, 0, 0});
+    const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "", {300, 0, 0});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireHose});
+    sim.execute(cmd::Ignite{crate, {}, 0});
+    run(sim, 5);
+    REQUIRE(sim.fire().is_burning(crate));
+
+    cmd::ExtinguishAction spray;
+    spray.object = ff;
+    spray.target = crate;
+    spray.point = {600, 0, 0};
+    spray.agent = Agent::WaterSpray;
+    spray.rate = 3.33f;
+    spray.insert = ActionInsert::NewList;
+    sim.execute(spray);
+    sim.tick();
+    CHECK(last_action(sim, ff, Action::Type::Extinguish, false));
+    CHECK(sim.fire().is_burning(crate));
+
+    sim.execute(cmd::ConnectHose{ff, hydrant, -1});
+    sim.execute(spray);
+    CHECK(run_until_idle(sim, ff, 300));
+    CHECK_FALSE(sim.fire().is_burning(crate));
+}
+
+TEST_CASE("sim equipment: cooling keeps an object from catching fire") {
+    Simulation sim(setup());
+    const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "", {300, 0, 0});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::Ignite{crate, {}, 100}); // heat, below what ignites it
+    REQUIRE_FALSE(sim.fire().is_burning(crate));
+    const float before = sim.fire().ignition_dose(crate);
+    REQUIRE(before > 0);
+
+    sim.execute(cmd::CoolAction{ff, crate, Agent::WaterSpray, ExtinguishMode::Hand, 2, ActionInsert::NewList});
+    run(sim, 10);
+    CHECK(sim.fire().ignition_dose(crate) < before * 0.5f);
+    // Cooling goes on until another order.
+    const Mover* m = sim.world().mover(ff);
+    REQUIRE_FALSE(m->actions.empty());
+    CHECK(m->actions.front().type == Action::Type::Cool);
+    sim.execute(cmd::TurnBase{ff, {0, 600, 0}, ActionInsert::NewList});
+    sim.tick();
+    CHECK(m->actions.empty());
+    CHECK(m->base_heading == doctest::Approx(heading_to(pos(sim, ff), {0, 600, 0})));
+}
+
+// Each placeholder of HoseRules switched away from its default (docs/legacy/behaviour.md,
+// "Equipment and hoses"): an answer from the maintainer is a one-line change.
+TEST_CASE("sim equipment: the placeholder rules can be switched") {
+    SimSetup s = setup();
+    s.hoses.hose_stops_walk = false;
+    s.hoses.keep_hose_after_disconnect = false;
+    s.hoses.extinguisher_seconds = 2;
+    s.hoses.vehicle_stock = 1;
+    s.hoses.cool_seconds = 1;
+    s.hoses.keep_equipment_in_vehicle = false;
+    Simulation sim(s);
+    const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
+    const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {0, 3000, 0});
+    const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, -1000, 0});
+    const ObjectId a = spawn(sim, ObjectKind::Person, "", {-60, -200, 0});
+    const ObjectId b = spawn(sim, ObjectKind::Person, "", {-60, -220, 0});
+    const ObjectId c = spawn(sim, ObjectKind::Person, "", {100, 3000, 0});
+
+    // One hose in stock: the second person gets none.
+    sim.execute(cmd::GetEquipment{a, gtf, model::kEquipFireHose, ActionInsert::NewList});
+    sim.execute(cmd::GetEquipment{b, gtf, model::kEquipFireHose, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.equipment(a) == model::kEquipFireHose);
+    CHECK(sim.equipment(b) == 0);
+
+    // Walking past the end of the hose: the hose comes off and the walk goes on.
+    sim.execute(cmd::SetEquipment{c, model::kEquipFireHose});
+    sim.execute(cmd::ConnectHose{c, hydrant, -1});
+    sim.execute(cmd::MoveTo{c, {2600, 3000, 0}, ActionInsert::NewList});
+    CHECK(run_until_idle(sim, c, 60));
+    CHECK_FALSE(sim.hose_of(c));
+    CHECK(distance_xy(pos(sim, c), {2600, 3000, 0}) < 1);
+
+    // Unscrewing the hose leaves the person with nothing.
+    sim.execute(cmd::ConnectHose{a, gtf, -1});
+    REQUIRE(sim.hose_of(a));
+    sim.execute(cmd::UseEquipment{a, gtf, 0, {}, 0, ActionInsert::NewList});
+    sim.tick();
+    CHECK_FALSE(sim.hose_of(a));
+    CHECK(sim.equipment(a) == 0);
+
+    // An extinguisher sprays 2 s, then is empty.
+    sim.execute(cmd::GetEquipment{a, gtf, model::kEquipFireExtinguisher, ActionInsert::NewList});
+    sim.tick();
+    REQUIRE(sim.equipment(a) == model::kEquipFireExtinguisher);
+    sim.execute(cmd::SetPosition{a, {600, -700, 0}});
+    sim.execute(cmd::Ignite{crate, {}, 0});
+    run(sim, 3);
+    REQUIRE(sim.fire().is_burning(crate));
+    cmd::ExtinguishAction spray;
+    spray.object = a;
+    spray.target = crate;
+    spray.point = {600, -1000, 0};
+    spray.agent = Agent::WaterSpray;
+    spray.rate = 0.1f; // too little to put it out in 2 s
+    spray.insert = ActionInsert::NewList;
+    sim.execute(spray);
+    CHECK(run_until_idle(sim, a, 10));
+    CHECK(last_action(sim, a, Action::Type::Extinguish, false));
+    CHECK(sim.world().mover(a)->equipment_used == doctest::Approx(2).epsilon(0.05));
+
+    // Cooling stops by itself after 1 s (no water limit for a person without equipment).
+    sim.execute(cmd::RemoveEquipment{b, ActionInsert::NewList});
+    sim.execute(cmd::SetPosition{b, {600, -700, 0}});
+    sim.execute(cmd::CoolAction{b, crate, Agent::WaterSpray, ExtinguishMode::Hand, 2, ActionInsert::NewList});
+    CHECK(run_until_idle(sim, b, 3));
+    CHECK(last_action(sim, b, Action::Type::Cool, true));
+
+    // Getting into a vehicle puts the equipment away.
+    sim.execute(cmd::SetEquipment{c, model::kEquipFireHose});
+    sim.execute(cmd::EnterVehicle{c, gtf});
+    CHECK(run_until_idle(sim, c, 120));
+    REQUIRE(sim.world().mover(c)->vehicle);
+    sim.tick();
+    CHECK(sim.equipment(c) == 0);
+}

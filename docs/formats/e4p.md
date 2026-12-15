@@ -152,6 +152,26 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   through (**confirmed** on `OpenHouses/ruin10/ruin10_floor.e4p` and others).
 - Model space: x forward, +y to the left (**likely**: the passenger doors of the squad
   vehicles sit at -y, the right-hand side).
+- `Flags` on `<Prototype>` holds the legacy `ObjectFlag` bits (**confirmed**: the base
+  equipment tender `gtf.e4p` has 8981936, which includes `OF_HAS_FIRE_EXTINGUISHER`
+  1<<16, `OF_HAS_HOSE` 1<<19 and `OF_HAS_FIREAXE` 1<<23; values from Em4.exe,
+  `api/legacy/em4-enum-values.json`). The `OF_HAS_*` bits say which equipment a person can
+  take from the object and become `UnitPrototype::carries` (`EQUIP_*`): extinguisher
+  1<<16, shears 1<<17, chainsaw 1<<18, hose 1<<19, jump pad 1<<20, roadblock 1<<21, flash
+  grenade 1<<22, axe 1<<23. Base carriers: `rw.e4p` (all), `gtf.e4p` (extinguisher, hose,
+  axe), the object `Objects/Misc/firehosebox.e4p` (hose); the base TLF has none.
+- Hose connectors: children named `connector0`, `connector1`, … (in `Superstructures`;
+  also read from `Children`, `Doors`, `Wheels`), whose `PosX/PosY/PosZ` is where a hose
+  is screwed on (**likely**: four on `gtf.e4p` at its corners, 27–28 units up; two to four
+  on many BFERF fire vehicles).
+- Hydrants: no flag marks them, neither in the prototype nor on the map (map `flags` 0,
+  category "Street"). OpenEmery takes a prototype whose `Name` starts with "Hydrant",
+  followed by the end, a space or a digit, and does not contain "sign" (**likely**:
+  base `hydrant01.e4p` is "Hydrant 1"; mods have "Hydrant 2", KH "Hydrant 2 open"; the
+  signs "Hydrant Sign" and "Hydrantenschild" and KH's vehicle "Z Hydrant" are left out).
+  The engine has the string "Hydrant" in Em4.exe, so it may match names the same way.
+- Objects and houses placed on a map are read for unit data only when they have flags,
+  connectors, doors or are hydrants.
 
 ## Open questions
 

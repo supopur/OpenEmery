@@ -12,7 +12,7 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | Part | File | What it does |
 |---|---|---|
 | World | `world.hpp` | Every object in flat arrays by slot (id, kind, position, rotation, flags, owner, name, prototype); a hash map from the stable `ObjectId` to the slot. Vehicles and people (and anything a command moved) also have a `Mover`: speed, heading, action queue, route. Movers are sorted by id. |
-| Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`, then the unit actions (see "Unit actions") `FlyTo`, `EnterHouse`, `LeaveHouse`, `PutInVehicle`, `ReturnToBase`, `DeleteOwner`, `SwitchAnim`. Binary encoding for replays and the network; new commands are only appended. |
+| Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`, then the unit actions (see "Unit actions") `FlyTo`, `EnterHouse`, `LeaveHouse`, `PutInVehicle`, `ReturnToBase`, `DeleteOwner`, `SwitchAnim`, then the equipment and hose commands (see "Equipment and hoses"). Binary encoding for replays and the network; new commands are only appended. |
 | Simulation | `simulation.hpp` | Builds the world and the navigation data from a `model::Map`; `tick()` applies the queued commands, then moves every mover one step; events (`ActionFinished`, `CommandRejected`, `Spawned`, `Removed`, `EnteredVehicle`, `LeftVehicle`); snapshots for the renderer. |
 | Runner | `runner.hpp` | Runs a `Simulation` on its own thread at the tick rate; any thread submits commands and reads the two latest snapshots plus an interpolation factor. Snapshots are reused from a pool. `post()` runs a task on the simulation thread before the next tick (the viewer's script host calls into the simulation that way). |
 | Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
@@ -57,6 +57,59 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 
 People inside a vehicle accept only `LeaveVehicle`, `Wait`, `DeleteOwner` and
 `SwitchAnim`; other actions are rejected.
+
+### Equipment and hoses
+
+Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, script side
+`src/script/src/api/equipment.cpp`). Placeholders are marked; the maintainer's answers go to
+[legacy/behaviour.md](legacy/behaviour.md#equipment-and-hoses).
+
+- **What a person holds:** `Mover::equipment`, one legacy `EQUIP_*` value
+  (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
+- **What an object carries:** `UnitPrototype::carries`, from the prototype's `OF_HAS_*`
+  flags ([formats/e4p.md](formats/e4p.md#unit-data-vehicles-people-open-houses)); `carried_equipment()`. `object_flags()` gives the legacy `ObjectFlag` bits: the prototype's,
+  replaced by `SetObjectFlags` (game only; the scripts' `SetFlag`, `ClearFlag`).
+- **Hydrants:** `UnitPrototype::hydrant` (from the prototype name); in use while a hose is
+  on it (`hydrant_in_use()`).
+- **Vehicle connectors:** `UnitPrototype::connectors`, the `connector0..N` children of the
+  prototype; free or taken by one hose each (`connector_free()`, `free_connector()`,
+  `used_connectors()`, `connector_position()`, `connector_stand_point()`).
+- **Hoses:** `Hose {id, holder, source, connector}`, from a hydrant or a vehicle connector
+  to the person holding it; ids count up from 1 (the scripts' `GetFirehoseID`). The
+  snapshot has a `HoseLine` per hose (holder and source positions) for drawing. Hoses are
+  straight lines (no routing around corners).
+
+| Action | Command | What it does |
+|---|---|---|
+| Take equipment | `GetEquipment` | One `EQUIP_*` bit that the source carries (and has left, `vehicle_stock`); the person must stand within the source's half size + 250. Drops any hose it held, then holds the item. |
+| Put equipment away | `RemoveEquipment` | Takes the hose off what it is on, holds nothing. |
+| Use equipment | `UseEquipment` | Waits `seconds`, then: with a hose on a hydrant or a vehicle with connectors, connects it (nearest free connector) or, if it is connected there, takes it off (`keep_hose_after_disconnect`). |
+| Check connector | `CheckFreeConnector` | Fails, and clears the rest of the queue, when the vehicle has no free connector. |
+| Walk with the hose | `MoveWithHose` | `Move` by another name; the hose limit below applies to every walk. |
+| Cool | `CoolAction` | Walks into reach and sprays: wets non-burning fire places of the target (`FireSystem::cool`) and puts out burning ones. Ends after `cool_seconds`, or (default) on another order, when the target is gone or the water stops. |
+| Turn the base | `TurnBase` | Records the heading of a vehicle's turntable (`Mover::base_heading`); not drawn yet. |
+| | `SetEquipment`, `ConnectHose`, `DisconnectHose`, `SetObjectFlags` | Game only: set directly. |
+
+- **Placeholders:** every behaviour the maintainer has not confirmed is one field of
+  `SimSetup::hoses` (`HoseRules`), so an answer is a one-line change; each field works both
+  ways and `tests/sim/test_equipment.cpp` switches them all:
+
+  | Field | Default | Meaning |
+  |---|---|---|
+  | `hose_length` | 3000 | World units from the hydrant or connector, straight line. |
+  | `hose_stops_walk` | true | At the end of the hose a walking holder stops and its action fails; false: the hose comes off and the walk goes on. |
+  | `hose_pull_off` | 1.05 | A standing holder loses the hose when its source (a vehicle driving off) is farther than this many hose lengths. |
+  | `keep_hose_after_disconnect` | true | After unscrewing, the person still holds the hose; false: holds nothing. |
+  | `extinguisher_seconds` | 0 | Seconds an extinguisher sprays before it is empty; 0: never. Taking a new one refills it. |
+  | `vehicle_stock` | 0 | Items of each kind one object hands out; 0: unlimited. Items put away are not given back. |
+  | `cool_seconds` | 0 | Cooling stops by itself after this long; 0: only on another order. |
+  | `keep_equipment_in_vehicle` | true | A person getting into a vehicle keeps what it holds; false: puts it away. |
+
+- A hose also comes off when holder or source leaves the game, or when the holder gets
+  into a vehicle.
+- **Water:** a person holding a hose that is not connected, or an empty extinguisher,
+  delivers no water: `Extinguish` and `Cool` fail. Vehicles and units without equipment
+  are not limited here.
 
 ### Unit data
 

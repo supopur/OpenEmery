@@ -337,6 +337,9 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 }
 
 void Simulation::apply(const CommandMessage& msg) {
+    if (apply_equipment(msg)) {
+        return;
+    }
     std::string reason;
     auto reject = [&](std::string why) {
         events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
@@ -929,7 +932,14 @@ bool Simulation::start_action(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool inside = static_cast<bool>(m.vehicle);
     switch (a.type) {
+    case Action::Type::GetEquipment:
+    case Action::Type::RemoveEquipment:
+    case Action::Type::UseEquipment:
+    case Action::Type::CheckFreeConnector:
+    case Action::Type::TurnBase:
+        return start_equipment(m, a);
     case Action::Type::Move:
+    case Action::Type::MoveWithHose:
         if (m.params.mover_class == MoverClass::Airplane) {
             return !inside; // flies there (update)
         }
@@ -1028,7 +1038,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::Wait:
     case Action::Type::TurnTo:
         return true;
-    case Action::Type::Extinguish: {
+    case Action::Type::Extinguish:
+    case Action::Type::Cool: {
         if (inside && !m.vehicle_like()) {
             return false;
         }
@@ -1821,7 +1832,18 @@ void Simulation::update(Mover& m) {
         }
     }
     switch (a.type) {
+    case Action::Type::GetEquipment:
+    case Action::Type::RemoveEquipment:
+    case Action::Type::UseEquipment:
+    case Action::Type::CheckFreeConnector:
+    case Action::Type::TurnBase:
+        equipment_step(m, a);
+        break;
+    case Action::Type::Cool:
+        cool_step(m, a);
+        break;
     case Action::Type::Move:
+    case Action::Type::MoveWithHose:
         if (m.params.mover_class == MoverClass::Airplane ? fly(m, a) : m.vehicle_like() ? drive(m) : walk(m, 1)) {
             finish_action(m, true);
         }
@@ -2008,6 +2030,11 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         finish_action(m, true);
         return;
     }
+    // A hose that is not connected gives no water.
+    if (!draw_water(m)) {
+        finish_action(m, false);
+        return;
+    }
     // Face the fire, then deliver.
     if (!m.vehicle_like()) {
         m.heading = heading_to(pos, a.target);
@@ -2192,6 +2219,7 @@ void Simulation::tick() {
         }
     }
     remove_doomed();
+    update_hoses();
     // Traffic: new vehicles and persons first (the vehicle index is this tick's),
     // then those done or stuck leave.
     if (setup_.traffic) {
@@ -2250,6 +2278,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     fire_.write_ignition_progress(out.ignition_progress);
     out.wind_direction = fire_.wind_direction();
     out.wind_speed = fire_.wind_speed();
+    write_hoses(out.hoses);
     out.watched = watched_;
     out.watched_route.clear();
     if (const Mover* m = world_.mover(watched_)) {

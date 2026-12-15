@@ -7,6 +7,7 @@ add_library(oe_sim
   src/nav_grid.cpp
   src/road_graph.cpp
   src/simulation.cpp
+  src/equipment.cpp
   src/runner.cpp
   src/fire.cpp
   src/fire_params.cpp

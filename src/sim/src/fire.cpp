@@ -848,6 +848,33 @@ float FireSystem::extinguish(ObjectId object_id, FireId fire, Agent agent, float
     return delivered_mw_sum;
 }
 
+float FireSystem::cool(ObjectId object_id, FireId fire, Agent agent, float amount, const Vec3* at, ObjectId by,
+                       std::vector<FireEvent>& events) {
+    if (amount <= 0.0f) {
+        return 0.0f;
+    }
+    const bool cools = params_.agents_enabled < 0.5f || params_.agents[static_cast<std::size_t>(agent)].cools >= 0.5f;
+    if (cools) {
+        std::size_t places = 0;
+        for_fires(object_id, fire, [&](std::uint32_t i) {
+            if (!(flags_[i] & (kBurning | kBurntOut | kDisabled))) {
+                ++places;
+            }
+        });
+        const float portion = places ? amount / static_cast<float>(places) : 0.0f;
+        const float keep = std::exp(-portion / std::max(0.01f, params_.cool_litres));
+        for_fires(object_id, fire, [&](std::uint32_t i) {
+            if (flags_[i] & (kBurning | kBurntOut | kDisabled)) {
+                return;
+            }
+            wetted_[i] = params_.wetted_no_ignition_time;
+            ignition_dose_[i] *= keep;
+            list(i);
+        });
+    }
+    return extinguish(object_id, fire, agent, amount, at, by, events);
+}
+
 void FireSystem::extinguish_area(Vec3 at, float radius, Agent agent, float amount, std::vector<FireEvent>& events) {
     if (amount <= 0.0f || radius <= 0.0f) {
         return;

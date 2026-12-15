@@ -301,6 +301,86 @@ struct SetGroup {
     std::vector<ObjectId> objects;
 };
 
+// --- Equipment and hoses (docs/sim.md, "Equipment and hoses"). Equipment values are
+// model::Equipment bits (one item at a time for a person). ---
+
+// The person takes `equipment` from `source` (a vehicle or object that carries it) where
+// it stands; what it held before goes back.
+struct GetEquipment {
+    ObjectId person;
+    ObjectId source;
+    std::uint32_t equipment = 0;
+    ActionInsert insert = ActionInsert::Append;
+};
+// The person puts its equipment away (a connected hose comes off first).
+struct RemoveEquipment {
+    ObjectId person;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The person holds `equipment` from now on (legacy GameObject::SetEquipment); the game only.
+struct SetEquipment {
+    ObjectId person;
+    std::uint32_t equipment = 0;
+};
+// The person uses its equipment on `target` (or at `point` without a target) for `seconds`.
+// With a hose: connects it to a hydrant or a free vehicle connector, or disconnects it
+// from the one it is on. Other equipment: only the time passes for now.
+struct UseEquipment {
+    ObjectId person;
+    ObjectId target;
+    std::int32_t child = 0;
+    Vec3 point;
+    float seconds = 0;
+    ActionInsert insert = ActionInsert::Append;
+};
+// Stops the person's actions unless `vehicle` still has a free hose connector.
+struct CheckFreeConnector {
+    ObjectId person;
+    ObjectId vehicle;
+    ActionInsert insert = ActionInsert::Append;
+};
+// Connects the hose the person holds to a hydrant or a vehicle connector (-1: the free one
+// nearest to the person) now; the game only.
+struct ConnectHose {
+    ObjectId person;
+    ObjectId source;
+    std::int32_t connector = -1;
+};
+// Takes the person's hose off what it is connected to, now; the game only.
+struct DisconnectHose {
+    ObjectId person;
+};
+// Like MoveTo, dragging a connected hose (EActionMoveWithHose). Any walk of a hose holder
+// stops where the hose ends.
+struct MoveWithHose {
+    ObjectId object;
+    Vec3 target;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// A unit sprays `rate` units of agent per second on an object that does not burn, so that
+// it does not catch fire (legacy PushActionCool); puts out what starts burning. Keeps on
+// until the action is replaced or the target is gone.
+struct CoolAction {
+    ObjectId object;
+    ObjectId target;
+    Agent agent = Agent::WaterSpray;
+    ExtinguishMode mode = ExtinguishMode::Hand;
+    float rate = 0;
+    ActionInsert insert = ActionInsert::Append;
+};
+// Sets the object's flags (legacy ObjectFlag bits: GameObject::SetFlag, ClearFlag); they
+// replace its prototype's flags from now on. The game only.
+struct SetObjectFlags {
+    ObjectId object;
+    std::uint32_t flags = 0;
+};
+// Turns a turntable ladder's base towards `target` (EActionTurnBase); done at once for now.
+struct TurnBase {
+    ObjectId object;
+    Vec3 target;
+    ActionInsert insert = ActionInsert::Append;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -317,7 +397,10 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::EnableCommand, cmd::DisableAllCommands,
                              cmd::FlyTo, cmd::EnterHouse, cmd::LeaveHouse,
                              cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim,
-                             cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup>;
+                             cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup,
+                             cmd::GetEquipment, cmd::RemoveEquipment, cmd::SetEquipment, cmd::UseEquipment,
+                             cmd::CheckFreeConnector, cmd::ConnectHose, cmd::DisconnectHose, cmd::MoveWithHose,
+                             cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags>;
 
 // A command and who gave it.
 struct CommandMessage {
@@ -327,7 +410,7 @@ struct CommandMessage {
 
 // Appends the encoded message to `out`: u8 type, u32 issuer, then the fields in
 // declaration order, little-endian (ids u32, floats IEEE 754, bools and enums u8,
-// strings u32 byte count + UTF-8, lists u32 count + items; fire ids u32).
+// u32 values u32, strings u32 byte count + UTF-8, lists u32 count + items; fire ids u32).
 void encode(const CommandMessage& message, Bytes& out);
 // Reads one message. Fails on unknown types, enum values out of range, numbers
 // that are not finite, strings over 4096 bytes, lists over 4096 items and

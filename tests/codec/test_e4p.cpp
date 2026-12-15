@@ -1,5 +1,6 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/core/text.hpp"
 
 #include <doctest/doctest.h>
@@ -213,4 +214,15 @@ TEST_CASE("declared fire class parses cleanly from materials XML and prototype X
     REQUIRE(fp.children.size() == 2);
     CHECK_FALSE(fp.children[0].fire_class.has_value());
     CHECK(fp.children[1].fire_class == FireClass::CookingOil);
+}
+
+TEST_CASE("hydrants are recognised by prototype name") {
+    CHECK(is_hydrant_name("Hydrant"));
+    CHECK(is_hydrant_name("Hydrant 1"));
+    CHECK(is_hydrant_name("hydrant2"));
+    CHECK(is_hydrant_name("Hydrant 2 open"));
+    CHECK_FALSE(is_hydrant_name("Hydrant Sign"));
+    CHECK_FALSE(is_hydrant_name("Hydrantenschild"));
+    CHECK_FALSE(is_hydrant_name("Z Hydrant"));
+    CHECK_FALSE(is_hydrant_name(""));
 }
