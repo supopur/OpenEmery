@@ -588,6 +588,7 @@ struct Options {
     std::uint16_t lights = 0; // --lights: groups shown switched on
     bool lineup = false;      // --lineup: the path is prototype folders
     bool lights_off = false;  // --lights off
+    bool lights_enhanced = true; // --lights legacy: the original's look
     std::size_t light_stress = 0;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
@@ -640,9 +641,9 @@ int main(int argc, char** argv) {
             const std::string list = next();
             if (list == "off") {
                 opt.lights_off = true;
-            } else if (!oe::viewer::ViewLights::parse(list, opt.lights)) {
+            } else if (!oe::viewer::ViewLights::parse(list, opt.lights, opt.lights_enhanced)) {
                 std::fprintf(stderr, "--lights takes blue, head, brake, special, left, right, hazard, green, "
-                                     "yellow, red\n");
+                                     "yellow, red, legacy, enhanced, off\n");
                 return 2;
             }
         } else if (a == "--time-of-day") {
@@ -937,6 +938,7 @@ int main(int argc, char** argv) {
         }
         sim_view.show_roads(scene, opt.roads);
         sim_view.force_lights(opt.lights);
+        sim_view.enhance_lights(opt.lights_enhanced);
         if (opt.squad) {
             sim_view.spawn_squad(scene);
         }
@@ -969,7 +971,7 @@ int main(int argc, char** argv) {
         stress = std::move(*added);
         lineup = stress.items; // their lights, as for --lineup
         if (opt.lights == 0) {
-            oe::viewer::ViewLights::parse("blue,head,special,hazard", opt.lights);
+            oe::viewer::ViewLights::parse("blue,head,special,hazard", opt.lights, opt.lights_enhanced);
         }
         if (!opt.view.camera) {
             stress_camera(scene, scene.camera, stress, 0);
@@ -979,15 +981,17 @@ int main(int argc, char** argv) {
     oe::viewer::ViewLights model_lights;
     model_lights.forced_groups = opt.lights;
     model_lights.parts = opt.light_parts;
+    model_lights.enhanced = opt.lights_enhanced;
     const std::shared_ptr<const oe::viewer::Prototype> viewed = is_map || opt.lineup ? nullptr : loader.prototype(path);
-    auto view_lights = [&](float aspect, double seconds, double frame_seconds) -> const oe::render::LightFrame* {
+    auto view_lights = [&](float aspect, std::uint32_t height, double seconds,
+                           double frame_seconds) -> const oe::render::LightFrame* {
         if (opt.lights_off || model_lights.parts == 0) {
             return nullptr;
         }
         if (opt.sim && is_map) {
             return sim_view.lights();
         }
-        model_lights.begin(loader, scene.camera, aspect, seconds, frame_seconds, scene.night());
+        model_lights.begin(loader, scene.camera, aspect, height, seconds, frame_seconds, scene.night());
         if (viewed) {
             model_lights.add(*viewed, oe::Mat4{});
         }
@@ -1103,7 +1107,7 @@ int main(int argc, char** argv) {
             auto p = scene.frame(aspect);
             fire.apply(p);
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
-            p.object_lights = view_lights(aspect, opt.view.time_ms / 1000.0, 0);
+            p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             return p;
         };
         // Draws a frame that prepares the screenshot: offscreen, or in the window
@@ -1296,6 +1300,10 @@ int main(int argc, char** argv) {
         if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty())) {
             break;
         }
+        if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look
+            model_lights.enhanced = !model_lights.enhanced;
+            sim_view.enhance_lights(model_lights.enhanced);
+        }
         const auto now = Clock::now();
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
@@ -1414,7 +1422,7 @@ int main(int argc, char** argv) {
         }
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
-        params.object_lights = view_lights(aspect, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
+        params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
         if (measuring) {
             current.light_ms = ms_since(light_start);
             current.light_allocations = t_allocations - light_allocations;

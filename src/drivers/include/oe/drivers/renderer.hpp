@@ -87,6 +87,7 @@ enum class Key : std::uint8_t {
     F1, // function keys
     F2,
     F3,
+    F4,
     LShift, // the left Shift key alone (Shift is either)
     RShift, // the right Shift key alone
     LCtrl,  // the left Ctrl key alone (Ctrl is either)

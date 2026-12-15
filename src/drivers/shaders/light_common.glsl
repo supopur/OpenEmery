@@ -1,7 +1,8 @@
 // Lights of vehicles and objects (render/lights.hpp, docs/presentation.md "Lights"): the light
 // table, the object records and the flash curve. Vertex shaders only.
 //
-// A shader defines LIGHT_STORAGE, the binding of the first storage buffer (after its samplers).
+// A shader defines LIGHT_STORAGE, the binding of the first storage buffer (after its samplers),
+// and a compute shader LIGHT_VIEW_SET, the set of its uniform buffers.
 
 #include "common.glsl"
 
@@ -27,7 +28,10 @@ layout(std430, set = 0, binding = LIGHT_STORAGE + 1) readonly buffer LightRecord
     LightRecord light_records[];
 };
 
-layout(set = 1, binding = 0) uniform LightView {
+#ifndef LIGHT_VIEW_SET
+#define LIGHT_VIEW_SET 1
+#endif
+layout(set = LIGHT_VIEW_SET, binding = 0) uniform LightView {
     mat4 view_projection;
     vec4 eye;       // xyz
     vec4 cam_right; // xyz

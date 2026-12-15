@@ -924,7 +924,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     // The lights of what is drawn: the simulation's switches, on its clock.
     lights_.begin(*loader_, scene.camera, static_cast<float>(width) / static_cast<float>(std::max(height, 1u)),
-                  previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0,
+                  height, previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0,
                   latest.night);
     if (latest.tick > 0) {
         scene.day_seconds = latest.time_of_day; // the scene's light follows the simulation's clock

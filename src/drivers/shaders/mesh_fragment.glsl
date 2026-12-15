@@ -2,6 +2,8 @@
 // mesh.frag is the opaque variant, mesh_alpha.frag defines ALPHA_TEST and
 // mesh_overlay.frag defines BLEND (output alpha for blending).
 
+// The light grid's storage buffers follow the samplers (0..4).
+#define CLUSTER_STORAGE 5
 #include "common.glsl"
 #include "lighting.glsl"
 
@@ -110,6 +112,7 @@ void main() {
             c.rgb *= 1.0 - 0.8 * pane * glass; // the glass shows the fire, not the sky
         }
     }
+    surface_shine = material_params.z > 0.5 ? texel.a : 0.0;
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
     rgb += glow;

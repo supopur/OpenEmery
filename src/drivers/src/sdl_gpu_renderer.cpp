@@ -72,10 +72,13 @@ struct LightingUniforms {
                                                         // glow, soot
     float daylight[render::kDaylightColumns][4];
     float view_axes[3][4];
+    std::uint32_t cluster_grid[4];
+    float cluster_depth[4];
+    float cluster_forward[4];
 };
 static_assert(sizeof(LightingUniforms) ==
               96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources + 16 + 48 * render::kMaxFireVents +
-                  16 * render::kDaylightColumns + 48);
+                  16 * render::kDaylightColumns + 48 + 48);
 struct MaterialUniforms {
     float color[4];
     float params[4]; // x: alpha cutoff, y: unlit
@@ -395,6 +398,7 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTexture* shadow_dummy_ = nullptr; // bound while shadows are off
     std::uint32_t black_ = 0;                // handle of a black texel: nothing to reflect
     std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
+    std::vector<LiveLightGpu> extra_lights_;        // this frame's lights for the grid besides lamps
     SDL_GPUTextureFormat shadow_cache_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     ShadowTextures shadow_;
     std::vector<std::uint32_t> shadow_bases_; // first instance of each shadow render in the instance buffer
@@ -1156,8 +1160,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_2,      SDL_SCANCODE_3,        SDL_SCANCODE_4,     SDL_SCANCODE_5,
         SDL_SCANCODE_6,      SDL_SCANCODE_7,        SDL_SCANCODE_8,     SDL_SCANCODE_9,
         SDL_SCANCODE_KP_0,   SDL_SCANCODE_KP_1,     SDL_SCANCODE_KP_2,  SDL_SCANCODE_KP_3,
-        SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,    SDL_SCANCODE_LSHIFT,
-        SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL,    SDL_SCANCODE_RCTRL};
+        SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,    SDL_SCANCODE_F4,
+        SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT,   SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1760,9 +1764,27 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     light_camera.fog_end = frame.fog_end;
     light_camera.width = target.width;
     light_camera.height = target.height;
-    if (auto r = gpu_lights_.upload(cmd, frame.object_lights, light_camera); !r) {
+    light_camera.focal = frame.projection.m[1][1] * 0.5f * static_cast<float>(target.height);
+    // The fire's lights go into the light grid with the lamps.
+    extra_lights_.clear();
+    const bool enhanced = frame.object_lights && frame.object_lights->enhanced;
+    for (std::uint32_t i = 0; enhanced && i < std::min(frame.light_count, render::kMaxLights); ++i) {
+        const render::Light& l = frame.lights[i];
+        if (l.type == render::Light::Type::Directional) {
+            continue;
+        }
+        LiveLightGpu& o = extra_lights_.emplace_back();
+        o = {{l.position.x, l.position.y, l.position.z},
+             l.range,
+             {l.direction.x, l.direction.y, l.direction.z},
+             l.type == render::Light::Type::Spot ? l.cone_cos : -2.0f,
+             {l.color.x, l.color.y, l.color.z},
+             0.01f};
+    }
+    if (auto r = gpu_lights_.upload(cmd, frame.object_lights, light_camera, extra_lights_); !r) {
         return r;
     }
+    gpu_lights_.record_clusters(cmd);
     if (shadows) {
         record_shadows(cmd, *shadows);
     }
@@ -1877,6 +1899,18 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
     reflection_texture_ = frame.reflection_texture;
+    if (gpu_lights_.clustered()) {
+        lu.cluster_grid[0] = gpu_lights_.tiles_x();
+        lu.cluster_grid[1] = gpu_lights_.tiles_y();
+        lu.cluster_grid[2] = kClusterTile;
+        lu.cluster_grid[3] = 1;
+        lu.cluster_depth[0] = kClusterNear;
+        lu.cluster_depth[1] = kClusterScale;
+        lu.cluster_depth[3] = frame.object_lights->night ? 1.0f : 0.0f;
+        for (std::size_t c = 0; c < 3; ++c) {
+            lu.cluster_forward[c] = -frame.view.m[2][c];
+        }
+    }
     for (std::uint32_t i = 0; i < lights; ++i) {
         const render::Light& l = frame.lights[i];
         LightUniform& o = lu.lights[i];
@@ -2018,6 +2052,7 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
                                                  : textures_[black_],
                                              sampler_};
     SDL_BindGPUFragmentSamplers(pass, 4, &shine, 1);
+    gpu_lights_.bind_clusters(pass);
 }
 
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,

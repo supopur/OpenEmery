@@ -22,14 +22,18 @@ class ViewLights {
     // Groups switched on whatever the simulation says (bits as sim::ObjectLights::groups).
     std::uint16_t forced_groups = 0;
     std::uint8_t parts = render::kLightAllParts; // --light-parts
+    // The better look (lamps shine on the surroundings and reflective stripes answer them), or
+    // the original's (--lights legacy, F4 switches).
+    bool enhanced = true;
 
     // The names --lights takes, comma separated: blue, head, brake, special, left, right,
-    // hazard (both blinkers), green, yellow, red. False on a name it does not know.
-    static bool parse(const std::string& list, std::uint16_t& groups);
+    // hazard (both blinkers), green, yellow, red, and the looks legacy and enhanced. False on a
+    // name it does not know.
+    static bool parse(const std::string& list, std::uint16_t& groups, bool& enhanced);
 
     // A new frame. `time` and `frame_time` in seconds of the simulation (or of the viewer).
-    void begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, double time,
-               double frame_time, bool night);
+    void begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, std::uint32_t height,
+               double time, double frame_time, bool night);
     // A prototype placed at `world`; `switches` as the simulation has them.
     void add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches = {});
     void end();

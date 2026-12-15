@@ -1,0 +1,114 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// One thread per light that may shine on the surroundings: decides whether it is lit at this
+// instant, writes it to the frame's list, and enters it into every cluster its reach touches.
+
+#define LIGHT_STORAGE 0
+#define LIGHT_VIEW_SET 2
+#include "cluster_common.glsl"
+#include "light_common.glsl"
+
+layout(local_size_x = 64) in;
+
+struct SurfaceLight { // render::SurfaceLightGpu
+    vec4 position;  // w: range
+    vec4 direction; // w: cosine of the half angle
+    vec3 color;
+    uint record;
+};
+
+struct SurfaceBlock { // render::LightBlockGpu: kSurfaceBlock lights of one object
+    uint object;
+    uint first;
+    uint count;
+    uint pad;
+};
+
+layout(std430, set = 0, binding = 2) readonly buffer SurfaceLights {
+    SurfaceLight surfaces[];
+};
+layout(std430, set = 0, binding = 3) readonly buffer SurfaceBlocks {
+    SurfaceBlock blocks[];
+};
+// Lights that need no switching (fire), already in world space.
+layout(std430, set = 0, binding = 4) readonly buffer ExtraLights {
+    LiveLight extras[];
+};
+
+layout(std430, set = 1, binding = 0) writeonly buffer LiveLights {
+    LiveLight live_lights[];
+};
+layout(std430, set = 1, binding = 1) buffer ClusterCounts {
+    uint cluster_counts[];
+};
+layout(std430, set = 1, binding = 2) writeonly buffer ClusterIndices {
+    uint cluster_indices[];
+};
+
+layout(set = 2, binding = 1) uniform ClusterGrid {
+    uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all threads
+    vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
+};
+
+void bin(uint index, vec3 centre, float reach) {
+    vec4 clip = view_projection * vec4(centre, 1.0);
+    float depth = clip.w;
+    float front = depth - reach;
+    if (depth + reach < slices.x) {
+        return;
+    }
+    ivec2 last = ivec2(tiles.xy) - 1;
+    ivec2 lo = ivec2(0), hi = last;
+    if (front > slices.x) { // not around the camera: the screen rectangle of the sphere, generously
+        vec2 pixel = (clip.xy / depth * vec2(0.5, -0.5) + 0.5) / screen.xy;
+        float radius = 1.2 * reach * slices.z / front;
+        if (any(lessThan(pixel + radius, vec2(0.0))) || any(greaterThan(pixel - radius, 1.0 / screen.xy))) {
+            return;
+        }
+        lo = clamp(ivec2(floor((pixel - radius) / float(CLUSTER_TILE))), ivec2(0), last);
+        hi = clamp(ivec2(floor((pixel + radius) / float(CLUSTER_TILE))), ivec2(0), last);
+    }
+    uint first = cluster_slice(front, slices.x, slices.y);
+    uint end = cluster_slice(depth + reach, slices.x, slices.y);
+    for (uint s = first; s <= end; ++s) {
+        for (int y = lo.y; y <= hi.y; ++y) {
+            for (int x = lo.x; x <= hi.x; ++x) {
+                uint c = (s * tiles.y + uint(y)) * tiles.x + uint(x);
+                uint at = atomicAdd(cluster_counts[c], 1u);
+                if (at < uint(CLUSTER_CAPACITY)) {
+                    cluster_indices[c * uint(CLUSTER_CAPACITY) + at] = index;
+                }
+            }
+        }
+    }
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= tiles.w) {
+        return;
+    }
+    LiveLight l = LiveLight(vec4(0.0), vec4(0.0, 0.0, -1.0, -2.0), vec4(0.0));
+    if (i >= tiles.z) {
+        l = extras[i - tiles.z];
+    } else {
+        SurfaceBlock b = blocks[i >> 3];
+        uint slot = i & 7u;
+        if (slot < b.count) {
+            SurfaceLight s = surfaces[b.first + slot];
+            LightObject o = light_objects[b.object];
+            float level = light_level(light_records[s.record], o, s.record);
+            if (level > 0.0) {
+                vec3 d = vec3(dot(o.rows[0].xyz, s.direction.xyz), dot(o.rows[1].xyz, s.direction.xyz),
+                              dot(o.rows[2].xyz, s.direction.xyz));
+                l.position = vec4(light_world(o, s.position.xyz), s.position.w);
+                l.direction = vec4(normalize(d), s.direction.w);
+                l.color = vec4(s.color * level, 0.04);
+            }
+        }
+    }
+    live_lights[i] = l;
+    if (l.position.w > 0.0) {
+        bin(i, l.position.xyz, l.position.w);
+    }
+}

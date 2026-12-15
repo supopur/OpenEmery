@@ -33,6 +33,12 @@ inline constexpr float kLightTimeWrap = 1024;          // seconds; flash times a
 inline constexpr std::uint32_t kNoLightTexture = 0xffffffffu;
 inline constexpr std::uint32_t kCoronaTextureSize = 64, kCoronaTextureLayers = 128;
 inline constexpr std::uint32_t kLightmapTextureSize = 64, kLightmapTextureLayers = 64;
+// The better look: lights that shine on the surroundings.
+inline constexpr std::uint32_t kMaxSurfaceLights = 8;  // per prototype, after merging
+inline constexpr std::uint32_t kSurfaceBlock = 8;      // per block of a frame's list
+inline constexpr float kUnitsPerMetre = 65;            // prototype and world units
+inline constexpr float kSurfaceMergeDistance = 1 * kUnitsPerMetre;
+inline constexpr float kSurfaceLodFew = 24, kSurfaceLodNone = 8; // the object's size on screen, pixels
 
 // One light of a prototype as the GPU reads it (std430).
 struct LightRecordGpu {
@@ -59,6 +65,18 @@ struct LightVertexGpu {
 };
 static_assert(sizeof(LightVertexGpu) == 32);
 
+// A light that shines on the surroundings (the better look), as the GPU reads it (std430): one or
+// more lamps of one flash pattern. It is lit when its `record` is.
+struct SurfaceLightGpu {
+    float position[3] = {}; // object space
+    float range = 0;        // units
+    float direction[3] = {0, 0, -1}; // object space, unit: where a directed lamp points
+    float cone_cos = -2;             // cosine of the half angle; -2: shines all round
+    float color[3] = {};             // linear, times the intensity
+    std::uint32_t record = 0;        // the light record that decides when it is lit
+};
+static_assert(sizeof(SurfaceLightGpu) == 48);
+
 // Where one prototype's lights are in the library.
 struct LightSetRange {
     std::uint32_t first_record = 0, record_count = 0;
@@ -66,6 +84,9 @@ struct LightSetRange {
     std::uint32_t brighten_first = 0, brighten_count = 0; // vertices of lit polygons
     std::uint32_t darken_first = 0, darken_count = 0;
     std::uint32_t glow_first = 0, glow_count = 0; // vertices of radiation quads
+    std::uint32_t glow_kept = 0; // of those, the first ones stay in the better look (static lamps)
+    std::uint32_t surface_first = 0, surface_count = 0; // the most important first
+    float lod_radius = 0; // of the model, for the level of detail
     Vec3 center;          // bounds of everything drawn, object space
     float radius = 0;
     std::uint16_t groups = 0;    // groups its lights belong to (bit per model::LightGroup)
@@ -99,6 +120,7 @@ class LightLibrary {
     std::size_t set_count() const { return sets_.size(); }
     const std::vector<LightRecordGpu>& records() const { return records_; }
     const std::vector<LightVertexGpu>& vertices() const { return vertices_; }
+    const std::vector<SurfaceLightGpu>& surfaces() const { return surfaces_; }
     // Layers of the two texture arrays, resized to the array's size.
     const std::vector<model::Image>& corona_images() const { return corona_images_; }
     const std::vector<model::Image>& lightmap_images() const { return lightmap_images_; }
@@ -110,6 +132,7 @@ class LightLibrary {
     std::vector<LightSetRange> sets_;
     std::vector<LightRecordGpu> records_;
     std::vector<LightVertexGpu> vertices_;
+    std::vector<SurfaceLightGpu> surfaces_;
     std::vector<model::Image> corona_images_, lightmap_images_;
     std::unordered_map<std::string, std::uint32_t> corona_layers_, lightmap_layers_;
     std::uint64_t version_ = 0;
@@ -160,6 +183,11 @@ struct LightFrame {
     float frame_time = 0; // seconds between frames: a flash never falls between two
     bool night = false;
     std::uint8_t parts = kLightAllParts;
+    // The better look: the surface lights of the objects, kSurfaceBlock per entry (first_record
+    // indexes LightLibrary::surfaces()). Their radiation quads are not drawn then.
+    bool enhanced = false;
+    std::vector<LightBlockGpu> surface_blocks;
+    std::uint32_t surface_lights = 0;
     // What `draws` and `blocks` submit, dark lights included.
     std::uint32_t coronas = 0, polygon_vertices = 0, radiation_vertices = 0;
 
@@ -171,8 +199,14 @@ class LightFrameBuilder {
   public:
     // `frustum` culls whole objects; null keeps every object.
     void begin(const LightLibrary& library, const Frustum* frustum, double time, double frame_time, bool night);
+    // Where the camera is and its focal length in pixels, for the level of detail of surface
+    // lights; without it every one is kept.
+    void set_view(const Vec3& eye, float focal_pixels) {
+        eye_ = eye;
+        focal_ = focal_pixels;
+    }
     void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches);
-    const LightFrame& end(std::uint8_t parts = kLightAllParts);
+    const LightFrame& end(std::uint8_t parts = kLightAllParts, bool enhanced = false);
     const LightFrame& frame() const { return frame_; }
 
   private:
@@ -182,6 +216,9 @@ class LightFrameBuilder {
     };
     LightFrame frame_;
     const Frustum* frustum_ = nullptr;
+    Vec3 eye_{};
+    float focal_ = 0;
+    std::vector<std::uint8_t> surface_counts_; // per scratch object, after the level of detail
     std::vector<LightObjectGpu> scratch_;
     std::vector<Pending> pending_;
 };

@@ -4,12 +4,13 @@
 #include "oe/render/texture_decode.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <vector>
 
 namespace oe::viewer {
 
-bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
+bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enhanced) {
     using G = model::LightGroup;
     const auto bit = [](G g) { return static_cast<std::uint16_t>(1u << static_cast<unsigned>(g)); };
     const std::pair<const char*, std::uint16_t> names[] = {
@@ -32,6 +33,10 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
         if (word.empty()) {
             continue;
         }
+        if (word == "legacy" || word == "enhanced") {
+            enhanced = word == "enhanced";
+            continue;
+        }
         const auto* found = std::find_if(std::begin(names), std::end(names),
                                          [&](const auto& n) { return word == n.first; });
         if (found == std::end(names)) {
@@ -42,11 +47,12 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
     return true;
 }
 
-void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, double time,
-                       double frame_time, bool night) {
+void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect,
+                       std::uint32_t height, double time, double frame_time, bool night) {
     loader_ = &loader;
     frustum_ = render::frustum_from(render::operator*(camera.projection(aspect), camera.view()));
     builder_.begin(library_, &frustum_, time, frame_time, night);
+    builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.vertical_fov / 2));
 }
 
 void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches) {
@@ -61,7 +67,7 @@ void ViewLights::add(const Prototype& prototype, const Mat4& world, render::Ligh
 }
 
 void ViewLights::end() {
-    builder_.end(parts);
+    builder_.end(parts, enhanced);
 }
 
 const render::LightFrame* ViewLights::frame() const {

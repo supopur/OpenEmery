@@ -32,6 +32,9 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 view_x;         // the camera's right, up and backward axes (xyz)
     vec4 view_y;
     vec4 view_z;
+    uvec4 cluster_grid;   // x, y: tiles; z: tile size (pixels); w: 1 when the light grid is filled
+    vec4 cluster_depth;   // x: near, y: scale (cluster_slice); w: 1 at night
+    vec4 cluster_forward; // xyz: the camera's forward
 };
 
 struct Surface {
@@ -41,6 +44,10 @@ struct Surface {
 };
 
 #include "shadows.glsl"
+
+// How much of a reflective material this pixel is (the alpha of an AlphaReflection texture):
+// it sends the lamps' light back, whatever way it faces.
+float surface_shine = 0.0;
 
 // How much of light `index` reaches the surface (1 = all): sun shadows for the
 // shadowed light; later shadow maps of local lights.
@@ -92,11 +99,87 @@ vec3 time_of_day_light(Surface s) {
     return mix(daylight[i].rgb, daylight[i + 1].rgb, at - float(i));
 }
 
+#ifdef CLUSTER_STORAGE
+#include "cluster_common.glsl"
+
+layout(std430, set = 2, binding = CLUSTER_STORAGE) readonly buffer LiveLights {
+    LiveLight live_lights[];
+};
+layout(std430, set = 2, binding = CLUSTER_STORAGE + 1) readonly buffer ClusterCounts {
+    uint cluster_counts[];
+};
+layout(std430, set = 2, binding = CLUSTER_STORAGE + 2) readonly buffer ClusterIndices {
+    uint cluster_indices[];
+};
+
+// The lamps of this pixel's cluster: the light they put on the surface, and in `retro` what its
+// reflective material sends back.
+vec3 cluster_lighting(Surface s, out vec3 retro) {
+    retro = vec3(0.0);
+    uvec2 tile = min(uvec2(gl_FragCoord.xy) / cluster_grid.z, cluster_grid.xy - 1u);
+    float depth = dot(s.position - eye.xyz, cluster_forward.xyz);
+    uint slice = cluster_slice(depth, cluster_depth.x, cluster_depth.y);
+    uint c = (slice * cluster_grid.y + tile.y) * cluster_grid.x + tile.x;
+    uint count = min(cluster_counts[c], uint(CLUSTER_CAPACITY));
+    vec3 diffuse = vec3(0.0);
+    for (uint i = 0u; i < count; ++i) {
+        LiveLight l = live_lights[cluster_indices[c * uint(CLUSTER_CAPACITY) + i]];
+        vec3 d = l.position.xyz - s.position;
+        float range2 = l.position.w * l.position.w;
+        float dist2 = dot(d, d);
+        if (dist2 >= range2) {
+            continue;
+        }
+        vec3 to_light = d * inversesqrt(max(dist2, 1e-4));
+        float n_dot_l = dot(s.normal, to_light);
+        if (n_dot_l <= 0.0) {
+            continue;
+        }
+        float q = dist2 / range2;
+        float window = clamp(1.0 - q * q, 0.0, 1.0);
+        float beam = 1.0;
+        float lambert = n_dot_l;
+        if (l.direction.w > -1.5) {
+            beam = smoothstep(l.direction.w, mix(l.direction.w, 1.0, 0.75), dot(-to_light, l.direction.xyz));
+            // Lamps sit low and meet the road at a grazing angle, where rough ground answers more
+            // than a smooth surface would.
+            lambert = sqrt(n_dot_l);
+        }
+        vec3 light = l.color.rgb * (window * window * beam);
+        diffuse += light * (lambert / (dist2 + l.color.a * range2));
+        // Reflective material looks about as bright anywhere in the lamp's reach.
+        retro += light * (smoothstep(0.0, 0.35, n_dot_l) / (0.1025 * range2));
+    }
+    if (surface_shine > 0.0) {
+        retro *= min(1.0, 2.5 / max(max(retro.r, max(retro.g, retro.b)), 1e-4));
+        // Its own colour, with some white so that yellow stripes answer a blue lamp too; much
+        // weaker by day.
+        float gain = 3.0 * mix(0.25, 1.0, cluster_depth.w);
+        retro *= surface_shine * gain * mix(s.albedo, vec3(1.0), 0.3);
+    } else {
+        retro = vec3(0.0);
+    }
+    return diffuse;
+}
+#endif
+
 // Light leaving the surface towards the eye.
 vec3 evaluate_lighting(Surface s) {
     bool by_time = light_count.y != 0u;
     vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);
+    vec3 sent_back = vec3(0.0);
+#ifdef CLUSTER_STORAGE
+    bool clustered = cluster_grid.w != 0u;
+    if (clustered) {
+        irradiance += cluster_lighting(s, sent_back);
+    }
+#else
+    bool clustered = false;
+#endif
     for (int i = by_time ? 1 : 0; i < int(light_count.x) && i < MAX_LIGHTS; ++i) {
+        if (clustered && lights[i].position.w != 0.0) {
+            continue; // fire: in the grid
+        }
         vec3 to_light;
         float attenuation = light_incidence(lights[i], s.position, to_light);
         float n_dot_l = dot(s.normal, to_light);
@@ -104,7 +187,7 @@ vec3 evaluate_lighting(Surface s) {
             irradiance += lights[i].color.rgb * (n_dot_l * attenuation * light_visibility(i, s, n_dot_l));
         }
     }
-    return s.albedo * irradiance;
+    return s.albedo * irradiance + sent_back;
 }
 
 // Light from the sky arriving from direction `dir` (unit length, pointing away from
