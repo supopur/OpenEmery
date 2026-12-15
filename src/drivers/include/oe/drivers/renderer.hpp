@@ -99,6 +99,8 @@ struct InputFrame {
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
     // A button went down and up again without the mouse moving much (a click, not a drag).
     bool left_clicked = false, right_clicked = false;
+    // The left click was the second of a double click (left_clicked is set too).
+    bool left_double_clicked = false;
     // A button went down since the last poll (where: mouse_down_x/y of that button).
     bool left_pressed = false, right_pressed = false;
     float left_down_x = 0, left_down_y = 0, right_down_x = 0, right_down_y = 0; // drawable pixels
@@ -154,6 +156,8 @@ class Renderer {
     // Window only: reads pending window and input events.
     virtual void poll_input(InputFrame& input) = 0;
     virtual void set_title(const char* title) = 0;
+    // Shows or hides the system's mouse pointer (the interface draws its own).
+    virtual void show_cursor(bool show) { (void)show; }
     // Size of the drawing area in pixels.
     virtual void drawable_size(std::uint32_t& width, std::uint32_t& height) const = 0;
 

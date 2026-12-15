@@ -60,7 +60,7 @@ bool UiImage::opaque_at(int x, int y) const {
     if (width <= 0 || height <= 0) {
         return true;
     }
-    x = ((x % width) + width) % width;
+    x = ((x % width) + width) % width; // pictures repeat past their size, as drawn
     y = ((y % height) + height) % height;
     if (alpha.empty()) {
         return true;
@@ -415,7 +415,8 @@ void Panel::draw_node(render::UiDrawList& list, int i, const UiPlacement& at, co
     if (l.image && !l.image->empty()) {
         const UiImage* img = resources_->image(*l.image);
         std::uint32_t color = l.image_color.packed();
-        if (n.blink && std::fmod(time, 2.0 * kBlinkPeriod) >= kBlinkPeriod) {
+        const bool blink = n.blink || (item && item->blink && image_override);
+        if (blink && std::fmod(time, 2.0 * kBlinkPeriod) >= kBlinkPeriod) {
             color = (color & 0x00ffffffu) | ((color >> 25) << 24); // half as opaque
         }
         if (img && img->width > 0 && img->height > 0) {
@@ -549,8 +550,8 @@ void Panel::pick_node(int i, float lx, float ly, float dx, float dy, const UiLis
     }
     const UiRect r = offset(n.rect, dx, dy);
     const bool inside = r.contains(lx, ly);
-    if (e.clip_children && !inside && e.kind != UiKind::Dialog && e.kind != UiKind::Box) {
-        return; // children are cut at this element's edges
+    if (e.clip_children && !inside) {
+        return; // children are cut at this element's edges, as drawing cuts them
     }
     // Front to back: children first.
     if (e.kind == UiKind::ItemList) {

@@ -14,6 +14,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace oe::codec::legacy {
 
@@ -25,11 +26,13 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc);
 // keyed by the prototype path in ASCII lower case. Fails if there is no <vehiclespecs>.
 Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(ByteView data);
 
-// The unit part of every prototype the map places or spawns, keyed by the prototype
-// path in ASCII lower case, with seats the prototype leaves open taken from `seats`.
-// Prototypes that cannot be read are left out.
+// The unit part of every prototype the map places or spawns, of the catalogue's
+// vehicles and of the `more` prototypes (units that can be called, crews), keyed by
+// the prototype path in ASCII lower case, with seats the prototype leaves open taken
+// from `seats`. Prototypes that cannot be read are left out.
 std::unordered_map<std::string, model::UnitPrototype>
 unit_prototypes(const FileReader& read, const model::Map& map,
-                const std::unordered_map<std::string, std::pair<int, int>>& seats = {});
+                const std::unordered_map<std::string, std::pair<int, int>>& seats = {},
+                const std::vector<std::string>& more = {});
 
 } // namespace oe::codec::legacy

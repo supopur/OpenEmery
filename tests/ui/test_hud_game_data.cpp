@@ -155,6 +155,135 @@ TEST_CASE("hud: the base game's panels sit where the original shows them" *
     CHECK(max_y_top < 80);
 }
 
+TEST_CASE("hud: command buttons, script navigator state and the casualty box" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto mount = vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(mount.ok());
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*mount));
+    VfsResources res(v);
+    ui::HudDialogs d;
+    d.navigator = dialog(v, "UI/Game/Navigator/navigator.xml");
+    d.infobar = dialog(v, "UI/Game/InfoBar/infobar.xml");
+    d.radar = dialog(v, "UI/Game/radar/radar.xml");
+    d.basewindow = dialog(v, "UI/Game/BaseWindow/basewindow.xml");
+    d.vehicle_browser = dialog(v, "UI/Game/VehicleBrowser/VehicleBrowser.xml");
+    ui::Hud hud(std::move(d), res, nullptr);
+    using P = ui::Hud::Part;
+
+    // Three commands: their buttons show, the rest of the grid stays empty.
+    ui::HudData data;
+    for (const char* icon : {"moveto", "entercar", "nonexistent"}) {
+        ui::HudData::Command c;
+        const std::string base = std::string("UI/Game/Icons/Commands/") + icon;
+        c.images = {base + "_normal.dds", base + "_over.dds", base + "_mousedown.dds", base + "_disable.dds"};
+        data.commands.push_back(c);
+    }
+    data.commands[1].enabled = false;
+    ui::HudInput in;
+    hud.update(in, data, 1024, 768);
+    const auto b0 = hud.command_rect(0);
+    REQUIRE(b0.width() > 0);
+    CHECK(hud.command_rect(1).x0 > b0.x0); // five per row, left to right
+
+    // The pointer over the first button: hovered (the status line names it).
+    in.mouse_x = (b0.x0 + b0.x1) / 2;
+    in.mouse_y = (b0.y0 + b0.y1) / 2;
+    hud.update(in, data, 1024, 768);
+    CHECK(hud.hovered_command() == 0);
+    CHECK(hud.captures_mouse());
+    // A click picks it.
+    in.left_pressed = in.left_down = true;
+    hud.update(in, data, 1024, 768);
+    in.left_pressed = in.left_down = false;
+    in.left_released = true;
+    CHECK(hud.update(in, data, 1024, 768).command == 0);
+    in.left_released = false;
+    // A disabled command takes no click.
+    const auto b1 = hud.command_rect(1);
+    in.mouse_x = (b1.x0 + b1.x1) / 2;
+    in.mouse_y = (b1.y0 + b1.y1) / 2;
+    in.left_pressed = in.left_down = true;
+    hud.update(in, data, 1024, 768);
+    in.left_pressed = in.left_down = false;
+    in.left_released = true;
+    CHECK(hud.update(in, data, 1024, 768).command == -1);
+    in.left_released = false;
+    // An empty slot of the grid is not a button: no command.
+    const auto b4 = hud.command_rect(4);
+    in.mouse_x = (b4.x0 + b4.x1) / 2;
+    in.mouse_y = (b4.y0 + b4.y1) / 2;
+    hud.update(in, data, 1024, 768);
+    CHECK(hud.hovered_command() == -1);
+
+    // Scripts: a disabled navigator takes no clicks; a hidden one is not there.
+    data.navigator_disabled = true;
+    in.mouse_x = (b0.x0 + b0.x1) / 2;
+    in.mouse_y = (b0.y0 + b0.y1) / 2;
+    in.left_pressed = in.left_down = true;
+    hud.update(in, data, 1024, 768);
+    in.left_pressed = in.left_down = false;
+    in.left_released = true;
+    CHECK(hud.update(in, data, 1024, 768).command == -1);
+    in.left_released = false;
+    data.navigator_disabled = false;
+    data.navigator_hidden = true;
+    hud.update(in, data, 1024, 768);
+    CHECK(hud.screen_rect(P::Navigator).width() == 0);
+    data.navigator_hidden = false;
+    // OpenNavigator opens a collapsed navigator.
+    hud.set_collapsed(P::Navigator, true);
+    data.navigator_open_requests = 1;
+    hud.update(in, data, 1024, 768);
+    CHECK_FALSE(hud.collapsed(P::Navigator));
+
+    // A command's cursor is drawn at the pointer over the world, not over the HUD.
+    data.cursor = "UI/Game/Icons/Commands/moveto_normal.dds";
+    in.mouse_x = 500;
+    in.mouse_y = 400;
+    hud.update(in, data, 1024, 768);
+    CHECK_FALSE(hud.captures_mouse());
+    render::UiDrawList with, without;
+    hud.draw(with, 0);
+    data.cursor.clear();
+    hud.update(in, data, 1024, 768);
+    hud.draw(without, 0);
+    CHECK(with.vertices.size() > without.vertices.size());
+
+    // The casualty box: drawn only while there is a casualty.
+    render::UiDrawList none, casualty;
+    hud.draw(none, 0);
+    data.casualty = ui::HudData::Casualty{0.4f, false, false};
+    data.real_time = 1.25;
+    hud.update(in, data, 1024, 768);
+    hud.draw(casualty, 0);
+    CHECK(casualty.vertices.size() > none.vertices.size());
+}
+
+TEST_CASE("hud: the collapsed message window leaves the middle of a wide screen to the world" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    // Its picture (1024 x 512) is shorter than its element (768): the pointer below the
+    // picture is not over it, as it is not drawn there.
+    auto mount = vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(mount.ok());
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*mount));
+    VfsResources res(v);
+    ui::HudDialogs d;
+    d.navigator = dialog(v, "UI/Game/Navigator/navigator.xml");
+    d.radar = dialog(v, "UI/Game/radar/radar.xml");
+    d.basewindow = dialog(v, "UI/Game/BaseWindow/basewindow.xml");
+    ui::Hud hud(std::move(d), res, nullptr);
+    ui::HudData data;
+    ui::HudInput in;
+    for (float y = 200; y < 1300; y += 50) {
+        in.mouse_x = 1323;
+        in.mouse_y = y;
+        hud.update(in, data, 2940, 1625);
+        CHECK_MESSAGE(!hud.captures_mouse(), "y " << y);
+    }
+}
+
 TEST_CASE("hud: every base game UI dialog, text table and unit reads" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     auto mount = vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");

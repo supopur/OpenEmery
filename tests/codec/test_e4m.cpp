@@ -363,3 +363,35 @@ TEST_CASE("eft: layout and round trip") {
     t.tiles[1].width = 256;
     CHECK_FALSE(write_eft(t).ok());
 }
+
+TEST_CASE("e4m: entry points of called units") {
+    // Two records of 44 bytes as the map stores them: an entry (drives 1193 in along +x)
+    // and one whose distance is not a number seen in maps (BFERF holds such a record).
+    auto record = [](float x, float y, float z, float dx, float dy, float distance) {
+        float f[11] = {0, 0, 0, x, y, z, dx, dy, 0, distance, 0};
+        std::string bytes(sizeof f, '\0');
+        std::memcpy(bytes.data(), f, sizeof f);
+        return bytes;
+    };
+    const std::string raw = record(-15706.9f, 1491.7f, -784.2f, 1, 0, 1193) +
+                            record(16112.1f, 1453.2f, -784.2f, 1, 0, 1.9e31f) +
+                            record(-16161.4f, 2103.6f, -784.2f, -1, 0, 0);
+    std::string hex;
+    for (const char c : raw) {
+        static constexpr char kDigits[] = "0123456789abcdef";
+        hex += kDigits[(static_cast<unsigned char>(c) >> 4) & 15];
+        hex += kDigits[static_cast<unsigned char>(c) & 15];
+    }
+    oe::model::Map map;
+    map.extra.set("entry_points", hex);
+    const auto points = oe::codec::legacy::map_entry_points(map);
+    REQUIRE(points.size() == 2);
+    CHECK(points[0].position.x == doctest::Approx(-15706.9f));
+    CHECK(points[0].direction.x == doctest::Approx(1));
+    CHECK(points[0].distance == doctest::Approx(1193));
+    CHECK(points[1].distance == 0); // an exit
+    // Nothing stored, or not hex: none.
+    CHECK(oe::codec::legacy::map_entry_points(oe::model::Map{}).empty());
+    map.extra.set("entry_points", std::string("xyz"));
+    CHECK(oe::codec::legacy::map_entry_points(map).empty());
+}

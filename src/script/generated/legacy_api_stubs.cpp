@@ -552,7 +552,6 @@ void ScriptInterface::CloseObjectives() {}
 void ScriptInterface::SetMission(const char*) {}
 void ScriptInterface::DisableMap(bool) {}
 void ScriptInterface::DisableRadar(bool) {}
-void ScriptInterface::DisableNavigator(bool) {}
 void ScriptInterface::DisableInfoBar(bool) {}
 void ScriptInterface::DisableVehicleBrowser(bool) {}
 void ScriptInterface::ShowMap() {}
@@ -560,9 +559,6 @@ void ScriptInterface::HideMap() {}
 void ScriptInterface::ShowRadar() {}
 void ScriptInterface::OpenRadar() {}
 void ScriptInterface::HideRadar() {}
-void ScriptInterface::ShowNavigator() {}
-void ScriptInterface::OpenNavigator() {}
-void ScriptInterface::HideNavigator() {}
 void ScriptInterface::ShowInfoBar() {}
 void ScriptInterface::OpenInfoBar() {}
 void ScriptInterface::HideInfoBar() {}
@@ -595,25 +591,15 @@ void ScriptInterface::ShowNotice(const char*) {}
 void ScriptInterface::HideNotice() {}
 bool ScriptInterface::NoticeIsHidden() { return false; }
 bool ScriptInterface::DidUserHitOK() { return false; }
-void ScriptInterface::BlinkNavigatorOpenCloseButton(bool) {}
-void ScriptInterface::BlinkNavigatorObjectivesButton(bool) {}
 void ScriptInterface::BlinkObjectivesOpenCloseButton(bool) {}
-void ScriptInterface::BlinkNavigatorFireDepartmentButton(bool) {}
-void ScriptInterface::EnableNavigatorFireDepartmentButton(bool) {}
-void ScriptInterface::BlinkNavigatorAmbulanceButton(bool) {}
-void ScriptInterface::EnableNavigatorAmbulanceButton(bool) {}
 void ScriptInterface::BlinkSendVehicleButton(bool) {}
 void ScriptInterface::BlinkSendVehicleTargetButton(bool) {}
-void ScriptInterface::BlinkFireDepartmentVehicle(const char*, bool) {}
 void ScriptInterface::BlinkAmbulanceVehicle(const char*, bool) {}
 void ScriptInterface::BlinkCrewButton(const char*, bool) {}
-bool ScriptInterface::IsNavigatorWindowOpen() { return false; }
 bool ScriptInterface::IsObjectivesWindowOpen() { return false; }
-bool ScriptInterface::IsFireDepartmentWindowOpen() { return false; }
 bool ScriptInterface::IsAmbulanceWindowOpen() { return false; }
 bool ScriptInterface::IsMessageTickerOpen() { return false; }
 void ScriptInterface::SetMessageTickerSpeed(float) {}
-bool ScriptInterface::IsFireDepartmentVehicleSelected(const char*) { return false; }
 bool ScriptInterface::IsAmbulanceVehicleSelected(const char*) { return false; }
 bool ScriptInterface::IsTargetOkButtonBlinking() { return false; }
 void ScriptInterface::UnlockActionButton(int) {}

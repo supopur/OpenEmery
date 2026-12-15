@@ -1,0 +1,187 @@
+// The command bar, default actions and running commands (legacy_command_dispatch.hpp)
+// against small command scripts (scripts/dispatch.script).
+#include "oe/script/legacy_command_dispatch.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/script/legacy_interface.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using namespace oe;
+using namespace oe::script;
+
+namespace {
+
+std::string read_script(const char* name) {
+    const std::string path = std::string(OE_TEST_SCRIPT_DIR) + "/" + name;
+    std::string text;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        std::size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
+        std::fclose(f);
+    }
+    return text;
+}
+
+std::vector<std::string> names(const std::vector<CommandButton>& bar) {
+    std::vector<std::string> out;
+    for (const auto& b : bar) out.push_back(b.name);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("command dispatch: bar, default actions, running commands") {
+    sim::SimSetup setup;
+    model::UnitPrototype truck, medic;
+    truck.commands = {"MoveTo", "EmptyCar", "GoHome", "LightOff", "LightOn", "Hidden", "PersonOnly", "SomeFlag"};
+    medic.commands = {"MoveTo", "EnterCar", "Heal", "GetAxe", "GetShears", "PersonOnly"};
+    setup.units.emplace("truck.e4p", truck);
+    setup.units.emplace("medic.e4p", medic);
+    sim::Simulation sim(setup);
+    const sim::ObjectId car = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "truck.e4p", "truck", {0, 0, 0}, 0, sim::PlayerId{1}});
+    const sim::ObjectId doc = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "medic.e4p", "medic", {500, 0, 0}, 0, sim::PlayerId{1}});
+    const sim::ObjectId doc2 = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "medic.e4p", "medic2", {600, 0, 0}, 0, sim::PlayerId{1}});
+    REQUIRE(sim.world().exists(doc2));
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/dispatch.script", read_script("dispatch.script")));
+    const auto has = [&](sim::ObjectId id, const char* name) {
+        return sim.world().find_command(sim.world().slot(id), name) != nullptr;
+    };
+
+    SUBCASE("the bar: prototype order, one member per group, CheckPossible, callers, flags") {
+        const sim::ObjectId units[] = {car};
+        auto bar = command_bar(host, sim, units);
+        // LightOff comes first in the list, but LightOn passes CheckGroupVisibility.
+        CHECK(names(bar) == std::vector<std::string>{"MoveTo", "EmptyCar", "GoHome", "LightOn"});
+        CHECK(bar[0].icon == "moveto");
+        CHECK(bar[1].icon == "emptycar"); // no SetIcon: the name
+        CHECK(bar[1].self_execute);
+        CHECK_FALSE(bar[0].self_execute);
+        sim.execute(sim::cmd::AssignCommand{car, "LightIsOn"});
+        CHECK(names(command_bar(host, sim, units))[3] == "LightOff");
+        sim.execute(sim::cmd::EnableCommand{car, "GoHome", false});
+        bar = command_bar(host, sim, units);
+        REQUIRE(bar.size() == 4);
+        CHECK_FALSE(bar[2].enabled);
+
+        const sim::ObjectId medics[] = {doc};
+        bar = command_bar(host, sim, medics);
+        CHECK(names(bar) == std::vector<std::string>{"MoveTo", "EnterCar", "Heal", "GetAxe", "GetShears", "PersonOnly"});
+        CHECK(bar[3].equipment);
+        CHECK(bar[4].equipment);
+        CHECK(bar[3].label == "FetchAxe");
+
+        // Several units: what they share, in the first unit's order.
+        const sim::ObjectId both[] = {doc, car};
+        CHECK(names(command_bar(host, sim, both)) == std::vector<std::string>{"MoveTo"});
+        const sim::ObjectId two_medics[] = {doc, doc2};
+        CHECK(command_bar(host, sim, two_medics).size() == 6);
+    }
+
+    SUBCASE("default actions") {
+        // On the ground: no self-click command accepts it, so the first command (moving).
+        CHECK(default_command(host, sim, doc, sim::kNoObject, {100, 100, 0}) == "MoveTo");
+        // On a vehicle: EnterCar (200) over moving.
+        CHECK(default_command(host, sim, doc, car, {0, 0, 0}) == "EnterCar");
+        // On a person: Heal (300); EnterCar's valid targets leave it out.
+        CHECK(default_command(host, sim, doc, doc2, {600, 0, 0}) == "Heal");
+        // On itself: the double-clickable commands; GoHome raises itself when loaded.
+        CHECK(default_command(host, sim, car, car, {0, 0, 0}) == "EmptyCar");
+        sim.execute(sim::cmd::AssignCommand{car, "Loaded"});
+        CHECK(default_command(host, sim, car, car, {0, 0, 0}) == "GoHome");
+        // A unit that cannot move has no default on the ground.
+        sim.execute(sim::cmd::AssignCommand{doc, "CannotMove"});
+        CHECK(default_command(host, sim, doc, sim::kNoObject, {100, 100, 0}).empty());
+    }
+
+    SUBCASE("running a command") {
+        CommandRun r = run_command(host, sim, "entercar", doc, car, {0, 0, 0});
+        CHECK(r.ran);
+        CHECK(r.deselect);
+        CHECK_FALSE(r.keep_current);
+        CHECK(has(doc, "RanEnterCar"));
+        // A target the command refuses: nothing runs.
+        r = run_command(host, sim, "EnterCar", doc2, doc, {0, 0, 0});
+        CHECK_FALSE(r.ran);
+        CHECK_FALSE(has(doc2, "RanEnterCar"));
+        // A command the unit does not have.
+        CHECK_FALSE(run_command(host, sim, "EmptyCar", doc, doc, {0, 0, 0}).ran);
+        r = run_command(host, sim, "Heal", doc, doc2, {0, 0, 0});
+        CHECK(r.keep_current);
+        r = run_command(host, sim, "MoveTo", doc, sim::kNoObject, {50, 50, 0});
+        CHECK(r.ran);
+        CHECK_FALSE(r.deselect); // SetDeselectCaller(false)
+
+        const TargetCheck t = check_target(host, sim, "EnterCar", doc, car, {0, 0, 0});
+        CHECK(t.valid);
+        CHECK(t.cursor == "entercar");
+        CHECK(t.priority == 200);
+        CHECK_FALSE(check_target(host, sim, "EnterCar", doc, doc2, {0, 0, 0}).valid);
+    }
+}
+
+TEST_CASE("navigator script functions reach the interface state") {
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    reset_navigator();
+    // As the base game's tutorial uses them.
+    auto id = host.load_source("mod:Scripts/Game/Mission/navigator.script", R"(
+        void Setup() {
+            ScriptInterface::HideNavigator();
+            ScriptInterface::OpenNavigator();
+            ScriptInterface::DisableNavigator(true);
+            ScriptInterface::EnableNavigatorAmbulanceButton(false);
+            ScriptInterface::BlinkNavigatorFireDepartmentButton(true);
+            ScriptInterface::BlinkFireDepartmentVehicle("RW", true);
+            ScriptInterface::BlinkFireDepartmentVehicle("LF", true);
+            ScriptInterface::BlinkFireDepartmentVehicle("rw", false);
+        }
+        bool Selected() { return ScriptInterface::IsFireDepartmentVehicleSelected("RW"); }
+        bool Open() { return ScriptInterface::IsNavigatorWindowOpen() && ScriptInterface::IsFireDepartmentWindowOpen(); }
+    )");
+    REQUIRE(id);
+    REQUIRE(host.call_function(*id, "Setup"));
+    NavigatorState s = navigator_state();
+    CHECK(s.hidden);
+    CHECK(s.open_requests == 1);
+    CHECK(s.disabled);
+    CHECK_FALSE(s.ambulance_enabled);
+    CHECK(s.fire_enabled);
+    CHECK(s.fire_blink);
+    CHECK(s.blinking_vehicles == std::vector<std::string>{"LF"}); // ids compare without case
+
+    // What the interface reports back.
+    auto truthy = [](const Result<Value>& v) {
+        REQUIRE(v);
+        if (const auto* b = std::get_if<bool>(&*v)) return *b;
+        if (const auto* i = std::get_if<std::int64_t>(&*v)) return *i != 0;
+        return false;
+    };
+    CHECK_FALSE(truthy(host.call_function(*id, "Selected")));
+    CHECK_FALSE(truthy(host.call_function(*id, "Open")));
+    change_navigator([](NavigatorState& n) {
+        n.selected_vehicle = "rw";
+        n.window_open = n.fire_window_open = true;
+    });
+    CHECK(truthy(host.call_function(*id, "Selected")));
+    CHECK(truthy(host.call_function(*id, "Open")));
+    reset_navigator();
+    CHECK_FALSE(navigator_state().hidden);
+}

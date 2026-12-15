@@ -5,26 +5,30 @@
 //
 //   left click: select the vehicle or person under the cursor; on the selected unit
 //               or on empty ground: deselect. Shift + left click: add or remove a unit.
-//   right click: one unit: the game's own command scripts give the order (a person
-//                on a vehicle gets in, a helicopter flies there, else MoveTo); several
-//                units: they spread out around the point (a direct sim command)
-//   1: the selected vehicles let everybody out (EmptyCar)
-//   2: the selected units drive or walk to base and leave the map (GoHome)
-//   3: the selected helicopters land at the cursor (FlyToLanding)
+//               With a picked command that wants it (SetActivationByLeftClick): run it.
+//   double click on a unit: select it and run its default action on itself.
+//   right click: the picked command (from the command bar) runs on the target for every
+//                selected unit; without one, each unit's default action (EnterCar on a
+//                vehicle, EmptyCar on itself, MoveTo on the ground...). On the ground,
+//                several units spread out around the point.
+//   Escape: drop the picked command.
 //   G: show the road network (centre lines, and the street edges as the map's
 //      widths give them) and the route of the selection
 //
 // The command scripts are the game's or the mod's (Scripts/Game/Command/...); they run
-// on the simulation thread. Their messages go to stderr.
+// on the simulation thread (oe/script/legacy_command_dispatch.hpp). Their messages go
+// to stderr.
 
 #include "fire_debug.hpp"
 #include "scene.hpp"
 
 #include "oe/drivers/renderer.hpp"
+#include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/runner.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -67,6 +71,8 @@ class SimView {
     // For the interface (hud_view.hpp).
     sim::SimRunner* runner() const { return runner_.get(); }
     const std::vector<sim::ObjectId>& selection() const { return selected_; }
+    // The object under the pointer in the world at the last frame(), or none.
+    sim::ObjectId hovered() const { return hovered_; }
     void set_selection(std::vector<sim::ObjectId> selection) { selected_ = std::move(selection); }
     struct UnitInfo {
         std::string prototype, name;
@@ -76,10 +82,48 @@ class SimView {
     const UnitInfo* unit(sim::ObjectId id) const;
     // Selects the first vehicle or person with this name (ASCII case ignored).
     bool select_by_name(const std::string& name);
+    // The first vehicle or person with this name (ASCII case ignored), or none.
+    sim::ObjectId find_by_name(const std::string& name) const;
+    // The name of the unit call_unit() bought last, or empty.
+    const std::string& last_called() const { return last_called_; }
     // Money at the start (before start()).
     void set_start_money(std::int32_t money) { start_money_ = money; }
+    // Prototypes of the units the player can call (before start()): the simulation
+    // needs their unit data (commands, seats).
+    void set_callable(std::vector<std::string> prototypes) { callable_ = std::move(prototypes); }
     // The world rectangle (x0, y0, x1, y1) the map's minimap picture shows.
     const std::array<float, 4>& minimap_bounds() const { return minimap_bounds_; }
+
+    // Commands (the HUD's command bar). The bar of the selection, made on the
+    // simulation thread when the selection changes and a few times a second; `serial`
+    // grows with every new bar.
+    struct CommandBar {
+        std::vector<script::CommandButton> buttons;
+        std::vector<sim::ObjectId> units; // the selection it was made for
+        std::uint64_t serial = 0;
+    };
+    CommandBar command_bar() const;
+    // The serial of the latest bar: copy it with command_bar() only when this changed.
+    std::uint64_t command_bar_serial() const;
+    // A command button was pressed: a self-executing command runs on the selected units
+    // at once; any other becomes the picked command (pressed again: dropped).
+    void press_command(const script::CommandButton& button);
+    const std::string& current_command() const { return current_; }
+    void drop_current_command();
+    // The pointer over the world: the cursor of the command a right click would run
+    // there ("" for the normal pointer), and whether the target is valid for it.
+    struct Pointer {
+        std::string cursor;
+        bool valid = false;
+    };
+    Pointer pointer() const;
+    // Whether the pointer is over the world (not over the interface): the viewer tells.
+    void set_pointer_over_world(bool over) { pointer_over_world_ = over; }
+    // Buys a unit from the vehicle list: spends `price` and brings it in at the map's
+    // entry point, driving in. Refused (returns false) without enough money.
+    bool call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle);
+    // Where called units arrive and leave (the map's entry points); for docs and tests.
+    std::optional<Vec3> entry_point() const { return entry_; }
 
   private:
     struct Ray {
@@ -91,28 +135,31 @@ class SimView {
     // The vehicle or person nearest to the ray, or kNoObject.
     sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const;
     void load_command_scripts(const vfs::Vfs& vfs, Scene& scene);
-    // Runs the command `object` of a loaded script for every selected unit on the
-    // simulation thread: CheckPossible and CheckTarget, then PushActions.
-    // `target`: the actor clicked on (kNoObject: the ground at `position`); `on_self`:
-    // every unit is its own target (EmptyCar, GoHome).
-    void order(const std::string& object, sim::ObjectId target, Vec3 position, bool on_self = false,
-               bool push_if_refused = false);
-    // A right click on `target` (or the ground at `position`) with one unit selected.
-    void order_click(sim::ObjectId target, Vec3 position);
+    void choose_entry(const model::Map& map, sim::SimSetup& setup);
+    // Runs `command` (empty: each unit's default action) for `units` on the simulation
+    // thread, on `target` (kNoObject: the ground at `position`; several units then
+    // spread out around it); `on_self`: every unit is its own target.
+    void order(std::vector<sim::ObjectId> units, const std::string& command, sim::ObjectId target, Vec3 position,
+               bool on_self = false);
+    void request_bar(double now);
+    void request_pointer(sim::ObjectId target, Vec3 position, double now);
     void place_squad(const Scene& scene);
-    std::optional<script::ScriptId> script_of(std::string_view object) const;
     bool is_vehicle(sim::ObjectId id) const;
     void build_road_overlay(drivers::Renderer& renderer, Scene& scene);
     void update_route_overlay(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot);
 
     // Declared before the runner: destroyed after it, once its thread has stopped.
     std::unique_ptr<script::LegacyScriptHost> scripts_;
-    std::vector<std::pair<std::string, script::ScriptId>> commands_; // command object -> its script
     std::unique_ptr<sim::SimRunner> runner_;
     // Units spawned on the simulation thread (--squad), for the stream to place.
     bool squad_pending_ = false;
     std::mutex spawned_mutex_;
-    std::vector<std::pair<std::uint32_t, std::string>> spawned_; // guarded by spawned_mutex_
+    struct Spawned {
+        std::uint32_t id;
+        std::string prototype, name;
+        bool vehicle;
+    };
+    std::vector<Spawned> spawned_; // guarded by spawned_mutex_
     std::optional<model::TerrainTypes> terrain_types_;
     std::vector<std::uint32_t> named_ids_; // sorted: map ids of named objects
     bool hide_named_ = false;
@@ -130,7 +177,28 @@ class SimView {
     std::vector<std::uint32_t> vehicle_ids_;                       // sorted: map ids of vehicles
     std::unordered_map<std::uint32_t, UnitInfo> units_;
     std::int32_t start_money_ = 0;
+    std::vector<std::string> callable_;
     std::array<float, 4> minimap_bounds_{-16384, -16384, 16384, 16384};
+    std::optional<Vec3> entry_;                // where called units arrive
+    Vec3 entry_direction_{1, 0, 0};
+    float entry_distance_ = 0;                 // how far they drive in
+
+    // Commands: results of the simulation thread for the main thread.
+    mutable std::mutex ui_mutex_;
+    CommandBar bar_;                             // guarded by ui_mutex_
+    Pointer pointer_;                            // guarded by ui_mutex_
+    sim::ObjectId hovered_;
+    std::string last_called_;
+    std::vector<sim::ObjectId> to_deselect_;     // guarded by ui_mutex_: units an order deselected
+    bool drop_current_ = false;                  // guarded by ui_mutex_: the order used up the picked command
+    std::atomic<bool> bar_pending_{false}, pointer_pending_{false};
+    std::vector<sim::ObjectId> bar_selection_;  // the selection of the last bar request
+    double bar_requested_ = -1, pointer_requested_ = -1;
+    sim::ObjectId pointer_target_;
+    std::string pointer_command_;
+    std::string current_;                        // the picked command ("" for none)
+    bool current_left_click_ = false;            // it runs on a left click (SetActivationByLeftClick)
+    bool pointer_over_world_ = true;
 
     bool overlay_ = false;
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;

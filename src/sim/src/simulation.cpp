@@ -131,7 +131,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         spec.prototype = o.prototype;
         spec.position = o.position;
         spec.rotation = o.rotation;
-        spec.commands = o.commands;
+        // The prototype's commands, then the ones the map adds (likely the original's
+        // rule: every object made from a prototype has its commands).
+        spec.commands = prototype_commands(o.prototype);
+        spec.commands.insert(spec.commands.end(), o.commands.begin(), o.commands.end());
         ObjectId id = world_.create(spec);
         if (!id) { // a duplicate id: give it a fresh one
             spec.id = kNoObject;
@@ -549,6 +552,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     spec.rotation = rotation_z(c.heading);
                     spec.owner = c.owner;
                     spec.flags = kUpright;
+                    spec.commands = prototype_commands(c.prototype);
                     const ObjectId id = world_.create(spec);
                     if (c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person) {
                         MoverParams p = c.kind == ObjectKind::Vehicle ? vehicle_params(c.prototype)
@@ -713,6 +717,11 @@ const model::UnitPrototype* Simulation::unit(ObjectId id) const {
     }
     const auto it = setup_.units.find(lower_ascii(world_.prototype(s)));
     return it != setup_.units.end() ? &it->second : nullptr;
+}
+
+std::vector<std::string> Simulation::prototype_commands(const std::string& prototype) const {
+    const auto it = setup_.units.find(lower_ascii(prototype));
+    return it != setup_.units.end() ? it->second.commands : std::vector<std::string>{};
 }
 
 void Simulation::init_unit(Mover& m, const std::string& prototype) {
@@ -2075,6 +2084,7 @@ void Simulation::run_spawners() {
         const float heading = heading_to(start, toward);
         spec.rotation = rotation_z(heading);
         spec.flags = kUpright | kTraffic;
+        spec.commands = prototype_commands(spec.prototype);
         const ObjectId id = world_.create(spec);
         if (!id) {
             continue;

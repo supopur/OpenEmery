@@ -436,6 +436,26 @@ type `Deep Water` (KH: 12,000 cells of 64 units), which the grid does not show.
 once, as templates over a reading and a writing archive, so the two cannot
 disagree.
 
+### Entry points (section 9)
+
+Where called units arrive and leave. `n_ep` records of 44 bytes
+(`codec::legacy::map_entry_points` reads them into `model::MapEntryPoint`):
+
+| Offset | Type | Field | Status |
+|---|---|---|---|
+| 0 | `u32 × 3` | 0 in every map seen | **confirmed** (base, BFERF) |
+| 12 | `3f` | position (world units) | **confirmed** |
+| 24 | `3f` | direction, unit length along x or y | **confirmed** |
+| 36 | `f32` | distance: > 0 an entry (how far a unit drives in), 0 an exit | **likely** |
+| 40 | `u32` | 0 | **confirmed** |
+
+Base `freeplay` holds 27 records: an entry at the west edge, (−16140, −2640) facing +x,
+distance 6,700, and clusters near the fire station. BFERF `freeplay` holds 11 in pairs at
+the map's edges (entry 1,193 or 1,202 units, the paired exit 0); one record holds a
+distance of 1.9e31, which the reader drops (any value that is not finite or ≥ 1e7). Which
+entry the original uses for a call is **unknown**; OpenEmery takes the entry farthest
+from the map's centre and the exit nearest to it as the base.
+
 - **Lossless.** Values whose meaning is unknown go into the records' `extra`
   nodes, under the field names of this document (`aver`, `gover`, `u_placed`,
   `m1`, `l1`, `pmode`, …). Raw blocks are lowercase hex strings (`person_a` =

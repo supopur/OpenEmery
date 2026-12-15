@@ -1,0 +1,166 @@
+// Command dispatch (oe/script/legacy_command_dispatch.hpp): the command bar, default
+// actions and running a command. PushActions marks the caller with a flag command
+// "Ran<Name>" so the test can see what ran.
+
+object MoveTo : CommandScript
+{
+	MoveTo()
+	{
+		SetIcon("moveto");
+		SetDeselectCaller(false);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return !Caller->HasCommand("CannotMove");
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("RanMoveTo");
+	}
+};
+
+object EnterCar : CommandScript
+{
+	EnterCar()
+	{
+		SetValidTargets(ACTOR_VEHICLE);
+		SetSelfClickActivation(true);
+		SetPriority(200);
+		SetCursor("entercar");
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return Target->GetType() == ACTOR_VEHICLE;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("RanEnterCar");
+	}
+};
+
+object Heal : CommandScript
+{
+	Heal()
+	{
+		SetValidTargets(ACTOR_PERSON);
+		SetSelfClickActivation(true);
+		SetPriority(300);
+		SetKeepAsCurrentCommand(true);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("RanHeal");
+	}
+};
+
+object EmptyCar : CommandScript
+{
+	EmptyCar()
+	{
+		SetDoubleClickable(true);
+		SetRestrictions(RESTRICT_SELFEXECUTE);
+		SetPriority(100);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return Caller->GetID() == Target->GetID();
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("RanEmptyCar");
+	}
+};
+
+object GoHome : CommandScript
+{
+	GoHome()
+	{
+		SetDoubleClickable(true);
+		SetRestrictions(RESTRICT_SELFEXECUTE);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		// Like the base game's GoHome: it wins over EmptyCar while carrying a patient.
+		if (Caller->HasCommand("Loaded"))
+			SetPriority(105);
+		else
+			SetPriority(0);
+		return Caller->GetID() == Target->GetID();
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("RanGoHome");
+	}
+};
+
+object LightOn : CommandScript
+{
+	LightOn()
+	{
+		SetGroupID(CGROUP_LIGHT);
+		SetGroupLeader(true);
+	}
+	bool CheckGroupVisibility(GameObject *Caller)
+	{
+		return !Caller->HasCommand("LightIsOn");
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+object LightOff : CommandScript
+{
+	LightOff()
+	{
+		SetGroupID(CGROUP_LIGHT);
+	}
+	bool CheckGroupVisibility(GameObject *Caller)
+	{
+		return Caller->HasCommand("LightIsOn");
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+object Hidden : CommandScript
+{
+	Hidden() {}
+	bool CheckPossible(GameObject *Caller) { return false; }
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+object PersonOnly : CommandScript
+{
+	PersonOnly()
+	{
+		SetPossibleCallers(ACTOR_PERSON);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+object GetAxe : CommandScript
+{
+	GetAxe()
+	{
+		SetGroupID(CGROUP_GETEQUIPMENT);
+		SetCommandName("FetchAxe");
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+object GetShears : CommandScript
+{
+	GetShears()
+	{
+		SetGroupID(CGROUP_GETEQUIPMENT);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};

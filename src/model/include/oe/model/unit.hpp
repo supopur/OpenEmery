@@ -9,6 +9,7 @@
 #include "oe/model/terrain_types.hpp"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace oe::model {
@@ -38,6 +39,9 @@ struct UnitPrototype {
     std::int32_t passengers = -1;
     std::int32_t transports = -1;
     std::vector<UnitDoor> doors;
+    // The commands the prototype gives every object made from it (`<commands>`), in
+    // the prototype's order: the order of the command bar (likely).
+    std::vector<std::string> commands;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     bool operator==(const UnitPrototype&) const = default;

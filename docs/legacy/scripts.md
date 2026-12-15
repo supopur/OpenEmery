@@ -207,6 +207,48 @@ script flags like this (**likely**; the exact selection rule is **unknown**, see
   vehicle or lower a ladder basket first. MoveTo then queues the moves, with the hose when one
   is connected, and switches the lights back on for a vehicle that had them on.
 
+#### As OpenEmery runs them
+
+`oe/script/legacy_command_dispatch.hpp` (`command_bar`, `check_target`, `run_command`,
+`default_command`), called on the simulation thread by the viewer. Where the original's rule is
+unknown, this is our reading of the data; each such point is in the
+[questions](#questions-for-the-maintainer).
+
+- **Bar.** Per unit: its enabled commands in their order (prototype list, then the map's
+  list, then commands assigned at run time), dropping flags (commands without a script), those
+  whose `SetPossibleCallers` excludes the unit, those that need equipment the person does not
+  hold (`SetPossibleEquipment`: the simulation keeps no equipment yet, so every person holds
+  none and those commands stay hidden), and those whose `CheckPossible` returns false. A
+  command the world has disabled shows its disabled picture. Grouped commands: the first member
+  of the group, in list order, whose `CheckGroupVisibility` passes, else the first member. With
+  several units: the commands all of them have, in the first unit's order. Group 100
+  (`CGROUP_GETEQUIPMENT`: GetExtinguisher, GetAxe, GetShears…) goes to the navigator's
+  equipment row (`buttonEqu0`–`9`, **likely**), the rest to the 5 × 4 grid. The button shows
+  `UI/Game/Icons/Commands/<icon>_normal|_over|_mousedown|_disable.dds` (`SetIcon`, else the
+  command's name in lower case; `missing.dds` when the game has none) and the status line its
+  text from `Lang/us/command.xml` (`SetCommandName`), e.g. "FWM - Move".
+- **Picking.** A click on a button makes it the current command and asks the script host to
+  `set_current_command` (scripts' `IsCurrentCommand`); its cursor is
+  `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command (`RESTRICT_SELFEXECUTE`)
+  runs on the unit at once instead. Clicking the current command again, Esc, or an empty
+  selection drops it.
+- **Target check.** `SetValidTargets` first (bare ground counts as `ACTOR_FLOOR`, the unit
+  itself always passes), then `CheckTarget`; settings are read right after the call (priority,
+  cursor, highlight).
+- **Running.** `CheckTarget` and `PushActions` back to back with the same arguments, unit after
+  unit. Afterwards the unit is deselected unless `SetDeselectCaller(false)`, and the current
+  command is dropped unless `SetKeepAsCurrentCommand(true)`.
+- **Default.** With no current command: on the unit itself, the `SetDoubleClickable` commands;
+  elsewhere, the `SetSelfClickActivation` commands; the highest priority read after its
+  `CheckTarget` wins (a tie goes to the earlier command). When none accepts, the unit's first
+  command if its `CheckTarget` accepts (MoveTo for people, FlyTo for helicopters). Checked
+  against the base game's own scripts: a doctor's right click on the ground walks (MoveTo), on
+  an RTW gets in (EnterCar, 200), a double click on an RTW with someone inside lets them out
+  (EmptyCar). `paramedic_single` does not get into an RTW: EnterCar wants `Heal` or a
+  paramedic team, which it is not (the game's own rule).
+- **Left-click activation.** With a current command that has `SetActivationByLeftClick(true)`,
+  a left click on the world runs it instead of selecting (**likely**).
+
 #### Commands that run other commands
 
 - `Game::ExecuteCommand(name, Caller[, Target])` runs a command at once (75 calls in BFERF's
@@ -487,3 +529,14 @@ Compared line by line after unwrapping, without comments:
   direction? Do people inside an open house stay visible?
 - The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
   works; reproduce it as it is.
+- Command bar (2026-12-15, OpenEmery's reading, see "As OpenEmery runs them"): is the bar in
+  the prototype's command order? Do the "get equipment" commands (group 100) appear in the
+  row of small buttons below the grid? When neither member of a grouped pair passes
+  `CheckGroupVisibility`, which one shows? Does a command whose `CheckPossible` fails vanish or
+  show greyed out?
+- Which unit does the infobar's second box show (EKG and life bar): the casualty under the
+  pointer, the one the selected paramedic treats, or the selected casualty? We show the person
+  under the pointer (and a damaged vehicle with the repair picture) until we know.
+- Where does a bought unit come in: which entry point of the map, and does it drive to a
+  particular place or stop after the entry's distance? Does buying need the unit to fit a
+  station or a limit?

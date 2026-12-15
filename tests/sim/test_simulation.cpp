@@ -504,6 +504,32 @@ TEST_CASE("simulation: objects keep lists of commands whose names ignore case") 
     CHECK(sim.world().find_command(sim.world().slot(id), "Cheat") == nullptr);
 }
 
+TEST_CASE("simulation: objects made from a prototype get its commands") {
+    auto map = test::cross_map();
+    model::MapObject truck = placed(model::MapObjectKind::Vehicle, 7, {0, 300, 0});
+    truck.prototype = "mod:Prototypes/Vehicles/TLF.e4p";
+    truck.commands = {"moveto", "VcmdSiren"}; // the map adds one; a duplicate in another case
+    map.objects.push_back(truck);
+    SimSetup setup;
+    model::UnitPrototype tlf;
+    tlf.commands = {"MoveTo", "EmptyCar", "Extinguish"};
+    setup.units.emplace("mod:prototypes/vehicles/tlf.e4p", tlf);
+    Simulation sim(map, setup);
+    const World& w = sim.world();
+    const auto names = [&](ObjectId id) {
+        std::vector<std::string> out;
+        for (const ObjectCommand& c : w.commands(w.slot(id))) out.push_back(c.name);
+        return out;
+    };
+    CHECK(names(ObjectId{7}) == std::vector<std::string>{"MoveTo", "EmptyCar", "Extinguish", "VcmdSiren"});
+
+    const ObjectId next = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "MOD:Prototypes/Vehicles/tlf.e4p", "tlf2", {500, 0, 0}, 0,
+                           PlayerId{1}});
+    REQUIRE(w.exists(next));
+    CHECK(names(next) == std::vector<std::string>{"MoveTo", "EmptyCar", "Extinguish"});
+}
+
 TEST_CASE("simulation: game speed 0 pauses time, money and groups reach the snapshot") {
     SimSetup setup;
     setup.money = 75000;

@@ -1,0 +1,305 @@
+#include "oe/script/legacy_command_dispatch.hpp"
+
+#include "oe/script/legacy_dispatch.hpp"
+#include "oe/sim/simulation.hpp"
+
+#include <algorithm>
+#include <optional>
+
+namespace oe::script {
+
+namespace {
+
+std::string lower(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return out;
+}
+
+// A script's answer: false or 0 refuses; anything else (void, a missing method) agrees.
+bool truthy(const Result<Value>& v) {
+    if (!v) {
+        return false;
+    }
+    if (const bool* b = std::get_if<bool>(&*v)) {
+        return *b;
+    }
+    if (const std::int64_t* i = std::get_if<std::int64_t>(&*v)) {
+        return *i != 0;
+    }
+    return true;
+}
+
+std::uint32_t actor_type(const sim::World& w, sim::ObjectId id) {
+    const std::uint32_t s = w.slot(id);
+    if (s == sim::World::kNoSlot) {
+        return 0;
+    }
+    switch (w.kind(s)) {
+    case sim::ObjectKind::Vehicle:
+        return kActorVehicle;
+    case sim::ObjectKind::Person:
+        return kActorPerson;
+    case sim::ObjectKind::House:
+        return kActorHouse;
+    case sim::ObjectKind::OpenHouse:
+        return kActorOpenHouse;
+    case sim::ObjectKind::Object:
+        return kActorObject;
+    }
+    return 0;
+}
+
+// Calls a method with (Caller) or (Caller, Target, childID); fresh references for
+// every call, since the bridge lends them from a ring.
+Result<Value> call(LegacyScriptHost& host, const CommandInfo& c, std::string_view method, sim::ObjectId unit,
+                   std::optional<sim::ObjectId> target = std::nullopt, int child = 0) {
+    if (!target) {
+        const Value args[] = {game_object_ref(unit)};
+        return host.call_method(c.script, c.name, method, args);
+    }
+    const Value args[] = {game_object_ref(unit), game_object_ref(*target), std::int64_t{child}};
+    return host.call_method(c.script, c.name, method, args);
+}
+
+// The command, if the unit has it enabled and a script declares it.
+const CommandInfo* usable(LegacyScriptHost& host, const sim::World& w, sim::ObjectId unit, std::string_view name) {
+    const std::uint32_t s = w.slot(unit);
+    if (s == sim::World::kNoSlot) {
+        return nullptr;
+    }
+    const sim::ObjectCommand* oc = w.find_command(s, name);
+    if (!oc || !oc->enabled) {
+        return nullptr;
+    }
+    return host.find_command(name);
+}
+
+// The caller types the command allows, then CheckPossible.
+bool possible(LegacyScriptHost& host, const sim::World& w, const CommandInfo& c, sim::ObjectId unit) {
+    if (const auto callers = c.settings.possible_callers; callers && *callers != 0) {
+        const std::uint32_t type = actor_type(w, unit);
+        if (type != 0 && (*callers & type) == 0) {
+            return false;
+        }
+    }
+    // The equipment a person must hold (SetPossibleEquipment). The simulation does not
+    // keep equipment yet, so every person holds none (EQUIP_NONE = 0): commands that
+    // want some stay hidden until equipment is simulated.
+    if (const auto equipment = c.settings.possible_equipment;
+        equipment && *equipment != 0 && actor_type(w, unit) == kActorPerson) {
+        constexpr std::uint32_t held = 0;
+        if ((*equipment & held) == 0) {
+            return false;
+        }
+    }
+    if (host.has_method(c.script, c.name, "CheckPossible")) {
+        return truthy(call(host, c, "CheckPossible", unit));
+    }
+    return true;
+}
+
+bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId unit, sim::ObjectId target) {
+    if (target == unit) {
+        return true; // self-executing commands test Target == Caller themselves
+    }
+    const auto valid = c.settings.valid_targets;
+    const std::uint32_t type = target ? actor_type(w, target) : kActorFloor;
+    return !valid || *valid == 0 || type == 0 || (*valid & type) != 0;
+}
+
+// One unit's buttons, in its list order.
+std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit) {
+    const sim::World& w = sim.world();
+    std::vector<CommandButton> out;
+    const std::uint32_t s = w.slot(unit);
+    if (s == sim::World::kNoSlot) {
+        return out;
+    }
+    struct Shown {
+        const CommandInfo* info;
+        bool enabled;
+        bool visible; // passed CheckPossible
+        std::int32_t group;
+        bool leader;
+    };
+    std::vector<Shown> list;
+    // Copy the names: scripts called below may change the object's command list.
+    std::vector<std::pair<std::string, bool>> names;
+    for (const sim::ObjectCommand& oc : w.commands(s)) {
+        names.emplace_back(oc.name, oc.enabled);
+    }
+    for (const auto& [name, enabled] : names) {
+        const CommandInfo* c = host.find_command(name);
+        if (!c) {
+            continue; // a flag
+        }
+        const bool visible = enabled ? possible(host, w, *c, unit) : true;
+        list.push_back({c, enabled, visible, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
+    }
+    std::vector<std::int32_t> groups_done;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const Shown& e = list[i];
+        const CommandInfo* chosen = e.visible ? e.info : nullptr;
+        bool enabled = e.enabled;
+        if (e.group != 0 && e.group != kGroupEquipment) {
+            if (std::find(groups_done.begin(), groups_done.end(), e.group) != groups_done.end()) {
+                continue;
+            }
+            groups_done.push_back(e.group);
+            // One member of the group: the first whose CheckGroupVisibility passes, else the leader.
+            chosen = nullptr;
+            const CommandInfo* leader = nullptr;
+            for (std::size_t j = i; j < list.size(); ++j) {
+                const Shown& m = list[j];
+                if (m.group != e.group || !m.visible) {
+                    continue;
+                }
+                if (m.leader && !leader) {
+                    leader = m.info;
+                }
+                if (!chosen && m.enabled &&
+                    (!host.has_method(m.info->script, m.info->name, "CheckGroupVisibility") ||
+                     truthy(call(host, *m.info, "CheckGroupVisibility", unit)))) {
+                    chosen = m.info;
+                    enabled = m.enabled;
+                }
+            }
+            if (!chosen) {
+                chosen = leader;
+            }
+        }
+        if (!chosen) {
+            continue;
+        }
+        const CommandSettings& st = chosen->settings;
+        CommandButton b;
+        b.name = chosen->name;
+        b.icon = lower(st.icon && !st.icon->empty() ? *st.icon : chosen->name);
+        b.label = st.command_name && !st.command_name->empty() ? *st.command_name : chosen->name;
+        b.enabled = enabled;
+        b.self_execute = (st.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
+        b.equipment = st.group_id.value_or(0) == kGroupEquipment;
+        b.left_click = st.activation_by_left_click.value_or(false);
+        out.push_back(std::move(b));
+    }
+    return out;
+}
+
+bool same(std::string_view a, std::string_view b) { return same_command_name(a, b); }
+
+} // namespace
+
+std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& sim,
+                                       std::span<const sim::ObjectId> units) {
+    std::vector<CommandButton> bar;
+    bool first = true;
+    for (const sim::ObjectId unit : units) {
+        if (!sim.world().exists(unit)) {
+            continue;
+        }
+        std::vector<CommandButton> mine = unit_bar(host, sim, unit);
+        if (first) {
+            bar = std::move(mine);
+            first = false;
+            continue;
+        }
+        // Only what every unit shows; a button is enabled only if it is for all.
+        std::erase_if(bar, [&](CommandButton& b) {
+            const auto it = std::find_if(mine.begin(), mine.end(), [&](const CommandButton& m) { return same(m.name, b.name); });
+            if (it == mine.end()) {
+                return true;
+            }
+            b.enabled = b.enabled && it->enabled;
+            return false;
+        });
+    }
+    return bar;
+}
+
+TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                         sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child) {
+    TargetCheck out;
+    const sim::World& w = sim.world();
+    const CommandInfo* c = usable(host, w, unit, command);
+    if (!c || !target_allowed(w, *c, unit, target)) {
+        return out;
+    }
+    set_command_position(position);
+    out.valid = !host.has_method(c->script, c->name, "CheckTarget") ||
+                truthy(call(host, *c, "CheckTarget", unit, target, child));
+    const CommandSettings& st = c->settings; // read after the call: scripts change them there
+    out.cursor = lower(st.cursor && !st.cursor->empty() ? *st.cursor : c->name);
+    out.priority = st.priority.value_or(0);
+    out.highlight = st.highlighting_enabled.value_or(true);
+    return out;
+}
+
+CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command, sim::ObjectId unit,
+                       sim::ObjectId target, Vec3 position, int child) {
+    CommandRun out;
+    const sim::World& w = sim.world();
+    const CommandInfo* c = usable(host, w, unit, command);
+    if (!c || !target_allowed(w, *c, unit, target)) {
+        return out;
+    }
+    set_command_position(position);
+    if (host.has_method(c->script, c->name, "CheckTarget") && !truthy(call(host, *c, "CheckTarget", unit, target, child))) {
+        return out;
+    }
+    if (host.has_method(c->script, c->name, "PushActions")) {
+        (void)call(host, *c, "PushActions", unit, target, child); // errors reach the host's messages
+    }
+    out.ran = true;
+    out.keep_current = c->settings.keep_as_current_command.value_or(false);
+    out.deselect = c->settings.deselect_caller.value_or(true);
+    return out;
+}
+
+std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit, sim::ObjectId target,
+                            Vec3 position) {
+    const sim::World& w = sim.world();
+    const std::uint32_t s = w.slot(unit);
+    if (s == sim::World::kNoSlot) {
+        return {};
+    }
+    const bool on_self = target == unit;
+    std::vector<std::string> names;
+    for (const sim::ObjectCommand& oc : w.commands(s)) {
+        if (oc.enabled) {
+            names.push_back(oc.name);
+        }
+    }
+    std::string best;
+    std::int32_t best_priority = 0;
+    std::string first; // the unit's first command: its move command
+    for (const std::string& name : names) {
+        const CommandInfo* c = host.find_command(name);
+        if (!c) {
+            continue;
+        }
+        if (first.empty() && !on_self) {
+            first = c->name;
+        }
+        const bool candidate = on_self ? c->settings.double_clickable.value_or(false)
+                                       : c->settings.self_click_activation.value_or(false);
+        if (!candidate) {
+            continue;
+        }
+        const TargetCheck t = check_target(host, sim, c->name, unit, target, position);
+        if (t.valid && (best.empty() || t.priority > best_priority)) {
+            best = c->name;
+            best_priority = t.priority;
+        }
+    }
+    if (best.empty() && !first.empty() && check_target(host, sim, first, unit, target, position).valid) {
+        best = first;
+    }
+    return best;
+}
+
+} // namespace oe::script

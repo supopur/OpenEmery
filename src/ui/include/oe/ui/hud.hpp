@@ -68,6 +68,15 @@ struct HudData {
     };
     std::optional<Selection> selection;
     int selected_count = 0;
+    // The casualty or damaged vehicle under the pointer (infobar's second box): a person
+    // shows a heartbeat, a flat line when dead; a vehicle the repair picture.
+    struct Casualty {
+        float health = 1; // 0..1
+        bool dead = false;
+        bool vehicle = false;
+    };
+    std::optional<Casualty> casualty;
+    double real_time = 0; // seconds; moves the heartbeat
 
     std::array<bool, 6> groups_used{}; // groups that have members
 
@@ -82,6 +91,26 @@ struct HudData {
     std::vector<Symbol> symbols;
     float camera_x = 0, camera_y = 0;
     std::array<bool, 3> camera_slots{}; // saved camera positions
+
+    // The command bar of the selection (navigator), and the equipment row.
+    struct Command {
+        // Pictures: normal, under the pointer, pressed (also: the picked command), disabled.
+        std::array<std::string, 4> images;
+        bool enabled = true;
+        bool current = false; // the picked command
+    };
+    std::vector<Command> commands;  // up to 20, five per row
+    std::vector<Command> equipment; // up to 10
+    // A picture drawn at the pointer instead of the system's (a command's cursor), or empty.
+    std::string cursor;
+
+    // The navigator as scripts set it (ScriptInterface::…Navigator…).
+    bool navigator_hidden = false;
+    bool navigator_disabled = false;          // its buttons take no clicks
+    std::uint64_t navigator_open_requests = 0; // grows with every OpenNavigator
+    std::array<bool, 4> service_enabled{true, true, true, true}; // tabs, by model::Service
+    std::array<bool, 4> service_blink{};
+    std::vector<std::string> blinking_units; // UnitEntry ids whose list button blinks
 };
 
 struct HudEvents {
@@ -92,6 +121,7 @@ struct HudEvents {
     std::optional<std::pair<float, float>> minimap_jump;         // world x, y to look at
     std::string call_unit;                                       // UnitEntry::id clicked in the vehicle list
     int command = -1;                                            // command grid button clicked (0..19)
+    int equipment = -1;                                          // equipment button clicked (0..9)
 };
 
 // Pointer input in window pixels.
@@ -120,6 +150,10 @@ class Hud {
     bool captures_mouse() const { return captures_; }
     // The tooltip under the pointer (text table id or literal), or empty.
     const std::string& tooltip() const;
+    // The command or equipment button under the pointer (index into HudData::commands /
+    // equipment), or -1.
+    int hovered_command() const { return hovered_command_; }
+    int hovered_equipment() const { return hovered_equipment_; }
 
     float scale() const { return scale_; }
     bool layer(RadarLayer l) const { return layers_[static_cast<std::size_t>(l)]; }
@@ -134,6 +168,8 @@ class Hud {
     void set_collapsed(Part p, bool c) { collapsed_[static_cast<std::size_t>(p)] = c; }
     // Screen rectangle of a panel's picture (for tests and screenshots).
     render::UiRect screen_rect(Part p) const;
+    // Screen rectangle of command button `i` (0..19), empty without one.
+    render::UiRect command_rect(int i) const;
 
   private:
     struct Slot {
@@ -189,6 +225,18 @@ class Hud {
     std::int64_t shown_money_ = INT64_MIN;
     long long shown_minute_ = -1, shown_countdown_ = -1;
     int shown_injured_ = -1;
+    struct InfoIds {
+        int box = -1, flat = -1, pulse = -1, repair = -1, health = -1;
+        float health_top = 0, health_bottom = 0, pulse_x = 0;
+    } info_;
+    std::array<int, 20> command_ids_{};
+    std::array<int, 10> equipment_ids_{};
+    int hovered_command_ = -1, hovered_equipment_ = -1;
+    bool navigator_hidden_ = false, navigator_disabled_ = false;
+    std::uint64_t open_requests_ = 0;
+    std::vector<std::string> blinking_units_;
+    std::string cursor_;
+    float mouse_x_ = -1, mouse_y_ = -1;
     float health_top_ = 0, health_bottom_ = 0; // the health bar's full extent (layout)
 
     // Minimap.

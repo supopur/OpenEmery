@@ -63,12 +63,20 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 ([formats/ui-xml.md](formats/ui-xml.md)):
 
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
-  per unit of `Units/`, with its picture, price and count; calling is not wired yet),
-  game speed pause/1×/2×/4× (also keypad 0–3) set the sim's tick rate, money, time of
-  day and casualties, groups 1–6 (`btnGroup` or Ctrl+number stores the selection, a
-  number selects it), the command grid (laid out, empty until commands are wired).
+  per unit of `Units/`, with its picture, price and count; a click buys the unit, which
+  comes in at the map's entry point), game speed pause/1×/2×/4× (also keypad 0–3) set
+  the sim's tick rate, money, time of day and casualties, groups 1–6 (`btnGroup` or
+  Ctrl+number stores the selection, a number selects it), the **command grid** (the
+  selection's commands, each button with its normal, over, pressed and disabled
+  picture; the picked one shows pressed) and the equipment row below it. Scripts hide,
+  open, disable and make its buttons and vehicle rows blink.
+- **Command cursor:** with a command picked or a default under the pointer, the
+  command's cursor picture (`UI/Game/Icons/Cursor/`) replaces the system pointer over
+  the world.
 - **Info bar** (bottom, right of the navigator): the selected unit's portrait, name and
-  health bar.
+  health bar; the status line adds the command under the pointer ("FWM - Move"). Its
+  second box shows the casualty under the pointer: a scrolling EKG and life bar, a flat
+  line for the dead, the repair picture for a damaged vehicle.
 - **Minimap** (top right): the map's minimap picture with symbols for units by service,
   casualties, people and fires, four layer switches, the camera's view frame, click or
   drag to move the camera, three saved camera positions (click saves, then restores,

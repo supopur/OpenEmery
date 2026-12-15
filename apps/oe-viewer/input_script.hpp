@@ -1,0 +1,55 @@
+#pragma once
+// Timed input for a windowed run (--input <file>): the viewer plays it as if the
+// mouse and keyboard did it, through the same InputFrame the window fills. For
+// checking orders and the interface in a real window without a person at the
+// controls, and for screenshots along the way.
+//
+// One step per line, `#` starts a comment:
+//   <seconds> move <x> <y>       pointer to x, y (fractions of the window, 0..1)
+//   <seconds> left <x> <y>       left click there (press, then release next frame)
+//   <seconds> right <x> <y>      right click there
+//   <seconds> double <x> <y>     left double click there
+//   <seconds> escape             the Escape key
+//   <seconds> look <unit> [d]    centre the camera on a vehicle or person by name (d: its distance;
+//                                `last`: the unit bought last)
+//   <seconds> select <unit>      select a vehicle or person by name
+//   <seconds> shot <file.png>    write a screenshot
+//   <seconds> quit
+// Seconds count from when the map has loaded.
+
+#include "oe/drivers/renderer.hpp"
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace oe::viewer {
+
+class InputScript {
+  public:
+    // Reads a script; false with a message in `error` if a line is wrong.
+    bool load(const std::string& path, std::string& error);
+    bool empty() const { return steps_.empty(); }
+
+    // Steps the input cannot do itself, for the viewer.
+    struct Action {
+        enum class Kind { Look, Select, Shot, Quit } kind;
+        std::string arg;
+    };
+    // Changes `in` for the steps due at `t` (seconds) in a window of `width` x
+    // `height` drawable pixels; returns the other steps that became due.
+    std::vector<Action> apply(drivers::InputFrame& in, double t, float width, float height);
+
+  private:
+    struct Step {
+        double t = 0;
+        std::string verb, arg;
+        float x = 0, y = 0;
+    };
+    std::vector<Step> steps_;
+    std::size_t next_ = 0;
+    float x_ = -1, y_ = -1;             // pointer, drawable pixels
+    enum class Release { None, Left, Right, Double } release_ = Release::None;
+};
+
+} // namespace oe::viewer

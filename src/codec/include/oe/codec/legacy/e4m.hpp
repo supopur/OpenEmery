@@ -9,6 +9,8 @@
 #include "oe/core/result.hpp"
 #include "oe/model/map.hpp"
 
+#include <vector>
+
 namespace oe::codec::legacy {
 
 // Reads format versions 0x105 and 0x122 to 0x124. Fails on anything the layout
@@ -19,6 +21,10 @@ Result<model::Map> read_e4m(ByteView data);
 // Windows-1252 where the format has single-byte strings, heights that are not
 // on the format's 1/16 grid, decals with more than 65536 vertices.
 Result<Bytes> write_e4m(const model::Map& map);
+
+// The map's entry points, decoded from the 44-byte records the map keeps in
+// `extra` ("entry_points"). Records that are not finite numbers are left out.
+std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map);
 
 Result<model::TerrainTexture> read_eft(ByteView data);
 
