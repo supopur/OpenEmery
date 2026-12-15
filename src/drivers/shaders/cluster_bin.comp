@@ -50,27 +50,34 @@ layout(set = 2, binding = 1) uniform ClusterGrid {
     vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
 };
 
+// Enters the light into the clusters that the sphere (centre, reach) touches: slice by slice, the
+// screen rectangle of what of the sphere lies in that slice.
 void bin(uint index, vec3 centre, float reach) {
     vec4 clip = view_projection * vec4(centre, 1.0);
     float depth = clip.w;
-    float front = depth - reach;
     if (depth + reach < slices.x) {
         return;
     }
+    vec2 size = 1.0 / screen.xy;
+    vec2 off = clip.xy * vec2(0.5, -0.5) * size; // pixels from the screen's middle, times depth
     ivec2 last = ivec2(tiles.xy) - 1;
-    ivec2 lo = ivec2(0), hi = last;
-    if (front > slices.x) { // not around the camera: the screen rectangle of the sphere, generously
-        vec2 pixel = (clip.xy / depth * vec2(0.5, -0.5) + 0.5) / screen.xy;
-        float radius = 1.2 * reach * slices.z / front;
-        if (any(lessThan(pixel + radius, vec2(0.0))) || any(greaterThan(pixel - radius, 1.0 / screen.xy))) {
-            return;
-        }
-        lo = clamp(ivec2(floor((pixel - radius) / float(CLUSTER_TILE))), ivec2(0), last);
-        hi = clamp(ivec2(floor((pixel + radius) / float(CLUSTER_TILE))), ivec2(0), last);
-    }
-    uint first = cluster_slice(front, slices.x, slices.y);
+    uint first = cluster_slice(depth - reach, slices.x, slices.y);
     uint end = cluster_slice(depth + reach, slices.x, slices.y);
     for (uint s = first; s <= end; ++s) {
+        ivec2 lo = ivec2(0), hi = last;
+        float z0 = max(depth - reach, slices.x * exp2(float(s) / slices.y));
+        float z1 = min(depth + reach, slices.x * exp2(float(s + 1u) / slices.y));
+        if (s > 0u && z0 < z1) { // the first slice reaches to the camera: the whole screen
+            float miss = clamp(depth, z0, z1) - depth;
+            float across = sqrt(max(reach * reach - miss * miss, 0.0)) * slices.z; // pixels times depth
+            vec2 from = min((off - across) / z0, (off - across) / z1) + 0.5 * size;
+            vec2 to = max((off + across) / z0, (off + across) / z1) + 0.5 * size;
+            if (any(lessThan(to, vec2(0.0))) || any(greaterThan(from, size))) {
+                continue;
+            }
+            lo = clamp(ivec2(floor(from / float(CLUSTER_TILE))), ivec2(0), last);
+            hi = clamp(ivec2(floor(to / float(CLUSTER_TILE))), ivec2(0), last);
+        }
         for (int y = lo.y; y <= hi.y; ++y) {
             for (int x = lo.x; x <= hi.x; ++x) {
                 uint c = (s * tiles.y + uint(y)) * tiles.x + uint(x);
@@ -109,6 +116,18 @@ void main() {
     }
     live_lights[i] = l;
     if (l.position.w > 0.0) {
-        bin(i, l.position.xyz, l.position.w);
+        vec3 centre = l.position.xyz;
+        float reach = l.position.w;
+        float c = l.direction.w;
+        if (c > 0.0) { // a beam: the sphere around its cone, much smaller than around the lamp
+            if (c > 0.7071) {
+                reach *= 0.5 / c;
+                centre += l.direction.xyz * reach;
+            } else {
+                centre += l.direction.xyz * (reach * c);
+                reach *= sqrt(1.0 - c * c);
+            }
+        }
+        bin(i, centre, reach);
     }
 }

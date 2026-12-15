@@ -32,8 +32,9 @@ These cost little now and are expensive to retrofit:
 Design (D-083) for every light emitter: vehicles, street lamps, windows, traffic lights and
 map objects, plus the reflective materials that answer to them. Facts about the original:
 [legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights), 2
-(night and surroundings) and 3 (150 vehicles, measured in
-[performance.md](performance.md)) are built; the later steps and the enhanced look are not.
+(night and surroundings), 3 (150 vehicles, measured in
+[performance.md](performance.md)) and 4 (the enhanced look for switched lamps: clusters,
+retroreflection, fire lights) are built; steps 5 to 8 are not.
 
 ### What is drawn now
 
@@ -75,15 +76,18 @@ map objects, plus the reflective materials that answer to them. Facts about the 
   body facing away fade out (below; the outward direction is the nearest side of the model's
   box, and lamps in its upper quarter show all round). Radiation is tested against the scene
   distance with a small tolerance, so quads at ground height do not fight with the ground.
+- **Enhanced look** (default, D-084): [as designed below](#better-look-lights-legacy--enhanced),
+  with what differs noted there.
 - **Viewer:** `oe-viewer --sim`: F1 blue lights, F2 headlights, F3 blinkers of the selected
-  vehicles. `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
+  vehicles. F4 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.
 - **Stress scene:** `--light-stress 150` puts that many flashing reference vehicles on a map
   (`--light-worst`: only the five-corona one). With `--benchmark` the camera sees the whole grid,
   then flies along one row, and the flash clock follows the frame number. `--light-compare`
-  changes what is drawn of the lights from frame to frame (nothing, all, each part) and reports
+  changes what is drawn of the lights from frame to frame (nothing, enhanced, legacy, and each
+  part of legacy) and reports
   the GPU time against nothing, which holds up when other programs use the machine.
   `--light-parts coronas,polygons,radiation` and `--lights off` draw less.
 - **Not as designed:** lamps and windows are not merged per map chunk; each lit object in view
@@ -227,8 +231,21 @@ Cheap fakes, in both looks; real shadows are only the two cases under "Shadows" 
 
 ### Better look (`lights: legacy | enhanced`)
 
-Off by default. Coronas and lit polygons stay; radiation quads are replaced by (or added to)
-surface lights. The architecture below is the maintainer's choice (2026-12-15, D-083).
+On by default (D-084). Coronas and lit polygons stay; radiation quads of switched and flashing
+lamps are replaced by surface lights. The architecture below is the maintainer's choice
+(2026-12-15, D-083).
+
+**Built (step 4):** compute passes `cluster_clear.comp` and `cluster_bin.comp`
+(`gpu_lights.cpp`), the loop in `lighting.glsl`, retroreflection, fire lights in the same
+lists. Differences from the text below:
+- No tile bounds and no separate depth pre-pass: every cluster in a light's reach is filled.
+- 64 fixed slots per cluster, filled with an atomic counter; a fuller cluster drops lights in
+  no fixed order. Overflows are not counted yet.
+- Legacy vehicles keep the headlights' beam as a radiation quad at the vehicle's centre, on
+  the ground; the light goes to the headlamps and replaces their own.
+- Red lamps of the head group (tail lights) are weak; lamps meet the ground with the square
+  root of the usual cosine, so grazing headlights still light the road.
+- Water is lit by the sun and fire only, not by lamps.
 
 **Surface lights** are merged per prototype at bake time: lights of one group with the same
 flash within 1 m become one (colour from radiation or polygon colour, range and direction from
@@ -446,10 +463,10 @@ Each is its own session, in this order.
    night map looks like the original in screenshots.
 3. **150 vehicles.** `--light-stress`, the benchmark above on the Windows and Mac machines,
    optimisation until the legacy targets hold, without visible change to earlier screenshots.
-4. **Clustered core.** Compute shaders in `tools/compile_shaders.py` and the driver; the
-   separate depth pre-pass and tile bounds; expand and bin on the GPU; fire lights in the
-   clusters; surface lights with their facing, light LOD, retroreflection,
-   `lights: enhanced` for moving lights. Done when its budget rows hold.
+4. **Clustered core.** Compute shaders in `tools/compile_shaders.py` and the driver; expand
+   and bin on the GPU; fire lights in the clusters; surface lights with their facing, light
+   LOD, retroreflection, `lights: enhanced` for moving lights. Done when its budget rows hold
+   (the tile bounds and depth pre-pass only if they do not).
 5. **Baked light texture.** The per-chunk bake with occlusion, sampling, re-bake on events,
    static lamps in `lights: enhanced`.
 6. **Hero shadows.** The shadow atlas, choosing the lights, the searchlight's lamp.

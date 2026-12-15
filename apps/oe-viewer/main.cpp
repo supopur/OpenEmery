@@ -280,12 +280,14 @@ void benchmark_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& s
 struct LightVariant {
     const char* name;
     std::uint8_t parts;
+    bool enhanced;
 };
-constexpr LightVariant kLightVariants[] = {{"none", 0},
-                                           {"all", oe::render::kLightAllParts},
-                                           {"coronas", oe::render::kLightCoronas},
-                                           {"lit polygons", oe::render::kLightPolygons},
-                                           {"radiation", oe::render::kLightRadiation}};
+constexpr LightVariant kLightVariants[] = {{"none", 0, false},
+                                           {"enhanced", oe::render::kLightAllParts, true},
+                                           {"legacy", oe::render::kLightAllParts, false},
+                                           {"coronas", oe::render::kLightCoronas, false},
+                                           {"lit polygons", oe::render::kLightPolygons, false},
+                                           {"radiation", oe::render::kLightRadiation, false}};
 
 // One measured benchmark frame.
 struct FrameRecord {
@@ -301,6 +303,7 @@ struct FrameRecord {
     double light_ms = 0; // CPU time to build the frame's lights
     std::uint64_t light_allocations = 0;
     std::uint32_t lit_objects = 0, coronas = 0, polygon_vertices = 0, radiation_vertices = 0;
+    std::uint32_t surface_lights = 0; // the better look's, before the flash switches them
 };
 
 // The value `q` (0..1) of the way up the sorted values; reorders them.
@@ -450,6 +453,7 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass,
         }
     }
     double light_ms = 0, light_alloc = 0, lit = 0, coronas = 0, polygons = 0, quads = 0;
+    std::uint32_t surface_most = 0;
     for (const auto& f : r) {
         light_ms += f.light_ms;
         light_alloc += static_cast<double>(f.light_allocations);
@@ -457,11 +461,15 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass,
         coronas += f.coronas;
         polygons += f.polygon_vertices;
         quads += f.radiation_vertices / 6.0;
+        surface_most = std::max(surface_most, f.surface_lights);
     }
     if (lit > 0) {
         std::printf("  lights per frame: %.0f lit objects, %.0f coronas, %.0f lit polygon vertices, %.0f "
                     "radiation quads; %.3f ms CPU, %.3f allocations\n",
                     lit / dn, coronas / dn, polygons / dn, quads / dn, light_ms / dn, light_alloc / dn);
+        if (surface_most > 0) {
+            std::printf("  surface lights in a frame: %u at most\n", surface_most);
+        }
     }
     double hud = 0, hud_worst = 0, ui_draws = 0, ui_vertices = 0;
     for (const auto& f : r) {
@@ -1419,6 +1427,7 @@ int main(int argc, char** argv) {
         if (opt.light_compare && benchmark) {
             current.variant = static_cast<int>(records.size() % std::size(kLightVariants));
             model_lights.parts = kLightVariants[current.variant].parts;
+            model_lights.enhanced = kLightVariants[current.variant].enhanced;
         }
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
@@ -1431,6 +1440,7 @@ int main(int argc, char** argv) {
                 current.coronas = l->coronas;
                 current.polygon_vertices = l->polygon_vertices;
                 current.radiation_vertices = l->radiation_vertices;
+                current.surface_lights = l->surface_lights;
             }
             current.hud_ms = hud.last_ms();
         }

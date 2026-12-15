@@ -3,6 +3,20 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-084 — 2026-12-15 — The enhanced lights are the default
+Supersedes D-083's "legacy look is the default". The maintainer, when step 4 was built:
+- **Start in the enhanced look.** `--lights legacy` (F4 in the viewer) gives the original's.
+- **The original's flat glow patches (radiation quads) of switched lamps are replaced** by
+  real light in the enhanced look, not drawn under it. Static lamps keep theirs until the
+  baked light texture (step 5).
+- **Reflective stripes answer strongly**, as real hi-vis does: the brightest thing on a dark
+  person or vehicle at night, much weaker by day.
+
+Built differently from D-083's design, until a measurement asks for more: no tile bounds and
+no separate depth pre-pass (clusters behind walls are filled too), and binning gives each
+cluster 64 fixed slots filled by an atomic counter, with no count and prefix-sum passes (a
+cluster over 64 lights drops some, in no fixed order).
+
 ## D-083 — 2026-12-15 — Lights: legacy look by default, clustered and baked enhanced look
 One system for vehicles, street lamps, windows and map objects. Design, budgets and steps in
 [presentation.md](presentation.md#lights), facts about the original in
