@@ -490,3 +490,67 @@ TEST_CASE("base game: person data of prototypes" * doctest::skip(std::getenv("OE
     REQUIRE(vehicle);
     CHECK_FALSE(codec::legacy::unit_prototype(*codec::legacy::read_e4p(*vehicle)).person);
 }
+
+TEST_CASE("BFERF: Extinguish on a burning vehicle with the mod's scripts" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    const std::filesystem::path mod = std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() /
+                                      "mods" / "BFERF v1.0.2";
+    if (!std::filesystem::exists(mod)) {
+        MESSAGE("skipped, BFERF not found");
+        return;
+    }
+    auto base = vfs::DirectoryMount::open(game_data());
+    auto m = vfs::DirectoryMount::open(mod);
+    REQUIRE(base);
+    REQUIRE(m);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*base));
+    v.add_mount("mod1", std::move(*m));
+    const codec::legacy::FileReader read = [&](const std::string& p) -> std::optional<Bytes> {
+        auto r = v.read(p);
+        return r ? std::optional<Bytes>(std::move(*r)) : std::nullopt;
+    };
+    auto xml = v.read("Specs/vehicles.xml");
+    REQUIRE(xml);
+    auto seats = codec::legacy::read_vehicle_seats(*xml);
+    REQUIRE(seats);
+    constexpr const char* kFirefighter = "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p";
+    SimSetup setup;
+    setup.units = codec::legacy::unit_prototypes(read, model::Map{}, *seats, {kFirefighter, kTlf, kRtw});
+    auto materials_xml = v.read("Specs/materials.xml");
+    REQUIRE(materials_xml);
+    auto materials = codec::legacy::read_fire_materials(*materials_xml);
+    REQUIRE(materials);
+    setup.fire.materials = &materials->materials;
+    for (const char* p : {kRtw}) {
+        auto doc = codec::legacy::read_e4p(*read(p));
+        REQUIRE(doc);
+        std::string key = p;
+        for (char& c : key) c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        setup.fire.prototypes.emplace(key, codec::legacy::fire_prototype(*doc));
+    }
+    Simulation sim(setup);
+    const ObjectId car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, kRtw, "car", {0, 0, 0}, 0, kNoPlayer});
+    const ObjectId ff = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kFirefighter, "ff", {900, -800, 0}, 0, PlayerId{1}});
+
+    auto host_res = LegacyScriptHost::create(v);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    for (const auto& path : v.list()) {
+        std::string folded = path;
+        for (char& c : folded) c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        if (folded.starts_with("scripts/game/command/") && folded.ends_with(".script")) {
+            (void)host.load(path);
+        }
+    }
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::Ignite{car, {}, 1e6f});
+    sim.tick();
+    REQUIRE(sim.fire().is_burning(car));
+    const CommandRun ext = run_command(host, sim, "Extinguish", ff, car, pos(sim, car));
+    CAPTURE(std::string(ext.refused));
+    CHECK(ext.ran);
+}

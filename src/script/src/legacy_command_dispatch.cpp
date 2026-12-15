@@ -243,11 +243,19 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
     CommandRun out;
     const sim::World& w = sim.world();
     const CommandInfo* c = usable(host, w, unit, command);
-    if (!c || !target_allowed(w, *c, unit, target)) {
+    if (!c) {
+        const std::uint32_t s = w.slot(unit);
+        const sim::ObjectCommand* oc = s == sim::World::kNoSlot ? nullptr : w.find_command(s, command);
+        out.refused = !oc ? "the unit does not have it" : !oc->enabled ? "disabled" : "no script declares it";
+        return out;
+    }
+    if (!target_allowed(w, *c, unit, target)) {
+        out.refused = "not a valid target type";
         return out;
     }
     set_command_position(position);
     if (host.has_method(c->script, c->name, "CheckTarget") && !truthy(call(host, *c, "CheckTarget", unit, target, child))) {
+        out.refused = "its CheckTarget said no";
         return out;
     }
     if (host.has_method(c->script, c->name, "PushActions")) {

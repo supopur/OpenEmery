@@ -70,6 +70,9 @@ struct CommandRun {
     bool ran = false;          // CheckTarget accepted and PushActions was called
     bool keep_current = false; // SetKeepAsCurrentCommand(true)
     bool deselect = true;      // the unit is deselected afterwards (SetDeselectCaller(false) keeps it)
+    // Why it did not run (for messages): "no such command", "disabled", "not a valid
+    // target type", "CheckTarget said no"; empty when it ran.
+    std::string_view refused;
 };
 
 // CheckTarget, then at once PushActions with the same arguments (scripts keep results

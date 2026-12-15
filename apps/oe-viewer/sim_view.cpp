@@ -523,7 +523,14 @@ void SimView::order(std::vector<sim::ObjectId> units, const std::string& command
             }
             const script::CommandRun r = script::run_command(*host, sim, name, unit, on, at);
             if (!r.ran) {
-                std::fprintf(stderr, "%s: refused for unit %u\n", name.c_str(), unit.value);
+                const sim::Mover* m = sim.world().mover(unit);
+                const std::uint32_t ts = on ? sim.world().slot(on) : sim::World::kNoSlot;
+                std::fprintf(stderr, "%s: refused for unit %u (%s, holds equipment %u): %.*s; target %u%s%s%s\n",
+                             name.c_str(), unit.value, sim.world().prototype(sim.world().slot(unit)).c_str(),
+                             m ? m->equipment : 0u, static_cast<int>(r.refused.size()), r.refused.data(), on.value,
+                             ts == sim::World::kNoSlot ? " (the ground)" : " ",
+                             ts == sim::World::kNoSlot ? "" : sim.world().prototype(ts).c_str(),
+                             on && sim.fire().is_burning(on) ? ", burning" : on ? ", not burning" : "");
                 continue;
             }
             ran_any = true;
