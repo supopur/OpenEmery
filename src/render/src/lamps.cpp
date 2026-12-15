@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace oe::render {
@@ -33,6 +34,10 @@ void LampMap::reset(const Aabb& bounds) {
 }
 
 void LampMap::set_lamps(std::vector<LampGpu> lamps) {
+    if (lamps.size() == lamps_.size() &&
+        (lamps.empty() || std::memcmp(lamps.data(), lamps_.data(), lamps.size() * sizeof(LampGpu)) == 0)) {
+        return;
+    }
     lamps_ = std::move(lamps);
     next_light_ = 0;
 }

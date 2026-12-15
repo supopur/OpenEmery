@@ -55,11 +55,13 @@ TEST_CASE("lamp map: heights, then light, a few chunks a frame") {
     CHECK_FALSE(map.baked());
     f = map.prepare(instances, true, 0.1);
     CHECK(f->strength == 1); // what was there stays shown while it is baked again
-    map.set_lamps({lamp, lamp});
+    map.set_lamps({lamp});
     f = map.prepare(instances, true, 0.1, true);
     CHECK(f->render_count == 0);
     CHECK(f->chunks.size() == 18);
     CHECK(f->strength == 1);
+    CHECK(map.baked());
+    map.set_lamps({lamp}); // the same lamps: nothing to do
     CHECK(map.baked());
 }
 
