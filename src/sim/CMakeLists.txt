@@ -20,6 +20,8 @@ add_library(oe_sim
   src/persons.cpp
   src/physics.cpp
   src/simulation_physics.cpp
+  src/sounds.cpp
+  src/virtual_areas.cpp
 )
 add_library(oe::sim ALIAS oe_sim)
 target_include_directories(oe_sim PUBLIC include)

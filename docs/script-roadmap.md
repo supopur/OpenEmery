@@ -14,6 +14,9 @@ python3 -I tools/script_survey.py stubs "<game>/Data" [mod dir]
 | Base + BFERF | 541 |
 | Base + KH | 553 |
 
+Sirens (D-089: script sounds, ticker and hint texts, virtual-object collisions, rotation,
+player, `HasObjectPath`) took them from 217 / 238 / 240 to **206 / 219 / 221**.
+
 Of 1,361 bound functions 186 were real then; the ~620 stubs no script calls come last.
 
 ## Stages

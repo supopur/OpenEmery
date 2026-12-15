@@ -5,6 +5,10 @@
 #include "oe/core/text.hpp"
 #include "oe/script/legacy_preprocess.hpp"
 #include "oe/sim/world.hpp"
+#include "oe/codec/audio/sound.hpp"
+#include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/units.hpp"
+#include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
@@ -76,6 +80,9 @@ struct LegacyScriptHost::Impl {
     const vfs::Vfs& vfs;
     Options options;
     std::function<std::optional<std::string>(std::string_view)> game_string;
+    // By path, folded: what scripts asked about game files (sound_length, prototype_name).
+    std::unordered_map<std::string, float> sound_lengths;
+    std::unordered_map<std::string, std::string> prototype_names;
     std::map<ScriptId, Script> scripts;
     ScriptId next_id = 1;
     ScriptId current = 0; // script being loaded or called
@@ -837,6 +844,35 @@ std::optional<std::string> game_string(std::string_view key)
 {
     if (g_host == nullptr || !g_host->game_string) return std::nullopt;
     return g_host->game_string(key);
+}
+
+float sound_length(std::string_view path)
+{
+    if (g_host == nullptr) return 0;
+    const auto [it, added] = g_host->sound_lengths.try_emplace(vfs::fold_case(vfs::normalize(path)), 0.0f);
+    if (added) {
+        if (const Result<Bytes> data = g_host->vfs.read(path)) {
+            const auto info = codec::audio::probe_sound(*data);
+            if (info && info->sample_rate > 0) {
+                it->second = static_cast<float>(static_cast<double>(info->frames) / info->sample_rate);
+            }
+        }
+    }
+    return it->second;
+}
+
+std::string prototype_name(std::string_view path)
+{
+    if (g_host == nullptr || path.empty()) return {};
+    const auto [it, added] = g_host->prototype_names.try_emplace(vfs::fold_case(vfs::normalize(path)));
+    if (added) {
+        if (const Result<Bytes> data = g_host->vfs.read(path)) {
+            if (const auto doc = codec::legacy::read_e4p(*data)) {
+                it->second = codec::legacy::prototype_name(*doc);
+            }
+        }
+    }
+    return it->second;
 }
 
 } // namespace detail

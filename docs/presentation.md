@@ -704,10 +704,15 @@ Built (D-020, `src/audio`):
 - Many voices: 1,024 playing, the 64 most important (priority, then loudness) mixed,
   the rest virtual at almost no cost. A peak limiter keeps a loud scene from clipping.
 - Volume buses as in the original's settings: effects, ambience, music, voice, interface.
+- **Script sounds** (`audio/script_sounds.hpp`, D-089): each frame the view hands the
+  player the sounds that exist in the simulation ([sim.md](sim.md) "Script sounds and
+  messages"), and it starts, moves and stops voices to match, with Doppler from the
+  interpolated movement and silence while paused. How far they carry (full volume to 400
+  units, silent at 6,000) is a guess.
 
 Later:
 
 - Reverb by environment (street, inside buildings) and occlusion by buildings,
   per voice and per bus, without changing the voice model.
 - Music by intensity from `soundtracks.xml` (`SetMusicLevel`, crossfades).
-- The script API (`Audio::PlaySample3D`, `AttachSound`, …) on top of the engine.
+- `PlaySample3D(int, …)` and `PlaySample3DAndReplace`, `AttachSound` with a file name.

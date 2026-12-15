@@ -159,6 +159,50 @@ public:
         });
     }
 
+    void script_sounds(const sim::SimRunner::View& view, bool paused) override {
+        if (!view.latest) {
+            return;
+        }
+        const sim::Snapshot& latest = *view.latest;
+        const sim::Snapshot& previous = view.previous ? *view.previous : latest;
+        const auto between = static_cast<float>(latest.time - previous.time);
+        sound_states_.clear();
+        for (const sim::ScriptSound& s : latest.sounds) {
+            audio::ScriptSoundState out;
+            out.id = s.id;
+            out.path = s.path;
+            out.position = s.position;
+            out.positional = s.positional;
+            out.loop = s.loop;
+            out.volume = s.volume;
+            // Where it was a tick ago: its object's place, or the sound's own.
+            const Vec3* from = nullptr;
+            const Vec3* to = nullptr;
+            const sim::ObjectState* a = s.object ? previous.find(s.object) : nullptr;
+            const sim::ObjectState* b = s.object ? latest.find(s.object) : nullptr;
+            if (a && b) {
+                from = &a->position;
+                to = &b->position;
+            } else if (!s.object) {
+                const auto it = std::find_if(previous.sounds.begin(), previous.sounds.end(),
+                                             [&](const sim::ScriptSound& p) { return p.id == s.id; });
+                if (it != previous.sounds.end()) {
+                    from = &it->position;
+                    to = &s.position;
+                }
+            }
+            if (from && to && between > 0) {
+                const Vec3 step{to->x - from->x, to->y - from->y, to->z - from->z};
+                out.position = {from->x + step.x * view.alpha, from->y + step.y * view.alpha,
+                                from->z + step.z * view.alpha};
+                out.velocity = {step.x / between, step.y / between, step.z / between};
+            }
+            sound_states_.push_back(out);
+        }
+        scripted_.update(sound_states_, paused || latest.game_speed <= 0);
+    }
+    const audio::ScriptSoundPlayer& script_sound_player() const override { return scripted_; }
+
     void update(const render::OrbitCamera& camera, const model::FireFrame* fire, float dt) override {
         {
             std::lock_guard lock(mutex_);
@@ -268,6 +312,8 @@ private:
     audio::Engine engine_;
     audio::SoundLibrary library_;
     audio::AmbientField field_;
+    audio::ScriptSoundPlayer scripted_{engine_, library_}; // after both: destroyed before them
+    std::vector<audio::ScriptSoundState> sound_states_;    // reused every frame
     std::unique_ptr<drivers::AudioDevice> device_;
     std::thread loader_;
     std::mutex mutex_;

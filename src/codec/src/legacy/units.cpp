@@ -186,6 +186,11 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
     return t;
 }
 
+std::string prototype_name(const model::PropertyDocument& doc) {
+    const model::PropertyNode* proto = doc.root.child("Prototype");
+    return proto ? proto->get_string("Name").value_or("") : std::string{};
+}
+
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     model::UnitPrototype out;
     const model::PropertyNode* proto = doc.root.child("Prototype");

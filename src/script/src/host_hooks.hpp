@@ -40,6 +40,13 @@ void script_output(ScriptMessage::Severity severity, std::string text);
 // Game::GetGameString lookup through the host's owner (nullopt if unset or missing).
 std::optional<std::string> game_string(std::string_view key);
 
+// Seconds of one pass through a sound file, from its header (Audio::IsPlaying); 0 if there is
+// no such file or it is no sound. Cached.
+float sound_length(std::string_view path);
+// The `Name` of a prototype file (GameObject::GetPrototypeName); "" if it cannot be read or
+// has none. Cached.
+std::string prototype_name(std::string_view path);
+
 // Active simulation bound to the host (nullable). Implemented in api/bridge.cpp.
 void set_bridge_simulation(sim::Simulation* sim);
 sim::Simulation* bridge_simulation();

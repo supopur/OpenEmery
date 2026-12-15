@@ -31,6 +31,9 @@ bool is_hydrant_name(std::string_view name);
 // when the prototype gives 0 (most squad vehicles leave it to the catalogue).
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc);
 
+// The prototype's own `Name` ("06_23_01"; mods name a vehicle's siren sound after it), or "".
+std::string prototype_name(const model::PropertyDocument& doc);
+
 // The traits a map gives a placed person, from its record's raw block
 // (docs/formats/e4m.md, "Person traits"); nullopt for other objects and malformed records.
 std::optional<model::PersonTraits> person_traits(const model::MapObject& object);

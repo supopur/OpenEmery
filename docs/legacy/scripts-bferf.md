@@ -1028,6 +1028,15 @@ Objects: `VCmdSiren`, `DummyUpdatePos`, `DummyDisableSiren`, `DummyFindPath`, `D
   - `DummyDisableSiren`: the same switch-off, run by BFERF `move.script`, `VCmdStreife.script`, `VCmdHospital.script` (childID 1 also blue off, 3 no FMS).
   - `DummyHasSiren`, `DummyFindPath`: pure flags.
   - `VCmdAutoSirenOn`/`Off` "Sondersignal Automatik an/abschalten" (automatic siren on/off): just swap each other; the state is read by BFERF `move.script`, `Bieberfelde.script`, `VCmdStreife.script` (siren starts automatically on an emergency move when `…AutoSirenOff` is present, i.e. automatic mode is on).
+- **With the move order** (BFERF and KH `move.script`, **confirmed** from the scripts): a
+  vehicle's move stops the siren sample (`StopSample` on the vehicle's user data). With
+  automatic siren on and no `DummyHasSiren` it then starts the siren if the way is long
+  enough (BFERF more than 1,200 units, KH 600). So a siren already on goes silent with a new
+  order, and its loop switches it off; **unknown** whether players see this in the original.
+- **KH differences:** the sample is `Audio/FX/Sirens/<prototype name>.wav`, the helper waits
+  2 s before it first checks, and the loop wants the vehicle moving (so a siren switched on
+  while standing is heard for 2 s).
+- **OpenEmery:** both run unchanged (`tests/script/test_siren_scripts_game_data.cpp`).
 - **Who:** `VCmdSiren` on 93 vehicle prototypes, `VCmdAutoSirenOff` on 89, `VCmdAutoSirenOn` on 3 KTWs (patient transport: automatic off by default); also assigned/removed by `Bieberfelde.script`, `Verkehrskontrolle.script`. Flags/loops: run time.
 - **Trigger:** self-click button; helper loop via `PushActionExecuteCommand`; executed by other scripts.
 - **Setup:** `VCmdSiren`: icon/cursor `sirenson`, `RESTRICT_SELFEXECUTE`, callers vehicles, priority 75. Auto buttons: group 23 leader, `RESTRICT_SELFEXECUTE`, icons `autosirenon`/`autosirenoff`. Flags: group 22.

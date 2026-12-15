@@ -1529,6 +1529,9 @@ int main(int argc, char** argv) {
         }
         scene.advance_sun(dt);
         if (audio) {
+            if (const auto* runner = sim_view.runner()) {
+                audio->script_sounds(runner->view(), runner->paused());
+            }
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
                           static_cast<float>(dt));
         }

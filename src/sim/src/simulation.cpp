@@ -156,6 +156,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     roads_ = RoadGraph::build(map, ro);
     build_junctions();
     for (const auto& e : map.entities) {
+        if (e.kind == model::MapEntityKind::VirtualObject && e.area && e.area->points.size() >= 3) {
+            virtual_areas_.push_back({e.name, e.area->points});
+        }
         if (e.kind == model::MapEntityKind::Path && !e.points.empty()) {
             paths_.push_back({e.name, e.points, static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3))});
         }
@@ -386,7 +389,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
-        apply_physics(msg)) {
+        apply_physics(msg) || apply_sounds(msg)) {
         return;
     }
     std::string reason;
@@ -589,7 +592,8 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::ExecuteCommand>) {
-                if (check_mover(c.object)) {
+                if (check(c.object)) {
+                    world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     Action a = action(Action::Type::ExecuteCommand);
                     a.command = c.command;
                     a.other = c.target;
@@ -681,7 +685,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::Wait>) {
-                if (check_mover(c.object)) {
+                // Any object can wait and run commands: scripts drive loops on hidden
+                // helper objects (BFERF and KH sirens).
+                if (check(c.object)) {
+                    world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     Action a = action(Action::Type::Wait);
                     a.value = std::max(0.0f, c.seconds);
                     push_action(c.object, a, c.insert);
@@ -750,6 +757,19 @@ void Simulation::apply(const CommandMessage& msg) {
                     m.heading = wrap_angle(c.heading);
                     world_.set_rotation(m.slot, rotation_z(m.heading));
                     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetRotation>) {
+                if (system_only() && check(c.object)) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    const Mat3 r{{{{c.row0.x, c.row0.y, c.row0.z},
+                                   {c.row1.x, c.row1.y, c.row1.z},
+                                   {c.row2.x, c.row2.y, c.row2.z}}}};
+                    world_.set_rotation(s, r);
+                    const bool upright = r.m[2][2] > 0.999f;
+                    world_.set_flags(s, upright ? world_.flags(s) | kUpright : world_.flags(s) & ~kUpright);
+                    if (Mover* m = world_.mover(c.object)) {
+                        m->heading = heading_of(r);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetMaxSpeed>) {
                 if (check_mover(c.object)) {
@@ -3384,6 +3404,7 @@ void Simulation::tick() {
     // **likely**: advances at 1 game second per sim second until time speed is modelled.
     time_of_day_ = wrap_time_of_day(time_of_day_ + dt_);
     ++tick_;
+    update_sounds(); // after everything moved
     stats_.total_ms = ms_since(t0);
 }
 
@@ -3555,6 +3576,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     fire_.write_burn_amounts(out.burn_amounts);
     fire_.write_ignition_progress(out.ignition_progress);
     out.wind_direction = fire_.wind_direction();
+    out.sounds.assign(sounds_.begin(), sounds_.end());
+    out.messages.assign(messages_.begin(), messages_.end());
     out.wind_speed = fire_.wind_speed();
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());

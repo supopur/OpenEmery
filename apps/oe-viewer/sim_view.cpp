@@ -959,6 +959,15 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     script::set_left_ctrl(in.is_held(drivers::Key::LCtrl));
     script::set_right_ctrl(in.is_held(drivers::Key::RCtrl));
 
+    // What scripts wrote (the ticker, the hint window). The HUD has no place for it yet.
+    for (const sim::TextMessage& m : latest.messages) {
+        if (m.seq > messages_shown_) {
+            messages_shown_ = m.seq;
+            std::fprintf(stderr, "%s: %s\n", m.kind == sim::MessageKind::HintWindow ? "hint" : "ticker",
+                         m.text.c_str());
+        }
+    }
+
     if (squad_pending_) {
         squad_pending_ = false;
         place_squad(scene);

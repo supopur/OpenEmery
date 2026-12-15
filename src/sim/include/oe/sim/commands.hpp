@@ -19,6 +19,7 @@
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/physics.hpp"
+#include "oe/sim/sounds.hpp"
 #include "oe/sim/violence.hpp"
 #include "oe/sim/water_air.hpp"
 
@@ -834,6 +835,54 @@ struct ExplosionForce {
     float speed = 0;
 };
 
+// --- Script sounds and messages (sounds.hpp, docs/sim.md "Script sounds and messages"). The
+// game only. A command naming a sound that has ended changes nothing: scripts keep old handles.
+
+// Starts a sound (Audio::PlaySample, PlaySample3D). The new sound's handle is
+// Simulation::next_sound_id() before the command. `length`: seconds of one pass, from the
+// file's header. With `object`, the sound follows it from the start (Actor::AttachSound).
+struct PlaySound {
+    std::string path;
+    Vec3 position;
+    bool positional = true;
+    bool loop = false;
+    float length = 0;
+    ObjectId object;
+};
+struct StopSound {
+    std::uint32_t sound = 0;
+};
+// Moves a sound (Audio::UpdatePos). One attached to an object follows the object again.
+struct MoveSound {
+    std::uint32_t sound = 0;
+    Vec3 position;
+};
+// GameObject::AttachSound (`attach`): the sound follows the object. UnattachSound: a sound
+// attached to this object stops (**likely**; every script also stops it).
+struct AttachSound {
+    ObjectId object;
+    std::uint32_t sound = 0;
+    bool attach = true;
+};
+struct SetSoundVolume {
+    std::uint32_t sound = 0;
+    float volume = 1;
+};
+// GameObject::SetRotation: the object's rotation, row by row. A vehicle or person also
+// faces where the matrix's x axis points.
+struct SetRotation {
+    ObjectId object;
+    Vec3 row0{1, 0, 0}, row1{0, 1, 0}, row2{0, 0, 1};
+};
+// Text for the players; with `object`, for that object's player only.
+struct ShowMessage {
+    MessageKind kind = MessageKind::Ticker;
+    ObjectId object;
+    std::string text;
+    float duration = -1;
+    Vec3 color{1, 1, 1};
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -874,7 +923,9 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetTrainWaggon,
                              cmd::PushLadder, cmd::WaterAirAction, cmd::SetWaterAir,
                              cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled,
-                             cmd::SetDayCycle, cmd::SetTrafficEnabled>;
+                             cmd::SetDayCycle, cmd::SetTrafficEnabled,
+                             cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
+                             cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation>;
 
 // A command and who gave it.
 struct CommandMessage {

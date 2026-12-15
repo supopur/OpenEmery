@@ -1,0 +1,67 @@
+#include "oe/audio/script_sounds.hpp"
+
+#include <cmath>
+
+namespace oe::audio {
+
+void ScriptSoundPlayer::update(std::span<const ScriptSoundState> sounds, bool paused) {
+    ++update_;
+    for (const ScriptSoundState& s : sounds) {
+        Vec3 velocity = s.velocity;
+        const float speed =
+            std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+        if (!(speed <= settings_.max_speed)) {
+            velocity = {};
+        }
+        const float volume = paused ? 0.0f : s.volume;
+        auto [it, added] = voices_.try_emplace(s.id);
+        it->second.seen = update_;
+        if (added) {
+            VoiceParams p;
+            p.volume = volume;
+            p.priority = settings_.priority;
+            p.loop = s.loop;
+            p.positional = s.positional;
+            p.position = s.position;
+            p.velocity = velocity;
+            p.attenuation = settings_.attenuation;
+            // A missing or broken file gives no clip and so no voice; the entry stays, so
+            // that it is not looked up again every frame.
+            it->second.id = engine_.play(library_.clip(s.path), p);
+        } else if (it->second.id.valid()) {
+            engine_.set_volume(it->second.id, volume);
+            if (s.positional) {
+                engine_.set_position(it->second.id, s.position, velocity);
+            }
+        }
+    }
+    std::erase_if(voices_, [&](const auto& v) {
+        if (v.second.seen == update_) {
+            return false;
+        }
+        engine_.stop(v.second.id, settings_.fade_out_seconds);
+        return true;
+    });
+}
+
+void ScriptSoundPlayer::clear() {
+    for (const auto& [id, v] : voices_) {
+        engine_.stop(v.id, settings_.fade_out_seconds);
+    }
+    voices_.clear();
+}
+
+std::size_t ScriptSoundPlayer::playing() const {
+    std::size_t n = 0;
+    for (const auto& [id, v] : voices_) {
+        n += v.id.valid() && engine_.playing(v.id);
+    }
+    return n;
+}
+
+VoiceId ScriptSoundPlayer::voice(std::uint32_t id) const {
+    const auto it = voices_.find(id);
+    return it == voices_.end() ? VoiceId{} : it->second.id;
+}
+
+} // namespace oe::audio

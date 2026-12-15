@@ -282,9 +282,8 @@ range flee from it) are **likely**, not confirmed.
 
 Maintainer, 2026-12-15 (**confirmed**): `EnableBreakLights` is `EnableBrakeLights`; a blinker
 or traffic light value outside the enum switches the light off; `TLT_NONE` is a dark
-traffic light; blue lights on mean the vehicle is responding (emergency driving), the siren
-raises the response level further, and close to its destination it turns the siren off and
-slows down a bit.
+traffic light; blue lights on mean the vehicle is responding (emergency driving) and the
+siren raises the response level further.
 - Unknown to him: what `Vehicle::IsLightOn` / `PushActionLightOn` are (headlights or a work
   light). OpenEmery reads them as a work light, **likely**, since `EnableHeadLights` exists.
 - OpenEmery: blue lights set `Mover::response` to Lights (the siren stays), off sets None;
@@ -292,6 +291,13 @@ slows down a bit.
   route end a siren drops to Lights and the speed is capped at `approach_speed` of top
   speed (both **likely** values). Faster driving and right of way while responding are not
   implemented yet.
+
+Sirens with BFERF and KH (maintainer, 2026-12-15, **confirmed**): the sound ends when the
+vehicle arrives or stops moving, the blue lights stay; nothing turns it off on the
+approach. Turning it off and slowing down near the destination is wanted for later (the
+engine's `kResponseRules` above already slows a responding vehicle there). Only the mod's
+siren is heard, no built-in one beside it. All of this is the mods' own scripts
+([scripts-bferf.md](scripts-bferf.md) `Sirens.script`).
 
 ## Open
 

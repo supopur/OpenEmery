@@ -145,6 +145,13 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::ApplyForce{ObjectId{501}, {1, 2, 3}, {4, 5, 6}, true},
         cmd::ExplosionForce{ObjectId{502}, 1500, 900},
         cmd::SetTrafficEnabled{true},
+        cmd::PlaySound{"mod:Audio/FX/a.wav", {1, 2, 3}, true, true, 2.5f, ObjectId{503}},
+        cmd::StopSound{7},
+        cmd::MoveSound{7, {4, 5, 6}},
+        cmd::AttachSound{ObjectId{504}, 7, false},
+        cmd::SetSoundVolume{7, 0.5f},
+        cmd::ShowMessage{MessageKind::HintWindow, ObjectId{505}, "text", 3.0f, {1, 0.5f, 0}},
+        cmd::SetRotation{ObjectId{506}, {0, 1, 0}, {-1, 0, 0}, {0, 0, 1}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

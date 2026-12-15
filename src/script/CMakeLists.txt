@@ -35,6 +35,9 @@ add_library(oe_script
   src/api/paths_math.cpp
   src/api/range_queries.cpp
   src/api/behaviour.cpp
+  src/api/audio.cpp
+  src/api/messages.cpp
+  src/api/placement.cpp
   src/api/violence.cpp
 
   src/api/open_houses.cpp
@@ -49,7 +52,7 @@ add_library(oe::script ALIAS oe_script)
 target_include_directories(oe_script
   PUBLIC include
   PRIVATE src generated)
-target_link_libraries(oe_script PUBLIC oe::core oe::sim PRIVATE oe::vfs oe::cint)
+target_link_libraries(oe_script PUBLIC oe::core oe::sim PRIVATE oe::vfs oe::codec oe::cint)
 oe_set_warnings(oe_script)
 
 # The generated dictionary follows CINT's conventions (C casts, unused parameters,

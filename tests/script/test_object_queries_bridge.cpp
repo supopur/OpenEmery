@@ -136,7 +136,7 @@ int CheckStateAndSpeed()
     if (!Near(gx, 250.0f) || !Near(gy, 0.0f) || !Near(gz, 0.0f))
         return -10;
 
-    p->SetSpeed(200.0f);
+    p->SetSpeed(3.0f); // metres per second
     return 1;
 }
 
@@ -145,8 +145,8 @@ int CheckMovingSpeed()
     GameObject *p = Find("mover");
     if (!p->IsValid())
         return -1;
-    // After ticking, person should be moving with positive speed <= 200.
-    return p->GetSpeed() > 1.0f ? 1 : -2;
+    // After ticking, the person moves at a positive speed of at most 3 m/s.
+    return p->GetSpeed() > 0.1f && p->GetSpeed() <= 3.01f ? 1 : -2;
 }
 )";
 
@@ -182,7 +182,7 @@ TEST_CASE("script: GameObject queries (distance, prototype, lookat, relative, st
 
     const Mover* m = sim.world().mover(mover);
     REQUIRE(m != nullptr);
-    CHECK(m->params.max_speed == doctest::Approx(200.0f));
+    CHECK(m->params.max_speed == doctest::Approx(3.0f * 62.5f));
 
     for (int i = 0; i < 5; ++i) {
         sim.tick();

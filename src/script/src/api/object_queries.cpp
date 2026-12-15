@@ -2,6 +2,7 @@
 // destination, relative-to-world transform and lookat direction.
 #include "api/bridge.hpp"
 
+#include "host_hooks.hpp"
 #include "legacy_api.hpp"
 
 #include <algorithm>
@@ -77,15 +78,19 @@ float GameObject::DistanceXY(GameObject& other) {
     return DistanceXY(&other);
 }
 
-// **likely**: World stores the prototype VFS path rather than the .e4p <name> attribute,
-// so GetPrototypeName returns the filename stem without directory or .e4p extension.
+// The prototype's `Name` (confirmed: BFERF and KH name their siren sounds after it); the
+// file name's stem where the file cannot be read or gives none.
 const char* GameObject::GetPrototypeName() {
     sim::Simulation* s = nullptr;
     const std::uint32_t slot = object_slot(*this, s);
     if (slot == sim::World::kNoSlot) {
         return "";
     }
-    const std::string_view stem = prototype_stem(s->world().prototype(slot));
+    const std::string& proto = s->world().prototype(slot);
+    if (const std::string name = script::detail::prototype_name(proto); !name.empty()) {
+        return bridge::intern_name(name);
+    }
+    const std::string_view stem = prototype_stem(proto);
     return stem.empty() ? "" : bridge::intern_name(stem);
 }
 
@@ -99,15 +104,15 @@ const char* GameObject::GetPrototypeFileName() {
     return proto.empty() ? "" : bridge::intern_name(proto);
 }
 
-// **likely**: returns current speed along heading (0 when stopped or not a mover).
+// **likely**: returns current speed along heading (0 when stopped or not a mover), in m/s.
 float GameObject::GetSpeed() {
     const sim::Mover* m = mover_of(*this);
-    return m ? m->speed : 0.0f;
+    return m ? m->speed / bridge::kUnitsPerScriptSpeed : 0.0f;
 }
 
 void GameObject::SetSpeed(float speed) {
     if (const sim::ObjectId id = bridge::as_object(*this); id && std::isfinite(speed)) {
-        bridge::execute(sim::cmd::SetMaxSpeed{id, std::max(0.0f, speed)});
+        bridge::execute(sim::cmd::SetMaxSpeed{id, std::max(0.0f, speed) * bridge::kUnitsPerScriptSpeed});
     }
 }
 

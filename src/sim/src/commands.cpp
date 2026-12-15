@@ -247,6 +247,27 @@ template <class A> void fields(A& a, cmd::SetDayCycle& c) {
 template <class A> void fields(A& a, cmd::SetTrafficEnabled& c) {
     a(c.enabled);
 }
+template <class A> void fields(A& a, cmd::PlaySound& c) {
+    a(c.path, c.position, c.positional, c.loop, c.length, c.object);
+}
+template <class A> void fields(A& a, cmd::StopSound& c) {
+    a(c.sound);
+}
+template <class A> void fields(A& a, cmd::MoveSound& c) {
+    a(c.sound, c.position);
+}
+template <class A> void fields(A& a, cmd::AttachSound& c) {
+    a(c.object, c.sound, c.attach);
+}
+template <class A> void fields(A& a, cmd::SetSoundVolume& c) {
+    a(c.sound, c.volume);
+}
+template <class A> void fields(A& a, cmd::SetRotation& c) {
+    a(c.object, c.row0, c.row1, c.row2);
+}
+template <class A> void fields(A& a, cmd::ShowMessage& c) {
+    a(c.kind, c.object, c.text, c.duration, c.color);
+}
 template <class A> void fields(A& a, cmd::ChangePrototype& c) {
     a(c.object, c.prototype);
 }
@@ -409,6 +430,9 @@ constexpr std::uint8_t max_enum(ObjectKind) {
     return static_cast<std::uint8_t>(ObjectKind::Person);
 }
 
+constexpr std::uint8_t max_enum(MessageKind) {
+    return static_cast<std::uint8_t>(MessageKind::HintWindow);
+}
 constexpr std::uint8_t max_enum(cmd::AnimOp) {
     return static_cast<std::uint8_t>(cmd::AnimOp::Stop);
 }
@@ -838,6 +862,24 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetTrafficEnabled& c) const {
             return c.enabled ? "SetTrafficEnabled on" : "SetTrafficEnabled off";
+        }
+        std::string operator()(const cmd::PlaySound& c) const {
+            return "PlaySound '" + c.path + "' at " + vec_text(c.position) + (c.loop ? " looping" : "");
+        }
+        std::string operator()(const cmd::StopSound& c) const { return "StopSound " + std::to_string(c.sound); }
+        std::string operator()(const cmd::MoveSound& c) const {
+            return "MoveSound " + std::to_string(c.sound) + " to " + vec_text(c.position);
+        }
+        std::string operator()(const cmd::AttachSound& c) const {
+            return std::string(c.attach ? "AttachSound " : "UnattachSound ") + std::to_string(c.sound) + " " +
+                   id_text(c.object);
+        }
+        std::string operator()(const cmd::SetSoundVolume& c) const {
+            return "SetSoundVolume " + std::to_string(c.sound) + " = " + std::to_string(c.volume);
+        }
+        std::string operator()(const cmd::SetRotation& c) const { return "SetRotation " + id_text(c.object); }
+        std::string operator()(const cmd::ShowMessage& c) const {
+            return (c.kind == MessageKind::HintWindow ? "ShowHint '" : "ShowTicker '") + c.text + "'";
         }
         std::string operator()(const cmd::ChangePrototype& c) const {
             return "ChangePrototype " + id_text(c.object) + " " + c.prototype;

@@ -3,6 +3,20 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-089 — 2026-12-15 — Script sounds are sim state; script speeds are m/s
+What made the BFERF and KH sirens run.
+- **Sounds scripts start live in the simulation** ([sim.md](sim.md) "Script sounds and
+  messages"): a table with file, place or object, loop, volume, start tick and the length read
+  from the file's header. Scripts loop on `Audio::IsPlaying`, so the answer must be the same
+  without a sound device, in replays and on every computer in multiplayer. Views mirror the
+  table. Rejected: asking the mixer (nondeterministic, and no server has one).
+- **Ticker and hint texts are sim state too**, for the same reason: every view shows them.
+- **A script speed is metres per second, 62.5 world units per metre** (**likely**,
+  [sim.md](sim.md) "Script speeds"). Passing the number through made a siren's vehicle crawl.
+- **Any object may wait and run commands**, as in the original: both mods drive the siren
+  from a hidden helper object.
+- **No built-in siren beside a mod's** (maintainer: only the mod's siren is heard).
+
 ## D-088 — 2026-12-15 — Bloom, wet roads, light in fog
 Step 7 of the lights (presentation.md "Extras").
 - **Fog light is integrated per low-resolution pixel** up to the scene's distance, not into a

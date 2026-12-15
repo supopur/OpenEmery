@@ -1,0 +1,197 @@
+// Audio, messages, virtual objects, rotation, player and prototype name functions of the
+// legacy API against a bound oe::sim::Simulation.
+#include "oe/codec/audio/sound.hpp"
+#include "oe/codec/legacy/e4p.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+using namespace oe;
+using namespace oe::script;
+using namespace oe::sim;
+namespace fs = std::filesystem;
+
+namespace {
+
+void write_file(const fs::path& path, const Bytes& bytes) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+// A game folder with one one-second sound and one prototype.
+struct Files {
+    fs::path root = fs::temp_directory_path() /
+                    ("oe_audio_bridge_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    vfs::Vfs vfs;
+
+    Files() {
+        model::SoundClip clip;
+        clip.sample_rate = 8000;
+        clip.channels = 1;
+        clip.samples.assign(8000, 1000);
+        write_file(root / "Audio" / "one.wav", codec::audio::write_wav(clip));
+        model::PropertyDocument doc;
+        doc.path = "mod:Prototypes/car.e4p";
+        model::PropertyNode proto;
+        proto.name = "Prototype";
+        proto.set("Name", std::string("AB_Test"));
+        doc.root.children.push_back(proto);
+        const auto e4p = codec::legacy::write_e4p_binary(doc);
+        REQUIRE(e4p);
+        write_file(root / "Prototypes" / "car.e4p", *e4p);
+        auto mount = vfs::DirectoryMount::open(root);
+        REQUIRE(mount);
+        vfs.add_mount("base", std::move(*mount));
+    }
+    ~Files() {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+};
+
+const char* kScript = R"(
+int gLoop = 0;
+int gOnce = 0;
+
+GameObject *Find(const char *name)
+{
+    GameObjectList l = Game::GetGameObjects(name);
+    return l.GetObject(0);
+}
+
+int Start()
+{
+    GameObject *car = Find("car");
+    if (StrCompare(car->GetPrototypeName(), "AB_Test") != 0)
+        return -1;
+    if (Audio::PlaySample3D("mod:Audio/none.wav", car->GetPosition(), true) != 0)
+        return -2;
+    gLoop = Audio::PlaySample3D("mod:Audio/one.wav", car->GetPosition(), true);
+    gOnce = Audio::PlaySample("mod:Audio/one.wav");
+    if (gLoop == 0 || gOnce == 0 || !Audio::IsPlaying(gLoop) || !Audio::IsPlaying(gOnce))
+        return -3;
+    car->AttachSound(gLoop);
+    Audio::SetVolume(gLoop, 0.5f);
+    return 1;
+}
+
+// Two seconds later: the one-shot has ended, the loop has not.
+int Later()
+{
+    if (Audio::IsPlaying(gOnce))
+        return -1;
+    if (!Audio::IsPlaying(gLoop))
+        return -2;
+    Audio::UpdatePos(gLoop, Vector(7.0f, 8.0f, 9.0f), true);
+    return 1;
+}
+
+int Stop()
+{
+    Find("car")->UnattachSound(gLoop);
+    Audio::StopSample(gLoop);
+    return Audio::IsPlaying(gLoop) ? -1 : 1;
+}
+
+int Messages()
+{
+    Game::ShowHelpTextWindow("hint", 3.0f);
+    ScriptInterface::ShowMessageTickerTextForAll("ticker", 1.0f, 0.0f, 0.0f);
+    ScriptInterface::ShowMessageTickerTextForSinglePlayer(Find("car"), "yours");
+    return 1;
+}
+
+int Places()
+{
+    GameObject *car = Find("car");
+    GameObject *far = Find("far");
+    if (!car->IsCollidingWithVirtualObject("yard") || far->IsCollidingWithVirtualObject("Yard"))
+        return -1;
+    GameObjectList found;
+    if (!Game::CollectObstaclesOnVirtualObject("Yard", found) || found.GetNumObjects() != 1)
+        return -2;
+
+    float a, b, c, d, e, f, g, h, i;
+    car->SetRotation(0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+    car->UpdatePlacement();
+    far->SetRotation(car);
+    far->GetRotation(a, b, c, d, e, f, g, h, i);
+    if (b < 0.9f || d > -0.9f || a > 0.1f || i < 0.9f)
+        return -3;
+
+    car->SetPlayerMP(2);
+    if (car->GetPlayerMP() != 2)
+        return -4;
+    if (car->HasObjectPath("nowhere"))
+        return -5;
+    return 1;
+}
+)";
+
+std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
+    auto r = host.call_function(sid, fn);
+    REQUIRE_MESSAGE(r, fn);
+    REQUIRE(std::holds_alternative<std::int64_t>(*r));
+    return std::get<std::int64_t>(*r);
+}
+
+} // namespace
+
+TEST_CASE("script: sounds, messages, virtual objects and placement") {
+    Files files;
+    model::Map map;
+    model::MapEntity area;
+    area.kind = model::MapEntityKind::VirtualObject;
+    area.name = "Yard";
+    area.area.emplace();
+    area.area->points = {{-500, -500, 0}, {500, -500, 0}, {500, 500, 0}, {-500, 500, 0}};
+    map.entities.push_back(area);
+    Simulation sim(map, {});
+    const ObjectId car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/car.e4p", "car", {0, 0, 0}, 0, PlayerId{1}});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "far", {5000, 0, 0}, 0, PlayerId{1}});
+
+    auto host_res = LegacyScriptHost::create(files.vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/audio_test.script", kScript);
+    REQUIRE(sid);
+
+    CHECK(call_int(host, *sid, "Start") == 1);
+    REQUIRE(sim.sounds().size() == 2);
+    CHECK(sim.sounds()[0].object == car);
+    CHECK(sim.sounds()[0].volume == doctest::Approx(0.5f));
+    CHECK(sim.sounds()[0].length == doctest::Approx(1.0f));
+    CHECK_FALSE(sim.sounds()[1].positional);
+
+    for (int i = 0; i < 40; ++i) {
+        sim.tick();
+    }
+    CHECK(call_int(host, *sid, "Later") == 1);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds()[0].position.z == doctest::Approx(9.0f));
+    CHECK(call_int(host, *sid, "Stop") == 1);
+    CHECK(sim.sounds().empty());
+
+    CHECK(call_int(host, *sid, "Messages") == 1);
+    REQUIRE(sim.messages().size() == 3);
+    CHECK(sim.messages()[0].kind == MessageKind::HintWindow);
+    CHECK(sim.messages()[0].duration == doctest::Approx(3.0f));
+    CHECK(sim.messages()[1].text == "ticker");
+    CHECK(sim.messages()[1].color.y == doctest::Approx(0.0f));
+    CHECK(sim.messages()[2].object == car);
+
+    CHECK(call_int(host, *sid, "Places") == 1);
+
+    host.set_simulation(nullptr);
+}

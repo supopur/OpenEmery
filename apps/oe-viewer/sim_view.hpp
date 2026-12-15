@@ -354,6 +354,7 @@ class SimView {
     Pointer pointer_;                            // guarded by ui_mutex_
     sim::ObjectId hovered_;
     std::string last_called_;
+    std::uint64_t messages_shown_ = 0; // seq of the last script message printed
     std::vector<sim::ObjectId> to_deselect_;     // guarded by ui_mutex_: units an order deselected
     bool drop_current_ = false;                  // guarded by ui_mutex_: the order used up the picked command
     std::atomic<bool> bar_pending_{false}, pointer_pending_{false};

@@ -24,6 +24,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -272,6 +273,10 @@ struct Snapshot {
     };
     std::vector<HoseLine> hoses;
     FireStats fire_stats;
+    // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
+    // A view shows the messages whose `seq` it has not seen yet.
+    std::vector<ScriptSound> sounds;
+    std::vector<TextMessage> messages;
     std::vector<FireSystem::FireInfo> watched_fires;
     float watched_heat_dose = 0;
     float watched_smoke_fed = 0;
@@ -426,6 +431,20 @@ class Simulation {
     // A diver may go under at `p` (terrain type "Diver" and the like); whether the map has such a place.
     bool is_submergible(Vec3 p) const;
     bool exists_dive_area() const { return dive_area_; }
+    // Script sounds (sounds.hpp): what Audio::PlaySample/PlaySample3D started and has not
+    // ended or been stopped, sorted by handle.
+    const std::vector<ScriptSound>& sounds() const { return sounds_; }
+    const ScriptSound* find_sound(std::uint32_t id) const;
+    // Looping sounds play until stopped, others for the length of their file (Audio::IsPlaying).
+    bool sound_playing(std::uint32_t id) const;
+    // The handle the next cmd::PlaySound gives.
+    std::uint32_t next_sound_id() const { return next_sound_id_; }
+    // The last messages scripts wrote (kKeptMessages of them), oldest first.
+    const std::vector<TextMessage>& messages() const { return messages_; }
+    // Whether the object's footprint touches a virtual object of the map with this name
+    // (ASCII case ignored; several may share it). Hidden objects touch nothing.
+    bool colliding_with_virtual_object(ObjectId id, std::string_view name) const;
+    bool has_virtual_object(std::string_view name) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
@@ -535,6 +554,20 @@ class Simulation {
     // After movement: hose holders stop where the hose ends; hoses whose holder or source is
     // gone, inside a vehicle or too far come off.
     void update_hoses();
+    // Sound and message commands (sounds.cpp); false if the command is another one.
+    bool apply_sounds(const CommandMessage& message);
+    // Attached sounds follow their objects; ended ones go.
+    void update_sounds();
+    std::vector<ScriptSound> sounds_;
+    std::vector<TextMessage> messages_;
+    std::uint32_t next_sound_id_ = 1;
+    std::uint64_t message_seq_ = 0;
+    // The map's virtual objects: named ground polygons.
+    struct VirtualArea {
+        std::string name;
+        std::vector<Vec3> polygon;
+    };
+    std::vector<VirtualArea> virtual_areas_;
     void write_hoses(std::vector<Snapshot::HoseLine>& out) const;
     std::vector<Hose> hoses_;
     std::vector<AgentJet> jets_; // this tick's

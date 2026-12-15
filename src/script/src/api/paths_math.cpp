@@ -18,7 +18,7 @@ constexpr std::uint32_t kPathKind = 3; // distinct from bridge::kNone/kObject/kF
 constexpr std::size_t kPathBorrowRingSize = 1024;
 constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
 // Likely: default path speed when MapPath does not carry per-segment speeds from e4m (unknown field).
-constexpr float kDefaultPathSpeed = 100.0f;
+constexpr float kDefaultPathSpeed = 1.6f; // m/s, as SetSpeed takes it
 
 const sim::Simulation::MapPath* resolve_path(const Path& p)
 {

@@ -22,16 +22,9 @@ void Actor::Show() {}
 void Actor::Hide() {}
 bool Actor::IsHidden() { return false; }
 int Actor::AttachSound(const char*) { return 0; }
-void Actor::UnattachSound(int) {}
 bool Actor::IsInsideVirtualObject(Vector&) { return false; }
-int Audio::PlaySample(const char*) { return 0; }
-int Audio::PlaySample3D(const char*, const Vector&, bool) { return 0; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}
 int Audio::PlaySample3DAndReplace(const char*, const char*, const Vector&) { return 0; }
-void Audio::UpdatePos(int, const Vector&, const bool) {}
-void Audio::SetVolume(int, float) {}
-void Audio::StopSample(int) {}
-bool Audio::IsPlaying(int) { return false; }
 void Audio::PlayVideo(const char*) {}
 void Audio::SetMusicLevel(float) {}
 float Audio::GetMusicLevel() { return 0; }
@@ -112,11 +105,9 @@ void Game::SetGameSpeed(float) {}
 float Game::GetRealTime() { return 0; }
 void Game::SetDefaultMessageGroup(const char*) {}
 void Game::ShowHelpText(const char*, float) {}
-void Game::ShowHelpTextWindow(const char*, float) {}
 void Game::CloseHelpTextWindow() {}
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
 bool Game::CollectObstaclesOnTrigger(const char*, GameObjectList&, unsigned int) { return false; }
-bool Game::CollectObstaclesOnVirtualObject(const char*, GameObjectList&, unsigned int) { return false; }
 bool Game::IsSquadInTrigger(const char*, unsigned int) { return false; }
 bool Game::IsSquadInVirtualObject(const char*) { return false; }
 bool Game::IsCivilianInVirtualObject(const char*) { return false; }
@@ -185,14 +176,10 @@ bool Game::SetEventFinished(int, bool, int) { return false; }
 bool Game::IsPositionAcceptable(Vector) { return false; }
 ActionCallback::ActionCallback() {}
 bool GameObject::IsAnimationFinished() const { return false; }
-void GameObject::UpdatePlacement() {}
 void GameObject::SetPlacementNone() {}
 void GameObject::SetPlacement(FloorPlacement) {}
 void GameObject::ComputePlacement(float&, float&, float&) {}
-void GameObject::SetRotation(const GameObject*) {}
-void GameObject::SetRotation(float, float, float, float, float, float, float, float, float) {}
 void GameObject::SetRotationPutInXY(float, float, float, float, float, float, float, float, float) {}
-void GameObject::GetRotation(float&, float&, float&, float&, float&, float&, float&, float&, float&) {}
 void GameObject::SetLookatDir(float, float, float) {}
 void GameObject::SetLookatDir(Vector&) {}
 void GameObject::GetModelPosition(float&, float&, float&) {}
@@ -218,7 +205,6 @@ bool GameObject::HasParticleEffectEnded() { return false; }
 void GameObject::SetObjectPath(const char*, float, bool) {}
 void GameObject::SetObjectPath(Path*, float, bool) {}
 void GameObject::RemoveObjectPath() {}
-bool GameObject::HasObjectPath(const char*) { return false; }
 bool GameObject::IsForwardOnPath() const { return false; }
 Path GameObject::GetObjectPath() const { return {}; }
 bool GameObject::IsPathPaused() const { return false; }
@@ -231,7 +217,6 @@ bool GameObject::ReplacePhysicsObject(const GameObject*) { return false; }
 bool GameObject::HasHadContact() const { return false; }
 bool GameObject::IsCollidingWithTrigger(const char*) { return false; }
 bool GameObject::IsCollidingWithTrigger(GameObject*) { return false; }
-bool GameObject::IsCollidingWithVirtualObject(const char*) { return false; }
 bool GameObject::ActivateTrigger() { return false; }
 bool GameObject::DeactivateTrigger() { return false; }
 void GameObject::SetTraceAccuracy_NoCollision() {}
@@ -263,8 +248,6 @@ void GameObject::CheckContamination(int, float) {}
 void GameObject::DumpObjectPositionAndRotation(const char*) {}
 int GameObject::GetContainerObjectID() const { return 0; }
 void GameObject::SetLinkedPersonID(int) {}
-void GameObject::SetPlayerMP(int) {}
-int GameObject::GetPlayerMP() const { return 0; }
 bool GameObject::HasBlockedPerson() { return false; }
 bool GameObject::IsInSight() { return false; }
 void GameObject::SetContaminationArea(ContaminationType, float) {}
@@ -306,8 +289,6 @@ void GameObject::PauseParticleEffectChild(const char*) {}
 void GameObject::SetEffect(const char*, const char*) {}
 void GameObject::PushActionUsePath(ActionInsertMode, const char*, float, bool) {}
 void GameObject::PushActionCheckVictim(ActionInsertMode, Person*, float) {}
-void GameObject::AttachSound(int) {}
-void GameObject::UnattachSound(int) {}
 int Input::GetMouseX() { return 0; }
 int Input::GetMouseY() { return 0; }
 bool Input::LeftButtonPressed() { return false; }
@@ -390,8 +371,6 @@ int ScriptInterface::GetNumVehicleCrewMembersAdded() { return 0; }
 void ScriptInterface::CloseAllVehicleBrowsers() {}
 void ScriptInterface::GetMousePos(float&, float&) {}
 bool ScriptInterface::GetOrderTargetMode() { return false; }
-void ScriptInterface::ShowMessageTickerTextForAll(const char*, float, float, float) {}
-void ScriptInterface::ShowMessageTickerTextForSinglePlayer(const GameObject*, const char*, float, float, float) {}
 void ScriptInterface::SetRadarTexture(const char*) {}
 void ScriptInterface::HideMouseCursor(bool) {}
 GameObjectList GameObjectList::GetGameObjects() { return {}; }

@@ -1,0 +1,118 @@
+// ScriptSoundPlayer: voices follow the list of sounds scripts have started.
+#include "oe/audio/script_sounds.hpp"
+#include "oe/codec/audio/sound.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace oe::audio;
+using oe::Vec3;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Sounds {
+    fs::path root = fs::temp_directory_path() /
+                    ("oe_script_sounds_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    oe::vfs::Vfs vfs;
+
+    Sounds() {
+        fs::create_directories(root / "Audio");
+        oe::model::SoundClip clip;
+        clip.sample_rate = 48000;
+        clip.channels = 1;
+        clip.samples.assign(48000, 16000);
+        const auto bytes = oe::codec::audio::write_wav(clip);
+        std::ofstream(root / "Audio" / "siren.wav", std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        auto mount = oe::vfs::DirectoryMount::open(root);
+        REQUIRE(mount);
+        vfs.add_mount("base", std::move(*mount));
+    }
+    ~Sounds() {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+};
+
+// Loudness of the next tenth of a second, left and right.
+std::pair<float, float> level(Engine& e) {
+    std::vector<float> out(4800 * 2);
+    e.render(out.data(), 4800);
+    e.update();
+    float l = 0, r = 0;
+    for (std::size_t i = 2400; i < 4800; ++i) {
+        l += std::abs(out[i * 2]);
+        r += std::abs(out[i * 2 + 1]);
+    }
+    return {l / 2400, r / 2400};
+}
+
+} // namespace
+
+TEST_CASE("script sounds: start, follow their position and stop with the list") {
+    Sounds files;
+    EngineConfig config;
+    config.sample_rate = 48000;
+    config.streaming_thread = false;
+    Engine engine(config);
+    SoundLibrary library(files.vfs, [](const std::string&) {});
+    ScriptSoundPlayer player(engine, library);
+    engine.set_listener({{0, 0, 0}, {0, 0, 0}, {0, 1, 0}, {0, 0, 1}});
+
+    ScriptSoundState s;
+    s.id = 1;
+    s.path = "mod:Audio/siren.wav";
+    s.position = {300, 0, 0}; // on the listener's right (forward +y, up +z)
+    s.loop = true;
+    std::vector<ScriptSoundState> list{s};
+    player.update(list);
+    REQUIRE(player.sounds() == 1);
+    REQUIRE(player.playing() == 1);
+    auto [l, r] = level(engine);
+    CHECK(r > l);
+    CHECK(r > 0.05f);
+
+    list[0].position = {-300, 0, 0};
+    player.update(list);
+    level(engine);
+    std::tie(l, r) = level(engine);
+    CHECK(l > r);
+
+    player.update(list, true); // paused
+    level(engine);
+    std::tie(l, r) = level(engine);
+    CHECK(l + r < 0.001f);
+
+    player.update({});
+    CHECK(player.sounds() == 0);
+    level(engine);
+    std::tie(l, r) = level(engine);
+    CHECK(l + r < 0.001f);
+}
+
+TEST_CASE("script sounds: a missing file plays nothing and is asked for once") {
+    Sounds files;
+    EngineConfig config;
+    config.streaming_thread = false;
+    Engine engine(config);
+    std::size_t logged = 0;
+    SoundLibrary library(files.vfs, [&](const std::string&) { ++logged; });
+    ScriptSoundPlayer player(engine, library);
+    ScriptSoundState s;
+    s.id = 1;
+    s.path = "mod:Audio/none.wav";
+    const std::vector<ScriptSoundState> list{s};
+    player.update(list);
+    player.update(list);
+    CHECK(player.sounds() == 1);
+    CHECK(player.playing() == 0);
+    CHECK(logged == 1);
+}

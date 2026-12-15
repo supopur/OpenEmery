@@ -39,6 +39,10 @@ interrupted (an `Insert` before it) is planned again when it resumes. `Flee` is
 inserted before the current action by default, so what the object was doing (e.g.
 following its path) carries on afterwards.
 
+Any object, not only vehicles and people, can queue `Wait` and `ExecuteCommand`
+(**confirmed** that mods need it): BFERF and KH run their siren loop on a hidden helper
+object.
+
 ### Unit actions
 
 What the legacy `GameObject::PushAction…` calls of command scripts become
@@ -148,9 +152,8 @@ bounds, else a vehicle's length and width, 20 for a person, 0 otherwise
 (`Actor::GetBoundingRadius*`). Names compare without ASCII case, like every command
 name ([legacy/scripts.md](legacy/scripts.md#in-short)). Assigning a command the object
 has already changes nothing (it stays disabled if it was); enabling a command it lacks
-does nothing. A map object starts with its map `cmds` list. Not yet: the prototype's
-`<commands>` list for placed and spawned objects (the sim does not read prototypes'
-commands), and the command bar that shows them.
+does nothing. An object starts with its prototype's `<commands>` list
+(`SimSetup::units`), a map object with its map `cmds` list after it.
 
 ## Casualties
 
@@ -483,6 +486,46 @@ guesses that look right in the viewer, not the original's values.
 `Specs/vehicles.xml` has a `speed` attribute (NEF 120, RTW 100, ITW 80, RHC 160)
 whose unit is **unknown**; a person in KH is about 113 units tall, so a unit is
 probably about 1.6 cm.
+
+## Script speeds
+
+The speeds legacy scripts pass and read (`SetSpeed`, `GetSpeed`, `Path::GetPathSpeed`) are
+**likely** metres per second: the base game lands its plane at 80 (288 km/h), people walk
+at 1.7–2.0 and cars drive 6–9 (the editor manual), a dog runs 6.5, BFERF drives 6.4 without
+and 12 with blue lights (23 and 43 km/h), KH 6.0 and 13. The script layer converts with
+**62.5 world units per metre** (`bridge::kUnitsPerScriptSpeed`, **likely**: a person model
+is 111 units tall, the walk clip's step is about 42 units; vehicle models are compressed,
+40–60 units per metre). A comment in base `Mission_11.script`, "10 units per tick ~
+14,4 km/h", fits 62.5 at 25 ticks a second but does not settle it. Other parts of the
+engine still use their own scale (audio 50, lights 65, shooting ranges 100).
+
+`GetSpeed` returns the current speed; scripts such as KH's `FOXPuma` suggest the original
+returns the set speed (**open**).
+
+## Script sounds and messages
+
+`oe/sim/sounds.hpp`, `src/sounds.cpp` (D-089). What `Audio::PlaySample` and `PlaySample3D`
+play is state of the simulation: id, VFS path, position or object it is attached to, loop,
+volume, length (from the file's header) and start tick. Commands `PlaySound`, `StopSound`,
+`MoveSound`, `AttachSound`, `SetSoundVolume` (game only).
+
+- Ids start at 1 and are never reused. A missing or unreadable file gives 0 and no sound.
+- `IsPlaying`: a looping sound until it is stopped, a one-shot until its length has passed.
+  An ended one-shot stays in the table half a second more, so a view lets it finish.
+- An attached sound follows its object; `UnattachSound` removes it. A looping sound ends
+  with its object.
+- At most 512 at once.
+
+`Game::ShowHelpTextWindow` and `ScriptInterface::ShowMessageTickerText…` become
+`ShowMessage`; the last 32 are in the snapshot. The HUD does not draw them yet:
+`oe-viewer --sim` prints them.
+
+## Virtual objects
+
+A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtualObject` and
+`Game::CollectObstaclesOnVirtualObject` test a vehicle's footprint (length by width) or an
+object's ground circle against every polygon of the name (without ASCII case). Hidden
+objects touch nothing.
 
 ## Water and air
 
