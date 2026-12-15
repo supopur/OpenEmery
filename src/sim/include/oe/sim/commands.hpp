@@ -314,6 +314,22 @@ struct SetTimeOfDay {
     float seconds = 0;
 };
 
+// --- Open houses (legacy OpenHouse::OpenDoor, ShowCeiling; the game only). Door IDs are
+// 1-based indexes into the house prototype's doors (**likely**). ---
+
+// Sets whether door `door` of an open house is open and locked (World::house_state).
+struct SetHouseState {
+    ObjectId object;
+    std::int32_t door = 1;
+    bool open = false;
+    bool locked = false;
+};
+// Shows or hides the ceiling of an open house (hidden = the legacy "ceiling open").
+struct ShowCeiling {
+    ObjectId object;
+    bool show = true;
+};
+
 // --- Equipment and hoses (docs/sim.md, "Equipment and hoses"). Equipment values are
 // model::Equipment bits (one item at a time for a person). ---
 
@@ -552,6 +568,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::RemoveEnclosedPerson>;
 
                              cmd::SetObjectsSelectable, cmd::SetFirePosition, cmd::SetTimeOfDay, cmd::ExecuteCommand>;
+
+                             cmd::SetHouseState, cmd::ShowCeiling>;
 
 // A command and who gave it.
 struct CommandMessage {

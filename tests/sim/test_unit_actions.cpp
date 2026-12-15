@@ -242,6 +242,27 @@ TEST_CASE("unit actions: people go into a house and come out") {
     CHECK(sim.world().mover(p)->actions.empty());
 }
 
+TEST_CASE("unit actions: open house door and ceiling state") {
+    Simulation sim(unit_setup());
+    const ObjectId h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {0, 0, 0});
+    const ObjectId p = spawn(sim, ObjectKind::Person, "", "p", {0, -800, 0});
+    // System-only: a player's command changes nothing.
+    sim.submit(CommandMessage{PlayerId{1}, cmd::ShowCeiling{h, false}});
+    sim.tick();
+    CHECK_FALSE(sim.world().house_state(h).ceiling_hidden);
+    sim.execute(cmd::ShowCeiling{h, false});
+    CHECK(sim.world().house_state(h).ceiling_hidden);
+    sim.execute(cmd::ShowCeiling{p, false}); // not a house
+    CHECK_FALSE(sim.world().house_state(p).ceiling_hidden);
+    sim.execute(cmd::SetHouseState{h, 1, true, true});
+    CHECK(sim.world().house_state(h).doors.at(1) == std::pair{true, true});
+    sim.execute(cmd::SetHouseState{h, 0, true, true}); // doors are 1-based
+    sim.execute(cmd::SetHouseState{h, 99, true, true});
+    CHECK(sim.world().house_state(h).doors.size() == 1);
+    sim.execute(cmd::Remove{h});
+    CHECK(sim.world().house_state(h).doors.empty());
+}
+
 TEST_CASE("unit actions: going back to base and removing oneself") {
     SimSetup setup = unit_setup();
     setup.base = Vec3{2000, 0, 0};

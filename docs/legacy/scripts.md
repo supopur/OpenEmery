@@ -445,6 +445,7 @@ something and says so:
 | `GameObject::PushActionWait` — real | 15 | 73 |
 | `GameObject::PushActionFlyTo` — real | 11 | 11 |
 | `GameObject::PushActionEnterHouse`, `PushActionLeaveHouse` — real | 8, 4 | 10, 6 |
+| `OpenHouse::*` (doors, entrances, ceiling, persons inside), `OpenHouseList::*`, `Person::GetEnteredHouseEntrancePosition`, `IsInHouseWithGroundEntrance` — real (**likely**: 1-based door IDs into `UnitPrototype::doors`, door open/locked flags and the hidden-ceiling flag live in `sim::World::house_state`, set by the system-only commands `cmd::SetHouseState` and `cmd::ShowCeiling`; `OpenDoor` opens and unlocks; `ShowCeiling(false)` = `IsCeilingOpen`) | — | — |
 | `Commands::CheckMoveConditions` and `MoveResult`, `PushActionMoveWithHose` — real | 2 | 2 |
 
 **2. Entering and leaving vehicles** (EnterCar, EmptyCar, GoHome):

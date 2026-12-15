@@ -567,3 +567,30 @@ Game::ExecuteCommand(const char*,GameObject*)
 Game::ExecuteCommand(const char*,GameObject*,Actor*)
 GameObject::PushActionExecuteCommand(ActionInsertMode,const char*,Actor*,int,bool)
 GameObject::PushActionExecuteCommand(ActionInsertMode,const char*,Vector&)
+
+# OpenHouse, OpenHouseList and Person house queries (api/open_houses.cpp)
+OpenHouse::IsLocked() const
+OpenHouse::IsOpen() const
+OpenHouse::IsDoorLocked(int) const
+OpenHouse::OpenDoor(int)
+OpenHouse::IsCeilingOpen() const
+OpenHouse::ShowCeiling(bool,bool,bool) const
+OpenHouse::GetEntranceDoorID() const
+OpenHouse::GetDoorPosition(int,bool) const
+OpenHouse::GetEntrancePosition(bool,float) const
+OpenHouse::GetDoorPosition(int,bool,float&,float&,float&) const
+OpenHouse::GetEntrancePosition(bool,float&,float&,float&) const
+OpenHouse::IsDoor(int) const
+OpenHouse::HasGroundEntrance() const
+OpenHouse::NumSquadPersonsInside() const
+OpenHouse::NumNonSquadPersonsInside() const
+OpenHouse::GetSquadPersonsInside()
+OpenHouse::GetNonSquadPersonsInside()
+OpenHouseList::OpenHouseList()
+OpenHouseList::OpenHouseList(const char*)
+OpenHouseList::~OpenHouseList()
+OpenHouseList::GetNumOpenHouses() const
+OpenHouseList::GetOpenHouse(int) const
+Person::IsInHouseWithGroundEntrance() const
+Person::GetEnteredHouseEntrancePosition(bool) const
+Person::GetEnteredHouseEntrancePosition(bool,float&,float&,float&) const

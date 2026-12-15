@@ -1,0 +1,167 @@
+// OpenHouse, OpenHouseList and Person house queries/actions through the legacy script API
+// against a bound oe::sim::Simulation.
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <variant>
+
+using namespace oe;
+using namespace oe::script;
+using namespace oe::sim;
+
+namespace {
+
+SimSetup house_setup() {
+    SimSetup s;
+    model::UnitPrototype house;
+    house.doors = {{{0, -300, 0}, model::DoorUse::None, true}, {{200, 0, 0}, model::DoorUse::None, false}};
+    s.units["house_ground.e4p"] = house;
+
+    model::UnitPrototype roof_only;
+    roof_only.doors = {{{0, -200, 300}, model::DoorUse::None, false}};
+    s.units["house_noground.e4p"] = roof_only;
+
+    model::UnitPrototype ff;
+    model::PersonPrototype ffp;
+    ffp.role = static_cast<std::int32_t>(PersonRole::Squad);
+    ffp.squad_type = 1;
+    ff.person = ffp;
+    s.units["firefighter.e4p"] = ff;
+
+    model::UnitPrototype civ;
+    model::PersonPrototype civp;
+    civp.role = static_cast<std::int32_t>(PersonRole::Civilian);
+    civ.person = civp;
+    s.units["civilian.e4p"] = civ;
+
+    return s;
+}
+
+ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, const char* name, Vec3 at) {
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, proto, name, at, 0, PlayerId{1}});
+    return id;
+}
+
+std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
+    auto r = host.call_function(sid, fn);
+    REQUIRE_MESSAGE(r, fn);
+    REQUIRE(std::holds_alternative<std::int64_t>(*r));
+    return std::get<std::int64_t>(*r);
+}
+
+const char* kScript = R"(
+int TestHouseListAndDoors()
+{
+    int mask = 0;
+    OpenHouseList list("TestHouse");
+    if (list.GetNumOpenHouses() == 1) mask |= 1;
+    OpenHouse *h = list.GetOpenHouse(0);
+    if (h->IsValid()) mask |= 2;
+    OpenHouse *bad = list.GetOpenHouse(5);
+    if (!bad->IsValid()) mask |= 4;
+
+    if (h->HasGroundEntrance()) mask |= 8;
+    int eid = h->GetEntranceDoorID();
+    if (eid == 1 && h->IsDoor(eid) && h->IsDoor(2) && !h->IsDoor(0) && !h->IsDoor(9)) mask |= 16;
+
+    Vector front = h->GetEntrancePosition(true);
+    Vector back = h->GetEntrancePosition(false);
+    Vector backFar = h->GetEntrancePosition(false, 200.f);
+    // Door is at (0, -300, 0) on house at (1000, 1000, 0), so front is < 700 and back is > 700.
+    if (front.y < 650.f && back.y > 750.f && backFar.y > back.y) mask |= 32;
+
+    float fx = 0, fy = 0, fz = 0;
+    h->GetDoorPosition(eid, true, fx, fy, fz);
+    if (fx == front.x && fy == front.y && fz == front.z) mask |= 64;
+
+    if (!h->IsOpen() && !h->IsLocked() && !h->IsDoorLocked(eid)) mask |= 128;
+    h->OpenDoor(eid);
+    if (h->IsOpen()) mask |= 256;
+
+    if (!h->IsCeilingOpen()) mask |= 512;
+    h->ShowCeiling(false);
+    if (h->IsCeilingOpen()) mask |= 1024;
+    h->ShowCeiling(true);
+    if (!h->IsCeilingOpen()) mask |= 2048;
+
+    OpenHouseList noGroundList("RoofHouse");
+    if (noGroundList.GetNumOpenHouses() == 1) {
+        OpenHouse *rh = noGroundList.GetOpenHouse(0);
+        if (rh->IsValid() && !rh->HasGroundEntrance() && rh->GetEntranceDoorID() == 0) mask |= 4096;
+    }
+    return mask;
+}
+
+int TestPersonsInside()
+{
+    int mask = 0;
+    OpenHouseList list("TestHouse");
+    OpenHouse *h = list.GetOpenHouse(0);
+
+    if (h->NumSquadPersonsInside() == 1 && h->NumNonSquadPersonsInside() == 1) mask |= 1;
+    PersonList sq = h->GetSquadPersonsInside();
+    PersonList nsq = h->GetNonSquadPersonsInside();
+    if (sq.GetNumPersons() == 1 && nsq.GetNumPersons() == 1) mask |= 2;
+
+    Person *p = sq.GetPerson(0);
+    if (p->IsInHouseWithGroundEntrance()) mask |= 4;
+    Vector pFront = p->GetEnteredHouseEntrancePosition(true);
+    Vector hFront = h->GetEntrancePosition(true);
+    if (pFront.x == hFront.x && pFront.y == hFront.y) mask |= 8;
+
+    float bx = 0, by = 0, bz = 0;
+    p->GetEnteredHouseEntrancePosition(false, bx, by, bz);
+    Vector hBack = h->GetEntrancePosition(false);
+    if (bx == hBack.x && by == hBack.y && bz == hBack.z) mask |= 16;
+
+    Person *civ = nsq.GetPerson(0);
+    if (civ->IsInHouseWithGroundEntrance()) mask |= 32;
+
+    GameObjectList roofCivs = Game::GetGameObjects("RoofCiv");
+    if (roofCivs.GetNumObjects() == 1) {
+        Person rc(roofCivs.GetObject(0));
+        if (!rc.IsInHouseWithGroundEntrance()) mask |= 64;
+    }
+    return mask;
+}
+)";
+
+} // namespace
+
+TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
+    Simulation sim(house_setup());
+    const ObjectId house = spawn(sim, ObjectKind::OpenHouse, "house_ground.e4p", "TestHouse", {1000, 1000, 0});
+    const ObjectId roof_house =
+        spawn(sim, ObjectKind::OpenHouse, "house_noground.e4p", "RoofHouse", {2000, 1000, 0});
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "firefighter.e4p", "FF", {1000, 640, 0});
+    const ObjectId civ = spawn(sim, ObjectKind::Person, "civilian.e4p", "Civ", {1000, 640, 0});
+    const ObjectId roof_civ = spawn(sim, ObjectKind::Person, "civilian.e4p", "RoofCiv", {2000, 800, 0});
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/open_houses_test.script", kScript);
+    REQUIRE(sid);
+
+    CHECK(call_int(host, *sid, "TestHouseListAndDoors") == 8191);
+
+    // Put persons inside the houses via sim commands.
+    sim.execute(cmd::EnterHouse{ff, house, ActionInsert::NewList});
+    sim.execute(cmd::EnterHouse{civ, house, ActionInsert::NewList});
+    sim.execute(cmd::EnterHouse{roof_civ, roof_house, ActionInsert::NewList});
+    sim.tick();
+
+    CHECK(call_int(host, *sid, "TestPersonsInside") == 127);
+
+    sim.execute(cmd::LeaveHouse{ff, house, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.world().mover(ff)->house == kNoObject);
+}
