@@ -1,0 +1,141 @@
+#include "oe/codec/legacy/ui.hpp"
+
+#include <doctest/doctest.h>
+
+#include <map>
+#include <string>
+
+using namespace oe;
+using namespace oe::codec::legacy;
+
+namespace {
+
+Bytes bytes_of(const std::string& s) {
+    return Bytes(s.begin(), s.end());
+}
+
+// A file system made of strings, for style sheets, tables and units.
+FileReader files(std::map<std::string, std::string> f) {
+    return [f = std::move(f)](const std::string& path) -> std::optional<Bytes> {
+        const auto it = f.find(path);
+        return it == f.end() ? std::nullopt : std::optional<Bytes>(bytes_of(it->second));
+    };
+}
+
+} // namespace
+
+TEST_CASE("ui xml: colours") {
+    CHECK(parse_ui_color("ff8000") == model::UiColor{255, 128, 0, 255});
+    CHECK(parse_ui_color("00ff00:80") == model::UiColor{0, 255, 0, 128});
+    CHECK(parse_ui_color(" FFFFFF:ff ") == model::UiColor{255, 255, 255, 255});
+    CHECK_FALSE(parse_ui_color("red").has_value());
+    CHECK_FALSE(parse_ui_color("ff00").has_value());
+}
+
+TEST_CASE("ui xml: templates apply in call order, the element's own attributes win") {
+    const auto read = files({{"base:UI/sheet.xml", R"(<stylesheet>
+        <define id="big" font="base:Fonts/a" textmargintop="5" charspaceh="-40"/>
+        <define id="red" color="ff0000" call="big"/>
+      </stylesheet>)"}});
+    auto d = read_ui_dialog(bytes_of(R"(<?xml version="1.0"?>
+      <dialog id="d" x="1" y="2" width="300" height="200">
+        <stylesheet file="base:UI/sheet.xml"/>
+        <define id="local" textmargintop="7"/>
+        <statictext id="a" call="red" textmargintop="4" x="10" x="20"/>
+        <statictext id="b" call="red;local"/>
+        <statictext id="c" call="missing"/>
+        <togglebutton id="t" width="10" height="10" tooltip="ID_X" canbepicked="false" useClipping="false" foo="bar">
+          <normal image="n.dds"/>
+          <true image="t.dds" imagecolor="ffffff:80"/>
+          <false image="f.dds"/>
+        </togglebutton>
+        <radarthing call="local" imagecolor="00ff00"/>
+      </dialog>)"),
+                            read);
+    REQUIRE(d.ok());
+    const auto& root = d->root;
+    CHECK(root.kind == model::UiKind::Dialog);
+    CHECK(root.width == 300);
+    const auto* a = root.child("a");
+    REQUIRE(a);
+    CHECK(a->kind == model::UiKind::Text);
+    CHECK(a->look.font == "base:Fonts/a");
+    CHECK(a->look.margin_top == 4);          // own attribute over the template's 5
+    CHECK(a->look.char_spacing == doctest::Approx(-4.0f)); // tenths of a pixel
+    CHECK(a->look.text_color == model::UiColor{255, 0, 0, 255});
+    CHECK(a->x == 20); // the last of a repeated attribute
+    const auto* b = root.child("B"); // ids ignore ASCII case
+    REQUIRE(b);
+    CHECK(b->look.margin_top == 7); // the later template wins
+    CHECK_FALSE(d->warnings.empty()); // "missing" is reported
+    const auto* t = root.child("t");
+    REQUIRE(t);
+    CHECK(t->kind == model::UiKind::ToggleButton);
+    CHECK_FALSE(t->pickable);
+    CHECK_FALSE(t->clip_children);
+    CHECK(t->tooltip == "ID_X");
+    REQUIRE(t->attribute("foo"));
+    CHECK(*t->attribute("FOO") == "bar");
+    const auto& checked = t->states[static_cast<std::size_t>(model::UiState::Checked)];
+    REQUIRE(checked);
+    CHECK(checked->image == "t.dds");
+    CHECK(checked->image_color == model::UiColor{255, 255, 255, 128});
+    CHECK(t->states[static_cast<std::size_t>(model::UiState::Unchecked)]->image == "f.dds");
+    // Unknown elements are styles: looks for the game to use, not drawn.
+    REQUIRE(root.children.size() == 5);
+    CHECK(root.children[4].kind == model::UiKind::Style);
+    CHECK(root.children[4].type == "radarthing");
+    CHECK(root.find("t") == t);
+}
+
+TEST_CASE("ui xml: text tables from the manifest, later tables win") {
+    const auto read = files({
+        {"mod:Specs/metastrings.xml",
+         R"(<meta><file name="lang:gui.xml"/><file name="mod:Strings/extra.xml"/><file name="lang:gui.xml"/>
+            <file name="lang:missing.xml"/></meta>)"},
+        {"mod:Lang/us/gui.xml", R"(<strings><string name="ID_A">Alpha</string><string name="ID_B">Beta</string></strings>)"},
+        {"mod:Strings/extra.xml", R"(<strings><string name="ID_B">Bravo</string></strings>)"},
+    });
+    std::vector<std::string> warnings;
+    const auto t = load_string_tables(read, "us", &warnings);
+    CHECK(t.text("ID_A") == "Alpha");
+    CHECK(t.text("ID_B") == "Bravo");
+    CHECK(t.text("literal") == "literal");
+    REQUIRE(warnings.size() == 1); // missing.xml
+}
+
+TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
+    const auto read = files({
+        {"mod:Units/Vehicles/Fire Department/02LF/unit.xml",
+         R"(<unit id="LF"><freeplay><missions value="1"><prototype name="mod:Prototypes/Vehicles/lf.e4p"/>
+            <price value="2500"/><count value="3"/><space value="6"/></missions></freeplay></unit>)"},
+        {"mod:Units/Vehicles/Fire Department/01ELW/unit.xml",
+         R"(<unit id="ELW"><freeplay><missions value="1"><prototypes><prototype name="elw1.e4p" level="1"/>
+            <prototype name="elw2.e4p" level="2"/></prototypes><price value="1500"/></missions></freeplay></unit>)"},
+        {"mod:Units/Personnel/Ambulance/01Doc/unit.xml",
+         R"(<unit id="DOC"><freeplay><missions value="1"><prototype name="doc.e4p"/></missions></freeplay></unit>)"},
+        {"mod:Specs/portraits.xml",
+         R"(<portraits><portrait prototype="mod:Prototypes\Vehicles\LF.e4p" unit="lf" text="ID_LF"/>
+            <portrait prototype="doc.e4p" unit="DOC" big="male"/></portraits>)"},
+    });
+    const std::vector<std::string> list = {
+        "Units/Vehicles/Fire Department/02LF/unit.xml", "Units/Vehicles/Fire Department/02LF/browser_on.dds",
+        "Units/Vehicles/Fire Department/02LF/big.dds",  "Units/Vehicles/Fire Department/01ELW/unit.xml",
+        "Units/Personnel/Ambulance/01Doc/unit.xml",     "Units/Personnel/Ambulance/01Doc/big_male.dds",
+        "Units/Personnel/Ambulance/01Doc/browser_male_on.dds"};
+    const auto c = load_unit_catalog(list, read);
+    REQUIRE(c.units.size() == 3);
+    CHECK(c.units[0].id == "ELW"); // folder name order
+    CHECK(c.units[0].prototype == "elw1.e4p");
+    CHECK(c.units[1].id == "LF");
+    CHECK(c.units[1].price == 2500);
+    CHECK(c.units[1].count == 3);
+    CHECK(c.units[1].space == 6);
+    CHECK(c.units[1].button_images[0] == "mod:Units/Vehicles/Fire Department/02LF/browser_on.dds");
+    CHECK(c.units[2].service == model::Service::Ambulance);
+    CHECK_FALSE(c.units[2].vehicle);
+    CHECK(c.units[2].button_images[0] == "mod:Units/Personnel/Ambulance/01Doc/browser_male_on.dds");
+    CHECK(c.portrait_image("mod:Prototypes/Vehicles/lf.e4p") == "mod:Units/Vehicles/Fire Department/02LF/big.dds");
+    CHECK(c.portrait_image("doc.e4p") == "mod:Units/Personnel/Ambulance/01Doc/big_male.dds");
+    CHECK(c.portrait_image("nothing.e4p").empty());
+}

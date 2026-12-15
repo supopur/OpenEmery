@@ -2095,6 +2095,16 @@ float FireSystem::life(ObjectId id) const {
     return o ? o->life : 0.0f;
 }
 
+float FireSystem::max_life(ObjectId id) const {
+    const ObjectFire* o = object(id);
+    return o ? o->max_life : 0.0f;
+}
+
+bool FireSystem::injured(ObjectId id) const {
+    const ObjectFire* o = object(id);
+    return o && o->injured;
+}
+
 bool FireSystem::is_smoking(ObjectId id) const {
     const ObjectFire* o = object(id);
     return o && (o->smoking || is_burning(id));

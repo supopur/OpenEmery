@@ -69,6 +69,21 @@ enum class Key : std::uint8_t {
     C,
     M,
     U,
+    Ctrl, // either Ctrl key
+    Num0, // the digit keys above the letters
+    Num1,
+    Num2,
+    Num3,
+    Num4,
+    Num5,
+    Num6,
+    Num7,
+    Num8,
+    Num9,
+    Keypad0,
+    Keypad1,
+    Keypad2,
+    Keypad3,
     Count
 };
 
@@ -81,6 +96,9 @@ struct InputFrame {
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
     // A button went down and up again without the mouse moving much (a click, not a drag).
     bool left_clicked = false, right_clicked = false;
+    // A button went down since the last poll (where: mouse_down_x/y of that button).
+    bool left_pressed = false, right_pressed = false;
+    float left_down_x = 0, left_down_y = 0, right_down_x = 0, right_down_y = 0; // drawable pixels
     bool held[static_cast<int>(Key::Count)] = {};
     bool pressed[static_cast<int>(Key::Count)] = {}; // went down since the last poll
 
@@ -111,6 +129,8 @@ struct FrameStats {
     std::uint32_t particles = 0;      // particle slots drawn
     std::uint32_t instances = 0; // visible instances
     std::uint64_t triangles = 0;
+    std::uint32_t ui_draws = 0;      // interface draws (render::UiDrawList batches)
+    std::uint32_t ui_vertices = 0;
     std::uint32_t shadow_draws = 0;  // draw calls into shadow maps
     std::uint32_t shadow_passes = 0; // render passes into shadow maps
     std::uint64_t shadow_triangles = 0;

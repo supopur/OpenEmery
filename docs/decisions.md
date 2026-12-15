@@ -3,6 +3,28 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-078 — 2026-12-15 — In-game interface: the original's dialogs, our own small UI layer
+The HUD is built from the game's own `UI/*.xml` dialogs, pictures, fonts and text tables,
+so mods that change the interface keep working and it looks like the original.
+- **Split:** `codec::legacy` reads dialogs, text tables and unit lists into format-free
+  `model::UiDialog`, `StringTable`, `UnitCatalog` ([formats/ui-xml.md](formats/ui-xml.md));
+  `src/ui` (`oe::ui`) lays out (`Panel`), picks and drives the HUD (`Hud`) without a GPU;
+  `render::UiDrawList` holds the quads and text; the driver draws it.
+- **Drawing:** one vertex/index upload per frame, one draw per texture change, drawn after
+  tone mapping into the final image (the interface is not lit or tone mapped). Clipping
+  is done on the CPU when quads are made (no scissor state per element, batches stay long).
+  Pictures repeat past their size, as the original does.
+- **Layout:** the 1024 × 768 layout scaled evenly by `min(width / 1024, height / 768)`,
+  each panel anchored to its screen edge by its picture's visible part, not its dialog
+  box (the dialogs say `x="0" y="0"`).
+- **Input:** the HUD sees the mouse first; anything over a visible, pickable element (by
+  the picture's alpha) or a press that started on the HUD does not reach the world.
+- **State:** the HUD changes the game only through events the viewer turns into sim
+  commands (`SetGameSpeed`, `SetGroup`; `SetMoney`/`AddMoney` are system commands).
+Rejected: Dear ImGui or another GUI library for the game HUD (would not draw the
+original's dialogs; ImGui stays for the editor and debug UI); a retained scene graph with
+per-element GPU state; scissor rectangles per element (breaks batching).
+
 ## D-026 — 2026-12-15 — 1:1 with the original; enhanced features switchable per feature
 The maintainer's rule: OpenEmery plays 1:1 like the original. Where that is not possible
 because the original's internals are unknown and cannot be reproduced exactly (fire maths,

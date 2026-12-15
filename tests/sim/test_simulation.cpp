@@ -463,3 +463,43 @@ TEST_CASE("simulation runner: ticks on its own thread and hands out snapshots") 
     CHECK(pos.y == doctest::Approx(10));
     CHECK(heading_of(rot) == doctest::Approx(0.5f));
 }
+
+TEST_CASE("simulation: game speed 0 pauses time, money and groups reach the snapshot") {
+    SimSetup setup;
+    setup.money = 75000;
+    Simulation sim(setup);
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    const ObjectId car = sim.world().find_by_name("CAR");
+    REQUIRE(car);
+
+    sim.submit(cmd::SetGameSpeed{0});
+    sim.submit(cmd::MoveTo{car, {600, 0, 0}});
+    const std::uint64_t ticks = sim.tick_count();
+    for (int i = 0; i < 20; ++i) {
+        sim.tick();
+    }
+    CHECK(sim.tick_count() == ticks);
+    CHECK(position_of(sim, car).x == doctest::Approx(0));
+    CHECK(sim.game_speed() == 0);
+
+    sim.submit(cmd::SetGameSpeed{1});
+    for (int i = 0; i < 20; ++i) {
+        sim.tick();
+    }
+    CHECK(position_of(sim, car).x > 0);
+
+    sim.submit(cmd::AddMoney{-5000});
+    sim.submit(cmd::SetGroup{2, {car, ObjectId{9999}, car}});
+    sim.submit(CommandMessage{PlayerId{1}, cmd::SetMoney{1}}); // players may not set money
+    sim.submit(cmd::SetGroup{kGroupCount + 1, {car}});
+    sim.tick();
+    CHECK(sim.money() == 70000);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.money == 70000);
+    CHECK(snap.game_speed == 1);
+    REQUIRE(snap.groups[1].size() == 1);
+    CHECK(snap.groups[1][0] == car);
+    CHECK(snap.groups[0].empty());
+}

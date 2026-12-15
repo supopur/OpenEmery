@@ -13,6 +13,7 @@ namespace oe::render {
 inline constexpr std::uint32_t kMaxLights = 16; // per frame (sun, fire lights, ...), until lights are clustered
 
 struct ParticleFrame; // oe/render/fire.hpp
+struct UiDrawList;    // oe/render/ui.hpp
 
 struct Light {
     enum class Type : std::uint8_t { Directional, Point, Spot };
@@ -46,6 +47,10 @@ struct FrameParams {
     // Fire, smoke and explosion particles (render::FireEffects), drawn after the
     // scene; null draws none. Must stay alive until the draw call returns.
     const ParticleFrame* particles = nullptr;
+    // The interface (render::UiDrawList), drawn over the finished, tone-mapped
+    // frame in pixels of the target; null draws none. Must stay alive until the
+    // draw call returns.
+    const UiDrawList* ui = nullptr;
 };
 
 } // namespace oe::render

@@ -1,0 +1,201 @@
+#pragma once
+// The in-game interface (HUD) of the original: the bottom bar (navigator with the
+// vehicle-service tabs, game speed, statistics, groups and command grid; the
+// selected unit's panel), the minimap at the top right, the messages panel at the
+// top and the vehicle list on the left, each a Panel built from the game's own
+// UI files.
+//
+// The HUD knows nothing of the simulation: each frame it gets a HudData (what to
+// show) and pointer input, and answers with HudEvents (what the player asked
+// for). Where the original places panels is not in the files (the game program
+// does it); the anchors below come from the panels' pictures and are documented
+// in docs/formats/ui-xml.md.
+
+#include "oe/model/ui.hpp"
+#include "oe/ui/panel.hpp"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace oe::ui {
+
+// The dialogs the HUD is made of; a missing one is left out.
+struct HudDialogs {
+    std::optional<model::UiDialog> navigator;       // UI/Game/Navigator/navigator.xml
+    std::optional<model::UiDialog> infobar;         // UI/Game/InfoBar/infobar.xml
+    std::optional<model::UiDialog> radar;           // UI/Game/radar/radar.xml
+    std::optional<model::UiDialog> basewindow;      // UI/Game/BaseWindow/basewindow.xml
+    std::optional<model::UiDialog> vehicle_browser; // UI/Game/VehicleBrowser/VehicleBrowser.xml
+};
+
+// What a minimap symbol stands for; the radar dialog has a style for each.
+enum class RadarSymbol : std::uint8_t {
+    FireVehicle,
+    FirePerson,
+    PoliceVehicle,
+    PolicePerson,
+    AmbulanceVehicle,
+    AmbulancePerson,
+    TechnicalVehicle,
+    TechnicalPerson,
+    Fire,
+    Injured,
+    Gangster,
+    MissionSpot,
+    Count
+};
+
+// Minimap layers switched by the buttons under the map.
+enum class RadarLayer : std::uint8_t { Fires, Injured, People, Vehicles, Count };
+
+struct HudData {
+    std::int32_t money = 0;
+    bool money_blink = false;
+    double time_of_day_seconds = 0; // after midnight, shown as h:mm
+    int injured = 0;            // casualties still in the area
+    int dead = 0;
+    std::optional<double> countdown_seconds; // a mission's time limit; hidden without
+    float game_speed = 1;
+
+    struct Selection {
+        std::string portrait;   // picture path (vfs) or empty
+        float health = 1;       // 0..1
+        std::string name;       // status line
+        bool injured = false;
+    };
+    std::optional<Selection> selection;
+    int selected_count = 0;
+
+    std::array<bool, 6> groups_used{}; // groups that have members
+
+    // Minimap: the map picture and the world rectangle it shows (x to the right,
+    // y up), the symbols and the camera's point of view.
+    std::string minimap_image;
+    float world_x0 = 0, world_y0 = 0, world_x1 = 1, world_y1 = 1;
+    struct Symbol {
+        float x = 0, y = 0;
+        RadarSymbol kind = RadarSymbol::Fire;
+    };
+    std::vector<Symbol> symbols;
+    float camera_x = 0, camera_y = 0;
+    std::array<bool, 3> camera_slots{}; // saved camera positions
+};
+
+struct HudEvents {
+    std::optional<float> set_speed;
+    int select_group = 0; // 1..6: select the group
+    int assign_group = 0; // 1..6: put the selection into the group
+    int camera_save = 0, camera_restore = 0, camera_delete = 0; // 1..3
+    std::optional<std::pair<float, float>> minimap_jump;         // world x, y to look at
+    std::string call_unit;                                       // UnitEntry::id clicked in the vehicle list
+    int command = -1;                                            // command grid button clicked (0..19)
+};
+
+// Pointer input in window pixels.
+struct HudInput {
+    float mouse_x = -1, mouse_y = -1;
+    bool left_down = false;
+    bool left_pressed = false;  // went down this frame
+    bool left_released = false; // went up this frame
+    bool right_down = false;
+    bool right_pressed = false;
+    bool right_released = false;
+    bool ctrl = false;
+};
+
+class Hud {
+  public:
+    Hud() = default;
+    Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* catalog);
+
+    // Places the panels for a window size, handles the pointer and shows `data`.
+    HudEvents update(const HudInput& input, const HudData& data, float width, float height);
+    void draw(render::UiDrawList& list, double time) const;
+
+    // Whether the pointer is over the interface (or holding a button that was
+    // pressed on it): the world must then ignore the mouse.
+    bool captures_mouse() const { return captures_; }
+    // The tooltip under the pointer (text table id or literal), or empty.
+    const std::string& tooltip() const;
+
+    float scale() const { return scale_; }
+    bool layer(RadarLayer l) const { return layers_[static_cast<std::size_t>(l)]; }
+    void set_layer(RadarLayer l, bool on) { layers_[static_cast<std::size_t>(l)] = on; }
+    // The service whose vehicle list is open, or Service::Count for none.
+    model::Service open_service() const { return service_; }
+    // Opens a service's vehicle list (Service::Count closes it), as its tab does.
+    void open_service(model::Service s);
+
+    enum class Part : std::uint8_t { Navigator, Infobar, Radar, Basewindow, VehicleBrowser, Count };
+    bool collapsed(Part p) const { return collapsed_[static_cast<std::size_t>(p)]; }
+    void set_collapsed(Part p, bool c) { collapsed_[static_cast<std::size_t>(p)] = c; }
+    // Screen rectangle of a panel's picture (for tests and screenshots).
+    render::UiRect screen_rect(Part p) const;
+
+  private:
+    struct Slot {
+        Panel panel;
+        UiPlacement at;
+        render::UiRect frame; // layout rectangle of the panel's background picture
+        bool shown = true;
+        int open = -1, close = -1; // collapse buttons
+    };
+
+    Slot& slot(Part p) { return slots_[static_cast<std::size_t>(p)]; }
+    const Slot& slot(Part p) const { return slots_[static_cast<std::size_t>(p)]; }
+    void init_slot(Part p, std::optional<model::UiDialog>& dialog, const char* background);
+    void place(float width, float height);
+    void show(const HudData& data);
+    void fill_vehicle_list();
+    void clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, const HudInput& input);
+    std::pair<float, float> minimap_to_world(float sx, float sy) const;
+
+    std::array<Slot, static_cast<std::size_t>(Part::Count)> slots_;
+    std::array<bool, static_cast<std::size_t>(Part::Count)> collapsed_{false, false, false, true, false};
+    UiResources* resources_ = nullptr;
+    const model::UnitCatalog* catalog_ = nullptr;
+    std::array<bool, static_cast<std::size_t>(RadarLayer::Count)> layers_{true, true, true, true};
+    model::Service service_ = model::Service::Count;
+    bool group_mode_ = false; // the group button is down: group numbers assign
+    std::array<bool, 3> camera_slots_{};
+    float scale_ = 1;
+
+    // Pointer.
+    Part hover_part_ = Part::Count, held_part_ = Part::Count;
+    Panel::Hit held_;
+    bool held_right_ = false;
+    bool captures_ = false;
+    const std::string* tooltip_ = nullptr;
+
+    // Elements the HUD fills, found once (-1: not in the dialog).
+    struct Ids {
+        int budget = -1, timeofday = -1, survivors = -1, countdown = -1, countdown_button = -1, countdown_bg = -1;
+        std::array<int, 4> speed{-1, -1, -1, -1}, service{-1, -1, -1, -1};
+        int group = -1;
+        int selection = -1, portrait = -1, health = -1, status = -1;
+        std::array<int, 4> layer{-1, -1, -1, -1};
+        std::array<int, 3> camera{-1, -1, -1};
+        int list = -1;
+        std::array<int, 5> tabs{-1, -1, -1, -1, -1};
+    } ids_;
+    // Pictures of switched-on layer buttons (normal, under the pointer) and of saved
+    // camera buttons (normal, under the pointer, pressed).
+    std::array<std::array<std::string, 2>, 4> layer_images_;
+    std::array<std::array<std::string, 3>, 3> camera_images_;
+    // What the texts show now, so they are only formatted when it changes.
+    std::int64_t shown_money_ = INT64_MIN;
+    long long shown_minute_ = -1, shown_countdown_ = -1;
+    int shown_injured_ = -1;
+    float health_top_ = 0, health_bottom_ = 0; // the health bar's full extent (layout)
+
+    // Minimap.
+    const model::UiElement* symbol_styles_[static_cast<std::size_t>(RadarSymbol::Count)] = {};
+    std::vector<HudData::Symbol> symbols_;
+    float world_[4] = {0, 0, 1, 1};
+    int radar_map_ = -1, radar_square_ = -1, radar_display_ = -1;
+};
+
+} // namespace oe::ui

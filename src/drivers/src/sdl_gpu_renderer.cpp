@@ -15,7 +15,8 @@
 //      pulled towards the camera, by layer) and water (premultiplied blending,
 //      reading the terrain's heights and a wave normal map);
 //   4. tone-mapping pass from the resolved HDR target into the swapchain (window)
-//      or an RGBA8 target that is downloaded (screenshots).
+//      or an RGBA8 target that is downloaded (screenshots); the interface
+//      (render::UiDrawList) is drawn over it in the same pass.
 //
 // Static meshes are packed into a few large vertex and index buffers ("blocks"),
 // so consecutive draws rarely rebind buffers and later GPU-driven drawing can
@@ -29,6 +30,7 @@
 
 #include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/ui.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -36,6 +38,7 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <cstddef>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -274,6 +277,11 @@ class SdlGpuRenderer final : public Renderer {
     Result<void> record_tonemap(SDL_GPUCommandBuffer* cmd, const Target& target, SDL_GPUTexture* output,
                                 SDL_GPUTextureFormat format, std::uint32_t width, std::uint32_t height,
                                 const render::FrameParams& frame);
+    // Interface: vertices and indices uploaded before the tone-mapping pass, drawn in it.
+    SDL_GPUGraphicsPipeline* ui_pipeline(SDL_GPUTextureFormat format);
+    Result<void> upload_ui(SDL_GPUCommandBuffer* cmd, const render::UiDrawList& ui);
+    void record_ui(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const render::UiDrawList& ui,
+                   std::uint32_t width, std::uint32_t height);
     // Particles: the texture array, the per-frame upload and the pass after the scene.
     Result<void> create_particle_resources();
     Result<void> upload_particles(SDL_GPUCommandBuffer* cmd, const render::ParticleFrame& particles);
@@ -315,6 +323,15 @@ class SdlGpuRenderer final : public Renderer {
     std::vector<std::pair<SDL_GPUTextureFormat, SDL_GPUGraphicsPipeline*>> tonemap_pipelines_;
     SDL_GPUShader* fullscreen_vs_ = nullptr;
     SDL_GPUShader* tonemap_fs_ = nullptr;
+    std::vector<std::pair<SDL_GPUTextureFormat, SDL_GPUGraphicsPipeline*>> ui_pipelines_;
+    SDL_GPUShader* ui_vs_ = nullptr;
+    SDL_GPUShader* ui_fs_ = nullptr;
+    SDL_GPUBuffer* ui_vertices_ = nullptr;
+    SDL_GPUBuffer* ui_indices_ = nullptr;
+    std::uint32_t ui_vertex_capacity_ = 0, ui_index_capacity_ = 0;
+    SDL_GPUTransferBuffer* ui_transfer_ = nullptr;
+    std::uint32_t ui_transfer_capacity_ = 0;
+    bool ui_uploaded_ = false; // this frame's interface is in the buffers
     SDL_GPUSampler* sampler_ = nullptr;
     SDL_GPUSampler* frame_sampler_ = nullptr;
     SDL_GPUTextureFormat depth_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -384,12 +401,12 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             SDL_ReleaseGPUBuffer(device_, b.vertices);
             SDL_ReleaseGPUBuffer(device_, b.indices);
         }
-        for (auto* b : {instances_, bones_, particle_emitters_, particle_blocks_}) {
+        for (auto* b : {instances_, bones_, particle_emitters_, particle_blocks_, ui_vertices_, ui_indices_}) {
             if (b) {
                 SDL_ReleaseGPUBuffer(device_, b);
             }
         }
-        for (auto* t : {staging_, instance_transfer_, bone_transfer_, particle_transfer_}) {
+        for (auto* t : {staging_, instance_transfer_, bone_transfer_, particle_transfer_, ui_transfer_}) {
             if (t) {
                 SDL_ReleaseGPUTransferBuffer(device_, t);
             }
@@ -419,6 +436,9 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         for (auto& [format, p] : tonemap_pipelines_) {
             SDL_ReleaseGPUGraphicsPipeline(device_, p);
         }
+        for (auto& [format, p] : ui_pipelines_) {
+            SDL_ReleaseGPUGraphicsPipeline(device_, p);
+        }
         for (auto& row : shadow_pipelines_) {
             for (auto* p : row) {
                 if (p) {
@@ -429,7 +449,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         if (shadow_clear_) {
             SDL_ReleaseGPUGraphicsPipeline(device_, shadow_clear_);
         }
-        for (auto* s : {fullscreen_vs_, tonemap_fs_}) {
+        for (auto* s : {fullscreen_vs_, tonemap_fs_, ui_vs_, ui_fs_}) {
             if (s) {
                 SDL_ReleaseGPUShader(device_, s);
             }
@@ -659,6 +679,8 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     SDL_GPUShader* depth_fs = make_shader(shaders::kDepthOnlyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     fullscreen_vs_ = make_shader(shaders::kFullscreenVert, SDL_GPU_SHADERSTAGE_VERTEX);
     tonemap_fs_ = make_shader(shaders::kTonemapFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    ui_vs_ = make_shader(shaders::kUiVert, SDL_GPU_SHADERSTAGE_VERTEX);
+    ui_fs_ = make_shader(shaders::kUiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     auto release = [&] {
         for (auto* s : {mesh_vs, skinned_vs, opaque_fs, alpha_fs, overlay_vs, overlay_fs, water_fs, detail_fs, depth_fs}) {
             if (s) {
@@ -667,7 +689,7 @@ Result<void> SdlGpuRenderer::create_pipelines() {
         }
     };
     if (!mesh_vs || !skinned_vs || !opaque_fs || !alpha_fs || !overlay_vs || !overlay_fs || !water_fs ||
-        !detail_fs || !depth_fs || !fullscreen_vs_ || !tonemap_fs_) {
+        !detail_fs || !depth_fs || !fullscreen_vs_ || !tonemap_fs_ || !ui_vs_ || !ui_fs_) {
         const std::string error = sdl_error("SDL_CreateGPUShader");
         release();
         return make_error(error);
@@ -952,6 +974,102 @@ SDL_GPUGraphicsPipeline* SdlGpuRenderer::tonemap_pipeline(SDL_GPUTextureFormat f
     return p;
 }
 
+SDL_GPUGraphicsPipeline* SdlGpuRenderer::ui_pipeline(SDL_GPUTextureFormat format) {
+    for (auto& [f, p] : ui_pipelines_) {
+        if (f == format) {
+            return p;
+        }
+    }
+    SDL_GPUVertexBufferDescription vb{};
+    vb.slot = 0;
+    vb.pitch = sizeof(render::UiVertex);
+    vb.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+    SDL_GPUVertexAttribute attrs[3]{};
+    attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(render::UiVertex, x)};
+    attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(render::UiVertex, u)};
+    attrs[2] = {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(render::UiVertex, color)};
+    SDL_GPUColorTargetDescription color{};
+    color.format = format;
+    color.blend_state.enable_blend = true;
+    color.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    color.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    color.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    SDL_GPUGraphicsPipelineCreateInfo pi{};
+    pi.vertex_shader = ui_vs_;
+    pi.fragment_shader = ui_fs_;
+    pi.vertex_input_state.vertex_buffer_descriptions = &vb;
+    pi.vertex_input_state.num_vertex_buffers = 1;
+    pi.vertex_input_state.vertex_attributes = attrs;
+    pi.vertex_input_state.num_vertex_attributes = 3;
+    pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    pi.target_info.color_target_descriptions = &color;
+    pi.target_info.num_color_targets = 1;
+    SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    if (p) {
+        ui_pipelines_.emplace_back(format, p);
+    }
+    return p;
+}
+
+Result<void> SdlGpuRenderer::upload_ui(SDL_GPUCommandBuffer* cmd, const render::UiDrawList& ui) {
+    ui_uploaded_ = false;
+    if (ui.empty() || ui.vertices.empty()) {
+        return {};
+    }
+    const auto vertex_bytes = static_cast<std::uint32_t>(ui.vertices.size() * sizeof(render::UiVertex));
+    const auto index_bytes = static_cast<std::uint32_t>(ui.indices.size() * sizeof(std::uint32_t));
+    if (!ensure_buffer(ui_vertices_, ui_vertex_capacity_, vertex_bytes, SDL_GPU_BUFFERUSAGE_VERTEX) ||
+        !ensure_buffer(ui_indices_, ui_index_capacity_, index_bytes, SDL_GPU_BUFFERUSAGE_INDEX) ||
+        !ensure_transfer(ui_transfer_, ui_transfer_capacity_, vertex_bytes + index_bytes)) {
+        return make_error(sdl_error("creating the interface buffers"));
+    }
+    auto* p = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, ui_transfer_, true));
+    if (!p) {
+        return make_error(sdl_error("SDL_MapGPUTransferBuffer"));
+    }
+    std::memcpy(p, ui.vertices.data(), vertex_bytes);
+    std::memcpy(p + vertex_bytes, ui.indices.data(), index_bytes);
+    SDL_UnmapGPUTransferBuffer(device_, ui_transfer_);
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTransferBufferLocation src{ui_transfer_, 0};
+    SDL_GPUBufferRegion dst{ui_vertices_, 0, vertex_bytes};
+    SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+    src.offset = vertex_bytes;
+    dst = {ui_indices_, 0, index_bytes};
+    SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+    SDL_EndGPUCopyPass(copy);
+    ui_uploaded_ = true;
+    return {};
+}
+
+void SdlGpuRenderer::record_ui(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const render::UiDrawList& ui,
+                               std::uint32_t width, std::uint32_t height) {
+    const float params[4] = {2.0f / static_cast<float>(std::max(width, 1u)),
+                             2.0f / static_cast<float>(std::max(height, 1u)), 0, 0};
+    SDL_PushGPUVertexUniformData(cmd, 0, params, sizeof(params));
+    const SDL_GPUBufferBinding vb{ui_vertices_, 0};
+    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+    const SDL_GPUBufferBinding ib{ui_indices_, 0};
+    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    for (const auto& b : ui.batches) {
+        if (b.index_count == 0) {
+            continue;
+        }
+        SDL_GPUTexture* tex = b.texture < textures_.size() && textures_[b.texture] ? textures_[b.texture] : textures_[0];
+        const SDL_GPUTextureSamplerBinding tsb{tex, b.repeat ? sampler_ : clamp_linear_};
+        SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
+        SDL_DrawGPUIndexedPrimitives(pass, b.index_count, 1, b.first_index, 0, 0);
+        ++stats_.ui_draws;
+    }
+    stats_.ui_vertices = static_cast<std::uint32_t>(ui.vertices.size());
+}
+
 void SdlGpuRenderer::release_target(Target& t) {
     for (auto* tex : {t.hdr_ms, t.hdr, t.depth, t.ldr, t.dist_ms, t.dist, t.haze}) {
         if (tex) {
@@ -1019,7 +1137,10 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_J,      SDL_SCANCODE_K,        SDL_SCANCODE_L,     SDL_SCANCODE_O,
         SDL_SCANCODE_T,      SDL_SCANCODE_V,        SDL_SCANCODE_G,     SDL_SCANCODE_B,
         SDL_SCANCODE_H,      SDL_SCANCODE_X,        SDL_SCANCODE_C,     SDL_SCANCODE_M,
-        SDL_SCANCODE_U};
+        SDL_SCANCODE_U,      SDL_SCANCODE_LCTRL,    SDL_SCANCODE_0,     SDL_SCANCODE_1,
+        SDL_SCANCODE_2,      SDL_SCANCODE_3,        SDL_SCANCODE_4,     SDL_SCANCODE_5,
+        SDL_SCANCODE_6,      SDL_SCANCODE_7,        SDL_SCANCODE_8,     SDL_SCANCODE_9,
+        SDL_SCANCODE_KP_0,   SDL_SCANCODE_KP_1,     SDL_SCANCODE_KP_2,  SDL_SCANCODE_KP_3};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1041,6 +1162,11 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                 const int b = e.button.button == SDL_BUTTON_LEFT ? 0 : 1;
                 if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     press_[b] = {e.button.x, e.button.y, true};
+                    const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;
+                    const float scale = density > 0 ? density : 1.0f;
+                    (b == 0 ? input.left_pressed : input.right_pressed) = true;
+                    (b == 0 ? input.left_down_x : input.right_down_x) = e.button.x * scale;
+                    (b == 0 ? input.left_down_y : input.right_down_y) = e.button.y * scale;
                 } else if (press_[b].down) {
                     press_[b].down = false;
                     const float dx = e.button.x - press_[b].x, dy = e.button.y - press_[b].y;
@@ -1070,6 +1196,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
     }
     input.held[static_cast<int>(Key::Shift)] = input.held[static_cast<int>(Key::Shift)] ||
                                                (SDL_SCANCODE_RSHIFT < count && keys[SDL_SCANCODE_RSHIFT]);
+    input.held[static_cast<int>(Key::Ctrl)] = input.held[static_cast<int>(Key::Ctrl)] ||
+                                              (SDL_SCANCODE_RCTRL < count && keys[SDL_SCANCODE_RCTRL]);
     float mx = 0, my = 0;
     const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
     const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;
@@ -2257,6 +2385,14 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     if (!pipeline) {
         return make_error(sdl_error("creating the tone-mapping pipeline"));
     }
+    stats_.ui_draws = 0;
+    stats_.ui_vertices = 0;
+    SDL_GPUGraphicsPipeline* ui = frame.ui && !frame.ui->empty() ? ui_pipeline(format) : nullptr;
+    if (ui) {
+        if (auto r = upload_ui(cmd, *frame.ui); !r) {
+            return r;
+        }
+    }
     SDL_GPUColorTargetInfo color{};
     color.texture = output;
     color.load_op = SDL_GPU_LOADOP_DONT_CARE;
@@ -2274,6 +2410,10 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
                              1.0f / static_cast<float>(target.height)};
     SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    if (ui && ui_uploaded_) {
+        SDL_BindGPUGraphicsPipeline(pass, ui);
+        record_ui(pass, cmd, *frame.ui, width, height);
+    }
     SDL_EndGPURenderPass(pass);
     return {};
 }

@@ -16,6 +16,9 @@ File counts are from the reference install (`reference/game/911 - First Responde
 | `.smu` | 635 | Precomputed smut (soot) decal vertices for a prototype's `Smutpatch` child | binary, 40-byte records | [smu.md](smu.md) | layout confirmed; C++ read + byte-exact write (859/859) |
 | `.script` | 125 | Script source, C++ dialect run by CINT | ASCII/ANSI text, CRLF | [engine.md](../legacy/engine.md#scripts) | all load in the legacy host (125/125, `oe-tool scripts`) |
 | Specs `*.xml` | 483 | Game data: vehicles, freeplay, campaign, materials, UI | UTF-16LE XML with BOM; TinyXML quirks in mods | [specs-xml.md](specs-xml.md) | catalogued; C++ read (2,064/2,064 XML files) |
+| `UI/**/*.xml` | 124 | Interface dialogs: elements, templates, button states; the in-game HUD's placement | UTF-16LE XML | [ui-xml.md](ui-xml.md) | read 124/124 (BFERF 125, KH 124); drawn as the in-game HUD |
+| `Specs/metastrings.xml`, `Lang/*/*.xml`, `Strings/*.xml` | | Text tables by id and their load order | UTF-16LE XML | [strings-xml.md](strings-xml.md) | read (2,053 base texts) |
+| `Units/**/unit.xml`, `Specs/portraits.xml` | 42 | Units the vehicle list offers: price, count, seats, pictures, portraits | UTF-16LE XML + DDS | [units.md](units.md) | read (42 base, 234 BFERF) |
 | `em4.cfg` | 1 | Settings, `<var name value>` list | UTF-16LE XML | — | readable |
 | `.dds` | 4669 | Textures (DXT1/3/5, 16/24/32-bit RGB), map minimaps | standard | [dds.md](dds.md) | formats surveyed; C++ read (4669/4669) |
 | `.tga`, `.tif`, `.jpg`, `.png`, `.bmp` | | Textures (`.tif` names fall back to `.dds`; mods use PNG) | standard | [v3o.md](v3o.md#texture-paths) | read through stb_image |

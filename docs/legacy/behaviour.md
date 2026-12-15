@@ -95,6 +95,15 @@ service colour, fires as a heat map (see Minimap above).
 **Top centre:** a collapsible panel for messages and mission objectives
 (**confirmed**; `BlinkNavigatorObjectivesButton` makes its button blink).
 
+**What the UI files say, compared** (OpenEmery's HUD, D-078, [formats/ui-xml.md](../formats/ui-xml.md)):
+the bottom bar is two dialogs with one collapse tab each: `navigator.xml` holds panels 1–3
+(service tabs, game controls, statistics, groups and the command grid in one picture) and
+`infobar.xml` panel 4. Whether the original collapses parts of the navigator separately is
+open. The time field is named `timeofday` and free play starts it at
+`fp_params_endless.xml`'s `starttime` (7:30 base, 6:00 BFERF), so it **likely** shows the
+time of day rather than elapsed time; OpenEmery shows the time of day until the maintainer
+says otherwise. There is no separate dead counter in the files (`survivors` only).
+
 ## Units and casualties (scripts)
 
 - Own units can be injured and killed. People have a health counter; below 0 they are

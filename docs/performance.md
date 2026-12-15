@@ -84,6 +84,24 @@ High, decals on.
 For comparison, the original game runs modded maps at about 15–20 fps (the
 maintainer's experience; not measured).
 
+#### In-game interface (D-078)
+
+Base `freeplay`, `oe-viewer --sim --hud-open fire`, Release, 1920 × 1080, `--offscreen`,
+steady-state pass. "Interface" is the CPU time of `HudView::frame` (snapshot to HUD
+data, input, layout, building the draw list); drawing is one draw per texture change
+inside the tone-mapping pass.
+
+| 2026-12-15, Apple M4, Metal | Interface CPU per frame (slowest) | UI draws | UI vertices | Heap allocations per frame |
+|---|---|---|---|---|
+| First version | 0.918 ms (2.51 ms) | 62 | 395 | about 19,400 |
+| Element lookups cached, texts formatted on change, unit symbols cached | 0.060–0.133 ms (0.27–0.38 ms) | 62 | 395 | 0 in the HUD; about 13 more inside SDL/Metal than `--no-hud` |
+
+- The first version looked up elements by name, formatted every text and folded every
+  picture path each frame, and found each unit's catalogue entry by prototype for the
+  minimap: all of that is now done once.
+- The 13 extra allocations come from the interface's copy pass and draws inside the
+  GPU driver (measured: zero inside `HudView::frame` after loading).
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000

@@ -97,7 +97,7 @@ MoverParams Simulation::default_params(ObjectKind kind) {
     return p;
 }
 
-Simulation::Simulation(const SimSetup& setup) : setup_(setup) {
+Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.money) {
     dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
     fire_.build(world_, std::move(setup_.fire));
 }
@@ -372,6 +372,29 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
                 if (system_only() && check(c.person)) {
                     fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetGameSpeed>) {
+                game_speed_ = std::clamp(c.speed, 0.0f, 8.0f);
+            } else if constexpr (std::is_same_v<T, cmd::SetMoney>) {
+                if (system_only()) {
+                    money_ = c.amount;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::AddMoney>) {
+                if (system_only()) {
+                    money_ = static_cast<std::int32_t>(
+                        std::clamp<std::int64_t>(std::int64_t{money_} + c.amount, INT32_MIN, INT32_MAX));
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetGroup>) {
+                if (c.group < 1 || c.group > kGroupCount) {
+                    reject("no group " + std::to_string(c.group));
+                } else {
+                    auto& g = groups_[static_cast<std::size_t>(c.group - 1)];
+                    g.clear();
+                    for (const ObjectId id : c.objects) {
+                        if (world_.exists(id) && std::find(g.begin(), g.end(), id) == g.end()) {
+                            g.push_back(id);
+                        }
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::MoveGroup>) {
                 cmd::MoveGroup allowed_group = c;
@@ -1714,6 +1737,10 @@ void Simulation::tick() {
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
+    if (game_speed_ <= 0) { // paused: commands apply, time stands still
+        stats_.total_ms = ms_since(t0);
+        return;
+    }
 
     const auto t1 = Clock::now();
     build_vehicle_index();
@@ -1761,6 +1788,23 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.heading = m.heading;
         s.speed = m.speed;
         s.rotation = world_.rotation(m.slot);
+        s.health = 1;
+        if (const float max_life = fire_.max_life(m.id); max_life > 0) {
+            const float life = fire_.life(m.id);
+            s.health = std::clamp(life / max_life, 0.0f, 1.0f);
+            if (life <= 0) {
+                s.flags |= kDead;
+            } else if (fire_.injured(m.id)) {
+                s.flags |= kInjured;
+            }
+        } else if (const float max_energy = fire_.max_energy(m.id); max_energy > 0) {
+            s.health = std::clamp(fire_.energy(m.id) / max_energy, 0.0f, 1.0f);
+        }
+    }
+    out.game_speed = game_speed_;
+    out.money = money_;
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        out.groups[g].assign(groups_[g].begin(), groups_[g].end());
     }
     out.events.assign(events_.begin(), events_.end());
     out.spawned.resize(traffic_.size());

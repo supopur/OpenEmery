@@ -31,6 +31,8 @@ enum ObjectFlag : std::uint32_t {
     kUpright = 1u << 3,   // rotation is rotation_z(heading)
     kBusy = 1u << 4,      // in snapshots: a mover with actions to do
     kTraffic = 1u << 5,   // NPC traffic from a spawn point (removed when done or stuck)
+    kInjured = 1u << 6,   // in snapshots: a person injured or collapsed (fire system), alive
+    kDead = 1u << 7,      // in snapshots: a person whose life has run out
 };
 
 // One queued action of a mover.
