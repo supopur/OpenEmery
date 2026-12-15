@@ -260,6 +260,13 @@ unknown, this is our reading of the data; each such point is in the
   the vehicle, 42 = open the door; `ZZ_Evacuate` 1–4) or as a **parameter** (an event id, a
   sound handle, a person type), and re-queues the same command to build state machines and
   timers (`PushActionWait(n)` then execute itself; some loops run every tick).
+
+  **Implemented (S2):** `Game::ExecuteCommand` finds the command like `find_command` (case ignored,
+  unknown names do nothing) and calls `PushActions` at once. `PushActionExecuteCommand` queues a
+  sim action (`ExecuteCommand`, also with a `Vector` target); when reached, the sim hands it to the
+  script host at the end of the tick's movement phase (**likely**: the original runs it when the
+  action starts), which runs `CheckTarget` (unless disabled) then `PushActions` with the caller,
+  target and `childID`.
 - **Hidden flag commands.** A command can be attached to any object only to mark it:
   `AssignCommand("DummyIsLocked")`, `HasCommand(…)`, `RemoveCommand(…)`. Maps carry such
   flags too (BFERF `freeplay.e4m`: `DummyIsOelspur` on 166 cars, gate markers on 46 objects).

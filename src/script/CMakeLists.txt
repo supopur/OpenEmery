@@ -9,6 +9,7 @@ add_library(oe_script
   src/api/commands.cpp
   src/api/create_objects.cpp
   src/api/equipment.cpp
+  src/api/execute_command.cpp
   src/api/fire.cpp
   src/api/game_queries.cpp
   src/api/interface.cpp

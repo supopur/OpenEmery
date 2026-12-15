@@ -562,3 +562,8 @@ Vehicle::HasEnclosedPerson() const
 Vehicle::SetEnclosedPerson(const char*)
 Vehicle::RemoveEnclosedPerson()
 Game::ExistsCarWithEnclosedPerson()
+
+Game::ExecuteCommand(const char*,GameObject*)
+Game::ExecuteCommand(const char*,GameObject*,Actor*)
+GameObject::PushActionExecuteCommand(ActionInsertMode,const char*,Actor*,int,bool)
+GameObject::PushActionExecuteCommand(ActionInsertMode,const char*,Vector&)

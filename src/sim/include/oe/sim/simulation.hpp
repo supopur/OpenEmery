@@ -237,6 +237,20 @@ class Simulation {
     void execute(Command command) { execute({kSystemPlayer, std::move(command)}); }
     void tick();
 
+    // Invoked at the end of a tick's movement phase when an ExecuteCommand action is reached.
+    struct ScriptCommandCall {
+        ObjectId caller;
+        std::string command;
+        ObjectId target;
+        FireId fire;
+        Vec3 target_pos;
+        bool has_pos = false;
+        std::int32_t child_id = 0;
+        bool check_target = true;
+    };
+    using CommandHandler = std::function<void(const ScriptCommandCall&)>;
+    void set_command_handler(CommandHandler handler) { command_handler_ = std::move(handler); }
+
     std::uint64_t tick_count() const { return tick_; }
 
     // Road junctions (three streets or more meet): one vehicle at a time drives
@@ -468,6 +482,8 @@ class Simulation {
 
     std::vector<Junction> junctions_;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> junction_cells_; // (cell, junction)
+    CommandHandler command_handler_;
+    std::vector<ScriptCommandCall> pending_script_commands_;
 };
 
 } // namespace oe::sim

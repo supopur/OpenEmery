@@ -508,6 +508,18 @@ struct SetEnclosedPerson {
 };
 struct RemoveEnclosedPerson {
     ObjectId vehicle;
+
+// Queues a command script on `object` (legacy GameObject::PushActionExecuteCommand).
+struct ExecuteCommand {
+    ObjectId object;
+    std::string command;
+    ObjectId target;
+    FireId fire;
+    Vec3 target_pos;
+    bool has_pos = false;
+    std::int32_t child_id = 0;
+    bool check_target = true;
+    ActionInsert insert = ActionInsert::NewList;
 };
 
 } // namespace cmd
@@ -538,6 +550,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetMaxTransports, cmd::RemovePassenger, cmd::AddTransport,
                              cmd::RemoveTransport, cmd::SetEnclosedPerson,
                              cmd::RemoveEnclosedPerson>;
+
+                             cmd::SetObjectsSelectable, cmd::SetFirePosition, cmd::SetTimeOfDay, cmd::ExecuteCommand>;
 
 // A command and who gave it.
 struct CommandMessage {
