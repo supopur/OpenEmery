@@ -231,6 +231,7 @@ struct LegacyScriptHost::Impl {
 namespace {
 
 LegacyScriptHost::Impl* g_host = nullptr;
+LegacyScriptHost* g_public_host = nullptr;
 
 void on_cint_message(char* text)
 {
@@ -562,7 +563,7 @@ Result<Value> LegacyScriptHost::Impl::invoke(ScriptId id, G__ClassInfo& scope, G
 
 // ---------------------------------------------------------------- public interface
 
-LegacyScriptHost::LegacyScriptHost(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+LegacyScriptHost::LegacyScriptHost(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) { g_public_host = this; }
 
 Result<std::unique_ptr<LegacyScriptHost>> LegacyScriptHost::create(const vfs::Vfs& vfs)
 {
@@ -583,15 +584,27 @@ Result<std::unique_ptr<LegacyScriptHost>> LegacyScriptHost::create(const vfs::Vf
 
 LegacyScriptHost::~LegacyScriptHost()
 {
+    if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr) {
+        prev->set_command_handler({});
+    }
     detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
     while (!impl_->scripts.empty()) impl_->unload(std::prev(impl_->scripts.end())->first);
+    g_public_host = nullptr;
     g_host = nullptr;
 }
 
 void LegacyScriptHost::set_simulation(sim::Simulation* sim)
 {
+    if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr && prev != sim) {
+        prev->set_command_handler({});
+    }
     detail::set_bridge_simulation(sim);
+    if (sim != nullptr) {
+        sim->set_command_handler([](const sim::Simulation::ScriptCommandCall& call) {
+            detail::execute_queued_command(call);
+        });
+    }
 }
 
 void LegacyScriptHost::set_game_string(std::function<std::optional<std::string>(std::string_view key)> lookup)
@@ -782,6 +795,18 @@ CommandSettings* command_settings(const void* base_object)
 const CommandInfo* find_command(std::string_view name)
 {
     return g_host != nullptr ? g_host->find_command(name) : nullptr;
+}
+
+bool has_method(ScriptId id, std::string_view object, std::string_view method)
+{
+    return g_public_host != nullptr ? g_public_host->has_method(id, object, method) : false;
+}
+
+Result<Value> call_method(ScriptId id, std::string_view object, std::string_view method,
+                          std::span<const Value> args)
+{
+    if (g_public_host == nullptr) return make_error("no legacy script host");
+    return g_public_host->call_method(id, object, method, args);
 }
 
 const std::string& current_command()

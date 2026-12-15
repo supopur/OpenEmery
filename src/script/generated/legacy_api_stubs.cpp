@@ -105,8 +105,6 @@ GameObject Game::CreateObject(const char*, const char*) { return {}; }
 Person Game::CreatePerson(const char*, const char*) { return {}; }
 Vehicle Game::CreateVehicle(const char*, const char*) { return {}; }
 void Game::RemoveGameObject(GameObject*) {}
-bool Game::ExecuteCommand(const char*, GameObject*) { return false; }
-bool Game::ExecuteCommand(const char*, GameObject*, Actor*) { return false; }
 float Game::MetersToUnits(float) { return 0; }
 float Game::UnitsToMeters(float) { return 0; }
 void Game::PrintObjectText(Actor&, const char*) {}
@@ -422,8 +420,6 @@ void GameObject::PushActionWolfpackWait(ActionInsertMode, Actor*, int) {}
 void GameObject::PushActionDisappear(ActionInsertMode, float, float, bool) {}
 void GameObject::PushActionPutInBase(ActionInsertMode) {}
 void GameObject::PushActionLightOn(ActionInsertMode, bool) {}
-void GameObject::PushActionExecuteCommand(ActionInsertMode, const char*, Actor*, int, bool) {}
-void GameObject::PushActionExecuteCommand(ActionInsertMode, const char*, Vector&) {}
 void GameObject::PushActionScoutHouse(ActionInsertMode, Actor*) {}
 void GameObject::PushActionScoutArea(ActionInsertMode) {}
 void GameObject::PushActionEvacuatePerson(ActionInsertMode, Actor*) {}

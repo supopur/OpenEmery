@@ -1,0 +1,114 @@
+// Test command scripts for Game::ExecuteCommand and GameObject::PushActionExecuteCommand.
+
+object StepCmd : CommandScript
+{
+	StepCmd() {}
+
+	bool CheckPossible(GameObject *Caller)
+	{
+		return false; // ExecuteCommand skips CheckPossible
+	}
+
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		if (childID == -1)
+			return false;
+		return true;
+	}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		int val = 100 + childID;
+		if (Target && Target->IsValid()) {
+			GameObject obj(Target);
+			obj.SetUserData(val);
+		} else {
+			Caller->SetUserData(val);
+		}
+	}
+};
+
+object GuardedCmd : CommandScript
+{
+	GuardedCmd() {}
+
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return false;
+	}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->SetUserData(777);
+	}
+};
+
+object PosCmd : CommandScript
+{
+	PosCmd() {}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Vector p = Game::GetCommandPos();
+		Caller->SetUserData((int)p.x);
+	}
+};
+
+object ChainCmd : CommandScript
+{
+	ChainCmd() {}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		if (childID == 1) {
+			Caller->SetUserData(10);
+			Caller->PushActionWait(ACTION_APPEND, 0.1f);
+			Caller->PushActionExecuteCommand(ACTION_APPEND, "chaincmd", Target, 2, false);
+		} else if (childID == 2) {
+			if (Target && Target->IsValid()) {
+				GameObject obj(Target);
+				obj.SetUserData(20);
+			}
+		}
+	}
+};
+
+object ImmediateDriver : CommandScript
+{
+	ImmediateDriver() {}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		if (childID == 1) {
+			Game::ExecuteCommand("stepcmd", Caller);
+		} else if (childID == 2) {
+			Game::ExecuteCommand("STEPCMD", Caller, Target);
+		} else if (childID == 3) {
+			bool ok = Game::ExecuteCommand("NoSuchCommand", Caller);
+			if (!ok)
+				Caller->SetUserData(55);
+		}
+	}
+};
+
+object QueuedDriver : CommandScript
+{
+	QueuedDriver() {}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		if (childID == 1) {
+			Caller->PushActionWait(ACTION_NEWLIST, 0.15f);
+			Caller->PushActionExecuteCommand(ACTION_APPEND, "stepcmd", Target, 42, true);
+		} else if (childID == 2) {
+			Caller->PushActionExecuteCommand(ACTION_NEWLIST, "GuardedCmd", Target, 0, true);
+		} else if (childID == 3) {
+			Caller->PushActionExecuteCommand(ACTION_NEWLIST, "GuardedCmd", Target, 0, false);
+		} else if (childID == 4) {
+			Vector pos(321.0f, 456.0f, 0.0f);
+			Caller->PushActionExecuteCommand(ACTION_NEWLIST, "PosCmd", pos);
+		} else if (childID == 5) {
+			Caller->PushActionExecuteCommand(ACTION_NEWLIST, "UnknownNoOp", Target, 0, true);
+		}
+	}
+};

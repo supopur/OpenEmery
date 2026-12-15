@@ -470,6 +470,18 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check_mover(c.object)) {
                     push_action(c.object, action(Action::Type::UnloadPerson), c.insert);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::ExecuteCommand>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::ExecuteCommand);
+                    a.command = c.command;
+                    a.other = c.target;
+                    a.fire = c.fire;
+                    a.target = c.target_pos;
+                    a.has_pos = c.has_pos;
+                    a.child_id = c.child_id;
+                    a.check_target = c.check_target;
+                    push_action(c.object, a, c.insert);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetGameSpeed>) {
                 game_speed_ = std::clamp(c.speed, 0.0f, 8.0f);
             } else if constexpr (std::is_same_v<T, cmd::SetTimeOfDay>) {
@@ -1127,6 +1139,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return plan_move(m, *setup_.base);
     case Action::Type::DeleteOwner:
     case Action::Type::SwitchAnim:
+    case Action::Type::ExecuteCommand:
         return true;
     case Action::Type::Heal:
     case Action::Type::Lift: {
@@ -2012,7 +2025,8 @@ void Simulation::update(Mover& m) {
     }
     Action& a = m.actions.front();
     if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
-        a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim) {
+        a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
+        a.type != Action::Type::ExecuteCommand) {
         finish_action(m, false); // inside a vehicle: only getting out, waiting, animating, going away
         return;
     }
@@ -2199,6 +2213,11 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::UnloadPerson:
         drop_carried(m);
+        finish_action(m, true);
+        break;
+    case Action::Type::ExecuteCommand:
+        pending_script_commands_.push_back(
+            ScriptCommandCall{m.id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id, a.check_target});
         finish_action(m, true);
         break;
     }
@@ -2624,6 +2643,17 @@ void Simulation::tick() {
         run_spawners();
     }
     retire_traffic();
+    if (!pending_script_commands_.empty()) {
+        auto calls = std::move(pending_script_commands_);
+        pending_script_commands_.clear();
+        if (command_handler_) {
+            for (const auto& call : calls) {
+                if (world_.exists(call.caller)) {
+                    command_handler_(call);
+                }
+            }
+        }
+    }
     stats_.movement_ms = ms_since(t1);
     const auto t2 = Clock::now();
     fire_.update(world_, dt_, fire_events_);

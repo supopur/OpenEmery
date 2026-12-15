@@ -81,6 +81,7 @@ struct Action {
         Heal,
         Lift,
         UnloadPerson,
+        ExecuteCommand,
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -100,6 +101,10 @@ struct Action {
     bool land = false;    // Fly: land at the target
     bool started = false; // the route is planned
     std::uint8_t tries = 0;
+    std::string command;       // ExecuteCommand: script command name
+    std::int32_t child_id = 0; // ExecuteCommand: childID argument
+    bool has_pos = false;      // ExecuteCommand: target_pos is set (Vector overload)
+    bool check_target = true;  // ExecuteCommand: run CheckTarget before PushActions
 };
 
 // A point of a mover's route.

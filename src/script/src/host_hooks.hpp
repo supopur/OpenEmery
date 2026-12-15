@@ -3,8 +3,10 @@
 // host. Free of CINT.
 
 #include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -21,6 +23,13 @@ void script_object_destroyed(void* base_object);
 CommandSettings* command_settings(const void* base_object);
 // The command script with this name (exact spelling first, then ignoring ASCII case).
 const CommandInfo* find_command(std::string_view name);
+// Calling methods on command scripts from the legacy API (Game::ExecuteCommand,
+// GameObject::PushActionExecuteCommand).
+bool has_method(ScriptId id, std::string_view object, std::string_view method);
+Result<Value> call_method(ScriptId id, std::string_view object, std::string_view method,
+                          std::span<const Value> args);
+// Runs a queued sim::cmd::ExecuteCommand action when reached (api/execute_command.cpp).
+void execute_queued_command(const sim::Simulation::ScriptCommandCall& call);
 // Game::SetCurrentCommand / IsCurrentCommand.
 const std::string& current_command();
 void set_current_command(std::string_view name);

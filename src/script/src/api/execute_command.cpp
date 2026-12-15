@@ -1,0 +1,143 @@
+// Running command scripts from scripts: Game::ExecuteCommand (at once) and
+// GameObject::PushActionExecuteCommand (queued as an action on the unit).
+// docs/legacy/scripts.md, "Commands that run other commands".
+#include "api/bridge.hpp"
+#include "host_hooks.hpp"
+#include "oe/script/legacy_dispatch.hpp"
+
+#include <cstdint>
+#include <utility>
+
+namespace oe::legacy_api {
+namespace {
+
+bool truthy(const Result<script::Value>& v) {
+    if (!v) {
+        return false;
+    }
+    if (const bool* b = std::get_if<bool>(&*v)) {
+        return *b;
+    }
+    if (const std::int64_t* i = std::get_if<std::int64_t>(&*v)) {
+        return *i != 0;
+    }
+    return true;
+}
+
+script::ObjectRef target_ref(sim::ObjectId target, sim::FireId fire) {
+    if (target) {
+        return script::game_object_ref(target);
+    }
+    if (fire) {
+        return script::ObjectRef{"FireObject", bridge::borrow_fire_object(fire)};
+    }
+    return script::game_object_ref(sim::kNoObject);
+}
+
+} // namespace
+
+namespace Game {
+
+bool ExecuteCommand(const char* command, GameObject* caller) {
+    return ExecuteCommand(command, caller, nullptr);
+}
+
+bool ExecuteCommand(const char* command, GameObject* caller, Actor* target) {
+    if (!bridge::simulation() || !command || *command == '\0' || !bridge::valid_ptr(caller)) {
+        return false;
+    }
+    const sim::ObjectId caller_id = bridge::as_object(*caller);
+    if (!caller_id) {
+        return false;
+    }
+    const script::CommandInfo* c = script::detail::find_command(command);
+    if (!c) {
+        return false; // unknown command names are silent no-ops
+    }
+    sim::ObjectId tid;
+    sim::FireId fid;
+    if (bridge::valid_ptr(target)) {
+        tid = bridge::as_object(*target);
+        if (!tid) {
+            fid = bridge::as_fire(*target);
+        }
+    }
+    // **likely**: Game::ExecuteCommand skips CheckPossible and CheckTarget and runs PushActions.
+    if (script::detail::has_method(c->script, c->name, "PushActions")) {
+        const script::Value args[] = {script::game_object_ref(caller_id), target_ref(tid, fid), std::int64_t{0}};
+        const auto res = script::detail::call_method(c->script, c->name, "PushActions", args);
+        return static_cast<bool>(res);
+    }
+    return true;
+}
+
+} // namespace Game
+
+void GameObject::PushActionExecuteCommand(ActionInsertMode mode, const char* command, Actor* target, int child_id,
+                                          bool check_target) {
+    if (!bridge::simulation() || !command || *command == '\0') {
+        return;
+    }
+    const sim::ObjectId caller_id = bridge::as_object(*this);
+    if (!caller_id) {
+        return;
+    }
+    sim::cmd::ExecuteCommand cmd;
+    cmd.object = caller_id;
+    cmd.command = command;
+    if (bridge::valid_ptr(target)) {
+        cmd.target = bridge::as_object(*target);
+        if (!cmd.target) {
+            cmd.fire = bridge::as_fire(*target);
+        }
+    }
+    cmd.child_id = child_id;
+    cmd.check_target = check_target;
+    cmd.insert = bridge::insert_mode(mode);
+    bridge::execute(std::move(cmd));
+}
+
+void GameObject::PushActionExecuteCommand(ActionInsertMode mode, const char* command, Vector& target_pos) {
+    if (!bridge::simulation() || !command || *command == '\0') {
+        return;
+    }
+    const sim::ObjectId caller_id = bridge::as_object(*this);
+    if (!caller_id) {
+        return;
+    }
+    sim::cmd::ExecuteCommand cmd;
+    cmd.object = caller_id;
+    cmd.command = command;
+    cmd.target_pos = bridge::vec_from_legacy(target_pos);
+    cmd.has_pos = true;
+    cmd.child_id = 0;
+    cmd.check_target = true;
+    cmd.insert = bridge::insert_mode(mode);
+    bridge::execute(std::move(cmd));
+}
+
+} // namespace oe::legacy_api
+
+namespace oe::script::detail {
+
+void execute_queued_command(const sim::Simulation::ScriptCommandCall& call) {
+    const CommandInfo* c = find_command(call.command);
+    if (!c) {
+        return; // unknown command names are silent no-ops
+    }
+    if (call.has_pos) {
+        set_command_position(call.target_pos);
+    }
+    const Value args[] = {game_object_ref(call.caller), oe::legacy_api::target_ref(call.target, call.fire),
+                          std::int64_t{call.child_id}};
+    if (call.check_target && has_method(c->script, c->name, "CheckTarget")) {
+        if (!oe::legacy_api::truthy(call_method(c->script, c->name, "CheckTarget", args))) {
+            return;
+        }
+    }
+    if (has_method(c->script, c->name, "PushActions")) {
+        (void)call_method(c->script, c->name, "PushActions", args);
+    }
+}
+
+} // namespace oe::script::detail
