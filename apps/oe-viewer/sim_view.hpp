@@ -265,6 +265,10 @@ class SimView {
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now);
     void sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene);
+    // Scripts select and deselect units (GameObject::Select); the player's choice goes back
+    // the same way, so IsSelected answers for it.
+    void sync_selection(const sim::Snapshot& latest);
+    std::vector<sim::ObjectId> script_selected_, told_selected_; // last seen / last sent
     void place_squad(const Scene& scene);
     bool is_vehicle(sim::ObjectId id) const;
     void build_road_overlay(drivers::Renderer& renderer, Scene& scene);

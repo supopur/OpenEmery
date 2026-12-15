@@ -4,9 +4,36 @@
 
 #include <algorithm>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <process.h>
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
 namespace oe::sim {
 
 using Clock = std::chrono::steady_clock;
+
+namespace {
+// The simulation thread runs the mods' scripts, and CINT recurses deeply: a KH dispatch
+// overflowed the 512 KB macOS gives a secondary thread. std::thread cannot choose the size.
+constexpr std::size_t kStackBytes = 16 * 1024 * 1024;
+} // namespace
+
+struct SimRunner::Worker {
+#if defined(_WIN32)
+    HANDLE handle = nullptr;
+#else
+    pthread_t handle{};
+#endif
+};
 
 SimRunner::SimRunner(std::unique_ptr<Simulation> simulation) : sim_(std::move(simulation)) {
     latest_ = std::make_shared<Snapshot>();
@@ -23,7 +50,31 @@ void SimRunner::start() {
     if (running_.exchange(true)) {
         return;
     }
-    thread_ = std::thread([this] { run(); });
+    auto worker = std::make_unique<Worker>();
+#if defined(_WIN32)
+    const auto entry = [](void* self) -> unsigned {
+        static_cast<SimRunner*>(self)->run();
+        return 0;
+    };
+    worker->handle = reinterpret_cast<HANDLE>(::_beginthreadex(
+        nullptr, static_cast<unsigned>(kStackBytes), entry, this, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr));
+    const bool started = worker->handle != nullptr;
+#else
+    const auto entry = [](void* self) -> void* {
+        static_cast<SimRunner*>(self)->run();
+        return nullptr;
+    };
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, kStackBytes);
+    const bool started = pthread_create(&worker->handle, &attributes, entry, this) == 0;
+    pthread_attr_destroy(&attributes);
+#endif
+    if (started) {
+        worker_ = std::move(worker);
+    } else {
+        running_ = false;
+    }
 }
 
 void SimRunner::stop() {
@@ -31,8 +82,14 @@ void SimRunner::stop() {
         return;
     }
     wake_.notify_all();
-    if (thread_.joinable()) {
-        thread_.join();
+    if (worker_) {
+#if defined(_WIN32)
+        ::WaitForSingleObject(worker_->handle, INFINITE);
+        ::CloseHandle(worker_->handle);
+#else
+        pthread_join(worker_->handle, nullptr);
+#endif
+        worker_.reset();
     }
 }
 

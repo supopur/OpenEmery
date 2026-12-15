@@ -14,7 +14,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <thread>
 #include <vector>
 
 namespace oe::sim {
@@ -65,7 +64,8 @@ class SimRunner {
     std::shared_ptr<Snapshot> free_snapshot();
 
     std::unique_ptr<Simulation> sim_;
-    std::thread thread_;
+    struct Worker; // an OS thread with a stack big enough for the mods' scripts
+    std::unique_ptr<Worker> worker_;
     std::atomic<bool> running_{false}, paused_{false};
     std::atomic<std::uint32_t> step_requests_{0};
     std::atomic<double> time_scale_{1.0};

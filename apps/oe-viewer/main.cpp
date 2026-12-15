@@ -1028,7 +1028,8 @@ int main(int argc, char** argv) {
         if (opt.fire_demo > 0) { // the simulation's own fire: the houses nearest to the camera
             sim_view.ignite_near(scene.camera.target, opt.fire_demo);
         }
-        if (!opt.select.empty() && !sim_view.select_by_name(opt.select) && !opt.squad) {
+        if (!opt.select.empty() && !opt.select.starts_with("group:") && !sim_view.select_by_name(opt.select) &&
+            !opt.squad) {
             std::fprintf(stderr, "--select: no vehicle or person named %s\n", opt.select.c_str());
         }
         for (const auto& part : opt.hud_open) {
@@ -1175,7 +1176,13 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 100; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 stream.pump(scene, 0);
-                if (!opt.select.empty() && sim_view.selection().empty()) {
+                // "group:N" presses the unit group's key instead (a mod's dispatch desks).
+                oe::drivers::InputFrame keys = no_input;
+                const bool by_group = opt.select.starts_with("group:") && sim_view.selection().empty();
+                if (by_group) {
+                    const int g = std::clamp(std::atoi(opt.select.c_str() + 6), 1, 6);
+                    keys.pressed[static_cast<int>(oe::drivers::Key::Num0) + g] = true;
+                } else if (!opt.select.empty() && sim_view.selection().empty()) {
                     sim_view.select_by_name(opt.select); // a squad unit, spawned meanwhile
                 }
                 if (!pressed) { // the command bar arrives from the simulation thread
@@ -1187,7 +1194,7 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
-                const auto world = hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0);
+                const auto world = hud.frame(keys, sim_view, scene, opt.width, opt.height, 0);
                 sim_view.frame(world, stream, scene, gpu, opt.width, opt.height);
                 if (sim_fire) { // each frame's events of the fire reach the effects once
                     fire.update_from_frame(scene, sim_view.fire_frame(),

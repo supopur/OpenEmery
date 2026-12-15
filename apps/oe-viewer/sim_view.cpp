@@ -646,6 +646,41 @@ std::vector<Vec3> spread(Vec3 centre, std::size_t n) {
 
 } // namespace
 
+void SimView::sync_selection(const sim::Snapshot& latest) {
+    const auto in = [](const std::vector<sim::ObjectId>& v, sim::ObjectId id) {
+        return std::find(v.begin(), v.end(), id) != v.end();
+    };
+    std::vector<sim::ObjectId> flagged;
+    for (const sim::ObjectState& o : latest.objects) {
+        if ((o.flags & sim::kSelected) != 0) {
+            flagged.push_back(o.id);
+        }
+    }
+    for (const sim::ObjectId id : flagged) {
+        if (!in(script_selected_, id) && !in(selected_, id)) {
+            selected_.push_back(id);
+            runner_->watch(selected_.front());
+        }
+    }
+    for (const sim::ObjectId id : script_selected_) {
+        if (!in(flagged, id)) {
+            std::erase(selected_, id);
+        }
+    }
+    script_selected_ = std::move(flagged);
+    for (const sim::ObjectId id : selected_) {
+        if (!in(told_selected_, id)) {
+            runner_->submit(sim::cmd::SetSelected{id, true});
+        }
+    }
+    for (const sim::ObjectId id : told_selected_) {
+        if (!in(selected_, id)) {
+            runner_->submit(sim::cmd::SetSelected{id, false});
+        }
+    }
+    told_selected_ = selected_;
+}
+
 void SimView::order(std::vector<sim::ObjectId> units, const std::string& command, sim::ObjectId target,
                     Vec3 position, bool on_self) {
     if (!scripts_ || units.empty()) {
@@ -683,7 +718,13 @@ void SimView::order(std::vector<sim::ObjectId> units, const std::string& command
                 continue;
             }
             ran_any = true;
-            if (r.deselect) {
+            if (std::getenv("OE_VIEWER_VERBOSE")) {
+                std::fprintf(stderr, "order: %s ran for unit %u, target %u at %.0f %.0f\n", name.c_str(),
+                             unit.value, on.value, at.x, at.y);
+            }
+            // A button that acts on the unit itself keeps it selected (likely): the mods'
+            // dispatch desks mark one vehicle after another and then send them.
+            if (r.deselect && !on_self) {
                 deselect.push_back(unit);
             }
             if (!command.empty() && !r.keep_current) {
@@ -1063,6 +1104,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         drop = drop_current_;
         drop_current_ = false;
     }
+    sync_selection(latest);
     if (drop || selected_.empty()) {
         drop_current_command();
     }

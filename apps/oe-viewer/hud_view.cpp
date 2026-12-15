@@ -478,10 +478,11 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     in.mouse_y = input.mouse_y;
     in.left_down = input.left_button;
     in.left_pressed = input.left_pressed;
-    in.left_released = left_was_down_ && !input.left_button;
+    // A quick click (a trackpad tap) goes down and up within one frame.
+    in.left_released = (left_was_down_ || input.left_pressed) && !input.left_button;
     in.right_down = input.right_button;
     in.right_pressed = input.right_pressed;
-    in.right_released = right_was_down_ && !input.right_button;
+    in.right_released = (right_was_down_ || input.right_pressed) && !input.right_button;
     in.ctrl = input.is_held(drivers::Key::Ctrl);
     left_was_down_ = input.left_button;
     right_was_down_ = input.right_button;
