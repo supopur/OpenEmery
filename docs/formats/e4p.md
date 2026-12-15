@@ -173,6 +173,23 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
 - Objects and houses placed on a map are read for unit data only when they have flags,
   connectors, doors or are hydrants.
 
+### Person data
+
+Only person prototypes carry these keys (**confirmed**: no vehicle or object prototype
+has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototype`:
+
+- `Role` on `<Prototype>`: the legacy `PersonRole` (1 civilian, 2 squad, 3 gangster,
+  4 drowning, 5 animal) (**confirmed** on the base squad, civilians and animals).
+- `SquadType`: 1 fire, 2 police, 3 ambulance, 4 technical (**likely**: matches the
+  folders of the base squad prototypes). `Gender` (0 male, 1 female, **likely**) and
+  `AnimalRole` (13 on the rescue dog, **unknown** otherwise).
+- `<Resistance>` with eight `<Type index="…" value="…">` children: resistance per legacy
+  injury reason (**likely**; mostly 0).
+- No key says "paramedic team" or "rescue dog". OpenEmery takes a prototype with the
+  animation `paramedicget` as a paramedic team (the two-person stretcher team) and one
+  with `findperson` as a rescue dog (**likely**: true for `paramedic.e4p` and
+  `rescuedog.e4p` only in the base game).
+
 ## Open questions
 
 - Full list of node and attribute names and their meaning (survey all files

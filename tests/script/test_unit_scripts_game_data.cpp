@@ -351,3 +351,133 @@ TEST_CASE("base game: the command bar and default right clicks run the game's ow
     REQUIRE(run_until_idle(sim, ff, 30));
     CHECK(distance_xy(pos(sim, ff), {2000, -2000, 0}) < 1);
 }
+
+TEST_CASE("base game: Heal, Lift and UnloadPerson treat and carry a casualty" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto m = vfs::DirectoryMount::open(game_data());
+    REQUIRE(m);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*m));
+    const codec::legacy::FileReader read = [&](const std::string& p) -> std::optional<Bytes> {
+        auto r = v.read(p);
+        return r ? std::optional<Bytes>(std::move(*r)) : std::nullopt;
+    };
+    constexpr const char* kDoctor = "mod:Prototypes/Persons/Ambulance/doctor_m.e4p";
+    constexpr const char* kTeam = "mod:Prototypes/Persons/Ambulance/paramedic.e4p";
+    constexpr const char* kCivil = "mod:Prototypes/Persons/Civil/civilman01.e4p";
+    SimSetup setup;
+    for (const char* p : {kDoctor, kTeam, kCivil}) {
+        auto bytes = read(p);
+        REQUIRE_MESSAGE(bytes, p);
+        auto doc = codec::legacy::read_e4p(*bytes);
+        REQUIRE(doc);
+        std::string key = p;
+        for (char& c : key) {
+            c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+        setup.units.emplace(key, codec::legacy::unit_prototype(*doc));
+    }
+    Simulation sim(setup);
+    const ObjectId victim = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kCivil, "victim", {0, 0, 0}, 0, kNoPlayer});
+    const ObjectId doctor = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kDoctor, "doctor", {500, 0, 0}, 0, PlayerId{1}});
+    const ObjectId team = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kTeam, "team", {-500, 0, 0}, 0, PlayerId{1}});
+    REQUIRE(sim.persons().find(team)->paramedic_team);
+    REQUIRE(sim.persons().find(doctor)->role == PersonRole::Squad);
+    REQUIRE(sim.persons().find(victim)->role == PersonRole::Civilian);
+
+    auto host_res = LegacyScriptHost::create(v);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto load = [&](const char* path) {
+        auto id = host.load(path);
+        REQUIRE_MESSAGE(id, path);
+        return *id;
+    };
+    const ScriptId heal = load("Scripts/Game/Command/heal.script");
+    const ScriptId lift = load("Scripts/Game/Command/lift.script");
+    const ScriptId unload = load("Scripts/Game/Command/unloadperson.script");
+    auto args = [](ObjectId caller, ObjectId target) {
+        return std::vector<Value>{game_object_ref(caller), game_object_ref(target), std::int64_t{0}};
+    };
+    auto check_target = [&](ScriptId sid, const char* object, ObjectId caller, ObjectId target) {
+        auto ok = host.call_method(sid, object, "CheckTarget", args(caller, target));
+        REQUIRE(ok);
+        return std::get<bool>(*ok);
+    };
+
+    // Nobody hurt: nothing to treat or lift.
+    CHECK_FALSE(check_target(heal, "Heal", doctor, victim));
+    CHECK_FALSE(check_target(lift, "Lift", team, victim));
+
+    sim.execute(cmd::InjurePerson{victim, InjuryReason::Shot});
+    sim.execute(cmd::SetPersonValue{victim, PersonValue::Life, 700});
+    sim.execute(cmd::SetPersonValue{victim, PersonValue::MedicalLifeGain, 100});
+
+    // Heal: the doctor walks to the treatment point, turns and treats.
+    REQUIRE(check_target(heal, "Heal", doctor, victim));
+    REQUIRE(host.call_method(heal, "Heal", "PushActions", args(doctor, victim)));
+    REQUIRE(sim.world().mover(doctor)->actions.size() == 3);
+    CHECK(sim.world().mover(doctor)->actions[2].type == Action::Type::Heal);
+    for (int i = 0; i < 20 * 6; ++i) {
+        sim.tick();
+    }
+    CHECK(sim.being_treated(victim));
+    // Someone treats it already: a second doctor may not.
+    CHECK_FALSE(check_target(heal, "Heal", team, victim));
+    REQUIRE(run_until_idle(sim, doctor, 30));
+    CHECK(sim.persons().find(victim)->stable);
+    CHECK(sim.persons().find(victim)->classified);
+
+    // Lift: the paramedic team picks it up; UnloadPerson's group shows while it carries.
+    REQUIRE(check_target(lift, "Lift", team, victim));
+    REQUIRE(host.call_method(lift, "Lift", "PushActions", args(team, victim)));
+    REQUIRE(run_until_idle(sim, team, 30));
+    CHECK(sim.persons().find(team)->carrying == victim);
+    CHECK_FALSE(check_target(lift, "Lift", team, victim)); // carried already
+    CHECK_FALSE(check_target(heal, "Heal", doctor, victim));
+
+    // UnloadPerson on the carried person: put down.
+    REQUIRE(check_target(unload, "UnloadPerson", team, victim));
+    REQUIRE(host.call_method(unload, "UnloadPerson", "PushActions", args(team, victim)));
+    REQUIRE(run_until_idle(sim, team, 5));
+    CHECK_FALSE(sim.persons().find(team)->carrying);
+    CHECK_FALSE(sim.persons().find(victim)->carried_by);
+    CHECK(sim.persons().find(victim)->injured);
+}
+
+
+TEST_CASE("base game: person data of prototypes" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto m = vfs::DirectoryMount::open(game_data());
+    REQUIRE(m);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*m));
+    auto person = [&](const char* path) {
+        auto bytes = v.read(path);
+        REQUIRE_MESSAGE(bytes, path);
+        auto doc = codec::legacy::read_e4p(*bytes);
+        REQUIRE(doc);
+        const auto u = codec::legacy::unit_prototype(*doc);
+        REQUIRE_MESSAGE(u.person, path);
+        return *u.person;
+    };
+    const auto team = person("Prototypes/Persons/Ambulance/paramedic.e4p");
+    CHECK(team.paramedic_team);
+    CHECK(team.role == 2);
+    CHECK(team.squad_type == 3);
+    CHECK_FALSE(person("Prototypes/Persons/Ambulance/paramedic_single.e4p").paramedic_team);
+    const auto dog = person("Prototypes/Persons/Ambulance/rescuedog.e4p");
+    CHECK(dog.rescue_dog);
+    CHECK_FALSE(dog.paramedic_team);
+    const auto doctor = person("Prototypes/Persons/Ambulance/doctor_f.e4p");
+    CHECK_FALSE(doctor.rescue_dog);
+    CHECK(doctor.gender == 1);
+    CHECK(person("Prototypes/Persons/Animals/cow01_brown.e4p").role == 5);
+    CHECK(person("Prototypes/Persons/Civil/civilman01.e4p").role == 1);
+    auto vehicle = v.read("Prototypes/Vehicles/Ambulance/rtw.e4p");
+    REQUIRE(vehicle);
+    CHECK_FALSE(codec::legacy::unit_prototype(*codec::legacy::read_e4p(*vehicle)).person);
+}

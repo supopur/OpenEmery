@@ -472,8 +472,8 @@ void Person::ReceiveEnergy(EnergyType type, float value, Actor*) {
                type == ENERGYTYPE_WATER_FROM_INSIDE) {
         bridge::execute(sim::cmd::ReceivePersonEnergy{oid, true, value});
     } else {
-        const float next = std::max(0.0f, s->fire().life(oid) - value);
-        bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::Life, next});
+        // Other energy hurts (persons.cpp: health, then injured).
+        bridge::execute(sim::cmd::HurtPerson{oid, sim::InjuryReason::Energy, value});
     }
 }
 
@@ -487,24 +487,6 @@ void Person::PopIgnoreEnergy() {
     if (const sim::ObjectId oid = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::IgnoreEnergy, -1.0f});
     }
-}
-
-float Person::GetLife() const {
-    sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId oid = bridge::as_object(*this);
-    return (s && oid) ? s->fire().life(oid) : 0.0f;
-}
-
-void Person::SetLife(float life) {
-    if (const sim::ObjectId oid = bridge::as_object(*this)) {
-        bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::Life, life});
-    }
-}
-
-bool Person::IsInjured() const {
-    sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId oid = bridge::as_object(*this);
-    return s && oid && s->fire().has_fire(oid) && s->fire().life(oid) <= 0.0f;
 }
 
 // --- OpenHouse ---------------------------------------------------------------

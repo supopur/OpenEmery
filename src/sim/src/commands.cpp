@@ -175,6 +175,30 @@ template <class A> void fields(A& a, cmd::TurnBase& c) {
 template <class A> void fields(A& a, cmd::SetObjectFlags& c) {
     a(c.object, c.flags);
 }
+template <class A> void fields(A& a, cmd::HurtPerson& c) {
+    a(c.person, c.reason, c.amount);
+}
+template <class A> void fields(A& a, cmd::InjurePerson& c) {
+    a(c.person, c.reason);
+}
+template <class A> void fields(A& a, cmd::KillPerson& c) {
+    a(c.person, c.reason);
+}
+template <class A> void fields(A& a, cmd::SetPersonValue& c) {
+    a(c.person, c.what, c.value);
+}
+template <class A> void fields(A& a, cmd::Contaminate& c) {
+    a(c.person, c.kind, c.on);
+}
+template <class A> void fields(A& a, cmd::Heal& c) {
+    a(c.object, c.target, c.keep_alive, c.insert);
+}
+template <class A> void fields(A& a, cmd::Lift& c) {
+    a(c.object, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::UnloadPerson& c) {
+    a(c.object, c.insert);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -190,6 +214,15 @@ constexpr std::uint8_t max_enum(ActionInsert) {
 }
 constexpr std::uint8_t max_enum(Response) {
     return static_cast<std::uint8_t>(Response::LightsAndSiren);
+}
+constexpr std::uint8_t max_enum(InjuryReason) {
+    return kInjuryReasonCount - 1;
+}
+constexpr std::uint8_t max_enum(PersonValue) {
+    return kPersonValueCount - 1;
+}
+constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
+    return static_cast<std::uint8_t>(cmd::ContaminationKind::Biological);
 }
 constexpr std::uint8_t max_enum(ObjectKind) {
     return static_cast<std::uint8_t>(ObjectKind::Person);
@@ -545,6 +578,31 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::TurnBase& c) const {
             return "TurnBase " + id_text(c.object) + " " + vec_text(c.target);
         }
+        std::string operator()(const cmd::HurtPerson& c) const {
+            return "HurtPerson " + id_text(c.person) + " " + std::to_string(c.amount) + " (" +
+                   std::string(injury_reason_name(c.reason)) + ")";
+        }
+        std::string operator()(const cmd::InjurePerson& c) const {
+            return "InjurePerson " + id_text(c.person) + " (" + std::string(injury_reason_name(c.reason)) + ")";
+        }
+        std::string operator()(const cmd::KillPerson& c) const {
+            return "KillPerson " + id_text(c.person) + " (" + std::string(injury_reason_name(c.reason)) + ")";
+        }
+        std::string operator()(const cmd::SetPersonValue& c) const {
+            return "SetPersonValue " + id_text(c.person) + " " + std::to_string(static_cast<int>(c.what)) + " = " +
+                   std::to_string(c.value);
+        }
+        std::string operator()(const cmd::Contaminate& c) const {
+            return "Contaminate " + id_text(c.person) + " " + std::to_string(static_cast<int>(c.kind)) +
+                   (c.on ? " on" : " off");
+        }
+        std::string operator()(const cmd::Heal& c) const {
+            return "Heal " + id_text(c.object) + " treats " + id_text(c.target) + (c.keep_alive ? " (keep alive)" : "");
+        }
+        std::string operator()(const cmd::Lift& c) const {
+            return "Lift " + id_text(c.object) + " lifts " + id_text(c.target);
+        }
+        std::string operator()(const cmd::UnloadPerson& c) const { return "UnloadPerson " + id_text(c.object); }
     };
     return std::visit(Visitor{}, command);
 }

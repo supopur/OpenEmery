@@ -15,6 +15,7 @@
 #include "oe/core/result.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/persons.hpp"
 
 #include <cstdint>
 #include <string>
@@ -381,6 +382,58 @@ struct TurnBase {
     ActionInsert insert = ActionInsert::Append;
 };
 
+// --- Casualties (persons.hpp, docs/sim.md "Casualties"). The game only, except the
+// actions Heal, Lift and UnloadPerson. ---
+
+// Takes health (legacy Person::Hurt); at 0 the person is injured.
+struct HurtPerson {
+    ObjectId person;
+    InjuryReason reason = InjuryReason::Unknown;
+    float amount = 0;
+};
+// The person is injured now: lies down, its life drains (legacy Person::Injure).
+struct InjurePerson {
+    ObjectId person;
+    InjuryReason reason = InjuryReason::Unknown;
+};
+struct KillPerson {
+    ObjectId person;
+    InjuryReason reason = InjuryReason::Unknown;
+};
+// Changes one value of a person (PersonValue).
+struct SetPersonValue {
+    ObjectId person;
+    PersonValue what = PersonValue::Life;
+    float value = 0;
+};
+// Contaminates a person with one kind, or cleans it of that kind.
+enum class ContaminationKind : std::uint8_t { Atomic = 0, Chemical = 1, Biological = 2 };
+struct Contaminate {
+    ObjectId person;
+    ContaminationKind kind = ContaminationKind::Atomic;
+    bool on = true;
+};
+// `object` treats `target` (walks there first if it is not in reach) until the target's
+// life is full again; with `keep_alive` it only holds the life (no gain, no drain) until
+// it is given something else to do.
+struct Heal {
+    ObjectId object;
+    ObjectId target;
+    bool keep_alive = false;
+    ActionInsert insert = ActionInsert::Append;
+};
+// `object` picks up the injured or drowning `target` and carries it.
+struct Lift {
+    ObjectId object;
+    ObjectId target;
+    ActionInsert insert = ActionInsert::Append;
+};
+// `object` puts down the person it carries, in front of it.
+struct UnloadPerson {
+    ObjectId object;
+    ActionInsert insert = ActionInsert::NewList;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -400,7 +453,9 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup,
                              cmd::GetEquipment, cmd::RemoveEquipment, cmd::SetEquipment, cmd::UseEquipment,
                              cmd::CheckFreeConnector, cmd::ConnectHose, cmd::DisconnectHose, cmd::MoveWithHose,
-                             cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags>;
+                             cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags,
+                             cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue,
+                             cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson>;
 
 // A command and who gave it.
 struct CommandMessage {

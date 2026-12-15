@@ -11,6 +11,7 @@
 #include "oe/model/property_tree.hpp"
 #include "oe/model/unit.hpp"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -29,6 +30,10 @@ bool is_hydrant_name(std::string_view name);
 // equipment, hose connectors and whether it is a hydrant. Passengers and transports are -1
 // when the prototype gives 0 (most squad vehicles leave it to the catalogue).
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc);
+
+// The traits a map gives a placed person, from its record's raw block
+// (docs/formats/e4m.md, "Person traits"); nullopt for other objects and malformed records.
+std::optional<model::PersonTraits> person_traits(const model::MapObject& object);
 
 // Seats (space) and transport places (loadspace) of every vehicle of Specs/vehicles.xml,
 // keyed by the prototype path in ASCII lower case. Fails if there is no <vehiclespecs>.

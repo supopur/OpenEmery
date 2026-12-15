@@ -4,6 +4,9 @@
 #include "oe/codec/legacy/xml.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
 #include <string_view>
 
 namespace oe::codec::legacy {
@@ -70,6 +73,73 @@ bool contains_ci(std::string_view s, std::string_view part) {
     return false;
 }
 
+int hex_digit(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+std::optional<Bytes> hex_bytes(std::string_view s) {
+    if (s.size() % 2 != 0) {
+        return std::nullopt;
+    }
+    Bytes out(s.size() / 2);
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const int hi = hex_digit(s[2 * i]), lo = hex_digit(s[2 * i + 1]);
+        if (hi < 0 || lo < 0) {
+            return std::nullopt;
+        }
+        out[i] = static_cast<std::uint8_t>(hi * 16 + lo);
+    }
+    return out;
+}
+
+std::uint32_t u32_at(const Bytes& b, std::size_t at) {
+    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 |
+           static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
+}
+
+// A float of the record; values that are not finite read as `fallback`.
+float f32_at(const Bytes& b, std::size_t at, float fallback) {
+    const float v = std::bit_cast<float>(u32_at(b, at));
+    return std::isfinite(v) ? v : fallback;
+}
+
+// Person data of a prototype: <Prototype Role SquadType Gender AnimalRole>,
+// <Resistance><Type index value/></Resistance> and the animations that mark the
+// paramedic team and the rescue dog (docs/formats/e4p.md, "Person data").
+model::PersonPrototype person_prototype(const model::PropertyNode& proto) {
+    model::PersonPrototype p;
+    p.role = proto.get_int("Role").value_or(1);
+    p.squad_type = proto.get_int("SquadType").value_or(0);
+    p.gender = proto.get_int("Gender").value_or(0);
+    p.animal_role = proto.get_int("AnimalRole").value_or(0);
+    if (const model::PropertyNode* res = find_child_ci(proto, "Resistance")) {
+        for (const auto& t : res->children) {
+            const int index = t.get_int("index").value_or(-1);
+            const float value = t.get_float("value").value_or(0);
+            if (index >= 0 && index < static_cast<int>(model::kInjuryReasonCount) && std::isfinite(value)) {
+                p.resistance[static_cast<std::size_t>(index)] = value;
+            }
+        }
+    }
+    if (const model::PropertyNode* anims = find_child_ci(proto, "animations")) {
+        for (const auto& a : anims->children) {
+            const std::string name = lower(a.get_string("name").value_or(""));
+            p.paramedic_team = p.paramedic_team || name == "paramedicget";
+            p.rescue_dog = p.rescue_dog || name == "findperson";
+        }
+    }
+    return p;
+}
+
 } // namespace
 
 bool is_hydrant_name(std::string_view name) {
@@ -82,6 +152,38 @@ bool is_hydrant_name(std::string_view name) {
         return false; // "Hydrantenschild" (a sign)
     }
     return !contains_ci(rest, "sign");
+}
+
+std::optional<model::PersonTraits> person_traits(const model::MapObject& object) {
+    if (object.kind != model::MapObjectKind::Person) {
+        return std::nullopt;
+    }
+    const auto raw = hex_bytes(object.extra.get_string("person_a").value_or(""));
+    if (!raw || raw->size() != 120) {
+        return std::nullopt;
+    }
+    const Bytes& b = *raw;
+    model::PersonTraits t;
+    t.flags = u32_at(b, 0);
+    const std::uint32_t state = u32_at(b, 4);
+    t.injured = (state & 1u) != 0;
+    t.state = state & ~1u;
+    t.health = std::max(0.0f, f32_at(b, 8, 1000));
+    t.life = std::max(0.0f, f32_at(b, 12, 1000));
+    t.injury_reason = static_cast<std::int32_t>(std::min<std::uint32_t>(u32_at(b, 16), model::kInjuryReasonCount - 1));
+    // Resistances: u32 count (8) at 39, then count pairs of u32 index and f32 value.
+    const std::uint32_t count = std::min<std::uint32_t>(u32_at(b, 39), 8);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uint32_t index = u32_at(b, 43 + i * 8);
+        if (index < model::kInjuryReasonCount) {
+            t.resistance[index] = f32_at(b, 47 + i * 8, 0);
+        }
+    }
+    t.injured_life_drain = std::max(0.0f, f32_at(b, 107, 2));
+    t.contamination_life_drain = std::max(0.0f, f32_at(b, 111, 2));
+    t.medical_life_gain = std::max(0.0f, f32_at(b, 115, 10));
+    t.blood_puddle = b[119] != 0;
+    return t;
 }
 
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
@@ -157,6 +259,9 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
                                                            c.get_float("PosY").value_or(0),
                                                            c.get_float("PosZ").value_or(0)};
         }
+    }
+    if (proto->find("Role") || find_child_ci(*proto, "Resistance")) {
+        out.person = person_prototype(*proto);
     }
     return out;
 }

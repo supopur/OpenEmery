@@ -1,0 +1,265 @@
+#include "oe/sim/persons.hpp"
+
+#include "oe/sim/fire.hpp"
+#include "oe/sim/world.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace oe::sim {
+
+std::string_view injury_reason_name(InjuryReason r) {
+    switch (r) {
+    case InjuryReason::Unknown: return "unknown";
+    case InjuryReason::Fire: return "fire";
+    case InjuryReason::Shot: return "shot";
+    case InjuryReason::Energy: return "energy";
+    case InjuryReason::Drown: return "drown";
+    case InjuryReason::ContamAtomic: return "atomic contamination";
+    case InjuryReason::ContamChemical: return "chemical contamination";
+    case InjuryReason::ContamBiological: return "biological contamination";
+    }
+    return "unknown";
+}
+
+namespace {
+
+float finite_or(float v, float fallback) {
+    return std::isfinite(v) ? v : fallback;
+}
+
+InjuryReason reason_of(std::int32_t v) {
+    return v >= 0 && v < kInjuryReasonCount ? static_cast<InjuryReason>(v) : InjuryReason::Unknown;
+}
+
+} // namespace
+
+void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, const model::PersonTraits* traits,
+                       bool squad) {
+    const auto it = std::lower_bound(persons_.begin(), persons_.end(), id,
+                                     [](const PersonState& p, ObjectId v) { return p.id < v; });
+    if (it != persons_.end() && it->id == id) {
+        return;
+    }
+    PersonState p;
+    p.id = id;
+    p.role = squad ? PersonRole::Squad : PersonRole::Civilian;
+    if (prototype) {
+        if (prototype->role >= 0 && prototype->role < kPersonRoleCount) {
+            p.role = static_cast<PersonRole>(prototype->role);
+        }
+        p.resistance = prototype->resistance;
+        p.paramedic_team = prototype->paramedic_team;
+        p.rescue_dog = prototype->rescue_dog;
+    }
+    if (traits) {
+        p.health = std::max(0.0f, traits->health);
+        p.max_health = std::max(1000.0f, p.health);
+        p.life = std::max(0.0f, traits->life);
+        p.max_life = std::max(1000.0f, p.life);
+        p.injured_drain = std::max(0.0f, traits->injured_life_drain);
+        p.contamination_drain = std::max(0.0f, traits->contamination_life_drain);
+        p.medical_gain = std::max(0.0f, traits->medical_life_gain);
+        p.blood_puddle = traits->blood_puddle;
+        p.reason = reason_of(traits->injury_reason);
+        // A map person's own resistances replace the prototype's where set.
+        for (std::size_t i = 0; i < p.resistance.size(); ++i) {
+            if (traits->resistance[i] != 0) {
+                p.resistance[i] = traits->resistance[i];
+            }
+        }
+        if (traits->injured) {
+            p.injured = true;
+            p.health = 0;
+            p.dead = p.life <= 0;
+        }
+    }
+    persons_.insert(it, p);
+}
+
+PersonState* PersonSystem::find(ObjectId id) {
+    const auto it = std::lower_bound(persons_.begin(), persons_.end(), id,
+                                     [](const PersonState& p, ObjectId v) { return p.id < v; });
+    return it != persons_.end() && it->id == id ? &*it : nullptr;
+}
+
+const PersonState* PersonSystem::find(ObjectId id) const {
+    return const_cast<PersonSystem*>(this)->find(id);
+}
+
+void PersonSystem::set_dead(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events) {
+    if (p.dead) {
+        return;
+    }
+    if (!p.injured) {
+        p.injured = true;
+        p.reason = reason;
+        p.health = 0;
+        events.push_back(event::PersonInjured{p.id, reason});
+    }
+    p.dead = true;
+    p.life = 0;
+    p.stable = false;
+    events.push_back(event::PersonDied{p.id, p.reason});
+}
+
+void PersonSystem::hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events) {
+    PersonState* p = find(id);
+    if (!p || !std::isfinite(amount) || amount <= 0 || p->dead) {
+        return;
+    }
+    if (p->injured) {
+        return; // the injured lose life by draining only
+    }
+    p->health = std::max(0.0f, p->health - amount);
+    if (p->health <= 0) {
+        injure(id, reason, events);
+    }
+}
+
+void PersonSystem::injure(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events) {
+    PersonState* p = find(id);
+    if (!p || p->injured) {
+        return;
+    }
+    p->injured = true;
+    p->reason = reason;
+    p->health = 0;
+    p->stable = false;
+    if (p->life <= 0) {
+        p->life = p->max_life; // a fresh injury starts with full life to lose
+    }
+    events.push_back(event::PersonInjured{id, reason});
+}
+
+void PersonSystem::kill(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events) {
+    if (PersonState* p = find(id)) {
+        set_dead(*p, reason, events);
+    }
+}
+
+void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::vector<PersonEvent>& events) {
+    PersonState* p = find(id);
+    if (!p || !std::isfinite(value)) {
+        return;
+    }
+    switch (what) {
+    case PersonValue::Health:
+        p->health = std::clamp(value, 0.0f, p->max_health);
+        if (p->health <= 0 && !p->injured) {
+            injure(id, p->reason, events);
+        }
+        break;
+    case PersonValue::MaxHealth:
+        p->max_health = std::max(1.0f, value);
+        p->health = std::min(p->health, p->max_health);
+        break;
+    case PersonValue::Life:
+        if (p->dead) {
+            break; // the dead stay dead
+        }
+        p->life = std::clamp(value, 0.0f, p->max_life);
+        if (p->life <= 0) {
+            set_dead(*p, p->reason, events);
+        }
+        break;
+    case PersonValue::MaxLife:
+        p->max_life = std::max(1.0f, value);
+        p->life = std::min(p->life, p->max_life);
+        break;
+    case PersonValue::InjuredLifeDrain: p->injured_drain = std::max(0.0f, value); break;
+    case PersonValue::ContaminationLifeDrain: p->contamination_drain = std::max(0.0f, value); break;
+    case PersonValue::MedicalLifeGain: p->medical_gain = std::max(0.0f, value); break;
+    case PersonValue::Role:
+        if (value >= 0 && value < kPersonRoleCount) {
+            p->role = static_cast<PersonRole>(static_cast<int>(value));
+        }
+        break;
+    case PersonValue::Classified: p->classified = value != 0; break;
+    }
+}
+
+void PersonSystem::contaminate(ObjectId id, std::uint8_t bits, bool on) {
+    if (PersonState* p = find(id)) {
+        p->contamination = static_cast<std::uint8_t>(on ? (p->contamination | bits) : (p->contamination & ~bits));
+    }
+}
+
+void PersonSystem::treat(PersonState& p, ObjectId by, bool keep_alive, std::uint64_t tick) {
+    p.healer = by;
+    p.treated_tick = tick + 1;
+    p.keep_alive = keep_alive;
+    if (p.injured) {
+        p.classified = true;
+    }
+}
+
+void PersonSystem::update(const World& world, const FireSystem& fire, std::uint64_t tick, float dt,
+                          std::vector<PersonEvent>& events) {
+    std::erase_if(persons_, [&](const PersonState& p) { return !world.exists(p.id); });
+    for (PersonState& p : persons_) {
+        if (p.carrying && !find(p.carrying)) {
+            p.carrying = kNoObject;
+        }
+        if (p.carried_by && !find(p.carried_by)) {
+            p.carried_by = kNoObject;
+        }
+        if (p.dead) {
+            continue;
+        }
+        // Fire: the share of fire "life" lost since the last tick is lost health. A
+        // collapse in the fire system arrives as its Injured event (Simulation).
+        if (const float max = fire.max_life(p.id); max > 0) {
+            const float condition = std::clamp(finite_or(fire.life(p.id) / max, 1.0f), 0.0f, 1.0f);
+            if (condition < p.fire_condition && !p.injured) {
+                p.health = std::max(0.0f, p.health - (p.fire_condition - condition) * p.max_health);
+                if (p.health <= 0) {
+                    injure(p.id, InjuryReason::Fire, events);
+                }
+            }
+            p.fire_condition = condition;
+        }
+        const bool treated = p.treated_tick == tick + 1;
+        if (!treated) {
+            p.keep_alive = false;
+        }
+        if (p.injured) {
+            float rate = 0;
+            if (treated) {
+                rate = p.keep_alive ? 0 : p.medical_gain;
+            } else if (!p.stable) {
+                rate = -p.injured_drain;
+            }
+            if (p.contamination) {
+                rate -= p.contamination_drain;
+            }
+            p.life = std::clamp(p.life + rate * dt, 0.0f, p.max_life);
+            if (p.life <= 0) {
+                set_dead(p, p.reason, events);
+                continue;
+            }
+            if (treated && !p.keep_alive && !p.stable && p.life >= p.max_life) {
+                p.stable = true;
+                events.push_back(event::PersonTreated{p.id, p.healer});
+            }
+        } else {
+            if (treated && !p.keep_alive && p.health < p.max_health) {
+                p.health = std::min(p.max_health, p.health + p.medical_gain * dt);
+                if (p.health >= p.max_health) {
+                    events.push_back(event::PersonTreated{p.id, p.healer});
+                }
+            }
+            if (p.contamination && p.contamination_drain > 0) {
+                p.health = std::max(0.0f, p.health - p.contamination_drain * dt);
+                if (p.health <= 0) {
+                    const InjuryReason r = (p.contamination & kContamAtomic)     ? InjuryReason::ContamAtomic
+                                           : (p.contamination & kContamChemical) ? InjuryReason::ContamChemical
+                                                                                 : InjuryReason::ContamBiological;
+                    injure(p.id, r, events);
+                }
+            }
+        }
+    }
+}
+
+} // namespace oe::sim

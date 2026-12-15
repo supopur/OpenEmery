@@ -12,6 +12,7 @@
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/nav_grid.hpp"
+#include "oe/sim/persons.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/world.hpp"
 
@@ -90,6 +91,9 @@ struct SimSetup {
     // in ASCII lower case (docs/sim.md, "Unit prototypes"). Missing: 4 seats, no
     // transport places, no doors.
     std::unordered_map<std::string, model::UnitPrototype> units;
+    // Traits of a person placed on the map (health, injured, life, drains, gain); the app
+    // fills it from the map (codec::legacy::person_traits). Unset or nullopt: defaults.
+    std::function<std::optional<model::PersonTraits>(const model::MapObject&)> person_traits;
     // Where units going back to base go before they leave the game (the map's exit).
     // Unset: they leave at once.
     std::optional<Vec3> base;
@@ -134,7 +138,7 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::EnteredVehicle, event::LeftVehicle, event::Ignited, event::Extinguished,
                            event::BurntOut, event::BurnStatusChanged, event::Exploded, event::Collapsed,
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
-                           event::Injured>;
+                           event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated>;
 
 // State of one moving object at the end of a tick.
 struct ObjectState {
@@ -144,8 +148,8 @@ struct ObjectState {
     float heading = 0;
     float speed = 0;
     Mat3 rotation; // rotation_z(heading) if kUpright is set
-    // Persons: life / maximum life; vehicles: energy / maximum energy; 1 if the
-    // object has neither.
+    // Persons: health / maximum health, or while injured life / maximum life (kInjured,
+    // kDead); vehicles: energy / maximum energy; 1 if the object has neither.
     float health = 1;
 };
 
@@ -239,6 +243,10 @@ class Simulation {
     const NavGrid& grid() const { return grid_; }
     const TickStats& stats() const { return stats_; }
     const FireSystem& fire() const { return fire_; }
+    // Health, injuries and carrying of persons (docs/sim.md, "Casualties").
+    const PersonSystem& persons() const { return persons_; }
+    // True while someone treats the person.
+    bool being_treated(ObjectId person) const;
     const std::vector<Event>& events() const { return events_; } // of the last tick
 
     // Includes the route of `id` in snapshots.
@@ -407,6 +415,16 @@ class Simulation {
     FireSystem fire_;
     std::vector<FireEvent> fire_events_;
     void take_fire_events();
+    PersonSystem persons_;
+    std::vector<PersonEvent> person_events_;
+    void take_person_events();
+    void add_person(ObjectId id, const std::string& prototype, const model::PersonTraits* traits, bool squad);
+    // Puts down the person `carrier` carries, in front of it.
+    void drop_carried(Mover& carrier);
+    // Puts `person` into a transport place of `v` (the caller checked there is room).
+    void put_in_transport(Mover& v, ObjectId person);
+    void heal_step(Mover& m, Action& a);
+    void lift_step(Mover& m, Action& a);
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     float game_speed_ = 1;

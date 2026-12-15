@@ -155,8 +155,9 @@ int TestFiresAndObjects()
     cp.PopIgnoreEnergy();
     cp.ReceiveEnergy(ENERGYTYPE_FIRE, 500.0f, h);
     if (!cp.IsInjured()) return -23;
+    // Life is the injured's life: setting it does not make the person get up.
     cp.SetLife(80.0f);
-    if (cp.IsInjured() || cp.GetLife() != 80.0f) return -24;
+    if (!cp.IsInjured() || cp.IsDead() || cp.GetLife() != 80.0f) return -24;
 
     // OEFire params, CutPower, CloseGasValve, PushActionExtinguishWith
     if (!OEFire::SetFireParam("agents_enabled", 1.0f)) return -25;

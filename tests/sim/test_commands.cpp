@@ -79,6 +79,14 @@ TEST_CASE("sim commands: every command survives encode and decode") {
                         ActionInsert::Append},
         cmd::TurnBase{ObjectId{244}, {7, 8, 9}, ActionInsert::NewList},
         cmd::SetObjectFlags{ObjectId{245}, 0x80080000u},
+        cmd::HurtPerson{ObjectId{340}, InjuryReason::Shot, 250},
+        cmd::InjurePerson{ObjectId{341}, InjuryReason::Energy},
+        cmd::KillPerson{ObjectId{342}, InjuryReason::Fire},
+        cmd::SetPersonValue{ObjectId{343}, PersonValue::MedicalLifeGain, 12.5f},
+        cmd::Contaminate{ObjectId{344}, cmd::ContaminationKind::Chemical, true},
+        cmd::Heal{ObjectId{345}, ObjectId{346}, true, ActionInsert::Append},
+        cmd::Lift{ObjectId{347}, ObjectId{348}, ActionInsert::InsertAfterFirst},
+        cmd::UnloadPerson{ObjectId{349}, ActionInsert::NewList},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

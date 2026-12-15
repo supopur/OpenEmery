@@ -103,6 +103,30 @@ Subtype suffixes immediately follow `sub_ver`:
   - `pmode == 3`: `48B` (**confirmed**).
   - `pmode == 4`: `16B` (**confirmed**).
 
+### Person traits (the 120 bytes of a person record)
+
+The first 120 bytes after a person's `sub_ver` hold its traits from the editor's traits
+dialog ([editor-manual.md](../legacy/editor-manual.md#people-prototype-and-instance-traits)).
+The map reader keeps them as hex in `extra.person_a`; `codec::legacy::person_traits()`
+decodes them into `model::PersonTraits`. Survey: 3,080 persons in the base maps, 4,773 in
+BFERF and KH, all 120 bytes with the layout below.
+
+| Offset | Type | Meaning | Confidence |
+|---|---|---|---|
+| 0 | `u32` | Flags (bits `0x40`, `0x80`, `0x100` and others seen; **likely** the editor's blocked, visible, usable, portable, fleeing) | **unknown** |
+| 4 | `u32` | State: bit 0 = injured (280 base persons, every one with health 0); bit 1 set on two `m06` persons | bit 0 **likely**, bit 1 **unknown** |
+| 8 | `f32` | Health (1000 by default, 0 on the injured) | **confirmed** |
+| 12 | `f32` | Life (1000 by default) | **likely** |
+| 16 | `u32` | Injury reason (legacy `InjuryReason`: 0 unknown, 1 fire, 2 shot, 3 energy, 4 drowning, 5–7 contamination); 4 on the 9 drowning persons of `m20`, who are not injured | **likely** |
+| 20 | `u32` | 3 on every person | **unknown** |
+| 24–38 | | Mostly 0; byte 28 is 1 on two `m17` persons | **unknown** |
+| 39 | `u32` | Number of resistances (8) | **likely** |
+| 43 | 8 × (`u32`, `f32`) | Resistance per injury reason (index, value); 0 except index 1 (fire) at 3000 or 6000 on a few | **likely** |
+| 107 | `f32` | Injured life drain (2.0 on 2,833 base persons, the manual's default) | **likely** |
+| 111 | `f32` | Contamination life drain (2.0) | **likely** (order as in the editor dialog) |
+| 115 | `f32` | Medical life gain (10.0) | **likely** |
+| 119 | `u8` | Blood puddle under the injured | **likely** |
+
 ### Object placement
 
 An object's model is placed in the world by `world = rot · local + pos`, where `rot`

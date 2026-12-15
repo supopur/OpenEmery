@@ -6,10 +6,12 @@
 // vehicle catalogue (Specs/vehicles.xml). Field mapping: docs/sim.md, "Unit prototypes".
 
 #include "oe/core/math.hpp"
+#include "oe/model/person.hpp"
 #include "oe/model/terrain_types.hpp"
 
 #include <cstdint>
 #include <string>
+#include <optional>
 #include <vector>
 
 namespace oe::model {
@@ -78,6 +80,8 @@ struct UnitPrototype {
     // Hose connectors (a water tender's outlets), in prototype space; the index is the
     // connector's number.
     std::vector<Vec3> connectors;
+    // Persons: role, service and resistances; unset for other prototypes.
+    std::optional<PersonPrototype> person;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     bool operator==(const UnitPrototype&) const = default;

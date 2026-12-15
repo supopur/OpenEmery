@@ -154,10 +154,6 @@ bool Game::ExistsEmptyFGRR_TRL() { return false; }
 bool Game::ExistsEmptyFGRR_RL() { return false; }
 bool Game::ExistsCoolableobject() { return false; }
 bool Game::ExistsExtinguishableObject() { return false; }
-bool Game::ExistsDrowningPerson() { return false; }
-bool Game::ExistsInjuredPerson() { return false; }
-bool Game::ExistsNonInjuredPerson() { return false; }
-bool Game::ExistsWoundedSquad() { return false; }
 bool Game::ExistsAccessibleHouse() { return false; }
 bool Game::ExistsFreeRescueDog() { return false; }
 bool Game::ExistsDiveArea() { return false; }
@@ -218,7 +214,6 @@ bool Game::IsMission() { return false; }
 void Game::AddToGroup(GameObject*, int) {}
 bool Game::RemoveFromGroup(GameObject*, int) { return false; }
 bool Game::IsInGroup(GameObject*, int) { return false; }
-int Game::GetNumInjuredPersonNotOnTransport(bool) { return 0; }
 void Game::SetNavigatorCounter(const char*) {}
 const char* Game::GetNavigatorCounter() { return ""; }
 bool Game::ExistsPickableAnimal() { return false; }
@@ -274,11 +269,9 @@ bool GameObject::CanStopAction() const { return false; }
 bool GameObject::IsWaiting() const { return false; }
 bool GameObject::IsSelected() const { return false; }
 bool GameObject::IsShooted() const { return false; }
-bool GameObject::IsCarryingAnything() const { return false; }
 bool GameObject::IsCarryingObjects() const { return false; }
 bool GameObject::IsAiming() const { return false; }
 bool GameObject::IsPulling() const { return false; }
-bool GameObject::IsCarried() const { return false; }
 bool GameObject::IsCommandInRange(float) const { return false; }
 void GameObject::SetInsideWater(bool) {}
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
@@ -425,12 +418,9 @@ void GameObject::PushActionLoadUp(ActionInsertMode, Actor*) {}
 void GameObject::PushActionUnload(ActionInsertMode, int) {}
 void GameObject::PushActionMoveBucket(ActionInsertMode, Actor*, bool) {}
 void GameObject::PushActionPlanate(ActionInsertMode, Actor*) {}
-void GameObject::PushActionHeal(ActionInsertMode, Actor*, bool) {}
 void GameObject::PushActionArrest(ActionInsertMode, Actor*, bool) {}
 void GameObject::PushActionRelease(ActionInsertMode) {}
 void GameObject::PushActionAskPerson(ActionInsertMode, Actor*) {}
-void GameObject::PushActionLift(ActionInsertMode, Actor*) {}
-void GameObject::PushActionUnloadPerson(ActionInsertMode) {}
 void GameObject::PushActionAim(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionPrepareAim(ActionInsertMode) {}
 void GameObject::PushActionAimEnd(ActionInsertMode) {}
@@ -744,62 +734,27 @@ Vector Path::GetPoint(int) { return {}; }
 int Path::GetPointID(int) { return 0; }
 Vector Path::GetNearestPoint(const Vector&) { return {}; }
 int Path::GetNearestPointIndex(const Vector&) { return 0; }
-void Person::Hurt(InjuryReason, float) {}
 bool Person::Heal(float) { return false; }
-void Person::Injure(InjuryReason, bool) {}
-void Person::Kill(InjuryReason) {}
-void Person::Contaminate(ContaminationType) {}
-void Person::Decontaminate(ContaminationType) {}
-void Person::ExposeContamination(ContaminationType) {}
 bool Person::IsComatose() const { return false; }
-bool Person::IsDead() const { return false; }
-bool Person::IsWoundedSquad() const { return false; }
-bool Person::IsContaminated() const { return false; }
 bool Person::IsArrested() const { return false; }
-bool Person::IsCarryingPerson() const { return false; }
-bool Person::IsCarryingContaminatedPerson() const { return false; }
 bool Person::IsLinkedWithPerson() const { return false; }
 bool Person::IsLinkedWithContaminatedPerson() const { return false; }
-bool Person::IsCarried() const { return false; }
-bool Person::IsDrowning() const { return false; }
 bool Person::IsGazing() const { return false; }
 bool Person::IsFleeing() const { return false; }
-bool Person::IsHealing() const { return false; }
-bool Person::IsClassified() const { return false; }
 bool Person::IsInHouseWithGroundEntrance() const { return false; }
-bool Person::IsBeingHealed() const { return false; }
 void Person::SetIdleAnimation() {}
 void Person::SetInjuredAnimation() {}
-void Person::SetClassified(bool) {}
-float Person::GetHealth() const { return 0; }
-void Person::SetHealth(float) {}
-void Person::SetMaxHealth(float) {}
-float Person::GetMaxHealth() const { return 0; }
-void Person::SetMaxLife(float) {}
-float Person::GetMaxLife() { return 0; }
-void Person::SetInjuredLifeDrain(float) {}
-float Person::GetInjuredLifeDrain() { return 0; }
-void Person::SetMedicalLifeGain(float) {}
-float Person::GetMedicalLifeGain() { return 0; }
-bool Person::IsContaminated(ContaminationType) const { return false; }
 bool Person::CanDive() const { return false; }
 PersonState Person::GetState() const { return static_cast<PersonState>(0); }
-InjuryReason Person::GetInjuryReason() const { return static_cast<InjuryReason>(0); }
-float Person::GetResistance(InjuryReason) const { return 0; }
 bool Person::SetResistance(InjuryReason, float) { return false; }
 int Person::GetArrestedID() { return 0; }
 Person Person::GetArrested() const { return {}; }
-Person Person::GetCarried() const { return {}; }
 void Person::Arrested(bool, GameObject*) {}
-PersonRole Person::GetRole() const { return static_cast<PersonRole>(0); }
-void Person::SetRole(PersonRole) {}
 bool Person::SetBehaviour(PersonBehaviour) { return false; }
 PersonBehaviour Person::GetBehaviour() const { return static_cast<PersonBehaviour>(0); }
 bool Person::IsDoctor() const { return false; }
-bool Person::IsParamedicTeam() const { return false; }
 bool Person::IsPsychologist() const { return false; }
 bool Person::IsHostage() const { return false; }
-bool Person::IsRescueDog() const { return false; }
 bool Person::IsRescueDogLeader() const { return false; }
 bool Person::IsShooter() const { return false; }
 bool Person::IsEngineer() const { return false; }
