@@ -68,8 +68,9 @@ enum class PersonValue : std::uint8_t {
     MedicalLifeGain,
     Role,       // a PersonRole number
     Classified, // 0 or 1 (triage done)
+    GangsterSymbolDisabled, // 0 or 1 (Person::SetDisableGangsterSymbol)
 };
-inline constexpr std::uint8_t kPersonValueCount = 9;
+inline constexpr std::uint8_t kPersonValueCount = 10;
 
 struct PersonState {
     ObjectId id;
@@ -85,6 +86,7 @@ struct PersonState {
     bool injured = false;
     bool dead = false;
     bool classified = false; // triage done (a treatment started, or a script said so)
+    bool gangster_symbol_disabled = false; // no gangster marker over the person (scripts set it)
     bool stable = false;     // treated until life was full: drains no more
     bool keep_alive = false; // the current treatment only holds life (PushActionHeal's flag)
     bool paramedic_team = false, rescue_dog = false; // from the prototype

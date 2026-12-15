@@ -83,6 +83,7 @@ struct Action {
         Lift,
         UnloadPerson,
         ExecuteCommand,
+        Order, // police and carrying orders; `mode` is the OrderKind
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -90,13 +91,14 @@ struct Action {
     ObjectId other;       // EnterVehicle, PutInVehicle: the vehicle; Extinguish, Cool: the target;
                           // EnterHouse, LeaveHouse: the house; GetEquipment: the source;
                           // UseEquipment: the target; CheckFreeConnector: the vehicle;
-                          // Heal, Lift: the person
+                          // Heal, Lift: the person; Order: its target
     ObjectId subject;     // PutInVehicle: the person put in (none: Mover::linked)
     float value = 0;      // Wait, UseEquipment: seconds left; Flee: radius;
                           // Extinguish, Cool: agent units per second;
                           // Fly: heading after landing (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
-    std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only
+    std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only;
+                                      // Order: mode is the OrderKind, agent the HaltType (Halt)
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
     bool land = false;    // Fly: land at the target
@@ -166,6 +168,9 @@ struct Mover {
     std::uint32_t equipment = 0;      // people: what they hold (model::Equipment, one item)
     float base_heading = 0;           // turntable ladders: where the ladder base points (TurnBase)
     float equipment_used = 0;         // people: seconds the held extinguisher has sprayed
+    float halted_time = 0;            // seconds left standing because a policeman halted it
+    bool stopped_by_roadblock = false; // vehicles: a policeman stopped it (Vehicle::WasStoppedByRoadblock)
+    std::vector<ObjectId> carried_objects; // objects picked up (hidden, riding along); PickUp, Drop
 
     bool vehicle_like() const { return params.turn_radius > 0; }
     bool moving() const { return speed != 0 || !actions.empty(); }

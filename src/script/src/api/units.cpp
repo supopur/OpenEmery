@@ -193,9 +193,19 @@ OpenHouse house_handle(sim::ObjectId id) {
 }
 
 // Engine action class names (IsCurrentAction), as scripts spell them.
-const char* action_class(sim::Action::Type t) {
+const char* order_class(std::uint8_t kind) {
+    static constexpr const char* kNames[sim::kOrderKindCount] = {
+        "EActionHalt",   "EActionRedirect",       "EActionRedirectCar", "EActionNegotiate",
+        "EActionAskPerson", "EActionSendPeople", "EActionEvacuate",    "EActionEvacuatePerson",
+        "EActionTag",    "EActionPickUp",         "EActionDrop"};
+    return kind < sim::kOrderKindCount ? kNames[kind] : "";
+}
+
+const char* action_class(const sim::Action& action) {
     using T = sim::Action::Type;
+    const sim::Action::Type t = action.type;
     switch (t) {
+    case T::Order: return order_class(action.mode);
     case T::Move: return "EActionMove";
     case T::FollowPath: return "EActionUsePath";
     case T::Wait: return "EActionWait";
@@ -380,7 +390,7 @@ int GameObject::GetNumActions() const {
 
 bool GameObject::IsCurrentAction(const char* name) const {
     const sim::Mover* m = mover_of(*this);
-    return m && name && !m->actions.empty() && bridge::equal_ci(action_class(m->actions.front().type), name);
+    return m && name && !m->actions.empty() && bridge::equal_ci(action_class(m->actions.front()), name);
 }
 
 // --- Person ------------------------------------------------------------------

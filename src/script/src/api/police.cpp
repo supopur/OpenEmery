@@ -1,0 +1,167 @@
+// Police, evacuation and carrying actions (Stage S4): halting and redirecting traffic, talking to
+// people, sending people away, hoisting people, tags, picking up and dropping objects. Every
+// action becomes a sim::cmd::PushOrder; queries read sim::World (docs/sim.md "Police orders").
+#include "api/bridge.hpp"
+
+#include "legacy_api.hpp"
+
+#include <cmath>
+#include <tuple>
+
+namespace oe::legacy_api {
+namespace {
+
+using sim::OrderKind;
+
+sim::ObjectId target_id(const Actor* target) {
+    return bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
+}
+
+void push_order(const Actor& self, ActionInsertMode mode, OrderKind kind, sim::ObjectId target = sim::kNoObject,
+                oe::Vec3 point = {}, float value = 0, std::uint32_t halt_type = 0, bool a = false, bool b = false,
+                const char* text = nullptr) {
+    const sim::ObjectId id = bridge::as_object(self);
+    if (!id) {
+        return;
+    }
+    sim::cmd::PushOrder c;
+    c.object = id;
+    c.kind = kind;
+    c.target = target;
+    c.point = point;
+    c.value = value;
+    c.halt_type = halt_type;
+    c.flag_a = a;
+    c.flag_b = b;
+    if (text) {
+        c.text = text;
+    }
+    c.insert = bridge::insert_mode(mode);
+    bridge::execute(std::move(c));
+}
+
+const sim::Mover* mover_of(const Actor& a) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(a);
+    return s && id ? s->world().mover(id) : nullptr;
+}
+
+const sim::PersonState* person_of(const Actor& a) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(a);
+    return s && id ? s->persons().find(id) : nullptr;
+}
+
+} // namespace
+
+// --- GameObject: police and evacuation ------------------------------------------
+
+// Stops civilians (or vehicles, or both) within `radius` until another order replaces it
+// (the Stop command pushes a tag with NEWLIST).
+void GameObject::PushActionHalt(ActionInsertMode mode, float radius, HaltType type) {
+    const int t = static_cast<int>(type);
+    if (std::isfinite(radius) && t >= 0 && t <= 2) {
+        push_order(*this, mode, OrderKind::Halt, sim::kNoObject, {}, radius, static_cast<std::uint32_t>(t));
+    }
+}
+
+// **likely**: stops the vehicles around the policeman until another order replaces it.
+void GameObject::PushActionRedirect(ActionInsertMode mode) {
+    push_order(*this, mode, OrderKind::Redirect);
+}
+
+// **likely**: lets a stopped vehicle go and sends it back the way it came. The two flags (3.script
+// passes true, true) are kept but not used.
+void GameObject::PushActionRedirectCar(ActionInsertMode mode, bool a, bool b) {
+    push_order(*this, mode, OrderKind::RedirectCar, sim::kNoObject, {}, 0, 0, a, b);
+}
+
+void GameObject::PushActionNegotiate(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::Negotiate, t);
+    }
+}
+
+void GameObject::PushActionAskPerson(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::AskPerson, t);
+    }
+}
+
+// Civilians within `radius` of the point run away from it.
+void GameObject::PushActionSendPeople(ActionInsertMode mode, float radius, const Vector& point) {
+    if (std::isfinite(radius) && radius >= 0) {
+        push_order(*this, mode, OrderKind::SendPeople, sim::kNoObject, bridge::vec_from_legacy(point), radius);
+    }
+}
+
+// A flying unit takes the civilians of the house (NULL: those around it) aboard.
+void GameObject::PushActionEvacuate(ActionInsertMode mode, Actor* house) {
+    push_order(*this, mode, OrderKind::Evacuate, target_id(house));
+}
+
+void GameObject::PushActionEvacuatePerson(ActionInsertMode mode, Actor* person) {
+    if (const sim::ObjectId t = target_id(person)) {
+        push_order(*this, mode, OrderKind::EvacuatePerson, t);
+    }
+}
+
+// Reports the tag as event::ActionTag when the action is reached. The mission's OnActionTag
+// hook does not exist yet: the event is all there is.
+void GameObject::PushActionTag(ActionInsertMode mode, const char* tag) {
+    if (tag && std::char_traits<char>::length(tag) < 256) {
+        push_order(*this, mode, OrderKind::Tag, sim::kNoObject, {}, 0, 0, false, false, tag);
+    }
+}
+
+// --- GameObject: carrying -----------------------------------------------------------
+
+void GameObject::PushActionPickUp(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::PickUp, t);
+    }
+}
+
+void GameObject::PushActionDrop(ActionInsertMode mode) {
+    push_order(*this, mode, OrderKind::Drop);
+}
+
+// Objects picked up (not persons carried: Person::IsCarryingPerson).
+GameObjectList GameObject::GetCarriedObjects() {
+    std::vector<bridge::HandleItem> items;
+    if (const sim::Mover* m = mover_of(*this)) {
+        for (const sim::ObjectId id : m->carried_objects) {
+            items.push_back({bridge::kObject, id.value});
+        }
+    }
+    GameObjectList l;
+    std::tie(l.oe_list_id_, l.oe_list_gen_) = bridge::alloc_list(std::move(items));
+    return l;
+}
+
+bool GameObject::IsCarryingObjects() const {
+    const sim::Mover* m = mover_of(*this);
+    return m && !m->carried_objects.empty();
+}
+
+// --- Vehicle, Person -------------------------------------------------------------------
+
+// **likely**: set when a policeman's Halt or Redirect stops the vehicle, cleared when it is
+// sent on with PushActionRedirectCar. Roadblock objects are not in the sim yet.
+bool Vehicle::WasStoppedByRoadblock() const {
+    const sim::Mover* m = mover_of(*this);
+    return m && m->stopped_by_roadblock;
+}
+
+void Person::SetDisableGangsterSymbol(bool disable) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::execute(sim::cmd::SetPersonValue{id, sim::PersonValue::GangsterSymbolDisabled, disable ? 1.0f : 0.0f});
+    }
+}
+
+bool Person::GetDisableGangsterSymbol() {
+    const sim::PersonState* p = person_of(*this);
+    return p && p->gangster_symbol_disabled;
+}
+
+} // namespace oe::legacy_api

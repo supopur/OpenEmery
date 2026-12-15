@@ -218,9 +218,12 @@ bool GameObject::IsCarried() const {
 }
 
 bool GameObject::IsCarryingAnything() const {
-    // Persons: a person they carry. Vehicles' loads (towing, cranes) are not modelled yet.
+    // A person carried, or objects picked up. Vehicles' loads (towing, cranes) are not modelled yet.
     const sim::PersonState* p = state_of(*this);
-    return p && p->carrying;
+    if (p && p->carrying) {
+        return true;
+    }
+    return IsCarryingObjects();
 }
 
 // --- Person: changes -------------------------------------------------------------

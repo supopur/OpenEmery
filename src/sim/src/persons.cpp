@@ -176,6 +176,7 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
         }
         break;
     case PersonValue::Classified: p->classified = value != 0; break;
+    case PersonValue::GangsterSymbolDisabled: p->gangster_symbol_disabled = value != 0; break;
     }
 }
 

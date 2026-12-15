@@ -1,0 +1,235 @@
+// Police and carrying orders (Action::Type::Order): halting, redirecting, tags, picking up,
+// dropping, evacuating (docs/sim.md "Police orders").
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <limits>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+SimSetup order_setup() {
+    SimSetup s;
+    model::UnitPrototype car;
+    car.type = 1;
+    car.mover_class = model::MoverClass::Car;
+    car.passengers = 2;
+    car.transports = 0;
+    s.units["car.e4p"] = car;
+    s.vehicle_sizes["car.e4p"] = {300, 120};
+    model::UnitPrototype heli;
+    heli.type = 22;
+    heli.mover_class = model::MoverClass::Airplane;
+    heli.passengers = 2;
+    heli.transports = 2;
+    s.units["heli.e4p"] = heli;
+    return s;
+}
+
+ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, Vec3 at, PlayerId owner = kNoPlayer) {
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, proto, "", at, 0, owner});
+    return id;
+}
+
+Vec3 pos(const Simulation& sim, ObjectId id) {
+    return sim.world().position(sim.world().slot(id));
+}
+
+void run(Simulation& sim, float seconds) {
+    const auto ticks = static_cast<int>(std::lround(seconds / sim.dt()));
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+    }
+}
+
+cmd::PushOrder order(ObjectId who, OrderKind kind, ActionInsert insert = ActionInsert::NewList) {
+    cmd::PushOrder c;
+    c.object = who;
+    c.kind = kind;
+    c.insert = insert;
+    return c;
+}
+
+int count_tags(const Simulation& sim, ObjectId id, const std::string& tag) {
+    int n = 0;
+    for (const auto& e : sim.events()) {
+        if (const auto* t = std::get_if<event::ActionTag>(&e); t && t->object == id && t->tag == tag) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+} // namespace
+
+TEST_CASE("orders: a halt holds civilians in range until a tag clears it") {
+    Simulation sim(order_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId near_p = spawn(sim, ObjectKind::Person, "civ.e4p", {100, 0, 0});
+    const ObjectId far_p = spawn(sim, ObjectKind::Person, "civ.e4p", {2000, 0, 0});
+    const ObjectId near_car = spawn(sim, ObjectKind::Vehicle, "car.e4p", {-100, 100, 0});
+    sim.execute(cmd::MoveTo{near_p, {1000, 0, 0}, ActionInsert::NewList});
+    sim.execute(cmd::MoveTo{far_p, {3000, 0, 0}, ActionInsert::NewList});
+    sim.execute(cmd::MoveTo{near_car, {-1000, 100, 0}, ActionInsert::NewList});
+    auto halt = order(cop, OrderKind::Halt);
+    halt.value = 250;
+    halt.halt_type = 0; // persons
+    sim.execute(halt);
+    run(sim, 1);
+    CHECK(pos(sim, near_p).x == doctest::Approx(100).epsilon(0.01));
+    CHECK(pos(sim, far_p).x > 2050);
+    CHECK(std::abs(pos(sim, near_car).x + 100) > 5); // vehicles were not halted
+    CHECK_FALSE(sim.world().mover(near_car)->stopped_by_roadblock);
+    CHECK(sim.world().mover(cop)->actions.size() == 1); // still halting
+
+    auto stop = order(cop, OrderKind::Tag);
+    stop.text = "stopped";
+    sim.execute(stop);
+    sim.tick();
+    CHECK(count_tags(sim, cop, "stopped") == 1);
+    run(sim, 1);
+    CHECK(sim.world().mover(cop)->actions.empty());
+    CHECK(pos(sim, near_p).x > 100); // walking again
+}
+
+TEST_CASE("orders: halting vehicles marks them stopped by the police; RedirectCar lets them go") {
+    Simulation sim(order_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", {-100, 100, 0});
+    sim.execute(cmd::MoveTo{car, {-3000, 100, 0}, ActionInsert::NewList});
+    auto halt = order(cop, OrderKind::Halt);
+    halt.value = 400;
+    halt.halt_type = 2;
+    sim.execute(halt);
+    run(sim, 0.5f);
+    const float x = pos(sim, car).x;
+    run(sim, 1);
+    CHECK(pos(sim, car).x == doctest::Approx(x));
+    CHECK(sim.world().mover(car)->stopped_by_roadblock);
+
+    sim.execute(order(cop, OrderKind::Tag)); // clears the halt
+    sim.execute(order(car, OrderKind::RedirectCar));
+    run(sim, 0.2f);
+    CHECK_FALSE(sim.world().mover(car)->stopped_by_roadblock);
+    CHECK(sim.world().mover(car)->halted_time <= 0);
+}
+
+TEST_CASE("orders: negotiating and asking take time; a missing target is refused") {
+    Simulation sim(order_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId gangster = spawn(sim, ObjectKind::Person, "g.e4p", {50, 0, 0});
+    auto ask = order(cop, OrderKind::AskPerson);
+    ask.target = gangster;
+    sim.execute(ask);
+    run(sim, 1);
+    CHECK_FALSE(sim.world().mover(cop)->actions.empty());
+    run(sim, 3);
+    CHECK(sim.world().mover(cop)->actions.empty());
+
+    auto nego = order(cop, OrderKind::Negotiate);
+    nego.target = gangster;
+    sim.execute(nego);
+    run(sim, 5);
+    CHECK_FALSE(sim.world().mover(cop)->actions.empty());
+    run(sim, 5);
+    CHECK(sim.world().mover(cop)->actions.empty());
+
+    sim.execute(order(cop, OrderKind::Negotiate)); // no target
+    CHECK(sim.world().mover(cop)->actions.empty());
+}
+
+TEST_CASE("orders: sending people away makes civilians in range flee") {
+    Simulation sim(order_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId near_p = spawn(sim, ObjectKind::Person, "civ.e4p", {100, 0, 0});
+    const ObjectId far_p = spawn(sim, ObjectKind::Person, "civ.e4p", {1500, 0, 0});
+    auto send = order(cop, OrderKind::SendPeople);
+    send.point = {0, 0, 0};
+    send.value = 250;
+    sim.execute(send);
+    run(sim, 2);
+    CHECK(pos(sim, near_p).x > 150);
+    CHECK(pos(sim, far_p).x == doctest::Approx(1500));
+}
+
+TEST_CASE("orders: pick up hides the object, it rides along, drop puts it down") {
+    Simulation sim(order_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId block = spawn(sim, ObjectKind::Object, "roadblock.e4p", {100, 0, 0});
+    auto pick = order(cop, OrderKind::PickUp);
+    pick.target = block;
+    sim.execute(pick);
+    run(sim, 0.5f);
+    const Mover* m = sim.world().mover(cop);
+    REQUIRE(m);
+    REQUIRE(m->carried_objects.size() == 1);
+    CHECK((sim.world().flags(sim.world().slot(block)) & kHidden) != 0);
+    // A second pick up is refused while carrying.
+    sim.execute(pick);
+    run(sim, 0.1f);
+    CHECK(sim.world().mover(cop)->actions.empty());
+
+    sim.execute(cmd::MoveTo{cop, {500, 0, 0}, ActionInsert::NewList});
+    run(sim, 10);
+    CHECK(pos(sim, block).x == doctest::Approx(pos(sim, cop).x).epsilon(0.01));
+
+    sim.execute(order(cop, OrderKind::Drop));
+    run(sim, 0.5f);
+    CHECK(sim.world().mover(cop)->carried_objects.empty());
+    CHECK((sim.world().flags(sim.world().slot(block)) & kHidden) == 0);
+    CHECK(distance_xy(pos(sim, block), pos(sim, cop)) > 10);
+    // Nothing left to drop.
+    sim.execute(order(cop, OrderKind::Drop));
+    run(sim, 0.1f);
+    CHECK(sim.world().mover(cop)->actions.empty());
+}
+
+TEST_CASE("orders: a helicopter evacuates a house or one person into its transports") {
+    Simulation sim(order_setup());
+    const ObjectId heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId house = spawn(sim, ObjectKind::OpenHouse, "house.e4p", {5000, 0, 0});
+    const ObjectId a = spawn(sim, ObjectKind::Person, "civ.e4p", {100, 0, 0});
+    const ObjectId b = spawn(sim, ObjectKind::Person, "civ.e4p", {150, 0, 0});
+    const ObjectId c = spawn(sim, ObjectKind::Person, "civ.e4p", {200, 0, 0});
+    const ObjectId squad = spawn(sim, ObjectKind::Person, "cop.e4p", {250, 0, 0}, PlayerId{1});
+    (void)house;
+    (void)squad;
+    auto one = order(heli, OrderKind::EvacuatePerson);
+    one.target = a;
+    sim.execute(one);
+    run(sim, 0.5f);
+    CHECK(sim.world().mover(heli)->transports.size() == 1);
+    CHECK(sim.world().mover(a)->vehicle == heli);
+
+    sim.execute(order(heli, OrderKind::Evacuate)); // everyone around, room for one more
+    run(sim, 0.5f);
+    CHECK(sim.world().mover(heli)->transports.size() == 2);
+    CHECK_FALSE(sim.world().mover(squad)->vehicle); // squad members stay
+    const int aboard = (sim.world().mover(b)->vehicle ? 1 : 0) + (sim.world().mover(c)->vehicle ? 1 : 0);
+    CHECK(aboard == 1);
+}
+
+TEST_CASE("orders: gangster symbol value and invalid orders") {
+    Simulation sim(order_setup());
+    const ObjectId p = spawn(sim, ObjectKind::Person, "g.e4p", {0, 0, 0});
+    CHECK_FALSE(sim.persons().find(p)->gangster_symbol_disabled);
+    sim.execute(cmd::SetPersonValue{p, PersonValue::GangsterSymbolDisabled, 1});
+    CHECK(sim.persons().find(p)->gangster_symbol_disabled);
+    sim.execute(cmd::SetPersonValue{p, PersonValue::GangsterSymbolDisabled, 0});
+    CHECK_FALSE(sim.persons().find(p)->gangster_symbol_disabled);
+
+    auto bad = order(p, OrderKind::Halt);
+    bad.value = std::numeric_limits<float>::quiet_NaN();
+    sim.execute(bad);
+    CHECK(sim.world().mover(p)->actions.empty());
+    bad.value = 100;
+    bad.halt_type = 7;
+    sim.execute(bad);
+    CHECK(sim.world().mover(p)->actions.empty());
+}

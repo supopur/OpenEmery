@@ -110,6 +110,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
 
         cmd::SetHouseState{ObjectId{300}, 2, true, false},
         cmd::ShowCeiling{ObjectId{301}, false},
+        cmd::PushOrder{ObjectId{310}, OrderKind::Tag, ObjectId{311}, {1, 2, 3}, 4.5f, 2, true, false, "stopped",
+                       ActionInsert::Append},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

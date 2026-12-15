@@ -256,6 +256,9 @@ template <class A> void fields(A& a, cmd::SetEnclosedPerson& c) {
 template <class A> void fields(A& a, cmd::RemoveEnclosedPerson& c) {
     a(c.vehicle);
 }
+template <class A> void fields(A& a, cmd::PushOrder& c) {
+    a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
+}
 template <class A> void fields(A& a, cmd::ExecuteCommand& c) {
     a(c.object, c.command, c.target, c.fire, c.target_pos, c.has_pos, c.child_id, c.check_target, c.insert);
 }
@@ -283,6 +286,9 @@ constexpr std::uint8_t max_enum(PersonValue) {
 }
 constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
     return static_cast<std::uint8_t>(cmd::ContaminationKind::Biological);
+}
+constexpr std::uint8_t max_enum(OrderKind) {
+    return kOrderKindCount - 1;
 }
 constexpr std::uint8_t max_enum(ObjectKind) {
     return static_cast<std::uint8_t>(ObjectKind::Person);
@@ -687,6 +693,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetHouseState& c) const {
             return "SetHouseState " + id_text(c.object) + " door " + std::to_string(c.door) +
                    (c.open ? " open" : " closed") + (c.locked ? " locked" : " unlocked");
+        }
+        std::string operator()(const cmd::PushOrder& c) const {
+            return "PushOrder " + id_text(c.object) + " kind " + std::to_string(static_cast<int>(c.kind));
         }
         std::string operator()(const cmd::ShowCeiling& c) const {
             return "ShowCeiling " + id_text(c.object) + (c.show ? " on" : " off");

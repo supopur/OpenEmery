@@ -117,6 +117,12 @@ struct ActionFinished {
     ObjectId object;
     Action::Type action = Action::Type::Move;
     bool success = true;
+    std::uint8_t order = 0; // Order actions: 1 + the OrderKind; 0 otherwise
+};
+// A Tag order was reached (legacy PushActionTag; the mission's OnActionTag gets the text).
+struct ActionTag {
+    ObjectId object;
+    std::string tag;
 };
 struct CommandRejected {
     PlayerId issuer;
@@ -141,7 +147,7 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::EnteredVehicle, event::LeftVehicle, event::Ignited, event::Extinguished,
                            event::BurntOut, event::BurnStatusChanged, event::Exploded, event::Collapsed,
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
-                           event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated>;
+                           event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated, event::ActionTag>;
 
 // State of one moving object at the end of a tick.
 struct ObjectState {
@@ -462,6 +468,9 @@ class Simulation {
     void put_in_transport(Mover& v, ObjectId person);
     void heal_step(Mover& m, Action& a);
     void lift_step(Mover& m, Action& a);
+    // Police and carrying orders (Action::Type::Order; orders.cpp).
+    bool start_order(Mover& m, Action& a);
+    void order_step(Mover& m, Action& a);
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     double time_of_day_ = 0; // seconds since midnight [0, 86400); advances 1:1 with sim time (**likely**)
