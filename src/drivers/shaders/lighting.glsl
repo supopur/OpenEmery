@@ -7,6 +7,8 @@
 // Fragment uniform buffer 0 (SDL_GPU: set 3, binding 0).
 
 #define MAX_LIGHTS 16
+#define MAX_CHAR 32
+#define MAX_VENTS 64
 
 struct Light {
     vec4 position;  // xyz: position; for w = 0 (directional) the direction the light travels
@@ -22,6 +24,10 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 fog_range;      // x: distance where fog starts, y: where it is complete
     uvec4 light_count;   // x
     Light lights[MAX_LIGHTS];
+    uvec4 char_count;                // x: fire char patches (render::CharSource)
+    vec4 char_src[2 * MAX_CHAR];     // per patch: xyz position, w radius; x amount, y heat
+    vec4 fire_params;                // x: vents (render::FireVent); y: time (s)
+    vec4 fire_vents[3 * MAX_VENTS];  // per vent: centre, half width; normal, half height; x glow, y soot
 };
 
 struct Surface {

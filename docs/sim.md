@@ -549,10 +549,14 @@ remove), right click sends the selection there (several: `MoveGroup`), `G` shows
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
 waterways) and the route of the first selected unit, **`N`** ignites the burnable object
 or map fire under the cursor, and **`P`** toggles the 3D fire debug overlay (heat
-release pillars, ignition dose progress rings, burn status). `--traffic` hides named objects (a stopgap, see below) and lets the spawn points
+release pillars, ignition dose progress rings, burn status; off by default). `--traffic` hides named objects (a stopgap, see below) and lets the spawn points
 make traffic (see "Traffic"); spawned objects are placed when their prototype has
 loaded, and the parts of removed ones are reused for the next of the same
-prototype. `--roads` shows the network from the start. Code: `apps/oe-viewer/sim_view.cpp` and `apps/oe-viewer/fire_debug.cpp`.
+prototype. `--roads` shows the network from the start. **`C`** explodes at the cursor (`ExplodeAt`), `--sim-speed <x>`
+runs the simulation faster, `--fire-demo <n>` sets the n houses nearest the camera on fire through the sim. The sim's
+fire is drawn by the fire effects (docs/presentation.md "Fire": `Snapshot::agent_jets`, one `AgentJet` per hose,
+extinguisher, cannon or ladder cannon delivering this tick; `Snapshot::recent_fire_events`, numbered events a view
+draws once however many ticks passed between frames). Code: `apps/oe-viewer/sim_view.cpp` and `apps/oe-viewer/fire_debug.cpp`.
 
 Orders go through the game's own command scripts (`Scripts/Game/Command/`, every
 file loaded at start, run by the legacy script host on the simulation thread) and the

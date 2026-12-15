@@ -503,7 +503,137 @@ std::uint32_t FireEffects::lod_for(float size, float distance, const FireView& v
     return std::min<std::uint32_t>(5, static_cast<std::uint32_t>(std::log2(factor / std::max(pixels, 1e-3f)) + 0.5f));
 }
 
+void FireEffects::add_vent(const model::FireEmitter& f, const FireView& view, std::uint32_t group) {
+    const FireLook& look = looks_[static_cast<std::size_t>(f.type) < looks_.size() ? static_cast<std::size_t>(f.type) : 0];
+    const Vec3 n = normalize(Vec3{f.vent_normal.x, f.vent_normal.y, 0});
+    const float width = std::clamp(f.vent_width, 20.0f, 600.0f);
+    const float height = std::clamp(f.vent_height, 20.0f, 400.0f);
+    const float intensity = std::clamp(f.intensity, 0.0f, 1.0f);
+    const float smoke = std::clamp(f.smoke, 0.0f, 1.0f);
+    // Flames come out once the room is well alight; before that it glows and smokes.
+    const float s = smoothstep(0.22f, 0.85f, intensity);
+    // The plume's scale: the opening's height (Law: flames reach one to two opening heights above
+    // the lintel and project about two thirds of it), growing with the fire.
+    const float g = std::clamp(height, 40.0f, 300.0f) / 150.0f * (0.6f + 0.6f * s);
+    const Vec3 top = f.position + Vec3{0, 0, height * 0.5f};
+    const float reach = 260 * g + 3000; // smoke column, for the bounds
+    if (!sphere_visible(view.frustum, top + Vec3{0, 0, reach * 0.3f}, reach * 0.6f + width)) {
+        return;
+    }
+    ++stats_.fires_visible;
+    const float distance = length(f.position - view.eye);
+    const std::uint32_t seed = particle_hash(f.id * 2654435761u + 0x2345671u);
+    const Vec3 wind = settings_.wind;
+    const std::uint32_t base_lod = lod_for(std::max(height * 3 * g, width), distance, view);
+    const float wscale = std::sqrt(std::clamp(width / 80.0f, 0.5f, 4.0f));
+
+    // Smoke pours from the top of the opening, climbs the facade, then leaves it with the wind:
+    // grey while the room only smoulders, black once it burns.
+    if (smoke > 0.02f && intensity > 0.02f && look.smoke_opacity > 0) {
+        const std::uint32_t full = pow2_floor(40 * wscale * (0.6f + 0.8f * intensity));
+        Pending& p = push(ParticleKind::Smoke, seed ^ 0x51u, full, distance, group, 0);
+        p.lod = base_lod;
+        const float drag = 0.45f;
+        const float rise = 140 + 160 * intensity;
+        set4(p.e.origin, top + n * 12.0f - Vec3{0, 0, height * 0.12f}, 10);
+        set4(p.e.velocity, n * (50 + 60 * s) + Vec3{0, 0, rise * 0.5f}, 30);
+        set4(p.e.accel, wind * drag + Vec3{0, 0, rise * drag} - n * (25 * drag), drag);
+        const float size0 = width * 0.55f + 30, size1 = width * 2.2f + 420 * (0.5f + intensity);
+        set4(p.e.shape, size0, size1, 0, 0);
+        const Vec3 c = look.smoke_color * (1.7f - 1.25f * s);
+        const float opacity = std::min(0.92f, look.smoke_opacity * (0.55f + 0.6f * smoke) * (0.55f + 0.6f * intensity));
+        set4(p.e.color0, c * 0.6f, opacity);
+        set4(p.e.color1, c * 1.15f, 0);
+        set4(p.e.light, look.light_color * (look.flame_brightness * 0.35f * (0.3f + 0.7f * intensity)), 0.3f);
+        set4(p.e.wall, n, width * 0.4f);
+        p.e.extra[0] = height * 0.1f;
+        p.e.extra[1] = 0.25f;
+        p.e.misc[3] = bits(kFlagTexB);
+        p.lifetime = 7.5f;
+        p.e.timing[3] = std::clamp(0.35f + 0.65f * intensity, 0.0f, 1.0f);
+    }
+    // A soft light in front of the opening: the bed of the flames, and the glow of the room.
+    if (settings_.quality == FireQuality::High && intensity > 0.05f) {
+        Pending& p = push(ParticleKind::Glow, seed ^ 0x61u, 1, distance, group, 1);
+        set4(p.e.origin, top + n * (20 + 30 * g), 0);
+        const float size = width * 1.6f + height * (1.0f + 1.5f * s);
+        set4(p.e.shape, size, size, 1, 1);
+        const Vec3 c = look.light_color * (0.05f * look.flame_brightness * look.light_power * (0.3f * intensity + 0.7f * s));
+        set4(p.e.color0, c, 0);
+        set4(p.e.color1, c, 0);
+        set4(p.e.light, 0, 0, 0, look.flicker);
+        p.e.extra[1] = look.flicker_speed;
+        p.e.timing[3] = 1;
+        p.e.misc[3] = bits(kFlagBurst);
+        p.burst = true;
+        p.burst_age = 0.5f;
+        p.lifetime = 1;
+    }
+    // Flames: out of the upper part of the opening (the hot layer leaves above the neutral plane),
+    // outwards first, then bent up by buoyancy and pulled back against the wall above. Closed-form
+    // motion with drag k: the projection peaks at about 0.4 of the opening height times g, the tips
+    // reach about 1.6 heights above the lintel at full strength.
+    if (s > 0.01f) {
+        // Few large overlapping tongues make one flame body; many small ones would look like confetti.
+        const std::uint32_t full = pow2_floor(48 * wscale * (0.5f + 0.5f * s) * look.flame_density);
+        Pending& p = push(ParticleKind::Flame, seed ^ 0x71u, full, distance, group, 2);
+        p.lod = base_lod;
+        const float k = 2.5f;
+        set4(p.e.origin, f.position + Vec3{0, 0, height * 0.18f} - n * 6.0f, 10);
+        set4(p.e.velocity, n * (450 * g) + Vec3{0, 0, 60 * g}, 28 * g);
+        set4(p.e.accel, wind * (0.5f * k) + Vec3{0, 0, 1000 * g} - n * (380 * g), k);
+        const float size = std::clamp(std::max(width * 1.1f, height * 0.6f), 40.0f, 170.0f) * (0.7f + 0.45f * s);
+        set4(p.e.shape, size, size * 0.8f, 0, 0);
+        const float b = look.flame_brightness * (0.55f + 0.45f * s);
+        set4(p.e.color0, look.flame_core * b, look.flame_absorption);
+        set4(p.e.color1, look.flame_tip * b, 0);
+        set4(p.e.light, look.flame_base * b, 0.25f);
+        set4(p.e.wall, n, width * 0.35f);
+        p.e.extra[0] = height * 0.22f;
+        p.e.extra[1] = look.flicker_speed;
+        p.e.extra[2] = look.flicker;
+        p.e.misc[3] = bits(kFlagTexB);
+        p.lifetime = 0.85f;
+        p.e.timing[3] = 0.3f + 0.7f * s; // intermittent tongues while it grows, steady when developed
+    }
+    // Embers carried up the facade.
+    if (s > 0.3f && look.embers > 0) {
+        const std::uint32_t full = pow2_floor(8 * wscale * s * look.embers);
+        Pending& p = push(ParticleKind::Ember, seed ^ 0x81u, full, distance, group, 3);
+        p.lod = base_lod;
+        set4(p.e.origin, top + n * 30.0f, 10);
+        set4(p.e.velocity, n * 60.0f + Vec3{0, 0, 240 * g + 80}, 90);
+        set4(p.e.accel, wind * 0.9f + Vec3{0, 0, -15}, 0.8f);
+        set4(p.e.shape, 6.0f, 2.6f, 0, 0);
+        set4(p.e.color0, Vec3{1.0f, 0.45f, 0.08f} * 9, 0);
+        set4(p.e.color1, Vec3{0.8f, 0.12f, 0.01f} * 3, 0);
+        set4(p.e.light, 0, 0, 0, 1.8f);
+        set4(p.e.wall, n, width * 0.4f);
+        p.lifetime = 3.0f;
+        p.e.timing[3] = 1;
+    }
+    // Heat haze above the tongues.
+    if (settings_.quality == FireQuality::High && look.haze > 0 && s > 0.3f && base_lod < 3) {
+        Pending& p = push(ParticleKind::Haze, seed ^ 0xa1u, 4, distance, group, 5);
+        p.lod = base_lod;
+        set4(p.e.origin, top + n * (40 * g) + Vec3{0, 0, 120 * g}, 10);
+        set4(p.e.velocity, Vec3{0, 0, 200 * g}, 30);
+        set4(p.e.accel, wind * 0.5f, 0.5f);
+        set4(p.e.shape, width, width * 1.8f + 100, 0, 0);
+        const float hz = look.haze * s;
+        set4(p.e.color0, hz, hz, 0, 0);
+        set4(p.e.color1, 0, 0, 0, 0);
+        p.lifetime = 1.4f;
+        p.e.timing[3] = 1;
+        frame_.haze = true;
+    }
+}
+
 void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, std::uint32_t group) {
+    if (f.vent_normal.x * f.vent_normal.x + f.vent_normal.y * f.vent_normal.y > 0.25f) {
+        add_vent(f, view, group);
+        return;
+    }
     const FireLook& look = looks_[static_cast<std::size_t>(f.type) < looks_.size() ? static_cast<std::size_t>(f.type) : 0];
     const float radius = std::max(f.radius, 5.0f);
     const float intensity = std::clamp(f.intensity, 0.0f, 1.0f);

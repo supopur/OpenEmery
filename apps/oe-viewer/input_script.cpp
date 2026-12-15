@@ -4,6 +4,45 @@
 #include <sstream>
 
 namespace oe::viewer {
+namespace {
+
+// The key a letter or digit names, or Count.
+drivers::Key key_named(const std::string& name) {
+    using drivers::Key;
+    if (name.size() != 1) {
+        return Key::Count;
+    }
+    switch (name[0] | 0x20) { // lower case
+    case 'w': return Key::W;
+    case 'a': return Key::A;
+    case 's': return Key::S;
+    case 'd': return Key::D;
+    case 'q': return Key::Q;
+    case 'e': return Key::E;
+    case 'r': return Key::R;
+    case 'f': return Key::F;
+    case 'n': return Key::N;
+    case 'p': return Key::P;
+    case 'i': return Key::I;
+    case 'j': return Key::J;
+    case 'k': return Key::K;
+    case 'l': return Key::L;
+    case 'o': return Key::O;
+    case 't': return Key::T;
+    case 'v': return Key::V;
+    case 'g': return Key::G;
+    case 'b': return Key::B;
+    case 'h': return Key::H;
+    case 'x': return Key::X;
+    case 'c': return Key::C;
+    case 'm': return Key::M;
+    case 'u': return Key::U;
+    default: break;
+    }
+    return Key::Count;
+}
+
+} // namespace
 
 bool InputScript::load(const std::string& path, std::string& error) {
     std::ifstream file(path);
@@ -30,7 +69,8 @@ bool InputScript::load(const std::string& path, std::string& error) {
                 error = path + ":" + std::to_string(number) + ": " + s.verb + " wants x y";
                 return false;
             }
-        } else if (s.verb == "look" || s.verb == "select" || s.verb == "shot") {
+        } else if (s.verb == "look" || s.verb == "select" || s.verb == "shot" || s.verb == "command" ||
+                   s.verb == "key") {
             std::getline(in >> std::ws, s.arg);
             if (s.arg.empty()) {
                 error = path + ":" + std::to_string(number) + ": " + s.verb + " wants an argument";
@@ -42,6 +82,10 @@ bool InputScript::load(const std::string& path, std::string& error) {
         }
         if (!steps_.empty() && s.t < steps_.back().t) {
             error = path + ":" + std::to_string(number) + ": steps must be in time order";
+            return false;
+        }
+        if (s.verb == "key" && key_named(s.arg) == drivers::Key::Count) {
+            error = path + ":" + std::to_string(number) + ": key wants one letter";
             return false;
         }
         steps_.push_back(std::move(s));
@@ -90,6 +134,10 @@ std::vector<InputScript::Action> InputScript::apply(drivers::InputFrame& in, dou
             }
         } else if (s.verb == "escape") {
             in.pressed[static_cast<int>(drivers::Key::Escape)] = true;
+        } else if (s.verb == "key") {
+            in.pressed[static_cast<int>(key_named(s.arg))] = true;
+        } else if (s.verb == "command") {
+            out.push_back({Action::Kind::Command, s.arg});
         } else if (s.verb == "look") {
             out.push_back({Action::Kind::Look, s.arg});
         } else if (s.verb == "select") {

@@ -166,6 +166,9 @@ void FireDebug::handle_input(const drivers::InputFrame& in, Vec3 ray_origin, Vec
     if (in.was_pressed(drivers::Key::P)) {
         visible_ = !visible_;
     }
+    if (in.was_pressed(drivers::Key::C) && ground_hit) {
+        runner.submit(sim::cmd::ExplodeAt{*ground_hit + Vec3{0, 0, 30.0f}, 1000.0f, 0.0f});
+    }
     if (!in.was_pressed(drivers::Key::N)) {
         return;
     }

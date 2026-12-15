@@ -38,6 +38,14 @@ struct FireEmitter {
     float smoke = 0.5f;    // 0 (clean burning) .. 1 (thick smoke)
     FireType type = FireType::Solid;
     bool inside = false;   // burning inside a building: smoke and glow from openings, few flames
+    // Burning out of an opening (a window or door of a burning room), when vent_normal is not zero:
+    // `position` is the middle of the opening on the facade, vent_normal points out of the
+    // building (horizontal). Flames leave through the upper part of the opening, bend upwards and
+    // lick up the wall above; smoke pours from its top. `intensity` is how far the room's fire has
+    // come: low values give glow and smoke only, flames come out from about a quarter.
+    Vec3 vent_normal{0, 0, 0};
+    float vent_width = 0;  // the opening's size
+    float vent_height = 0;
 };
 
 // Short events.

@@ -146,6 +146,9 @@ class MapStream {
         std::vector<Scene::Part> parts;
     };
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
+    // Also keeps the instances of these map objects (ids), like named ones, so that the
+    // simulation view can char them (before pump() places them).
+    void track(const std::vector<std::uint32_t>& ids);
 
     // Run-time objects (the simulation's traffic): placed as a dynamic mover once
     // the prototype has loaded (pump() places it), with map_id = id. A dropped

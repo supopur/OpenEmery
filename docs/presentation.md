@@ -119,8 +119,9 @@ smoke, type), agent streams and events, plus a burn amount per instance.
   where water hits.
 - **Fire light:** up to 8 flickering lights (4 on Low) in the light list, fires close
   together merged; explosions flash.
-- **Char:** burning objects char in blotches that grow with their burn amount, with
-  thin glowing cracks and a glowing front while hot (mesh shader, no extra draws).
+- **Char:** `--fire-demo` chars burning objects in blotches that grow with their burn amount, with
+  thin glowing cracks and a glowing front while hot (mesh shader, no extra draws). The game
+  view draws soot where the fire was instead (below).
 - **Heat haze** distorts the image above flames (High).
 - **Extinguishing agents** (D-076) look and sound as their table entry says
   (`render::AgentLook`, `audio::FireSoundSet::agents`): a water jet or a wide spray
@@ -144,6 +145,61 @@ smoke, type), agent streams and events, plus a burn amount per instance.
   hoses, monitors and extinguishers at the nozzle with a hiss on the fire. The viewer
   plays the original files ([formats/fire-sounds.md](formats/fire-sounds.md));
   synthesized stand-ins fill gaps.
+
+**In the game view (`oe-viewer --sim`)** the same effects draw the simulation's fire: `sim::write_fire_frame`
+(`src/sim/src/fire_frame.cpp`) turns a snapshot into a `model::FireFrame` (fire emitters and categories to fire
+types, `Snapshot::agent_jets` to agent streams, numbered `recent_fire_events` to explosions, collapses, flashovers
+and flare-ups, each drawn once), `FireDemo::update_from_frame` and `audio::FireSounds` consume it, and
+`apps/oe-viewer/sim_fire.cpp` places them on the burning objects and draws their damage. There is no second
+path. What is drawn: burning rooms behind glowing windows with smoke and flames out of them, flames and smoke on
+everything else that burns (trees, vehicles, persons, map fires); hand-line, cannon and ladder-cannon jets, with steam
+where they hit fire; cooling jets; explosions (including BLEVEs, which arrive as `Exploded`), collapses, flashovers,
+flare-ups and molotov fire; soot and burnt paint; fire sounds with `--audio`.
+
+The sim's fires are a thermal model, not a picture: a burning house is a few fires (its prototype's fire points, one
+per room), each some 600 units wide, inside the building, and a car's strength creeps from 0 to 0.07 over a minute.
+Drawn as they are they were giant flames hanging in the air, pulsing as their strength changed. So `SimFire::anchor`
+draws what such a fire looks like from outside (the maintainer's reference photos, [fire-visual-plan.md](fire-visual-plan.md)):
+- **Openings.** The original's buildings have no glass: windows are painted into the facade texture.
+  `apps/oe-viewer/fire_openings.cpp` finds them once per burning object: regions of dark, neutral or cool texels
+  (at most 256 px per texture), roughly filled rectangles, not thin lines, not more than 40% of the texture, and set in
+  a clearly lighter ring; each is found on the model's near-vertical triangles through their texture coordinates,
+  which gives its centre, outward normal and size. Freeplay's office blocks give 42 and 143 openings. A row of
+  windows joined by dark frames is one long opening (or is missed when it is too long); dark facade parts that are not
+  glass (air conditioners) can pass.
+- **A room fire reaches the openings around its fire point**, nearest first (heights count 1.6 times, so it spreads
+  along its floor), farther ones as it grows: `heat = clamp((1.25 sqrt(strength) - distance / reach) * 2.5, 0, 1)` with
+  reach `max(1.1 size, 350)`. An opening's glass glows and flickers from the fire inside from the start (mesh shader:
+  rolling noise, brighter under the lintel, most on dark glass; `render::FireVent`, 64 per frame); dark smoke pours
+  from its top, grey while the room smoulders, black once it burns; from heat 0.22 flames leave through its upper
+  part.
+- **Curved flames out of a window** (`FireEffects::add_vent`, `ParticleEmitterGpu::wall`): particles spawn along the
+  opening's width, leave outwards, are bent up by buoyancy and pulled back towards the wall with drag (closed-form
+  motion), never pass behind the wall's plane, and lean along their motion. Scaled by the opening's height after
+  Law's window plumes: they project about half the opening height and reach one to two heights above the lintel.
+  Few large overlapping tongues make one flame body. Late (strength above 0.7) the roof above the room burns through.
+- **Soot follows the flames.** Each opening that flamed takes a plume-shaped stain on the facade above it, from the
+  lintel up, widening upwards, darkest at the head, and the opening itself goes black: it grows over 25 s of full
+  flames and stays.
+- **Vehicles** burn from the cabin: a tall flame mass over it (sooty plastic flames, black smoke), flames out of any
+  openings found, and from half strength burning fuel under it and four burning tyres. Its paint burns off around the
+  fire point to pale grey with a rust-brown edge (instances switched on with `burn` 0.5; buildings and the rest use 1:
+  black soot).
+- **Everything else** (trees, persons, objects without openings) shows `ceil(size / 40)` small flames (at most 40, 40
+  to 70 units wide) on its own surface around the fire point, spreading outwards in a fixed order, with a soft soot
+  patch around the fire point (`render::CharSource`, 32 per frame).
+- **Bases only on the burning object.** Nothing is drawn for an object whose model has not loaded; fires the map
+  placed without an object are drawn where the map says.
+- **No pulsing.** The strength is smoothed (about 1.5 s); looks follow its square root.
+
+Not drawn yet: arcs (water on live equipment: the sim raises no event), air drops (one tick, no jet), a model swap
+for fully burnt objects (only char), the aim of a ladder cannon (it sprays along the base heading),
+`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the `P`
+overlay), flashover and flare-up events at an emitter's raw sim position (they are not snapped to the object),
+events older than the last 64 or missed by a frame slower than that. `oe-viewer --sim` keys: `N` sets the object
+under the cursor burning, `C` explodes at the cursor, `P` toggles the debug overlay (off by default), `--fire-demo
+<n>` sets the n houses nearest the camera on fire through the sim, `--sim-speed <x>` runs the sim faster; `--input`
+scripts have `key <letter>` and `command <name>`.
 
 Later: a shadow from the strongest fire light (High); the original's emitter effects
 ([formats/emitters.md](formats/emitters.md)) and smut patches ([formats/smu.md](formats/smu.md))

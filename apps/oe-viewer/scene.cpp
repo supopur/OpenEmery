@@ -9,6 +9,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <unordered_set>
 #include <cmath>
 #include <numbers>
 
@@ -493,6 +494,13 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     }
     started_ = true;
     return {};
+}
+
+void MapStream::track(const std::vector<std::uint32_t>& ids) {
+    const std::unordered_set<std::uint32_t> wanted(ids.begin(), ids.end());
+    for (Object& o : objects_) {
+        o.tracked = o.tracked || wanted.contains(o.id);
+    }
 }
 
 bool MapStream::pump(Scene& scene, double budget_ms) {
