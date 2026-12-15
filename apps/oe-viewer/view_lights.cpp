@@ -84,11 +84,11 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
             bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y), std::max(bounds.max.z, p.z)};
         }
     }
-    std::vector<render::PlacedLights> parts;
+    std::vector<render::PlacedLights> placed;
     for (const PrototypeLights& l : prototype.lights) {
-        parts.push_back({&l.lights, l.transform});
+        placed.push_back({&l.lights, l.transform});
     }
-    return library_.add(parts, bounds, [this](render::LightTextureKind kind, const std::string& name) {
+    return library_.add(placed, bounds, [this](render::LightTextureKind kind, const std::string& name) {
         return image(kind, name);
     });
 }
