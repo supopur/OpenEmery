@@ -84,8 +84,8 @@ one line in `main.cpp`).
 | Menu | Panel | Owner | State |
 |---|---|---|---|
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
-| View | Render: shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | planned |
-| View | Camera: position, target, distance, copy as `--camera` | hud-render | planned |
+| View | Render: shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
+| View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | planned |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-sim | planned |
 | Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | planned |

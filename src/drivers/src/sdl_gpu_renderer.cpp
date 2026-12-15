@@ -252,6 +252,8 @@ class SdlGpuRenderer final : public Renderer {
                                std::uint32_t width, std::uint32_t height,
                                const render::ShadowFrame* shadows) override;
     const FrameStats& stats() const override { return stats_; }
+    bool depth_prepass() const override { return depth_prepass_; }
+    void set_depth_prepass(bool enabled) override { depth_prepass_ = enabled; }
 
   private:
     SDL_GPUShader* make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage);

@@ -213,6 +213,8 @@ class Renderer {
                                        const render::ShadowFrame* shadows = nullptr) = 0;
 
     virtual const FrameStats& stats() const = 0;
+    virtual bool depth_prepass() const { return false; }
+    virtual void set_depth_prepass(bool enabled) { (void)enabled; }
 };
 
 } // namespace oe::drivers

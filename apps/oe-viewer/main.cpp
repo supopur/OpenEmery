@@ -1086,6 +1086,7 @@ int main(int argc, char** argv) {
     if (config.debug_ui) {
         oe::viewer::add_frame_panels(debug_hud);
         oe::viewer::add_lights_panels(debug_hud);
+        oe::viewer::add_render_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
     }
     for (;;) {
