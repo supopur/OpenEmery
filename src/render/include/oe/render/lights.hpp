@@ -156,6 +156,10 @@ struct LightFrame {
     float time = 0;     // seconds, modulo kLightTimeWrap
     float frame_time = 0; // seconds between frames: a flash never falls between two
     bool night = false;
+    bool draw_coronas = true;
+    bool draw_polygons = true;
+    bool draw_radiation = true;
+    float flash_speed = 1.0f;
 
     bool empty() const { return !library || objects.empty(); }
 };
@@ -165,6 +169,7 @@ class LightFrameBuilder {
   public:
     // `frustum` culls whole objects; null keeps every object.
     void begin(const LightLibrary& library, const Frustum* frustum, double time, double frame_time, bool night);
+    void set_options(bool coronas, bool polygons, bool radiation, float flash_speed);
     void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches);
     const LightFrame& end();
     const LightFrame& frame() const { return frame_; }

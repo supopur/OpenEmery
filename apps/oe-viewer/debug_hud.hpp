@@ -15,6 +15,7 @@ namespace oe::viewer {
 class FireDemo;
 class Scene;
 class SimView;
+class ViewLights;
 class ViewerAudio;
 
 struct DebugContext {
@@ -23,6 +24,7 @@ struct DebugContext {
     SimView& sim;                 // sim.runner() is null without --sim
     FireDemo* fire = nullptr;     // the fire effects (fire_demo.hpp), if any
     ViewerAudio* audio = nullptr; // with --audio
+    ViewLights* model_lights = nullptr;
     float dt = 0;                 // seconds since the last frame
     double frame_ms = 0;
 };

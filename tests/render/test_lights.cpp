@@ -161,3 +161,21 @@ TEST_CASE("light frame: records, blocks, switches and culling") {
     builder.add(*set, Mat4{}, on);
     CHECK(builder.end().empty());
 }
+
+TEST_CASE("LightFrameBuilder options propagate to LightFrame") {
+    oe::render::LightLibrary lib;
+    oe::render::LightFrameBuilder builder;
+    builder.begin(lib, nullptr, 1.0, 0.016, true);
+    const oe::render::LightFrame& defaults = builder.end();
+    CHECK(defaults.draw_coronas);
+    CHECK(defaults.draw_polygons);
+    CHECK(defaults.draw_radiation);
+    CHECK(defaults.flash_speed == doctest::Approx(1.0f));
+
+    builder.set_options(false, true, false, 2.5f);
+    const oe::render::LightFrame& custom = builder.end();
+    CHECK_FALSE(custom.draw_coronas);
+    CHECK(custom.draw_polygons);
+    CHECK_FALSE(custom.draw_radiation);
+    CHECK(custom.flash_speed == doctest::Approx(2.5f));
+}

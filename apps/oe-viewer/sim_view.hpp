@@ -81,6 +81,8 @@ class SimView {
     const render::LightFrame* lights() const { return lights_.frame(); }
     // --lights: groups shown switched on on every vehicle (ViewLights).
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
+    ViewLights& view_lights() { return lights_; }
+    const ViewLights& view_lights() const { return lights_; }
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }

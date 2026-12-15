@@ -376,6 +376,7 @@ void GpuLights::push_view(SDL_GPUCommandBuffer* cmd) const {
     u.clock[0] = frame_->time;
     u.clock[1] = frame_->frame_time;
     u.clock[2] = frame_->night ? 1.0f : 0.0f;
+    u.clock[3] = frame_->flash_speed;
     u.pull[0] = kPolygonPull;
     u.pull[1] = kPolygonPullUnits;
     u.fog_range[0] = camera_.fog_start;
@@ -413,7 +414,7 @@ void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, 
 }
 
 void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) {
-    if (!frame_) {
+    if (!frame_ || !frame_->draw_polygons) {
         return;
     }
     bool any[2] = {};
@@ -440,7 +441,8 @@ void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pa
 }
 
 void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_GPUTexture* distance) {
-    if (!frame_ || std::none_of(frame_->draws.begin(), frame_->draws.end(), [&](const render::LightDraw& d) {
+    if (!frame_ || !frame_->draw_radiation ||
+        std::none_of(frame_->draws.begin(), frame_->draws.end(), [&](const render::LightDraw& d) {
             return library_->set(d.set).glow_count > 0;
         })) {
         return;
@@ -502,7 +504,7 @@ SDL_GPUGraphicsPipeline* GpuLights::corona_pipeline(SDL_GPUTextureFormat format)
 
 Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUTexture* distance,
                                        SDL_GPUTextureFormat format) {
-    if (!frame_ || frame_->blocks.empty()) {
+    if (!frame_ || !frame_->draw_coronas || frame_->blocks.empty()) {
         return {};
     }
     SDL_GPUGraphicsPipeline* pipeline = corona_pipeline(format);

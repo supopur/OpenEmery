@@ -89,7 +89,7 @@ one line in `main.cpp`).
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | planned |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-sim | planned |
 | Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | planned |
-| Lights | Lights: groups of the selection, forced groups, night | hud-lights | planned |
+| Lights | Lights: groups of the selection, forced groups, night | hud-lights | done |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | planned |
 
 ## Missing

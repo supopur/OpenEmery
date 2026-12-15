@@ -316,6 +316,13 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     pending_.clear();
 }
 
+void LightFrameBuilder::set_options(bool coronas, bool polygons, bool radiation, float flash_speed) {
+    frame_.draw_coronas = coronas;
+    frame_.draw_polygons = polygons;
+    frame_.draw_radiation = radiation;
+    frame_.flash_speed = flash_speed;
+}
+
 void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches) {
     if (!frame_.library || set >= frame_.library->set_count()) {
         return;
