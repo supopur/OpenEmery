@@ -131,6 +131,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetLight{ObjectId{409}, LightKind::Blinker, 3},
         cmd::LightOnAction{ObjectId{410}, false, ActionInsert::Insert},
         cmd::SetLightEnabled{ObjectId{411}, 7, false},
+        cmd::SetDayCycle{64800, 25200},
         cmd::SetObjectAnimation{ObjectId{410}, cmd::AnimOp::SetTime, "rotation", 1.5f, false},
         cmd::SetChildEnabled{ObjectId{411}, "smoke", true},
         cmd::PlayDoorAnimation{ObjectId{412}, "type:2", false, 0.75f, ObjectId{413}},

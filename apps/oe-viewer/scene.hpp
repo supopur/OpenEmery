@@ -5,6 +5,9 @@
 
 #include "assets.hpp"
 
+#include "oe/model/daylight.hpp"
+#include "oe/model/image.hpp"
+
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/map.hpp"
 #include "oe/render/animation.hpp"
@@ -33,6 +36,8 @@ struct ViewOptions {
     bool shadow_debug = false;
     render::WaterQuality water = render::WaterQuality::High;
     bool overlays = true; // decals and detail polygons
+    bool daylight = true; // maps: light by their time gradient (--time-of-day off: a plain sun)
+    std::optional<double> time_of_day; // seconds after midnight, instead of the map's
 };
 
 class Scene {
@@ -62,6 +67,12 @@ class Scene {
     render::WaterQuality water = render::WaterQuality::High;
     bool overlays = true;
     double time_s = 0;
+    // The original's time-of-day light (render/daylight.hpp): maps with a time gradient.
+    std::optional<model::Image> time_gradient;
+    model::DayCycle day_cycle;
+    double day_seconds = 12 * 3600.0; // after midnight
+    bool day_forced = false;          // --time-of-day: nothing else sets the start
+    bool night() const { return time_gradient && day_cycle.is_night(day_seconds); }
 
     // Places the parts of a prototype at `world`. Returns the instance of the first part.
     // `dynamic`: as a moving object even if the prototype is not one; `parts`: receives
@@ -157,6 +168,12 @@ class MapStream {
         const Prototype* prototype = nullptr; // kept alive by the loader
     };
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
+    // Placed map objects with lights that are not in placed_objects(): lamps, windows, signs.
+    struct LitObject {
+        const Prototype* prototype = nullptr; // kept alive by the loader
+        Mat4 world;
+    };
+    const std::vector<LitObject>& lit_objects() const { return lit_; }
     // Also keeps the instances of these map objects (ids), like named ones, so that the
     // simulation view can char them (before pump() places them).
     void track(const std::vector<std::uint32_t>& ids);
@@ -188,6 +205,7 @@ class MapStream {
     };
     void place_spawn(std::uint32_t id, const Prototype& p, Scene& scene);
     std::vector<PlacedObject> tracked_;
+    std::vector<LitObject> lit_;
     std::unordered_map<std::string, std::shared_ptr<const Prototype>> movable_; // loaded vehicles and persons
     std::unordered_map<std::string, std::vector<std::uint32_t>> spawn_waiting_; // prototype key -> ids
     std::unordered_map<std::uint32_t, std::string> spawn_key_;                 // id -> prototype key

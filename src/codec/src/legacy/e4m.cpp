@@ -1027,7 +1027,31 @@ template <class IO> void map_layout(IO& io, Map& m) {
         x_u32(io, e.extra, "tail_u32");
     });
 
-    x_bytes(io, m.extra, "time", 12);
+    // The clock the map starts at: u32 hours, minutes, seconds.
+    if constexpr (IO::kReading) {
+        x_bytes(io, m.extra, "time", 12);
+        if (const auto t = from_hex(m.extra.get_string("time").value_or("")); t && t->size() == 12) {
+            const auto u32 = [&](std::size_t at) {
+                return static_cast<std::uint32_t>((*t)[at]) | static_cast<std::uint32_t>((*t)[at + 1]) << 8 |
+                       static_cast<std::uint32_t>((*t)[at + 2]) << 16 |
+                       static_cast<std::uint32_t>((*t)[at + 3]) << 24;
+            };
+            if (u32(0) < 24 && u32(4) < 60 && u32(8) < 60) {
+                m.start_time = u32(0) * 3600.0 + u32(4) * 60.0 + u32(8);
+            }
+        }
+    } else if (m.start_time) {
+        const auto seconds = static_cast<std::uint32_t>(*m.start_time) % 86400u;
+        Bytes t;
+        for (const std::uint32_t v : {seconds / 3600, seconds / 60 % 60, seconds % 60}) {
+            for (int shift = 0; shift < 32; shift += 8) {
+                t.push_back(static_cast<Bytes::value_type>(v >> shift & 0xff));
+            }
+        }
+        io.bytes(t, 12);
+    } else {
+        x_bytes(io, m.extra, "time", 12);
+    }
     x_blob(io, m.extra, "entry_points", 44);
     x_bytes(io, m.extra, "env_a", 23);
     io.lstr8(m.time_gradient);

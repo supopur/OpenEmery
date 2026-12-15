@@ -63,6 +63,7 @@ struct LightState {
     std::uint8_t traffic = 0;
     bool auto_brake = false;    // driving
     std::uint8_t auto_blinker = 0; // driving
+    bool auto_head = false;        // driving at night
     // The tick each group of groups() was switched on: flash patterns start there.
     std::array<std::uint64_t, model::kLightGroupCount> since{};
     std::vector<std::uint32_t> disabled; // light ids switched off (SetLightEnabled), sorted
@@ -75,7 +76,7 @@ struct LightState {
         using model::LightGroup;
         std::uint16_t g = 0;
         g |= blue ? light_bit(LightGroup::Blue) : 0;
-        g |= head ? light_bit(LightGroup::Head) : 0;
+        g |= head || auto_head ? light_bit(LightGroup::Head) : 0;
         g |= brake || auto_brake ? light_bit(LightGroup::Brake) : 0;
         g |= special ? light_bit(LightGroup::Special) : 0;
         g |= traffic == 1 ? light_bit(LightGroup::TrafficGreen) : 0;

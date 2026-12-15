@@ -43,10 +43,10 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
 }
 
 void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, double time,
-                       double frame_time) {
+                       double frame_time, bool night) {
     loader_ = &loader;
     frustum_ = render::frustum_from(render::operator*(camera.projection(aspect), camera.view()));
-    builder_.begin(library_, &frustum_, time, frame_time, false); // night comes with a later step
+    builder_.begin(library_, &frustum_, time, frame_time, night);
 }
 
 void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches) {

@@ -51,6 +51,10 @@ struct FireVent {
 };
 inline constexpr std::uint32_t kMaxFireVents = 64;
 
+// The time-of-day light (render/daylight.hpp): linear irradiance at these sun facings.
+inline constexpr std::uint32_t kDaylightColumns = 8;
+using DaylightColumns = std::array<Vec3, kDaylightColumns>;
+
 struct FrameParams {
     Mat4 view;
     Mat4 projection;
@@ -66,6 +70,13 @@ struct FrameParams {
     float fog_end = 1e31f;
     float exposure = 1;
     double time = 0; // seconds; animates water
+    // When on, surfaces take their sun and ambient light from `daylight` (lights[0] still gives the
+    // sun's direction and shadows).
+    // What shiny materials (Material::reflective) reflect, seen as on a mirrored ball; a texture
+    // of display values from the renderer. 0xffffffff: nothing.
+    std::uint32_t reflection_texture = 0xffffffff;
+    bool daylight_on = false;
+    DaylightColumns daylight{};
     std::array<CharSource, kMaxCharSources> char_sources{};
     std::uint32_t char_count = 0;
     std::array<FireVent, kMaxFireVents> fire_vents{};

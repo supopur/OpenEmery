@@ -129,3 +129,29 @@ TEST_CASE("lights: scripted switches and automatic ones are independent") {
     sim.tick();
     CHECK(lit(sim.world().lights(car), model::LightGroup::TrafficYellow));
 }
+
+TEST_CASE("lights: headlights come on at night for vehicles with somebody on board") {
+    Simulation sim(SimSetup{});
+    const ObjectId car = spawn_car(sim, "car", {0, 0, 0});
+    const ObjectId empty = spawn_car(sim, "empty", {2000, 0, 0});
+    sim.submit(cmd::SetMaxPassengers{car, 2});
+    sim.submit(cmd::Spawn{ObjectKind::Person, "man.e4p", "man", {0, 300, 0}, 0, kNoPlayer});
+    sim.tick();
+    sim.execute(cmd::AddPassenger{car, sim.world().find_by_name("man")});
+    sim.submit(cmd::SetTimeOfDay{23 * 3600});
+    sim.tick();
+    CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Head)); // no day cycle, no night
+
+    sim.submit(cmd::SetDayCycle{18 * 3600, 7 * 3600});
+    sim.tick();
+    CHECK(lit(sim.world().lights(car), model::LightGroup::Head));
+    CHECK_FALSE(lit(sim.world().lights(empty), model::LightGroup::Head));
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.night);
+    CHECK(snap.time_of_day == doctest::Approx(23 * 3600).epsilon(0.001));
+
+    sim.submit(cmd::SetTimeOfDay{12 * 3600});
+    sim.tick();
+    CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Head));
+}

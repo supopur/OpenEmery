@@ -139,6 +139,9 @@ check (`CheckTarget` of each selected unit's candidates) runs at most every 0.15
 
 GPU time per pass is not measured yet (step 3 adds the 150-vehicle stress scene).
 
+Night (step 2, same run with `--time-of-day 23:00` and no forced lights, 8 s path): second pass
+7.2 ms average, 1% low 56 fps; culling and animation 0.02 allocations per frame.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000

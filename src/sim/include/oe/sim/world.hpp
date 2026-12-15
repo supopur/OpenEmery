@@ -178,6 +178,7 @@ struct Mover {
     float stuck_time = 0;
     float reverse_time = 0;  // vehicles: seconds left backing up (out of a space, a three-point turn)
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
+    bool traffic = false;           // civilian traffic from a spawn point
     float light_speed = 0;          // driving lights: the speed of the last tick
     float brake_hold = 0;           // seconds the brake lights stay on
     float blinker_hold = 0;         // seconds the automatic blinker stays on

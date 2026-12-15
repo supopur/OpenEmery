@@ -14,7 +14,9 @@ layout(set = 2, binding = 0) uniform sampler2D hdr_frame;
 layout(set = 2, binding = 1) uniform sampler2D haze_offsets; // particles.frag: heat haze, in pixels
 
 layout(set = 3, binding = 0) uniform Tonemap {
-    vec4 tonemap_params; // x: exposure; y: 1 if haze offsets are to be applied; zw: 1 / frame size
+    // x: exposure; y: bit 0 haze offsets are to be applied, bit 1 keep the dark values (the
+    // original's time-of-day light); zw: 1 / frame size
+    vec4 tonemap_params;
 };
 
 vec3 pbr_neutral(vec3 color) {
@@ -22,7 +24,10 @@ vec3 pbr_neutral(vec3 color) {
     const float desaturation = 0.15;
     float x = min(color.r, min(color.g, color.b));
     float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-    color -= offset;
+    // The toe would crush the original's night, whose values are very small.
+    if (tonemap_params.y < 1.5) {
+        color -= offset;
+    }
     float peak = max(color.r, max(color.g, color.b));
     if (peak < start) {
         return color;
@@ -36,7 +41,7 @@ vec3 pbr_neutral(vec3 color) {
 
 void main() {
     vec2 uv = in_uv;
-    if (tonemap_params.y > 0.0) {
+    if (mod(tonemap_params.y, 2.0) >= 1.0) {
         uv += texture(haze_offsets, in_uv).rg * tonemap_params.zw;
     }
     vec3 hdr = texture(hdr_frame, uv).rgb * tonemap_params.x;

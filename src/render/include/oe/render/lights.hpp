@@ -127,7 +127,8 @@ struct LightObjectGpu {
     float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}; // object to world
     std::uint32_t groups = 0;
     std::uint32_t first_record = 0;
-    std::uint32_t pad[2] = {};
+    std::uint32_t seed = 0; // of where it stands: which "random at night" lights are on
+    std::uint32_t pad = 0;
     float since[12] = {}; // per model::LightGroup, modulo kLightTimeWrap
     std::uint32_t disabled[kMaxSwitchedLights / 32] = {}; // bit per record of the set
 };

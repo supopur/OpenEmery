@@ -28,7 +28,7 @@ class ViewLights {
 
     // A new frame. `time` and `frame_time` in seconds of the simulation (or of the viewer).
     void begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, double time,
-               double frame_time);
+               double frame_time, bool night);
     // A prototype placed at `world`; `switches` as the simulation has them.
     void add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches = {});
     void end();

@@ -108,7 +108,8 @@ class AssetLoader {
     // Requests not yet taken out by take_finished.
     std::size_t outstanding() const { return outstanding_.load(); }
 
-    std::shared_ptr<const CpuModel> model(const std::string& path);
+    // `reflective`: for a prototype with AlphaReflection, a copy whose texture alpha is a shine mask.
+    std::shared_ptr<const CpuModel> model(const std::string& path, bool reflective = false);
     std::shared_ptr<const CpuTexture> texture(const std::string& path);
     const model::SkeletalAnimationSet* animations(const std::string& path);
 
@@ -134,7 +135,7 @@ class AssetLoader {
         std::unordered_map<std::string, std::shared_ptr<Slot<T>>> slots_;
     };
 
-    std::shared_ptr<const CpuModel> load_model(const std::string& path);
+    std::shared_ptr<const CpuModel> load_model(const std::string& path, bool reflective);
     std::shared_ptr<const CpuTexture> load_texture(const std::string& path);
     std::shared_ptr<const Prototype> load_prototype(const std::string& path);
     std::shared_ptr<const CpuTexture> texture_for_model(const std::string& model_path,

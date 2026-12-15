@@ -260,3 +260,5 @@ Answers need the original game or its editor. In order of how much they change t
    light. Is that how it looks in the original?
 6. **Corona size.** With `coronasize` taken as the sprite's side, do the beacons and blinkers
    look as large as in the original? Blinkers of 12 and 20 units are small glints.
+7. **The sun over a day.** Do shadows change direction as the clock runs, or only the light's
+   colour? OpenEmery keeps the sun still.

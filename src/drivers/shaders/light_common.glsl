@@ -7,7 +7,8 @@
 
 struct LightObject {
     vec4 rows[3];      // object to world
-    uvec4 info;        // x: groups switched on (bit per model::LightGroup); y: first record of the set
+    uvec4 info;        // x: groups switched on (bit per model::LightGroup); y: first record of the set;
+                       // z: seed of the object
     vec4 since[3];     // per group: when it was switched on (s, modulo 1024)
     uvec4 disabled[2]; // bit per record of the set
 };
@@ -45,6 +46,13 @@ float light_level(LightRecord r, LightObject o, uint record) {
     if (group == 0u) {
         if (schedule != 0u && clock.z == 0.0) {
             return 0.0;
+        }
+        if (schedule == 2u) { // at random: half of them, always the same ones
+            uint h = o.info.z ^ ((record - o.info.y) * 2654435761u);
+            h = (h ^ (h >> 16)) * 2146121773u;
+            if (((h >> 15) & 1u) != 0u) {
+                return 0.0;
+            }
         }
     } else if ((o.info.x & (1u << group)) == 0u) {
         return 0.0;

@@ -264,6 +264,11 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     }
     runner_ = std::make_unique<sim::SimRunner>(std::move(simulation));
     build_road_overlay(renderer, scene);
+    // The clock, and when it is night: through commands, like everything else.
+    runner_->submit(sim::cmd::SetTimeOfDay{static_cast<float>(scene.day_seconds)});
+    if (scene.time_gradient) {
+        runner_->submit(sim::cmd::SetDayCycle{scene.day_cycle.night_from, scene.day_cycle.night_to});
+    }
     runner_->start();
     return {};
 }
@@ -919,7 +924,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     // The lights of what is drawn: the simulation's switches, on its clock.
     lights_.begin(*loader_, scene.camera, static_cast<float>(width) / static_cast<float>(std::max(height, 1u)),
-                  previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0);
+                  previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0,
+                  latest.night);
+    if (latest.tick > 0) {
+        scene.day_seconds = latest.time_of_day; // the scene's light follows the simulation's clock
+    }
     const auto add_lights = [&](const MapStream::PlacedObject& o, const Mat4& world) {
         if (!o.prototype) {
             return;
@@ -989,6 +998,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             it->second.seen = false;
             ++it;
         }
+    }
+    for (const auto& object : stream.lit_objects()) { // unnamed lamps and windows
+        lights_.add(*object.prototype, object.world);
     }
     lights_.end();
     update_route_overlay(renderer, scene, latest);

@@ -22,12 +22,16 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 ground_ambient; // rgb: ambient light from below
     vec4 fog_color;      // rgb
     vec4 fog_range;      // x: distance where fog starts, y: where it is complete
-    uvec4 light_count;   // x
+    uvec4 light_count;   // x; y: 1 when `daylight` lights the surfaces
     Light lights[MAX_LIGHTS];
     uvec4 char_count;                // x: fire char patches (render::CharSource)
     vec4 char_src[2 * MAX_CHAR];     // per patch: xyz position, w radius; x amount, y heat
     vec4 fire_params;                // x: vents (render::FireVent); y: time (s)
     vec4 fire_vents[3 * MAX_VENTS];  // per vent: centre, half width; normal, half height; x glow, y soot
+    vec4 daylight[8];    // rgb: the time-of-day light from away from the sun to towards it
+    vec4 view_x;         // the camera's right, up and backward axes (xyz)
+    vec4 view_y;
+    vec4 view_z;
 };
 
 struct Surface {
@@ -74,10 +78,25 @@ float light_incidence(Light l, vec3 p, out vec3 to_light) {
     return attenuation;
 }
 
+// The original's time-of-day light: by how much the surface faces the sun (light 0). A surface in
+// the sun's shadow reads as one facing away.
+vec3 time_of_day_light(Surface s) {
+    vec3 to_sun = -lights[0].position.xyz;
+    float n_dot_l = dot(s.normal, to_sun);
+    float facing = n_dot_l * 0.5 + 0.5;
+    if (n_dot_l > 0.0) {
+        facing *= light_visibility(0, s, n_dot_l);
+    }
+    float at = clamp(facing, 0.0, 1.0) * 7.0;
+    int i = min(int(at), 6);
+    return mix(daylight[i].rgb, daylight[i + 1].rgb, at - float(i));
+}
+
 // Light leaving the surface towards the eye.
 vec3 evaluate_lighting(Surface s) {
-    vec3 irradiance = ambient_light(s);
-    for (int i = 0; i < int(light_count.x) && i < MAX_LIGHTS; ++i) {
+    bool by_time = light_count.y != 0u;
+    vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);
+    for (int i = by_time ? 1 : 0; i < int(light_count.x) && i < MAX_LIGHTS; ++i) {
         vec3 to_light;
         float attenuation = light_incidence(lights[i], s.position, to_light);
         float n_dot_l = dot(s.normal, to_light);

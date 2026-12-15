@@ -70,9 +70,12 @@ struct LightingUniforms {
     float fire_params[4];                               // x: vents; y: time (s, wraps)
     float fire_vents[3 * render::kMaxFireVents][4];     // per vent: centre, half width; normal, half height;
                                                         // glow, soot
+    float daylight[render::kDaylightColumns][4];
+    float view_axes[3][4];
 };
 static_assert(sizeof(LightingUniforms) ==
-              96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources + 16 + 48 * render::kMaxFireVents);
+              96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources + 16 + 48 * render::kMaxFireVents +
+                  16 * render::kDaylightColumns + 48);
 struct MaterialUniforms {
     float color[4];
     float params[4]; // x: alpha cutoff, y: unlit
@@ -390,6 +393,8 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUSampler* shadow_wrap_ = nullptr;  // cache: toroidal addressing
     SDL_GPUSampler* shadow_clamp_ = nullptr; // dynamic layer
     SDL_GPUTexture* shadow_dummy_ = nullptr; // bound while shadows are off
+    std::uint32_t black_ = 0;                // handle of a black texel: nothing to reflect
+    std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
     SDL_GPUTextureFormat shadow_cache_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     ShadowTextures shadow_;
     std::vector<std::uint32_t> shadow_bases_; // first instance of each shadow render in the instance buffer
@@ -610,6 +615,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     model::Image white{1, 1, {255, 255, 255, 255}};
     if (auto t = create_texture(white, true); !t) {
         return t.error();
+    }
+    if (auto t = create_texture(model::Image{1, 1, {0, 0, 0, 255}}, false); !t) {
+        return t.error();
+    } else {
+        black_ = *t;
     }
     // Water: the wave normal map (data, not color) and flat terrain until a map sets its heights.
     if (auto t = create_texture(render::build_wave_normal_map(kWaveMapSize), false); !t) {
@@ -1857,6 +1867,16 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     lu.fog_range[1] = frame.fog_end;
     const std::uint32_t lights = std::min(frame.light_count, render::kMaxLights);
     lu.light_count[0] = lights;
+    lu.light_count[1] = frame.daylight_on && lights > 0 ? 1 : 0;
+    for (std::uint32_t i = 0; i < render::kDaylightColumns; ++i) {
+        set3(lu.daylight[i], frame.daylight[i]);
+    }
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            lu.view_axes[r][c] = frame.view.m[r][c];
+        }
+    }
+    reflection_texture_ = frame.reflection_texture;
     for (std::uint32_t i = 0; i < lights; ++i) {
         const render::Light& l = frame.lights[i];
         LightUniform& o = lu.lights[i];
@@ -1992,6 +2012,12 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
             {shadow_dummy_, shadow_clamp_}, {shadow_dummy_, shadow_clamp_}, {shadow_dummy_, shadow_clamp_}};
         SDL_BindGPUFragmentSamplers(pass, 1, maps, 3);
     }
+    // The mesh shaders' reflection picture; black (nothing added) without one.
+    const SDL_GPUTextureSamplerBinding shine{reflection_texture_ < textures_.size() && textures_[reflection_texture_]
+                                                 ? textures_[reflection_texture_]
+                                                 : textures_[black_],
+                                             sampler_};
+    SDL_BindGPUFragmentSamplers(pass, 4, &shine, 1);
 }
 
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
@@ -2026,7 +2052,7 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
                 bound_texture = tex;
             }
             const MaterialUniforms mu{{mat.color.x, mat.color.y, mat.color.z, mat.color.w},
-                                      {alpha_cutoff, mat.unlit ? 1.0f : 0.0f, 0, 0},
+                                      {alpha_cutoff, mat.unlit ? 1.0f : 0.0f, mat.reflective ? 1.0f : 0.0f, 0},
                                       {mat.scroll.x, mat.scroll.y, mat.scroll.z, mat.scroll.w}};
             if (!(mu == bound_material)) {
                 SDL_PushGPUFragmentUniformData(cmd, 1, &mu, sizeof(mu));
@@ -2450,7 +2476,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     const SDL_GPUTextureSamplerBinding tsb[2] = {{target.hdr, clamp_linear_}, {target.haze, frame_sampler_}};
     SDL_BindGPUFragmentSamplers(pass, 0, tsb, 2);
-    const float params[4] = {frame.exposure, haze_this_frame_ ? 1.0f : 0.0f, 1.0f / static_cast<float>(target.width),
+    const float params[4] = {frame.exposure, (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f), 1.0f / static_cast<float>(target.width),
                              1.0f / static_cast<float>(target.height)};
     SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);

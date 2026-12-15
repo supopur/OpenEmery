@@ -603,7 +603,10 @@ Only switches are in the sim; what a lamp looks like and when it flashes is the 
 - `Snapshot::lights` holds the objects with a group on or a light disabled, sorted by id,
   with the switch-on times in simulated seconds.
 
-Headlights at night come with the lighting plan's step 2.
+- The clock is `cmd::SetTimeOfDay`; `cmd::SetDayCycle` (sent by the map loader, from the map's
+  time gradient) says when it is night. At night headlights are on for civilian traffic and for
+  vehicles with somebody on board; without a day cycle there is no night.
+- `Snapshot::time_of_day` and `Snapshot::night` tell views the same.
 
 ## Debugging traffic
 

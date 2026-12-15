@@ -77,7 +77,6 @@ class HudView {
     sim::ObjectId selected_;
     std::unordered_map<std::uint32_t, std::int8_t> symbol_kinds_;
     std::string minimap_;
-    double start_time_of_day_ = 0; // seconds after midnight
     std::array<std::optional<render::OrbitCamera>, 3> cameras_;
     bool left_was_down_ = false, right_was_down_ = false;
     double last_ms_ = 0;

@@ -64,6 +64,9 @@ struct Material {
     std::uint32_t texture = kNoTexture; // handle given by the renderer; kNoTexture draws untextured
     AlphaMode alpha = AlphaMode::Opaque;
     bool unlit = false;     // drawn with its own color, without lighting
+    // The texture's alpha is a shine mask, not opacity: the reflection picture
+    // (FrameParams::reflection_texture) is added where it is set (hi-vis clothing, signs).
+    bool reflective = false;
     Vec4 color{1, 1, 1, 1}; // linear; multiplies the texture
     Shading shading = Shading::Surface;
     std::uint8_t layer = 0; // Blend: overlays are drawn in increasing layer order

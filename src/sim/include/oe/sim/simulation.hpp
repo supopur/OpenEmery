@@ -9,6 +9,7 @@
 #include "oe/model/map.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/unit.hpp"
+#include "oe/model/daylight.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ladder.hpp"
@@ -216,6 +217,8 @@ struct ObjectLights {
 struct Snapshot {
     std::uint64_t tick = 0;
     double time = 0; // simulated seconds
+    double time_of_day = 0; // seconds after midnight
+    bool night = false;
     float game_speed = 1; // cmd::SetGameSpeed; 0 is paused
     std::int32_t money = 0;
     // Members of the unit groups 1..kGroupCount (index 0 is group 1).
@@ -322,6 +325,8 @@ class Simulation {
     double time() const { return static_cast<double>(tick_) * dt_; }
     // Time of day in seconds since midnight, in [0, 86400).
     double time_of_day() const { return time_of_day_; }
+    // False until a map loader has sent its day cycle (cmd::SetDayCycle).
+    bool night() const { return day_cycle_ && day_cycle_->is_night(time_of_day_); }
     bool is_freeplay() const { return setup_.freeplay; }
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
@@ -657,6 +662,7 @@ class Simulation {
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     double time_of_day_ = 0; // seconds since midnight [0, 86400); advances 1:1 with sim time (**likely**)
+    std::optional<model::DayCycle> day_cycle_;
     float game_speed_ = 1;
     std::int32_t money_ = 0;
     bool objects_selectable_ = true;

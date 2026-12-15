@@ -211,7 +211,10 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
                     const std::string t = start->get_string("value").value_or("0:00");
                     int h = 0, m = 0;
                     if (std::sscanf(t.c_str(), "%d:%d", &h, &m) >= 1) {
-                        start_time_of_day_ = std::clamp(h, 0, 23) * 3600.0 + std::clamp(m, 0, 59) * 60.0;
+                        // Free play starts at the mod's hour, other maps at their own.
+                        if (!scene.day_forced && map_stem(map_path).find("freeplay") != std::string::npos) {
+                            scene.day_seconds = std::clamp(h, 0, 23) * 3600.0 + std::clamp(m, 0, 59) * 60.0;
+                        }
                     }
                 }
             }
@@ -396,7 +399,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         const sim::Snapshot& snap = *view.latest;
         data.money = snap.money;
         data.game_speed = snap.game_speed;
-        data.time_of_day_seconds = start_time_of_day_ + snap.time;
+        data.time_of_day_seconds = snap.time_of_day;
         for (std::size_t g = 0; g < data.groups_used.size(); ++g) {
             data.groups_used[g] = !snap.groups[g].empty();
         }

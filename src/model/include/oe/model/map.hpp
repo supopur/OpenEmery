@@ -189,6 +189,7 @@ struct Map {
     std::vector<MapGroup> groups;
     std::vector<MapRegion> regions;
     std::string time_gradient; // sky/light colour gradient texture
+    std::optional<double> start_time; // seconds after midnight, if the map says
     std::string preset;
     // 256 x 256 bytes, one per terrain cell block; meaning not established yet.
     std::vector<std::uint8_t> cell_grid;

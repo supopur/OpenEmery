@@ -755,6 +755,13 @@ struct SetLight {
     LightKind kind = LightKind::Blue;
     std::uint32_t value = 0;
 };
+// When the map counts as night (seconds after midnight, model::DayCycle): headlights come on by
+// themselves then. The map loader sends it; without it there is no night. The game only.
+struct SetDayCycle {
+    float night_from = 0;
+    float night_to = 0;
+};
+
 // Switches the lights with this id of an object off or on again (GameObject::SetLightEnabled);
 // the game only. A light switched off stays dark whatever its group does.
 struct SetLightEnabled {
@@ -862,7 +869,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation,
                              cmd::SetTrainWaggon,
                              cmd::PushLadder, cmd::WaterAirAction, cmd::SetWaterAir,
-                             cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled>;
+                             cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled,
+                             cmd::SetDayCycle>;
 
 // A command and who gave it.
 struct CommandMessage {

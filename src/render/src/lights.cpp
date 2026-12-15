@@ -334,6 +334,10 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
             o.rows[r][c] = world.m[r][c];
         }
     }
+    // FNV-1a over the position: the same every frame and on every machine.
+    for (std::size_t r = 0; r < 3; ++r) {
+        o.seed = (o.seed ^ static_cast<std::uint32_t>(static_cast<std::int32_t>(world.m[r][3]))) * 16777619u;
+    }
     o.groups = switches.groups;
     o.first_record = s.first_record;
     for (std::size_t g = 0; g < model::kLightGroupCount; ++g) {

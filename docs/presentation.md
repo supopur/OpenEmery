@@ -31,8 +31,8 @@ These cost little now and are expensive to retrofit:
 
 Design (D-083) for every light emitter: vehicles, street lamps, windows, traffic lights and
 map objects, plus the reflective materials that answer to them. Facts about the original:
-[legacy/vehicle-lights.md](legacy/vehicle-lights.md). Step 1 (legacy vehicle lights) is
-built; night, the other steps and the enhanced look are not.
+[legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights) and 2
+(night and surroundings) are built; the later steps and the enhanced look are not.
 
 ### What is drawn now
 
@@ -48,17 +48,27 @@ built; night, the other steps and the enhanced look are not.
   lit polygons in the scene pass (brightening, then darkening), radiation quads in their own
   pass before the particles, coronas after tone mapping (so they also lie over smoke).
   One instanced draw per prototype and kind, one draw for all coronas.
-- **Which lights:** every group as the switches say, and `Standard` lights marked "always";
-  "at night" and "random at night" ones stay dark until step 2. Objects drawn with lights:
-  vehicles and persons, and named map objects (traffic lights). Other map objects (street
-  lamps, houses) come with step 2.
+- **Which lights:** every group as the switches say, `Standard` lights by their schedule
+  ("random at night": half of them, chosen by a hash of where the object stands and the light),
+  on vehicles, persons and map objects (street lamps, windows).
+- **Time of day** (maps with a time gradient; `render/daylight`): a surface is its texture
+  times the gradient at (how much it faces the sun, time) times 2, as the original; a surface in
+  sun shadow reads as facing away. Smoke, water and the sky follow approximately. The tone
+  mapper keeps dark values on such maps. The sun itself does not move (**assumption**).
+- **Clock:** the map's start time (free play: the mod's `starttime`), then the simulation's.
+  Night is while the gradient's sunlit column is darker than half (the common base gradient:
+  07:07 and 18:06; **assumption**). The sim switches headlights on at night for traffic and
+  vehicles with somebody on board.
+- **Reflective materials:** `AlphaReflection` prototypes add `Textures/alpha_spec.dds`, seen as
+  on a mirrored ball, times the texture's alpha. As in the original it ignores all lights.
 - **Choices the original's data does not settle** (check against the original):
   - `coronasize` is the side of the sprite;
   - a light flashes `flashfreq / 2` times a second;
   - radiation quads and lit polygons are `d·(1 + s)`, radiation tinted by the light's colour;
   - `brightlight` polygons take the glow texture, `darklight` ones multiply; textured and glow
     polygons with other than four corners are mapped by their extent;
-  - `burnstatus` is ignored.
+  - `burnstatus` is ignored;
+  - traffic lights show what a script switches; nothing cycles them.
 - **Differences from the original:** a corona fades with how much of five taps of the scene
   distance around it are hidden (the original traces each corona), and lamps on a side of the
   body facing away fade out (below; the outward direction is the nearest side of the model's
@@ -67,7 +77,10 @@ built; night, the other steps and the enhanced look are not.
 - **Viewer:** `oe-viewer --sim`: F1 blue lights, F2 headlights, F3 blinkers of the selected
   vehicles. `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
-  vehicle of a map with `--sim`.
+  vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
+  lineup view by the base gradient), `off` gives the plain sun.
+- **Not as designed yet:** lamps and windows are not merged per map chunk; each lit object in
+  view costs one record per frame.
 
 ### Requirements
 

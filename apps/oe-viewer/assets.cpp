@@ -308,13 +308,13 @@ void AssetLoader::pose_bind(CpuModel& m) {
     warn("no bind pose for skinned model " + m.path);
 }
 
-std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path) {
-    auto slot = models_.slot(asset_key(path));
-    std::call_once(slot->once, [&] { slot->value = load_model(path); });
+std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path, bool reflective) {
+    auto slot = models_.slot(asset_key(path) + (reflective ? "|reflective" : ""));
+    std::call_once(slot->once, [&] { slot->value = load_model(path, reflective); });
     return slot->value;
 }
 
-std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path) {
+std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path, bool reflective) {
     std::shared_ptr<CpuModel> m;
     guarded(*this, path, [&] {
         auto data = read(path);
@@ -337,9 +337,10 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path)
             const auto& src = out->mesh.materials[i];
             out->textures[i] = texture_for_model(path, src.texture);
             // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md).
-            out->render.materials[i].alpha = src.extra.get_int("srf7").value_or(0) == 2
+            out->render.materials[i].alpha = !reflective && src.extra.get_int("srf7").value_or(0) == 2
                                                  ? render::AlphaMode::Test
                                                  : render::AlphaMode::Opaque;
+            out->render.materials[i].reflective = reflective;
         }
         if (!out->mesh.skin.empty() && !out->mesh.bones.empty()) {
             std::size_t truncated = 0;
@@ -393,7 +394,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     }
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
-        if (auto m = model(model_name)) {
+        if (auto m = model(model_name, proto->get_int("AlphaReflection").value_or(0) != 0)) {
             out.parts.push_back({std::move(m), parent});
         } else if (depth == 0) {
             return false; // the prototype's own model is missing: draw a placeholder
@@ -496,7 +497,7 @@ GpuAssets::GpuAssets(drivers::Renderer& renderer, AssetLoader& loader)
         box.indices.insert(box.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     }
     box.submeshes.push_back({0, static_cast<std::uint32_t>(box.indices.size()), 0});
-    box.materials.push_back({checker_, render::AlphaMode::Opaque, false, {1, 1, 1, 1}});
+    box.materials.push_back({checker_, render::AlphaMode::Opaque, false, false, {1, 1, 1, 1}});
     box.bounds = {{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}};
     if (auto m = renderer_.create_mesh(box)) {
         box_ = *m;

@@ -606,6 +606,10 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only()) {
                     time_of_day_ = wrap_time_of_day(c.seconds);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetDayCycle>) {
+                if (system_only()) {
+                    day_cycle_ = model::DayCycle{c.night_from, c.night_to};
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetHouseState>) {
                 if (system_only() && check(c.object) &&
                     world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
@@ -3148,6 +3152,7 @@ void Simulation::run_spawners() {
         }
         Mover& m = world_.ensure_mover(id, p);
         m.heading = heading;
+        m.traffic = true;
         Action a;
         a.type = Action::Type::FollowPath;
         a.path = sp.path;
@@ -3396,13 +3401,16 @@ void Simulation::update_driving_lights() {
             m.blinker_hold = m.speed > 0 ? std::max(0.0f, m.blinker_hold - dt_) : 0.0f;
         }
         const bool brake = m.brake_hold > 0;
+        // Headlights at night for vehicles somebody drives: civilian traffic, or a crew on board.
+        const bool head = night() && (m.traffic || !m.passengers.empty());
         const std::uint8_t blinker = m.blinker_hold > 0 ? m.blinker_side : 0;
         const LightState& current = world_.lights(m.id);
-        if (current.auto_brake != brake || current.auto_blinker != blinker) {
+        if (current.auto_brake != brake || current.auto_blinker != blinker || current.auto_head != head) {
             LightState& l = world_.edit_lights(m.id);
             const std::uint16_t before = l.groups();
             l.auto_brake = brake;
             l.auto_blinker = blinker;
+            l.auto_head = head;
             l.switched(before, tick_);
         }
     }
@@ -3460,6 +3468,8 @@ void Simulation::write_lights(Snapshot& out) const {
 void Simulation::write_snapshot(Snapshot& out) const {
     out.tick = tick_;
     out.time = time();
+    out.time_of_day = time_of_day_;
+    out.night = night();
     const auto& movers = world_.movers();
     out.objects.resize(movers.size());
     for (std::size_t i = 0; i < movers.size(); ++i) {

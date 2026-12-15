@@ -14,6 +14,7 @@
 #include "sim_view.hpp"
 #include "view_lights.hpp"
 
+#include "oe/render/texture_decode.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/math.hpp"
@@ -78,9 +79,12 @@ options:
                            the first clip that is not the bind pose)
   --time <ms>              animation time of the screenshot (also the time since the
                            lights of --lights were switched on, for flashing ones)
+  --time-of-day <HH:MM>    maps: the clock's start instead of the map's; "off": a plain sun
+                           instead of the map's time gradient
   --lineup                 the path is one or more folders of prototypes (comma separated):
                            every vehicle with blue lights in them, side by side; use
-                           with --lights
+                           with --lights. "<prototype>.e4p@x:y:yaw" places one
+                           thing there instead
   --lights <list>          show these lights switched on: blue, head, brake, special, left,
                            right, hazard, green, yellow, red (comma separated); in a model or
                            prototype view, or on every vehicle with --sim
@@ -515,6 +519,17 @@ int main(int argc, char** argv) {
                                      "yellow, red\n");
                 return 2;
             }
+        } else if (a == "--time-of-day") {
+            const std::string value = next();
+            int h = 0, m = 0;
+            if (value == "off") {
+                opt.view.daylight = false;
+            } else if (std::sscanf(value.c_str(), "%d:%d", &h, &m) >= 1 && h >= 0 && h < 24 && m >= 0 && m < 60) {
+                opt.view.time_of_day = h * 3600.0 + m * 60.0;
+            } else {
+                std::fprintf(stderr, "--time-of-day: expected HH:MM or off\n");
+                return 2;
+            }
         } else if (a == "--lineup") {
             opt.lineup = true;
         } else if (a == "--list-clips") {
@@ -819,15 +834,23 @@ int main(int argc, char** argv) {
     model_lights.forced_groups = opt.lights;
     const std::shared_ptr<const oe::viewer::Prototype> viewed = is_map || opt.lineup ? nullptr : loader.prototype(path);
     auto view_lights = [&](float aspect, double seconds, double frame_seconds) -> const oe::render::LightFrame* {
-        if (!viewed && lineup.empty()) {
+        if (opt.sim && is_map) {
             return sim_view.lights();
         }
-        model_lights.begin(loader, scene.camera, aspect, seconds, frame_seconds);
+        model_lights.begin(loader, scene.camera, aspect, seconds, frame_seconds, scene.night());
         if (viewed) {
             model_lights.add(*viewed, oe::Mat4{});
         }
         for (const auto& item : lineup) {
             model_lights.add(*item.prototype, item.world);
+        }
+        for (const auto& object : stream.lit_objects()) {
+            model_lights.add(*object.prototype, object.world);
+        }
+        for (const auto& object : stream.placed_objects()) {
+            if (object.prototype) {
+                model_lights.add(*object.prototype, object.world);
+            }
         }
         model_lights.end();
         return model_lights.frame();
@@ -846,6 +869,13 @@ int main(int argc, char** argv) {
         load_reported = true;
         fire.start_demo(scene);
     };
+    // What reflective clothing and signs reflect (AlphaReflection).
+    if (const auto t = loader.texture("mod:Textures/alpha_spec.dds"); t && t->ok()) {
+        const auto image = t->image ? *t->image : oe::render::decode_texture(*t->texture);
+        if (auto handle = gpu.create_texture(image, false)) {
+            scene.lighting.reflection_texture = *handle;
+        }
+    }
     // Everything at once (screenshots, benchmarks): place prototypes as they come.
     auto load_all = [&] {
         while (is_map && !stream.pump(scene, 0)) {
