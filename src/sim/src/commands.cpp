@@ -241,6 +241,9 @@ template <class A> void fields(A& a, cmd::StopMovement& c) {
 template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
     a(c.seconds);
 }
+template <class A> void fields(A& a, cmd::SetDayCycle& c) {
+    a(c.night_from, c.night_to);
+}
 template <class A> void fields(A& a, cmd::ChangePrototype& c) {
     a(c.object, c.prototype);
 }
@@ -309,6 +312,9 @@ template <class A> void fields(A& a, cmd::SetCombat& c) {
 }
 template <class A> void fields(A& a, cmd::SetLight& c) {
     a(c.object, c.kind, c.value);
+}
+template <class A> void fields(A& a, cmd::SetLightEnabled& c) {
+    a(c.object, c.light, c.enabled);
 }
 template <class A> void fields(A& a, cmd::LightOnAction& c) {
     a(c.object, c.on, c.insert);
@@ -824,6 +830,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetTimeOfDay& c) const {
             return "SetTimeOfDay " + std::to_string(c.seconds);
         }
+        std::string operator()(const cmd::SetDayCycle& c) const {
+            return "SetDayCycle " + std::to_string(c.night_from) + " " + std::to_string(c.night_to);
+        }
         std::string operator()(const cmd::ChangePrototype& c) const {
             return "ChangePrototype " + id_text(c.object) + " " + c.prototype;
         }
@@ -894,6 +903,10 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetLight& c) const {
             return "SetLight " + id_text(c.object) + " kind " + std::to_string(static_cast<int>(c.kind)) + " = " +
                    std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetLightEnabled& c) const {
+            return "SetLightEnabled " + id_text(c.object) + " light " + std::to_string(c.light) +
+                   (c.enabled ? " on" : " off");
         }
         std::string operator()(const cmd::LightOnAction& c) const {
             return std::string(c.on ? "LightOn " : "LightOff ") + id_text(c.object);

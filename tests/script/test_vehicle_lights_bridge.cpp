@@ -65,6 +65,16 @@ int IsLightOnNow()
     return V.IsLightOn() ? 1 : 0;
 }
 
+int TestSetLightEnabled()
+{
+    GameObjectList l("car");
+    Vehicle V(l.GetObject(0));
+    V.SetLightEnabled(5, false);
+    V.SetLightEnabled(6, false);
+    V.SetLightEnabled(6, true);
+    return 0;
+}
+
 int TestOffAction()
 {
     GameObjectList l("car");
@@ -109,6 +119,8 @@ TEST_CASE("script: vehicle light bridge") {
     sim.tick();
     CHECK(sim.world().lights(veh).work);
     CHECK(call_int(host, *sid, "IsLightOnNow") == 1);
+    call_int(host, *sid, "TestSetLightEnabled");
+    CHECK(sim.world().lights(veh).disabled == std::vector<std::uint32_t>{5});
     CHECK(!sim.world().lights(veh).searchlight); // not a flying unit
 
     call_int(host, *sid, "TestOffAction");

@@ -586,6 +586,28 @@ paramedics), because maps place no squad. `--input <file>` plays timed clicks, k
 screenshots in the window (`apps/oe-viewer/input_script.hpp`) to check orders without a
 person at the controls.
 
+## Lights of vehicles and objects
+
+Only switches are in the sim; what a lamp looks like and when it flashes is the renderer's
+([presentation.md](presentation.md#lights)). `LightState` (per object):
+
+- `cmd::SetLight` switches a group (blue, head, brake, special, blinker, traffic, work,
+  searchlight), from scripts, the viewer's keys or a response; `cmd::SetLightEnabled`
+  (`GameObject::SetLightEnabled`) switches one light of an object off by its id.
+- The tick each group was last switched on is kept: a flash pattern starts from its
+  beginning. Blinkers that are on restart together when either changes.
+- **Without a script** (`DrivingLightRules`, all values **likely**): brake lights while a
+  vehicle slows by more than a quarter of its braking power, and 0.4 s after; a blinker
+  1,500 units before a turn of its road route sharper than 0.95 rad within 500 units, until
+  1.5 s after it. Not for aircraft; no blinkers off the road.
+- `Snapshot::lights` holds the objects with a group on or a light disabled, sorted by id,
+  with the switch-on times in simulated seconds.
+
+- The clock is `cmd::SetTimeOfDay`; `cmd::SetDayCycle` (sent by the map loader, from the map's
+  time gradient) says when it is night. At night headlights are on for civilian traffic and for
+  vehicles with somebody on board; without a day cycle there is no night.
+- `Snapshot::time_of_day` and `Snapshot::night` tell views the same.
+
 ## Debugging traffic
 
 `oe-sim bench` options: `--traffic` runs the spawn points (with `--no-vehicles

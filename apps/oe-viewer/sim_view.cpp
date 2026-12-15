@@ -145,6 +145,7 @@ SimView::~SimView() {
 
 Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
                             Scene& scene, bool traffic, MapStream& stream) {
+    loader_ = &loader;
     auto data = loader.read(map_path);
     if (!data) {
         return make_error("not found");
@@ -263,6 +264,11 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     }
     runner_ = std::make_unique<sim::SimRunner>(std::move(simulation));
     build_road_overlay(renderer, scene);
+    // The clock, and when it is night: through commands, like everything else.
+    runner_->submit(sim::cmd::SetTimeOfDay{static_cast<float>(scene.day_seconds)});
+    if (scene.time_gradient) {
+        runner_->submit(sim::cmd::SetDayCycle{scene.day_cycle.night_from, scene.day_cycle.night_to});
+    }
     runner_->start();
     return {};
 }
@@ -878,6 +884,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     if (in.was_pressed(drivers::Key::G)) {
         show_roads(scene, !overlay_);
     }
+    toggle_lights(in, latest);
     const auto cursor_ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
     fire_debug_.handle_input(in, cursor_ray.origin, cursor_ray.direction, ground_hit(cursor_ray), latest, *runner_);
     fire_debug_.update(renderer, scene, latest);
@@ -915,11 +922,37 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
         }
     }
+    // The lights of what is drawn: the simulation's switches, on its clock.
+    lights_.begin(*loader_, scene.camera, static_cast<float>(width) / static_cast<float>(std::max(height, 1u)),
+                  previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0,
+                  latest.night);
+    if (latest.tick > 0) {
+        scene.day_seconds = latest.time_of_day; // the scene's light follows the simulation's clock
+    }
+    const auto add_lights = [&](const MapStream::PlacedObject& o, const Mat4& world) {
+        if (!o.prototype) {
+            return;
+        }
+        render::LightSwitches switches;
+        const sim::ObjectId id{o.map_id};
+        const auto it = std::lower_bound(latest.lights.begin(), latest.lights.end(), id,
+                                         [](const sim::ObjectLights& l, sim::ObjectId v) { return l.id.value < v.value; });
+        if (it != latest.lights.end() && it->id == id) {
+            switches = {it->groups, it->since, it->disabled};
+        }
+        lights_.add(*o.prototype, world, switches);
+    };
     for (std::size_t i = 0; i < placed.size(); ++i) {
+        const sim::ObjectId id{placed[i].map_id};
         if (!placed[i].mover) {
+            // A named object (a traffic light, a lamp): its lights where the map put it.
+            const sim::ObjectState* state = latest.find(id);
+            if (placed[i].map_id != 0 && (!state || !(state->flags & sim::kHidden)) &&
+                !(hide_named_ && std::binary_search(named_ids_.begin(), named_ids_.end(), placed[i].map_id))) {
+                add_lights(placed[i], placed[i].world);
+            }
             continue;
         }
-        const sim::ObjectId id{placed[i].map_id};
         const sim::ObjectState* b = latest.find(id);
         if (!b || (b->flags & (sim::kHidden | sim::kInVehicle))) { // removed or not to be seen
             for (const auto& part : placed[i].parts) {
@@ -934,6 +967,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             sim::interpolate(*a, *b, view.alpha, position, rotation);
         }
         const Mat4 world = render::affine(rotation, position);
+        add_lights(placed[i], world);
         for (const auto& part : placed[i].parts) {
             scene.instances.set_transform(part.id, world * part.offset);
             if (part.model && part.model->skinned) {
@@ -965,8 +999,45 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             ++it;
         }
     }
+    for (const auto& object : stream.lit_objects()) { // unnamed lamps and windows
+        lights_.add(*object.prototype, object.world);
+    }
+    lights_.end();
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene);
+}
+
+// F1, F2, F3: the lights of the selected vehicles, through the simulation's own command.
+void SimView::toggle_lights(const drivers::InputFrame& in, const sim::Snapshot& snapshot) {
+    const bool blue = in.was_pressed(drivers::Key::F1), head = in.was_pressed(drivers::Key::F2),
+               blinker = in.was_pressed(drivers::Key::F3);
+    if (!blue && !head && !blinker) {
+        return;
+    }
+    for (const sim::ObjectId id : selected_) {
+        if (!is_vehicle(id)) {
+            continue;
+        }
+        std::uint16_t on = 0;
+        for (const sim::ObjectLights& l : snapshot.lights) {
+            if (l.id == id) {
+                on = l.groups;
+                break;
+            }
+        }
+        const auto lit = [&](model::LightGroup g) { return (on & sim::light_bit(g)) != 0; };
+        if (blue) {
+            runner_->submit(sim::cmd::SetLight{id, sim::LightKind::Blue, lit(model::LightGroup::Blue) ? 0u : 1u});
+        }
+        if (head) {
+            runner_->submit(sim::cmd::SetLight{id, sim::LightKind::Head, lit(model::LightGroup::Head) ? 0u : 1u});
+        }
+        if (blinker) { // off, left, right, both
+            const std::uint32_t now = (lit(model::LightGroup::BlinkerLeft) ? 1u : 0u) |
+                                      (lit(model::LightGroup::BlinkerRight) ? 2u : 0u);
+            runner_->submit(sim::cmd::SetLight{id, sim::LightKind::Blinker, (now + 1) % 4});
+        }
+    }
 }
 
 void SimView::ignite_near(Vec3 centre, std::uint32_t n) {

@@ -14,6 +14,7 @@ inline constexpr std::uint32_t kMaxLights = 16; // per frame (sun, fire lights, 
 
 struct ParticleFrame; // oe/render/fire.hpp
 struct UiDrawList;    // oe/render/ui.hpp
+struct LightFrame;    // oe/render/lights.hpp
 
 struct Light {
     enum class Type : std::uint8_t { Directional, Point, Spot };
@@ -50,6 +51,10 @@ struct FireVent {
 };
 inline constexpr std::uint32_t kMaxFireVents = 64;
 
+// The time-of-day light (render/daylight.hpp): linear irradiance at these sun facings.
+inline constexpr std::uint32_t kDaylightColumns = 8;
+using DaylightColumns = std::array<Vec3, kDaylightColumns>;
+
 struct FrameParams {
     Mat4 view;
     Mat4 projection;
@@ -65,6 +70,13 @@ struct FrameParams {
     float fog_end = 1e31f;
     float exposure = 1;
     double time = 0; // seconds; animates water
+    // When on, surfaces take their sun and ambient light from `daylight` (lights[0] still gives the
+    // sun's direction and shadows).
+    // What shiny materials (Material::reflective) reflect, seen as on a mirrored ball; a texture
+    // of display values from the renderer. 0xffffffff: nothing.
+    std::uint32_t reflection_texture = 0xffffffff;
+    bool daylight_on = false;
+    DaylightColumns daylight{};
     std::array<CharSource, kMaxCharSources> char_sources{};
     std::uint32_t char_count = 0;
     std::array<FireVent, kMaxFireVents> fire_vents{};
@@ -76,6 +88,10 @@ struct FrameParams {
     // Fire, smoke and explosion particles (render::FireEffects), drawn after the
     // scene; null draws none. Must stay alive until the draw call returns.
     const ParticleFrame* particles = nullptr;
+    // Lights of vehicles and objects (render::LightFrameBuilder): coronas, lit
+    // polygons and radiation quads; null draws none. Must stay alive until the
+    // draw call returns.
+    const LightFrame* object_lights = nullptr;
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.

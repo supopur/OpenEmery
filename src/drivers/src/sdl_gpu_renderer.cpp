@@ -15,8 +15,11 @@
 //      pulled towards the camera, by layer) and water (premultiplied blending,
 //      reading the terrain's heights and a wave normal map);
 //   4. tone-mapping pass from the resolved HDR target into the swapchain (window)
-//      or an RGBA8 target that is downloaded (screenshots); the interface
-//      (render::UiDrawList) is drawn over it in the same pass.
+//      or an RGBA8 target that is downloaded (screenshots); coronas and then the
+//      interface (render::UiDrawList) are drawn over it in the same pass.
+// Lights of vehicles and objects (gpu_lights.hpp) add to 3 and 4: lit polygons
+// in the scene pass, radiation quads in a pass of their own before the
+// particles, coronas after tone mapping.
 //
 // Static meshes are packed into a few large vertex and index buffers ("blocks"),
 // so consecutive draws rarely rebind buffers and later GPU-driven drawing can
@@ -26,6 +29,8 @@
 
 #include "oe/drivers/renderer.hpp"
 
+#include "gpu_common.hpp"
+#include "gpu_lights.hpp"
 #include "shaders.generated.hpp"
 
 #include "oe/render/fire.hpp"
@@ -65,9 +70,12 @@ struct LightingUniforms {
     float fire_params[4];                               // x: vents; y: time (s, wraps)
     float fire_vents[3 * render::kMaxFireVents][4];     // per vent: centre, half width; normal, half height;
                                                         // glow, soot
+    float daylight[render::kDaylightColumns][4];
+    float view_axes[3][4];
 };
 static_assert(sizeof(LightingUniforms) ==
-              96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources + 16 + 48 * render::kMaxFireVents);
+              96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources + 16 + 48 * render::kMaxFireVents +
+                  16 * render::kDaylightColumns + 48);
 struct MaterialUniforms {
     float color[4];
     float params[4]; // x: alpha cutoff, y: unlit
@@ -326,6 +334,7 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTransferBuffer* particle_transfer_ = nullptr;
     std::uint32_t particle_transfer_capacity_ = 0;
     bool haze_this_frame_ = false;
+    GpuLights gpu_lights_;
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
     WaterUniforms water_{};
@@ -384,6 +393,8 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUSampler* shadow_wrap_ = nullptr;  // cache: toroidal addressing
     SDL_GPUSampler* shadow_clamp_ = nullptr; // dynamic layer
     SDL_GPUTexture* shadow_dummy_ = nullptr; // bound while shadows are off
+    std::uint32_t black_ = 0;                // handle of a black texel: nothing to reflect
+    std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
     SDL_GPUTextureFormat shadow_cache_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     ShadowTextures shadow_;
     std::vector<std::uint32_t> shadow_bases_; // first instance of each shadow render in the instance buffer
@@ -402,6 +413,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         release_target(window_target_);
         release_target(image_target_);
         release_shadow_textures();
+        gpu_lights_.release();
         if (shadow_dummy_) {
             SDL_ReleaseGPUTexture(device_, shadow_dummy_);
         }
@@ -546,6 +558,9 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (auto r = create_particle_resources(); !r) {
         return r;
     }
+    if (auto r = gpu_lights_.create(device_, {kHdrFormat, dist_format_, depth_format_, samples_}); !r) {
+        return r;
+    }
     SDL_GPUSamplerCreateInfo si{};
     si.min_filter = SDL_GPU_FILTER_LINEAR;
     si.mag_filter = SDL_GPU_FILTER_LINEAR;
@@ -601,6 +616,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (auto t = create_texture(white, true); !t) {
         return t.error();
     }
+    if (auto t = create_texture(model::Image{1, 1, {0, 0, 0, 255}}, false); !t) {
+        return t.error();
+    } else {
+        black_ = *t;
+    }
     // Water: the wave normal map (data, not color) and flat terrain until a map sets its heights.
     if (auto t = create_texture(render::build_wave_normal_map(kWaveMapSize), false); !t) {
         return t.error();
@@ -655,25 +675,7 @@ Result<void> SdlGpuRenderer::set_terrain_heights(const render::HeightTexture& h)
 }
 
 SDL_GPUShader* SdlGpuRenderer::make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage) {
-    const bool msl = (SDL_GetGPUShaderFormats(device_) & SDL_GPU_SHADERFORMAT_MSL) != 0;
-    SDL_GPUShaderCreateInfo info{};
-    if (msl) {
-        info.code = reinterpret_cast<const Uint8*>(code.msl);
-        info.code_size = std::strlen(code.msl);
-        info.entrypoint = "main0";
-        info.format = SDL_GPU_SHADERFORMAT_MSL;
-    } else {
-        info.code = code.spirv;
-        info.code_size = code.spirv_size;
-        info.entrypoint = "main";
-        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-    }
-    info.stage = stage;
-    info.num_samplers = code.samplers;
-    info.num_storage_textures = code.storage_textures;
-    info.num_storage_buffers = code.storage_buffers;
-    info.num_uniform_buffers = code.uniform_buffers;
-    return SDL_CreateGPUShader(device_, &info);
+    return drivers::make_shader(device_, code, stage);
 }
 
 Result<void> SdlGpuRenderer::create_pipelines() {
@@ -1749,6 +1751,18 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             return r;
         }
     }
+    LightCamera light_camera;
+    light_camera.view_projection = gpu_matrix(render::operator*(frame.projection, frame.view));
+    light_camera.eye = frame.eye;
+    light_camera.right = {frame.view.m[0][0], frame.view.m[0][1], frame.view.m[0][2]};
+    light_camera.up = {frame.view.m[1][0], frame.view.m[1][1], frame.view.m[1][2]};
+    light_camera.fog_start = frame.fog_start;
+    light_camera.fog_end = frame.fog_end;
+    light_camera.width = target.width;
+    light_camera.height = target.height;
+    if (auto r = gpu_lights_.upload(cmd, frame.object_lights, light_camera); !r) {
+        return r;
+    }
     if (shadows) {
         record_shadows(cmd, *shadows);
     }
@@ -1853,6 +1867,16 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     lu.fog_range[1] = frame.fog_end;
     const std::uint32_t lights = std::min(frame.light_count, render::kMaxLights);
     lu.light_count[0] = lights;
+    lu.light_count[1] = frame.daylight_on && lights > 0 ? 1 : 0;
+    for (std::uint32_t i = 0; i < render::kDaylightColumns; ++i) {
+        set3(lu.daylight[i], frame.daylight[i]);
+    }
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            lu.view_axes[r][c] = frame.view.m[r][c];
+        }
+    }
+    reflection_texture_ = frame.reflection_texture;
     for (std::uint32_t i = 0; i < lights; ++i) {
         const render::Light& l = frame.lights[i];
         LightUniform& o = lu.lights[i];
@@ -1952,6 +1976,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         stats_.overlay_draws += stats_.draws - before;
     }
 
+    // Lit polygons of lamps: they light what lies under them.
+    gpu_lights_.record_polygons(cmd, pass);
+
     // Water last: it is seen through, over everything under it.
     if (!water_items_.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, water_pipeline_);
@@ -1967,6 +1994,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         stats_.water_draws = stats_.draws - before;
     }
     SDL_EndGPURenderPass(pass);
+    gpu_lights_.record_glow(cmd, target.hdr, target.dist);
     if (particles) {
         record_particles(cmd, target, frame, *particles);
     }
@@ -1984,6 +2012,12 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
             {shadow_dummy_, shadow_clamp_}, {shadow_dummy_, shadow_clamp_}, {shadow_dummy_, shadow_clamp_}};
         SDL_BindGPUFragmentSamplers(pass, 1, maps, 3);
     }
+    // The mesh shaders' reflection picture; black (nothing added) without one.
+    const SDL_GPUTextureSamplerBinding shine{reflection_texture_ < textures_.size() && textures_[reflection_texture_]
+                                                 ? textures_[reflection_texture_]
+                                                 : textures_[black_],
+                                             sampler_};
+    SDL_BindGPUFragmentSamplers(pass, 4, &shine, 1);
 }
 
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
@@ -2018,7 +2052,7 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
                 bound_texture = tex;
             }
             const MaterialUniforms mu{{mat.color.x, mat.color.y, mat.color.z, mat.color.w},
-                                      {alpha_cutoff, mat.unlit ? 1.0f : 0.0f, 0, 0},
+                                      {alpha_cutoff, mat.unlit ? 1.0f : 0.0f, mat.reflective ? 1.0f : 0.0f, 0},
                                       {mat.scroll.x, mat.scroll.y, mat.scroll.z, mat.scroll.w}};
             if (!(mu == bound_material)) {
                 SDL_PushGPUFragmentUniformData(cmd, 1, &mu, sizeof(mu));
@@ -2442,16 +2476,20 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     const SDL_GPUTextureSamplerBinding tsb[2] = {{target.hdr, clamp_linear_}, {target.haze, frame_sampler_}};
     SDL_BindGPUFragmentSamplers(pass, 0, tsb, 2);
-    const float params[4] = {frame.exposure, haze_this_frame_ ? 1.0f : 0.0f, 1.0f / static_cast<float>(target.width),
+    const float params[4] = {frame.exposure, (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f), 1.0f / static_cast<float>(target.width),
                              1.0f / static_cast<float>(target.height)};
     SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    Result<void> coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, format);
+    stats_.light_draws = gpu_lights_.draws();
+    stats_.corona_slots = gpu_lights_.corona_slots();
+    stats_.draws += gpu_lights_.draws();
     if (ui && ui_uploaded_) {
         SDL_BindGPUGraphicsPipeline(pass, ui);
         record_ui(pass, cmd, *frame.ui, width, height);
     }
     SDL_EndGPURenderPass(pass);
-    return {};
+    return coronas;
 }
 
 Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render::DrawList& list,

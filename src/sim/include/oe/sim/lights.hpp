@@ -1,8 +1,16 @@
 #pragma once
 // Light state of an object (vehicle lights, traffic lights): what scripts switch with
-// EnableBlueLights, EnableBlinker and so on. The renderer and audio read it from the World.
+// EnableBlueLights, EnableBlinker and so on, and what driving switches by itself (brake lights
+// while slowing down, blinkers before a turn). Only switches live here; nothing flashes in the
+// sim (the renderer evaluates the flash). The renderer and audio read it from the World or the
+// Snapshot.
 
+#include "oe/model/light.hpp"
+
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace oe::sim {
 
@@ -18,6 +26,7 @@ enum class LightKind : std::uint8_t {
     Searchlight, // searchlight (Vehicle::IsSearchlightOn), 0/1
 };
 inline constexpr std::uint8_t kLightKindCount = 8;
+inline constexpr std::size_t kMaxDisabledLights = 1024; // per object
 
 // How a responding vehicle (blue lights on, Mover::response) drives. All values **likely**:
 // the maintainer only described the behaviour (docs/legacy/behaviour.md "Responding").
@@ -27,15 +36,73 @@ struct ResponseRules {
 };
 inline constexpr ResponseRules kResponseRules;
 
+// Bit of a light group in LightState::groups().
+constexpr std::uint16_t light_bit(model::LightGroup g) {
+    return static_cast<std::uint16_t>(1u << static_cast<unsigned>(g));
+}
+
+// Rules the driving applies without a script (docs/sim.md, "Lights"). All values **likely**.
+struct DrivingLightRules {
+    float brake_share = 0.25f;     // slowing by more than this share of the braking power: brake lights
+    float brake_hold = 0.4f;       // seconds they stay on after that
+    float blinker_distance = 1500; // world units before a turn
+    float blinker_turn = 0.95f;    // radians: a turn this sharp within blinker_span
+    float blinker_span = 500;      // world units
+    float blinker_hold = 1.5f;     // seconds the blinker stays on after the last sight of the turn
+};
+inline constexpr DrivingLightRules kDrivingLightRules;
+
 struct LightState {
     bool blue = false;
     bool head = false;
-    bool brake = false;
+    bool brake = false; // scripts
     bool special = false;
     bool work = false;
     bool searchlight = false;
-    std::uint8_t blinker = 0;
+    std::uint8_t blinker = 0; // scripts: BlinkerLightType
     std::uint8_t traffic = 0;
+    bool auto_brake = false;    // driving
+    std::uint8_t auto_blinker = 0; // driving
+    bool auto_head = false;        // driving at night
+    // The tick each group of groups() was switched on: flash patterns start there.
+    std::array<std::uint64_t, model::kLightGroupCount> since{};
+    std::vector<std::uint32_t> disabled; // light ids switched off (SetLightEnabled), sorted
+
+    std::uint8_t blinking() const { return blinker != 0 ? blinker : auto_blinker; }
+
+    // The groups that are lit now (light_bit of each). Standard lights have no switch and no bit;
+    // nor have the work light and the searchlight (no light type).
+    std::uint16_t groups() const {
+        using model::LightGroup;
+        std::uint16_t g = 0;
+        g |= blue ? light_bit(LightGroup::Blue) : 0;
+        g |= head || auto_head ? light_bit(LightGroup::Head) : 0;
+        g |= brake || auto_brake ? light_bit(LightGroup::Brake) : 0;
+        g |= special ? light_bit(LightGroup::Special) : 0;
+        g |= traffic == 1 ? light_bit(LightGroup::TrafficGreen) : 0;
+        g |= traffic == 2 ? light_bit(LightGroup::TrafficYellow) : 0;
+        g |= traffic == 3 ? light_bit(LightGroup::TrafficRed) : 0;
+        g |= blinking() & 1 ? light_bit(LightGroup::BlinkerLeft) : 0;
+        g |= blinking() & 2 ? light_bit(LightGroup::BlinkerRight) : 0;
+        return g;
+    }
+
+    // Records `tick` for the groups switched on since `before` (an earlier groups()). Left and right
+    // blinkers start together, so that hazard lights flash in step.
+    void switched(std::uint16_t before, std::uint64_t tick) {
+        const std::uint16_t now = groups();
+        const std::uint16_t blinkers =
+            light_bit(model::LightGroup::BlinkerLeft) | light_bit(model::LightGroup::BlinkerRight);
+        std::uint16_t started = now & static_cast<std::uint16_t>(~before);
+        if ((now & blinkers) != (before & blinkers)) {
+            started |= now & blinkers;
+        }
+        for (std::uint32_t i = 0; i < model::kLightGroupCount; ++i) {
+            if (started & (1u << i)) {
+                since[i] = tick;
+            }
+        }
+    }
 
     bool any() const {
         return blue || head || brake || special || work || searchlight || blinker != 0 || traffic != 0;

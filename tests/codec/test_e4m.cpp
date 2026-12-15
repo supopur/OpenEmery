@@ -60,6 +60,7 @@ Map minimal_map() {
     m.cell_grid.assign(256 * 256, 0);
     m.time_gradient = "Textures/Timegradients/timegradient_satur.tga";
     m.preset = "default";
+    m.start_time = 0; // the "time" record above, read back
     return m;
 }
 
@@ -149,6 +150,17 @@ TEST_CASE("e4m: header and terrain layout") {
     auto back = read_e4m(*bytes);
     REQUIRE(back.ok());
     CHECK(canonical(*back) == canonical(m));
+}
+
+TEST_CASE("e4m: the map's start time is written and read") {
+    Map m = minimal_map();
+    m.start_time = 22 * 3600 + 50 * 60 + 5;
+    const auto bytes = write_e4m(m);
+    REQUIRE(bytes);
+    const auto back = read_e4m(*bytes);
+    REQUIRE(back);
+    REQUIRE(back->start_time);
+    CHECK(*back->start_time == *m.start_time);
 }
 
 TEST_CASE("e4m: every record kind round-trips") {

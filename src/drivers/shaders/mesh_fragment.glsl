@@ -18,16 +18,19 @@ layout(location = 1) out float out_distance;
 
 // Albedo texture, sampled as sRGB (decoded to linear by the GPU).
 layout(set = 2, binding = 0) uniform sampler2D albedo_map;
+// What shiny materials reflect (slots 1..3 are the shadow maps), display values.
+layout(set = 2, binding = 4) uniform sampler2D reflection_map;
 
 // Fragment uniform buffer 1: the material.
 layout(set = 3, binding = 1) uniform Material {
     vec4 material_color; // linear, multiplies the texture
-    vec4 material_params; // x: alpha cutoff; y: 1 for unlit
+    vec4 material_params; // x: alpha cutoff; y: 1 for unlit; z: 1 if alpha is a shine mask
     vec4 material_extra;  // water: texture scroll (water.frag)
 };
 
 void main() {
-    vec4 c = texture(albedo_map, in_uv) * material_color * in_color;
+    vec4 texel = texture(albedo_map, in_uv);
+    vec4 c = texel * material_color * in_color;
 #if defined(ALPHA_TEST) || defined(BLEND)
     if (c.a < material_params.x) {
         discard;
@@ -110,6 +113,16 @@ void main() {
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
     rgb += glow;
+    // The original's shine (docs/legacy/vehicle-lights.md "Reflective materials"): a picture of
+    // highlights, sphere-mapped, added in display values times the mask. It ignores the lights.
+    if (material_params.z > 0.5) {
+        vec3 r = reflect(normalize(in_world - eye.xyz), n);
+        vec3 v = vec3(dot(r, view_x.xyz), dot(r, view_y.xyz), dot(r, view_z.xyz));
+        float m = 2.0 * sqrt(v.x * v.x + v.y * v.y + (v.z + 1.0) * (v.z + 1.0));
+        vec2 at = v.xy / max(m, 1e-4) * vec2(1.0, -1.0) + 0.5;
+        vec3 shine = texture(reflection_map, at).rgb * texel.a;
+        rgb = srgb_to_linear(linear_to_srgb(rgb) + shine);
+    }
 #ifdef BLEND
     out_color = vec4(apply_fog(rgb, in_world), c.a);
 #else

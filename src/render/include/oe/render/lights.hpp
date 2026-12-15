@@ -1,0 +1,187 @@
+#pragma once
+// Lights of vehicles and other objects, as the renderer draws them (D-083, docs/presentation.md
+// "Lights"): coronas, lit polygons and radiation quads, the original's look. GPU-free.
+//
+// LightLibrary bakes each prototype's lights once: a table of light records, the polygon and quad
+// triangles (every vertex names its light) and the textures. LightFrameBuilder writes, per frame,
+// one record per visible object with lights: its transform, which groups are on and when each was
+// switched on. Nothing is computed per light on the CPU; whether a light is lit at an instant is
+// evaluated on the GPU (flash_level is the same function, kept for tests).
+//
+// The layout is meant to serve the clustered light binning of later steps too: one (object, light)
+// pair is found from the object record and the light table alone.
+
+#include "oe/core/math.hpp"
+#include "oe/model/image.hpp"
+#include "oe/model/light.hpp"
+#include "oe/render/culling.hpp"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace oe::render {
+
+inline constexpr std::uint32_t kLightBlock = 16;       // coronas per block of the corona draw
+inline constexpr std::uint32_t kMaxSwitchedLights = 256; // lights of an object that can be off singly
+inline constexpr float kLightTimeWrap = 1024;          // seconds; flash times are taken modulo this
+inline constexpr std::uint32_t kNoLightTexture = 0xffffffffu;
+inline constexpr std::uint32_t kCoronaTextureSize = 64, kCoronaTextureLayers = 128;
+inline constexpr std::uint32_t kLightmapTextureSize = 64, kLightmapTextureLayers = 64;
+
+// One light of a prototype as the GPU reads it (std430).
+struct LightRecordGpu {
+    float position[3] = {}; // object space
+    float corona_size = 0;  // the sprite's side; 0: no corona
+    float facing[3] = {};   // outward, object space
+    float facing_weight = 0; // 0: shows all round
+    float rate = 0;          // Hz, a multiple of 1/1024 (so the time wrap is seamless)
+    float phase = 0;         // cycles
+    float threshold = 0;
+    std::uint32_t flags = 0; // bit 0 full brightness; bits 4..7 group; bits 8..9 schedule
+    std::uint32_t corona_layer = kNoLightTexture;
+    std::uint32_t pad[3] = {};
+};
+static_assert(sizeof(LightRecordGpu) == 64);
+
+// A vertex of a lit polygon or a radiation quad.
+struct LightVertexGpu {
+    float position[3] = {};  // object space
+    std::uint32_t light = 0; // index into the library's records
+    std::uint8_t color[4] = {255, 255, 255, 255}; // display space
+    float uv[2] = {};
+    std::uint32_t layer = kNoLightTexture; // lightmap layer; none: flat colour
+};
+static_assert(sizeof(LightVertexGpu) == 32);
+
+// Where one prototype's lights are in the library.
+struct LightSetRange {
+    std::uint32_t first_record = 0, record_count = 0;
+    std::uint32_t corona_count = 0; // the first records
+    std::uint32_t brighten_first = 0, brighten_count = 0; // vertices of lit polygons
+    std::uint32_t darken_first = 0, darken_count = 0;
+    std::uint32_t glow_first = 0, glow_count = 0; // vertices of radiation quads
+    Vec3 center;          // bounds of everything drawn, object space
+    float radius = 0;
+    std::uint16_t groups = 0;    // groups its lights belong to (bit per model::LightGroup)
+    bool always_lit = false;     // standard lights that need no switch
+    std::vector<std::uint32_t> ids; // the legacy light id of each record
+};
+
+// The lights of one part of a prototype: placed by `transform` in object space.
+struct PlacedLights {
+    const std::vector<model::Light>* lights = nullptr;
+    Mat4 transform;
+};
+
+// Corona: a name in Textures/Coronas/. Lightmap: a name in Textures/Lightmaps/ (radiation quads and
+// textured polygons). PolygonGlow: the glow texture of the game, Textures/litpolygon_glow.tga.
+enum class LightTextureKind : std::uint8_t { Corona, Lightmap, PolygonGlow };
+
+// Where the library gets a texture from; nullptr if there is none (that part is not drawn).
+using LightTextureSource = std::function<const model::Image*(LightTextureKind, const std::string&)>;
+
+// The lights of every prototype seen so far. Grows while a map streams in; `version` changes with
+// every change, for the renderer to upload it.
+class LightLibrary {
+  public:
+    // Bakes the lights of one prototype. `bounds`: its model's bounds in object space, to tell which
+    // way a lamp faces. Returns the set, or nullopt if there is nothing to draw.
+    std::optional<std::uint32_t> add(std::span<const PlacedLights> parts, const Aabb& bounds,
+                                     const LightTextureSource& textures);
+
+    const LightSetRange& set(std::uint32_t i) const { return sets_[i]; }
+    std::size_t set_count() const { return sets_.size(); }
+    const std::vector<LightRecordGpu>& records() const { return records_; }
+    const std::vector<LightVertexGpu>& vertices() const { return vertices_; }
+    // Layers of the two texture arrays, resized to the array's size.
+    const std::vector<model::Image>& corona_images() const { return corona_images_; }
+    const std::vector<model::Image>& lightmap_images() const { return lightmap_images_; }
+    std::uint64_t version() const { return version_; }
+
+  private:
+    std::uint32_t texture(LightTextureKind kind, const std::string& name, const LightTextureSource& source);
+
+    std::vector<LightSetRange> sets_;
+    std::vector<LightRecordGpu> records_;
+    std::vector<LightVertexGpu> vertices_;
+    std::vector<model::Image> corona_images_, lightmap_images_;
+    std::unordered_map<std::string, std::uint32_t> corona_layers_, lightmap_layers_;
+    std::uint64_t version_ = 0;
+};
+
+// What of an object's lights is switched on (sim::ObjectLights without the sim).
+struct LightSwitches {
+    std::uint16_t groups = 0;
+    std::array<double, model::kLightGroupCount> since{}; // seconds, on the clock of the frame
+    std::span<const std::uint32_t> disabled;              // light ids switched off, sorted
+};
+
+// One object with lights, as the GPU reads it (std430).
+struct LightObjectGpu {
+    float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}; // object to world
+    std::uint32_t groups = 0;
+    std::uint32_t first_record = 0;
+    std::uint32_t seed = 0; // of where it stands: which "random at night" lights are on
+    std::uint32_t pad = 0;
+    float since[12] = {}; // per model::LightGroup, modulo kLightTimeWrap
+    std::uint32_t disabled[kMaxSwitchedLights / 32] = {}; // bit per record of the set
+};
+static_assert(sizeof(LightObjectGpu) == 48 + 16 + 48 + 32);
+
+// The objects [first_object, first_object + count) use set `set`.
+struct LightDraw {
+    std::uint32_t set = 0, first_object = 0, count = 0;
+};
+
+// kLightBlock coronas of one object.
+struct LightBlockGpu {
+    std::uint32_t object = 0;
+    std::uint32_t first_record = 0;
+    std::uint32_t count = 0; // used slots
+    std::uint32_t pad = 0;
+};
+
+// Everything about the lights of one frame.
+struct LightFrame {
+    const LightLibrary* library = nullptr;
+    std::vector<LightObjectGpu> objects;
+    std::vector<LightDraw> draws;
+    std::vector<LightBlockGpu> blocks;
+    float time = 0;     // seconds, modulo kLightTimeWrap
+    float frame_time = 0; // seconds between frames: a flash never falls between two
+    bool night = false;
+
+    bool empty() const { return !library || objects.empty(); }
+};
+
+// Builds LightFrames, reusing its memory.
+class LightFrameBuilder {
+  public:
+    // `frustum` culls whole objects; null keeps every object.
+    void begin(const LightLibrary& library, const Frustum* frustum, double time, double frame_time, bool night);
+    void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches);
+    const LightFrame& end();
+    const LightFrame& frame() const { return frame_; }
+
+  private:
+    struct Pending {
+        std::uint32_t set;
+        std::uint32_t object;
+    };
+    LightFrame frame_;
+    const Frustum* frustum_ = nullptr;
+    std::vector<LightObjectGpu> scratch_;
+    std::vector<Pending> pending_;
+};
+
+// The legacy flash curve as the shaders evaluate it: the level of a light `t` seconds after it
+// was switched on, with frames `frame_time` seconds apart (0: any instant).
+float flash_level(const model::Flash& flash, float t, float frame_time = 0);
+
+} // namespace oe::render

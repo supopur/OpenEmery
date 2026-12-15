@@ -13,7 +13,7 @@
 //   <seconds> look <unit> [d]    centre the camera on a vehicle or person by name (d: its distance;
 //                                `last`: the unit bought last)
 //   <seconds> select <unit>      select a vehicle or person by name
-//   <seconds> key <k>            press a key (one letter or digit: N ignites, C explodes, P overlay...)
+//   <seconds> key <k>            press a key (one letter or digit, or F1..F3: N ignites, F1 blue lights...)
 //   <seconds> command <name>     press this button of the selection's command bar (e.g. Extinguish)
 //   <seconds> shot <file.png>    write a screenshot
 //   <seconds> quit

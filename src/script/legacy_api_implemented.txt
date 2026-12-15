@@ -695,6 +695,7 @@ GameObject::IsBrakeLightEnabled() const
 GameObject::EnableSpecialLights(bool)
 GameObject::IsSpecialLightEnabled() const
 GameObject::EnableBlinker(BlinkerLightType)
+GameObject::SetLightEnabled(int,bool)
 GameObject::GetBlinkerStatus() const
 GameObject::EnableTrafficLight(TrafficLightType)
 GameObject::PushActionLightOn(ActionInsertMode,bool)

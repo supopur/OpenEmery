@@ -124,6 +124,24 @@ several selected units cost that per unit. If large selections show up in tick t
 rebuild only the units whose state changed or spread the units over ticks. The hover
 check (`CheckTarget` of each selected unit's candidates) runs at most every 0.15 s.
 
+### Vehicle lights (step 1, D-083)
+
+`oe-viewer --sim --traffic --squad --benchmark 10 --offscreen` at 2560×1440 on KH `freeplay`
+(Release, Apple M4, 2026-12-15), with and without `--lights blue,head,special,hazard`
+(forced on every vehicle):
+
+- Frame times differ by less than the runs differ among themselves (traffic is not repeatable;
+  second pass 8.3 ms with lights, 11.1 ms without).
+- The light code (CPU records, `LightFrameBuilder`) allocates nothing per frame once the
+  prototypes in view are baked (measured with temporary probes).
+- The frame-wide count rises by about 3 allocations per frame, from SDL and the Metal driver
+  for the added copy and render passes.
+
+GPU time per pass is not measured yet (step 3 adds the 150-vehicle stress scene).
+
+Night (step 2, same run with `--time-of-day 23:00` and no forced lights, 8 s path): second pass
+7.2 ms average, 1% low 56 fps; culling and animation 0.02 allocations per frame.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000

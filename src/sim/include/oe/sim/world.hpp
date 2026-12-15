@@ -178,6 +178,11 @@ struct Mover {
     float stuck_time = 0;
     float reverse_time = 0;  // vehicles: seconds left backing up (out of a space, a three-point turn)
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
+    bool traffic = false;           // civilian traffic from a spawn point
+    float light_speed = 0;          // driving lights: the speed of the last tick
+    float brake_hold = 0;           // seconds the brake lights stay on
+    float blinker_hold = 0;         // seconds the automatic blinker stays on
+    std::uint8_t blinker_side = 0;  // 1 left, 2 right
 
     ObjectId vehicle;                 // people: the vehicle they are in (a seat or a transport place)
     ObjectId enclosed_person;         // vehicles: person trapped inside (SetEnclosedPerson)
@@ -310,6 +315,7 @@ class World {
     // Lights of an object (lights.hpp): all off for one never changed.
     const LightState& lights(ObjectId id) const;
     LightState& edit_lights(ObjectId id) { return lights_[id]; }
+    const std::unordered_map<ObjectId, LightState>& light_states() const { return lights_; }
     // Ladder state of a vehicle (ladder.hpp): a default state for one never changed. Sorted by id.
     const LadderState& ladder(ObjectId id) const;
     LadderState& edit_ladder(ObjectId id) { return ladders_[id]; }

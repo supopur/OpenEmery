@@ -15,6 +15,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/animation.hpp"
 #include "oe/model/image.hpp"
+#include "oe/model/light.hpp"
 #include "oe/model/mesh.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/mesh.hpp"
@@ -60,6 +61,12 @@ struct PrototypePart {
     Mat4 transform;
 };
 
+// The lights of the prototype or of one attached to it, placed like a part.
+struct PrototypeLights {
+    std::vector<model::Light> lights;
+    Mat4 transform;
+};
+
 struct Prototype {
     enum class Status : std::uint8_t {
         Ok,      // parts loaded (some parts may have been skipped with a warning)
@@ -69,6 +76,7 @@ struct Prototype {
     std::string path;
     Status status = Status::Ok;
     std::vector<PrototypePart> parts;
+    std::vector<PrototypeLights> lights;
     // Vehicles and persons move in the game: their shadows are drawn every frame,
     // not cached. Taken from the prototype's folder until prototypes are typed.
     bool movable = false;
@@ -100,7 +108,8 @@ class AssetLoader {
     // Requests not yet taken out by take_finished.
     std::size_t outstanding() const { return outstanding_.load(); }
 
-    std::shared_ptr<const CpuModel> model(const std::string& path);
+    // `reflective`: for a prototype with AlphaReflection, a copy whose texture alpha is a shine mask.
+    std::shared_ptr<const CpuModel> model(const std::string& path, bool reflective = false);
     std::shared_ptr<const CpuTexture> texture(const std::string& path);
     const model::SkeletalAnimationSet* animations(const std::string& path);
 
@@ -126,7 +135,7 @@ class AssetLoader {
         std::unordered_map<std::string, std::shared_ptr<Slot<T>>> slots_;
     };
 
-    std::shared_ptr<const CpuModel> load_model(const std::string& path);
+    std::shared_ptr<const CpuModel> load_model(const std::string& path, bool reflective);
     std::shared_ptr<const CpuTexture> load_texture(const std::string& path);
     std::shared_ptr<const Prototype> load_prototype(const std::string& path);
     std::shared_ptr<const CpuTexture> texture_for_model(const std::string& model_path,

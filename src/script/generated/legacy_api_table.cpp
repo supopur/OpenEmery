@@ -488,7 +488,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "EnableTrafficLight", "void GameObject::EnableTrafficLight(TrafficLightType)", true},
     {"GameObject", "EnableBlinker", "void GameObject::EnableBlinker(BlinkerLightType)", true},
     {"GameObject", "GetBlinkerStatus", "BlinkerLightType GameObject::GetBlinkerStatus() const", true},
-    {"GameObject", "SetLightEnabled", "void GameObject::SetLightEnabled(int, bool)", false},
+    {"GameObject", "SetLightEnabled", "void GameObject::SetLightEnabled(int, bool)", true},
     {"GameObject", "SetHighlighted", "void GameObject::SetHighlighted(bool)", false},
     {"GameObject", "GetSpeedFactor", "float GameObject::GetSpeedFactor(const Vector&) const", false},
     {"GameObject", "GetTerrainSpeed", "float GameObject::GetTerrainSpeed(GameObject*)", false},
