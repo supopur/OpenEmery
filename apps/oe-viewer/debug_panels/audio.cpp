@@ -18,6 +18,7 @@
 #include <vector>
 
 namespace oe::viewer {
+using render::operator*;
 namespace {
 
 void help_marker(const char* text) {
