@@ -525,6 +525,24 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     impact.z = aim.z;
     events_.push_back(event::ShotFired{shooter, target, hit, origin, impact,
                                        r.instant_hits || r.bullet_speed <= 0 ? 0.0f : hit_t / r.bullet_speed});
+    if (r.return_fire) {
+        for (const ObjectId victim : {target, hit}) {
+            if (!victim || victim == shooter) {
+                continue;
+            }
+            Mover* vm = world_.mover(victim);
+            const PersonState* vp = persons_.find(victim);
+            const PersonState* sp = persons_.find(shooter);
+            const bool shooter_up = world_.exists(shooter) && (!sp || !sp->injured);
+            if (vm && vp && !vp->injured && !vp->carried_by && !vm->vehicle && vm->actions.empty() &&
+                shooter_up && is_armed(victim)) {
+                Action a;
+                a.type = Action::Type::Shoot;
+                a.other = shooter;
+                push_action(victim, a, ActionInsert::Append);
+            }
+        }
+    }
 }
 
 // --- Units that fire by themselves -----------------------------------------------------

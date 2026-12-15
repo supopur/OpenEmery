@@ -204,10 +204,14 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   `PushActionFistFight`'s bool means "to the end"; `PushActionThrowStone`'s float is the damage;
   `PushActionThrowMolotov`'s floats are heat and fire radius (default 250); `PushActionThrow` throws
   the held flash grenade; `PushActionShoot(mode, int)` takes an object ID; `SetAutoShoot` returns
-  whether the car has a rifle; persons with auto target on and a weapon in hand shoot the other side
+  whether the car has a rifle; persons with auto target enabled and a weapon in hand shoot the other side
   (gangsters and the squad), gangsters count as armed without equipment; `GetAimTargetID` is -1 when
-  the unit aims at nothing. Ask the maintainer: what `EnableAutoTarget` does for armed units
-  (firefighters use it for fires), what stones and flash grenades do to people.
+  the unit aims at nothing. Ask the maintainer: what stones and flash grenades do to people.
+- **Fact (maintainer, 2026-12-15):** in the base game armed units do not pick targets by
+  themselves; the player orders them. Some mods make units fire automatically
+  (`EnableAutoTarget`, `SetAutoShoot`). OpenEmery keeps that opt-in (both default off) and adds
+  its own improvement, `CombatRules::return_fire`: a unit that is shot at shoots back if it has a
+  weapon and no order (off in the legacy preset).
 
 ## Civilians
 

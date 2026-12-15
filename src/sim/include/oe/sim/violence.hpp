@@ -21,6 +21,9 @@ namespace oe::sim {
 struct CombatRules {
     // true: the original's shots (instant, always hit the target, nothing blocks them).
     bool instant_hits = false;
+    // An armed person that is shot at (hit or missed) with no order to do (an empty action queue)
+    // shoots back at the shooter. An OpenEmery improvement; the original does not.
+    bool return_fire = true;
     float bullet_speed = 40000; // only the travel time reported in the shot event
     // Defaults of a unit's stats (model::CombatStats overrides, scripts override those).
     float range = 2500;
@@ -51,6 +54,14 @@ struct CombatRules {
     float flash_radius = 500;
     // Units that shoot by themselves look for targets this often (seconds).
     float scan_interval = 0.25f;
+
+    // The original's behaviour: instant hits that always hit, no return fire.
+    static CombatRules legacy() {
+        CombatRules r;
+        r.instant_hits = true;
+        r.return_fire = false;
+        return r;
+    }
 };
 
 // What a throw is (cmd::ThrowAction).
@@ -81,8 +92,8 @@ struct CombatState {
     std::uint64_t aim_until = 0;       // tick the aim target is valid until
     std::uint64_t next_shot_tick = 0;  // the next tick a shot may be fired
     bool shoot_at_psychologist = false;
-    bool auto_target = true;           // armed units pick targets by themselves
-    bool auto_shoot = true;            // a getaway car with a rifle fires by itself
+    bool auto_target = false;          // armed units pick targets by themselves (EnableAutoTarget)
+    bool auto_shoot = false;           // a getaway car with a rifle fires by itself (SetAutoShoot)
     bool has_rifle = false;            // vehicles
     bool aiming = false;               // a sniper has taken aim (Person::IsAiming)
 };

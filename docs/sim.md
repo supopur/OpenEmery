@@ -240,12 +240,16 @@ path as `cmd::HurtPerson`.
   near the point; molotov: adds heat to every object within the radius through the fire system;
   flash grenade: used up, no effect yet), `EquipWeapon` (draw: a pistol, a rifle stays;
   holster), `PrepareAim` / `AimEnd` (`CombatState::aiming`, reset by holstering).
-- **By themselves:** every `scan_interval` (0.25 s), people that are armed (pistol or rifle in
-  hand, or a gangster without equipment) and idle pick a target and push a `Shoot`: gangsters
-  hit `Squad` persons, squad members `Gangster` persons, the primary target first (any role); the
-  psychologist (person type 9) only with `ShootAtPsychologist`. Getaway cars with a rifle
-  (`AddRifleToGetawayCar`) fire at squad persons without an action while `auto_shoot` is on.
+- **By themselves:** only where a script enabled it, as in the original (maintainer,
+  2026-12-15): `EnableAutoTarget(true)` (`CombatState::auto_target`) for people, `SetAutoShoot(true)`
+  with a rifle for getaway cars; both are off by default. Every `scan_interval` (0.25 s) such
+  people, if armed (pistol or rifle in hand, or a gangster without equipment) and idle, pick a target
+  and push a `Shoot`: gangsters hit `Squad` persons, squad members `Gangster` persons, the primary
+  target first (any role); the psychologist (person type 9) only with `ShootAtPsychologist`.
   `Simulation::aim_target` is what scripts see as `GetAimTargetID` (-1 when none).
+- **Return fire** (`CombatRules::return_fire`, an OpenEmery improvement, on by default; off in
+  `CombatRules::legacy()`, which also sets `instant_hits`): an armed person that is shot at (hit
+  or missed) with an empty action queue (no order) shoots back at the shooter.
 - **Not yet:** damage to objects and vehicles (shots stop at them), flash grenade effect, the
   stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
   (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.

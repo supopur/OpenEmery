@@ -43,7 +43,7 @@ SimSetup setup() {
     s.vehicle_sizes["car.e4p"] = {600, 120};
     s.fire.materials = &materials();
     s.fire.prototypes["crate.e4p"].material = "Wood";
-    s.combat.instant_hits = true; // the legacy mode: scripts see exact numbers
+    s.combat = CombatRules::legacy(); // scripts see exact numbers
     s.combat.aim_time = 0.6f;
     return s;
 }
@@ -183,7 +183,9 @@ int Car()
     if (v.GetAutoShoot()) return -1;
     if (!v.AddRifleToGetawayCar()) return -2;
     if (v.AddRifleToGetawayCar()) return -3;
-    if (!v.GetAutoShoot()) return -4;
+    if (v.GetAutoShoot()) return -4;
+    v.SetAutoShoot(true);
+    if (!v.GetAutoShoot()) return -6;
     v.SetAutoShoot(false);
     if (v.GetAutoShoot()) return -5;
     v.EnableAutoTarget(false);

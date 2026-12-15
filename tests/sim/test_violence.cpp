@@ -359,6 +359,11 @@ TEST_CASE("violence: armed gangsters and getaway cars shoot by themselves") {
     const ObjectId psy = person(sim, "psychologist.e4p", {800, 100, 0});
     const ObjectId civ = person(sim, "", {300, 500, 0});
     set_combat(sim, g, CombatValue::Accuracy, 1);
+    SUBCASE("nothing happens unless a script enabled auto target") {
+        CHECK(run(sim, 3).empty());
+        CHECK(sim.aim_target(g) == kNoObject);
+    }
+    set_combat(sim, g, CombatValue::AutoTarget, 1);
     SUBCASE("a gangster picks the nearest squad member, not the psychologist, not civilians") {
         const auto shots = run(sim, 3);
         REQUIRE(!shots.empty());
@@ -390,6 +395,7 @@ TEST_CASE("violence: armed gangsters and getaway cars shoot by themselves") {
     SUBCASE("police with a drawn weapon shoot gangsters, unarmed police do not") {
         CHECK(run(sim, 0.5f).size() <= 1); // only the gangster fires
         const ObjectId cop2 = person(sim, "cop.e4p", {-500, 0, 0});
+        set_combat(sim, cop2, CombatValue::AutoTarget, 1);
         set_combat(sim, g, CombatValue::AutoTarget, 0);
         std::size_t from_cop2 = 0;
         for (const auto& sh : run(sim, 2)) {
@@ -412,8 +418,56 @@ TEST_CASE("violence: a getaway car with a rifle fires out of the window until au
     make_sturdy(sim, cop);
     CHECK(run(sim, 2).empty()); // no rifle yet
     set_combat(sim, car, CombatValue::Rifle, 1);
+    CHECK(run(sim, 2).empty()); // a rifle alone is not enough
+    set_combat(sim, car, CombatValue::AutoShoot, 1);
     CHECK(!run(sim, 3).empty());
     set_combat(sim, car, CombatValue::AutoShoot, 0);
     run(sim, 0.5f);
     CHECK(run(sim, 3).empty());
+}
+
+TEST_CASE("violence: an armed person that is shot at returns fire, an unarmed or busy one does not") {
+    SimSetup s = setup();
+    Simulation sim(s);
+    const ObjectId g = person(sim, "gangster.e4p", {0, 0, 0});
+    const ObjectId cop = person(sim, "cop.e4p", {1000, 0, 0});
+    make_sturdy(sim, cop);
+    set_combat(sim, g, CombatValue::Accuracy, 1);
+    SUBCASE("unarmed: nothing") {
+        sim.execute(cmd::Shoot{g, cop});
+        for (const auto& sh : run(sim, 4)) {
+            CHECK(sh.shooter == g);
+        }
+    }
+    SUBCASE("armed: shoots back") {
+        sim.execute(cmd::EquipWeapon{cop, true});
+        run(sim, 0.2f);
+        sim.execute(cmd::Shoot{g, cop});
+        bool back = false;
+        for (const auto& sh : run(sim, 4)) {
+            back = back || (sh.shooter == cop && sh.target == g);
+        }
+        CHECK(back);
+    }
+    SUBCASE("armed but under orders: keeps to them") {
+        sim.execute(cmd::EquipWeapon{cop, true});
+        sim.execute(cmd::Wait{cop, 3, ActionInsert::Append});
+        sim.execute(cmd::Shoot{g, cop});
+        for (const auto& sh : run(sim, 2)) {
+            CHECK(sh.shooter == g);
+        }
+    }
+    SUBCASE("the legacy rules: no return fire") {
+        SimSetup l = setup();
+        l.combat = CombatRules::legacy();
+        Simulation lsim(l);
+        const ObjectId lg = person(lsim, "gangster.e4p", {0, 0, 0});
+        const ObjectId lc = person(lsim, "cop.e4p", {1000, 0, 0});
+        lsim.execute(cmd::EquipWeapon{lc, true});
+        run(lsim, 0.2f);
+        lsim.execute(cmd::Shoot{lg, lc});
+        for (const auto& sh : run(lsim, 4)) {
+            CHECK(sh.shooter == lg);
+        }
+    }
 }
