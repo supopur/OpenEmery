@@ -242,6 +242,7 @@ const char* action_class(const sim::Action& action) {
     case T::Throw: return "EActionThrow";             // likely
     case T::PrepareAim: return "EActionPrepareAim";   // likely
     case T::AimEnd: return "EActionAimEnd";           // likely
+    case T::LightOn: return "EActionLightOn";         // likely
     }
     return "";
 }

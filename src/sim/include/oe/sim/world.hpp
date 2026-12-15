@@ -13,6 +13,7 @@
 #include "oe/model/terrain_types.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/lights.hpp"
 
 #include <cstdint>
 #include <map>
@@ -95,6 +96,7 @@ struct Action {
         Throw,
         PrepareAim,
         AimEnd,
+        LightOn, // value: 1 on, 0 off
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -269,6 +271,10 @@ class World {
     CombatState& edit_combat(ObjectId id) { return combat_[id]; }
     const std::map<ObjectId, CombatState>& combat_states() const { return combat_; }
 
+    // Lights of an object (lights.hpp): all off for one never changed.
+    const LightState& lights(ObjectId id) const;
+    LightState& edit_lights(ObjectId id) { return lights_[id]; }
+
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
     const std::vector<Mover>& movers() const { return movers_; }
@@ -298,6 +304,7 @@ class World {
     std::vector<Mover> movers_;
     std::unordered_map<ObjectId, HouseState> houses_;
     std::map<ObjectId, CombatState> combat_;
+    std::unordered_map<ObjectId, LightState> lights_;
     std::uint32_t next_id_ = 1;
 };
 

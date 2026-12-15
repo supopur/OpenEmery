@@ -15,6 +15,7 @@
 #include "oe/core/result.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/lights.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/violence.hpp"
 
@@ -697,6 +698,21 @@ struct SetCombat {
     ObjectId target;
 };
 
+// Sets one light of an object (LightKind); the game only. Blue, Head, Brake, Special, Work
+// and Searchlight take 0 or 1; Blinker 0..3; TrafficLight 0..3. Larger values are rejected.
+struct SetLight {
+    ObjectId object;
+    LightKind kind = LightKind::Blue;
+    std::uint32_t value = 0;
+};
+// Action: switches the work light (and a flying unit's searchlight) on or off when its turn
+// comes (GameObject::PushActionLightOn); done at once.
+struct LightOnAction {
+    ObjectId object;
+    bool on = true;
+    ActionInsert insert = ActionInsert::Append;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -732,7 +748,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::PushOrder,
 
                              cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
-                             cmd::SetCombat>;
+                             cmd::SetCombat, cmd::SetLight, cmd::LightOnAction>;
 
 // A command and who gave it.
 struct CommandMessage {

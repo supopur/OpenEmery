@@ -620,6 +620,18 @@ the current count instead of evicting occupants). `Vehicle::HasEnclosedPerson`,
 `SetEnclosedPerson`, `RemoveEnclosedPerson` and `Game::ExistsCarWithEnclosedPerson`
 track `Mover::enclosed_person` and `OF_PERSON_ENCLOSED` on `Simulation::object_flags`.
 
+**Vehicle and traffic lights** (`src/script/src/api/vehicle_lights.cpp`, real, S5):
+`EnableBlueLights`, `IsBlueLightEnabled`, `EnableHeadLights`, `EnableBrakeLights`,
+`EnableBreakLights` (**likely** the same lights as Brake), `IsBrakeLightEnabled`,
+`EnableSpecialLights`, `IsSpecialLightEnabled`, `EnableBlinker` / `GetBlinkerStatus`
+(`BLT_*`), `EnableTrafficLight` (`TLT_*`) store a `sim::LightState` per object in
+`World::lights(id)` through `cmd::SetLight` (game only; out-of-range values rejected).
+`PushActionLightOn(mode, on)` queues `Action::Type::LightOn` (done at once when its turn
+comes) which sets the work light; `Vehicle::IsLightOn` reads it. **Likely:** for a flying
+unit the same action also sets `IsSearchlightOn`. Lights do not yet affect behaviour
+(`Response::LightsAndSiren` is separate) and nothing draws them yet
+([presentation.md](../presentation.md) "Vehicle lights").
+
 ## KH against BFERF
 
 KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them

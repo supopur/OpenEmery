@@ -43,6 +43,12 @@ const CombatState& World::combat(ObjectId id) const {
     return it == combat_.end() ? kDefault : it->second;
 }
 
+const LightState& World::lights(ObjectId id) const {
+    static const LightState kDefault;
+    const auto it = lights_.find(id);
+    return it == lights_.end() ? kDefault : it->second;
+}
+
 const HouseState& World::house_state(ObjectId id) const {
     static const HouseState kDefault;
     const auto it = houses_.find(id);
@@ -75,6 +81,7 @@ bool World::remove(ObjectId id) {
     }
     houses_.erase(id);
     combat_.erase(id);
+    lights_.erase(id);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
     if (s2 != last) {

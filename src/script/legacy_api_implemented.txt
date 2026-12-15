@@ -686,3 +686,17 @@ Vehicle::EnableAutoTarget(bool)
 Vehicle::AddRifleToGetawayCar()
 Vehicle::SetAutoShoot(bool)
 Vehicle::GetAutoShoot() const
+GameObject::EnableBlueLights(bool)
+GameObject::IsBlueLightEnabled() const
+GameObject::EnableHeadLights(bool)
+GameObject::EnableBrakeLights(bool)
+GameObject::EnableBreakLights(bool)
+GameObject::IsBrakeLightEnabled() const
+GameObject::EnableSpecialLights(bool)
+GameObject::IsSpecialLightEnabled() const
+GameObject::EnableBlinker(BlinkerLightType)
+GameObject::GetBlinkerStatus() const
+GameObject::EnableTrafficLight(TrafficLightType)
+GameObject::PushActionLightOn(ActionInsertMode,bool)
+Vehicle::IsLightOn() const
+Vehicle::IsSearchlightOn() const

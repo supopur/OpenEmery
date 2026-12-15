@@ -23,6 +23,7 @@ add_library(oe_script
   src/api/units.cpp
   src/api/unit_kinds.cpp
   src/api/vehicle_load.cpp
+  src/api/vehicle_lights.cpp
   src/api/persons.cpp
   src/api/arrest.cpp
   src/api/person_state.cpp
