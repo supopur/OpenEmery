@@ -147,6 +147,40 @@ class SimView {
     bool is_vehicle(sim::ObjectId id) const;
     void build_road_overlay(drivers::Renderer& renderer, Scene& scene);
     void update_route_overlay(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot);
+    // Person animation (render/person_pose.hpp): a skinned part gets its own bone palette
+    // and plays the clip that fits what the person does.
+    // Returns the model-space transform of the right hand (bone hand_r) as posed, if any.
+    std::optional<Mat4> animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
+                                     const sim::ObjectState& state, const sim::Snapshot& snapshot, double dt_ms);
+    // Held equipment drawn at the hand (render::equipment_prototype); `hand` in world space.
+    void hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype, const Mat4& hand);
+    struct Held {
+        std::string prototype;
+        Scene::Part part;
+        bool seen = false; // this frame
+    };
+    std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows
+
+    struct ClipRef {
+        const model::AnimationClip* clip = nullptr;
+        std::vector<int> tracks;
+        double duration_ms = 0;
+    };
+    struct ModelClips {
+        std::unordered_map<std::string, ClipRef> by_name; // folded name; most specific set wins
+        std::vector<Mat4> bind_local;
+        int hand_r = -1; // bone index
+    };
+    struct PartAnim {
+        std::uint32_t palette = 0;
+        const ClipRef* clip = nullptr;
+        double time_ms = 0;
+    };
+    std::unordered_map<const CpuModel*, ModelClips> model_clips_;
+    std::unordered_map<render::InstanceSet::Id, PartAnim> part_anims_;
+    std::vector<Mat4> anim_local_, anim_world_;
+    std::vector<std::uint8_t> anim_scratch_;
+    double last_frame_s_ = -1;
 
     // Declared before the runner: destroyed after it, once its thread has stopped.
     std::shared_ptr<std::size_t> preprocessed_ = std::make_shared<std::size_t>(0); // scripts the original had preprocessed

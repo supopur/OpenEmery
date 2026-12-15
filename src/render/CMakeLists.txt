@@ -4,6 +4,7 @@ add_library(oe_render
   src/math.cpp
   src/mesh.cpp
   src/animation.cpp
+  src/person_pose.cpp
   src/terrain.cpp
   src/camera.cpp
   src/culling.cpp

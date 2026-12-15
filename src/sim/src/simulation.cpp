@@ -2547,6 +2547,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.heading = m.heading;
         s.speed = m.speed;
         s.rotation = world_.rotation(m.slot);
+        s.equipment = m.equipment;
+        s.animation = m.animation;
+        s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);
         s.health = 1;
         if (const PersonState* p = persons_.find(m.id)) {
             s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
@@ -2568,6 +2571,10 @@ void Simulation::write_snapshot(Snapshot& out) const {
             }
         }
     }
+    if (!animation_names_ || animation_names_->size() != animations_.size()) {
+        animation_names_ = std::make_shared<const std::vector<std::string>>(animations_);
+    }
+    out.animation_names = animation_names_;
     out.game_speed = game_speed_;
     out.money = money_;
     for (std::size_t g = 0; g < groups_.size(); ++g) {

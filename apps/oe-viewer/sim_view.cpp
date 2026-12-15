@@ -6,7 +6,10 @@
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
+#include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/person_pose.hpp"
+#include "oe/vfs/path.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 
 #include <algorithm>
@@ -784,6 +787,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     stream.pump(scene, 2); // places spawned objects whose prototype has loaded
 
     // Move the placed vehicles and persons to their interpolated states.
+    const double now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const double anim_dt_ms =
+        last_frame_s_ < 0 ? 0 : std::min(0.25, now_s - last_frame_s_) * 1000.0 * latest.game_speed;
+    last_frame_s_ = now_s;
     const auto& placed = stream.placed_objects();
     for (; hide_named_ && hidden_upto_ < placed.size(); ++hidden_upto_) {
         const auto& o = placed[hidden_upto_];
@@ -814,9 +821,156 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         const Mat4 world = render::affine(rotation, position);
         for (const auto& part : placed[i].parts) {
             scene.instances.set_transform(part.id, world * part.offset);
+            if (part.model && part.model->skinned) {
+                const std::optional<Mat4> hand = animate_part(renderer, scene, part, *b, latest, anim_dt_ms);
+                if (hand && b->equipment != 0) {
+                    bool connected = false;
+                    for (const auto& h : latest.hoses) {
+                        connected = connected || h.holder == id;
+                    }
+                    hold(stream, scene, id, render::equipment_prototype(b->equipment, connected),
+                         world * part.offset * *hand);
+                }
+            }
+        }
+    }
+    // Hands that no longer hold anything (or are gone): their equipment hidden for reuse.
+    for (auto it = held_.begin(); it != held_.end();) {
+        if (!it->second.seen) {
+            if (!it->second.prototype.empty()) {
+                stream.give_back_attachment(it->second.prototype, it->second.part, scene);
+            }
+            it = held_.erase(it);
+        } else {
+            it->second.seen = false;
+            ++it;
         }
     }
     update_route_overlay(renderer, scene, latest);
+}
+
+void SimView::hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
+                   const Mat4& hand) {
+    Held& h = held_[person.value];
+    h.seen = true;
+    if (h.prototype != prototype) {
+        if (!h.prototype.empty()) {
+            stream.give_back_attachment(h.prototype, h.part, scene);
+            h.prototype.clear();
+        }
+        if (prototype.empty()) {
+            return;
+        }
+        auto part = stream.take_attachment(std::string(prototype), scene);
+        if (!part) {
+            return; // no model: tried again next frame from the loader's cache
+        }
+        h.part = *part;
+        h.prototype = prototype;
+    }
+    scene.instances.set_transform(h.part.id, hand * h.part.offset);
+}
+
+std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
+                                          const sim::ObjectState& state, const sim::Snapshot& snapshot,
+                                          double dt_ms) {
+    const CpuModel& model = *part.model;
+    const std::size_t bones = model.mesh.bones.size();
+    if (bones == 0 || model.animation_sets.empty() || model.bone_order.size() != bones) {
+        return std::nullopt;
+    }
+    // The clips that fit the skeleton, once per model.
+    auto [mc_it, new_model] = model_clips_.try_emplace(&model);
+    ModelClips& mc = mc_it->second;
+    if (new_model) {
+        for (std::size_t b = 0; b < bones; ++b) {
+            if (vfs::fold_case(model.mesh.bones[b].name) == "hand_r") {
+                mc.hand_r = static_cast<int>(b);
+            }
+        }
+        for (const auto* set : model.animation_sets) {
+            for (const auto& c : set->clips) {
+                auto tracks = render::match_tracks(model.mesh.bones, c);
+                if (std::count(tracks.begin(), tracks.end(), -1) != 0) {
+                    continue;
+                }
+                if (mc.bind_local.empty()) { // the first clip of the most specific set is the bind pose
+                    mc.bind_local.assign(bones, Mat4{});
+                    render::sample_clip(c, tracks, 0, mc.bind_local);
+                }
+                mc.by_name.try_emplace(vfs::fold_case(c.name), ClipRef{&c, std::move(tracks), render::clip_duration_ms(c)});
+            }
+        }
+    }
+    if (mc.by_name.empty()) {
+        return std::nullopt;
+    }
+    auto [pa_it, new_part] = part_anims_.try_emplace(part.id);
+    PartAnim& pa = pa_it->second;
+    if (new_part) {
+        auto palette = renderer.allocate_bones(static_cast<std::uint32_t>(bones));
+        if (!palette) {
+            part_anims_.erase(pa_it);
+            return std::nullopt;
+        }
+        pa.palette = *palette;
+        scene.instances.set_bone_base(part.id, pa.palette);
+    }
+    // What the person does.
+    render::PersonPoseInput in;
+    in.speed = state.speed;
+    in.equipment = state.equipment;
+    in.injured = (state.flags & sim::kInjured) != 0;
+    in.dead = (state.flags & sim::kDead) != 0;
+    in.carried = (state.flags & sim::kCarried) != 0;
+    if (state.patient) {
+        const sim::ObjectState* p = snapshot.find(state.patient);
+        in.carrying = p && (p->flags & sim::kCarried) != 0;
+    }
+    using T = sim::Action::Type;
+    const int action = static_cast<int>(state.action) - 1;
+    const auto is = [&](T t) { return action == static_cast<int>(t); };
+    in.activity = is(T::Extinguish)                         ? render::PersonActivity::Extinguish
+                  : is(T::Cool)                             ? render::PersonActivity::Cool
+                  : is(T::UseEquipment)                     ? render::PersonActivity::UseEquipment
+                  : is(T::Heal)                             ? render::PersonActivity::Heal
+                  : is(T::Lift)                             ? render::PersonActivity::Lift
+                  : is(T::EnterVehicle) || is(T::PutInVehicle) ? render::PersonActivity::EnterVehicle
+                                                            : render::PersonActivity::None;
+    if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
+        in.scripted = (*snapshot.animation_names)[state.animation];
+    }
+    std::array<std::string_view, 4> names;
+    const ClipRef* clip = nullptr;
+    std::string folded;
+    for (const std::string_view n : render::person_clips(in, names)) {
+        folded = vfs::fold_case(n);
+        if (const auto it = mc.by_name.find(folded); it != mc.by_name.end()) {
+            clip = &it->second;
+            break;
+        }
+    }
+    if (!clip) {
+        return std::nullopt;
+    }
+    if (clip != pa.clip) {
+        pa.clip = clip;
+        pa.time_ms = 0;
+    } else {
+        pa.time_ms += dt_ms * render::person_clip_rate(folded, state.speed);
+        if (clip->duration_ms > 0) {
+            pa.time_ms = std::fmod(pa.time_ms, clip->duration_ms);
+        }
+    }
+    anim_local_ = mc.bind_local;
+    anim_world_.resize(bones);
+    render::sample_clip(*clip->clip, clip->tracks, pa.time_ms, anim_local_);
+    render::pose_bones(model.mesh.bones, model.bone_order, anim_local_, anim_world_, anim_scratch_);
+    renderer.update_bones(pa.palette, anim_world_);
+    if (mc.hand_r < 0) {
+        return std::nullopt;
+    }
+    return anim_world_[static_cast<std::size_t>(mc.hand_r)];
 }
 
 void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {

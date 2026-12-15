@@ -55,6 +55,7 @@ class Scene {
     struct Part {
         render::InstanceSet::Id id = 0;
         Mat4 offset;
+        const CpuModel* model = nullptr; // kept alive by the loader's prototype; null for placeholders
     };
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
@@ -153,6 +154,12 @@ class MapStream {
     void spawn(std::uint32_t id, const std::string& prototype, Scene& scene);
     void despawn(std::uint32_t id, Scene& scene);
 
+    // Objects carried by others (equipment in a hand): the first part of `prototype` as a
+    // dynamic instance, loaded on the calling thread the first time (small models); none
+    // if it has no model. Given back ones are hidden and reused.
+    std::optional<Scene::Part> take_attachment(const std::string& prototype, Scene& scene);
+    void give_back_attachment(const std::string& prototype, Scene::Part part, Scene& scene);
+
   private:
     struct Object {
         Mat3 rotation;
@@ -169,6 +176,8 @@ class MapStream {
     std::unordered_map<std::uint32_t, std::string> spawn_key_;                 // id -> prototype key
     std::unordered_map<std::uint32_t, std::size_t> spawn_entry_;               // id -> index in tracked_
     std::unordered_map<std::string, std::vector<std::vector<Scene::Part>>> spawn_pool_; // hidden, reusable
+    std::unordered_map<std::string, std::shared_ptr<const Prototype>> attachment_protos_; // key -> loaded (or null)
+    std::unordered_map<std::string, std::vector<Scene::Part>> attachment_pool_;           // key -> hidden, reusable
     AssetLoader* loader_ = nullptr;
     GpuAssets* gpu_ = nullptr;
     bool started_ = false;

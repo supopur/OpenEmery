@@ -54,7 +54,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Enter, leave a house | `EnterHouse`, `LeaveHouse` | Marks the person inside the house (`kInHouse`, still drawn; see the open questions) or outside again. The scripts walk to the entrance door first (`GetTargetPoint` with the entrance door of the open house). Inside a house people walk straight lines. |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
-| Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); drawing it is the renderer's job later. |
+| Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). |
 
 People inside a vehicle accept only `LeaveVehicle`, `Wait`, `DeleteOwner` and
 `SwitchAnim`; other actions are rejected.

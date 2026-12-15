@@ -67,6 +67,7 @@ original game.
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
 | [docs/legacy/engine.md](docs/legacy/engine.md) | Facts about the original engine (Vision 4.7, CINT, filesystem, script dialect) |
 | [docs/legacy/editor-manual.md](docs/legacy/editor-manual.md) | Facts from the official editor manual: material fields, person traits, paths, spawns, waiting/stopping points, map properties, mission conditions |
+| [docs/legacy/animations.md](docs/legacy/animations.md) | Person clips (adult_anim.vmo), which one fits what, equipment in the right hand; what the viewer plays |
 | [docs/legacy/behaviour.md](docs/legacy/behaviour.md) | How the original plays (selection, orders, casualties, traffic, camera): facts from the maintainer; what is script-driven |
 | [docs/legacy/scripts.md](docs/legacy/scripts.md) | What every base game and BFERF `.script` does ([base](docs/legacy/scripts-base.md), [BFERF](docs/legacy/scripts-bferf.md)), how the engine calls commands and missions (CheckPossible, CheckTarget, PushActions, default actions), what OpenEmery needs, engine functions to implement first |
 | [docs/legacy/script-api.md](docs/legacy/script-api.md) | Generated: the full legacy script API (every class, namespace, function, enum) with per-mod usage counts |

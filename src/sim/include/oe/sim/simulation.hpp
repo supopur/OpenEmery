@@ -17,6 +17,7 @@
 #include "oe/sim/world.hpp"
 
 #include <array>
+#include <memory>
 #include <functional>
 #include <optional>
 #include <string>
@@ -154,6 +155,12 @@ struct ObjectState {
     // Persons: the casualty it is treating right now (the infobar shows it beside a
     // selected paramedic or doctor), or the person it carries; none otherwise.
     ObjectId patient;
+    // For drawing (the clip a person plays, what it holds): the equipment held
+    // (model::Equipment), the last SwitchAnim (Snapshot::animation_names; 0 none), and
+    // the action being done: Action::Type + 1, 0 for none.
+    std::uint32_t equipment = 0;
+    std::uint32_t animation = 0;
+    std::uint8_t action = 0;
 };
 
 // What the renderer (and later the network) reads: the movers' states, sorted by
@@ -176,6 +183,8 @@ struct Snapshot {
         std::string prototype;
     };
     std::vector<Spawned> spawned;
+    // Names of ObjectState::animation (index 0 is ""); shared, replaced when one is added.
+    std::shared_ptr<const std::vector<std::string>> animation_names;
     // Fire (docs/fire.md, "Logic to graphics and sound"): what burns or smokes,
     // sorted by fire id, and how far objects have burnt, sorted by object id.
     // Explosions and collapses are events.
@@ -348,6 +357,7 @@ class Simulation {
     std::uint32_t animation_index(const std::string& name);
     std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
     std::vector<std::string> animations_{std::string{}};
+    mutable std::shared_ptr<const std::vector<std::string>> animation_names_; // snapshots' copy of animations_
     void finish_action(Mover& m, bool success);
     bool plan_move(Mover& m, Vec3 target);
     bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);

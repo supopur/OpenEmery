@@ -82,7 +82,7 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         const Mat4 offset = part.transform * g.local;
         const auto id = instances.add(g.mesh, world * offset, g.bounds, g.bone_base, mobility, p.casts_shadow);
         if (parts) {
-            parts->push_back({id, offset});
+            parts->push_back({id, offset, part.model.get()});
         }
         if (!first) {
             first = id;
@@ -632,6 +632,39 @@ void MapStream::despawn(std::uint32_t id, Scene& scene) {
         std::erase(w->second, id);
     }
     spawn_key_.erase(key);
+}
+
+std::optional<Scene::Part> MapStream::take_attachment(const std::string& prototype, Scene& scene) {
+    if (!started_) {
+        return std::nullopt;
+    }
+    const std::string key = asset_key(prototype);
+    if (auto& pool = attachment_pool_[key]; !pool.empty()) {
+        Scene::Part p = pool.back();
+        pool.pop_back();
+        return p;
+    }
+    auto [it, fresh] = attachment_protos_.try_emplace(key);
+    if (fresh) {
+        it->second = loader_->prototype(prototype);
+    }
+    const Prototype* p = it->second.get();
+    if (!p || p->status != Prototype::Status::Ok || p->parts.empty()) {
+        return std::nullopt;
+    }
+    std::vector<Scene::Part> parts;
+    Prototype one = *p;
+    one.parts.resize(1);
+    scene.place(*gpu_, one, render::translation({0, 0, -1e7f}), true, &parts);
+    if (parts.empty()) {
+        return std::nullopt;
+    }
+    return parts.front();
+}
+
+void MapStream::give_back_attachment(const std::string& prototype, Scene::Part part, Scene& scene) {
+    scene.instances.set_transform(part.id, render::translation({0, 0, -1e7f}));
+    attachment_pool_[asset_key(prototype)].push_back(part);
 }
 
 void MapStream::finish(Scene& scene) const {

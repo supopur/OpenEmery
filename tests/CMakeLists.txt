@@ -39,6 +39,7 @@ target_sources(oe_tests PRIVATE
   image/test_dds_game_data.cpp
   render/test_render_math.cpp
   render/test_animation.cpp
+  render/test_person_pose.cpp
   render/test_terrain.cpp
   render/test_instances.cpp
   render/test_shadows.cpp
