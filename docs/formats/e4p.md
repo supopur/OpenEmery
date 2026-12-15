@@ -86,15 +86,45 @@ converted to binary by a separate community compiler, "generator 1.1.1"):
 The attribute prefix gives the type: `int:` = 1, `float:` = 2, `str:` = 4.
 This is a lossless text form, useful for diffing and as a debug dump format.
 
-### Lights (from the add-on)
+### Lights
 
-`<lights>` holds one `<light>` per light, each with `<points>` (4 × `<point x y z>`)
-and `<polydata int:polygon>` with optional `<litpolygon litpolycolor textured texture>`
-+ points. Light attributes: `id radiate corona billboard offset("x, y, z" string)
-flashfreq flashoffs coronasize color lightmap coronatex capintensity ilimit
-lighttype lightvis burnstatus brightlight darklight`.
-`color` is 32-bit ARGB with alpha 0xFF (`0xFF000000 | rgb`), so it reads as a
-negative signed int.
+`<lights>` under `<Prototype>` holds one `<light>` node per light, in houses and objects as
+well as vehicles (base game: 437 prototypes, 2,838 lights). Each has `<points>` (4 ×
+`<point x y z>`) and `<polydata polygon=0|1>` with zero or more
+`<litpolygon litpolycolor textured texture>` nodes, each with `<point>` children. Meaning,
+drawing and the flash curve: [legacy/vehicle-lights.md](../legacy/vehicle-lights.md);
+value ranges: [legacy/light-survey.md](../legacy/light-survey.md).
+
+| Attribute | Binary type | Meaning | Status |
+|---|---|---|---|
+| `id` | int | Unique within the prototype; maps and `SetLightEnabled` use it | confirmed |
+| `radiate` | int | 1: the `<points>` quad lights the surroundings | confirmed |
+| `corona` | int | 1: draw the corona | confirmed |
+| `billboard` | int | "fake volume" (add-on) | unknown |
+| `offset` | string `"x, y, z"` | Corona position, prototype space | confirmed |
+| `flashfreq` | float | Flash speed, 0–17.4; below 0.001 (often 1e-7) steady | likely |
+| `flashoffs` | float | Phase, 2 units = one cycle; 0–10 | likely |
+| `ilimit` | float | Threshold of the flash curve, 0–0.99 | likely |
+| `capintensity` | int | 1: full brightness above the threshold | likely |
+| `coronasize` | float | 4–128 | unit unknown |
+| `coronatex` | string | File in `Textures/Coronas/` | confirmed |
+| `lightmap` | string | Radiation texture in `Textures/Lightmaps/` | confirmed |
+| `color` | int | ARGB, alpha 0xFF (negative as signed); tints the radiation | likely |
+| `lighttype` | int | 0 standard, 1 brake, 2 blue, 3 head, 4 special, 5–7 traffic green/yellow/red, 8–9 blinker left/right | confirmed |
+| `lightvis` | int | 0 always, 1 at night, 2 randomly at night | likely |
+| `burnstatus` | int | 1, 3 or 7; likely a bit mask of damage states | unknown |
+| `brightlight`, `darklight` | int | Likely select the glow or darkening polygon effect | unknown |
+
+- `litpolycolor` is ARGB like `color`; `textured = 1` uses `texture`.
+- `<points>` are the radiation quad, flat (all `z` equal) in every radiating light
+  (**confirmed**). Non-radiating lights often keep the default ±100 square.
+- `darklight` is missing on 38 base lights (older editor version): read it as 0.
+- **XML form:** the same names; `color` and `litpolycolor` are 8 hex digits (`ff969696`),
+  not signed integers (**confirmed**, BFERF).
+- Attached children (doors, superstructures) carry their own lights, in their own space.
+
+The codec keeps lights in the generic `PropertyDocument` (round trip is byte-exact) but
+has no typed reader for them yet (D-083, step 1).
 
 ## Example (house)
 

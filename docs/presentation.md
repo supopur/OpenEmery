@@ -29,10 +29,189 @@ These cost little now and are expensive to retrofit:
 
 ## Vehicle lights
 
-The light state (blue lights, headlights, brake lights, special lights, blinker,
-traffic light, work light, searchlight) is kept per object in `sim::World::lights(id)`
-and set by scripts (docs/legacy/scripts.md). The renderer has no hook for vehicle lights
-yet, so the viewer does not draw them: when it does, read `World::lights` per frame.
+Design (D-083); nothing is drawn yet. Facts about the original:
+[legacy/vehicle-lights.md](legacy/vehicle-lights.md). Today only the switches exist: the
+light state (blue, head, brake, special, blinker, traffic, work, searchlight) is in
+`sim::World::lights(id)`, set by scripts.
+
+### Requirements
+
+- **Legacy look by default:** the four-corner radiation quad, the hand-drawn lit polygons,
+  coronas and the flash curve, with the original's blend math.
+- **A better look as a setting** (D-026): real light on the ground and nearby surfaces,
+  also for vehicles without radiation.
+- **Real rotating beacons** for new and modded vehicles, as an OpenEmery extension.
+- **Very high frame rates with about 150 flashing vehicles on screen.** Flashing lights
+  never cast shadows.
+
+### Data
+
+`codec::legacy` turns the `<lights>` of a prototype (and the map's enabled light ids) into
+format-free types; nothing outside the codec knows `flashfreq`.
+
+```cpp
+namespace oe::model {
+enum class LightGroup { Always, Brake, Blue, Head, Special,
+                        TrafficGreen, TrafficYellow, TrafficRed, BlinkerLeft, BlinkerRight };
+enum class LightSchedule { Always, Night, RandomNight };
+struct Flash {             // level = s <= threshold ? 0 : (full ? 1 : s), s = sin(2π(rate t + phase))
+    float rate_hz = 0;     // 0: steady. Legacy: flashfreq / 2
+    float phase = 0;       // cycles, [0, 1). Legacy: fract(flashoffs / 2)
+    float threshold = 0;   // ilimit
+    bool full = true;      // capintensity
+};
+struct Corona { std::string texture; float size; Rgba8 tint; };
+struct LitPolygon { std::vector<Vec3> points; Rgba8 color; std::string texture; PolygonBlend blend; };
+struct GroundGlow { std::array<Vec3, 4> corners; std::string texture; Rgba8 color; };
+struct Light {
+    std::uint32_t id; LightGroup group; LightSchedule schedule; std::uint8_t states; // burnstatus
+    Vec3 position; Flash flash;
+    std::optional<Corona> corona; std::vector<LitPolygon> polygons; std::optional<GroundGlow> glow;
+};
+struct LightSet { std::vector<Light> lights; std::vector<Beacon> beacons; }; // one per prototype part
+}
+```
+
+The legacy rate and phase units are **likely** and **unknown**
+([open questions](legacy/vehicle-lights.md#open-questions-for-the-maintainer)); the codec is
+the one place that converts them.
+
+**Sim.** Switches only; nothing flashes in the sim. It gains a per-object set of switched-off
+light ids (map data and `GameObject::SetLightEnabled`, a command like every change), and the
+`Snapshot` lists the objects whose lights differ from the default (no script switch on, all
+ids enabled).
+
+**Render (`render/lights`, GPU-free, unit-tested).** Per prototype, baked once at load and
+kept on the GPU: a light record table (position, flash, group, colour, corona size and
+texture layer), the lit polygons as one vertex buffer (each vertex names its light), the
+radiation quads, and all corona textures in one 2D array. Per frame: for each visible object
+with lights, its transform, the mask of groups switched on and the disabled ids; and the list
+of (light, object) pairs to draw. Whether a light is lit at this instant is computed in the
+shaders from the record and the frame time; the CPU never evaluates a flash (the tests keep a
+CPU copy of the function).
+
+- The time goes to the GPU modulo 1024 s, and rates are rounded to 1/1024 Hz, so the wrap
+  is seamless and float precision holds.
+- A flash never falls between two frames: the threshold used is
+  `min(threshold, cos(π · rate · frame_time))`. This changes nothing at 60 fps and above
+  for nearly all surveyed lights.
+
+### Legacy drawing
+
+| Part | Where | Blend and test |
+|---|---|---|
+| Lit polygons | MSAA scene pass, after opaque geometry | multiply, depth tested, depth bias, no depth or distance write |
+| Radiation quads | single-sample pass after the scene, before particles | multiply, tested against the scene distance target (D-072) |
+| Coronas | tone-mapping pass, after the frame and before the interface | additive in display space; one instanced draw; visibility from a few taps of the distance target at the corona's centre, in the vertex shader, faded |
+
+- **Colour math.** The original multiplies and adds 8-bit display values. A multiply
+  `d·(1 + s)` there is, in linear light, a multiply by `(1 + s)^2.2`, so polygons and
+  quads stay in the linear HDR frame (blend `DST_COLOR, ONE` with `(1 + s)^2.2 - 1`), smoke
+  and haze cover them correctly, and several on one pixel compound as they did. Additive
+  blending has no linear equivalent, so coronas go on after tone mapping. The tone curve
+  still bends what saturates; step 1 compares with the original and, if lit polygons shift
+  visibly, moves them after tone mapping as well.
+- Radiation is drawn flat at its height (working assumption). If the original lays it over
+  the surfaces below, the same quad becomes a projection rebuilt from the distance target,
+  as scorch marks are.
+- Fill: whole objects are culled with the existing instance set (bounds grown by their glow
+  quads), not light by light.
+- Night-only and random lights need the map's time of day; the renderer draws every map in
+  daylight today.
+
+### Better look (`lights: legacy | enhanced`)
+
+Off by default. Coronas and lit polygons stay; radiation quads are replaced by (or added to)
+surface lights, and coronas may also be drawn into the HDR frame so bloom can catch them.
+
+- **Merged per prototype at bake time:** lights of one group with the same flash within 1 m
+  become one surface light (colour from radiation or polygon colour, range from the
+  radiation quad, else 5 m), at most 8 per vehicle. Vehicles without radiation get ground
+  light this way.
+- **Tiled forward:** screen tiles of 64 px, filled on the CPU, at most 32 lights per tile;
+  the light loop in `lighting.glsl` reads the tile's list (D-014). Flash evaluated in the
+  shader.
+- **Distant path:** lights smaller than about 24 px on screen, and tile overflow, are
+  splatted into a quarter-resolution light buffer instead.
+- **Static lamps** (windows, street lamps that never flash) are binned once, not per frame.
+- No shadows from flashing lights. Shadows of steady local lights, if ever, follow the
+  cached design of [shadows.md](shadows.md).
+
+### Rotating beacons (extension)
+
+A file next to the prototype, `<name>.oelights.toml` (native format, D-006); the original
+game never reads it, and the `.e4p` stays untouched.
+
+```toml
+[[beacon]]
+group = "blue"
+position = [-17.0, 0.0, 72.0]   # prototype units
+color = "#2050ff"
+rpm = 120
+beams = 2                       # evenly spaced
+beam_width = 35.0               # degrees
+range = 600.0                   # units
+replaces = [26, 27, 30, 31]     # legacy light ids hidden while this beacon is shown
+```
+
+The corona brightens as a beam sweeps past the eye; the beam lights the surroundings as a
+rotating spot in the tile lists, in both looks. A setting turns rotating beacons off, which
+shows the replaced legacy lights again. Old faked multi-corona beacons are never converted.
+
+### GPU budget (estimate, not measured)
+
+The five reference vehicles average 25 coronas, 126 lit polygons (680 vertices) and 7
+radiation quads. Flashing lights are lit 5–25 % of the time.
+
+| 150 vehicles | Coronas | Lit polygons / vertices | Radiation quads |
+|---|---|---|---|
+| Reference mix | 3,700 | 19,000 / 100k | 1,100 |
+| Worst case (all the five-corona BFERF vehicle) | 9,500 | 35,000 / 180k | 2,300 |
+
+- **Coronas:** one draw, under 60k vertices; 8 px across with all 150 vehicles in view, so
+  fill is negligible. Under 0.1 ms.
+- **Lit polygons:** about 65k triangles for the mix, one instanced draw per prototype in
+  view. About 0.2 ms.
+- **Radiation:** fill decides. A median box (22 m²) is about 6,000 px with all vehicles in
+  view and 160,000 px close up (where only about 10 vehicles fit): up to 3 screens of
+  single-sample blending at 1440p, about 0.3–0.8 ms. MSAA would multiply that, hence the
+  single-sample pass.
+- **Buffers:** under 10 MB baked for all of KH or BFERF; under 100 kB uploaded per frame.
+- **Targets** (1440p, GTX 1070): legacy lights ≤ 1 ms GPU and ≤ 0.2 ms CPU, enhanced
+  ≤ 2.5 ms GPU, no heap allocations per frame, and the stress scene within the frame rate
+  targets of [performance.md](performance.md).
+
+### Benchmark plan
+
+`oe-viewer --benchmark <s> --offscreen --light-stress 150 --lights off|legacy|enhanced <map>`:
+
+- 150 vehicles in a grid, cycling through the
+  [reference vehicles](legacy/vehicle-lights.md#reference-vehicles) (BFERF and KH mounted;
+  only the base ones without them), with blue, head, special and blinkers on.
+  `--light-worst` uses only the five-corona vehicle.
+- Two camera phases: the whole grid on screen, then close along one row. The flash clock
+  follows the frame number, so runs are comparable.
+- Report: GPU time per frame for each setting and the difference to `off`, CPU time of the
+  light lists, draws, coronas, polygons and quads submitted, allocations. Numbers go into
+  [performance.md](performance.md).
+- Screenshots: each reference vehicle with `--time <ms>` driving the flash clock, at two
+  instants a quarter second apart, compared with screenshots from the original.
+
+### Steps
+
+Each is its own session, in this order.
+
+1. **Legacy look.** `model` light types; `codec::legacy` reader (binary and XML, counts
+   checked against the survey) and the map's enabled ids; sim per-light switch,
+   `SetLightEnabled`, lights in the `Snapshot`; `render/lights` with tests; the three
+   drawing passes; viewer keys to switch blue lights, headlights and blinkers of the
+   selection. Done when the reference vehicles look like the original in screenshots (the
+   maintainer compares) and `--benchmark` on a freeplay map shows no allocations.
+2. **150 vehicles.** `--light-stress`, the benchmark above on the Windows and Mac machines,
+   optimisation until the targets hold, without visible change to step 1's screenshots.
+3. **Better look.** Surface lights, tiles, distant path, `lights: enhanced`, its benchmark.
+4. **Rotating beacons.** The sidecar format (a TOML parser is a new dependency: its own
+   decision), `model::Beacon`, drawing, a short page for modders.
 
 ## Later: the visual target
 
