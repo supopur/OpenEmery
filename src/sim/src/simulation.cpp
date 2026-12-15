@@ -47,6 +47,26 @@ std::optional<std::pair<float, float>> footprint(const Aabb& b, float heading) {
     return std::pair{half_l * 2, half_w * 2};
 }
 
+void assign_radii(World::ObjectSpec& spec, const Aabb* bounds, const MoverParams* params) {
+    if (bounds) {
+        const float dx = bounds->max.x - bounds->min.x;
+        const float dy = bounds->max.y - bounds->min.y;
+        const float dz = bounds->max.z - bounds->min.z;
+        if (dx >= 0 && dy >= 0 && dz >= 0 && (dx > 0 || dy > 0 || dz > 0)) {
+            spec.radius = 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz);
+            spec.radius_xy = 0.5f * std::hypot(dx, dy);
+            return;
+        }
+    }
+    if (spec.kind == ObjectKind::Vehicle && params) {
+        spec.radius_xy = 0.5f * std::hypot(params->length, params->width);
+        spec.radius = spec.radius_xy;
+    } else if (spec.kind == ObjectKind::Person) {
+        spec.radius = 20.0f;
+        spec.radius_xy = 20.0f;
+    }
+}
+
 std::string lower_ascii(std::string s) {
     for (char& c : s) {
         c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
@@ -137,23 +157,28 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         // rule: every object made from a prototype has its commands).
         spec.commands = prototype_commands(o.prototype);
         spec.commands.insert(spec.commands.end(), o.commands.begin(), o.commands.end());
+        const bool is_mover = spec.kind == ObjectKind::Vehicle || spec.kind == ObjectKind::Person;
+        MoverParams p;
+        if (is_mover) {
+            p = setup.mover_params                 ? setup.mover_params(o)
+                : spec.kind == ObjectKind::Vehicle ? vehicle_params(o.prototype)
+                                                   : default_params(spec.kind);
+            if (!setup.mover_params && spec.kind == ObjectKind::Vehicle &&
+                !setup.vehicle_sizes.contains(lower_ascii(o.prototype))) {
+                if (auto f = footprint(o.bounds, heading_of(o.rotation))) {
+                    p.length = std::clamp(f->first, 50.0f, 3000.0f);
+                    p.width = std::clamp(f->second, 30.0f, 600.0f);
+                }
+            }
+        }
+        assign_radii(spec, &o.bounds, is_mover ? &p : nullptr);
         ObjectId id = world_.create(spec);
         if (!id) { // a duplicate id: give it a fresh one
             spec.id = kNoObject;
             id = world_.create(spec);
         }
-        if (spec.kind != ObjectKind::Vehicle && spec.kind != ObjectKind::Person) {
+        if (!is_mover) {
             continue;
-        }
-        MoverParams p = setup.mover_params                 ? setup.mover_params(o)
-                         : spec.kind == ObjectKind::Vehicle ? vehicle_params(o.prototype)
-                                                            : default_params(spec.kind);
-        if (!setup.mover_params && spec.kind == ObjectKind::Vehicle &&
-            !setup.vehicle_sizes.contains(lower_ascii(o.prototype))) {
-            if (auto f = footprint(o.bounds, heading_of(o.rotation))) {
-                p.length = std::clamp(f->first, 50.0f, 3000.0f);
-                p.width = std::clamp(f->second, 30.0f, 600.0f);
-            }
         }
         Mover& m = world_.ensure_mover(id, p);
         if (spec.kind == ObjectKind::Vehicle) {
@@ -604,13 +629,18 @@ void Simulation::apply(const CommandMessage& msg) {
                     spec.owner = c.owner;
                     spec.flags = kUpright;
                     spec.commands = prototype_commands(c.prototype);
-                    const ObjectId id = world_.create(spec);
-                    if (c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person) {
-                        MoverParams p = c.kind == ObjectKind::Vehicle ? vehicle_params(c.prototype)
-                                                                      : default_params(c.kind);
+                    const bool is_mover = c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person;
+                    MoverParams p;
+                    if (is_mover) {
+                        p = c.kind == ObjectKind::Vehicle ? vehicle_params(c.prototype)
+                                                          : default_params(c.kind);
                         if (c.kind == ObjectKind::Person && c.owner != kNoPlayer) {
                             p.mover_class = MoverClass::Squad;
                         }
+                    }
+                    assign_radii(spec, nullptr, is_mover ? &p : nullptr);
+                    const ObjectId id = world_.create(spec);
+                    if (is_mover) {
                         Mover& m = world_.ensure_mover(id, p);
                         m.heading = wrap_angle(c.heading);
                         if (c.kind == ObjectKind::Vehicle) {
@@ -2403,11 +2433,13 @@ void Simulation::run_spawners() {
         spec.rotation = rotation_z(heading);
         spec.flags = kUpright | kTraffic;
         spec.commands = prototype_commands(spec.prototype);
+        const MoverParams p = sp.vehicles ? vehicle_params(spec.prototype) : default_params(spec.kind);
+        assign_radii(spec, nullptr, &p);
         const ObjectId id = world_.create(spec);
         if (!id) {
             continue;
         }
-        Mover& m = world_.ensure_mover(id, sp.vehicles ? vehicle_params(spec.prototype) : default_params(spec.kind));
+        Mover& m = world_.ensure_mover(id, p);
         m.heading = heading;
         Action a;
         a.type = Action::Type::FollowPath;

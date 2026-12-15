@@ -5,6 +5,7 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <tuple>
 #include <utility>
@@ -178,6 +179,36 @@ int Actor::GetUserData() const {
     const sim::ObjectId oid = bridge::as_object(*this);
     const std::uint32_t slot = oid ? s->world().slot(oid) : sim::World::kNoSlot;
     return slot != sim::World::kNoSlot ? s->world().user_data(slot) : 0;
+}
+
+float Actor::GetBoundingRadius() {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId oid = bridge::as_object(*this);
+    if (!s || !oid) {
+        return 0.0f;
+    }
+    const std::uint32_t slot = s->world().slot(oid);
+    return slot != sim::World::kNoSlot ? s->world().radius(slot) : 0.0f;
+}
+
+float Actor::GetBoundingRadiusXY() {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId oid = bridge::as_object(*this);
+    if (!s || !oid) {
+        return 0.0f;
+    }
+    const std::uint32_t slot = s->world().slot(oid);
+    return slot != sim::World::kNoSlot ? s->world().radius_xy(slot) : 0.0f;
+}
+
+float Actor::GetBoundingRadiusDistXYToObject(Actor* other) {
+    if (!IsValid() || !bridge::valid_ptr(other) || !other->IsValid()) {
+        return 0.0f;
+    }
+    const Vector a = bridge::position_of(*this);
+    const Vector b = bridge::position_of(*other);
+    const float dist = std::hypot(b.x - a.x, b.y - a.y);
+    return std::max(0.0f, dist - GetBoundingRadiusXY() - other->GetBoundingRadiusXY());
 }
 
 // --- GameObject identity & position ------------------------------------------

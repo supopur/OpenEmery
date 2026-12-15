@@ -175,6 +175,7 @@ class World {
         Mat3 rotation;
         PlayerId owner = kNoPlayer;
         std::uint32_t flags = 0;
+        float radius = 0, radius_xy = 0;
         std::vector<std::string> commands; // as the map lists them; duplicates (any case) dropped
     };
 
@@ -195,6 +196,8 @@ class World {
     const Mat3& rotation(std::uint32_t s) const { return rotations_[s]; }
     std::uint32_t flags(std::uint32_t s) const { return flags_[s]; }
     int user_data(std::uint32_t s) const { return user_data_[s]; }
+    float radius(std::uint32_t s) const { return radii_[s]; }
+    float radius_xy(std::uint32_t s) const { return radii_xy_[s]; }
     PlayerId owner(std::uint32_t s) const { return owners_[s]; }
     const std::string& name(std::uint32_t s) const { return names_[s]; }
     const std::string& prototype(std::uint32_t s) const { return prototypes_[s]; }
@@ -231,6 +234,8 @@ class World {
     std::vector<Mat3> rotations_;
     std::vector<std::uint32_t> flags_;
     std::vector<int> user_data_;
+    std::vector<float> radii_;
+    std::vector<float> radii_xy_;
     std::vector<PlayerId> owners_;
     std::vector<std::uint32_t> movers_of_; // index into movers_, or kNoSlot
     std::vector<std::string> names_;

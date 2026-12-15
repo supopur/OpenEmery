@@ -47,6 +47,10 @@ There is no stretcher clip; how two persons carry one is **unknown**.
   down. Nothing in `Specs/` or the prototypes names an attach point. The script API has
   `Person::PlaceObjectInRightHand(model)` and `RemoveObjectInRightHand()` (BFERF uses
   them, e.g. `hsr.v3o` for the hose); the clips pose `hand_r` as the holding hand.
+- A script's model path is relative to `Models/Objects/` unless it starts with `mod:`
+  (**likely**: base missions pass `HouseFurniture/…`, BFERF `Equipment/…`, KH full
+  `mod:` paths). OpenEmery draws it over the equipment's own model until
+  `RemoveObjectInRightHand` (sim command `PlaceInRightHand`).
 - Which prototype the engine shows for each `EQUIP_*` is **not known**; OpenEmery maps them
   by name (`render::equipment_prototype`). Mods replace the prototypes or models of the
   same path (BFERF's axe is a Halligan tool).
@@ -62,6 +66,6 @@ each skinned person its own bone palette and draws the equipment prototype at th
 (`ObjectState::equipment`, `animation`, `action`, `Snapshot::animation_names`).
 
 Not yet: `PushActionInterruptAnim` and `SetAnimation` (scripts), female clips, idle
-variants, `PlaceObjectInRightHand`, one-shot clips (`getinjuredup` loops), the
+variants, one-shot clips (`getinjuredup` loops), the
 paramedic-team carrying model, the cost of animating every person every frame
 (not yet measured in a Release build).

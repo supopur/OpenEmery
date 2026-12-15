@@ -55,6 +55,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
 | Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). |
+| Animation | `PlaceInRightHand` | A model shown in a person's right hand (`Person::PlaceObjectInRightHand`; empty takes it away); in `ObjectState::hand_model`. |
 
 People inside a vehicle accept only `LeaveVehicle`, `Wait`, `DeleteOwner` and
 `SwitchAnim`; other actions are rejected.
@@ -141,7 +142,10 @@ similar). The legacy `GameObject::AssignCommand`, `RemoveCommand`, `EnableComman
 `DisableAllCommands` become the commands `AssignCommand`, `RemoveCommand`,
 `EnableCommand` and `DisableAllCommands` (game only); `HasCommand` and
 `IsCommandEnabled` read the list. `Actor::SetUserData` / `GetUserData` store a free
-integer per object through `SetUserData` (game only, default 0). Names compare without ASCII case, like every command
+integer per object through `SetUserData` (game only, default 0). Every object also has a
+bounding radius and a ground (XY) radius (`World::radius`, `radius_xy`): from its map
+bounds, else a vehicle's length and width, 20 for a person, 0 otherwise
+(`Actor::GetBoundingRadius*`). Names compare without ASCII case, like every command
 name ([legacy/scripts.md](legacy/scripts.md#in-short)). Assigning a command the object
 has already changes nothing (it stays disabled if it was); enabling a command it lacks
 does nothing. A map object starts with its map `cmds` list. Not yet: the prototype's

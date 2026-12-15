@@ -15,9 +15,6 @@ MissionScript::MissionScript() = default;
 EditorScript::EditorScript() = default;
 
 void Actor::SetPosition(const Vector&) {}
-float Actor::GetBoundingRadius() { return 0; }
-float Actor::GetBoundingRadiusXY() { return 0; }
-float Actor::GetBoundingRadiusDistXYToObject(Actor*) { return 0; }
 void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
 bool Actor::SetVirtualObjectTerrain(const char*) { return false; }
 bool Actor::SetTerrain(TerrainClass) { return false; }

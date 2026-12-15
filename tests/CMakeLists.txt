@@ -71,6 +71,7 @@ target_sources(oe_tests PRIVATE
   script/test_objects_in_range_bridge.cpp
   script/test_user_data_bridge.cpp
   script/test_vehicle_list_bridge.cpp
+  script/test_bounding_radius_bridge.cpp
   script/test_casualty_bridge.cpp
   script/test_legacy_host.cpp
   script/test_legacy_scripts_game_data.cpp

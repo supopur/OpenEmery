@@ -185,10 +185,13 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   qualifying vehicle within 2500 units (`GetObjectsInRange`), with hint `FHint_68` if
   none. Many items are one per vehicle (the vehicle's command is disabled until the item
   is put back, to the same vehicle through `SetUserData`), or counted per vehicle.
-- **What this needs from OpenEmery:** nothing beyond the script API. These functions are
-  still stubs: `VehicleList(name)`, `GetObjectsInRange`, `PlaceObjectInRightHand`,
-  `RemoveObjectInRightHand`, `Input::LShiftPressed`, `SetUserData`/`GetUserData`,
-  `GetBoundingRadiusDistXYToObject`.
+- **What this needs from OpenEmery:** nothing beyond the script API, which has it since
+  2026-12-15: `VehicleList` (by name and by type range), `GameObject::GetObjectsInRange`
+  (ground distance, nearest first, without the caller), `Person::PlaceObjectInRightHand` /
+  `RemoveObjectInRightHand`, `Input::LShiftPressed`, `Actor::SetUserData` / `GetUserData`,
+  `Actor::GetBoundingRadius`, `GetBoundingRadiusXY` and `GetBoundingRadiusDistXYToObject`
+  (ground distance less both radii, not below 0). How the original measures radii and
+  ranges is **likely**, not confirmed.
 
 ## Civilians
 
