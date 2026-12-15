@@ -761,6 +761,10 @@ struct SetDayCycle {
     float night_from = 0;
     float night_to = 0;
 };
+// Enables or disables NPC traffic spawners at runtime (debug HUD / SimSetup::traffic).
+struct SetTrafficEnabled {
+    bool enabled = true;
+};
 
 // Switches the lights with this id of an object off or on again (GameObject::SetLightEnabled);
 // the game only. A light switched off stays dark whatever its group does.
@@ -870,7 +874,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetTrainWaggon,
                              cmd::PushLadder, cmd::WaterAirAction, cmd::SetWaterAir,
                              cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled,
-                             cmd::SetDayCycle>;
+                             cmd::SetDayCycle, cmd::SetTrafficEnabled>;
 
 // A command and who gave it.
 struct CommandMessage {

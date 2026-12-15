@@ -86,7 +86,7 @@ one line in `main.cpp`).
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
 | View | Render: shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | planned |
 | View | Camera: position, target, distance, copy as `--camera` | hud-render | planned |
-| Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | planned |
+| Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-sim | planned |
 | Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | planned |
 | Lights | Lights: groups of the selection, forced groups, night | hud-lights | planned |
@@ -94,4 +94,4 @@ one line in `main.cpp`).
 
 ## Missing
 
-(Panels list here what they could not offer and why, e.g. "no sim command for X".)
+- `Sim/Sim`: 3D walk grid (`NavGrid`) and navmesh debug overlays (no 3D overlay exists in `oe-viewer` yet; read-only `NavGrid` dimensions are shown).

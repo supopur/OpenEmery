@@ -610,6 +610,10 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only()) {
                     day_cycle_ = model::DayCycle{c.night_from, c.night_to};
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetTrafficEnabled>) {
+                if (system_only()) {
+                    setup_.traffic = c.enabled;
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetHouseState>) {
                 if (system_only() && check(c.object) &&
                     world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
@@ -3513,6 +3517,14 @@ void Simulation::write_snapshot(Snapshot& out) const {
     write_lights(out);
     out.game_speed = game_speed_;
     out.money = money_;
+    out.traffic_enabled = setup_.traffic;
+    out.kind_counts.fill(0);
+    for (std::size_t s = 0; s < world_.size(); ++s) {
+        const auto k = static_cast<std::size_t>(world_.kind(static_cast<std::uint32_t>(s)));
+        if (k < out.kind_counts.size()) {
+            ++out.kind_counts[k];
+        }
+    }
     for (std::size_t g = 0; g < groups_.size(); ++g) {
         out.groups[g].assign(groups_[g].begin(), groups_[g].end());
     }

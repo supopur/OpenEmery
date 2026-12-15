@@ -1232,10 +1232,12 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
     }
     std::fill(route_vertices_.begin(), route_vertices_.end(), render::Vertex{});
     render::Vertex* v = route_vertices_.data();
-    const auto& r = snapshot.watched_route;
-    for (std::size_t i = 1; i < r.size() && i <= kRouteSegments; ++i) {
-        strip(v, r[i - 1] + Vec3{0, 0, kLift + 5}, r[i] + Vec3{0, 0, kLift + 5}, 18, rgba(255, 40, 40));
-        v += 4;
+    if (route_overlay_) {
+        const auto& r = snapshot.watched_route;
+        for (std::size_t i = 1; i < r.size() && i <= kRouteSegments; ++i) {
+            strip(v, r[i - 1] + Vec3{0, 0, kLift + 5}, r[i] + Vec3{0, 0, kLift + 5}, 18, rgba(255, 40, 40));
+            v += 4;
+        }
     }
     v = route_vertices_.data() + kRouteSegments * 4;
     for (std::size_t s = 0; s < selected_.size() && s < kRings; ++s) {
