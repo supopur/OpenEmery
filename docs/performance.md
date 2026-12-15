@@ -154,6 +154,28 @@ scripts interpreted by CINT; skinning probably on the CPU.
 
 ## Rules
 
+### Build and test time
+
+The tests are one doctest executable, but `cmake/DiscoverDoctest.cmake` registers every
+test case as its own CTest test, and the test presets run with `"jobs": 0` (CTest picks the
+core count, so this works on the 10-core Mac, the Windows MSVC machine and Linux alike).
+Compiling goes through Ninja, which is parallel by default. Use `ctest --preset dev -j N`
+to override.
+
+`ctest --preset dev`, Debug, 10-core Mac (2026-12-15), 274 tests:
+
+| | One CTest test (before) | One per test case, parallel (after) |
+|---|---|---|
+| with `OE_GAME_DIR` | 141 s | 58 s (60 s at `-j 16`) |
+| without | 4.4 s | 2.4 s |
+
+With game data the wall time is now the longest single test, "fire on the test mods'
+freeplay maps" (57 s alone; the next are 22 s). Splitting that test per map would take the
+run to about 25 s. Without game data the game-data tests show as Skipped, not Passed.
+Tests must not depend on each other or on running alone (temp folders get random names,
+each process has its own script host); mark a group that cannot run in parallel with
+`RESOURCE_LOCK` or `RUN_SERIAL`, not by serializing everything.
+
 ### Measure
 
 - Every app that renders has a frame-time display (CPU and GPU), draw-call and

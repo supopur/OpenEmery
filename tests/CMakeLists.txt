@@ -29,7 +29,9 @@ target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec oe::model doctest::doct
 # which new MSVC versions reject (C5285).
 target_compile_definitions(oe_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
 oe_set_warnings(oe_tests)
-add_test(NAME oe_tests COMMAND oe_tests)
+# One CTest test per doctest test case, so `ctest -j` uses every core.
+include(${PROJECT_SOURCE_DIR}/cmake/DiscoverDoctest.cmake)
+oe_discover_doctest(oe_tests)
 
 # Image codecs and GPU-independent rendering.
 target_sources(oe_tests PRIVATE

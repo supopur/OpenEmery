@@ -120,6 +120,11 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # 
 ./build/dev/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
 ```
 
+Every test case is its own CTest test and `ctest --preset <name>` runs them in parallel on
+all cores (`cmake/DiscoverDoctest.cmake`; run one with `ctest --preset dev -R "<name>"`, or
+the executable with `--test-case=<name>`). Game-data tests show as *Skipped* without
+`OE_GAME_DIR`. Test names must be unique and contain no `*` or `?`. Times: docs/performance.md.
+
 Presets: `dev` (Debug, warnings are errors), `release`, and `asan` (Debug with
 AddressSanitizer and UndefinedBehaviorSanitizer; Clang/GCC only). Run the tests under
 `asan` after risky changes to parsers or memory handling:
