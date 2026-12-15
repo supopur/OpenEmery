@@ -88,8 +88,13 @@ class SimView {
     const ViewLights& view_lights() const { return lights_; }
   private:
     std::vector<std::uint32_t> hidden_lamps_; // map ids of hidden objects (sorted), this frame
+    std::vector<render::Searchlight> searchlights_; // those on, this frame
 
   public:
+    void light_shadows(bool on) { lights_.shadows = on; }
+    const render::HeroFrame* heroes(render::InstanceSet& instances, Vec3 focus, double dt, bool all) {
+        return lights_.heroes(instances, searchlights_, focus, dt, all);
+    }
     void enhance_lights(bool on) { lights_.enhanced = on; }
     const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream, render::InstanceSet& instances,
                                    bool night, double dt, bool all) {

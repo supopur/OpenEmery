@@ -1095,7 +1095,16 @@ void Simulation::apply(const CommandMessage& msg) {
                         case LightKind::Blue: l.blue = c.value != 0; break;
                         case LightKind::Head: l.head = c.value != 0; break;
                         case LightKind::Brake: l.brake = c.value != 0; break;
-                        case LightKind::Special: l.special = c.value != 0; break;
+                        case LightKind::Special: {
+                            l.special = c.value != 0;
+                            // The game's searchlight commands switch a helicopter's special
+                            // lights and ask IsSearchlightOn (**likely** one and the same).
+                            const Mover* flyer = world_.mover(c.object);
+                            if (flyer && flyer->params.mover_class == MoverClass::Airplane) {
+                                l.searchlight = l.special;
+                            }
+                            break;
+                        }
                         case LightKind::Blinker: l.blinker = static_cast<std::uint8_t>(c.value); break;
                         case LightKind::TrafficLight: l.traffic = static_cast<std::uint8_t>(c.value); break;
                         case LightKind::Work: l.work = c.value != 0; break;
@@ -3447,6 +3456,14 @@ std::uint8_t Simulation::upcoming_turn(const Mover& m) const {
 }
 
 void Simulation::write_lights(Snapshot& out) const {
+    out.searchlights.clear();
+    for (const auto& [id, l] : world_.light_states()) {
+        if (l.searchlight && world_.exists(id)) {
+            out.searchlights.push_back({id, follow_target(id)});
+        }
+    }
+    std::sort(out.searchlights.begin(), out.searchlights.end(),
+              [](const SearchlightState& a, const SearchlightState& b) { return a.id < b.id; });
     std::size_t n = 0;
     for (const auto& [id, l] : world_.light_states()) {
         const std::uint16_t groups = l.groups();

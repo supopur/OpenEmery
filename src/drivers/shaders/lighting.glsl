@@ -16,6 +16,14 @@ struct Light {
     vec4 spot;      // xyz: spot direction; w: cosine of the cone angle (-2 for no cone)
 };
 
+// A light with real shadows (render::HeroLightGpu): a searchlight, or a fixed lamp.
+struct HeroLight {
+    vec4 position;  // w: range
+    vec4 color;     // w: the cone's cosine, -2 for a lamp
+    vec4 direction; // of a searchlight; w: how much it shows
+    vec4 rows[4];   // world to the atlas: u, v, depth, w
+};
+
 layout(set = 3, binding = 0) uniform Lighting {
     vec4 eye;            // xyz: camera position
     vec4 sky_ambient;    // rgb: ambient light from above
@@ -37,6 +45,8 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 cluster_forward; // xyz: the camera's forward
     vec4 lamp_map;        // xy: world origin of the lamp map, zw: 1 / its size
     vec4 lamp_params;     // x: how much it shows (0: none), y: size of a texel
+    vec4 hero_count;      // x: lights with real shadows
+    HeroLight hero[4];
 };
 
 struct Surface {
@@ -105,6 +115,85 @@ vec3 time_of_day_light(Surface s) {
 // The fixed lamps (street lamps, windows), baked into a map seen from above (render/lamps.hpp).
 layout(set = 2, binding = LAMP_MAP) uniform sampler2D lamp_light;
 layout(set = 2, binding = LAMP_MAP + 1) uniform sampler2D lamp_toward;
+layout(set = 2, binding = LAMP_MAP + 2) uniform sampler2DShadow hero_atlas;
+
+// How much of hero light i reaches a point from which `toward` leads to it: 1 outside its tile.
+float hero_visibility(uint i, vec3 p, vec3 normal, vec3 toward) {
+    // A step off the surface, so that it does not shadow itself.
+    vec4 h = vec4(p + normal * 4.0 + toward * 8.0, 1.0);
+    float w = dot(hero[i].rows[3], h);
+    if (w <= 0.0) {
+        return 1.0;
+    }
+    vec3 q = vec3(dot(hero[i].rows[0], h), dot(hero[i].rows[1], h), dot(hero[i].rows[2], h)) / w;
+    vec2 corner = vec2(float(i & 1u), float(i >> 1u)) * 0.5;
+    const float t = 1.0 / 1024.0; // a texel of the atlas
+    if (any(lessThan(q.xy, corner + 1.5 * t)) || any(greaterThan(q.xy, corner + 0.5 - 1.5 * t))) {
+        return 1.0;
+    }
+    float v = texture(hero_atlas, vec3(q.xy + vec2(-0.75, -0.75) * t, q.z));
+    v += texture(hero_atlas, vec3(q.xy + vec2(0.75, -0.75) * t, q.z));
+    v += texture(hero_atlas, vec3(q.xy + vec2(-0.75, 0.75) * t, q.z));
+    v += texture(hero_atlas, vec3(q.xy + vec2(0.75, 0.75) * t, q.z));
+    return v * 0.25;
+}
+
+// What moving things take away of the hero lamps' light, which is in the lamp map whole.
+vec3 hero_shadowed(Surface s) {
+    vec3 lost = vec3(0.0);
+    for (uint i = 0u; i < uint(hero_count.x); ++i) {
+        if (hero[i].color.w >= -1.5) {
+            continue;
+        }
+        vec3 to = hero[i].position.xyz - s.position;
+        float across2 = dot(to.xy, to.xy);
+        float range2 = hero[i].position.w * hero[i].position.w;
+        if (across2 >= range2 || to.z <= 0.0) {
+            continue;
+        }
+        // As lamp_bake.frag.
+        float q = across2 / range2;
+        float window = clamp(1.0 - q * q, 0.0, 1.0);
+        vec3 toward = normalize(to);
+        float n_dot_l = max(dot(s.normal, toward), 0.0);
+        vec3 c = hero[i].color.rgb *
+                 (window * window * sqrt(n_dot_l) / (across2 + to.z * to.z + 0.04 * range2));
+        if (max(c.r, max(c.g, c.b)) > 0.003) {
+            lost += c * hero[i].direction.w * (1.0 - hero_visibility(i, s.position, s.normal, toward));
+        }
+    }
+    return lost;
+}
+
+// The searchlights: not in the lamp map, their light is all here.
+vec3 search_lighting(Surface s, inout vec3 retro) {
+    vec3 light = vec3(0.0);
+    for (uint i = 0u; i < uint(hero_count.x); ++i) {
+        if (hero[i].color.w < -1.5) {
+            continue;
+        }
+        vec3 to = hero[i].position.xyz - s.position;
+        float d2 = dot(to, to);
+        float range2 = hero[i].position.w * hero[i].position.w;
+        if (d2 >= range2) {
+            continue;
+        }
+        vec3 toward = to * inversesqrt(d2);
+        float cone = smoothstep(hero[i].color.w, mix(hero[i].color.w, 1.0, 0.5),
+                                dot(-toward, hero[i].direction.xyz));
+        float n_dot_l = max(dot(s.normal, toward), 0.0);
+        if (cone <= 0.0 || n_dot_l <= 0.0) {
+            continue;
+        }
+        float q = d2 / range2;
+        float window = clamp(1.0 - q * q, 0.0, 1.0);
+        vec3 c = hero[i].color.rgb * (cone * window * window / (d2 + 1.0)) * hero[i].direction.w *
+                 hero_visibility(i, s.position, s.normal, toward);
+        retro += min(c * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
+        light += c * sqrt(n_dot_l);
+    }
+    return light;
+}
 
 vec3 lamp_lighting(Surface s, inout vec3 retro) {
     if (lamp_params.x <= 0.0) {
@@ -123,7 +212,7 @@ vec3 lamp_lighting(Surface s, inout vec3 retro) {
     to.z = max(to.z, 1.0);
     float n_dot_l = max(dot(s.normal, normalize(to)), 0.0);
     retro += min(light * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
-    return light * sqrt(n_dot_l);
+    return max(light * sqrt(n_dot_l) - hero_shadowed(s), vec3(0.0));
 }
 #endif
 
@@ -207,7 +296,7 @@ vec3 evaluate_lighting(Surface s) {
     bool clustered = false;
 #endif
 #ifdef LAMP_MAP
-    irradiance += lamp_lighting(s, retro);
+    irradiance += lamp_lighting(s, retro) + search_lighting(s, retro);
 #endif
     for (int i = by_time ? 1 : 0; i < int(light_count.x) && i < MAX_LIGHTS; ++i) {
         if (clustered && lights[i].position.w != 0.0) {

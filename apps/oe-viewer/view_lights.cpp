@@ -24,6 +24,7 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enh
         {"green", bit(G::TrafficGreen)},
         {"yellow", bit(G::TrafficYellow)},
         {"red", bit(G::TrafficRed)},
+        {"search", kForcedSearch},
     };
     std::size_t at = 0;
     while (at <= list.size()) {
@@ -158,6 +159,18 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
     return library_.add(placed, bounds, [this](render::LightTextureKind kind, const std::string& name) {
         return image(kind, name);
     });
+}
+
+const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,
+                                            std::span<const render::Searchlight> searchlights, Vec3 focus,
+                                            double dt, bool all) {
+    if (!enhanced) {
+        return nullptr;
+    }
+    const std::span<const render::LampGpu> lamps = lamp_frame_ ? std::span(lamp_map_.lamps())
+                                                               : std::span<const render::LampGpu>{};
+    const float strength = lamp_frame_ ? lamp_frame_->strength : 0.0f;
+    return &heroes_.prepare(instances, searchlights, lamps, strength, focus, dt, all, shadows);
 }
 
 const model::Image* ViewLights::image(render::LightTextureKind kind, const std::string& name) {
