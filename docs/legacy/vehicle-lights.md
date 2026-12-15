@@ -1,24 +1,27 @@
-# Vehicle lights in the original game
+# Lights in the original game
 
-How lights on vehicles (and lamps, houses, traffic lights) are stored in prototypes and how
-the original draws and flashes them. Mods depend on these exact tricks, so OpenEmery's
-default look reproduces them (D-083; design in [presentation.md](../presentation.md#vehicle-lights)).
+How lights on vehicles, houses, street lamps and other map objects are stored and how the
+original draws, switches and flashes them, plus its reflective materials (hi-vis clothing,
+signs). Mods depend on these exact tricks, so OpenEmery's default look reproduces them
+(D-083; design in [presentation.md](../presentation.md#lights)).
 
 Sources, named in the tables below:
 
-- **data:** `tools/light_survey.py` over every prototype of the base game, BFERF v1.0.2 and
-  KH; full numbers in [light-survey.md](light-survey.md).
+- **data:** `tools/light_survey.py` over the prototypes, maps, models and textures of the base
+  game, BFERF v1.0.2 and KH; full numbers in [light-survey.md](light-survey.md).
 - **shaders:** the effect definitions the game ships in `Data/shader.vsf` (game data, not
   code; [formats/vsf.md](../formats/vsf.md)).
+- **maintainer:** how the original behaves, answered from playing and editing it (2026-12-15).
 - **add-on:** the community Blender exporter for `.e4p`
   (`reference/tools/blender/io_scene_e4p.zip`), which names fields and enum values.
-- **tutorial:** a community modding tutorial (forum post), passed on by the maintainer on
-  2026-12-15.
+- **tutorial / guides:** a community lighting tutorial (forum post) passed on by the
+  maintainer, and modder guides on em-hub.de ("Alpha Reflections").
 - **strings:** plain text strings in `Em4.exe` (editor labels, shader names); no code was
   disassembled.
 
-**confirmed** = checked against many files or stated by the game's own data; **likely** =
-several independent hints; **unknown** = not settled, see [Open questions](#open-questions-for-the-maintainer).
+**confirmed** = checked against many files, stated by the game's own data or seen in the game
+by the maintainer; **likely** = several independent hints; **unknown** = not settled, see
+[Open questions](#open-questions-for-the-maintainer).
 
 ## Parts of a light
 
@@ -29,23 +32,21 @@ flash setting that drives all of them. Field list and types: [formats/e4p.md](..
 |---|---|---|---|
 | Corona | `corona`, `coronatex`, `coronasize`, `offset` | A glow sprite facing the camera at `offset` | confirmed |
 | Lit polygons | `<polydata>` / `<litpolygon>` | Hand-drawn polygons around the lamp head that look lit while the light is on; some modders use them as the only glow (LED bars). 778 BFERF and 648 KH lights have polygons and no corona | confirmed |
-| Radiation | `radiate`, `<points>` (4), `lightmap`, `color` | A flat textured quad that brightens the surroundings | confirmed fields; the drawing is **likely** |
+| Radiation | `radiate`, `<points>` (4), `lightmap`, `color` | A flat textured quad at the height the data gives, which brightens what is seen under it | confirmed |
 
 ### How they are blended
 
-From the shaders (**confirmed** for coronas and polygons):
-
 | Effect | Blend (source colour s, what is on screen d) | Notes |
 |---|---|---|
-| `Corona` | `d + s·alpha(s)` (additive) | No depth test: the whole sprite is drawn over everything, and the engine decides per corona whether it is visible (the Vision engine has per-entity "corona blocking" traces, strings). Alpha test at 0.01. Fog applies. Texture × vertex colour |
-| `LitPolygon` (`litpoly_noglow`) | `d·(1 + s)` | Depth tested, no depth write, pulled towards the camera (depth offset). No texture: flat `litpolycolor` |
+| `Corona` | `d + s·alpha(s)` (additive) | No depth test: the whole sprite is drawn over everything, and the engine decides per corona whether it is visible (the Vision engine has per-entity "corona blocking" traces, strings). Alpha test at 0.01. Fog applies. Texture × vertex colour (**confirmed**, shaders) |
+| `LitPolygon` (`litpoly_noglow`) | `d·(1 + s)` | Depth tested, no depth write, pulled towards the camera (depth offset). No texture: flat `litpolycolor` (**confirmed**, shaders) |
 | `LitPolygon_glow` | `d·(1 + s)` | As above, times `Textures/litpolygon_glow.tga` |
-| `LitPolygon_darken` | `d·s` | Multiplies (the shader names a texture `litpolygon_glow3.tga` that the game does not ship). Which field selects glow or darken (`brightlight`, `darklight`) is **likely** by name |
+| `LitPolygon_darken` | `d·s` | Multiplies (the shader names a texture `litpolygon_glow3.tga` that the game does not ship) |
 | Radiation | `d·(1 + s)` | **Likely**: the radiation textures are a white shape on black without alpha, which only works with a blend that leaves black unchanged; the engine's light source shaders use `d·(1 + s)` |
 
-So radiation and lit polygons multiply what is underneath (a dark surface stays dark),
-coronas add light. All of it happens in the original's 8-bit display space, not in linear
-light.
+So radiation and lit polygons brighten what is under them by multiplying it (the maintainer:
+like a brightening layer in an image editor), and coronas add light. All of it happens in the
+original's 8-bit display space, not in linear light.
 
 ### Coronas
 
@@ -53,10 +54,11 @@ light.
   (**confirmed**). The shape is mostly in the alpha channel, the colour in the RGB channels.
   BFERF and KH ship 66 and 68 files, among them 26 and 28 names the base game lacks, and
   replace 5 and 6 base textures of the same name; no light names a missing corona texture.
-- `coronasize` 4–128, typically 5–70. Its unit is **unknown** (working assumption: the side
-  of the sprite in world units, so it shrinks with distance like the vehicle does).
-- Whether `color` tints the corona is **unknown**: most lights have the grey default
-  `#646464` and a coloured texture.
+- The light's `color` does **not** tint the corona: a white corona with a red light colour
+  stays white (**confirmed**, maintainer). The colour comes from the texture.
+- A corona is sized in the world: it shrinks with distance like the vehicle (**confirmed**,
+  maintainer). `coronasize` is 4–128, typically 5–70; whether it is the sprite's side or half
+  of it is **unknown** (working assumption: the side).
 
 ### Lit polygons
 
@@ -69,9 +71,9 @@ light.
 
 - Four corners, **always** flat (all four `z` equal, 4,152 of 4,152 radiating lights), often
   stretched or sheared, not rectangles (**confirmed**).
-- `z` is near the lamp's height in the base game (headlights 36, roof beacons 70–139) and
-  often 0 in mods (**confirmed**). Whether the original draws the quad flat at that height
-  or lays it over the surfaces below is **unknown**.
+- Drawn at the height the data gives, not laid over the ground (**confirmed**, maintainer).
+  `z` is near the lamp's height in the base game (headlights 36, roof beacons 70–139) and
+  often 0 in mods.
 - Corner to texture: corner 0 → top left, 1 → top right, 2 → bottom right, 3 → bottom left
   of the image (**likely**: with this the `semicircle` brake light is brightest at the car
   and the `headlight` pattern's bright arc lies ahead of the car). Which diagonal splits the
@@ -80,34 +82,69 @@ light.
   3,600 units.
 - Lights without radiation still store four points, often the default square of ±100.
 
-## Light type: which switch turns a light on
+## Which switch turns a light on
 
 `lighttype` (names from the add-on; **confirmed** by the data: brake lights are red, blinkers
 yellow or orange, blue lights blue):
 
-| `lighttype` | Name | On when (OpenEmery) |
-|---|---|---|
-| 0 | Standard | Always (**likely**) |
-| 1 | Brake | brake lights on |
-| 2 | Blue | blue lights on |
-| 3 | Head | headlights on (also by itself at night: **unknown**) |
-| 4 | Special | special lights on |
-| 5 / 6 / 7 | Traffic green / yellow / red | traffic light is green / yellow / red |
-| 8 / 9 | Blinker left / right | blinker is left or both / right or both |
+| `lighttype` | Name | On when | Notes |
+|---|---|---|---|
+| 0 | Standard | by `lightvis` | street lamps, windows, building lights |
+| 1 | Brake | the vehicle brakes | civilian cars do this without a script (**confirmed**, maintainer) |
+| 2 | Blue | blue lights on | |
+| 3 | Head | headlights on; by themselves at night (**confirmed**, maintainer) | 747 of 749 base head lights say `lightvis` 1; mods mostly 0 |
+| 4 | Special | special lights on | |
+| 5 / 6 / 7 | Traffic green / yellow / red | the traffic light shows that colour | |
+| 8 / 9 | Blinker left / right | turning, or hazard lights; no script needed (**confirmed**, maintainer) | blinkers show by day (**confirmed**) although 610 of 622 base blinkers say `lightvis` 1 |
 
 No type belongs to the work light or the searchlight (`Vehicle::IsLightOn`,
 `IsSearchlightOn`).
 
+So `lightvis` cannot mean "drawn only at night" for switched lights: the base blinkers would
+never show by day. **Likely:** `lightvis` decides when a *standard* light is on by itself; for
+the other types the switch decides.
+
 Other switches:
 
 - `id`: unique within a prototype. `GameObject::SetLightEnabled(id, on)` switches single
-  lights (no base or target mod script calls it), and each placed object on a map stores
-  the ids of its enabled lights ([formats/e4m.md](../formats/e4m.md), **confirmed**).
-- `lightvis`: 0 always, 1 only at night, 2 randomly at night (add-on; **likely**: type 2 is
-  used by house windows). Base headlights and blinkers are mostly 1.
+  lights (no base or target mod script calls it).
+- A placed object on a map stores a list of light ids ([formats/e4m.md](../formats/e4m.md)).
+  Its meaning is **unknown**: most placed objects with lights store an empty list; mission 9
+  (22:50) lists all its night lamps and windows, mission 11 (11:00) none of its lamps but many
+  cars; the night missions 3 and 5 list few. It looks like saved on/off state, not a mask.
 - `burnstatus`: values 1, 3 and 7, likely a bit mask of damage states in which the light
   works (**unknown**).
 - `billboard`: the add-on calls it "fake volume"; 70 lights in all three corpora (**unknown**).
+
+## Houses, street lamps and map objects
+
+The same `<light>` nodes, mostly `lighttype` 0 (data):
+
+| `lightvis` | Add-on / editor text | Used for | Base lights (houses / objects / open houses) |
+|---|---|---|---|
+| 0 | always | warning lamps, signs, anything flashing | 23 / 263 / 27 |
+| 1 | "at night" | street lamps, shop fronts, lit entrances | 122 / 77 / 78 |
+| 2 | "random at night" | windows: mostly polygons, no corona, hardly any radiation | 278 / 1 / 6 |
+
+- This is how the original already expresses "active at night". The add-on names the values
+  and both texts are strings in `Em4.exe` (**likely**).
+- A typical street lamp has radiation only: 41 of the 42 base prototypes whose lights are all
+  steady, radiating night lights have no corona. `Objects/Lanterns/streetlight01` has two
+  quads, about 800 and 200 units wide.
+- Which hours count as night, and what share of the "random" windows is lit, is **unknown**.
+  Each map names a time gradient texture (`Textures/Timegradients/`, 64 × 128) that the
+  shaders index with the surface normal turned towards the sun and the time of day
+  (**likely**). The base gradients cross half brightness at about 07:00 and 18:00, the
+  "long day" ones at 04:40 and 20:30.
+- `brightlight` and `darklight` are **not** day and night versions: `darklight` is set on 4
+  base lights (tunnel and station floor objects) and `brightlight` on 22 mod lights. By name
+  they select the darkening or glowing polygon effect (**likely**).
+- Mission scripts switch whole groups of lights by creating lamp objects
+  (`Game::CreateAreaLightsAroundTrigger`, `Prototypes/Objects/Dummy/arealight`) and hiding or
+  showing them: a hidden object's lights are off (**confirmed**, mission 3).
+- A busy city holds many static lights: the base `freeplay` map has 1,015 radiation quads,
+  692 lit polygons and 26 coronas on night lamps, 872 polygons of windows, and about 120
+  flashing lights outside vehicles.
 
 ## Flash
 
@@ -119,7 +156,7 @@ flash frequency ("speed"), flash offset, intensity (limit) and cap intensity.
 ```
 if flashfreq < 0.001:   level = 1                      (steady)
 else:
-    s = sin(π · (flashfreq · t + flashoffs))           (t in seconds)
+    s = sin(π · (flashfreq · t + flashoffs))           (t in seconds since the lights were switched on)
     if s <= ilimit:     level = 0
     else:               level = capintensity ? 1 : s
 ```
@@ -129,12 +166,12 @@ then dark), and a light flashes `flashfreq / 2` times per second.
 
 | Claim | Evidence | Status |
 |---|---|---|
+| Identical vehicles are not in step: switching the lights on starts the pattern from its beginning | maintainer | confirmed |
 | Offsets 1.0 apart are in anti-phase (the cycle is 2 units, only the positive half lights) | Left/right mirrored blue lamp pairs whose two sides differ by one shift for all their lamps: KH 176 pairs shift 1.0 (112 none, 39 other); BFERF 51 shift 1.0 (189 none). The common "alternate" settings are `{0, 0.4}` against `{1.0, 1.4}` and `{0, 0.5}` against `{1.0, 1.5}`. Modders' offsets mostly stay in [0, 2). The tutorial says 1.0/1.5 time differently from 0.0/0.5 | likely |
 | `ilimit` is a threshold on the sine: higher gives a shorter blink | Tutorial; range 0–0.99; the editor default 0.71 ≈ sin 45° gives a lit quarter of the cycle | likely |
 | `capintensity` = full brightness while above the threshold (square blink); off = follow the curve (smooth, halogen-like, with `ilimit` 0) | About 99 % of flashing lights set it; the name; the tutorial's "halogen-like sine" | likely |
 | Very small `flashfreq` (1e-7, 1e-8; 541 lights) and 0 mean steady, ignoring offset and limit | Steady brake and headlights carry `ilimit` 0.7 with offset 0, which the curve alone would leave dark | likely |
 | Cycles per second is `flashfreq / 2` (not `flashfreq`) | Base blinkers at 2.5 would be 1.25 Hz (a real car's rate) instead of 2.5 Hz; BFERF and KH blue lights at 3–3.5 would fit better as `flashfreq` Hz | **unknown** |
-| The clock is the game's time, shared by all vehicles | simplest reading | **unknown** |
 
 Lit share of a cycle and flash length:
 
@@ -170,6 +207,22 @@ Lit share of a cycle and flash length:
   most use a few boxes per light bar. Still, BFERF has a median of 9 radiating blue lights
   per vehicle with blue light radiation.
 
+## Reflective materials (`AlphaReflection`)
+
+Hi-vis vests, uniforms and some signs shine through a prototype flag, not through lights.
+
+| Claim | Evidence | Status |
+|---|---|---|
+| The editor's "AlphaReflections" checkbox stores the prototype attribute `AlphaReflection` | `UI/Dialogs/proto_obj.xml`; the attribute is in every prototype | confirmed |
+| The diffuse texture's alpha is the reflection mask: black for plain cloth, white or grey for stripes, brighter is shinier; saved with an alpha channel (DXT3 or DXT5) | guides; data: of 91 textures used by flagged base prototypes, 86 are DXT3 with a varying alpha (median 19 % of texels at alpha ≥ 32); mods also use DXT5 and uncompressed DDS | confirmed by data |
+| Such a surface adds a sphere-mapped environment texture (`Textures/alpha_spec.dds`) multiplied by that alpha; the alpha is not transparency | shaders (`ShinyAlphaLightBase`, `Light_ShinyAlpha`) | confirmed (shaders); that the flag selects them is likely |
+| It does not react to lights | the shader has no input from them | likely |
+
+Use (data): base 213 prototypes (objects 94, persons 59, open houses 30, houses 20,
+vehicles 10), BFERF 73 (persons 50), KH 37 (persons 21); 91, 71 and 28 textures. **Vehicle
+liveries mostly do not use it** (10, 1 and 3 vehicle prototypes): vehicles use `Reflection=1`,
+which reflects the surroundings on the whole model (base 273, BFERF 23, KH 313).
+
 ## Reference vehicles
 
 For screenshot tests of the legacy look (paths inside each corpus):
@@ -189,19 +242,12 @@ Answers need the original game or its editor. In order of how much they change t
 1. **Flash rate and alternation.** Base ambulance car NEF with blue lights on: do the left
    and right lamp alternate? How often does the left one flash in 20 seconds: about 30, or
    about 60?
-2. **Ground light.** NEF or police STW at night, camera tilted low: does the blue (or
-   headlight) patch lie on the ground, also climbing over walls and people standing in it,
-   or float as a flat sheet at lamp height? Does black asphalt get tinted, or stay dark?
-3. **Corona size.** When you zoom far out, does a corona shrink with the vehicle or stay
-   the same size on screen? Do you see a rear light's glow from the front, through the body?
-4. **Corona colour.** In the editor, give a light with a white corona texture a pure red
-   colour: does the glow turn red?
-5. **At night.** Do headlights come on by themselves? Are blinkers visible by day?
-6. **Automatic lights.** Do civilian cars show brake lights when stopping and blinkers when
-   turning, without a script?
-7. **Cap intensity.** In the editor, a flashing light with cap intensity off: does it fade
-   in and out smoothly, and how bright is it at intensity 0.9?
-8. **Sync and pause.** Do two identical vehicles flash in step? Do lights keep flashing
-   while the game is paused?
-9. **Editor labels.** What options does the light dialog offer for visibility and burn
-   status?
+2. **Night.** At what time do street lamps come on and go off? Is it the same on maps with a
+   long-day gradient?
+3. **Mission 9 (night).** Are its street lamps and windows lit? (Settles what the map's light
+   id list means.)
+4. **Glow through bodywork.** Do you see a rear light's glow from the front, through the body?
+5. **Pause.** Do lights keep flashing while the game is paused?
+6. **Burn status.** What options does the light dialog offer for it?
+7. **Cap intensity off.** Does the light fade in and out? Unknown to the maintainer; a video
+   of one such light in the original would settle it.

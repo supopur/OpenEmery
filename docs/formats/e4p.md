@@ -106,14 +106,14 @@ value ranges: [legacy/light-survey.md](../legacy/light-survey.md).
 | `flashoffs` | float | Phase, 2 units = one cycle; 0–10 | likely |
 | `ilimit` | float | Threshold of the flash curve, 0–0.99 | likely |
 | `capintensity` | int | 1: full brightness above the threshold | likely |
-| `coronasize` | float | 4–128 | unit unknown |
+| `coronasize` | float | 4–128, a size in the world (shrinks with distance) | unit unknown |
 | `coronatex` | string | File in `Textures/Coronas/` | confirmed |
 | `lightmap` | string | Radiation texture in `Textures/Lightmaps/` | confirmed |
-| `color` | int | ARGB, alpha 0xFF (negative as signed); tints the radiation | likely |
+| `color` | int | ARGB, alpha 0xFF (negative as signed); tints the radiation, not the corona | likely (radiation), confirmed (corona) |
 | `lighttype` | int | 0 standard, 1 brake, 2 blue, 3 head, 4 special, 5–7 traffic green/yellow/red, 8–9 blinker left/right | confirmed |
-| `lightvis` | int | 0 always, 1 at night, 2 randomly at night | likely |
+| `lightvis` | int | 0 always, 1 at night, 2 randomly at night; decides when a standard light (`lighttype` 0) is on by itself | likely |
 | `burnstatus` | int | 1, 3 or 7; likely a bit mask of damage states | unknown |
-| `brightlight`, `darklight` | int | Likely select the glow or darkening polygon effect | unknown |
+| `brightlight`, `darklight` | int | Likely select the glow or darkening polygon effect (not day and night versions) | unknown |
 
 - `litpolycolor` is ARGB like `color`; `textured = 1` uses `texture`.
 - `<points>` are the radiation quad, flat (all `z` equal) in every radiating light
@@ -125,6 +125,16 @@ value ranges: [legacy/light-survey.md](../legacy/light-survey.md).
 
 The codec keeps lights in the generic `PropertyDocument` (round trip is byte-exact) but
 has no typed reader for them yet (D-083, step 1).
+
+### Reflection flags
+
+Two `int` (0/1) attributes on every `<Prototype>`, the editor's "Reflection" and
+"AlphaReflections" checkboxes (**confirmed**, `UI/Dialogs/proto_obj.xml` and data):
+
+- `Reflection`: the model reflects its surroundings (mostly vehicles).
+- `AlphaReflection`: the alpha of the diffuse textures (DDS with alpha) is a reflection mask, black
+  for plain surfaces, brighter for shinier ones; it is not transparency. Used for hi-vis
+  clothing and signs ([reflective materials](../legacy/vehicle-lights.md#reflective-materials-alphareflection)).
 
 ## Example (house)
 

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Survey the <lights> blocks of Emergency 4 prototypes (.e4p) and report them as Markdown.
+"""Survey the lights and reflective materials of Emergency 4 data and report them as Markdown.
+
+Reads the <lights> blocks of prototypes (.e4p), what the maps (.e4m) place of them, and the
+textures behind the prototypes' AlphaReflection flag.
 
 Usage:
     python3 -I tools/light_survey.py [--out report.md] NAME=DIR [NAME=DIR ...]
 
-DIR is a `Data` folder (base game) or a mod folder (each has `Prototypes/` and `Textures/`).
+DIR is a `Data` folder (base game) or a mod folder (each has `Prototypes/`, `Models/`, `Maps/`,
+`Textures/`).
 The first corpus is the base game: mods resolve missing child prototypes and textures
 against it. Nothing is written into the corpora; the report goes to stdout or `--out`.
 
@@ -14,12 +18,16 @@ import argparse
 import collections
 import math
 import os
+import posixpath
 import struct
 import sys
+import zlib
 import xml.etree.ElementTree as ElementTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import e4m_survey  # noqa: E402
 import e4p_tree  # noqa: E402  (our own tools folder; -I drops it from sys.path)
+import v3o_survey  # noqa: E402
 
 # Names from the community Blender add-on's export enum (docs/legacy/vehicle-lights.md).
 LIGHT_TYPES = {
@@ -186,6 +194,9 @@ class Corpus:
                 pos = tuple(to_float(sub.attrs.get(k)) for k in ("PosX", "PosY", "PosZ"))
                 children.append((virtual_path(filename), pos, rotation_of(sub.attrs.get("Rotation"))))
         return {"rel": rel, "lights": lights, "children": children,
+                "model": str(node.attrs.get("ModelName") or ""),
+                "reflection": int(to_float(node.attrs.get("Reflection"))),
+                "alpha_reflection": int(to_float(node.attrs.get("AlphaReflection"))),
                 "path": os.path.relpath(self.files[rel], self.root).replace(os.sep, "/")}
 
     def find(self, rel):
@@ -583,6 +594,296 @@ def report_candidates(out, corpus, vehicles):
           [[size, ", ".join(number(o) for o in offs), n] for (size, offs), n in fake.most_common(10)])
 
 
+# ---------------------------------------------------------------------------- environment and maps
+
+VIS_NAMES = {0: "always", 1: "night", 2: "random at night"}
+
+
+def vis_name(value):
+    return VIS_NAMES.get(value, f"lightvis {value}")
+
+
+def folder_of(prototype):
+    return prototype["rel"].split("/")[1]
+
+
+def parts_of(light):
+    """(coronas, radiating quads, lit polygons) one light draws."""
+    return (int(light["corona"] == 1), int(light["radiate"] == 1), len(light["polygons"]))
+
+
+def report_environment(out, corpus):
+    out.append("### Environment lights\n")
+    out.append("Prototypes outside `Prototypes/Vehicles` (houses, map objects, persons, mod folders), "
+               "each file once, by `lightvis`.\n")
+    groups = collections.defaultdict(lambda: [set(), 0, 0, 0, 0, 0])
+    for p in corpus.prototypes.values():
+        if folder_of(p) == "vehicles":
+            continue
+        for light in p["lights"]:
+            row = groups[(folder_of(p), light["lightvis"] or 0)]
+            coronas, quads, polys = parts_of(light)
+            row[0].add(p["rel"])
+            row[1] += 1
+            row[2] += coronas
+            row[3] += quads
+            row[4] += polys
+            row[5] += int(is_flashing(light))
+    table(out, ["folder", "lightvis", "prototypes", "lights", "coronas", "radiation", "polygons", "flashing"],
+          [[folder, vis_name(vis), len(row[0])] + row[1:] for (folder, vis), row in sorted(groups.items())])
+    lamps = [p for p in corpus.prototypes.values() if folder_of(p) != "vehicles" and p["lights"]
+             and all(x["lightvis"] == 1 and x["radiate"] == 1 and not is_flashing(x) for x in p["lights"])]
+    out.append(f"Lamps in the narrow sense (every light steady, `lightvis=1`, radiating): {len(lamps)} "
+               f"prototypes, {sum(1 for p in lamps if not any(x['corona'] == 1 for x in p['lights']))} "
+               f"of them without any corona. For example: "
+               + ", ".join(f"`{p['path']}`" for p in sorted(lamps, key=lambda p: p["rel"])[:5]) + ".\n")
+
+
+def report_maps(out, corpus):
+    out.append("### Lights placed on maps\n")
+    out.append("Every light of every placed object (attached children included), if all of them were "
+               "switched on. `Q` radiation quads, `C` coronas, `P` lit polygons. \"Id list\" counts "
+               "placed objects with lights whose map record lists enabled light ids, against those "
+               "whose list is empty.\n")
+    cache = {}
+    rows = []
+    failures = []
+    for rel, full in sorted(corpus.files.items()):
+        if not (rel.startswith("maps/") and rel.endswith(".e4m")) or rel.endswith("autosave.e4m"):
+            continue
+        try:
+            with open(full, "rb") as f:
+                info = e4m_survey.parse_e4m(e4m_survey.unwrap_container(f.read())[0])
+        except (e4m_survey.ParseError, struct.error, IndexError, UnicodeDecodeError, OSError) as error:
+            failures.append((rel, str(error)))
+            continue
+        if "time_of_day" not in info:
+            continue  # the old map version has no objects (docs/formats/e4m.md)
+        totals = collections.defaultdict(lambda: [0, 0, 0])  # (vehicle, lightvis) -> C, Q, P
+        flashing = 0
+        listed = empty = 0
+        for obj in info["objects"]:
+            proto = virtual_path(obj["proto"])
+            if proto not in cache:
+                found = corpus.find(proto)
+                cache[proto] = (folder_of(found) == "vehicles", corpus.assembled_lights(found)) if found else None
+            entry = cache[proto]
+            if not entry or not entry[1]:
+                continue
+            vehicle, lights = entry
+            if obj["light_ids"]:
+                listed += 1
+            else:
+                empty += 1
+            for light in lights:
+                row = totals[(vehicle, light["lightvis"] or 0)]
+                for index, value in enumerate(parts_of(light)):
+                    row[index] += value
+                flashing += int(not vehicle and is_flashing(light))
+        hours, minutes, _ = info["time_of_day"]
+        cells = [f"`{corpus.files[rel][len(corpus.root) + 1:]}`", f"{hours:02d}:{minutes:02d}",
+                 f"`{virtual_path(info['timegradient']).rsplit('/', 1)[-1]}`"]
+        for vis in (0, 1, 2):
+            coronas, quads, polys = totals[(False, vis)]
+            cells.append(f"{quads} / {coronas} / {polys}")
+        cells.append(flashing)
+        cells.append(sum(totals[(True, v)][0] for v in (0, 1, 2)))
+        cells.append(f"{listed} / {empty}")
+        rows.append(cells)
+    table(out, ["map", "start", "time gradient", "environment always Q/C/P", "environment night Q/C/P",
+                "environment random Q/C/P", "environment flashing", "vehicle coronas", "id list / empty"],
+          rows)
+    for rel, why in failures:
+        out.append(f"- failed: `{rel}`: {why[:100]}")
+
+
+# ---------------------------------------------------------------------------- reflective materials
+
+TEXTURE_EXTENSIONS = (".dds", ".png", ".tga", ".jpg", ".bmp")
+MASK_LEVEL = 32  # alpha at or above this counts as reflective area
+
+
+def find_texture(corpus, model_rel, reference):
+    """The viewer's lookup order (docs/formats/v3o.md, "Texture paths")."""
+    text = reference.replace("\\", "/").lower()
+    folder = posixpath.dirname(model_rel)
+    if ":" in text:
+        candidates = [virtual_path(text)]
+    else:
+        name = posixpath.basename(text)
+        candidates = [posixpath.normpath(posixpath.join(folder, text)), posixpath.join(folder, name),
+                      "basedata/" + name]
+    for candidate in candidates:
+        stem = posixpath.splitext(candidate)[0]
+        for path in [candidate] + [stem + ext for ext in TEXTURE_EXTENSIONS]:
+            found = corpus.find_file(path)[0]
+            if found:
+                return found
+    return None
+
+
+def dds_alpha(data):
+    """Histogram of the top mip level's alpha, or None without an alpha channel."""
+    if len(data) < 128 or data[:4] != b"DDS ":
+        return None
+    height, width = struct.unpack_from("<II", data, 12)
+    fourcc = data[84:88]
+    histogram = [0] * 256
+    if fourcc in (b"DXT2", b"DXT3", b"DXT4", b"DXT5"):
+        blocks = ((width + 3) // 4) * ((height + 3) // 4)
+        body = data[128:128 + blocks * 16]
+        if fourcc in (b"DXT2", b"DXT3"):
+            explicit = b"".join(body[i:i + 8] for i in range(0, len(body), 16))
+            for byte, count in collections.Counter(explicit).items():
+                histogram[(byte & 15) * 17] += count
+                histogram[(byte >> 4) * 17] += count
+        else:
+            for i in range(0, len(body) - 15, 16):
+                a0, a1 = body[i], body[i + 1]
+                if a0 > a1:
+                    palette = [a0, a1] + [((7 - k) * a0 + k * a1) // 7 for k in range(1, 7)]
+                else:
+                    palette = [a0, a1] + [((5 - k) * a0 + k * a1) // 5 for k in range(1, 5)] + [0, 255]
+                bits = int.from_bytes(body[i + 2:i + 8], "little")
+                for k in range(16):
+                    histogram[palette[(bits >> (3 * k)) & 7]] += 1
+        return histogram
+    bit_count, alpha_mask = struct.unpack_from("<I", data, 88)[0], struct.unpack_from("<I", data, 104)[0]
+    if fourcc == b"\0\0\0\0" and bit_count == 32 and alpha_mask == 0xFF000000:
+        for value, count in collections.Counter(data[131:128 + width * height * 4:4]).items():
+            histogram[value] += count
+        return histogram
+    return None
+
+
+def png_alpha(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    offset, header, compressed = 8, None, []
+    while offset + 8 <= len(data):
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        body = data[offset + 8:offset + 8 + length]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            compressed.append(body)
+        offset += 12 + length
+    if not header or header[3] not in (4, 6) or header[2] != 8 or header[6]:
+        return None  # no alpha channel (palette and 16-bit or interlaced files are not counted)
+    width, height, lane = header[0], header[1], 4 if header[3] == 6 else 2
+    raw = zlib.decompress(b"".join(compressed))
+    stride = width * lane + 1
+    histogram = [0] * 256
+    previous = bytearray(width)
+    for y in range(height):
+        row = raw[y * stride:(y + 1) * stride]
+        kind = row[0]
+        line = bytearray(row[lane::lane])  # the alpha bytes; PNG filters each byte lane on its own
+        left = corner = 0
+        if kind:
+            for x in range(width):
+                up = previous[x]
+                if kind == 1:
+                    predicted = left
+                elif kind == 2:
+                    predicted = up
+                elif kind == 3:
+                    predicted = (left + up) // 2
+                else:
+                    p = left + up - corner
+                    pa, pb, pc = abs(p - left), abs(p - up), abs(p - corner)
+                    predicted = left if pa <= pb and pa <= pc else up if pb <= pc else corner
+                left = line[x] = (line[x] + predicted) & 255
+                corner = up
+        for value, count in collections.Counter(line).items():
+            histogram[value] += count
+        previous = line
+    return histogram
+
+
+def tga_alpha(data):
+    if len(data) < 18 or data[2] != 2 or data[16] != 32:
+        return None
+    width, height = struct.unpack_from("<HH", data, 12)
+    start = 18 + data[0]
+    histogram = [0] * 256
+    for value, count in collections.Counter(data[start + 3:start + width * height * 4:4]).items():
+        histogram[value] += count
+    return histogram
+
+
+def texture_alpha(path):
+    """(format, "no alpha" | "constant alpha" | "varying alpha", share of texels >= MASK_LEVEL)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    ext = os.path.splitext(path)[1].lower()
+    if data[:4] == b"DDS ":
+        kind = "dds " + (data[84:88].rstrip(b"\0").decode("ascii", "replace") or "uncompressed")
+        histogram = dds_alpha(data)
+    elif data[:4] == b"\x89PNG":
+        kind, histogram = "png", png_alpha(data)
+    else:
+        kind, histogram = ext[1:], tga_alpha(data) if ext == ".tga" else None
+    total = sum(histogram) if histogram else 0
+    if not total:
+        return kind, "no alpha", 0.0
+    if max(histogram) == total:
+        return kind, "constant alpha", 0.0
+    return kind, "varying alpha", sum(histogram[MASK_LEVEL:]) / total
+
+
+def report_reflection(out, corpus, cache):
+    out.append("### Reflective materials\n")
+    flags = collections.defaultdict(lambda: [0, 0])
+    for p in corpus.prototypes.values():
+        flags[folder_of(p)][0] += p["alpha_reflection"] != 0
+        flags[folder_of(p)][1] += p["reflection"] != 0
+    table(out, ["folder", "`AlphaReflection=1`", "`Reflection=1`"],
+          [[folder, a, r] for folder, (a, r) in sorted(flags.items()) if a or r]
+          + [["total", sum(a for a, _ in flags.values()), sum(r for _, r in flags.values())]])
+    models = sorted({virtual_path(p["model"]) for p in corpus.prototypes.values()
+                     if p["alpha_reflection"] and p["model"]})
+    textures = set()
+    unread = unfound_models = unfound_textures = 0
+    for model in models:
+        path = corpus.find_file(model)[0]
+        if not path:
+            unfound_models += 1
+            continue
+        try:
+            with open(path, "rb") as f:
+                surfaces = v3o_survey.parse_v3o(f.read())["surfaces"]
+        except (v3o_survey.ParseError, UnicodeDecodeError, OSError, IndexError, ValueError):
+            unread += 1
+            continue
+        for surface in surfaces:
+            if not surface["texture"]:
+                continue
+            found = find_texture(corpus, model, surface["texture"])
+            if found:
+                textures.add(found)
+            else:
+                unfound_textures += 1
+    kinds = collections.Counter()
+    shares = []
+    for path in sorted(textures):
+        if path not in cache:
+            cache[path] = texture_alpha(path)
+        kind, state, share = cache[path]
+        kinds[(kind, state)] += 1
+        if state == "varying alpha":
+            shares.append(share)
+    out.append(f"- Models of prototypes with `AlphaReflection=1`: {len(models)} "
+               f"(file missing: {unfound_models}, not parsed by the survey: {unread}).")
+    out.append(f"- Textures those models use: {len(textures)} (unresolved references: {unfound_textures}).")
+    if shares:
+        out.append(f"- Share of texels with alpha ≥ {MASK_LEVEL} in the {len(shares)} textures with a varying "
+                   f"alpha: median {percentile(shares, 0.5):.0%}, 90th percentile {percentile(shares, 0.9):.0%}.")
+    out.append("")
+    table(out, ["format", "alpha", "textures"],
+          [[kind, state, count] for (kind, state), count in sorted(kinds.items())])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("corpora", nargs="+", metavar="NAME=DIR")
@@ -597,7 +898,7 @@ def main():
         corpora.append(Corpus(name, root, fallback=corpora[0] if corpora else None))
 
     out = [
-        "# Survey of prototype lights",
+        "# Survey of lights and reflective materials",
         "",
         "Generated by `python3 -I tools/light_survey.py` from the maintainer's copies of the base game",
         "and the target mods; do not edit by hand. What the fields mean:",
@@ -606,6 +907,7 @@ def main():
         "the first (base) corpus.",
         "",
     ]
+    texture_cache = {}
     for corpus in corpora:
         lights = [x for p in corpus.prototypes.values() for x in p["lights"]]
         vehicles = list(corpus.vehicles())
@@ -619,6 +921,9 @@ def main():
         report_radiation(out, lights)
         report_textures(out, corpus, lights)
         report_candidates(out, corpus, vehicles)
+        report_environment(out, corpus)
+        report_maps(out, corpus)
+        report_reflection(out, corpus, texture_cache)
 
     text = "\n".join(out).rstrip() + "\n"
     if args.out:

@@ -3,26 +3,34 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-083 — 2026-12-15 — Vehicle lights: legacy look by default, flash computed on the GPU
-Design in [presentation.md](presentation.md#vehicle-lights), facts about the original in
+## D-083 — 2026-12-15 — Lights: legacy look by default, flash computed on the GPU
+One system for vehicles, street lamps, windows and map objects. Design in
+[presentation.md](presentation.md#lights), facts about the original in
 [legacy/vehicle-lights.md](legacy/vehicle-lights.md) (survey: `tools/light_survey.py`).
-- **Legacy look is the default:** coronas, lit polygons, radiation quads and the flash curve,
-  with the original's blends (from its shader definitions). Multiplying parts are converted
-  to linear light and stay in the HDR frame; additive coronas are drawn after tone mapping.
+- **Legacy look is the default:** coronas, lit polygons, radiation quads, the flash curve and
+  the alpha-mask reflection, with the original's blends (from its shader definitions).
+  Multiplying parts are converted to linear light and stay in the HDR frame; additive coronas
+  are drawn after tone mapping.
 - **Data in `model`, converted by `codec::legacy`** (flash rate and phase in cycles, so the
-  uncertain legacy units live in one place). **The sim holds switches only**, including
-  single light ids; `src/render` draws.
+  uncertain legacy units live in one place). **The sim holds switches and their switch-on
+  times only**; `src/render` draws.
+- **"Active at night"** is each light's schedule (from `lightvis`) against the map's day
+  cycle, taken from its time gradient.
 - **Built for 150 flashing vehicles:** light data baked per prototype, flash evaluated in
-  shaders from per-light parameters, coronas in one draw, radiation single-sample, no
+  shaders, coronas in one draw, radiation single-sample, static lamps baked per map chunk, no
   shadows from flashing lights.
-- **Better look as a setting** (D-026): surface lights merged per vehicle in screen tiles,
-  a low-resolution path for distant ones.
-- **Rotating beacons are an OpenEmery extension** in a TOML file beside the prototype.
+- **Better look as a setting** (D-026): surface lights merged per vehicle in screen tiles, a
+  low-resolution path for distant ones, static lamps in a light texture, and fake
+  retroreflection in the same light loop.
+- **Extensions in a TOML file beside the prototype:** switchable flash patterns (several at
+  once), optional flashing in step, rotating beacons.
 Rejected: one real light per legacy light as the default (changes every vehicle's look, and
-thousands of lights per frame); flashing evaluated on the CPU; lights as particles (the fire
-particle budget and soft fading do not fit coronas); a deferred renderer for this alone;
-extra attributes inside `.e4p` (the original editor may drop them); turning faked
-multi-corona beacons into rotating ones automatically.
+thousands of lights per frame); flashing evaluated on the CPU; one global flash clock (the
+original starts each vehicle at switch-on); lights as particles (the fire particle budget and
+soft fading do not fit coronas); a deferred renderer for this alone; a separate pass for
+reflective surfaces; physically based retroreflection (from the game's high camera it would
+rarely show); extra attributes inside `.e4p` (the original editor may drop them); turning
+faked multi-corona beacons into rotating ones automatically.
 
 ## D-082 — 2026-12-15 — Rigid bodies with Jolt Physics, inside the sim tick
 The maintainer chose Jolt Physics (MIT) for rigid bodies (S5). Version 5.5.0, found as a system
