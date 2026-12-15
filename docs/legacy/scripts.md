@@ -633,7 +633,7 @@ track `Mover::enclosed_person` and `OF_PERSON_ENCLOSED` on `Simulation::object_f
 comes) which sets the work light; `Vehicle::IsLightOn` reads it. **Likely:** for a flying
 unit the same action also sets `IsSearchlightOn`. Lights do not yet affect behaviour
 (`Response::LightsAndSiren` is separate) and nothing draws them yet
-([presentation.md](../presentation.md) "Vehicle lights").
+([presentation.md](../presentation.md#lights)).
 
 ## KH against BFERF
 

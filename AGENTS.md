@@ -68,6 +68,8 @@ original game.
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
 | [docs/legacy/engine.md](docs/legacy/engine.md) | Facts about the original engine (Vision 4.7, CINT, filesystem, script dialect) |
 | [docs/legacy/editor-manual.md](docs/legacy/editor-manual.md) | Facts from the official editor manual: material fields, person traits, paths, spawns, waiting/stopping points, map properties, mission conditions |
+| [docs/legacy/vehicle-lights.md](docs/legacy/vehicle-lights.md) | Lights of vehicles, lamps, houses and objects: coronas, lit polygons, radiation, types, night, flash curve, reflective materials; reference vehicles and open questions. Design: presentation.md "Lights" (D-083) |
+| [docs/legacy/light-survey.md](docs/legacy/light-survey.md) | Generated (`tools/light_survey.py`): light counts and field values, lights placed on maps and reflective textures of base, BFERF and KH |
 | [docs/legacy/animations.md](docs/legacy/animations.md) | Person clips (adult_anim.vmo), which one fits what, equipment in the right hand; what the viewer plays |
 | [docs/legacy/behaviour.md](docs/legacy/behaviour.md) | How the original plays (selection, orders, casualties, traffic, camera): facts from the maintainer; what is script-driven |
 | [docs/legacy/scripts.md](docs/legacy/scripts.md) | What every base game and BFERF `.script` does ([base](docs/legacy/scripts-base.md), [BFERF](docs/legacy/scripts-bferf.md)), how the engine calls commands and missions (CheckPossible, CheckTarget, PushActions, default actions), what OpenEmery needs, engine functions to implement first |
@@ -85,6 +87,8 @@ python3 -I tools/exe_enum_values.py "<game dir>"   # enumerator values from Em4.
 python3 -I tools/script_api_survey.py --out docs/legacy/script-api-usage.md --json api/legacy/script-api-usage.json NAME=DIR ...
 python3 -I tools/gen_api_doc.py api/legacy/em4-script-api.json api/legacy/script-api-usage.json docs/legacy/script-api.md
 ```
+The light survey is regenerated with
+`python3 -I tools/light_survey.py --out docs/legacy/light-survey.md "Base game=<game>/Data" BFERF=<mod dir> KH=<mod dir>`.
 The SDK sources are fetched fresh (they are not stored in the repo); see docs/legacy/engine.md for URLs.
 After changing the API model, the extras (`api/legacy/em4-script-api-extra.json`) or
 `src/script/legacy_api_implemented.txt`, regenerate the bindings and commit the output:

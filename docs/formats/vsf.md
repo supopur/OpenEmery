@@ -68,6 +68,10 @@ across both `.vsf` files):
   - Reflective/specular models (`Reflection=1`): `ShinyLight_Default`,
     `ShinyLight_NoCast`, `ShinyLight_NoRecv`, `ShinyLight_Default_Occ`,
     `ShinyLight_NoRecv_Occ`, `Light_ShinyAlpha`, `Light_ShinyAlpha_Occ`
+  - `AlphaReflection=1` (**likely** the `Light_ShinyAlpha*` effects): their base pass adds
+    the sphere-mapped `Textures/alpha_spec.dds` multiplied by the base texture's alpha and
+    writes opaque alpha (**confirmed** in the shader definitions), so that alpha is a
+    reflection mask. No light feeds it.
   - Burning models: `LightBurn_Default`, `LightBurn_NoCast`, `LightBurn_NoRecv`,
     and `*_Alpha` variants
   - Engine overlays & world passes: `Terrain`, `Decal`, `SelectedDecal`, `Smut`,

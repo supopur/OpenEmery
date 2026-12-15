@@ -245,7 +245,7 @@ def parse_e4m(data: bytes) -> dict:
         r.raw(4 * n_l1)
         r.u32()
         n_l2 = r.u32()
-        r.raw(4 * n_l2)
+        light_ids = [r.u32() for _ in range(n_l2)]
         r.u8()
         flags = r.u32()
         r.i32()
@@ -308,6 +308,7 @@ def parse_e4m(data: bytes) -> dict:
             "bbox": bbox,
             "path": obj_path,
             "sub": sub,
+            "light_ids": light_ids,
         })
 
     # 1. 0x20 Liquids
@@ -399,7 +400,7 @@ def parse_e4m(data: bytes) -> dict:
                              "choices": choices, "tail": tail})
 
     # 9. Time of day / entry points / timegradient
-    r.raw(12)
+    time_of_day = (r.u32(), r.u32(), r.u32())  # hours, minutes, seconds
     nep = r.u32()
     r.raw(44 * nep + 23)
     timegradient = r.lstr8()
@@ -531,6 +532,7 @@ def parse_e4m(data: bytes) -> dict:
         "size": (w, h),
         "height_min_max": (min(hvals), max(hvals)),
         "eft_path": eft_path,
+        "time_of_day": time_of_day,
         "timegradient": timegradient,
         "preset": preset,
         "precache": precache,
