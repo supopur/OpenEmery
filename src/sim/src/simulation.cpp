@@ -109,6 +109,7 @@ constexpr float kClimbRate = 300;        // flying units: height change per seco
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
 constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
 constexpr float kPersonReach = 150;      // treating or lifting a person: from at most this far
+constexpr float kDogSearchRange = 4000; // a searching dog finds casualties this near (likely)
 constexpr float kPutDown = 60;           // a carried person is put down this far in front
 
 Vec3 rotate(const Mat3& r, Vec3 v) {
@@ -469,6 +470,75 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::UnloadPerson>) {
                 if (check_mover(c.object)) {
                     push_action(c.object, action(Action::Type::UnloadPerson), c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetPersonResistance>) {
+                if (system_only() && check(c.person)) {
+                    persons_.set_resistance(c.person, c.reason, c.value);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::AttachObject>) {
+                if (system_only() && check(c.object) && check(c.person)) {
+                    const std::uint32_t os = world_.slot(c.object), ps = world_.slot(c.person);
+                    if (c.object == c.person || world_.kind(os) == ObjectKind::Person ||
+                        world_.kind(os) == ObjectKind::House || world_.kind(os) == ObjectKind::OpenHouse ||
+                        world_.kind(ps) != ObjectKind::Person) {
+                        reject("an object is attached to a person");
+                    } else if (c.on) {
+                        attached_[c.object] = c.person;
+                        world_.set_position(os, world_.position(ps));
+                    } else if (attached_.erase(c.object) > 0) {
+                        // Put down in front of the person.
+                        Vec3 at = world_.position(ps);
+                        if (const Mover* pm = world_.mover(c.person)) {
+                            at = at + Vec3{std::cos(pm->heading), std::sin(pm->heading), 0} * kPutDown;
+                        }
+                        at.z = ground_height(at.x, at.y);
+                        world_.set_position(os, at);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetCarried>) {
+                if (system_only() && check(c.person)) {
+                    PersonState* p = persons_.find(c.person);
+                    PersonState* carrier = c.carrier ? persons_.find(c.carrier) : nullptr;
+                    if (!p || (c.on && (!carrier || carrier == p || carrier->carrying || p->carried_by))) {
+                        reject("a free person is carried by another");
+                    } else if (c.on) {
+                        carrier->carrying = c.person;
+                        p->carried_by = c.carrier;
+                        if (Mover* cm = world_.mover(c.carrier)) {
+                            cm->linked = c.person;
+                        }
+                        world_.set_flags(world_.slot(c.person), world_.flags(world_.slot(c.person)) | kCarried);
+                    } else if (p->carried_by) {
+                        const ObjectId from = p->carried_by;
+                        if (PersonState* old = persons_.find(from); old && old->carrying == c.person) {
+                            old->carrying = kNoObject;
+                        }
+                        if (Mover* cm = world_.mover(from); cm && cm->linked == c.person) {
+                            cm->linked = kNoObject;
+                        }
+                        p->carried_by = kNoObject;
+                        world_.set_flags(world_.slot(c.person), world_.flags(world_.slot(c.person)) & ~kCarried);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::CallDog>) {
+                if (check_mover(c.object)) {
+                    if (!persons_.find(c.object)) {
+                        reject("a person calls a dog");
+                    } else {
+                        Action a = action(Action::Type::CallDog);
+                        a.other = c.dog;
+                        a.value = 30; // gives up after this many seconds
+                        push_action(c.object, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::DogSearch>) {
+                if (check_mover(c.object)) {
+                    const PersonState* p = persons_.find(c.object);
+                    if (!p || !p->rescue_dog) {
+                        reject("only a rescue dog searches");
+                    } else {
+                        push_action(c.object, action(Action::Type::DogSearch), c.insert);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::ExecuteCommand>) {
                 if (check_mover(c.object)) {
@@ -1261,6 +1331,35 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::UnloadPerson: {
         const PersonState* me = persons_.find(m.id);
         return !inside && me && me->carrying;
+    }
+    case Action::Type::CallDog:
+        return !inside && !m.linked && (dog_is_free(a.other) || nearest_free_dog(pos) != kNoObject);
+    case Action::Type::DogSearch: {
+        // Runs to the nearest casualty that is still on the ground (likely: the original's dogs
+        // find the trapped by smell; here the injured within kDogSearchRange).
+        ObjectId best;
+        float best_d = kDogSearchRange;
+        for (const PersonState& t : persons_.all()) {
+            const std::uint32_t ts = world_.slot(t.id);
+            const Mover* tm = world_.mover(t.id);
+            if (t.id == m.id || !t.injured || t.carried_by || ts == World::kNoSlot || (tm && tm->vehicle)) {
+                continue;
+            }
+            if (const float d = distance_xy(pos, world_.position(ts)); d < best_d) {
+                best_d = d;
+                best = t.id;
+            }
+        }
+        if (!best || inside) {
+            return false;
+        }
+        a.other = best;
+        const Vec3 tp = world_.position(world_.slot(best));
+        if (distance_xy(pos, tp) <= kPersonReach) {
+            return true;
+        }
+        const Vec3 spot = approach_point(best, pos, kPersonReach * 0.5f);
+        return plan_walk(m, pos, spot) || plan_walk(m, pos, tp);
     }
     case Action::Type::Flee: {
         if (inside || m.vehicle_like()) {
@@ -2308,6 +2407,17 @@ void Simulation::update(Mover& m) {
         drop_carried(m);
         finish_action(m, true);
         break;
+    case Action::Type::CallDog:
+        call_dog_step(m, a);
+        break;
+    case Action::Type::DogSearch:
+        if (m.next < m.route.size() && !walk(m, 1)) {
+            break;
+        }
+        m.route.clear();
+        m.next = 0;
+        finish_action(m, true);
+        break;
     case Action::Type::ExecuteCommand:
         pending_script_commands_.push_back(
             ScriptCommandCall{m.id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id, a.check_target});
@@ -2507,6 +2617,75 @@ void Simulation::heal_step(Mover& m, Action& a) {
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
     persons_.treat(*t, m.id, keep_alive, tick_);
+}
+
+bool Simulation::dog_is_free(ObjectId dog) const {
+    const PersonState* p = dog ? persons_.find(dog) : nullptr;
+    const Mover* dm = p ? world_.mover(dog) : nullptr;
+    if (!p || !p->rescue_dog || p->injured || p->carried_by || !dm || dm->vehicle) {
+        return false;
+    }
+    for (const Mover& o : world_.movers()) {
+        if (o.linked == dog) {
+            return false;
+        }
+    }
+    return true;
+}
+
+ObjectId Simulation::nearest_free_dog(Vec3 from) const {
+    ObjectId best;
+    float best_d = 0;
+    for (const PersonState& p : persons_.all()) {
+        if (!p.rescue_dog || !dog_is_free(p.id)) {
+            continue;
+        }
+        const float d = distance_xy(from, world_.position(world_.slot(p.id)));
+        if (!best || d < best_d) {
+            best = p.id;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+ObjectId Simulation::attached_to(ObjectId object) const {
+    const auto it = attached_.find(object);
+    return it == attached_.end() ? kNoObject : it->second;
+}
+
+// The caller whistles: a free rescue dog runs to it and is linked once it is there.
+void Simulation::call_dog_step(Mover& m, Action& a) {
+    const Vec3 pos = world_.position(m.slot);
+    if (m.linked || (a.value -= dt_) <= 0) {
+        finish_action(m, false);
+        return;
+    }
+    if (!dog_is_free(a.other)) {
+        a.other = nearest_free_dog(pos);
+        a.mode = 0;
+    }
+    Mover* dm = a.other ? world_.mover(a.other) : nullptr;
+    if (!dm) {
+        finish_action(m, false);
+        return;
+    }
+    if (distance_xy(world_.position(dm->slot), pos) <= kPersonReach * 1.5f) {
+        m.linked = a.other;
+        dm->actions.clear();
+        dm->route.clear();
+        dm->next = 0;
+        dm->speed = 0;
+        finish_action(m, true);
+        return;
+    }
+    if (a.mode == 0 || dm->actions.empty()) { // send (or send again) the dog
+        a.mode = 1;
+        Action go;
+        go.type = Action::Type::Move;
+        go.target = pos;
+        push_action(a.other, go, ActionInsert::NewList);
+    }
 }
 
 void Simulation::lift_step(Mover& m, Action& a) {
@@ -2717,6 +2896,16 @@ void Simulation::tick() {
             world_.set_position(ps, world_.position(cs));
             world_.set_rotation(ps, world_.rotation(cs));
         }
+    }
+    // Attached objects go with their person (the equipment location); gone people drop them.
+    for (auto it = attached_.begin(); it != attached_.end();) {
+        const std::uint32_t os = world_.slot(it->first), ps = world_.slot(it->second);
+        if (os == World::kNoSlot || ps == World::kNoSlot) {
+            it = attached_.erase(it);
+            continue;
+        }
+        world_.set_position(os, world_.position(ps));
+        ++it;
     }
     // Passengers and transported people ride along.
     for (auto& v : movers) {

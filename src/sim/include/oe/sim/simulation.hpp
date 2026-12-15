@@ -323,6 +323,10 @@ class Simulation {
     std::uint32_t carried_equipment(ObjectId object) const;
     // The object's flags (legacy ObjectFlag bits of its prototype, or as SetObjectFlags set them).
     std::uint32_t object_flags(ObjectId object) const;
+    // A rescue dog nobody leads and that can run: alive, not injured, carried or in a vehicle.
+    bool exists_free_rescue_dog() const { return nearest_free_dog({}) != kNoObject; }
+    // The person whose equipment location the object is attached to (none: unattached).
+    ObjectId attached_to(ObjectId object) const;
     bool is_hydrant(ObjectId object) const;
     bool hydrant_in_use(ObjectId hydrant) const;
     const std::vector<Hose>& hoses() const { return hoses_; }
@@ -360,6 +364,7 @@ class Simulation {
     std::vector<Hose> hoses_;
     std::uint32_t next_hose_ = 1;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
+    std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at
     std::unordered_map<std::uint64_t, std::int32_t> handed_out_; // (object << 32 | item): count // set by SetObjectFlags
     bool allowed(PlayerId issuer, ObjectId object, std::string& reason) const;
     void push_action(ObjectId object, const Action& action, ActionInsert insert);
@@ -462,6 +467,9 @@ class Simulation {
     void put_in_transport(Mover& v, ObjectId person);
     void heal_step(Mover& m, Action& a);
     void lift_step(Mover& m, Action& a);
+    void call_dog_step(Mover& m, Action& a);
+    bool dog_is_free(ObjectId dog) const;
+    ObjectId nearest_free_dog(Vec3 from) const;
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     double time_of_day_ = 0; // seconds since midnight [0, 86400); advances 1:1 with sim time (**likely**)

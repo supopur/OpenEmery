@@ -176,6 +176,17 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
         }
         break;
     case PersonValue::Classified: p->classified = value != 0; break;
+    case PersonValue::BloodPuddle: p->blood_puddle = value != 0; break;
+    case PersonValue::UpgradeLevel: p->upgrade_level = static_cast<int>(std::clamp(value, 0.0f, 1000.0f)); break;
+    case PersonValue::AutoHealDistance: p->auto_heal_distance = std::max(0.0f, value); break;
+    }
+}
+
+void PersonSystem::set_resistance(ObjectId id, InjuryReason reason, float value) {
+    PersonState* p = find(id);
+    const auto r = static_cast<std::size_t>(reason);
+    if (p && std::isfinite(value) && r < p->resistance.size()) {
+        p->resistance[r] = value;
     }
 }
 

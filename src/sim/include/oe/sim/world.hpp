@@ -83,6 +83,8 @@ struct Action {
         Lift,
         UnloadPerson,
         ExecuteCommand,
+        CallDog,   // other: the dog called (none: the nearest free one); value: seconds left; mode 1: dog sent
+        DogSearch, // other: the casualty it runs to
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;

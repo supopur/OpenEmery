@@ -594,3 +594,23 @@ OpenHouseList::GetOpenHouse(int) const
 Person::IsInHouseWithGroundEntrance() const
 Person::GetEnteredHouseEntrancePosition(bool) const
 Person::GetEnteredHouseEntrancePosition(bool,float&,float&,float&) const
+
+# Person state, dogs, flag queries (api/person_state.cpp)
+Person::IsComatose() const
+Person::SetBloodPuddle(bool)
+Person::SetResistance(InjuryReason,float)
+Person::SetUpgradeLevel(int)
+Person::SetAutoHealDistance(float)
+Person::ClearReceivedEnergies()
+Person::Carried(bool,bool,GameObject*)
+Person::CanEnterDekonP()
+Person::IsInDLKBasket()
+Person::SetObjectToEquipmentLocation(GameObject&,bool)
+GameObject::PushActionCallDog(ActionInsertMode,Actor*)
+GameObject::PushActionDogSearch(ActionInsertMode)
+GameObject::PushActionDogDig(ActionInsertMode,float)
+Game::ExistsFreeRescueDog()
+Game::IsCivilianInTrigger(const char*,unsigned int,bool)
+Game::ExistsNormalObjectWithFlagSet(int)
+Game::ExistsObjectWithFlagSet(int)
+Game::GetNrObjectsWithFlagSet(int)

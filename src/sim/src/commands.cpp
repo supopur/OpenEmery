@@ -259,6 +259,21 @@ template <class A> void fields(A& a, cmd::RemoveEnclosedPerson& c) {
 template <class A> void fields(A& a, cmd::ExecuteCommand& c) {
     a(c.object, c.command, c.target, c.fire, c.target_pos, c.has_pos, c.child_id, c.check_target, c.insert);
 }
+template <class A> void fields(A& a, cmd::SetPersonResistance& c) {
+    a(c.person, c.reason, c.value);
+}
+template <class A> void fields(A& a, cmd::AttachObject& c) {
+    a(c.object, c.person, c.on);
+}
+template <class A> void fields(A& a, cmd::CallDog& c) {
+    a(c.object, c.dog, c.insert);
+}
+template <class A> void fields(A& a, cmd::SetCarried& c) {
+    a(c.person, c.carrier, c.on);
+}
+template <class A> void fields(A& a, cmd::DogSearch& c) {
+    a(c.object, c.insert);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -267,7 +282,7 @@ constexpr std::uint8_t max_enum(ExtinguishMode) {
     return static_cast<std::uint8_t>(ExtinguishMode::Air);
 }
 constexpr std::uint8_t max_enum(FireValue) {
-    return static_cast<std::uint8_t>(FireValue::Category);
+    return static_cast<std::uint8_t>(FireValue::ClearReceivedEnergies);
 }
 constexpr std::uint8_t max_enum(ActionInsert) {
     return static_cast<std::uint8_t>(ActionInsert::ReplaceFirst);
@@ -721,6 +736,20 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::RemoveEnclosedPerson& c) const {
             return "RemoveEnclosedPerson " + id_text(c.vehicle);
         }
+        std::string operator()(const cmd::SetPersonResistance& c) const {
+            return "SetPersonResistance " + id_text(c.person) + " (" + std::string(injury_reason_name(c.reason)) +
+                   ") = " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::AttachObject& c) const {
+            return "AttachObject " + id_text(c.object) + (c.on ? " to " : " off ") + id_text(c.person);
+        }
+        std::string operator()(const cmd::CallDog& c) const {
+            return "CallDog " + id_text(c.object) + " calls " + id_text(c.dog);
+        }
+        std::string operator()(const cmd::SetCarried& c) const {
+            return "SetCarried " + id_text(c.person) + (c.on ? " by " : " no longer by ") + id_text(c.carrier);
+        }
+        std::string operator()(const cmd::DogSearch& c) const { return "DogSearch " + id_text(c.object); }
         std::string operator()(const cmd::ExecuteCommand& c) const {
             return "ExecuteCommand " + id_text(c.object) + " '" + c.command + "'";
         }
