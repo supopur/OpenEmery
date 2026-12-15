@@ -34,6 +34,7 @@ class ViewLights {
     // the original's (--lights legacy, F4 switches).
     bool enhanced = true;
     bool no_lamps = false; // --light-compare: the better look without the lamp map
+    float flash_speed = 1.0f; // debug HUD: how fast flashing lights run (1: as made)
     bool shadows = true;   // --light-shadows: the hero lights' real shadows
 
     // The names --lights takes, comma separated: blue, head, brake, special, left, right,

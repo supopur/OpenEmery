@@ -36,7 +36,7 @@ layout(set = LIGHT_VIEW_SET, binding = 0) uniform LightView {
     vec4 eye;       // xyz
     vec4 cam_right; // xyz
     vec4 cam_up;    // xyz
-    vec4 clock;     // x: time (s, modulo 1024); y: seconds per frame; z: night
+    vec4 clock;     // x: time (s, modulo 1024); y: seconds per frame; z: night; w: flash speed
     vec4 pull;      // x: fraction of the distance, y: least (units): polygons towards the camera
     vec4 fog_range; // x: start, y: end (as lighting.glsl)
     vec4 screen;    // xy: 1 / target size
@@ -69,7 +69,7 @@ float light_level(LightRecord r, LightObject o, uint record) {
     if (rate <= 0.0) {
         return 1.0;
     }
-    float t = mod(clock.x - o.since[group >> 2][group & 3u], 1024.0);
+    float t = mod((clock.x - o.since[group >> 2][group & 3u]) * clock.w, 1024.0);
     float s = sin(6.28318530718 * fract(rate * t + r.flash.y));
     float threshold = min(r.flash.z, cos(3.14159265359 * rate * clock.y));
     return s <= threshold ? 0.0 : ((flags & 1u) != 0u ? 1.0 : s);

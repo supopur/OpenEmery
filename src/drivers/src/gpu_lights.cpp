@@ -524,6 +524,7 @@ LightViewUniforms GpuLights::view_uniforms() const {
     u.clock[0] = frame_->time;
     u.clock[1] = frame_->frame_time;
     u.clock[2] = frame_->night ? 1.0f : 0.0f;
+    u.clock[3] = frame_->flash_speed;
     u.pull[0] = kPolygonPull;
     u.pull[1] = kPolygonPullUnits;
     u.fog_range[0] = camera_.fog_start;

@@ -227,6 +227,9 @@ struct Snapshot {
     bool night = false;
     float game_speed = 1; // cmd::SetGameSpeed; 0 is paused
     std::int32_t money = 0;
+    bool traffic_enabled = false;
+    // Total world objects by ObjectKind (Object, House, OpenHouse, Vehicle, Person).
+    std::array<std::uint32_t, 5> kind_counts{};
     // Members of the unit groups 1..kGroupCount (index 0 is group 1).
     std::array<std::vector<ObjectId>, kGroupCount> groups;
     std::vector<ObjectState> objects;
@@ -268,6 +271,11 @@ struct Snapshot {
         Vec3 from, to;
     };
     std::vector<HoseLine> hoses;
+    FireStats fire_stats;
+    std::vector<FireSystem::FireInfo> watched_fires;
+    float watched_heat_dose = 0;
+    float watched_smoke_fed = 0;
+    std::optional<FireParams> fire_params;
 
     const ObjectState* find(ObjectId id) const; // binary search
 };
@@ -360,6 +368,8 @@ class Simulation {
 
     // Includes the route of `id` in snapshots.
     void watch(ObjectId id) { watched_ = id; }
+    // Includes a copy of FireParams in the next snapshot (cleared after writing).
+    void request_fire_params() { fire_params_requested_ = true; }
     // Writes the movers' states and the last tick's events; reuses the vectors' storage.
     void write_snapshot(Snapshot& out) const;
 
@@ -677,6 +687,7 @@ class Simulation {
     std::array<std::vector<ObjectId>, kGroupCount> groups_;
     TickStats stats_;
     ObjectId watched_;
+    mutable bool fire_params_requested_ = false;
 
     RouteScratch route_scratch_;
     GridSearchScratch grid_scratch_;

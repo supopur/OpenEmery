@@ -41,11 +41,13 @@ Mixer::Mixer(const EngineConfig& config)
       out_rate_(static_cast<float>(std::max<std::uint32_t>(config.sample_rate, 1000))),
       voices_(std::make_unique<Voice[]>(config.max_voices)),
       setups_(std::make_unique<VoiceSetup[]>(config.max_voices)),
+      snapshots_(std::make_unique<VoiceSnapshot[]>(config.max_voices)),
       candidates_(std::make_unique<std::uint32_t[]>(config.max_voices)),
       accum_(std::make_unique<float[]>(std::size_t{config.block_frames} * 2)),
       scratch_frames_(static_cast<std::size_t>(static_cast<float>(config.block_frames) * kMaxStep) + 16),
       commands_(std::max<std::size_t>(4096, std::size_t{config.max_voices} * 8)),
-      events_(std::size_t{config.max_voices} * 2) {
+      events_(std::size_t{config.max_voices} * 2),
+      doppler_scale_(config.doppler_scale) {
     scratch_ = std::make_unique<float[]>(scratch_frames_ * 2);
 }
 
@@ -64,6 +66,9 @@ void Mixer::apply(const MixerCommand& c) noexcept {
         return;
     case CommandType::MasterVolume:
         master_target_ = c.value;
+        return;
+    case CommandType::DopplerScale:
+        doppler_scale_ = c.value;
         return;
     case CommandType::StopAll:
         for (std::uint32_t i = 0; i < config_.max_voices; ++i) {
@@ -145,8 +150,7 @@ void Mixer::targets(Voice& v, float dt) noexcept {
                 wide = std::clamp(std::max(p.spread, near), 0.0f, 1.0f);
                 point = pan_gains(pan_of(listener_, p.position));
                 if (finite(p.velocity) && finite(listener_.velocity)) {
-                    step *= doppler_factor(p.position, p.velocity, listener_, config_.speed_of_sound,
-                                           config_.doppler_scale);
+                    step *= doppler_factor(p.position, p.velocity, listener_, config_.speed_of_sound, doppler_scale_);
                 }
             }
         }
@@ -310,6 +314,8 @@ void Mixer::finish(std::uint32_t index) noexcept {
     Voice& v = voices_[index];
     v.active = false;
     v.mixed = false;
+    snapshots_[index].loudness.store(0, std::memory_order_relaxed);
+    snapshots_[index].mixed.store(false, std::memory_order_relaxed);
     if (!events_.push({index, v.generation})) {
         v.end_pending = true;
     }
@@ -358,11 +364,16 @@ void Mixer::run_block(float* out, std::size_t n) noexcept {
             v.mixed = true;
             ++mixed;
         } else if (v.mixed) {
+            if (k >= selected && v.loudness > kSilent) {
+                stat_stolen.fetch_add(1, std::memory_order_relaxed);
+            }
             mix(v, n, kZero); // fade out over this block
             v.mixed = false;
         } else {
             advance(v, n);
         }
+        snapshots_[i].loudness.store(v.loudness, std::memory_order_relaxed);
+        snapshots_[i].mixed.store(audible, std::memory_order_relaxed);
         const bool ended = v.ring ? v.index >= v.end_frame : (!v.params.loop && v.index >= v.frames);
         const bool stopped = v.fade_target <= 0 && v.fade <= 0;
         if (ended || stopped) {

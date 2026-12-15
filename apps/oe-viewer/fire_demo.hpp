@@ -37,6 +37,19 @@ class FireDemo {
     // `quality`: --fire; `demo_fires`: fires lit across the map when it has loaded.
     void configure(render::FireQuality quality, std::uint32_t demo_fires, FireTestConfig test = {});
     bool enabled() const { return quality_ != render::FireQuality::Off; }
+    render::FireQuality quality() const { return quality_; }
+    void set_quality(render::FireQuality quality) {
+        quality_ = quality;
+        effects_.settings().quality = quality;
+    }
+    std::uint32_t demo_fires() const { return demo_fires_; }
+    void retrigger_demo(Scene& scene, std::uint32_t count) {
+        demo_fires_ = count;
+        demo_started_ = false;
+        start_demo(scene);
+    }
+    model::FireType next_type() const { return next_type_; }
+    void set_next_type(model::FireType type) { next_type_ = type; }
 
     // Lights the demo fires (call once after the map has loaded).
     void start_demo(Scene& scene);
@@ -54,6 +67,7 @@ class FireDemo {
 
     const model::FireFrame& fire_frame() const { return frame_; }
     const render::FireEffects& effects() const { return effects_; }
+    render::FireEffects& effects() { return effects_; }
     std::string status() const;
 
     // Lights a fire of `type` on the instance `id` (and the parts inside its sphere).

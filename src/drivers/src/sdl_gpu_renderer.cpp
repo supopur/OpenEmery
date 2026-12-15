@@ -37,6 +37,10 @@
 #include "gpu_lights.hpp"
 #include "shaders.generated.hpp"
 
+#include "imgui.h"
+#include "imgui_impl_sdl3.h"
+#include "imgui_impl_sdlgpu3.h"
+
 #include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/ui.hpp"
@@ -229,6 +233,7 @@ class SdlGpuRenderer final : public Renderer {
 
     std::string backend() const override { return SDL_GetGPUDeviceDriver(device_); }
     void poll_input(InputFrame& input) override;
+    void debug_ui_begin() override;
     void set_title(const char* title) override {
         if (window_) {
             SDL_SetWindowTitle(window_, title);
@@ -258,6 +263,8 @@ class SdlGpuRenderer final : public Renderer {
                                std::uint32_t width, std::uint32_t height,
                                const render::ShadowFrame* shadows) override;
     const FrameStats& stats() const override { return stats_; }
+    bool depth_prepass() const override { return depth_prepass_; }
+    void set_depth_prepass(bool enabled) override { depth_prepass_ = enabled; }
 
   private:
     SDL_GPUShader* make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage);
@@ -424,6 +431,10 @@ class SdlGpuRenderer final : public Renderer {
     render::ShadowUniforms no_shadows_{};
 
     FrameStats stats_;
+    bool debug_ui_enabled_ = false;
+    bool debug_ui_frame_begun_ = false;
+    bool debug_ui_drawn_ = false; // the last frame drew ImGui: only then may it take the input
+    std::string debug_ui_ini_path_;
 };
 
 SdlGpuRenderer::~SdlGpuRenderer() {
@@ -432,6 +443,12 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             (void)flush_uploads();
         }
         SDL_WaitForGPUIdle(device_);
+        if (debug_ui_enabled_) {
+            ImGui_ImplSDLGPU3_Shutdown();
+            ImGui_ImplSDL3_Shutdown();
+            ImGui::DestroyContext();
+            debug_ui_enabled_ = false;
+        }
         release_target(window_target_);
         release_target(image_target_);
         release_shadow_textures();
@@ -681,6 +698,24 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         return r;
     }
     water_.params[2] = 0; // no terrain: water counts as deep
+    if (config.debug_ui && window_) {
+        IMGUI_CHECKVERSION();
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        if (char* pref = SDL_GetPrefPath("OpenEmery", "oe-viewer")) {
+            debug_ui_ini_path_ = std::string(pref) + "imgui.ini";
+            SDL_free(pref);
+            io.IniFilename = debug_ui_ini_path_.c_str();
+        }
+        ImGui::StyleColorsDark();
+        ImGui_ImplSDL3_InitForSDLGPU(window_);
+        ImGui_ImplSDLGPU3_InitInfo gpu_info{};
+        gpu_info.Device = device_;
+        gpu_info.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(device_, window_);
+        gpu_info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
+        ImGui_ImplSDLGPU3_Init(&gpu_info);
+        debug_ui_enabled_ = true;
+    }
     return {};
 }
 
@@ -1202,10 +1237,14 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_6,      SDL_SCANCODE_7,        SDL_SCANCODE_8,     SDL_SCANCODE_9,
         SDL_SCANCODE_KP_0,   SDL_SCANCODE_KP_1,     SDL_SCANCODE_KP_2,  SDL_SCANCODE_KP_3,
         SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,    SDL_SCANCODE_F4,
-        SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT,   SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL};
+        SDL_SCANCODE_F12,    SDL_SCANCODE_GRAVE,    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT,
+        SDL_SCANCODE_LCTRL,  SDL_SCANCODE_RCTRL};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+        if (debug_ui_enabled_) {
+            ImGui_ImplSDL3_ProcessEvent(&e);
+        }
         switch (e.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -1271,6 +1310,46 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
     input.left_button = (buttons & SDL_BUTTON_LMASK) != 0;
     input.right_button = (buttons & SDL_BUTTON_RMASK) != 0;
     input.middle_button = (buttons & SDL_BUTTON_MMASK) != 0;
+    if (debug_ui_enabled_ && debug_ui_drawn_) {
+        const ImGuiIO& io = ImGui::GetIO();
+        input.debug_ui_mouse = io.WantCaptureMouse;
+        input.debug_ui_keyboard = io.WantCaptureKeyboard;
+        if (input.debug_ui_mouse) {
+            input.mouse_dx = 0;
+            input.mouse_dy = 0;
+            input.wheel = 0;
+            input.left_button = input.right_button = input.middle_button = false;
+            input.left_clicked = input.right_clicked = input.left_double_clicked = false;
+            input.left_pressed = input.right_pressed = false;
+        }
+        if (input.debug_ui_keyboard) {
+            const auto f12 = static_cast<std::size_t>(Key::F12);
+            const auto grave = static_cast<std::size_t>(Key::Grave);
+            const bool f12_pressed = input.pressed[f12];
+            const bool grave_pressed = input.pressed[grave];
+            const bool f12_held = input.held[f12];
+            const bool grave_held = input.held[grave];
+            std::fill(std::begin(input.pressed), std::end(input.pressed), false);
+            std::fill(std::begin(input.held), std::end(input.held), false);
+            input.pressed[f12] = f12_pressed;
+            input.pressed[grave] = grave_pressed;
+            input.held[f12] = f12_held;
+            input.held[grave] = grave_held;
+        }
+    }
+}
+
+void SdlGpuRenderer::debug_ui_begin() {
+    if (!debug_ui_enabled_) {
+        return;
+    }
+    if (debug_ui_frame_begun_) {
+        ImGui::EndFrame(); // the previous frame was never drawn (draw failed or was skipped)
+    }
+    ImGui_ImplSDLGPU3_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+    debug_ui_frame_begun_ = true;
 }
 
 void SdlGpuRenderer::drawable_size(std::uint32_t& width, std::uint32_t& height) const {
@@ -2770,12 +2849,30 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
     }
     stats_.acquire_ms = ms_since(t1);
     const auto t2 = std::chrono::steady_clock::now();
+    ImDrawData* imgui_draw = nullptr;
+    debug_ui_drawn_ = debug_ui_frame_begun_;
+    if (debug_ui_frame_begun_) {
+        ImGui::Render();
+        imgui_draw = ImGui::GetDrawData();
+        debug_ui_frame_begun_ = false;
+    }
     if (swapchain && sw > 0 && sh > 0) { // null when minimized
         if (auto r = record_tonemap(cmd, window_target_, swapchain,
                                     SDL_GetGPUSwapchainTextureFormat(device_, window_), sw, sh, frame);
             !r) {
             SDL_SubmitGPUCommandBuffer(cmd);
             return r;
+        }
+        if (imgui_draw && imgui_draw->TotalVtxCount > 0) {
+            ImGui_ImplSDLGPU3_PrepareDrawData(imgui_draw, cmd);
+            SDL_GPUColorTargetInfo color{};
+            color.texture = swapchain;
+            color.load_op = SDL_GPU_LOADOP_LOAD;
+            color.store_op = SDL_GPU_STOREOP_STORE;
+            if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr)) {
+                ImGui_ImplSDLGPU3_RenderDrawData(imgui_draw, cmd, pass);
+                SDL_EndGPURenderPass(pass);
+            }
         }
     }
     const bool ok = SDL_SubmitGPUCommandBuffer(cmd);

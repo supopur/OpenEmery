@@ -7,6 +7,8 @@
 
 #include "assets.hpp"
 #include "audio.hpp"
+#include "debug_hud.hpp"
+#include "debug_panels/panels.hpp"
 #include "fire_demo.hpp"
 #include "scene.hpp"
 #include "hud_view.hpp"
@@ -148,6 +150,7 @@ options:
   --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
                            rescue helicopter, two firefighters, two paramedics)
   --no-hud                 with --sim: without the game's interface
+  --debug-hud              start with the developer debug overlay visible (F12 or ` toggles)
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
                            messages at the start (repeatable)
@@ -171,6 +174,7 @@ controls:
   H: water off / low / high    B: decals and detail polygons on / off
   X: set the object under the cursor burning (again: put it out)    M: next fire type
   C: explosion at the cursor    U: hose onto the fire under the cursor (again: spray, foam, powder, CO2, off)
+  F12 / `: debug overlay on / off
 The window title shows frame time, draw calls, triangles, visible instances and
 the shadow work (cache tiles rendered, re-baking).
 )",
@@ -611,6 +615,7 @@ struct Options {
     bool sim = false;         // run the map's simulation
     bool sim_traffic = false; // send every vehicle and person somewhere at the start
     bool hud = true;          // with --sim: the game's interface
+    bool debug_hud = false;   // --debug-hud: start with the developer debug overlay visible
     float sim_seconds = 0;    // with --screenshot: let the simulation run this long first
     float sim_speed = 1;      // with --sim: the simulation runs this many times faster than real time
     bool roads = false;       // show the road network overlay
@@ -871,6 +876,8 @@ int main(int argc, char** argv) {
             opt.sim = opt.squad = true;
         } else if (a == "--no-hud") {
             opt.hud = false;
+        } else if (a == "--debug-hud") {
+            opt.debug_hud = true;
         } else if (a == "--select") {
             opt.sim = true;
             opt.select = next();
@@ -945,6 +952,7 @@ int main(int argc, char** argv) {
     config.wait_for_gpu = opt.gpu_wait;
     config.msaa_samples = opt.msaa;
     config.depth_prepass = opt.depth_prepass;
+    config.debug_ui = config.window && opt.screenshot.empty() && opt.benchmark_s <= 0 && !opt.offscreen;
     config.title = "oe-viewer - " + path;
     auto renderer = oe::drivers::Renderer::create(config);
     if (!renderer) {
@@ -1327,9 +1335,24 @@ int main(int argc, char** argv) {
     std::string pending_command;
     // --select of a --squad unit: it exists only once the simulation has spawned it.
     bool select_pending = !opt.select.empty() && opt.squad && sim_view.selection().empty();
+    oe::viewer::DebugHud debug_hud;
+    if (config.debug_ui) {
+        oe::viewer::add_frame_panels(debug_hud);
+        oe::viewer::add_lights_panels(debug_hud);
+        oe::viewer::add_render_panels(debug_hud);
+        oe::viewer::add_selection_panels(debug_hud);
+        oe::viewer::add_audio_panels(debug_hud);
+        oe::viewer::add_fire_panels(debug_hud);
+        oe::viewer::add_sim_panels(debug_hud);
+        debug_hud.set_visible(opt.debug_hud);
+    }
     for (;;) {
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
+        if (config.debug_ui &&
+            (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
+            debug_hud.set_visible(!debug_hud.visible());
+        }
         if (select_pending && sim_view.select_by_name(opt.select)) {
             select_pending = false;
         }
@@ -1414,6 +1437,9 @@ int main(int argc, char** argv) {
                 gpu.drawable_size(hw, hh);
             }
             in = hud.frame(in, sim_view, scene, hw, hh, std::chrono::duration<double>(now - start_time).count());
+        }
+        if (in.debug_ui_mouse) {
+            gpu.show_cursor(true);
         }
 
         if (benchmark) {
@@ -1550,6 +1576,11 @@ int main(int argc, char** argv) {
                 current.surface_lights = l->surface_lights;
             }
             current.hud_ms = hud.last_ms();
+        }
+        if (config.debug_ui && debug_hud.visible()) {
+            gpu.debug_ui_begin();
+            oe::viewer::DebugContext ctx{gpu, scene, sim_view, &fire, audio.get(), &model_lights, dt, frame_time};
+            debug_hud.frame(ctx);
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
                                          : gpu.draw(params, visible, shadows);

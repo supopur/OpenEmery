@@ -73,6 +73,9 @@ class SimView {
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene,
                drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height);
     void show_roads(Scene& scene, bool show);
+    bool roads_shown() const { return overlay_; }
+    void show_route(bool show) { route_overlay_ = show; }
+    bool route_shown() const { return route_overlay_; }
     // The simulation's fire for the effects and sounds (SimFire), as of the last frame().
     const model::FireFrame& fire_frame() const { return fire_.frame(); }
     // --fire-demo <n>: sets the n burnable houses nearest to `centre` on fire.
@@ -81,6 +84,8 @@ class SimView {
     const render::LightFrame* lights() const { return lights_.frame(); }
     // --lights: groups shown switched on on every vehicle (ViewLights).
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
+    ViewLights& view_lights() { return lights_; }
+    const ViewLights& view_lights() const { return lights_; }
   private:
     std::vector<std::uint32_t> hidden_lamps_; // map ids of hidden objects (sorted), this frame
     std::vector<render::Searchlight> searchlights_; // those on, this frame
@@ -98,6 +103,8 @@ class SimView {
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }
+    FireDebug& fire_debug() { return fire_debug_; }
+    const FireDebug& fire_debug() const { return fire_debug_; }
 
     // For the interface (hud_view.hpp).
     sim::SimRunner* runner() const { return runner_.get(); }
@@ -131,6 +138,7 @@ class SimView {
         bool vehicle = true;
     };
     void set_callable(std::vector<CallableUnit> units) { callable_ = std::move(units); }
+    const std::vector<CallableUnit>& callable() const { return callable_; }
     // The world rectangle (x0, y0, x1, y1) the map's minimap picture shows.
     const std::array<float, 4>& minimap_bounds() const { return minimap_bounds_; }
 
@@ -166,6 +174,74 @@ class SimView {
                    std::vector<std::string> crew = {});
     // Where called units arrive and leave (the map's entry points); for docs and tests.
     std::optional<Vec3> entry_point() const { return entry_; }
+
+    // Developer debug HUD (Sim/Selection): read-only snapshots of World / Mover / PersonState /
+    // UnitPrototype fetched asynchronously from the simulation thread via runner_->post().
+    struct ObjectSummary {
+        sim::ObjectId id;
+        sim::ObjectKind kind = sim::ObjectKind::Object;
+        std::string name;
+        std::string prototype;
+        std::uint32_t flags = 0;
+    };
+    void request_object_directory(bool force = false);
+    std::vector<ObjectSummary> object_directory() const;
+
+    struct ObjectDetails {
+        sim::ObjectId id;
+        bool exists = false;
+        sim::ObjectKind kind = sim::ObjectKind::Object;
+        std::string name;
+        std::string prototype;
+        Vec3 position;
+        Mat3 rotation;
+        std::uint32_t flags = 0;
+        sim::PlayerId owner = sim::kNoPlayer;
+        int user_data = 0;
+        std::vector<sim::ObjectCommand> raw_commands;
+
+        bool has_mover = false;
+        float heading = 0;
+        float speed = 0;
+        float max_speed = 0;
+        sim::Response response = sim::Response::None;
+        std::vector<sim::Action> actions;
+        std::uint32_t route_next = 0;
+        std::uint32_t route_size = 0;
+        std::uint32_t equipment = 0;
+        sim::ObjectId vehicle;
+        sim::ObjectId house;
+        sim::ObjectId linked;
+        sim::ObjectId pulling;
+        sim::ObjectId loaded_on;
+        sim::ObjectId enclosed_person;
+        std::vector<sim::ObjectId> passengers;
+        std::uint32_t max_passengers = 0;
+        std::vector<sim::ObjectId> transports;
+        std::uint32_t max_transports = 0;
+        std::vector<sim::ObjectId> carried_objects;
+        std::vector<sim::ObjectId> waggons;
+
+        bool has_person = false;
+        sim::PersonState person;
+
+        float energy = 0;
+        float max_energy = 0;
+
+        bool has_unit_proto = false;
+        std::int32_t unit_type = 0;
+        std::int32_t proto_passengers = -1;
+        std::int32_t proto_transports = -1;
+        std::uint32_t door_count = 0;
+        std::uint32_t equip_doors = 0;
+        std::uint32_t person_doors = 0;
+        std::uint32_t special_doors = 0;
+        std::uint32_t connector_count = 0;
+        std::uint32_t carries = 0;
+        bool hydrant = false;
+    };
+    void request_selection_details(double now);
+    std::vector<ObjectDetails> selection_details() const;
 
   private:
     struct Ray {
@@ -281,8 +357,14 @@ class SimView {
     std::vector<sim::ObjectId> to_deselect_;     // guarded by ui_mutex_: units an order deselected
     bool drop_current_ = false;                  // guarded by ui_mutex_: the order used up the picked command
     std::atomic<bool> bar_pending_{false}, pointer_pending_{false};
+    std::atomic<bool> directory_pending_{false}, details_pending_{false};
     std::vector<sim::ObjectId> bar_selection_;  // the selection of the last bar request
     double bar_requested_ = -1, pointer_requested_ = -1;
+    std::vector<ObjectSummary> directory_;       // guarded by ui_mutex_
+    bool directory_loaded_ = false;
+    std::vector<ObjectDetails> details_;         // guarded by ui_mutex_
+    std::vector<sim::ObjectId> details_selection_;
+    double details_requested_ = -1;
     sim::ObjectId pointer_target_;
     std::string pointer_command_;
     std::string current_;                        // the picked command ("" for none)
@@ -290,6 +372,7 @@ class SimView {
     bool pointer_over_world_ = true;
 
     bool overlay_ = false;
+    bool route_overlay_ = true;
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;
     std::uint32_t route_mesh_ = 0;
     std::vector<render::Vertex> route_vertices_;

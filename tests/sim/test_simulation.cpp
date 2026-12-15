@@ -595,3 +595,55 @@ TEST_CASE("simulation: time of day advances with ticks, wraps midnight, and is s
     sim.tick();
     CHECK(sim.time_of_day() == doctest::Approx(0.0).epsilon(1e-4));
 }
+
+TEST_CASE("simulation: traffic toggle and snapshot kind counts") {
+    SimSetup setup;
+    setup.traffic = true;
+    Simulation sim(setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "v.e4p", "v", {0, 0, 0}, 0, PlayerId{1}});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p.e4p", "p", {10, 0, 0}, 0, PlayerId{1}});
+    sim.execute(cmd::Spawn{ObjectKind::House, "h.e4p", "h", {20, 0, 0}, 0, PlayerId{0}});
+
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.traffic_enabled == true);
+    CHECK(snap.kind_counts[static_cast<std::size_t>(ObjectKind::Vehicle)] == 1);
+    CHECK(snap.kind_counts[static_cast<std::size_t>(ObjectKind::Person)] == 1);
+    CHECK(snap.kind_counts[static_cast<std::size_t>(ObjectKind::House)] == 1);
+    CHECK(snap.kind_counts[static_cast<std::size_t>(ObjectKind::Object)] == 0);
+    CHECK(snap.kind_counts[static_cast<std::size_t>(ObjectKind::OpenHouse)] == 0);
+
+    // Players may not toggle traffic.
+    sim.submit(CommandMessage{PlayerId{1}, cmd::SetTrafficEnabled{false}});
+    sim.tick();
+    sim.write_snapshot(snap);
+    CHECK(snap.traffic_enabled == true);
+
+    sim.submit(cmd::SetTrafficEnabled{false});
+    sim.tick();
+    sim.write_snapshot(snap);
+    CHECK(snap.traffic_enabled == false);
+}
+
+TEST_CASE("SimRunner: step advances one tick while paused and time_scale reports scale") {
+    SimSetup setup;
+    auto sim = std::make_unique<Simulation>(setup);
+    SimRunner runner(std::move(sim));
+    runner.set_time_scale(2.5);
+    CHECK(runner.time_scale() == doctest::Approx(2.5));
+    runner.set_paused(true);
+    runner.start();
+
+    const std::uint64_t t0 = runner.view().latest->tick;
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    CHECK(runner.view().latest->tick == t0);
+
+    runner.step();
+    for (int i = 0; i < 50 && runner.view().latest->tick == t0; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(runner.view().latest->tick == t0 + 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    CHECK(runner.view().latest->tick == t0 + 1);
+    runner.stop();
+}

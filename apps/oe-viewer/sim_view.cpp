@@ -768,6 +768,134 @@ SimView::Pointer SimView::pointer() const {
     return pointer_;
 }
 
+void SimView::request_object_directory(bool force) {
+    if (!runner_ || directory_pending_) {
+        return;
+    }
+    if (!force && directory_loaded_) {
+        return;
+    }
+    directory_loaded_ = true;
+    directory_pending_ = true;
+    runner_->post([this](sim::Simulation& sim) {
+        const sim::World& w = sim.world();
+        std::vector<ObjectSummary> out;
+        out.reserve(w.size());
+        for (std::uint32_t s = 0; s < w.size(); ++s) {
+            out.push_back({w.id(s), w.kind(s), w.name(s), w.prototype(s), w.flags(s)});
+        }
+        std::lock_guard lock(ui_mutex_);
+        directory_ = std::move(out);
+        directory_pending_ = false;
+    });
+}
+
+std::vector<SimView::ObjectSummary> SimView::object_directory() const {
+    std::lock_guard lock(ui_mutex_);
+    return directory_;
+}
+
+void SimView::request_selection_details(double now) {
+    if (!runner_ || details_pending_) {
+        return;
+    }
+    if (selected_.empty()) {
+        if (!details_selection_.empty()) {
+            details_selection_.clear();
+            std::lock_guard lock(ui_mutex_);
+            details_.clear();
+        }
+        return;
+    }
+    const bool changed = selected_ != details_selection_;
+    if (!changed && now - details_requested_ < 0.2) {
+        return;
+    }
+    details_selection_ = selected_;
+    details_requested_ = now;
+    details_pending_ = true;
+    runner_->post([this, ids = selected_](sim::Simulation& sim) {
+        const sim::World& w = sim.world();
+        std::vector<ObjectDetails> out;
+        out.reserve(ids.size());
+        for (sim::ObjectId id : ids) {
+            ObjectDetails d;
+            d.id = id;
+            const std::uint32_t s = w.slot(id);
+            if (s != sim::World::kNoSlot) {
+                d.exists = true;
+                d.kind = w.kind(s);
+                d.name = w.name(s);
+                d.prototype = w.prototype(s);
+                d.position = w.position(s);
+                d.rotation = w.rotation(s);
+                d.flags = w.flags(s);
+                d.owner = w.owner(s);
+                d.user_data = w.user_data(s);
+                d.raw_commands = w.commands(s);
+
+                if (const sim::Mover* m = w.mover(id)) {
+                    d.has_mover = true;
+                    d.heading = m->heading;
+                    d.speed = m->speed;
+                    d.max_speed = m->params.max_speed;
+                    d.response = m->response;
+                    d.actions = m->actions;
+                    d.route_next = m->next;
+                    d.route_size = static_cast<std::uint32_t>(m->route.size());
+                    d.equipment = m->equipment;
+                    d.vehicle = m->vehicle;
+                    d.house = m->house;
+                    d.linked = m->linked;
+                    d.pulling = m->pulling;
+                    d.loaded_on = m->loaded_on;
+                    d.enclosed_person = m->enclosed_person;
+                    d.passengers = m->passengers;
+                    d.max_passengers = m->max_passengers;
+                    d.transports = m->transports;
+                    d.max_transports = m->max_transports;
+                    d.carried_objects = m->carried_objects;
+                    d.waggons = m->waggons;
+                }
+                if (const sim::PersonState* p = sim.persons().find(id)) {
+                    d.has_person = true;
+                    d.person = *p;
+                }
+                d.energy = sim.fire().energy(id);
+                d.max_energy = sim.fire().max_energy(id);
+                if (const model::UnitPrototype* u = sim.unit(id)) {
+                    d.has_unit_proto = true;
+                    d.unit_type = u->type;
+                    d.proto_passengers = u->passengers;
+                    d.proto_transports = u->transports;
+                    d.door_count = static_cast<std::uint32_t>(u->doors.size());
+                    for (const auto& door : u->doors) {
+                        if (door.use == model::DoorUse::Equipment) {
+                            ++d.equip_doors;
+                        } else if (door.use == model::DoorUse::Person) {
+                            ++d.person_doors;
+                        } else if (door.use == model::DoorUse::Special) {
+                            ++d.special_doors;
+                        }
+                    }
+                    d.connector_count = static_cast<std::uint32_t>(u->connectors.size());
+                    d.carries = u->carries;
+                    d.hydrant = u->hydrant;
+                }
+            }
+            out.push_back(std::move(d));
+        }
+        std::lock_guard lock(ui_mutex_);
+        details_ = std::move(out);
+        details_pending_ = false;
+    });
+}
+
+std::vector<SimView::ObjectDetails> SimView::selection_details() const {
+    std::lock_guard lock(ui_mutex_);
+    return details_;
+}
+
 bool SimView::call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle,
                         std::vector<std::string> crew) {
     if (!runner_ || prototype.empty()) {
@@ -1274,10 +1402,12 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
     }
     std::fill(route_vertices_.begin(), route_vertices_.end(), render::Vertex{});
     render::Vertex* v = route_vertices_.data();
-    const auto& r = snapshot.watched_route;
-    for (std::size_t i = 1; i < r.size() && i <= kRouteSegments; ++i) {
-        strip(v, r[i - 1] + Vec3{0, 0, kLift + 5}, r[i] + Vec3{0, 0, kLift + 5}, 18, rgba(255, 40, 40));
-        v += 4;
+    if (route_overlay_) {
+        const auto& r = snapshot.watched_route;
+        for (std::size_t i = 1; i < r.size() && i <= kRouteSegments; ++i) {
+            strip(v, r[i - 1] + Vec3{0, 0, kLift + 5}, r[i] + Vec3{0, 0, kLift + 5}, 18, rgba(255, 40, 40));
+            v += 4;
+        }
     }
     v = route_vertices_.data() + kRouteSegments * 4;
     for (std::size_t s = 0; s < selected_.size() && s < kRings; ++s) {

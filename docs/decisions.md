@@ -3,7 +3,7 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-087 — 2026-12-15 — Bloom, wet roads, light in fog
+## D-088 — 2026-12-15 — Bloom, wet roads, light in fog
 Step 7 of the lights (presentation.md "Extras").
 - **Fog light is integrated per low-resolution pixel** up to the scene's distance, not into a
   froxel volume: no compute shader with textures, no 3D texture, no banding from slices.
@@ -14,7 +14,7 @@ Step 7 of the lights (presentation.md "Extras").
 - **Weather is a viewer switch** until the engine reads the maps' weather.
 - **The extras belong to the enhanced look**; the legacy look stays as the original's.
 
-## D-086 — 2026-12-15 — Hero shadows
+## D-087 — 2026-12-15 — Hero shadows
 Step 6 of the lights (presentation.md "Shadows from lights").
 - **A lamp's tile holds only what moves**, and the shader takes that lamp's light away from
   the lamp map where it is shaded. Its static shadows are already baked. Rejected: taking the
@@ -25,6 +25,15 @@ Step 6 of the lights (presentation.md "Shadows from lights").
   the game's `SearchLightOn` switches the special lights on). Its lamp sits under the nose
   and points at the followed unit, else down and ahead: the prototypes have no lamp for it.
 
+## D-086 — 2026-12-15 — Debug HUD with Dear ImGui, backends inside the drivers layer
+`oe-viewer` gets a Dear ImGui developer overlay (F12) to switch features, tune values and read
+statistics live ([debug-hud.md](debug-hud.md)). ImGui was already chosen for debug UI and the
+editor (D-002). Its SDL3 platform backend and SDL_GPU renderer backend live in `src/drivers`,
+the only module that includes SDL; the viewer uses ImGui's platform-free core. ImGui draws last,
+straight into the swapchain, and never into screenshots. Panel controls change simulation state
+only through sim commands. Rejected: converting ImGui's draw data into `render::UiDrawList`
+(it has no per-batch scissor and clips quads on the CPU, while ImGui emits clipped triangles),
+and forwarding raw SDL events out of the drivers layer.
 ## D-085 — 2026-12-15 — How fixed lamps are baked
 Step 5 of the lights (presentation.md "Static lights").
 - **One texture over what the lamps reach**, about 1 m a texel, not a 0.5 m texture addressed

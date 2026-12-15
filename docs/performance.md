@@ -208,7 +208,7 @@ enhanced look with the original's flat glow quads instead.
   allocations once baked. The textures take about 6 MB (target 8 MB).
 - The whole map is baked in about 110 frames after loading.
 
-### Hero shadows (step 6, D-086)
+### Hero shadows (step 6, D-087)
 
 Kralovske Hradiste freeplay at 23:00, GTX 1070 at 2560x1440, `--benchmark 30 --light-compare`
 (2026-12-15): the enhanced look with hero shadows against without.

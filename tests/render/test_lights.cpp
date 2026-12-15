@@ -162,6 +162,16 @@ TEST_CASE("light frame: records, blocks, switches and culling") {
     CHECK(builder.end().empty());
 }
 
+TEST_CASE("LightFrameBuilder carries the flash speed to the frame") {
+    LightLibrary lib;
+    LightFrameBuilder builder;
+    builder.begin(lib, nullptr, 1.0, 0.016, true);
+    CHECK(builder.end().flash_speed == doctest::Approx(1.0f));
+    builder.begin(lib, nullptr, 1.0, 0.016, true);
+    builder.set_flash_speed(2.5f);
+    CHECK(builder.end().flash_speed == doctest::Approx(2.5f));
+}
+
 TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep their quads") {
     const auto quad = [](model::Light& l, Vec3 centre, float half) {
         model::GroundGlow g;

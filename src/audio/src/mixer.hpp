@@ -36,6 +36,7 @@ enum class CommandType : std::uint8_t {
     SetListener,
     BusVolume,
     MasterVolume,
+    DopplerScale,
 };
 
 struct MixerCommand {
@@ -63,6 +64,11 @@ struct MixerEvent { // a voice ended
     std::uint32_t generation = 0;
 };
 
+struct VoiceSnapshot {
+    std::atomic<float> loudness{0};
+    std::atomic<bool> mixed{false};
+};
+
 class Mixer {
 public:
     explicit Mixer(const EngineConfig& config);
@@ -71,6 +77,7 @@ public:
     bool post(const MixerCommand& c) noexcept { return commands_.push(c); }
     bool next_event(MixerEvent& e) noexcept { return events_.pop(e); }
     VoiceSetup& setup(std::uint32_t voice) noexcept { return setups_[voice]; }
+    const VoiceSnapshot& voice_snapshot(std::uint32_t voice) const noexcept { return snapshots_[voice]; }
 
     // Audio thread.
     void process(float* out, std::size_t frames) noexcept;
@@ -81,6 +88,7 @@ public:
     std::atomic<std::uint64_t> stat_frames{0};
     std::atomic<std::uint64_t> stat_ns{0};
     std::atomic<std::uint64_t> stat_underruns{0};
+    std::atomic<std::uint64_t> stat_stolen{0};
 
 private:
     struct Voice {
@@ -124,6 +132,7 @@ private:
     float out_rate_ = 48000;
     std::unique_ptr<Voice[]> voices_;
     std::unique_ptr<VoiceSetup[]> setups_;
+    std::unique_ptr<VoiceSnapshot[]> snapshots_;
     std::unique_ptr<std::uint32_t[]> candidates_;
     std::unique_ptr<float[]> accum_;   // block_frames * 2
     std::unique_ptr<float[]> scratch_; // source frames of one voice, as stereo floats
@@ -134,6 +143,7 @@ private:
     Listener listener_;
     float bus_volume_[kBusCount] = {1, 1, 1, 1, 1};
     float master_ = 1, master_target_ = 1;
+    float doppler_scale_ = 1;
     float limiter_gain_ = 1;
 };
 

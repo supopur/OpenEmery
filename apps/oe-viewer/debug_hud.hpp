@@ -1,0 +1,56 @@
+#pragma once
+// Developer debug HUD (Dear ImGui), D-086.
+// See docs/debug-hud.md for the contract and panel rules.
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace oe::drivers {
+class Renderer;
+}
+
+namespace oe::viewer {
+
+class FireDemo;
+class Scene;
+class SimView;
+class ViewLights;
+class ViewerAudio;
+
+struct DebugContext {
+    drivers::Renderer& gpu;
+    Scene& scene;
+    SimView& sim;                 // sim.runner() is null without --sim
+    FireDemo* fire = nullptr;     // the fire effects (fire_demo.hpp), if any
+    ViewerAudio* audio = nullptr; // with --audio
+    ViewLights* model_lights = nullptr;
+    float dt = 0;                 // seconds since the last frame
+    double frame_ms = 0;
+};
+
+class DebugHud {
+  public:
+    using DrawFn = std::function<void(DebugContext&)>;
+
+    // menu: "View/Render", "Sim/Selection", ... (the part before '/' is the menu).
+    void add_panel(std::string menu, DrawFn draw, bool open_by_default = false);
+    // Call between gpu.debug_ui_begin() and gpu.draw(). Does nothing when hidden.
+    void frame(DebugContext& ctx);
+    bool visible() const { return visible_; }
+    void set_visible(bool visible) { visible_ = visible; }
+
+  private:
+    struct Panel {
+        std::string menu;
+        std::string title;
+        DrawFn draw;
+        bool open = false;
+    };
+
+    bool visible_ = false;
+    std::vector<std::string> menus_;
+    std::vector<Panel> panels_;
+};
+
+} // namespace oe::viewer

@@ -65,6 +65,24 @@ if(OE_BUILD_VIEWER)
       SYSTEM)
     FetchContent_MakeAvailable(SDL3)
   endif()
+
+  # Dear ImGui: developer debug overlay in oe-viewer (D-086).
+  FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.92.9
+    GIT_SHALLOW TRUE
+    SYSTEM)
+  FetchContent_MakeAvailable(imgui)
+  add_library(oe_imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp
+  )
+  target_include_directories(oe_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+  target_link_libraries(oe_imgui PRIVATE SDL3::SDL3)
 endif()
 
 # Jolt Physics (MIT): rigid bodies for the simulation (D-082). Only src/sim links it. System

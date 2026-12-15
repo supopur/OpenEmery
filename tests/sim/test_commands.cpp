@@ -144,6 +144,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetPhysics{ObjectId{500}, PhysicsValue::Velocity, 1.5f, {1, 2, 3}},
         cmd::ApplyForce{ObjectId{501}, {1, 2, 3}, {4, 5, 6}, true},
         cmd::ExplosionForce{ObjectId{502}, 1500, 900},
+        cmd::SetTrafficEnabled{true},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {
@@ -207,4 +208,20 @@ TEST_CASE("sim commands: bad input is refused, never read out of bounds") {
         oe::ByteReader r(b);
         CHECK_FALSE(decode(r).ok());
     }
+}
+
+TEST_CASE("sim commands: SetTrafficEnabled round-trips and describes") {
+    oe::Bytes buf;
+    encode({kSystemPlayer, cmd::SetTrafficEnabled{false}}, buf);
+    encode({kSystemPlayer, cmd::SetTrafficEnabled{true}}, buf);
+    oe::ByteReader r(buf);
+    auto a = decode(r);
+    auto b = decode(r);
+    REQUIRE(a.ok());
+    REQUIRE(b.ok());
+    CHECK(r.at_end());
+    CHECK(std::get<cmd::SetTrafficEnabled>(a->command).enabled == false);
+    CHECK(std::get<cmd::SetTrafficEnabled>(b->command).enabled == true);
+    CHECK(describe(a->command) == "SetTrafficEnabled off");
+    CHECK(describe(b->command) == "SetTrafficEnabled on");
 }

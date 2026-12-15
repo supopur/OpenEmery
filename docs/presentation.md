@@ -320,7 +320,7 @@ map), with a second texture for the lamp height and the direction it comes from.
   sits.
 - **Flashing lights stay shadowless.**
 
-Built (D-086, `render/hero_lights`): searchlights first, then the fixed lamps within 4,000 units
+Built (D-087, `render/hero_lights`): searchlights first, then the fixed lamps within 4,000 units
 of what the camera looks at, nearest first, faded over 0.4 s; 4 tiles of 512 texels, drawn
 every frame. No rotating beacons yet (step 8). `--light-shadows off` keeps the searchlight,
 unshadowed.
@@ -355,7 +355,7 @@ They read the same cluster lists, which are built whenever a setting needs them.
 - **HDR bloom:** bright lamps, coronas and fire bleed light. The legacy sprite coronas stay
   as they are; they are also drawn into the bloom's input.
 
-Built (D-087), in the enhanced look only. The engine reads no weather from maps yet, so rain
+Built (D-088), in the enhanced look only. The engine reads no weather from maps yet, so rain
 and fog are switched on in the viewer: `--wet <0..1>`, `--fog <amount>` (1: a light mist),
 `--bloom <amount>` (default 1).
 

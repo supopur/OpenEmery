@@ -128,6 +128,7 @@ const render::LampFrame* ViewLights::lamps(AssetLoader& loader, const MapStream&
 }
 
 void ViewLights::end() {
+    builder_.set_flash_speed(flash_speed);
     builder_.end(parts, enhanced);
 }
 

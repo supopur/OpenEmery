@@ -196,6 +196,7 @@ struct LightFrame {
     std::uint32_t surface_lights = 0;
     // What `draws` and `blocks` submit, dark lights included.
     std::uint32_t coronas = 0, polygon_vertices = 0, radiation_vertices = 0;
+    float flash_speed = 1.0f; // multiplies the time of flashing lights (debug HUD)
 
     bool empty() const { return !library || objects.empty(); }
 };
@@ -211,6 +212,8 @@ class LightFrameBuilder {
         eye_ = eye;
         focal_ = focal_pixels;
     }
+    // Debug: flashing lights run this many times faster (1: as made). Call between begin and end.
+    void set_flash_speed(float speed) { frame_.flash_speed = speed; }
     void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches, bool baked = false);
     const LightFrame& end(std::uint8_t parts = kLightAllParts, bool enhanced = false);
     const LightFrame& frame() const { return frame_; }

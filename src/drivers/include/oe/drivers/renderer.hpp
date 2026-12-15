@@ -88,6 +88,8 @@ enum class Key : std::uint8_t {
     F2,
     F3,
     F4,
+    F12,
+    Grave,  // ` / ~ (debug HUD toggle)
     LShift, // the left Shift key alone (Shift is either)
     RShift, // the right Shift key alone
     LCtrl,  // the left Ctrl key alone (Ctrl is either)
@@ -114,6 +116,9 @@ struct InputFrame {
 
     bool is_held(Key k) const { return held[static_cast<int>(k)]; }
     bool was_pressed(Key k) const { return pressed[static_cast<int>(k)]; }
+
+    bool debug_ui_mouse = false;    // ImGui wants the mouse this frame
+    bool debug_ui_keyboard = false; // ImGui wants the keyboard this frame
 };
 
 struct RendererConfig {
@@ -127,6 +132,7 @@ struct RendererConfig {
     // Draw the opaque surfaces' depth first, so that the shading pass (lighting,
     // shadow sampling) runs once per pixel instead of once per overlapping surface.
     bool depth_prepass = true;
+    bool debug_ui = false; // create Dear ImGui context and backends (interactive window only)
 };
 
 // What the last frame cost.
@@ -163,6 +169,8 @@ class Renderer {
 
     // Window only: reads pending window and input events.
     virtual void poll_input(InputFrame& input) = 0;
+    // Starts a Dear ImGui frame (only when RendererConfig::debug_ui was true).
+    virtual void debug_ui_begin() = 0;
     virtual void set_title(const char* title) = 0;
     // Shows or hides the system's mouse pointer (the interface draws its own).
     virtual void show_cursor(bool show) { (void)show; }
@@ -207,6 +215,8 @@ class Renderer {
                                        const render::ShadowFrame* shadows = nullptr) = 0;
 
     virtual const FrameStats& stats() const = 0;
+    virtual bool depth_prepass() const { return false; }
+    virtual void set_depth_prepass(bool enabled) { (void)enabled; }
 };
 
 } // namespace oe::drivers

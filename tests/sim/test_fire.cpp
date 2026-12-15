@@ -694,3 +694,49 @@ TEST_CASE("fire: FireParams table, sections and text serialization") {
           doctest::Approx(4.0f));
     CHECK_FALSE(q.read_text("fire_growth_time_scale = abc").ok());
 }
+
+TEST_CASE("SetFireParam live-updates category peak_mw and fuel_mj and Snapshot reports watched fires") {
+    FireWorld w;
+    const ObjectId car = w.spawn(ObjectKind::Vehicle, "car.e4p", {100, 100, 0});
+    w.sim.execute(cmd::Ignite{car, kNoFire, 0.0f});
+    w.sim.tick();
+
+    const FireId fid = w.sim.fire().own_fire(car);
+    REQUIRE(fid);
+    const auto before = w.sim.fire().fire(fid);
+    REQUIRE(before.has_value());
+    // The test car's material decides its category; tune that category, whichever it is.
+    const std::string cat = "cat." + std::string(model::fire_category_name(before->category));
+    const float old_fuel = w.sim.fire().params().get(cat + ".fuel_mj").value_or(0.0f);
+    REQUIRE(old_fuel > 0.0f);
+    CHECK(before->peak == doctest::Approx(w.sim.fire().params().get(cat + ".peak_mw").value_or(0.0f)));
+
+    w.sim.execute(cmd::SetFireParam{cat + ".peak_mw", 12.0f});
+    w.sim.execute(cmd::SetFireParam{cat + ".fuel_mj", old_fuel * 4.0f});
+    w.sim.tick();
+
+    const auto after = w.sim.fire().fire(fid);
+    REQUIRE(after.has_value());
+    CHECK(after->peak == doctest::Approx(12.0f));
+    CHECK(after->start_fuel_mj == doctest::Approx(before->start_fuel_mj * 4.0f)); // the material's ratio stays
+
+    Snapshot snap;
+    w.sim.write_snapshot(snap);
+    CHECK(snap.fire_stats.fires == 1);
+    CHECK(snap.fire_stats.burning == 1);
+    CHECK(snap.watched_fires.empty());
+    CHECK_FALSE(snap.fire_params.has_value());
+
+    w.sim.watch(car);
+    w.sim.request_fire_params();
+    w.sim.write_snapshot(snap);
+    REQUIRE(snap.watched_fires.size() == 1);
+    CHECK(snap.watched_fires[0].id == fid);
+    CHECK(snap.watched_fires[0].peak == doctest::Approx(12.0f));
+    REQUIRE(snap.fire_params.has_value());
+    CHECK(snap.fire_params->get(cat + ".peak_mw").value_or(0.0f) == doctest::Approx(12.0f));
+
+    // Next snapshot clears fire_params automatically.
+    w.sim.write_snapshot(snap);
+    CHECK_FALSE(snap.fire_params.has_value());
+}

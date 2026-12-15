@@ -8,7 +8,7 @@ add_library(oe_drivers
 )
 add_library(oe::drivers ALIAS oe_drivers)
 target_include_directories(oe_drivers PUBLIC include)
-target_link_libraries(oe_drivers PUBLIC oe::core oe::model oe::render PRIVATE SDL3::SDL3)
+target_link_libraries(oe_drivers PUBLIC oe::core oe::model oe::render PRIVATE SDL3::SDL3 oe_imgui)
 oe_set_warnings(oe_drivers)
 
 # Audio output (SDL3 audio streams), D-020.

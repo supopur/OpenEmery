@@ -1,0 +1,98 @@
+# Debug HUD (Dear ImGui)
+
+A developer overlay for `oe-viewer`: switch features on and off, tune values live, and
+read statistics, without restarting with other command line flags. It is a tool for
+developers only; the game's own interface stays `oe::ui` (D-078). Decision: D-086.
+
+Status: **first version done** on branch `debug-hud`: Frame, Render, Camera, Sim, Selection, Fire, Lights and Audio panels.
+
+## What the user sees
+
+- `F12` or `` ` `` (the key left of `1`) shows and hides the debug HUD. Hidden is the default.
+  `--debug-hud` starts with it shown.
+- A main menu bar at the top lists every panel; each panel is a movable ImGui window.
+  Which windows are open and where they are is remembered between runs (`imgui.ini` in the
+  user's preference folder, `SDL_GetPrefPath("OpenEmery", "oe-viewer")`).
+- While the pointer is over a debug window, clicks and the wheel do not reach the world or the
+  game HUD; while a text field has focus, keys do not move the camera.
+- Screenshots (`--screenshot`, `--input` shots) never show the debug HUD.
+
+## Architecture
+
+Only `src/drivers` includes SDL, so the ImGui *platform and GPU backends*
+(`imgui_impl_sdl3`, `imgui_impl_sdlgpu3`) live there. ImGui's core (`imgui.h`) has no
+platform types, so the viewer calls `ImGui::Begin` and friends directly.
+
+`oe::drivers`:
+- `RendererConfig::debug_ui` (default false): create the ImGui context and backends. Off for
+  offscreen renderers, benchmarks and `--screenshot`.
+- `Renderer::debug_ui_begin()`: starts an ImGui frame (backend `NewFrame`s, `ImGui::NewFrame`).
+  Call it once per frame, after `poll_input` and before building windows. A frame without it
+  draws no ImGui.
+- `poll_input` passes every SDL event to `ImGui_ImplSDL3_ProcessEvent` and, when ImGui wants
+  the mouse (`WantCaptureMouse`) or keyboard (`WantCaptureKeyboard`), leaves those inputs out of
+  the `InputFrame` it returns (the debug toggle key is always reported). `InputFrame` gains
+  `debug_ui_mouse` and `debug_ui_keyboard` (true when ImGui took them) for callers that care.
+- `draw()` renders the ImGui draw data last, straight into the swapchain image after the game
+  interface (`FrameParams::ui`). `draw_to_image` and `draw_and_wait` never draw it.
+- New keys: `Key::F12`, `Key::Grave`.
+
+`apps/oe-viewer/debug_hud.{hpp,cpp}`: the `DebugHud` class: visibility, the menu bar and a list
+of panels. A panel is a name, a menu path and a function that draws its window contents:
+
+```cpp
+struct DebugContext {            // what panels may look at and change; filled by main.cpp
+    drivers::Renderer& gpu;
+    Scene& scene;
+    SimView& sim;                // sim.runner() is null without --sim
+    FireDemo* fire = nullptr;    // the fire effects (fire_demo.hpp), if any
+    ViewerAudio* audio = nullptr; // with --audio
+    float dt = 0;                // seconds since the last frame
+    double frame_ms = 0;
+};
+
+class DebugHud {
+  public:
+    using DrawFn = std::function<void(DebugContext&)>;
+    // menu: "View/Render", "Sim/Selection", ... (the part before '/' is the menu).
+    void add_panel(std::string menu, DrawFn draw, bool open_by_default = false);
+    void frame(DebugContext& ctx); // call between gpu.debug_ui_begin() and gpu.draw()
+    bool visible() const;
+    void set_visible(bool);
+};
+```
+
+Each area's panel is one file `apps/oe-viewer/debug_panels/<area>.cpp` with one function
+`void add_<area>_panels(DebugHud&)`, declared in `apps/oe-viewer/debug_panels/panels.hpp`.
+A panel that needs more than `DebugContext` adds a member to it (one line in the struct,
+one line in `main.cpp`).
+
+## Rules for panels
+
+- **Simulation state changes go through sim commands** (AGENTS.md hard rule), never by writing
+  into `sim::World` from the viewer thread. The sim runs on its own thread: read from the latest
+  `sim::Snapshot`. If a value has no command yet, add one (a small `sim` command type) or mark the
+  control read-only and note it in this file under "Missing".
+- Render and viewer state (`Scene`, `ViewOptions`, `FireDemo`, the renderer's settings) is owned
+  by the main thread and may be changed directly.
+- Every control that a command line flag also sets uses the same code path as that flag.
+- No per-frame heap allocations when the HUD is hidden; `DebugHud::frame` does nothing then.
+- A panel shows a `(?)` tooltip for any value whose unit or meaning is not obvious.
+
+## Panels
+
+| Menu | Panel | Owner | State |
+|---|---|---|---|
+| View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
+| View | Render: shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
+| View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
+| Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
+| Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | done |
+| Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | done |
+| Lights | Lights: groups of the selection, forced groups, night | hud-lights | done |
+| Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
+
+## Missing
+
+- `Sim/Sim`: 3D walk grid (`NavGrid`) and navmesh debug overlays (no 3D overlay exists in `oe-viewer` yet; read-only `NavGrid` dimensions are shown).
+- `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.
