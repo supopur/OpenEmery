@@ -27,6 +27,7 @@ namespace {
 using namespace oe::render; // vector operators
 
 constexpr std::size_t kRouteSegments = 512; // route line capacity
+constexpr std::size_t kHoseSegments = 128;  // fire hose lines: 4 segments per hose
 constexpr std::size_t kRings = 64;          // selection markers
 constexpr std::size_t kRingSegments = 20;
 constexpr float kLift = 15;                 // overlay lines above the ground
@@ -837,7 +838,7 @@ void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
 
     // Route and selection markers: one dynamic mesh, rewritten every frame.
     render::RenderMesh dyn;
-    const std::size_t quads = kRouteSegments + kRings * kRingSegments;
+    const std::size_t quads = kRouteSegments + kRings * kRingSegments + kHoseSegments;
     dyn.vertices.assign(quads * 4, render::Vertex{});
     quad_indices(dyn.indices, quads);
     dyn.materials.push_back(m);
@@ -879,6 +880,21 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
                   c + Vec3{std::cos(a1), std::sin(a1), 0} * radius, 10, rgba(60, 255, 90));
         }
         v += kRingSegments * 4;
+    }
+    // Fire hoses: from the hydrant or connector to the holder's hands, lying on the
+    // ground in between (a stand-in until hoses get a model of their own).
+    v = route_vertices_.data() + (kRouteSegments + kRings * kRingSegments) * 4;
+    const std::size_t hoses = std::min(snapshot.hoses.size(), kHoseSegments / 4);
+    for (std::size_t h = 0; h < hoses; ++h) {
+        const auto& line = snapshot.hoses[h];
+        const Vec3 a = line.from, b = line.to;
+        const Vec3 ground_a{a.x + (b.x - a.x) * 0.25f, a.y + (b.y - a.y) * 0.25f, std::min(a.z, b.z) + 4};
+        const Vec3 ground_b{a.x + (b.x - a.x) * 0.75f, a.y + (b.y - a.y) * 0.75f, std::min(a.z, b.z) + 4};
+        const std::uint32_t hose = rgba(205, 190, 150);
+        strip(v, a, ground_a, 9, hose);
+        strip(v + 4, ground_a, ground_b, 9, hose);
+        strip(v + 8, ground_b, b, 9, hose);
+        v += 16;
     }
     renderer.update_vertices(route_mesh_, route_vertices_);
 }

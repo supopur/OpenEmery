@@ -96,14 +96,15 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 
   | Field | Default | Meaning |
   |---|---|---|
-  | `hose_length` | 3000 | World units from the hydrant or connector, straight line. |
+  | `hose_length` | 3000 | World units from the hydrant or connector, straight line (placeholder: unknown). |
   | `hose_stops_walk` | true | At the end of the hose a walking holder stops and its action fails; false: the hose comes off and the walk goes on. |
-  | `hose_pull_off` | 1.05 | A standing holder loses the hose when its source (a vehicle driving off) is farther than this many hose lengths. |
+  | `hose_pull_off` | 1.05 | A standing holder loses the hose when its source (a vehicle driving off, if allowed) is farther than this many hose lengths. |
   | `keep_hose_after_disconnect` | true | After unscrewing, the person still holds the hose; false: holds nothing. |
   | `extinguisher_seconds` | 0 | Seconds an extinguisher sprays before it is empty; 0: never. Taking a new one refills it. |
   | `vehicle_stock` | 0 | Items of each kind one object hands out; 0: unlimited. Items put away are not given back. |
   | `cool_seconds` | 0 | Cooling stops by itself after this long; 0: only on another order. |
-  | `keep_equipment_in_vehicle` | true | A person getting into a vehicle keeps what it holds; false: puts it away. |
+  | `enter_vehicle_with_equipment` | false | A person holding equipment cannot get into a vehicle (the maintainer); true: gets in and keeps it. |
+  | `vehicle_drives_with_hoses` | false | A vehicle with hoses on its connectors cannot move (the maintainer); true: it drives and the hoses come off past `hose_pull_off`. |
 
 - A hose also comes off when holder or source leaves the game, or when the holder gets
   into a vehicle.

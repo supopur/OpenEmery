@@ -931,6 +931,21 @@ void Simulation::remove_doomed() {
 bool Simulation::start_action(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool inside = static_cast<bool>(m.vehicle);
+    // A vehicle with hoses on its connectors stays put (HoseRules::vehicle_drives_with_hoses).
+    if (m.vehicle_like() && !setup_.hoses.vehicle_drives_with_hoses) {
+        switch (a.type) {
+        case Action::Type::Move:
+        case Action::Type::Fly:
+        case Action::Type::FollowPath:
+        case Action::Type::ReturnToBase:
+            if (std::any_of(hoses_.begin(), hoses_.end(), [&](const Hose& h) { return h.source == m.id; })) {
+                return false;
+            }
+            break;
+        default:
+            break;
+        }
+    }
     switch (a.type) {
     case Action::Type::GetEquipment:
     case Action::Type::RemoveEquipment:
@@ -994,6 +1009,9 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const Mover* v = world_.mover(a.other);
         if (inside || vs == World::kNoSlot || !v || m.vehicle_like()) {
             return false;
+        }
+        if (m.equipment != 0 && !setup_.hoses.enter_vehicle_with_equipment) {
+            return false; // put the equipment away first
         }
         return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(vs));
     }

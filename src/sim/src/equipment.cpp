@@ -198,15 +198,6 @@ void Simulation::disconnect_hose(ObjectId person) {
 void Simulation::update_hoses() {
     const HoseRules& rules = setup_.hoses;
     const float length = std::max(1.0f, rules.hose_length);
-    if (!rules.keep_equipment_in_vehicle) {
-        for (const auto& e : events_) { // whoever got into a vehicle this tick
-            if (const auto* in = std::get_if<event::EnteredVehicle>(&e)) {
-                if (Mover* p = world_.mover(in->person)) {
-                    p->equipment = 0;
-                }
-            }
-        }
-    }
     for (std::size_t k = 0; k < hoses_.size();) {
         const Hose& h = hoses_[k];
         Mover* p = world_.mover(h.holder);

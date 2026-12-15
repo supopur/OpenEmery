@@ -319,7 +319,8 @@ TEST_CASE("sim equipment: the placeholder rules can be switched") {
     s.hoses.extinguisher_seconds = 2;
     s.hoses.vehicle_stock = 1;
     s.hoses.cool_seconds = 1;
-    s.hoses.keep_equipment_in_vehicle = false;
+    s.hoses.enter_vehicle_with_equipment = true;
+    s.hoses.vehicle_drives_with_hoses = true;
     Simulation sim(s);
     const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
     const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {0, 3000, 0});
@@ -378,11 +379,40 @@ TEST_CASE("sim equipment: the placeholder rules can be switched") {
     CHECK(run_until_idle(sim, b, 3));
     CHECK(last_action(sim, b, Action::Type::Cool, true));
 
-    // Getting into a vehicle puts the equipment away.
+    // Allowed to get into a vehicle with equipment, the person keeps it.
     sim.execute(cmd::SetEquipment{c, model::kEquipFireHose});
     sim.execute(cmd::EnterVehicle{c, gtf});
     CHECK(run_until_idle(sim, c, 120));
     REQUIRE(sim.world().mover(c)->vehicle);
     sim.tick();
-    CHECK(sim.equipment(c) == 0);
+    CHECK(sim.equipment(c) == model::kEquipFireHose);
+}
+
+// The maintainer's answers (docs/legacy/behaviour.md, "Equipment and hoses"): nobody gets
+// into a vehicle holding equipment, and a vehicle with hoses on its connectors cannot move.
+TEST_CASE("sim equipment: no entering with equipment, no driving with hoses") {
+    Simulation sim(setup());
+    const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "", {-60, -200, 0});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::EnterVehicle{ff, gtf});
+    run_until_idle(sim, ff, 120);
+    CHECK_FALSE(sim.world().mover(ff)->vehicle);
+    CHECK(last_action(sim, ff, Action::Type::EnterVehicle, false));
+    sim.execute(cmd::SetEquipment{ff, 0});
+    sim.execute(cmd::EnterVehicle{ff, gtf});
+    CHECK(run_until_idle(sim, ff, 120));
+    CHECK(sim.world().mover(ff)->vehicle);
+
+    const ObjectId hoser = spawn(sim, ObjectKind::Person, "", {-60, 200, 0});
+    sim.execute(cmd::SetEquipment{hoser, model::kEquipFireHose});
+    sim.execute(cmd::UseEquipment{hoser, gtf, 0, {}, 0, ActionInsert::NewList});
+    run_until_idle(sim, hoser, 120);
+    REQUIRE(sim.used_connectors(gtf) == 1);
+    sim.execute(cmd::MoveTo{gtf, {2000, 0, 0}});
+    for (int i = 0; i < 40; ++i) {
+        sim.tick();
+    }
+    CHECK(pos(sim, gtf).x == doctest::Approx(0).epsilon(0.01));
+    CHECK(sim.used_connectors(gtf) == 1);
 }

@@ -87,12 +87,11 @@ bool possible(LegacyScriptHost& host, const sim::World& w, const CommandInfo& c,
             return false;
         }
     }
-    // The equipment a person must hold (SetPossibleEquipment). The simulation does not
-    // keep equipment yet, so every person holds none (EQUIP_NONE = 0): commands that
-    // want some stay hidden until equipment is simulated.
+    // The equipment a person must hold (SetPossibleEquipment): one of the mask's items.
     if (const auto equipment = c.settings.possible_equipment;
         equipment && *equipment != 0 && actor_type(w, unit) == kActorPerson) {
-        constexpr std::uint32_t held = 0;
+        const sim::Mover* m = w.mover(unit);
+        const std::uint32_t held = m ? m->equipment : 0;
         if ((*equipment & held) == 0) {
             return false;
         }

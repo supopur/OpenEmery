@@ -37,13 +37,13 @@ enum class ControlPolicy : std::uint8_t {
 // Each default is a placeholder; an answer changes one line here.
 struct HoseRules {
     // How far (world units, straight line on the ground) a person can take a connected hose
-    // from its hydrant or connector.
+    // from its hydrant or connector. Still a placeholder: the maintainer does not know.
     float hose_length = 3000;
     // At the end of the hose a walking holder stops there and its action fails (true), or
     // the hose comes off and the walk goes on (false).
     bool hose_stops_walk = true;
-    // A standing holder loses the hose when its source (a vehicle driving off) is farther
-    // than this many hose lengths.
+    // A standing holder loses the hose when its source (a vehicle driving off, if
+    // vehicle_drives_with_hoses) is farther than this many hose lengths.
     float hose_pull_off = 1.05f;
     // After taking the hose off a hydrant or connector the person still holds it (true) or
     // holds nothing (false).
@@ -57,9 +57,13 @@ struct HoseRules {
     // Cooling stops by itself after this many seconds of spraying; 0: only on another
     // order, when the target is gone or the water stops.
     float cool_seconds = 0;
-    // A person keeps what it holds when it gets into a vehicle (true) or puts it away
-    // (false). A connected hose comes off either way.
-    bool keep_equipment_in_vehicle = true;
+    // A person holding equipment may get into a vehicle and keeps it (true), or cannot
+    // get in at all (false; the maintainer, 2026-12-15). A connected hose comes off.
+    bool enter_vehicle_with_equipment = false;
+    // A vehicle with hoses on its connectors can drive (the hoses come off when it is
+    // farther than hose_pull_off hose lengths) (true), or cannot move (false; the
+    // maintainer, 2026-12-15).
+    bool vehicle_drives_with_hoses = false;
 };
 
 struct SimSetup {
