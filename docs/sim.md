@@ -292,11 +292,12 @@ Facts to get from the maintainer or the original game (not to guess):
   junction is an all-way stop, one vehicle at a time.
 - How the original resolves gridlock: do vehicles pass through each other, wait, or
   get removed? Today a vehicle jammed for 8 s passes through the vehicle in its way.
-- Does the original remove a vehicle at the end of its path? Spawned traffic is
-  removed there today; a placed vehicle stays where its path ends, and in base
-  `freeplay` the vehicles behind it queue at the map's edge until removed as stuck.
-- The meaning of a spawn point's `limit` (most alive at once?) and `active` flag
-  (spawns only once a script enables it?), and the unit of its `speed`.
+- End of path: the official editor manual ([editor-manual.md](legacy/editor-manual.md))
+  says objects on *Forward* and *Backward* paths are deleted at the end, while *Loop* and
+  *PingPong* repeat. Placed vehicles should follow the same rule (today a placed vehicle
+  stays where its path ends). Normal speeds per the manual: people 1.7–2.0, cars 6–9.
+- The meaning of a spawn point's `limit` (most alive at once?). The `active` flag is
+  **likely** the editor's "enabled at start" (off: spawns only once a script enables it).
 - How the original handles barricades and gates on streets: do vehicles route
   around them, wait, or are gates script-controlled? (The road graph ignores areas
   today; the walk grid respects them.)

@@ -252,6 +252,11 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 5. **Agents off, water on non-ordinary fires:** the research section records the maintainer's
    approval of water at half power outside class A (`agents_off_water_factor` = 0.5); the logic
    implements full water power with agents off (D-065). The maintainer to decide which stands.
+6. **What `heatres` means.** The official editor manual ([editor-manual.md](legacy/editor-manual.md))
+   calls it a threshold: a neighbour radiating a temperature below it has no effect at all. It also
+   says `cooling` is the energy an unignited object loses once its heat source stops (`0` keeps it),
+   and that `explode` makes an object explode instead of burning when `combustion` is reached. The
+   logic uses `heatres` as a person's burn dose; check the model against these meanings.
 
 ## Parameters (`oe-sim fire-params --markdown`)
 

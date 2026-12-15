@@ -139,8 +139,14 @@ service colour, fires as a heat map (see Minimap above).
 
 ## Open
 
+The official editor manual answers several map and data questions:
+[editor-manual.md](editor-manual.md).
+
 - Fire behaviour of the original (burning people, smoke, burning houses, timings): not
   answered yet.
 - Whether any mod relies on an original quirk: unknown.
+- The base game's Evacuate command looks unusable (its two checks want a person and a
+  vehicle). The maintainer does not know whether it works in the original; BFERF has its
+  own Evacuate command, **likely** its own script. Reproduce the script as it is.
 - Version: the US *911: First Responders* and Emergency 4 Deluxe behave the same for our
   purposes.

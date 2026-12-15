@@ -66,6 +66,7 @@ original game.
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
 | [docs/legacy/engine.md](docs/legacy/engine.md) | Facts about the original engine (Vision 4.7, CINT, filesystem, script dialect) |
+| [docs/legacy/editor-manual.md](docs/legacy/editor-manual.md) | Facts from the official editor manual: material fields, person traits, paths, spawns, waiting/stopping points, map properties, mission conditions |
 | [docs/legacy/behaviour.md](docs/legacy/behaviour.md) | How the original plays (selection, orders, casualties, traffic, camera): facts from the maintainer; what is script-driven |
 | [docs/legacy/script-api.md](docs/legacy/script-api.md) | Generated: the full legacy script API (every class, namespace, function, enum) with per-mod usage counts |
 | [docs/legacy/script-api-usage.md](docs/legacy/script-api-usage.md) | Generated: every name the scripts use, ranked (raw survey) |
