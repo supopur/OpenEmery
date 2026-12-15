@@ -65,8 +65,12 @@ Vehicle* borrow_vehicle(sim::ObjectId id);
 // What the command being dispatched clicked (oe/script/legacy_dispatch.hpp).
 oe::Vec3 command_pos();
 bool priority_key();
-// Input::LShiftPressed: set by the window thread, read by scripts on the simulation thread.
+// Input::LShiftPressed/RShiftPressed/LCtrlPressed/RCtrlPressed: set by the window thread,
+// read by scripts on the simulation thread.
 std::atomic<bool>& left_shift();
+std::atomic<bool>& right_shift();
+std::atomic<bool>& left_ctrl();
+std::atomic<bool>& right_ctrl();
 FireObject* borrow_fire_object(sim::FireId id);
 const char* intern_name(std::string_view name);
 

@@ -289,6 +289,21 @@ std::atomic<bool>& left_shift() {
     return held;
 }
 
+std::atomic<bool>& right_shift() {
+    static std::atomic<bool> held{false};
+    return held;
+}
+
+std::atomic<bool>& left_ctrl() {
+    static std::atomic<bool> held{false};
+    return held;
+}
+
+std::atomic<bool>& right_ctrl() {
+    static std::atomic<bool> held{false};
+    return held;
+}
+
 FireObject* borrow_fire_object(sim::FireId id) {
     BridgeState& st = state();
     FireObject& slot = st.fire_objects[st.fire_cursor++ % kBorrowRingSize];
@@ -347,6 +362,18 @@ void set_priority_key(bool pressed) {
 
 void set_left_shift(bool pressed) {
     legacy_api::bridge::left_shift().store(pressed, std::memory_order_relaxed);
+}
+
+void set_right_shift(bool pressed) {
+    legacy_api::bridge::right_shift().store(pressed, std::memory_order_relaxed);
+}
+
+void set_left_ctrl(bool pressed) {
+    legacy_api::bridge::left_ctrl().store(pressed, std::memory_order_relaxed);
+}
+
+void set_right_ctrl(bool pressed) {
+    legacy_api::bridge::right_ctrl().store(pressed, std::memory_order_relaxed);
 }
 
 ObjectRef game_object_ref(sim::ObjectId id) {

@@ -536,6 +536,20 @@ jail):
 **For the campaign:** the `Mission::` timer, objective, counter, hint and cut-scene functions,
 each used by 20 or 21 of the 21 missions, and the mission callbacks above.
 
+**Paths, 3D math, modifier keys, GFX info and serializer** (`src/script/src/api/paths_math.cpp`,
+real): `PathList` (`GetNumPaths`, `GetPath`) and `Path` (`GetNumPoints`, `GetPoint`,
+`GetPointID`, `GetDistance`, `GetNearestPoint`, `GetNearestPointIndex`, `GetStartPosition`,
+`GetPathSpeed`) read `Simulation::paths()` ([sim.md](../sim.md#map-paths)); `GetPointID`
+returns the point index (**likely**), `GetDistance` measures 3D polyline distance (**likely**),
+`GetNearestPoint` returns the nearest vertex (**likely**), and `GetPathSpeed` returns 100.0
+for valid paths until `.e4m` path speed fields are confirmed (**likely**).
+`Math::EulerToMatrix` (degrees, intrinsic Z-Y-X row-major, **likely**), `MultiplyMatrices`
+(`a = a * b`, **likely**) and `RotateVector` (`M * v`) operate on row-major 3×3 matrices.
+`Input::LCtrlPressed`, `RCtrlPressed` and `RShiftPressed` mirror `LShiftPressed` via
+`oe::script::set_*`. `System::GetGFXVendorString`, `GetGFXRendererString` and
+`GetGFXExtensionsString` return fixed strings, and `ScriptSerializer::Read`, `ReadBool` and
+`Write` are harmless no-ops returning success (1 / `false`).
+
 ## KH against BFERF
 
 KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them
