@@ -231,8 +231,8 @@ Cheap fakes, in both looks; real shadows are only the two cases under "Shadows" 
 
 ### Better look (`lights: legacy | enhanced`)
 
-On by default (D-084). Coronas and lit polygons stay; radiation quads of switched and flashing
-lamps are replaced by surface lights. The architecture below is the maintainer's choice
+On by default (D-084). Coronas and lit polygons stay; radiation quads are replaced, those of
+switched and flashing lamps by surface lights, those of fixed lamps by the baked texture. The architecture below is the maintainer's choice
 (2026-12-15, D-083).
 
 **Built (step 4):** compute passes `cluster_clear.comp` and `cluster_bin.comp`
@@ -290,6 +290,24 @@ map), with a second texture for the lamp height and the direction it comes from.
   dawn, a lamp destroyed, an object hidden. A few chunks per frame, cross-faded, as the
   shadow cache does (D-016); nothing is baked into files.
 - Flashing and switchable lights are never baked.
+
+**Built (step 5):** `render/lamps` (what to draw and bake each frame, unit-tested),
+`gpu_lamps.cpp`, `lamp_bake.frag`, `lamp_lighting()` in `lighting.glsl` (D-085).
+- A fixed lamp is a steady light of the standard group on a map object that does not move.
+  Its reach and colour come from its radiation quad (the quad's brightness is the lamp's),
+  else from its lit polygon (4 m) or corona (3 m), both weaker.
+- One texture, not chunks by address: it covers what the lamps reach, at 64 units (about
+  1 m) a texel, at most 1024². Work goes by chunks of 32 × 32 texels.
+- First the heights of the static scene, seen from above (D16, twice the light's resolution,
+  4 chunks a frame), then the light (a fragment pass, 8 chunks a frame). A lamp's way to a
+  texel is checked against the heights in 16 steps; heights within 2 m of the lamp are its
+  own post and are skipped.
+- The bake stores what arrives before the surface's angle, and the average direction and
+  height it comes from. Vehicles and persons throw no shadows from fixed lamps.
+- At dusk the whole map fades in over 1.5 s (no re-bake). A hidden object's lamps are taken
+  out by baking the light again, chunk by chunk, what was there staying shown. Heights are
+  not drawn again, so a collapsed building still blocks light until the next load, and a
+  burned building's windows keep their light.
 
 #### Shadows from lights: baked, plus a few hero lights
 

@@ -191,6 +191,23 @@ looks in turn; "enhanced" is everything, so what step 4 adds is its difference t
   changed nothing. Not optimised: fewer or shorter lights per cluster would be the lever.
   The Mac numbers scatter by several milliseconds.
 
+### Fixed lamps baked into a texture (step 5, D-085)
+
+Kralovske Hradiste freeplay at 23:00, about 1,100 fixed lamps, GTX 1070 at 2560x1440,
+`--benchmark 30 --light-compare` without stress vehicles (2026-12-15). "no lamp map" is the
+enhanced look with the original's flat glow quads instead.
+
+| GPU time over no lights | first path | close along a row | Target |
+|---|---|---|---|
+| Enhanced with the lamp map | 0.06 ms | 0.05 ms | |
+| Enhanced, no lamp map | 0.12 ms | 0.10 ms | |
+| Sampling the lamp map | below the quads it replaces | | 0.2 ms |
+| Baking 8 chunks, every frame | about 0.02 ms | | 0.3 ms |
+
+- The baked lamps are cheaper than the quads they replace. CPU for all lights 0.08 ms, no
+  allocations once baked. The textures take about 6 MB (target 8 MB).
+- The whole map is baked in about 110 frames after loading.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000

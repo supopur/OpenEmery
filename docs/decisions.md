@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-085 — 2026-12-15 — How fixed lamps are baked
+Step 5 of the lights (presentation.md "Static lights").
+- **One texture over what the lamps reach**, about 1 m a texel, not a 0.5 m texture addressed
+  by map chunk: maps up to 1 km fit 1024², about 6 MB for the Kralovske Hradiste freeplay
+  map, and the shader needs no address table. Half the texel size would be four times that.
+- **Occlusion from one height map of the static scene** (ray march in the bake), not a shadow
+  render per lamp: thousands of lamps cost a fixed few renders. Rejected: per-lamp top-down
+  depth. The price: nothing is lit under a roof or bridge that hides the ground from above.
+- **The bake is a fragment pass**, since our shader tool has no textures in compute yet.
+- **A lamp is as bright as its radiation quad's colour** (100 of 255 is the usual lamp), so
+  that the maps' dim coloured lamps stay dim.
+
 ## D-084 — 2026-12-15 — The enhanced lights are the default
 Supersedes D-083's "legacy look is the default". The maintainer, when step 4 was built:
 - **Start in the enhanced look.** `--lights legacy` (F4 in the viewer) gives the original's.
