@@ -41,9 +41,12 @@ Rules for every stage: what the original does is asked from the maintainer when 
 (docs/legacy/behaviour.md), never guessed as fact; a choice is marked **likely** in the
 docs. State changes go through sim commands (AGENTS.md).
 
-## Open questions for the maintainer (asked 2026-12-15, no answer yet)
+## Maintainer answers (2026-12-15)
 
-- Physics (`ApplyForce`, `FreezePhysics`, `OnCollision`): a real rigid-body library, simple
-  fakes, or later?
-- Does a hidden object (`Hide`) still collide, burn or count for mission counters?
+- Physics: Jolt Physics for rigid bodies (S5).
+- A hidden object does not collide, burn or count by default; an optional OpenEmery
+  argument may keep it simulated.
+
+## Open questions for the maintainer
+
 - Own save games through `ScriptSerializer` now, or a no-op until later?
