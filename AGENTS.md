@@ -121,6 +121,11 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # 
 ./build/dev/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
 ```
 
+**Parallel agents:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
+`tools/heavy.sh cmake --build --preset dev`, `tools/heavy.sh ctest --preset dev`). It is a
+machine-wide lock, so only one heavy job runs at a time, with at most `OE_HEAVY_JOBS` (default 4)
+parallel jobs; the maintainer's Mac runs out of memory otherwise.
+
 Every test case is its own CTest test and `ctest --preset <name>` runs them in parallel on
 all cores (`cmake/DiscoverDoctest.cmake`; run one with `ctest --preset dev -R "<name>"`, or
 the executable with `--test-case=<name>`). Game-data tests show as *Skipped* without
