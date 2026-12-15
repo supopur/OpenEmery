@@ -9,6 +9,7 @@
 //   G: show the road network (centre lines, and the street edges as the map's
 //      widths give them) and the route of the selection
 
+#include "fire_debug.hpp"
 #include "scene.hpp"
 
 #include "oe/drivers/renderer.hpp"
@@ -78,6 +79,7 @@ class SimView {
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;
     std::uint32_t route_mesh_ = 0;
     std::vector<render::Vertex> route_vertices_;
+    FireDebug fire_debug_;
 };
 
 } // namespace oe::viewer

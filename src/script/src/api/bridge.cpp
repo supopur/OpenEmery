@@ -1,0 +1,291 @@
+#include "api/bridge.hpp"
+
+#include "host_hooks.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace oe::script::detail {
+namespace {
+sim::Simulation* g_sim = nullptr;
+}
+} // namespace oe::script::detail
+
+namespace oe::legacy_api::bridge {
+namespace {
+
+constexpr std::size_t kListRingSize = 4096;
+constexpr std::size_t kBorrowRingSize = 1024;
+constexpr std::size_t kNameRingSize = 512;
+
+struct ListSlot {
+    std::uint32_t gen = 0;
+    std::vector<HandleItem> items;
+};
+
+struct BridgeState {
+    std::array<ListSlot, kListRingSize> lists{};
+    std::uint32_t list_cursor = 0;
+    std::uint32_t next_gen = 1;
+
+    std::array<Actor, kBorrowRingSize> actors{};
+    std::size_t actor_cursor = 0;
+    std::array<GameObject, kBorrowRingSize> game_objects{};
+    std::size_t game_cursor = 0;
+    std::array<FireObject, kBorrowRingSize> fire_objects{};
+    std::size_t fire_cursor = 0;
+
+    std::array<std::string, kNameRingSize> names{};
+    std::size_t name_cursor = 0;
+};
+
+BridgeState& state() {
+    static BridgeState s;
+    return s;
+}
+
+char lower_ascii(char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+} // namespace
+
+sim::Simulation* simulation() {
+    return oe::script::detail::g_sim;
+}
+
+bool valid_ptr(const void* p) {
+    return reinterpret_cast<std::uintptr_t>(p) >= 4096;
+}
+
+sim::ObjectId as_object(const Actor& a) {
+    sim::Simulation* s = simulation();
+    if (!s || a.oe_kind_ != kObject || a.oe_id_ == 0) {
+        return sim::kNoObject;
+    }
+    const sim::ObjectId id{a.oe_id_};
+    return s->world().exists(id) ? id : sim::kNoObject;
+}
+
+sim::FireId as_fire(const Actor& a) {
+    sim::Simulation* s = simulation();
+    if (!s || a.oe_kind_ != kFire || a.oe_id_ == 0) {
+        return sim::kNoFire;
+    }
+    const sim::FireId id{a.oe_id_};
+    return s->fire().fire(id).has_value() ? id : sim::kNoFire;
+}
+
+bool is_kind(const Actor& a, sim::ObjectKind expected) {
+    sim::Simulation* s = simulation();
+    const sim::ObjectId id = as_object(a);
+    if (!s || !id) {
+        return false;
+    }
+    const std::uint32_t slot = s->world().slot(id);
+    return slot != sim::World::kNoSlot && s->world().kind(slot) == expected;
+}
+
+Vector vec_to_legacy(oe::Vec3 v) {
+    Vector out;
+    out.x = v.x;
+    out.y = v.y;
+    out.z = v.z;
+    return out;
+}
+
+oe::Vec3 vec_from_legacy(const Vector& v) {
+    return {v.x, v.y, v.z};
+}
+
+sim::ActionInsert insert_mode(ActionInsertMode m) {
+    switch (m) {
+    case ACTION_INSERT: return sim::ActionInsert::Insert;
+    case ACTION_INSERTAFTERFIRST: return sim::ActionInsert::InsertAfterFirst;
+    case ACTION_INSERTBEFORELAST: return sim::ActionInsert::InsertBeforeLast;
+    case ACTION_NEWLIST: return sim::ActionInsert::NewList;
+    case ACTION_REPLACEFIRST: return sim::ActionInsert::ReplaceFirst;
+    default: return sim::ActionInsert::Append;
+    }
+}
+
+bool equal_ci(std::string_view a, std::string_view b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return lower_ascii(x) == lower_ascii(y); });
+}
+
+bool starts_with_ci(std::string_view s, std::string_view prefix) {
+    return s.size() >= prefix.size() && equal_ci(s.substr(0, prefix.size()), prefix);
+}
+
+ActorType actor_type_of(sim::ObjectKind k) {
+    switch (k) {
+    case sim::ObjectKind::Object: return ACTOR_OBJECT;
+    case sim::ObjectKind::House: return ACTOR_HOUSE;
+    case sim::ObjectKind::OpenHouse: return ACTOR_OPEN_HOUSE;
+    case sim::ObjectKind::Vehicle: return ACTOR_VEHICLE;
+    case sim::ObjectKind::Person: return ACTOR_PERSON;
+    }
+    return ACTOR_UNKNOWN;
+}
+
+GameObjectType object_type_of(sim::ObjectKind k) {
+    switch (k) {
+    case sim::ObjectKind::Object: return TYPE_OBJECT;
+    case sim::ObjectKind::House: return TYPE_HOUSE;
+    case sim::ObjectKind::OpenHouse: return TYPE_OPEN_HOUSE;
+    case sim::ObjectKind::Vehicle: return TYPE_VEHICLE;
+    case sim::ObjectKind::Person: return TYPE_PERSON;
+    }
+    return TYPE_UNKNOWN;
+}
+
+std::optional<sim::ObjectKind> kind_from_actor_type(ActorType t) {
+    switch (t) {
+    case ACTOR_OBJECT: return sim::ObjectKind::Object;
+    case ACTOR_HOUSE: return sim::ObjectKind::House;
+    case ACTOR_OPEN_HOUSE: return sim::ObjectKind::OpenHouse;
+    case ACTOR_VEHICLE: return sim::ObjectKind::Vehicle;
+    case ACTOR_PERSON: return sim::ObjectKind::Person;
+    default: return std::nullopt;
+    }
+}
+
+std::optional<sim::ObjectKind> kind_from_object_type(GameObjectType t) {
+    switch (t) {
+    case TYPE_OBJECT: return sim::ObjectKind::Object;
+    case TYPE_HOUSE: return sim::ObjectKind::House;
+    case TYPE_OPEN_HOUSE: return sim::ObjectKind::OpenHouse;
+    case TYPE_VEHICLE: return sim::ObjectKind::Vehicle;
+    case TYPE_PERSON: return sim::ObjectKind::Person;
+    default: return std::nullopt;
+    }
+}
+
+Vector position_of(const Actor& a) {
+    sim::Simulation* s = simulation();
+    if (!s) {
+        return {};
+    }
+    if (const sim::ObjectId id = as_object(a)) {
+        const std::uint32_t slot = s->world().slot(id);
+        return slot != sim::World::kNoSlot ? vec_to_legacy(s->world().position(slot)) : Vector{};
+    }
+    if (const sim::FireId fid = as_fire(a)) {
+        if (const auto info = s->fire().fire(fid)) {
+            return vec_to_legacy(info->position);
+        }
+    }
+    return {};
+}
+
+std::string_view name_of(const Actor& a) {
+    sim::Simulation* s = simulation();
+    if (!s) {
+        return {};
+    }
+    if (const sim::ObjectId id = as_object(a)) {
+        const std::uint32_t slot = s->world().slot(id);
+        return slot != sim::World::kNoSlot ? std::string_view(s->world().name(slot)) : std::string_view{};
+    }
+    if (const sim::FireId fid = as_fire(a)) {
+        if (const auto info = s->fire().fire(fid)) {
+            return intern_name(info->name);
+        }
+    }
+    return {};
+}
+
+FireObject make_fire_object(sim::FireId id) {
+    FireObject out;
+    if (id) {
+        out.oe_id_ = id.value;
+        out.oe_kind_ = kFire;
+    }
+    return out;
+}
+
+std::pair<std::uint32_t, std::uint32_t> alloc_list(std::vector<HandleItem> items) {
+    BridgeState& st = state();
+    const std::uint32_t idx = st.list_cursor % kListRingSize;
+    ++st.list_cursor;
+    const std::uint32_t gen = st.next_gen++;
+    if (st.next_gen == 0) {
+        st.next_gen = 1;
+    }
+    st.lists[idx].gen = gen;
+    st.lists[idx].items = std::move(items);
+    return {idx + 1, gen};
+}
+
+const std::vector<HandleItem>* read_list(std::uint32_t id, std::uint32_t gen) {
+    if (!simulation() || id == 0 || id > kListRingSize || gen == 0) {
+        return nullptr;
+    }
+    const ListSlot& slot = state().lists[id - 1];
+    return slot.gen == gen ? &slot.items : nullptr;
+}
+
+Actor* borrow_actor(std::uint32_t kind, std::uint32_t id) {
+    BridgeState& st = state();
+    Actor& slot = st.actors[st.actor_cursor++ % kBorrowRingSize];
+    slot = Actor{};
+    slot.oe_kind_ = kind;
+    slot.oe_id_ = id;
+    return &slot;
+}
+
+GameObject* borrow_game_object(sim::ObjectId id) {
+    BridgeState& st = state();
+    GameObject& slot = st.game_objects[st.game_cursor++ % kBorrowRingSize];
+    slot = GameObject{};
+    if (id) {
+        slot.oe_kind_ = kObject;
+        slot.oe_id_ = id.value;
+    }
+    return &slot;
+}
+
+FireObject* borrow_fire_object(sim::FireId id) {
+    BridgeState& st = state();
+    FireObject& slot = st.fire_objects[st.fire_cursor++ % kBorrowRingSize];
+    slot = FireObject{};
+    if (id) {
+        slot.oe_kind_ = kFire;
+        slot.oe_id_ = id.value;
+    }
+    return &slot;
+}
+
+const char* intern_name(std::string_view name) {
+    if (name.empty()) {
+        return "";
+    }
+    BridgeState& st = state();
+    std::string& slot = st.names[st.name_cursor++ % kNameRingSize];
+    slot.assign(name.data(), name.size());
+    return slot.c_str();
+}
+
+} // namespace oe::legacy_api::bridge
+
+namespace oe::script::detail {
+
+void set_bridge_simulation(sim::Simulation* sim) {
+    g_sim = sim;
+    auto& st = oe::legacy_api::bridge::state();
+    for (auto& slot : st.lists) {
+        slot.gen = 0;
+        slot.items.clear();
+    }
+    st.list_cursor = 0;
+    st.actor_cursor = 0;
+    st.game_cursor = 0;
+    st.fire_cursor = 0;
+}
+
+sim::Simulation* bridge_simulation() {
+    return g_sim;
+}
+
+} // namespace oe::script::detail

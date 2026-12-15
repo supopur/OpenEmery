@@ -131,6 +131,71 @@ Rejected: render and audio reading `sim` types (couples them to the simulation's
 internals and threads); separate inputs for graphics and sound (two translations of the
 same state).
 
+## D-065 — 2026-12-15 — Agents opt-in via declared `FireClass` alongside old mods (supersedes D-062)
+`FireParams::agents_enabled` defaults to `1`, but agent rules consult only a fire's
+*declared* `FireClass` (`std::optional<FireClass>` from `Specs/materials.xml` `fireclass`,
+`.e4p` prototype/`FireChild` `FireClass`, `.e4m` `FireObject`, or `OEFire::SetFireClass` /
+`SetFireValue(Class)`). Undeclared fires remain ordinary Class A (`Solid`) for agent
+suppression and wrong-agent hazards while inferred `FireCategory` still drives heat, growth,
+smoke and visuals, so unmodified mods using only water actions play unchanged. Declared
+`Electrical` and `CookingOil` fires give water (`WaterJet`, `WaterSpray`) `0` power.
+Setting `agents_enabled = 0` turns the system off completely: every agent acts like water on
+Class A with all hazards disabled.
+Rejected: inferring agent failures/hazards from legacy material names (breaks old mods that
+only have hoses), or giving water non-zero suppression on declared electrical/grease fires.
+
+## D-064 — 2026-12-15 — Viewer fire debug controls (`N` / `P`) and `IgnitionProgress` in `Snapshot`
+`oe-viewer --sim` adds `fire_debug.cpp` (`N` to ignite the burnable object or map
+fire under the cursor via `cmd::Ignite`, `P` to toggle a 3D debug overlay showing
+heat release, smoke halo, ignition dose progress and burn status). `Snapshot`
+adds `ignition_progress` (`FireSystem::write_ignition_progress`) so heated unburning
+objects are observable across threads without exposing internal `FireSystem` state.
+Rejected: adding new keys in `src/drivers/` or debug rendering in `src/render/`
+(belongs to graphics/sound session).
+
+## D-063 — 2026-12-15 — `OEFire` API as third generator source; engine-only script handles
+`api/openemery/fire.json` defines `namespace OEFire` (`FIRECLASS_*`, `AGENT_*`,
+`SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`,
+`PushActionExtinguishWith`, `CutPower`, `CloseGasValve`) and is merged by
+`tools/gen_legacy_bindings.py` after `em4-script-api.json` and `em4-script-api-extra.json`.
+`LegacyScriptHost::set_simulation(sim::Simulation*)` attaches a simulation; `Actor`
+carries hidden `(oe_id_, oe_kind_)` handles and `*List` classes carry `(oe_list_id_,
+oe_list_gen_)` handles into a 4,096-slot host ring buffer so copied lists share handles
+and stale handles read safely as empty, without polluting CINT memvar metadata.
+Rejected: per-list heap allocations with reference counting (risks dangling handles in
+CINT temporary-copy patterns), or exposing engine handles as script fields.
+
+## D-062 — 2026-12-15 — `agents_enabled = 0` default for base/mod compatibility
+`FireParams::agents_enabled` defaults to `0`: legacy water actions extinguish every
+fire class (at `agents_off_water_factor = 0.5` off Class A) with wrong-agent hazards
+disabled so unmodified original scripts play normally. Mods or modern scripts enable the
+full 8-agent matrix and hazards by setting `agents_enabled = 1` (e.g. `OEFire::SetFireParam`).
+Rejected: enforcing incompatible-agent explosions/electrocution on legacy water-only scripts
+from day one.
+
+## D-061 — 2026-12-15 — Calibrated `wall_factor = 0.35` and `burnt_out_fuel_fraction = 0.02`
+Set `wall_factor = 0.35` (up from the `0.25` initial draft in D-033 research) and
+`burnt_out_fuel_fraction = 0.02` (matching `full_burned_at = 0.98`). At `0.25`, a
+flashover room (`60 kW/m²` flame contact -> `15 kW/m²` across wall -> `2.5` net
+`kW/m²`) needed 400 s to reach `Building` ignition (`1500 kJ/m²`), exceeding the
+room's steady-burning window; `0.35` gives `21 kW/m²` (`~118 s`) so room flashover
+reliably breaks through the exterior wall (observed at `225 s` in `one_family_house_i_01_floor`)
+while detached `summerhouse01` 6 m apart remains safe without wind (`12.2 * 0.35 = 4.3 kW/m²`).
+Rejected: lowering `cat.building.ignition_energy`, which would distort open-air building-to-building
+spread spacing.
+
+## D-060 — 2026-12-15 — Physical fire model replaces placeholder linear model (D-033)
+`FireSystem` now runs the physical fire model designed in `docs/fire-research.md` (D-033):
+18 `FireCategory` presets (`src/model/fire_data.hpp`), mod/base `Specs/materials.xml` relative
+scaling clamped to `[0.25, 4.0]`, fireproof checks, `t²` growth (`1.5×`), burnout (`3.0×`),
+inverse-square radiation + contact flux + wind (`m/s -> km/h`), ISO 13571 smoke FED and SFPE
+thermal dose on persons (`mask_heatres = 800`), no vehicle auto-explosions, 8 extinguishing
+agents (`WaterJet`..`WetChemical`), knockdown + overhaul cooling + Class B blankets, wrong-agent
+hazards (cooking-oil boil-over, metal blasts, jet oil spread, electrical shock, indoor CO2
+asphyxiation, live gas cloud explosion) and pressurized gas BLEVE + cooling reversal.
+Every constant and per-category/per-agent property lives in `FireParams`.
+Rejected: keeping the ad-hoc `combustion` / `heatoutput` linear placeholder.
+
 ## D-033 — 2026-12-14 — Fire balance: realistic pace, no exploding cars, agents per fire class
 The maintainer set the balance of fire (details and sources in docs/fire-research.md):
 fire grows and spreads 1.5× faster than in reality, fuel burns out 3× faster, and

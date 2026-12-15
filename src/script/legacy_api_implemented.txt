@@ -75,3 +75,121 @@ Vector::operator/=(float)
 Vector::operator==(const Vector&) const
 Vector::operator!=(const Vector&) const
 ::operator*(float,const Vector&)
+
+# Actor, lists and Game lookups (api/objects.cpp)
+Actor::IsValid() const
+Actor::GetID() const
+Actor::GetName()
+Actor::GetType() const
+Actor::GetPosition() const
+Actor::GetPosition(float&,float&,float&) const
+Actor::HasName(const char*)
+Actor::HasNamePrefix(const char*)
+ActorList::ActorList()
+ActorList::ActorList(const char*)
+ActorList::ActorList(ActorType)
+ActorList::~ActorList()
+ActorList::GetNumActors() const
+ActorList::GetActor(int) const
+GameObjectList::GameObjectList()
+GameObjectList::GameObjectList(const char*)
+GameObjectList::~GameObjectList()
+GameObjectList::GetNumObjects() const
+GameObjectList::GetObject(int) const
+GameObjectList::GetNumBurningObjects() const
+FireObjectList::FireObjectList()
+FireObjectList::FireObjectList(const char*)
+FireObjectList::~FireObjectList()
+FireObjectList::GetNumFireObjects() const
+FireObjectList::GetFireObject(int) const
+Game::GetActors()
+Game::GetActors(const char*)
+Game::GetActors(ActorType)
+Game::GetGameObjects()
+Game::GetGameObjects(const char*)
+Game::GetGameObjects(GameObjectType)
+Game::GetGameObjectsWithPrefix(const char*)
+
+# Fire objects and firefighting (api/fire.cpp)
+GameObject::GameObject()
+GameObject::GameObject(const Actor*)
+GameObject::~GameObject()
+GameObject::IsValid() const
+GameObject::GetObjectType() const
+GameObject::GetPosition() const
+GameObject::GetBurningStatus() const
+GameObject::Burn()
+GameObject::StopBurning()
+GameObject::IsBurning()
+GameObject::IsCompletelyBurning()
+GameObject::IsBurningInside()
+GameObject::IsBurningOutside()
+GameObject::SetFireObjectBurning(const char*)
+GameObject::IsFireObjectBurning(const char*)
+GameObject::GetFireChild(const char*)
+GameObject::GetFireChild(int)
+GameObject::GetNumFireChilds()
+GameObject::GetNumActiveFireChilds() const
+GameObject::HasFireChilds() const
+GameObject::Explode()
+GameObject::Explode(float)
+GameObject::PushActionExtinguish(ActionInsertMode,Actor*,float)
+GameObject::PushActionCannonExtinguish(ActionInsertMode,Actor*,float,bool)
+GameObject::PushActionAirExtinguish(ActionInsertMode,const Vector&)
+FireObject::IsValid() const
+FireObject::Burn()
+FireObject::SetTemperature(float)
+FireObject::GetMaxMaterialTemperature() const
+FireObject::Stop()
+FireObject::IsBurning()
+FireObject::IsBurned()
+FireObject::SetActive(bool)
+FireObject::Restart()
+FireObject::GetPosition() const
+FireObject::GetEnergy() const
+FireObject::SetEnergy(float)
+Vehicle::Vehicle()
+Vehicle::Vehicle(const Actor*)
+Vehicle::Vehicle(const GameObject*)
+Vehicle::~Vehicle()
+Vehicle::IsValid() const
+Vehicle::SetEnergy(float)
+Vehicle::GetEnergy() const
+Vehicle::GetMaxEnergy() const
+Vehicle::SetMaxEnergy(float)
+Vehicle::IsSmoking() const
+Vehicle::SetSmoking(bool)
+Vehicle::SetSmokeLevelDuration(float)
+Vehicle::GetSmokeLevelDuration()
+Vehicle::GetFireObject()
+Vehicle::IsDestroyed() const
+Vehicle::Damage(float)
+Person::Person()
+Person::Person(const Actor*)
+Person::Person(const GameObject*)
+Person::~Person()
+Person::IsValid() const
+Person::ReceiveEnergy(EnergyType,float,Actor*)
+Person::PushIgnoreEnergy()
+Person::PopIgnoreEnergy()
+Person::GetLife() const
+Person::SetLife(float)
+Person::IsInjured() const
+OpenHouse::OpenHouse()
+OpenHouse::OpenHouse(const Actor*)
+OpenHouse::OpenHouse(const GameObject*)
+OpenHouse::~OpenHouse()
+OpenHouse::IsValid() const
+OpenHouse::GetInhouseFires(FireObjectList&)
+Game::ExtinguishAllFires()
+
+# OpenEmery fire API (api/oe_fire.cpp)
+OEFire::SetFireParam(const char*,float)
+OEFire::GetFireParam(const char*)
+OEFire::GetHeatRelease(Actor*)
+OEFire::GetIgnitionDose(Actor*)
+OEFire::PushActionExtinguishWith(GameObject*,ActionInsertMode,Actor*,Agent,float)
+OEFire::CutPower(Actor*)
+OEFire::CloseGasValve(Actor*)
+OEFire::SetFireClass(Actor*,FireClass)
+OEFire::GetFireClass(Actor*)

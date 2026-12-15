@@ -127,6 +127,11 @@ Print any file with `python3 -I tools/e4p_tree.py <file.e4p>`.
   doors and wheels of `Vehicles/Police/stw.e4p` sit in their openings; transposed, the
   door, rotated by 90°, sticks out of the car). Same convention as `.e4m` objects.
 
+### Fire attributes and fire children
+
+- `<Prototype>` carries `Material` (e.g. `"Car"`, `"Person"`, `"HouseSmall"`; empty when only children burn) and `SmokeLevelDuration` (seconds, on vehicles) (**confirmed** across surveyed base/BFERF/KH `.e4p` files).
+- `<FireChild>` nodes (either directly under `<Prototype>` or inside `<Children>`) define places that catch fire (`Name`, `ID`, `PosX/PosY/PosZ` in prototype space, `InnerRadius`, `OuterRadius`, `Material`, `Inhouse` `0`/`1`, `Unlink` `0`/`1`) (**confirmed**, read in `src/codec/src/legacy/fire.cpp`; zero missing materials across 4,295 base, 3,001 BFERF and 3,118 KH prototypes).
+
 ## Open questions
 
 - Full list of node and attribute names and their meaning (survey all files

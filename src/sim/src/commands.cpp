@@ -66,6 +66,47 @@ template <class A> void fields(A& a, cmd::MoveGroup& c) {
     a(c.objects, c.target, c.insert);
 }
 
+template <class A> void fields(A& a, cmd::Ignite& c) {
+    a(c.object, c.fire, c.heat);
+}
+template <class A> void fields(A& a, cmd::StopBurning& c) {
+    a(c.object, c.fire);
+}
+template <class A> void fields(A&, cmd::ExtinguishAll&) {}
+template <class A> void fields(A& a, cmd::Extinguish& c) {
+    a(c.object, c.fire, c.agent, c.amount, c.by);
+}
+template <class A> void fields(A& a, cmd::Explode& c) {
+    a(c.object, c.force);
+}
+template <class A> void fields(A& a, cmd::ExplodeAt& c) {
+    a(c.position, c.force, c.radius);
+}
+template <class A> void fields(A& a, cmd::SetFireValue& c) {
+    a(c.object, c.fire, c.what, c.value);
+}
+template <class A> void fields(A& a, cmd::SetWind& c) {
+    a(c.direction, c.speed);
+}
+template <class A> void fields(A& a, cmd::SetFireParam& c) {
+    a(c.name, c.value);
+}
+template <class A> void fields(A& a, cmd::ExtinguishAction& c) {
+    a(c.object, c.target, c.fire, c.point, c.agent, c.mode, c.rate, c.insert);
+}
+template <class A> void fields(A& a, cmd::ReceivePersonEnergy& c) {
+    a(c.person, c.is_water, c.amount);
+}
+
+constexpr std::uint8_t max_enum(Agent) {
+    return static_cast<std::uint8_t>(Agent::Count) - 1;
+}
+constexpr std::uint8_t max_enum(ExtinguishMode) {
+    return static_cast<std::uint8_t>(ExtinguishMode::Air);
+}
+constexpr std::uint8_t max_enum(FireValue) {
+    return static_cast<std::uint8_t>(FireValue::Category);
+}
 constexpr std::uint8_t max_enum(ActionInsert) {
     return static_cast<std::uint8_t>(ActionInsert::ReplaceFirst);
 }
@@ -91,6 +132,7 @@ class Writer {
   private:
     void put(ObjectId v) { u32(v.value); }
     void put(PlayerId v) { u32(v.value); }
+    void put(FireId v) { u32(v.value); }
     void put(bool v) { u8(v ? 1 : 0); }
     void put(float v) {
         std::uint32_t bits;
@@ -132,6 +174,7 @@ class Reader {
   private:
     void get(ObjectId& v) { take(in_.u32(), v.value); }
     void get(PlayerId& v) { take(in_.u32(), v.value); }
+    void get(FireId& v) { take(in_.u32(), v.value); }
     void get(bool& v) {
         std::uint8_t b = 0;
         take(in_.u8(), b);
@@ -223,6 +266,9 @@ template <std::size_t I = 0> bool decode_alternative(std::size_t index, Reader& 
 std::string id_text(ObjectId id) {
     return "#" + std::to_string(id.value);
 }
+std::string fire_text(FireId f) {
+    return f ? " fire " + std::to_string(f.value) : std::string{};
+}
 std::string vec_text(Vec3 v) {
     char buf[96];
     std::snprintf(buf, sizeof buf, "(%g, %g, %g)", static_cast<double>(v.x), static_cast<double>(v.y),
@@ -311,6 +357,38 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::MoveGroup& c) const {
             return "MoveGroup of " + std::to_string(c.objects.size()) + " to " + vec_text(c.target);
+        }
+        std::string operator()(const cmd::Ignite& c) const {
+            return "Ignite " + id_text(c.object) + fire_text(c.fire) +
+                   (c.heat > 0 ? " heat " + std::to_string(c.heat) : std::string{});
+        }
+        std::string operator()(const cmd::StopBurning& c) const {
+            return "StopBurning " + id_text(c.object) + fire_text(c.fire);
+        }
+        std::string operator()(const cmd::ExtinguishAll&) const { return "ExtinguishAll"; }
+        std::string operator()(const cmd::Extinguish& c) const {
+            return "Extinguish " + id_text(c.object) + fire_text(c.fire) + " " + std::to_string(c.amount) + " " +
+                   std::string(agent_name(c.agent));
+        }
+        std::string operator()(const cmd::Explode& c) const { return "Explode " + id_text(c.object); }
+        std::string operator()(const cmd::ExplodeAt& c) const { return "ExplodeAt " + vec_text(c.position); }
+        std::string operator()(const cmd::SetFireValue& c) const {
+            return "SetFireValue " + id_text(c.object) + fire_text(c.fire) + " " +
+                   std::to_string(static_cast<int>(c.what)) + " = " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetWind& c) const {
+            return "SetWind " + vec_text(c.direction) + " " + std::to_string(c.speed) + " m/s";
+        }
+        std::string operator()(const cmd::SetFireParam& c) const {
+            return "SetFireParam " + c.name + " = " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::ExtinguishAction& c) const {
+            return "ExtinguishAction " + id_text(c.object) + " on " + id_text(c.target) + fire_text(c.fire) + " " +
+                   std::string(agent_name(c.agent));
+        }
+        std::string operator()(const cmd::ReceivePersonEnergy& c) const {
+            return "ReceivePersonEnergy " + id_text(c.person) + (c.is_water ? " water " : " fire ") +
+                   std::to_string(c.amount);
         }
     };
     return std::visit(Visitor{}, command);

@@ -1,0 +1,335 @@
+// Actor, GameObject base/identity, ActorList, GameObjectList, FireObjectList and Game lookups.
+#include "api/bridge.hpp"
+
+#include "legacy_api.hpp"
+
+namespace oe::legacy_api {
+namespace {
+
+std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::optional<ActorType> type_filter) {
+    std::vector<bridge::HandleItem> out;
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return out;
+    }
+    const bool check_name = name_filter != nullptr;
+    const std::string_view name = check_name ? std::string_view(name_filter) : std::string_view{};
+    const auto want_kind = type_filter ? bridge::kind_from_actor_type(*type_filter) : std::nullopt;
+    const bool want_objs = !type_filter || want_kind.has_value();
+    const bool want_fires = !type_filter || *type_filter == ACTOR_FIREOBJECT;
+
+    if (want_objs) {
+        for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+            if (want_kind && s->world().kind(slot) != *want_kind) {
+                continue;
+            }
+            if (check_name && !bridge::equal_ci(s->world().name(slot), name)) {
+                continue;
+            }
+            out.push_back({bridge::kObject, s->world().id(slot).value});
+        }
+    }
+    if (want_fires) {
+        for (const sim::FireId fid : s->fire().map_fires()) {
+            const auto info = s->fire().fire(fid);
+            if (!info) {
+                continue;
+            }
+            if (check_name && !bridge::equal_ci(info->name, name)) {
+                continue;
+            }
+            out.push_back({bridge::kFire, fid.value});
+        }
+    }
+    return out;
+}
+
+std::vector<bridge::HandleItem> collect_game_objects(std::optional<std::string_view> name_filter, bool prefix,
+                                                     std::optional<sim::ObjectKind> kind_filter) {
+    std::vector<bridge::HandleItem> out;
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return out;
+    }
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        if (kind_filter && s->world().kind(slot) != *kind_filter) {
+            continue;
+        }
+        if (name_filter) {
+            const bool match = prefix ? bridge::starts_with_ci(s->world().name(slot), *name_filter)
+                                      : bridge::equal_ci(s->world().name(slot), *name_filter);
+            if (!match) {
+                continue;
+            }
+        }
+        out.push_back({bridge::kObject, s->world().id(slot).value});
+    }
+    return out;
+}
+
+std::vector<bridge::HandleItem> collect_fire_objects(const char* name_filter) {
+    std::vector<bridge::HandleItem> out;
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return out;
+    }
+    const bool check_name = name_filter != nullptr;
+    const std::string_view name = check_name ? std::string_view(name_filter) : std::string_view{};
+    for (const sim::FireId fid : s->fire().map_fires()) {
+        const auto info = s->fire().fire(fid);
+        if (!info) {
+            continue;
+        }
+        if (check_name && !bridge::equal_ci(info->name, name)) {
+            continue;
+        }
+        out.push_back({bridge::kFire, fid.value});
+    }
+    if (check_name) {
+        for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+            const sim::ObjectId oid = s->world().id(slot);
+            const std::size_t n = s->fire().num_fire_children(oid);
+            for (std::size_t i = 0; i < n; ++i) {
+                const sim::FireId fid = s->fire().fire_child(oid, i);
+                if (const auto info = s->fire().fire(fid); info && bridge::equal_ci(info->name, name)) {
+                    out.push_back({bridge::kFire, fid.value});
+                }
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+// --- Actor -------------------------------------------------------------------
+
+bool Actor::IsValid() const {
+    return static_cast<bool>(bridge::as_object(*this)) || static_cast<bool>(bridge::as_fire(*this));
+}
+
+int Actor::GetID() const {
+    return IsValid() ? static_cast<int>(oe_id_) : 0;
+}
+
+const char* Actor::GetName() {
+    const std::string_view n = bridge::name_of(*this);
+    return n.empty() ? "" : bridge::intern_name(n);
+}
+
+ActorType Actor::GetType() const {
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return ACTOR_UNKNOWN;
+    }
+    if (const sim::ObjectId oid = bridge::as_object(*this)) {
+        const std::uint32_t slot = s->world().slot(oid);
+        return slot != sim::World::kNoSlot ? bridge::actor_type_of(s->world().kind(slot)) : ACTOR_UNKNOWN;
+    }
+    if (bridge::as_fire(*this)) {
+        return ACTOR_FIREOBJECT;
+    }
+    return ACTOR_UNKNOWN;
+}
+
+Vector Actor::GetPosition() const {
+    return bridge::position_of(*this);
+}
+
+void Actor::GetPosition(float& x, float& y, float& z) const {
+    const Vector p = bridge::position_of(*this);
+    x = p.x;
+    y = p.y;
+    z = p.z;
+}
+
+bool Actor::HasName(const char* name) {
+    if (!IsValid() || !name) {
+        return false;
+    }
+    return bridge::equal_ci(bridge::name_of(*this), name);
+}
+
+bool Actor::HasNamePrefix(const char* prefix) {
+    if (!IsValid() || !prefix) {
+        return false;
+    }
+    return bridge::starts_with_ci(bridge::name_of(*this), prefix);
+}
+
+// --- GameObject identity & position ------------------------------------------
+
+GameObject::GameObject() = default;
+
+GameObject::GameObject(const Actor* other) {
+    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kObject) {
+        oe_id_ = other->oe_id_;
+        oe_kind_ = other->oe_kind_;
+    }
+}
+
+GameObject::~GameObject() = default;
+
+bool GameObject::IsValid() const {
+    return static_cast<bool>(bridge::as_object(*this));
+}
+
+GameObjectType GameObject::GetObjectType() const {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId oid = bridge::as_object(*this);
+    if (!s || !oid) {
+        return TYPE_UNKNOWN;
+    }
+    const std::uint32_t slot = s->world().slot(oid);
+    return slot != sim::World::kNoSlot ? bridge::object_type_of(s->world().kind(slot)) : TYPE_UNKNOWN;
+}
+
+Vector GameObject::GetPosition() const {
+    return bridge::position_of(*this);
+}
+
+// --- Lists -------------------------------------------------------------------
+
+ActorList::ActorList() = default;
+
+ActorList::ActorList(const char* name) {
+    if (name) {
+        std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(collect_actors(name, std::nullopt));
+    }
+}
+
+ActorList::ActorList(ActorType type) {
+    std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(collect_actors(nullptr, type));
+}
+
+ActorList::~ActorList() = default;
+
+int ActorList::GetNumActors() const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    return items ? static_cast<int>(items->size()) : 0;
+}
+
+Actor* ActorList::GetActor(int index) const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    if (!items || index < 0 || static_cast<std::size_t>(index) >= items->size()) {
+        return bridge::borrow_actor(bridge::kNone, 0);
+    }
+    const auto item = (*items)[static_cast<std::size_t>(index)];
+    return bridge::borrow_actor(item.kind, item.id);
+}
+
+GameObjectList::GameObjectList() = default;
+
+GameObjectList::GameObjectList(const char* name) {
+    if (name) {
+        std::tie(oe_list_id_, oe_list_gen_) =
+            bridge::alloc_list(collect_game_objects(std::string_view(name), false, std::nullopt));
+    }
+}
+
+GameObjectList::~GameObjectList() = default;
+
+int GameObjectList::GetNumObjects() const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    return items ? static_cast<int>(items->size()) : 0;
+}
+
+GameObject* GameObjectList::GetObject(int index) const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    if (!items || index < 0 || static_cast<std::size_t>(index) >= items->size()) {
+        return bridge::borrow_game_object(sim::kNoObject);
+    }
+    const auto item = (*items)[static_cast<std::size_t>(index)];
+    return bridge::borrow_game_object(item.kind == bridge::kObject ? sim::ObjectId{item.id} : sim::kNoObject);
+}
+
+int GameObjectList::GetNumBurningObjects() const {
+    sim::Simulation* s = bridge::simulation();
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    if (!s || !items) {
+        return 0;
+    }
+    int n = 0;
+    for (const auto& item : *items) {
+        if (item.kind == bridge::kObject && s->fire().is_burning(sim::ObjectId{item.id})) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+FireObjectList::FireObjectList() = default;
+
+FireObjectList::FireObjectList(const char* name) {
+    if (name) {
+        std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(collect_fire_objects(name));
+    }
+}
+
+FireObjectList::~FireObjectList() = default;
+
+int FireObjectList::GetNumFireObjects() const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    return items ? static_cast<int>(items->size()) : 0;
+}
+
+FireObject* FireObjectList::GetFireObject(int index) const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    if (!items || index < 0 || static_cast<std::size_t>(index) >= items->size()) {
+        return bridge::borrow_fire_object(sim::kNoFire);
+    }
+    const auto item = (*items)[static_cast<std::size_t>(index)];
+    return bridge::borrow_fire_object(item.kind == bridge::kFire ? sim::FireId{item.id} : sim::kNoFire);
+}
+
+// --- Game lookups ------------------------------------------------------------
+
+namespace Game {
+
+ActorList GetActors() {
+    ActorList l;
+    std::tie(l.oe_list_id_, l.oe_list_gen_) = bridge::alloc_list(collect_actors(nullptr, std::nullopt));
+    return l;
+}
+
+ActorList GetActors(const char* name) {
+    return ActorList(name);
+}
+
+ActorList GetActors(ActorType type) {
+    return ActorList(type);
+}
+
+GameObjectList GetGameObjects() {
+    GameObjectList l;
+    std::tie(l.oe_list_id_, l.oe_list_gen_) =
+        bridge::alloc_list(collect_game_objects(std::nullopt, false, std::nullopt));
+    return l;
+}
+
+GameObjectList GetGameObjects(const char* name) {
+    return GameObjectList(name);
+}
+
+GameObjectList GetGameObjects(GameObjectType type) {
+    GameObjectList l;
+    const auto kind = bridge::kind_from_object_type(type);
+    if (kind) {
+        std::tie(l.oe_list_id_, l.oe_list_gen_) =
+            bridge::alloc_list(collect_game_objects(std::nullopt, false, kind));
+    }
+    return l;
+}
+
+GameObjectList GetGameObjectsWithPrefix(const char* prefix) {
+    GameObjectList l;
+    if (prefix) {
+        std::tie(l.oe_list_id_, l.oe_list_gen_) =
+            bridge::alloc_list(collect_game_objects(std::string_view(prefix), true, std::nullopt));
+    }
+    return l;
+}
+
+} // namespace Game
+
+} // namespace oe::legacy_api

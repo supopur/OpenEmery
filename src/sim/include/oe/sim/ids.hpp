@@ -37,3 +37,22 @@ enum class ObjectKind : std::uint8_t { Object, House, OpenHouse, Vehicle, Person
 template <> struct std::hash<oe::sim::ObjectId> {
     std::size_t operator()(oe::sim::ObjectId id) const noexcept { return std::hash<std::uint32_t>{}(id.value); }
 };
+
+namespace oe::sim {
+
+// Stable id of a fire: one place that burns (a fire child of an object, an object's
+// own fire, or a FireObject of the map). Never reused. 0 is no fire.
+struct FireId {
+    std::uint32_t value = 0;
+
+    explicit operator bool() const { return value != 0; }
+    auto operator<=>(const FireId&) const = default;
+};
+
+inline constexpr FireId kNoFire{};
+
+} // namespace oe::sim
+
+template <> struct std::hash<oe::sim::FireId> {
+    std::size_t operator()(oe::sim::FireId id) const noexcept { return std::hash<std::uint32_t>{}(id.value); }
+};

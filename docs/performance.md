@@ -152,6 +152,12 @@ other, junctions taken one at a time) costs 0.17 ms per tick on average (p99
 20 ms, so mass orders must spread planning over ticks or threads. Spawn-point
 traffic alone (KH, BFERF) costs 0.02–0.03 ms per tick.
 
+Fire (`oe-sim fire-bench`, Release, Apple M4; [fire.md](fire.md)): KH `freeplay`
+(7,697 fires total) with 120 houses set burning (up to 470 burning, 1,941 active)
+costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
+400 houses (up to 1,270 burning, 4,201 active), **0.4337 ms** on average
+(p99 `0.8327 ms`, max `1.1513 ms`, 0 ticks > 2 ms).
+
 - Fixed simulation tick (20–30 Hz), separate from rendering, which interpolates.
 - Work runs as jobs on all cores: pathfinding, physics, AI, asset loading, culling.
 - Render-frame preparation overlaps the next simulation tick.

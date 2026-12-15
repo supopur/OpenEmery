@@ -24,6 +24,9 @@
 namespace oe::vfs {
 class Vfs;
 }
+namespace oe::sim {
+class Simulation;
+}
 
 namespace oe::script {
 
@@ -75,6 +78,9 @@ public:
     // Reads, preprocesses and loads a script, and constructs its objects. On failure the
     // script is unloaded again; its messages stay readable through the error's id.
     Result<ScriptId> load(std::string_view path);
+    // Attaches or detaches the simulation the script API reads and commands. Callers
+    // keep `sim` alive until detached with nullptr or this host is destroyed.
+    void set_simulation(sim::Simulation* sim);
     // Same, with the source given (UTF-8 or Windows-1252); `path` only names it.
     Result<ScriptId> load_source(std::string_view path, std::string_view source);
     // Destroys the script's objects and removes its code.

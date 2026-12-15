@@ -13,6 +13,7 @@
 #include "oe/core/bytes.hpp"
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
+#include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
 
 #include <cstdint>
@@ -138,13 +139,89 @@ struct MoveGroup {
     ActionInsert insert = ActionInsert::NewList;
 };
 
+
+// --- Fire (fire.hpp, docs/fire.md). The game only, except ExtinguishAction. ---
+
+// Sets fire to an object (every fire of it, or the first only: FireParams::burn_ignites_all)
+// or to one fire. With `heat` > 0, adds that much heat instead, which ignites what
+// reaches its ignition heat.
+struct Ignite {
+    ObjectId object;
+    FireId fire; // if set, this fire only (`object` may be none)
+    float heat = 0;
+};
+// Puts the fires out at once, with no heat left (StopBurning).
+struct StopBurning {
+    ObjectId object;
+    FireId fire;
+};
+// Every fire of the world goes out (ExtinguishAllFires).
+struct ExtinguishAll {};
+// Puts `amount` units of an agent on an object's fires (or one fire), now.
+struct Extinguish {
+    ObjectId object;
+    FireId fire;
+    Agent agent = Agent::WaterJet;
+    float amount = 0;
+    ObjectId by; // who uses it (an electrical fire shocks a person using water)
+};
+// The object explodes; force 0 takes its material's force.
+struct Explode {
+    ObjectId object;
+    float force = 0;
+};
+// An explosion at a point that belongs to no object.
+struct ExplodeAt {
+    Vec3 position;
+    float force = 0;
+    float radius = 0;
+};
+// Changes one value of an object or of a fire (FireValue).
+struct SetFireValue {
+    ObjectId object;
+    FireId fire;
+    FireValue what = FireValue::Temperature;
+    float value = 0;
+};
+// Wind: direction on the ground and speed in m/s.
+struct SetWind {
+    Vec3 direction{1, 0, 0};
+    float speed = 0;
+};
+// Changes a fire parameter by name (FireParams::table()).
+struct SetFireParam {
+    std::string name;
+    float value = 0;
+};
+// A unit puts out a fire: moves into reach if needed, then delivers `rate` units of
+// agent per second until the target stops burning. `target` may be a point (Air).
+struct ExtinguishAction {
+    ObjectId object;
+    ObjectId target;
+    FireId fire;
+    Vec3 point;
+    Agent agent = Agent::WaterJet;
+    ExtinguishMode mode = ExtinguishMode::Hand;
+    float rate = 0;
+    ActionInsert insert = ActionInsert::Append;
+};
+// Applies fire heat or water cooling to a person (Person::ReceiveEnergy).
+struct ReceivePersonEnergy {
+    ObjectId person;
+    bool is_water = false;
+    float amount = 0;
+};
+
 } // namespace cmd
 
 // The order of the alternatives is part of the encoded form: only append.
 using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnTo, cmd::EnterVehicle,
                              cmd::LeaveVehicle, cmd::ClearActions, cmd::SetPosition, cmd::SetHeading,
                              cmd::SetMaxSpeed, cmd::SetHidden, cmd::SetCommandable, cmd::SetOwner, cmd::Spawn,
-                             cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup>;
+                             cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup, cmd::Ignite,
+                             cmd::StopBurning, cmd::ExtinguishAll, cmd::Extinguish, cmd::Explode, cmd::ExplodeAt,
+                             cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction,
+                             cmd::ReceivePersonEnergy>;
 
 // A command and who gave it.
 struct CommandMessage {
@@ -154,7 +231,7 @@ struct CommandMessage {
 
 // Appends the encoded message to `out`: u8 type, u32 issuer, then the fields in
 // declaration order, little-endian (ids u32, floats IEEE 754, bools and enums u8,
-// strings u32 byte count + UTF-8, lists u32 count + items).
+// strings u32 byte count + UTF-8, lists u32 count + items; fire ids u32).
 void encode(const CommandMessage& message, Bytes& out);
 // Reads one message. Fails on unknown types, enum values out of range, numbers
 // that are not finite, strings over 4096 bytes, lists over 4096 items and

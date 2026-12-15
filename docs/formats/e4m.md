@@ -128,7 +128,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 1 | `0x20` Liquid | 141 | `28B` (bbox + `u32`) + `poly(always_bbox=True)` + `12B` + `lstr8` (type/mat) + `6B` | **confirmed** |
 | 2 | `0x40` VirtualObject | 3,337 | `24B` bbox + `u32 vover` + `4B` (height) + `lstr8` (terrain) + `poly` + (`8B` if `vover >= 0x104` else `2B`) | **confirmed** |
 | 3 | `0x100` Path | 1,357 | `32B` (bbox + `8B`) + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `u32 pm` + `4*(seg+1)+1` B (`seg = cnt` if `pm==2` else `max(0, cnt-1)`). The `28B` look like a polygon tail: `u8` flag, 3-byte tint (`a0 a0 a0`), bbox (**likely**, from samples). Field meanings: see "Streets, paths and the area grid" | **confirmed** |
-| 4 | `0x80` FireObject | 58 | `48B` + `lstr8 mat` (e.g. `"kazonka8"`) + `4B` + `u32 c1` + `c1×(lstr8+24B)` + `u32 c2` + `c2×(lstr8+24B)` (particles) | **confirmed** |
+| 4 | `0x80` FireObject | 58 | `48B` (`6f` bounds + `u32` ver `0x104` + `3f` position + `f32` `inner_radius` + `f32` `outer_radius`) + `lstr8 mat` (e.g. `"kazonka8"`) + `4B` + `u32 c1` + `c1×(lstr8+24B)` + `u32 c2` + `c2×(lstr8+24B)` (particles) | **confirmed** |
 | 5 | `0x200`, `0x400` | 0, 0 | Two `u32` counts; `0, 0` in all `32/32` maps | **confirmed** |
 | 6 | `0x800` Trigger | 232 | `36B` (bbox + `u32` ver `0x102` + `f32` height, e.g. `1500.0` + `u32` flags, e.g. `0x30`, `0x0c`) + `lstr16 target` + `poly` | **confirmed** |
 | 7 | `0x1000` Street | 944 | `32B` + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `max(1, cnt) × f32` widths. Streets: centre lines with a width per segment; see "Streets, paths and the area grid" | **confirmed** |

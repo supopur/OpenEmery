@@ -200,16 +200,27 @@ One core, a 50 ms tick budget: the movement itself is far below it. Planning all
 routes in one tick is the only spike; when many units get orders at once, planning
 should be spread over ticks (a per-tick budget) or moved to worker threads.
 
+### Fire (`oe-sim fire-bench` / `oe-sim fire-line`)
+
+See [fire.md](fire.md). Measured on KH `freeplay` (7,697 fires, Release, Apple M4):
+120 houses set burning (up to 470 burning, 1,941 active) costs **0.1802 ms** avg
+(p99 `0.3228 ms`, max `0.3904 ms`); 400 houses (up to 1,270 burning, 4,201 active)
+costs **0.4337 ms** avg (p99 `0.8327 ms`, max `1.1513 ms`).
+`oe-sim fire-line --prototype <vfs path> --hose agent:L/s:start_s` runs single- or
+multi-object fire & attack scenarios on real prototypes.
+
 ## Viewer
 
 `oe-viewer --sim` runs the simulation of the map being viewed: left click selects a
 vehicle or person (on the selected one or empty ground: deselects; Shift: add or
-remove), right click sends the selection there (several: `MoveGroup`), G shows the
+remove), right click sends the selection there (several: `MoveGroup`), `G` shows the
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
-waterways) and the route of the first selected unit. `--traffic` hides named objects (a stopgap, see below) and lets the spawn points
+waterways) and the route of the first selected unit, **`N`** ignites the burnable object
+or map fire under the cursor, and **`P`** toggles the 3D fire debug overlay (heat
+release pillars, ignition dose progress rings, burn status). `--traffic` hides named objects (a stopgap, see below) and lets the spawn points
 make traffic (see "Traffic"); spawned objects are placed when their prototype has
 loaded, and the parts of removed ones are reused for the next of the same
-prototype. `--roads` shows the network from the start. Code: `apps/oe-viewer/sim_view.cpp`.
+prototype. `--roads` shows the network from the start. Code: `apps/oe-viewer/sim_view.cpp` and `apps/oe-viewer/fire_debug.cpp`.
 
 ## Debugging traffic
 

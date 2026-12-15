@@ -1,0 +1,106 @@
+{
+  "note": "OpenEmery extensions to the script API for the physical fire model (docs/fire.md).",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEFire",
+      "enums": [
+        {
+          "name": "FireClass",
+          "values": [
+            ["FIRECLASS_SOLID", 0],
+            ["FIRECLASS_LIQUID", 1],
+            ["FIRECLASS_GAS", 2],
+            ["FIRECLASS_METAL", 3],
+            ["FIRECLASS_ELECTRICAL", 4],
+            ["FIRECLASS_COOKING_OIL", 5]
+          ]
+        },
+        {
+          "name": "Agent",
+          "values": [
+            ["AGENT_WATER_JET", 0],
+            ["AGENT_WATER_SPRAY", 1],
+            ["AGENT_FOAM_A", 2],
+            ["AGENT_FOAM_B", 3],
+            ["AGENT_CO2", 4],
+            ["AGENT_POWDER", 5],
+            ["AGENT_POWDER_D", 6],
+            ["AGENT_WET_CHEMICAL", 7]
+          ]
+        }
+      ],
+      "functions": [
+        {
+          "name": "SetFireParam",
+          "returns": "bool",
+          "params": [
+            {"type": "const char*", "default": null},
+            {"type": "float", "default": null}
+          ]
+        },
+        {
+          "name": "GetFireParam",
+          "returns": "float",
+          "params": [
+            {"type": "const char*", "default": null}
+          ]
+        },
+        {
+          "name": "GetHeatRelease",
+          "returns": "float",
+          "params": [
+            {"type": "Actor*", "default": null}
+          ]
+        },
+        {
+          "name": "GetIgnitionDose",
+          "returns": "float",
+          "params": [
+            {"type": "Actor*", "default": null}
+          ]
+        },
+        {
+          "name": "PushActionExtinguishWith",
+          "returns": "void",
+          "params": [
+            {"type": "GameObject*", "default": null},
+            {"type": "ActionInsertMode", "default": null},
+            {"type": "Actor*", "default": null},
+            {"type": "Agent", "default": null},
+            {"type": "float", "default": "0.0f"}
+          ]
+        },
+        {
+          "name": "CutPower",
+          "returns": "void",
+          "params": [
+            {"type": "Actor*", "default": null}
+          ]
+        },
+        {
+          "name": "CloseGasValve",
+          "returns": "void",
+          "params": [
+            {"type": "Actor*", "default": null}
+          ]
+        },
+        {
+          "name": "SetFireClass",
+          "returns": "void",
+          "params": [
+            {"type": "Actor*", "default": null},
+            {"type": "FireClass", "default": null}
+          ]
+        },
+        {
+          "name": "GetFireClass",
+          "returns": "FireClass",
+          "params": [
+            {"type": "Actor*", "default": null}
+          ]
+        }
+      ]
+    }
+  ]
+}

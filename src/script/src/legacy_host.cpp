@@ -524,9 +524,15 @@ Result<std::unique_ptr<LegacyScriptHost>> LegacyScriptHost::create(const vfs::Vf
 
 LegacyScriptHost::~LegacyScriptHost()
 {
+    detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
     while (!impl_->scripts.empty()) impl_->unload(std::prev(impl_->scripts.end())->first);
     g_host = nullptr;
+}
+
+void LegacyScriptHost::set_simulation(sim::Simulation* sim)
+{
+    detail::set_bridge_simulation(sim);
 }
 
 Result<ScriptId> LegacyScriptHost::load(std::string_view path)

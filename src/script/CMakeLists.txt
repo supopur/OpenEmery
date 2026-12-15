@@ -4,7 +4,11 @@ add_library(oe_script
   src/legacy_host.cpp
   src/legacy_preprocess.cpp
   src/cint_support.cpp
+  src/api/bridge.cpp
+  src/api/fire.cpp
   src/api/math.cpp
+  src/api/objects.cpp
+  src/api/oe_fire.cpp
   src/api/script_objects.cpp
   src/api/strings.cpp
   src/api/system.cpp
@@ -16,7 +20,7 @@ add_library(oe::script ALIAS oe_script)
 target_include_directories(oe_script
   PUBLIC include
   PRIVATE src generated)
-target_link_libraries(oe_script PUBLIC oe::core PRIVATE oe::vfs oe::cint)
+target_link_libraries(oe_script PUBLIC oe::core PRIVATE oe::vfs oe::cint oe::sim)
 oe_set_warnings(oe_script)
 
 # The generated dictionary follows CINT's conventions (C casts, unused parameters,

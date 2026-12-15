@@ -9,6 +9,7 @@
 #include "oe/model/map.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/sim/commands.hpp"
+#include "oe/sim/fire.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/world.hpp"
@@ -44,6 +45,9 @@ struct SimSetup {
     // prototype path in ASCII lower case; the app fills it from the models.
     std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
     std::uint32_t seed = 1; // for the spawners' choices
+    // Fire: materials, the fire part of prototypes, the map's FireObjects and the
+    // parameters (docs/fire.md). Empty: objects have no fires except vehicles and persons.
+    FireSetup fire;
 };
 
 namespace event {
@@ -72,7 +76,10 @@ struct LeftVehicle {
 } // namespace event
 
 using Event = std::variant<event::ActionFinished, event::CommandRejected, event::Spawned, event::Removed,
-                           event::EnteredVehicle, event::LeftVehicle>;
+                           event::EnteredVehicle, event::LeftVehicle, event::Ignited, event::Extinguished,
+                           event::BurntOut, event::BurnStatusChanged, event::Exploded, event::Collapsed,
+                           event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
+                           event::Injured>;
 
 // State of one moving object at the end of a tick.
 struct ObjectState {
@@ -100,6 +107,14 @@ struct Snapshot {
         std::string prototype;
     };
     std::vector<Spawned> spawned;
+    // Fire (docs/fire.md, "Logic to graphics and sound"): what burns or smokes,
+    // sorted by fire id, and how far objects have burnt, sorted by object id.
+    // Explosions and collapses are events.
+    std::vector<FireEmitter> fire_emitters;
+    std::vector<BurnAmount> burn_amounts;
+    std::vector<IgnitionProgress> ignition_progress;
+    Vec3 wind_direction{1, 0, 0};
+    float wind_speed = 0;
 
     const ObjectState* find(ObjectId id) const; // binary search
 };
@@ -110,6 +125,7 @@ struct TickStats {
     double commands_ms = 0;
     double movement_ms = 0;
     double planning_ms = 0; // part of movement: route searches
+    double fire_ms = 0;
     std::uint32_t commands = 0;
     std::uint32_t moving = 0; // movers with an action or speed
     std::uint32_t routes_planned = 0;
@@ -125,6 +141,11 @@ class Simulation {
 
     void submit(CommandMessage message) { pending_.push_back(std::move(message)); }
     void submit(Command command) { pending_.push_back({kSystemPlayer, std::move(command)}); }
+    // Applies a command now, between ticks, instead of at the next tick: for scripts,
+    // which run on the simulation's thread and read back what they changed
+    // (docs/sim.md, "Scripts"). Its events come with the next tick's.
+    void execute(const CommandMessage& message);
+    void execute(Command command) { execute({kSystemPlayer, std::move(command)}); }
     void tick();
 
     std::uint64_t tick_count() const { return tick_; }
@@ -146,6 +167,7 @@ class Simulation {
     const RoadGraph& roads() const { return roads_; }
     const NavGrid& grid() const { return grid_; }
     const TickStats& stats() const { return stats_; }
+    const FireSystem& fire() const { return fire_; }
     const std::vector<Event>& events() const { return events_; } // of the last tick
 
     // Includes the route of `id` in snapshots.
@@ -239,7 +261,11 @@ class Simulation {
     model::Heightfield terrain_;
     std::vector<MapPath> paths_;
     std::vector<CommandMessage> pending_, applying_;
-    std::vector<Event> events_;
+    std::vector<Event> events_, early_events_; // early: from execute() between ticks
+    FireSystem fire_;
+    std::vector<FireEvent> fire_events_;
+    void take_fire_events();
+    void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     TickStats stats_;
     ObjectId watched_;

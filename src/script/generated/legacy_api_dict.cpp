@@ -71,6 +71,8 @@ static G__linked_taginfo G__LN_oe_ETEditMode = { "ETEditMode", 101, -1 };
 static G__linked_taginfo G__LN_oe_ScriptResult = { "ScriptResult", 101, -1 };
 static G__linked_taginfo G__LN_oe_SDialogEventId = { "SDialogEventId", 101, -1 };
 static G__linked_taginfo G__LN_oe_Process_ProcessPriority = { "Process::ProcessPriority", 101, -1 };
+static G__linked_taginfo G__LN_oe_OEFire_FireClass = { "OEFire::FireClass", 101, -1 };
+static G__linked_taginfo G__LN_oe_OEFire_Agent = { "OEFire::Agent", 101, -1 };
 static G__linked_taginfo G__LN_oe_Actor = { "Actor", 99, -1 };
 static G__linked_taginfo G__LN_oe_CommandScript = { "CommandScript", 99, -1 };
 static G__linked_taginfo G__LN_oe_Vector = { "Vector", 99, -1 };
@@ -110,6 +112,7 @@ static G__linked_taginfo G__LN_oe_Mission = { "Mission", 110, -1 };
 static G__linked_taginfo G__LN_oe_Weather = { "Weather", 110, -1 };
 static G__linked_taginfo G__LN_oe_System = { "System", 110, -1 };
 static G__linked_taginfo G__LN_oe_Process = { "Process", 110, -1 };
+static G__linked_taginfo G__LN_oe_OEFire = { "OEFire", 110, -1 };
 
 namespace {
 
@@ -14316,6 +14319,83 @@ int oe_stub_1353(OE_STUB_ARGS)
     return 1;
 }
 
+int oe_stub_1354(OE_STUB_ARGS)
+{
+    ++g_call_counts[1354];
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEFire::SetFireParam((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1355(OE_STUB_ARGS)
+{
+    ++g_call_counts[1355];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEFire::GetFireParam((const char*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1356(OE_STUB_ARGS)
+{
+    ++g_call_counts[1356];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEFire::GetHeatRelease((::oe::legacy_api::Actor*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1357(OE_STUB_ARGS)
+{
+    ++g_call_counts[1357];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEFire::GetIgnitionDose((::oe::legacy_api::Actor*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1358(OE_STUB_ARGS)
+{
+    ++g_call_counts[1358];
+    switch (libp->paran) {
+    case 5: {
+        ::oe::legacy_api::OEFire::PushActionExtinguishWith((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::ActionInsertMode) G__int(libp->para[1]), (::oe::legacy_api::Actor*) G__int(libp->para[2]), (::oe::legacy_api::OEFire::Agent) G__int(libp->para[3]), (float) G__double(libp->para[4]));
+        G__setnull(result7);
+        break;
+    }
+    case 4: {
+        ::oe::legacy_api::OEFire::PushActionExtinguishWith((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::ActionInsertMode) G__int(libp->para[1]), (::oe::legacy_api::Actor*) G__int(libp->para[2]), (::oe::legacy_api::OEFire::Agent) G__int(libp->para[3]));
+        G__setnull(result7);
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1359(OE_STUB_ARGS)
+{
+    ++g_call_counts[1359];
+    ::oe::legacy_api::OEFire::CutPower((::oe::legacy_api::Actor*) G__int(libp->para[0]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1360(OE_STUB_ARGS)
+{
+    ++g_call_counts[1360];
+    ::oe::legacy_api::OEFire::CloseGasValve((::oe::legacy_api::Actor*) G__int(libp->para[0]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1361(OE_STUB_ARGS)
+{
+    ++g_call_counts[1361];
+    ::oe::legacy_api::OEFire::SetFireClass((::oe::legacy_api::Actor*) G__int(libp->para[0]), (::oe::legacy_api::OEFire::FireClass) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1362(OE_STUB_ARGS)
+{
+    ++g_call_counts[1362];
+    G__letint(result7, 105, (G__long) (::oe::legacy_api::OEFire::GetFireClass((::oe::legacy_api::Actor*) G__int(libp->para[0]))));
+    return 1;
+}
+
 int oe_auto_Actor_ctor(OE_STUB_ARGS)
 {
     ::oe::legacy_api::Actor* p = nullptr;
@@ -15393,6 +15473,26 @@ void setup_memvar_ns_Process()
 {
     G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_Process));
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_Process_ProcessPriority), -1, -2, 1, "PRIORITY_REALTIME=0", 0, (char*) NULL);
+    G__tag_memvar_reset();
+}
+
+void setup_memvar_ns_OEFire()
+{
+    G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OEFire));
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, -2, 1, "FIRECLASS_SOLID=0", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, -2, 1, "FIRECLASS_LIQUID=1", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, -2, 1, "FIRECLASS_GAS=2", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, -2, 1, "FIRECLASS_METAL=3", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, -2, 1, "FIRECLASS_ELECTRICAL=4", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, -2, 1, "FIRECLASS_COOKING_OIL=5", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_WATER_JET=0", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_WATER_SPRAY=1", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_FOAM_A=2", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_FOAM_B=3", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_CO2=4", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_POWDER=5", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_POWDER_D=6", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_WET_CHEMICAL=7", 0, (char*) NULL);
     G__tag_memvar_reset();
 }
 
@@ -17036,6 +17136,21 @@ void setup_memfunc_ns_Process()
     G__tag_memfunc_reset();
 }
 
+void setup_memfunc_ns_OEFire()
+{
+    G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEFire));
+    G__memfunc_setup("SetFireParam", 1187, oe_stub_1354, 103, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFireParam", 1175, oe_stub_1355, 102, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetHeatRelease", 1379, oe_stub_1356, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetIgnitionDose", 1516, oe_stub_1357, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("PushActionExtinguishWith", 2498, oe_stub_1358, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - i 'ActionInsertMode' - 0 - - U 'Actor' - 0 - - i 'OEFire::Agent' - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CutPower", 825, oe_stub_1359, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CloseGasValve", 1295, oe_stub_1360, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetFireClass", 1192, oe_stub_1361, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Actor' - 0 - - i 'OEFire::FireClass' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFireClass", 1180, oe_stub_1362, 105, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__tag_memfunc_reset();
+}
+
 void setup_global()
 {
     G__resetplocal();
@@ -17496,6 +17611,8 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_ScriptResult), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_SDialogEventId), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Process_ProcessPriority), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_FireClass), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_Agent), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Actor), sizeof(::oe::legacy_api::Actor), -1, 1024, (char*) NULL, setup_memvar_Actor, setup_memfunc_Actor);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_CommandScript), sizeof(::oe::legacy_api::CommandScript), -1, 33792, (char*) NULL, setup_memvar_CommandScript, setup_memfunc_CommandScript);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Vector), sizeof(::oe::legacy_api::Vector), -1, 33536, (char*) NULL, setup_memvar_Vector, setup_memfunc_Vector);
@@ -17535,6 +17652,7 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Weather), 0, -1, 0, (char*) NULL, setup_memvar_ns_Weather, setup_memfunc_ns_Weather);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_System), 0, -1, 0, (char*) NULL, setup_memvar_ns_System, setup_memfunc_ns_System);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Process), 0, -1, 0, (char*) NULL, setup_memvar_ns_Process, setup_memfunc_ns_Process);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEFire, setup_memfunc_ns_OEFire);
 }
 
 void setup_typetable()
@@ -17585,6 +17703,8 @@ void reset_tagtable()
     G__LN_oe_ScriptResult.tagnum = -1;
     G__LN_oe_SDialogEventId.tagnum = -1;
     G__LN_oe_Process_ProcessPriority.tagnum = -1;
+    G__LN_oe_OEFire_FireClass.tagnum = -1;
+    G__LN_oe_OEFire_Agent.tagnum = -1;
     G__LN_oe_Actor.tagnum = -1;
     G__LN_oe_CommandScript.tagnum = -1;
     G__LN_oe_Vector.tagnum = -1;
@@ -17624,6 +17744,7 @@ void reset_tagtable()
     G__LN_oe_Weather.tagnum = -1;
     G__LN_oe_System.tagnum = -1;
     G__LN_oe_Process.tagnum = -1;
+    G__LN_oe_OEFire.tagnum = -1;
 }
 
 class SizeP2MemFunc {
