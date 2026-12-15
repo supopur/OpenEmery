@@ -386,3 +386,20 @@ VehicleList::VehicleList(VehicleType,VehicleType)
 VehicleList::~VehicleList()
 VehicleList::GetNumVehicles() const
 VehicleList::GetVehicle(int) const
+
+# GameObject queries and speed (api/object_queries.cpp)
+GameObject::Distance(GameObject*)
+GameObject::Distance(GameObject&)
+GameObject::Distance(float,float,float)
+GameObject::DistanceXY(GameObject*)
+GameObject::DistanceXY(GameObject&)
+GameObject::GetPrototypeName()
+GameObject::GetPrototypeFileName()
+GameObject::GetSpeed()
+GameObject::SetSpeed(float)
+GameObject::IsIdle() const
+GameObject::IsWaiting() const
+GameObject::GetDestination(float&,float&,float&) const
+GameObject::RelativeToWorldPosition(const Vector&) const
+GameObject::GetLookatDir()
+GameObject::GetLookatDir(float&,float&,float&)

@@ -517,6 +517,15 @@ Choices where the original's meaning is not known:
 - BFERF's water supply (`attachfirehose.script`, `Wasserlogik`) also needs `CreatePerson`,
   `ChangePrototype`, `SetUserData` and others outside this chain; they are still stubs.
 
+**Object queries and speed** (`src/script/src/api/object_queries.cpp`): `GameObject::Distance`,
+`DistanceXY`, `GetPrototypeName`, `GetPrototypeFileName`, `GetSpeed`, `SetSpeed`
+(`sim::cmd::SetMaxSpeed`), `IsIdle`, `IsWaiting`, `GetDestination`,
+`RelativeToWorldPosition`, and `GetLookatDir` are real. `GetPrototypeName` returns the
+filename stem of the prototype path (**likely**), `GetSpeed` returns current speed along the
+heading (**likely**), and `IsIdle` / `IsWaiting` / `GetDestination` inspect the mover's
+action queue and route (**likely**). `HasArrived`, `HasChild`, and `GetChildPosition` remain
+stubs (pending `Simulation` path lookup and object child storage).
+
 **5. Arresting** (Arrest, PutInCar, DriveAwayPerson, ReleaseArrested; BFERF adds custody and
 jail):
 
