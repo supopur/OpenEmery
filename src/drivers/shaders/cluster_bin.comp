@@ -1,133 +1,75 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// One thread per light that may shine on the surroundings: decides whether it is lit at this
-// instant, writes it to the frame's list, and enters it into every cluster its reach touches.
+// One thread per screen tile: goes through the frame's lights and lists, for each of the tile's
+// depth slices, those that reach into it. Each thread writes only its own lists, so nothing is
+// shared, and a full list drops the same lights every frame.
 
-#define LIGHT_STORAGE 0
-#define LIGHT_VIEW_SET 2
 #include "cluster_common.glsl"
-#include "light_common.glsl"
 
 layout(local_size_x = 64) in;
 
-struct SurfaceLight { // render::SurfaceLightGpu
-    vec4 position;  // w: range
-    vec4 direction; // w: cosine of the half angle
-    vec3 color;
-    uint record;
+layout(std430, set = 0, binding = 0) readonly buffer Bounds {
+    LightBounds light_bounds[];
 };
 
-struct SurfaceBlock { // render::LightBlockGpu: kSurfaceBlock lights of one object
-    uint object;
-    uint first;
-    uint count;
-    uint pad;
-};
-
-layout(std430, set = 0, binding = 2) readonly buffer SurfaceLights {
-    SurfaceLight surfaces[];
-};
-layout(std430, set = 0, binding = 3) readonly buffer SurfaceBlocks {
-    SurfaceBlock blocks[];
-};
-// Lights that need no switching (fire), already in world space.
-layout(std430, set = 0, binding = 4) readonly buffer ExtraLights {
-    LiveLight extras[];
-};
-
-layout(std430, set = 1, binding = 0) writeonly buffer LiveLights {
-    LiveLight live_lights[];
-};
-layout(std430, set = 1, binding = 1) buffer ClusterCounts {
+layout(std430, set = 1, binding = 0) writeonly buffer ClusterCounts {
     uint cluster_counts[];
 };
-layout(std430, set = 1, binding = 2) writeonly buffer ClusterIndices {
+layout(std430, set = 1, binding = 1) writeonly buffer ClusterIndices {
     uint cluster_indices[];
 };
 
-layout(set = 2, binding = 1) uniform ClusterGrid {
-    uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all threads
+layout(set = 2, binding = 0) uniform ClusterGrid {
+    uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all lights
     vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
+    vec4 pixels; // xy: size of the screen
 };
 
-// Enters the light into the clusters that the sphere (centre, reach) touches: slice by slice, the
-// screen rectangle of what of the sphere lies in that slice.
-void bin(uint index, vec3 centre, float reach) {
-    vec4 clip = view_projection * vec4(centre, 1.0);
-    float depth = clip.w;
-    if (depth + reach < slices.x) {
+void main() {
+    uint tile = gl_GlobalInvocationID.x;
+    if (tile >= tiles.x * tiles.y) {
         return;
     }
-    vec2 size = 1.0 / screen.xy;
-    vec2 off = clip.xy * vec2(0.5, -0.5) * size; // pixels from the screen's middle, times depth
-    ivec2 last = ivec2(tiles.xy) - 1;
-    uint first = cluster_slice(depth - reach, slices.x, slices.y);
-    uint end = cluster_slice(depth + reach, slices.x, slices.y);
-    for (uint s = first; s <= end; ++s) {
-        ivec2 lo = ivec2(0), hi = last;
-        float z0 = max(depth - reach, slices.x * exp2(float(s) / slices.y));
-        float z1 = min(depth + reach, slices.x * exp2(float(s + 1u) / slices.y));
-        if (s > 0u && z0 < z1) { // the first slice reaches to the camera: the whole screen
-            float miss = clamp(depth, z0, z1) - depth;
-            float across = sqrt(max(reach * reach - miss * miss, 0.0)) * slices.z; // pixels times depth
-            vec2 from = min((off - across) / z0, (off - across) / z1) + 0.5 * size;
-            vec2 to = max((off + across) / z0, (off + across) / z1) + 0.5 * size;
-            if (any(lessThan(to, vec2(0.0))) || any(greaterThan(from, size))) {
-                continue;
-            }
-            lo = clamp(ivec2(floor(from / float(CLUSTER_TILE))), ivec2(0), last);
-            hi = clamp(ivec2(floor(to / float(CLUSTER_TILE))), ivec2(0), last);
+    uvec2 at = uvec2(tile % tiles.x, tile / tiles.x);
+    vec2 corner = vec2(at * uint(CLUSTER_TILE)) - 0.5 * pixels.xy; // from the screen's middle
+    uint count[CLUSTER_SLICES];
+    for (uint s = 0u; s < uint(CLUSTER_SLICES); ++s) {
+        count[s] = 0u;
+    }
+    for (uint i = 0u; i < tiles.w; ++i) {
+        uint across = light_bounds[i].across;
+        if (at.x < (across & 0xffffu) || at.x > (across >> 16)) {
+            continue;
         }
-        for (int y = lo.y; y <= hi.y; ++y) {
-            for (int x = lo.x; x <= hi.x; ++x) {
-                uint c = (s * tiles.y + uint(y)) * tiles.x + uint(x);
-                uint at = atomicAdd(cluster_counts[c], 1u);
-                if (at < uint(CLUSTER_CAPACITY)) {
-                    cluster_indices[c * uint(CLUSTER_CAPACITY) + at] = index;
+        uint down = light_bounds[i].down;
+        if (at.y < (down & 0xffffu) || at.y > (down >> 16)) {
+            continue;
+        }
+        uint deep = light_bounds[i].deep;
+        vec4 sphere = light_bounds[i].sphere;
+        float depth = sphere.z, reach = sphere.w;
+        for (uint s = deep & 0xffffu; s <= (deep >> 16); ++s) {
+            // The screen rectangle of what of the sphere lies in this slice. The first slice
+            // reaches to the camera, so there the rough answer stands.
+            float z0 = max(depth - reach, slices.x * exp2(float(s) / slices.y));
+            float z1 = min(depth + reach, slices.x * exp2(float(s + 1u) / slices.y));
+            if (s > 0u && z0 < z1) {
+                float miss = clamp(depth, z0, z1) - depth;
+                float width = sqrt(max(reach * reach - miss * miss, 0.0)) * slices.z;
+                vec2 from = min((sphere.xy - width) / z0, (sphere.xy - width) / z1);
+                vec2 to = max((sphere.xy + width) / z0, (sphere.xy + width) / z1);
+                if (any(lessThan(to, corner)) || any(greaterThan(from, corner + float(CLUSTER_TILE)))) {
+                    continue;
                 }
             }
-        }
-    }
-}
-
-void main() {
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= tiles.w) {
-        return;
-    }
-    LiveLight l = LiveLight(vec4(0.0), vec4(0.0, 0.0, -1.0, -2.0), vec4(0.0));
-    if (i >= tiles.z) {
-        l = extras[i - tiles.z];
-    } else {
-        SurfaceBlock b = blocks[i >> 3];
-        uint slot = i & 7u;
-        if (slot < b.count) {
-            SurfaceLight s = surfaces[b.first + slot];
-            LightObject o = light_objects[b.object];
-            float level = light_level(light_records[s.record], o, s.record);
-            if (level > 0.0) {
-                vec3 d = vec3(dot(o.rows[0].xyz, s.direction.xyz), dot(o.rows[1].xyz, s.direction.xyz),
-                              dot(o.rows[2].xyz, s.direction.xyz));
-                l.position = vec4(light_world(o, s.position.xyz), s.position.w);
-                l.direction = vec4(normalize(d), s.direction.w);
-                l.color = vec4(s.color * level, 0.04);
+            if (count[s] < uint(CLUSTER_CAPACITY)) {
+                uint c = s * tiles.x * tiles.y + tile;
+                cluster_indices[c * uint(CLUSTER_CAPACITY) + count[s]] = i;
+                ++count[s];
             }
         }
     }
-    live_lights[i] = l;
-    if (l.position.w > 0.0) {
-        vec3 centre = l.position.xyz;
-        float reach = l.position.w;
-        float c = l.direction.w;
-        if (c > 0.0) { // a beam: the sphere around its cone, much smaller than around the lamp
-            if (c > 0.7071) {
-                reach *= 0.5 / c;
-                centre += l.direction.xyz * reach;
-            } else {
-                centre += l.direction.xyz * (reach * c);
-                reach *= sqrt(1.0 - c * c);
-            }
-        }
-        bin(i, centre, reach);
+    for (uint s = 0u; s < uint(CLUSTER_SLICES); ++s) {
+        cluster_counts[s * tiles.x * tiles.y + tile] = count[s];
     }
 }

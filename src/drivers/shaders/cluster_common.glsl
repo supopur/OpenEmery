@@ -6,6 +6,15 @@
 #define CLUSTER_SLICES 24
 #define CLUSTER_CAPACITY 64
 
+// Where on the grid a light reaches: cluster_expand.comp writes it, cluster_bin.comp reads it.
+struct LightBounds {
+    uint across; // first tile | last tile << 16; a dark light has first > last
+    uint down;
+    uint deep;   // first slice | last slice << 16
+    uint pad;
+    vec4 sphere; // xy: pixels from the screen's middle times depth; z: view depth; w: reach
+};
+
 struct LiveLight {
     vec4 position;  // xyz: world; w: range (0: dark)
     vec4 direction; // xyz: unit; w: cosine of the half angle (-2: all round)

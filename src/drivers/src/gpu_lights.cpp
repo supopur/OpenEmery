@@ -175,13 +175,13 @@ Result<void> GpuLights::create_compute() {
         ci.threadcount_z = code.threads_z;
         return SDL_CreateGPUComputePipeline(device_, &ci);
     };
-    clear_ = make(shaders::kClusterClearComp);
+    expand_ = make(shaders::kClusterExpandComp);
     bin_ = make(shaders::kClusterBinComp);
     // The mesh shaders always have the grid's buffers bound, on or off.
     constexpr SDL_GPUBufferUsageFlags kGrid = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ |
                                               SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
                                               SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
-    if (!clear_ || !bin_ || !ensure(live_, sizeof(LiveLightGpu), kGrid) || !ensure(cluster_counts_, 4, kGrid) ||
+    if (!expand_ || !bin_ || !ensure(live_, sizeof(LiveLightGpu), kGrid) || !ensure(cluster_counts_, 4, kGrid) ||
         !ensure(cluster_indices_, 4, kGrid)) {
         return make_error(sdl_error("creating the light grid"));
     }
@@ -192,12 +192,12 @@ void GpuLights::release() {
     if (!device_) {
         return;
     }
-    for (auto* p : {clear_, bin_}) {
+    for (auto* p : {expand_, bin_}) {
         if (p) {
             SDL_ReleaseGPUComputePipeline(device_, p);
         }
     }
-    clear_ = bin_ = nullptr;
+    expand_ = bin_ = nullptr;
     for (auto* p : {brighten_, darken_, glow_}) {
         if (p) {
             SDL_ReleaseGPUGraphicsPipeline(device_, p);
@@ -217,7 +217,7 @@ void GpuLights::release() {
             SDL_ReleaseGPUSampler(device_, s);
         }
     }
-    for (auto* b : {&records_, &vertices_, &surfaces_, &objects_, &blocks_, &surface_blocks_, &extras_, &live_,
+    for (auto* b : {&records_, &vertices_, &surfaces_, &objects_, &blocks_, &surface_blocks_, &extras_, &live_, &bounds_,
                     &cluster_counts_, &cluster_indices_}) {
         if (b->buffer) {
             SDL_ReleaseGPUBuffer(device_, b->buffer);
@@ -238,14 +238,14 @@ void GpuLights::release() {
     device_ = nullptr;
 }
 
-bool GpuLights::ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags usage) {
+bool GpuLights::ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags usage, bool exact) {
     if (b.buffer && bytes <= b.capacity) {
         return true;
     }
     if (b.buffer) {
         SDL_ReleaseGPUBuffer(device_, b.buffer);
     }
-    b.capacity = std::max<std::uint32_t>(bytes + bytes / 2, 64 * 1024);
+    b.capacity = exact ? bytes : std::max<std::uint32_t>(bytes + bytes / 2, 64 * 1024);
     SDL_GPUBufferCreateInfo bi{};
     bi.usage = usage;
     bi.size = b.capacity;
@@ -453,8 +453,9 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
                                                   SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
                                                   SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
         if (!ensure(live_, threads_ * static_cast<std::uint32_t>(sizeof(LiveLightGpu)), kGrid) ||
-            !ensure(cluster_counts_, clusters * 4, kGrid) ||
-            !ensure(cluster_indices_, clusters * kClusterCapacity * 4, kGrid)) {
+            !ensure(bounds_, threads_ * kLightBoundsBytes, kGrid) ||
+            !ensure(cluster_counts_, clusters * 4, kGrid, true) || // as large as the screen needs
+            !ensure(cluster_indices_, clusters * kClusterCapacity * 4, kGrid, true)) {
             return make_error(sdl_error("creating the light grid"));
         }
         clustered_ = true;
@@ -466,38 +467,39 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd) {
     if (!clustered_) {
         return;
     }
-    const std::uint32_t clusters = tiles_x_ * tiles_y_ * kClusterSlices;
-    const auto written_to = [](SDL_GPUBuffer* buffer, bool cycle) {
+    const auto written_to = [](SDL_GPUBuffer* buffer) {
         SDL_GPUStorageBufferReadWriteBinding b{};
         b.buffer = buffer;
-        b.cycle = cycle;
+        b.cycle = true;
         return b;
     };
-    const SDL_GPUStorageBufferReadWriteBinding counts = written_to(cluster_counts_.buffer, true);
-    if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &counts, 1)) {
-        SDL_BindGPUComputePipeline(pass, clear_);
-        const std::uint32_t uniform[4] = {clusters, 0, 0, 0};
-        SDL_PushGPUComputeUniformData(cmd, 0, uniform, sizeof(uniform));
-        SDL_DispatchGPUCompute(pass, (clusters + 63) / 64, 1, 1);
-        SDL_EndGPUComputePass(pass);
-    }
-    // A pass of its own: the counts must be empty before anything is entered.
-    const SDL_GPUStorageBufferReadWriteBinding written[3] = {written_to(live_.buffer, true),
-                                                            written_to(cluster_counts_.buffer, false),
-                                                            written_to(cluster_indices_.buffer, true)};
-    if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, written, 3)) {
-        SDL_BindGPUComputePipeline(pass, bin_);
+    struct {
+        std::uint32_t tiles[4];
+        float slices[4];
+        float pixels[4];
+    } grid{{tiles_x_, tiles_y_, surface_threads_, threads_},
+           {kClusterNear, kClusterScale, camera_.focal, 0},
+           {static_cast<float>(camera_.width), static_cast<float>(camera_.height), 0, 0}};
+    const SDL_GPUStorageBufferReadWriteBinding lit[2] = {written_to(live_.buffer), written_to(bounds_.buffer)};
+    if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, lit, 2)) {
+        SDL_BindGPUComputePipeline(pass, expand_);
         SDL_GPUBuffer* read[5] = {objects_.buffer, records_.buffer, surfaces_.buffer, surface_blocks_.buffer,
                                   extras_.buffer};
         SDL_BindGPUComputeStorageBuffers(pass, 0, read, 5);
         const LightViewUniforms view = view_uniforms();
         SDL_PushGPUComputeUniformData(cmd, 0, &view, sizeof(view));
-        struct {
-            std::uint32_t tiles[4];
-            float slices[4];
-        } grid{{tiles_x_, tiles_y_, surface_threads_, threads_}, {kClusterNear, kClusterScale, camera_.focal, 0}};
         SDL_PushGPUComputeUniformData(cmd, 1, &grid, sizeof(grid));
         SDL_DispatchGPUCompute(pass, (threads_ + 63) / 64, 1, 1);
+        SDL_EndGPUComputePass(pass);
+    }
+    // A pass of its own: the bounds must be written before they are read.
+    const SDL_GPUStorageBufferReadWriteBinding lists[2] = {written_to(cluster_counts_.buffer),
+                                                          written_to(cluster_indices_.buffer)};
+    if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, lists, 2)) {
+        SDL_BindGPUComputePipeline(pass, bin_);
+        SDL_BindGPUComputeStorageBuffers(pass, 0, &bounds_.buffer, 1);
+        SDL_PushGPUComputeUniformData(cmd, 0, &grid, sizeof(grid));
+        SDL_DispatchGPUCompute(pass, (tiles_x_ * tiles_y_ + 63) / 64, 1, 1);
         SDL_EndGPUComputePass(pass);
     }
 }
@@ -672,7 +674,11 @@ Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderP
 }
 
 std::uint32_t GpuLights::memory() const {
-    std::uint32_t bytes = records_.capacity + vertices_.capacity + objects_.capacity + blocks_.capacity;
+    std::uint32_t bytes = 0;
+    for (const Buffer* b : {&records_, &vertices_, &surfaces_, &objects_, &blocks_, &surface_blocks_, &extras_,
+                            &live_, &bounds_, &cluster_counts_, &cluster_indices_}) {
+        bytes += b->capacity;
+    }
     for (const Textures* t : {&corona_textures_, &lightmaps_}) {
         bytes += layer_bytes(t->size) * t->layers / 3 * 4; // with mipmaps
     }

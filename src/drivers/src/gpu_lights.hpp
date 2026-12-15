@@ -10,8 +10,9 @@
 // visible objects every frame. Whether a light is lit is decided in the vertex shaders.
 //
 // The better look adds lights that shine on the surroundings: before the scene pass two compute
-// passes decide which are lit and sort them into a grid of clusters over the view
-// (cluster_bin.comp); the mesh shaders light each pixel from its cluster's list (lighting.glsl).
+// passes decide which are lit (cluster_expand.comp) and list, per tile and depth slice of the
+// view, those that reach it (cluster_bin.comp); the mesh shaders light each pixel from its
+// cluster's list (lighting.glsl).
 
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
@@ -43,6 +44,7 @@ struct LiveLightGpu {
     float softening = 0.01f; // of the falloff: part of range^2
 };
 static_assert(sizeof(LiveLightGpu) == 48);
+inline constexpr std::uint32_t kLightBoundsBytes = 32; // LightBounds
 
 // What the light shaders need of the camera and the frame.
 struct LightCamera {
@@ -101,7 +103,7 @@ class GpuLights {
         bool dirty = false; // mipmaps to generate
     };
     SDL_GPUGraphicsPipeline* corona_pipeline(SDL_GPUTextureFormat format);
-    bool ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags usage);
+    bool ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags usage, bool exact = false);
     Result<void> upload_library(SDL_GPUCommandBuffer* cmd, const render::LightLibrary& library);
     Result<void> create_compute();
     LightViewUniforms view_uniforms() const;
@@ -132,9 +134,9 @@ class GpuLights {
     LightCamera camera_{};
     Buffer objects_, blocks_, surface_blocks_, extras_;
     // The light grid: the frame's lights in world space, per cluster a count and the lights.
-    SDL_GPUComputePipeline* clear_ = nullptr;
+    SDL_GPUComputePipeline* expand_ = nullptr;
     SDL_GPUComputePipeline* bin_ = nullptr;
-    Buffer live_, cluster_counts_, cluster_indices_;
+    Buffer live_, bounds_, cluster_counts_, cluster_indices_;
     bool clustered_ = false;
     std::uint32_t tiles_x_ = 0, tiles_y_ = 0, surface_threads_ = 0, threads_ = 0;
     SDL_GPUTransferBuffer* transfer_ = nullptr;
