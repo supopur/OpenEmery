@@ -25,6 +25,7 @@ add_library(oe_script
   src/api/vehicle_load.cpp
   src/api/persons.cpp
   src/api/arrest.cpp
+  src/api/person_state.cpp
   src/api/selection.cpp
   src/api/paths_math.cpp
   src/api/range_queries.cpp

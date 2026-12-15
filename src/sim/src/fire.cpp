@@ -1251,6 +1251,15 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
         });
         return done;
     }
+    case FireValue::ClearReceivedEnergies:
+        if (o && o->kind == ObjectKind::Person) {
+            o->heat_dose = 0.0f;
+            o->smoke_fed = 0.0f;
+            o->heat_endangered = false;
+            o->smoke_endangered = false;
+            return true;
+        }
+        return false;
     }
     return false;
 }

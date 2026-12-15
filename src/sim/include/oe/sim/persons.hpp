@@ -68,8 +68,11 @@ enum class PersonValue : std::uint8_t {
     MedicalLifeGain,
     Role,       // a PersonRole number
     Classified, // 0 or 1 (triage done)
+    BloodPuddle,      // 0 or 1 (lies in a blood puddle)
+    UpgradeLevel,     // whole number (legacy SetUpgradeLevel)
+    AutoHealDistance, // distance within which the person treats casualties on its own
 };
-inline constexpr std::uint8_t kPersonValueCount = 9;
+inline constexpr std::uint8_t kPersonValueCount = 12;
 
 struct PersonState {
     ObjectId id;
@@ -89,6 +92,8 @@ struct PersonState {
     bool keep_alive = false; // the current treatment only holds life (PushActionHeal's flag)
     bool paramedic_team = false, rescue_dog = false; // from the prototype
     bool blood_puddle = false;
+    int upgrade_level = 0;          // legacy SetUpgradeLevel (scripts' own progression, no engine effect)
+    float auto_heal_distance = 0;   // legacy SetAutoHealDistance; 0: none (stored for scripts and the AI)
     ObjectId healer;               // who treated it last
     std::uint64_t treated_tick = 0; // 1 + the tick it was last treated in; 0: never
     ObjectId carried_by;           // who carries it
@@ -100,6 +105,8 @@ struct PersonState {
 
     bool wounded_squad() const { return role == PersonRole::Squad && !injured && health < max_health; }
     bool drowning() const { return role == PersonRole::Drowning && !dead; }
+    // Alive but critical: injured with less than a fifth of the life left (likely; PERSONSTATE_COMATOSE).
+    bool comatose() const { return injured && !dead && life < max_life * 0.2f; }
 };
 
 namespace event {
@@ -138,6 +145,8 @@ class PersonSystem {
     void kill(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
     void set_value(ObjectId id, PersonValue what, float value, std::vector<PersonEvent>& events);
     void contaminate(ObjectId id, std::uint8_t bits, bool on);
+    // Sets the resistance against one injury reason (legacy Person::SetResistance).
+    void set_resistance(ObjectId id, InjuryReason reason, float value);
 
     // True while someone treats the person: it was treated in the tick before `tick`
     // (Simulation::tick_count() between ticks) or in it.

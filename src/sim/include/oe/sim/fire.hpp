@@ -80,6 +80,7 @@ enum class FireValue : std::uint8_t {
     HeatRelease,        // fire (or every fire of the object): heat release rate Q in MW
     Live,               // fire (or every fire of the object): powered electrics or open gas valve, 0 or 1
     Category,           // fire (or every fire of the object): FireCategory as a number
+    ClearReceivedEnergies, // object: a person's heat dose and smoke fed back to 0 (Person::ClearReceivedEnergies)
 };
 
 // --- Parameters --------------------------------------------------------------

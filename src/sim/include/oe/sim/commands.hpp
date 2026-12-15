@@ -553,6 +553,43 @@ struct ExecuteCommand {
     ActionInsert insert = ActionInsert::NewList;
 };
 
+// --- Persons and dogs (legacy Person::SetResistance, SetObjectToEquipmentLocation,
+// PushActionCallDog, PushActionDogSearch; the game only except the two actions). ---
+
+// A person's resistance against one injury reason.
+struct SetPersonResistance {
+    ObjectId person;
+    InjuryReason reason = InjuryReason::Unknown;
+    float value = 0;
+};
+// Attaches an object to a person's equipment location (it goes where the person goes), or
+// puts it down at the person's feet (`on` false). Nothing for persons and houses as the object.
+struct AttachObject {
+    ObjectId object;
+    ObjectId person;
+    bool on = true;
+};
+// `object` calls a rescue dog: `dog` if it is free, else the nearest free one; the dog runs
+// to the caller and is linked to it (Mover::linked).
+struct CallDog {
+    ObjectId object;
+    ObjectId dog;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The rescue dog `object` searches: it runs to the nearest casualty.
+struct DogSearch {
+    ObjectId object;
+    ActionInsert insert = ActionInsert::NewList;
+};
+
+// Tells a person it is carried by `carrier` (on) or no longer is (legacy Person::Carried): sets
+// or clears the link both ways, without walking. Only between persons that are free to link.
+struct SetCarried {
+    ObjectId person;
+    ObjectId carrier;
+    bool on = false;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -581,7 +618,9 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetMaxTransports, cmd::RemovePassenger, cmd::AddTransport,
                              cmd::RemoveTransport, cmd::SetEnclosedPerson,
                              cmd::RemoveEnclosedPerson, cmd::ExecuteCommand, cmd::SetHouseState, cmd::ShowCeiling,
-                             cmd::Arrest, cmd::Release>;
+                             cmd::Arrest, cmd::Release,
+                             cmd::SetPersonResistance, cmd::AttachObject, cmd::CallDog, cmd::DogSearch,
+                             cmd::SetCarried>;
 
 // A command and who gave it.
 struct CommandMessage {
