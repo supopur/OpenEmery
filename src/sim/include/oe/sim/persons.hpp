@@ -13,9 +13,11 @@
 
 #include "oe/model/person.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/vec.hpp"
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -103,6 +105,23 @@ struct PersonState {
     bool arrested = false;         // arrested and not released yet (also while sitting in a car)
     float fire_condition = 1;      // last life share the fire system reported (fire damage)
 
+    // Behaviour (docs/sim.md, "Behaviour and fleeing"; scripts set it).
+    std::int32_t squad_type = 0;   // from the prototype: 0 none, 1 fire, 2 police, 3 rescue, 4 technical
+    std::int32_t behaviour = 0;    // legacy PersonBehaviour number (what it means depends on the role)
+    bool fleeing = false;          // runs from `flee_from` until it is `flee_range` away
+    bool flee_panic = false;       // second argument of SetFleeing (meaning unknown; stored)
+    bool flee_on_path = false;     // the current flight follows the escape path
+    bool never_resort = false;     // does not go back to its standard path after calming down
+    bool resorting = false;        // walking back to its standard path
+    bool civils_fleeing = false;   // civilians within civils_flee_range run from this person
+    float civils_flee_range = 1500;
+    Vec3 flee_from;
+    float flee_range = 0;
+    std::uint8_t flee_tries = 0;
+    std::uint64_t flee_retry = 0;  // tick before which no new flight is started
+    std::string escape_path;       // map path name (as scripts give it); empty: none
+    std::string standard_path;
+
     bool wounded_squad() const { return role == PersonRole::Squad && !injured && health < max_health; }
     bool drowning() const { return role == PersonRole::Drowning && !dead; }
     // Alive but critical: injured with less than a fifth of the life left (likely; PERSONSTATE_COMATOSE).
@@ -137,6 +156,7 @@ class PersonSystem {
     PersonState* find(ObjectId id);
     const PersonState* find(ObjectId id) const;
     const std::vector<PersonState>& all() const { return persons_; }
+    std::vector<PersonState>& all_mutable() { return persons_; }
 
     // Takes `amount` health; at 0 the person is injured.
     void hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events);

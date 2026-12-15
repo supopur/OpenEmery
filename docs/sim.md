@@ -219,6 +219,42 @@ Not yet: resistances are read but not applied to damage; `GetPersonType` and
 `SetResistance` are stubs; persons a script spawns get prototype data only when their
 prototype is in `SimSetup::units`.
 
+## Behaviour and fleeing
+
+Scripts steer persons through `Person::SetBehaviour`, `SetFleeing`, `SetEscapePath`,
+`SetStandardPath`, `SetNeverResort`, `SetCivilsFleeing`, `SetCivilsFleeRange`,
+`StopMovement`, `SetEnteredHouseID`, `SetIdleAnimation`, `SetInjuredAnimation`. The state is
+in `PersonState` (`persons.hpp`: `behaviour`, `fleeing`, `flee_from`, `flee_range`,
+`never_resort`, `resorting`, `civils_fleeing`, `civils_flee_range`, `escape_path`,
+`standard_path`, `squad_type`); changes are the game commands `SetPersonBehaviour` (one
+command, a `BehaviourSetting` and its value) and `StopMovement` (drops actions and route; the
+person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
+
+- **Behaviour**: stored as the legacy `PersonBehaviour` number (squad members start with their
+  prototype's squad type). The script call fails for a number the role does not have (civilian
+  0..6, squad 0..4, gangster 0..9, animal 0..12). Hostage (civilian 2) stays when civilians flee.
+- **Fleeing** (`SetFleeing(true, x)`): the person flees from the nearest person that makes
+  civilians flee or is a gangster, else the nearest squad member, else from the spot behind it
+  (**likely**), until it is `BehaviourRules::flee_range` (1500) plus `safe_margin` (150) away.
+  A flight is a `Flee` action (inserted before what it was doing). Persons with
+  `SetCivilsFleeing(true)` make every civilian within their `civils_flee_range` (default
+  1500, **likely**) flee from them.
+- **Where to**: the default (`BehaviourRules::legacy_escape_paths = false`) picks a safe spot on
+  the nav grid: candidate spots around the danger at the flee range (straight away first,
+  then 30 degrees to either side), reachable, beyond the range, preferring spots the
+  danger has no open line to (grid line check) and near the person. Legacy option
+  (`legacy_escape_paths = true`): the person follows the escape path the script set and
+  falls back to the safe spot without one. This is the maintainer's choice (2026-12-15): the
+  original uses fixed escape paths, OpenEmery does better by default and keeps the legacy way.
+- **Calming down**: when beyond the range (or after the escape path, or three flights that
+  did not get far enough) `fleeing` ends; unless `never_resort`, an idle person then
+  follows its standard path (`resorting` until it is not on it).
+- `SetEnteredHouseID(id)` puts a person into a house at once (`Mover::house`), `0` or less takes it
+  out; `SetIdleAnimation` and `SetInjuredAnimation` queue the `idle` and `layingwounded01` clips.
+- `IsSquadInRange`, `IsPoliceSquadInRange` (squad type 2), `IsSquadCarInRange` read the world:
+  squad members outside vehicles, resp. commandable vehicles that are not traffic, within the
+  range on the ground (**likely**).
+
 ## Navigation
 
 ### Vehicles: the road graph

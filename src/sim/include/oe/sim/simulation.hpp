@@ -68,6 +68,20 @@ struct HoseRules {
     bool vehicle_drives_with_hoses = false;
 };
 
+// How people behave where the original is not known or can be done better (docs/sim.md,
+// "Behaviour and fleeing").
+struct BehaviourRules {
+    // The original sends fleeing civilians along a fixed escape path. false (default): they
+    // run away from the danger to a safe spot found on the nav grid (out of the danger's
+    // line, beyond the range), then calm down. true (the legacy option): they follow the
+    // escape path the script set (SetEscapePath) and fall back to the safe spot without one.
+    bool legacy_escape_paths = false;
+    // How far a person flees when nothing says (world units; **likely**).
+    float flee_range = 1500;
+    // Extra distance beyond the range before a fleeing person counts as safe.
+    float safe_margin = 150;
+};
+
 struct SimSetup {
     int tick_rate = 20;
     ControlPolicy policy = ControlPolicy::Shared;
@@ -100,6 +114,7 @@ struct SimSetup {
     std::optional<Vec3> base;
     // Equipment and hoses where the original is not known yet (placeholders).
     HoseRules hoses;
+    BehaviourRules behaviour;
     // True on freeplay maps (legacy Game::IsFreeplay).
     bool freeplay = false;
 };
@@ -285,6 +300,7 @@ class Simulation {
     const FireSystem& fire() const { return fire_; }
     // Health, injuries and carrying of persons (docs/sim.md, "Casualties").
     const PersonSystem& persons() const { return persons_; }
+    const BehaviourRules& behaviour_rules() const { return setup_.behaviour; }
     // True while someone treats the person.
     bool being_treated(ObjectId person) const;
     const std::vector<Event>& events() const { return events_; } // of the last tick
@@ -470,6 +486,14 @@ class Simulation {
     // The officer lets go of the person it holds; `free_person` ends the arrest too.
     void release_led(Mover& officer, bool free_person);
     void arrest_step(Mover& m, Action& a);
+    // Fleeing, calming down, walking back to the standard path (once per tick).
+    void update_behaviour();
+    void start_flight(PersonState& p, Mover& m);
+    void calm_down(PersonState& p, Mover& m);
+    void apply_behaviour(const cmd::SetPersonBehaviour& c);
+    Vec3 flee_danger(const PersonState& p, Vec3 pos, float heading) const;
+    std::optional<Vec3> safe_spot(const Mover& m, Vec3 pos, Vec3 danger, float range) const;
+    std::optional<std::uint32_t> find_path_index(const std::string& name) const;
     void heal_step(Mover& m, Action& a);
     void lift_step(Mover& m, Action& a);
     void call_dog_step(Mover& m, Action& a);

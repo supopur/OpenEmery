@@ -217,6 +217,15 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   original's version was basic: it made circles of people who died because they stood in a
   dangerous place. OpenEmery keeps onlookers and places them sensibly (enhanced).
 
+### Fleeing (OpenEmery choice)
+
+The original makes fleeing civilians run along a fixed escape path (maintainer, 2026-12-15).
+OpenEmery does that only as the legacy option (`BehaviourRules::legacy_escape_paths`, with a
+path set by `SetEscapePath`); by default they run to a safe spot found with the nav grid and
+calm down, see docs/sim.md "Behaviour and fleeing". What triggers fleeing, the
+meaning of `SetFleeing`'s second argument and `SetCivilsFleeing` (here: per person, civilians in its
+range flee from it) are **likely**, not confirmed.
+
 ## Traffic
 
 - **Civilian cars do not react to sirens or lights** in the original. The maintainer wants

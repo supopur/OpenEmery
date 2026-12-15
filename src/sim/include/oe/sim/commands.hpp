@@ -540,6 +540,32 @@ struct RemoveEnclosedPerson {
     ObjectId vehicle;
 };
 
+// --- Behaviour and fleeing (docs/sim.md, "Behaviour and fleeing"). The game only. ---
+
+// What cmd::SetPersonBehaviour changes.
+enum class BehaviourSetting : std::uint8_t {
+    Behaviour,      // value: the PersonBehaviour number
+    Fleeing,        // flag: start or stop fleeing; value 1: the second argument of SetFleeing
+    NeverResort,    // flag
+    EscapePath,     // text: a map path name; empty: none
+    StandardPath,   // text
+    CivilsFleeing,  // flag: civilians in range run from this person
+    CivilsFleeRange, // value
+    EnteredHouse,   // value: the house id (<= 0: out of the house); puts the person there at once
+};
+inline constexpr std::uint8_t kBehaviourSettingCount = 8;
+struct SetPersonBehaviour {
+    ObjectId person;
+    BehaviourSetting what = BehaviourSetting::Behaviour;
+    float value = 0;
+    bool flag = false;
+    std::string text;
+};
+// Stops the object where it stands: its actions and route are dropped (legacy Person::StopMovement).
+struct StopMovement {
+    ObjectId object;
+};
+
 // Queues a command script on `object` (legacy GameObject::PushActionExecuteCommand).
 struct ExecuteCommand {
     ObjectId object;
@@ -620,7 +646,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::RemoveEnclosedPerson, cmd::ExecuteCommand, cmd::SetHouseState, cmd::ShowCeiling,
                              cmd::Arrest, cmd::Release,
                              cmd::SetPersonResistance, cmd::AttachObject, cmd::CallDog, cmd::DogSearch,
-                             cmd::SetCarried>;
+                             cmd::SetCarried,
+                             cmd::SetPersonBehaviour, cmd::StopMovement>;
 
 // A command and who gave it.
 struct CommandMessage {

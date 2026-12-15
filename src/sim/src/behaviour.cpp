@@ -1,0 +1,273 @@
+// Behaviour and fleeing of persons (docs/sim.md, "Behaviour and fleeing").
+#include "oe/sim/simulation.hpp"
+
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numbers>
+
+namespace oe::sim {
+
+namespace {
+
+constexpr float kDangerSearch = 3000;     // how far a fleeing person looks for what it flees from
+constexpr std::uint64_t kRetryTicks = 20; // between two flights
+constexpr std::uint8_t kMaxTries = 3;     // flights that did not get far enough before calming down anyway
+
+bool free_to_run(const Mover& m) {
+    return !m.vehicle && !m.house && !m.vehicle_like();
+}
+
+} // namespace
+
+std::optional<std::uint32_t> Simulation::find_path_index(const std::string& name) const {
+    if (name.empty()) {
+        return std::nullopt;
+    }
+    for (std::uint32_t i = 0; i < paths_.size(); ++i) {
+        if (same_command_name(paths_[i].name, name)) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
+    PersonState* p = persons_.find(c.person);
+    Mover* m = world_.mover(c.person);
+    if (!p) {
+        return;
+    }
+    switch (c.what) {
+    case cmd::BehaviourSetting::Behaviour:
+        p->behaviour = static_cast<std::int32_t>(c.value);
+        break;
+    case cmd::BehaviourSetting::Fleeing:
+        if (!c.flag) {
+            p->fleeing = false;
+            p->flee_on_path = false;
+            if (m) { // drop the flights it has queued
+                const bool front = !m->actions.empty() && m->actions.front().type == Action::Type::Flee;
+                std::erase_if(m->actions, [](const Action& a) { return a.type == Action::Type::Flee; });
+                if (front) {
+                    m->route.clear();
+                    m->next = 0;
+                    m->speed = 0;
+                    if (!m->actions.empty()) {
+                        m->actions.front().started = false;
+                    }
+                }
+            }
+        } else if (m && free_to_run(*m) && !p->injured) {
+            const Vec3 pos = world_.position(m->slot);
+            p->fleeing = true;
+            p->flee_panic = c.value != 0;
+            p->flee_from = flee_danger(*p, pos, m->heading);
+            p->flee_range = setup_.behaviour.flee_range;
+            p->flee_tries = 0;
+            p->flee_retry = 0;
+            p->resorting = false;
+        }
+        break;
+    case cmd::BehaviourSetting::NeverResort:
+        p->never_resort = c.flag;
+        break;
+    case cmd::BehaviourSetting::EscapePath:
+        p->escape_path = c.text;
+        break;
+    case cmd::BehaviourSetting::StandardPath:
+        p->standard_path = c.text;
+        break;
+    case cmd::BehaviourSetting::CivilsFleeing:
+        p->civils_fleeing = c.flag;
+        break;
+    case cmd::BehaviourSetting::CivilsFleeRange:
+        if (c.value >= 0) {
+            p->civils_flee_range = c.value;
+        }
+        break;
+    case cmd::BehaviourSetting::EnteredHouse:
+        if (m && !m->vehicle) {
+            const auto id = static_cast<std::uint32_t>(std::max(0.0f, c.value));
+            const std::uint32_t hs = id ? world_.slot(ObjectId{id}) : World::kNoSlot;
+            if (hs != World::kNoSlot) {
+                m->house = ObjectId{id};
+                world_.set_flags(m->slot, world_.flags(m->slot) | kInHouse);
+            } else if (m->house) {
+                m->house = kNoObject;
+                world_.set_flags(m->slot, world_.flags(m->slot) & ~kInHouse);
+            }
+        }
+        break;
+    }
+}
+
+// What a person runs from when a script just says "flee": the nearest person that makes
+// civilians flee or is a gangster, else the nearest squad member, else the spot ahead
+// (**likely**: the original's choice is not known).
+Vec3 Simulation::flee_danger(const PersonState& p, Vec3 pos, float heading) const {
+    const PersonState* best = nullptr;
+    float best_d = kDangerSearch;
+    int best_rank = 0;
+    for (const PersonState& o : persons_.all()) {
+        if (o.id == p.id || o.dead || o.injured) {
+            continue;
+        }
+        const int rank =
+            (o.civils_fleeing || o.role == PersonRole::Gangster) ? 2 : o.role == PersonRole::Squad ? 1 : 0;
+        if (rank == 0) {
+            continue;
+        }
+        const std::uint32_t s = world_.slot(o.id);
+        if (s == World::kNoSlot) {
+            continue;
+        }
+        const float d = distance_xy(pos, world_.position(s));
+        if (d < best_d && rank >= best_rank) {
+            best = &o;
+            best_d = d;
+            best_rank = rank;
+        }
+    }
+    if (best) {
+        return world_.position(world_.slot(best->id));
+    }
+    return pos - Vec3{std::cos(heading), std::sin(heading), 0} * 100.0f;
+}
+
+// A place for `m` to run to: at least `range` from `danger`, reachable, preferably out of
+// the danger's line (the grid says the line is blocked), and not far from where the person is.
+std::optional<Vec3> Simulation::safe_spot(const Mover& m, Vec3 pos, Vec3 danger, float range) const {
+    Vec3 away = pos - danger;
+    away.z = 0;
+    const float len = length_xy(away);
+    away = len > 1 ? away * (1 / len) : Vec3{1, 0, 0};
+    const float base = std::atan2(away.y, away.x);
+    const float margin = setup_.behaviour.safe_margin;
+    if (grid_.empty()) {
+        return danger + away * (range + margin);
+    }
+    const MoverClass cls = m.params.mover_class;
+    std::optional<Vec3> best;
+    float best_score = std::numeric_limits<float>::max();
+    for (int k = 0; k < 12; ++k) { // straight away first, then 30 degrees to either side, ...
+        const float dev =
+            static_cast<float>((k + 1) / 2) * (std::numbers::pi_v<float> / 6) * (k % 2 == 1 ? 1.0f : -1.0f);
+        const Vec3 dir{std::cos(base + dev), std::sin(base + dev), 0};
+        for (const float extra : {margin, margin + 300.0f}) {
+            const auto spot = grid_.nearest_passable(cls, danger + dir * (range + extra), 300);
+            if (!spot || distance_xy(*spot, danger) < range) {
+                continue;
+            }
+            const bool seen = grid_.line_passable(cls, danger, *spot);
+            const float score = distance_xy(pos, *spot) + (seen ? 500.0f : 0.0f);
+            if (score < best_score) {
+                best_score = score;
+                best = *spot;
+            }
+        }
+    }
+    if (best) {
+        return best;
+    }
+    return grid_.nearest_passable(cls, danger + away * (range + margin), 2000);
+}
+
+void Simulation::start_flight(PersonState& p, Mover& m) {
+    Action a;
+    a.type = Action::Type::Flee;
+    a.target = p.flee_from;
+    a.value = p.flee_range;
+    p.flee_on_path = false;
+    if (setup_.behaviour.legacy_escape_paths) {
+        if (const auto idx = find_path_index(p.escape_path); idx && paths_[*idx].points.size() >= 2) {
+            a.mode = 1;
+            a.path = *idx;
+            p.flee_on_path = true;
+        }
+    }
+    push_action(m.id, a, m.actions.empty() ? ActionInsert::Append : ActionInsert::Insert);
+    p.flee_retry = tick_ + kRetryTicks;
+    ++p.flee_tries;
+}
+
+// The danger has passed: the person stops running and, unless it never does, walks back
+// to its standard path (when it has nothing else to do).
+void Simulation::calm_down(PersonState& p, Mover& m) {
+    p.fleeing = false;
+    p.flee_on_path = false;
+    p.flee_tries = 0;
+    if (p.never_resort || m.vehicle || m.house || !m.actions.empty()) {
+        return;
+    }
+    if (const auto idx = find_path_index(p.standard_path); idx && paths_[*idx].points.size() >= 2) {
+        Action a;
+        a.type = Action::Type::FollowPath;
+        a.path = *idx;
+        push_action(m.id, a, ActionInsert::Append);
+        p.resorting = true;
+    }
+}
+
+void Simulation::update_behaviour() {
+    auto& people = persons_.all_mutable();
+    // People who make civilians flee: civilians in range run from them.
+    for (const PersonState& src : people) {
+        if (!src.civils_fleeing || src.dead || src.injured) {
+            continue;
+        }
+        const std::uint32_t ss = world_.slot(src.id);
+        if (ss == World::kNoSlot) {
+            continue;
+        }
+        const Vec3 sp = world_.position(ss);
+        for (PersonState& q : people) {
+            if (q.id == src.id || q.role != PersonRole::Civilian || q.fleeing || q.injured || q.dead || q.carried_by ||
+                q.behaviour == 2) {
+                continue; // (behaviour 2: a hostage stays where it is)
+            }
+            const Mover* qm = world_.mover(q.id);
+            if (!qm || !free_to_run(*qm) || distance_xy(world_.position(qm->slot), sp) > src.civils_flee_range) {
+                continue;
+            }
+            q.fleeing = true;
+            q.flee_from = sp;
+            q.flee_range = src.civils_flee_range + setup_.behaviour.safe_margin;
+            q.flee_tries = 0;
+            q.flee_retry = 0;
+            q.resorting = false;
+        }
+    }
+    for (PersonState& p : people) {
+        if (!p.fleeing && !p.resorting) {
+            continue;
+        }
+        Mover* m = world_.mover(p.id);
+        if (!m || p.dead || p.injured || !free_to_run(*m)) {
+            p.fleeing = p.resorting = false;
+            continue;
+        }
+        const bool running = !m->actions.empty() && m->actions.front().type == Action::Type::Flee;
+        if (p.fleeing) {
+            if (running) {
+                continue;
+            }
+            const float d = distance_xy(world_.position(m->slot), p.flee_from);
+            const bool safe = d >= p.flee_range || p.flee_tries >= kMaxTries || (p.flee_on_path && p.flee_tries > 0);
+            if (safe) {
+                calm_down(p, *m);
+            } else if (tick_ >= p.flee_retry) {
+                start_flight(p, *m);
+            }
+        } else { // resorting: until it has nothing left to do on the way back
+            const bool on_path = !m->actions.empty() && m->actions.front().type == Action::Type::FollowPath;
+            if (!on_path) {
+                p.resorting = false;
+            }
+        }
+    }
+}
+
+} // namespace oe::sim

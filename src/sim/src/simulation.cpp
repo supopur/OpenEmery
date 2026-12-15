@@ -588,6 +588,22 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
                     world_.edit_house_state(c.object).ceiling_hidden = !c.show;
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetPersonBehaviour>) {
+                if (system_only() && check(c.person) && persons_.find(c.person)) {
+                    apply_behaviour(c);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::StopMovement>) {
+                if (check_mover(c.object)) {
+                    Mover* m = world_.mover(c.object);
+                    m->actions.clear();
+                    m->route.clear();
+                    m->next = 0;
+                    m->speed = 0;
+                    if (PersonState* p = persons_.find(c.object)) {
+                        p->fleeing = false; // a stopped person does not run on
+                        p->resorting = false;
+                    }
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetMoney>) {
                 if (system_only()) {
                     money_ = c.amount;
@@ -1391,16 +1407,13 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || m.vehicle_like()) {
             return false;
         }
-        Vec3 away = pos - a.target;
-        away.z = 0;
-        const float len = length_xy(away);
-        away = len > 1 ? away * (1 / len) : Vec3{1, 0, 0};
-        Vec3 safe = a.target + away * (a.value + 150);
-        if (len > a.value + 150) {
-            safe = pos; // already safe: nowhere to go
+        if (a.mode == 1 && a.path < paths_.size() && paths_[a.path].points.size() >= 2) {
+            plan_path(m, paths_[a.path]); // legacy: along the escape path
+            return true;
         }
-        auto spot = grid_.empty() ? std::optional<Vec3>(safe) // no grid: open ground
-                                  : grid_.nearest_passable(m.params.mover_class, safe, 2000);
+        const std::optional<Vec3> spot = distance_xy(pos, a.target) > a.value + setup_.behaviour.safe_margin
+                                             ? std::optional<Vec3>(pos) // already safe: nowhere to go
+                                             : safe_spot(m, pos, a.target, a.value);
         return spot && plan_walk(m, pos, *spot);
     }
     case Action::Type::FollowPath:
@@ -3070,6 +3083,7 @@ void Simulation::tick() {
     stats_.fire_ms = ms_since(t2);
     persons_.update(world_, fire_, tick_, dt_, person_events_);
     take_person_events();
+    update_behaviour();
     // **likely**: advances at 1 game second per sim second until time speed is modelled.
     time_of_day_ = wrap_time_of_day(time_of_day_ + dt_);
     ++tick_;

@@ -117,6 +117,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::CallDog{ObjectId{383}, ObjectId{384}, ActionInsert::Append},
         cmd::DogSearch{ObjectId{385}, ActionInsert::NewList},
         cmd::SetCarried{ObjectId{386}, ObjectId{387}, true},
+        cmd::SetPersonBehaviour{ObjectId{302}, cmd::BehaviourSetting::EscapePath, 2.5f, true, "Escape_1"},
+        cmd::StopMovement{ObjectId{303}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {
