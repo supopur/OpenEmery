@@ -78,6 +78,7 @@ original game.
 To regenerate the API files after adding mods or SDK sources:
 ```
 python3 -I tools/sdk_extract.py api/legacy/em4-script-api.json <sdk_html_dir> <em4-vscode/sdk dir>
+python3 -I tools/exe_enum_values.py "<game dir>"   # enumerator values from Em4.exe -> api/legacy/em4-enum-values.json
 python3 -I tools/script_api_survey.py --out docs/legacy/script-api-usage.md --json api/legacy/script-api-usage.json NAME=DIR ...
 python3 -I tools/gen_api_doc.py api/legacy/em4-script-api.json api/legacy/script-api-usage.json docs/legacy/script-api.md
 ```
