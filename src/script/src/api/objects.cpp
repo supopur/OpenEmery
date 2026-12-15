@@ -164,6 +164,22 @@ bool Actor::HasNamePrefix(const char* prefix) {
     return bridge::starts_with_ci(bridge::name_of(*this), prefix);
 }
 
+void Actor::SetUserData(int data) {
+    if (const sim::ObjectId oid = bridge::as_object(*this)) {
+        bridge::execute(sim::cmd::SetUserData{oid, data});
+    }
+}
+
+int Actor::GetUserData() const {
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return 0;
+    }
+    const sim::ObjectId oid = bridge::as_object(*this);
+    const std::uint32_t slot = oid ? s->world().slot(oid) : sim::World::kNoSlot;
+    return slot != sim::World::kNoSlot ? s->world().user_data(slot) : 0;
+}
+
 // --- GameObject identity & position ------------------------------------------
 
 GameObject::GameObject() = default;
