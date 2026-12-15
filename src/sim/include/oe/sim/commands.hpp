@@ -24,6 +24,22 @@
 
 namespace oe::sim {
 
+// The police and carrying orders of Action::Type::Order (docs/sim.md "Police orders").
+enum class OrderKind : std::uint8_t {
+    Halt,           // stop civilians around (Action::agent: HaltType); lasts until cleared
+    Redirect,       // stop vehicles around while directing traffic; lasts until cleared
+    RedirectCar,    // a stopped vehicle drives off backwards along its way
+    Negotiate,      // talks to a person for a while
+    AskPerson,      // questions a person for a while
+    SendPeople,     // civilians around a point flee from it
+    Evacuate,       // a flying unit takes the civilians of a house (or around it) aboard
+    EvacuatePerson, // a flying unit takes one person aboard
+    Tag,            // reports a tag (event::ActionTag), done at once
+    PickUp,         // picks up an object (Mover::carried_objects)
+    Drop,           // puts down what it carries
+};
+inline constexpr std::uint8_t kOrderKindCount = 11;
+
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {
     Append = 0,           // after the last action
@@ -616,6 +632,24 @@ struct SetCarried {
     bool on = false;
 };
 
+// Queues a police or carrying order (legacy PushActionHalt, Redirect, RedirectCar, Negotiate,
+// AskPerson, SendPeople, Evacuate, EvacuatePerson, Tag, PickUp, Drop). Which fields count:
+// Halt: value (radius), halt_type (0 persons, 1 vehicles, 2 both); SendPeople: point, value
+// (radius); Negotiate, AskPerson, EvacuatePerson, PickUp: target; Evacuate: target (the house, or
+// none for everyone around); Tag: text; RedirectCar: flag_a, flag_b (kept; meaning unknown).
+struct PushOrder {
+    ObjectId object;
+    OrderKind kind = OrderKind::Halt;
+    ObjectId target;
+    Vec3 point;
+    float value = 0;
+    std::uint32_t halt_type = 0;
+    bool flag_a = false;
+    bool flag_b = false;
+    std::string text;
+    ActionInsert insert = ActionInsert::NewList;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -647,7 +681,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::Arrest, cmd::Release,
                              cmd::SetPersonResistance, cmd::AttachObject, cmd::CallDog, cmd::DogSearch,
                              cmd::SetCarried,
-                             cmd::SetPersonBehaviour, cmd::StopMovement>;
+                             cmd::SetPersonBehaviour, cmd::StopMovement,
+                             cmd::PushOrder>;
 
 // A command and who gave it.
 struct CommandMessage {

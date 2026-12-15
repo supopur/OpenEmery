@@ -1,0 +1,169 @@
+// Police, evacuation and carrying actions of the legacy script API against a bound
+// oe::sim::Simulation (Stage S4).
+#include "oe/script/legacy_dispatch.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <cstdint>
+
+using namespace oe;
+using namespace oe::script;
+using namespace oe::sim;
+
+namespace {
+
+ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, const char* name, Vec3 at,
+               PlayerId owner = PlayerId{1}) {
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, proto, name, at, 0, owner});
+    return id;
+}
+
+void run(Simulation& sim, float seconds) {
+    const auto ticks = static_cast<int>(std::lround(seconds / sim.dt()));
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+    }
+}
+
+const char* kScript = R"(
+int TestQueue()
+{
+    GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
+    GameObjectList lb("block"); GameObject *Block = lb.GetObject(0);
+    int mask = 0;
+    if (!Cop->IsCarryingObjects() && !Cop->IsCarryingAnything()) mask |= 1;
+    Cop->PushActionHalt(ACTION_NEWLIST, 250.0, HALT_PERSONS);
+    if (Cop->IsCurrentAction("EActionHalt")) mask |= 2;
+    Cop->PushActionTag(ACTION_NEWLIST, "stopped");
+    if (Cop->IsCurrentAction("EActionTag")) mask |= 4;
+    Cop->PushActionRedirect(ACTION_NEWLIST);
+    if (Cop->IsCurrentAction("EActionRedirect")) mask |= 8;
+    Cop->PushActionPickUp(ACTION_NEWLIST, Block);
+    if (Cop->IsCurrentAction("EActionPickUp")) mask |= 16;
+    return mask;
+}
+
+int TestCarry()
+{
+    GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
+    GameObjectList lb("block"); GameObject *Block = lb.GetObject(0);
+    int mask = 0;
+    Cop->PushActionPickUp(ACTION_NEWLIST, Block);
+    return mask;
+}
+
+int CarryState()
+{
+    GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
+    GameObjectList lb("block"); GameObject *Block = lb.GetObject(0);
+    GameObjectList carried = Cop->GetCarriedObjects();
+    int mask = 0;
+    if (Cop->IsCarryingObjects()) mask |= 1;
+    if (Cop->IsCarryingAnything()) mask |= 2;
+    if (carried.GetNumObjects() == 1) mask |= 4;
+    if (carried.GetNumObjects() == 1 && carried.GetObject(0)->GetID() == Block->GetID()) mask |= 8;
+    return mask;
+}
+
+int DropIt()
+{
+    GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
+    Cop->PushActionDrop(ACTION_NEWLIST);
+    return 1;
+}
+
+int TestGangster()
+{
+    GameObjectList lg("gangster"); Person G(lg.GetObject(0));
+    int mask = 0;
+    if (!G.GetDisableGangsterSymbol()) mask |= 1;
+    G.SetDisableGangsterSymbol(true);
+    if (G.GetDisableGangsterSymbol()) mask |= 2;
+    G.SetDisableGangsterSymbol(false);
+    if (!G.GetDisableGangsterSymbol()) mask |= 4;
+    return mask;
+}
+
+int TestRoadblock()
+{
+    GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
+    GameObjectList lv("car"); Vehicle V(lv.GetObject(0));
+    int mask = 0;
+    if (!V.WasStoppedByRoadblock()) mask |= 1;
+    Cop->PushActionHalt(ACTION_NEWLIST, 400.0, HALT_BOTH);
+    return mask;
+}
+
+int RoadblockState()
+{
+    GameObjectList lv("car"); Vehicle V(lv.GetObject(0));
+    return V.WasStoppedByRoadblock() ? 1 : 0;
+}
+
+int TestPeople()
+{
+    GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
+    GameObjectList lg("gangster"); GameObject *G = lg.GetObject(0);
+    Vector Where; Where.Set(0.0, 0.0, 0.0);
+    Cop->PushActionNegotiate(ACTION_NEWLIST, G);
+    int mask = 0;
+    if (Cop->IsCurrentAction("EActionNegotiate")) mask |= 1;
+    Cop->PushActionAskPerson(ACTION_NEWLIST, G);
+    if (Cop->IsCurrentAction("EActionAskPerson")) mask |= 2;
+    Cop->PushActionSendPeople(ACTION_NEWLIST, 250.0, Where);
+    if (Cop->IsCurrentAction("EActionSendPeople")) mask |= 4;
+    return mask;
+}
+)";
+
+std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
+    auto r = host.call_function(sid, fn);
+    REQUIRE_MESSAGE(r, fn);
+    REQUIRE(std::holds_alternative<std::int64_t>(*r));
+    return std::get<std::int64_t>(*r);
+}
+
+} // namespace
+
+TEST_CASE("script: police and carrying actions bridge") {
+    Simulation sim(SimSetup{});
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", "cop", Vec3{0, 0, 0});
+    const ObjectId block = spawn(sim, ObjectKind::Object, "roadblock.e4p", "block", Vec3{100, 0, 0});
+    const ObjectId gangster = spawn(sim, ObjectKind::Person, "g.e4p", "gangster", Vec3{200, 0, 0}, kNoPlayer);
+    const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", "car", Vec3{-100, 50, 0}, kNoPlayer);
+    (void)gangster;
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("police_test.script", kScript);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+
+    CHECK(call_int(host, *sid, "TestQueue") == 31);
+    sim.execute(cmd::ClearActions{cop});
+
+    CHECK(call_int(host, *sid, "TestCarry") == 0);
+    run(sim, 0.5f);
+    CHECK(call_int(host, *sid, "CarryState") == 15);
+    CHECK((sim.world().flags(sim.world().slot(block)) & kHidden) != 0);
+    CHECK(call_int(host, *sid, "DropIt") == 1);
+    run(sim, 0.5f);
+    CHECK(call_int(host, *sid, "CarryState") == 0);
+    CHECK((sim.world().flags(sim.world().slot(block)) & kHidden) == 0);
+
+    CHECK(call_int(host, *sid, "TestGangster") == 7);
+
+    CHECK(call_int(host, *sid, "TestRoadblock") == 1);
+    run(sim, 0.2f);
+    CHECK(call_int(host, *sid, "RoadblockState") == (sim.world().mover(car) ? 1 : 0));
+
+    CHECK(call_int(host, *sid, "TestPeople") == 7);
+    host.set_simulation(nullptr);
+}

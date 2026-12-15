@@ -9,6 +9,7 @@ add_library(oe_sim
   src/simulation.cpp
   src/behaviour.cpp
   src/equipment.cpp
+  src/orders.cpp
   src/runner.cpp
   src/fire.cpp
   src/fire_params.cpp

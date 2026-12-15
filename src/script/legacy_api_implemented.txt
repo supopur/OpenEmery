@@ -642,3 +642,21 @@ Person::SetInjuredAnimation()
 Person::IsSquadInRange(float) const
 Person::IsPoliceSquadInRange(float) const
 Person::IsSquadCarInRange(float) const
+
+# Police, evacuation and carrying (api/police.cpp)
+GameObject::PushActionHalt(ActionInsertMode,float,HaltType)
+GameObject::PushActionRedirect(ActionInsertMode)
+GameObject::PushActionRedirectCar(ActionInsertMode,bool,bool)
+GameObject::PushActionNegotiate(ActionInsertMode,Actor*)
+GameObject::PushActionAskPerson(ActionInsertMode,Actor*)
+GameObject::PushActionSendPeople(ActionInsertMode,float,const Vector&)
+GameObject::PushActionEvacuate(ActionInsertMode,Actor*)
+GameObject::PushActionEvacuatePerson(ActionInsertMode,Actor*)
+GameObject::PushActionTag(ActionInsertMode,const char*)
+GameObject::PushActionPickUp(ActionInsertMode,Actor*)
+GameObject::PushActionDrop(ActionInsertMode)
+GameObject::GetCarriedObjects()
+GameObject::IsCarryingObjects() const
+Vehicle::WasStoppedByRoadblock() const
+Person::SetDisableGangsterSymbol(bool)
+Person::GetDisableGangsterSymbol()

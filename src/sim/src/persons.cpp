@@ -183,6 +183,7 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
     case PersonValue::BloodPuddle: p->blood_puddle = value != 0; break;
     case PersonValue::UpgradeLevel: p->upgrade_level = static_cast<int>(std::clamp(value, 0.0f, 1000.0f)); break;
     case PersonValue::AutoHealDistance: p->auto_heal_distance = std::max(0.0f, value); break;
+    case PersonValue::GangsterSymbolDisabled: p->gangster_symbol_disabled = value != 0; break;
     }
 }
 

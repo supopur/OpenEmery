@@ -32,6 +32,7 @@ add_library(oe_script
   src/api/behaviour.cpp
 
   src/api/open_houses.cpp
+  src/api/police.cpp
   generated/legacy_api_dict.cpp
   generated/legacy_api_stubs.cpp
   generated/legacy_api_table.cpp

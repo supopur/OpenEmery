@@ -254,6 +254,24 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
 - `IsSquadInRange`, `IsPoliceSquadInRange` (squad type 2), `IsSquadCarInRange` read the world:
   squad members outside vehicles, resp. commandable vehicles that are not traffic, within the
   range on the ground (**likely**).
+## Police orders
+
+`cmd::PushOrder` queues `Action::Type::Order` (`OrderKind` in `commands.hpp`, code in `src/sim/src/orders.cpp`).
+All numbers are **likely**; the original's are unknown.
+
+- **Halt** (radius, HaltType) and **Redirect** (500 units, vehicles): long actions. Every tick they hold civilians
+  (persons) and non-squad vehicles in range for 0.5 s (`Mover::halted_time`; a held mover does not update). Held
+  vehicles get `Mover::stopped_by_roadblock` (`Vehicle::WasStoppedByRoadblock`; roadblock objects do not exist
+  in the sim yet). The Stop command ends them: it pushes a Tag with NEWLIST (confirmed from `stop.script`).
+- **RedirectCar**: clears the hold and the flag, drives 3000 units back the way it came; the two bools are unknown.
+- **Negotiate** 8 s, **AskPerson** 3 s: timed. **SendPeople**: civilians within the radius get a Flee.
+- **Evacuate** (house, or none for everyone within 800) and **EvacuatePerson** (within 600): a unit with transport
+  places takes civilians aboard (`put_in_transport`); squad members and animals stay.
+- **Tag**: `event::ActionTag{object, tag}`; no mission `OnActionTag` hook exists yet, the event is all there is.
+- **PickUp** (within 600) / **Drop**: `Mover::carried_objects`; objects are hidden and ride at the carrier's
+  position; a drop puts them 80 units in front. Persons carried stay `PersonState::carrying`.
+- `PersonValue::GangsterSymbolDisabled` backs Person::Set/GetDisableGangsterSymbol.
+- `ActionFinished::order` is 1 + the OrderKind for Order actions.
 
 ## Navigation
 

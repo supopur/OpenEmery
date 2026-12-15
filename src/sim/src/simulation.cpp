@@ -557,6 +557,29 @@ void Simulation::apply(const CommandMessage& msg) {
                         push_action(c.object, action(Action::Type::DogSearch), c.insert);
                     }
                 }
+            } else if constexpr (std::is_same_v<T, cmd::PushOrder>) {
+                const bool needs_target = c.kind == OrderKind::Negotiate || c.kind == OrderKind::AskPerson ||
+                                          c.kind == OrderKind::EvacuatePerson || c.kind == OrderKind::PickUp;
+                if (check_mover(c.object)) {
+                    if (c.target && !check(c.target)) {
+                        // rejected by check
+                    } else if (needs_target && !c.target) {
+                        reject("the order needs a target");
+                    } else if (!std::isfinite(c.value) || !std::isfinite(c.point.x) || !std::isfinite(c.point.y) ||
+                               !std::isfinite(c.point.z) || c.halt_type > 2 || c.text.size() > 255) {
+                        reject("bad order");
+                    } else {
+                        Action a = action(Action::Type::Order);
+                        a.mode = static_cast<std::uint8_t>(c.kind);
+                        a.agent = static_cast<std::uint8_t>(c.halt_type);
+                        a.other = c.target;
+                        a.target = c.point;
+                        a.value = std::max(0.0f, c.value);
+                        a.path = (c.flag_a ? 1u : 0u) | (c.flag_b ? 2u : 0u);
+                        a.command = c.text;
+                        push_action(c.object, a, c.insert);
+                    }
+                }
             } else if constexpr (std::is_same_v<T, cmd::ExecuteCommand>) {
                 if (check_mover(c.object)) {
                     Action a = action(Action::Type::ExecuteCommand);
@@ -1052,7 +1075,10 @@ void Simulation::finish_action(Mover& m, bool success) {
     if (m.actions.empty()) {
         return;
     }
-    events_.push_back(event::ActionFinished{m.id, m.actions.front().type, success});
+    const Action& done = m.actions.front();
+    events_.push_back(event::ActionFinished{
+        m.id, done.type, success,
+        static_cast<std::uint8_t>(done.type == Action::Type::Order ? done.mode + 1 : 0)});
     m.actions.erase(m.actions.begin());
     m.route.clear();
     m.next = 0;
@@ -1337,6 +1363,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::SwitchAnim:
     case Action::Type::ExecuteCommand:
         return true;
+    case Action::Type::Order:
+        return start_order(m, a);
     case Action::Type::Heal:
     case Action::Type::Lift:
     case Action::Type::Arrest: {
@@ -2248,6 +2276,20 @@ bool Simulation::walk(Mover& m, float factor) {
 }
 
 void Simulation::update(Mover& m) {
+    // Objects picked up ride along with the carrier.
+    for (const ObjectId o : m.carried_objects) {
+        if (const std::uint32_t os = world_.slot(o); os != World::kNoSlot) {
+            world_.set_position(os, world_.position(m.slot));
+        }
+    }
+    const bool released = !m.actions.empty() && m.actions.front().type == Action::Type::Order &&
+                          m.actions.front().mode == static_cast<std::uint8_t>(OrderKind::RedirectCar);
+    if (m.halted_time > 0 && !released) { // a policeman holds it: it stands, its actions wait
+        m.halted_time -= dt_;
+        m.speed = 0;
+        m.idle_time = 0;
+        return;
+    }
     if (m.actions.empty()) {
         if (m.speed != 0) {
             m.speed = 0;
@@ -2463,6 +2505,9 @@ void Simulation::update(Mover& m) {
         m.route.clear();
         m.next = 0;
         finish_action(m, true);
+        break;
+    case Action::Type::Order:
+        order_step(m, a);
         break;
     case Action::Type::ExecuteCommand:
         pending_script_commands_.push_back(
