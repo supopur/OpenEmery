@@ -86,6 +86,9 @@ struct LightSetRange {
     std::uint32_t glow_first = 0, glow_count = 0; // vertices of radiation quads
     std::uint32_t glow_kept = 0; // of those, the first ones stay in the better look (static lamps)
     std::uint32_t surface_first = 0, surface_count = 0; // the most important first
+    // The fixed lamps (steady Standard lights: street lamps, windows), in surfaces() too: baked
+    // into the lamp map (render::LampMap) when the object never moves.
+    std::uint32_t static_first = 0, static_count = 0;
     float lod_radius = 0; // of the model, for the level of detail
     Vec3 center;          // bounds of everything drawn, object space
     float radius = 0;
@@ -121,6 +124,9 @@ class LightLibrary {
     const std::vector<LightRecordGpu>& records() const { return records_; }
     const std::vector<LightVertexGpu>& vertices() const { return vertices_; }
     const std::vector<SurfaceLightGpu>& surfaces() const { return surfaces_; }
+    // Appends the fixed lamps of set `set` placed at `world` that shine at night, in world space
+    // (position, range, colour times intensity).
+    void night_lamps(std::uint32_t set, const Mat4& world, std::vector<SurfaceLightGpu>& out) const;
     // Layers of the two texture arrays, resized to the array's size.
     const std::vector<model::Image>& corona_images() const { return corona_images_; }
     const std::vector<model::Image>& lightmap_images() const { return lightmap_images_; }
@@ -151,7 +157,7 @@ struct LightObjectGpu {
     std::uint32_t groups = 0;
     std::uint32_t first_record = 0;
     std::uint32_t seed = 0; // of where it stands: which "random at night" lights are on
-    std::uint32_t pad = 0;
+    std::uint32_t baked = 0; // its fixed lamps are in the lamp map: no radiation quads for them
     float since[12] = {}; // per model::LightGroup, modulo kLightTimeWrap
     std::uint32_t disabled[kMaxSwitchedLights / 32] = {}; // bit per record of the set
 };
@@ -205,7 +211,7 @@ class LightFrameBuilder {
         eye_ = eye;
         focal_ = focal_pixels;
     }
-    void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches);
+    void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches, bool baked = false);
     const LightFrame& end(std::uint8_t parts = kLightAllParts, bool enhanced = false);
     const LightFrame& frame() const { return frame_; }
 

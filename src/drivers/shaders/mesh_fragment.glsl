@@ -2,8 +2,10 @@
 // mesh.frag is the opaque variant, mesh_alpha.frag defines ALPHA_TEST and
 // mesh_overlay.frag defines BLEND (output alpha for blending).
 
-// The light grid's storage buffers follow the samplers (0..4).
-#define CLUSTER_STORAGE 5
+// The lamp map's two textures follow the other samplers (0..4), the light grid's storage buffers
+// follow all of them.
+#define LAMP_MAP 5
+#define CLUSTER_STORAGE 7
 #include "common.glsl"
 #include "lighting.glsl"
 

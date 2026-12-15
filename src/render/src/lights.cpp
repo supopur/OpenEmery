@@ -167,6 +167,16 @@ GroupLight group_light(model::LightGroup group) {
     return {0.8f, {1.0f, 0.85f, 0.65f}, 0.5f};
 }
 
+// Which "random at night" lamps of an object are lit goes by where it stands: FNV-1a over the
+// position, the same every frame and on every machine.
+std::uint32_t light_seed(const Mat4& world) {
+    std::uint32_t seed = 0;
+    for (std::size_t r = 0; r < 3; ++r) {
+        seed = (seed ^ static_cast<std::uint32_t>(static_cast<std::int32_t>(world.m[r][3]))) * 16777619u;
+    }
+    return seed;
+}
+
 // A surface light before merging: what lights with the same `key` share when they are close.
 struct Candidate {
     SurfaceLightGpu light; // color: hue times strength
@@ -471,14 +481,14 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
 
     // The better look's lights: from the radiation quad where there is one (its colour, reach and
     // direction), else from the lit polygons or the corona, all round.
-    std::vector<Candidate> surface;
-    for (std::size_t i = 0; i < sources.size(); ++i) {
+    const auto candidate = [&](std::size_t i, bool fixed) {
         const Source& s = sources[i];
         const model::Light& l = *s.light;
-        if (!moving_light(l)) {
-            continue;
-        }
         GroupLight group = group_light(l.group);
+        // A window or a bare corona says little: weaker than a lamp with a radiation quad.
+        if (fixed && !l.glow) {
+            group.strength *= 0.45f;
+        }
         Candidate c;
         c.light.record = set.first_record + static_cast<std::uint32_t>(i);
         // A light without a place of its own (at the object's origin) is where its polygons are.
@@ -549,8 +559,14 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                 c.near_edge[2] = 30;
             }
             tint(l.glow->color, l.glow->texture);
+            // The original brightens by the quad's colour: a dim one is a weak lamp. Most are
+            // about 100 of 255.
+            if (fixed) {
+                const float top = std::max({l.glow->color.r, l.glow->color.g, l.glow->color.b});
+                group.strength *= std::clamp(top / 100.0f, 0.3f, 1.75f);
+            }
         } else if (!l.polygons.empty()) {
-            c.light.range = 5 * kUnitsPerMetre;
+            c.light.range = (fixed ? 4 : 5) * kUnitsPerMetre;
             tint(l.polygons.front().color, l.polygons.front().texture);
             importance *= 0.6f;
         } else {
@@ -570,7 +586,18 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         c.key = static_cast<std::uint64_t>(l.group) | (static_cast<std::uint64_t>(l.schedule) << 4) |
                 (std::uint64_t{l.flash.full} << 6) | (bits(l.flash.rate_hz) << 8) | (bits(l.flash.phase) << 24) |
                 (bits(l.flash.threshold) << 40);
-        surface.push_back(c);
+        return c;
+    };
+    std::vector<Candidate> surface, lamps;
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        const model::Light& l = *sources[i].light;
+        if (moving_light(l)) {
+            surface.push_back(candidate(i, false));
+        } else {
+            Candidate c = candidate(i, true);
+            c.light.cone_cos = -2; // a fixed lamp's quad says how far it reaches, not where it points
+            lamps.push_back(c);
+        }
     }
     place_beams(surface);
     merge_surface_lights(surface);
@@ -585,6 +612,18 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         }
         const Vec3 p{c.light.position[0], c.light.position[1], c.light.position[2]};
         extend(p, c.light.range * 0.5f);
+        surfaces_.push_back(c.light);
+    }
+    merge_surface_lights(lamps);
+    set.static_first = static_cast<std::uint32_t>(surfaces_.size());
+    set.static_count = static_cast<std::uint32_t>(lamps.size());
+    for (Candidate& c : lamps) {
+        // The shader's falloff is 1 / (d^2 + (range / 5)^2): the strength is what arrives a
+        // quarter of the range away.
+        const float intensity = 0.1025f * c.light.range * c.light.range;
+        for (float& v : c.light.color) {
+            v *= intensity;
+        }
         surfaces_.push_back(c.light);
     }
     set.lod_radius = 0.5f * std::hypot(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y,
@@ -622,7 +661,32 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     pending_.clear();
 }
 
-void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches) {
+void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world, std::vector<SurfaceLightGpu>& out) const {
+    if (set >= sets_.size()) {
+        return;
+    }
+    const LightSetRange& range = sets_[set];
+    const std::uint32_t seed = light_seed(world);
+    for (std::uint32_t i = 0; i < range.static_count; ++i) {
+        SurfaceLightGpu l = surfaces_[range.static_first + i];
+        const std::uint32_t schedule = (records_[l.record].flags >> 8) & 3u;
+        if (schedule == 2) { // at random: as light_level() in light_common.glsl
+            std::uint32_t h = seed ^ ((l.record - range.first_record) * 2654435761u);
+            h = (h ^ (h >> 16)) * 2146121773u;
+            if (((h >> 15) & 1u) != 0u) {
+                continue;
+            }
+        }
+        const Vec3 p = transform_point(world, Vec3{l.position[0], l.position[1], l.position[2]});
+        l.position[0] = p.x;
+        l.position[1] = p.y;
+        l.position[2] = p.z;
+        out.push_back(l);
+    }
+}
+
+void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches,
+                            bool baked) {
     if (!frame_.library || set >= frame_.library->set_count()) {
         return;
     }
@@ -640,10 +704,8 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
             o.rows[r][c] = world.m[r][c];
         }
     }
-    // FNV-1a over the position: the same every frame and on every machine.
-    for (std::size_t r = 0; r < 3; ++r) {
-        o.seed = (o.seed ^ static_cast<std::uint32_t>(static_cast<std::int32_t>(world.m[r][3]))) * 16777619u;
-    }
+    o.seed = light_seed(world);
+    o.baked = baked ? 1 : 0;
     o.groups = switches.groups;
     o.first_record = s.first_record;
     for (std::size_t g = 0; g < model::kLightGroupCount; ++g) {

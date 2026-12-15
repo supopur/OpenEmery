@@ -6,10 +6,13 @@
 // measuring; it changes no game state).
 
 #include "assets.hpp"
+#include "scene.hpp"
 
 #include "oe/render/camera.hpp"
+#include "oe/render/lamps.hpp"
 #include "oe/render/lights.hpp"
 
+#include <span>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -34,8 +37,16 @@ class ViewLights {
     // A new frame. `time` and `frame_time` in seconds of the simulation (or of the viewer).
     void begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, std::uint32_t height,
                double time, double frame_time, bool night);
-    // A prototype placed at `world`; `switches` as the simulation has them.
-    void add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches = {});
+    // A prototype placed at `world`; `switches` as the simulation has them. `fixed`: a map
+    // object that never moves, whose fixed lamps are in the lamp map.
+    void add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches = {},
+             bool fixed = false);
+    // The better look's fixed lamps (street lamps, windows) of a map, baked once it is loaded
+    // (render::LampMap). Call every frame that draws them; `all`: bake everything at once. Null
+    // while loading, without lamps to show and in the original's look. `hidden`: map ids (sorted)
+    // of objects that are gone; when they change, the light is baked again.
+    const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream, render::InstanceSet& instances,
+                                   bool night, double dt, bool all, std::span<const std::uint32_t> hidden = {});
     void end();
     // The frame's lights, or null if nothing is lit. Valid until the next begin().
     const render::LightFrame* frame() const;
@@ -50,6 +61,10 @@ class ViewLights {
     render::Frustum frustum_;
     std::unordered_map<const Prototype*, std::optional<std::uint32_t>> sets_;
     model::Image decoded_; // the texture being baked
+    render::LampMap lamp_map_;
+    const MapStream* lamp_stream_ = nullptr; // whose lamps are in it
+    const render::LampFrame* lamp_frame_ = nullptr;
+    std::vector<std::uint32_t> lamp_hidden_; // the gone objects the lamps were collected without
 };
 
 } // namespace oe::viewer

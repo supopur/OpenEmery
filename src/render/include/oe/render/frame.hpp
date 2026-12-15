@@ -4,6 +4,7 @@
 // the renderer works in high dynamic range and tone-maps at the end.
 
 #include "oe/core/math.hpp"
+#include "oe/render/lamps.hpp"
 
 #include <array>
 #include <cstdint>
@@ -92,6 +93,7 @@ struct FrameParams {
     // polygons and radiation quads; null draws none. Must stay alive until the
     // draw call returns.
     const LightFrame* object_lights = nullptr;
+    const LampFrame* lamps = nullptr; // the fixed lamps baked into the map (render/lamps.hpp)
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.

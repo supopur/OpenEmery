@@ -7,7 +7,7 @@
 #include "light_common.glsl"
 
 layout(set = 1, binding = 1) uniform LightDrawUniform {
-    uvec4 draw; // x: first object
+    uvec4 draw; // x: first object; y: 1 for radiation quads
 };
 
 layout(location = 0) in vec3 in_position;
@@ -24,7 +24,8 @@ layout(location = 4) flat out uint out_layer;
 
 void main() {
     LightObject o = light_objects[draw.x + uint(gl_InstanceIndex)];
-    float level = light_level(light_records[in_light], o, in_light);
+    // A baked object's fixed lamps light the ground through the lamp map: no quads for them.
+    float level = draw.y != 0u && o.info.w != 0u ? 0.0 : light_level(light_records[in_light], o, in_light);
     out_uv = in_uv;
     out_color = in_color.rgb;
     out_level = level;

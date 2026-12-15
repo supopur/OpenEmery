@@ -55,15 +55,75 @@ void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, f
     builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.vertical_fov / 2));
 }
 
-void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches) {
+void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches,
+                    bool fixed) {
     auto it = sets_.find(&prototype);
     if (it == sets_.end()) {
         it = sets_.emplace(&prototype, bake(prototype)).first;
     }
     if (it->second) {
         switches.groups |= forced_groups;
-        builder_.add(*it->second, world, switches);
+        builder_.add(*it->second, world, switches, fixed && enhanced && lamp_frame_ && lamp_frame_->strength > 0);
     }
+}
+
+const render::LampFrame* ViewLights::lamps(AssetLoader& loader, const MapStream& stream,
+                                           render::InstanceSet& instances, bool night, double dt, bool all,
+                                           std::span<const std::uint32_t> hidden) {
+    lamp_frame_ = nullptr;
+    if (!enhanced || !stream.done()) {
+        return nullptr;
+    }
+    loader_ = &loader;
+    const bool fresh = lamp_stream_ != &stream;
+    if (fresh || !std::ranges::equal(lamp_hidden_, hidden)) {
+        lamp_stream_ = &stream;
+        lamp_hidden_.assign(hidden.begin(), hidden.end());
+        std::vector<render::SurfaceLightGpu> found;
+        const auto collect = [&](const Prototype* prototype, const Mat4& world) {
+            if (!prototype || prototype->lights.empty()) {
+                return;
+            }
+            auto known = sets_.find(prototype);
+            if (known == sets_.end()) {
+                known = sets_.emplace(prototype, bake(*prototype)).first;
+            }
+            if (known->second) {
+                library_.night_lamps(*known->second, world, found);
+            }
+        };
+        for (const auto& object : stream.lit_objects()) {
+            collect(object.prototype, object.world);
+        }
+        for (const auto& object : stream.placed_objects()) {
+            if (!object.mover &&
+                !(object.map_id != 0 && std::binary_search(hidden.begin(), hidden.end(), object.map_id))) {
+                collect(object.prototype, object.world);
+            }
+        }
+        std::vector<render::LampGpu> lamps;
+        lamps.reserve(found.size());
+        for (const render::SurfaceLightGpu& l : found) {
+            lamps.push_back({{l.position[0], l.position[1], l.position[2]},
+                             l.range,
+                             {l.color[0], l.color[1], l.color[2]},
+                             0});
+        }
+        if (fresh) { // the map covers what the lamps reach, not the far scenery
+            const Aabb scene = instances.bounds();
+            Aabb reach{{1e30f, 1e30f, scene.min.z}, {-1e30f, -1e30f, scene.max.z}};
+            for (const render::LampGpu& l : lamps) {
+                reach.min.x = std::min(reach.min.x, l.position[0] - l.range);
+                reach.min.y = std::min(reach.min.y, l.position[1] - l.range);
+                reach.max.x = std::max(reach.max.x, l.position[0] + l.range);
+                reach.max.y = std::max(reach.max.y, l.position[1] + l.range);
+            }
+            lamp_map_.reset(reach); // empty without lamps
+        }
+        lamp_map_.set_lamps(std::move(lamps));
+    }
+    lamp_frame_ = lamp_map_.lamps().empty() ? nullptr : lamp_map_.prepare(instances, night, dt, all);
+    return lamp_frame_;
 }
 
 void ViewLights::end() {

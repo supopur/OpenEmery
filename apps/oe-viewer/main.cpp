@@ -1007,15 +1007,26 @@ int main(int argc, char** argv) {
             model_lights.add(*item.prototype, item.world);
         }
         for (const auto& object : stream.lit_objects()) {
-            model_lights.add(*object.prototype, object.world);
+            model_lights.add(*object.prototype, object.world, {}, true);
         }
         for (const auto& object : stream.placed_objects()) {
             if (object.prototype) {
-                model_lights.add(*object.prototype, object.world);
+                model_lights.add(*object.prototype, object.world, {}, !object.mover);
             }
         }
         model_lights.end();
         return model_lights.frame();
+    };
+    // The better look's fixed lamps, baked into the lamp map once the map is loaded. Every frame
+    // it returns must be drawn (its chunks count as done).
+    auto lamp_frame = [&](double frame_seconds, bool all) -> const oe::render::LampFrame* {
+        if (!is_map || opt.lights_off || model_lights.parts == 0) {
+            return nullptr;
+        }
+        if (opt.sim) {
+            return sim_view.lamps(loader, stream, scene.instances, scene.night(), frame_seconds, all);
+        }
+        return model_lights.lamps(loader, stream, scene.instances, scene.night(), frame_seconds, all);
     };
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
@@ -1115,6 +1126,7 @@ int main(int argc, char** argv) {
             auto p = scene.frame(aspect);
             fire.apply(p);
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
+            p.lamps = lamp_frame(0, true);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             return p;
         };
@@ -1152,6 +1164,13 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        // Bake the lamp map, then rebuild the lights knowing it (no flat glow under baked lamps).
+        if (auto r = draw_frame(scene.shadow_frame(aspect, opt.height, 1.0 / 60)); !r) {
+            std::fprintf(stderr, "drawing failed: %s\n", r.error().message.c_str());
+            return 1;
+        }
+        sim_view.frame(hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0), stream, scene, gpu,
+                       opt.width, opt.height);
         const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
         auto img = gpu.draw_to_image(frame_params(), scene.visible(aspect), opt.width, opt.height, shadows);
         if (!img) {
@@ -1431,6 +1450,7 @@ int main(int argc, char** argv) {
         }
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
+        params.lamps = lamp_frame(dt, false);
         params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
         if (measuring) {
             current.light_ms = ms_since(light_start);

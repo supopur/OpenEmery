@@ -553,7 +553,7 @@ void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, 
         if (count == 0) {
             continue;
         }
-        const std::uint32_t uniform[4] = {d.first_object, 0, 0, 0};
+        const std::uint32_t uniform[4] = {d.first_object, kind == kGlow ? 1u : 0u, 0, 0};
         SDL_PushGPUVertexUniformData(cmd, 1, uniform, sizeof(uniform));
         SDL_DrawGPUPrimitives(pass, count, d.count, first, 0);
         ++draws_;

@@ -9,7 +9,7 @@
 struct LightObject {
     vec4 rows[3];      // object to world
     uvec4 info;        // x: groups switched on (bit per model::LightGroup); y: first record of the set;
-                       // z: seed of the object
+                       // z: seed of the object; w: its fixed lamps are in the lamp map
     vec4 since[3];     // per group: when it was switched on (s, modulo 1024)
     uvec4 disabled[2]; // bit per record of the set
 };
