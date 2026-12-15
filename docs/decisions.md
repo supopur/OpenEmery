@@ -3,6 +3,34 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-082 — 2026-12-15 — Rigid bodies with Jolt Physics, inside the sim tick
+The maintainer chose Jolt Physics (MIT) for rigid bodies (S5). Version 5.5.0, found as a system
+package if present (`find_package(Jolt 5.3)`), otherwise fetched as a pinned, hash-checked tarball
+and built static (`cmake/Dependencies.cmake`: no samples or tests, no object stream, no
+profiler or debug renderer, SSE4.2 only on x86, not cross-platform deterministic).
+- **Only `src/sim` links it** (`physics.cpp` is the only file that includes it; the public
+  `physics.hpp` is Jolt-free). Units: the world is centimetres, Jolt metres; converted at the edge.
+- **Threading:** `PhysicsSystem::update` runs inside `Simulation::tick`, on the sim thread, one fixed
+  step per tick (3 collision sub-steps for the 50 ms tick), with Jolt's single-threaded job system:
+  a few hundred bodies cost under a millisecond ([performance.md](performance.md)); a thread
+  pool is a later switch. Legacy scripts run on the same thread and read the state of the last step.
+- **State and commands:** settings are in the simulation (`PhysicsSystem::settings`, sorted by
+  object id); changes are `cmd::SetPhysics`, `ApplyForce`, `ExplosionForce`, accepted from the
+  system player (scripts) only; results are events (`PhysicsEvent`, `Contact`).
+- **Bodies only where asked:** an object gets a body when a script enables its physics (a box from
+  its bounding radii; persons 40 x 40 x 180). Static or frozen: static body; enabled only:
+  kinematic (follows the object); simulating: dynamic, written back into the world each step. The
+  ground is the map's terrain as a height field, built when the first body appears; map objects
+  have no bodies yet.
+- **Determinism and multiplayer:** the server is authoritative and clients get state, never
+  re-simulate (architecture.md), so physics need not be bit-exact across machines. Same binary, same
+  inputs, same thread: reproducible, which is enough for tests and local replays. Cross-platform
+  determinism (Jolt has a build option, costing speed) is not wanted unless lockstep or
+  cross-machine replays come back.
+Rejected: our own rigid body code (collision, stacking and sleeping are a project of their own);
+Bullet and PhysX (heavier, less fitted to a fixed-step, multi-body-count game);
+a physics module outside `sim` with its own state (breaks the command model and replays).
+
 ## D-081 — 2026-12-15 — Violence: ballistic shots by default, the original's instant hits as an option
 Weapons live in the simulation ([sim.md](sim.md#violence)); scripts only give actions
 (`PushActionShoot`, `FistFight`, `Throw*`, aiming) and settings (`SetShootRange`, `Power`,

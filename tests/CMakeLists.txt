@@ -95,6 +95,7 @@ target_sources(oe_tests PRIVATE
   script/test_violence_bridge.cpp
   script/test_object_animation_bridge.cpp
   script/test_water_air_bridge.cpp
+  script/test_physics_bridge.cpp
   script/test_legacy_host.cpp
   script/test_legacy_scripts_game_data.cpp
   script/test_unit_scripts_game_data.cpp
@@ -123,6 +124,7 @@ target_sources(oe_tests PRIVATE
   sim/test_violence.cpp
   sim/test_ladder.cpp
   sim/test_water_air.cpp
+  sim/test_physics.cpp
   sim/test_sim_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::sim)

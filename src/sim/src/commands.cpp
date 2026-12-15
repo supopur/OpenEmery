@@ -335,7 +335,19 @@ template <class A> void fields(A& a, cmd::WaterAirAction& c) {
 template <class A> void fields(A& a, cmd::SetWaterAir& c) {
     a(c.object, c.what, c.value);
 }
+template <class A> void fields(A& a, cmd::SetPhysics& c) {
+    a(c.object, c.what, c.value, c.vec);
+}
+template <class A> void fields(A& a, cmd::ApplyForce& c) {
+    a(c.object, c.force, c.point, c.impulse);
+}
+template <class A> void fields(A& a, cmd::ExplosionForce& c) {
+    a(c.object, c.radius, c.speed);
+}
 
+constexpr std::uint8_t max_enum(PhysicsValue) {
+    return kPhysicsValueCount - 1;
+}
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
 }
@@ -906,6 +918,18 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetWaterAir& c) const {
             return "SetWaterAir " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
                    std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetPhysics& c) const {
+            return "SetPhysics " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
+                   std::to_string(c.value) + " " + vec_text(c.vec);
+        }
+        std::string operator()(const cmd::ApplyForce& c) const {
+            return std::string(c.impulse ? "ApplyImpulse " : "ApplyForce ") + id_text(c.object) + " " +
+                   vec_text(c.force) + " at " + vec_text(c.point);
+        }
+        std::string operator()(const cmd::ExplosionForce& c) const {
+            return "ExplosionForce " + id_text(c.object) + " radius " + std::to_string(c.radius) + " speed " +
+                   std::to_string(c.speed);
         }
     };
     return std::visit(Visitor{}, command);

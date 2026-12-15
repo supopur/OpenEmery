@@ -138,6 +138,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::PushLadder{ObjectId{410}, LadderOp::Install, ObjectId{411}, {1, 2, 3}, 4, true, ActionInsert::Append},
         cmd::WaterAirAction{ObjectId{410}, WaterAirKind::LiftWithRope, ObjectId{411}, 5.5f, ActionInsert::Append},
         cmd::SetWaterAir{ObjectId{412}, WaterAirValue::Floatage, 0.75f},
+
+        cmd::SetPhysics{ObjectId{500}, PhysicsValue::Velocity, 1.5f, {1, 2, 3}},
+        cmd::ApplyForce{ObjectId{501}, {1, 2, 3}, {4, 5, 6}, true},
+        cmd::ExplosionForce{ObjectId{502}, 1500, 900},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

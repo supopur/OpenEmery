@@ -338,6 +338,32 @@ path as `cmd::HurtPerson`.
   stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
   (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.
 
+## Physics
+
+Jolt Physics ([D-082](decisions.md)) behind `oe/sim/physics.hpp`. A body exists only for an object
+whose physics a script switched on; the step runs at the end of the tick and writes dynamic bodies
+back (position, rotation; `kUpright` is cleared once an object tips over).
+
+| Legacy call | Becomes |
+|---|---|
+| `EnablePhysics` / `DisablePhysics` | `SetPhysics Enabled` (kinematic body / none) |
+| `EnablePhysicsSimulation(..)` / `DisablePhysicsSimulation` / `IsPhysicsSimulationEnabled` | `Simulating` (dynamic; the bools are ignored: **unknown**) |
+| `FreezePhysics` / `UnfreezePhysics` / `IsPhysicsFreezed`, `SetPhysicsStatic` | `Frozen`, `Static` (static body) |
+| `SetPhysicsVelocity`, `GetPhysicsLinearVelocity(0, v)`, `SetPhysicsPosition`, `GetPhysicsPosition`, `GetPhysicsMass`, `SetPhysicsFriction` | `Velocity`, `Position`, `Friction`; world units per second, kilograms |
+| `ApplyForce(mode, force, point)` | `cmd::ApplyForce`; mode 0 a force over the step, else an impulse; 100 units per newton (**likely**) |
+| `AddExplosionForceField(name)` | `cmd::ExplosionForce`: 15 m radius, 15 m/s at the centre, any name (**likely**) |
+| `SetCollisionMode`, `DisableCollisionResponse` | layers: NOWORLD ignores the ground, NOEXTERNAL/NOINTERNAL bodies, NONE (-9) both; NORESPONSE and `DisableCollisionResponse` make the body a sensor |
+| `HasPhysicsCollision`, `ActivateOBBCollision`, `GetOBBCollision`, `EnableOnContactCallback` | contact flags of the last step; contacts become `event::Contact` |
+| `StartPhysicsEvent(n)` | `event::PhysicsEvent` after n seconds (**likely**: seconds) |
+| `CheckCollision(pos)` | the object's shape at `pos` against the ground and other bodies |
+| `IsPhysicsObjectFloating` | simulated body over a water cell (**likely**) |
+
+Not done yet: calling the scripts' `OnPhysicsEvent`, `OnContact` and `OnCollision` from the events;
+`SetCollisionResponseByForces` only stores its threshold; no bodies for map objects, decks or
+houses; shapes are boxes (the prototypes' physics geometry, editor manual, is not read);
+`ReplacePhysicsObject`, `GetPhysicsAngularVelocity`. Sleeping bodies make no contacts, so
+`HasPhysicsCollision` is false for a body at rest.
+
 ## Navigation
 
 ### Vehicles: the road graph

@@ -39,6 +39,7 @@ add_library(oe_script
   src/api/open_houses.cpp
   src/api/police.cpp
   src/api/towing.cpp
+  src/api/physics.cpp
   generated/legacy_api_dict.cpp
   generated/legacy_api_stubs.cpp
   generated/legacy_api_table.cpp

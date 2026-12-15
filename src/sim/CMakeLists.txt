@@ -17,8 +17,10 @@ add_library(oe_sim
   src/fire.cpp
   src/fire_params.cpp
   src/persons.cpp
+  src/physics.cpp
+  src/simulation_physics.cpp
 )
 add_library(oe::sim ALIAS oe_sim)
 target_include_directories(oe_sim PUBLIC include)
-target_link_libraries(oe_sim PUBLIC oe::core oe::model Threads::Threads)
+target_link_libraries(oe_sim PUBLIC oe::core oe::model Threads::Threads PRIVATE Jolt)
 oe_set_warnings(oe_sim)

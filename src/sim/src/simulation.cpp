@@ -385,7 +385,8 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 }
 
 void Simulation::apply(const CommandMessage& msg) {
-    if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg)) {
+    if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
+        apply_physics(msg)) {
         return;
     }
     std::string reason;
@@ -3301,6 +3302,19 @@ void Simulation::tick() {
     stats_.fire_ms = ms_since(t2);
     persons_.update(world_, fire_, tick_, dt_, person_events_);
     take_person_events();
+    {
+        const auto t3 = Clock::now();
+        physics_events_.clear();
+        physics_.update(world_, terrain_, dt_, physics_events_);
+        for (const auto& e : physics_events_.physics) {
+            events_.push_back(e);
+        }
+        for (const auto& e : physics_events_.contacts) {
+            events_.push_back(e);
+        }
+        stats_.bodies = static_cast<std::uint32_t>(physics_.body_count());
+        stats_.physics_ms = ms_since(t3);
+    }
     update_behaviour();
     // **likely**: advances at 1 game second per sim second until time speed is modelled.
     time_of_day_ = wrap_time_of_day(time_of_day_ + dt_);

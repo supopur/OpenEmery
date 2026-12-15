@@ -66,3 +66,47 @@ if(OE_BUILD_VIEWER)
     FetchContent_MakeAvailable(SDL3)
   endif()
 endif()
+
+# Jolt Physics (MIT): rigid bodies for the simulation (D-082). Only src/sim links it. System
+# package if present, otherwise a pinned release built as a static library. No system package
+# is assumed to match our build options (single precision, no RTTI/exceptions, SSE4.2 only),
+# so a found package must be built that way too (Jolt checks it at compile time through
+# JPH_* defines it exports).
+find_package(Jolt 5.3 CONFIG QUIET)
+if(NOT Jolt_FOUND)
+  message(STATUS "Jolt not found on the system, fetching v5.5.0")
+  set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+  set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
+  set(TARGET_PERFORMANCE_TEST OFF CACHE BOOL "" FORCE)
+  set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
+  set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
+  set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+  set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+  set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+  set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+  set(USE_ASSERTS OFF CACHE BOOL "" FORCE)
+  set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
+  set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+  set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+  set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+  set(CROSS_PLATFORM_DETERMINISTIC OFF CACHE BOOL "" FORCE)
+  set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+  # Portable x86-64: SSE4.2 only. AVX2 is a later, runtime-detected option.
+  set(USE_AVX OFF CACHE BOOL "" FORCE)
+  set(USE_AVX2 OFF CACHE BOOL "" FORCE)
+  set(USE_AVX512 OFF CACHE BOOL "" FORCE)
+  set(USE_F16C OFF CACHE BOOL "" FORCE)
+  set(USE_FMADD OFF CACHE BOOL "" FORCE)
+  set(USE_LZCNT OFF CACHE BOOL "" FORCE)
+  set(USE_TZCNT OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(JoltPhysics
+    URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.5.0.tar.gz
+    URL_HASH SHA256=3dae862a32c9092fca5b17f8e5d32cd57e035d30c3145c00040f13ca58a866df
+    SOURCE_SUBDIR Build
+    SYSTEM)
+  FetchContent_MakeAvailable(JoltPhysics)
+  # Include Jolt's headers as system headers: they do not pass our warning flags.
+  get_target_property(_oe_jolt_inc Jolt INTERFACE_INCLUDE_DIRECTORIES)
+  set_target_properties(Jolt PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "")
+  target_include_directories(Jolt SYSTEM INTERFACE ${_oe_jolt_inc})
+endif()
