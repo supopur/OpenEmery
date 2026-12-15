@@ -27,6 +27,7 @@ add_library(oe_script
   src/api/selection.cpp
   src/api/paths_math.cpp
   src/api/range_queries.cpp
+  src/api/violence.cpp
 
   src/api/open_houses.cpp
   generated/legacy_api_dict.cpp

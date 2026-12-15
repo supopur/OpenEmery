@@ -548,7 +548,7 @@ jail):
 | `Person::IsLinkedWithPerson` | 29 | 43 |
 | `Person::GetState`, `GetArrested`, `GetArrestedID` | 3, 3, 3 | 5, 3, 3 |
 | `GameObject::PushActionArrest`, `PushActionRelease`, `PushActionFistFight`, `PushActionPutInCar` | 4, 3, 2, 2 | 6, 4, 3, 4 |
-| `GameObject::PushActionEquipWeapon`, `PushActionShoot` (DrawWeapon, Shoot) | 3, 5 | 3, 6 |
+| `GameObject::PushActionEquipWeapon`, `PushActionShoot` (DrawWeapon, Shoot) | 3, 5 | 3, 6 (**real since S4 violence**: with `PushActionFistFight`, `Throw*`, aiming, `SetShoot*`, `GetAimTargetID`, `EnableAutoTarget`, getaway cars; see [sim.md](../sim.md#violence)) |
 
 **For BFERF, before any chain works:** `PushActionExecuteCommand` (75 scripts), `HasCommand`
 (79), `AssignCommand` (59), `RemoveCommand` (48), `PushActionDeleteOwner` (38),

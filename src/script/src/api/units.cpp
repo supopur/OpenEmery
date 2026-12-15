@@ -222,6 +222,12 @@ const char* action_class(sim::Action::Type t) {
     case T::Lift: return "EActionLiftPerson";  // likely; no script tests it
     case T::UnloadPerson: return "EActionUnloadPerson";
     case T::ExecuteCommand: return "EActionExecuteCommand";
+    case T::EquipWeapon: return "EActionEquipWeapon"; // likely; no script tests it
+    case T::Shoot: return "EActionShoot";             // as Aim.script tests it
+    case T::FistFight: return "EActionFistFight";     // likely
+    case T::Throw: return "EActionThrow";             // likely
+    case T::PrepareAim: return "EActionPrepareAim";   // likely
+    case T::AimEnd: return "EActionAimEnd";           // likely
     }
     return "";
 }

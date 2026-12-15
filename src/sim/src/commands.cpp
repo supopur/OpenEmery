@@ -259,6 +259,24 @@ template <class A> void fields(A& a, cmd::RemoveEnclosedPerson& c) {
 template <class A> void fields(A& a, cmd::ExecuteCommand& c) {
     a(c.object, c.command, c.target, c.fire, c.target_pos, c.has_pos, c.child_id, c.check_target, c.insert);
 }
+template <class A> void fields(A& a, cmd::EquipWeapon& c) {
+    a(c.person, c.draw, c.insert);
+}
+template <class A> void fields(A& a, cmd::Shoot& c) {
+    a(c.person, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::FistFight& c) {
+    a(c.person, c.target, c.to_the_end, c.insert);
+}
+template <class A> void fields(A& a, cmd::ThrowAction& c) {
+    a(c.person, c.point, c.kind, c.power, c.radius, c.insert);
+}
+template <class A> void fields(A& a, cmd::AimAction& c) {
+    a(c.person, c.end, c.insert);
+}
+template <class A> void fields(A& a, cmd::SetCombat& c) {
+    a(c.object, c.what, c.value, c.target);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -283,6 +301,12 @@ constexpr std::uint8_t max_enum(PersonValue) {
 }
 constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
     return static_cast<std::uint8_t>(cmd::ContaminationKind::Biological);
+}
+constexpr std::uint8_t max_enum(ThrowKind) {
+    return static_cast<std::uint8_t>(ThrowKind::Molotov);
+}
+constexpr std::uint8_t max_enum(CombatValue) {
+    return kCombatValueCount - 1;
 }
 constexpr std::uint8_t max_enum(ObjectKind) {
     return static_cast<std::uint8_t>(ObjectKind::Person);
@@ -723,6 +747,26 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::ExecuteCommand& c) const {
             return "ExecuteCommand " + id_text(c.object) + " '" + c.command + "'";
+        }
+        std::string operator()(const cmd::EquipWeapon& c) const {
+            return std::string(c.draw ? "DrawWeapon " : "HolsterWeapon ") + id_text(c.person);
+        }
+        std::string operator()(const cmd::Shoot& c) const {
+            return "Shoot " + id_text(c.person) + " at " + id_text(c.target);
+        }
+        std::string operator()(const cmd::FistFight& c) const {
+            return "FistFight " + id_text(c.person) + " with " + id_text(c.target);
+        }
+        std::string operator()(const cmd::ThrowAction& c) const {
+            return "Throw " + std::to_string(static_cast<int>(c.kind)) + " " + id_text(c.person) + " at " +
+                   vec_text(c.point);
+        }
+        std::string operator()(const cmd::AimAction& c) const {
+            return std::string(c.end ? "AimEnd " : "PrepareAim ") + id_text(c.person);
+        }
+        std::string operator()(const cmd::SetCombat& c) const {
+            return "SetCombat " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
+                   std::to_string(c.value);
         }
     };
     return std::visit(Visitor{}, command);

@@ -211,6 +211,45 @@ Not yet: resistances are read but not applied to damage; `GetPersonType` and
 `SetResistance` are stubs; persons a script spawns get prototype data only when their
 prototype is in `SimSetup::units`.
 
+## Violence
+
+Shots, fists, thrown things and aiming (`oe/sim/violence.hpp`, `src/violence.cpp`; D-081).
+Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAction`, `EquipWeapon`,
+`AimAction`, `SetCombat`); hits hurt persons through `PersonSystem::hurt` (reason Shot), the same
+path as `cmd::HurtPerson`.
+
+- **Rules** (`SimSetup::combat`, `CombatRules`): `instant_hits` (the original: instant, always
+  hit, nothing blocks), bullet speed, default range / power / interval / accuracy, `max_spread`,
+  body and blocker radii, aim time, rifle factors, fists, throws, scan interval.
+- **Stats per unit** (`model::CombatStats` in `UnitPrototype::combat`, an **OpenEmery
+  extension**: range, power, interval, accuracy; 0 or negative accuracy = the rules' default).
+  The app fills `SimSetup::units`; reading them from prototype files is not done yet. A script's
+  `SetShootRange` (metres, x100), `SetShootPower` (health per hit), `SetShootFrequency`
+  (milliseconds) override them for one object (`CombatState`). A rifle (held, or a getaway car's)
+  scales the *default* range and power and adds accuracy.
+- **A shot:** from the shooter to the target; the direction is turned by a triangular error of up
+  to `(1 - accuracy) * max_spread` radians; the first thing along the ray (up to the range, or
+  past the target) takes it: a person (hit circle `body_radius`; lying persons are passed over),
+  or an object, house or vehicle whose footprint radius is at least `block_radius` (the target is
+  always hit-able; a shooter standing inside a big object's circle shoots out of it). A `ShotFired` event reports origin,
+  impact, what was hit and the travel time. One pass over the objects per shot.
+- **Actions:** `Shoot` (walks into range unless a rifleman is aiming, takes aim
+  `aim_time` unless aiming, fires once; the next shot waits for the interval), `FistFight`
+  (walks up, hits every `fist_interval` for `fist_rounds` rounds, or until the target is
+  down), `Throw` (walks into `throw_range`, winds up `throw_time`; stone: hurts persons
+  near the point; molotov: adds heat to every object within the radius through the fire system;
+  flash grenade: used up, no effect yet), `EquipWeapon` (draw: a pistol, a rifle stays;
+  holster), `PrepareAim` / `AimEnd` (`CombatState::aiming`, reset by holstering).
+- **By themselves:** every `scan_interval` (0.25 s), people that are armed (pistol or rifle in
+  hand, or a gangster without equipment) and idle pick a target and push a `Shoot`: gangsters
+  hit `Squad` persons, squad members `Gangster` persons, the primary target first (any role); the
+  psychologist (person type 9) only with `ShootAtPsychologist`. Getaway cars with a rifle
+  (`AddRifleToGetawayCar`) fire at squad persons without an action while `auto_shoot` is on.
+  `Simulation::aim_target` is what scripts see as `GetAimTargetID` (-1 when none).
+- **Not yet:** damage to objects and vehicles (shots stop at them), flash grenade effect, the
+  stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
+  (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.
+
 ## Navigation
 
 ### Vehicles: the road graph

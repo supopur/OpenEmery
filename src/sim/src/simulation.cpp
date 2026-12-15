@@ -381,7 +381,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 }
 
 void Simulation::apply(const CommandMessage& msg) {
-    if (apply_equipment(msg)) {
+    if (apply_equipment(msg) || apply_violence(msg)) {
         return;
     }
     std::string reason;
@@ -1234,6 +1234,13 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::SwitchAnim:
     case Action::Type::ExecuteCommand:
         return true;
+    case Action::Type::EquipWeapon:
+    case Action::Type::Shoot:
+    case Action::Type::FistFight:
+    case Action::Type::Throw:
+    case Action::Type::PrepareAim:
+    case Action::Type::AimEnd:
+        return start_violence(m, a);
     case Action::Type::Heal:
     case Action::Type::Lift: {
         const std::uint32_t ts = world_.slot(a.other);
@@ -2148,6 +2155,14 @@ void Simulation::update(Mover& m) {
     case Action::Type::Cool:
         cool_step(m, a);
         break;
+    case Action::Type::EquipWeapon:
+    case Action::Type::Shoot:
+    case Action::Type::FistFight:
+    case Action::Type::Throw:
+    case Action::Type::PrepareAim:
+    case Action::Type::AimEnd:
+        violence_step(m, a);
+        break;
     case Action::Type::Move:
     case Action::Type::MoveWithHose:
         if (m.params.mover_class == MoverClass::Airplane ? fly(m, a) : m.vehicle_like() ? drive(m) : walk(m, 1)) {
@@ -2700,6 +2715,7 @@ void Simulation::tick() {
 
     const auto t1 = Clock::now();
     build_vehicle_index();
+    auto_combat();
     auto& movers = world_.movers();
     for (auto& m : movers) {
         if (!m.actions.empty() || m.speed != 0) {

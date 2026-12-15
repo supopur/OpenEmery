@@ -102,6 +102,8 @@ struct SimSetup {
     HoseRules hoses;
     // True on freeplay maps (legacy Game::IsFreeplay).
     bool freeplay = false;
+    // Shots, fists and thrown things (violence.hpp; docs/sim.md, "Violence").
+    CombatRules combat;
 };
 
 // A hose from a hydrant or a vehicle's connector to the person holding its nozzle.
@@ -141,7 +143,8 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::EnteredVehicle, event::LeftVehicle, event::Ignited, event::Extinguished,
                            event::BurntOut, event::BurnStatusChanged, event::Exploded, event::Collapsed,
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
-                           event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated>;
+                           event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated,
+                           event::ShotFired, event::ThingThrown, event::FistHit>;
 
 // State of one moving object at the end of a tick.
 struct ObjectState {
@@ -316,6 +319,23 @@ class Simulation {
     // Flying height above the ground.
     static constexpr float kFlyHeight = 1000;
 
+    // --- Violence (violence.cpp; docs/sim.md, "Violence") ---
+    const CombatRules& combat_rules() const { return setup_.combat; }
+    // What a unit shoots with: its own values (scripts), else its prototype's, else the rules'
+    // (a rifle scales the rules' defaults).
+    struct ShotStats {
+        float range = 0, power = 0, interval = 0, accuracy = 0;
+    };
+    ShotStats shot_stats(ObjectId shooter) const;
+    // Whom the unit aims at now (shooting, or a target it found by itself); none otherwise.
+    ObjectId aim_target(ObjectId shooter) const;
+    // A rifleman holds its aim (Person::IsAiming).
+    bool is_aiming(ObjectId person) const;
+    // Where the person stands to throw at `target`: nullopt if it can throw from where it is.
+    std::optional<Vec3> throw_position(ObjectId person, Vec3 target) const;
+    // Whether the person holds a pistol or a rifle (or is a gangster, who is always armed).
+    bool is_armed(ObjectId person) const;
+
     // --- Equipment and hoses (equipment.cpp; docs/sim.md, "Equipment and hoses") ---
     // What a person holds (model::Equipment; 0 for anything else).
     std::uint32_t equipment(ObjectId person) const;
@@ -343,6 +363,21 @@ class Simulation {
 
   private:
     void apply(const CommandMessage& message);
+    // Violence commands (violence.cpp); false if the command is another one.
+    bool apply_violence(const CommandMessage& message);
+    bool start_violence(Mover& m, Action& a);
+    void violence_step(Mover& m, Action& a);
+    void shoot_step(Mover& m, Action& a);
+    void fist_step(Mover& m, Action& a);
+    void throw_step(Mover& m, Action& a);
+    // Fires one shot from `origin` at `aim` (the target's place) and applies its hit.
+    void fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 aim, const ShotStats& stats);
+    // Units that fire by themselves: armed people and getaway cars with a rifle.
+    void auto_combat();
+    ObjectId find_hostile(ObjectId shooter, const Mover& m, const ShotStats& stats) const;
+    void face(Mover& m, Vec3 at);
+    // Puts a pistol in the person's hand unless it holds a weapon already.
+    void arm(Mover& m);
     // Equipment and hose commands (equipment.cpp); false if the command is another one.
     bool apply_equipment(const CommandMessage& message);
     bool start_equipment(Mover& m, Action& a);
