@@ -145,7 +145,6 @@ bool Game::ExistsExtinguishableObject() { return false; }
 bool Game::ExistsAccessibleHouse() { return false; }
 bool Game::ExistsFreeRescueDog() { return false; }
 bool Game::ExistsDiveArea() { return false; }
-bool Game::ExistsCarWithEnclosedPerson() { return false; }
 bool Game::ExistsCutableObject() { return false; }
 bool Game::ExistsLockedHouse() { return false; }
 bool Game::ExistsAskablePerson() { return false; }
@@ -438,8 +437,6 @@ void GameObject::PushActionAppear(ActionInsertMode, float) {}
 void GameObject::PushActionThrowMolotov(ActionInsertMode, const Vector&, float, float) {}
 void GameObject::PushActionLinkPerson(ActionInsertMode, Person*) {}
 void GameObject::PushActionMoveToPoint(ActionInsertMode, GameObject*, float, float) {}
-void GameObject::ChangePrototype(const char*) {}
-void GameObject::ChangeModel(const char*) {}
 void GameObject::PauseParticleEffect() {}
 void GameObject::ResumeParticleEffect() {}
 void GameObject::PauseParticleEffectChild(const char*) {}
@@ -732,8 +729,6 @@ void SpawnPoint::GetPosition(float&, float&, float&) {}
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
 void SpawnPoint::SetEnabled(bool) {}
 void Vehicle::Destroy() {}
-bool Vehicle::RemovePassenger(Person&) { return false; }
-void Vehicle::SetMaxPassengers(int, bool) {}
 bool Vehicle::IsInstalled() { return false; }
 bool Vehicle::IsUplifted() { return false; }
 bool Vehicle::IsUplifting() { return false; }
@@ -748,15 +743,9 @@ bool Vehicle::HasVehicleUploaded() { return false; }
 bool Vehicle::IsParking() const { return false; }
 bool Vehicle::IsDecontaminating() const { return false; }
 void Vehicle::SetParking(bool) {}
-bool Vehicle::AddTransport(Person&) { return false; }
-bool Vehicle::RemoveTransport(Person&) { return false; }
-void Vehicle::SetMaxTransports(int, bool) {}
 void Vehicle::SetVehicleRole(VehicleType) {}
 bool Vehicle::CheckUnloadPossible(GameObject*, const Vector&) const { return false; }
 bool Vehicle::CheckUnloadPossible(GameObject*, float, float, float) { return false; }
-bool Vehicle::HasEnclosedPerson() const { return false; }
-bool Vehicle::SetEnclosedPerson(const char*) { return false; }
-bool Vehicle::RemoveEnclosedPerson() { return false; }
 float Vehicle::GetValidLandingAngle(GameObject*, const Vector&) const { return 0; }
 float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }

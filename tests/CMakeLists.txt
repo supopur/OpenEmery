@@ -69,6 +69,7 @@ target_sources(oe_tests PRIVATE
   script/test_command_dispatch.cpp
   script/test_unit_bridge.cpp
   script/test_unit_kinds_bridge.cpp
+  script/test_vehicle_load_bridge.cpp
   script/test_equipment_bridge.cpp
   script/test_objects_in_range_bridge.cpp
   script/test_user_data_bridge.cpp

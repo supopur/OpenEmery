@@ -20,6 +20,7 @@ add_library(oe_script
   src/api/system.cpp
   src/api/units.cpp
   src/api/unit_kinds.cpp
+  src/api/vehicle_load.cpp
   src/api/persons.cpp
   src/api/selection.cpp
   src/api/paths_math.cpp

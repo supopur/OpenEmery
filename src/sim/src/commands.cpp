@@ -223,6 +223,33 @@ template <class A> void fields(A& a, cmd::SetFirePosition& c) {
 template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
     a(c.seconds);
 }
+template <class A> void fields(A& a, cmd::ChangePrototype& c) {
+    a(c.object, c.prototype);
+}
+template <class A> void fields(A& a, cmd::ChangeModel& c) {
+    a(c.object, c.model);
+}
+template <class A> void fields(A& a, cmd::SetMaxPassengers& c) {
+    a(c.vehicle, c.max, c.force);
+}
+template <class A> void fields(A& a, cmd::SetMaxTransports& c) {
+    a(c.vehicle, c.max, c.force);
+}
+template <class A> void fields(A& a, cmd::RemovePassenger& c) {
+    a(c.vehicle, c.person);
+}
+template <class A> void fields(A& a, cmd::AddTransport& c) {
+    a(c.vehicle, c.person);
+}
+template <class A> void fields(A& a, cmd::RemoveTransport& c) {
+    a(c.vehicle, c.person);
+}
+template <class A> void fields(A& a, cmd::SetEnclosedPerson& c) {
+    a(c.vehicle, c.person);
+}
+template <class A> void fields(A& a, cmd::RemoveEnclosedPerson& c) {
+    a(c.vehicle);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -650,6 +677,33 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetTimeOfDay& c) const {
             return "SetTimeOfDay " + std::to_string(c.seconds);
+        }
+        std::string operator()(const cmd::ChangePrototype& c) const {
+            return "ChangePrototype " + id_text(c.object) + " " + c.prototype;
+        }
+        std::string operator()(const cmd::ChangeModel& c) const {
+            return "ChangeModel " + id_text(c.object) + " " + c.model;
+        }
+        std::string operator()(const cmd::SetMaxPassengers& c) const {
+            return "SetMaxPassengers " + id_text(c.vehicle) + " " + std::to_string(c.max);
+        }
+        std::string operator()(const cmd::SetMaxTransports& c) const {
+            return "SetMaxTransports " + id_text(c.vehicle) + " " + std::to_string(c.max);
+        }
+        std::string operator()(const cmd::RemovePassenger& c) const {
+            return "RemovePassenger " + id_text(c.person) + " from " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::AddTransport& c) const {
+            return "AddTransport " + id_text(c.person) + " into " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::RemoveTransport& c) const {
+            return "RemoveTransport " + id_text(c.person) + " from " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::SetEnclosedPerson& c) const {
+            return "SetEnclosedPerson " + id_text(c.person) + " in " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::RemoveEnclosedPerson& c) const {
+            return "RemoveEnclosedPerson " + id_text(c.vehicle);
         }
     };
     return std::visit(Visitor{}, command);

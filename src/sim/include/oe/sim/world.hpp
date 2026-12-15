@@ -147,6 +147,7 @@ struct Mover {
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
 
     ObjectId vehicle;                 // people: the vehicle they are in (a seat or a transport place)
+    ObjectId enclosed_person;         // vehicles: person trapped inside (SetEnclosedPerson)
     std::vector<ObjectId> passengers; // vehicles: the crew in its seats
     std::uint32_t max_passengers = 0;
     std::vector<ObjectId> transports; // vehicles: people carried in transport places (patients, prisoners)
@@ -203,6 +204,7 @@ class World {
     PlayerId owner(std::uint32_t s) const { return owners_[s]; }
     const std::string& name(std::uint32_t s) const { return names_[s]; }
     const std::string& prototype(std::uint32_t s) const { return prototypes_[s]; }
+    const std::string& model(std::uint32_t s) const { return models_[s]; }
     std::uint32_t mover_index(std::uint32_t s) const { return movers_of_[s]; }
     const std::vector<ObjectCommand>& commands(std::uint32_t s) const { return commands_[s]; }
     std::vector<ObjectCommand>& commands(std::uint32_t s) { return commands_[s]; }
@@ -215,6 +217,8 @@ class World {
     void set_flags(std::uint32_t s, std::uint32_t f) { flags_[s] = f; }
     void set_user_data(std::uint32_t s, int v) { user_data_[s] = v; }
     void set_owner(std::uint32_t s, PlayerId p) { owners_[s] = p; }
+    void set_prototype(std::uint32_t s, std::string p) { prototypes_[s] = std::move(p); }
+    void set_model(std::uint32_t s, std::string m) { models_[s] = std::move(m); }
 
     // The first object with this name (ASCII case ignored, as the legacy API), or kNoObject.
     ObjectId find_by_name(const std::string& name) const;
@@ -242,6 +246,7 @@ class World {
     std::vector<std::uint32_t> movers_of_; // index into movers_, or kNoSlot
     std::vector<std::string> names_;
     std::vector<std::string> prototypes_;
+    std::vector<std::string> models_;
     std::vector<std::vector<ObjectCommand>> commands_;
     std::unordered_map<ObjectId, std::uint32_t> slots_;
     std::vector<Mover> movers_;

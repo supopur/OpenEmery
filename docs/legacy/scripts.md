@@ -573,6 +573,17 @@ for valid paths until `.e4m` path speed fields are confirmed (**likely**).
 `GetGFXExtensionsString` return fixed strings, and `ScriptSerializer::Read`, `ReadBool` and
 `Write` are harmless no-ops returning success (1 / `false`).
 
+**Prototype/model swapping and vehicle load** (`src/script/src/api/vehicle_load.cpp`,
+real): `GameObject::ChangePrototype` and `ChangeModel` update `World::prototype` /
+`World::model` through `cmd::ChangePrototype` and `cmd::ChangeModel` (**likely**:
+`ChangePrototype` clears any `ChangeModel` override; the renderer picks both up from the
+world). `Vehicle::SetMaxPassengers`, `SetMaxTransports`, `RemovePassenger`,
+`AddTransport` and `RemoveTransport` update `Mover::passengers` / `Mover::transports` and
+their limits through sim commands (**likely**: `force == false` keeps the cap at or above
+the current count instead of evicting occupants). `Vehicle::HasEnclosedPerson`,
+`SetEnclosedPerson`, `RemoveEnclosedPerson` and `Game::ExistsCarWithEnclosedPerson`
+track `Mover::enclosed_person` and `OF_PERSON_ENCLOSED` on `Simulation::object_flags`.
+
 ## KH against BFERF
 
 KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them
