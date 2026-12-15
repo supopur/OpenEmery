@@ -56,6 +56,17 @@ struct UnitDoor {
     bool entrance = false; // the entrance of a building
 };
 
+// Per-unit shooting stats (OpenEmery extension, docs/sim.md "Violence"): what mods can define for a
+// person or a vehicle with a rifle. A value of 0 (accuracy: negative) means the simulation's
+// CombatRules default. Script calls (SetShootRange, SetShootPower, SetShootFrequency) override them.
+struct CombatStats {
+    float range = 0;     // world units a shot can reach
+    float power = 0;     // health a hit takes from a person
+    float interval = 0;  // seconds between shots
+    float accuracy = -1; // 0 (wild) to 1 (never misses by aim)
+    bool operator==(const CombatStats&) const = default;
+};
+
 struct UnitPrototype {
     // The unit's role number: the vehicle type of a vehicle, the person type of a person
     // (the VehicleType and PersonType numbers of the legacy script API). 0: none.
@@ -82,6 +93,8 @@ struct UnitPrototype {
     std::vector<Vec3> connectors;
     // Persons: role, service and resistances; unset for other prototypes.
     std::optional<PersonPrototype> person;
+    // Shooting stats (OpenEmery extension); defaults come from the simulation's rules.
+    CombatStats combat;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     bool operator==(const UnitPrototype&) const = default;

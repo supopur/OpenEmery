@@ -121,6 +121,13 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::StopMovement{ObjectId{303}},
         cmd::PushOrder{ObjectId{310}, OrderKind::Tag, ObjectId{311}, {1, 2, 3}, 4.5f, 2, true, false, "stopped",
                        ActionInsert::Append},
+
+        cmd::EquipWeapon{ObjectId{400}, false, ActionInsert::Append},
+        cmd::Shoot{ObjectId{401}, ObjectId{402}, ActionInsert::Insert},
+        cmd::FistFight{ObjectId{403}, ObjectId{404}, true, ActionInsert::NewList},
+        cmd::ThrowAction{ObjectId{405}, {1, 2, 3}, ThrowKind::Molotov, 1500, 250, ActionInsert::Append},
+        cmd::AimAction{ObjectId{406}, true, ActionInsert::NewList},
+        cmd::SetCombat{ObjectId{407}, CombatValue::PrimaryTarget, 2.5f, ObjectId{408}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

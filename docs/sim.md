@@ -272,6 +272,48 @@ All numbers are **likely**; the original's are unknown.
   position; a drop puts them 80 units in front. Persons carried stay `PersonState::carrying`.
 - `PersonValue::GangsterSymbolDisabled` backs Person::Set/GetDisableGangsterSymbol.
 - `ActionFinished::order` is 1 + the OrderKind for Order actions.
+## Violence
+
+Shots, fists, thrown things and aiming (`oe/sim/violence.hpp`, `src/violence.cpp`; D-081).
+Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAction`, `EquipWeapon`,
+`AimAction`, `SetCombat`); hits hurt persons through `PersonSystem::hurt` (reason Shot), the same
+path as `cmd::HurtPerson`.
+
+- **Rules** (`SimSetup::combat`, `CombatRules`): `instant_hits` (the original: instant, always
+  hit, nothing blocks), bullet speed, default range / power / interval / accuracy, `max_spread`,
+  body and blocker radii, aim time, rifle factors, fists, throws, scan interval.
+- **Stats per unit** (`model::CombatStats` in `UnitPrototype::combat`, an **OpenEmery
+  extension**: range, power, interval, accuracy; 0 or negative accuracy = the rules' default).
+  The app fills `SimSetup::units`; reading them from prototype files is not done yet. A script's
+  `SetShootRange` (metres, x100), `SetShootPower` (health per hit), `SetShootFrequency`
+  (milliseconds) override them for one object (`CombatState`). A rifle (held, or a getaway car's)
+  scales the *default* range and power and adds accuracy.
+- **A shot:** from the shooter to the target; the direction is turned by a triangular error of up
+  to `(1 - accuracy) * max_spread` radians; the first thing along the ray (up to the range, or
+  past the target) takes it: a person (hit circle `body_radius`; lying persons are passed over),
+  or an object, house or vehicle whose footprint radius is at least `block_radius` (the target is
+  always hit-able; a shooter standing inside a big object's circle shoots out of it). A `ShotFired` event reports origin,
+  impact, what was hit and the travel time. One pass over the objects per shot.
+- **Actions:** `Shoot` (walks into range unless a rifleman is aiming, takes aim
+  `aim_time` unless aiming, fires once; the next shot waits for the interval), `FistFight`
+  (walks up, hits every `fist_interval` for `fist_rounds` rounds, or until the target is
+  down), `Throw` (walks into `throw_range`, winds up `throw_time`; stone: hurts persons
+  near the point; molotov: adds heat to every object within the radius through the fire system;
+  flash grenade: used up, no effect yet), `EquipWeapon` (draw: a pistol, a rifle stays;
+  holster), `PrepareAim` / `AimEnd` (`CombatState::aiming`, reset by holstering).
+- **By themselves:** only where a script enabled it, as in the original (maintainer,
+  2026-12-15): `EnableAutoTarget(true)` (`CombatState::auto_target`) for people, `SetAutoShoot(true)`
+  with a rifle for getaway cars; both are off by default. Every `scan_interval` (0.25 s) such
+  people, if armed (pistol or rifle in hand, or a gangster without equipment) and idle, pick a target
+  and push a `Shoot`: gangsters hit `Squad` persons, squad members `Gangster` persons, the primary
+  target first (any role); the psychologist (person type 9) only with `ShootAtPsychologist`.
+  `Simulation::aim_target` is what scripts see as `GetAimTargetID` (-1 when none).
+- **Return fire** (`CombatRules::return_fire`, an OpenEmery improvement, on by default; off in
+  `CombatRules::legacy()`, which also sets `instant_hits`): an armed person that is shot at (hit
+  or missed) with an empty action queue (no order) shoots back at the shooter.
+- **Not yet:** damage to objects and vehicles (shots stop at them), flash grenade effect, the
+  stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
+  (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.
 
 ## Navigation
 

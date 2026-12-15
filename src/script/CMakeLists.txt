@@ -30,6 +30,7 @@ add_library(oe_script
   src/api/paths_math.cpp
   src/api/range_queries.cpp
   src/api/behaviour.cpp
+  src/api/violence.cpp
 
   src/api/open_houses.cpp
   src/api/police.cpp

@@ -549,7 +549,7 @@ jail):
 | `Person::IsLinkedWithPerson` | 29 | 43 |
 | `Person::GetState`, `GetArrested`, `GetArrestedID` | 3, 3, 3 | 5, 3, 3 |
 | `GameObject::PushActionArrest`, `PushActionRelease`, `PushActionFistFight`, `PushActionPutInCar` | 4, 3, 2, 2 | 6, 4, 3, 4 |
-| `GameObject::PushActionEquipWeapon`, `PushActionShoot` (DrawWeapon, Shoot) | 3, 5 | 3, 6 |
+| `GameObject::PushActionEquipWeapon`, `PushActionShoot` (DrawWeapon, Shoot) | 3, 5 | 3, 6 (**real since S4 violence**: with `PushActionFistFight`, `Throw*`, aiming, `SetShoot*`, `GetAimTargetID`, `EnableAutoTarget`, getaway cars; see [sim.md](../sim.md#violence)) |
 
 **Arrest chain, real** (`src/script/src/api/arrest.cpp`, `cmd::Arrest`, `cmd::Release`):
 `Person::IsLinkedWithPerson`, `IsLinkedWithContaminatedPerson`, `GetState` (**likely**: no

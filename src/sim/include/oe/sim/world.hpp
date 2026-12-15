@@ -15,6 +15,7 @@
 #include "oe/sim/ids.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -88,6 +89,12 @@ struct Action {
         CallDog,   // other: the dog called (none: the nearest free one); value: seconds left; mode 1: dog sent
         DogSearch, // other: the casualty it runs to
         Order, // police and carrying orders; `mode` is the OrderKind
+        EquipWeapon,
+        Shoot,
+        FistFight,
+        Throw,
+        PrepareAim,
+        AimEnd,
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -113,6 +120,12 @@ struct Action {
     std::int32_t child_id = 0; // ExecuteCommand: childID argument
     bool has_pos = false;      // ExecuteCommand: target_pos is set (Vector overload)
     bool check_target = true;  // ExecuteCommand: run CheckTarget before PushActions
+    // Violence. Shoot, FistFight: other is the target; Throw: target is the point, mode a
+    // ThrowKind, power and radius as cmd::ThrowAction; EquipWeapon: mode 1 draws, 0 holsters.
+    float timer = 0;           // seconds of aiming, winding up or waiting left
+    float power = 0, radius = 0;
+    std::uint8_t phase = 0;    // 0: not begun; 1: going on
+    std::int32_t rounds = 0;   // FistFight: hits left (to the end: unused)
 };
 
 // A point of a mover's route.
@@ -250,6 +263,12 @@ class World {
     const HouseState& house_state(ObjectId id) const;
     HouseState& edit_house_state(ObjectId id) { return houses_[id]; }
 
+    // Combat state (violence.hpp): a default state for an object never changed. Sorted by id,
+    // so that anything that walks it is deterministic.
+    const CombatState& combat(ObjectId id) const;
+    CombatState& edit_combat(ObjectId id) { return combat_[id]; }
+    const std::map<ObjectId, CombatState>& combat_states() const { return combat_; }
+
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
     const std::vector<Mover>& movers() const { return movers_; }
@@ -278,6 +297,7 @@ class World {
     std::unordered_map<ObjectId, std::uint32_t> slots_;
     std::vector<Mover> movers_;
     std::unordered_map<ObjectId, HouseState> houses_;
+    std::map<ObjectId, CombatState> combat_;
     std::uint32_t next_id_ = 1;
 };
 

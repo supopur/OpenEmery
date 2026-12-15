@@ -660,3 +660,29 @@ GameObject::IsCarryingObjects() const
 Vehicle::WasStoppedByRoadblock() const
 Person::SetDisableGangsterSymbol(bool)
 Person::GetDisableGangsterSymbol()
+
+# Violence: weapons, shots, fists, thrown things, aiming (api/violence.cpp)
+GameObject::PushActionEquipWeapon(ActionInsertMode,bool)
+GameObject::PushActionShoot(ActionInsertMode,Actor*)
+GameObject::PushActionShoot(ActionInsertMode,int)
+GameObject::PushActionFistFight(ActionInsertMode,Actor*,bool)
+GameObject::PushActionThrow(ActionInsertMode,const Vector&)
+GameObject::PushActionThrowStone(ActionInsertMode,const Vector&,float)
+GameObject::PushActionThrowMolotov(ActionInsertMode,const Vector&,float,float)
+GameObject::PushActionPrepareAim(ActionInsertMode)
+GameObject::PushActionAimEnd(ActionInsertMode)
+GameObject::IsAiming() const
+Person::GetAimTargetID() const
+Person::SetShootRange(float)
+Person::SetShootPower(float)
+Person::SetShootFrequency(float)
+Person::SetStoneThrowLifeDuration(float)
+Person::SetPrimaryTarget(GameObject*)
+Person::SetShootAtPsychologist(bool)
+Person::EnableAutoTarget(bool)
+Person::GetThrowPosition(Vector&) const
+Person::GetThrowPosition(float&,float&,float&)
+Vehicle::EnableAutoTarget(bool)
+Vehicle::AddRifleToGetawayCar()
+Vehicle::SetAutoShoot(bool)
+Vehicle::GetAutoShoot() const

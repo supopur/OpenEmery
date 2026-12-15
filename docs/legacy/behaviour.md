@@ -211,6 +211,26 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   (ground distance less both radii, not below 0). How the original measures radii and
   ranges is **likely**, not confirmed.
 
+## Violence
+
+- **Original (maintainer, 2026-12-15):** shots are instant and always hit. OpenEmery keeps that
+  as a legacy option (`CombatRules::instant_hits`); its default is ballistic: shots can be blocked
+  by objects, shooters miss by an aim spread, accuracy, damage and rate are per-unit stats that
+  mods can define ([sim.md](../sim.md#violence), D-081).
+- **Likely, not confirmed:** `SetShootRange` is in metres (mission 6 uses 10), `SetShootFrequency`
+  in milliseconds (2000), `SetShootPower` is health taken per hit (terrorists 100, health 1000);
+  `PushActionFistFight`'s bool means "to the end"; `PushActionThrowStone`'s float is the damage;
+  `PushActionThrowMolotov`'s floats are heat and fire radius (default 250); `PushActionThrow` throws
+  the held flash grenade; `PushActionShoot(mode, int)` takes an object ID; `SetAutoShoot` returns
+  whether the car has a rifle; persons with auto target enabled and a weapon in hand shoot the other side
+  (gangsters and the squad), gangsters count as armed without equipment; `GetAimTargetID` is -1 when
+  the unit aims at nothing. Ask the maintainer: what stones and flash grenades do to people.
+- **Fact (maintainer, 2026-12-15):** in the base game armed units do not pick targets by
+  themselves; the player orders them. Some mods make units fire automatically
+  (`EnableAutoTarget`, `SetAutoShoot`). OpenEmery keeps that opt-in (both default off) and adds
+  its own improvement, `CombatRules::return_fire`: a unit that is shot at shoots back if it has a
+  weapon and no order (off in the legacy preset).
+
 ## Civilians
 
 - **Onlookers** gather at incidents in the original. That logic is wanted, but the

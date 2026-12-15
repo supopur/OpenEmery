@@ -16,6 +16,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/persons.hpp"
+#include "oe/sim/violence.hpp"
 
 #include <cstdint>
 #include <string>
@@ -649,6 +650,52 @@ struct PushOrder {
     std::string text;
     ActionInsert insert = ActionInsert::NewList;
 };
+// --- Violence (violence.hpp, docs/sim.md "Violence"). The actions are the game's. ---
+
+// The person draws its weapon (a pistol; a rifle stays) or holsters it (legacy PushActionEquipWeapon).
+struct EquipWeapon {
+    ObjectId person;
+    bool draw = true;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The person shoots once at `target` (walks into range first unless it aims a rifle).
+struct Shoot {
+    ObjectId person;
+    ObjectId target;
+    ActionInsert insert = ActionInsert::Append;
+};
+// The person walks up to `target` and hits it with its fists: until the target goes down
+// (`to_the_end`) or for a few rounds.
+struct FistFight {
+    ObjectId person;
+    ObjectId target;
+    bool to_the_end = false;
+    ActionInsert insert = ActionInsert::Append;
+};
+// The person throws something at `point`. `power`: damage of a stone (0: the rules'), heat
+// of a molotov; `radius`: size of a molotov's fire (0: the rules').
+struct ThrowAction {
+    ObjectId person;
+    Vec3 point;
+    ThrowKind kind = ThrowKind::Grenade;
+    float power = 0;
+    float radius = 0;
+    ActionInsert insert = ActionInsert::Append;
+};
+// A rifleman takes aim (`end` false) or lowers the rifle (`end` true).
+struct AimAction {
+    ObjectId person;
+    bool end = false;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// Changes one value of an object's combat state (CombatValue); the game only. `target` is
+// the value of PrimaryTarget.
+struct SetCombat {
+    ObjectId object;
+    CombatValue what = CombatValue::Range;
+    float value = 0;
+    ObjectId target;
+};
 
 } // namespace cmd
 
@@ -682,7 +729,10 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetPersonResistance, cmd::AttachObject, cmd::CallDog, cmd::DogSearch,
                              cmd::SetCarried,
                              cmd::SetPersonBehaviour, cmd::StopMovement,
-                             cmd::PushOrder>;
+                             cmd::PushOrder,
+
+                             cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
+                             cmd::SetCombat>;
 
 // A command and who gave it.
 struct CommandMessage {

@@ -3,6 +3,25 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-081 — 2026-12-15 — Violence: ballistic shots by default, the original's instant hits as an option
+Weapons live in the simulation ([sim.md](sim.md#violence)); scripts only give actions
+(`PushActionShoot`, `FistFight`, `Throw*`, aiming) and settings (`SetShootRange`, `Power`,
+`Frequency`, ...), which become commands.
+- **Original (maintainer, 2026-12-15):** shots are instant and always hit. Kept as
+  `CombatRules::instant_hits` (a legacy option, off by default).
+- **Default:** a shot is a ray resolved in the tick it is fired (cheap: one pass over the
+  objects per shot, a few shots a second). Objects with a large enough footprint stop it, a
+  person on the line takes it (friendly fire, bystanders), and the shooter misses by an aim
+  spread that comes from the unit's accuracy. The bullet's travel time is only reported.
+- **Per-unit stats** (`model::CombatStats`: range, power, interval, accuracy) are an OpenEmery
+  extension of the unit prototype (mods define them); scripts override them per object; the
+  rules' values are the fallback. A rifle scales the fallbacks.
+- **State** (`CombatState`: stats, primary target, aim target, aiming, rifle, auto flags) is in
+  `sim::World`, sorted by id, never in the script layer.
+Rejected: keeping shots instant only (the maintainer wants realism by default); simulating
+bullets as objects that fly for several ticks (cost, and no gain at these speeds and ranges);
+a separate combat module owned by scripts (breaks replays and network play).
+
 ## D-080 — 2026-12-15 — Hoses are sim objects; water only through a connected hose
 Equipment and hoses live in the simulation, not in the script host, so every client,
 replay and AI sees the same state and changes it only through commands
