@@ -1085,6 +1085,7 @@ int main(int argc, char** argv) {
     oe::viewer::DebugHud debug_hud;
     if (config.debug_ui) {
         oe::viewer::add_frame_panels(debug_hud);
+        oe::viewer::add_fire_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
     }
     for (;;) {

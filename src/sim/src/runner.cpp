@@ -105,6 +105,9 @@ void SimRunner::run() {
         }
         commands.clear();
         sim_->watch(ObjectId{watched_.load()});
+        if (fire_params_requested_.exchange(false)) {
+            sim_->request_fire_params();
+        }
         sim_->tick();
         std::shared_ptr<Snapshot> snap;
         {

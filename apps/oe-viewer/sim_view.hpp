@@ -84,6 +84,8 @@ class SimView {
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }
+    FireDebug& fire_debug() { return fire_debug_; }
+    const FireDebug& fire_debug() const { return fire_debug_; }
 
     // For the interface (hud_view.hpp).
     sim::SimRunner* runner() const { return runner_.get(); }

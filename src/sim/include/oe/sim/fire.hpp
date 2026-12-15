@@ -463,7 +463,7 @@ class FireSystem {
                    std::vector<FireEvent>& events);
     bool set_position(FireId id, Vec3 position);
     void set_wind(Vec3 direction, float speed);
-    bool set_param(std::string_view name, float value) { return params_.set(name, value); }
+    bool set_param(std::string_view name, float value);
     void extinguish_all(std::vector<FireEvent>& events);
     // Adds thermal dose (ENERGYTYPE_FIRE) or water cooling (ENERGYTYPE_WATER) to a person.
     void receive_person_energy(ObjectId person, bool is_water, float amount, std::vector<FireEvent>& events);
@@ -520,6 +520,7 @@ class FireSystem {
     void write_emitters(std::vector<FireEmitter>& out) const;
     void write_burn_amounts(std::vector<BurnAmount>& out) const;
     void write_ignition_progress(std::vector<IgnitionProgress>& out) const;
+    void write_object_fires(ObjectId object, std::vector<FireInfo>& out) const;
 
   private:
     static constexpr std::uint32_t kNone = 0xffffffffu;

@@ -37,6 +37,7 @@ class SimRunner {
     // (Simulation::execute).
     void post(std::function<void(Simulation&)> task);
     void watch(ObjectId id) { watched_.store(id.value); }
+    void request_fire_params() { fire_params_requested_.store(true); }
     void set_paused(bool paused) { paused_.store(paused); }
     bool paused() const { return paused_.load(); }
     void set_time_scale(double scale) { time_scale_.store(std::max(scale, 0.01)); }
@@ -64,6 +65,7 @@ class SimRunner {
     std::atomic<double> time_scale_{1.0};
     std::atomic<float> game_speed_{1.0f}; // the simulation's own speed (cmd::SetGameSpeed)
     std::atomic<std::uint32_t> watched_{0};
+    std::atomic<bool> fire_params_requested_{false};
 
     mutable std::mutex mutex_;
     std::condition_variable wake_;
