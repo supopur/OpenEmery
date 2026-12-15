@@ -222,6 +222,11 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `Game::ExtinguishAllFires()` | `cmd::ExtinguishAll` |
 | `OEFire` (`api/openemery/fire.json`: `SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`, `PushActionExtinguishWith`, `CutPower`, `CloseGasValve`, `SetFireClass`, `GetFireClass`) | `cmd::SetFireParam`, `heat_release()`, `ignition_dose()`, `cmd::ExtinguishAction` with `OEFire::Agent`, `FireValue::Live = 0`, `FireValue::Class` |
 
+`GetNumActiveFireChilds` counts an object's own fire as one active child when the object
+has no fire children and burns. The game's Extinguish (base and BFERF) refuses targets with
+0, and burning cars and trees can be put out in the original, so the original likely counts
+it the same way (**likely**). Before this, a firefighter could not put out a burning car.
+
 ## Balancing, calibration & benchmarks (`Release`, Apple M4)
 
 - **Detached open house** (`oe-sim fire-line --prototype "mod:Prototypes/OpenHouses/one_family_house_i_01/one_family_house_i_01_floor.e4p"` on base game, `burn_ignites_all=0`):

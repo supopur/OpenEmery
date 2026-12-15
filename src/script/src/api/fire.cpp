@@ -121,7 +121,14 @@ int GameObject::GetNumFireChilds() {
 int GameObject::GetNumActiveFireChilds() const {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId oid = bridge::as_object(*this);
-    return (s && oid) ? static_cast<int>(s->fire().num_active_fire_children(oid)) : 0;
+    if (!s || !oid) {
+        return 0;
+    }
+    const auto n = static_cast<int>(s->fire().num_active_fire_children(oid));
+    // An object without fire children burns as a whole: its own fire counts as one. The
+    // game's Extinguish refuses targets with none, yet burning cars and trees can be put
+    // out in the original (likely; docs/fire.md "Script API").
+    return n == 0 && s->fire().is_burning(oid) ? 1 : n;
 }
 
 bool GameObject::HasFireChilds() const {

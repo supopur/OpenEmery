@@ -350,6 +350,15 @@ TEST_CASE("base game: the command bar and default right clicks run the game's ow
     CHECK_FALSE(move.deselect);
     REQUIRE(run_until_idle(sim, ff, 30));
     CHECK(distance_xy(pos(sim, ff), {2000, -2000, 0}) < 1);
+
+    // Extinguish on a burning vehicle: the script accepts it (it wants an active fire child;
+    // an object that burns as a whole counts its own fire as one).
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::Ignite{rhc, {}, 1e6f});
+    sim.tick();
+    REQUIRE(sim.fire().is_burning(rhc));
+    const CommandRun ext = run_command(host, sim, "Extinguish", ff, rhc, pos(sim, rhc));
+    CHECK(ext.ran);
 }
 
 TEST_CASE("base game: Heal, Lift and UnloadPerson treat and carry a casualty" *

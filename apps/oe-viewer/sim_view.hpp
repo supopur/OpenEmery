@@ -149,6 +149,7 @@ class SimView {
     void update_route_overlay(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot);
 
     // Declared before the runner: destroyed after it, once its thread has stopped.
+    std::shared_ptr<std::size_t> preprocessed_ = std::make_shared<std::size_t>(0); // scripts the original had preprocessed
     std::unique_ptr<script::LegacyScriptHost> scripts_;
     std::unique_ptr<sim::SimRunner> runner_;
     // Units spawned on the simulation thread (--squad), for the stream to place.

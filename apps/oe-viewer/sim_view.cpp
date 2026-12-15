@@ -16,6 +16,7 @@
 #include <cstring>
 #include <string>
 #include <numbers>
+#include <cstdlib>
 #include <memory>
 #include <random>
 #include <span>
@@ -237,9 +238,19 @@ void SimView::load_command_scripts(const vfs::Vfs& vfs, Scene& scene) {
     // CINT reports some complaints about the API dictionary while it starts; those are
     // not about the command scripts, so only messages after the start are shown.
     auto started = std::make_shared<bool>(false);
-    options.on_message = [started](const script::ScriptMessage& m) {
+    // Mods ship scripts the original had already preprocessed (BFERF: most of them): one
+    // count in the summary, each only with OE_VIEWER_VERBOSE.
+    auto preprocessed = std::make_shared<std::size_t>(0);
+    const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
+    options.on_message = [started, preprocessed, verbose](const script::ScriptMessage& m) {
         if (!*started) {
             return;
+        }
+        if (m.text.starts_with("the file holds a script the original engine had already preprocessed")) {
+            ++*preprocessed;
+            if (!verbose) {
+                return;
+            }
         }
         static constexpr const char* kSeverity[] = {"error", "warning", "log"};
         std::fprintf(stderr, "script %s: %s:%d: %s\n", kSeverity[static_cast<int>(m.severity)], m.file.c_str(),
@@ -252,6 +263,7 @@ void SimView::load_command_scripts(const vfs::Vfs& vfs, Scene& scene) {
     }
     scripts_ = std::move(*host);
     *started = true;
+    preprocessed_ = preprocessed;
     // Every command script of the game and the mod (Scripts/Game/Command/, a mod's file
     // replacing the game's of the same path), as the original loads them at the start.
     const auto t0 = std::chrono::steady_clock::now();
@@ -267,9 +279,11 @@ void SimView::load_command_scripts(const vfs::Vfs& vfs, Scene& scene) {
         }
     }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    char line[160];
-    std::snprintf(line, sizeof line, "command scripts: %zu files, %zu commands, %zu failed, loaded in %.0f ms", files,
-                  scripts_->commands().size(), failed, ms);
+    char line[200];
+    std::snprintf(line, sizeof line,
+                  "command scripts: %zu files (%zu preprocessed by the original), %zu commands, %zu failed, "
+                  "loaded in %.0f ms",
+                  files, *preprocessed_, scripts_->commands().size(), failed, ms);
     scene.notes.push_back(line);
 }
 
