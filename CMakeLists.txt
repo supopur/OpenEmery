@@ -1,6 +1,18 @@
 cmake_minimum_required(VERSION 3.25)
 project(OpenEmery VERSION 0.0.1 LANGUAGES C CXX)
 
+# Reuse object files across builds and git worktrees when ccache is installed (set
+# OE_USE_CCACHE=OFF to opt out). Worktrees share hits if ccache's base_dir is the repository
+# folder: see AGENTS.md "Build and test".
+option(OE_USE_CCACHE "Compile through ccache when it is installed" ON)
+if(OE_USE_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  find_program(OE_CCACHE ccache)
+  if(OE_CCACHE)
+    set(CMAKE_C_COMPILER_LAUNCHER "${OE_CCACHE}")
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${OE_CCACHE}")
+  endif()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

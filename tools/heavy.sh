@@ -31,6 +31,10 @@ trap 'rm -rf "$lock"' EXIT INT TERM HUP
 
 export CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
 export CTEST_PARALLEL_LEVEL="$jobs"
+# Fresh configures of branches older than the OE_USE_CCACHE option still get ccache.
+if command -v ccache >/dev/null 2>&1; then
+    export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+fi
 # The test presets ask for every core ("jobs": 0), which beats the variable: pass -j.
 case "$1" in
     ctest) cmd="$1"; shift; exec_args="$cmd -j $jobs" ;;
