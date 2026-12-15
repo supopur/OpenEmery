@@ -409,6 +409,7 @@ class SdlGpuRenderer final : public Renderer {
     FrameStats stats_;
     bool debug_ui_enabled_ = false;
     bool debug_ui_frame_begun_ = false;
+    bool debug_ui_drawn_ = false; // the last frame drew ImGui: only then may it take the input
     std::string debug_ui_ini_path_;
 };
 
@@ -1262,7 +1263,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
     input.left_button = (buttons & SDL_BUTTON_LMASK) != 0;
     input.right_button = (buttons & SDL_BUTTON_RMASK) != 0;
     input.middle_button = (buttons & SDL_BUTTON_MMASK) != 0;
-    if (debug_ui_enabled_) {
+    if (debug_ui_enabled_ && debug_ui_drawn_) {
         const ImGuiIO& io = ImGui::GetIO();
         input.debug_ui_mouse = io.WantCaptureMouse;
         input.debug_ui_keyboard = io.WantCaptureKeyboard;
@@ -1294,6 +1295,9 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
 void SdlGpuRenderer::debug_ui_begin() {
     if (!debug_ui_enabled_) {
         return;
+    }
+    if (debug_ui_frame_begun_) {
+        ImGui::EndFrame(); // the previous frame was never drawn (draw failed or was skipped)
     }
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -2619,6 +2623,7 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
     stats_.acquire_ms = ms_since(t1);
     const auto t2 = std::chrono::steady_clock::now();
     ImDrawData* imgui_draw = nullptr;
+    debug_ui_drawn_ = debug_ui_frame_begun_;
     if (debug_ui_frame_begun_) {
         ImGui::Render();
         imgui_draw = ImGui::GetDrawData();
