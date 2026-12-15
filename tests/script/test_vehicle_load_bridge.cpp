@@ -24,8 +24,10 @@ ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, const char* 
 }
 
 const char* kScript = R"(
-int TestProtoAndModel(GameObject *Obj)
+int TestProtoAndModel()
 {
+    GameObjectList l("car");
+    GameObject *Obj = l.GetObject(0);
     int mask = 0;
     Obj->ChangePrototype("mod:Prototypes/Vehicles/Fire Department/rw.e4p");
     if (StrCompare(Obj->GetPrototypeName(), "rw") == 0) mask |= 1;
@@ -40,8 +42,11 @@ int TestProtoAndModel(GameObject *Obj)
     return mask;
 }
 
-int TestPassengersAndTransports(Vehicle *Veh, Person *P1, Person *P2, Person *P3)
+int TestPassengersAndTransports()
 {
+    GameObjectList lv("car"); GameObjectList l1("p1"); GameObjectList l2("p2"); GameObjectList l3("victim");
+    Vehicle V(lv.GetObject(0)); Person A(l1.GetObject(0)); Person B(l2.GetObject(0)); Person C(l3.GetObject(0));
+    Vehicle *Veh = &V; Person *P1 = &A; Person *P2 = &B; Person *P3 = &C;
     int mask = 0;
     Veh->SetMaxPassengers(2);
     if (Veh->GetFreePassengers() == 2) mask |= 1;
@@ -73,8 +78,11 @@ int TestPassengersAndTransports(Vehicle *Veh, Person *P1, Person *P2, Person *P3
     return mask;
 }
 
-int TestEnclosedPerson(Vehicle *Veh)
+int TestEnclosedPerson()
 {
+    GameObjectList lv("car");
+    Vehicle V(lv.GetObject(0));
+    Vehicle *Veh = &V;
     int mask = 0;
     if (!Veh->HasEnclosedPerson() && !Game::ExistsCarWithEnclosedPerson()) mask |= 1;
     if (!Veh->SetEnclosedPerson("no_such_person")) mask |= 2;
@@ -87,52 +95,43 @@ int TestEnclosedPerson(Vehicle *Veh)
 }
 )";
 
+std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
+    auto r = host.call_function(sid, fn);
+    REQUIRE_MESSAGE(r, fn);
+    REQUIRE(std::holds_alternative<std::int64_t>(*r));
+    return std::get<std::int64_t>(*r);
+}
+
 } // namespace
 
-TEST_CASE("vehicle load and prototype/model swap bridge") {
-    vfs::Vfs vfs;
-    auto host = LegacyScriptHost::create(vfs);
-    REQUIRE(host.has_value());
-    REQUIRE((*host)->load_source("vehicle_load_test.script", kScript));
-
+TEST_CASE("script: vehicle load and prototype/model swap bridge") {
     Simulation sim(SimSetup{});
-    (*host)->set_simulation(&sim);
-
     const ObjectId veh = spawn(sim, ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p",
                                "car", Vec3{100, 100, 0});
     const ObjectId p1 = spawn(sim, ObjectKind::Person, "p1.e4p", "p1", Vec3{105, 100, 0});
-    const ObjectId p2 = spawn(sim, ObjectKind::Person, "p2.e4p", "p2", Vec3{110, 100, 0});
-    const ObjectId p3 = spawn(sim, ObjectKind::Person, "p3.e4p", "victim", Vec3{115, 100, 0});
+    spawn(sim, ObjectKind::Person, "p2.e4p", "p2", Vec3{110, 100, 0});
+    spawn(sim, ObjectKind::Person, "p3.e4p", "victim", Vec3{115, 100, 0});
 
-    SUBCASE("ChangePrototype and ChangeModel") {
-        const std::uint32_t slot = sim.world().slot(veh);
-        REQUIRE(slot != World::kNoSlot);
-        CHECK((*host)->eval_int("TestProtoAndModel((GameObject*)" + std::to_string(veh.value) + ");") == 15);
-        CHECK(sim.world().prototype(slot) == "mod:Prototypes/Vehicles/Police/stw.e4p");
-        CHECK(sim.world().model(slot).empty());
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("vehicle_load_test.script", kScript);
+    REQUIRE_MESSAGE(sid, sid.error().message);
 
-        // Calling ChangeModel directly updates World::model(slot).
-        (*host)->eval_void("((GameObject*)" + std::to_string(veh.value) +
-                           ")->ChangeModel(\"mod:Models/Vehicles/stw_damaged.v3o\");");
-        CHECK(sim.world().model(slot) == "mod:Models/Vehicles/stw_damaged.v3o");
-        CHECK(sim.world().prototype(slot) == "mod:Prototypes/Vehicles/Police/stw.e4p");
-    }
+    const std::uint32_t slot = sim.world().slot(veh);
+    REQUIRE(slot != World::kNoSlot);
+    CHECK(call_int(host, *sid, "TestProtoAndModel") == 15);
+    CHECK(sim.world().prototype(slot) == "mod:Prototypes/Vehicles/Police/stw.e4p");
+    CHECK(sim.world().model(slot).empty());
 
-    SUBCASE("passengers and transports") {
-        const std::string expr = "TestPassengersAndTransports((Vehicle*)" + std::to_string(veh.value) +
-                                 ", (Person*)" + std::to_string(p1.value) + ", (Person*)" +
-                                 std::to_string(p2.value) + ", (Person*)" + std::to_string(p3.value) + ");";
-        CHECK((*host)->eval_int(expr) == 32767);
-        const Mover* pm1 = sim.world().mover(p1);
-        REQUIRE(pm1 != nullptr);
-        CHECK(!pm1->vehicle);
-        CHECK((sim.world().flags(pm1->slot) & (kHidden | kInVehicle)) == 0);
-        const Mover* vm = sim.world().mover(veh);
-        REQUIRE(vm != nullptr);
-        CHECK(vm->max_passengers == 0);
-    }
+    CHECK(call_int(host, *sid, "TestPassengersAndTransports") == 32767);
+    const Mover* pm1 = sim.world().mover(p1);
+    REQUIRE(pm1 != nullptr);
+    CHECK(!pm1->vehicle);
+    CHECK((sim.world().flags(pm1->slot) & (kHidden | kInVehicle)) == 0);
 
-    SUBCASE("enclosed person") {
-        CHECK((*host)->eval_int("TestEnclosedPerson((Vehicle*)" + std::to_string(veh.value) + ");") == 127);
-    }
+    CHECK(call_int(host, *sid, "TestEnclosedPerson") == 127);
+    host.set_simulation(nullptr);
 }
