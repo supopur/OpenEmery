@@ -88,10 +88,10 @@ one line in `main.cpp`).
 | View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | planned |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | built |
-| Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | planned |
+| Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | done |
 | Lights | Lights: groups of the selection, forced groups, night | hud-lights | done |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
 
 ## Missing
 
-(Panels list here what they could not offer and why, e.g. "no sim command for X".)
+- `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.

@@ -3540,6 +3540,16 @@ void Simulation::write_snapshot(Snapshot& out) const {
             }
         }
     }
+    out.fire_stats = fire_.stats();
+    fire_.write_object_fires(watched_, out.watched_fires);
+    out.watched_heat_dose = watched_ ? fire_.heat_dose(watched_) : 0.0f;
+    out.watched_smoke_fed = watched_ ? fire_.smoke_fed(watched_) : 0.0f;
+    if (fire_params_requested_) {
+        out.fire_params = fire_.params();
+        fire_params_requested_ = false;
+    } else {
+        out.fire_params.reset();
+    }
 }
 
 } // namespace oe::sim

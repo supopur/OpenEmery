@@ -2333,4 +2333,55 @@ void FireSystem::write_ignition_progress(std::vector<IgnitionProgress>& out) con
     }
 }
 
+bool FireSystem::set_param(std::string_view name, float value) {
+    if (!params_.set(name, value)) {
+        return false;
+    }
+    if (name.starts_with("cat.")) {
+        const std::size_t dot = name.find('.', 4);
+        if (dot != std::string_view::npos) {
+            const std::string_view cat_name = name.substr(4, dot - 4);
+            const std::string_view field = name.substr(dot + 1);
+            const bool is_peak = field == "peak_mw";
+            const bool is_fuel = field == "fuel_mj";
+            if (is_peak || is_fuel) {
+                for (std::size_t c = 0; c < kFireCategoryCount; ++c) {
+                    const auto cat = static_cast<FireCategory>(c);
+                    if (model::fire_category_name(cat) == cat_name) {
+                        const CategoryParams& cp = params_.categories[c];
+                        for (std::size_t i = 0; i < ids_.size(); ++i) {
+                            if (category_[i] != cat) {
+                                continue;
+                            }
+                            if (is_peak) {
+                                peak_[i] = std::max(0.01f, cp.peak_mw);
+                            }
+                            if (is_fuel) {
+                                const float frac =
+                                    start_fuel_[i] > 0.0f ? std::clamp(fuel_[i] / start_fuel_[i], 0.0f, 1.0f) : 1.0f;
+                                start_fuel_[i] = std::max(0.1f, cp.fuel_mj * materials_[material_[i]].burn_ratio);
+                                fuel_[i] = (flags_[i] & kBurntOut) ? 0.0f : frac * start_fuel_[i];
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+void FireSystem::write_object_fires(ObjectId object, std::vector<FireInfo>& out) const {
+    out.clear();
+    if (!object) {
+        return;
+    }
+    visit_fires(object, [&](std::uint32_t i) {
+        if (auto info = fire(ids_[i])) {
+            out.push_back(std::move(*info));
+        }
+    });
+}
+
 } // namespace oe::sim

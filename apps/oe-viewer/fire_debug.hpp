@@ -29,6 +29,9 @@ class FireDebug {
     void update(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot);
     std::string status(const sim::Snapshot& snapshot) const;
     bool visible() const { return visible_; }
+    void set_visible(bool visible) { visible_ = visible; }
+    bool ignite_at(Vec3 ray_origin, Vec3 ray_dir, std::optional<Vec3> ground_hit, const sim::Snapshot& snapshot,
+                   sim::SimRunner& runner);
 
   private:
     struct Target {

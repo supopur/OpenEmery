@@ -172,6 +172,11 @@ void FireDebug::handle_input(const drivers::InputFrame& in, Vec3 ray_origin, Vec
     if (!in.was_pressed(drivers::Key::N)) {
         return;
     }
+    ignite_at(ray_origin, ray_dir, ground_hit, snapshot, runner);
+}
+
+bool FireDebug::ignite_at(Vec3 ray_origin, Vec3 ray_dir, std::optional<Vec3> ground_hit,
+                          const sim::Snapshot& snapshot, sim::SimRunner& runner) {
     sim::ObjectId best_obj;
     sim::FireId best_fire;
     float best_score = 1.0f;
@@ -222,7 +227,9 @@ void FireDebug::handle_input(const drivers::InputFrame& in, Vec3 ray_origin, Vec
     if (best_obj || best_fire) {
         runner.submit(sim::cmd::Ignite{best_obj, best_fire, 0.0f});
         last_ignited_ = best_obj;
+        return true;
     }
+    return false;
 }
 
 void FireDebug::update(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot) {
