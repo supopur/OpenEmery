@@ -332,7 +332,7 @@ render::FrameParams Scene::frame(float aspect) const {
     p.projection = camera.projection(aspect);
     p.eye = camera.eye();
     p.time = time_s;
-    if (time_gradient) {
+    if (daylight_enabled && time_gradient) {
         render::apply_daylight(p, *time_gradient, day_seconds);
     }
     p.water_quality = static_cast<std::uint8_t>(water);

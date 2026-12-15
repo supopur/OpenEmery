@@ -72,7 +72,8 @@ class Scene {
     model::DayCycle day_cycle;
     double day_seconds = 12 * 3600.0; // after midnight
     bool day_forced = false;          // --time-of-day: nothing else sets the start
-    bool night() const { return time_gradient && day_cycle.is_night(day_seconds); }
+    bool daylight_enabled = true;     // false: ignore time_gradient and use plain sun
+    bool night() const { return daylight_enabled && time_gradient && day_cycle.is_night(day_seconds); }
 
     // Places the parts of a prototype at `world`. Returns the instance of the first part.
     // `dynamic`: as a moving object even if the prototype is not one; `parts`: receives
@@ -104,6 +105,7 @@ class Scene {
     const render::DrawList& visible(float aspect);
     // The shadow work of this frame for a view `height` pixels high; null if shadows are off.
     const render::ShadowFrame* shadow_frame(float aspect, std::uint32_t height, double dt);
+    const render::ShadowFrame& last_shadow_frame() const { return shadow_frame_; }
 
     void apply_camera_option(const ViewOptions& view);
 
