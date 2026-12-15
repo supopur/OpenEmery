@@ -31,6 +31,9 @@ maintainer named these as script-driven:
 
 So these need the engine functions those scripts call, behaving as the original does,
 rather than engine-side logic of our own.
+What each script does, and how the engine must call the command scripts for the input
+rules below (default actions, the active command, right-click on the map), is in
+[scripts.md](scripts.md).
 
 ## Selection and orders (engine)
 

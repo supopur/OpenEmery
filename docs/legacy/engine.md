@@ -188,6 +188,13 @@ namespace, CINT kept declaring the next file's globals in the failed file's scop
 (KH `FOXPersonal.script`: `FM`, `RH`, `Personal` "not defined" or 0). Fixed in CINT
 (third_party/cint/README.md, change 16).
 
+**Open host gap (2026-12-15):** a `switch` on a `const char*` and `==` between a `char*`
+and a literal compare addresses, so they never match a callback's string argument
+(**confirmed** with a test script). All base missions dispatch `OnTimer`, `OnTrigger`,
+`OnPreAction` and the command hooks this way, so the original must compare by content. See
+[scripts.md](scripts.md#in-short), which also documents how the engine calls command and
+mission scripts.
+
 Behaviour of CINT itself that we changed is listed in
 [third_party/cint/README.md](../../third_party/cint/README.md) (crashes on 64-bit and
 with the game's scripts; the whole-function bytecode compiler is off, D-022).
