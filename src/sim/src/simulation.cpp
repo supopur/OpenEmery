@@ -606,6 +606,23 @@ void Simulation::apply(const CommandMessage& msg) {
                         o.enabled = false;
                     }
                 }
+            } else if constexpr (std::is_same_v<T, cmd::AddPassenger>) {
+                if (system_only() && check(c.vehicle) && check(c.person) &&
+                    world_.kind(world_.slot(c.person)) == ObjectKind::Person &&
+                    world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
+                    Mover& p = world_.ensure_mover(c.person, default_params(ObjectKind::Person));
+                    Mover* v = world_.mover(c.vehicle); // after ensure_mover: it may move movers
+                    if (v && !p.vehicle && v->passengers.size() < v->max_passengers) {
+                        const std::uint32_t vs = world_.slot(c.vehicle);
+                        p.actions.clear();
+                        v->passengers.push_back(p.id);
+                        p.vehicle = c.vehicle;
+                        p.speed = 0;
+                        world_.set_flags(p.slot, world_.flags(p.slot) | kHidden | kInVehicle);
+                        world_.set_position(p.slot, world_.position(vs));
+                        events_.push_back(event::EnteredVehicle{p.id, c.vehicle});
+                    }
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetUserData>) {
                 if (system_only() && check(c.object)) {
                     world_.set_user_data(world_.slot(c.object), c.value);

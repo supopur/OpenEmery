@@ -152,6 +152,15 @@ struct UnitEntry {
     int price = 0;
     int count = 0;         // how many can be called in at once (0: no limit given)
     int space = 0;         // seats
+    // Vehicles: the crew it comes with (<personnel> units with a <defaultcount>: unit id
+    // and count) and the personnel it may take besides (units without one).
+    struct Crew {
+        std::string unit;
+        int count = 0;
+        bool operator==(const Crew&) const = default;
+    };
+    std::vector<Crew> crew;
+    std::vector<std::string> optional_crew;
     // Button pictures in the vehicle list: normal, highlighted, pressed, disabled.
     std::array<std::string, 4> button_images;
     std::string portrait; // the big picture of the selected unit (vehicles)
@@ -171,6 +180,8 @@ struct UnitCatalog {
     // Prototype path (ASCII lower case, '/' separators, no device) -> portrait.
     std::unordered_map<std::string, UnitPortrait> portraits;
 
+    // The unit with this id (ASCII case ignored), or nullptr.
+    const UnitEntry* find(std::string_view id) const;
     // The unit for a prototype, or nullptr; `variant` gets its picture variant.
     const UnitEntry* for_prototype(std::string_view prototype, std::string* variant = nullptr) const;
     // The picture that shows a unit of this prototype, or an empty string.

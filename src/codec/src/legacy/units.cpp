@@ -263,6 +263,13 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     if (proto->find("Role") || find_child_ci(*proto, "Resistance")) {
         out.person = person_prototype(*proto);
     }
+    // Helicopters fly whatever their terrain class says: mods' rescue helicopters
+    // (KH's DRF, REGA and BMI) keep TerrainClass 1 (car) with TaskType 22 (likely the
+    // engine flies the helicopter vehicle types: VT_POLICE_PHC 16, VT_AMBULANCE_RHC 22,
+    // VT_TV_HELI 29).
+    if (!out.person && (out.type == 16 || out.type == 22 || out.type == 29)) {
+        out.mover_class = model::MoverClass::Airplane;
+    }
     return out;
 }
 

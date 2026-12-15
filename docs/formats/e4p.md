@@ -142,6 +142,10 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   cab 25; civil cars 0). `Vehicle::GetVehicleType` returns it.
 - `TerrainClass` follows the order of the legacy terrain/mover classes; 8 is the
   airplane class (**confirmed** for LF, RHC and PHC, the flying ones in the base game).
+  Mods do not always set it: KH's rescue helicopters (DRF, REGA, BMI, SAR) have
+  `TerrainClass` 1 (car) with `TaskType` 22 (**confirmed**), and they fly in the game, so
+  OpenEmery flies the helicopter types PHC 16, RHC 22 and TV_HELI 29 whatever their
+  terrain class (**likely** what the engine does).
 - `NumPassengers` / `NumTransports`: mostly 0 on squad vehicles (**confirmed**; ITW 4 / 9
   is an exception). The seats then come from `Specs/vehicles.xml` `space` / `loadspace`
   ([specs-xml.md](specs-xml.md)); OpenEmery treats 0 as "not given".

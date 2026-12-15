@@ -1189,7 +1189,7 @@ const FunctionInfo kFunctions[] = {
     {"Vehicle", "GetSmokeLevelDuration", "float Vehicle::GetSmokeLevelDuration()", true},
     {"Vehicle", "GetNumPassengers", "int Vehicle::GetNumPassengers() const", true},
     {"Vehicle", "GetPassengers", "PersonList Vehicle::GetPassengers() const", true},
-    {"Vehicle", "AddPassenger", "bool Vehicle::AddPassenger(Person&)", false},
+    {"Vehicle", "AddPassenger", "bool Vehicle::AddPassenger(Person&)", true},
     {"Vehicle", "RemovePassenger", "bool Vehicle::RemovePassenger(Person&)", false},
     {"Vehicle", "GetFreePassengers", "int Vehicle::GetFreePassengers() const", true},
     {"Vehicle", "SetMaxPassengers", "void Vehicle::SetMaxPassengers(int, bool)", false},

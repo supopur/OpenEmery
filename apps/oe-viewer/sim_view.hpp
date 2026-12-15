@@ -23,6 +23,7 @@
 #include "scene.hpp"
 
 #include "oe/drivers/renderer.hpp"
+#include "oe/model/ui.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/runner.hpp"
@@ -88,9 +89,14 @@ class SimView {
     const std::string& last_called() const { return last_called_; }
     // Money at the start (before start()).
     void set_start_money(std::int32_t money) { start_money_ = money; }
-    // Prototypes of the units the player can call (before start()): the simulation
-    // needs their unit data (commands, seats).
-    void set_callable(std::vector<std::string> prototypes) { callable_ = std::move(prototypes); }
+    // The units the player can call (before start()): the simulation needs their unit
+    // data (commands, seats); --squad picks its units from them.
+    struct CallableUnit {
+        std::string prototype;
+        model::Service service = model::Service::Fire;
+        bool vehicle = true;
+    };
+    void set_callable(std::vector<CallableUnit> units) { callable_ = std::move(units); }
     // The world rectangle (x0, y0, x1, y1) the map's minimap picture shows.
     const std::array<float, 4>& minimap_bounds() const { return minimap_bounds_; }
 
@@ -120,8 +126,10 @@ class SimView {
     // Whether the pointer is over the world (not over the interface): the viewer tells.
     void set_pointer_over_world(bool over) { pointer_over_world_ = over; }
     // Buys a unit from the vehicle list: spends `price` and brings it in at the map's
-    // entry point, driving in. Refused (returns false) without enough money.
-    bool call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle);
+    // entry point, driving in, with `crew` (person prototypes) in its seats. Refused
+    // (returns false) without enough money.
+    bool call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle,
+                   std::vector<std::string> crew = {});
     // Where called units arrive and leave (the map's entry points); for docs and tests.
     std::optional<Vec3> entry_point() const { return entry_; }
 
@@ -193,6 +201,7 @@ class SimView {
         std::uint32_t id;
         std::string prototype, name;
         bool vehicle;
+        std::string label; // --squad: the name to find it by, if not its own
     };
     std::vector<Spawned> spawned_; // guarded by spawned_mutex_
     std::optional<model::TerrainTypes> terrain_types_;
@@ -212,7 +221,16 @@ class SimView {
     std::vector<std::uint32_t> vehicle_ids_;                       // sorted: map ids of vehicles
     std::unordered_map<std::uint32_t, UnitInfo> units_;
     std::int32_t start_money_ = 0;
-    std::vector<std::string> callable_;
+    std::vector<CallableUnit> callable_;
+    std::vector<std::string> mod_crew_; // Squad<n> of mod:Strings/Command_childs.xml
+    // --squad's prototypes: the mod's own units when it has them (choose_squad).
+    struct SquadPrototypes {
+        std::string engine, ambulance, helicopter, firefighter, paramedic;
+    };
+    SquadPrototypes squad_;
+    void choose_squad(const AssetLoader& loader, const sim::SimSetup& setup);
+    // --select / input-script names of the squad (its crew carry their vehicle's name).
+    std::unordered_map<std::string, std::uint32_t> labels_;
     std::array<float, 4> minimap_bounds_{-16384, -16384, 16384, 16384};
     std::optional<Vec3> entry_;                // where called units arrive
     Vec3 entry_direction_{1, 0, 0};

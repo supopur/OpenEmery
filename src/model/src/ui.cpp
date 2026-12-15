@@ -63,6 +63,19 @@ std::string unit_prototype_key(std::string_view prototype) {
     return key;
 }
 
+const UnitEntry* UnitCatalog::find(std::string_view id) const {
+    for (const auto& u : units) {
+        if (u.id.size() == id.size() &&
+            std::equal(u.id.begin(), u.id.end(), id.begin(), [](char a, char b) {
+                auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+                return low(a) == low(b);
+            })) {
+            return &u;
+        }
+    }
+    return nullptr;
+}
+
 const UnitEntry* UnitCatalog::for_prototype(std::string_view prototype, std::string* variant) const {
     const std::string key = unit_prototype_key(prototype);
     if (const auto it = portraits.find(key); it != portraits.end()) {

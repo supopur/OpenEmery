@@ -108,7 +108,8 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     const auto read = files({
         {"mod:Units/Vehicles/Fire Department/02LF/unit.xml",
          R"(<unit id="LF"><freeplay><missions value="1"><prototype name="mod:Prototypes/Vehicles/lf.e4p"/>
-            <price value="2500"/><count value="3"/><space value="6"/></missions></freeplay></unit>)"},
+            <price value="2500"/><count value="3"/><space value="6"/><personnel><unit id="DOC">
+            <defaultcount value="2"/></unit><unit id="DIVER"/></personnel></missions></freeplay></unit>)"},
         {"mod:Units/Vehicles/Fire Department/01ELW/unit.xml",
          R"(<unit id="ELW"><freeplay><missions value="1"><prototypes><prototype name="elw1.e4p" level="1"/>
             <prototype name="elw2.e4p" level="2"/></prototypes><price value="1500"/></missions></freeplay></unit>)"},
@@ -131,6 +132,10 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     CHECK(c.units[1].price == 2500);
     CHECK(c.units[1].count == 3);
     CHECK(c.units[1].space == 6);
+    CHECK(c.units[1].crew == std::vector<model::UnitEntry::Crew>{{"DOC", 2}});
+    CHECK(c.units[1].optional_crew == std::vector<std::string>{"DIVER"});
+    CHECK(c.find("doc") == &c.units[2]);
+    CHECK(c.find("nobody") == nullptr);
     CHECK(c.units[1].button_images[0] == "mod:Units/Vehicles/Fire Department/02LF/browser_on.dds");
     CHECK(c.units[2].service == model::Service::Ambulance);
     CHECK_FALSE(c.units[2].vehicle);

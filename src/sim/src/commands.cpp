@@ -202,6 +202,9 @@ template <class A> void fields(A& a, cmd::Lift& c) {
 template <class A> void fields(A& a, cmd::UnloadPerson& c) {
     a(c.object, c.insert);
 }
+template <class A> void fields(A& a, cmd::AddPassenger& c) {
+    a(c.vehicle, c.person);
+}
 template <class A> void fields(A& a, cmd::SetUserData& c) {
     a(c.object, c.value);
 }
@@ -612,6 +615,9 @@ std::string describe(const Command& command) {
             return "Lift " + id_text(c.object) + " lifts " + id_text(c.target);
         }
         std::string operator()(const cmd::UnloadPerson& c) const { return "UnloadPerson " + id_text(c.object); }
+        std::string operator()(const cmd::AddPassenger& c) const {
+            return "AddPassenger " + id_text(c.person) + " into " + id_text(c.vehicle);
+        }
         std::string operator()(const cmd::SetUserData& c) const {
             return "SetUserData " + id_text(c.object) + " " + std::to_string(c.value);
         }

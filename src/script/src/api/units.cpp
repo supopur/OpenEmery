@@ -418,6 +418,18 @@ PersonList Vehicle::GetPassengers() const {
     return make_person_list(m ? person_items(m->passengers) : std::vector<bridge::HandleItem>{});
 }
 
+bool Vehicle::AddPassenger(Person& person) {
+    const sim::ObjectId vehicle = bridge::as_object(*this);
+    const sim::ObjectId p = bridge::as_object(person);
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !vehicle || !p) {
+        return false;
+    }
+    bridge::execute(sim::cmd::AddPassenger{vehicle, p});
+    const sim::Mover* m = s->world().mover(p);
+    return m && m->vehicle == vehicle;
+}
+
 int Vehicle::GetFreePassengers() const {
     const sim::Mover* m = mover_of(*this);
     return m && m->max_passengers > m->passengers.size()

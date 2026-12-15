@@ -305,3 +305,24 @@ TEST_CASE("unit actions: animations by name") {
     CHECK(sim.animation_name(0).empty());
     CHECK(sim.animation_name(999).empty());
 }
+
+TEST_CASE("unit actions: AddPassenger seats a person at once, until the vehicle is full") {
+    Simulation sim(unit_setup());
+    const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "rtw", {0, 0, 0}, PlayerId{1});
+    const std::uint32_t seats = sim.world().mover(rtw)->max_passengers;
+    REQUIRE(seats > 0);
+    std::vector<ObjectId> crew;
+    for (std::uint32_t i = 0; i <= seats; ++i) {
+        crew.push_back(spawn(sim, ObjectKind::Person, "doc.e4p", "", {500, 0, 0}, PlayerId{1}));
+        sim.execute(cmd::AddPassenger{rtw, crew.back()});
+    }
+    CHECK(sim.world().mover(rtw)->passengers.size() == seats);
+    const Mover* first = sim.world().mover(crew.front());
+    REQUIRE(first);
+    CHECK(first->vehicle == rtw);
+    CHECK((sim.world().flags(first->slot) & kHidden) != 0);
+    CHECK(distance_xy(pos(sim, crew.front()), pos(sim, rtw)) < 1);
+    CHECK_FALSE(sim.world().mover(crew.back())->vehicle); // no seat left
+    sim.execute(cmd::AddPassenger{rtw, crew.front()}); // already inside: nothing changes
+    CHECK(sim.world().mover(rtw)->passengers.size() == seats);
+}

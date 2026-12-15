@@ -3,6 +3,7 @@
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
@@ -173,10 +174,36 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             scene.notes.push_back("Specs/vehicles.xml: " + parsed.error().message);
         }
     }
-    std::vector<std::string> more = callable_;
+    if (callable_.empty()) { // no HUD: the catalogue only for --squad and the unit data
+        const auto catalog = codec::legacy::load_unit_catalog(loader.vfs().list(), read, nullptr);
+        for (const auto& u : catalog.units) {
+            if (!u.prototype.empty()) {
+                callable_.push_back({u.prototype, u.service, u.vehicle});
+            }
+        }
+    }
+    // BFERF and KH make their crews from the Squad<n> entries of Strings/Command_childs.xml
+    // (docs/legacy/alarm.md): candidates for the --squad crew besides the catalogue.
+    mod_crew_.clear();
+    if (auto bytes = loader.read("mod:Strings/Command_childs.xml")) {
+        model::StringTable table;
+        if (codec::legacy::read_string_table(*bytes, table)) {
+            for (int n = 1; n < 200; ++n) {
+                if (const std::string* p = table.find("Squad" + std::to_string(n)); p && !p->empty()) {
+                    mod_crew_.push_back(*p);
+                }
+            }
+        }
+    }
+    std::vector<std::string> more;
+    for (const auto& u : callable_) {
+        more.push_back(u.prototype);
+    }
+    more.insert(more.end(), mod_crew_.begin(), mod_crew_.end());
     more.push_back(kSquadFirefighter);
     more.push_back(kSquadParamedic);
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    choose_squad(loader, setup);
     setup.money = start_money_;
     minimap_bounds_ = minimap_bounds_of(*map);
     choose_entry(*map, setup);
@@ -302,6 +329,9 @@ sim::ObjectId SimView::find_by_name(const std::string& name) const {
         return s;
     };
     const std::string want = fold(name);
+    if (const auto it = labels_.find(want); it != labels_.end() && units_.contains(it->second)) {
+        return sim::ObjectId{it->second};
+    }
     std::uint32_t best = 0;
     for (const auto& [id, info] : units_) {
         if (fold(info.name) == want && (best == 0 || id < best)) {
@@ -342,9 +372,73 @@ void SimView::hide_named(Scene& scene) {
                           " named objects hidden (callout assets; the freeplay scripts hide them)");
 }
 
+// The squad's units: the first of the catalogue (in list order) that the mod itself
+// provides and that fit, else the base game's TLF, RTW, RHC, firefighter and paramedic.
+void SimView::choose_squad(const AssetLoader& loader, const sim::SimSetup& setup) {
+    squad_ = {kSquadTlf, kSquadRtw, kSquadRhc, kSquadFirefighter, kSquadParamedic};
+    auto own = [&](const std::string& prototype) {
+        vfs::ReadInfo info;
+        return loader.vfs().read_raw(prototype, &info) && info.mount_name != "base";
+    };
+    auto unit = [&](const std::string& prototype) -> const model::UnitPrototype* {
+        const auto it = setup.units.find(lower_ascii(prototype));
+        return it != setup.units.end() ? &it->second : nullptr;
+    };
+    auto pick = [&](std::string& out, model::Service service, bool vehicle, auto&& fits) {
+        if (!vehicle) { // the mod's own crew list first: its alarm scripts make these
+            for (const auto& p : mod_crew_) {
+                const model::UnitPrototype* u = unit(p);
+                if (u && fits(*u) && own(p)) {
+                    out = p;
+                    return;
+                }
+            }
+        }
+        for (const auto& c : callable_) {
+            if (c.service != service || c.vehicle != vehicle) {
+                continue;
+            }
+            const model::UnitPrototype* u = unit(c.prototype);
+            if (u && fits(*u) && own(c.prototype)) {
+                out = c.prototype;
+                return;
+            }
+        }
+    };
+    constexpr std::int32_t kRtw = 24, kRhc = 22; // VT_AMBULANCE_RTW, VT_AMBULANCE_RHC
+    pick(squad_.engine, model::Service::Fire, true, [](const model::UnitPrototype& u) {
+        return !u.flying() && (u.carries & model::kEquipFireHose) && u.passengers > 0;
+    });
+    pick(squad_.ambulance, model::Service::Ambulance, true,
+         [](const model::UnitPrototype& u) { return !u.flying() && u.type == kRtw; });
+    pick(squad_.helicopter, model::Service::Ambulance, true,
+         [](const model::UnitPrototype& u) { return u.flying() && u.type == kRhc; });
+    if (squad_.helicopter == kSquadRhc) { // mods' rescue helicopters are often typed otherwise
+        pick(squad_.helicopter, model::Service::Ambulance, true, [](const model::UnitPrototype& u) {
+            return u.flying() && u.passengers > 0;
+        });
+    }
+    pick(squad_.firefighter, model::Service::Fire, false, [](const model::UnitPrototype& u) {
+        return u.person && u.person->squad_type == 1 && !u.person->paramedic_team;
+    });
+    // The paramedic: an ambulance squad member (squad type 3) that treats. The base
+    // paramedic_single treats with "Heal"; BFERF's and KH's medics treat with the
+    // emergency case they fetch (GetEmcase), so that counts too.
+    pick(squad_.paramedic, model::Service::Ambulance, false, [](const model::UnitPrototype& u) {
+        const bool treats = std::any_of(u.commands.begin(), u.commands.end(), [](const std::string& c) {
+            const std::string l = lower_ascii(c);
+            return l.find("heal") != std::string::npos || l.find("treat") != std::string::npos ||
+                   l == "getemcase";
+        });
+        return u.person && u.person->squad_type == 3 && !u.person->paramedic_team && !u.person->rescue_dog &&
+               treats;
+    });
+}
+
 void SimView::spawn_squad(Scene& scene) {
     squad_pending_ = true; // at the first frame, where the camera is
-    scene.notes.push_back("squad: a fire engine, an ambulance, a rescue helicopter and four crew near the camera");
+    scene.notes.push_back("squad near the camera: " + squad_.engine + ", " + squad_.ambulance + ", " + squad_.helicopter +
+                          ", 2 x " + squad_.firefighter + ", 2 x " + squad_.paramedic);
 }
 
 void SimView::place_squad(const Scene& scene) {
@@ -364,24 +458,23 @@ void SimView::place_squad(const Scene& scene) {
     while (spots.size() < 3) { // no roads: in a row at the camera's target
         spots.push_back(centre + Vec3{1000.0f * static_cast<float>(spots.size()), 0, 0});
     }
+    // The crew carry their vehicle's name, as mods' crews do (BFERF and KH find "their"
+    // vehicle by it); --select and input scripts find them by their label.
     struct Unit {
         sim::ObjectKind kind;
-        const char* prototype;
+        std::string prototype;
         const char* name;
+        const char* label;
         Vec3 position;
     };
     const Unit units[] = {
-        {sim::ObjectKind::Vehicle, kSquadTlf, "squad_tlf", spots[0]},
-        {sim::ObjectKind::Vehicle, kSquadRtw, "squad_rtw", spots[1]},
-        {sim::ObjectKind::Vehicle, kSquadRhc, "squad_rhc", spots[2]},
-        {sim::ObjectKind::Person, kSquadFirefighter, "squad_ff1",
-         spots[0] + Vec3{0, 350, 0}},
-        {sim::ObjectKind::Person, kSquadFirefighter, "squad_ff2",
-         spots[0] + Vec3{120, 350, 0}},
-        {sim::ObjectKind::Person, kSquadParamedic, "squad_pm1",
-         spots[1] + Vec3{0, 350, 0}},
-        {sim::ObjectKind::Person, kSquadParamedic, "squad_pm2",
-         spots[1] + Vec3{120, 350, 0}},
+        {sim::ObjectKind::Vehicle, squad_.engine, "squad_tlf", "squad_tlf", spots[0]},
+        {sim::ObjectKind::Vehicle, squad_.ambulance, "squad_rtw", "squad_rtw", spots[1]},
+        {sim::ObjectKind::Vehicle, squad_.helicopter, "squad_rhc", "squad_rhc", spots[2]},
+        {sim::ObjectKind::Person, squad_.firefighter, "squad_tlf", "squad_ff1", spots[0] + Vec3{0, 350, 0}},
+        {sim::ObjectKind::Person, squad_.firefighter, "squad_tlf", "squad_ff2", spots[0] + Vec3{120, 350, 0}},
+        {sim::ObjectKind::Person, squad_.paramedic, "squad_rtw", "squad_pm1", spots[1] + Vec3{0, 350, 0}},
+        {sim::ObjectKind::Person, squad_.paramedic, "squad_rtw", "squad_pm2", spots[1] + Vec3{120, 350, 0}},
     };
     std::vector<Unit> list(std::begin(units), std::end(units));
     runner_->post([this, list](sim::Simulation& sim) {
@@ -392,7 +485,7 @@ void SimView::place_squad(const Scene& scene) {
             at.z = sim.ground_height(at.x, at.y);
             sim.execute(sim::cmd::Spawn{u.kind, u.prototype, u.name, at, 0, sim::PlayerId{1}});
             if (sim.world().exists(id)) {
-                made.push_back({id.value, u.prototype, u.name, u.kind == sim::ObjectKind::Vehicle});
+                made.push_back({id.value, u.prototype, u.name, u.kind == sim::ObjectKind::Vehicle, u.label});
             }
         }
         std::lock_guard lock(spawned_mutex_);
@@ -650,7 +743,8 @@ SimView::Pointer SimView::pointer() const {
     return pointer_;
 }
 
-bool SimView::call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle) {
+bool SimView::call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle,
+                        std::vector<std::string> crew) {
     if (!runner_ || prototype.empty()) {
         return false;
     }
@@ -662,7 +756,7 @@ bool SimView::call_unit(const std::string& prototype, const std::string& name, s
     const Vec3 dir = entry_direction_;
     const float distance = entry_ ? entry_distance_ : 0;
     last_called_ = name;
-    runner_->post([this, prototype, name, price, vehicle, at, dir, distance](sim::Simulation& sim) {
+    runner_->post([this, prototype, name, price, vehicle, at, dir, distance, crew = std::move(crew)](sim::Simulation& sim) {
         if (sim.money() < price) {
             return;
         }
@@ -676,13 +770,22 @@ bool SimView::call_unit(const std::string& prototype, const std::string& name, s
             sim.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return;
         }
+        std::vector<Spawned> made{{id.value, prototype, name, vehicle, {}}};
+        for (const std::string& person : crew) { // the crew, seated inside (unnamed: likely)
+            const sim::ObjectId p = sim.world().next_id();
+            sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, person, "", start, 0, sim::PlayerId{1}});
+            if (sim.world().exists(p)) {
+                sim.execute(sim::cmd::AddPassenger{id, p});
+                made.push_back({p.value, person, "", false, {}});
+            }
+        }
         if (distance > 0) { // drive (walk) in from the entry
             Vec3 goal = start + dir * distance;
             goal.z = sim.ground_height(goal.x, goal.y);
             sim.execute(sim::cmd::MoveTo{id, goal});
         }
         std::lock_guard lock(spawned_mutex_);
-        spawned_.push_back({id.value, prototype, name, vehicle});
+        spawned_.insert(spawned_.end(), made.begin(), made.end());
     });
     return true;
 }
@@ -712,6 +815,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 vehicle_ids_.insert(std::upper_bound(vehicle_ids_.begin(), vehicle_ids_.end(), sp.id), sp.id);
             }
             units_[sp.id] = {sp.prototype, sp.name, sp.vehicle};
+            if (!sp.label.empty()) {
+                labels_[lower_ascii(sp.label)] = sp.id;
+            }
         }
         spawned_.clear();
     }

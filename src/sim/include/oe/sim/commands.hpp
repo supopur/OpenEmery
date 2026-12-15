@@ -440,6 +440,13 @@ struct UnloadPerson {
     ObjectId object;
     ActionInsert insert = ActionInsert::NewList;
 };
+// Seats a person in a vehicle at once, as if it had got in (legacy Vehicle::AddPassenger;
+// a called-in vehicle's crew; game only). Nothing if the vehicle is full or the person
+// already sits in one.
+struct AddPassenger {
+    ObjectId vehicle;
+    ObjectId person;
+};
 // Sets the free script integer on an object (legacy Actor::SetUserData; game only).
 struct SetUserData {
     ObjectId object;
@@ -467,7 +474,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::CheckFreeConnector, cmd::ConnectHose, cmd::DisconnectHose, cmd::MoveWithHose,
                              cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags,
                              cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue,
-                             cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson, cmd::SetUserData>;
+                             cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson, cmd::SetUserData,
+                             cmd::AddPassenger>;
 
 // A command and who gave it.
 struct CommandMessage {

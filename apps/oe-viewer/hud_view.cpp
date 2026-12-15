@@ -154,10 +154,10 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     // Units that can be called, for the vehicle list and the portraits.
     catalog_ = std::make_unique<model::UnitCatalog>(codec::legacy::load_unit_catalog(loader.vfs().list(), read,
                                                                                    &warnings));
-    std::vector<std::string> callable;
+    std::vector<SimView::CallableUnit> callable;
     for (const auto& u : catalog_->units) {
         if (!u.prototype.empty()) {
-            callable.push_back(u.prototype);
+            callable.push_back({u.prototype, u.service, u.vehicle});
         }
     }
     sim.set_callable(std::move(callable));
@@ -529,7 +529,14 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         for (const auto& u : catalog_->units) {
             if (u.service == hud_->open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
                 std::string name = u.id;
-                if (!sim.call_unit(u.prototype, name, u.price, u.vehicle)) {
+                std::vector<std::string> crew; // its default crew (unit.xml <personnel>)
+                for (const auto& c : u.crew) {
+                    const model::UnitEntry* person = catalog_->find(c.unit);
+                    for (int i = 0; person && !person->prototype.empty() && i < c.count; ++i) {
+                        crew.push_back(person->prototype);
+                    }
+                }
+                if (!sim.call_unit(u.prototype, name, u.price, u.vehicle, std::move(crew))) {
                     money_blink_until_ = time + 2; // not enough money
                 }
                 if (u.service == model::Service::Fire) {

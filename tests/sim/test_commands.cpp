@@ -89,6 +89,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::Lift{ObjectId{347}, ObjectId{348}, ActionInsert::InsertAfterFirst},
         cmd::UnloadPerson{ObjectId{349}, ActionInsert::NewList},
         cmd::SetUserData{ObjectId{350}, -42},
+        cmd::AddPassenger{ObjectId{351}, ObjectId{352}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

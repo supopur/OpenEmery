@@ -593,6 +593,22 @@ Result<model::UnitEntry> read_unit(ByteView data, const std::string& folder, mod
             e.price = value_int(*m, "price").value_or(0);
             e.count = value_int(*m, "count").value_or(0);
             e.space = value_int(*m, "space").value_or(0);
+            if (const auto* personnel = child_ci(*m, "personnel")) {
+                for (const auto& u : personnel->children) {
+                    if (lower(u.name) != "unit") {
+                        continue;
+                    }
+                    std::string id(trim(attr_ci(u, "id").value_or("")));
+                    if (id.empty()) {
+                        continue;
+                    }
+                    if (const auto n = value_int(u, "defaultcount")) {
+                        e.crew.push_back({std::move(id), std::max(0, *n)});
+                    } else {
+                        e.optional_crew.push_back(std::move(id));
+                    }
+                }
+            }
         }
     }
     return e;

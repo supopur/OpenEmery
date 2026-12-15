@@ -866,7 +866,6 @@ void SpawnPoint::GetPosition(float&, float&, float&) {}
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
 void SpawnPoint::SetEnabled(bool) {}
 void Vehicle::Destroy() {}
-bool Vehicle::AddPassenger(Person&) { return false; }
 bool Vehicle::RemovePassenger(Person&) { return false; }
 void Vehicle::SetMaxPassengers(int, bool) {}
 bool Vehicle::IsInstalled() { return false; }
