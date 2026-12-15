@@ -25,6 +25,7 @@ constexpr float kTreatGap = 40;
 constexpr float kDoorGap = 60;
 constexpr float kMegaphoneGap = 400;
 constexpr float kHouseSafeGap = 600;
+constexpr float kHoseGap = 40; // at a hydrant or a vehicle's hose connector
 
 sim::Simulation* bound(const Actor& a, sim::ObjectId& id) {
     sim::Simulation* s = bridge::simulation();
@@ -98,6 +99,23 @@ oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 f
     case TARGET_FLAME_EFFECT:
     case TARGET_OBJECTSURFACE:
         return centre;
+    case TARGET_FREE_CONNECTOR:
+    case TARGET_FIREHOSE_HOOKUP:
+        // A vehicle: the free connector nearest to the caller (or the one its hose is on).
+        if (s.connector_count(target) > 0) {
+            std::int32_t k = s.free_connector(target, from);
+            if (k < 0) {
+                for (const sim::Hose& h : s.hoses()) {
+                    if (h.source == target && sim::distance_xy(world_pos(s, h.holder), from) < 1) {
+                        k = h.connector;
+                    }
+                }
+            }
+            if (auto p = s.connector_stand_point(target, k, kHoseGap)) {
+                return *p;
+            }
+        }
+        return s.approach_point(target, from, kHoseGap);
     default:
         return s.approach_point(target, from, kAnyGap);
     }
@@ -193,6 +211,13 @@ const char* action_class(sim::Action::Type t) {
     case T::ReturnToBase: return "EActionReturnToBase";
     case T::DeleteOwner: return "EActionDeleteOwner";
     case T::SwitchAnim: return "EActionSwitchAnim";
+    case T::GetEquipment: return "EActionGetEquipment";
+    case T::RemoveEquipment: return "EActionRemoveEquipment";
+    case T::UseEquipment: return "EActionUseEquipment";
+    case T::CheckFreeConnector: return "EActionCheckFreeConnector";
+    case T::MoveWithHose: return "EActionMoveWithHose";
+    case T::Cool: return "EActionCool";
+    case T::TurnBase: return "EActionTurnBase";
     }
     return "";
 }

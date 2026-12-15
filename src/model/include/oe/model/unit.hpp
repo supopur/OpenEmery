@@ -21,6 +21,32 @@ enum class DoorUse : std::uint8_t {
     Special = 3,   // rear doors (stretchers, prisoners, dogs)
 };
 
+// Equipment a person holds (one item at a time) or a unit carries for others to take.
+// Bit values as the legacy EquipmentType, so scripts pass them through unchanged.
+enum Equipment : std::uint32_t {
+    kEquipNone = 0,
+    kEquipFireExtinguisher = 1u << 0,
+    kEquipShears = 1u << 1,
+    kEquipChainsaw = 1u << 2,
+    kEquipJumppad = 1u << 3,
+    kEquipRoadblock = 1u << 4,
+    kEquipFlashGrenade = 1u << 5,
+    kEquipPistol = 1u << 6,
+    kEquipRifle = 1u << 7,
+    kEquipFireHose = 1u << 8,
+    kEquipFireAxe = 1u << 9,
+    kEquipEmergencyCase = 1u << 10,
+    kEquipStarterFlag = 1u << 11,
+    kEquipRedirectSign = 1u << 12,
+    kEquipThwCase = 1u << 13,
+    kEquipMegaphone = 1u << 14,
+    kEquipJackhammer = 1u << 15,
+    kEquipBottle = 1u << 16,
+    kEquipLaptop = 1u << 17,
+    kEquipDealerCase = 1u << 18,
+    kEquipTvCamera = 1u << 19,
+};
+
 struct UnitDoor {
     Vec3 position; // in prototype space (x forward, y left, z up)
     DoorUse use = DoorUse::None;
@@ -38,6 +64,16 @@ struct UnitPrototype {
     std::int32_t passengers = -1;
     std::int32_t transports = -1;
     std::vector<UnitDoor> doors;
+    // Object flags of the prototype (usable, coolable, carries equipment…), bit values as
+    // the legacy ObjectFlag; scripts read them with GameObject::IsFlagSet.
+    std::uint32_t object_flags = 0;
+    // Equipment others can take from this unit (a vehicle's lockers, a hose box): Equipment bits.
+    std::uint32_t carries = 0;
+    // A hydrant: a hose can be connected to it.
+    bool hydrant = false;
+    // Hose connectors (a water tender's outlets), in prototype space; the index is the
+    // connector's number.
+    std::vector<Vec3> connectors;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     bool operator==(const UnitPrototype&) const = default;

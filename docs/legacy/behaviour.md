@@ -111,6 +111,27 @@ says otherwise. There is no separate dead counter in the files (`survivors` only
   grade) can resuscitate them; when it runs out, they die. Implemented in scripts (BFERF's
   paramedic healing scripts).
 
+## Equipment and hoses
+
+Asked 2026-12-15, **not answered yet**. Until then OpenEmery uses the placeholder after
+each question; each is one field of `sim::HoseRules` (in brackets), so an answer is a
+one-line change ([sim.md](../sim.md#equipment-and-hoses)):
+
+- How long is a hose, and what happens when the firefighter walks past its end (stops,
+  drops it, drags the hydrant's hose off)? Placeholder: 3000 units, straight line; the
+  walk stops at the end (`hose_length`, `hose_stops_walk`).
+- Can the equipment tender drive off with hoses on its connectors? Placeholder: the hoses
+  come off when it is more than 1.05 × the hose length away (`hose_pull_off`).
+- After a hose is taken off the hydrant, does the firefighter still hold it? Placeholder:
+  yes, until RemoveEquipment (`keep_hose_after_disconnect`).
+- Does a hand extinguisher run out? Placeholder: never (`extinguisher_seconds`).
+- Is a vehicle's equipment limited (number of hoses, extinguishers)? Placeholder: no
+  (`vehicle_stock`).
+- When does Cool stop: when the object is cold, or only on another order? Placeholder:
+  only on another order (or when the target is gone, or the water stops) (`cool_seconds`).
+- Does a person keep their equipment when entering a vehicle? Placeholder: yes, but a
+  connected hose comes off (`keep_equipment_in_vehicle`).
+
 ## Civilians
 
 - **Onlookers** gather at incidents in the original. That logic is wanted, but the

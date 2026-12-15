@@ -213,6 +213,8 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `GameObject::PushActionExtinguish` | `cmd::ExtinguishAction{Hand}` (`energy * legacy_flow_per_energy` L/s) |
 | `GameObject::PushActionCannonExtinguish` | `cmd::ExtinguishAction{Cannon}`; accepts both SDK `0.25` and observed `25.0` scripts (`<= 1 ? v/0.25 : v/25` * `legacy_cannon_flow` `33.33 L/s`) |
 | `GameObject::PushActionAirExtinguish` | `cmd::ExtinguishAction{Air}` (`air_drop_litres`) |
+| `GameObject::PushActionCool` | `cmd::CoolAction` (`hand_agent`; energy 25 for a vehicle, 12.5 with an extinguisher, otherwise 20, × `legacy_flow_per_energy` L/s): `FireSystem::cool()` wets the target's places that do not burn (no ignition dose for `wetted_no_ignition_time`, gathered dose × e^(−litres / `cool_litres`)) and puts out the burning ones like `Extinguish`. Runs until another order. |
+| Hoses and equipment (`GetEquipment`, `GetFirehoseID`, `IsHydrant`, …; [sim.md](sim.md#equipment-and-hoses)) | A person holding a hose that is not connected to a hydrant or a vehicle connector delivers no water: `ExtinguishAction` and `CoolAction` fail. Extinguishers, vehicles and `OEFire` calls are not limited. |
 | `FireObject` (`Burn`, `Stop`, `SetTemperature`, `GetMaxMaterialTemperature`, `IsBurning`, `IsBurned`, `SetActive`, `Restart`, `GetEnergy`/`SetEnergy`) | Per-fire `cmd::Ignite`, `cmd::StopBurning`, `cmd::SetFireValue{Temperature/Active/Fuel}` |
 | `Vehicle` (`Energy`, `MaxEnergy`, `Smoking`, `SmokeLevelDuration`, `GetFireObject`, `IsDestroyed`, `Damage`) | `ObjectFire` energy & smoking state via `cmd::SetFireValue` |
 | `Person` (`ReceiveEnergy`, `PushIgnoreEnergy`/`PopIgnoreEnergy`, `GetLife`/`SetLife`, `IsInjured`) | `cmd::ReceivePersonEnergy`, `FireValue::IgnoreEnergy`, `FireValue::Life` |
@@ -291,6 +293,7 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `vehicle_smoke_below` | 0.5 | share | A vehicle starts smoking when energy/max_energy falls below this. |
 | `ignition_dose_half_life` | 60 | s | Half-life of absorbed ignition dose when flux is below critical flux. |
 | `wetted_no_ignition_time` | 60 | s | Seconds a cooled/wetted fire cannot accumulate ignition dose. |
+| `cool_litres` | 20 | L | Cooling water (PushActionCool) that removes 63 % of a place's gathered ignition dose. |
 | `start_q_fraction` | 0.01 | share | Initial Q/peak fraction upon ignition. |
 | `decay_fuel_fraction` | 0.3 | share | Remaining fuel share below which Q decays linearly with fuel. |
 | `burnt_out_fuel_fraction` | 0.02 | share | Remaining fuel share below which an unextinguished fire burns out. |

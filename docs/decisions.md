@@ -3,6 +3,28 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-079 — 2026-12-15 — Hoses are sim objects; water only through a connected hose
+Equipment and hoses live in the simulation, not in the script host, so every client,
+replay and AI sees the same state and changes it only through commands
+([sim.md](sim.md#equipment-and-hoses)).
+- **State:** a person holds one `EQUIP_*` item (`Mover::equipment`); what an object carries
+  comes from its prototype's `OF_HAS_*` flags; a hose is a `Hose {id, holder, source,
+  connector}` from a hydrant or a vehicle connector to its holder, with a length limit
+  checked every tick.
+- **Data:** hydrants by prototype name and connectors by `connector<N>` children, read in
+  `codec::legacy` into `UnitPrototype` ([formats/e4p.md](formats/e4p.md)); nothing else
+  knows how they are found.
+- **Water:** the extinguishing actions ask the simulation whether the person's hose is
+  connected; the fire model itself knows nothing of hoses.
+- **Placeholders:** every behaviour not confirmed by the maintainer (hose length and its
+  end, pulling off, holding the hose after unscrewing, extinguisher capacity, vehicle stock,
+  when Cool stops, equipment in vehicles) is one field of `SimSetup::hoses` (`HoseRules`)
+  that works both ways, so an answer is a one-line change
+  ([legacy/behaviour.md](legacy/behaviour.md#equipment-and-hoses)).
+Rejected: keeping hose state in the script host (invisible to the network, replays and the
+renderer); routing hoses around obstacles now (costly, and the original's behaviour is not
+known); a hydrant flag in our own data files (mods could not add hydrants unchanged).
+
 ## D-078 — 2026-12-15 — In-game interface: the original's dialogs, our own small UI layer
 The HUD is built from the game's own `UI/*.xml` dialogs, pictures, fonts and text tables,
 so mods that change the interface keep working and it looks like the original.

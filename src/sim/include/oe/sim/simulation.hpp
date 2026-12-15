@@ -32,6 +32,36 @@ enum class ControlPolicy : std::uint8_t {
     Owner,  // a player may command only the commandable objects it owns (the original's rule)
 };
 
+// How equipment and hoses behave where the original's behaviour is not known yet: one field
+// per open question to the maintainer (docs/legacy/behaviour.md, "Equipment and hoses").
+// Each default is a placeholder; an answer changes one line here.
+struct HoseRules {
+    // How far (world units, straight line on the ground) a person can take a connected hose
+    // from its hydrant or connector.
+    float hose_length = 3000;
+    // At the end of the hose a walking holder stops there and its action fails (true), or
+    // the hose comes off and the walk goes on (false).
+    bool hose_stops_walk = true;
+    // A standing holder loses the hose when its source (a vehicle driving off) is farther
+    // than this many hose lengths.
+    float hose_pull_off = 1.05f;
+    // After taking the hose off a hydrant or connector the person still holds it (true) or
+    // holds nothing (false).
+    bool keep_hose_after_disconnect = true;
+    // Seconds a hand extinguisher sprays before it is empty; 0: never empty. Taking a new
+    // one refills it.
+    float extinguisher_seconds = 0;
+    // How many items of each kind one object hands out; 0: unlimited. Items put away are
+    // not given back.
+    std::int32_t vehicle_stock = 0;
+    // Cooling stops by itself after this many seconds of spraying; 0: only on another
+    // order, when the target is gone or the water stops.
+    float cool_seconds = 0;
+    // A person keeps what it holds when it gets into a vehicle (true) or puts it away
+    // (false). A connected hose comes off either way.
+    bool keep_equipment_in_vehicle = true;
+};
+
 struct SimSetup {
     int tick_rate = 20;
     ControlPolicy policy = ControlPolicy::Shared;
@@ -59,6 +89,16 @@ struct SimSetup {
     // Where units going back to base go before they leave the game (the map's exit).
     // Unset: they leave at once.
     std::optional<Vec3> base;
+    // Equipment and hoses where the original is not known yet (placeholders).
+    HoseRules hoses;
+};
+
+// A hose from a hydrant or a vehicle's connector to the person holding its nozzle.
+struct Hose {
+    std::uint32_t id = 0; // never 0 (legacy GetFirehoseID)
+    ObjectId holder;
+    ObjectId source;             // the hydrant or the vehicle
+    std::int32_t connector = -1; // vehicles: the connector's number; hydrants: -1
 };
 
 namespace event {
@@ -133,6 +173,13 @@ struct Snapshot {
     std::vector<IgnitionProgress> ignition_progress;
     Vec3 wind_direction{1, 0, 0};
     float wind_speed = 0;
+    // Connected hoses, from the hydrant or connector to the holder, sorted by id.
+    struct HoseLine {
+        std::uint32_t id = 0;
+        ObjectId holder, source;
+        Vec3 from, to;
+    };
+    std::vector<HoseLine> hoses;
 
     const ObjectState* find(ObjectId id) const; // binary search
 };
@@ -217,6 +264,31 @@ class Simulation {
     // Flying height above the ground.
     static constexpr float kFlyHeight = 1000;
 
+    // --- Equipment and hoses (equipment.cpp; docs/sim.md, "Equipment and hoses") ---
+    // What a person holds (model::Equipment; 0 for anything else).
+    std::uint32_t equipment(ObjectId person) const;
+    // Equipment others can take from the object (its prototype's OF_HAS_* flags).
+    std::uint32_t carried_equipment(ObjectId object) const;
+    // The object's flags (legacy ObjectFlag bits of its prototype, or as SetObjectFlags set them).
+    std::uint32_t object_flags(ObjectId object) const;
+    bool is_hydrant(ObjectId object) const;
+    bool hydrant_in_use(ObjectId hydrant) const;
+    const std::vector<Hose>& hoses() const { return hoses_; }
+    const Hose* hose_of(ObjectId holder) const;  // the connected hose the person holds
+    const Hose* hose_at(ObjectId source) const;  // the first hose on a hydrant or vehicle
+    std::size_t connector_count(ObjectId vehicle) const;
+    std::size_t used_connectors(ObjectId vehicle) const;
+    bool connector_free(ObjectId vehicle, std::int32_t connector) const;
+    // The free connector of a vehicle nearest to `near`, or -1.
+    std::int32_t free_connector(ObjectId vehicle, Vec3 near) const;
+    // Where a connector of a vehicle is in the world, and where a person stands to use it
+    // (`gap` units out from the vehicle's side, on the ground).
+    std::optional<Vec3> connector_position(ObjectId vehicle, std::int32_t connector) const;
+    std::optional<Vec3> connector_stand_point(ObjectId vehicle, std::int32_t connector, float gap) const;
+    // Where a hose starts (the hydrant, the connector).
+    std::optional<Vec3> hose_start(const Hose& hose) const;
+    float hose_length() const { return setup_.hoses.hose_length; }
+
   private:
     struct MapPath {
         std::string name;
@@ -225,6 +297,24 @@ class Simulation {
     };
 
     void apply(const CommandMessage& message);
+    // Equipment and hose commands (equipment.cpp); false if the command is another one.
+    bool apply_equipment(const CommandMessage& message);
+    bool start_equipment(Mover& m, Action& a);
+    void equipment_step(Mover& m, Action& a);
+    void cool_step(Mover& m, Action& a);
+    // Whether a person may put out fires with what it holds: not with a hose that is not connected.
+    // Whether the person delivers water this tick; uses up an extinguisher.
+    bool draw_water(Mover& m);
+    bool connect_hose(ObjectId person, ObjectId source, std::int32_t connector);
+    void disconnect_hose(ObjectId person);
+    // After movement: hose holders stop where the hose ends; hoses whose holder or source is
+    // gone, inside a vehicle or too far come off.
+    void update_hoses();
+    void write_hoses(std::vector<Snapshot::HoseLine>& out) const;
+    std::vector<Hose> hoses_;
+    std::uint32_t next_hose_ = 1;
+    std::unordered_map<ObjectId, std::uint32_t> object_flags_;
+    std::unordered_map<std::uint64_t, std::int32_t> handed_out_; // (object << 32 | item): count // set by SetObjectFlags
     bool allowed(PlayerId issuer, ObjectId object, std::string& reason) const;
     void push_action(ObjectId object, const Action& action, ActionInsert insert);
     void move_group(const cmd::MoveGroup& c);

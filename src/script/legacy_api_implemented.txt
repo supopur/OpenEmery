@@ -276,3 +276,34 @@ Game::GetCommandPos()
 Input::PriorityKeyPressed()
 Commands::CheckMoveConditions(GameObject*,Actor*,int)
 Commands::IsEnterCarPossible(GameObject*)
+
+# Equipment, hoses, hydrants, cooling (api/equipment.cpp)
+GameObject::GetEquipment() const
+GameObject::IsEquipped() const
+GameObject::SetEquipment(EquipmentType)
+GameObject::PushActionGetEquipment(ActionInsertMode,Actor*,EquipmentType)
+GameObject::PushActionRemoveEquipment(ActionInsertMode)
+GameObject::PushActionUseEquipment(ActionInsertMode,Actor*,int,float)
+GameObject::PushActionUseEquipment(ActionInsertMode,const Vector&,float)
+GameObject::IsFlagSet(int) const
+GameObject::SetFlag(int)
+GameObject::ClearFlag(int)
+GameObject::SetFlags(int)
+GameObject::ClearFlags()
+GameObject::GetFirehoseID() const
+GameObject::GetHydrant()
+GameObject::IsHydrant() const
+GameObject::IsHydrantInUse() const
+GameObject::PushActionCheckFreeConnector(ActionInsertMode,Actor*)
+GameObject::PushActionMoveWithHose(ActionInsertMode,const Vector&)
+GameObject::PushActionCool(ActionInsertMode,Actor*)
+GameObject::PushActionTurnBase(ActionInsertMode,Actor*)
+Person::CanUseDLKCannon()
+Vehicle::CheckExtinguishDistance(const GameObject&)
+Vehicle::IsConnectorFree() const
+Vehicle::GetNumUsedConnectors() const
+Vehicle::IsUsingConnector(GameObject*)
+Vehicle::GetUsedConnectorPosition(GameObject*,Vector&)
+Game::ExistsFreeHoseConnection()
+Person::GetEnteredCarTargetID() const
+GameObject::GetParentHouseID() const

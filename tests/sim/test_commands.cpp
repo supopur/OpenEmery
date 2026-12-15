@@ -67,6 +67,18 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetMoney{75000},
         cmd::AddMoney{-1250},
         cmd::SetGroup{3, {ObjectId{232}, ObjectId{233}}},
+        cmd::GetEquipment{ObjectId{240}, ObjectId{241}, 256, ActionInsert::Append},
+        cmd::RemoveEquipment{ObjectId{240}, ActionInsert::NewList},
+        cmd::SetEquipment{ObjectId{240}, 0x80000000u},
+        cmd::UseEquipment{ObjectId{240}, ObjectId{242}, -3, {1, 2, 3}, 10, ActionInsert::Append},
+        cmd::CheckFreeConnector{ObjectId{240}, ObjectId{241}, ActionInsert::Append},
+        cmd::ConnectHose{ObjectId{240}, ObjectId{242}, 2},
+        cmd::DisconnectHose{ObjectId{240}},
+        cmd::MoveWithHose{ObjectId{240}, {4, 5, 6}, ActionInsert::NewList},
+        cmd::CoolAction{ObjectId{240}, ObjectId{243}, Agent::WaterSpray, ExtinguishMode::Hand, 3.3f,
+                        ActionInsert::Append},
+        cmd::TurnBase{ObjectId{244}, {7, 8, 9}, ActionInsert::NewList},
+        cmd::SetObjectFlags{ObjectId{245}, 0x80080000u},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

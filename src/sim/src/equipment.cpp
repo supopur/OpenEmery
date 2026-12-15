@@ -1,0 +1,519 @@
+// Equipment and hoses: what people hold, what vehicles carry, hoses from hydrants and
+// vehicle connectors to the people holding them (docs/sim.md, "Equipment and hoses").
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <type_traits>
+
+namespace oe::sim {
+namespace {
+
+// How close (world units) a person must be to what it takes equipment from or connects a
+// hose to, beyond the object's own size.
+constexpr float kHandReach = 250;
+
+Vec3 rotate_z(float heading, Vec3 v) {
+    const float c = std::cos(heading), s = std::sin(heading);
+    return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
+}
+
+template <class T, class... U> constexpr bool kIsOneOf = (std::is_same_v<T, U> || ...);
+
+} // namespace
+
+// --- Queries ------------------------------------------------------------------------
+
+std::uint32_t Simulation::equipment(ObjectId person) const {
+    const Mover* m = world_.mover(person);
+    return m ? m->equipment : 0;
+}
+
+std::uint32_t Simulation::carried_equipment(ObjectId object) const {
+    const model::UnitPrototype* u = unit(object);
+    return u ? u->carries : 0;
+}
+
+std::uint32_t Simulation::object_flags(ObjectId object) const {
+    if (const auto it = object_flags_.find(object); it != object_flags_.end()) {
+        return it->second;
+    }
+    const model::UnitPrototype* u = unit(object);
+    return u ? u->object_flags : 0;
+}
+
+bool Simulation::is_hydrant(ObjectId object) const {
+    const model::UnitPrototype* u = unit(object);
+    return u && u->hydrant;
+}
+
+bool Simulation::hydrant_in_use(ObjectId hydrant) const {
+    return is_hydrant(hydrant) && hose_at(hydrant) != nullptr;
+}
+
+const Hose* Simulation::hose_of(ObjectId holder) const {
+    for (const Hose& h : hoses_) {
+        if (h.holder == holder) {
+            return &h;
+        }
+    }
+    return nullptr;
+}
+
+const Hose* Simulation::hose_at(ObjectId source) const {
+    for (const Hose& h : hoses_) {
+        if (h.source == source) {
+            return &h;
+        }
+    }
+    return nullptr;
+}
+
+std::size_t Simulation::connector_count(ObjectId vehicle) const {
+    const model::UnitPrototype* u = unit(vehicle);
+    return u && world_.exists(vehicle) && world_.kind(world_.slot(vehicle)) == ObjectKind::Vehicle
+               ? u->connectors.size()
+               : 0;
+}
+
+std::size_t Simulation::used_connectors(ObjectId vehicle) const {
+    return static_cast<std::size_t>(
+        std::count_if(hoses_.begin(), hoses_.end(), [&](const Hose& h) { return h.source == vehicle; }));
+}
+
+bool Simulation::connector_free(ObjectId vehicle, std::int32_t connector) const {
+    if (connector < 0 || static_cast<std::size_t>(connector) >= connector_count(vehicle)) {
+        return false;
+    }
+    return std::none_of(hoses_.begin(), hoses_.end(),
+                        [&](const Hose& h) { return h.source == vehicle && h.connector == connector; });
+}
+
+std::int32_t Simulation::free_connector(ObjectId vehicle, Vec3 near) const {
+    std::int32_t best = -1;
+    float best_d = 0;
+    const auto n = static_cast<std::int32_t>(connector_count(vehicle));
+    for (std::int32_t k = 0; k < n; ++k) {
+        if (!connector_free(vehicle, k)) {
+            continue;
+        }
+        const float d = distance_sq_xy(*connector_position(vehicle, k), near);
+        if (best < 0 || d < best_d) {
+            best = k;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+std::optional<Vec3> Simulation::connector_position(ObjectId vehicle, std::int32_t connector) const {
+    const model::UnitPrototype* u = unit(vehicle);
+    const std::uint32_t s = world_.slot(vehicle);
+    if (!u || s == World::kNoSlot || connector < 0 || static_cast<std::size_t>(connector) >= u->connectors.size()) {
+        return std::nullopt;
+    }
+    const Vec3 local = u->connectors[static_cast<std::size_t>(connector)];
+    const Mover* m = world_.mover(vehicle);
+    const float heading = m ? m->heading : heading_of(world_.rotation(s));
+    return world_.position(s) + rotate_z(heading, local);
+}
+
+std::optional<Vec3> Simulation::connector_stand_point(ObjectId vehicle, std::int32_t connector, float gap) const {
+    const model::UnitPrototype* u = unit(vehicle);
+    const auto at = connector_position(vehicle, connector);
+    if (!u || !at) {
+        return std::nullopt;
+    }
+    const Vec3 local = u->connectors[static_cast<std::size_t>(connector)];
+    const Mover* m = world_.mover(vehicle);
+    const float half_width = m && m->vehicle_like() ? m->params.width * 0.5f : std::abs(local.y);
+    const float side = local.y < 0 ? -1.0f : 1.0f;
+    const Vec3 stand{local.x, side * (std::max(half_width, std::abs(local.y)) + gap), 0};
+    const std::uint32_t s = world_.slot(vehicle);
+    const float heading = m ? m->heading : heading_of(world_.rotation(s));
+    Vec3 p = world_.position(s) + rotate_z(heading, stand);
+    p.z = ground_height(p.x, p.y);
+    return p;
+}
+
+std::optional<Vec3> Simulation::hose_start(const Hose& hose) const {
+    if (hose.connector >= 0) {
+        return connector_position(hose.source, hose.connector);
+    }
+    const std::uint32_t s = world_.slot(hose.source);
+    return s == World::kNoSlot ? std::nullopt : std::optional<Vec3>(world_.position(s));
+}
+
+bool Simulation::draw_water(Mover& m) {
+    // A hose gives water only while connected; an extinguisher until it is empty
+    // (HoseRules::extinguisher_seconds); a unit without equipment (a vehicle's cannon,
+    // OEFire scripts) is not limited here.
+    if (m.equipment & model::kEquipFireHose) {
+        return hose_of(m.id) != nullptr;
+    }
+    if ((m.equipment & model::kEquipFireExtinguisher) && setup_.hoses.extinguisher_seconds > 0) {
+        if (m.equipment_used >= setup_.hoses.extinguisher_seconds) {
+            return false;
+        }
+        m.equipment_used += dt_;
+    }
+    return true;
+}
+
+// --- Changing hoses -----------------------------------------------------------------
+
+bool Simulation::connect_hose(ObjectId person, ObjectId source, std::int32_t connector) {
+    const Mover* p = world_.mover(person);
+    const std::uint32_t ps = world_.slot(person), ss = world_.slot(source);
+    if (!p || ps == World::kNoSlot || ss == World::kNoSlot || world_.kind(ps) != ObjectKind::Person || p->vehicle ||
+        (p->equipment & model::kEquipFireHose) == 0 || hose_of(person)) {
+        return false;
+    }
+    Hose h;
+    h.holder = person;
+    h.source = source;
+    if (is_hydrant(source)) {
+        if (hydrant_in_use(source)) {
+            return false;
+        }
+    } else {
+        h.connector = connector >= 0 ? connector : free_connector(source, world_.position(ps));
+        if (!connector_free(source, h.connector)) {
+            return false;
+        }
+    }
+    h.id = next_hose_++;
+    if (next_hose_ == 0) {
+        next_hose_ = 1;
+    }
+    hoses_.push_back(h);
+    return true;
+}
+
+void Simulation::disconnect_hose(ObjectId person) {
+    std::erase_if(hoses_, [&](const Hose& h) { return h.holder == person; });
+}
+
+void Simulation::update_hoses() {
+    const HoseRules& rules = setup_.hoses;
+    const float length = std::max(1.0f, rules.hose_length);
+    if (!rules.keep_equipment_in_vehicle) {
+        for (const auto& e : events_) { // whoever got into a vehicle this tick
+            if (const auto* in = std::get_if<event::EnteredVehicle>(&e)) {
+                if (Mover* p = world_.mover(in->person)) {
+                    p->equipment = 0;
+                }
+            }
+        }
+    }
+    for (std::size_t k = 0; k < hoses_.size();) {
+        const Hose& h = hoses_[k];
+        Mover* p = world_.mover(h.holder);
+        const auto start = hose_start(h);
+        bool off = !p || !start || p->vehicle || (p->equipment & model::kEquipFireHose) == 0;
+        if (!off) {
+            const Vec3 at = world_.position(p->slot);
+            const float d = distance_xy(at, *start);
+            if (d > length) {
+                const bool walking = p->speed != 0 || p->next < p->route.size();
+                if (walking && rules.hose_stops_walk) {
+                    // The holder stops at the end of the hose; what it was walking for fails.
+                    Vec3 to = *start + (at - *start) * (length / d);
+                    to.z = ground_height(to.x, to.y);
+                    world_.set_position(p->slot, to);
+                    p->speed = 0;
+                    p->route.clear();
+                    p->next = 0;
+                    if (!p->actions.empty() && p->actions.front().started) {
+                        finish_action(*p, false);
+                    }
+                } else {
+                    // The source went away, or the holder walked on without stopping.
+                    off = walking || d > length * rules.hose_pull_off;
+                }
+            }
+        }
+        if (off) {
+            hoses_.erase(hoses_.begin() + static_cast<std::ptrdiff_t>(k));
+        } else {
+            ++k;
+        }
+    }
+}
+
+void Simulation::write_hoses(std::vector<Snapshot::HoseLine>& out) const {
+    out.clear();
+    for (const Hose& h : hoses_) {
+        const auto start = hose_start(h);
+        const std::uint32_t ps = world_.slot(h.holder);
+        if (start && ps != World::kNoSlot) {
+            out.push_back({h.id, h.holder, h.source, *start, world_.position(ps)});
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+}
+
+// --- Commands -----------------------------------------------------------------------
+
+bool Simulation::apply_equipment(const CommandMessage& msg) {
+    return std::visit(
+        [&](const auto& c) {
+            using T = std::decay_t<decltype(c)>;
+            if constexpr (!kIsOneOf<T, cmd::GetEquipment, cmd::RemoveEquipment, cmd::SetEquipment,
+                                    cmd::UseEquipment, cmd::CheckFreeConnector, cmd::ConnectHose,
+                                    cmd::DisconnectHose, cmd::MoveWithHose, cmd::CoolAction, cmd::TurnBase,
+                                    cmd::SetObjectFlags>) {
+                return false;
+            } else {
+                auto reject = [&](std::string why) {
+                    events_.push_back(event::CommandRejected{
+                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+                };
+                auto check_mover = [&](ObjectId id) {
+                    std::string reason;
+                    if (!allowed(msg.issuer, id, reason)) {
+                        reject(reason);
+                        return false;
+                    }
+                    if (!world_.mover(id)) {
+                        reject("the object cannot act");
+                        return false;
+                    }
+                    return true;
+                };
+                auto check_person = [&](ObjectId id) {
+                    if (!check_mover(id)) {
+                        return false;
+                    }
+                    if (world_.kind(world_.slot(id)) != ObjectKind::Person) {
+                        reject("only a person holds equipment");
+                        return false;
+                    }
+                    return true;
+                };
+                auto system_only = [&] {
+                    if (msg.issuer != kSystemPlayer) {
+                        reject("only the game may do this");
+                        return false;
+                    }
+                    return true;
+                };
+                auto action = [](Action::Type t) {
+                    Action a;
+                    a.type = t;
+                    return a;
+                };
+                if constexpr (std::is_same_v<T, cmd::GetEquipment>) {
+                    if (check_person(c.person)) {
+                        Action a = action(Action::Type::GetEquipment);
+                        a.other = c.source;
+                        a.path = c.equipment;
+                        push_action(c.person, a, c.insert);
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::RemoveEquipment>) {
+                    if (check_person(c.person)) {
+                        push_action(c.person, action(Action::Type::RemoveEquipment), c.insert);
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::SetEquipment>) {
+                    if (system_only() && check_person(c.person)) {
+                        world_.mover(c.person)->equipment = c.equipment;
+                        if ((c.equipment & model::kEquipFireHose) == 0) {
+                            disconnect_hose(c.person);
+                        }
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::UseEquipment>) {
+                    if (check_person(c.person)) {
+                        Action a = action(Action::Type::UseEquipment);
+                        a.other = c.target;
+                        a.target = c.point;
+                        a.value = std::max(0.0f, c.seconds);
+                        push_action(c.person, a, c.insert);
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::CheckFreeConnector>) {
+                    if (check_mover(c.person)) {
+                        Action a = action(Action::Type::CheckFreeConnector);
+                        a.other = c.vehicle;
+                        push_action(c.person, a, c.insert);
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::ConnectHose>) {
+                    if (system_only() && check_person(c.person) && !connect_hose(c.person, c.source, c.connector)) {
+                        reject("no hose to connect, or nothing free to connect it to");
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::DisconnectHose>) {
+                    if (system_only() && check_person(c.person)) {
+                        disconnect_hose(c.person);
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::MoveWithHose>) {
+                    if (check_mover(c.object)) {
+                        Action a = action(Action::Type::MoveWithHose);
+                        a.target = c.target;
+                        push_action(c.object, a, c.insert);
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::CoolAction>) {
+                    if (check_mover(c.object)) {
+                        Action a = action(Action::Type::Cool);
+                        a.other = c.target;
+                        a.value = std::max(0.0f, c.rate);
+                        a.agent = static_cast<std::uint8_t>(c.agent);
+                        a.mode = static_cast<std::uint8_t>(c.mode);
+                        push_action(c.object, a, c.insert);
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::SetObjectFlags>) {
+                    std::string reason;
+                    if (system_only()) {
+                        if (!allowed(msg.issuer, c.object, reason)) {
+                            reject(reason);
+                        } else {
+                            object_flags_[c.object] = c.flags;
+                        }
+                    }
+                } else if constexpr (std::is_same_v<T, cmd::TurnBase>) {
+                    if (check_mover(c.object)) {
+                        Action a = action(Action::Type::TurnBase);
+                        a.target = c.target;
+                        push_action(c.object, a, c.insert);
+                    }
+                }
+                return true;
+            }
+        },
+        msg.command);
+}
+
+// --- Actions ------------------------------------------------------------------------
+
+bool Simulation::start_equipment(Mover& m, Action& a) {
+    switch (a.type) {
+    case Action::Type::GetEquipment:
+    case Action::Type::RemoveEquipment:
+    case Action::Type::UseEquipment:
+        return !m.vehicle && !m.vehicle_like();
+    case Action::Type::CheckFreeConnector:
+    case Action::Type::TurnBase:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void Simulation::equipment_step(Mover& m, Action& a) {
+    const Vec3 pos = world_.position(m.slot);
+    // Within reach of `object`: its size plus a hand's reach.
+    auto in_reach = [&](ObjectId object, Vec3 point) {
+        const Mover* o = world_.mover(object);
+        const float size = o && o->vehicle_like() ? std::max(o->params.length, o->params.width) * 0.5f : 0.0f;
+        return distance_xy(pos, point) <= size + kHandReach;
+    };
+    switch (a.type) {
+    case Action::Type::GetEquipment: {
+        const std::uint32_t ss = world_.slot(a.other);
+        const std::uint32_t item = a.path;
+        // One item, carried by the source, which is near.
+        if (ss == World::kNoSlot || item == 0 || (item & (item - 1)) != 0 || (carried_equipment(a.other) & item) == 0 ||
+            !in_reach(a.other, world_.position(ss))) {
+            finish_action(m, false);
+            break;
+        }
+        const std::int32_t stock = setup_.hoses.vehicle_stock;
+        const std::uint64_t key = (std::uint64_t{a.other.value} << 32) | item;
+        if (stock > 0 && handed_out_[key] >= stock) {
+            finish_action(m, false); // none left
+            break;
+        }
+        ++handed_out_[key];
+        disconnect_hose(m.id);
+        m.equipment = item;
+        m.equipment_used = 0;
+        finish_action(m, true);
+        break;
+    }
+    case Action::Type::RemoveEquipment:
+        disconnect_hose(m.id);
+        m.equipment = 0;
+        finish_action(m, true);
+        break;
+    case Action::Type::UseEquipment: {
+        m.speed = 0;
+        a.value -= dt_;
+        if (a.value > 0) {
+            break;
+        }
+        bool ok = true;
+        // A hose on a hydrant or a vehicle: connect it, or take it off the one it is on.
+        if ((m.equipment & model::kEquipFireHose) && world_.exists(a.other) &&
+            (is_hydrant(a.other) || connector_count(a.other) > 0)) {
+            if (const Hose* h = hose_of(m.id)) {
+                ok = h->source == a.other;
+                if (ok) {
+                    disconnect_hose(m.id);
+                    if (!setup_.hoses.keep_hose_after_disconnect) {
+                        m.equipment = 0;
+                    }
+                }
+            } else {
+                ok = in_reach(a.other, world_.position(world_.slot(a.other))) && connect_hose(m.id, a.other, -1);
+            }
+        }
+        finish_action(m, ok);
+        break;
+    }
+    case Action::Type::CheckFreeConnector:
+        if (free_connector(a.other, pos) >= 0) {
+            finish_action(m, true);
+        } else {
+            finish_action(m, false);
+            m.actions.clear(); // the hose is not connected: the rest of the order is void
+        }
+        break;
+    case Action::Type::TurnBase:
+        m.base_heading = heading_to(pos, a.target);
+        finish_action(m, true);
+        break;
+    default:
+        finish_action(m, false);
+        break;
+    }
+}
+
+void Simulation::cool_step(Mover& m, Action& a) {
+    // On the way into reach, as an extinguishing action.
+    if (m.next < m.route.size()) {
+        const bool there = m.vehicle_like() ? drive(m) : walk(m, 1);
+        if (!there) {
+            return;
+        }
+        m.route.clear();
+        m.next = 0;
+    }
+    const std::uint32_t ts = world_.slot(a.other);
+    const float limit = setup_.hoses.cool_seconds;
+    if (limit > 0 && static_cast<float>(a.path) * dt_ >= limit) {
+        finish_action(m, true); // cooled long enough
+        return;
+    }
+    if (ts == World::kNoSlot || !draw_water(m)) {
+        finish_action(m, false);
+        return;
+    }
+    const Vec3 pos = world_.position(m.slot);
+    const Vec3 goal = world_.position(ts);
+    const auto mode = static_cast<ExtinguishMode>(a.mode);
+    const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range : fire_.params().hand_range;
+    if (distance_xy(pos, goal) > reach * 1.05f) {
+        finish_action(m, false); // could not get there
+        return;
+    }
+    if (!m.vehicle_like()) {
+        m.heading = heading_to(pos, goal);
+        world_.set_rotation(m.slot, rotation_z(m.heading));
+        world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+    }
+    m.speed = 0;
+    const auto agent = static_cast<Agent>(std::min<std::uint8_t>(a.agent, kAgentCount - 1));
+    const float rate = a.value > 0.0f ? a.value : 20.0f * fire_.params().legacy_flow_per_energy;
+    fire_.cool(a.other, kNoFire, agent, rate * dt_, &pos, m.id, fire_events_);
+    ++a.path;
+}
+
+} // namespace oe::sim

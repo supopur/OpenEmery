@@ -6,6 +6,7 @@ add_library(oe_script
   src/cint_support.cpp
   src/api/bridge.cpp
   src/api/commands.cpp
+  src/api/equipment.cpp
   src/api/fire.cpp
   src/api/math.cpp
   src/api/objects.cpp

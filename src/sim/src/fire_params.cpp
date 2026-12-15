@@ -106,6 +106,7 @@ std::vector<Entry> make_entries() {
 
         OE_P(ignition_dose_half_life, "s", "Half-life of absorbed ignition dose when flux is below critical flux."),
         OE_P(wetted_no_ignition_time, "s", "Seconds a cooled/wetted fire cannot accumulate ignition dose."),
+        OE_P(cool_litres, "L", "Cooling water (PushActionCool) that removes 63 % of a place's gathered ignition dose."),
         OE_P(start_q_fraction, "share", "Initial Q/peak fraction upon ignition."),
         OE_P(decay_fuel_fraction, "share", "Remaining fuel share below which Q decays linearly with fuel."),
         OE_P(burnt_out_fuel_fraction, "share", "Remaining fuel share below which an unextinguished fire burns out."),

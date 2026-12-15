@@ -164,7 +164,6 @@ bool Game::ExistsDiveArea() { return false; }
 bool Game::ExistsCarWithEnclosedPerson() { return false; }
 bool Game::ExistsCutableObject() { return false; }
 bool Game::ExistsLockedHouse() { return false; }
-bool Game::ExistsFreeHoseConnection() { return false; }
 bool Game::ExistsAskablePerson() { return false; }
 bool Game::ExistsFreeDLK() { return false; }
 bool Game::ExistsRepairableCar() { return false; }
@@ -269,38 +268,26 @@ void GameObject::GetOrientedBBoxPoint(unsigned int, float&, float&, float&) {}
 void GameObject::DrawOrientedBBox(unsigned char, unsigned char, unsigned char) {}
 bool GameObject::IsJumppad() const { return false; }
 bool GameObject::IsRoadblock() const { return false; }
-bool GameObject::IsHydrant() const { return false; }
-bool GameObject::IsHydrantInUse() const { return false; }
 bool GameObject::IsInsideWater() const { return false; }
 bool GameObject::IsIdle() const { return false; }
 bool GameObject::CanStopAction() const { return false; }
 bool GameObject::IsWaiting() const { return false; }
 bool GameObject::IsSelected() const { return false; }
 bool GameObject::IsShooted() const { return false; }
-bool GameObject::IsEquipped() const { return false; }
 bool GameObject::IsCarryingAnything() const { return false; }
 bool GameObject::IsCarryingObjects() const { return false; }
 bool GameObject::IsAiming() const { return false; }
 bool GameObject::IsPulling() const { return false; }
 bool GameObject::IsCarried() const { return false; }
 bool GameObject::IsCommandInRange(float) const { return false; }
-int GameObject::GetFirehoseID() const { return 0; }
-GameObject GameObject::GetHydrant() { return {}; }
 void GameObject::SetInsideWater(bool) {}
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
 void GameObject::Select() {}
 void GameObject::Deselect() {}
 void GameObject::SetSelectable(bool) {}
-void GameObject::SetEquipment(EquipmentType) {}
-EquipmentType GameObject::GetEquipment() const { return static_cast<EquipmentType>(0); }
 void GameObject::RemoveEquipment() {}
 int GameObject::GetFlags() const { return 0; }
-void GameObject::SetFlags(int) {}
-void GameObject::ClearFlags() {}
-bool GameObject::IsFlagSet(int) const { return false; }
-void GameObject::SetFlag(int) {}
-void GameObject::ClearFlag(int) {}
 void GameObject::ToggleFlag(int) {}
 void GameObject::StartParticleEffect() {}
 void GameObject::StopParticleEffect() {}
@@ -414,7 +401,6 @@ bool GameObject::HasWaitingPoint() const { return false; }
 bool GameObject::AddWaitingPoint() { return false; }
 bool GameObject::AddWaitingPoint(float, float) { return false; }
 bool GameObject::RemoveWaitingPoint() { return false; }
-int GameObject::GetParentHouseID() const { return 0; }
 bool GameObject::IsWaterCannonActive() { return false; }
 void GameObject::CheckContamination(int, float) {}
 void GameObject::DumpObjectPositionAndRotation(const char*) {}
@@ -434,8 +420,6 @@ void GameObject::PushActionShowHide(ActionInsertMode, bool) {}
 void GameObject::PushActionPickUp(ActionInsertMode, Actor*) {}
 void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionDrop(ActionInsertMode) {}
-void GameObject::PushActionGetEquipment(ActionInsertMode, Actor*, EquipmentType) {}
-void GameObject::PushActionRemoveEquipment(ActionInsertMode) {}
 void GameObject::PushActionTag(ActionInsertMode, const char*) {}
 void GameObject::PushActionLoadUp(ActionInsertMode, Actor*) {}
 void GameObject::PushActionUnload(ActionInsertMode, int) {}
@@ -445,8 +429,6 @@ void GameObject::PushActionHeal(ActionInsertMode, Actor*, bool) {}
 void GameObject::PushActionArrest(ActionInsertMode, Actor*, bool) {}
 void GameObject::PushActionRelease(ActionInsertMode) {}
 void GameObject::PushActionAskPerson(ActionInsertMode, Actor*) {}
-void GameObject::PushActionUseEquipment(ActionInsertMode, Actor*, int, float) {}
-void GameObject::PushActionUseEquipment(ActionInsertMode, const Vector&, float) {}
 void GameObject::PushActionLift(ActionInsertMode, Actor*) {}
 void GameObject::PushActionUnloadPerson(ActionInsertMode) {}
 void GameObject::PushActionAim(ActionInsertMode, Actor*, float) {}
@@ -465,7 +447,6 @@ void GameObject::PushActionInstall(ActionInsertMode, Actor*) {}
 void GameObject::PushActionInstall(ActionInsertMode, int) {}
 void GameObject::PushActionDeinstall(ActionInsertMode) {}
 void GameObject::PushActionEmitParticles(ActionInsertMode, const char*, float) {}
-void GameObject::PushActionMoveWithHose(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionMoveWithDog(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionPull(ActionInsertMode, Actor*) {}
 void GameObject::PushActionStopPulling(ActionInsertMode) {}
@@ -475,7 +456,6 @@ void GameObject::PushActionBasketDown(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionBasketUp(ActionInsertMode) {}
 void GameObject::PushActionUseCannon(ActionInsertMode) {}
 void GameObject::PushActionStopUseCannon(ActionInsertMode) {}
-void GameObject::PushActionTurnBase(ActionInsertMode, Actor*) {}
 void GameObject::PushActionEvacuate(ActionInsertMode, Actor*) {}
 void GameObject::PushActionHalt(ActionInsertMode, float, HaltType) {}
 void GameObject::PushActionEnableEffect(ActionInsertMode, bool) {}
@@ -484,7 +464,6 @@ void GameObject::PushActionInterruptAnim(ActionInsertMode, const char*) {}
 void GameObject::PushActionInterruptAnim(ActionInsertMode, const char*, float, bool) {}
 void GameObject::PushActionLiftWithRope(ActionInsertMode, Actor*) {}
 void GameObject::PushActionLetDownOnRope(ActionInsertMode, const Vector&) {}
-void GameObject::PushActionCool(ActionInsertMode, Actor*) {}
 void GameObject::PushActionLiftWithCrane(ActionInsertMode, Actor*) {}
 void GameObject::PushActionDropWithCrane(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionUse(ActionInsertMode, Actor*) {}
@@ -521,7 +500,6 @@ void GameObject::PushActionLiftDown(ActionInsertMode, float, float, bool) {}
 void GameObject::PushActionAppear(ActionInsertMode, float) {}
 void GameObject::PushActionThrowMolotov(ActionInsertMode, const Vector&, float, float) {}
 void GameObject::PushActionLinkPerson(ActionInsertMode, Person*) {}
-void GameObject::PushActionCheckFreeConnector(ActionInsertMode, Actor*) {}
 void GameObject::PushActionMoveToPoint(ActionInsertMode, GameObject*, float, float) {}
 void GameObject::ChangePrototype(const char*) {}
 void GameObject::ChangeModel(const char*) {}
@@ -851,7 +829,6 @@ void Person::SetBloodPuddle(bool) {}
 bool Person::SetObjectToEquipmentLocation(GameObject&, bool) { return false; }
 int Person::GetAimTargetID() const { return 0; }
 bool Person::SetEnteredHouseID(int) { return false; }
-int Person::GetEnteredCarTargetID() const { return 0; }
 bool Person::GetNeverResort() const { return false; }
 void Person::SetNeverResort(bool) {}
 void Person::SetFleeing(bool, bool) {}
@@ -869,7 +846,6 @@ bool Person::GetThrowPosition(Vector&) const { return false; }
 bool Person::GetThrowPosition(float&, float&, float&) { return false; }
 bool Person::CheckDLKExtinguishDistance(const Actor*) { return false; }
 bool Person::CanEnterHouseFromDLK(const OpenHouse*) { return false; }
-bool Person::CanUseDLKCannon() { return false; }
 bool Person::CanStopUseDLKCannon() { return false; }
 bool Person::CanLeaveDLK() { return false; }
 bool Person::IsInDLKBasket() { return false; }
@@ -1018,7 +994,6 @@ bool Vehicle::HasEngineerOnBoard() const { return false; }
 GameObject Vehicle::GetFollowTarget() const { return {}; }
 int Vehicle::GetBridgeInstallPoint(Vector&) const { return 0; }
 int Vehicle::GetBridgeInstallPoint(float&, float&, float&) { return 0; }
-bool Vehicle::CheckExtinguishDistance(const GameObject&) { return false; }
 const char* Vehicle::GetStandardPath() { return ""; }
 void Vehicle::EnableAutoTarget(bool) {}
 void Vehicle::SetIgnoreUserData(int) {}
@@ -1030,9 +1005,6 @@ bool Vehicle::SetAutoShoot(bool) { return false; }
 bool Vehicle::GetAutoShoot() const { return false; }
 void Vehicle::PlayAnimOpenDoor(DoorActionType, float, GameObject*) {}
 void Vehicle::PlayAnimCloseDoor(DoorActionType, float, GameObject*) {}
-bool Vehicle::IsConnectorFree() const { return false; }
-bool Vehicle::GetUsedConnectorPosition(GameObject*, Vector&) { return false; }
-bool Vehicle::IsUsingConnector(GameObject*) { return false; }
 bool Vehicle::CanUnloadTransEvac() const { return false; }
 bool Vehicle::AddSquad(Person*) { return false; }
 bool Vehicle::IsFirefighter() const { return false; }
@@ -1045,7 +1017,6 @@ int Vehicle::GetHeliSound() { return 0; }
 void Vehicle::SetSirenFile(const char*) {}
 void Vehicle::PlayAnimOpenDoor(const char*, float, GameObject*) {}
 void Vehicle::PlayAnimCloseDoor(const char*, float, GameObject*) {}
-int Vehicle::GetNumUsedConnectors() const { return 0; }
 bool Vehicle::RemoveTrainWaggon(GameObject*) { return false; }
 int Vehicle::GetNumTrainWaggons() { return 0; }
 void Vehicle::SetWaterStreamStartWidth(float) {}

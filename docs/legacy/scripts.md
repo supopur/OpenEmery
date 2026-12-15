@@ -365,7 +365,7 @@ command bar, `CheckTarget` on hover, `CheckTarget` → `PushActions` on click, d
 Then the five chains. Counts are scripts that call the function: base game, and BFERF
 together with the base scripts it keeps. Everything is a stub today unless marked real.
 
-**Chains 1 and 2 are real** (2026-12-15) except `PushActionMoveWithHose`: the functions
+**Chains 1 and 2 are real** (2026-12-15; `PushActionMoveWithHose` with chain 4): the functions
 are in `src/script/src/api/units.cpp` and map to sim commands ([sim.md](../sim.md), "Unit
 actions"). The base game's MoveTo, EnterCar, EmptyCar, GoHome, FlyTo and FlyToLanding
 run unchanged in `oe-viewer --sim` and in `tests/script/test_unit_scripts_game_data.cpp`.
@@ -396,7 +396,7 @@ something and says so:
 | `GameObject::PushActionWait` — real | 15 | 73 |
 | `GameObject::PushActionFlyTo` — real | 11 | 11 |
 | `GameObject::PushActionEnterHouse`, `PushActionLeaveHouse` — real | 8, 4 | 10, 6 |
-| `Commands::CheckMoveConditions` and `MoveResult` — real; `PushActionMoveWithHose` — stub | 2 | 2 |
+| `Commands::CheckMoveConditions` and `MoveResult`, `PushActionMoveWithHose` — real | 2 | 2 |
 
 **2. Entering and leaving vehicles** (EnterCar, EmptyCar, GoHome):
 
@@ -422,17 +422,38 @@ something and says so:
 | `Game::ExistsInjuredPerson` (or `SetPossibleExists`) | 3 | 3 |
 
 **4. Extinguishing** (GetFirehose, GetExtinguisher, AttachFireHose, Extinguish, Cool,
-RemoveFirehose; BFERF adds its water supply):
+RemoveFirehose; BFERF adds its water supply). **Real** (2026-12-15): the functions are in
+`src/script/src/api/equipment.cpp` and map to sim commands ([sim.md](../sim.md), "Equipment
+and hoses"). The base game's GetFirehose, GetExtinguisher, AttachFireHose, Extinguish, Cool,
+RemoveFirehose and RemoveEquipment run unchanged in
+`tests/script/test_equipment_scripts_game_data.cpp`.
 
 | Function | Base | BFERF |
 |---|---|---|
-| `GameObject::GetEquipment`, `IsEquipped` | 38, 12 | 49, 27 |
-| `GameObject::IsFlagSet` (`OF_HAS_*` equipment flags of vehicles) | 21 | 28 |
-| `GameObject::GetFirehoseID` | 19 | 26 |
-| `GameObject::PushActionGetEquipment`, `PushActionRemoveEquipment`, `PushActionUseEquipment` | 8, 1, 8 | 14, 6, 8 |
-| `GameObject::IsHydrant`, `IsHydrantInUse`, `GetHydrant`, `Vehicle::IsConnectorFree`, `PushActionCheckFreeConnector` | 1–3 | 1–4 |
-| `PushActionCool`, `PushActionTurnBase`, `Vehicle::CheckExtinguishDistance`, `Person::CanUseDLKCannon` | 1–2 | 1–3 |
-| `PushActionExtinguish`, `PushActionCannonExtinguish`, `IsBurning…`, fire children | real | real |
+| `GameObject::GetEquipment`, `IsEquipped`, `SetEquipment` — real | 38, 12 | 49, 27 |
+| `GameObject::IsFlagSet` (`OF_HAS_*` from the prototype's `Flags`; `OF_HIDDEN` from the world), `SetFlag`, `ClearFlag`, `SetFlags`, `ClearFlags` — real | 21 | 28 |
+| `GameObject::GetFirehoseID` (a holder's hose, or the hose on a hydrant or vehicle) — real | 19 | 26 |
+| `GameObject::PushActionGetEquipment`, `PushActionRemoveEquipment`, `PushActionUseEquipment` — real | 8, 1, 8 | 14, 6, 8 |
+| `GameObject::IsHydrant`, `IsHydrantInUse`, `GetHydrant`, `Vehicle::IsConnectorFree`, `GetNumUsedConnectors`, `IsUsingConnector`, `GetUsedConnectorPosition`, `PushActionCheckFreeConnector`, `PushActionMoveWithHose`, `Game::ExistsFreeHoseConnection` — real | 1–3 | 1–4 |
+| `PushActionCool`, `PushActionTurnBase`, `Vehicle::CheckExtinguishDistance` — real | 1–2 | 1–3 |
+| `Person::CanUseDLKCannon`, `GetEnteredCarTargetID`, `GameObject::GetParentHouseID` — real, always "no" (`false`, -1, -1): no ladder baskets and no objects inside houses yet | 1–2 | 1–3 |
+| `PushActionExtinguish`, `PushActionCannonExtinguish`, `IsBurning…`, fire children — real; a person holding a hose that is not connected delivers no water | real | real |
+
+Choices where the original's meaning is not known:
+
+- `PushActionUseEquipment`'s `float` is read as seconds before the hose is screwed on or off
+  (**likely**, from `UseRoadBlock`'s comment; AttachFireHose passes 1, RemoveFirehose 10).
+- A hydrant is a prototype whose `Name` starts with "Hydrant" (**likely**; no flag marks it,
+  [e4p.md](../formats/e4p.md#unit-data-vehicles-people-open-houses)).
+- Hose length, what a too-short hose does, extinguisher capacity, vehicle stock and when
+  Cool stops are placeholders (`sim::HoseRules`) until the maintainer answers
+  ([behaviour.md](behaviour.md#equipment-and-hoses)).
+- Cool and Extinguish accept only targets with `GetNumActiveFireChilds() > 0`. Ours counts
+  burning fire children, so the base Cool refuses an object that does not burn yet (cooling
+  what stands next to a fire). In the original "active" may mean enabled (`FireObject::SetActive`)
+  rather than burning (**unknown**); the fire logic decides.
+- BFERF's water supply (`attachfirehose.script`, `Wasserlogik`) also needs `CreatePerson`,
+  `ChangePrototype`, `SetUserData` and others outside this chain; they are still stubs.
 
 **5. Arresting** (Arrest, PutInCar, DriveAwayPerson, ReleaseArrested; BFERF adds custody and
 jail):

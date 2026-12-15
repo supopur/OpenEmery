@@ -138,6 +138,7 @@ struct FireParams {
     // Ignition, growth and burnout
     float ignition_dose_half_life = 60.0f;    // seconds for ignition dose decay below critical flux
     float wetted_no_ignition_time = 60.0f;    // seconds a wetted place cannot ignite
+    float cool_litres = 20.0f;                // litres of cooling (PushActionCool) per e-fold of gathered ignition dose
     float start_q_fraction = 0.01f;           // initial Q/peak on ignition (1%)
     float decay_fuel_fraction = 0.30f;        // fuel share below which Q decays linearly with fuel
     float burnt_out_fuel_fraction = 0.02f;    // fuel share at which fire burns out cleanly
@@ -436,6 +437,12 @@ class FireSystem {
     float extinguish(ObjectId object, FireId fire, Agent agent, float amount, const Vec3* at, ObjectId by,
                      std::vector<FireEvent>& events);
     // Puts agent on every fire within `radius` of `at` (air drops).
+    // Cools an object that does not burn (legacy PushActionCool): with a cooling agent its places
+    // gather no ignition dose for wetted_no_ignition_time and lose what they gathered (one e-fold
+    // per cool_litres); burning, smouldering or hot places get the agent as with extinguish().
+    // Returns the MW delivered to burning places.
+    float cool(ObjectId object, FireId fire, Agent agent, float amount, const Vec3* at, ObjectId by,
+               std::vector<FireEvent>& events);
     void extinguish_area(Vec3 at, float radius, Agent agent, float amount, std::vector<FireEvent>& events);
     void explode(const World& world, ObjectId object, float force, std::vector<FireEvent>& events);
     void explode_at(Vec3 at, float force, float radius, ObjectId source, std::vector<FireEvent>& events);
