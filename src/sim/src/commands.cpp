@@ -226,6 +226,12 @@ template <class A> void fields(A& a, cmd::SetHouseState& c) {
 template <class A> void fields(A& a, cmd::ShowCeiling& c) {
     a(c.object, c.show);
 }
+template <class A> void fields(A& a, cmd::SetPersonBehaviour& c) {
+    a(c.person, c.what, c.value, c.flag, c.text);
+}
+template <class A> void fields(A& a, cmd::StopMovement& c) {
+    a(c.object);
+}
 template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
     a(c.seconds);
 }
@@ -280,6 +286,9 @@ constexpr std::uint8_t max_enum(InjuryReason) {
 }
 constexpr std::uint8_t max_enum(PersonValue) {
     return kPersonValueCount - 1;
+}
+constexpr std::uint8_t max_enum(cmd::BehaviourSetting) {
+    return cmd::kBehaviourSettingCount - 1;
 }
 constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
     return static_cast<std::uint8_t>(cmd::ContaminationKind::Biological);
@@ -690,6 +699,13 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::ShowCeiling& c) const {
             return "ShowCeiling " + id_text(c.object) + (c.show ? " on" : " off");
+        }
+        std::string operator()(const cmd::SetPersonBehaviour& c) const {
+            return "SetPersonBehaviour " + id_text(c.person) + " " + std::to_string(static_cast<int>(c.what)) +
+                   " = " + std::to_string(c.value) + (c.flag ? " on" : " off") + " '" + c.text + "'";
+        }
+        std::string operator()(const cmd::StopMovement& c) const {
+            return "StopMovement " + id_text(c.object);
         }
         std::string operator()(const cmd::SetTimeOfDay& c) const {
             return "SetTimeOfDay " + std::to_string(c.seconds);

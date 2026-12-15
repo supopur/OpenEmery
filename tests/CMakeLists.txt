@@ -79,6 +79,7 @@ target_sources(oe_tests PRIVATE
   script/test_bounding_radius_bridge.cpp
   script/test_object_queries_bridge.cpp
   script/test_casualty_bridge.cpp
+  script/test_behaviour_bridge.cpp
   script/test_selection_bridge.cpp
   script/test_paths_math_bridge.cpp
   script/test_range_queries_bridge.cpp
@@ -106,6 +107,7 @@ target_sources(oe_tests PRIVATE
   sim/test_unit_actions.cpp
   sim/test_equipment.cpp
   sim/test_persons.cpp
+  sim/test_behaviour.cpp
   sim/test_sim_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::sim)

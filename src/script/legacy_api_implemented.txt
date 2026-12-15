@@ -594,3 +594,21 @@ OpenHouseList::GetOpenHouse(int) const
 Person::IsInHouseWithGroundEntrance() const
 Person::GetEnteredHouseEntrancePosition(bool) const
 Person::GetEnteredHouseEntrancePosition(bool,float&,float&,float&) const
+Person::SetBehaviour(PersonBehaviour)
+Person::GetBehaviour() const
+Person::SetFleeing(bool,bool)
+Person::IsFleeing() const
+Person::SetEscapePath(const char*)
+Person::SetStandardPath(const char*)
+Person::SetCivilsFleeing(bool)
+Person::SetCivilsFleeRange(float)
+Person::SetNeverResort(bool)
+Person::GetNeverResort() const
+Person::IsResorting() const
+Person::StopMovement()
+Person::SetEnteredHouseID(int)
+Person::SetIdleAnimation()
+Person::SetInjuredAnimation()
+Person::IsSquadInRange(float) const
+Person::IsPoliceSquadInRange(float) const
+Person::IsSquadCarInRange(float) const

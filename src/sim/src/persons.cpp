@@ -51,6 +51,10 @@ void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, con
         p.resistance = prototype->resistance;
         p.paramedic_team = prototype->paramedic_team;
         p.rescue_dog = prototype->rescue_dog;
+        p.squad_type = prototype->squad_type;
+    }
+    if (p.role == PersonRole::Squad) {
+        p.behaviour = std::max(0, p.squad_type);
     }
     if (traits) {
         p.health = std::max(0.0f, traits->health);
