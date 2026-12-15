@@ -13,6 +13,7 @@ add_library(oe_script
   src/api/interface.cpp
   src/api/math.cpp
   src/api/objects.cpp
+  src/api/object_queries.cpp
   src/api/oe_fire.cpp
   src/api/script_objects.cpp
   src/api/strings.cpp
