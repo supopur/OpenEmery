@@ -1,0 +1,10 @@
+#pragma once
+// Declarations for each debug panel area (apps/oe-viewer/debug_panels/<area>.cpp).
+
+namespace oe::viewer {
+
+class DebugHud;
+
+void add_frame_panels(DebugHud& hud);
+
+} // namespace oe::viewer
