@@ -1,0 +1,91 @@
+// Command settings and command names (docs/legacy/scripts.md, "Command scripts").
+// Settings come from CommandScript::Set… calls, in the constructor and inside
+// callbacks; command names ignore case; names that no script declares are flags.
+
+object VcmdAlarm : CommandScript
+{
+	VcmdAlarm()
+	{
+		SetIcon("alarm");
+		SetCursor("alarm");
+		SetBitmapName("alarm_bitmap");
+		SetActionCursor("alarm_action");
+		SetCommandName("Alarm");
+		SetInfotextVisible(true);
+		SetValidTargets(ACTOR_VEHICLE | ACTOR_OBJECT);
+		SetRestrictions(RESTRICT_NOTDESTROYED | RESTRICT_NOTBURNING);
+		AddRestriction(RESTRICT_SELFEXECUTE);
+		RemoveRestriction(RESTRICT_NOTBURNING);
+		SetRestrictions2(RESTRICT2_ISHYDRANT);
+		AddRestriction2(RESTRICT2_CANBEPICKEDUP);
+		SetPossibleCallers(ACTOR_PERSON | ACTOR_VEHICLE);
+		SetPossibleEquipment(EQUIP_FIRE_EXTINGUISHER | EQUIP_FIREHOSE);
+		SetPossibleExists(CPE_INJURED_PERSON | CPE_WOUNDED_SQUAD);
+		SetNeedsCarWithFlagSet(OF_HAS_SHEARS);
+		SetNeedsConnectedHose(CFN_FAIL);
+		SetGroupID(CGROUP_LIGHT);
+		SetGroupLeader(true);
+		SetPriority(200);
+		SetDoubleClickable(true);
+		SetSelfClickActivation(true);
+		SetActivationByLeftClick(false);
+		SetKeepAsCurrentCommand(true);
+		SetDeselectCaller(false);
+		SetHighlightingEnabled(false);
+	}
+
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		// Scripts change settings in callbacks (EnterCar raises its priority).
+		SetPriority(2000);
+		SetCursor("alarm_hover");
+		return GetRestrictions() == (RESTRICT_NOTDESTROYED | RESTRICT_SELFEXECUTE)
+			&& GetRestrictions2() == (RESTRICT2_ISHYDRANT | RESTRICT2_CANBEPICKEDUP);
+	}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+// Declared only to be found: no settings at all.
+object DummyIsLocked : CommandScript
+{
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+object UseCommands : CommandScript
+{
+	UseCommands() {}
+
+	int Run(GameObject *Caller)
+	{
+		int bits = 0;
+		if (Caller->AssignCommand("vcmdalarm")) bits |= 1;
+		if (Caller->HasCommand("VCMDALARM") && Caller->IsCommandEnabled("VcmdAlarm")) bits |= 2;
+		// no script declares this name: the object carries it as a flag
+		if (Caller->AssignCommand("DummyHasWarningLights") && Caller->HasCommand("DUMMYHasWarningLights")) bits |= 4;
+		Caller->EnableCommand("VCmdAlarm", false);
+		if (!Caller->IsCommandEnabled("vcmdALARM") && Caller->HasCommand("vcmdalarm")) bits |= 8;
+		Caller->EnableCommand("NotAssigned", true);
+		if (!Caller->HasCommand("NotAssigned") && !Caller->IsCommandEnabled("NotAssigned")) bits |= 16;
+		Caller->RemoveCommand("dummyhaswarninglights");
+		Caller->RemoveCommand("NeverHadIt");
+		if (!Caller->HasCommand("DummyHasWarningLights")) bits |= 32;
+		Caller->EnableCommand("VcmdAlarm", true);
+		Caller->DisableAllCommands();
+		if (!Caller->IsCommandEnabled("VcmdAlarm")) bits |= 64;
+		return bits;
+	}
+
+	int Current()
+	{
+		int bits = 0;
+		ScriptInterface::SetCurrentCommand("vcmdalarm");
+		if (ScriptInterface::IsCurrentCommand("VCMDAlarm")) bits |= 1;
+		ScriptInterface::SetCurrentCommand("NoSuchCommand");
+		if (ScriptInterface::IsCurrentCommand("VcmdAlarm")) bits |= 2;
+		if (!ScriptInterface::IsCurrentCommand("NoSuchCommand")) bits |= 4;
+		return bits;
+	}
+};

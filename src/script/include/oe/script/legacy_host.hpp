@@ -11,6 +11,7 @@
 // result and as messages of that script, and the other scripts keep working.
 
 #include "oe/core/result.hpp"
+#include "oe/script/legacy_commands.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -110,6 +111,16 @@ public:
     };
     std::vector<FunctionSignature> functions(ScriptId id) const;
     std::vector<FunctionSignature> methods(ScriptId id, std::string_view object) const;
+
+    // Command scripts of the loaded scripts (legacy_commands.hpp), with their settings.
+    // A name matches its exact spelling first, then any spelling that differs only in
+    // ASCII case; null if no loaded script declares it.
+    const CommandInfo* find_command(std::string_view name) const;
+    std::vector<const CommandInfo*> commands() const; // in the order they were constructed
+    // The command the player picked (Game::SetCurrentCommand / IsCurrentCommand), as
+    // the declaring script spells it; "" for none. A name no script declares is ignored.
+    const std::string& current_command() const;
+    void set_current_command(std::string_view name);
 
     struct Impl;
 

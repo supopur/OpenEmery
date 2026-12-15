@@ -68,6 +68,24 @@ structured model of it is `api/legacy/em4-script-api.json` (built by
 `tools/sdk_extract.py`): 1320 functions in 35 scopes and 395 enum values. The
 two sources agree on every shared function and every enum value.
 
+**Enum values come from the exe, not the SDK.** The SDK declares most enums without
+values, so the model numbers them 0, 1, 2, … The original's CINT dictionary, compiled
+into `Em4.exe`, registers every enumerator as a `NAME=value` string (**confirmed**: 517
+such strings, every enumerator of the model among them). 70 values differ from the SDK
+numbering: `ActorType`, `CommandRestriction` and `CommandPossibleExists` are **bit
+flags** (`ACTOR_OBJECT` 2, `ACTOR_VEHICLE` 8, `ACTOR_PERSON` 16, `ACTOR_OPEN_HOUSE` 8192;
+`RESTRICT_NOTBURNING` 0x800000, `RESTRICT_SELFEXECUTE` 0x80000000; `CPE_ALWAYS` −1),
+which is why scripts combine them with `|` (`SetValidTargets(ACTOR_VEHICLE |
+ACTOR_OBJECT)`, `SetRestrictions(RESTRICT_NOTDESTROYED | RESTRICT_NOTBURNING |
+RESTRICT_HASSHEARS)`); with the SDK numbering these combinations meant other single
+values. `ACTOR_UNKNOWN` is 1, the same as `ACTOR_FLOOR` (**confirmed**, odd but so in the
+exe). The extras' guessed values are settled too: `RESTRICT2_CANBEPICKEDUP` 4,
+`PRIORITY_REALTIME` 4, `SDE_CLICKED` 1. `tools/exe_enum_values.py <game dir>` writes the
+differing values to `api/legacy/em4-enum-values.json`; `tools/gen_legacy_bindings.py`
+and `tools/gen_api_doc.py` apply them. The exe also registers enums no script uses,
+such as `GAMEMODE_SINGLEPLAYER` 0 to `GAMEMODE_CMDRECORDER_PLAY` 10, the
+`BEHAVIOUR_*` values and `TERRAIN_*` movement classes.
+
 Readable reference with per-mod usage counts: [script-api.md](script-api.md).
 Coverage against 512 scripts (base game, BFERF, Králové Hradiště, LA Mod
 commands): 799 SDK function names are called; **no engine call was found that
@@ -111,7 +129,7 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - Scripts use operators of `Vector` that the SDK does not declare (`+`, `-`, `*`
   and `/` by a float, unary `-`, the compound forms, `==`, `!=`, `float * Vector`),
   `Mission::MissionScoring` (the SDK lists `MissionScoring` at global scope) and
-  `RESTRICT2_CANBEPICKEDUP` (not in the SDK; value **unknown**, we use 3). These are in
+  `RESTRICT2_CANBEPICKEDUP` (not in the SDK; value 4, **confirmed** from Em4.exe, below). These are in
   `api/legacy/em4-script-api-extra.json`, each with the scripts that use it.
 - Scripts copy engine objects by value (`Actor a; a = *list.GetActor(0);`,
   `Vehicle v = Game::CreateVehicle(...)`). CINT copies such objects byte for byte, so
@@ -144,13 +162,22 @@ are used as they are, with this host's namespace and `PROCESS_ID` put in.
 
 `oe-tool scripts <game dir> [mod dir...]` loads every `.script` of the base game and
 of each mod (on top of the base game), then calls every function and every object
-method once with neutral arguments against the stub API. Results on 2026-12-14:
+method once with neutral arguments against the stub API. Results on 2026-12-14, unchanged
+on 2026-12-15 after the string comparison, command name and command settings fixes (the
+mod bugs fixed column is what `reference/mods/` holds now):
 
 | Corpus | Scripts loaded | Objects | Calls ok, mod as shipped | Calls ok, mod bugs fixed |
 |---|---|---|---|---|
 | Base game | 125 / 125 | 128 (100 commands, 23 missions, 5 editor) | 895 / 895 | — |
 | BFERF v1.0.2 | 95 / 95 | 511 | 1210 / 1218 | 1211 / 1218 |
 | Králové Hradiště | 149 / 150 (150 / 150 fixed) | 1192 | 3228 / 3254 | 3254 / 3256 (2 more calls: the script that now loads) |
+
+The same run lists the command scripts (2026-12-15): base game 100, all with settings;
+BFERF 510, 427 with settings (the rest are flags and helpers that set nothing), one name
+declared twice in different case (`DummyHasSiren`, `DUMMYHasSiren`); KH 1186, 1034 with
+settings, 99 names declared twice, nearly all because KH ships copies of its command files
+outside `Scripts/Game/Command/` that `oe-tool` loads too. Stubs called: base 338 of 443
+functions called (357 before), BFERF 226 of 321 (249), KH 231 of 336 (254).
 
 What still fails is a division by zero (BFERF 7, KH 2): `Math::rand() %
 list.GetNumObjects()` and the like, with a stub that returns 0 objects. These go away
@@ -188,10 +215,11 @@ namespace, CINT kept declaring the next file's globals in the failed file's scop
 (KH `FOXPersonal.script`: `FM`, `RH`, `Personal` "not defined" or 0). Fixed in CINT
 (third_party/cint/README.md, change 16).
 
-**Open host gap (2026-12-15):** a `switch` on a `const char*` and `==` between a `char*`
-and a literal compare addresses, so they never match a callback's string argument
+**Host gap closed (2026-12-15):** a `switch` on a `const char*` and `==` between a `char*`
+and a literal compared addresses, so they never matched a callback's string argument
 (**confirmed** with a test script). All base missions dispatch `OnTimer`, `OnTrigger`,
-`OnPreAction` and the command hooks this way, so the original must compare by content. See
+`OnPreAction` and the command hooks this way, so the original compares by content; our
+CINT now does too (third_party/cint/README.md, change 17). See
 [scripts.md](scripts.md#in-short), which also documents how the engine calls command and
 mission scripts.
 

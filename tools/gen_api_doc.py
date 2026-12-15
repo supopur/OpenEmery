@@ -9,6 +9,7 @@ calls are not yet tied to the receiver's class).
 """
 import collections
 import json
+import os
 import sys
 
 
@@ -29,6 +30,13 @@ def sig(fn):
 def main():
     api_path, usage_path, out = sys.argv[1:4]
     api = json.load(open(api_path, encoding="utf-8"))
+    # Enumerator values as Em4.exe registers them (tools/exe_enum_values.py).
+    enum_values_path = os.path.join(os.path.dirname(api_path), "em4-enum-values.json")
+    if os.path.exists(enum_values_path):
+        enum_values = json.load(open(enum_values_path, encoding="utf-8"))["values"]
+        for s in api["scopes"]:
+            for e in s.get("enums", []):
+                e["values"] = [[k, enum_values.get(k, v)] for k, v in e["values"]]
     usage = json.load(open(usage_path, encoding="utf-8"))
     sources = list(usage)
 

@@ -37,7 +37,7 @@
               0
             ]
           ],
-          "status": "name of the enum and its value unknown"
+          "status": "name of the enum unknown; value 4 confirmed (Em4.exe, api/legacy/em4-enum-values.json; the exe also has PRIORITY_LOWEST 0, LOW 1, NORMAL 2, HIGH 3)"
         }
       ]
     },
@@ -61,7 +61,7 @@
         {
           "name": "GameMode",
           "values": [],
-          "status": "values unknown"
+          "status": "values unknown here; Em4.exe registers GAMEMODE_SINGLEPLAYER = 0 to GAMEMODE_CMDRECORDER_PLAY = 10 (docs/legacy/engine.md)"
         },
         {
           "name": "ETEditMode",
@@ -79,7 +79,7 @@
               2
             ]
           ],
-          "status": "random_terrain.script picks a mode from 0..2 and compares it with TERRAIN_SOFTEN; TERRAIN_LOWER and all values unknown",
+          "status": "random_terrain.script picks a mode from 0..2 and compares it with TERRAIN_SOFTEN; values confirmed by Em4.exe (which also has TERRAIN_SET = 3)",
           "evidence_scope": "EditorScript"
         },
         {
@@ -90,7 +90,7 @@
               0
             ]
           ],
-          "status": "values unknown; sprayer.script returns CONTINUE ('continue with other scripts')",
+          "status": "sprayer.script returns CONTINUE ('continue with other scripts'); CONTINUE = 0 confirmed by Em4.exe (which also has BREAK and ABORT)",
           "evidence_scope": "EditorScript"
         },
         {
@@ -101,7 +101,7 @@
               0
             ]
           ],
-          "status": "name of the enum and its value unknown",
+          "status": "name of the enum unknown; value 1 confirmed (Em4.exe, api/legacy/em4-enum-values.json)",
           "evidence_scope": "SDialogEvent"
         },
         {
@@ -112,7 +112,7 @@
               3
             ]
           ],
-          "status": "name confirmed by base Scripts/Game/Command/pickup.script; value unknown (next after RESTRICT2_ISHYDRANTORSELF = 2)"
+          "status": "name confirmed by base Scripts/Game/Command/pickup.script; value 4 confirmed (Em4.exe, api/legacy/em4-enum-values.json)"
         }
       ],
       "functions": [

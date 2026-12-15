@@ -46,6 +46,21 @@ commandable objects; with `ControlPolicy::Owner` (the original's rule) only thos
 it owns. Refused commands become `CommandRejected` events. `Spawn`, `Remove`,
 `SetOwner` and `SetCommandable` are for the game only.
 
+### Commands of an object
+
+Every object has a list of commands (`World::commands`, `ObjectCommand`): the names of
+the command scripts it offers, each enabled or not, and pure flags that no script
+declares (BFERF marks objects with `DummyIsLocked`, `DummyHasWarningLights` and
+similar). The legacy `GameObject::AssignCommand`, `RemoveCommand`, `EnableCommand` and
+`DisableAllCommands` become the commands `AssignCommand`, `RemoveCommand`,
+`EnableCommand` and `DisableAllCommands` (game only); `HasCommand` and
+`IsCommandEnabled` read the list. Names compare without ASCII case, like every command
+name ([legacy/scripts.md](legacy/scripts.md#in-short)). Assigning a command the object
+has already changes nothing (it stays disabled if it was); enabling a command it lacks
+does nothing. A map object starts with its map `cmds` list. Not yet: the prototype's
+`<commands>` list for placed and spawned objects (the sim does not read prototypes'
+commands), and the command bar that shows them.
+
 ## Navigation
 
 ### Vehicles: the road graph

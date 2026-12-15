@@ -1,5 +1,7 @@
 #include "oe/sim/world.hpp"
 
+#include <utility>
+
 #include <algorithm>
 #include <cmath>
 
@@ -21,6 +23,12 @@ ObjectId World::create(const ObjectSpec& spec) {
     movers_of_.push_back(kNoSlot);
     names_.push_back(spec.name);
     prototypes_.push_back(spec.prototype);
+    commands_.emplace_back();
+    for (const std::string& name : spec.commands) {
+        if (!name.empty() && find_command(s, name) == nullptr) {
+            commands_.back().push_back({name, true});
+        }
+    }
     slots_.emplace(id, s);
     return id;
 }
@@ -59,6 +67,7 @@ bool World::remove(ObjectId id) {
         movers_of_[s2] = movers_of_[last];
         names_[s2] = std::move(names_[last]);
         prototypes_[s2] = std::move(prototypes_[last]);
+        commands_[s2] = std::move(commands_[last]);
         slots_[ids_[s2]] = s2;
         if (movers_of_[s2] != kNoSlot) {
             movers_[movers_of_[s2]].slot = s2;
@@ -73,6 +82,7 @@ bool World::remove(ObjectId id) {
     movers_of_.pop_back();
     names_.pop_back();
     prototypes_.pop_back();
+    commands_.pop_back();
     slots_.erase(id);
     return true;
 }
@@ -92,6 +102,25 @@ ObjectId World::find_by_name(const std::string& name) const {
         }
     }
     return kNoObject;
+}
+
+bool same_command_name(std::string_view a, std::string_view b) {
+    auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return lower(x) == lower(y); });
+}
+
+const ObjectCommand* World::find_command(std::uint32_t s, std::string_view name) const {
+    for (const ObjectCommand& c : commands_[s]) {
+        if (same_command_name(c.name, name)) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+ObjectCommand* World::find_command(std::uint32_t s, std::string_view name) {
+    return const_cast<ObjectCommand*>(std::as_const(*this).find_command(s, name));
 }
 
 Mover* World::mover(ObjectId id) {

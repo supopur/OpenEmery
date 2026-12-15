@@ -23,23 +23,37 @@ implement first. Surveyed 2026-12-15.
   script, the editor scripts, the `.pscript` caches and a few dead mission commands and mod
   leftovers can go. Everything else must run unchanged on CINT
   ([list](#what-openemery-needs-and-what-it-does-not)).
-- **Three host problems come before any engine function:**
-  1. **String comparison.** All 21 mission scripts dispatch their callbacks with
-     `switch (name) { case "x": … }` or `name == "x"`. In our host these compare addresses
-     and never match (**confirmed** with a test script: a `switch` on a callback's string
-     argument fails against an equal literal, an equal `const char[]` and an equal local
-     buffer; `StrCompare` succeeds). So no mission timer, trigger, action or command hook
-     fires today. The original must compare `char*` by content in `switch`, `==` and `!=`
-     (**likely**: many case labels, such as `case TIMER_HINT2:`, are arrays, which no pointer
-     trick can match). Needs a CINT change (third_party/cint/README.md).
-  2. **Command names are case-insensitive.** Scripts, prototypes and XML spell the same
+- **Three host problems came before any engine function; all three are fixed**
+  (2026-12-15):
+  1. **String comparison** (fixed). All 21 mission scripts dispatch their callbacks with
+     `switch (name) { case "x": … }` or `name == "x"`. Upstream CINT compared the addresses,
+     so no mission timer, trigger, action or command hook fired. The original compares
+     `char*` by content (**confirmed** that it must: many case labels, such as `case
+     TIMER_HINT2:`, are `const char[]` arrays, which no address can match). Our CINT now
+     compares two non-null `char*` with `strcmp` in `==`, `!=` and `switch`, interpreted
+     and in bytecode; a null `char*` is still a pointer (third_party/cint/README.md, change
+     17; test `tests/script/scripts/string_compare.script`).
+  2. **Command names ignore case** (fixed). Scripts, prototypes and XML spell the same
      command differently in dozens of places (`VcmdAlarm` / `VCmdAlarm`, `"extinguish"` /
-     `Extinguish`, `GetFlashGrenade` / `GetFlashgrenade`). BFERF's turnouts and automatic
-     siren work only if `AssignCommand`, `HasCommand`, `RemoveCommand`, `ExecuteCommand`, the
-     prototype command lists and the label lookup ignore case (**likely**).
-  3. **Command metadata is not recorded.** Every `CommandScript::Set…` call is a stub, so the
-     engine knows no command's targets, restrictions, group, priority or icon. These are the
-     most-called stubs of all (`SetValidTargets`: 85 base and 154 BFERF calls).
+     `Extinguish`, `GetFlashGrenade` / `GetFlashgrenade`); BFERF's turnouts and automatic
+     siren rely on it (**likely** the original's rule). The host finds a command script by
+     name with the exact spelling first, then ignoring ASCII case
+     (`LegacyScriptHost::find_command`); `AssignCommand`, `HasCommand`, `RemoveCommand`,
+     `EnableCommand`, `IsCommandEnabled`, `DisableAllCommands` and
+     `ScriptInterface::Set/IsCurrentCommand` compare names without case. A name that no
+     script declares does nothing in `EnableCommand` and `SetCurrentCommand`, and is kept as
+     a flag by `AssignCommand`, so `HasCommand` finds it. The commands of an object live in
+     the simulation ([sim.md](../sim.md#commands-of-an-object)); map objects start with their
+     map `cmds` list. Still to do with the command dispatch: `ExecuteCommand`,
+     `PushActionExecuteCommand` and the prototypes' `<commands>` lists must look names up
+     the same way.
+  3. **Command settings are recorded** (fixed). Every `CommandScript::Set…`, `Add…` and
+     `Remove…Restriction` call is stored per command (`oe::script::CommandSettings`, read
+     with `LegacyScriptHost::find_command`), including calls made inside callbacks; a
+     setting no script set stays empty. They were the most-called stubs (`SetValidTargets`:
+     85 base and 154 BFERF calls). Their masks use the enum values of `Em4.exe`, where
+     `ACTOR_*`, `RESTRICT_*` and `CPE_*` are bit flags; the SDK's numbering was wrong
+     ([engine.md](engine.md#the-sdk)).
 - **BFERF runs on the action queue.** Its state lives in hidden "flag" commands
   (`AssignCommand`/`HasCommand`/`RemoveCommand`: more than 750 calls in `Bieberfelde.script`
   and `Equipment.script` alone) and its control flow in commands that queue commands
@@ -87,8 +101,8 @@ up to five callbacks:
 | `PushActions` | `void (GameObject *Caller, Actor *Target, int childID)` | all base, 409 BFERF | carry the command out: queue actions, or change state at once |
 | `PushActionsWithPosition` | `(GameObject*, float, float, float)` | none | an exe string only |
 
-The setters describe the command to the engine. All are stubs today. Their meaning, **likely**
-from how the scripts use them:
+The setters describe the command to the engine; the host records them
+(`oe/script/legacy_commands.hpp`). Their meaning, **likely** from how the scripts use them:
 
 | Setter | Meaning | Calls (base / BFERF) |
 |---|---|---|
@@ -281,7 +295,7 @@ terrain scripts do their work in the constructor and end with `Process::Kill()`.
 
 Beyond [engine.md](engine.md#script-dialect-what-cint-accepts-and-mods-rely-on):
 
-- `char*` compared by content in `switch`, `==` and `!=` (above). Missing today.
+- `char*` compared by content in `switch`, `==` and `!=` (above). Done (CINT change 17).
 - Callbacks a command does not define get defaults: missing `CheckPossible` or `CheckTarget`
   means true (**likely**); many BFERF helpers define only `PushActions`.
 - `childID` passed through as any `int`, and `Target` as `NULL` when a script runs a command
@@ -293,7 +307,10 @@ Beyond [engine.md](engine.md#script-dialect-what-cint-accepts-and-mods-rely-on):
   checks, tutorial functions).
 - `break` outside a loop, variables declared inside an `if` and used after it, one variable
   declared twice in a scope, a string literal assigned to an `int` (BFERF).
-- Command, icon and label names matched without case.
+- Command, icon and label names matched without case. Done for command names; icons and
+  labels when the command bar comes. Two BFERF objects differ only in case (`DummyHasSiren`
+  in `Sirens.script`, `DUMMYHasSiren` in `dummy.script`); a lookup then prefers the exact
+  spelling, else the first loaded.
 - A preprocessed file whose base-class initialiser sits inside a `//` comment
   (`PCmdUmleitung.script`, `VCmdWLFUnload` and `VCmdWLFLoadup`) still declares its object;
   whether the original could call such an object by name is **unknown**.
@@ -341,8 +358,9 @@ later script events; `Cool` queues its action twice; `UseShears` reads the linea
 ### Engine functions to implement first
 
 **0. Before any chain:** the three host fixes (string comparison, case-insensitive command
-names, recording the `CommandScript::Set…` metadata) and the command dispatch itself: command
-bar, `CheckTarget` on hover, `CheckTarget` → `PushActions` on click, default actions.
+names, recording the `CommandScript::Set…` metadata; done) and the command dispatch itself:
+command bar, `CheckTarget` on hover, `CheckTarget` → `PushActions` on click, default actions,
+`ExecuteCommand` and `PushActionExecuteCommand`.
 
 Then the five chains. Counts are scripts that call the function: base game, and BFERF
 together with the base scripts it keeps. Everything is a stub today unless marked real.
@@ -438,7 +456,10 @@ Compared line by line after unwrapping, without comments:
   among the `SetSelfClickActivation` commands by priority (enter a vehicle, treat, lift, ask)?
   And on a burning object, does a firefighter holding a hose extinguish or walk there?
 - Is a unit deselected after an order unless the command says otherwise?
-- Are command names case-insensitive in the original? (BFERF's automatic siren depends on it.)
+- Are command names case-insensitive in the original? (BFERF's automatic siren depends on it;
+  our host ignores case.)
+- When a unit has a command that was disabled (`EnableCommand(…, false)`,
+  `DisableAllCommands`), does assigning it again enable it? Our host leaves it disabled.
 - What do `PushActionMove(…, true)` and `PushActionReturnToBase` do in the original?
 - The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
   works; reproduce it as it is.

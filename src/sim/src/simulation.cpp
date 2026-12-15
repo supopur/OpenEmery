@@ -123,6 +123,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         spec.prototype = o.prototype;
         spec.position = o.position;
         spec.rotation = o.rotation;
+        spec.commands = o.commands;
         ObjectId id = world_.create(spec);
         if (!id) { // a duplicate id: give it a fresh one
             spec.id = kNoObject;
@@ -474,6 +475,30 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
                     world_.set_flags(s, c.commandable ? world_.flags(s) | kCommandable : world_.flags(s) & ~kCommandable);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::AssignCommand>) {
+                if (system_only() && check(c.object) && !c.name.empty()) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    if (world_.find_command(s, c.name) == nullptr) {
+                        world_.commands(s).push_back({c.name, true});
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::RemoveCommand>) {
+                if (system_only() && check(c.object)) {
+                    std::erase_if(world_.commands(world_.slot(c.object)),
+                                  [&](const ObjectCommand& o) { return same_command_name(o.name, c.name); });
+                }
+            } else if constexpr (std::is_same_v<T, cmd::EnableCommand>) {
+                if (system_only() && check(c.object)) {
+                    if (ObjectCommand* o = world_.find_command(world_.slot(c.object), c.name)) {
+                        o->enabled = c.enabled;
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::DisableAllCommands>) {
+                if (system_only() && check(c.object)) {
+                    for (ObjectCommand& o : world_.commands(world_.slot(c.object))) {
+                        o.enabled = false;
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetOwner>) {
                 if (system_only() && check(c.object)) {

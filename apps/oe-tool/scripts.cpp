@@ -104,6 +104,8 @@ struct Report {
     std::size_t calls = 0, calls_ok = 0, functions_without_objects = 0;
     std::map<std::string, Group> load_failures, call_failures, load_errors;
     std::map<std::string, std::set<std::string>> unresolved; // name -> scripts
+    std::size_t commands = 0, commands_with_settings = 0;
+    std::vector<std::string> case_clashes; // command names declared more than once, ignoring case
 };
 
 void note_unresolved(Report& r, const std::string& text, const std::string& script)
@@ -199,6 +201,19 @@ void run_corpus(LegacyScriptHost& host, const std::vector<std::string>& paths, R
             call_all(host.methods(*id, obj.name), obj.name);
         }
     }
+    // The command scripts, found by name without case (docs/legacy/scripts.md).
+    std::map<std::string, std::vector<std::string>> by_folded_name;
+    for (const oe::script::CommandInfo* c : host.commands()) {
+        ++r.commands;
+        if (!(c->settings == oe::script::CommandSettings{})) ++r.commands_with_settings;
+        by_folded_name[oe::vfs::fold_case(c->name)].push_back(c->name + " (" + std::string(host.path(c->script)) + ")");
+    }
+    for (const auto& [folded, names] : by_folded_name) {
+        if (names.size() < 2) continue;
+        std::string line;
+        for (const std::string& n : names) line += (line.empty() ? "" : ", ") + n;
+        r.case_clashes.push_back(line);
+    }
     for (auto it = loaded.rbegin(); it != loaded.rend(); ++it) host.unload(*it);
 }
 
@@ -285,6 +300,9 @@ int cmd_scripts(const std::vector<std::string>& positional)
         }
         std::printf("engine API functions called %zu of %zu (%zu of them stubs)\n", called,
                     oe::legacy_api::kFunctionCount, called_stubs);
+        std::printf("command scripts %zu, with settings %zu, names declared twice (case ignored) %zu\n", r.commands,
+                    r.commands_with_settings, r.case_clashes.size());
+        for (const std::string& clash : r.case_clashes) std::printf("  %s\n", clash.c_str());
         print_groups("load failures", r.load_failures);
         print_groups("errors in scripts that loaded", r.load_errors);
         print_groups("failed calls", r.call_failures);

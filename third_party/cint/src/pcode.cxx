@@ -1868,7 +1868,9 @@ void G__OP2_logicalor(G__value *bufm1,G__value *bufm2)
 void G__CMP2_equal(G__value *bufm1,G__value *bufm2)
 {
   if('U'==bufm1->type && 'U'==bufm2->type) G__publicinheritance(bufm1,bufm2);
-  if(G__isdoubleM(bufm2)||G__isdoubleM(bufm1))
+  if(G__oe_string_operands(bufm1,bufm2)) /* OpenEmery: strings compare their text (change 17) */
+    bufm2->obj.i = (G__oe_string_equal(bufm1,bufm2) == 1);
+  else if(G__isdoubleM(bufm2)||G__isdoubleM(bufm1))
     bufm2->obj.i = (G__doubleM(bufm2)==G__doubleM(bufm1));
   else if('n'==bufm2->type || 'n'==bufm1->type) {
     bufm2->obj.i=G__Longlong(*bufm2) == G__Longlong(*bufm1);
@@ -1889,7 +1891,9 @@ void G__CMP2_equal(G__value *bufm1,G__value *bufm2)
 void G__CMP2_notequal(G__value *bufm1,G__value *bufm2)
 {
   if('U'==bufm1->type && 'U'==bufm2->type) G__publicinheritance(bufm1,bufm2);
-  if(G__isdoubleM(bufm2)||G__isdoubleM(bufm1))
+  if(G__oe_string_operands(bufm1,bufm2)) /* OpenEmery: strings compare their text (change 17) */
+    bufm2->obj.i = (G__oe_string_equal(bufm1,bufm2) != 1);
+  else if(G__isdoubleM(bufm2)||G__isdoubleM(bufm1))
     bufm2->obj.i = (G__doubleM(bufm2)!=G__doubleM(bufm1));
   else if('n'==bufm2->type || 'n'==bufm1->type) {
     bufm2->obj.i=G__Longlong(*bufm2) != G__Longlong(*bufm1);

@@ -418,6 +418,14 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
       }
    }
 
+   /* OpenEmery: == and != between two strings compare their text (change 17). */
+   if ((operatortag == 'E' || operatortag == 'N') && G__oe_string_operands(defined, &expressionin)) {
+      const int equal = G__oe_string_equal(defined, &expressionin);
+      G__letint(defined, 'i', operatortag == 'E' ? equal : !equal);
+      defined->ref = 0;
+      return;
+   }
+
    /****************************************************************
     * long double operator long double
     * 
@@ -2148,8 +2156,29 @@ int G__scopeoperator(char * name, int* phash, G__long* pstruct_offset, int* ptag
 }
 
 //______________________________________________________________________________
+int G__oe_string_operands(const G__value* a, const G__value* b)
+{
+   // OpenEmery: true if both values are non-null `char*` (string literals, char
+   // arrays and char pointers all have type 'C'). Such operands of == and != and a
+   // switch on such a value compare the text, as the original game's interpreter
+   // did (third_party/cint/README.md, change 17).
+   return a->type == 'C' && b->type == 'C' &&
+          a->obj.reftype.reftype == G__PARANORMAL && b->obj.reftype.reftype == G__PARANORMAL &&
+          a->obj.i != 0 && b->obj.i != 0;
+}
+
+//______________________________________________________________________________
+int G__oe_string_equal(const G__value* a, const G__value* b)
+{
+   return strcmp((const char*) a->obj.i, (const char*) b->obj.i) == 0;
+}
+
+//______________________________________________________________________________
 int G__cmp(G__value buf1, G__value buf2)
 {
+   if (G__oe_string_operands(&buf1, &buf2)) { /* OpenEmery: switch on a string */
+      return G__oe_string_equal(&buf1, &buf2);
+   }
    switch (buf1.type) {
       case 'a':  /* G__start */
       case 'z':  /* G__default */

@@ -3,7 +3,8 @@
 
 Reads the API model `api/legacy/em4-script-api.json` (from the community SDK)
 and `api/legacy/em4-script-api-extra.json` (names the scripts use that the SDK
-lacks), and writes into `src/script/generated/`:
+lacks), takes enumerator values from `api/legacy/em4-enum-values.json` (read
+from Em4.exe by tools/exe_enum_values.py), and writes into `src/script/generated/`:
 
 - `legacy_api.hpp`        C++ declarations of every class, namespace, function,
                           enum and variable, in namespace `oe::legacy_api`. Free
@@ -61,6 +62,22 @@ def enum_cint_value(v):
     """CINT keeps enumerators in an int: wrap values beyond its range like a 32-bit int."""
     v = int(v)
     return v - (1 << 32) if v > 0x7FFFFFFF else v
+
+
+def enum_cpp_value(v):
+    """An enumerator's value as C++ source; INT_MIN cannot be written as one literal."""
+    v = int(v)
+    return "(-2147483647 - 1)" if v == -(1 << 31) else str(v)
+
+
+def apply_enum_values(api, values):
+    """Replace enumerator values by those of api/legacy/em4-enum-values.json (read from Em4.exe)."""
+    left = dict(values)
+    for s in api.scopes:
+        for e in s["enums"]:
+            e["values"] = [[n, left.pop(n, v)] for n, v in e["values"]]
+    if left:
+        raise SystemExit(f"em4-enum-values.json names unknown enumerators: {sorted(left)}")
 
 
 def enum_underlying(e):
@@ -444,7 +461,7 @@ def gen_header(api, fns):
     for s in api.scopes:
         if s["kind"] == "global":
             for e in s["enums"]:
-                vals = ", ".join(f"{n} = {v}" for n, v in e["values"])
+                vals = ", ".join(f"{n} = {enum_cpp_value(v)}" for n, v in e["values"])
                 w(f"enum {e['name']}{enum_underlying(e)} {{ {vals} }};" if vals else f"enum {e['name']} : int {{}};")
     w("")
     # namespace enums first, so classes may use them
@@ -452,7 +469,7 @@ def gen_header(api, fns):
         if s["kind"] == "namespace" and s["enums"]:
             w(f"namespace {s['name']} {{")
             for e in s["enums"]:
-                vals = ", ".join(f"{n} = {v}" for n, v in e["values"])
+                vals = ", ".join(f"{n} = {enum_cpp_value(v)}" for n, v in e["values"])
                 w(f"enum {e['name']}{enum_underlying(e)} {{ {vals} }};")
             w("}")
     w("")
@@ -1198,6 +1215,9 @@ def main():
             if line:
                 implemented.add(line)
     api = Api(*sources)
+    enum_values = ROOT / "api/legacy/em4-enum-values.json"
+    if enum_values.exists():
+        apply_enum_values(api, json.loads(enum_values.read_text(encoding="utf-8"))["values"])
     fns = collect(api, implemented)
     unknown = implemented - {fn.key for fn in fns}
     if unknown:

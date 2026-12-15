@@ -1,0 +1,152 @@
+// Command scripts: the host's registry (names without case), the settings that
+// CommandScript::Set… records, and the commands of an object in the simulation.
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/vfs/vfs.hpp"
+
+// The legacy API's values, as the scripts see them.
+#include "legacy_api.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstdio>
+#include <string>
+
+using namespace oe;
+using namespace oe::script;
+namespace api = oe::legacy_api;
+
+namespace {
+
+std::string read_script(const char* name)
+{
+    const std::string path = std::string(OE_TEST_SCRIPT_DIR) + "/" + name;
+    std::string text;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        std::size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
+        std::fclose(f);
+    }
+    return text;
+}
+
+constexpr std::uint32_t bits(std::int64_t v) { return static_cast<std::uint32_t>(v); }
+
+} // namespace
+
+TEST_CASE("command scripts: settings, names without case, commands of objects")
+{
+    sim::Simulation sim(sim::SimSetup{});
+    const sim::ObjectId unit = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "lf.e4p", "LF 1", {0, 0, 0}, 0, sim::kNoPlayer});
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+
+    auto id = host.load_source("mod:Scripts/Game/Command/commands.script", read_script("commands.script"));
+    REQUIRE(id);
+    CHECK(host.commands().size() == 3);
+
+    SUBCASE("settings from the constructor")
+    {
+        const CommandInfo* alarm = host.find_command("VcmdAlarm");
+        REQUIRE(alarm != nullptr);
+        CHECK(alarm->name == "VcmdAlarm");
+        CHECK(alarm->script == *id);
+        const CommandSettings& s = alarm->settings;
+        CHECK(s.icon == "alarm");
+        CHECK(s.cursor == "alarm");
+        CHECK(s.bitmap_name == "alarm_bitmap");
+        CHECK(s.action_cursor == "alarm_action");
+        CHECK(s.command_name == "Alarm");
+        CHECK(s.infotext_visible == true);
+        CHECK(s.valid_targets == bits(api::ACTOR_VEHICLE | api::ACTOR_OBJECT));
+        CHECK(s.restrictions == bits(api::RESTRICT_NOTDESTROYED | static_cast<std::int64_t>(api::RESTRICT_SELFEXECUTE)));
+        CHECK(s.restrictions2 == bits(api::RESTRICT2_ISHYDRANT | api::RESTRICT2_CANBEPICKEDUP));
+        CHECK(s.possible_callers == bits(api::ACTOR_PERSON | api::ACTOR_VEHICLE));
+        CHECK(s.possible_equipment == bits(api::EQUIP_FIRE_EXTINGUISHER | api::EQUIP_FIREHOSE));
+        CHECK(s.possible_exists == bits(api::CPE_INJURED_PERSON | api::CPE_WOUNDED_SQUAD));
+        CHECK(s.needs_car_with_flag_set == bits(api::OF_HAS_SHEARS));
+        CHECK(s.needs_connected_hose == api::CFN_FAIL);
+        CHECK(s.group_id == api::CGROUP_LIGHT);
+        CHECK(s.group_leader == true);
+        CHECK(s.priority == 200);
+        CHECK(s.double_clickable == true);
+        CHECK(s.self_click_activation == true);
+        CHECK(s.activation_by_left_click == false);
+        CHECK(s.keep_as_current_command == true);
+        CHECK(s.deselect_caller == false);
+        CHECK(s.highlighting_enabled == false);
+
+        // A command that sets nothing has nothing set.
+        const CommandInfo* locked = host.find_command("DummyIsLocked");
+        REQUIRE(locked != nullptr);
+        CHECK(locked->settings == CommandSettings{});
+    }
+
+    SUBCASE("names ignore case; unknown names find nothing")
+    {
+        CHECK(host.find_command("vcmdalarm") == host.find_command("VcmdAlarm"));
+        CHECK(host.find_command("VCMDALARM") != nullptr);
+        CHECK(host.find_command("dummyislocked")->name == "DummyIsLocked");
+        CHECK(host.find_command("NoSuchCommand") == nullptr);
+        CHECK(host.find_command("") == nullptr);
+    }
+
+    SUBCASE("settings changed inside a callback are read right after it")
+    {
+        const Value args[] = {ObjectRef{"GameObject", nullptr}, ObjectRef{"Actor", nullptr}, std::int64_t{0}};
+        auto r = host.call_method(*id, "VcmdAlarm", "CheckTarget", args);
+        REQUIRE(r);
+        CHECK(std::get<bool>(*r)); // the restriction getters see the bit values
+        const CommandSettings& s = host.find_command("VcmdAlarm")->settings;
+        CHECK(s.priority == 2000);
+        CHECK(s.cursor == "alarm_hover");
+    }
+
+    SUBCASE("commands of an object and the current command")
+    {
+        // A script finds the object by name, as scripts do.
+        auto list_script = host.load_source("mod:Scripts/Game/Command/runner.script",
+                                            "object Runner : CommandScript { Runner() {}\n"
+                                            "  GameObject* Find(const char* name) { GameObjectList l = Game::GetGameObjects(name);"
+                                            " return l.GetNumObjects() == 1 ? l.GetObject(0) : NULL; } };\n");
+        REQUIRE(list_script);
+        const Value name[] = {std::string("LF 1")};
+        auto obj = host.call_method(*list_script, "Runner", "Find", name);
+        REQUIRE(obj);
+        REQUIRE(std::holds_alternative<ObjectRef>(*obj));
+        REQUIRE(std::get<ObjectRef>(*obj).address != nullptr);
+
+        const Value caller[] = {*obj};
+        auto r = host.call_method(*id, "UseCommands", "Run", caller);
+        REQUIRE(r);
+        CHECK(std::get<std::int64_t>(*r) == 127);
+        // What the scripts did is in the simulation: the declared spelling for a command,
+        // the written one for a flag.
+        const sim::World& w = sim.world();
+        const std::uint32_t slot = w.slot(unit);
+        REQUIRE(w.commands(slot).size() == 1);
+        CHECK(w.commands(slot)[0].name == "VcmdAlarm");
+        CHECK_FALSE(w.commands(slot)[0].enabled);
+
+        auto current = host.call_method(*id, "UseCommands", "Current");
+        REQUIRE(current);
+        CHECK(std::get<std::int64_t>(*current) == 7);
+        CHECK(host.current_command() == "VcmdAlarm");
+        host.set_current_command("");
+        CHECK(host.current_command().empty());
+    }
+
+    SUBCASE("unloading a script forgets its commands")
+    {
+        host.unload(*id);
+        CHECK(host.find_command("VcmdAlarm") == nullptr);
+        CHECK(host.commands().empty());
+    }
+    host.set_simulation(nullptr);
+}

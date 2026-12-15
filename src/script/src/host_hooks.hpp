@@ -5,6 +5,7 @@
 #include "oe/script/legacy_host.hpp"
 
 #include <string>
+#include <string_view>
 
 namespace oe::script::detail {
 
@@ -13,6 +14,15 @@ namespace oe::script::detail {
 void script_object_constructed(void* base_object, const char* base, const char* class_name,
                                const char* object_name);
 void script_object_destroyed(void* base_object);
+
+// Settings of the command script whose CommandScript part is at `base_object`; null for
+// a CommandScript that is no script's object (a neutral return value).
+CommandSettings* command_settings(const void* base_object);
+// The command script with this name (exact spelling first, then ignoring ASCII case).
+const CommandInfo* find_command(std::string_view name);
+// Game::SetCurrentCommand / IsCurrentCommand.
+const std::string& current_command();
+void set_current_command(std::string_view name);
 
 // Output of System::Print/Log/Error/LogFile, attributed to the running script.
 void script_output(ScriptMessage::Severity severity, std::string text);

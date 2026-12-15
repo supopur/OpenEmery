@@ -2030,6 +2030,11 @@ G__long G__btest(int operator2, G__value lresult, G__value rresult)
    if (G__no_exec_compile || G__no_exec) {
       return 1;
    }
+   /* OpenEmery: == and != between two strings compare their text (change 17). */
+   if ((operator2 == 'E' || operator2 == 'N') && G__oe_string_operands(&lresult, &rresult)) {
+      const int equal = G__oe_string_equal(&lresult, &rresult);
+      return operator2 == 'E' ? equal : !equal;
+   }
    switch (operator2) {
       case 'E': /* == */
          if (G__double(lresult) == G__double(rresult)) return(1);

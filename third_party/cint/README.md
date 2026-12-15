@@ -90,3 +90,18 @@ headers needs the same macros: they are PUBLIC on the target.
     static/const flags, ...) is saved and restored, like the rest of the parser state
     already was. An error in the middle of a namespace left it set, and the next file's
     globals were declared in the failed file's scope (not found, or read as 0).
+17. **Strings compare by text** (`src/opr.cxx`: `G__bstore`, `G__cmp` and the new
+    `G__oe_string_operands` / `G__oe_string_equal`; `src/expr.cxx`: `G__btest`;
+    `src/pcode.cxx`: `G__CMP2_equal`, `G__CMP2_notequal`). When both operands of `==`
+    or `!=`, or a `switch` value and a `case` label, are non-null `char*` values (CINT
+    type `'C'`, one level of pointer: string literals, `char` arrays and `char`
+    pointers alike), they are compared with `strcmp`, in the interpreter and in
+    bytecode. Everything else keeps comparing values, so a null `char*` equals only
+    another null pointer (`name == NULL` is still a pointer test), and pointers to
+    objects compare addresses. Upstream compared the addresses, so `switch (name) {
+    case "x": … }` and `name == "x"` never matched a string the engine passed in. The
+    original game's missions select every timer, trigger and action handler this way,
+    many with `const char NAME[]` arrays as case labels, which no address can match;
+    the original's interpreter therefore compared the text. Case matters, as in
+    `strcmp` (**likely**: the missions spell each name the same way where they start a
+    timer and where they test it). Test: `tests/script/scripts/string_compare.script`.

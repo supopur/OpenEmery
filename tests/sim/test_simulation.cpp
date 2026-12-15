@@ -463,3 +463,43 @@ TEST_CASE("simulation runner: ticks on its own thread and hands out snapshots") 
     CHECK(pos.y == doctest::Approx(10));
     CHECK(heading_of(rot) == doctest::Approx(0.5f));
 }
+
+TEST_CASE("simulation: objects keep lists of commands whose names ignore case") {
+    auto map = test::cross_map();
+    model::MapObject gate = placed(model::MapObjectKind::Object, 5, {0, 300, 0});
+    gate.name = "ZugalarmW1";
+    gate.commands = {"VCmdLZW1", "vcmdlzw1", "DummyIsOelspur"};
+    map.objects.push_back(gate);
+    Simulation sim(map, {});
+    const ObjectId id{5};
+    const World& w = sim.world();
+    const std::uint32_t s = w.slot(id);
+    REQUIRE(s != World::kNoSlot);
+    REQUIRE(w.commands(s).size() == 2); // the map's duplicate in another case is dropped
+    CHECK(w.find_command(s, "VCMDLZW1") != nullptr);
+    CHECK(w.find_command(s, "dummyisoelspur") != nullptr);
+
+    sim.execute(cmd::AssignCommand{id, "DummyHasWarningLights"});
+    sim.execute(cmd::AssignCommand{id, "DUMMYHasWarningLights"}); // has it already
+    CHECK(w.commands(sim.world().slot(id)).size() == 3);
+    CHECK(w.find_command(s, "dummyhaswarninglights")->name == "DummyHasWarningLights");
+
+    sim.execute(cmd::EnableCommand{id, "vcmdLZW1", false});
+    CHECK_FALSE(w.find_command(s, "VCmdLZW1")->enabled);
+    sim.execute(cmd::EnableCommand{id, "NoSuchCommand", true}); // nothing to enable
+    CHECK(w.find_command(s, "NoSuchCommand") == nullptr);
+    sim.execute(cmd::AssignCommand{id, "VCMDLZW1"}); // assigning again does not enable it
+    CHECK_FALSE(w.find_command(s, "VCmdLZW1")->enabled);
+
+    sim.execute(cmd::DisableAllCommands{id});
+    for (const ObjectCommand& c : w.commands(s)) CHECK_FALSE(c.enabled);
+    sim.execute(cmd::RemoveCommand{id, "dummyisoelspur"});
+    CHECK(w.find_command(s, "DummyIsOelspur") == nullptr);
+    CHECK(w.commands(s).size() == 2);
+
+    // Players may not change an object's commands.
+    sim.submit({PlayerId{1}, cmd::AssignCommand{id, "Cheat"}});
+    sim.tick();
+    CHECK(count_events<event::CommandRejected>(sim) == 1);
+    CHECK(sim.world().find_command(sim.world().slot(id), "Cheat") == nullptr);
+}

@@ -52,6 +52,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::ExtinguishAction{ObjectId{29}, ObjectId{30}, FireId{}, {5, 6, 7}, Agent::Powder, ExtinguishMode::Cannon,
                               25, ActionInsert::NewList},
         cmd::ReceivePersonEnergy{ObjectId{31}, false, 50.0f},
+        cmd::AssignCommand{ObjectId{32}, "DummyHasWarningLights"},
+        cmd::RemoveCommand{ObjectId{33}, "VcmdAlarm"},
+        cmd::EnableCommand{ObjectId{34}, "Extinguish", false},
+        cmd::DisableAllCommands{ObjectId{35}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

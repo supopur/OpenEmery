@@ -212,6 +212,29 @@ struct ReceivePersonEnergy {
     float amount = 0;
 };
 
+
+// --- Commands of an object (legacy GameObject::AssignCommand and friends; world.hpp,
+// ObjectCommand). The game only. Names compare without ASCII case. ---
+
+// The object gets the command, enabled. If it has it already (in any case), nothing changes.
+struct AssignCommand {
+    ObjectId object;
+    std::string name;
+};
+struct RemoveCommand {
+    ObjectId object;
+    std::string name;
+};
+// Enables or disables a command the object has; a name it lacks changes nothing.
+struct EnableCommand {
+    ObjectId object;
+    std::string name;
+    bool enabled = true;
+};
+struct DisableAllCommands {
+    ObjectId object;
+};
+
 } // namespace cmd
 
 // The order of the alternatives is part of the encoded form: only append.
@@ -221,7 +244,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup, cmd::Ignite,
                              cmd::StopBurning, cmd::ExtinguishAll, cmd::Extinguish, cmd::Explode, cmd::ExplodeAt,
                              cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction,
-                             cmd::ReceivePersonEnergy>;
+                             cmd::ReceivePersonEnergy, cmd::AssignCommand, cmd::RemoveCommand,
+                             cmd::EnableCommand, cmd::DisableAllCommands>;
 
 // A command and who gave it.
 struct CommandMessage {
