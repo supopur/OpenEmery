@@ -13,6 +13,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/persons.hpp"
+#include "oe/sim/physics.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/world.hpp"
 
@@ -165,7 +166,8 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::BurntOut, event::BurnStatusChanged, event::Exploded, event::Collapsed,
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
                            event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated, event::ActionTag,
-                           event::ShotFired, event::ThingThrown, event::FistHit>;
+                           event::ShotFired, event::ThingThrown, event::FistHit, event::PhysicsEvent,
+                           event::Contact>;
 
 // State of one moving object at the end of a tick.
 struct ObjectState {
@@ -239,6 +241,8 @@ struct TickStats {
     double movement_ms = 0;
     double planning_ms = 0; // part of movement: route searches
     double fire_ms = 0;
+    double physics_ms = 0;
+    std::uint32_t bodies = 0; // bodies Jolt holds after the tick
     std::uint32_t commands = 0;
     std::uint32_t moving = 0; // movers with an action or speed
     std::uint32_t routes_planned = 0;
@@ -341,6 +345,9 @@ class Simulation {
     // Flying height above the ground.
     static constexpr float kFlyHeight = 1000;
 
+    // --- Physics (physics.hpp, simulation_physics.cpp; docs/sim.md, "Physics") ---
+    const PhysicsSystem& physics() const { return physics_; }
+
     // --- Violence (violence.cpp; docs/sim.md, "Violence") ---
     const CombatRules& combat_rules() const { return setup_.combat; }
     // What a unit shoots with: its own values (scripts), else its prototype's, else the rules'
@@ -391,6 +398,8 @@ class Simulation {
     void apply(const CommandMessage& message);
     // Violence commands (violence.cpp); false if the command is another one.
     bool apply_violence(const CommandMessage& message);
+    // Physics commands (simulation_physics.cpp); false if the command is another one.
+    bool apply_physics(const CommandMessage& message);
     bool start_violence(Mover& m, Action& a);
     void violence_step(Mover& m, Action& a);
     void shoot_step(Mover& m, Action& a);
@@ -512,6 +521,8 @@ class Simulation {
     std::vector<CommandMessage> pending_, applying_;
     std::vector<Event> events_, early_events_; // early: from execute() between ticks
     FireSystem fire_;
+    PhysicsSystem physics_;
+    PhysicsEvents physics_events_;
     std::vector<FireEvent> fire_events_;
     void take_fire_events();
     PersonSystem persons_;

@@ -32,6 +32,13 @@ Release build, 4× MSAA, vsync off, a fixed camera path flown twice.
 - Loading: 1.5 s (Windows) and 2.4 s (Mac) with the files in the OS cache; 17.5 s
   for the first read from disk on Windows.
 
+#### Physics (Jolt, D-082)
+
+`tests/sim/test_physics.cpp` "cost of 300 bodies per tick": 300 crates dropped from 2 to 11 m onto flat
+ground, 100 ticks (5 s: fall, pile-up, settling), Release, Apple M4, whole `Simulation::tick`:
+mean 0.62 ms, worst 1.6 ms (the 50 ms tick leaves plenty); once everything sleeps the physics step
+costs about 0.01 ms. Debug builds are 20 times slower (13 ms mean).
+
 #### Sun shadows (D-016, [shadows.md](shadows.md))
 
 KH `freeplay`, Release, 2560×1440, 4× MSAA, `--offscreen` (each frame waited for,

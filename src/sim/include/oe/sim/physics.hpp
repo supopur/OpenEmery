@@ -1,0 +1,132 @@
+#pragma once
+// Rigid body physics for the simulation (D-082, docs/sim.md "Physics").
+//
+// Only objects whose physics a script (or a command) switched on get a body. A body is
+// static, kinematic (the object follows the simulation) or dynamic (the engine moves the
+// object: gravity, contacts, forces). Jolt Physics does the work, behind this header: no
+// other module sees it. The simulation steps it once per tick, with the tick's fixed step,
+// on its own thread, and writes the moved bodies back into the world.
+//
+// Units: the world is in centimetres, Jolt works in metres; the conversion is inside.
+// Everything here is **likely** where the original's behaviour is unknown (docs/legacy/scripts.md).
+
+#include "oe/core/math.hpp"
+#include "oe/model/map.hpp"
+#include "oe/sim/ids.hpp"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace oe::sim {
+
+class World;
+
+// A value of an object's physics that cmd::SetPhysics changes.
+enum class PhysicsValue : std::uint8_t {
+    Enabled,          // value 1: the object gets a body (EnablePhysics), 0: it loses it
+    Simulating,       // 1: dynamic (EnablePhysicsSimulation), 0: the body follows the object
+    Frozen,           // 1: held in place (FreezePhysics), 0: let go again
+    Static,           // 1: never moves (SetPhysicsStatic)
+    Friction,         // value: the surface friction
+    CollisionMode,    // value: PhysicCollisionMode bits as the script gives them
+    ResponseByForces, // value: force threshold; only forces move the body (SetCollisionResponseByForces)
+    NoResponse,       // 1: contacts are reported but do not push (DisableCollisionResponse)
+    Obb,              // 1: oriented box contacts are tracked (ActivateOBBCollision)
+    ContactCallback,  // 1: contacts become events (EnableOnContactCallback)
+    StartEvent,       // value: seconds until a PhysicsEvent (StartPhysicsEvent)
+    Velocity,         // vec: the linear velocity, world units per second (SetPhysicsVelocity)
+    Position,         // vec: teleports the body and the object (SetPhysicsPosition)
+};
+inline constexpr std::uint8_t kPhysicsValueCount = 13;
+
+// Bits of PhysicsSettings::collision_mode, as the original's PhysicCollisionMode. The enum
+// value NONE (-9) is every bit but "use categories", so it is read as "no collisions at all".
+inline constexpr std::int32_t kCollideNoWorld = 1;
+inline constexpr std::int32_t kCollideNoExternalBodies = 2;
+inline constexpr std::int32_t kCollideNoInternalBodies = 4;
+inline constexpr std::int32_t kCollideNoResponse = 32;
+
+// What a script switched on for one object (PhysicsSystem::settings).
+struct PhysicsSettings {
+    bool enabled = false;
+    bool simulating = false;
+    bool frozen = false;
+    bool is_static = false;
+    float friction = 0.5f;
+    std::int32_t collision_mode = 0;
+    float response_force = -1;   // negative: not by forces
+    bool no_response = false;
+    bool obb = false;
+    bool contact_callback = false;
+    float event_timer = -1;      // seconds until the PhysicsEvent; negative: none pending
+    // Results of the last step.
+    bool touched = false;        // the body touched something (HasPhysicsCollision)
+    bool obb_touched = false;    // ... and the OBB option was on (GetOBBCollision)
+};
+
+namespace event {
+// StartPhysicsEvent's time has run out (the script's OnPhysicsEvent).
+struct PhysicsEvent {
+    ObjectId object;
+};
+// Two bodies touched, and one of them asked for it (EnableOnContactCallback; the script's
+// OnContact / OnCollision).
+struct Contact {
+    ObjectId a, b; // b is none for the ground
+};
+} // namespace event
+
+// Events a step produced; the simulation turns them into its own.
+struct PhysicsEvents {
+    std::vector<event::PhysicsEvent> physics;
+    std::vector<event::Contact> contacts;
+    void clear() {
+        physics.clear();
+        contacts.clear();
+    }
+};
+
+class PhysicsSystem {
+  public:
+    PhysicsSystem();
+    ~PhysicsSystem();
+    PhysicsSystem(const PhysicsSystem&) = delete;
+    PhysicsSystem& operator=(const PhysicsSystem&) = delete;
+    PhysicsSystem(PhysicsSystem&&) noexcept;
+    PhysicsSystem& operator=(PhysicsSystem&&) noexcept;
+
+    // Settings of an object (null: never touched). Sorted by id, so walks are deterministic.
+    const PhysicsSettings* find(ObjectId id) const;
+    const std::map<ObjectId, PhysicsSettings>& all() const { return settings_; }
+    // Number of bodies Jolt holds (the ground included once there is one).
+    std::size_t body_count() const;
+
+    // --- Changes (called by the simulation when it applies a command) ---
+    bool set(World& world, const model::Heightfield& terrain, ObjectId id, PhysicsValue what, float value, Vec3 vec);
+    // Force (impulse: change of momentum) at a world point; the zero point is the centre of mass.
+    bool apply_force(World& world, ObjectId id, Vec3 force, Vec3 point, bool impulse);
+    // A burst that throws every dynamic body within `radius` away from the object; `speed` is the
+    // speed it gives at the centre (world units per second), falling off to the edge.
+    void explode(World& world, ObjectId origin, float radius, float speed);
+
+    // One fixed step. Writes dynamic bodies back into `world`. `terrain` is the ground (flat at
+    // 0 if empty); it is read once, when the first body appears.
+    void update(World& world, const model::Heightfield& terrain, float dt, PhysicsEvents& events);
+
+    // --- Queries (state of the last step) ---
+    bool linear_velocity(ObjectId id, Vec3& out) const;
+    bool angular_velocity(ObjectId id, Vec3& out) const;
+    bool body_position(ObjectId id, Vec3& out) const;
+    float mass(ObjectId id) const; // 0: no body
+    // Whether the object's body, moved to `at`, would overlap another body or the ground.
+    bool would_collide(const World& world, ObjectId id, Vec3 at) const;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    std::map<ObjectId, PhysicsSettings> settings_;
+};
+
+} // namespace oe::sim

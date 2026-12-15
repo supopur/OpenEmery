@@ -16,6 +16,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/persons.hpp"
+#include "oe/sim/physics.hpp"
 #include "oe/sim/violence.hpp"
 
 #include <cstdint>
@@ -697,6 +698,30 @@ struct SetCombat {
     ObjectId target;
 };
 
+// Changes one value of an object's physics (PhysicsValue, physics.hpp); the game only (scripts).
+// `value` is a flag, a number or seconds, `vec` a velocity or a position, as the value says.
+struct SetPhysics {
+    ObjectId object;
+    PhysicsValue what = PhysicsValue::Enabled;
+    float value = 0;
+    Vec3 vec;
+};
+// A force on a body (legacy ApplyForce): at a world point, a zero point meaning the centre of
+// mass; an impulse (a change of momentum) or a force over this step.
+struct ApplyForce {
+    ObjectId object;
+    Vec3 force;
+    Vec3 point;
+    bool impulse = false;
+};
+// A burst that throws dynamic bodies around the object away (legacy AddExplosionForceField):
+// every body within `radius` world units gets up to `speed` world units per second.
+struct ExplosionForce {
+    ObjectId object;
+    float radius = 0;
+    float speed = 0;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -732,7 +757,9 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::PushOrder,
 
                              cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
-                             cmd::SetCombat>;
+                             cmd::SetCombat,
+
+                             cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce>;
 
 // A command and who gave it.
 struct CommandMessage {

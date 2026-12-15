@@ -686,3 +686,30 @@ Vehicle::EnableAutoTarget(bool)
 Vehicle::AddRifleToGetawayCar()
 Vehicle::SetAutoShoot(bool)
 Vehicle::GetAutoShoot() const
+GameObject::EnablePhysics()
+GameObject::DisablePhysics()
+GameObject::EnablePhysicsSimulation(bool,bool,bool)
+GameObject::DisablePhysicsSimulation(bool)
+GameObject::IsPhysicsSimulationEnabled()
+GameObject::FreezePhysics() const
+GameObject::UnfreezePhysics() const
+GameObject::IsPhysicsFreezed() const
+GameObject::ApplyForce(int,const Vector&,const Vector&)
+GameObject::AddExplosionForceField(const char*)
+GameObject::SetPhysicsVelocity(float,float,float)
+GameObject::GetPhysicsLinearVelocity(int,Vector&)
+GameObject::SetPhysicsPosition(const Vector&)
+GameObject::GetPhysicsPosition(Vector&) const
+GameObject::GetPhysicsMass()
+GameObject::SetPhysicsFriction(float)
+GameObject::SetPhysicsStatic(bool)
+GameObject::IsPhysicsObjectFloating()
+GameObject::HasPhysicsCollision()
+GameObject::StartPhysicsEvent(int)
+GameObject::SetCollisionMode(PhysicCollisionMode)
+GameObject::DisableCollisionResponse()
+GameObject::SetCollisionResponseByForces(float)
+GameObject::ActivateOBBCollision()
+GameObject::GetOBBCollision()
+GameObject::CheckCollision(const Vector&) const
+GameObject::EnableOnContactCallback(bool)
