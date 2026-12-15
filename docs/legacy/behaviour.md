@@ -167,6 +167,29 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
 - **Nobody can get into a vehicle while holding equipment**: put it away first
   (`enter_vehicle_with_equipment` = false).
 
+**Fetching equipment (scripts, research of 2026-12-15).**
+- **Base game: always a click on a vehicle (confirmed).** The eight `Get*` commands
+  (axe, chainsaw, extinguisher, hose, flash grenade, jump pad, road block, shears) take
+  a vehicle or object with the matching `OF_HAS_*` flag as target. The person walks to its
+  equipment door, turns and takes it. Any person may take from any vehicle, and nothing
+  limits the stock. The maintainer remembers some equipment being fetched without
+  clicking a vehicle; the base scripts do not do that, so it is either engine behaviour
+  or a mod (**open question**).
+- **BFERF:** `GetEmcase` and `GetEKoffer` run at once and use the person's own vehicle,
+  found by name (crew carry their vehicle's name; `VehicleList(Caller->GetName())`).
+  Cones, strobes and folding signs come only from the person's own vehicle
+  (`v.HasName(Caller->GetName())`). Shears and binding agent have a limited stock in
+  script globals. Several items go into the right hand with `PlaceObjectInRightHand`.
+- **KH (`FOXEquip.script`):** most `Get*` commands work either way. A click on a vehicle
+  uses it. Pressing the button alone (without Left Shift) takes from the **nearest**
+  qualifying vehicle within 2500 units (`GetObjectsInRange`), with hint `FHint_68` if
+  none. Many items are one per vehicle (the vehicle's command is disabled until the item
+  is put back, to the same vehicle through `SetUserData`), or counted per vehicle.
+- **What this needs from OpenEmery:** nothing beyond the script API. These functions are
+  still stubs: `VehicleList(name)`, `GetObjectsInRange`, `PlaceObjectInRightHand`,
+  `RemoveObjectInRightHand`, `Input::LShiftPressed`, `SetUserData`/`GetUserData`,
+  `GetBoundingRadiusDistXYToObject`.
+
 ## Civilians
 
 - **Onlookers** gather at incidents in the original. That logic is wanted, but the
