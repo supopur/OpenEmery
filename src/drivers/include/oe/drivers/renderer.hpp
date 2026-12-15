@@ -87,6 +87,7 @@ enum class Key : std::uint8_t {
     F1, // function keys
     F2,
     F3,
+    LShift, // the left Shift key alone (Shift is either)
     Count
 };
 

@@ -156,10 +156,12 @@ struct ObjectState {
     // selected paramedic or doctor), or the person it carries; none otherwise.
     ObjectId patient;
     // For drawing (the clip a person plays, what it holds): the equipment held
-    // (model::Equipment), the last SwitchAnim (Snapshot::animation_names; 0 none), and
-    // the action being done: Action::Type + 1, 0 for none.
+    // (model::Equipment), the last SwitchAnim and the model a script put in its right hand
+    // (both indices into Snapshot::animation_names; 0 none), and the action being done:
+    // Action::Type + 1, 0 for none.
     std::uint32_t equipment = 0;
     std::uint32_t animation = 0;
+    std::uint32_t hand_model = 0;
     std::uint8_t action = 0;
 };
 
@@ -354,6 +356,8 @@ class Simulation {
     // Where a vehicle's person door is (for getting in and out), on the ground.
     Vec3 vehicle_door(const Mover& v, Vec3 from) const;
     void remove_doomed();
+    // Interns a name (ASCII case ignored) in the table snapshots share as animation_names:
+    // animation names and right-hand model paths. 0 for "".
     std::uint32_t animation_index(const std::string& name);
     std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
     std::vector<std::string> animations_{std::string{}};

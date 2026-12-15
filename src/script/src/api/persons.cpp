@@ -353,4 +353,18 @@ int GetNumInjuredPersonNotOnTransport(bool with_dead) {
 
 } // namespace Game
 
+// --- Model in the right hand -------------------------------------------------
+
+void Person::PlaceObjectInRightHand(const char* model) {
+    if (const sim::ObjectId id = bridge::as_object(*this); id && model) {
+        bridge::execute(sim::cmd::PlaceInRightHand{id, model});
+    }
+}
+
+void Person::RemoveObjectInRightHand() {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::execute(sim::cmd::PlaceInRightHand{id, {}});
+    }
+}
+
 } // namespace oe::legacy_api

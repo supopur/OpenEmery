@@ -485,6 +485,10 @@ bool Input::PriorityKeyPressed() {
     return bridge::priority_key();
 }
 
+bool Input::LShiftPressed() {
+    return bridge::left_shift().load(std::memory_order_relaxed);
+}
+
 // How a unit gets to the clicked point (MoveTo): straight there, or through the doors
 // of the buildings it leaves and enters. The target point is the clicked point
 // (Game::GetCommandPos); a click on an open house with an entrance means inside it.

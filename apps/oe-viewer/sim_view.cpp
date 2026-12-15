@@ -698,6 +698,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     const sim::Snapshot& latest = *view.latest;
     const sim::Snapshot& previous = view.previous ? *view.previous : latest;
+    script::set_left_shift(in.is_held(drivers::Key::LShift));
 
     if (squad_pending_) {
         squad_pending_ = false;
@@ -823,7 +824,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             scene.instances.set_transform(part.id, world * part.offset);
             if (part.model && part.model->skinned) {
                 const std::optional<Mat4> hand = animate_part(renderer, scene, part, *b, latest, anim_dt_ms);
-                if (hand && b->equipment != 0) {
+                // A model a script put in the hand wins over the equipment's own.
+                const auto& names = latest.animation_names;
+                if (hand && b->hand_model && names && b->hand_model < names->size()) {
+                    hold(stream, scene, id, (*names)[b->hand_model], world * part.offset * *hand);
+                } else if (hand && b->equipment != 0) {
                     bool connected = false;
                     for (const auto& h : latest.hoses) {
                         connected = connected || h.holder == id;

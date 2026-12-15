@@ -153,6 +153,7 @@ struct Mover {
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
+    std::uint32_t hand_model = 0;     // PlaceInRightHand model (Simulation::animation_name); 0: none
     std::uint32_t equipment = 0;      // people: what they hold (model::Equipment, one item)
     float base_heading = 0;           // turntable ladders: where the ladder base points (TurnBase)
     float equipment_used = 0;         // people: seconds the held extinguisher has sprayed

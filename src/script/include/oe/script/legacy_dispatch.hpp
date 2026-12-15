@@ -14,6 +14,8 @@ namespace oe::script {
 void set_command_position(Vec3 position);
 // Whether the priority key is held for the click being handled (Input::PriorityKeyPressed).
 void set_priority_key(bool pressed);
+// Whether the left Shift key is held now (Input::LShiftPressed). Any thread may set it.
+void set_left_shift(bool pressed);
 
 // A GameObject* for a world object, to pass to call_method. It stays valid for the
 // next 1024 objects handed out this way or returned to scripts.

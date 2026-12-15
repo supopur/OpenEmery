@@ -211,6 +211,8 @@ Person::IsValid() const
 Person::ReceiveEnergy(EnergyType,float,Actor*)
 Person::PushIgnoreEnergy()
 Person::PopIgnoreEnergy()
+Person::PlaceObjectInRightHand(const char*)
+Person::RemoveObjectInRightHand()
 OpenHouse::OpenHouse()
 OpenHouse::OpenHouse(const Actor*)
 OpenHouse::OpenHouse(const GameObject*)
@@ -271,6 +273,7 @@ PersonList::GetNumPersons() const
 PersonList::GetPerson(int) const
 Game::GetCommandPos()
 Input::PriorityKeyPressed()
+Input::LShiftPressed()
 Commands::CheckMoveConditions(GameObject*,Actor*,int)
 Commands::IsEnterCarPossible(GameObject*)
 

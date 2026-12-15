@@ -733,6 +733,11 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.path = animation_index(c.animation);
                     push_action(c.object, a, c.insert);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::PlaceInRightHand>) {
+                if (check(c.person) && world_.kind(world_.slot(c.person)) == ObjectKind::Person) {
+                    Mover& m = world_.ensure_mover(c.person, default_params(ObjectKind::Person));
+                    m.hand_model = animation_index(c.model);
+                }
             }
         },
         msg.command);
@@ -2549,6 +2554,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.rotation = world_.rotation(m.slot);
         s.equipment = m.equipment;
         s.animation = m.animation;
+        s.hand_model = m.hand_model;
         s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);
         s.health = 1;
         if (const PersonState* p = persons_.find(m.id)) {

@@ -130,6 +130,9 @@ template <class A> void fields(A& a, cmd::DeleteOwner& c) {
 template <class A> void fields(A& a, cmd::SwitchAnim& c) {
     a(c.object, c.animation, c.insert);
 }
+template <class A> void fields(A& a, cmd::PlaceInRightHand& c) {
+    a(c.person, c.model);
+}
 template <class A> void fields(A& a, cmd::SetGameSpeed& c) {
     a(c.speed);
 }
@@ -534,6 +537,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::ReturnToBase& c) const { return "ReturnToBase " + id_text(c.object); }
         std::string operator()(const cmd::DeleteOwner& c) const { return "DeleteOwner " + id_text(c.object); }
+        std::string operator()(const cmd::PlaceInRightHand& c) const {
+            return "PlaceInRightHand " + id_text(c.person) + " '" + c.model + "'";
+        }
         std::string operator()(const cmd::SwitchAnim& c) const {
             return "SwitchAnim " + id_text(c.object) + " '" + c.animation + "'";
         }

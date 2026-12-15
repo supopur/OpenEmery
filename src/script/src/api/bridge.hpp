@@ -5,6 +5,7 @@
 #include "legacy_api.hpp"
 #include "oe/sim/simulation.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -63,6 +64,8 @@ Person* borrow_person(sim::ObjectId id);
 // What the command being dispatched clicked (oe/script/legacy_dispatch.hpp).
 oe::Vec3 command_pos();
 bool priority_key();
+// Input::LShiftPressed: set by the window thread, read by scripts on the simulation thread.
+std::atomic<bool>& left_shift();
 FireObject* borrow_fire_object(sim::FireId id);
 const char* intern_name(std::string_view name);
 

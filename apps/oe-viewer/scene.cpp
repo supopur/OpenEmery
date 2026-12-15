@@ -646,7 +646,7 @@ std::optional<Scene::Part> MapStream::take_attachment(const std::string& prototy
     }
     auto [it, fresh] = attachment_protos_.try_emplace(key);
     if (fresh) {
-        it->second = loader_->prototype(prototype);
+        it->second = attachment_prototype(prototype);
     }
     const Prototype* p = it->second.get();
     if (!p || p->status != Prototype::Status::Ok || p->parts.empty()) {
@@ -660,6 +660,26 @@ std::optional<Scene::Part> MapStream::take_attachment(const std::string& prototy
         return std::nullopt;
     }
     return parts.front();
+}
+
+std::shared_ptr<const Prototype> MapStream::attachment_prototype(const std::string& path) const {
+    const std::string folded = vfs::fold_case(path);
+    if (!folded.ends_with(".v3o")) {
+        return loader_->prototype(path);
+    }
+    std::string full = path;
+    if (!folded.starts_with("mod:")) {
+        full = "mod:Models/Objects/" + path;
+    }
+    auto model = loader_->model(full);
+    if (!model) {
+        return nullptr;
+    }
+    auto p = std::make_shared<Prototype>();
+    p->path = full;
+    p->movable = true;
+    p->parts.push_back({std::move(model), Mat4::identity()});
+    return p;
 }
 
 void MapStream::give_back_attachment(const std::string& prototype, Scene::Part part, Scene& scene) {

@@ -154,11 +154,14 @@ class MapStream {
     void spawn(std::uint32_t id, const std::string& prototype, Scene& scene);
     void despawn(std::uint32_t id, Scene& scene);
 
-    // Objects carried by others (equipment in a hand): the first part of `prototype` as a
-    // dynamic instance, loaded on the calling thread the first time (small models); none
-    // if it has no model. Given back ones are hidden and reused.
+    // Objects carried by others (equipment in a hand): the first part of `prototype` (or
+    // a .v3o model path as scripts give it to PlaceObjectInRightHand: relative to
+    // Models/Objects/ unless it starts with "mod:") as a dynamic instance, loaded on the
+    // calling thread the first time (small models); none if it has no model. Given back
+    // ones are hidden and reused.
     std::optional<Scene::Part> take_attachment(const std::string& prototype, Scene& scene);
     void give_back_attachment(const std::string& prototype, Scene::Part part, Scene& scene);
+    std::shared_ptr<const Prototype> attachment_prototype(const std::string& path) const;
 
   private:
     struct Object {

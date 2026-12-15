@@ -271,6 +271,11 @@ bool priority_key() {
     return state().priority_key;
 }
 
+std::atomic<bool>& left_shift() {
+    static std::atomic<bool> held{false};
+    return held;
+}
+
 FireObject* borrow_fire_object(sim::FireId id) {
     BridgeState& st = state();
     FireObject& slot = st.fire_objects[st.fire_cursor++ % kBorrowRingSize];
@@ -324,6 +329,10 @@ void set_command_position(Vec3 position) {
 
 void set_priority_key(bool pressed) {
     legacy_api::bridge::state().priority_key = pressed;
+}
+
+void set_left_shift(bool pressed) {
+    legacy_api::bridge::left_shift().store(pressed, std::memory_order_relaxed);
 }
 
 ObjectRef game_object_ref(sim::ObjectId id) {

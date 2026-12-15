@@ -282,6 +282,13 @@ struct SwitchAnim {
     std::string animation;
     ActionInsert insert = ActionInsert::Append;
 };
+// Shows a model in a person's right hand (Person::PlaceObjectInRightHand), on top of
+// what its equipment shows; an empty model takes it away. The path is as scripts give it
+// (relative to Models/Objects/ unless it has a "mod:" prefix).
+struct PlaceInRightHand {
+    ObjectId person;
+    std::string model;
+};
 // Game speed for everyone: 0 pauses (commands are still applied), 1 is normal,
 // 2 and 4 run that many ticks in the time of one. Values are clamped to 0..8.
 struct SetGameSpeed {
@@ -449,7 +456,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::ReceivePersonEnergy, cmd::AssignCommand, cmd::RemoveCommand,
                              cmd::EnableCommand, cmd::DisableAllCommands,
                              cmd::FlyTo, cmd::EnterHouse, cmd::LeaveHouse,
-                             cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim,
+                             cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim, cmd::PlaceInRightHand,
                              cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup,
                              cmd::GetEquipment, cmd::RemoveEquipment, cmd::SetEquipment, cmd::UseEquipment,
                              cmd::CheckFreeConnector, cmd::ConnectHose, cmd::DisconnectHose, cmd::MoveWithHose,
