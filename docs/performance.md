@@ -169,6 +169,28 @@ average (98 fps), median 8.2 ms, 1% low 49 fps. Offscreen at 2560x1440: 8.4 ms w
 (about 11 ms of GPU time with or without lights, mostly the 150 vehicles and their shadows).
 No optimisation of the legacy lights was needed.
 
+### The enhanced look (step 4, D-084)
+
+The same scene and method, `--benchmark 30` (2026-12-15). `--light-compare` draws the two
+looks in turn; "enhanced" is everything, so what step 4 adds is its difference to "legacy".
+
+| GPU time of the lights, reference mix | GTX 1070, Vulkan | MacBook Air M4, Metal | Target (GTX 1070) |
+|---|---|---|---|
+| Legacy look | 0.19 ms | 0.4-0.9 ms | 1.0 ms |
+| Enhanced look | **0.50 ms** (worst vehicle only: 0.52) | about 6.7 ms | |
+| Step 4's share: grid, shading, retroreflection | about 0.3 ms | about 6 ms | 1.6 ms |
+
+- In a window at 2560x1440 (GTX 1070): 9.0 ms frames (111 fps), 1 % low 60 fps.
+- Up to 1,716 surface lights in a frame before flashing darkens most. CPU 0.11 ms, no
+  allocations. GPU memory of all lights 12.6 MB, of it the grid 6.2 MB (target 8 MB).
+- **The grid is filled by one thread per screen tile.** The first version entered each light
+  into its clusters with an atomic counter, and that contention alone cost 2.2 ms on the
+  GTX 1070 (the same on the M4 was small).
+- **The M4 pays for the shading, not the grid** (measured with each switched off): the loop
+  over a cluster's lights in the mesh shaders. Loading a light's fields only when in reach
+  changed nothing. Not optimised: fewer or shorter lights per cluster would be the lever.
+  The Mac numbers scatter by several milliseconds.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000

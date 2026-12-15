@@ -239,8 +239,11 @@ lamps are replaced by surface lights. The architecture below is the maintainer's
 (`gpu_lights.cpp`), the loop in `lighting.glsl`, retroreflection, fire lights in the same
 lists. Differences from the text below:
 - No tile bounds and no separate depth pre-pass: every cluster in a light's reach is filled.
-- 64 fixed slots per cluster, filled with an atomic counter; a fuller cluster drops lights in
-  no fixed order. Overflows are not counted yet.
+- Not count-then-fill: a second pass runs one thread per screen tile, which goes through all
+  lights and lists them for the tile's 24 slices, 64 slots each. A fuller cluster drops the
+  same lights (the last in the frame's list) every frame. No atomic counters (they cost
+  2.2 ms; [performance.md](performance.md)). Overflows are not counted yet; the stress
+  scene's worst case stayed under 64 when checked with a tinted picture.
 - Legacy vehicles keep the headlights' beam as a radiation quad at the vehicle's centre, on
   the ground; the light goes to the headlamps and replaces their own.
 - Red lamps of the head group (tail lights) are weak; lamps meet the ground with the square

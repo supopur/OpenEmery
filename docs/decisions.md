@@ -13,9 +13,10 @@ Supersedes D-083's "legacy look is the default". The maintainer, when step 4 was
   person or vehicle at night, much weaker by day.
 
 Built differently from D-083's design, until a measurement asks for more: no tile bounds and
-no separate depth pre-pass (clusters behind walls are filled too), and binning gives each
-cluster 64 fixed slots filled by an atomic counter, with no count and prefix-sum passes (a
-cluster over 64 lights drops some, in no fixed order).
+no separate depth pre-pass (clusters behind walls are filled too), and binning is one thread
+per screen tile going through all lights, with 64 fixed slots per cluster (a fuller cluster
+drops the same lights every frame). Rejected after measuring: one thread per light entering
+itself with atomic counters (2.2 ms of contention on a GTX 1070).
 
 ## D-083 — 2026-12-15 — Lights: legacy look by default, clustered and baked enhanced look
 One system for vehicles, street lamps, windows and map objects. Design, budgets and steps in
