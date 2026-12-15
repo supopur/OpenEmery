@@ -87,7 +87,7 @@ one line in `main.cpp`).
 | View | Render: shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | planned |
 | View | Camera: position, target, distance, copy as `--camera` | hud-render | planned |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | planned |
-| Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-sim | planned |
+| Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | built |
 | Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | planned |
 | Lights | Lights: groups of the selection, forced groups, night | hud-lights | planned |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | planned |

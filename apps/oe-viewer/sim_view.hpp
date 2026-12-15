@@ -153,6 +153,74 @@ class SimView {
     // Where called units arrive and leave (the map's entry points); for docs and tests.
     std::optional<Vec3> entry_point() const { return entry_; }
 
+    // Developer debug HUD (Sim/Selection): read-only snapshots of World / Mover / PersonState /
+    // UnitPrototype fetched asynchronously from the simulation thread via runner_->post().
+    struct ObjectSummary {
+        sim::ObjectId id;
+        sim::ObjectKind kind = sim::ObjectKind::Object;
+        std::string name;
+        std::string prototype;
+        std::uint32_t flags = 0;
+    };
+    void request_object_directory(bool force = false);
+    std::vector<ObjectSummary> object_directory() const;
+
+    struct ObjectDetails {
+        sim::ObjectId id;
+        bool exists = false;
+        sim::ObjectKind kind = sim::ObjectKind::Object;
+        std::string name;
+        std::string prototype;
+        Vec3 position;
+        Mat3 rotation;
+        std::uint32_t flags = 0;
+        sim::PlayerId owner = sim::kNoPlayer;
+        int user_data = 0;
+        std::vector<sim::ObjectCommand> raw_commands;
+
+        bool has_mover = false;
+        float heading = 0;
+        float speed = 0;
+        float max_speed = 0;
+        sim::Response response = sim::Response::None;
+        std::vector<sim::Action> actions;
+        std::uint32_t route_next = 0;
+        std::uint32_t route_size = 0;
+        std::uint32_t equipment = 0;
+        sim::ObjectId vehicle;
+        sim::ObjectId house;
+        sim::ObjectId linked;
+        sim::ObjectId pulling;
+        sim::ObjectId loaded_on;
+        sim::ObjectId enclosed_person;
+        std::vector<sim::ObjectId> passengers;
+        std::uint32_t max_passengers = 0;
+        std::vector<sim::ObjectId> transports;
+        std::uint32_t max_transports = 0;
+        std::vector<sim::ObjectId> carried_objects;
+        std::vector<sim::ObjectId> waggons;
+
+        bool has_person = false;
+        sim::PersonState person;
+
+        float energy = 0;
+        float max_energy = 0;
+
+        bool has_unit_proto = false;
+        std::int32_t unit_type = 0;
+        std::int32_t proto_passengers = -1;
+        std::int32_t proto_transports = -1;
+        std::uint32_t door_count = 0;
+        std::uint32_t equip_doors = 0;
+        std::uint32_t person_doors = 0;
+        std::uint32_t special_doors = 0;
+        std::uint32_t connector_count = 0;
+        std::uint32_t carries = 0;
+        bool hydrant = false;
+    };
+    void request_selection_details(double now);
+    std::vector<ObjectDetails> selection_details() const;
+
   private:
     struct Ray {
         Vec3 origin, direction;
@@ -267,8 +335,14 @@ class SimView {
     std::vector<sim::ObjectId> to_deselect_;     // guarded by ui_mutex_: units an order deselected
     bool drop_current_ = false;                  // guarded by ui_mutex_: the order used up the picked command
     std::atomic<bool> bar_pending_{false}, pointer_pending_{false};
+    std::atomic<bool> directory_pending_{false}, details_pending_{false};
     std::vector<sim::ObjectId> bar_selection_;  // the selection of the last bar request
     double bar_requested_ = -1, pointer_requested_ = -1;
+    std::vector<ObjectSummary> directory_;       // guarded by ui_mutex_
+    bool directory_loaded_ = false;
+    std::vector<ObjectDetails> details_;         // guarded by ui_mutex_
+    std::vector<sim::ObjectId> details_selection_;
+    double details_requested_ = -1;
     sim::ObjectId pointer_target_;
     std::string pointer_command_;
     std::string current_;                        // the picked command ("" for none)
