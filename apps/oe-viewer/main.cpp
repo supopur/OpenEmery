@@ -281,9 +281,11 @@ struct LightVariant {
     const char* name;
     std::uint8_t parts;
     bool enhanced;
+    bool lamps = true; // the fixed lamps from the lamp map, not the original's flat glow
 };
 constexpr LightVariant kLightVariants[] = {{"none", 0, false},
                                            {"enhanced", oe::render::kLightAllParts, true},
+                                           {"no lamp map", oe::render::kLightAllParts, true, false},
                                            {"legacy", oe::render::kLightAllParts, false},
                                            {"coronas", oe::render::kLightCoronas, false},
                                            {"lit polygons", oe::render::kLightPolygons, false},
@@ -1447,6 +1449,7 @@ int main(int argc, char** argv) {
             current.variant = static_cast<int>(records.size() % std::size(kLightVariants));
             model_lights.parts = kLightVariants[current.variant].parts;
             model_lights.enhanced = kLightVariants[current.variant].enhanced;
+            model_lights.no_lamps = !kLightVariants[current.variant].lamps;
         }
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;

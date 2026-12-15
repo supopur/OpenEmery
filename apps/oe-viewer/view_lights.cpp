@@ -71,7 +71,7 @@ const render::LampFrame* ViewLights::lamps(AssetLoader& loader, const MapStream&
                                            render::InstanceSet& instances, bool night, double dt, bool all,
                                            std::span<const std::uint32_t> hidden) {
     lamp_frame_ = nullptr;
-    if (!enhanced || !stream.done()) {
+    if (!enhanced || no_lamps || !stream.done()) {
         return nullptr;
     }
     loader_ = &loader;

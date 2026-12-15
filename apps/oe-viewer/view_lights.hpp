@@ -28,6 +28,7 @@ class ViewLights {
     // The better look (lamps shine on the surroundings and reflective stripes answer them), or
     // the original's (--lights legacy, F4 switches).
     bool enhanced = true;
+    bool no_lamps = false; // --light-compare: the better look without the lamp map
 
     // The names --lights takes, comma separated: blue, head, brake, special, left, right,
     // hazard (both blinkers), green, yellow, red, and the looks legacy and enhanced. False on a
