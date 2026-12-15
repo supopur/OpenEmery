@@ -19,6 +19,13 @@ constexpr float kHoistReach = 600;     // a flying unit takes one person aboard 
 constexpr float kPickUpReach = 600;    // an object is picked up from at most this far
 constexpr float kDropGap = 80;         // objects are put down this far in front
 constexpr float kRoadStep = 3000;      // RedirectCar: how far back along its way it drives
+constexpr float kPullReach = 300;      // a person takes hold of an object from at most this far from its edge
+constexpr float kPullGap = 60;         // a dragged object trails this far behind the person's edge (**likely**)
+constexpr float kFlatbedLift = 60;     // a vehicle on a flatbed or trailer sits this high above it (**likely**)
+constexpr float kCraneLift = 300;      // a load on a crane hook hangs this high (**likely**)
+constexpr float kDefaultHalfLength = 250; // objects without a bounding radius: used for spacing loads and waggons
+constexpr std::int32_t kVehicleTypeTrailer = 101; // VT_THW_FGRR_TRL
+constexpr std::int32_t kVehicleTypeBoatTrailer = 13; // VT_FIREFIGHTERS_TFMB
 
 bool civilian(const PersonSystem& persons, ObjectId id) {
     const PersonState* p = persons.find(id);
@@ -66,8 +73,169 @@ bool Simulation::start_order(Mover& m, Action& a) {
     }
     case OrderKind::Drop:
         return !m.carried_objects.empty();
+    case OrderKind::Pull: {
+        const std::uint32_t ts = world_.slot(a.other);
+        return persons_.find(m.id) && !inside && !m.pulling && !m.linked && ts != World::kNoSlot &&
+               a.other != m.id && !(world_.flags(ts) & kHidden);
+    }
+    case OrderKind::StopPull:
+        return static_cast<bool>(m.pulling);
+    case OrderKind::LoadUp:
+    case OrderKind::LiftWithCrane: {
+        const std::uint32_t ts = world_.slot(a.other);
+        return m.vehicle_like() && !inside && ts != World::kNoSlot && a.other != m.id &&
+               !(world_.flags(ts) & kHidden);
+    }
+    case OrderKind::Unload:
+        return m.vehicle_like() && !m.carried_objects.empty();
+    case OrderKind::DropWithCrane:
+        return m.vehicle_like() && !m.carried_objects.empty();
+    case OrderKind::PutInBase:
+        return true;
     }
     return false;
+}
+
+bool Simulation::is_transporter(ObjectId id) const {
+    const model::UnitPrototype* u = unit(id);
+    return u && (u->type == kVehicleTypeTrailer || u->type == kVehicleTypeBoatTrailer);
+}
+
+// Puts `load` on `carrier` (one load at a time, **likely**): it rides above it and cannot act.
+bool Simulation::attach_load(Mover& carrier, ObjectId load) {
+    const std::uint32_t ls = world_.slot(load);
+    if (ls == World::kNoSlot || load == carrier.id || !carrier.carried_objects.empty() ||
+        (world_.flags(ls) & kHidden)) {
+        return false;
+    }
+    Mover* lm = world_.mover(load);
+    if (lm && lm->loaded_on) {
+        return false;
+    }
+    carrier.carried_objects.push_back(load);
+    if (lm) {
+        lm->loaded_on = carrier.id;
+        lm->speed = 0;
+        if (lm->pulling) {
+            lm->pulling = kNoObject;
+        }
+    }
+    return true;
+}
+
+void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
+    carrier.carried_objects.erase(std::remove(carrier.carried_objects.begin(), carrier.carried_objects.end(), load),
+                                  carrier.carried_objects.end());
+    const std::uint32_t ls = world_.slot(load);
+    if (ls == World::kNoSlot) {
+        return;
+    }
+    spot.z = ground_height(spot.x, spot.y);
+    world_.set_position(ls, spot);
+    world_.set_rotation(ls, world_.rotation(carrier.slot));
+    if (Mover* lm = world_.mover(load)) {
+        lm->loaded_on = kNoObject;
+        lm->heading = carrier.heading;
+        // **likely**: a vehicle that was put on a flatbed was made unusable by the script; it
+        // is usable again when it rolls off.
+        if (lm->vehicle_like() && is_transporter(carrier.id)) {
+            world_.set_flags(ls, world_.flags(ls) | kCommandable);
+        }
+    }
+}
+
+void Simulation::couple_waggon(const cmd::SetTrainWaggon& c) {
+    Mover* train = world_.mover(c.train);
+    const std::uint32_t ws = world_.slot(c.waggon);
+    if (!train || ws == World::kNoSlot || c.train == c.waggon) {
+        return;
+    }
+    auto& list = train->waggons;
+    const auto it = std::find(list.begin(), list.end(), c.waggon);
+    if (!c.on) {
+        if (it != list.end()) {
+            list.erase(it);
+        }
+        return;
+    }
+    if (it != list.end() || (world_.flags(ws) & kHidden)) {
+        return;
+    }
+    for (const Mover& o : world_.movers()) { // a waggon belongs to one train
+        if (std::find(o.waggons.begin(), o.waggons.end(), c.waggon) != o.waggons.end()) {
+            return;
+        }
+    }
+    list.push_back(c.waggon);
+}
+
+// Everything that follows something else: dragged objects trail their person, loads sit on
+// their vehicle, waggons line up behind their train.
+void Simulation::follow_tow() {
+    for (Mover& m : world_.movers()) {
+        if (!m.pulling && m.waggons.empty() && m.carried_objects.empty()) {
+            continue;
+        }
+        const Vec3 at = world_.position(m.slot);
+        const Vec3 dir{std::cos(m.heading), std::sin(m.heading), 0};
+        if (m.pulling) {
+            const std::uint32_t ts = world_.slot(m.pulling);
+            const PersonState* p = persons_.find(m.id);
+            if (ts == World::kNoSlot || m.vehicle || (p && (p->injured || p->dead || p->carried_by || p->led_by))) {
+                m.pulling = kNoObject; // gone, or the person can no longer drag
+            } else {
+                const float gap = std::max(world_.radius_xy(ts), 0.0f) + kPullGap;
+                Vec3 spot = at - dir * gap;
+                spot.z = ground_height(spot.x, spot.y);
+                world_.set_position(ts, spot);
+                world_.set_rotation(ts, rotation_z(m.heading));
+                if (Mover* t = world_.mover(m.pulling)) {
+                    t->heading = m.heading;
+                    t->speed = 0;
+                    t->actions.clear();
+                    t->route.clear();
+                    t->next = 0;
+                }
+            }
+        }
+        if (!m.waggons.empty()) {
+            float dist = 0;
+            float previous = world_.radius_xy(m.slot) > 0 ? world_.radius_xy(m.slot) : kDefaultHalfLength;
+            for (auto it = m.waggons.begin(); it != m.waggons.end();) {
+                const std::uint32_t ws = world_.slot(*it);
+                if (ws == World::kNoSlot) {
+                    it = m.waggons.erase(it);
+                    continue;
+                }
+                const float r = world_.radius_xy(ws) > 0 ? world_.radius_xy(ws) : kDefaultHalfLength;
+                dist += previous + r;
+                previous = r;
+                world_.set_position(ws, at - dir * dist);
+                world_.set_rotation(ws, rotation_z(m.heading));
+                if (Mover* w = world_.mover(*it)) {
+                    w->heading = m.heading;
+                    w->speed = 0;
+                }
+                ++it;
+            }
+        }
+        if (m.vehicle_like() && !m.carried_objects.empty()) {
+            const float lift = is_transporter(m.id) ? kFlatbedLift : kCraneLift;
+            for (auto it = m.carried_objects.begin(); it != m.carried_objects.end();) {
+                const std::uint32_t ls = world_.slot(*it);
+                if (ls == World::kNoSlot) {
+                    it = m.carried_objects.erase(it);
+                    continue;
+                }
+                world_.set_position(ls, at + Vec3{0, 0, lift});
+                world_.set_rotation(ls, world_.rotation(m.slot));
+                if (Mover* l = world_.mover(*it)) {
+                    l->heading = m.heading;
+                }
+                ++it;
+            }
+        }
+    }
 }
 
 void Simulation::order_step(Mover& m, Action& a) {
@@ -195,6 +363,83 @@ void Simulation::order_step(Mover& m, Action& a) {
         }
         m.carried_objects.clear();
         finish_action(m, true);
+        break;
+    }
+    case OrderKind::Pull: {
+        const std::uint32_t ts = world_.slot(a.other);
+        if (ts == World::kNoSlot ||
+            distance_xy(world_.position(ts), pos) - std::max(world_.radius_xy(ts), 0.0f) > kPullReach) {
+            finish_action(m, false);
+            break;
+        }
+        m.pulling = a.other;
+        finish_action(m, true);
+        break;
+    }
+    case OrderKind::StopPull:
+        m.pulling = kNoObject;
+        finish_action(m, true);
+        break;
+    case OrderKind::LoadUp:
+    case OrderKind::LiftWithCrane: {
+        // A vehicle that is not a transporter put on one (a dozer on its trailer, a boat's trailer
+        // loads the boat) is the load; otherwise the caller takes the target.
+        const bool caller_is_load = kind == OrderKind::LoadUp && m.vehicle_like() && is_transporter(a.other) &&
+                                    !is_transporter(m.id);
+        Mover* carrier = caller_is_load ? world_.mover(a.other) : &m;
+        const ObjectId load = caller_is_load ? m.id : a.other;
+        const std::uint32_t ls = world_.slot(load);
+        if (!carrier || ls == World::kNoSlot ||
+            distance_xy(world_.position(carrier->slot), world_.position(ls)) > kCraneReach ||
+            !attach_load(*carrier, load)) {
+            finish_action(m, false);
+            break;
+        }
+        finish_action(m, true);
+        break;
+    }
+    case OrderKind::Unload:
+    case OrderKind::DropWithCrane: {
+        const bool at_point = kind == OrderKind::DropWithCrane;
+        if (at_point && distance_xy(a.target, pos) > kCraneReach) {
+            finish_action(m, false);
+            break;
+        }
+        const Vec3 dir{std::cos(m.heading), std::sin(m.heading), 0};
+        const float mine = world_.radius_xy(m.slot) > 0 ? world_.radius_xy(m.slot) : kDefaultHalfLength;
+        const std::vector<ObjectId> loads = m.carried_objects;
+        for (const ObjectId id : loads) {
+            const std::uint32_t ls = world_.slot(id);
+            if (ls == World::kNoSlot) {
+                m.carried_objects.erase(std::remove(m.carried_objects.begin(), m.carried_objects.end(), id),
+                                        m.carried_objects.end());
+                continue;
+            }
+            const float theirs = world_.radius_xy(ls) > 0 ? world_.radius_xy(ls) : kDefaultHalfLength;
+            detach_load(m, id, at_point ? a.target : pos - dir * (mine + theirs + kDropGap));
+        }
+        finish_action(m, true);
+        break;
+    }
+    case OrderKind::PutInBase: {
+        bool any = false;
+        if (PersonState* me = persons_.find(m.id); me && me->leading) {
+            const ObjectId held = me->leading;
+            release_led(m, false);
+            doomed_.push_back(held);
+            any = true;
+        }
+        for (auto it = m.transports.begin(); it != m.transports.end();) {
+            const PersonState* t = persons_.find(*it);
+            if (t && t->arrested) { // **likely**: only prisoners are taken to the base
+                doomed_.push_back(*it);
+                it = m.transports.erase(it);
+                any = true;
+            } else {
+                ++it;
+            }
+        }
+        finish_action(m, any);
         break;
     }
     }

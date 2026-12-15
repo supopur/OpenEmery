@@ -1,0 +1,226 @@
+// Pulling, crane lifts, loading onto flatbeds and trailers, train waggons, taking prisoners
+// to the base (docs/sim.md "Towing").
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+SimSetup tow_setup() {
+    SimSetup s;
+    auto vehicle = [&](const char* name, int type) {
+        model::UnitPrototype u;
+        u.type = type;
+        u.mover_class = model::MoverClass::Car;
+        u.passengers = 2;
+        u.transports = 2;
+        s.units[name] = u;
+        s.vehicle_sizes[name] = {300, 120};
+    };
+    vehicle("crane.e4p", 4);   // VT_FIREFIGHTERS_ASF
+    vehicle("wreck.e4p", 3);
+    vehicle("dozer.e4p", 100); // VT_THW_FGRR_RL
+    vehicle("trailer.e4p", 101); // VT_THW_FGRR_TRL
+    vehicle("boat.e4p", 12);   // VT_FIREFIGHTERS_FMB
+    vehicle("boattrailer.e4p", 13); // VT_FIREFIGHTERS_TFMB
+    vehicle("loco.e4p", 3);
+    return s;
+}
+
+ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, Vec3 at, PlayerId owner = kNoPlayer) {
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, proto, "", at, 0, owner});
+    return id;
+}
+
+Vec3 pos(const Simulation& sim, ObjectId id) {
+    return sim.world().position(sim.world().slot(id));
+}
+
+void run(Simulation& sim, float seconds) {
+    const auto ticks = static_cast<int>(std::lround(seconds / sim.dt()));
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+    }
+}
+
+cmd::PushOrder order(ObjectId who, OrderKind kind, ObjectId target = kNoObject, Vec3 point = {}) {
+    cmd::PushOrder c;
+    c.object = who;
+    c.kind = kind;
+    c.target = target;
+    c.point = point;
+    c.insert = ActionInsert::NewList;
+    return c;
+}
+
+} // namespace
+
+TEST_CASE("towing: a person drags an object behind and lets go") {
+    Simulation sim(tow_setup());
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "ff.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId plank = spawn(sim, ObjectKind::Object, "plank.e4p", {150, 0, 0});
+    const ObjectId far_obj = spawn(sim, ObjectKind::Object, "plank.e4p", {5000, 0, 0});
+    sim.execute(order(ff, OrderKind::Pull, far_obj));
+    run(sim, 0.3f);
+    CHECK_FALSE(sim.world().mover(ff)->pulling); // too far away
+    sim.execute(order(ff, OrderKind::Pull, plank));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(ff)->pulling == plank);
+    sim.execute(cmd::MoveTo{ff, {1000, 500, 0}, ActionInsert::NewList});
+    run(sim, 6);
+    CHECK(pos(sim, ff).x > 500);
+    CHECK(distance_xy(pos(sim, plank), pos(sim, ff)) < 200);
+    CHECK(pos(sim, plank).x < pos(sim, ff).x); // behind a person walking +x
+    sim.execute(order(ff, OrderKind::StopPull));
+    run(sim, 0.3f);
+    CHECK_FALSE(sim.world().mover(ff)->pulling);
+    const Vec3 left = pos(sim, plank);
+    sim.execute(cmd::MoveTo{ff, {0, 0, 0}, ActionInsert::NewList});
+    run(sim, 2);
+    CHECK(pos(sim, plank).x == doctest::Approx(left.x));
+}
+
+TEST_CASE("towing: a person who is hurt stops dragging") {
+    Simulation sim(tow_setup());
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "ff.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId plank = spawn(sim, ObjectKind::Object, "plank.e4p", {100, 0, 0});
+    sim.execute(order(ff, OrderKind::Pull, plank));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(ff)->pulling == plank);
+    sim.execute(cmd::InjurePerson{ff, InjuryReason::Fire});
+    run(sim, 0.2f);
+    CHECK_FALSE(sim.world().mover(ff)->pulling);
+}
+
+TEST_CASE("towing: a crane lifts a wreck, carries it and sets it down at a point") {
+    Simulation sim(tow_setup());
+    const ObjectId crane = spawn(sim, ObjectKind::Vehicle, "crane.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {600, 0, 0});
+    const ObjectId far_wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {9000, 0, 0});
+    sim.execute(order(crane, OrderKind::LiftWithCrane, far_wreck));
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(crane)->carried_objects.empty()); // out of reach
+    sim.execute(order(crane, OrderKind::LiftWithCrane, wreck));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(crane)->carried_objects.size() == 1);
+    CHECK(sim.world().mover(wreck)->loaded_on == crane);
+    CHECK((sim.world().flags(sim.world().slot(wreck)) & kHidden) == 0);
+    CHECK(pos(sim, wreck).z > pos(sim, crane).z);
+    // The load cannot act and is not lifted twice.
+    sim.execute(cmd::MoveTo{wreck, {3000, 0, 0}, ActionInsert::NewList});
+    run(sim, 1);
+    CHECK(distance_xy(pos(sim, wreck), pos(sim, crane)) < 1);
+    sim.execute(order(crane, OrderKind::LiftWithCrane, far_wreck));
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(crane)->carried_objects.size() == 1);
+
+    sim.execute(cmd::MoveTo{crane, {800, 0, 0}, ActionInsert::NewList});
+    run(sim, 10);
+    CHECK(distance_xy(pos(sim, wreck), pos(sim, crane)) < 1);
+
+    // Dropping beyond the reach fails, nearby works.
+    const Vec3 here = pos(sim, crane);
+    sim.execute(order(crane, OrderKind::DropWithCrane, kNoObject, {here.x + 9000, 0, 0}));
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(crane)->carried_objects.size() == 1);
+    sim.execute(order(crane, OrderKind::DropWithCrane, kNoObject, {here.x, here.y + 700, 0}));
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(crane)->carried_objects.empty());
+    CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    CHECK(pos(sim, wreck).y == doctest::Approx(here.y + 700).epsilon(0.01));
+    // Nothing left to drop or unload.
+    sim.execute(order(crane, OrderKind::Unload));
+    run(sim, 0.2f);
+    CHECK(sim.world().mover(crane)->actions.empty());
+}
+
+TEST_CASE("towing: a dozer loads onto its trailer and rolls off behind it") {
+    Simulation sim(tow_setup());
+    const ObjectId trailer = spawn(sim, ObjectKind::Vehicle, "trailer.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId dozer = spawn(sim, ObjectKind::Vehicle, "dozer.e4p", {-500, 0, 0}, PlayerId{1});
+    sim.execute(cmd::SetCommandable{dozer, false});
+    sim.execute(order(dozer, OrderKind::LoadUp, trailer));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(trailer)->carried_objects.size() == 1);
+    CHECK(sim.world().mover(dozer)->loaded_on == trailer);
+    // A second vehicle cannot load onto the full trailer.
+    const ObjectId dozer2 = spawn(sim, ObjectKind::Vehicle, "dozer.e4p", {-600, 0, 0}, PlayerId{1});
+    sim.execute(order(dozer2, OrderKind::LoadUp, trailer));
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(trailer)->carried_objects.size() == 1);
+
+    sim.execute(cmd::MoveTo{trailer, {1500, 0, 0}, ActionInsert::NewList});
+    run(sim, 10);
+    CHECK(pos(sim, trailer).x > 500);
+    CHECK(distance_xy(pos(sim, dozer), pos(sim, trailer)) < 1);
+
+    const Vec3 at = pos(sim, trailer);
+    sim.execute(order(trailer, OrderKind::Unload));
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(trailer)->carried_objects.empty());
+    CHECK_FALSE(sim.world().mover(dozer)->loaded_on);
+    CHECK(pos(sim, dozer).x < at.x - 300);
+    CHECK((sim.world().flags(sim.world().slot(dozer)) & kCommandable) != 0);
+}
+
+TEST_CASE("towing: a boat trailer takes the boat it is sent to") {
+    Simulation sim(tow_setup());
+    const ObjectId tr = spawn(sim, ObjectKind::Vehicle, "boattrailer.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-400, 0, 0}, PlayerId{1});
+    sim.execute(order(tr, OrderKind::LoadUp, boat));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(tr)->carried_objects.size() == 1);
+    CHECK(sim.world().mover(tr)->carried_objects[0] == boat);
+}
+
+TEST_CASE("towing: waggons line up behind their train and are uncoupled") {
+    Simulation sim(tow_setup());
+    const ObjectId loco = spawn(sim, ObjectKind::Vehicle, "loco.e4p", {0, 0, 0});
+    const ObjectId w1 = spawn(sim, ObjectKind::Object, "waggon.e4p", {5000, 0, 0});
+    const ObjectId w2 = spawn(sim, ObjectKind::Object, "waggon.e4p", {6000, 0, 0});
+    sim.execute(cmd::SetTrainWaggon{loco, w1, true});
+    sim.execute(cmd::SetTrainWaggon{loco, w1, true}); // twice: once
+    sim.execute(cmd::SetTrainWaggon{loco, w2, true});
+    sim.execute(cmd::SetTrainWaggon{loco, loco, true});
+    REQUIRE(sim.world().mover(loco)->waggons.size() == 2);
+    run(sim, 0.2f);
+    const float x1 = pos(sim, w1).x, x2 = pos(sim, w2).x;
+    CHECK(x1 < 0);
+    CHECK(x2 < x1);
+    sim.execute(cmd::MoveTo{loco, {2000, 0, 0}, ActionInsert::NewList});
+    run(sim, 8);
+    CHECK(pos(sim, w1).x > x1 + 500);
+    CHECK(pos(sim, loco).x - pos(sim, w1).x == doctest::Approx(x1 * -1).epsilon(0.05));
+    sim.execute(cmd::SetTrainWaggon{loco, w1, false});
+    const float left = pos(sim, w1).x;
+    run(sim, 3);
+    CHECK(sim.world().mover(loco)->waggons.size() == 1);
+    CHECK(pos(sim, w1).x == doctest::Approx(left));
+    // A waggon belongs to one train.
+    const ObjectId loco2 = spawn(sim, ObjectKind::Vehicle, "loco.e4p", {0, 3000, 0});
+    sim.execute(cmd::SetTrainWaggon{loco2, w2, true});
+    CHECK(sim.world().mover(loco2)->waggons.empty());
+}
+
+TEST_CASE("towing: put in base delivers the held prisoner") {
+    Simulation sim(tow_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId crook = spawn(sim, ObjectKind::Person, "civil.e4p", {100, 0, 0});
+    sim.execute(order(cop, OrderKind::PutInBase));
+    run(sim, 0.2f);
+    CHECK(sim.world().exists(crook)); // nobody held
+    sim.execute(cmd::Arrest{cop, crook, false, ActionInsert::NewList});
+    run(sim, 6);
+    REQUIRE(sim.persons().find(crook)->led_by == cop);
+    sim.execute(order(cop, OrderKind::PutInBase));
+    run(sim, 0.3f);
+    CHECK_FALSE(sim.world().exists(crook));
+    CHECK(sim.world().exists(cop));
+}

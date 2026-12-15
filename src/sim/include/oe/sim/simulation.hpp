@@ -542,6 +542,12 @@ class Simulation {
     ObjectId nearest_free_dog(Vec3 from) const;
     // Police and carrying orders (Action::Type::Order; orders.cpp).
     bool start_order(Mover& m, Action& a);
+    // Towing and carrying (orders.cpp): loads on vehicles, dragged objects, train waggons.
+    void follow_tow();
+    void couple_waggon(const cmd::SetTrainWaggon& c);
+    bool attach_load(Mover& carrier, ObjectId load);
+    void detach_load(Mover& carrier, ObjectId load, Vec3 spot);
+    bool is_transporter(ObjectId id) const;
     void order_step(Mover& m, Action& a);
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;

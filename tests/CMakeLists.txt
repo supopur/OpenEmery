@@ -90,6 +90,7 @@ target_sources(oe_tests PRIVATE
 
   script/test_open_houses_bridge.cpp
   script/test_police_bridge.cpp
+  script/test_towing_bridge.cpp
   script/test_violence_bridge.cpp
   script/test_object_animation_bridge.cpp
   script/test_legacy_host.cpp
@@ -113,6 +114,7 @@ target_sources(oe_tests PRIVATE
   sim/test_simulation.cpp
   sim/test_unit_actions.cpp
   sim/test_police_orders.cpp
+  sim/test_towing.cpp
   sim/test_equipment.cpp
   sim/test_persons.cpp
   sim/test_behaviour.cpp

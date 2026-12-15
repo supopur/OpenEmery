@@ -39,8 +39,15 @@ enum class OrderKind : std::uint8_t {
     Tag,            // reports a tag (event::ActionTag), done at once
     PickUp,         // picks up an object (Mover::carried_objects)
     Drop,           // puts down what it carries
+    Pull,           // takes hold of an object and drags it behind (Mover::pulling)
+    StopPull,       // lets go of the dragged object
+    LoadUp,         // a vehicle takes an object or vehicle on board (crane, flatbed, trailer)
+    Unload,         // a vehicle sets down everything it carries, behind it
+    LiftWithCrane,  // a crane vehicle lifts an object or vehicle
+    DropWithCrane,  // a crane vehicle sets what it lifted down at a point
+    PutInBase,      // delivers the held (arrested) person, or a vehicle's arrested passengers, to the base
 };
-inline constexpr std::uint8_t kOrderKindCount = 11;
+inline constexpr std::uint8_t kOrderKindCount = 18;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {
@@ -684,6 +691,13 @@ struct PushOrder {
     std::string text;
     ActionInsert insert = ActionInsert::NewList;
 };
+// Couples a waggon behind a train (legacy Vehicle::AddTrainWaggon) or uncouples it; the
+// waggons follow their train in line (docs/sim.md "Towing"). The game only.
+struct SetTrainWaggon {
+    ObjectId train;
+    ObjectId waggon;
+    bool on = true;
+};
 // --- Violence (violence.hpp, docs/sim.md "Violence"). The actions are the game's. ---
 
 // The person draws its weapon (a pistol; a rifle stays) or holsters it (legacy PushActionEquipWeapon).
@@ -782,7 +796,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
 
                              cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
                              cmd::SetCombat, cmd::SetLight, cmd::LightOnAction,
-                             cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation>;
+                             cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation,
+                             cmd::SetTrainWaggon>;
 
 // A command and who gave it.
 struct CommandMessage {
