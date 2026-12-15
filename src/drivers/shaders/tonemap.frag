@@ -11,9 +11,10 @@ layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
 layout(set = 2, binding = 0) uniform sampler2D hdr_frame;
+layout(set = 2, binding = 1) uniform sampler2D haze_offsets; // particles.frag: heat haze, in pixels
 
 layout(set = 3, binding = 0) uniform Tonemap {
-    vec4 tonemap_params; // x: exposure
+    vec4 tonemap_params; // x: exposure; y: 1 if haze offsets are to be applied; zw: 1 / frame size
 };
 
 vec3 pbr_neutral(vec3 color) {
@@ -34,6 +35,10 @@ vec3 pbr_neutral(vec3 color) {
 }
 
 void main() {
-    vec3 hdr = texture(hdr_frame, in_uv).rgb * tonemap_params.x;
+    vec2 uv = in_uv;
+    if (tonemap_params.y > 0.0) {
+        uv += texture(haze_offsets, in_uv).rg * tonemap_params.zw;
+    }
+    vec3 hdr = texture(hdr_frame, uv).rgb * tonemap_params.x;
     out_color = vec4(linear_to_srgb(pbr_neutral(hdr)), 1.0);
 }

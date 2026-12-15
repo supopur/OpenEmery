@@ -41,6 +41,7 @@ target_sources(oe_tests PRIVATE
   render/test_shadows.cpp
   render/test_water.cpp
   render/test_overlays.cpp
+  render/test_fire.cpp
   render/test_map_placement_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::render)
@@ -52,6 +53,7 @@ target_sources(oe_tests PRIVATE
   codec/test_audio_game_data.cpp
   audio/test_spatial.cpp
   audio/test_engine.cpp
+  audio/test_fire_sound.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::audio)
 

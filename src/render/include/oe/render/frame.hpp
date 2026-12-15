@@ -10,7 +10,9 @@
 
 namespace oe::render {
 
-inline constexpr std::uint32_t kMaxLights = 8; // per frame, until lights are clustered
+inline constexpr std::uint32_t kMaxLights = 16; // per frame (sun, fire lights, ...), until lights are clustered
+
+struct ParticleFrame; // oe/render/fire.hpp
 
 struct Light {
     enum class Type : std::uint8_t { Directional, Point, Spot };
@@ -41,6 +43,9 @@ struct FrameParams {
     // at this quality, overlays (AlphaMode::Blend) or not.
     std::uint8_t water_quality = 2; // 0 off, 1 low, 2 high (render::WaterQuality)
     bool overlays = true;
+    // Fire, smoke and explosion particles (render::FireEffects), drawn after the
+    // scene; null draws none. Must stay alive until the draw call returns.
+    const ParticleFrame* particles = nullptr;
 };
 
 } // namespace oe::render

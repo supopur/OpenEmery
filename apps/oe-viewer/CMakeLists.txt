@@ -9,3 +9,6 @@ target_link_libraries(oe-viewer PRIVATE oe::audio)
 
 # Water, decals and detail polygons of maps (D-030, D-031).
 target_sources(oe-viewer PRIVATE map_surfaces.cpp)
+
+# Fire effects driven by hand (--fire, --fire-demo; D-070).
+target_sources(oe-viewer PRIVATE fire_demo.cpp)

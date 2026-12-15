@@ -6,7 +6,7 @@
 // Values are linear (not sRGB) and unbounded: the frame is tone-mapped at the end.
 // Fragment uniform buffer 0 (SDL_GPU: set 3, binding 0).
 
-#define MAX_LIGHTS 8
+#define MAX_LIGHTS 16
 
 struct Light {
     vec4 position;  // xyz: position; for w = 0 (directional) the direction the light travels
@@ -51,11 +51,17 @@ float light_incidence(Light l, vec3 p, out vec3 to_light) {
     }
     vec3 d = l.position.xyz - p;
     float dist2 = max(dot(d, d), 1e-4);
+    if (dist2 >= l.color.a * l.color.a) {
+        to_light = vec3(0.0, 0.0, 1.0);
+        return 0.0;
+    }
     to_light = d * inversesqrt(dist2);
     // Inverse square, windowed to reach zero at the range.
     float r = dist2 / max(l.color.a * l.color.a, 1e-4);
     float window = clamp(1.0 - r * r, 0.0, 1.0);
-    float attenuation = window * window / dist2;
+    // Inverse square from a source of some size (a tenth of the range): no hot spot
+    // where a light nearly touches a surface.
+    float attenuation = window * window / (dist2 + 0.01 * l.color.a * l.color.a);
     if (l.spot.w > -1.5) {
         attenuation *= smoothstep(l.spot.w, mix(l.spot.w, 1.0, 0.2), dot(-to_light, l.spot.xyz));
     }

@@ -1,0 +1,95 @@
+#pragma once
+// What graphics and sound need to know about fire: the input of render::FireEffects
+// and audio::FireSounds (docs/fire.md, "Logic -> graphics and sound"; D-070).
+//
+// These types know nothing about the simulation, a GPU or an audio device. The
+// viewer fills them by hand (--fire-demo); later it translates the simulation's
+// snapshot into them. Positions are world units (about 50 per metre), Z up.
+
+#include "oe/core/math.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace oe::model {
+
+// What burns. Graphics and sound look each type up in a table (render::fire_look,
+// audio::fire_voice) so that research findings change data, not code. The kinds
+// follow how real fires differ to the eye and ear, not the legal fire classes.
+enum class FireType : std::uint8_t {
+    Solid,      // wood, paper, furniture, buildings: orange flames, grey-brown smoke
+    Plastic,    // plastics, rubber, tyres, car interiors: sooty flames, thick black smoke
+    Liquid,     // petrol, diesel, oil pools: tall rolling flames, black smoke
+    Gas,        // gas leaks and jets: blue-white base, roaring jet, little smoke
+    Electrical, // switchgear, cables: arcs and sparks, small flames, acrid grey smoke
+    Vegetation, // grass, bushes, trees: fast, many embers, light grey-white smoke
+    Metal,      // magnesium and other metals: white-hot, sparks, white smoke
+};
+inline constexpr std::size_t kFireTypeCount = 7;
+
+// One place where something burns. A large burning object is several emitters
+// (a house: one per burning window or roof part), as the original's fire children are.
+struct FireEmitter {
+    std::uint32_t id = 0;  // stable while the fire burns: keeps its particles and sound
+    Vec3 position;         // the base of the flames
+    float radius = 50;     // horizontal extent of the burning area
+    float intensity = 1;   // 0 (embers only) .. 1 (fully developed)
+    float smoke = 0.5f;    // 0 (clean burning) .. 1 (thick smoke)
+    FireType type = FireType::Solid;
+    bool inside = false;   // burning inside a building: smoke and glow from openings, few flames
+};
+
+// Short events.
+enum class FireEventKind : std::uint8_t {
+    Explosion, // a blast: fireball, debris, shock, smoke
+    Collapse,  // a burned structure falls in: dust, embers, rumble
+    Flashover, // a room ignites at once: flames out of the openings
+    // Reactions of a fire to an agent that does not suit it (the logic decides when):
+    FlareUp,   // water on burning fat or fuel: a fireball of burning droplets and steam
+    Arc,       // water on live electrical equipment: a flash, sparks and a crackle
+};
+
+struct FireEvent {
+    FireEventKind kind = FireEventKind::Explosion;
+    Vec3 position;
+    float radius = 200; // how big: an explosion's fireball, a collapse's footprint
+    FireType type = FireType::Solid;
+};
+
+// An extinguishing agent being applied. Graphics and sound look each kind up in a
+// table (render::AgentLook, audio::FireSoundSet::agents); old mods only use water.
+enum class AgentKind : std::uint8_t {
+    Water,  // hose or monitor: a jet, or a spray (AgentStream::spray)
+    Foam,   // foam from a branch pipe or a truck's monitor: settles as a blanket
+    Powder, // dry chemical extinguisher: a white cloud
+    CO2,    // carbon dioxide extinguisher: a cold white cloud that vanishes
+};
+inline constexpr std::size_t kAgentKindCount = 4;
+
+struct AgentStream {
+    std::uint32_t id = 0;
+    AgentKind kind = AgentKind::Water;
+    Vec3 nozzle;
+    Vec3 target;
+    float flow = 1;          // 0 .. 1
+    float spray = 0;         // nozzle pattern: 0 a straight jet .. 1 a wide spray (water fog)
+    bool monitor = false;    // a vehicle's water cannon or a ground monitor, not a hand line
+    bool hits_fire = false;  // the target is burning: steam (water) or a cloud (powder)
+};
+
+// Everything for one frame. Emitters and streams describe the current state;
+// events are those that happened since the previous frame.
+struct FireFrame {
+    std::vector<FireEmitter> emitters;
+    std::vector<AgentStream> streams;
+    std::vector<FireEvent> events;
+
+    void clear() {
+        emitters.clear();
+        streams.clear();
+        events.clear();
+    }
+};
+
+} // namespace oe::model

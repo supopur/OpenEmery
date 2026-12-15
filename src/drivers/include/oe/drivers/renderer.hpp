@@ -13,7 +13,11 @@
 // scene and samples them in the scene's lighting.
 // Order within the scene pass: a depth pre-pass of the opaque surfaces (optional),
 // opaque and alpha-tested surfaces, overlays (materials with AlphaMode::Blend, by
-// layer), then water (Shading::Water), which reads the terrain's heights.
+// layer), then water (Shading::Water), which reads the terrain's heights. The scene
+// pass also writes each pixel's distance from the eye; after it, particles
+// (FrameParams::particles: fire, smoke, explosions) are drawn into the resolved
+// image with soft edges against that distance, plus heat haze offsets that the
+// tone-mapping pass applies.
 
 #include "oe/core/result.hpp"
 #include "oe/model/image.hpp"
@@ -61,6 +65,10 @@ enum class Key : std::uint8_t {
     G,
     B,
     H,
+    X,
+    C,
+    M,
+    U,
     Count
 };
 
@@ -99,6 +107,8 @@ struct FrameStats {
     std::uint32_t prepass_draws = 0;
     std::uint32_t overlay_draws = 0;
     std::uint32_t water_draws = 0;
+    std::uint32_t particle_draws = 0; // fire, smoke and explosion particles (one draw)
+    std::uint32_t particles = 0;      // particle slots drawn
     std::uint32_t instances = 0; // visible instances
     std::uint64_t triangles = 0;
     std::uint32_t shadow_draws = 0;  // draw calls into shadow maps

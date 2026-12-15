@@ -2,17 +2,21 @@
 //
 // Legacy lookup rule (kept here until an assets layer exists): a map Sound
 // entity names a file in Audio/Ambient/, the mod's own first, then the base
-// game's (docs/formats/audio.md).
+// game's (docs/formats/audio.md). The fire sounds are the files the original
+// engine names itself (docs/formats/fire-sounds.md); synthesized stand-ins fill
+// in for missing ones.
 
 #include "audio.hpp"
 
 #include "oe/audio/ambience.hpp"
 #include "oe/audio/engine.hpp"
+#include "oe/audio/fire.hpp"
 #include "oe/audio/library.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/drivers/audio_device.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <mutex>
@@ -29,6 +33,14 @@ public:
     ~Impl() override {
         if (loader_.joinable()) {
             loader_.join();
+        }
+        if (fire_) {
+            const auto& f = fire_->stats();
+            std::fprintf(stderr,
+                         "audio: fire: %u fires in %u clusters, %u heard, %llu events played; update %.1f us per "
+                         "frame\n",
+                         f.fires, f.clusters, f.clusters_heard, static_cast<unsigned long long>(f.events_played),
+                         fire_updates_ ? static_cast<double>(fire_ns_) / 1e3 / static_cast<double>(fire_updates_) : 0.0);
         }
         device_.reset(); // no more callbacks into the engine
         const auto s = engine_.stats();
@@ -51,8 +63,58 @@ public:
         return true;
     }
 
+    // The original's fire, explosion, collapse and extinguishing sounds.
+    audio::FireSoundSet load_fire_sounds() {
+        audio::FireSoundSet set;
+        auto add = [this](std::vector<audio::ClipPtr>& to, const char* path) {
+            if (auto c = library_.clip(path)) {
+                to.push_back(std::move(c));
+            }
+        };
+        // Fire01 is a small bright crackle; Fire02 and 03 are large roaring fires.
+        add(set.crackle, "mod:Audio/Ambient/Fire01.wav");
+        add(set.roar, "mod:Audio/Ambient/Fire02.wav");
+        add(set.roar, "mod:Audio/Ambient/Fire03.wav");
+        // Sizes as the missions name them: small 01, medium 04, great 05.
+        add(set.explosion_small, "mod:Audio/FX/destruction/Explosion01.wav");
+        add(set.explosion_small, "mod:Audio/FX/destruction/Explosion02.wav");
+        add(set.explosion_medium, "mod:Audio/FX/destruction/explosion03.wav");
+        add(set.explosion_medium, "mod:Audio/FX/destruction/explosion04.wav");
+        add(set.explosion_large, "mod:Audio/FX/destruction/Explosion05.wav");
+        add(set.explosion_large, "mod:Audio/FX/destruction/Explosion06.wav");
+        add(set.collapse, "mod:Audio/FX/destruction/mission_building_breakdown.wav");
+        add(set.collapse, "mod:Audio/FX/destruction/mission_building_breakdown2.wav");
+        add(set.flashover, "mod:Audio/FX/destruction/molotov01.wav");
+        add(set.arc, "mod:Audio/FX/misc/electricity01.wav");
+        // The original has water sounds and one extinguisher pair (no foam, powder or
+        // CO2 of their own): foam reuses water lower, CO2 the extinguisher higher.
+        auto& water = set.agents[static_cast<std::size_t>(model::AgentKind::Water)];
+        water.loop = library_.clip("mod:Audio/FX/equipment/Hose01.wav");
+        water.monitor = library_.clip("mod:Audio/FX/Vehicles/extinguish03.wav");
+        water.on_fire = library_.clip("mod:Audio/FX/Vehicles/extinguish01.wav"); // a bright hiss
+        auto& foam = set.agents[static_cast<std::size_t>(model::AgentKind::Foam)];
+        foam = water;
+        foam.pitch = 0.88f;
+        foam.on_fire_volume = 0.4f;
+        auto& powder = set.agents[static_cast<std::size_t>(model::AgentKind::Powder)];
+        powder.start = library_.clip("mod:Audio/FX/equipment/fireextinguisher01.wav");
+        powder.loop = library_.clip("mod:Audio/FX/equipment/fireextinguisher02.wav");
+        powder.on_fire_volume = 0;
+        auto& co2 = set.agents[static_cast<std::size_t>(model::AgentKind::CO2)];
+        co2 = powder;
+        co2.pitch = 1.2f;
+        audio::synthesize_fire_sounds(set);
+        return set;
+    }
+
     void load(const vfs::Vfs& vfs, const std::string& map_path) {
         loader_ = std::thread([this, &vfs, map_path] {
+            {
+                auto fire = load_fire_sounds();
+                std::lock_guard lock(mutex_);
+                fire_set_ = std::move(fire);
+                fire_ready_ = true;
+            }
             auto bytes = vfs.read(map_path);
             if (!bytes) {
                 return;
@@ -96,9 +158,13 @@ public:
         });
     }
 
-    void update(const render::OrbitCamera& camera) override {
+    void update(const render::OrbitCamera& camera, const model::FireFrame* fire, float dt) override {
         {
             std::lock_guard lock(mutex_);
+            if (fire_ready_) {
+                fire_ = std::make_unique<audio::FireSounds>(engine_, std::move(fire_set_));
+                fire_ready_ = false;
+            }
             if (ready_) {
                 for (auto& a : pending_) {
                     field_.add(std::move(a));
@@ -124,6 +190,13 @@ public:
         // No listener velocity: camera jumps would make every sound warble (Doppler).
         engine_.set_listener(l);
         field_.update(l);
+        if (fire_) {
+            const auto t0 = std::chrono::steady_clock::now();
+            fire_->update(fire ? *fire : no_fire_, l, dt);
+            fire_ns_ += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+            ++fire_updates_;
+        }
         engine_.update();
     }
 
@@ -136,6 +209,11 @@ private:
     std::mutex mutex_;
     std::vector<audio::AmbientArea> pending_;
     bool ready_ = false;
+    audio::FireSoundSet fire_set_;
+    bool fire_ready_ = false;
+    std::unique_ptr<audio::FireSounds> fire_; // declared after engine_: destroyed before it
+    model::FireFrame no_fire_;
+    std::uint64_t fire_ns_ = 0, fire_updates_ = 0;
 };
 
 } // namespace

@@ -12,6 +12,7 @@ add_library(oe_render
   src/texture_decode.cpp
   src/water.cpp
   src/overlays.cpp
+  src/fire.cpp
 )
 add_library(oe::render ALIAS oe_render)
 target_include_directories(oe_render PUBLIC include)
