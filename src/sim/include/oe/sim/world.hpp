@@ -201,6 +201,25 @@ struct HouseState {
     std::unordered_map<std::int32_t, std::pair<bool, bool>> doors; // door -> (open, locked)
 };
 
+// A vehicle door animation (PlayAnimOpenDoor, PlayAnimCloseDoor).
+struct DoorAnimation {
+    bool open = false;
+    float duration = 0;
+    double started = 0; // Simulation::time() when it began
+    ObjectId person;
+};
+
+// What scripts did to an object's animation and children. The viewer plays the animation
+// from here; children not listed are as the prototype makes them (UnitChild::instantiate).
+struct AnimState {
+    std::string animation;       // SetAnimation: the playing one, "" none
+    float time = 0;              // SetAnimationTime: seconds into it
+    bool has_time = false;       // time was set
+    bool playing = true;         // false: SetAnimationTime(t, false) froze it
+    std::map<std::string, bool> children;        // lower-case name -> enabled (scripted)
+    std::map<std::string, DoorAnimation> doors;  // "type:<n>" or lower-case door name
+};
+
 class World {
   public:
     static constexpr std::uint32_t kNoSlot = 0xffffffffu;
@@ -263,6 +282,10 @@ class World {
     const HouseState& house_state(ObjectId id) const;
     HouseState& edit_house_state(ObjectId id) { return houses_[id]; }
 
+    // Scripted animation state; a default state for an object never changed. Sorted by id.
+    const AnimState& anim_state(ObjectId id) const;
+    AnimState& edit_anim_state(ObjectId id) { return anims_[id]; }
+
     // Combat state (violence.hpp): a default state for an object never changed. Sorted by id,
     // so that anything that walks it is deterministic.
     const CombatState& combat(ObjectId id) const;
@@ -298,6 +321,7 @@ class World {
     std::vector<Mover> movers_;
     std::unordered_map<ObjectId, HouseState> houses_;
     std::map<ObjectId, CombatState> combat_;
+    std::map<ObjectId, AnimState> anims_;
     std::uint32_t next_id_ = 1;
 };
 

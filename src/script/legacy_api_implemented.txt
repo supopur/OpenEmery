@@ -686,3 +686,20 @@ Vehicle::EnableAutoTarget(bool)
 Vehicle::AddRifleToGetawayCar()
 Vehicle::SetAutoShoot(bool)
 Vehicle::GetAutoShoot() const
+GameObject::SetAnimation(const char*)
+GameObject::SetAnimationTime(float,bool)
+GameObject::StopAnimation()
+GameObject::HasAnimation(const char*)
+GameObject::IsCurrentAnimation(const char*)
+GameObject::PushActionInterruptAnim(ActionInsertMode,const char*)
+GameObject::PushActionInterruptAnim(ActionInsertMode,const char*,float,bool)
+GameObject::SetChildEnabled(const char*,bool)
+GameObject::IsChildEnabled(const char*)
+GameObject::IsChildEnabled(int)
+GameObject::HasChild(const char*) const
+GameObject::GetChildPosition(int) const
+GameObject::GetChildPosition(const char*) const
+Vehicle::PlayAnimOpenDoor(DoorActionType,float,GameObject*)
+Vehicle::PlayAnimCloseDoor(DoorActionType,float,GameObject*)
+Vehicle::PlayAnimOpenDoor(const char*,float,GameObject*)
+Vehicle::PlayAnimCloseDoor(const char*,float,GameObject*)

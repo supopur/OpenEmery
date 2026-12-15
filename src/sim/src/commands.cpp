@@ -307,6 +307,15 @@ template <class A> void fields(A& a, cmd::AimAction& c) {
 template <class A> void fields(A& a, cmd::SetCombat& c) {
     a(c.object, c.what, c.value, c.target);
 }
+template <class A> void fields(A& a, cmd::SetObjectAnimation& c) {
+    a(c.object, c.op, c.animation, c.time, c.flag);
+}
+template <class A> void fields(A& a, cmd::SetChildEnabled& c) {
+    a(c.object, c.child, c.enabled);
+}
+template <class A> void fields(A& a, cmd::PlayDoorAnimation& c) {
+    a(c.object, c.door, c.open, c.duration, c.person);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -346,6 +355,10 @@ constexpr std::uint8_t max_enum(CombatValue) {
 }
 constexpr std::uint8_t max_enum(ObjectKind) {
     return static_cast<std::uint8_t>(ObjectKind::Person);
+}
+
+constexpr std::uint8_t max_enum(cmd::AnimOp) {
+    return static_cast<std::uint8_t>(cmd::AnimOp::Stop);
 }
 
 class Writer {
@@ -831,6 +844,16 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetCombat& c) const {
             return "SetCombat " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
                    std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetObjectAnimation& c) const {
+            return "SetObjectAnimation " + id_text(c.object) + " op " + std::to_string(static_cast<int>(c.op)) +
+                   " '" + c.animation + "' " + std::to_string(c.time);
+        }
+        std::string operator()(const cmd::SetChildEnabled& c) const {
+            return "SetChildEnabled " + id_text(c.object) + " '" + c.child + "' " + (c.enabled ? "on" : "off");
+        }
+        std::string operator()(const cmd::PlayDoorAnimation& c) const {
+            return "PlayDoorAnimation " + id_text(c.object) + " '" + c.door + "' " + (c.open ? "open" : "close");
         }
     };
     return std::visit(Visitor{}, command);

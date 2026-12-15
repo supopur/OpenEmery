@@ -260,6 +260,32 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
                                                            c.get_float("PosZ").value_or(0)};
         }
     }
+    // Attached children, by name and number, and the animations of the prototype.
+    for (const char* list : {"Children", "Wheels", "Doors", "Superstructures"}) {
+        const model::PropertyNode* l = find_child_ci(*proto, list);
+        if (!l) {
+            continue;
+        }
+        for (const auto& c : l->children) {
+            if (!equal_ci(c.name, "Child")) {
+                continue;
+            }
+            model::UnitChild child;
+            child.name = c.get_string("Name").value_or("");
+            child.id = c.get_int("ID").value_or(static_cast<int>(out.children.size()));
+            child.position = {c.get_float("PosX").value_or(0), c.get_float("PosY").value_or(0),
+                              c.get_float("PosZ").value_or(0)};
+            child.instantiate = c.get_int("Instantiate").value_or(1) != 0;
+            out.children.push_back(std::move(child));
+        }
+    }
+    if (const model::PropertyNode* anims = find_child_ci(*proto, "animations")) {
+        for (const auto& a : anims->children) {
+            if (std::string name = lower(a.get_string("name").value_or("")); !name.empty()) {
+                out.animations.push_back(std::move(name));
+            }
+        }
+    }
     if (proto->find("Role") || find_child_ci(*proto, "Resistance")) {
         out.person = person_prototype(*proto);
     }
@@ -323,7 +349,8 @@ unit_prototypes(const FileReader& read, const model::Map& map,
             return;
         }
         model::UnitPrototype u = unit_prototype(*doc);
-        if (only_if_relevant && u.object_flags == 0 && !u.hydrant && u.connectors.empty() && u.doors.empty()) {
+        if (only_if_relevant && u.object_flags == 0 && !u.hydrant && u.connectors.empty() && u.doors.empty() &&
+            u.animations.empty()) {
             return; // plain scenery: nothing a unit uses
         }
         if (const auto it = seats.find(key); it != seats.end()) {
