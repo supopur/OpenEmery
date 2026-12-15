@@ -19,6 +19,14 @@ enum class LightKind : std::uint8_t {
 };
 inline constexpr std::uint8_t kLightKindCount = 8;
 
+// How a responding vehicle (blue lights on, Mover::response) drives. All values **likely**:
+// the maintainer only described the behaviour (docs/legacy/behaviour.md "Responding").
+struct ResponseRules {
+    float siren_off_distance = 2500.0f; // to the end of the route: the siren goes off (world units)
+    float approach_speed = 0.6f;        // share of top speed from there on
+};
+inline constexpr ResponseRules kResponseRules;
+
 struct LightState {
     bool blue = false;
     bool head = false;

@@ -278,6 +278,21 @@ range flee from it) are **likely**, not confirmed.
 - KH's call system is the mod feature that matters first; the aim for now is that the mod
   works, not that OpenEmery implements the call system itself.
 
+## Responding and vehicle lights
+
+Maintainer, 2026-12-15 (**confirmed**): `EnableBreakLights` is `EnableBrakeLights`; a blinker
+or traffic light value outside the enum switches the light off; `TLT_NONE` is a dark
+traffic light; blue lights on mean the vehicle is responding (emergency driving), the siren
+raises the response level further, and close to its destination it turns the siren off and
+slows down a bit.
+- Unknown to him: what `Vehicle::IsLightOn` / `PushActionLightOn` are (headlights or a work
+  light). OpenEmery reads them as a work light, **likely**, since `EnableHeadLights` exists.
+- OpenEmery: blue lights set `Mover::response` to Lights (the siren stays), off sets None;
+  `SetResponse` sets the blue lights. Within `kResponseRules.siren_off_distance` of the
+  route end a siren drops to Lights and the speed is capped at `approach_speed` of top
+  speed (both **likely** values). Faster driving and right of way while responding are not
+  implemented yet.
+
 ## Open
 
 The official editor manual answers several map and data questions:

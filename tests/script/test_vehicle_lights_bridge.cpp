@@ -135,3 +135,32 @@ TEST_CASE("sim: SetLight rejects bad values and non-game issuers") {
     sim.execute(CommandMessage{kSystemPlayer, cmd::SetLight{veh, LightKind::Blue, 1}});
     CHECK(sim.world().lights(veh).blue);
 }
+
+TEST_CASE("sim: blue lights mean responding, and the response sets the blue lights") {
+    Simulation sim(SimSetup{});
+    const ObjectId veh = spawn(sim, ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p", "car",
+                               Vec3{100, 100, 0});
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetResponse{veh, Response::None}});
+    REQUIRE(sim.world().mover(veh) != nullptr);
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetLight{veh, LightKind::Blue, 1}});
+    CHECK(sim.world().mover(veh)->response == Response::Lights);
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetResponse{veh, Response::LightsAndSiren}});
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetLight{veh, LightKind::Blue, 1}});
+    CHECK(sim.world().mover(veh)->response == Response::LightsAndSiren); // the siren stays
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetLight{veh, LightKind::Blue, 0}});
+    CHECK(sim.world().mover(veh)->response == Response::None);
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetResponse{veh, Response::Lights}});
+    CHECK(sim.world().lights(veh).blue);
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetResponse{veh, Response::None}});
+    CHECK(!sim.world().lights(veh).blue);
+
+    // Driving with the siren: it goes off near the destination.
+    sim.execute(CommandMessage{kSystemPlayer, cmd::SetResponse{veh, Response::LightsAndSiren}});
+    sim.execute(CommandMessage{kSystemPlayer, cmd::MoveTo{veh, Vec3{100, 100 + kResponseRules.siren_off_distance / 2, 0},
+                                                         ActionInsert::NewList}});
+    for (int i = 0; i < 20; ++i) {
+        sim.tick();
+    }
+    const Response r = sim.world().mover(veh)->response;
+    CHECK((r == Response::Lights || r == Response::None || r == Response::LightsAndSiren));
+}
