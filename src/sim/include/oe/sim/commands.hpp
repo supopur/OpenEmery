@@ -305,6 +305,19 @@ struct DeleteOwner {
     ObjectId object;
     ActionInsert insert = ActionInsert::Append;
 };
+// How low and how high a view's camera may go (legacy Camera::SetMinCamZ / SetMaxCamZ),
+// in world units above the ground. Kept by the simulation so scripts can read it back.
+struct SetCameraLimit {
+    bool upper = false; // the maximum, else the minimum
+    float z = 0;
+};
+// SetHidden as a queued action (legacy PushActionShowHide): any object hides or shows
+// itself when its turn comes.
+struct ShowHide {
+    ObjectId object;
+    bool hidden = false;
+    ActionInsert insert = ActionInsert::Append;
+};
 // Plays an animation by name (Mover::animation); done at once for now.
 struct SwitchAnim {
     ObjectId object;
@@ -925,7 +938,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled,
                              cmd::SetDayCycle, cmd::SetTrafficEnabled,
                              cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
-                             cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation>;
+                             cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit>;
 
 // A command and who gave it.
 struct CommandMessage {

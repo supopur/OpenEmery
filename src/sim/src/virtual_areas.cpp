@@ -82,6 +82,38 @@ bool Simulation::has_virtual_object(std::string_view name) const {
                        [&](const VirtualArea& a) { return same_name(a.name, name); });
 }
 
+std::string_view Simulation::virtual_object_name(std::size_t index) const {
+    return index < virtual_areas_.size() ? std::string_view(virtual_areas_[index].name) : std::string_view{};
+}
+
+Vec3 Simulation::virtual_object_position(std::size_t index) const {
+    if (index >= virtual_areas_.size()) {
+        return {};
+    }
+    const std::vector<Vec3>& poly = virtual_areas_[index].polygon;
+    // Area-weighted centre, around the first point to keep the products small.
+    const Vec3 o = poly.front();
+    double area = 0, x = 0, y = 0, z = 0;
+    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const double ax = poly[j].x - o.x, ay = poly[j].y - o.y, bx = poly[i].x - o.x, by = poly[i].y - o.y;
+        const double cross = ax * by - bx * ay;
+        area += cross;
+        x += (ax + bx) * cross;
+        y += (ay + by) * cross;
+        z += poly[i].z;
+    }
+    const float height = static_cast<float>(z / static_cast<double>(poly.size()));
+    if (std::abs(area) < 1) { // a line or a point: the mean of the corners
+        Vec3 sum;
+        for (const Vec3& p : poly) {
+            sum = sum + (p - o);
+        }
+        const Vec3 mean = o + sum * (1.0f / static_cast<float>(poly.size()));
+        return {mean.x, mean.y, height};
+    }
+    return {o.x + static_cast<float>(x / (3 * area)), o.y + static_cast<float>(y / (3 * area)), height};
+}
+
 bool Simulation::colliding_with_virtual_object(ObjectId id, std::string_view name) const {
     const std::uint32_t s = world_.slot(id);
     if (s == World::kNoSlot || (world_.flags(s) & kHidden) != 0) {

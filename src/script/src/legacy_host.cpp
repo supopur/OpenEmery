@@ -267,7 +267,11 @@ FILE* open_from_memory(const std::string& text)
     return fp;
 #else
     if (text.empty()) return std::tmpfile();
-    return ::fmemopen(const_cast<char*>(text.data()), text.size(), "r");
+    FILE* fp = ::fmemopen(const_cast<char*>(text.data()), text.size(), "r");
+    // CINT reads a character at a time and seeks back on every loop turn. macOS leaves a memory
+    // stream unbuffered for stdio's purposes, so every refill flushed all open streams first.
+    if (fp != nullptr) std::setvbuf(fp, nullptr, _IOFBF, BUFSIZ);
+    return fp;
 #endif
 }
 
@@ -693,6 +697,20 @@ Result<Value> LegacyScriptHost::call_function(ScriptId id, std::string_view name
     G__ClassInfo scope(s->ns.c_str());
     if (!scope.IsValid()) return make_error("the script's namespace is missing");
     return impl_->invoke(id, scope, 0, name, args);
+}
+
+Result<void> LegacyScriptHost::start_mission(std::string_view path)
+{
+    const Result<ScriptId> id = load(path);
+    if (!id) return id.error();
+    if (!has_function(*id, "OnLoad")) return {};
+    constexpr std::uint32_t kStartLimitMs = 120000;
+    const std::uint32_t limit = impl_->options.call_time_limit_ms;
+    if (limit != 0) impl_->options.call_time_limit_ms = std::max(limit, kStartLimitMs);
+    const Result<Value> run = call_function(*id, "OnLoad");
+    impl_->options.call_time_limit_ms = limit;
+    if (!run) return run.error();
+    return {};
 }
 
 bool LegacyScriptHost::has_method(ScriptId id, std::string_view object, std::string_view method) const

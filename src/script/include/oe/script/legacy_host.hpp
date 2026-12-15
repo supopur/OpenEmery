@@ -101,6 +101,12 @@ public:
     bool has_function(ScriptId id, std::string_view name) const;
     Result<Value> call_function(ScriptId id, std::string_view name, std::span<const Value> args = {});
 
+    // What the original does when a mission or free play starts: loads the script and
+    // calls its global OnLoad() (none is fine). Setting up a map takes far longer than
+    // other calls (KH's free play: 9 s in a Debug build), so this one has its own time
+    // limit of two minutes (none if the host's limit is 0).
+    Result<void> start_mission(std::string_view path);
+
     // Methods of a script object (CheckPossible, PushActions, OnTimer...).
     bool has_method(ScriptId id, std::string_view object, std::string_view method) const;
     Result<Value> call_method(ScriptId id, std::string_view object, std::string_view method,

@@ -782,6 +782,18 @@ void Simulation::apply(const CommandMessage& msg) {
                     const std::uint32_t f = world_.flags(s);
                     world_.set_flags(s, c.hidden ? ((f | kHidden) & ~kSelected) : (f & ~kHidden));
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetCameraLimit>) {
+                if (system_only() && std::isfinite(c.z) && c.z >= 0) {
+                    (c.upper ? camera_max_z_ : camera_min_z_) = c.z;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ShowHide>) {
+                // Any object, as for DeleteOwner: scripts hide helpers and new units.
+                if (check(c.object)) {
+                    world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
+                    Action a = action(Action::Type::ShowHide);
+                    a.value = c.hidden ? 1.0f : 0.0f;
+                    push_action(c.object, a, c.insert);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetSelected>) {
                 if (check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
@@ -926,6 +938,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::ChangePrototype>) {
                 if (system_only() && check(c.object) && !c.prototype.empty()) {
+                    ensure_prototype(c.prototype);
                     const std::uint32_t s = world_.slot(c.object);
                     world_.set_prototype(s, c.prototype);
                     world_.set_model(s, {});
@@ -960,6 +973,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     spec.rotation = rotation_z(c.heading);
                     spec.owner = c.owner;
                     spec.flags = kUpright;
+                    ensure_prototype(c.prototype);
                     spec.commands = prototype_commands(c.prototype);
                     const bool is_mover = c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person;
                     MoverParams p;
@@ -982,6 +996,9 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                     }
                     fire_.add_object(world_, id);
+                    if (is_mover) {
+                        created_.push_back(id);
+                    }
                     events_.push_back(event::Spawned{id});
                 }
             } else if constexpr (std::is_same_v<T, cmd::Remove>) {
@@ -1250,6 +1267,27 @@ const model::UnitPrototype* Simulation::unit(ObjectId id) const {
     }
     const auto it = setup_.units.find(lower_ascii(world_.prototype(s)));
     return it != setup_.units.end() ? &it->second : nullptr;
+}
+
+void Simulation::ensure_prototype(const std::string& prototype) {
+    if (!setup_.load_prototype || prototype.empty()) {
+        return;
+    }
+    std::string key = lower_ascii(prototype);
+    if (!requested_prototypes_.insert(key).second) {
+        return;
+    }
+    const bool known_unit = setup_.units.contains(key);
+    model::PrototypeData data = setup_.load_prototype(prototype);
+    if (data.fire) {
+        fire_.add_prototype(key, std::move(*data.fire));
+    }
+    if (data.size) {
+        setup_.vehicle_sizes.emplace(key, *data.size);
+    }
+    if (data.unit && !known_unit) {
+        setup_.units.emplace(std::move(key), std::move(*data.unit));
+    }
 }
 
 std::vector<std::string> Simulation::prototype_commands(const std::string& prototype) const {
@@ -1530,6 +1568,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::SwitchAnim:
     case Action::Type::LightOn:
     case Action::Type::ExecuteCommand:
+    case Action::Type::ShowHide:
         return true;
     case Action::Type::Order:
         return start_order(m, a);
@@ -2502,12 +2541,13 @@ void Simulation::update(Mover& m) {
                              a.type == Action::Type::EnterHouse;
     if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
-        a.type != Action::Type::ExecuteCommand && !(basket_work && in_basket(m))) {
+        a.type != Action::Type::ExecuteCommand && a.type != Action::Type::ShowHide && !(basket_work && in_basket(m))) {
         finish_action(m, false); // inside a vehicle: only getting out, waiting, animating, going away
         return;
     }
     if (!m.vehicle_like() && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
-        a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim) {
+        a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
+        a.type != Action::Type::ShowHide) {
         if (const PersonState* p = persons_.find(m.id); p && (p->injured || p->carried_by || p->led_by)) {
             finish_action(m, false); // lying injured, carried or held: no walking, no work
             return;
@@ -2611,6 +2651,12 @@ void Simulation::update(Mover& m) {
         m.animation = a.path;
         finish_action(m, true);
         break;
+    case Action::Type::ShowHide: {
+        const std::uint32_t f = world_.flags(m.slot);
+        world_.set_flags(m.slot, a.value != 0 ? ((f | kHidden) & ~kSelected) : (f & ~kHidden));
+        finish_action(m, true);
+        break;
+    }
     case Action::Type::LightOn: {
         // **likely**: the work light of any vehicle; a flying unit's is its searchlight.
         LightState& l = world_.edit_lights(m.id);
@@ -3555,6 +3601,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     write_lights(out);
     out.game_speed = game_speed_;
     out.money = money_;
+    out.camera_min_z = camera_min_z_;
+    out.camera_max_z = camera_max_z_;
     out.traffic_enabled = setup_.traffic;
     out.kind_counts.fill(0);
     for (std::size_t s = 0; s < world_.size(); ++s) {
@@ -3567,10 +3615,15 @@ void Simulation::write_snapshot(Snapshot& out) const {
         out.groups[g].assign(groups_[g].begin(), groups_[g].end());
     }
     out.events.assign(events_.begin(), events_.end());
-    out.spawned.resize(traffic_.size());
-    for (std::size_t i = 0; i < traffic_.size(); ++i) {
-        out.spawned[i].id = traffic_[i].id;
-        out.spawned[i].prototype = traffic_[i].prototype;
+    out.spawned.clear();
+    for (const auto& t : traffic_) {
+        out.spawned.push_back({t.id, t.prototype, {}, world_.mover(t.id) && world_.mover(t.id)->vehicle_like()});
+    }
+    for (const ObjectId id : created_) {
+        const std::uint32_t s = world_.slot(id);
+        if (s != World::kNoSlot) {
+            out.spawned.push_back({id, world_.prototype(s), world_.name(s), world_.kind(s) == ObjectKind::Vehicle});
+        }
     }
     fire_.write_emitters(out.fire_emitters);
     fire_.write_burn_amounts(out.burn_amounts);

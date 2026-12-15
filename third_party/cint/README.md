@@ -105,3 +105,10 @@ headers needs the same macros: they are PUBLIC on the target.
     the original's interpreter therefore compared the text. Case matters, as in
     `strcmp` (**likely**: the missions spell each name the same way where they start a
     timer and where they test it). Test: `tests/script/scripts/string_compare.script`.
+8. **String literals** (`src/Api.cxx`, `G__saveconststring`): a hash set of C strings
+   instead of building two `std::string`s and searching a `std::set` each time a
+   literal is evaluated.
+9. **Reading source** (`src/fread.cxx`, `G__fgetc`): `getc_unlocked` /
+   `_getc_nolock`; the interpreter runs on one thread at a time.
+
+OpenEmery may change CINT wherever it helps (maintainer's decision); list the change here.

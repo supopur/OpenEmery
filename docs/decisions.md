@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-090 — 2026-12-16 — Station vehicles come from the mods' own start scripts
+What made BFERF and KH free play spawn their fleets ([sim.md](sim.md) "Free play start").
+- **The mods' scripts place the vehicles**, not the engine: nothing names a script, command,
+  vehicle or spot. Rejected: placing station vehicles in the engine (they would have no
+  commands, and every mod does it differently).
+- **Prototype data is read when first needed** (`SimSetup::load_prototype`): scripts take
+  prototype paths from game strings, so no list is complete in advance. Rejected: loading
+  every prototype of the game and mod at start (slow, and grows with each mod). The reads
+  happen on the simulation thread; the answer depends only on the files, so replays agree.
+- **Queued hiding and camera limits are commands** (`ShowHide`, `SetCameraLimit`), like all
+  other state changes.
+
 ## D-089 — 2026-12-15 — Script sounds are sim state; script speeds are m/s
 What made the BFERF and KH sirens run.
 - **Sounds scripts start live in the simulation** ([sim.md](sim.md) "Script sounds and

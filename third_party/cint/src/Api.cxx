@@ -517,21 +517,45 @@ extern "C" void G__operator_delete_ary(void *p) {
 #endif
 
 #ifdef G__CPPCONSTSTRING
-#include <set>
+#include <string.h>
 #include <string>
+#include <vector>
 #if (!defined(__hpux) && !defined(_MSC_VER)) || __HP_aCC >= 53000
 using namespace std;
 #endif
 /******************************************************************
 * char* G__savestring()
 ******************************************************************/
+// OpenEmery: every evaluation of a string literal comes here. Upstream built two
+// std::strings and searched a std::set; this is one hash and, nearly always, one compare,
+// without allocating. The strings live until the process ends, as before.
+static size_t G__conststring_slot(const vector<char*>& table, const char* s)
+{
+  size_t hash = 2166136261u; // FNV-1a
+  for (const char* c = s; *c; ++c) hash = (hash ^ (unsigned char) *c) * 16777619u;
+  size_t i = hash & (table.size() - 1);
+  while (table[i] && strcmp(table[i], s)) i = (i + 1) & (table.size() - 1);
+  return i;
+}
 static const char* G__saveconststring__dummy(const char* s)
 {
-  static set<string> conststring;
-  string str(s);
-  conststring.insert(string(str));
-  set<string>::iterator p = conststring.lower_bound(str);
-  return((*p).c_str());
+  // Never destroyed: returned pointers stay valid during static destruction.
+  static vector<char*>& table = *new vector<char*>(4096, (char*) 0);
+  static size_t used = 0;
+  size_t i = G__conststring_slot(table, s);
+  if (table[i]) return table[i];
+  if (2 * (used + 1) > table.size()) {
+    vector<char*> bigger(table.size() * 2, (char*) 0);
+    for (size_t k = 0; k < table.size(); ++k) {
+      if (table[k]) bigger[G__conststring_slot(bigger, table[k])] = table[k];
+    }
+    table.swap(bigger);
+    i = G__conststring_slot(table, s);
+  }
+  table[i] = new char[strlen(s) + 1];
+  strcpy(table[i], s); // the buffer was sized for it
+  ++used;
+  return table[i];
 }
 extern "C" const char* G__saveconststring(const char* s)
 {

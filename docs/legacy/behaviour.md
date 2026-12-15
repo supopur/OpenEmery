@@ -299,6 +299,13 @@ engine's `kResponseRules` above already slows a responding vehicle there). Only 
 siren is heard, no built-in one beside it. All of this is the mods' own scripts
 ([scripts-bferf.md](scripts-bferf.md) `Sirens.script`).
 
+## Station vehicles in KH and BFERF free play
+
+Maintainer, 2026-12-16 (**confirmed**): KH creates an invisible unit at load that carries
+the start command. That is also how units are split in multiplayer: each player calls a
+dispatch desk and initialises their units from it. The unit group keys (1..6) are the base
+game's; a script only puts units into a group.
+
 ## Open
 
 The official editor manual answers several map and data questions:

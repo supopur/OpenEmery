@@ -6,6 +6,7 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
+#include "oe/model/prototype_data.hpp"
 #include "oe/model/map.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/unit.hpp"
@@ -26,6 +27,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -110,6 +112,11 @@ struct SimSetup {
     // in ASCII lower case (docs/sim.md, "Unit prototypes"). Missing: 4 seats, no
     // transport places, no doors.
     std::unordered_map<std::string, model::UnitPrototype> units;
+    // Reads a prototype that was not preloaded, when a unit is first made from it: scripts
+    // name prototypes at run time (BFERF and KH take them from game strings). Called on the
+    // simulation thread, once per prototype; it must give the same answer every time, or
+    // replays diverge. Unset: such units have no unit data and no commands.
+    std::function<model::PrototypeData(const std::string& path)> load_prototype;
     // Traits of a person placed on the map (health, injured, life, drains, gain); the app
     // fills it from the map (codec::legacy::person_traits). Unset or nullopt: defaults.
     std::function<std::optional<model::PersonTraits>(const model::MapObject&)> person_traits;
@@ -229,6 +236,7 @@ struct Snapshot {
     float game_speed = 1; // cmd::SetGameSpeed; 0 is paused
     std::int32_t money = 0;
     bool traffic_enabled = false;
+    std::optional<float> camera_min_z, camera_max_z; // limits a script set
     // Total world objects by ObjectKind (Object, House, OpenHouse, Vehicle, Person).
     std::array<std::uint32_t, 5> kind_counts{};
     // Members of the unit groups 1..kGroupCount (index 0 is group 1).
@@ -238,10 +246,13 @@ struct Snapshot {
     // Route of the watched object (see Simulation::watch), for debug drawing.
     ObjectId watched;
     std::vector<Vec3> watched_route;
-    // Traffic alive, with its prototype (views create and drop what they draw from it).
+    // Vehicles and persons made while the game runs (traffic, units scripts and players
+    // create), with their current prototype: views create and drop what they draw from it.
     struct Spawned {
         ObjectId id;
         std::string prototype;
+        std::string name; // "" for traffic
+        bool vehicle = false;
     };
     std::vector<Spawned> spawned;
     // Objects with lights switched on (vehicles, traffic lights), sorted by id.
@@ -351,6 +362,14 @@ class Simulation {
     bool is_freeplay() const { return setup_.freeplay; }
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
+    // Camera height limits a script set, if any.
+    std::optional<float> camera_min_z() const { return camera_min_z_; }
+    std::optional<float> camera_max_z() const { return camera_max_z_; }
+    // Members of the unit group `group` (1..kGroupCount), else empty.
+    std::vector<ObjectId> group(std::int32_t group) const {
+        return group >= 1 && group <= kGroupCount ? groups_[static_cast<std::size_t>(group - 1)]
+                                                  : std::vector<ObjectId>{};
+    }
     bool objects_selectable() const { return objects_selectable_; }
     float dt() const { return dt_; }
     struct MapPath {
@@ -445,6 +464,12 @@ class Simulation {
     // (ASCII case ignored; several may share it). Hidden objects touch nothing.
     bool colliding_with_virtual_object(ObjectId id, std::string_view name) const;
     bool has_virtual_object(std::string_view name) const;
+    // The map's virtual objects in map order: scripts find them by name as actors and
+    // place units at them.
+    std::size_t num_virtual_objects() const { return virtual_areas_.size(); }
+    std::string_view virtual_object_name(std::size_t index) const; // "" past the end
+    // The middle of its polygon's area (**likely** the original's position of it).
+    Vec3 virtual_object_position(std::size_t index) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
@@ -590,6 +615,7 @@ class Simulation {
     // Gives a new mover of a vehicle its seats and how it moves from SimSetup::units.
     // The commands objects made from this prototype get (SimSetup::units).
     std::vector<std::string> prototype_commands(const std::string& prototype) const;
+    void ensure_prototype(const std::string& prototype);
     void init_unit(Mover& m, const std::string& prototype);
     // Where a vehicle's person door is (for getting in and out), on the ground.
     Vec3 vehicle_door(const Mover& v, Vec3 from) const;
@@ -651,6 +677,9 @@ class Simulation {
     MoverParams vehicle_params(const std::string& prototype) const;
     std::vector<Spawner> spawners_;
     std::vector<TrafficObject> traffic_;
+    // Vehicles and persons that commands made (not traffic), oldest first.
+    std::vector<ObjectId> created_;
+    std::unordered_set<std::string> requested_prototypes_; // load_prototype was asked
     std::vector<ObjectId> stuck_scratch_;
     std::uint64_t rng_ = 1;
 
@@ -716,6 +745,7 @@ class Simulation {
     std::optional<model::DayCycle> day_cycle_;
     float game_speed_ = 1;
     std::int32_t money_ = 0;
+    std::optional<float> camera_min_z_, camera_max_z_;
     bool objects_selectable_ = true;
     std::array<std::vector<ObjectId>, kGroupCount> groups_;
     TickStats stats_;

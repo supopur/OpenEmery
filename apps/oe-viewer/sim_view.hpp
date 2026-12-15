@@ -37,6 +37,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -253,6 +254,7 @@ class SimView {
     // The vehicle or person nearest to the ray, or kNoObject.
     sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const;
     void load_command_scripts(const vfs::Vfs& vfs, Scene& scene);
+    void start_free_play(const vfs::Vfs& vfs, Scene& scene);
     void choose_entry(const model::Map& map, sim::SimSetup& setup);
     // Runs `command` (empty: each unit's default action) for `units` on the simulation
     // thread, on `target` (kNoObject: the ground at `position`; several units then
@@ -262,6 +264,7 @@ class SimView {
     void request_bar(double now);
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now);
+    void sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene);
     void place_squad(const Scene& scene);
     bool is_vehicle(sim::ObjectId id) const;
     void build_road_overlay(drivers::Renderer& renderer, Scene& scene);
@@ -318,8 +321,10 @@ class SimView {
     std::optional<model::TerrainTypes> terrain_types_;
     std::vector<std::uint32_t> named_ids_; // sorted: map ids of named objects
     bool hide_named_ = false;
-    std::vector<std::uint32_t> shown_traffic_; // sorted: spawned objects given to the stream
-    std::vector<std::uint32_t> traffic_now_;   // scratch
+    bool free_play_started_ = false; // the mod's fp_freeplay.script ran
+    // Units made while the game runs that the stream has, by id, with their prototype.
+    std::map<std::uint32_t, std::string> shown_spawned_;
+    std::vector<std::uint32_t> spawned_now_; // scratch, sorted
     std::size_t hidden_upto_ = 0; // placed objects checked for hiding
     std::vector<sim::ObjectId> selected_;
     struct StartMover {

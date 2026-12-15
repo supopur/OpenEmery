@@ -1,6 +1,7 @@
 #include "oe/codec/legacy/units.hpp"
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/xml.hpp"
 
 #include <algorithm>
@@ -331,6 +332,45 @@ Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(
     return out;
 }
 
+namespace {
+
+// Seats and transport places the prototype leaves open, from the vehicle catalogue.
+void apply_seats(model::UnitPrototype& u, const std::unordered_map<std::string, std::pair<int, int>>& seats,
+                 const std::string& key) {
+    const auto it = seats.find(key);
+    if (it == seats.end()) {
+        return;
+    }
+    if (u.passengers < 0) {
+        u.passengers = it->second.first;
+    }
+    if (u.transports < 0) {
+        u.transports = it->second.second;
+    }
+}
+
+} // namespace
+
+model::PrototypeData prototype_data(const FileReader& read, const std::string& path,
+                                    const std::unordered_map<std::string, std::pair<int, int>>& seats) {
+    model::PrototypeData out;
+    const auto data = read(path);
+    if (!data) {
+        return out;
+    }
+    const auto doc = read_e4p(*data);
+    if (!doc) {
+        return out;
+    }
+    out.unit = unit_prototype(*doc);
+    apply_seats(*out.unit, seats, lower(path));
+    out.fire = fire_prototype(*doc);
+    if (const auto b = prototype_model_bounds(read, path)) {
+        out.size = std::pair{b->max.x - b->min.x, b->max.y - b->min.y};
+    }
+    return out;
+}
+
 std::unordered_map<std::string, model::UnitPrototype>
 unit_prototypes(const FileReader& read, const model::Map& map,
                 const std::unordered_map<std::string, std::pair<int, int>>& seats,
@@ -358,14 +398,7 @@ unit_prototypes(const FileReader& read, const model::Map& map,
             u.animations.empty()) {
             return; // plain scenery: nothing a unit uses
         }
-        if (const auto it = seats.find(key); it != seats.end()) {
-            if (u.passengers < 0) {
-                u.passengers = it->second.first;
-            }
-            if (u.transports < 0) {
-                u.transports = it->second.second;
-            }
-        }
+        apply_seats(u, seats, key);
         out.emplace(std::move(key), std::move(u));
     };
     for (const auto& o : map.objects) {

@@ -255,6 +255,7 @@ const char* action_class(const sim::Action& action) {
     case T::PrepareAim: return "EActionPrepareAim";   // likely
     case T::AimEnd: return "EActionAimEnd";           // likely
     case T::LightOn: return "EActionLightOn";         // likely
+    case T::ShowHide: return "EActionShowHide";       // likely; no script tests it
     case T::WaterAir: { // likely names; no script tests them
         static constexpr const char* kWater[sim::kWaterAirKindCount] = {
             "EActionDive", "EActionEmptyBoat", "EActionLiftWithRope", "EActionLetDownEngineer", "EActionHeliFollow"};

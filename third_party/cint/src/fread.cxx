@@ -2752,6 +2752,14 @@ void G__set_eolcallback(void* eolcallback)
    G__eolcallback = (G__eolcallback_t) eolcallback;
 }
 
+// OpenEmery: the interpreter runs on one thread at a time, so it reads its source stream
+// without stdio's lock, which was taken for every character.
+#if defined(_MSC_VER)
+#define G__GETC(fp) _getc_nolock(fp)
+#else
+#define G__GETC(fp) getc_unlocked(fp)
+#endif
+
 //______________________________________________________________________________
 int G__fgetc()
 {
@@ -2763,7 +2771,7 @@ int G__fgetc()
    //
    int c = 0;
    while (1) {
-      c = fgetc(G__ifile.fp);
+      c = G__GETC(G__ifile.fp);
       switch (c) {
          case '\n':
          // case '\r':
@@ -2819,7 +2827,7 @@ int G__fgetc_for_peek()
 {
    // -- Read one char from source file, no semantic actions.
    //
-   int c = fgetc(G__ifile.fp);
+   int c = G__GETC(G__ifile.fp);
    return c;
 }
 

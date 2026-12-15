@@ -438,6 +438,10 @@ class FireSystem {
     void build(const World& world, FireSetup setup);
     // Adds the fires of an object created after build() (spawned).
     void add_object(const World& world, ObjectId id);
+    // A prototype that was not in FireSetup (keyed like it); kept if there is one already.
+    void add_prototype(std::string key, model::FirePrototype prototype) {
+        prototypes_.try_emplace(std::move(key), std::move(prototype));
+    }
 
     // One tick of dt seconds. Fires of objects that no longer exist are dropped.
     void update(const World& world, float dt, std::vector<FireEvent>& events);

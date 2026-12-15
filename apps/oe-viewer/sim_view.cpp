@@ -240,6 +240,11 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
     }
     std::sort(named_ids_.begin(), named_ids_.end());
+    // Units that scripts make from prototypes named at run time (the mods' station
+    // vehicles come from game strings).
+    setup.load_prototype = [&loader, seats](const std::string& path) {
+        return codec::legacy::prototype_data([&loader](const std::string& p) { return loader.read(p); }, path, seats);
+    };
     auto simulation = std::make_unique<sim::Simulation>(*map, setup);
     for (const auto& m : simulation->world().movers()) {
         movers_at_start_.push_back({m.id, simulation->world().position(m.slot), m.vehicle_like(),
@@ -261,6 +266,9 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     load_command_scripts(loader.vfs(), scene);
     if (scripts_) {
         scripts_->set_simulation(simulation.get()); // only called on the simulation thread from now on
+        if (map_file.starts_with("freeplay")) {
+            start_free_play(loader.vfs(), scene); // before the simulation thread runs
+        }
     }
     runner_ = std::make_unique<sim::SimRunner>(std::move(simulation));
     build_road_overlay(renderer, scene);
@@ -368,9 +376,29 @@ bool SimView::is_vehicle(sim::ObjectId id) const {
     return std::binary_search(vehicle_ids_.begin(), vehicle_ids_.end(), id.value);
 }
 
+// What the original does when a free play game starts (docs/legacy/scripts.md, "Missions"):
+// it runs the mod's fp_freeplay.script and calls OnLoad. The base game ships none. KH's
+// hides its callout assets and starts the script that spawns every station's vehicles.
+void SimView::start_free_play(const vfs::Vfs& vfs, Scene& scene) {
+    static constexpr const char* kScript = "Scripts/Game/Mission/fp_freeplay.script";
+    if (!vfs.read(kScript)) {
+        return;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    if (const auto started = scripts_->start_mission(kScript); !started) {
+        scene.notes.push_back("free play script: " + started.error().message);
+        return;
+    }
+    free_play_started_ = true;
+    char line[80];
+    std::snprintf(line, sizeof line, "free play script: OnLoad ran in %.0f ms",
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    scene.notes.push_back(line);
+}
+
 // STOPGAP: see docs/sim.md, "Temporary stopgaps". Remove with the script host.
 void SimView::hide_named(Scene& scene) {
-    if (!runner_) {
+    if (!runner_ || free_play_started_) { // the mod's own script decides what is hidden
         return;
     }
     hide_named_ = true;
@@ -943,6 +971,44 @@ bool SimView::call_unit(const std::string& prototype, const std::string& name, s
     return true;
 }
 
+// Units made and removed since the last frame: traffic, and what scripts and players create.
+void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene) {
+    spawned_now_.clear();
+    for (const auto& t : latest.spawned) {
+        spawned_now_.push_back(t.id.value);
+        const auto [it, fresh] = shown_spawned_.try_emplace(t.id.value, t.prototype);
+        if (!fresh && it->second == t.prototype) {
+            continue;
+        }
+        if (!fresh) { // a script changed the prototype: the new one's model
+            stream.despawn(t.id.value, scene);
+            it->second = t.prototype;
+        }
+        stream.spawn(t.id.value, t.prototype, scene);
+        auto& info = units_[t.id.value];
+        info.prototype = t.prototype;
+        info.vehicle = t.vehicle;
+        if (!t.name.empty()) {
+            info.name = t.name;
+        }
+        if (t.vehicle) {
+            const auto at = std::lower_bound(vehicle_ids_.begin(), vehicle_ids_.end(), t.id.value);
+            if (at == vehicle_ids_.end() || *at != t.id.value) {
+                vehicle_ids_.insert(at, t.id.value);
+            }
+        }
+    }
+    std::sort(spawned_now_.begin(), spawned_now_.end());
+    for (auto it = shown_spawned_.begin(); it != shown_spawned_.end();) {
+        if (std::binary_search(spawned_now_.begin(), spawned_now_.end(), it->first)) {
+            ++it;
+        } else {
+            stream.despawn(it->first, scene);
+            it = shown_spawned_.erase(it);
+        }
+    }
+}
+
 void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& scene,
                     drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height) {
     if (!runner_) {
@@ -1039,24 +1105,16 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const auto cursor_ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
     fire_debug_.handle_input(in, cursor_ray.origin, cursor_ray.direction, ground_hit(cursor_ray), latest, *runner_);
     fire_debug_.update(renderer, scene, latest);
-    // Traffic spawned and removed since the last frame.
-    traffic_now_.clear();
-    for (const auto& t : latest.spawned) {
-        traffic_now_.push_back(t.id.value);
-    }
-    std::sort(traffic_now_.begin(), traffic_now_.end());
-    for (const auto& t : latest.spawned) {
-        if (!std::binary_search(shown_traffic_.begin(), shown_traffic_.end(), t.id.value)) {
-            stream.spawn(t.id.value, t.prototype, scene);
-            units_[t.id.value] = {t.prototype, {}, false};
+    sync_spawned(latest, stream, scene);
+    // The camera height a script allows (the eye's height over the point it looks at).
+    if (const float rise = std::sin(scene.camera.pitch); rise > 0.05f) {
+        if (latest.camera_max_z) {
+            scene.camera.distance = std::min(scene.camera.distance, *latest.camera_max_z / rise);
+        }
+        if (latest.camera_min_z) {
+            scene.camera.distance = std::max(scene.camera.distance, *latest.camera_min_z / rise);
         }
     }
-    for (const auto id : shown_traffic_) {
-        if (!std::binary_search(traffic_now_.begin(), traffic_now_.end(), id)) {
-            stream.despawn(id, scene);
-        }
-    }
-    shown_traffic_.swap(traffic_now_);
     stream.pump(scene, 2); // places spawned objects whose prototype has loaded
 
     // Move the placed vehicles and persons to their interpolated states.

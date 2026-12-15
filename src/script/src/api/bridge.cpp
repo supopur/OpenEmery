@@ -170,6 +170,14 @@ std::optional<sim::ObjectKind> kind_from_object_type(GameObjectType t) {
     }
 }
 
+std::optional<std::size_t> as_area(const Actor& a) {
+    sim::Simulation* s = simulation();
+    if (!s || a.oe_kind_ != kArea || a.oe_id_ == 0 || a.oe_id_ > s->num_virtual_objects()) {
+        return std::nullopt;
+    }
+    return a.oe_id_ - 1;
+}
+
 Vector position_of(const Actor& a) {
     sim::Simulation* s = simulation();
     if (!s) {
@@ -183,6 +191,9 @@ Vector position_of(const Actor& a) {
         if (const auto info = s->fire().fire(fid)) {
             return vec_to_legacy(info->position);
         }
+    }
+    if (const auto area = as_area(a)) {
+        return vec_to_legacy(s->virtual_object_position(*area));
     }
     return {};
 }
@@ -200,6 +211,9 @@ std::string_view name_of(const Actor& a) {
         if (const auto info = s->fire().fire(fid)) {
             return intern_name(info->name);
         }
+    }
+    if (const auto area = as_area(a)) {
+        return s->virtual_object_name(*area);
     }
     return {};
 }

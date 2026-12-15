@@ -74,10 +74,6 @@ void Camera::DisableCameraZMovement() {}
 void Camera::EnableCameraZMovement() {}
 void Camera::DisableCameraRotation() {}
 void Camera::EnableCameraRotation() {}
-void Camera::SetMinCamZ(float) {}
-float Camera::GetMinCamZ() { return 0; }
-void Camera::SetMaxCamZ(float) {}
-float Camera::GetMaxCamZ() { return 0; }
 void Camera::SetMinCamPitch(float) {}
 float Camera::GetMinCamPitch() { return 0; }
 void Camera::SetMaxCamPitch(float) {}
@@ -112,8 +108,6 @@ bool Game::IsSquadInTrigger(const char*, unsigned int) { return false; }
 bool Game::IsSquadInVirtualObject(const char*) { return false; }
 bool Game::IsCivilianInVirtualObject(const char*) { return false; }
 bool Game::IsBurningObjectInVirtualObject(const char*) { return false; }
-void Game::HideObjects(const GameObjectList&) {}
-void Game::ShowObjects(const GameObjectList&) {}
 bool Game::ExistsFreeTFMB() { return false; }
 bool Game::ExistsFreeFMB() { return false; }
 bool Game::ExistsFreeDLKInstallPosition() { return false; }
@@ -160,8 +154,6 @@ GameMode Game::GetGameMode() { return static_cast<GameMode>(0); }
 void Game::EnableUpdateMissionOnPause(bool) {}
 bool Game::IsCampaign() { return false; }
 bool Game::IsMission() { return false; }
-void Game::AddToGroup(GameObject*, int) {}
-bool Game::RemoveFromGroup(GameObject*, int) { return false; }
 bool Game::IsInGroup(GameObject*, int) { return false; }
 void Game::SetNavigatorCounter(const char*) {}
 const char* Game::GetNavigatorCounter() { return ""; }
@@ -171,7 +163,6 @@ int Game::GetMaxParkingSpace() { return 0; }
 void Game::SetMaxParkingSpace(int) {}
 float Game::GetTimeActivePlayerSwitchMP() { return 0; }
 void Game::SetTimeActivePlayerSwitchMP(float) {}
-int Game::ShowEvent(const char*, Vector) { return 0; }
 bool Game::SetEventFinished(int, bool, int) { return false; }
 bool Game::IsPositionAcceptable(Vector) { return false; }
 ActionCallback::ActionCallback() {}
@@ -254,7 +245,6 @@ void GameObject::SetContaminationArea(ContaminationType, float) {}
 void GameObject::RemoveContaminationArea() {}
 void GameObject::PushActionNOP(ActionInsertMode) {}
 void GameObject::PushActionMoveFollow(ActionInsertMode, Actor*, float, float) {}
-void GameObject::PushActionShowHide(ActionInsertMode, bool) {}
 void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionPlanate(ActionInsertMode, Actor*) {}
 void GameObject::PushActionAim(ActionInsertMode, Actor*, float) {}
@@ -419,7 +409,6 @@ bool Mission::IsCutSceneRunning() { return false; }
 void Mission::ShowBlackBars(float) {}
 void Mission::HideBlackBars(float) {}
 void Mission::CloseBlackBars(float, float) {}
-void Mission::PlayHint(const char*, const char*) {}
 void Mission::ShowMessageTickerText(const char*, float, float, float) {}
 void Mission::PlayComment(const char*) {}
 bool Mission::IsCommentPlaying() { return false; }

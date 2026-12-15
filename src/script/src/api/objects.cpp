@@ -26,6 +26,17 @@ std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::opt
     const bool want_objs = !type_filter || want_kind.has_value();
     const bool want_fires = !type_filter || *type_filter == ACTOR_FIREOBJECT;
 
+    // Virtual objects first: they belong to the map, so they are older than any unit a
+    // script creates. KH and BFERF name a new vehicle after its call sign and then take
+    // the first actor of that name as its parking spot.
+    if (!type_filter || *type_filter == ACTOR_VIRTUAL) {
+        for (std::size_t i = 0; i < s->num_virtual_objects(); ++i) {
+            if (check_name && !bridge::equal_ci(s->virtual_object_name(i), name)) {
+                continue;
+            }
+            out.push_back({bridge::kArea, static_cast<std::uint32_t>(i + 1)});
+        }
+    }
     if (want_objs) {
         for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
             if (want_kind && s->world().kind(slot) != *want_kind) {
@@ -113,10 +124,14 @@ std::vector<bridge::HandleItem> collect_fire_objects(const char* name_filter) {
 // --- Actor -------------------------------------------------------------------
 
 bool Actor::IsValid() const {
-    return static_cast<bool>(bridge::as_object(*this)) || static_cast<bool>(bridge::as_fire(*this));
+    return static_cast<bool>(bridge::as_object(*this)) || static_cast<bool>(bridge::as_fire(*this)) ||
+           bridge::as_area(*this).has_value();
 }
 
 int Actor::GetID() const {
+    if (bridge::as_area(*this)) { // apart from object ids, so that no script takes it for one
+        return 0x40000000 + static_cast<int>(oe_id_);
+    }
     return IsValid() ? static_cast<int>(oe_id_) : 0;
 }
 
@@ -136,6 +151,9 @@ ActorType Actor::GetType() const {
     }
     if (bridge::as_fire(*this)) {
         return ACTOR_FIREOBJECT;
+    }
+    if (bridge::as_area(*this)) {
+        return ACTOR_VIRTUAL;
     }
     return ACTOR_UNKNOWN;
 }

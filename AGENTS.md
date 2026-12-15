@@ -112,7 +112,7 @@ script calls (stubs marked), which prototypes list each command and which maps a
 | `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick on its own thread (docs/sim.md) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
 | `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
-| `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it |
+| `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome** (maintainer): when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
 | `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
@@ -162,7 +162,8 @@ fog light and bloom; the lights start in the enhanced look,
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;
 `--time-of-day 23:00` shows night; `--light-stress 150` with `--benchmark` and `--light-compare`
-measures the lights, docs/presentation.md "Lights"); orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
+measures the lights, docs/presentation.md "Lights"); orders run the game's command scripts, docs/sim.md "Viewer"; a `freeplay*.e4m` map also runs the
+mod's `fp_freeplay.script`, so KH spawns its stations' vehicles, docs/sim.md "Free play start"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and
 `--hud-open fire|police|ambulance|technical|messages` for screenshots). Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,

@@ -378,6 +378,12 @@ costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
 - Legacy scripts run in CINT (D-009). Script time is measured per mod and per
   script. If it is a bottleneck, compiling the mods' C++ scripts to native code is
   the planned fallback; scripts change state only through commands either way.
+- **KH free-play start** (`fp_freeplay.script`'s `OnLoad`, MacBook, Release, 2026-12-16; the
+  original takes over 20 s per the maintainer): 8.3 s at first, **0.9 s** after two fixes that
+  apply to every script. 6.9 s was stdio flushing all open streams on every refill of the
+  in-memory script source (`open_from_memory` now sets full buffering); 0.5 s was CINT's
+  `fgetc` lock and string-literal table (third_party/cint/README.md, items 8 and 9). Left:
+  CINT's overload matching and temporary strings.
 
 ### Loading
 

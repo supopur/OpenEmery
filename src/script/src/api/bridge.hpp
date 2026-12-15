@@ -26,6 +26,7 @@ enum HandleKind : std::uint32_t {
     kNone = 0,
     kObject = 1,
     kFire = 2,
+    kArea = 4, // a virtual object of the map: id is its index + 1 (3 is a path)
 };
 
 struct HandleItem {
@@ -61,6 +62,8 @@ template <class C> void execute(C cmd) {
 bool valid_ptr(const void* p);
 sim::ObjectId as_object(const Actor& a);
 sim::FireId as_fire(const Actor& a);
+// The index of a virtual-object actor, or nullopt.
+std::optional<std::size_t> as_area(const Actor& a);
 bool is_kind(const Actor& a, sim::ObjectKind expected);
 
 Vector vec_to_legacy(oe::Vec3 v);

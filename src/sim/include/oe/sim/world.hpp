@@ -100,6 +100,7 @@ struct Action {
         LightOn, // value: 1 on, 0 off
         Ladder, // ladder, basket, cannon, install, bucket; `mode` is the LadderOp
         WaterAir, // `mode` is the WaterAirKind; other: the target; value: seconds left (Dive, hoisting)
+        ShowHide, // value: 1 hide, 0 show
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;

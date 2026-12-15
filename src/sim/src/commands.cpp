@@ -127,6 +127,12 @@ template <class A> void fields(A& a, cmd::ReturnToBase& c) {
 template <class A> void fields(A& a, cmd::DeleteOwner& c) {
     a(c.object, c.insert);
 }
+template <class A> void fields(A& a, cmd::ShowHide& c) {
+    a(c.object, c.hidden, c.insert);
+}
+template <class A> void fields(A& a, cmd::SetCameraLimit& c) {
+    a(c.upper, c.z);
+}
 template <class A> void fields(A& a, cmd::SwitchAnim& c) {
     a(c.object, c.animation, c.insert);
 }
@@ -743,6 +749,12 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::ReturnToBase& c) const { return "ReturnToBase " + id_text(c.object); }
         std::string operator()(const cmd::DeleteOwner& c) const { return "DeleteOwner " + id_text(c.object); }
+        std::string operator()(const cmd::ShowHide& c) const {
+            return std::string(c.hidden ? "Hide " : "Show ") + id_text(c.object) + " (queued)";
+        }
+        std::string operator()(const cmd::SetCameraLimit& c) const {
+            return std::string(c.upper ? "SetCameraMaxZ " : "SetCameraMinZ ") + std::to_string(c.z);
+        }
         std::string operator()(const cmd::PlaceInRightHand& c) const {
             return "PlaceInRightHand " + id_text(c.person) + " '" + c.model + "'";
         }

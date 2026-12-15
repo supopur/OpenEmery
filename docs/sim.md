@@ -527,6 +527,39 @@ A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtual
 object's ground circle against every polygon of the name (without ASCII case). Hidden
 objects touch nothing.
 
+## Free play start
+
+BFERF and KH make their stations' vehicles with their own scripts, which also give them
+their commands. What the engine does for that (D-090):
+
+- **The mission script.** On a `freeplay*.e4m` map `oe-viewer --sim` loads
+  `Scripts/Game/Mission/fp_freeplay.script` and calls `OnLoad()` before the simulation
+  thread starts, as the original does ([legacy/scripts.md](legacy/scripts.md), "Missions";
+  `LegacyScriptHost::start_mission`, with its own two-minute time limit).
+  `mp_freeplay.script` is not run yet. The base game ships neither.
+- **KH** starts by itself: `OnLoad` runs `SpawnAll` on the map object `SpawnObject`, which
+  creates the fleet at the virtual object `FZspwn` and hidden desk vehicles with the
+  dispatch commands (`__Leitstand/*_DISPO`, the overview desks `FOXAZ`).
+- **BFERF** waits for the player: call `BFE_ALL` (free, in the fire department's list) and
+  run its `VCmdStartInit`.
+- Each new vehicle runs the mod's `VCmdInit`, which creates it again under its call sign,
+  assigns its commands and moves it to the map's virtual object of that name or to a
+  `P_<name>` object.
+- **Prototypes named at run time** (from game strings) have no preloaded unit data:
+  `SimSetup::load_prototype` reads commands, seats, doors, fire data and size when a unit
+  is first made from one.
+- Views learn every unit made while the game runs from `Snapshot::spawned`.
+- `Game::GetActors(name)` also finds the map's virtual objects, **before** any unit: the
+  scripts name the new vehicle after its call sign and take the first actor of that name as
+  its parking spot. A virtual object's position is the centre of its polygon (**likely**).
+- `PushActionShowHide(mode, hide)` is `cmd::ShowHide`: `true` hides.
+- `Game::AddToGroup(object, n)` puts the object into the player's unit group `n + 1`
+  (keys 1..6): scripts count from 0 (**likely**: KH puts its overview desk in group 5 and
+  its start text calls it group 6).
+- `Camera::SetMinCamZ` / `SetMaxCamZ` limit the eye's height (`cmd::SetCameraLimit`);
+  before a script sets one there is no limit (**unknown** what the original's are).
+- `Game::ShowEvent` and `Mission::PlayHint` only write their text (ticker, hint window).
+
 ## Water and air
 
 `src/sim/src/water_air.cpp`, `water_air.hpp`. State per object in `World::water_air`
@@ -673,14 +706,11 @@ Quick fixes that stand in for missing parts. Each must be removed when the part
 it stands in for exists; search the code for `STOPGAP`.
 
 - **Hiding named objects in traffic mode** (`SimView::hide_named`, used by
-  `oe-viewer --sim --traffic`). The mods' freeplay scripts
-  (`Scripts/Game/Mission/fp_freeplay.script` in KH and Bieberfelde) hide their
-  callout assets when the game starts: objects named with prefixes such as `FCM_`,
-  `POS_`, `gsg`, `EINSATZGEBER`, oil-spill dummies, bombs. Until the script host
-  (M4) runs those scripts, traffic mode hides every object whose name is not
-  `Unnamed`, which also hides some objects the scripts would leave. **Remove** once
-  the freeplay mission script runs in the simulation; then the script decides what
-  is hidden.
+  `oe-viewer --sim --traffic`). The mods' freeplay scripts hide their callout assets
+  (objects named with prefixes such as `FCM_`, `POS_`, `gsg`, oil-spill dummies, bombs).
+  On a free play map they now do ("Free play start"), and the stopgap does nothing; on
+  other maps traffic mode still hides every object whose name is not `Unnamed`. **Remove**
+  once the campaign's mission scripts run.
 
 
 ## Plan: a navigation mesh

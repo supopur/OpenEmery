@@ -9,6 +9,7 @@
 #include "oe/core/result.hpp"
 #include "oe/model/map.hpp"
 #include "oe/model/property_tree.hpp"
+#include "oe/model/prototype_data.hpp"
 #include "oe/model/unit.hpp"
 
 #include <optional>
@@ -51,5 +52,11 @@ std::unordered_map<std::string, model::UnitPrototype>
 unit_prototypes(const FileReader& read, const model::Map& map,
                 const std::unordered_map<std::string, std::pair<int, int>>& seats = {},
                 const std::vector<std::string>& more = {});
+
+// Everything of one prototype, for units made while the game runs: scripts name
+// prototypes the map and the catalogue do not. Seats as for unit_prototypes. Empty parts
+// for what cannot be read.
+model::PrototypeData prototype_data(const FileReader& read, const std::string& path,
+                                    const std::unordered_map<std::string, std::pair<int, int>>& seats = {});
 
 } // namespace oe::codec::legacy
