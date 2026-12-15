@@ -251,6 +251,7 @@ class Simulation {
     double time() const { return static_cast<double>(tick_) * dt_; }
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
+    bool objects_selectable() const { return objects_selectable_; }
     float dt() const { return dt_; }
     const World& world() const { return world_; }
     const RoadGraph& roads() const { return roads_; }
@@ -446,6 +447,7 @@ class Simulation {
     std::uint64_t tick_ = 0;
     float game_speed_ = 1;
     std::int32_t money_ = 0;
+    bool objects_selectable_ = true;
     std::array<std::vector<ObjectId>, kGroupCount> groups_;
     TickStats stats_;
     ObjectId watched_;

@@ -37,6 +37,8 @@ enum ObjectFlag : std::uint32_t {
     kInjured = 1u << 8,   // in snapshots: a person injured (lying, its life draining), alive
     kDead = 1u << 9,      // in snapshots: a person whose life has run out
     kCarried = 1u << 10,  // in snapshots: a person carried by another (PersonState::carried_by)
+    kSelected = 1u << 11,
+    kNotSelectable = 1u << 12,
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)

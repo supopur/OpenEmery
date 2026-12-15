@@ -987,6 +987,15 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
     }
 }
 
+bool FireSystem::set_position(FireId id, Vec3 position) {
+    const std::uint32_t i = index_of(id);
+    if (i == kNone) {
+        return false;
+    }
+    pos_[i] = position;
+    return true;
+}
+
 void FireSystem::set_wind(Vec3 direction, float speed) {
     const float len = std::sqrt(direction.x * direction.x + direction.y * direction.y);
     wind_dir_ = len > 1e-6f ? Vec3{direction.x / len, direction.y / len, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};

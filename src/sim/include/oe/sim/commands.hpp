@@ -452,6 +452,21 @@ struct SetUserData {
     ObjectId object;
     int value = 0;
 };
+struct SetSelected {
+    ObjectId object;
+    bool selected = true;
+};
+struct SetSelectable {
+    ObjectId object;
+    bool selectable = true;
+};
+struct SetObjectsSelectable {
+    bool selectable = true;
+};
+struct SetFirePosition {
+    FireId fire;
+    Vec3 position;
+};
 
 } // namespace cmd
 
@@ -475,7 +490,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags,
                              cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue,
                              cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson, cmd::SetUserData,
-                             cmd::AddPassenger>;
+                             cmd::AddPassenger, cmd::SetSelected, cmd::SetSelectable,
+                             cmd::SetObjectsSelectable, cmd::SetFirePosition>;
 
 // A command and who gave it.
 struct CommandMessage {

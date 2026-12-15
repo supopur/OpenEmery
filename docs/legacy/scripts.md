@@ -536,6 +536,17 @@ jail):
 **For the campaign:** the `Mission::` timer, objective, counter, hint and cut-scene functions,
 each used by 20 or 21 of the 21 missions, and the mission callbacks above.
 
+**Selection, visibility, commandability, placement and squad lists** (`src/script/src/api/selection.cpp`):
+`GameObject::Select`, `Deselect`, `IsSelected`, `SetSelectable`, `SetCommandable`,
+`IsCommandable`, `Hide`, `Show`, `IsHidden`, `SetPosition` (`Actor`, `FireObject`,
+`GameObject` variants), `GameObjectList::ContainsSquad`, `ContainsPoliceSquad`,
+`ContainsNonSquad`, `Game::GetNumSelectedGameObjects`, `GetSelectedGameObjects` and
+`SetObjectsSelectable` are real. Hidden objects are treated as not drawn, not selectable
+and without collision (**likely**); hiding or marking an object unselectable clears its
+selection and blocks `Select()` (**likely**). `ContainsSquad` / `ContainsPoliceSquad` /
+`ContainsNonSquad` classify people by `PersonRole::Squad` and `squad_type == 2` and
+vehicles by `VehicleType` (**likely**).
+
 ## KH against BFERF
 
 KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them
