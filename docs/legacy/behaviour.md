@@ -52,6 +52,47 @@ rather than engine-side logic of our own.
 - **Right click with a command active** (picked in the command bar) runs that command on the
   clicked target.
 
+## In-game interface (HUD)
+
+From the maintainer and a screenshot of the base game (2026-12-15). Layout and graphics
+come from the UI XML and its textures; which script functions drive each part is listed
+per panel (names from [script-api.md](script-api.md)).
+
+**Bottom bar: four panels, left to right.** Each panel can be collapsed with a tab on its
+top edge (**confirmed**).
+
+1. **Vehicle menu** ("Navigator" in the script API). Tabs per service: fire, police,
+   ambulance (EMS), and a fourth (technical service; **likely**). Opening a tab lists the
+   vehicles that can be bought or called. Some mods disable it (KH's own call system),
+   through `EnableNavigator…Button`, `BlinkNavigator…Button`, `HideNavigator`,
+   `IsNavigatorWindowOpen`, `IsFireDepartmentWindowOpen`, `IsFireDepartmentVehicleSelected`,
+   `BlinkFireDepartmentVehicle`. OpenEmery implements these functions so mods can enable,
+   disable and highlight it.
+2. **Game controls and map statistics.**
+   - Game speed buttons. The maintainer named pause, normal and 2×; the screenshot shows four
+     buttons (pause, play, fast, faster), so a third speed is **likely**.
+   - Statistics: money (`GetMoneyLeft`), elapsed time, the number of injured or downed people,
+     and a fourth field with an hourglass (**unknown**: probably the time limit or remaining
+     time). Dead people are counted too (maintainer).
+   - **Groups:** buttons 1–6 and a group button. Units can be put into groups; a group may be
+     a single unit. Mods define groups by default, e.g. for dispatch-centre (Leitstelle)
+     logic. Script side: `IsInGroup` and related functions.
+3. **Commands.** The command buttons of the selected unit, or the commands that all selected
+   units share, in a grid (5 per row). Picking one makes it the active command (right-click
+   then runs it). Script side: `EnableCommand`, `IsCommandEnabled`, `SetCurrentCommand`,
+   `IsCurrentCommand`, `SetCommandable`, `BlinkPopupMenuCommand`.
+4. **Selected unit.** Portrait and health bar of the selected unit. For a paramedic treating
+   someone, the casualty is shown next to it, with its own health bar and icons for the
+   transport it needs (ambulance, helicopter). A status line shows the unit's name and the
+   command under the mouse or in progress (e.g. "paramedic – enter vehicle").
+
+**Top right: minimap**, collapsible. Below it, toggle buttons: three eye buttons (**unknown**:
+camera bookmarks or view modes) and layers for fire, injured, people and vehicles. Dots by
+service colour, fires as a heat map (see Minimap above).
+
+**Top centre:** a collapsed panel tab (**unknown**: probably messages or mission
+objectives; `BlinkNavigatorObjectivesButton` exists).
+
 ## Units and casualties (scripts)
 
 - Own units can be injured and killed. People have a health counter; below 0 they are
