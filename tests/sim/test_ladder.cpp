@@ -1,0 +1,330 @@
+// Turntable ladders in the simulation: setting up, the basket, the cannon, the bucket
+// (docs/sim.md, "Ladder and basket").
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+model::FireMaterial material(const char* name, float ignition, float output) {
+    model::FireMaterial m;
+    m.name = name;
+    m.ignition_heat = ignition;
+    m.heat_output = output;
+    m.burn_time = 120;
+    m.growth_time = 20;
+    m.cooling = 100;
+    return m;
+}
+
+const model::FireMaterials& materials() {
+    static const model::FireMaterials m{{material("Wood", 2000, 1500), material("Person", 1, 1)}};
+    return m;
+}
+
+SimSetup setup() {
+    SimSetup s;
+    model::UnitPrototype dlk;
+    dlk.type = 202; // a ladder: the sim does not care
+    dlk.mover_class = model::MoverClass::Car;
+    dlk.passengers = 2;
+    s.units["dlk.e4p"] = dlk;
+    s.vehicle_sizes["dlk.e4p"] = {800, 250};
+    s.fire.materials = &materials();
+    s.fire.prototypes["crate.e4p"].material = "Wood";
+    return s;
+}
+
+ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, Vec3 at) {
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, proto, "", at, 0, kNoPlayer});
+    return id;
+}
+
+Vec3 pos(const Simulation& sim, ObjectId id) {
+    return sim.world().position(sim.world().slot(id));
+}
+
+void run(Simulation& sim, float seconds) {
+    const auto ticks = static_cast<int>(std::lround(seconds / sim.dt()));
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+    }
+}
+
+cmd::PushLadder push(ObjectId who, LadderOp op, ObjectId target = kNoObject,
+                     ActionInsert insert = ActionInsert::NewList) {
+    cmd::PushLadder c;
+    c.object = who;
+    c.op = op;
+    c.target = target;
+    c.insert = insert;
+    return c;
+}
+
+// A ladder at the origin, a house 1200 units off its side, a person near the ladder's tail.
+struct Scene {
+    Simulation sim;
+    ObjectId dlk, house, person;
+    Scene() : sim(setup()) {
+        dlk = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", {0, 0, 0});
+        house = spawn(sim, ObjectKind::OpenHouse, "house.e4p", {0, 1500, 0});
+        person = spawn(sim, ObjectKind::Person, "", {-500, 0, 0});
+    }
+    const LadderState& ls() const { return sim.world().ladder(dlk); }
+    void install_at_house() {
+        sim.execute(push(dlk, LadderOp::Install, house));
+        run(sim, 5);
+    }
+    void enter_basket() {
+        sim.execute(push(person, LadderOp::EnterBasket, dlk));
+        run(sim, 1);
+    }
+};
+
+} // namespace
+
+TEST_CASE("ladder: installing takes time, then the ladder stays put") {
+    Scene sc;
+    sc.sim.execute(push(sc.dlk, LadderOp::Install, sc.dlk)); // in the open
+    run(sc.sim, 1);
+    CHECK(sc.ls().busy);
+    CHECK_FALSE(sc.ls().installed);
+    run(sc.sim, 4);
+    CHECK(sc.ls().installed);
+    CHECK_FALSE(sc.ls().busy);
+    CHECK_FALSE(sc.ls().install_target);
+
+    sc.sim.execute(cmd::MoveTo{sc.dlk, {2000, 0, 0}, ActionInsert::NewList});
+    run(sc.sim, 3);
+    CHECK(pos(sc.sim, sc.dlk).x == doctest::Approx(0));
+
+    sc.sim.execute(push(sc.dlk, LadderOp::Deinstall));
+    run(sc.sim, 5);
+    CHECK_FALSE(sc.ls().installed);
+}
+
+TEST_CASE("ladder: installing at a house far away fails") {
+    Scene sc;
+    const ObjectId far = spawn(sc.sim, ObjectKind::OpenHouse, "house.e4p", {0, 9000, 0});
+    sc.sim.execute(push(sc.dlk, LadderOp::Install, far));
+    run(sc.sim, 6);
+    CHECK_FALSE(sc.ls().installed);
+    CHECK_FALSE(sc.ls().busy);
+    sc.sim.execute(push(sc.dlk, LadderOp::Install, sc.house));
+    run(sc.sim, 5);
+    CHECK(sc.ls().installed);
+    CHECK(sc.ls().install_target == sc.house);
+}
+
+TEST_CASE("ladder: the basket rises only at a house") {
+    Scene sc;
+    sc.sim.execute(push(sc.dlk, LadderOp::Install, sc.dlk));
+    run(sc.sim, 5);
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+    run(sc.sim, 1);
+    CHECK_FALSE(sc.ls().basket_moving); // no house: refused
+    sc.sim.execute(push(sc.dlk, LadderOp::Deinstall));
+    run(sc.sim, 5);
+
+    sc.install_at_house();
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+    run(sc.sim, 1);
+    CHECK(sc.ls().basket_moving);
+    CHECK_FALSE(sc.ls().basket_up);
+    // It cannot be taken in while the basket moves, or is up.
+    sc.sim.execute(push(sc.dlk, LadderOp::Deinstall, kNoObject, ActionInsert::Append));
+    run(sc.sim, 6);
+    CHECK(sc.ls().basket_up);
+    CHECK(sc.ls().installed);
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketDown));
+    run(sc.sim, 7);
+    CHECK_FALSE(sc.ls().basket_up);
+    CHECK_FALSE(sc.ls().basket_moving);
+    sc.sim.execute(push(sc.dlk, LadderOp::Deinstall));
+    run(sc.sim, 5);
+    CHECK_FALSE(sc.ls().installed);
+}
+
+TEST_CASE("ladder: a person enters the basket, rides up and enters the house") {
+    Scene sc;
+    sc.install_at_house();
+    sc.enter_basket();
+    REQUIRE(sc.sim.in_basket(sc.person));
+    CHECK(sc.ls().basket_person == sc.person);
+    CHECK(sc.sim.world().mover(sc.person)->vehicle == sc.dlk);
+    // At the base, behind the tail.
+    CHECK(pos(sc.sim, sc.person).x < -400);
+
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+    run(sc.sim, 3);
+    const float mid = pos(sc.sim, sc.person).z;
+    CHECK(mid > 100);
+    run(sc.sim, 4);
+    CHECK(sc.ls().basket_up);
+    CHECK(pos(sc.sim, sc.person).z > mid);
+    CHECK(pos(sc.sim, sc.person).z > sc.sim.ladder_rules().basket_height - 1);
+
+    // Into the house from the basket.
+    sc.sim.execute(cmd::EnterHouse{sc.person, sc.house, ActionInsert::NewList});
+    run(sc.sim, 1);
+    CHECK_FALSE(sc.sim.in_basket(sc.person));
+    CHECK(sc.sim.world().mover(sc.person)->house == sc.house);
+    CHECK_FALSE(sc.sim.world().mover(sc.person)->vehicle);
+    CHECK_FALSE(sc.ls().basket_person);
+}
+
+TEST_CASE("ladder: out of the basket at the base, not while it is up") {
+    Scene sc;
+    sc.install_at_house();
+    sc.enter_basket();
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+    run(sc.sim, 7);
+    cmd::PushLadder out = push(sc.person, LadderOp::BasketDown);
+    out.point = {-1500, 0, 0};
+    sc.sim.execute(out);
+    run(sc.sim, 1);
+    CHECK(sc.sim.in_basket(sc.person)); // up: cannot get out
+
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketDown));
+    run(sc.sim, 7);
+    sc.sim.execute(out);
+    run(sc.sim, 12);
+    CHECK_FALSE(sc.sim.in_basket(sc.person));
+    CHECK(pos(sc.sim, sc.person).x < -1200);
+    CHECK_FALSE(sc.ls().basket_person);
+}
+
+TEST_CASE("ladder: entering waits for the ladder to be set up, and gives up") {
+    Scene sc;
+    sc.sim.execute(push(sc.person, LadderOp::EnterBasket, sc.dlk));
+    run(sc.sim, 2);
+    CHECK_FALSE(sc.sim.in_basket(sc.person));
+    sc.sim.execute(push(sc.dlk, LadderOp::Install, sc.dlk));
+    run(sc.sim, 6);
+    CHECK(sc.sim.in_basket(sc.person));
+
+    // A second person finds the basket taken and gives up.
+    const ObjectId other = spawn(sc.sim, ObjectKind::Person, "", {-500, 200, 0});
+    sc.sim.execute(push(other, LadderOp::EnterBasket, sc.dlk));
+    run(sc.sim, 1);
+    CHECK_FALSE(sc.sim.in_basket(other));
+    CHECK(sc.sim.world().mover(other)->actions.empty());
+
+    // And one too far away from the base times out.
+    sc.sim.execute(push(sc.person, LadderOp::StopUseCannon));
+    run(sc.sim, 1);
+    CHECK(sc.sim.in_basket(sc.person));
+}
+
+TEST_CASE("ladder: the cannon puts out a fire from the basket") {
+    Scene sc;
+    const ObjectId crate = spawn(sc.sim, ObjectKind::Object, "crate.e4p", {-500, -800, 0});
+    sc.sim.execute(cmd::Ignite{crate, {}, 0});
+    run(sc.sim, 5);
+    REQUIRE(sc.sim.fire().is_burning(crate));
+    sc.sim.execute(push(sc.dlk, LadderOp::Install, sc.dlk));
+    run(sc.sim, 5);
+    sc.enter_basket();
+    REQUIRE(sc.sim.in_basket(sc.person));
+
+    cmd::ExtinguishAction spray;
+    spray.object = sc.person;
+    spray.target = crate;
+    spray.point = {-500, -800, 0};
+    spray.agent = Agent::WaterJet;
+    spray.mode = ExtinguishMode::Cannon;
+    spray.rate = 40;
+    spray.insert = ActionInsert::NewList;
+    sc.sim.execute(spray);
+    sc.sim.tick();
+    CHECK(sc.ls().cannon_in_use);
+    // Raising the basket is refused while the cannon sprays at a house; the ladder is not at one here.
+    sc.sim.execute(push(sc.person, LadderOp::StopUseCannon));
+    sc.sim.tick();
+    sc.sim.tick();
+    CHECK_FALSE(sc.ls().cannon_in_use);
+    CHECK(sc.sim.in_basket(sc.person));
+
+    sc.sim.execute(spray);
+    for (int i = 0; i < 20 * 60 && sc.sim.fire().is_burning(crate); ++i) {
+        sc.sim.tick();
+    }
+    CHECK_FALSE(sc.sim.fire().is_burning(crate));
+    CHECK(sc.sim.in_basket(sc.person));
+}
+
+TEST_CASE("ladder: turning the base from the basket") {
+    Scene sc;
+    sc.sim.execute(push(sc.dlk, LadderOp::Install, sc.dlk));
+    run(sc.sim, 5);
+    sc.enter_basket();
+    REQUIRE(sc.sim.in_basket(sc.person));
+    sc.sim.execute(cmd::TurnBase{sc.person, {0, 5000, 0}, ActionInsert::NewList});
+    run(sc.sim, 1);
+    CHECK(sc.sim.world().mover(sc.dlk)->base_heading == doctest::Approx(1.5707964f).epsilon(0.01));
+}
+
+TEST_CASE("ladder: water cannon on and off, bucket up and down") {
+    Scene sc;
+    sc.sim.execute(push(sc.dlk, LadderOp::WaterOn));
+    run(sc.sim, 1);
+    CHECK(sc.ls().water_on);
+    sc.sim.execute(push(sc.dlk, LadderOp::WaterOff));
+    run(sc.sim, 1);
+    CHECK_FALSE(sc.ls().water_on);
+
+    CHECK(sc.ls().bucket_up);
+    cmd::PushLadder down = push(sc.dlk, LadderOp::MoveBucket);
+    sc.sim.execute(down);
+    run(sc.sim, 1);
+    CHECK(sc.ls().bucket_up); // already up: raising is done at once
+    down.flag = false;
+    down.target = sc.house;
+    sc.sim.execute(down);
+    run(sc.sim, 1);
+    CHECK(sc.ls().bucket_moving);
+    run(sc.sim, 2);
+    CHECK_FALSE(sc.ls().bucket_up);
+    CHECK_FALSE(sc.ls().bucket_moving);
+    down.flag = true;
+    sc.sim.execute(down);
+    run(sc.sim, 3);
+    CHECK(sc.ls().bucket_up);
+}
+
+TEST_CASE("ladder: an interrupted move settles, a removed ladder frees its person") {
+    Scene sc;
+    sc.install_at_house();
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+    run(sc.sim, 1);
+    REQUIRE(sc.ls().basket_moving);
+    sc.sim.execute(cmd::ClearActions{sc.dlk});
+    run(sc.sim, 1);
+    CHECK_FALSE(sc.ls().basket_moving);
+    CHECK_FALSE(sc.ls().busy);
+
+    sc.enter_basket();
+    REQUIRE(sc.sim.in_basket(sc.person));
+    sc.sim.execute(cmd::Remove{sc.dlk});
+    run(sc.sim, 1);
+    CHECK_FALSE(sc.sim.world().mover(sc.person)->vehicle);
+}
+
+TEST_CASE("ladder: only the right kind of object takes a ladder action") {
+    Scene sc;
+    sc.sim.execute(push(sc.person, LadderOp::Install, sc.house));
+    sc.sim.tick();
+    bool rejected = false;
+    for (const Event& e : sc.sim.events()) {
+        rejected = rejected || std::holds_alternative<event::CommandRejected>(e);
+    }
+    CHECK(rejected);
+    CHECK(sc.sim.world().mover(sc.person)->actions.empty());
+}

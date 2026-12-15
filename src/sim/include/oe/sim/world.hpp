@@ -13,6 +13,7 @@
 #include "oe/model/terrain_types.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/ladder.hpp"
 
 #include <cstdint>
 #include <map>
@@ -95,6 +96,7 @@ struct Action {
         Throw,
         PrepareAim,
         AimEnd,
+        Ladder, // ladder, basket, cannon, install, bucket; `mode` is the LadderOp
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -125,7 +127,9 @@ struct Action {
     float timer = 0;           // seconds of aiming, winding up or waiting left
     float power = 0, radius = 0;
     std::uint8_t phase = 0;    // 0: not begun; 1: going on
-    std::int32_t rounds = 0;   // FistFight: hits left (to the end: unused)
+    std::int32_t rounds = 0;   // FistFight: hits left (to the end: unused); Ladder: the install point
+                               // (Ladder: other is the target, target the point, agent 1 raises a bucket,
+                               // value the seconds left)
 };
 
 // A point of a mover's route.
@@ -269,6 +273,11 @@ class World {
     CombatState& edit_combat(ObjectId id) { return combat_[id]; }
     const std::map<ObjectId, CombatState>& combat_states() const { return combat_; }
 
+    // Ladder state of a vehicle (ladder.hpp): a default state for one never changed. Sorted by id.
+    const LadderState& ladder(ObjectId id) const;
+    LadderState& edit_ladder(ObjectId id) { return ladders_[id]; }
+    const std::map<ObjectId, LadderState>& ladders() const { return ladders_; }
+
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
     const std::vector<Mover>& movers() const { return movers_; }
@@ -298,6 +307,7 @@ class World {
     std::vector<Mover> movers_;
     std::unordered_map<ObjectId, HouseState> houses_;
     std::map<ObjectId, CombatState> combat_;
+    std::map<ObjectId, LadderState> ladders_;
     std::uint32_t next_id_ = 1;
 };
 

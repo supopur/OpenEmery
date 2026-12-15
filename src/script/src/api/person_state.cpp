@@ -135,11 +135,6 @@ bool Person::CanEnterDekonP() {
     return false;
 }
 
-// The DLK's rescue basket is not modelled yet (S5).
-bool Person::IsInDLKBasket() {
-    return false;
-}
-
 // SetObjectToEquipmentLocation(object, true) attaches the object to the person (it goes where
 // the person goes); false puts it down in front of the person. **likely**: the original
 // attaches it to a bone of the person's hand.

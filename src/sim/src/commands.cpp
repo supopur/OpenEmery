@@ -307,6 +307,9 @@ template <class A> void fields(A& a, cmd::AimAction& c) {
 template <class A> void fields(A& a, cmd::SetCombat& c) {
     a(c.object, c.what, c.value, c.target);
 }
+template <class A> void fields(A& a, cmd::PushLadder& c) {
+    a(c.object, c.op, c.target, c.point, c.number, c.flag, c.insert);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -337,6 +340,9 @@ constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
 }
 constexpr std::uint8_t max_enum(OrderKind) {
     return kOrderKindCount - 1;
+}
+constexpr std::uint8_t max_enum(LadderOp) {
+    return kLadderOpCount - 1;
 }
 constexpr std::uint8_t max_enum(ThrowKind) {
     return static_cast<std::uint8_t>(ThrowKind::Molotov);
@@ -831,6 +837,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetCombat& c) const {
             return "SetCombat " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
                    std::to_string(c.value);
+        }
+        std::string operator()(const cmd::PushLadder& c) const {
+            return "PushLadder " + id_text(c.object) + " op " + std::to_string(static_cast<int>(c.op));
         }
     };
     return std::visit(Visitor{}, command);

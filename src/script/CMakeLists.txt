@@ -13,6 +13,7 @@ add_library(oe_script
   src/api/fire.cpp
   src/api/game_queries.cpp
   src/api/interface.cpp
+  src/api/ladder_basket.cpp
   src/api/math.cpp
   src/api/objects.cpp
   src/api/object_queries.cpp

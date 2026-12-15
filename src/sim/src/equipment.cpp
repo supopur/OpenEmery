@@ -457,10 +457,15 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             m.actions.clear(); // the hose is not connected: the rest of the order is void
         }
         break;
-    case Action::Type::TurnBase:
-        m.base_heading = heading_to(pos, a.target);
+    case Action::Type::TurnBase: {
+        // From the basket it turns the ladder.
+        Mover* base = in_basket(m) ? world_.mover(m.vehicle) : &m;
+        if (base) {
+            base->base_heading = heading_to(world_.position(base->slot), a.target);
+        }
         finish_action(m, true);
         break;
+    }
     default:
         finish_action(m, false);
         break;

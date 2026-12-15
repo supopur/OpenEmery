@@ -201,11 +201,20 @@ const char* order_class(std::uint8_t kind) {
     return kind < sim::kOrderKindCount ? kNames[kind] : "";
 }
 
+// Names of ladder actions (IsCurrentAction); **likely**, no script tests them.
+const char* ladder_class(std::uint8_t op) {
+    static constexpr const char* kNames[sim::kLadderOpCount] = {
+        "EActionBasketUp", "EActionBasketDown", "EActionEnterBasket", "EActionStopUseCannon", "EActionWaterOn",
+        "EActionWaterOff", "EActionInstall",    "EActionDeinstall",   "EActionMoveBucket"};
+    return op < sim::kLadderOpCount ? kNames[op] : "";
+}
+
 const char* action_class(const sim::Action& action) {
     using T = sim::Action::Type;
     const sim::Action::Type t = action.type;
     switch (t) {
     case T::Order: return order_class(action.mode);
+    case T::Ladder: return ladder_class(action.mode);
     case T::Move: return "EActionMove";
     case T::FollowPath: return "EActionUsePath";
     case T::Wait: return "EActionWait";

@@ -384,7 +384,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 }
 
 void Simulation::apply(const CommandMessage& msg) {
-    if (apply_equipment(msg) || apply_violence(msg)) {
+    if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg)) {
         return;
     }
     std::string reason;
@@ -1311,6 +1311,18 @@ void Simulation::remove_doomed() {
 bool Simulation::start_action(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool inside = static_cast<bool>(m.vehicle);
+    // A ladder (or crane) that is set up stays put until its outriggers are in.
+    if (m.vehicle_like() && world_.ladder(m.id).installed) {
+        switch (a.type) {
+        case Action::Type::Move:
+        case Action::Type::Fly:
+        case Action::Type::FollowPath:
+        case Action::Type::ReturnToBase:
+            return false;
+        default:
+            break;
+        }
+    }
     // A vehicle with hoses on its connectors stays put (HoseRules::vehicle_drives_with_hoses).
     if (m.vehicle_like() && !setup_.hoses.vehicle_drives_with_hoses) {
         switch (a.type) {
@@ -1343,6 +1355,11 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return !inside && m.params.mover_class == MoverClass::Airplane;
     case Action::Type::EnterHouse: {
         const std::uint32_t hs = world_.slot(a.other);
+        if (in_basket(m)) { // from the basket at its house, through an upper window
+            const LadderState& ls = world_.ladder(m.vehicle);
+            return hs != World::kNoSlot && ls.installed && ls.basket_up && !ls.basket_moving &&
+                   ls.install_target == a.other;
+        }
         return !inside && hs != World::kNoSlot;
     }
     case Action::Type::LeaveHouse:
@@ -1365,6 +1382,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return true;
     case Action::Type::Order:
         return start_order(m, a);
+    case Action::Type::Ladder:
+        return start_ladder(m, a);
     case Action::Type::EquipWeapon:
     case Action::Type::Shoot:
     case Action::Type::FistFight:
@@ -1511,7 +1530,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return true;
     case Action::Type::Extinguish:
     case Action::Type::Cool: {
-        if (inside && !m.vehicle_like()) {
+        const bool basket = in_basket(m); // a person at a ladder's cannon works from the basket
+        if (inside && !m.vehicle_like() && !basket) {
             return false;
         }
         const auto mode = static_cast<ExtinguishMode>(a.mode);
@@ -1534,6 +1554,9 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range
                             : mode == ExtinguishMode::Air  ? 100.0f
                                                            : fire_.params().hand_range;
+        if (basket) { // it cannot walk: the target must be in reach of the cannon
+            return distance_xy(pos, goal) <= fire_.params().cannon_range;
+        }
         // Close enough: deliver from here; else move to a point within reach first.
         if (mode == ExtinguishMode::Air || distance_xy(pos, goal) > reach) {
             Vec3 spot = goal;
@@ -2304,9 +2327,12 @@ void Simulation::update(Mover& m) {
         return;
     }
     Action& a = m.actions.front();
+    const bool basket_work = a.type == Action::Type::Ladder || a.type == Action::Type::Extinguish ||
+                             a.type == Action::Type::Cool || a.type == Action::Type::TurnBase ||
+                             a.type == Action::Type::EnterHouse;
     if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
-        a.type != Action::Type::ExecuteCommand) {
+        a.type != Action::Type::ExecuteCommand && !(basket_work && in_basket(m))) {
         finish_action(m, false); // inside a vehicle: only getting out, waiting, animating, going away
         return;
     }
@@ -2355,6 +2381,7 @@ void Simulation::update(Mover& m) {
         }
         break;
     case Action::Type::EnterHouse:
+        leave_basket(m);
         m.house = a.other;
         world_.set_flags(m.slot, world_.flags(m.slot) | kInHouse);
         finish_action(m, true);
@@ -2523,6 +2550,9 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Order:
         order_step(m, a);
+        break;
+    case Action::Type::Ladder:
+        ladder_step(m, a);
         break;
     case Action::Type::ExecuteCommand:
         pending_script_commands_.push_back(
@@ -3119,6 +3149,7 @@ void Simulation::tick() {
         }
     }
     remove_doomed();
+    update_ladders();
     update_hoses();
     // Traffic: new vehicles and persons first (the vehicle index is this tick's),
     // then those done or stuck leave.
