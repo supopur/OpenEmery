@@ -26,6 +26,7 @@ ObjectId World::create(const ObjectSpec& spec) {
     movers_of_.push_back(kNoSlot);
     names_.push_back(spec.name);
     prototypes_.push_back(spec.prototype);
+    models_.emplace_back();
     commands_.emplace_back();
     for (const std::string& name : spec.commands) {
         if (!name.empty() && find_command(s, name) == nullptr) {
@@ -75,6 +76,7 @@ bool World::remove(ObjectId id) {
         movers_of_[s2] = movers_of_[last];
         names_[s2] = std::move(names_[last]);
         prototypes_[s2] = std::move(prototypes_[last]);
+        models_[s2] = std::move(models_[last]);
         commands_[s2] = std::move(commands_[last]);
         slots_[ids_[s2]] = s2;
         if (movers_of_[s2] != kNoSlot) {
@@ -93,6 +95,7 @@ bool World::remove(ObjectId id) {
     movers_of_.pop_back();
     names_.pop_back();
     prototypes_.pop_back();
+    models_.pop_back();
     commands_.pop_back();
     slots_.erase(id);
     return true;

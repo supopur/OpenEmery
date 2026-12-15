@@ -472,6 +472,43 @@ struct SetFirePosition {
     FireId fire;
     Vec3 position;
 };
+struct ChangePrototype {
+    ObjectId object;
+    std::string prototype;
+};
+struct ChangeModel {
+    ObjectId object;
+    std::string model;
+};
+struct SetMaxPassengers {
+    ObjectId vehicle;
+    std::uint32_t max = 0;
+    bool force = false;
+};
+struct SetMaxTransports {
+    ObjectId vehicle;
+    std::uint32_t max = 0;
+    bool force = false;
+};
+struct RemovePassenger {
+    ObjectId vehicle;
+    ObjectId person;
+};
+struct AddTransport {
+    ObjectId vehicle;
+    ObjectId person;
+};
+struct RemoveTransport {
+    ObjectId vehicle;
+    ObjectId person;
+};
+struct SetEnclosedPerson {
+    ObjectId vehicle;
+    ObjectId person;
+};
+struct RemoveEnclosedPerson {
+    ObjectId vehicle;
+};
 
 } // namespace cmd
 
@@ -496,7 +533,11 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue,
                              cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson, cmd::SetUserData,
                              cmd::AddPassenger, cmd::SetSelected, cmd::SetSelectable,
-                             cmd::SetObjectsSelectable, cmd::SetFirePosition, cmd::SetTimeOfDay>;
+                             cmd::SetObjectsSelectable, cmd::SetFirePosition, cmd::SetTimeOfDay,
+                             cmd::ChangePrototype, cmd::ChangeModel, cmd::SetMaxPassengers,
+                             cmd::SetMaxTransports, cmd::RemovePassenger, cmd::AddTransport,
+                             cmd::RemoveTransport, cmd::SetEnclosedPerson,
+                             cmd::RemoveEnclosedPerson>;
 
 // A command and who gave it.
 struct CommandMessage {

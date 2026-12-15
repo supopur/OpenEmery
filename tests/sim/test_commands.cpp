@@ -95,6 +95,15 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetObjectsSelectable{false},
         cmd::SetFirePosition{FireId{12}, {10.5f, 20.5f, 30.5f}},
         cmd::SetTimeOfDay{43215.5f},
+        cmd::ChangePrototype{ObjectId{360}, "mod:Prototypes/x.e4p"},
+        cmd::ChangeModel{ObjectId{361}, "mod:Models/y.v3o"},
+        cmd::SetMaxPassengers{ObjectId{362}, 6, true},
+        cmd::SetMaxTransports{ObjectId{363}, 2, false},
+        cmd::RemovePassenger{ObjectId{364}, ObjectId{365}},
+        cmd::AddTransport{ObjectId{366}, ObjectId{367}},
+        cmd::RemoveTransport{ObjectId{368}, ObjectId{369}},
+        cmd::SetEnclosedPerson{ObjectId{370}, ObjectId{371}},
+        cmd::RemoveEnclosedPerson{ObjectId{372}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

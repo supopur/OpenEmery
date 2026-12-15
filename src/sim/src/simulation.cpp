@@ -667,6 +667,86 @@ void Simulation::apply(const CommandMessage& msg) {
                         events_.push_back(event::EnteredVehicle{p.id, c.vehicle});
                     }
                 }
+            } else if constexpr (std::is_same_v<T, cmd::RemovePassenger>) {
+                if (system_only() && check(c.vehicle) && check(c.person)) {
+                    Mover* v = world_.mover(c.vehicle);
+                    Mover* p = world_.mover(c.person);
+                    if (v && p && p->vehicle == c.vehicle && std::erase(v->passengers, c.person) > 0) {
+                        p->vehicle = kNoObject;
+                        world_.set_flags(p->slot, world_.flags(p->slot) & ~(kHidden | kInVehicle));
+                        events_.push_back(event::LeftVehicle{p->id, c.vehicle});
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::AddTransport>) {
+                if (system_only() && check(c.vehicle) && check(c.person) &&
+                    world_.kind(world_.slot(c.person)) == ObjectKind::Person &&
+                    world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
+                    Mover& p = world_.ensure_mover(c.person, default_params(ObjectKind::Person));
+                    Mover* v = world_.mover(c.vehicle);
+                    if (v && !p.vehicle && v->transports.size() < v->max_transports) {
+                        const std::uint32_t vs = world_.slot(c.vehicle);
+                        p.actions.clear();
+                        v->transports.push_back(p.id);
+                        p.vehicle = c.vehicle;
+                        p.speed = 0;
+                        world_.set_flags(p.slot, world_.flags(p.slot) | kHidden | kInVehicle);
+                        world_.set_position(p.slot, world_.position(vs));
+                        events_.push_back(event::EnteredVehicle{p.id, c.vehicle});
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::RemoveTransport>) {
+                if (system_only() && check(c.vehicle) && check(c.person)) {
+                    Mover* v = world_.mover(c.vehicle);
+                    Mover* p = world_.mover(c.person);
+                    if (v && p && p->vehicle == c.vehicle && std::erase(v->transports, c.person) > 0) {
+                        p->vehicle = kNoObject;
+                        world_.set_flags(p->slot, world_.flags(p->slot) & ~(kHidden | kInVehicle));
+                        events_.push_back(event::LeftVehicle{p->id, c.vehicle});
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetMaxPassengers>) {
+                if (system_only() && check(c.vehicle) &&
+                    world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
+                    const std::uint32_t vs = world_.slot(c.vehicle);
+                    Mover& v = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
+                    v.max_passengers =
+                        c.force ? c.max : std::max<std::uint32_t>(c.max, static_cast<std::uint32_t>(v.passengers.size()));
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetMaxTransports>) {
+                if (system_only() && check(c.vehicle) &&
+                    world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
+                    const std::uint32_t vs = world_.slot(c.vehicle);
+                    Mover& v = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
+                    v.max_transports =
+                        c.force ? c.max : std::max<std::uint32_t>(c.max, static_cast<std::uint32_t>(v.transports.size()));
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetEnclosedPerson>) {
+                if (system_only() && check(c.vehicle) && check(c.person) &&
+                    world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle &&
+                    world_.kind(world_.slot(c.person)) == ObjectKind::Person) {
+                    const std::uint32_t vs = world_.slot(c.vehicle);
+                    Mover& v = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
+                    v.enclosed_person = c.person;
+                    object_flags_[c.vehicle] = object_flags(c.vehicle) | 1u; // OF_PERSON_ENCLOSED
+                }
+            } else if constexpr (std::is_same_v<T, cmd::RemoveEnclosedPerson>) {
+                if (system_only() && check(c.vehicle) &&
+                    world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
+                    if (Mover* v = world_.mover(c.vehicle)) {
+                        v->enclosed_person = kNoObject;
+                    }
+                    object_flags_[c.vehicle] = object_flags(c.vehicle) & ~1u; // OF_PERSON_ENCLOSED
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ChangePrototype>) {
+                if (system_only() && check(c.object) && !c.prototype.empty()) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    world_.set_prototype(s, c.prototype);
+                    world_.set_model(s, {});
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ChangeModel>) {
+                if (system_only() && check(c.object) && !c.model.empty()) {
+                    world_.set_model(world_.slot(c.object), c.model);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetUserData>) {
                 if (system_only() && check(c.object)) {
                     world_.set_user_data(world_.slot(c.object), c.value);

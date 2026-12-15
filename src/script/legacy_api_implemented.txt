@@ -548,3 +548,17 @@ Vehicle::FindReachablePosition(GameObject*,float&,float&,float&)
 Game::FindFreePosition(GameObject*,Vector&,float)
 Game::FindAvailablePosition(GameObject*,Vector&,float,bool)
 Game::GetPotentialCollisions(Actor*,ActorList&,float,unsigned int)
+
+
+# Prototype/model swapping and vehicle load (api/vehicle_load.cpp)
+GameObject::ChangePrototype(const char*)
+GameObject::ChangeModel(const char*)
+Vehicle::SetMaxPassengers(int,bool)
+Vehicle::SetMaxTransports(int,bool)
+Vehicle::RemovePassenger(Person&)
+Vehicle::AddTransport(Person&)
+Vehicle::RemoveTransport(Person&)
+Vehicle::HasEnclosedPerson() const
+Vehicle::SetEnclosedPerson(const char*)
+Vehicle::RemoveEnclosedPerson()
+Game::ExistsCarWithEnclosedPerson()
