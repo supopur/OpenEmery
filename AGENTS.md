@@ -62,6 +62,7 @@ original game.
 | [docs/fire-research.md](docs/fire-research.md) | Real-world fire research with sources, the fire model, balance values and calibration targets |
 | [docs/fire-visual-plan.md](docs/fire-visual-plan.md) | How burning buildings and vehicles should look (reference photos) and what of it is built |
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
+| [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-084) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |

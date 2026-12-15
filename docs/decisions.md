@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-084 — 2026-12-15 — Debug HUD with Dear ImGui, backends inside the drivers layer
+`oe-viewer` gets a Dear ImGui developer overlay (F12) to switch features, tune values and read
+statistics live ([debug-hud.md](debug-hud.md)). ImGui was already chosen for debug UI and the
+editor (D-002). Its SDL3 platform backend and SDL_GPU renderer backend live in `src/drivers`,
+the only module that includes SDL; the viewer uses ImGui's platform-free core. ImGui draws last,
+straight into the swapchain, and never into screenshots. Panel controls change simulation state
+only through sim commands. Rejected: converting ImGui's draw data into `render::UiDrawList`
+(it has no per-batch scissor and clips quads on the CPU, while ImGui emits clipped triangles),
+and forwarding raw SDL events out of the drivers layer.
+
 ## D-083 — 2026-12-15 — Lights: legacy look by default, clustered and baked enhanced look
 One system for vehicles, street lamps, windows and map objects. Design, budgets and steps in
 [presentation.md](presentation.md#lights), facts about the original in
