@@ -1,5 +1,5 @@
 #pragma once
-// Developer debug HUD (Dear ImGui), D-084.
+// Developer debug HUD (Dear ImGui), D-086.
 // See docs/debug-hud.md for the contract and panel rules.
 
 #include <functional>

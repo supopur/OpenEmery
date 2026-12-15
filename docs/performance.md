@@ -137,10 +137,76 @@ check (`CheckTarget` of each selected unit's candidates) runs at most every 0.15
 - The frame-wide count rises by about 3 allocations per frame, from SDL and the Metal driver
   for the added copy and render passes.
 
-GPU time per pass is not measured yet (step 3 adds the 150-vehicle stress scene).
-
 Night (step 2, same run with `--time-of-day 23:00` and no forced lights, 8 s path): second pass
 7.2 ms average, 1% low 56 fps; culling and animation 0.02 allocations per frame.
+
+### 150 flashing vehicles (step 3, D-083)
+
+KH `freeplay` with BFERF mounted, `--time-of-day 23:00 --light-stress 150 --benchmark 30
+--offscreen --light-compare` (Release, 2560x1440, 2026-12-15). The lights' cost is the median
+difference in GPU time between a frame that draws them and the frame before it that draws none;
+SDL_GPU has no per-pass timers.
+
+| GPU time of the lights | GTX 1070, Windows, Vulkan | MacBook Air M4, Metal | Target |
+|---|---|---|---|
+| All, reference mix | **0.18 ms** (whole grid 0.16, close up 0.20) | 0.53 ms (0.47, 0.89) | 1.0 ms |
+| All, only the five-corona vehicle | 0.18 ms (0.21, 0.18) | about 1.1 ms (0.6, 1.3; shorter run) | 1.0 ms |
+| of the mix: radiation quads | 0.17 ms | 0.46 ms | |
+| of the mix: lit polygons, coronas | 0.02 ms, under 0.01 ms | 0.15 ms, 0.09 ms | |
+| Night city without the stress vehicles | 0.06 ms | 0.33 ms (shorter run) | 0.5 ms |
+
+- Per frame in the mix: about 250 lit objects, 3,500 coronas, 150k lit polygon vertices and
+  1,000 radiation quads; in the worst case 6,800 coronas, 200k vertices and 1,300 quads.
+- CPU for the light records: about 0.1 ms (target 0.2 ms), no allocations once baked.
+- GPU memory of the lights: 6.4 MB (target 10 MB).
+- Radiation quads dominate: they are fill (large quads close to the camera).
+- The Mac numbers were taken while another program used 50-80 % of its GPU, so they are too
+  high, and they scatter by about 0.3 ms.
+
+Whole frames of the same scene on the GTX 1070, in a window at 3440x1369 (`--gpu-wait`): 10.2 ms
+average (98 fps), median 8.2 ms, 1% low 49 fps. Offscreen at 2560x1440: 8.4 ms with lights,
+8.0 ms with `--lights off` (1% low 64 and 67 fps). The whole-grid view is the expensive one
+(about 11 ms of GPU time with or without lights, mostly the 150 vehicles and their shadows).
+No optimisation of the legacy lights was needed.
+
+### The enhanced look (step 4, D-084)
+
+The same scene and method, `--benchmark 30` (2026-12-15). `--light-compare` draws the two
+looks in turn; "enhanced" is everything, so what step 4 adds is its difference to "legacy".
+
+| GPU time of the lights, reference mix | GTX 1070, Vulkan | MacBook Air M4, Metal | Target (GTX 1070) |
+|---|---|---|---|
+| Legacy look | 0.19 ms | 0.4-0.9 ms | 1.0 ms |
+| Enhanced look | **0.50 ms** (worst vehicle only: 0.52) | about 6.7 ms | |
+| Step 4's share: grid, shading, retroreflection | about 0.3 ms | about 6 ms | 1.6 ms |
+
+- In a window at 2560x1440 (GTX 1070): 9.0 ms frames (111 fps), 1 % low 60 fps.
+- Up to 1,716 surface lights in a frame before flashing darkens most. CPU 0.11 ms, no
+  allocations. GPU memory of all lights 12.6 MB, of it the grid 6.2 MB (target 8 MB).
+- **The grid is filled by one thread per screen tile.** The first version entered each light
+  into its clusters with an atomic counter, and that contention alone cost 2.2 ms on the
+  GTX 1070 (the same on the M4 was small).
+- **The M4 pays for the shading, not the grid** (measured with each switched off): the loop
+  over a cluster's lights in the mesh shaders. Loading a light's fields only when in reach
+  changed nothing. Not optimised: fewer or shorter lights per cluster would be the lever.
+  The Mac numbers scatter by several milliseconds.
+
+### Fixed lamps baked into a texture (step 5, D-085)
+
+Kralovske Hradiste freeplay at 23:00, about 1,100 fixed lamps, GTX 1070 at 2560x1440,
+`--benchmark 30 --light-compare` without stress vehicles (2026-12-15). "no lamp map" is the
+enhanced look with the original's flat glow quads instead.
+
+| GPU time over no lights | first path | close along a row | Target |
+|---|---|---|---|
+| Enhanced with the lamp map | 0.06 ms | 0.05 ms | |
+| Enhanced, no lamp map | 0.12 ms | 0.10 ms | |
+| Sampling the lamp map | below the quads it replaces | | 0.2 ms |
+| Baking 8 chunks, every frame | about 0.02 ms | | 0.3 ms |
+
+- The baked lamps are cheaper than the quads they replace. CPU for all lights 0.08 ms, no
+  allocations once baked. The textures take about 6 MB (target 8 MB).
+- The whole map is baked in about 110 frames after loading.
 
 ### Audio mixer
 

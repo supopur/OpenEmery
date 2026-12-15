@@ -31,8 +31,10 @@ These cost little now and are expensive to retrofit:
 
 Design (D-083) for every light emitter: vehicles, street lamps, windows, traffic lights and
 map objects, plus the reflective materials that answer to them. Facts about the original:
-[legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights) and 2
-(night and surroundings) are built; the later steps and the enhanced look are not.
+[legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights), 2
+(night and surroundings), 3 (150 vehicles, measured in
+[performance.md](performance.md)) and 4 (the enhanced look for switched lamps: clusters,
+retroreflection, fire lights) are built; steps 5 to 8 are not.
 
 ### What is drawn now
 
@@ -74,13 +76,23 @@ map objects, plus the reflective materials that answer to them. Facts about the 
   body facing away fade out (below; the outward direction is the nearest side of the model's
   box, and lamps in its upper quarter show all round). Radiation is tested against the scene
   distance with a small tolerance, so quads at ground height do not fight with the ground.
+- **Enhanced look** (default, D-084): [as designed below](#better-look-lights-legacy--enhanced),
+  with what differs noted there.
 - **Viewer:** `oe-viewer --sim`: F1 blue lights, F2 headlights, F3 blinkers of the selected
-  vehicles. `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
+  vehicles. F4 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.
-- **Not as designed yet:** lamps and windows are not merged per map chunk; each lit object in
-  view costs one record per frame.
+- **Stress scene:** `--light-stress 150` puts that many flashing reference vehicles on a map
+  (`--light-worst`: only the five-corona one). With `--benchmark` the camera sees the whole grid,
+  then flies along one row, and the flash clock follows the frame number. `--light-compare`
+  changes what is drawn of the lights from frame to frame (nothing, enhanced, legacy, and each
+  part of legacy) and reports
+  the GPU time against nothing, which holds up when other programs use the machine.
+  `--light-parts coronas,polygons,radiation` and `--lights off` draw less.
+- **Not as designed:** lamps and windows are not merged per map chunk; each lit object in view
+  costs one record per frame. Step 3 measured this as cheap (night city: under 0.1 ms CPU), so
+  it stays until a map needs it.
 
 ### Requirements
 
@@ -219,8 +231,24 @@ Cheap fakes, in both looks; real shadows are only the two cases under "Shadows" 
 
 ### Better look (`lights: legacy | enhanced`)
 
-Off by default. Coronas and lit polygons stay; radiation quads are replaced by (or added to)
-surface lights. The architecture below is the maintainer's choice (2026-12-15, D-083).
+On by default (D-084). Coronas and lit polygons stay; radiation quads are replaced, those of
+switched and flashing lamps by surface lights, those of fixed lamps by the baked texture. The architecture below is the maintainer's choice
+(2026-12-15, D-083).
+
+**Built (step 4):** compute passes `cluster_clear.comp` and `cluster_bin.comp`
+(`gpu_lights.cpp`), the loop in `lighting.glsl`, retroreflection, fire lights in the same
+lists. Differences from the text below:
+- No tile bounds and no separate depth pre-pass: every cluster in a light's reach is filled.
+- Not count-then-fill: a second pass runs one thread per screen tile, which goes through all
+  lights and lists them for the tile's 24 slices, 64 slots each. A fuller cluster drops the
+  same lights (the last in the frame's list) every frame. No atomic counters (they cost
+  2.2 ms; [performance.md](performance.md)). Overflows are not counted yet; the stress
+  scene's worst case stayed under 64 when checked with a tinted picture.
+- Legacy vehicles keep the headlights' beam as a radiation quad at the vehicle's centre, on
+  the ground; the light goes to the headlamps and replaces their own.
+- Red lamps of the head group (tail lights) are weak; lamps meet the ground with the square
+  root of the usual cosine, so grazing headlights still light the road.
+- Water is lit by the sun and fire only, not by lamps.
 
 **Surface lights** are merged per prototype at bake time: lights of one group with the same
 flash within 1 m become one (colour from radiation or polygon colour, range and direction from
@@ -262,6 +290,24 @@ map), with a second texture for the lamp height and the direction it comes from.
   dawn, a lamp destroyed, an object hidden. A few chunks per frame, cross-faded, as the
   shadow cache does (D-016); nothing is baked into files.
 - Flashing and switchable lights are never baked.
+
+**Built (step 5):** `render/lamps` (what to draw and bake each frame, unit-tested),
+`gpu_lamps.cpp`, `lamp_bake.frag`, `lamp_lighting()` in `lighting.glsl` (D-085).
+- A fixed lamp is a steady light of the standard group on a map object that does not move.
+  Its reach and colour come from its radiation quad (the quad's brightness is the lamp's),
+  else from its lit polygon (4 m) or corona (3 m), both weaker.
+- One texture, not chunks by address: it covers what the lamps reach, at 64 units (about
+  1 m) a texel, at most 1024². Work goes by chunks of 32 × 32 texels.
+- First the heights of the static scene, seen from above (D16, twice the light's resolution,
+  4 chunks a frame), then the light (a fragment pass, 8 chunks a frame). A lamp's way to a
+  texel is checked against the heights in 16 steps; heights within 2 m of the lamp are its
+  own post and are skipped.
+- The bake stores what arrives before the surface's angle, and the average direction and
+  height it comes from. Vehicles and persons throw no shadows from fixed lamps.
+- At dusk the whole map fades in over 1.5 s (no re-bake). A hidden object's lamps are taken
+  out by baking the light again, chunk by chunk, what was there staying shown. Heights are
+  not drawn again, so a collapsed building still blocks light until the next load, and a
+  burned building's windows keep their light.
 
 #### Shadows from lights: baked, plus a few hero lights
 
@@ -438,10 +484,10 @@ Each is its own session, in this order.
    night map looks like the original in screenshots.
 3. **150 vehicles.** `--light-stress`, the benchmark above on the Windows and Mac machines,
    optimisation until the legacy targets hold, without visible change to earlier screenshots.
-4. **Clustered core.** Compute shaders in `tools/compile_shaders.py` and the driver; the
-   separate depth pre-pass and tile bounds; expand and bin on the GPU; fire lights in the
-   clusters; surface lights with their facing, light LOD, retroreflection,
-   `lights: enhanced` for moving lights. Done when its budget rows hold.
+4. **Clustered core.** Compute shaders in `tools/compile_shaders.py` and the driver; expand
+   and bin on the GPU; fire lights in the clusters; surface lights with their facing, light
+   LOD, retroreflection, `lights: enhanced` for moving lights. Done when its budget rows hold
+   (the tile bounds and depth pre-pass only if they do not).
 5. **Baked light texture.** The per-chunk bake with occlusion, sampling, re-bake on events,
    static lamps in `lights: enhanced`.
 6. **Hero shadows.** The shadow atlas, choosing the lights, the searchlight's lamp.

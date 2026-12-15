@@ -529,6 +529,68 @@ Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets&
     return items;
 }
 
+Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::size_t count, bool worst,
+                                     Scene& scene) {
+    const char* const five_corona = "mod:Prototypes/Vehicles/__RD_FEUERWEHR/RTW_BFE_FW_182_2.e4p";
+    const std::vector<const char*> reference = {"mod:Prototypes/Vehicles/Ambulance/nef.e4p",
+                                                "mod:Prototypes/Vehicles/Police/stw.e4p",
+                                                "mod:Prototypes/Vehicles/__ Feuerwehr/LF_08_1.e4p",
+                                                "mod:Prototypes/Vehicles/__RD_LANDKREIS/KTW_DRK_1.e4p", five_corona};
+    std::vector<std::shared_ptr<const Prototype>> vehicles;
+    for (const char* path : reference) {
+        if ((worst && std::string_view(path) != five_corona) || !loader.vfs().exists(path)) {
+            continue; // the mods' vehicles are there only with the mods
+        }
+        if (auto p = loader.prototype(path); p->status == Prototype::Status::Ok) {
+            vehicles.push_back(std::move(p));
+        }
+    }
+    if (vehicles.empty()) {
+        return make_error("--light-stress: none of the reference vehicles is there (--light-worst needs BFERF)");
+    }
+    const auto person = loader.prototype("mod:Prototypes/Persons/Fire Department/firefighternorm.e4p");
+
+    const auto ground = [&](float x, float y) {
+        if (!scene.terrain || scene.terrain->width < 2 || scene.terrain->height < 2) {
+            return scene.camera.target.z;
+        }
+        const model::Heightfield& t = *scene.terrain;
+        const auto at = [&](float v, float origin, std::uint32_t n) {
+            return std::clamp((v - origin) / t.spacing, 0.0f, static_cast<float>(n - 1) - 0.001f);
+        };
+        const float fx = at(x, t.origin.x, t.width), fy = at(y, t.origin.y, t.height);
+        const auto c = static_cast<std::size_t>(fx), r = static_cast<std::size_t>(fy);
+        const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
+        const float* h = t.heights.data() + r * t.width + c;
+        return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[t.width] * (1 - u) + h[t.width + 1] * u) * v;
+    };
+
+    constexpr float kAlong = 650, kAcross = 340; // vehicles face +X
+    const auto columns = static_cast<std::size_t>(std::max(1.0, std::round(std::sqrt(static_cast<double>(count) * 0.55))));
+    const std::size_t rows = (count + columns - 1) / columns;
+    LightStress stress;
+    stress.half = {static_cast<float>(columns) * kAlong * 0.5f, static_cast<float>(rows) * kAcross * 0.5f};
+    stress.center = {scene.camera.target.x, scene.camera.target.y,
+                     ground(scene.camera.target.x, scene.camera.target.y)};
+    const auto put = [&](const std::shared_ptr<const Prototype>& p, float x, float y) {
+        const Mat4 world = render::affine(Mat3{}, {x, y, ground(x, y)});
+        scene.place(gpu, *p, world, true);
+        stress.items.push_back({p, world});
+    };
+    for (std::size_t i = 0; i < count; ++i) {
+        const float x = stress.center.x - stress.half.x + (static_cast<float>(i % columns) + 0.5f) * kAlong;
+        const float y = stress.center.y - stress.half.y +
+                        (static_cast<float>(i / columns) + 0.5f) * kAcross; // NOLINT(bugprone-integer-division)
+        put(vehicles[i % vehicles.size()], x, y);
+        if (i % 6 == 0 && person->status == Prototype::Status::Ok) {
+            put(person, x + 300, y + 130);
+        }
+    }
+    scene.notes.push_back("light stress: " + std::to_string(count) + " vehicles of " +
+                          std::to_string(vehicles.size()) + " kinds");
+    return stress;
+}
+
 Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                               const std::string& path, const ViewOptions& view, Scene& scene) {
     loader_ = &loader;

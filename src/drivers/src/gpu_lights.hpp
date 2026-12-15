@@ -8,6 +8,11 @@
 //   - coronas, in the tone-mapping pass: sprites added to the finished picture.
 // The library (light table, polygon vertices, textures) is uploaded when it changes, the
 // visible objects every frame. Whether a light is lit is decided in the vertex shaders.
+//
+// The better look adds lights that shine on the surroundings: before the scene pass two compute
+// passes decide which are lit (cluster_expand.comp) and list, per tile and depth slice of the
+// view, those that reach it (cluster_bin.comp); the mesh shaders light each pixel from its
+// cluster's list (lighting.glsl).
 
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
@@ -16,10 +21,30 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
 namespace oe::drivers {
+
+struct LightViewUniforms;
+
+// The light grid, as in shaders/cluster_common.glsl.
+inline constexpr std::uint32_t kClusterTile = 64, kClusterSlices = 24, kClusterCapacity = 64;
+inline constexpr float kClusterNear = 200, kClusterFar = 60000; // view depth where the slices lie
+inline constexpr float kClusterScale = 24 / 8.2288187f;         // kClusterSlices / log2(far / near)
+
+// A light of the frame in world space, as the shaders read it (LiveLight).
+struct LiveLightGpu {
+    float position[3] = {};
+    float range = 0;
+    float direction[3] = {0, 0, -1};
+    float cone_cos = -2; // all round
+    float color[3] = {}; // linear, times intensity
+    float softening = 0.01f; // of the falloff: part of range^2
+};
+static_assert(sizeof(LiveLightGpu) == 48);
+inline constexpr std::uint32_t kLightBoundsBytes = 32; // LightBounds
 
 // What the light shaders need of the camera and the frame.
 struct LightCamera {
@@ -27,6 +52,7 @@ struct LightCamera {
     Vec3 eye, right, up;
     float fog_start = 1e30f, fog_end = 1e31f;
     std::uint32_t width = 1, height = 1; // of the scene's targets
+    float focal = 1;                     // focal length in pixels
 };
 
 class GpuLights {
@@ -41,8 +67,18 @@ class GpuLights {
     void release();
 
     // Before the frame's render passes. False: nothing to draw (or it could not be uploaded).
-    Result<void> upload(SDL_GPUCommandBuffer* cmd, const render::LightFrame* frame, const LightCamera& camera);
+    // `extras`: further lights for the grid (fire); used only when the frame has surface lights.
+    Result<void> upload(SDL_GPUCommandBuffer* cmd, const render::LightFrame* frame, const LightCamera& camera,
+                        std::span<const LiveLightGpu> extras);
     bool active() const { return frame_ != nullptr; }
+
+    // Fills the light grid, after upload() and before the passes that read it.
+    void record_clusters(SDL_GPUCommandBuffer* cmd);
+    bool clustered() const { return clustered_; }
+    std::uint32_t tiles_x() const { return tiles_x_; }
+    std::uint32_t tiles_y() const { return tiles_y_; }
+    // The grid for the mesh shaders' three storage buffers (bound also when it is off).
+    void bind_clusters(SDL_GPURenderPass* pass) const;
 
     // In the scene pass, after the surfaces and overlays.
     void record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
@@ -54,6 +90,7 @@ class GpuLights {
 
     std::uint32_t draws() const { return draws_; }
     std::uint32_t corona_slots() const { return corona_slots_; }
+    std::uint32_t memory() const; // bytes of the buffers and textures on the GPU
 
   private:
     struct Buffer {
@@ -66,8 +103,10 @@ class GpuLights {
         bool dirty = false; // mipmaps to generate
     };
     SDL_GPUGraphicsPipeline* corona_pipeline(SDL_GPUTextureFormat format);
-    bool ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags usage);
+    bool ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags usage, bool exact = false);
     Result<void> upload_library(SDL_GPUCommandBuffer* cmd, const render::LightLibrary& library);
+    Result<void> create_compute();
+    LightViewUniforms view_uniforms() const;
     void draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, int kind);
     void push_view(SDL_GPUCommandBuffer* cmd) const;
     void push_pixel(SDL_GPUCommandBuffer* cmd, bool darken) const;
@@ -85,7 +124,7 @@ class GpuLights {
     // The library.
     const render::LightLibrary* library_ = nullptr;
     std::uint64_t version_ = 0;
-    Buffer records_, vertices_;
+    Buffer records_, vertices_, surfaces_;
     Textures corona_textures_, lightmaps_;
     SDL_GPUTransferBuffer* library_transfer_ = nullptr;
     std::uint32_t library_transfer_capacity_ = 0;
@@ -93,7 +132,13 @@ class GpuLights {
     // The frame.
     const render::LightFrame* frame_ = nullptr;
     LightCamera camera_{};
-    Buffer objects_, blocks_;
+    Buffer objects_, blocks_, surface_blocks_, extras_;
+    // The light grid: the frame's lights in world space, per cluster a count and the lights.
+    SDL_GPUComputePipeline* expand_ = nullptr;
+    SDL_GPUComputePipeline* bin_ = nullptr;
+    Buffer live_, bounds_, cluster_counts_, cluster_indices_;
+    bool clustered_ = false;
+    std::uint32_t tiles_x_ = 0, tiles_y_ = 0, surface_threads_ = 0, threads_ = 0;
     SDL_GPUTransferBuffer* transfer_ = nullptr;
     std::uint32_t transfer_capacity_ = 0;
     std::uint32_t draws_ = 0, corona_slots_ = 0;

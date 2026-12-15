@@ -162,20 +162,130 @@ TEST_CASE("light frame: records, blocks, switches and culling") {
     CHECK(builder.end().empty());
 }
 
-TEST_CASE("LightFrameBuilder options propagate to LightFrame") {
-    oe::render::LightLibrary lib;
-    oe::render::LightFrameBuilder builder;
+TEST_CASE("LightFrameBuilder carries the flash speed to the frame") {
+    LightLibrary lib;
+    LightFrameBuilder builder;
     builder.begin(lib, nullptr, 1.0, 0.016, true);
-    const oe::render::LightFrame& defaults = builder.end();
-    CHECK(defaults.draw_coronas);
-    CHECK(defaults.draw_polygons);
-    CHECK(defaults.draw_radiation);
-    CHECK(defaults.flash_speed == doctest::Approx(1.0f));
+    CHECK(builder.end().flash_speed == doctest::Approx(1.0f));
+    builder.begin(lib, nullptr, 1.0, 0.016, true);
+    builder.set_flash_speed(2.5f);
+    CHECK(builder.end().flash_speed == doctest::Approx(2.5f));
+}
 
-    builder.set_options(false, true, false, 2.5f);
-    const oe::render::LightFrame& custom = builder.end();
-    CHECK_FALSE(custom.draw_coronas);
-    CHECK(custom.draw_polygons);
-    CHECK_FALSE(custom.draw_radiation);
-    CHECK(custom.flash_speed == doctest::Approx(2.5f));
+TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep their quads") {
+    const auto quad = [](model::Light& l, Vec3 centre, float half) {
+        model::GroundGlow g;
+        g.corners = {Vec3{centre.x - half, centre.y - half, 0}, Vec3{centre.x + half, centre.y - half, 0},
+                     Vec3{centre.x + half, centre.y + half, 0}, Vec3{centre.x - half, centre.y + half, 0}};
+        g.texture = "glow.tga";
+        g.color = {255, 255, 255, 255};
+        l.glow = g;
+    };
+    std::vector<model::Light> lamps;
+    // Two blue lamps of one pattern on a roof bar, a third that flashes in turn.
+    lamps.push_back(lamp(model::LightGroup::Blue, {0, -20, 140}, true, 1));
+    lamps.push_back(lamp(model::LightGroup::Blue, {0, 20, 140}, true, 2));
+    lamps.push_back(lamp(model::LightGroup::Blue, {0, 25, 140}, true, 3));
+    for (auto& l : lamps) {
+        l.flash.rate_hz = 2;
+        l.flash.threshold = 0.5f;
+        quad(l, {0, 0, 0}, 300); // around the vehicle
+    }
+    lamps[2].flash.phase = 0.5f;
+    // A headlight whose quad lies ahead, and a steady window.
+    lamps.push_back(lamp(model::LightGroup::Head, {190, 50, 60}, true, 4));
+    quad(lamps.back(), {600, 50, 0}, 150);
+    lamps.push_back(lamp(model::LightGroup::Standard, {0, 0, 100}, false, 5));
+    quad(lamps.back(), {0, 0, 0}, 100);
+
+    LightLibrary library;
+    const PlacedLights placed{&lamps, Mat4{}};
+    const auto set = library.add({&placed, 1}, kBox, textures);
+    REQUIRE(set);
+    const LightSetRange& s = library.set(*set);
+    CHECK(s.glow_count == 5 * 6);
+    CHECK(s.glow_kept == 6); // the window's
+    REQUIRE(s.surface_count == 3);
+    int directed = 0, round = 0;
+    for (std::uint32_t i = 0; i < s.surface_count; ++i) {
+        const SurfaceLightGpu& l = library.surfaces()[s.surface_first + i];
+        CHECK(l.range >= 3 * kUnitsPerMetre);
+        CHECK(l.record >= s.first_record);
+        CHECK(l.record < s.first_record + s.record_count);
+        if (l.cone_cos > -1.5f) {
+            ++directed;
+            CHECK(l.direction[0] > 0.9f); // forwards, a little down
+            CHECK(l.direction[2] < 0);
+        } else {
+            ++round;
+            CHECK(l.color[2] > l.color[0]); // blue although the quad is white
+        }
+    }
+    CHECK(directed == 1);
+    CHECK(round == 2);
+
+    // In the better look the frame carries the surface lights and only the static quads.
+    LightFrameBuilder builder;
+    LightSwitches on;
+    on.groups = (1u << static_cast<unsigned>(model::LightGroup::Blue));
+    builder.begin(library, nullptr, 0, 0, false);
+    builder.add(*set, Mat4{}, on);
+    const LightFrame& better = builder.end(kLightAllParts, true);
+    CHECK(better.surface_lights == 3);
+    REQUIRE(better.surface_blocks.size() == 1);
+    CHECK(better.surface_blocks[0].count == 3);
+    CHECK(better.radiation_vertices == 6);
+    builder.begin(library, nullptr, 0, 0, false);
+    builder.add(*set, Mat4{}, on);
+    const LightFrame& legacy = builder.end();
+    CHECK(legacy.surface_blocks.empty());
+    CHECK(legacy.radiation_vertices == 5 * 6);
+
+    // Far away the vehicle keeps two, then none.
+    const auto count_at = [&](float distance) {
+        builder.begin(library, nullptr, 0, 0, false);
+        builder.set_view({distance, 0, 0}, 1000);
+        builder.add(*set, Mat4{}, on);
+        return builder.end(kLightAllParts, true).surface_lights;
+    };
+    CHECK(count_at(2000) == 3);
+    CHECK(count_at(25000) == 2);
+    CHECK(count_at(100000) == 0);
+}
+
+TEST_CASE("surface lights: a beam stored at the object's centre goes to its lamps") {
+    std::vector<model::Light> lamps;
+    // As legacy vehicles have headlights: the beam's quad on an entry at the origin, the two
+    // lamps as entries of their own, and a red tail light given only by its polygon.
+    lamps.push_back(lamp(model::LightGroup::Head, {0, 0, 0}, false, 1));
+    model::GroundGlow beam;
+    beam.corners = {Vec3{25, -200, 36}, Vec3{745, -200, 36}, Vec3{745, 200, 36}, Vec3{25, 200, 36}};
+    beam.texture = "glow.tga";
+    beam.color = {255, 255, 255, 255};
+    lamps.back().glow = beam;
+    lamps.push_back(lamp(model::LightGroup::Head, {92, -26, 28}, true, 2));
+    lamps.push_back(lamp(model::LightGroup::Head, {92, 26, 28}, true, 3));
+    lamps.push_back(lamp(model::LightGroup::Head, {0, 0, 0}, false, 4));
+    model::LitPolygon tail = quad_polygon();
+    tail.points = {{-97, -30, 30}, {-97, -20, 30}, {-97, -20, 36}, {-97, -30, 36}};
+    tail.color = {220, 0, 0, 255};
+    lamps.back().polygons.push_back(tail);
+
+    LightLibrary library;
+    const PlacedLights placed{&lamps, Mat4{}};
+    const auto set = library.add({&placed, 1}, kBox, textures);
+    REQUIRE(set);
+    const LightSetRange& s = library.set(*set);
+    REQUIRE(s.surface_count == 2);
+    for (std::uint32_t i = 0; i < s.surface_count; ++i) {
+        const SurfaceLightGpu& l = library.surfaces()[s.surface_first + i];
+        if (l.cone_cos > -1.5f) {
+            CHECK(l.position[0] == doctest::Approx(104).epsilon(0.01)); // the lamps, a little ahead
+            CHECK(l.position[1] == doctest::Approx(0));
+            CHECK(l.position[2] == doctest::Approx(28));
+        } else {
+            CHECK(l.position[0] == doctest::Approx(-97)); // where the polygon is
+            CHECK(l.color[0] > 5 * l.color[2]);           // red
+        }
+    }
 }

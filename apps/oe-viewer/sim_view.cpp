@@ -1052,7 +1052,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     // The lights of what is drawn: the simulation's switches, on its clock.
     lights_.begin(*loader_, scene.camera, static_cast<float>(width) / static_cast<float>(std::max(height, 1u)),
-                  previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0,
+                  height, previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0,
                   latest.night);
     if (latest.tick > 0) {
         scene.day_seconds = latest.time_of_day; // the scene's light follows the simulation's clock
@@ -1068,8 +1068,18 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (it != latest.lights.end() && it->id == id) {
             switches = {it->groups, it->since, it->disabled};
         }
-        lights_.add(*o.prototype, world, switches);
+        lights_.add(*o.prototype, world, switches, !o.mover);
     };
+    hidden_lamps_.clear();
+    for (const auto& object : placed) {
+        if (!object.mover && object.map_id != 0) {
+            const sim::ObjectState* state = latest.find(sim::ObjectId{object.map_id});
+            if (state && (state->flags & sim::kHidden)) {
+                hidden_lamps_.push_back(object.map_id);
+            }
+        }
+    }
+    std::sort(hidden_lamps_.begin(), hidden_lamps_.end());
     for (std::size_t i = 0; i < placed.size(); ++i) {
         const sim::ObjectId id{placed[i].map_id};
         if (!placed[i].mover) {
@@ -1128,7 +1138,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     for (const auto& object : stream.lit_objects()) { // unnamed lamps and windows
-        lights_.add(*object.prototype, object.world);
+        lights_.add(*object.prototype, object.world, {}, true);
     }
     lights_.end();
     update_route_overlay(renderer, scene, latest);

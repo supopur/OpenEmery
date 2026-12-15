@@ -2,6 +2,7 @@
 add_library(oe_drivers
   src/sdl_gpu_renderer.cpp
   src/gpu_lights.cpp
+  src/gpu_lamps.cpp
 )
 add_library(oe::drivers ALIAS oe_drivers)
 target_include_directories(oe_drivers PUBLIC include)

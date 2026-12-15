@@ -2,7 +2,7 @@
 
 A developer overlay for `oe-viewer`: switch features on and off, tune values live, and
 read statistics, without restarting with other command line flags. It is a tool for
-developers only; the game's own interface stays `oe::ui` (D-078). Decision: D-084.
+developers only; the game's own interface stays `oe::ui` (D-078). Decision: D-086.
 
 Status: **first version done** on branch `debug-hud`: Frame, Render, Camera, Sim, Selection, Fire, Lights and Audio panels.
 

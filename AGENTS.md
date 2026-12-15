@@ -62,7 +62,7 @@ original game.
 | [docs/fire-research.md](docs/fire-research.md) | Real-world fire research with sources, the fire model, balance values and calibration targets |
 | [docs/fire-visual-plan.md](docs/fire-visual-plan.md) | How burning buildings and vehicles should look (reference photos) and what of it is built |
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
-| [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-084) |
+| [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
@@ -155,9 +155,11 @@ nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mo
 `oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
 shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/F2/F3
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
-any view; `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
+any view; the lights start in the enhanced look, `--lights legacy` or F4 shows the original's;
+`--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;
-`--time-of-day 23:00` shows night); orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
+`--time-of-day 23:00` shows night; `--light-stress 150` with `--benchmark` and `--light-compare`
+measures the lights, docs/presentation.md "Lights"); orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and
 `--hud-open fire|police|ambulance|technical|messages` for screenshots). Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,

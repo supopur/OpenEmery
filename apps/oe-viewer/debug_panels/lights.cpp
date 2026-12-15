@@ -200,15 +200,27 @@ void draw_night_section(DebugContext& ctx) {
     help_marker("Quick jump; full time-of-day slider lives in Sim/Sim.");
 }
 
-void draw_render_section(ViewLights& vl) {
+void draw_render_section(DebugContext& ctx, ViewLights& vl) {
     if (!ImGui::CollapsingHeader("Passes & flash", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    ImGui::Checkbox("Coronas", &vl.draw_coronas);
+    // The same parts --light-parts chooses.
+    unsigned parts = vl.parts;
+    ImGui::CheckboxFlags("Coronas", &parts, render::kLightCoronas);
     ImGui::SameLine();
-    ImGui::Checkbox("Lit polygons", &vl.draw_polygons);
+    ImGui::CheckboxFlags("Lit polygons", &parts, render::kLightPolygons);
     ImGui::SameLine();
-    ImGui::Checkbox("Radiation", &vl.draw_radiation);
+    ImGui::CheckboxFlags("Radiation", &parts, render::kLightRadiation);
+    vl.parts = static_cast<std::uint8_t>(parts);
+    if (bool enhanced = vl.enhanced; ImGui::Checkbox("Better look (F4)", &enhanced)) {
+        // As F4: the viewer's lights and the simulation's switch together.
+        vl.enhanced = enhanced;
+        if (ctx.model_lights) {
+            ctx.model_lights->enhanced = enhanced;
+        }
+        ctx.sim.enhance_lights(enhanced);
+    }
+    help_marker("Lamps light their surroundings; off: the original's look (--lights legacy).");
 
     ImGui::SliderFloat("Flash speed", &vl.flash_speed, 0.0f, 4.0f, "%.2fx");
     help_marker("Multiplier on flash curve time (0 freezes flashing).");
@@ -257,7 +269,7 @@ void draw_lights_panel(DebugContext& ctx) {
     }
     draw_night_section(ctx);
     if (vl) {
-        draw_render_section(*vl);
+        draw_render_section(ctx, *vl);
         draw_stats_section(ctx, *vl);
     }
 }

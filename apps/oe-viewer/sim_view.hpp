@@ -86,6 +86,15 @@ class SimView {
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
     ViewLights& view_lights() { return lights_; }
     const ViewLights& view_lights() const { return lights_; }
+  private:
+    std::vector<std::uint32_t> hidden_lamps_; // map ids of hidden objects (sorted), this frame
+
+  public:
+    void enhance_lights(bool on) { lights_.enhanced = on; }
+    const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream, render::InstanceSet& instances,
+                                   bool night, double dt, bool all) {
+        return lights_.lamps(loader, stream, instances, night, dt, all, hidden_lamps_);
+    }
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }

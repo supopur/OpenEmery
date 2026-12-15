@@ -4,12 +4,13 @@
 #include "oe/render/texture_decode.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <vector>
 
 namespace oe::viewer {
 
-bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
+bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enhanced) {
     using G = model::LightGroup;
     const auto bit = [](G g) { return static_cast<std::uint16_t>(1u << static_cast<unsigned>(g)); };
     const std::pair<const char*, std::uint16_t> names[] = {
@@ -32,6 +33,10 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
         if (word.empty()) {
             continue;
         }
+        if (word == "legacy" || word == "enhanced") {
+            enhanced = word == "enhanced";
+            continue;
+        }
         const auto* found = std::find_if(std::begin(names), std::end(names),
                                          [&](const auto& n) { return word == n.first; });
         if (found == std::end(names)) {
@@ -42,27 +47,88 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
     return true;
 }
 
-void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, double time,
-                       double frame_time, bool night) {
+void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect,
+                       std::uint32_t height, double time, double frame_time, bool night) {
     loader_ = &loader;
     frustum_ = render::frustum_from(render::operator*(camera.projection(aspect), camera.view()));
     builder_.begin(library_, &frustum_, time, frame_time, night);
+    builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.vertical_fov / 2));
 }
 
-void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches) {
+void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches,
+                    bool fixed) {
     auto it = sets_.find(&prototype);
     if (it == sets_.end()) {
         it = sets_.emplace(&prototype, bake(prototype)).first;
     }
     if (it->second) {
         switches.groups |= forced_groups;
-        builder_.add(*it->second, world, switches);
+        builder_.add(*it->second, world, switches, fixed && enhanced && lamp_frame_ && lamp_frame_->strength > 0);
     }
 }
 
+const render::LampFrame* ViewLights::lamps(AssetLoader& loader, const MapStream& stream,
+                                           render::InstanceSet& instances, bool night, double dt, bool all,
+                                           std::span<const std::uint32_t> hidden) {
+    lamp_frame_ = nullptr;
+    if (!enhanced || no_lamps || !stream.done()) {
+        return nullptr;
+    }
+    loader_ = &loader;
+    const bool fresh = lamp_stream_ != &stream;
+    if (fresh || !std::ranges::equal(lamp_hidden_, hidden)) {
+        lamp_stream_ = &stream;
+        lamp_hidden_.assign(hidden.begin(), hidden.end());
+        std::vector<render::SurfaceLightGpu> found;
+        const auto collect = [&](const Prototype* prototype, const Mat4& world) {
+            if (!prototype || prototype->lights.empty()) {
+                return;
+            }
+            auto known = sets_.find(prototype);
+            if (known == sets_.end()) {
+                known = sets_.emplace(prototype, bake(*prototype)).first;
+            }
+            if (known->second) {
+                library_.night_lamps(*known->second, world, found);
+            }
+        };
+        for (const auto& object : stream.lit_objects()) {
+            collect(object.prototype, object.world);
+        }
+        for (const auto& object : stream.placed_objects()) {
+            if (!object.mover &&
+                !(object.map_id != 0 && std::binary_search(hidden.begin(), hidden.end(), object.map_id))) {
+                collect(object.prototype, object.world);
+            }
+        }
+        std::vector<render::LampGpu> lamps;
+        lamps.reserve(found.size());
+        for (const render::SurfaceLightGpu& l : found) {
+            lamps.push_back({{l.position[0], l.position[1], l.position[2]},
+                             l.range,
+                             {l.color[0], l.color[1], l.color[2]},
+                             0});
+        }
+        if (fresh) { // the map covers what the lamps reach, not the far scenery
+            const Aabb scene = instances.bounds();
+            Aabb reach{{1e30f, 1e30f, scene.min.z}, {-1e30f, -1e30f, scene.max.z}};
+            for (const render::LampGpu& l : lamps) {
+                reach.min.x = std::min(reach.min.x, l.position[0] - l.range);
+                reach.min.y = std::min(reach.min.y, l.position[1] - l.range);
+                reach.max.x = std::max(reach.max.x, l.position[0] + l.range);
+                reach.max.y = std::max(reach.max.y, l.position[1] + l.range);
+            }
+            lamp_map_.reset(reach); // empty without lamps
+        }
+        lamp_map_.set_lamps(std::move(lamps));
+    }
+    lamp_frame_ = lamp_map_.lamps().empty() ? nullptr : lamp_map_.prepare(instances, night, dt, all);
+    return lamp_frame_;
+}
+
 void ViewLights::end() {
-    builder_.set_options(draw_coronas, draw_polygons, draw_radiation, flash_speed);
-    builder_.end();
+    builder_.set_flash_speed(flash_speed);
+    builder_.end(parts, enhanced);
 }
 
 const render::LightFrame* ViewLights::frame() const {
@@ -85,11 +151,11 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
             bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y), std::max(bounds.max.z, p.z)};
         }
     }
-    std::vector<render::PlacedLights> parts;
+    std::vector<render::PlacedLights> placed;
     for (const PrototypeLights& l : prototype.lights) {
-        parts.push_back({&l.lights, l.transform});
+        placed.push_back({&l.lights, l.transform});
     }
-    return library_.add(parts, bounds, [this](render::LightTextureKind kind, const std::string& name) {
+    return library_.add(placed, bounds, [this](render::LightTextureKind kind, const std::string& name) {
         return image(kind, name);
     });
 }
