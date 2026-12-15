@@ -85,6 +85,15 @@ options:
                            every vehicle with blue lights in them, side by side; use
                            with --lights. "<prototype>.e4p@x:y:yaw" places one
                            thing there instead
+  --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
+                           head, special and both blinkers on); with --benchmark the
+                           camera sees all of them, then flies along one row, and the
+                           flash clock follows the frame number
+  --light-worst            --light-stress with only the five-corona vehicle (BFERF)
+  --light-parts <list>     of the lights, draw only: coronas, polygons, radiation
+  --light-compare          with --benchmark: change what is drawn of the lights from
+                           frame to frame (nothing, all, each part) and report the
+                           difference in GPU time, which other load cannot hide
   --lights <list>          show these lights switched on: blue, head, brake, special, left,
                            right, hazard, green, yellow, red (comma separated); in a model or
                            prototype view, or on every vehicle with --sim
@@ -231,6 +240,25 @@ void print_load_summary(const std::string& path, const std::string& backend, dou
 
 // Camera of the benchmark at `t` in [0, 1): over a map a figure eight across its
 // middle, zooming in and out; around a model an orbit.
+// The stress scene: the whole grid for the first half, then close along its middle row.
+void stress_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& start,
+                   const oe::viewer::LightStress& stress, double t) {
+    auto& cam = scene.camera;
+    cam = start;
+    const float u = static_cast<float>(t);
+    if (u < 0.5f) {
+        cam.target = stress.center;
+        cam.yaw = start.yaw + 0.5f * std::sin(u * 4 * std::numbers::pi_v<float>);
+        cam.pitch = 55 * std::numbers::pi_v<float> / 180;
+        cam.distance = 2.6f * std::max(stress.half.x, stress.half.y);
+    } else {
+        cam.target = {stress.center.x + stress.half.x * (4 * u - 3), stress.center.y, stress.center.z};
+        cam.yaw = start.yaw;
+        cam.pitch = 30 * std::numbers::pi_v<float> / 180;
+        cam.distance = 1100;
+    }
+}
+
 void benchmark_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& start, bool map, double t) {
     const float a = static_cast<float>(t) * 2 * std::numbers::pi_v<float>;
     auto& cam = scene.camera;
@@ -248,6 +276,21 @@ void benchmark_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& s
     }
 }
 
+// What --light-compare draws of the lights, frame by frame in turn.
+struct LightVariant {
+    const char* name;
+    std::uint8_t parts;
+    bool enhanced;
+    bool lamps = true; // the fixed lamps from the lamp map, not the original's flat glow
+};
+constexpr LightVariant kLightVariants[] = {{"none", 0, false},
+                                           {"enhanced", oe::render::kLightAllParts, true},
+                                           {"no lamp map", oe::render::kLightAllParts, true, false},
+                                           {"legacy", oe::render::kLightAllParts, false},
+                                           {"coronas", oe::render::kLightCoronas, false},
+                                           {"lit polygons", oe::render::kLightPolygons, false},
+                                           {"radiation", oe::render::kLightRadiation, false}};
+
 // One measured benchmark frame.
 struct FrameRecord {
     float t = 0; // position on the camera path; the second pass runs from 1 to 2
@@ -258,9 +301,56 @@ struct FrameRecord {
     std::uint64_t shadow_triangles = 0;
     bool rebaking = false, fading = false;
     std::uint64_t allocations_before = 0, allocations_after = 0, scene_allocations = 0;
+    int variant = -1;    // --light-compare: index into kLightVariants
+    double light_ms = 0; // CPU time to build the frame's lights
+    std::uint64_t light_allocations = 0;
+    std::uint32_t lit_objects = 0, coronas = 0, polygon_vertices = 0, radiation_vertices = 0;
+    std::uint32_t surface_lights = 0; // the better look's, before the flash switches them
 };
 
-void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass) {
+// The value `q` (0..1) of the way up the sorted values; reorders them.
+double quantile(std::vector<double>& v, double q) {
+    if (v.empty()) {
+        return 0.0;
+    }
+    const auto at = static_cast<std::size_t>(q * static_cast<double>(v.size() - 1) + 0.5);
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(at), v.end());
+    return v[at];
+}
+
+// --light-compare: the frames of `r` whose position on the path is in [from, to), each variant
+// against the "none" frame of the same turn of the cycle.
+void print_light_comparison(const std::vector<FrameRecord>& r, float from, float to, const char* heading) {
+    if (*heading) {
+        std::printf("%s\n", heading);
+    }
+    double fast_none = 0;
+    for (std::size_t k = 0; k < std::size(kLightVariants); ++k) {
+        std::vector<double> waits, differences;
+        double none = -1;
+        for (const auto& f : r) {
+            const float at = f.t - std::floor(f.t);
+            if (at < from || at >= to) {
+                continue;
+            }
+            none = f.variant == 0 ? f.gpu_ms : none;
+            if (f.variant == static_cast<int>(k)) {
+                waits.push_back(f.gpu_ms);
+                if (none >= 0) {
+                    differences.push_back(f.gpu_ms - none);
+                }
+            }
+        }
+        const std::size_t frames = waits.size();
+        const double middle = quantile(waits, 0.5), fast = quantile(waits, 0.1);
+        fast_none = k == 0 ? fast : fast_none;
+        std::printf("  lights drawn: %-12s GPU median %.2f ms, difference to none %+.3f ms; fastest tenth "
+                    "%.2f ms, %+.3f ms (%zu frames)\n",
+                    kLightVariants[k].name, middle, quantile(differences, 0.5), fast, fast - fast_none, frames);
+    }
+}
+
+void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass, bool stress) {
     std::vector<FrameRecord> r;
     for (const auto& f : all) {
         if (static_cast<int>(f.t) == pass) {
@@ -355,6 +445,32 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass)
         if (gpu > 0) {
             std::printf("  GPU wait in those frames: average %.2f ms, slowest %.2f ms\n",
                         rebake_gpu / static_cast<double>(rebake_frames), rebake_gpu_worst);
+        }
+    }
+    if (r.front().variant >= 0) {
+        print_light_comparison(r, 0, 1, "");
+        if (stress) { // the two camera phases of --light-stress
+            print_light_comparison(r, 0, 0.5, "  whole grid:");
+            print_light_comparison(r, 0.5, 1, "  close along a row:");
+        }
+    }
+    double light_ms = 0, light_alloc = 0, lit = 0, coronas = 0, polygons = 0, quads = 0;
+    std::uint32_t surface_most = 0;
+    for (const auto& f : r) {
+        light_ms += f.light_ms;
+        light_alloc += static_cast<double>(f.light_allocations);
+        lit += f.lit_objects;
+        coronas += f.coronas;
+        polygons += f.polygon_vertices;
+        quads += f.radiation_vertices / 6.0;
+        surface_most = std::max(surface_most, f.surface_lights);
+    }
+    if (lit > 0) {
+        std::printf("  lights per frame: %.0f lit objects, %.0f coronas, %.0f lit polygon vertices, %.0f "
+                    "radiation quads; %.3f ms CPU, %.3f allocations\n",
+                    lit / dn, coronas / dn, polygons / dn, quads / dn, light_ms / dn, light_alloc / dn);
+        if (surface_most > 0) {
+            std::printf("  surface lights in a frame: %u at most\n", surface_most);
         }
     }
     double hud = 0, hud_worst = 0, ui_draws = 0, ui_vertices = 0;
@@ -481,6 +597,12 @@ struct Options {
     oe::viewer::FireTestConfig fire_test;
     std::uint16_t lights = 0; // --lights: groups shown switched on
     bool lineup = false;      // --lineup: the path is prototype folders
+    bool lights_off = false;  // --lights off
+    bool lights_enhanced = true; // --lights legacy: the original's look
+    std::size_t light_stress = 0;
+    bool light_worst = false;
+    std::uint8_t light_parts = oe::render::kLightAllParts;
+    bool light_compare = false;
 };
 
 } // namespace
@@ -513,10 +635,25 @@ int main(int argc, char** argv) {
                 return 2;
             }
             opt.view.camera = v;
+        } else if (a == "--light-stress") {
+            opt.light_stress = static_cast<std::size_t>(std::max(0, std::atoi(next().c_str())));
+        } else if (a == "--light-worst") {
+            opt.light_worst = true;
+        } else if (a == "--light-compare") {
+            opt.light_compare = true;
+        } else if (a == "--light-parts") {
+            const std::string list = next();
+            opt.light_parts = 0;
+            opt.light_parts |= list.find("coronas") != std::string::npos ? oe::render::kLightCoronas : 0;
+            opt.light_parts |= list.find("polygons") != std::string::npos ? oe::render::kLightPolygons : 0;
+            opt.light_parts |= list.find("radiation") != std::string::npos ? oe::render::kLightRadiation : 0;
         } else if (a == "--lights") {
-            if (!oe::viewer::ViewLights::parse(next(), opt.lights)) {
+            const std::string list = next();
+            if (list == "off") {
+                opt.lights_off = true;
+            } else if (!oe::viewer::ViewLights::parse(list, opt.lights, opt.lights_enhanced)) {
                 std::fprintf(stderr, "--lights takes blue, head, brake, special, left, right, hazard, green, "
-                                     "yellow, red\n");
+                                     "yellow, red, legacy, enhanced, off\n");
                 return 2;
             }
         } else if (a == "--time-of-day") {
@@ -811,6 +948,7 @@ int main(int argc, char** argv) {
         }
         sim_view.show_roads(scene, opt.roads);
         sim_view.force_lights(opt.lights);
+        sim_view.enhance_lights(opt.lights_enhanced);
         if (opt.squad) {
             sim_view.spawn_squad(scene);
         }
@@ -829,15 +967,41 @@ int main(int argc, char** argv) {
             }
         }
     }
+    oe::viewer::LightStress stress;
+    if (opt.light_stress > 0) {
+        if (!is_map || opt.sim || opt.lineup) {
+            std::fprintf(stderr, "--light-stress needs a map, without --sim\n");
+            return 2;
+        }
+        auto added = oe::viewer::add_light_stress(loader, assets, opt.light_stress, opt.light_worst, scene);
+        if (!added) {
+            std::fprintf(stderr, "%s\n", added.error().message.c_str());
+            return 1;
+        }
+        stress = std::move(*added);
+        lineup = stress.items; // their lights, as for --lineup
+        if (opt.lights == 0) {
+            oe::viewer::ViewLights::parse("blue,head,special,hazard", opt.lights, opt.lights_enhanced);
+        }
+        if (!opt.view.camera) {
+            stress_camera(scene, scene.camera, stress, 0);
+        }
+    }
     // Lights: from the simulation with --sim; a model or prototype view shows its own.
     oe::viewer::ViewLights model_lights;
     model_lights.forced_groups = opt.lights;
+    model_lights.parts = opt.light_parts;
+    model_lights.enhanced = opt.lights_enhanced;
     const std::shared_ptr<const oe::viewer::Prototype> viewed = is_map || opt.lineup ? nullptr : loader.prototype(path);
-    auto view_lights = [&](float aspect, double seconds, double frame_seconds) -> const oe::render::LightFrame* {
+    auto view_lights = [&](float aspect, std::uint32_t height, double seconds,
+                           double frame_seconds) -> const oe::render::LightFrame* {
+        if (opt.lights_off || model_lights.parts == 0) {
+            return nullptr;
+        }
         if (opt.sim && is_map) {
             return sim_view.lights();
         }
-        model_lights.begin(loader, scene.camera, aspect, seconds, frame_seconds, scene.night());
+        model_lights.begin(loader, scene.camera, aspect, height, seconds, frame_seconds, scene.night());
         if (viewed) {
             model_lights.add(*viewed, oe::Mat4{});
         }
@@ -845,15 +1009,26 @@ int main(int argc, char** argv) {
             model_lights.add(*item.prototype, item.world);
         }
         for (const auto& object : stream.lit_objects()) {
-            model_lights.add(*object.prototype, object.world);
+            model_lights.add(*object.prototype, object.world, {}, true);
         }
         for (const auto& object : stream.placed_objects()) {
             if (object.prototype) {
-                model_lights.add(*object.prototype, object.world);
+                model_lights.add(*object.prototype, object.world, {}, !object.mover);
             }
         }
         model_lights.end();
         return model_lights.frame();
+    };
+    // The better look's fixed lamps, baked into the lamp map once the map is loaded. Every frame
+    // it returns must be drawn (its chunks count as done).
+    auto lamp_frame = [&](double frame_seconds, bool all) -> const oe::render::LampFrame* {
+        if (!is_map || opt.lights_off || model_lights.parts == 0) {
+            return nullptr;
+        }
+        if (opt.sim) {
+            return sim_view.lamps(loader, stream, scene.instances, scene.night(), frame_seconds, all);
+        }
+        return model_lights.lamps(loader, stream, scene.instances, scene.night(), frame_seconds, all);
     };
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
@@ -953,7 +1128,8 @@ int main(int argc, char** argv) {
             auto p = scene.frame(aspect);
             fire.apply(p);
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
-            p.object_lights = view_lights(aspect, opt.view.time_ms / 1000.0, 0);
+            p.lamps = lamp_frame(0, true);
+            p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             return p;
         };
         // Draws a frame that prepares the screenshot: offscreen, or in the window
@@ -990,6 +1166,13 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        // Bake the lamp map, then rebuild the lights knowing it (no flat glow under baked lamps).
+        if (auto r = draw_frame(scene.shadow_frame(aspect, opt.height, 1.0 / 60)); !r) {
+            std::fprintf(stderr, "drawing failed: %s\n", r.error().message.c_str());
+            return 1;
+        }
+        sim_view.frame(hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0), stream, scene, gpu,
+                       opt.width, opt.height);
         const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
         auto img = gpu.draw_to_image(frame_params(), scene.visible(aspect), opt.width, opt.height, shadows);
         if (!img) {
@@ -1146,6 +1329,10 @@ int main(int argc, char** argv) {
         if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty())) {
             break;
         }
+        if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look
+            model_lights.enhanced = !model_lights.enhanced;
+            sim_view.enhance_lights(model_lights.enhanced);
+        }
         const auto now = Clock::now();
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
@@ -1188,7 +1375,11 @@ int main(int argc, char** argv) {
                 current = {};
                 current.t = static_cast<float>(t);
                 current.allocations_before = t_allocations;
-                benchmark_camera(scene, start_camera, is_map, t - std::floor(t));
+                if (opt.light_stress > 0) {
+                    stress_camera(scene, start_camera, stress, t - std::floor(t));
+                } else {
+                    benchmark_camera(scene, start_camera, is_map, t - std::floor(t));
+                }
                 scene.sun_speed = t >= 2 ? opt.benchmark_sun_speed : 0;
                 if (t < 2) {
                     scene.sun_azimuth = start_azimuth;
@@ -1252,8 +1443,28 @@ int main(int argc, char** argv) {
         auto params = scene.frame(aspect);
         fire.apply(params);
         params.ui = hud.loaded() ? &hud.draw_list() : nullptr;
-        params.object_lights = view_lights(aspect, time_ms / 1000.0, paused ? 0 : dt);
+        // In a benchmark the flash clock follows the frame number, so that runs compare.
+        const double light_clock = benchmark ? static_cast<double>(records.size()) / 60.0 : time_ms / 1000.0;
+        if (opt.light_compare && benchmark) {
+            current.variant = static_cast<int>(records.size() % std::size(kLightVariants));
+            model_lights.parts = kLightVariants[current.variant].parts;
+            model_lights.enhanced = kLightVariants[current.variant].enhanced;
+            model_lights.no_lamps = !kLightVariants[current.variant].lamps;
+        }
+        const auto light_start = Clock::now();
+        const std::uint64_t light_allocations = t_allocations;
+        params.lamps = lamp_frame(dt, false);
+        params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
         if (measuring) {
+            current.light_ms = ms_since(light_start);
+            current.light_allocations = t_allocations - light_allocations;
+            if (const auto* l = params.object_lights) {
+                current.lit_objects = static_cast<std::uint32_t>(l->objects.size());
+                current.coronas = l->coronas;
+                current.polygon_vertices = l->polygon_vertices;
+                current.radiation_vertices = l->radiation_vertices;
+                current.surface_lights = l->surface_lights;
+            }
             current.hud_ms = hud.last_ms();
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
@@ -1331,11 +1542,12 @@ int main(int argc, char** argv) {
                     scene.instances.dynamic_count(), oe::render::to_string(opt.view.shadows),
                     oe::render::to_string(opt.view.water), opt.view.overlays ? "on" : "off",
                     opt.depth_prepass ? "on" : "off", opt.benchmark_s, passes);
-        print_pass("first pass (every view new to the GPU)", records, 0);
-        print_pass("second pass (steady state)", records, 1);
+        std::printf("lights on the GPU: %.2f MB\n", gpu.stats().light_bytes / 1e6);
+        print_pass("first pass (every view new to the GPU)", records, 0, opt.light_stress > 0);
+        print_pass("second pass (steady state)", records, 1, opt.light_stress > 0);
         if (passes > 2) {
             std::printf("third pass: the sun turns at %.1f degrees per second\n", opt.benchmark_sun_speed);
-            print_pass("third pass (sun turning)", records, 2);
+            print_pass("third pass (sun turning)", records, 2, opt.light_stress > 0);
         }
     }
     return 0;

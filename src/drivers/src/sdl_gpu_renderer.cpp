@@ -30,6 +30,7 @@
 #include "oe/drivers/renderer.hpp"
 
 #include "gpu_common.hpp"
+#include "gpu_lamps.hpp"
 #include "gpu_lights.hpp"
 #include "shaders.generated.hpp"
 
@@ -72,10 +73,15 @@ struct LightingUniforms {
                                                         // glow, soot
     float daylight[render::kDaylightColumns][4];
     float view_axes[3][4];
+    std::uint32_t cluster_grid[4];
+    float cluster_depth[4];
+    float cluster_forward[4];
+    float lamp_map[4];
+    float lamp_params[4];
 };
 static_assert(sizeof(LightingUniforms) ==
               96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources + 16 + 48 * render::kMaxFireVents +
-                  16 * render::kDaylightColumns + 48);
+                  16 * render::kDaylightColumns + 48 + 48 + 32);
 struct MaterialUniforms {
     float color[4];
     float params[4]; // x: alpha cutoff, y: unlit
@@ -270,7 +276,7 @@ class SdlGpuRenderer final : public Renderer {
 
     // Per-frame data.
     Result<void> upload_frame_data(SDL_GPUCommandBuffer* cmd, const render::DrawList& list,
-                                   const render::ShadowFrame* shadows);
+                                   const render::ShadowFrame* shadows, const render::LampFrame* lamps);
     bool ensure_buffer(SDL_GPUBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed,
                        SDL_GPUBufferUsageFlags usage);
     bool ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed);
@@ -335,6 +341,9 @@ class SdlGpuRenderer final : public Renderer {
     std::uint32_t particle_transfer_capacity_ = 0;
     bool haze_this_frame_ = false;
     GpuLights gpu_lights_;
+    GpuLamps gpu_lamps_;
+    void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
+    std::size_t lamp_base_ = 0; // of the lamp map's renders in shadow_bases_
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
     WaterUniforms water_{};
@@ -395,6 +404,7 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTexture* shadow_dummy_ = nullptr; // bound while shadows are off
     std::uint32_t black_ = 0;                // handle of a black texel: nothing to reflect
     std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
+    std::vector<LiveLightGpu> extra_lights_;        // this frame's lights for the grid besides lamps
     SDL_GPUTextureFormat shadow_cache_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     ShadowTextures shadow_;
     std::vector<std::uint32_t> shadow_bases_; // first instance of each shadow render in the instance buffer
@@ -414,6 +424,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         release_target(image_target_);
         release_shadow_textures();
         gpu_lights_.release();
+        gpu_lamps_.release();
         if (shadow_dummy_) {
             SDL_ReleaseGPUTexture(device_, shadow_dummy_);
         }
@@ -559,6 +570,9 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         return r;
     }
     if (auto r = gpu_lights_.create(device_, {kHdrFormat, dist_format_, depth_format_, samples_}); !r) {
+        return r;
+    }
+    if (auto r = gpu_lamps_.create(device_, kShadowDynamicFormat); !r) {
         return r;
     }
     SDL_GPUSamplerCreateInfo si{};
@@ -1156,8 +1170,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_2,      SDL_SCANCODE_3,        SDL_SCANCODE_4,     SDL_SCANCODE_5,
         SDL_SCANCODE_6,      SDL_SCANCODE_7,        SDL_SCANCODE_8,     SDL_SCANCODE_9,
         SDL_SCANCODE_KP_0,   SDL_SCANCODE_KP_1,     SDL_SCANCODE_KP_2,  SDL_SCANCODE_KP_3,
-        SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,    SDL_SCANCODE_LSHIFT,
-        SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL,    SDL_SCANCODE_RCTRL};
+        SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,    SDL_SCANCODE_F4,
+        SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT,   SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1648,16 +1662,24 @@ bool SdlGpuRenderer::ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32
 }
 
 Result<void> SdlGpuRenderer::upload_frame_data(SDL_GPUCommandBuffer* cmd, const render::DrawList& list,
-                                               const render::ShadowFrame* shadows) {
-    // The scene's instances first, then those of every shadow render.
+                                               const render::ShadowFrame* shadows,
+                                               const render::LampFrame* lamps) {
+    // The scene's instances first, then those of every shadow render and of the lamp map's.
     std::size_t instance_count = list.instances.size();
     const std::size_t shadow_renders = shadows ? shadows->render_count : 0;
-    if (shadow_bases_.size() < shadow_renders) {
-        shadow_bases_.resize(shadow_renders);
+    const std::size_t lamp_renders = lamps ? lamps->render_count : 0;
+    lamp_base_ = shadow_renders;
+    const std::size_t renders = shadow_renders + lamp_renders;
+    if (shadow_bases_.size() < renders) {
+        shadow_bases_.resize(renders);
     }
-    for (std::size_t i = 0; i < shadow_renders; ++i) {
+    const auto list_of = [&](std::size_t i) -> const std::vector<render::GpuInstance>& {
+        return i < shadow_renders ? shadows->renders[i].list.instances
+                                  : lamps->renders[i - shadow_renders].list.instances;
+    };
+    for (std::size_t i = 0; i < renders; ++i) {
         shadow_bases_[i] = static_cast<std::uint32_t>(instance_count);
-        instance_count += shadows->renders[i].list.instances.size();
+        instance_count += list_of(i).size();
     }
     const auto instance_bytes = static_cast<std::uint32_t>(instance_count * sizeof(render::GpuInstance));
     const auto bone_bytes = static_cast<std::uint32_t>(bone_rows_.size() * sizeof(float));
@@ -1693,8 +1715,8 @@ Result<void> SdlGpuRenderer::upload_frame_data(SDL_GPUCommandBuffer* cmd, const 
             if (scene_bytes > 0) {
                 std::memcpy(p, list.instances.data(), scene_bytes);
             }
-            for (std::size_t i = 0; i < shadow_renders; ++i) {
-                const auto& instances = shadows->renders[i].list.instances;
+            for (std::size_t i = 0; i < renders; ++i) {
+                const auto& instances = list_of(i);
                 if (!instances.empty()) {
                     std::memcpy(p + std::size_t{shadow_bases_[i]} * sizeof(render::GpuInstance),
                                 instances.data(), instances.size() * sizeof(render::GpuInstance));
@@ -1738,7 +1760,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             return r;
         }
     }
-    if (auto r = upload_frame_data(cmd, list, shadows); !r) {
+    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps); !r) {
         return r;
     }
     const render::ParticleFrame* particles =
@@ -1760,9 +1782,32 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     light_camera.fog_end = frame.fog_end;
     light_camera.width = target.width;
     light_camera.height = target.height;
-    if (auto r = gpu_lights_.upload(cmd, frame.object_lights, light_camera); !r) {
+    light_camera.focal = frame.projection.m[1][1] * 0.5f * static_cast<float>(target.height);
+    // The fire's lights go into the light grid with the lamps.
+    extra_lights_.clear();
+    const bool enhanced = frame.object_lights && frame.object_lights->enhanced;
+    for (std::uint32_t i = 0; enhanced && i < std::min(frame.light_count, render::kMaxLights); ++i) {
+        const render::Light& l = frame.lights[i];
+        if (l.type == render::Light::Type::Directional) {
+            continue;
+        }
+        LiveLightGpu& o = extra_lights_.emplace_back();
+        o = {{l.position.x, l.position.y, l.position.z},
+             l.range,
+             {l.direction.x, l.direction.y, l.direction.z},
+             l.type == render::Light::Type::Spot ? l.cone_cos : -2.0f,
+             {l.color.x, l.color.y, l.color.z},
+             0.01f};
+    }
+    if (auto r = gpu_lights_.upload(cmd, frame.object_lights, light_camera, extra_lights_); !r) {
         return r;
     }
+    gpu_lights_.record_clusters(cmd);
+    if (auto r = gpu_lamps_.upload(cmd, frame.lamps); !r) {
+        return r;
+    }
+    record_lamp_heights(cmd);
+    gpu_lamps_.record(cmd);
     if (shadows) {
         record_shadows(cmd, *shadows);
     }
@@ -1877,6 +1922,27 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
     reflection_texture_ = frame.reflection_texture;
+    if (const render::LampFrame* l = frame.lamps; l && l->strength > 0 && l->width > 0 && l->height > 0) {
+        lu.lamp_map[0] = l->origin[0];
+        lu.lamp_map[1] = l->origin[1];
+        lu.lamp_map[2] = 1.0f / (static_cast<float>(l->width) * l->texel);
+        lu.lamp_map[3] = 1.0f / (static_cast<float>(l->height) * l->texel);
+        lu.lamp_params[0] = l->strength;
+        lu.lamp_params[1] = l->texel;
+        lu.cluster_depth[3] = 1; // night
+    }
+    if (gpu_lights_.clustered()) {
+        lu.cluster_grid[0] = gpu_lights_.tiles_x();
+        lu.cluster_grid[1] = gpu_lights_.tiles_y();
+        lu.cluster_grid[2] = kClusterTile;
+        lu.cluster_grid[3] = 1;
+        lu.cluster_depth[0] = kClusterNear;
+        lu.cluster_depth[1] = kClusterScale;
+        lu.cluster_depth[3] = frame.object_lights->night ? 1.0f : 0.0f;
+        for (std::size_t c = 0; c < 3; ++c) {
+            lu.cluster_forward[c] = -frame.view.m[2][c];
+        }
+    }
     for (std::uint32_t i = 0; i < lights; ++i) {
         const render::Light& l = frame.lights[i];
         LightUniform& o = lu.lights[i];
@@ -2018,6 +2084,8 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
                                                  : textures_[black_],
                                              sampler_};
     SDL_BindGPUFragmentSamplers(pass, 4, &shine, 1);
+    gpu_lamps_.bind(pass, 5);
+    gpu_lights_.bind_clusters(pass);
 }
 
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
@@ -2208,6 +2276,38 @@ void SdlGpuRenderer::draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer*
             ++stats_.shadow_draws;
         }
     }
+}
+
+// The static scene seen from above, into the lamp map's heights, with the shadow casters'
+// pipelines. Each rectangle is drawn once into a cleared texture (GpuLamps).
+void SdlGpuRenderer::record_lamp_heights(SDL_GPUCommandBuffer* cmd) {
+    const render::LampFrame* lamps = gpu_lamps_.frame();
+    if (!lamps || lamps->render_count == 0) {
+        return;
+    }
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = gpu_lamps_.height();
+    d.clear_depth = 1;
+    d.load_op = SDL_GPU_LOADOP_LOAD;
+    d.store_op = SDL_GPU_STOREOP_STORE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
+    if (!pass) {
+        return;
+    }
+    for (std::size_t k = 0; k < lamps->render_count; ++k) {
+        const render::ShadowRender& r = lamps->renders[k];
+        const SDL_Rect scissor{static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width),
+                               static_cast<int>(r.height)};
+        SDL_SetGPUScissor(pass, &scissor);
+        const SDL_GPUViewport viewport{static_cast<float>(r.x), static_cast<float>(r.y),
+                                       static_cast<float>(r.width), static_cast<float>(r.height), 0, 1};
+        SDL_SetGPUViewport(pass, &viewport);
+        draw_casters(pass, cmd, r.list, shadow_bases_[lamp_base_ + k], gpu_matrix(r.view_projection),
+                     kShadowDynamic);
+    }
+    SDL_EndGPURenderPass(pass);
 }
 
 void SdlGpuRenderer::record_shadows(SDL_GPUCommandBuffer* cmd, const render::ShadowFrame& shadows) {
@@ -2483,6 +2583,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     Result<void> coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, format);
     stats_.light_draws = gpu_lights_.draws();
     stats_.corona_slots = gpu_lights_.corona_slots();
+    stats_.light_bytes = gpu_lights_.memory() + gpu_lamps_.memory();
     stats_.draws += gpu_lights_.draws();
     if (ui && ui_uploaded_) {
         SDL_BindGPUGraphicsPipeline(pass, ui);

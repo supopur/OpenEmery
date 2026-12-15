@@ -81,6 +81,15 @@ class SimView {
     const render::LightFrame* lights() const { return lights_.frame(); }
     // --lights: groups shown switched on on every vehicle (ViewLights).
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
+  private:
+    std::vector<std::uint32_t> hidden_lamps_; // map ids of hidden objects (sorted), this frame
+
+  public:
+    void enhance_lights(bool on) { lights_.enhanced = on; }
+    const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream, render::InstanceSet& instances,
+                                   bool night, double dt, bool all) {
+        return lights_.lamps(loader, stream, instances, night, dt, all, hidden_lamps_);
+    }
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }

@@ -1,0 +1,75 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// One thread per screen tile: goes through the frame's lights and lists, for each of the tile's
+// depth slices, those that reach into it. Each thread writes only its own lists, so nothing is
+// shared, and a full list drops the same lights every frame.
+
+#include "cluster_common.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Bounds {
+    LightBounds light_bounds[];
+};
+
+layout(std430, set = 1, binding = 0) writeonly buffer ClusterCounts {
+    uint cluster_counts[];
+};
+layout(std430, set = 1, binding = 1) writeonly buffer ClusterIndices {
+    uint cluster_indices[];
+};
+
+layout(set = 2, binding = 0) uniform ClusterGrid {
+    uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all lights
+    vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
+    vec4 pixels; // xy: size of the screen
+};
+
+void main() {
+    uint tile = gl_GlobalInvocationID.x;
+    if (tile >= tiles.x * tiles.y) {
+        return;
+    }
+    uvec2 at = uvec2(tile % tiles.x, tile / tiles.x);
+    vec2 corner = vec2(at * uint(CLUSTER_TILE)) - 0.5 * pixels.xy; // from the screen's middle
+    uint count[CLUSTER_SLICES];
+    for (uint s = 0u; s < uint(CLUSTER_SLICES); ++s) {
+        count[s] = 0u;
+    }
+    for (uint i = 0u; i < tiles.w; ++i) {
+        uint across = light_bounds[i].across;
+        if (at.x < (across & 0xffffu) || at.x > (across >> 16)) {
+            continue;
+        }
+        uint down = light_bounds[i].down;
+        if (at.y < (down & 0xffffu) || at.y > (down >> 16)) {
+            continue;
+        }
+        uint deep = light_bounds[i].deep;
+        vec4 sphere = light_bounds[i].sphere;
+        float depth = sphere.z, reach = sphere.w;
+        for (uint s = deep & 0xffffu; s <= (deep >> 16); ++s) {
+            // The screen rectangle of what of the sphere lies in this slice. The first slice
+            // reaches to the camera, so there the rough answer stands.
+            float z0 = max(depth - reach, slices.x * exp2(float(s) / slices.y));
+            float z1 = min(depth + reach, slices.x * exp2(float(s + 1u) / slices.y));
+            if (s > 0u && z0 < z1) {
+                float miss = clamp(depth, z0, z1) - depth;
+                float width = sqrt(max(reach * reach - miss * miss, 0.0)) * slices.z;
+                vec2 from = min((sphere.xy - width) / z0, (sphere.xy - width) / z1);
+                vec2 to = max((sphere.xy + width) / z0, (sphere.xy + width) / z1);
+                if (any(lessThan(to, corner)) || any(greaterThan(from, corner + float(CLUSTER_TILE)))) {
+                    continue;
+                }
+            }
+            if (count[s] < uint(CLUSTER_CAPACITY)) {
+                uint c = s * tiles.x * tiles.y + tile;
+                cluster_indices[c * uint(CLUSTER_CAPACITY) + count[s]] = i;
+                ++count[s];
+            }
+        }
+    }
+    for (uint s = 0u; s < uint(CLUSTER_SLICES); ++s) {
+        cluster_counts[s * tiles.x * tiles.y + tile] = count[s];
+    }
+}

@@ -122,6 +122,192 @@ void polygon_uvs(const std::vector<Vec3>& points, std::vector<Vec2>& out) {
     }
 }
 
+float linear(std::uint8_t display) {
+    return std::pow(static_cast<float>(display) / 255.0f, 2.2f);
+}
+
+// The hue of a texture: its mean colour weighted by brightness (display values), largest part 1.
+Vec3 hue_of(const model::Image& image) {
+    float sum[3] = {};
+    for (std::size_t at = 0; at + 3 < image.rgba.size(); at += 4) {
+        const float r = image.rgba[at], g = image.rgba[at + 1], b = image.rgba[at + 2];
+        const float w = std::max({r, g, b}) * (static_cast<float>(image.rgba[at + 3]) / 255.0f);
+        sum[0] += r * w;
+        sum[1] += g * w;
+        sum[2] += b * w;
+    }
+    const float top = std::max({sum[0], sum[1], sum[2]});
+    if (top <= 0) {
+        return {1, 1, 1};
+    }
+    return {std::pow(sum[0] / top, 2.2f), std::pow(sum[1] / top, 2.2f), std::pow(sum[2] / top, 2.2f)};
+}
+
+// How strong the lamps of a group are (linear irradiance a quarter of the range away), their
+// colour if the data gives none, and how much they matter when there are too many.
+struct GroupLight {
+    float strength;
+    Vec3 color;
+    float weight;
+};
+GroupLight group_light(model::LightGroup group) {
+    using G = model::LightGroup;
+    switch (group) {
+    case G::Blue: return {1.1f, {0.05f, 0.18f, 1.0f}, 1.0f};
+    case G::Head: return {0.8f, {1.0f, 0.93f, 0.82f}, 0.95f};
+    case G::Special: return {0.8f, {1.0f, 0.75f, 0.4f}, 0.7f};
+    case G::Brake: return {0.35f, {1.0f, 0.04f, 0.02f}, 0.3f};
+    case G::BlinkerLeft:
+    case G::BlinkerRight: return {0.45f, {1.0f, 0.4f, 0.02f}, 0.4f};
+    case G::TrafficRed: return {0.4f, {1.0f, 0.04f, 0.02f}, 0.35f};
+    case G::TrafficYellow: return {0.4f, {1.0f, 0.55f, 0.02f}, 0.35f};
+    case G::TrafficGreen: return {0.4f, {0.05f, 1.0f, 0.3f}, 0.35f};
+    case G::Standard: break;
+    }
+    return {0.8f, {1.0f, 0.85f, 0.65f}, 0.5f};
+}
+
+// Which "random at night" lamps of an object are lit goes by where it stands: FNV-1a over the
+// position, the same every frame and on every machine.
+std::uint32_t light_seed(const Mat4& world) {
+    std::uint32_t seed = 0;
+    for (std::size_t r = 0; r < 3; ++r) {
+        seed = (seed ^ static_cast<std::uint32_t>(static_cast<std::int32_t>(world.m[r][3]))) * 16777619u;
+    }
+    return seed;
+}
+
+// A surface light before merging: what lights with the same `key` share when they are close.
+struct Candidate {
+    SurfaceLightGpu light; // color: hue times strength
+    std::uint64_t key = 0;
+    float weight = 0;     // importance
+    bool beam = false;    // points away from its lamp (a radiation quad to one side of it)
+    bool placed = true;   // false: the file gives the beam no place of its own
+    float near_edge[3] = {}; // of a beam without a place: where its quad starts
+};
+
+float distance3(const float a[3], const float b[3]) {
+    const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return std::sqrt(x * x + y * y + z * z);
+}
+
+void merge(Candidate& into, const Candidate& from) {
+    const float a = into.weight, b = from.weight, total = std::max(a + b, 1e-6f);
+    SurfaceLightGpu& l = into.light;
+    const SurfaceLightGpu& o = from.light;
+    float brightest = 0;
+    for (int c = 0; c < 3; ++c) {
+        l.position[c] = (l.position[c] * a + o.position[c] * b) / total;
+        // A little brighter than the brighter one, never the sum.
+        l.color[c] = std::max(l.color[c], o.color[c]) * 1.15f;
+        l.direction[c] = l.direction[c] * a + o.direction[c] * b;
+        brightest = std::max(brightest, l.color[c]);
+    }
+    for (float& c : l.color) {
+        c *= std::min(1.0f, 1.6f / std::max(brightest, 1e-6f)); // keeps the hue
+    }
+    const float length = std::sqrt(l.direction[0] * l.direction[0] + l.direction[1] * l.direction[1] +
+                                   l.direction[2] * l.direction[2]);
+    // Lamps that point apart, or one of them all round: the merged one is all round.
+    if (l.cone_cos < -1.5f || o.cone_cos < -1.5f || length < 0.5f * total) {
+        l.cone_cos = -2;
+        l.direction[0] = l.direction[1] = 0;
+        l.direction[2] = -1;
+    } else {
+        l.cone_cos = std::min(l.cone_cos, o.cone_cos);
+        for (float& d : l.direction) {
+            d /= length;
+        }
+    }
+    l.range = std::max(l.range, o.range);
+    into.weight = std::max(a, b) + 0.25f * std::min(a, b);
+}
+
+// Legacy vehicles store the headlights' beam as a radiation quad at the vehicle's centre, on the
+// ground, and the lamps as separate coronas in front. A light from the centre would light nothing
+// (it would lie in the road), so the beam goes to its lamps, and replaces their own lights.
+void place_beams(std::vector<Candidate>& lights) {
+    for (std::size_t i = 0; i < lights.size(); ++i) {
+        if (!lights[i].beam) {
+            continue;
+        }
+        const std::uint64_t key = lights[i].key;
+        const float dx = lights[i].light.direction[0], dy = lights[i].light.direction[1];
+        float sum[3] = {};
+        std::uint32_t lamps = 0;
+        for (std::size_t j = 0; j < lights.size();) {
+            const Candidate& c = lights[j];
+            const float* at = c.light.position;
+            if (j != i && !c.beam && c.key == key && at[0] * dx + at[1] * dy > 0) { // on the beam's side
+                for (int k = 0; k < 3; ++k) {
+                    sum[k] += at[k];
+                }
+                ++lamps;
+                lights.erase(lights.begin() + static_cast<std::ptrdiff_t>(j));
+                i -= j < i ? 1 : 0;
+            } else {
+                ++j;
+            }
+        }
+        if (!lights[i].placed) {
+            for (int k = 0; k < 3; ++k) {
+                lights[i].light.position[k] =
+                    lamps > 0 ? sum[k] / static_cast<float>(lamps) : lights[i].near_edge[k];
+            }
+        }
+        // A little ahead of the lamp, so that it does not glare on its own bumper.
+        lights[i].light.position[0] += dx * 12;
+        lights[i].light.position[1] += dy * 12;
+    }
+}
+
+// Merges lamps of one pattern that are close together, then keeps the most important ones.
+void merge_surface_lights(std::vector<Candidate>& lights) {
+    for (std::size_t i = 0; i < lights.size(); ++i) {
+        for (std::size_t j = i + 1; j < lights.size();) {
+            if (lights[j].key == lights[i].key &&
+                distance3(lights[i].light.position, lights[j].light.position) <= kSurfaceMergeDistance) {
+                merge(lights[i], lights[j]);
+                lights.erase(lights.begin() + static_cast<std::ptrdiff_t>(j));
+            } else {
+                ++j;
+            }
+        }
+    }
+    // Still too many: the closest two of one pattern, as long as there are any.
+    while (lights.size() > kMaxSurfaceLights) {
+        std::size_t best_i = 0, best_j = 0;
+        float best = 1e30f;
+        for (std::size_t i = 0; i < lights.size(); ++i) {
+            for (std::size_t j = i + 1; j < lights.size(); ++j) {
+                const float d = distance3(lights[i].light.position, lights[j].light.position);
+                if (lights[j].key == lights[i].key && d < best) {
+                    best = d;
+                    best_i = i;
+                    best_j = j;
+                }
+            }
+        }
+        if (best_j == 0) {
+            break;
+        }
+        merge(lights[best_i], lights[best_j]);
+        lights.erase(lights.begin() + static_cast<std::ptrdiff_t>(best_j));
+    }
+    std::stable_sort(lights.begin(), lights.end(),
+                     [](const Candidate& a, const Candidate& b) { return a.weight > b.weight; });
+    if (lights.size() > kMaxSurfaceLights) {
+        lights.resize(kMaxSurfaceLights);
+    }
+}
+
+// Switched and flashing lamps shine on their surroundings in the better look; steady lamps of
+// houses and streets keep the original's quads (until they are baked into a light texture).
+bool moving_light(const model::Light& l) {
+    return l.group != model::LightGroup::Standard || l.flash.rate_hz > 0;
+}
+
 } // namespace
 
 float flash_level(const model::Flash& flash, float t, float frame_time) {
@@ -267,9 +453,13 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     // split from the first corner to the third.
     set.glow_first = static_cast<std::uint32_t>(vertices_.size());
     static constexpr float kCornerUv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    for (std::size_t i = 0; i < sources.size(); ++i) {
+    for (std::size_t pass = 0; pass < 2 * sources.size(); ++pass) { // static lamps first (glow_kept)
+        const std::size_t i = pass % sources.size();
         const Source& s = sources[i];
-        if (!s.light->glow) {
+        if (pass == sources.size()) {
+            set.glow_kept = static_cast<std::uint32_t>(vertices_.size()) - set.glow_first;
+        }
+        if (!s.light->glow || moving_light(*s.light) != (pass >= sources.size())) {
             continue;
         }
         const model::GroundGlow& g = *s.light->glow;
@@ -288,6 +478,156 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         }
     }
     set.glow_count = static_cast<std::uint32_t>(vertices_.size()) - set.glow_first;
+
+    // The better look's lights: from the radiation quad where there is one (its colour, reach and
+    // direction), else from the lit polygons or the corona, all round.
+    const auto candidate = [&](std::size_t i, bool fixed) {
+        const Source& s = sources[i];
+        const model::Light& l = *s.light;
+        GroupLight group = group_light(l.group);
+        // A window or a bare corona says little: weaker than a lamp with a radiation quad.
+        if (fixed && !l.glow) {
+            group.strength *= 0.45f;
+        }
+        Candidate c;
+        c.light.record = set.first_record + static_cast<std::uint32_t>(i);
+        // A light without a place of its own (at the object's origin) is where its polygons are.
+        Vec3 at = s.position;
+        c.placed = std::hypot(l.position.x, l.position.y, l.position.z) > 1;
+        if (!c.placed && !l.polygons.empty()) {
+            Vec3 sum{0, 0, 0};
+            std::size_t n = 0;
+            for (const model::LitPolygon& polygon : l.polygons) {
+                for (const Vec3& p : polygon.points) {
+                    const Vec3 q = transform_point(*s.transform, p);
+                    sum = {sum.x + q.x, sum.y + q.y, sum.z + q.z};
+                    ++n;
+                }
+            }
+            if (n > 0) {
+                const float k = 1.0f / static_cast<float>(n);
+                at = {sum.x * k, sum.y * k, sum.z * k};
+                c.placed = true;
+            }
+        }
+        c.light.position[0] = at.x;
+        c.light.position[1] = at.y;
+        c.light.position[2] = at.z;
+        Vec3 hue = group.color;
+        const auto tint = [&](const model::Color8& color, const std::string& texture_name) {
+            Vec3 t{linear(color.r), linear(color.g), linear(color.b)};
+            if (!texture_name.empty()) {
+                const std::uint32_t layer = texture(LightTextureKind::Lightmap, texture_name, textures);
+                if (layer != kNoLightTexture) {
+                    const Vec3 h = hue_of(lightmap_images_[layer]);
+                    t = {t.x * h.x, t.y * h.y, t.z * h.z};
+                }
+            }
+            const float top = std::max({t.x, t.y, t.z});
+            // White or near black says nothing: the group's colour then.
+            const bool white = std::min({t.x, t.y, t.z}) > 0.55f * top;
+            if (top > 0.02f && !white) {
+                hue = {t.x / top, t.y / top, t.z / top};
+            }
+        };
+        float importance = group.weight;
+        if (l.glow) {
+            Vec3 corner[4], centre{0, 0, 0};
+            for (std::size_t k = 0; k < 4; ++k) {
+                corner[k] = transform_point(*s.transform, l.glow->corners[k]);
+                centre = {centre.x + corner[k].x / 4, centre.y + corner[k].y / 4, centre.z + corner[k].z / 4};
+            }
+            float reach_to = 0, half = 0;
+            for (const Vec3& p : corner) {
+                reach_to = std::max(reach_to, std::hypot(p.x - at.x, p.y - at.y, p.z - at.z));
+                half = std::max(half, std::hypot(p.x - centre.x, p.y - centre.y));
+            }
+            c.light.range = std::clamp(reach_to * 1.15f, 3 * kUnitsPerMetre, 25 * kUnitsPerMetre);
+            // A quad away to one side of the lamp: the lamp points at it, slightly down.
+            const Vec3 to{centre.x - at.x, centre.y - at.y, 0};
+            const float length = std::hypot(to.x, to.y);
+            if (length > 0.45f * half && length > 1) {
+                const float scale = 1.0f / std::sqrt(1.0f + 0.1f * 0.1f);
+                c.light.direction[0] = to.x / length * scale;
+                c.light.direction[1] = to.y / length * scale;
+                c.light.direction[2] = -0.1f * scale;
+                const float angle = std::atan2(half, length);
+                c.light.cone_cos = std::cos(std::clamp(angle, 0.35f, 0.95f));
+                c.beam = true;
+                c.near_edge[0] = centre.x - to.x / length * half;
+                c.near_edge[1] = centre.y - to.y / length * half;
+                c.near_edge[2] = 30;
+            }
+            tint(l.glow->color, l.glow->texture);
+            // The original brightens by the quad's colour: a dim one is a weak lamp. Most are
+            // about 100 of 255.
+            if (fixed) {
+                const float top = std::max({l.glow->color.r, l.glow->color.g, l.glow->color.b});
+                group.strength *= std::clamp(top / 100.0f, 0.3f, 1.75f);
+            }
+        } else if (!l.polygons.empty()) {
+            c.light.range = (fixed ? 4 : 5) * kUnitsPerMetre;
+            tint(l.polygons.front().color, l.polygons.front().texture);
+            importance *= 0.6f;
+        } else {
+            c.light.range = 3 * kUnitsPerMetre;
+            importance *= 0.3f;
+        }
+        // The head group also holds the red tail lights: much weaker.
+        if (l.group == model::LightGroup::Head && hue.x > 2 * hue.y && hue.x > 2 * hue.z) {
+            group.strength = 0.3f;
+            importance *= 0.3f;
+        }
+        c.light.color[0] = hue.x * group.strength;
+        c.light.color[1] = hue.y * group.strength;
+        c.light.color[2] = hue.z * group.strength;
+        c.weight = importance * c.light.range / (10 * kUnitsPerMetre);
+        const auto bits = [](float v) { return static_cast<std::uint64_t>(std::lround(v * 1024)) & 0xffff; };
+        c.key = static_cast<std::uint64_t>(l.group) | (static_cast<std::uint64_t>(l.schedule) << 4) |
+                (std::uint64_t{l.flash.full} << 6) | (bits(l.flash.rate_hz) << 8) | (bits(l.flash.phase) << 24) |
+                (bits(l.flash.threshold) << 40);
+        return c;
+    };
+    std::vector<Candidate> surface, lamps;
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        const model::Light& l = *sources[i].light;
+        if (moving_light(l)) {
+            surface.push_back(candidate(i, false));
+        } else {
+            Candidate c = candidate(i, true);
+            c.light.cone_cos = -2; // a fixed lamp's quad says how far it reaches, not where it points
+            lamps.push_back(c);
+        }
+    }
+    place_beams(surface);
+    merge_surface_lights(surface);
+    set.surface_first = static_cast<std::uint32_t>(surfaces_.size());
+    set.surface_count = static_cast<std::uint32_t>(surface.size());
+    for (Candidate& c : surface) {
+        // The shader's falloff is 1 / (d^2 + (range / 5)^2): the strength is what arrives a
+        // quarter of the range away.
+        const float intensity = 0.1025f * c.light.range * c.light.range;
+        for (float& v : c.light.color) {
+            v *= intensity;
+        }
+        const Vec3 p{c.light.position[0], c.light.position[1], c.light.position[2]};
+        extend(p, c.light.range * 0.5f);
+        surfaces_.push_back(c.light);
+    }
+    merge_surface_lights(lamps);
+    set.static_first = static_cast<std::uint32_t>(surfaces_.size());
+    set.static_count = static_cast<std::uint32_t>(lamps.size());
+    for (Candidate& c : lamps) {
+        // The shader's falloff is 1 / (d^2 + (range / 5)^2): the strength is what arrives a
+        // quarter of the range away.
+        const float intensity = 0.1025f * c.light.range * c.light.range;
+        for (float& v : c.light.color) {
+            v *= intensity;
+        }
+        surfaces_.push_back(c.light);
+    }
+    set.lod_radius = 0.5f * std::hypot(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y,
+                                       bounds.max.z - bounds.min.z);
 
     if (reach.min.x <= reach.max.x) {
         set.center = {(reach.min.x + reach.max.x) * 0.5f, (reach.min.y + reach.max.y) * 0.5f,
@@ -309,14 +649,44 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     frame_.time = static_cast<float>(wrapped);
     frame_.frame_time = static_cast<float>(frame_time);
     frame_.night = night;
+    frame_.coronas = frame_.polygon_vertices = frame_.radiation_vertices = 0;
     frame_.objects.clear();
     frame_.draws.clear();
     frame_.blocks.clear();
+    frame_.surface_blocks.clear();
+    frame_.surface_lights = 0;
+    surface_counts_.clear();
+    focal_ = 0;
     scratch_.clear();
     pending_.clear();
 }
 
-void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches) {
+void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world, std::vector<SurfaceLightGpu>& out) const {
+    if (set >= sets_.size()) {
+        return;
+    }
+    const LightSetRange& range = sets_[set];
+    const std::uint32_t seed = light_seed(world);
+    for (std::uint32_t i = 0; i < range.static_count; ++i) {
+        SurfaceLightGpu l = surfaces_[range.static_first + i];
+        const std::uint32_t schedule = (records_[l.record].flags >> 8) & 3u;
+        if (schedule == 2) { // at random: as light_level() in light_common.glsl
+            std::uint32_t h = seed ^ ((l.record - range.first_record) * 2654435761u);
+            h = (h ^ (h >> 16)) * 2146121773u;
+            if (((h >> 15) & 1u) != 0u) {
+                continue;
+            }
+        }
+        const Vec3 p = transform_point(world, Vec3{l.position[0], l.position[1], l.position[2]});
+        l.position[0] = p.x;
+        l.position[1] = p.y;
+        l.position[2] = p.z;
+        out.push_back(l);
+    }
+}
+
+void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches,
+                            bool baked) {
     if (!frame_.library || set >= frame_.library->set_count()) {
         return;
     }
@@ -334,10 +704,8 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
             o.rows[r][c] = world.m[r][c];
         }
     }
-    // FNV-1a over the position: the same every frame and on every machine.
-    for (std::size_t r = 0; r < 3; ++r) {
-        o.seed = (o.seed ^ static_cast<std::uint32_t>(static_cast<std::int32_t>(world.m[r][3]))) * 16777619u;
-    }
+    o.seed = light_seed(world);
+    o.baked = baked ? 1 : 0;
     o.groups = switches.groups;
     o.first_record = s.first_record;
     for (std::size_t g = 0; g < model::kLightGroupCount; ++g) {
@@ -353,11 +721,21 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
             }
         }
     }
+    std::uint32_t surfaces = s.surface_count;
+    if (focal_ > 0) { // small on screen: fewer lights
+        const Vec3 at = transform_point(world, s.center);
+        const float away = std::max(std::hypot(at.x - eye_.x, at.y - eye_.y, at.z - eye_.z), 1.0f);
+        const float pixels = 2 * s.lod_radius * focal_ / away;
+        surfaces = pixels < kSurfaceLodNone ? 0 : pixels < kSurfaceLodFew ? std::min(surfaces, 2u) : surfaces;
+    }
+    surface_counts_.push_back(static_cast<std::uint8_t>(surfaces));
     pending_.push_back({set, static_cast<std::uint32_t>(scratch_.size())});
     scratch_.push_back(o);
 }
 
-const LightFrame& LightFrameBuilder::end() {
+const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
+    frame_.parts = parts;
+    frame_.enhanced = enhanced;
     // Objects of one prototype together, for one instanced draw each.
     std::sort(pending_.begin(), pending_.end(), [](const Pending& a, const Pending& b) {
         return a.set != b.set ? a.set < b.set : a.object < b.object;
@@ -370,6 +748,15 @@ const LightFrame& LightFrameBuilder::end() {
         }
         ++frame_.draws.back().count;
         const LightSetRange& s = frame_.library->set(p.set);
+        frame_.coronas += s.corona_count;
+        frame_.polygon_vertices += s.brighten_count + s.darken_count;
+        frame_.radiation_vertices += enhanced ? s.glow_kept : s.glow_count;
+        const std::uint32_t surfaces = enhanced ? surface_counts_[p.object] : 0;
+        frame_.surface_lights += surfaces;
+        for (std::uint32_t first = 0; first < surfaces; first += kSurfaceBlock) {
+            frame_.surface_blocks.push_back(
+                {index, s.surface_first + first, std::min(kSurfaceBlock, surfaces - first), 0});
+        }
         for (std::uint32_t first = 0; first < s.corona_count; first += kLightBlock) {
             frame_.blocks.push_back(
                 {index, s.first_record + first, std::min(kLightBlock, s.corona_count - first), 0});

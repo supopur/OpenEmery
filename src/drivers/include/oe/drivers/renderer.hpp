@@ -87,6 +87,7 @@ enum class Key : std::uint8_t {
     F1, // function keys
     F2,
     F3,
+    F4,
     LShift, // the left Shift key alone (Shift is either)
     RShift, // the right Shift key alone
     LCtrl,  // the left Ctrl key alone (Ctrl is either)
@@ -138,6 +139,7 @@ struct FrameStats {
     std::uint32_t particles = 0;      // particle slots drawn
     std::uint32_t light_draws = 0;    // lit polygons, radiation quads and coronas of objects' lights
     std::uint32_t corona_slots = 0;   // corona sprites drawn (lit or not: the GPU decides)
+    std::uint32_t light_bytes = 0;    // GPU memory of the lights' buffers and textures
     std::uint32_t instances = 0; // visible instances
     std::uint64_t triangles = 0;
     std::uint32_t ui_draws = 0;      // interface draws (render::UiDrawList batches)

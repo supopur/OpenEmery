@@ -1084,7 +1084,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                     }
                     const bool two_state = c.kind != LightKind::Blinker && c.kind != LightKind::TrafficLight;
-                    if (c.value > (two_state ? 1 : 3)) {
+                    if (c.value > (two_state ? 1u : 3u)) {
                         reject("bad light value");
                     } else {
                         switch (c.kind) {

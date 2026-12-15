@@ -1,0 +1,123 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// One thread per light that may shine on the surroundings: decides whether it is lit at this
+// instant, writes it to the frame's list and notes where on the grid it reaches.
+
+#define LIGHT_STORAGE 0
+#define LIGHT_VIEW_SET 2
+#include "cluster_common.glsl"
+#include "light_common.glsl"
+
+layout(local_size_x = 64) in;
+
+struct SurfaceLight { // render::SurfaceLightGpu
+    vec4 position;  // w: range
+    vec4 direction; // w: cosine of the half angle
+    vec3 color;
+    uint record;
+};
+
+struct SurfaceBlock { // render::LightBlockGpu: kSurfaceBlock lights of one object
+    uint object;
+    uint first;
+    uint count;
+    uint pad;
+};
+
+layout(std430, set = 0, binding = 2) readonly buffer SurfaceLights {
+    SurfaceLight surfaces[];
+};
+layout(std430, set = 0, binding = 3) readonly buffer SurfaceBlocks {
+    SurfaceBlock blocks[];
+};
+// Lights that need no switching (fire), already in world space.
+layout(std430, set = 0, binding = 4) readonly buffer ExtraLights {
+    LiveLight extras[];
+};
+
+layout(std430, set = 1, binding = 0) writeonly buffer LiveLights {
+    LiveLight live_lights[];
+};
+layout(std430, set = 1, binding = 1) writeonly buffer Bounds {
+    LightBounds light_bounds[];
+};
+
+layout(set = 2, binding = 1) uniform ClusterGrid {
+    uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all threads
+    vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
+};
+
+// The tiles and slices that the sphere (centre, reach) touches, roughly: cluster_bin.comp
+// looks closer, slice by slice.
+LightBounds bounds_of(vec3 centre, float reach) {
+    LightBounds none = LightBounds(1u, 1u, 0u, 0u, vec4(0.0));
+    vec4 clip = view_projection * vec4(centre, 1.0);
+    float depth = clip.w;
+    if (depth + reach < slices.x) {
+        return none;
+    }
+    vec2 size = 1.0 / screen.xy;
+    vec2 off = clip.xy * vec2(0.5, -0.5) * size;
+    ivec2 last = ivec2(tiles.xy) - 1;
+    ivec2 lo = ivec2(0), hi = last;
+    float front = depth - reach;
+    if (front > slices.x) { // not around the camera
+        float back = depth + reach;
+        float across = reach * slices.z;
+        vec2 from = min((off - across) / front, (off - across) / back) + 0.5 * size;
+        vec2 to = max((off + across) / front, (off + across) / back) + 0.5 * size;
+        if (any(lessThan(to, vec2(0.0))) || any(greaterThan(from, size))) {
+            return none;
+        }
+        lo = clamp(ivec2(floor(from / float(CLUSTER_TILE))), ivec2(0), last);
+        hi = clamp(ivec2(floor(to / float(CLUSTER_TILE))), ivec2(0), last);
+    }
+    uint first = cluster_slice(front, slices.x, slices.y);
+    uint end = cluster_slice(depth + reach, slices.x, slices.y);
+    return LightBounds(uint(lo.x) | uint(hi.x) << 16, uint(lo.y) | uint(hi.y) << 16, first | end << 16, 0u,
+                       vec4(off, depth, reach));
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= tiles.w) {
+        return;
+    }
+    LiveLight l = LiveLight(vec4(0.0), vec4(0.0, 0.0, -1.0, -2.0), vec4(0.0));
+    if (i >= tiles.z) {
+        l = extras[i - tiles.z];
+    } else {
+        SurfaceBlock b = blocks[i >> 3];
+        uint slot = i & 7u;
+        if (slot < b.count) {
+            SurfaceLight s = surfaces[b.first + slot];
+            LightObject o = light_objects[b.object];
+            float level = light_level(light_records[s.record], o, s.record);
+            if (level > 0.0) {
+                vec3 d = vec3(dot(o.rows[0].xyz, s.direction.xyz), dot(o.rows[1].xyz, s.direction.xyz),
+                              dot(o.rows[2].xyz, s.direction.xyz));
+                l.position = vec4(light_world(o, s.position.xyz), s.position.w);
+                l.direction = vec4(normalize(d), s.direction.w);
+                l.color = vec4(s.color * level, 0.04);
+            }
+        }
+    }
+    live_lights[i] = l;
+    LightBounds bounds = LightBounds(1u, 1u, 0u, 0u, vec4(0.0));
+    if (l.position.w > 0.0) {
+        vec3 centre = l.position.xyz;
+        float reach = l.position.w;
+        float c = l.direction.w;
+        if (c > 0.0) { // a beam: the sphere around its cone, much smaller than around the lamp
+            if (c > 0.7071) {
+                reach *= 0.5 / c;
+                centre += l.direction.xyz * reach;
+            } else {
+                centre += l.direction.xyz * (reach * c);
+                reach *= sqrt(1.0 - c * c);
+            }
+        }
+        bounds = bounds_of(centre, reach);
+    }
+    light_bounds[i] = bounds;
+}
