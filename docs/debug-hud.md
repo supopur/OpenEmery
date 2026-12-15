@@ -84,12 +84,12 @@ one line in `main.cpp`).
 | Menu | Panel | Owner | State |
 |---|---|---|---|
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
-| View | Render: shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
+| View | Render: VSync, wait for GPU, game interface, animation pause and clip, shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
 | View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | done |
-| Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | done |
-| Lights | Lights: groups of the selection (searchlight too), forced groups, night, look, flash speed, counts | hud-lights | done |
+| Fire | Fire: overlay, ignite, explosion, balance values; without `--sim` also hoses, clear and `--fire-test` scenes | hud-fire | done |
+| Lights | Lights: groups of the selection (searchlight too), forced groups (search too), night, look, flash speed, counts | hud-lights | done |
 | Lights | Light features: GPU cost, hero shadows, bloom, wet road, fog, lamp map, light grid | hud-lights | done |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
 
@@ -107,5 +107,7 @@ one line in `main.cpp`).
 
 ## Missing
 
+- Set only at start, so not in the HUD: `--msaa` (the pipelines are built for it), `--audio`,
+  `--threads`, `--light-stress`, `--no-hud` (the game interface is then not loaded).
 - `Sim/Sim`: 3D walk grid (`NavGrid`) and navmesh debug overlays (no 3D overlay exists in `oe-viewer` yet; read-only `NavGrid` dimensions are shown).
 - `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.

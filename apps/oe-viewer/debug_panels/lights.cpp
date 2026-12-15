@@ -162,6 +162,12 @@ void draw_forced_section(ViewLights& vl) {
             vl.forced_groups &= static_cast<std::uint16_t>(~hazard_mask);
         }
     }
+    ImGui::SameLine();
+    bool search = (vl.forced_groups & kForcedSearch) != 0;
+    if (ImGui::Checkbox("Search##force", &search)) {
+        vl.forced_groups ^= kForcedSearch;
+    }
+    help_marker("As --lights search: searchlights of every helicopter that has one.");
 
     bit_box("Green##force", model::LightGroup::TrafficGreen);
     ImGui::SameLine();

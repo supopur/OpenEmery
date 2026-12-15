@@ -51,6 +51,14 @@ class FireDemo {
     model::FireType next_type() const { return next_type_; }
     void set_next_type(model::FireType type) { next_type_ = type; }
 
+    // For the debug HUD (--fire-test and the U key, without a cursor): puts out and uncharrs
+    // every demo fire; starts a --fire-test scene at the camera target; turns a hose of `agent`
+    // on every fire, or all hoses off.
+    void clear(Scene& scene);
+    void start_test(Scene& scene, const FireTestConfig& test);
+    void hose_all(const Scene& scene, std::optional<model::AgentKind> agent, bool spray);
+    std::size_t fire_count() const { return burning_.size(); }
+
     // Lights the demo fires (call once after the map has loaded).
     void start_demo(Scene& scene);
     // Keys and the mouse.
@@ -77,13 +85,13 @@ class FireDemo {
   private:
     struct Burning {
         std::vector<render::InstanceSet::Id> parts;
-        Vec4 sphere;               // the object's bounds
+        Vec4 sphere; // the object's bounds
         model::FireType type = model::FireType::Solid;
         std::vector<model::FireEmitter> emitters; // offsets from the sphere's centre, ground height
-        float growth = 0;          // 0 .. 1: how far the fire has developed
-        float burn = 0;            // 0 .. 1: char
-        float water = 0;           // agent on it, 0 .. 1
-        bool out = false;          // put out or burned out
+        float growth = 0;                         // 0 .. 1: how far the fire has developed
+        float burn = 0;                           // 0 .. 1: char
+        float water = 0;                          // agent on it, 0 .. 1
+        bool out = false;                         // put out or burned out
         bool collapsed = false;
     };
 

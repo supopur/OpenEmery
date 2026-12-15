@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <string>
 
 namespace oe::viewer {
 namespace {
@@ -33,8 +34,48 @@ void help_marker(const char* text) {
     }
 }
 
+// What only had a command line flag or a key.
+void draw_display_section(DebugContext& ctx) {
+    if (!ImGui::CollapsingHeader("Display & animation", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    if (ctx.config) {
+        if (ImGui::Checkbox("VSync", &ctx.config->vsync)) {
+            ctx.gpu.set_vsync(ctx.config->vsync);
+        }
+        ImGui::Checkbox("Wait for the GPU", &ctx.config->wait_for_gpu);
+        help_marker("As --gpu-wait: \"GPU wait\" in View/Frame is then the GPU's time for the scene.");
+    }
+    if (ctx.game_hud) {
+        ImGui::Checkbox("Game interface", ctx.game_hud);
+    }
+    if (ctx.paused) {
+        ImGui::Checkbox("Pause animation (Space)", ctx.paused);
+    }
+    const std::string clip = ctx.scene.clip_label();
+    if (!clip.empty()) {
+        int step = 0;
+        if (ImGui::ArrowButton("##previous_clip", ImGuiDir_Left)) {
+            step = -1;
+        }
+        ImGui::SameLine();
+        if (ImGui::ArrowButton("##next_clip", ImGuiDir_Right)) {
+            step = 1;
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted(clip.c_str());
+        if (step != 0) {
+            ctx.scene.next_clip(step);
+            if (ctx.clip_time_ms) {
+                *ctx.clip_time_ms = 0;
+            }
+        }
+    }
+}
+
 void draw_render_panel(DebugContext& ctx) {
     Scene& scene = ctx.scene;
+    draw_display_section(ctx);
 
     if (ImGui::CollapsingHeader("Passes & Quality", ImGuiTreeNodeFlags_DefaultOpen)) {
         const char* quality_items[] = {"Off", "Low", "High"};

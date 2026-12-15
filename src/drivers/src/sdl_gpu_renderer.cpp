@@ -267,6 +267,22 @@ class SdlGpuRenderer final : public Renderer {
     const FrameStats& stats() const override { return stats_; }
     ClusterStats cluster_stats() override { return gpu_lights_.read_clusters(); }
     void set_wait_for_gpu(bool wait) override { wait_for_gpu_ = wait; }
+    void set_vsync(bool vsync) override {
+        if (!window_) {
+            return;
+        }
+        if (vsync) {
+            SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                          SDL_GPU_PRESENTMODE_VSYNC);
+            return;
+        }
+        for (auto mode : {SDL_GPU_PRESENTMODE_IMMEDIATE, SDL_GPU_PRESENTMODE_MAILBOX}) {
+            if (SDL_WindowSupportsGPUPresentMode(device_, window_, mode)) {
+                SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+                return;
+            }
+        }
+    }
     bool depth_prepass() const override { return depth_prepass_; }
     void set_depth_prepass(bool enabled) override { depth_prepass_ = enabled; }
 
@@ -564,12 +580,7 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
             return make_error(sdl_error("SDL_ClaimWindowForGPUDevice"));
         }
         if (!config.vsync) {
-            for (auto mode : {SDL_GPU_PRESENTMODE_IMMEDIATE, SDL_GPU_PRESENTMODE_MAILBOX}) {
-                if (SDL_WindowSupportsGPUPresentMode(device_, window_, mode)) {
-                    SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
-                    break;
-                }
-            }
+            set_vsync(false);
         }
     }
     if (!SDL_GPUTextureSupportsFormat(device_, depth_format_, SDL_GPU_TEXTURETYPE_2D,

@@ -9,7 +9,8 @@
 
 namespace oe::drivers {
 class Renderer;
-}
+struct RendererConfig;
+} // namespace oe::drivers
 
 namespace oe::viewer {
 
@@ -30,8 +31,12 @@ struct DebugContext {
     ViewLights* model_lights = nullptr;
     float dt = 0; // seconds since the last frame
     double frame_ms = 0;
-    LightExtras* extras = nullptr; // bloom, wet roads, fog (light_tuning.hpp)
-    LightProbe* probe = nullptr;   // the GPU cost of the light features
+    LightExtras* extras = nullptr;             // bloom, wet roads, fog (light_tuning.hpp)
+    LightProbe* probe = nullptr;               // the GPU cost of the light features
+    drivers::RendererConfig* config = nullptr; // vsync and waiting for the GPU
+    bool* paused = nullptr;                    // the animation (Space)
+    double* clip_time_ms = nullptr;            // back to 0 when the clip changes
+    bool* game_hud = nullptr; // show the game's interface; null when it is not loaded (--no-hud)
 };
 
 class DebugHud {

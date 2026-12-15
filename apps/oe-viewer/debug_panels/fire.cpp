@@ -180,6 +180,64 @@ const char* burn_status_label(sim::BurnStatus s) {
     return "?";
 }
 
+// The stand-in fire's --fire-test scenes and hoses (without --sim).
+void draw_stand_in_tools(DebugContext& ctx) {
+    FireDemo& fire = *ctx.fire;
+    ImGui::Separator();
+    static int agent = 0;
+    const char* agents = "Off\0Water jet\0Water spray\0Foam\0Powder\0CO2\0";
+    const auto kind_of = [](int choice) -> std::optional<model::AgentKind> {
+        switch (choice) {
+        case 1:
+        case 2:
+            return model::AgentKind::Water;
+        case 3:
+            return model::AgentKind::Foam;
+        case 4:
+            return model::AgentKind::Powder;
+        case 5:
+            return model::AgentKind::CO2;
+        default:
+            return std::nullopt;
+        }
+    };
+    if (ImGui::Combo("Hose on every fire", &agent, agents)) {
+        fire.hose_all(ctx.scene, kind_of(agent), agent == 2);
+    }
+    if (ImGui::Button("Clear fires")) {
+        fire.clear(ctx.scene);
+        agent = 0;
+    }
+    ImGui::SameLine();
+    ImGui::Text("%zu burning", fire.fire_count());
+
+    if (!ImGui::CollapsingHeader("Fire test (--fire-test)")) {
+        return;
+    }
+    static int type = 0, test_agent = 0, event = 0;
+    ImGui::Combo("Fire", &type, "Solid\0Plastic\0Liquid\0Gas\0Electrical\0Vegetation\0Metal\0All seven\0");
+    ImGui::Combo("Agent", &test_agent, agents);
+    ImGui::Combo("Event", &event, "None\0Explosion\0Flare-up\0Arc\0");
+    if (ImGui::Button("Start test here")) {
+        FireTestConfig test;
+        test.all_types = type == 7;
+        test.has_fire = !test.all_types;
+        if (test.has_fire) {
+            test.type = static_cast<model::FireType>(type);
+        }
+        test.agent = kind_of(test_agent);
+        test.agent_spray = test_agent == 2;
+        if (event > 0) {
+            test.event = event == 1   ? model::FireEventKind::Explosion
+                         : event == 2 ? model::FireEventKind::FlareUp
+                                      : model::FireEventKind::Arc;
+        }
+        fire.start_test(ctx.scene, test);
+        agent = 0;
+    }
+    help_marker("Full-grown fires of fixed size at the camera target; they do not burn out.");
+}
+
 std::string dump_params_json(const sim::FireParams& params, bool modified_only) {
     const sim::FireParams defaults;
     std::string out = "{\n";
@@ -227,7 +285,8 @@ void draw_fire_panel(DebugContext& ctx) {
         if (ImGui::Combo("Fire quality", &q, q_names, 3)) {
             ctx.fire->set_quality(static_cast<render::FireQuality>(q));
         }
-        help_marker("Matches --fire off|low|high: Off disables fire particles, Low caps lights/particles and disables haze.");
+        help_marker("Matches --fire off|low|high: Off disables fire particles, Low caps lights/particles and "
+                    "disables haze.");
     }
 
     sim::SimRunner* runner = ctx.sim.runner();
@@ -245,6 +304,7 @@ void draw_fire_panel(DebugContext& ctx) {
                 ctx.fire->retrigger_demo(ctx.scene, static_cast<std::uint32_t>(demo_count));
             }
             ImGui::TextDisabled("Stand-in mode (no --sim). Keys: X ignite, M type, C explode, U hose.");
+            draw_stand_in_tools(ctx);
         } else {
             ImGui::TextDisabled("No fire effects or simulation active.");
         }
@@ -339,8 +399,8 @@ void draw_fire_panel(DebugContext& ctx) {
         }
 
         float wind_speed = snap->wind_speed;
-        float wind_deg = std::atan2(snap->wind_direction.y, snap->wind_direction.x) *
-                         (180.0f / std::numbers::pi_v<float>);
+        float wind_deg =
+            std::atan2(snap->wind_direction.y, snap->wind_direction.x) * (180.0f / std::numbers::pi_v<float>);
         if (wind_deg < 0.0f) {
             wind_deg += 360.0f;
         }
@@ -383,8 +443,7 @@ void draw_fire_panel(DebugContext& ctx) {
                             model::fire_class_name(f.fire_class).data(), f.material.c_str());
                 ImGui::Text("  State: %s%s%s%s | Q: %.2f / %.2f MW | Fuel: %.0f / %.0f MJ (%.0f%%)",
                             f.burning ? "BURNING" : (f.burnt_out ? "BURNT OUT" : "idle"),
-                            f.inside ? " inside" : "", f.live ? " LIVE" : "",
-                            f.active ? "" : " disabled",
+                            f.inside ? " inside" : "", f.live ? " LIVE" : "", f.active ? "" : " disabled",
                             static_cast<double>(f.heat_release), static_cast<double>(f.peak),
                             static_cast<double>(f.fuel_mj), static_cast<double>(f.start_fuel_mj),
                             static_cast<double>(f.fuel * 100.0f));
@@ -401,7 +460,8 @@ void draw_fire_panel(DebugContext& ctx) {
                 }
                 ImGui::SameLine();
                 if (ImGui::SmallButton(f.live ? "Live: ON" : "Live: OFF")) {
-                    runner->submit(sim::cmd::SetFireValue{f.object, f.id, sim::FireValue::Live, f.live ? 0.0f : 1.0f});
+                    runner->submit(
+                        sim::cmd::SetFireValue{f.object, f.id, sim::FireValue::Live, f.live ? 0.0f : 1.0f});
                 }
                 ImGui::PopID();
             }
@@ -416,9 +476,10 @@ void draw_fire_panel(DebugContext& ctx) {
             }
             if (!snap->fire_emitters.empty()) {
                 const auto& e = snap->fire_emitters.front();
-                ImGui::TextDisabled("Select a burnable unit for full FireInfo. First emitter [%u]: %.2f MW (%s)",
-                                    e.fire.value, static_cast<double>(e.heat_release),
-                                    model::fire_category_name(e.category).data());
+                ImGui::TextDisabled(
+                    "Select a burnable unit for full FireInfo. First emitter [%u]: %.2f MW (%s)",
+                    e.fire.value, static_cast<double>(e.heat_release),
+                    model::fire_category_name(e.category).data());
             } else {
                 ImGui::TextDisabled("No selection fires and no active emitters.");
             }
@@ -520,7 +581,8 @@ void draw_fire_panel(DebugContext& ctx) {
         }
 
         if (ImGui::TreeNode("Categories (cat.*)")) {
-            const char* cat_name = model::fire_category_name(static_cast<model::FireCategory>(selected_category)).data();
+            const char* cat_name =
+                model::fire_category_name(static_cast<model::FireCategory>(selected_category)).data();
             if (ImGui::BeginCombo("Category", cat_name)) {
                 for (std::size_t i = 0; i < model::kFireCategoryCount; ++i) {
                     const char* cn = model::fire_category_name(static_cast<model::FireCategory>(i)).data();
@@ -530,9 +592,10 @@ void draw_fire_panel(DebugContext& ctx) {
                 }
                 ImGui::EndCombo();
             }
-            const std::string prefix = std::string("cat.") +
-                                       std::string(model::fire_category_name(static_cast<model::FireCategory>(selected_category))) +
-                                       ".";
+            const std::string prefix =
+                std::string("cat.") +
+                std::string(model::fire_category_name(static_cast<model::FireCategory>(selected_category))) +
+                ".";
             auto cat_edit = [&](const char* label, const char* field, float step, float min_v, float max_v,
                                 const char* fmt = "%.3g") {
                 const std::string full = prefix + field;
@@ -551,7 +614,8 @@ void draw_fire_panel(DebugContext& ctx) {
         }
 
         if (ImGui::TreeNode("Agents Matrix (agent.*)")) {
-            if (ImGui::BeginTable("agents_table", 8, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit)) {
+            if (ImGui::BeginTable("agents_table", 8,
+                                  ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit)) {
                 ImGui::TableSetupColumn("Agent");
                 ImGui::TableSetupColumn("Cools");
                 ImGui::TableSetupColumn("A:Solid");
@@ -573,7 +637,8 @@ void draw_fire_panel(DebugContext& ctx) {
                     if (ImGui::Checkbox("##cools", &cools)) {
                         const float v = cools ? 1.0f : 0.0f;
                         ui_params.agents[a].cools = v;
-                        runner->submit(sim::cmd::SetFireParam{std::string("agent.") + agent_key(ag) + ".cools", v});
+                        runner->submit(
+                            sim::cmd::SetFireParam{std::string("agent.") + agent_key(ag) + ".cools", v});
                     }
                     ImGui::PopID();
 
@@ -597,7 +662,8 @@ void draw_fire_panel(DebugContext& ctx) {
         }
 
         if (ImGui::TreeNode("All Parameters (search)")) {
-            ImGui::InputTextWithHint("##param_filter", "Filter by name...", param_filter, sizeof param_filter);
+            ImGui::InputTextWithHint("##param_filter", "Filter by name...", param_filter,
+                                     sizeof param_filter);
             ImGui::BeginChild("all_params_list", ImVec2(0, 220.0f), true);
             for (const auto& info : sim::FireParams::table()) {
                 if (!contains_ci(info.name, param_filter)) {

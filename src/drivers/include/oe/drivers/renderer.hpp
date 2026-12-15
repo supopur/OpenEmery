@@ -230,6 +230,8 @@ class Renderer {
     // Wait for the GPU in every frame drawn to the window, which makes stats().gpu_wait_ms its
     // time (RendererConfig::wait_for_gpu).
     virtual void set_wait_for_gpu(bool wait) { (void)wait; }
+    // Present with the display or as fast as possible (RendererConfig::vsync); window only.
+    virtual void set_vsync(bool vsync) { (void)vsync; }
     virtual bool depth_prepass() const { return false; }
     virtual void set_depth_prepass(bool enabled) { (void)enabled; }
 };

@@ -1334,6 +1334,7 @@ int main(int argc, char** argv) {
     long frames = 0;
     double time_ms = opt.view.time_ms;
     bool paused = false;
+    bool game_hud = true; // the debug HUD can hide the game's interface
     auto last = Clock::now();
     const auto start_time = last;
     auto title_time = last;
@@ -1453,7 +1454,10 @@ int main(int argc, char** argv) {
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
         last = now;
-        if (hud.loaded()) {
+        if (hud.loaded() && !game_hud) {
+            gpu.show_cursor(true);
+        }
+        if (hud.loaded() && game_hud) {
             // The interface first: what it takes of the mouse does not reach the world.
             std::uint32_t hw = opt.width, hh = opt.height;
             if (!opt.offscreen) {
@@ -1563,7 +1567,7 @@ int main(int argc, char** argv) {
         }
         auto params = scene.frame(aspect);
         fire.apply(params);
-        params.ui = hud.loaded() ? &hud.draw_list() : nullptr;
+        params.ui = hud.loaded() && game_hud ? &hud.draw_list() : nullptr;
         // In a benchmark the flash clock follows the frame number, so that runs compare.
         const double light_clock = benchmark ? static_cast<double>(records.size()) / 60.0 : time_ms / 1000.0;
         if (opt.light_compare && benchmark) {
@@ -1629,6 +1633,10 @@ int main(int argc, char** argv) {
             gpu.debug_ui_begin();
             oe::viewer::DebugContext ctx{gpu,           scene, sim_view,   &fire,       audio.get(),
                                          &model_lights, dt,    frame_time, &opt.extras, &probe};
+            ctx.config = &config;
+            ctx.paused = &paused;
+            ctx.clip_time_ms = &time_ms;
+            ctx.game_hud = hud.loaded() ? &game_hud : nullptr;
             debug_hud.frame(ctx);
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)

@@ -78,6 +78,59 @@ void FireDemo::configure(render::FireQuality quality, std::uint32_t demo_fires, 
     }
 }
 
+void FireDemo::clear(Scene& scene) {
+    for (const Burning& b : burning_) {
+        for (auto id : b.parts) {
+            scene.instances.set_burn(id, 0, 0);
+        }
+    }
+    burning_.clear();
+    hoses_.clear();
+    hose_fire_.clear();
+    pending_events_.clear();
+    test_ = {};
+    knockdown_seconds_ = 12;
+}
+
+void FireDemo::start_test(Scene& scene, const FireTestConfig& test) {
+    clear(scene);
+    test_ = test;
+    test_.enabled = true;
+    test_event_fired_ = false;
+    next_test_event_ = 0; // at once, then every 5 s
+    demo_started_ = false;
+    start_demo(scene);
+}
+
+void FireDemo::hose_all(const Scene& scene, std::optional<model::AgentKind> agent, bool spray) {
+    hoses_.clear();
+    hose_fire_.clear();
+    if (!agent) {
+        return;
+    }
+    for (std::size_t i = 0; i < burning_.size() && hoses_.size() < 16; ++i) {
+        const Burning& b = burning_[i];
+        if (b.out) {
+            continue;
+        }
+        model::AgentStream s;
+        s.id = next_id_++;
+        s.kind = *agent;
+        s.spray = spray ? 1.0f : 0.0f;
+        const Vec3 c{b.sphere.x, b.sphere.y, b.sphere.z};
+        // As the U key: from the ground towards the camera; extinguishers from closer.
+        Vec3 toward = scene.camera.eye() - c;
+        toward.z = 0;
+        toward = render::normalize(toward);
+        const bool extinguisher = *agent == model::AgentKind::Powder || *agent == model::AgentKind::CO2;
+        const Vec3 n = c + toward * ((b.sphere.w + 600) * (extinguisher ? 0.4f : 1.0f));
+        s.nozzle = {n.x, n.y, ground(scene, n.x, n.y, c.z) + 60};
+        s.target = c;
+        hoses_.push_back(s);
+        hose_fire_.push_back(i);
+    }
+}
+
 float FireDemo::ground(const Scene& scene, float x, float y, float fallback) const {
     if (scene.terrain) {
         if (auto h = render::terrain_height(*scene.terrain, x, y)) {
@@ -157,8 +210,8 @@ void FireDemo::start_demo(Scene& scene) {
         };
         if (test_.all_types) {
             static constexpr model::FireType kAllTypes[] = {
-                model::FireType::Solid,      model::FireType::Plastic, model::FireType::Liquid,
-                model::FireType::Gas,        model::FireType::Electrical, model::FireType::Vegetation,
+                model::FireType::Solid, model::FireType::Plastic,    model::FireType::Liquid,
+                model::FireType::Gas,   model::FireType::Electrical, model::FireType::Vegetation,
                 model::FireType::Metal};
             constexpr float kSpacing = 600.0f;
             for (std::size_t i = 0; i < std::size(kAllTypes); ++i) {
@@ -185,8 +238,8 @@ void FireDemo::start_demo(Scene& scene) {
             hoses_.push_back(s);
             hose_fire_.push_back(0);
             std::printf("fire-test: agent %s on %s at %.1f,%.1f,%.1f\n",
-                        kind == model::AgentKind::Water ? (s.spray > 0 ? "water spray" : "water jet")
-                        : kind == model::AgentKind::Foam ? "foam"
+                        kind == model::AgentKind::Water    ? (s.spray > 0 ? "water spray" : "water jet")
+                        : kind == model::AgentKind::Foam   ? "foam"
                         : kind == model::AgentKind::Powder ? "powder"
                                                            : "CO2",
                         type_name(burning_[0].type), c.x, c.y, c.z);
@@ -207,14 +260,17 @@ void FireDemo::start_demo(Scene& scene) {
     std::vector<render::InstanceSet::Id> candidates;
     std::vector<std::pair<float, render::InstanceSet::Id>> best(cells * cells, {1e30f, 0});
     std::vector<bool> have(cells * cells, false);
-    scene.instances.find_inside({cx, cy, (b.min.z + b.max.z) * 0.5f}, std::max(hx, hy) * 1.5f, 1200, candidates);
+    scene.instances.find_inside({cx, cy, (b.min.z + b.max.z) * 0.5f}, std::max(hx, hy) * 1.5f, 1200,
+                                candidates);
     for (auto id : candidates) {
         const Vec4 s = scene.instances.sphere(id);
         if (s.w < 120 || std::abs(s.x - cx) > hx || std::abs(s.y - cy) > hy) {
             continue;
         }
-        const auto gx = std::min(cells - 1, static_cast<std::uint32_t>((s.x - cx + hx) / (2 * hx) * static_cast<float>(cells)));
-        const auto gy = std::min(cells - 1, static_cast<std::uint32_t>((s.y - cy + hy) / (2 * hy) * static_cast<float>(cells)));
+        const auto gx = std::min(
+            cells - 1, static_cast<std::uint32_t>((s.x - cx + hx) / (2 * hx) * static_cast<float>(cells)));
+        const auto gy = std::min(
+            cells - 1, static_cast<std::uint32_t>((s.y - cy + hy) / (2 * hy) * static_cast<float>(cells)));
         const std::uint32_t cell = gy * cells + gx;
         // Prefer the object nearest the cell's centre.
         const float ccx = cx - hx + (static_cast<float>(gx) + 0.5f) * 2 * hx / static_cast<float>(cells);
@@ -232,11 +288,13 @@ void FireDemo::start_demo(Scene& scene) {
         }
     }
     // Spread the choice over the grid, then light them; types in turn, mostly solid.
-    static constexpr model::FireType kTypes[] = {
-        model::FireType::Solid,      model::FireType::Solid, model::FireType::Plastic, model::FireType::Solid,
-        model::FireType::Vegetation, model::FireType::Liquid, model::FireType::Solid, model::FireType::Electrical,
-        model::FireType::Gas,        model::FireType::Metal};
-    const std::size_t step = std::max<std::size_t>(1, chosen.size() / std::max<std::uint32_t>(1, demo_fires_));
+    static constexpr model::FireType kTypes[] = {model::FireType::Solid,      model::FireType::Solid,
+                                                 model::FireType::Plastic,    model::FireType::Solid,
+                                                 model::FireType::Vegetation, model::FireType::Liquid,
+                                                 model::FireType::Solid,      model::FireType::Electrical,
+                                                 model::FireType::Gas,        model::FireType::Metal};
+    const std::size_t step =
+        std::max<std::size_t>(1, chosen.size() / std::max<std::uint32_t>(1, demo_fires_));
     std::uint32_t lit = 0;
     for (std::size_t i = 0; i < chosen.size() && lit < demo_fires_; i += step, ++lit) {
         ignite(scene, chosen[i], kTypes[lit % std::size(kTypes)]);
@@ -245,8 +303,8 @@ void FireDemo::start_demo(Scene& scene) {
         f.growth = 0.5f + 0.5f * next01(rng_);
         f.burn = 0.2f + 0.5f * next01(rng_);
         if (lit < 4 && std::getenv("OE_FIRE_VERBOSE")) {
-            std::fprintf(stderr, "fire %u: %s at %.0f,%.0f,%.0f radius %.0f\n", lit, type_name(f.type), f.sphere.x,
-                         f.sphere.y, f.sphere.z, f.sphere.w);
+            std::fprintf(stderr, "fire %u: %s at %.0f,%.0f,%.0f radius %.0f\n", lit, type_name(f.type),
+                         f.sphere.x, f.sphere.y, f.sphere.z, f.sphere.w);
         }
     }
     std::fprintf(stderr, "fire demo: %u fires lit on %zu candidate objects\n", lit, chosen.size());
@@ -284,9 +342,10 @@ void FireDemo::start_demo(Scene& scene) {
             hoses_.push_back(s);
             hose_fire_.push_back(i);
             std::fprintf(stderr, "agent %s on %s fire at %.0f,%.0f,%.0f\n",
-                         s.kind == model::AgentKind::Water ? (s.spray > 0 ? "water spray" : "water jet")
-                         : s.kind == model::AgentKind::Foam ? "foam"
-                         : s.kind == model::AgentKind::Powder ? "powder" : "CO2",
+                         s.kind == model::AgentKind::Water    ? (s.spray > 0 ? "water spray" : "water jet")
+                         : s.kind == model::AgentKind::Foam   ? "foam"
+                         : s.kind == model::AgentKind::Powder ? "powder"
+                                                              : "CO2",
                          type_name(fb.type), c.x, c.y, c.z);
         }
     }
@@ -305,7 +364,8 @@ FireDemo::Burning* FireDemo::fire_under(const Scene& scene, Vec3 origin, Vec3 di
     return nullptr;
 }
 
-void FireDemo::control(const drivers::InputFrame& in, Scene& scene, std::uint32_t width, std::uint32_t height) {
+void FireDemo::control(const drivers::InputFrame& in, Scene& scene, std::uint32_t width,
+                       std::uint32_t height) {
     if (!enabled()) {
         return;
     }
@@ -320,7 +380,8 @@ void FireDemo::control(const drivers::InputFrame& in, Scene& scene, std::uint32_
         } else if (auto hit = scene.instances.pick(ray.origin, ray.direction, kMaxObjectRadius);
                    hit && hit->sphere.w >= kMinObjectRadius * 0.5f) {
             ignite(scene, hit->id, next_type_);
-            std::fprintf(stderr, "fire: %s fire on an object of radius %.0f\n", type_name(next_type_), hit->sphere.w);
+            std::fprintf(stderr, "fire: %s fire on an object of radius %.0f\n", type_name(next_type_),
+                         hit->sphere.w);
         }
     }
     if (in.was_pressed(drivers::Key::C)) {
@@ -409,9 +470,11 @@ void FireDemo::update(Scene& scene, float aspect, std::uint32_t height, double t
         }
         if (!b.collapsed && b.burn >= 0.95f && b.sphere.w > 300) {
             b.collapsed = true;
-            pending_events_.push_back({model::FireEventKind::Collapse,
-                                       {b.sphere.x, b.sphere.y, ground(scene, b.sphere.x, b.sphere.y, b.sphere.z)},
-                                       b.sphere.w * 0.8f, b.type});
+            pending_events_.push_back(
+                {model::FireEventKind::Collapse,
+                 {b.sphere.x, b.sphere.y, ground(scene, b.sphere.x, b.sphere.y, b.sphere.z)},
+                 b.sphere.w * 0.8f,
+                 b.type});
         }
         for (auto id : b.parts) {
             scene.instances.set_burn(id, b.burn, b.growth);
@@ -422,7 +485,9 @@ void FireDemo::update(Scene& scene, float aspect, std::uint32_t height, double t
         for (const auto& e : b.emitters) {
             model::FireEmitter f = e;
             if (!test_.enabled) {
-                f.intensity = b.growth * (0.75f + 0.25f * std::sin(static_cast<float>(time) * 0.3f + static_cast<float>(e.id)));
+                f.intensity =
+                    b.growth *
+                    (0.75f + 0.25f * std::sin(static_cast<float>(time) * 0.3f + static_cast<float>(e.id)));
                 f.smoke = std::clamp(0.4f + 0.6f * b.growth + (b.water > 0 ? 0.3f : 0.0f), 0.0f, 1.0f);
             }
             frame_.emitters.push_back(f);
@@ -438,7 +503,8 @@ void FireDemo::update(Scene& scene, float aspect, std::uint32_t height, double t
             const Burning& b = burning_[hose_fire_[h]];
             const Vec3 at{b.sphere.x, b.sphere.y, ground(scene, b.sphere.x, b.sphere.y, b.sphere.z) + 40};
             if (b.type == model::FireType::Liquid) {
-                pending_events_.push_back({model::FireEventKind::FlareUp, at, std::min(b.sphere.w, 250.0f), b.type});
+                pending_events_.push_back(
+                    {model::FireEventKind::FlareUp, at, std::min(b.sphere.w, 250.0f), b.type});
                 next_reaction_ = time + 4 + 3 * next01(rng_);
             } else if (b.type == model::FireType::Electrical) {
                 pending_events_.push_back({model::FireEventKind::Arc, at + Vec3{0, 0, 60}, 60, b.type});
@@ -466,16 +532,19 @@ void FireDemo::update(Scene& scene, float aspect, std::uint32_t height, double t
     // Demo: an explosion now and then at one of the fires.
     if (!test_.enabled && demo_started_ && time >= next_demo_explosion_ && !burning_.empty()) {
         next_demo_explosion_ = time + 10 + 10 * next01(rng_);
-        const Burning& b = burning_[static_cast<std::size_t>(next01(rng_) * static_cast<float>(burning_.size())) % burning_.size()];
-        explode({b.sphere.x, b.sphere.y, ground(scene, b.sphere.x, b.sphere.y, b.sphere.z) + 50}, 160, b.type);
+        const Burning& b =
+            burning_[static_cast<std::size_t>(next01(rng_) * static_cast<float>(burning_.size())) %
+                     burning_.size()];
+        explode({b.sphere.x, b.sphere.y, ground(scene, b.sphere.x, b.sphere.y, b.sphere.z) + 50}, 160,
+                b.type);
     }
     frame_.events.swap(pending_events_);
     pending_events_.clear();
     update_effects(scene, aspect, height, time, dt);
 }
 
-void FireDemo::update_from_frame(Scene& scene, const model::FireFrame& frame, float aspect, std::uint32_t height,
-                                 double time, float dt) {
+void FireDemo::update_from_frame(Scene& scene, const model::FireFrame& frame, float aspect,
+                                 std::uint32_t height, double time, float dt) {
     if (!enabled()) {
         frame_.clear();
         return;
