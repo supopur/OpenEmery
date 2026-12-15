@@ -544,14 +544,6 @@ GameObjectList GameObjectList::GetGameObjectsWithPrefix(const char*) { return {}
 GameObjectList GameObjectList::GetSelectedGameObjects() { return {}; }
 int GameObjectList::GetNumObjectsWithStatus(int) { return 0; }
 PersonList::PersonList(PersonRole) {}
-OpenHouseList::OpenHouseList() {}
-OpenHouseList::OpenHouseList(const char*) {}
-OpenHouseList::~OpenHouseList() = default;
-int OpenHouseList::GetNumOpenHouses() const { return 0; }
-OpenHouse* OpenHouseList::GetOpenHouse(int) const {
-    static OpenHouse neutral;
-    return &neutral;
-}
 SpawnPointList::SpawnPointList() {}
 SpawnPointList::SpawnPointList(const char*) {}
 SpawnPointList::~SpawnPointList() = default;
@@ -605,27 +597,10 @@ void Mission::ResumeCountDown() {}
 void Mission::StopCountDown() {}
 int Mission::GetCountDownSeconds() { return 0; }
 void Mission::SetCountDownColor(float, float, float) {}
-bool OpenHouse::IsLocked() const { return false; }
-bool OpenHouse::IsOpen() const { return false; }
-bool OpenHouse::IsDoorLocked(int) const { return false; }
-void OpenHouse::OpenDoor(int) {}
 void OpenHouse::CloseDoor(int) {}
-bool OpenHouse::IsCeilingOpen() const { return false; }
-void OpenHouse::ShowCeiling(bool, bool, bool) const {}
 void OpenHouse::Close() {}
-int OpenHouse::GetEntranceDoorID() const { return 0; }
-Vector OpenHouse::GetDoorPosition(int, bool) const { return {}; }
-Vector OpenHouse::GetEntrancePosition(bool, float) const { return {}; }
-void OpenHouse::GetDoorPosition(int, bool, float&, float&, float&) const {}
-void OpenHouse::GetEntrancePosition(bool, float&, float&, float&) const {}
-bool OpenHouse::IsDoor(int) const { return false; }
 bool OpenHouse::IsEntranceDoor(int) const { return false; }
 void OpenHouse::SetDoorCollision(int, bool) {}
-bool OpenHouse::HasGroundEntrance() const { return false; }
-int OpenHouse::NumSquadPersonsInside() const { return 0; }
-int OpenHouse::NumNonSquadPersonsInside() const { return 0; }
-PersonList OpenHouse::GetSquadPersonsInside() { return {}; }
-PersonList OpenHouse::GetNonSquadPersonsInside() { return {}; }
 bool OpenHouse::HasJumppadTarget() const { return false; }
 Vector OpenHouse::GetJumppadTarget() const { return {}; }
 void OpenHouse::GetJumppadTarget(float&, float&, float&) const {}
@@ -648,7 +623,6 @@ bool Person::IsLinkedWithPerson() const { return false; }
 bool Person::IsLinkedWithContaminatedPerson() const { return false; }
 bool Person::IsGazing() const { return false; }
 bool Person::IsFleeing() const { return false; }
-bool Person::IsInHouseWithGroundEntrance() const { return false; }
 void Person::SetIdleAnimation() {}
 void Person::SetInjuredAnimation() {}
 bool Person::CanDive() const { return false; }
@@ -694,8 +668,6 @@ bool Person::IsInDLKBasket() { return false; }
 void Person::SetEscapePath(const char*) {}
 void Person::SetStandardPath(const char*) {}
 bool Person::CanEnterDekonP() { return false; }
-Vector Person::GetEnteredHouseEntrancePosition(bool) const { return {}; }
-void Person::GetEnteredHouseEntrancePosition(bool, float&, float&, float&) const {}
 bool Person::IsSquadInRange(float) const { return false; }
 bool Person::IsPoliceSquadInRange(float) const { return false; }
 bool Person::IsSquadCarInRange(float) const { return false; }
