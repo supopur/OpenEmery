@@ -100,6 +100,8 @@ struct SimSetup {
     std::optional<Vec3> base;
     // Equipment and hoses where the original is not known yet (placeholders).
     HoseRules hoses;
+    // True on freeplay maps (legacy Game::IsFreeplay).
+    bool freeplay = false;
 };
 
 // A hose from a hydrant or a vehicle's connector to the person holding its nozzle.
@@ -249,6 +251,9 @@ class Simulation {
     std::size_t spawners() const { return spawners_.size(); }
     std::size_t traffic_alive() const { return traffic_.size(); }
     double time() const { return static_cast<double>(tick_) * dt_; }
+    // Time of day in seconds since midnight, in [0, 86400).
+    double time_of_day() const { return time_of_day_; }
+    bool is_freeplay() const { return setup_.freeplay; }
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
     bool objects_selectable() const { return objects_selectable_; }
@@ -445,6 +450,7 @@ class Simulation {
     void lift_step(Mover& m, Action& a);
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
+    double time_of_day_ = 0; // seconds since midnight [0, 86400); advances 1:1 with sim time (**likely**)
     float game_speed_ = 1;
     std::int32_t money_ = 0;
     bool objects_selectable_ = true;

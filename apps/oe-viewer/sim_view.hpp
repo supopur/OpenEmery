@@ -31,11 +31,13 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace oe::viewer {
@@ -89,6 +91,10 @@ class SimView {
     const std::string& last_called() const { return last_called_; }
     // Money at the start (before start()).
     void set_start_money(std::int32_t money) { start_money_ = money; }
+    // Text table lookup for scripts (Game::GetGameString), set before start().
+    void set_game_string(std::function<std::optional<std::string>(std::string_view)> fn) {
+        game_string_ = std::move(fn);
+    }
     // The units the player can call (before start()): the simulation needs their unit
     // data (commands, seats); --squad picks its units from them.
     struct CallableUnit {
@@ -221,6 +227,7 @@ class SimView {
     std::vector<std::uint32_t> vehicle_ids_;                       // sorted: map ids of vehicles
     std::unordered_map<std::uint32_t, UnitInfo> units_;
     std::int32_t start_money_ = 0;
+    std::function<std::optional<std::string>(std::string_view)> game_string_;
     std::vector<CallableUnit> callable_;
     std::vector<std::string> mod_crew_; // Squad<n> of mod:Strings/Command_childs.xml
     // --squad's prototypes: the mod's own units when it has them (choose_squad).

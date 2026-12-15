@@ -75,6 +75,7 @@ bool same_command_name(std::string_view a, std::string_view b) { return sim::sam
 struct LegacyScriptHost::Impl {
     const vfs::Vfs& vfs;
     Options options;
+    std::function<std::optional<std::string>(std::string_view)> game_string;
     std::map<ScriptId, Script> scripts;
     ScriptId next_id = 1;
     ScriptId current = 0; // script being loaded or called
@@ -593,6 +594,11 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
     detail::set_bridge_simulation(sim);
 }
 
+void LegacyScriptHost::set_game_string(std::function<std::optional<std::string>(std::string_view key)> lookup)
+{
+    impl_->game_string = std::move(lookup);
+}
+
 Result<ScriptId> LegacyScriptHost::load(std::string_view path)
 {
     Result<Bytes> data = impl_->vfs.read(path);
@@ -800,6 +806,12 @@ void script_output(ScriptMessage::Severity severity, std::string text)
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
     Script* s = g_host->find(g_host->current);
     g_host->add_message(g_host->current, ScriptMessage{severity, s != nullptr ? s->path : "", 0, std::move(text)});
+}
+
+std::optional<std::string> game_string(std::string_view key)
+{
+    if (g_host == nullptr || !g_host->game_string) return std::nullopt;
+    return g_host->game_string(key);
 }
 
 } // namespace detail

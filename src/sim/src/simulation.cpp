@@ -15,6 +15,19 @@ double ms_since(Clock::time_point t) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
 }
 
+constexpr double kSecondsPerDay = 86400.0;
+
+double wrap_time_of_day(double seconds) {
+    if (!std::isfinite(seconds)) {
+        return 0.0;
+    }
+    double s = std::fmod(seconds, kSecondsPerDay);
+    if (s < 0.0) {
+        s += kSecondsPerDay;
+    }
+    return s;
+}
+
 bool equal_ci(const std::string& a, const std::string& b) {
     auto l = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return l(x) == l(y); });
@@ -459,6 +472,10 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetGameSpeed>) {
                 game_speed_ = std::clamp(c.speed, 0.0f, 8.0f);
+            } else if constexpr (std::is_same_v<T, cmd::SetTimeOfDay>) {
+                if (system_only()) {
+                    time_of_day_ = wrap_time_of_day(c.seconds);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetMoney>) {
                 if (system_only()) {
                     money_ = c.amount;
@@ -2614,6 +2631,8 @@ void Simulation::tick() {
     stats_.fire_ms = ms_since(t2);
     persons_.update(world_, fire_, tick_, dt_, person_events_);
     take_person_events();
+    // **likely**: advances at 1 game second per sim second until time speed is modelled.
+    time_of_day_ = wrap_time_of_day(time_of_day_ + dt_);
     ++tick_;
     stats_.total_ms = ms_since(t0);
 }

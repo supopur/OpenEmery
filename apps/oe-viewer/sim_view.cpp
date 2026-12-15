@@ -163,6 +163,9 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     sim::SimSetup setup;
     setup.terrain_types = terrain_types_ ? &*terrain_types_ : nullptr;
     setup.traffic = traffic;
+    const auto slash = map_path.find_last_of("/\\:");
+    const std::string map_file = lower_ascii(slash == std::string::npos ? map_path : map_path.substr(slash + 1));
+    setup.freeplay = map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
     const codec::legacy::FileReader read = [&](const std::string& p) { return loader.read(p); };
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
     // Unit data (doors, seats, flying): the prototypes, with seats from Specs/vehicles.xml.
@@ -292,6 +295,7 @@ void SimView::load_command_scripts(const vfs::Vfs& vfs, Scene& scene) {
         return;
     }
     scripts_ = std::move(*host);
+    scripts_->set_game_string(game_string_);
     *started = true;
     preprocessed_ = preprocessed;
     // Every command script of the game and the mod (Scripts/Game/Command/, a mod's file

@@ -220,6 +220,9 @@ template <class A> void fields(A& a, cmd::SetObjectsSelectable& c) {
 template <class A> void fields(A& a, cmd::SetFirePosition& c) {
     a(c.fire, c.position);
 }
+template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
+    a(c.seconds);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -644,6 +647,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetFirePosition& c) const {
             return "SetFirePosition" + fire_text(c.fire) + " " + vec_text(c.position);
+        }
+        std::string operator()(const cmd::SetTimeOfDay& c) const {
+            return "SetTimeOfDay " + std::to_string(c.seconds);
         }
     };
     return std::visit(Visitor{}, command);

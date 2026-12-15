@@ -569,3 +569,29 @@ TEST_CASE("simulation: game speed 0 pauses time, money and groups reach the snap
     CHECK(snap.groups[1][0] == car);
     CHECK(snap.groups[0].empty());
 }
+
+TEST_CASE("simulation: time of day advances with ticks, wraps midnight, and is system-only") {
+    SimSetup setup;
+    setup.freeplay = true;
+    Simulation sim(setup);
+    CHECK(sim.is_freeplay());
+    CHECK(sim.time_of_day() == doctest::Approx(0.0));
+
+    // Players may not change time of day.
+    sim.submit(CommandMessage{PlayerId{1}, cmd::SetTimeOfDay{3600.0f}});
+    sim.tick();
+    CHECK(sim.time_of_day() == doctest::Approx(sim.dt()));
+
+    // System command sets time just before midnight; advancing wraps into the next day.
+    sim.execute(cmd::SetTimeOfDay{86399.0f});
+    CHECK(sim.time_of_day() == doctest::Approx(86399.0));
+    for (int i = 0; i < 20; ++i) { // 20 ticks at 20 Hz = 1.0 s
+        sim.tick();
+    }
+    CHECK(sim.time_of_day() == doctest::Approx(0.0).epsilon(1e-4));
+
+    // Paused: time of day does not advance.
+    sim.submit(cmd::SetGameSpeed{0});
+    sim.tick();
+    CHECK(sim.time_of_day() == doctest::Approx(0.0).epsilon(1e-4));
+}
