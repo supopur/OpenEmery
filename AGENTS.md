@@ -73,6 +73,7 @@ original game.
 | [docs/legacy/script-api-usage.md](docs/legacy/script-api-usage.md) | Generated: every name the scripts use, ranked (raw survey) |
 | `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
 | `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
+| `api/legacy/em4-enum-values.json` | Enumerator values read from Em4.exe where the SDK model is wrong (bit flags); applied by the generators |
 | `api/openemery/fire.json` | OpenEmery fire extension API (`namespace OEFire`, merged by `tools/gen_legacy_bindings.py`) |
 
 To regenerate the API files after adding mods or SDK sources:
@@ -102,7 +103,7 @@ script calls (stubs marked), which prototypes list each command and which maps a
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071) |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick on its own thread (docs/sim.md) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
-| `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`. `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
+| `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
 | `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it |
 | `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |

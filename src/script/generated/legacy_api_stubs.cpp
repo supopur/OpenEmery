@@ -99,35 +99,6 @@ void Camera::SetMaxCamPitch(float) {}
 float Camera::GetMaxCamPitch() { return 0; }
 void Camera::SetShakingEnabled(bool) {}
 void Camera::StartCamShake(float, float, bool) {}
-void CommandScript::SetBitmapName(const char*) {}
-void CommandScript::SetActionCursor(const char*) {}
-void CommandScript::SetIcon(const char*) {}
-void CommandScript::SetCursor(const char*) {}
-void CommandScript::SetCommandName(const char*) {}
-void CommandScript::SetInfotextVisible(bool) {}
-void CommandScript::SetValidTargets(int) {}
-void CommandScript::SetDoubleClickable(bool) {}
-void CommandScript::SetActivationByLeftClick(bool) {}
-void CommandScript::SetGroupID(int) {}
-void CommandScript::SetGroupLeader(bool) {}
-void CommandScript::SetRestrictions(int) {}
-void CommandScript::AddRestriction(CommandRestriction) {}
-void CommandScript::RemoveRestriction(CommandRestriction) {}
-int CommandScript::GetRestrictions() const { return 0; }
-void CommandScript::SetRestrictions2(int) {}
-void CommandScript::AddRestriction2(CommandRestriction2) {}
-void CommandScript::RemoveRestriction2(CommandRestriction2) {}
-int CommandScript::GetRestrictions2() const { return 0; }
-void CommandScript::SetHighlightingEnabled(bool) {}
-void CommandScript::SetKeepAsCurrentCommand(bool) {}
-void CommandScript::SetDeselectCaller(bool) {}
-void CommandScript::SetPossibleExists(int) {}
-void CommandScript::SetPossibleEquipment(int) {}
-void CommandScript::SetPossibleCallers(int) {}
-void CommandScript::SetNeedsConnectedHose(CommandFirehoseNeed) {}
-void CommandScript::SetNeedsCarWithFlagSet(int) {}
-void CommandScript::SetPriority(int) {}
-void CommandScript::SetSelfClickActivation(bool) {}
 MoveResult Commands::CheckMoveConditions(GameObject*, Actor*, int) { return {}; }
 bool Commands::IsEnterCarPossible(GameObject*) { return false; }
 void FireObject::SetMaterial(const char*) {}
@@ -276,12 +247,6 @@ bool GameObject::HasAnimation(const char*) { return false; }
 void GameObject::SetAnimation(const char*) {}
 bool GameObject::IsCurrentAnimation(const char*) { return false; }
 bool GameObject::IsAnimationFinished() const { return false; }
-bool GameObject::AssignCommand(const char*) { return false; }
-void GameObject::RemoveCommand(const char*) {}
-void GameObject::EnableCommand(const char*, bool) {}
-void GameObject::DisableAllCommands() {}
-bool GameObject::IsCommandEnabled(const char*) { return false; }
-bool GameObject::HasCommand(const char*) { return false; }
 void GameObject::SetCommandable(bool) {}
 void GameObject::EnableOnContactCallback(bool) {}
 GameObjectList GameObject::GetCarriedObjects() { return {}; }
@@ -686,8 +651,6 @@ void ScriptInterface::SetEnableActionButtonsBlinking(bool) {}
 bool ScriptInterface::IsEquipmentMenuOpen() { return false; }
 void ScriptInterface::BlinkEquipmentButton(int) {}
 void ScriptInterface::BlinkEquipmentButton(const char*) {}
-bool ScriptInterface::IsCurrentCommand(const char*) { return false; }
-void ScriptInterface::SetCurrentCommand(const char*) {}
 void ScriptInterface::SetShowVehiclePageAfterOrder(bool) {}
 bool ScriptInterface::IsVehicleOrdered(const char*) { return false; }
 bool ScriptInterface::IsVehicleOrderedWithTarget(const char*) { return false; }

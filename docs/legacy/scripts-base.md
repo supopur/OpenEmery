@@ -6,8 +6,10 @@ first. Surveyed 2026-12-15 from the US *911: First Responders* install.
 
 - 96 command files (100 command objects: `TutorialCommands.script` holds five), 23 mission
   scripts, 5 editor scripts and `startup.script`.
-- `*` after a function: still a stub in our host on 2026-12-15. Every `CommandScript::Set…`
-  setter is a stub and is not repeated per script.
+- `*` after a function: still a stub in our host on 2026-12-15. Since then the
+  `CommandScript::Set…` setters, `AssignCommand`, `RemoveCommand`, `EnableCommand`,
+  `DisableAllCommands`, `IsCommandEnabled`, `HasCommand` and `ScriptInterface::Set/IsCurrentCommand`
+  are real and lost their mark ([scripts.md](scripts.md#in-short)).
 - Button labels are from `Data/Lang/us/command.xml`; "Who" lists the prototypes whose
   `<commands>` name the command (`robot.e4p`, a test person that lists almost every command,
   is left out unless it is the only one).
@@ -120,7 +122,7 @@ Objects: `Aim` (CommandScript)
 - **Trigger:** command bar button; self-command, double-clickable (likely the default action on self while holding a rifle).
 - **Setup:** targets person; DoubleClickable; RESTRICT_SELFEXECUTE; DeselectCaller(false); PossibleCallers person; Priority 600.
 - **Callbacks:** `CheckPossible` — caller is a person, not linked to another person, equipment is EQUIP_RIFLE, not already aiming, current action is not `EActionShoot`. `CheckTarget` — same tests plus target == caller. `PushActions` — prepare aim.
-- **Engine functions:** Persons: Person.IsLinkedWithPerson*; Equipment: GameObject.GetEquipment*; Objects/state: GameObject.IsAiming*, GameObject.IsCurrentAction*; Police: GameObject.PushActionPrepareAim*; Command setup: SetValidTargets*, SetDoubleClickable*, SetRestrictions*, SetDeselectCaller*, SetPossibleCallers*, SetPriority*.
+- **Engine functions:** Persons: Person.IsLinkedWithPerson*; Equipment: GameObject.GetEquipment*; Objects/state: GameObject.IsAiming*, GameObject.IsCurrentAction*; Police: GameObject.PushActionPrepareAim*; Command setup: SetValidTargets, SetDoubleClickable, SetRestrictions, SetDeselectCaller, SetPossibleCallers, SetPriority.
 - **Reads:** nothing.
 - **OpenEmery:** run unchanged.
 - **Notes:** member `Range` declared, never used. `IsCurrentAction` takes the engine's action class name as a string (`"EActionShoot"`), so action names are part of the script ABI (**confirmed**).
@@ -132,7 +134,7 @@ Objects: `AimedShot` (CommandScript)
 - **Trigger:** command bar / right-click on target while aiming (stays the current command: `SetKeepAsCurrentCommand(true)`).
 - **Setup:** icon/cursor `shoot`; targets person|vehicle|object; RESTRICT_SHOOTABLE|RESTRICT_NOTINJURED; DeselectCaller(false); KeepAsCurrentCommand(true); PossibleCallers person; `SetActivationByLeftClick` is commented out. Range member = 2048.
 - **Callbacks:** `CheckPossible` — person with rifle and aiming. `CheckTarget` — not self; rifle+aiming; XY bounding-radius distance ≤ 2048; person target only if in the same house as the shooter (both outdoors = −1); vehicle target if not destroyed, flag OF_SHOOTABLE, shooter outdoors, and not an airborne police/rescue helicopter (VT_POLICE_PHC/VT_AMBULANCE_RHC with `!IsOnGround`); object target if OF_SHOOTABLE and its parent house equals the shooter's house. Each success calls `Game::ActivateSceneLens(true)` (scope overlay) as a side effect of the check (**confirmed**). `PushActions` — insert a shoot action (ACTION_INSERT, not NEWLIST).
-- **Engine functions:** Police: GameObject.PushActionShoot*, GameObject.IsAiming*; Camera/UI: Game::ActivateSceneLens*; Objects/state: Actor.GetBoundingRadiusDistXYToObject*, GameObject.IsFlagSet*, GameObject.GetParentHouseID*; Persons: Person.GetEnteredHouseID*; Vehicles: Vehicle.GetVehicleType*, Vehicle.IsDestroyed, Vehicle.IsOnGround*; Equipment: GameObject.GetEquipment*; setup: SetIcon*, SetCursor*, SetValidTargets*, SetRestrictions*, SetDeselectCaller*, SetKeepAsCurrentCommand*, SetPossibleCallers*.
+- **Engine functions:** Police: GameObject.PushActionShoot*, GameObject.IsAiming*; Camera/UI: Game::ActivateSceneLens*; Objects/state: Actor.GetBoundingRadiusDistXYToObject*, GameObject.IsFlagSet*, GameObject.GetParentHouseID*; Persons: Person.GetEnteredHouseID*; Vehicles: Vehicle.GetVehicleType*, Vehicle.IsDestroyed, Vehicle.IsOnGround*; Equipment: GameObject.GetEquipment*; setup: SetIcon, SetCursor, SetValidTargets, SetRestrictions, SetDeselectCaller, SetKeepAsCurrentCommand, SetPossibleCallers.
 - **OpenEmery:** run unchanged.
 - **Notes:** nothing in this file deactivates the scene lens; who turns it off (engine when the cursor leaves / aim ends, or `AimEnd`'s action) is **unknown**. `CheckTarget` is called on hover, so it must be cheap and side-effect tolerant.
 
@@ -193,7 +195,7 @@ Objects: `BasketDown` (CommandScript)
 - **Trigger:** button. Vehicle: self-command (target == vehicle). Person in basket: click on floor (target invalid), the clicked position is passed (likely where the person wants to be let down — **likely**).
 - **Setup:** targets vehicle|floor; DoubleClickable; GroupID CGROUP_DLK_BASKET (with BasketUp, EnterBasket); Priority 80.
 - **Callbacks:** `CheckGroupVisibility` — person: in DLK basket and `CanLeaveDLK()`; vehicle: `IsUplifted()`. `CheckTarget` — vehicle: target self, installed, uplifted, not currently uplifting, and not (has install target and cannon in use); person: target must be invalid (floor) and `CanLeaveDLK()`. `PushActions` — basket down to command position.
-- **Engine functions:** Vehicles (DLK): Vehicle.IsInstalled*, IsUplifted*, IsUplifting*, GetInstallTargetID*, IsCannonInUse*, GameObject.PushActionBasketDown*; Persons: Person.IsInDLKBasket*, Person.CanLeaveDLK*; Input: Game::GetCommandPos*; setup: SetValidTargets*, SetDoubleClickable*, SetGroupID*, SetPriority*.
+- **Engine functions:** Vehicles (DLK): Vehicle.IsInstalled*, IsUplifted*, IsUplifting*, GetInstallTargetID*, IsCannonInUse*, GameObject.PushActionBasketDown*; Persons: Person.IsInDLKBasket*, Person.CanLeaveDLK*; Input: Game::GetCommandPos*; setup: SetValidTargets, SetDoubleClickable, SetGroupID, SetPriority.
 - **OpenEmery:** run unchanged. BFERF keeps the base file (43 prototypes list it).
 - **Notes:** `ACTOR_FLOOR` targets arrive as an *invalid* `Target` (**confirmed** by the `!Target->IsValid()` test), the position comes from `Game::GetCommandPos()`.
 
@@ -247,7 +249,7 @@ Objects: `Dive` (CommandScript)
 - **Trigger:** button, then click on water (no valid-target filter; uses command position).
 - **Setup:** HighlightingEnabled(false); Priority 500. No SetValidTargets (default target set **unknown**, likely "anything/floor").
 - **Callbacks:** `CheckPossible` — person, not carrying/linked, `Game::ExistsDiveArea()`. `CheckTarget` — stores `Game::GetCommandPos()` in a member, true if `Game::IsSubmergible(pos)`. `PushActions` — move then dive.
-- **Engine functions:** Movement: GameObject.PushActionMove*; Persons: IsCarryingPerson*, IsLinkedWithPerson*, GameObject.PushActionDive*; Game/terrain: Game::ExistsDiveArea*, Game::IsSubmergible*, Game::GetCommandPos*; setup: SetHighlightingEnabled*, SetPriority*.
+- **Engine functions:** Movement: GameObject.PushActionMove*; Persons: IsCarryingPerson*, IsLinkedWithPerson*, GameObject.PushActionDive*; Game/terrain: Game::ExistsDiveArea*, Game::IsSubmergible*, Game::GetCommandPos*; setup: SetHighlightingEnabled, SetPriority.
 - **OpenEmery:** run unchanged. BFERF keeps it.
 - **Notes:** meaning of the `5` argument (float) is **unknown** (duration or depth). State is carried from `CheckTarget` to `PushActions` in a member — the host must call both on the same object instance, in that order, for the same click (pattern used in many scripts).
 
@@ -258,7 +260,7 @@ Objects: `DrawWeapon` (CommandScript)
 - **Trigger:** button; self-command; double-clickable (the documented "right-click self = draw/holster" default; **likely**).
 - **Setup:** targets person; DoubleClickable; GroupID CGROUP_DRAW_WEAPON, GroupLeader; PossibleEquipment EQUIP_NONE; RESTRICT_SELFEXECUTE; DeselectCaller(false); Priority 700.
 - **Callbacks:** `CheckGroupVisibility` — person not equipped. `CheckTarget` — target self, not equipped, not linked. `PushActions` — equip weapon.
-- **Engine functions:** GameObject.IsEquipped*, Person.IsLinkedWithPerson*, GameObject.PushActionEquipWeapon*; setup: SetPossibleEquipment*, SetGroupID*, SetGroupLeader*, others*.
+- **Engine functions:** GameObject.IsEquipped*, Person.IsLinkedWithPerson*, GameObject.PushActionEquipWeapon*; setup: SetPossibleEquipment, SetGroupID, SetGroupLeader, others*.
 - **OpenEmery:** run unchanged. **BFERF replaces this file.**
 - **Notes:** pairs with HolsterWeapon in one group: exactly one of them is visible at a time.
 
@@ -269,7 +271,7 @@ Objects: `DriveAwayPerson` (CommandScript)
 - **Trigger:** button, then click a person.
 - **Setup:** targets person; GroupID CGROUP_ARREST, GroupLeader; RESTRICT_NOTARRESTED|NOTINJURED|NOTLINKED; PossibleEquipment EQUIP_NONE; PossibleCallers person; PossibleExists CPE_NONIJURED_PERSON (engine-side precondition replacing the commented-out CheckPossible).
 - **Callbacks:** `CheckGroupVisibility` — caller not linked. `CheckTarget` — both persons, not self, caller unequipped, not linked/carrying/pulling; target not ROLE_ANIMAL; if caller sits in a vehicle (DLK basket) he must `CanLeaveDLK` and the target must be in the house the DLK serves (sets member `enterHouse`); if caller and target are in different houses, each house involved needs a ground entrance; target not ROLE_SQUAD, not drowning, state normal. `PushActions` — as above.
-- **Engine functions:** Movement: PushActionMove* (`TARGET_TOUCHPERSON`), PushActionTurnTo*, PushActionEnterHouse*; Police: PushActionArrest*, PushActionFistFight*; Persons: GetRole*, GetState*, IsDrowning*, IsLinkedWithPerson*, IsCarryingPerson*, GameObject.IsPulling*, GetEnteredCarID*, GetEnteredCarTargetID*, CanLeaveDLK*, GetEnteredHouseID*, IsInHouseWithGroundEntrance*; Equipment: IsEquipped*; setup setters* incl. SetPossibleExists*.
+- **Engine functions:** Movement: PushActionMove* (`TARGET_TOUCHPERSON`), PushActionTurnTo*, PushActionEnterHouse*; Police: PushActionArrest*, PushActionFistFight*; Persons: GetRole*, GetState*, IsDrowning*, IsLinkedWithPerson*, IsCarryingPerson*, GameObject.IsPulling*, GetEnteredCarID*, GetEnteredCarTargetID*, CanLeaveDLK*, GetEnteredHouseID*, IsInHouseWithGroundEntrance*; Equipment: IsEquipped*; setup setters* incl. SetPossibleExists.
 - **OpenEmery:** run unchanged. **BFERF replaces this file.**
 - **Notes:** the "arrest" action is reused for leading civilians away (**confirmed** call; engine behaviour for a civilian target **likely** "link and walk away"). Declares `Person t(Target)` twice in one scope (CINT accepts; a C++ compiler would not). Accesses `t.GetRole()` before checking `t.IsValid()`.
 
@@ -291,7 +293,7 @@ Objects: `DropWithCrane` (CommandScript)
 - **Trigger:** button, then click ground.
 - **Setup:** cursor/icon `drop`; GroupID CGROUP_CRANE (leader is LiftWithCrane); HighlightingEnabled(false).
 - **Callbacks:** `CheckGroupVisibility` — vehicle carrying ≥1 object. `CheckTarget` — carrying something; `Vehicle.CanBeDropped(pos)` and pos not water (`Game::IsWater(pos,false)`). `PushActions` — drop.
-- **Engine functions:** Vehicles: GameObject.GetCarriedObjects*, Vehicle.CanBeDropped*, GameObject.PushActionDropWithCrane*; Game: Game::GetCommandPos*, Game::IsWater*; GameObjectList.GetNumObjects; setup: SetCursor*, SetIcon*, SetGroupID*, SetHighlightingEnabled*.
+- **Engine functions:** Vehicles: GameObject.GetCarriedObjects*, Vehicle.CanBeDropped*, GameObject.PushActionDropWithCrane*; Game: Game::GetCommandPos*, Game::IsWater*; GameObjectList.GetNumObjects; setup: SetCursor, SetIcon, SetGroupID, SetHighlightingEnabled.
 - **OpenEmery:** run unchanged. BFERF keeps it (2 protos).
 
 ### `Game/Command/emptycar.script` (core)
@@ -304,7 +306,7 @@ Objects: `EmptyCar` (CommandScript)
   - CheckPossible: vehicle; a vehicle that has the `FlyTo` command (helicopter) must be on the ground; `GetNumPassengers() > 0`.
   - CheckTarget: caller and target are the same vehicle, valid, not destroyed, helicopter on ground, has passengers.
   - PushActions (in order): unless the vehicle's current action is `EActionCool` or `EActionExtinguish`, push `PushActionWait(NEWLIST, 0.05)` on the vehicle (comment: stop car); then for each passenger (`GetPassengers`) that has no `bark` animation (dogs stay): `PushActionLeaveCar(NEWLIST, Target)` on the person; for `VT_THW_FGRT_BH` also each transported person (`GetTransports`) leaves.
-- **Engine functions:** Vehicles: `GetNumPassengers*`, `GetPassengers*`, `GetTransports*`, `GetVehicleType*`, `IsOnGround*`, `IsDestroyed`, `PushActionLeaveCar*`; Objects: `HasCommand*`, `IsCurrentAction*`, `HasAnimation*`, `PushActionWait*`; lists: `PersonList.GetNumPersons*`, `GetPerson*`.
+- **Engine functions:** Vehicles: `GetNumPassengers*`, `GetPassengers*`, `GetTransports*`, `GetVehicleType*`, `IsOnGround*`, `IsDestroyed`, `PushActionLeaveCar*`; Objects: `HasCommand`, `IsCurrentAction*`, `HasAnimation*`, `PushActionWait*`; lists: `PersonList.GetNumPersons*`, `GetPerson*`.
 - **OpenEmery:** run unchanged. **BFERF:** replaced.
 - **Notes:** `IsCurrentAction` takes engine action class names as strings (`EActionCool`, `EActionExtinguish`): our action names must match. A vehicle firing its cannon keeps doing so while the crew leaves. The command pushes actions on other objects (the passengers). With GoHome (priority 0 or 105) this shows priority deciding the self-click default: an ambulance carrying a patient goes home on right-click, otherwise empties (**likely**).
 
@@ -329,7 +331,7 @@ Objects: `EnterCar` (CommandScript)
   - CheckPossible: `Commands::IsEnterCarPossible(Caller)` only. The original script logic is left commented out above it and documents what that engine function **likely** does: per person type, whether a free vehicle of a suitable type exists (`Game::ExistsFreeVehicle(types…, seats, transports)`): contaminated squad → DekonP; FMB for anyone; engineer → FGRI/FGRT; dog leader → RHF; shooter → SW/MTW/PHC (not when linked); sharpshooter → SW/PHC; police/psychologist → SW/MTW/PHC/STW; scout → SW/MTW/PHC; doctor → ITW/NEF/RHC/RTW; paramedic → RHC/RTW with a transport slot when carrying, else ITW/RHC/RTW; firefighters (fall-through) → GTF, DekonP, then DLK/RW/TLF/LPF; diver → DLK/RW/TLF/LPF.
   - CheckTarget (in order): valid vehicle target; resets priority to 200, 2000 with `Input::PriorityKeyPressed`; reject if vehicle energy ≤ 10 % of max (written `< =` with a space, see Notes); caller must be a person, not already in a car; DekonP seat/transport rules (contaminated needs 1 transport, linked/carrying needs 2); other vehicles need a free passenger seat unless linked/carrying; carrying or linked needs a free transport slot; helicopter (`HasCommand("FlyTo")`) must be on ground; not while pulling or with a connected hose. Then a switch on vehicle type decides who may enter, mostly by which commands the person has (`HasCommand`): civil/taxi/bus/driver car/GTW/WaW/BKF/BLF/getaway → never; FGRI/FGRT → needs `Repair` (engineer); ASF/DLK/RW/TLF/LF/FLB/LPF/TFMB/GTF → `Extinguish`, `GetShears` or `Dive`; DekonP → `DriveAwayPerson` or contaminated, and `CanEnterDekonP`; FMB → if `IsInLandingStage(false/true, pos, -0.2)` finds a shore point it is stored and anyone may enter, else only divers (`Dive`); SW/PHC → `Aim`/`Arrest`/`GetFlashgrenade`/`Negotiate`/`ScoutHouse`, not linked; STW → `Arrest` or `Negotiate` and *not* `GetFlashgrenade`, not linked; MTW → `Arrest`/`GetFlashgrenade`/`Negotiate`/`ScoutHouse`, not linked; RHF → `SendDog`/`CallDog`; ITW → not carrying, `Heal`/`UnloadPerson`/`PutInCar`, and not `Extinguish`/`GetRoadBlock`; NEF → `Heal`, then falls through to RHC/RTW → a free seat and (`Heal` or `IsParamedicTeam`); default → never. Finally a firefighter (`HasCommand("extinguish")`, lower case) carrying/linked, or any contaminated person, may only enter a DekonP.
   - PushActions: if carrying a person who is not yet classified (triage, `IsClassified`) and the vehicle is ITW/RTW/RHC → ticker message `ALLM_CLASSIFY_FIRST` and nothing is queued. Then it picks a door: ITW → passenger door; FGRT_BH → rear door; FMB → at a landing stage: move to the stored shore point, turn, `PushActionEnterCar`, return; else object surface; paramedic team, or a healer when the vehicle already transports someone or `Game::IsParamedicWithInjuredInSelection` → rear door; otherwise passenger door; contaminated/carrying firefighter into DekonP → rear door. Dog handler with a linked dog (`HasCommand("SendDog")` and `GetArrestedID() != -1`): move to rear door, turn, `PushActionPutInCar` (the dog), move to passenger door, turn, `PushActionEnterCar`. Everyone else: `PushActionMove(NEWLIST, Target, door)` → `PushActionTurnTo(APPEND, Target)` → `PushActionEnterCar(APPEND, Target)`.
-- **Engine functions:** Vehicles: `Commands::IsEnterCarPossible*`, `GetVehicleType*`, `GetFreePassengers*`, `GetFreeTransports*`, `GetNumTransported*`, `IsOnGround*`, `IsInLandingStage*`, `GetEnergy`, `GetMaxEnergy`, `PushActionEnterCar*`, `PushActionPutInCar*`; Persons/medical: `IsCarryingPerson*`, `IsLinkedWithPerson*`, `GetCarried*`, `IsClassified*`, `IsContaminated*`, `CanEnterDekonP*`, `IsParamedicTeam*`, `GetArrestedID*`, `GetEnteredCarID*`, `Game::IsParamedicWithInjuredInSelection*`; Equipment/fire: `GetEquipment*`, `GetFirehoseID*`, `IsPulling*`; Objects: `HasCommand*`, `GetObjectType`; Movement: `PushActionMove*`, `PushActionTurnTo*`; UI: `ScriptInterface::ShowMessageTickerTextForSinglePlayer*`; Input: `Input::PriorityKeyPressed*`.
+- **Engine functions:** Vehicles: `Commands::IsEnterCarPossible*`, `GetVehicleType*`, `GetFreePassengers*`, `GetFreeTransports*`, `GetNumTransported*`, `IsOnGround*`, `IsInLandingStage*`, `GetEnergy`, `GetMaxEnergy`, `PushActionEnterCar*`, `PushActionPutInCar*`; Persons/medical: `IsCarryingPerson*`, `IsLinkedWithPerson*`, `GetCarried*`, `IsClassified*`, `IsContaminated*`, `CanEnterDekonP*`, `IsParamedicTeam*`, `GetArrestedID*`, `GetEnteredCarID*`, `Game::IsParamedicWithInjuredInSelection*`; Equipment/fire: `GetEquipment*`, `GetFirehoseID*`, `IsPulling*`; Objects: `HasCommand`, `GetObjectType`; Movement: `PushActionMove*`, `PushActionTurnTo*`; UI: `ScriptInterface::ShowMessageTickerTextForSinglePlayer*`; Input: `Input::PriorityKeyPressed*`.
 - **Reads:** text key `ALLM_CLASSIFY_FIRST` (ticker string table).
 - **OpenEmery:** run unchanged, **if** our CINT accepts `< =` (see Notes). **BFERF:** replaced.
 - **Notes:** (1) The operator is written `< =` (line 97 raw); Mission/5.script has `> =`. The original's CINT accepted this (both are in shipped code paths that run; **likely**). Our host must accept it too; the base-game smoke test may not reach that line because stubs return early. (2) `HasCommand` is called with `"extinguish"` lower case and with `"GetFlashgrenade"` whereas the object is `GetFlashGrenade`; missions call `HasCommand("useshears")` for `UseShears`: command-name matching is case-insensitive (**likely**). (3) The STW condition has mixed `&&`/`||` without brackets: "(no Arrest and no Negotiate) or has GetFlashgrenade" → reject. (4) There is no "drive" step: the person's `EnterCar` action does the rest (seat, carried casualty into transport slot, linked suspect along, **likely**). Carrying a casualty into an RTW/RHC goes through EnterCar, not PutInCar (PutInCar accepts only ITW for carried casualties).
@@ -341,7 +343,7 @@ Objects: `EnterHouse` (CommandScript)
 - **Trigger:** button, then click an open house (ACTOR_OPEN_HOUSE); likely also the right-click default on an enterable house (**likely**, Priority 110).
 - **Setup:** targets ACTOR_OPEN_HOUSE; DeselectCaller(false); PossibleCallers person; NeedsConnectedHose(CFN_FAIL) (not usable while holding a connected hose); PossibleExists CPE_ACCESSIBLE_HOUSE; Priority 110.
 - **Callbacks:** `CheckTarget` — rejects hose holders; DLK case (in vehicle, house without ground entrance, `CanEnterHouseFromDLK`) sets `fromDLK`; otherwise house must be valid, door not open (`IsOpen()` false), have a ground entrance, flag OF_ACCESSIBLE, an entrance door; caller not in a car; locked house + axe → false so that the axe's UseEquipment wins; if inside a house that has a ground entrance, sets `moveOut`, `h0` and the exit position. `PushActions` — as described; moves use the "true" flag of `PushActionMove(…, bool)`.
-- **Engine functions:** Movement: PushActionMove*, PushActionTurnTo*, PushActionEnterHouse*, PushActionLeaveHouse*; Houses: OpenHouse.IsOpen*, HasGroundEntrance*, GetEntranceDoorID*, GetEntrancePosition*, IsLocked*, GameObject.IsFlagSet*; Persons: GetEnteredCarID*, GetEnteredHouseID*, CanEnterHouseFromDLK*, GetFirehoseID*, GetEquipment*; Game::GetActor*; setup: SetNeedsConnectedHose*, SetPossibleExists*, others*.
+- **Engine functions:** Movement: PushActionMove*, PushActionTurnTo*, PushActionEnterHouse*, PushActionLeaveHouse*; Houses: OpenHouse.IsOpen*, HasGroundEntrance*, GetEntranceDoorID*, GetEntrancePosition*, IsLocked*, GameObject.IsFlagSet*; Persons: GetEnteredCarID*, GetEnteredHouseID*, CanEnterHouseFromDLK*, GetFirehoseID*, GetEquipment*; Game::GetActor*; setup: SetNeedsConnectedHose, SetPossibleExists, others*.
 - **OpenEmery:** run unchanged. **BFERF replaces this file.**
 - **Notes:** `OpenHouse` objects built from `Actor` handles (`OpenHouse h(&actor)`). Declares `DoorFront`/`DoorBack` twice in one scope (CINT tolerates). Meaning of the bool on `PushActionMove` (likely "precise/ignore blocking" or "run") is **unknown**. Mission 11 and 19 remove this command and assign replacements.
 
@@ -352,7 +354,7 @@ Objects: `Evacuate` (CommandScript)
 - **Trigger:** button, then click an open house.
 - **Setup:** icon/cursor `evacuatebuilding`; targets ACTOR_OPEN_HOUSE.
 - **Callbacks:** `CheckPossible` — **requires the caller to be a person** and at least one open house to exist. `CheckTarget` — caller must be a vehicle (`GetObjectType()==TYPE_VEHICLE`), target an open house. `PushActions` — fly to `GetTargetPoint(TARGET_ANY)`, evacuate.
-- **Engine functions:** Vehicles: PushActionFlyTo*, PushActionEvacuate*; Game::GetNumActors*; Actor.GetTargetPoint*, GameObject.GetObjectType; setup: SetIcon*, SetCursor*, SetValidTargets*.
+- **Engine functions:** Vehicles: PushActionFlyTo*, PushActionEvacuate*; Game::GetNumActors*; Actor.GetTargetPoint*, GameObject.GetObjectType; setup: SetIcon, SetCursor, SetValidTargets.
 - **OpenEmery:** likely broken in the original — CheckPossible and CheckTarget contradict each other (person vs vehicle), so on helicopters the button is probably never possible. **Unknown** whether the original engine consults `CheckPossible` for vehicle buttons; ask the maintainer whether "Evacuate building" works outside Mission 11. Run unchanged either way. **BFERF replaces this file** (9 protos there).
 - **Notes:** Mission 11 removes it and assigns M11EvacuateStation; the mission listens for the `EActionEvacuate` action.
 
@@ -397,7 +399,7 @@ Objects: `FlyToLanding` (CommandScript)
 - **Trigger:** button, then click ground/object/virtual area.
 - **Setup:** targets floor|object|virtual; HighlightingEnabled(false).
 - **Callbacks:** `CheckPossible` — caller is a vehicle (on-ground test commented out). `CheckTarget` — vehicle not self; non-FGRT helicopters carrying a stretcher patient may not land; `Vehicle.GetValidLandingAngle(&obj, pos)` ≥ 0 required, stored in member. `PushActions` — fly and land.
-- **Engine functions:** Vehicles: GetValidLandingAngle*, GetVehicleType*, HasTransportOnStretcher*, PushActionFlyTo*; Game::GetCommandPos*; setup: SetValidTargets*, SetHighlightingEnabled*.
+- **Engine functions:** Vehicles: GetValidLandingAngle*, GetVehicleType*, HasTransportOnStretcher*, PushActionFlyTo*; Game::GetCommandPos*; setup: SetValidTargets, SetHighlightingEnabled.
 - **OpenEmery:** run unchanged. **BFERF replaces this file.**
 
 ### `Game/Command/Follow.script`
@@ -407,7 +409,7 @@ Objects: `Follow` (CommandScript)
 - **Trigger:** button, then click a vehicle or person.
 - **Setup:** targets vehicle|person; RESTRICT_NOTINJURED|RESTRICT_NOTDESTROYED.
 - **Callbacks:** `CheckPossible` — vehicle, not on ground. `CheckTarget` — tests the raw pointers for null (not `IsValid`); airborne; target valid person or vehicle; not a destroyed vehicle, not a PHC/RHC helicopter. `PushActions` — heli follow.
-- **Engine functions:** Vehicles: IsOnGround*, IsDestroyed, GetVehicleType*, GameObject.PushActionHeliFollow*; setup: SetValidTargets*, SetRestrictions*.
+- **Engine functions:** Vehicles: IsOnGround*, IsDestroyed, GetVehicleType*, GameObject.PushActionHeliFollow*; setup: SetValidTargets, SetRestrictions.
 - **OpenEmery:** run unchanged. BFERF keeps it (tvheli01 only).
 - **Notes:** a FIXME comment asks whether only getaway cars/gangsters should be followable; as written any vehicle/person qualifies.
 
@@ -422,7 +424,7 @@ Objects: one CommandScript each, same name as the file. Eight copies of one temp
 - **Trigger:** button (group CGROUP_GETEQUIPMENT — the engine likely shows them under one "Equip" parent, label `GetEquipment`; **likely**), then click a vehicle.
 - **Setup:** targets vehicle|object; GroupID CGROUP_GETEQUIPMENT; RESTRICT_NOTDESTROYED|NOTBURNING|RESTRICT_HAS<item>; PossibleCallers person; `SetNeedsCarWithFlagSet(OF_HAS_<item>)` (engine-side precondition: some vehicle with that flag must exist; replaces the commented-out CheckPossible). GetFlashgrenade also sets icon/cursor `getgrenade`.
 - **Callbacks:** `CheckTarget` only — not self; caller is a person, does not already hold that item, target has flag OF_HAS_<item>; caller not carrying/linked/holding a hose/pulling/in a car. GetRoadBlock also rejects destroyed vehicles explicitly. GetFlashgrenade only checks linked/in-car (bracket-less `a && b || c`, net effect same), not carrying/hose/pulling. `PushActions` — move, turn, get equipment.
-- **Engine functions:** Movement: PushActionMove*, PushActionTurnTo*, Actor.GetTargetPoint*; Equipment: GameObject.PushActionGetEquipment*, GetEquipment*, GetFirehoseID*; Objects: GameObject.IsFlagSet*, GetObjectType; Persons: IsCarryingPerson*, IsLinkedWithPerson*, GameObject.IsPulling*, GetEnteredCarID*; Vehicles: Vehicle.IsDestroyed (RoadBlock); setup: SetValidTargets*, SetGroupID*, SetRestrictions*, SetPossibleCallers*, SetNeedsCarWithFlagSet*.
+- **Engine functions:** Movement: PushActionMove*, PushActionTurnTo*, Actor.GetTargetPoint*; Equipment: GameObject.PushActionGetEquipment*, GetEquipment*, GetFirehoseID*; Objects: GameObject.IsFlagSet*, GetObjectType; Persons: IsCarryingPerson*, IsLinkedWithPerson*, GameObject.IsPulling*, GetEnteredCarID*; Vehicles: Vehicle.IsDestroyed (RoadBlock); setup: SetValidTargets, SetGroupID, SetRestrictions, SetPossibleCallers, SetNeedsCarWithFlagSet.
 - **OpenEmery:** run unchanged. **BFERF replaces** GetAxe, GetChainsaw, GetExtinguisher, GetFirehose, GetRoadBlock, GetShears; keeps GetFlashgrenade (1 proto); GetJumppad is unused there.
 - **Notes:** label keys `GetFlashGrenade` / `GetJumpPad` differ in case from the object and prototype names `GetFlashgrenade` / `GetJumppad`: label lookup must be case-insensitive (**likely**). The commented-out CheckPossible uses `Game::ExistsNormalObjectWithFlagSet`, i.e. `SetNeedsCarWithFlagSet` is the engine-side replacement (**likely**).
 
@@ -445,7 +447,7 @@ Objects: `Halt` (CommandScript)
 - **Trigger:** button; self-command (not double-clickable).
 - **Setup:** targets person; RESTRICT_SELFEXECUTE.
 - **Callbacks:** `CheckPossible`/`CheckTarget` — person unequipped or holding the redirect sign, not linked/carrying, not in a car; CheckTarget also target == caller. `PushActions` — halt.
-- **Engine functions:** Police/traffic: GameObject.PushActionHalt*; Persons: IsLinkedWithPerson*, IsCarryingPerson*, GetEnteredCarID*; Equipment: IsEquipped*, GetEquipment*; setup: SetValidTargets*, SetRestrictions*.
+- **Engine functions:** Police/traffic: GameObject.PushActionHalt*; Persons: IsLinkedWithPerson*, IsCarryingPerson*, GetEnteredCarID*; Equipment: IsEquipped*, GetEquipment*; setup: SetValidTargets, SetRestrictions.
 - **OpenEmery:** run unchanged. BFERF keeps it (17 protos).
 
 ### `Game/Command/HaltVehicle.script`
@@ -509,7 +511,7 @@ Objects: `Lift` (CommandScript)
 - **Trigger:** command bar or automatic right-click on a casualty (self-click activation).
 - **Setup:** icon/cursor `liftperson`; targets person; group `CGROUP_CARRY_PERSON`, leader (partner UnloadPerson); priority 400; self-click activation; exists `CPE_DROWNING_PERSONS | CPE_INJURED_PERSON`; equipment `EQUIP_NONE`.
 - **Callbacks:** CheckGroupVisibility: not carrying; divers (`HasCommand("Dive")`) need `Game::ExistsDrowningPerson`, others `ExistsInjuredPerson`. CheckTarget: caller not equipped, not self; caller not carrying/linked/pulling; target injured, not carried, not animal, not rescue dog; a caller inside a vehicle (DLK basket) may only lift people in the house the basket is at (`GetEnteredCarTargetID == target's GetEnteredHouseID`); a caller on foot may not lift someone inside another house unless that house has a ground entrance; divers lift only drowning people, others never drowning ones. PushActions: on foot: divers `PushActionMove(APPEND, Target, TARGET_FOLLOW)`, others `PushActionMove(NEWLIST, Target, TARGET_TOUCHPERSON)`; then turn. From the DLK basket: if target's house is the basket's target → `PushActionEnterHouse(NEWLIST, houseID)`, move `TARGET_TOUCHPERSON`, turn; else only turn. Finally `PushActionLift(APPEND, Target)`.
-- **Engine functions:** Persons/medical: `IsInjured`, `IsCarried*`, `IsDrowning*`, `IsRescueDog*`, `GetRole*`, `IsCarryingPerson*`, `IsLinkedWithPerson*`, `GetEnteredCarID*`, `GetEnteredCarTargetID*`, `GetEnteredHouseID*`, `IsInHouseWithGroundEntrance*`, `Game::ExistsDrowningPerson*`, `ExistsInjuredPerson*`, `PushActionLift*`; Movement: `PushActionMove*`, `PushActionTurnTo*`, `PushActionEnterHouse*` (house-ID overload); Objects: `HasCommand*`, `IsEquipped*`, `IsPulling*`.
+- **Engine functions:** Persons/medical: `IsInjured`, `IsCarried*`, `IsDrowning*`, `IsRescueDog*`, `GetRole*`, `IsCarryingPerson*`, `IsLinkedWithPerson*`, `GetEnteredCarID*`, `GetEnteredCarTargetID*`, `GetEnteredHouseID*`, `IsInHouseWithGroundEntrance*`, `Game::ExistsDrowningPerson*`, `ExistsInjuredPerson*`, `PushActionLift*`; Movement: `PushActionMove*`, `PushActionTurnTo*`, `PushActionEnterHouse*` (house-ID overload); Objects: `HasCommand`, `IsEquipped*`, `IsPulling*`.
 - **OpenEmery:** run unchanged. **BFERF:** replaced.
 - **Notes:** quirk: the diver's move is `ACTION_APPEND` (queued after current actions), others `NEWLIST`. Casualty does not need to be treated first in this script (the engine's Lift action may refuse, **unknown**).
 
@@ -664,7 +666,7 @@ Objects: `Negotiate` (CommandScript)
 - **Trigger:** button; `SetSelfClickActivation(true)` (clicking the button activates the command cursor instead of executing, **likely**).
 - **Setup:** targets person|open house; PossibleCallers person; PossibleExists CPE_NONIJURED_PERSON|CPE_USABLE_WM_OBJECTS; Priority 700; SelfClickActivation.
 - **Callbacks:** `CheckTarget` — not self; open house with megaphone flag; or uninjured person that is ROLE_GANGSTER, or ROLE_CIVILIAN with behaviour BEHAVIOUR_CIVILIAN_PANIC. `PushActions` — as above.
-- **Engine functions:** Movement: PushActionMove*, PushActionTurnTo*; Police: PushActionNegotiate*; Persons: GetRole*, GetBehaviour*, IsInjured; Objects: IsFlagSet*; setup: SetSelfClickActivation*, SetPossibleExists*, others*.
+- **Engine functions:** Movement: PushActionMove*, PushActionTurnTo*; Police: PushActionNegotiate*; Persons: GetRole*, GetBehaviour*, IsInjured; Objects: IsFlagSet*; setup: SetSelfClickActivation, SetPossibleExists, others*.
 - **OpenEmery:** run unchanged.
 
 ### `Game/Command/pickup.script` (core)
@@ -678,7 +680,7 @@ Objects: `PickUp` (CommandScript)
   - CheckPossible: FMB → free transport slot and (`ExistsNormalObjectWithFlagSet(OF_FLOTSAM)` or `ExistsDrowningPerson`); RL → not carrying and `ExistsNormalObjectWithFlagSet(OF_CARRYABLE_BY_BULLDOZER)`; persons with a linked person (`GetArrestedID != -1`) → false; carrying anything → false; `HasCommand("GetRoadBlock")` → `ExistsInstalledRoadblock`; `HasCommand("Extinguish")` → `ExistsInstalledJumppad` or `ExistsPickableAnimal`; otherwise false.
   - CheckTarget (in order): caller valid and not equipped, target valid, not self. RL: carries nothing and target has `OF_CARRYABLE_BY_BULLDOZER` → true. FMB: free transport needed; flotsam object or drowning person → true. Other callers: vehicle targets rejected. Then: not carrying; a jump pad with any action running is rejected; a jump pad or roadblock object (not a person/vehicle) → true; a person with `OF_PULLABLE` that is a dead animal → true.
   - PushActions: FMB → move `TARGET_FOLLOW`, turn, `PushActionPickUp`. Others → move to `GetTargetPoint(Caller, TARGET_ANY)`, turn; RL with bucket up → `PushActionMoveBucket(target, false)` (lower) before and `(target, true)` (raise) after `PushActionPickUp`.
-- **Engine functions:** Objects: `PushActionPickUp*`, `IsCarryingAnything*`, `GetCarriedObjects*`, `IsFlagSet*`, `IsJumppad*`, `IsRoadblock*`, `HasAnyAction*`, `HasCommand*`, `IsEquipped*`, `GetObjectType`; Game: `ExistsNormalObjectWithFlagSet*`, `ExistsDrowningPerson*`, `ExistsInstalledRoadblock*`, `ExistsInstalledJumppad*`, `ExistsPickableAnimal*`; Persons: `GetArrestedID*`, `IsDead*`, `GetRole*`, `IsDrowning*`; Vehicles: `GetVehicleType*`, `GetFreeTransports*`, `IsBucketUp*`, `PushActionMoveBucket*`; Movement: `PushActionMove*`, `PushActionTurnTo*`, `Actor.GetTargetPoint*`.
+- **Engine functions:** Objects: `PushActionPickUp*`, `IsCarryingAnything*`, `GetCarriedObjects*`, `IsFlagSet*`, `IsJumppad*`, `IsRoadblock*`, `HasAnyAction*`, `HasCommand`, `IsEquipped*`, `GetObjectType`; Game: `ExistsNormalObjectWithFlagSet*`, `ExistsDrowningPerson*`, `ExistsInstalledRoadblock*`, `ExistsInstalledJumppad*`, `ExistsPickableAnimal*`; Persons: `GetArrestedID*`, `IsDead*`, `GetRole*`, `IsDrowning*`; Vehicles: `GetVehicleType*`, `GetFreeTransports*`, `IsBucketUp*`, `PushActionMoveBucket*`; Movement: `PushActionMove*`, `PushActionTurnTo*`, `Actor.GetTargetPoint*`.
 - **OpenEmery:** run unchanged. **BFERF:** replaced (and pickup2.script added).
 - **Notes:** paramedic_single has neither `GetRoadBlock` nor `Extinguish`, so CheckPossible is always false for it: PickUp is listed on its prototype but never usable (only Drop is). `Vehicle v(Caller)` is built for person callers too.
 
@@ -713,7 +715,7 @@ Objects: `PutInCar` (CommandScript)
   - CheckPossible: person that is linked with a person or carrying one.
   - CheckTarget (in order): valid vehicle target, person caller; vehicle not `VT_NOSQUAD` and with ≥ 1 free transport slot; not destroyed; caller not in a car, not contaminated; default door = rear; a linked person who is contaminated → reject. Allowed combinations: carrying → ITW; linked and (has `UseRoadBlock` or `Aim`, i.e. police/SEK) → STW, MTW, SW, GTW, or PHC on the ground; TransEvac with carrying or linked. Door: passenger door for SW, ITW, TransEvac, MTW; rear door otherwise. Stored in member `targetPoint`.
   - PushActions (in order): if carrying an unclassified casualty and the vehicle is ITW/RTW/RHC → ticker `ALLM_CLASSIFY_FIRST`, return. Otherwise `TargetPos = Target->GetTargetPoint(Caller, targetPoint)` → `PushActionMove(NEWLIST, TargetPos)` → `PushActionTurnTo(APPEND, Target)` → `PushActionPutInCar(APPEND, Target)`.
-- **Engine functions:** Persons/police: `IsLinkedWithPerson*`, `IsCarryingPerson*`, `GetArrested*`, `GetCarried*`, `IsClassified*`, `IsContaminated*`, `GetEnteredCarID*`, `PushActionPutInCar*`; Vehicles: `GetVehicleType*`, `GetFreeTransports*`, `IsDestroyed`, `IsOnGround*`; Objects: `HasCommand*`; Movement: `PushActionMove*`, `PushActionTurnTo*`, `Actor.GetTargetPoint*`; UI: `ShowMessageTickerTextForSinglePlayer*`.
+- **Engine functions:** Persons/police: `IsLinkedWithPerson*`, `IsCarryingPerson*`, `GetArrested*`, `GetCarried*`, `IsClassified*`, `IsContaminated*`, `GetEnteredCarID*`, `PushActionPutInCar*`; Vehicles: `GetVehicleType*`, `GetFreeTransports*`, `IsDestroyed`, `IsOnGround*`; Objects: `HasCommand`; Movement: `PushActionMove*`, `PushActionTurnTo*`, `Actor.GetTargetPoint*`; UI: `ShowMessageTickerTextForSinglePlayer*`.
 - **Reads:** text key `ALLM_CLASSIFY_FIRST`.
 - **OpenEmery:** run unchanged. **BFERF:** replaced.
 - **Notes:** a comment says the vehicle should be followed if it moves, but the script moves to a fixed point computed once. RTW/RHC are not accepted here: casualties go into those through EnterCar (the team gets in with the stretcher).
@@ -745,7 +747,7 @@ Objects: `RemoveEquipment` (CommandScript)
 - **Trigger:** button; self-command; double-clickable (likely the right-click-on-self default while holding equipment).
 - **Setup:** icon/cursor `drop`; targets person; DoubleClickable; RESTRICT_SELFEXECUTE; NeedsConnectedHose(CFN_FAIL); DeselectCaller(false); Priority 600.
 - **Callbacks:** `CheckPossible` — person holds something other than EQUIP_NONE, not the redirect sign, and not a pistol when the unit has HolsterWeapon enabled. `CheckTarget` — same, target self, no connected hose, not in a car.
-- **Engine functions:** Equipment: GetEquipment*, GetFirehoseID*, PushActionRemoveEquipment*; Objects: GameObject.IsCommandEnabled*, GetObjectType; Persons: GetEnteredCarID*; setup setters*.
+- **Engine functions:** Equipment: GetEquipment*, GetFirehoseID*, PushActionRemoveEquipment*; Objects: GameObject.IsCommandEnabled, GetObjectType; Persons: GetEnteredCarID*; setup setters*.
 - **OpenEmery:** run unchanged. **BFERF replaces this file.**
 
 ### `Game/Command/removefirehose.script`
@@ -938,9 +940,9 @@ Objects: `MoveToFieldFire`, `MoveToFieldSmoke`, `MoveToFieldDummy`, `MoveToField
 - **Engine functions:** Movement: `PushActionMove*`, `PushActionTurnTo*`,
   `SetTraceAccuracy_NoCollision*`, `SetCollisionMode*`; Persons: `GetEnteredCarID*`,
   `GetThrowPosition*`; Equipment: `GetEquipment*`, `PushActionThrow*`; Objects: `HasName`,
-  `HasCommand*`, `GetID`, `GetType`, `Game::GetGameObjects`; Game: `GetCommandPos*`; UI:
-  `SetCursor*`, `SetIcon*`, `SetHighlightingEnabled*`, `SetDeselectCaller*`, `SetRestrictions*`,
-  `SetValidTargets*`; `System::Log`.
+  `HasCommand`, `GetID`, `GetType`, `Game::GetGameObjects`; Game: `GetCommandPos*`; UI:
+  `SetCursor`, `SetIcon`, `SetHighlightingEnabled`, `SetDeselectCaller`, `SetRestrictions`,
+  `SetValidTargets`; `System::Log`.
 - **OpenEmery:** run unchanged (needed for the tutorial).
 - **Notes:** `MoveToFieldHouse` logs a `Vector` as `%d` after casting to int — harmless.
 
@@ -1222,7 +1224,7 @@ is cut down over time (`CutDownRain`, Weather).
   `EnableUpdateMissionOnPause*`, `ExistsFreeVehicle*`, `GetDoctors*`, `GetFirefighters*`,
   `GetParamedics*`, `Get(Num)SelectedGameObjects*`, `GetGameObjectsWithPrefix`,
   `StopAmbientSound*`, `CreateAreaLightsAroundTrigger*`; `ScriptInterface::Blink*` (8 kinds),
-  `IsCurrentCommand*`, `IsEquipmentMenuOpen*`, `IsFireDepartmentVehicleSelected*`,
+  `IsCurrentCommand`, `IsEquipmentMenuOpen*`, `IsFireDepartmentVehicleSelected*`,
   `GetNumVehicleCrewMembersAdded*`; `GameObject.IsHydrantInUse*`, `GetFirehoseID*`,
   `IsPulling*`, `IsSelected*`, `SetHighlighted*`, `PushActionUnloadPerson*`;
   `Person.IsCarried*`, `GetCarried*`, `IsCarryingPerson*`, `IsHealing*`, `IsClassified*`,
@@ -1337,7 +1339,7 @@ town buildings must not burn. Guards get a disabled `Shoot` command.
   building burned, default negative; success on `M06_SAVE_INFORMANT` + others.
 - **Engine (112 / 90):** `Game::SetTimeSpeed*`, `GetTime*`; `GameObject.PushActionTag*`,
   `PushActionShoot*`, `PushActionEnterHouse*`, `RemoveRouterObject*`, `SetCommandable*`,
-  `EnableCommand*`, `SetSelectable*`; `Person.SetPrimaryTarget*`, `SetResistance*`,
+  `EnableCommand`, `SetSelectable*`; `Person.SetPrimaryTarget*`, `SetResistance*`,
   `SetShootFrequency/Power/Range*`; `Vehicle.AddTransport*`, `SetMaxTransports*`,
   `SetAutoShoot*`, `SetVehicleRole*`, `WasStoppedByRoadblock*`, `GetMaxEnergy`;
   `Path.GetNearestPointIndex*`, `GetNumPoints*`; `Weather::SetFogColor*`, fog functions.

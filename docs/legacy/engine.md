@@ -162,13 +162,22 @@ are used as they are, with this host's namespace and `PROCESS_ID` put in.
 
 `oe-tool scripts <game dir> [mod dir...]` loads every `.script` of the base game and
 of each mod (on top of the base game), then calls every function and every object
-method once with neutral arguments against the stub API. Results on 2026-12-14:
+method once with neutral arguments against the stub API. Results on 2026-12-14, unchanged
+on 2026-12-15 after the string comparison, command name and command settings fixes (the
+mod bugs fixed column is what `reference/mods/` holds now):
 
 | Corpus | Scripts loaded | Objects | Calls ok, mod as shipped | Calls ok, mod bugs fixed |
 |---|---|---|---|---|
 | Base game | 125 / 125 | 128 (100 commands, 23 missions, 5 editor) | 895 / 895 | — |
 | BFERF v1.0.2 | 95 / 95 | 511 | 1210 / 1218 | 1211 / 1218 |
 | Králové Hradiště | 149 / 150 (150 / 150 fixed) | 1192 | 3228 / 3254 | 3254 / 3256 (2 more calls: the script that now loads) |
+
+The same run lists the command scripts (2026-12-15): base game 100, all with settings;
+BFERF 510, 427 with settings (the rest are flags and helpers that set nothing), one name
+declared twice in different case (`DummyHasSiren`, `DUMMYHasSiren`); KH 1186, 1034 with
+settings, 99 names declared twice, nearly all because KH ships copies of its command files
+outside `Scripts/Game/Command/` that `oe-tool` loads too. Stubs called: base 338 of 443
+functions called (357 before), BFERF 226 of 321 (249), KH 231 of 336 (254).
 
 What still fails is a division by zero (BFERF 7, KH 2): `Math::rand() %
 list.GetNumObjects()` and the like, with a stub that returns 0 objects. These go away
@@ -206,10 +215,11 @@ namespace, CINT kept declaring the next file's globals in the failed file's scop
 (KH `FOXPersonal.script`: `FM`, `RH`, `Personal` "not defined" or 0). Fixed in CINT
 (third_party/cint/README.md, change 16).
 
-**Open host gap (2026-12-15):** a `switch` on a `const char*` and `==` between a `char*`
-and a literal compare addresses, so they never match a callback's string argument
+**Host gap closed (2026-12-15):** a `switch` on a `const char*` and `==` between a `char*`
+and a literal compared addresses, so they never matched a callback's string argument
 (**confirmed** with a test script). All base missions dispatch `OnTimer`, `OnTrigger`,
-`OnPreAction` and the command hooks this way, so the original must compare by content. See
+`OnPreAction` and the command hooks this way, so the original compares by content; our
+CINT now does too (third_party/cint/README.md, change 17). See
 [scripts.md](scripts.md#in-short), which also documents how the engine calls command and
 mission scripts.
 

@@ -94,6 +94,18 @@ template <class A> void fields(A& a, cmd::SetFireParam& c) {
 template <class A> void fields(A& a, cmd::ExtinguishAction& c) {
     a(c.object, c.target, c.fire, c.point, c.agent, c.mode, c.rate, c.insert);
 }
+template <class A> void fields(A& a, cmd::AssignCommand& c) {
+    a(c.object, c.name);
+}
+template <class A> void fields(A& a, cmd::RemoveCommand& c) {
+    a(c.object, c.name);
+}
+template <class A> void fields(A& a, cmd::EnableCommand& c) {
+    a(c.object, c.name, c.enabled);
+}
+template <class A> void fields(A& a, cmd::DisableAllCommands& c) {
+    a(c.object);
+}
 template <class A> void fields(A& a, cmd::ReceivePersonEnergy& c) {
     a(c.person, c.is_water, c.amount);
 }
@@ -385,6 +397,18 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::ExtinguishAction& c) const {
             return "ExtinguishAction " + id_text(c.object) + " on " + id_text(c.target) + fire_text(c.fire) + " " +
                    std::string(agent_name(c.agent));
+        }
+        std::string operator()(const cmd::AssignCommand& c) const {
+            return "AssignCommand " + id_text(c.object) + " " + c.name;
+        }
+        std::string operator()(const cmd::RemoveCommand& c) const {
+            return "RemoveCommand " + id_text(c.object) + " " + c.name;
+        }
+        std::string operator()(const cmd::EnableCommand& c) const {
+            return "EnableCommand " + id_text(c.object) + " " + c.name + (c.enabled ? " on" : " off");
+        }
+        std::string operator()(const cmd::DisableAllCommands& c) const {
+            return "DisableAllCommands " + id_text(c.object);
         }
         std::string operator()(const cmd::ReceivePersonEnergy& c) const {
             return "ReceivePersonEnergy " + id_text(c.person) + (c.is_water ? " water " : " fire ") +

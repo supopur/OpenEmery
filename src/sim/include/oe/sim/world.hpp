@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -32,6 +33,17 @@ enum ObjectFlag : std::uint32_t {
     kBusy = 1u << 4,      // in snapshots: a mover with actions to do
     kTraffic = 1u << 5,   // NPC traffic from a spawn point (removed when done or stuck)
 };
+
+// A command an object offers (a command script's name, legacy GameObject::AssignCommand)
+// or carries as a flag (scripts test names that no script defines). Names compare
+// without ASCII case, as in the original (docs/legacy/scripts.md).
+struct ObjectCommand {
+    std::string name;
+    bool enabled = true;
+};
+
+// ASCII case-insensitive equality of command names.
+bool same_command_name(std::string_view a, std::string_view b);
 
 // One queued action of a mover.
 struct Action {
@@ -112,6 +124,7 @@ class World {
         Mat3 rotation;
         PlayerId owner = kNoPlayer;
         std::uint32_t flags = 0;
+        std::vector<std::string> commands; // as the map lists them; duplicates (any case) dropped
     };
 
     // Adds an object; fails (returns kNoObject) if the id is taken.
@@ -134,6 +147,11 @@ class World {
     const std::string& name(std::uint32_t s) const { return names_[s]; }
     const std::string& prototype(std::uint32_t s) const { return prototypes_[s]; }
     std::uint32_t mover_index(std::uint32_t s) const { return movers_of_[s]; }
+    const std::vector<ObjectCommand>& commands(std::uint32_t s) const { return commands_[s]; }
+    std::vector<ObjectCommand>& commands(std::uint32_t s) { return commands_[s]; }
+    // The object's command with this name (ASCII case ignored), or null.
+    const ObjectCommand* find_command(std::uint32_t s, std::string_view name) const;
+    ObjectCommand* find_command(std::uint32_t s, std::string_view name);
 
     void set_position(std::uint32_t s, Vec3 p) { positions_[s] = p; }
     void set_rotation(std::uint32_t s, const Mat3& r) { rotations_[s] = r; }
@@ -163,6 +181,7 @@ class World {
     std::vector<std::uint32_t> movers_of_; // index into movers_, or kNoSlot
     std::vector<std::string> names_;
     std::vector<std::string> prototypes_;
+    std::vector<std::vector<ObjectCommand>> commands_;
     std::unordered_map<ObjectId, std::uint32_t> slots_;
     std::vector<Mover> movers_;
     std::uint32_t next_id_ = 1;

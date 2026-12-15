@@ -61,10 +61,13 @@ target_link_libraries(oe_tests PRIVATE oe::audio)
 # Legacy script host.
 target_sources(oe_tests PRIVATE
   script/test_fire_bridge.cpp
+  script/test_legacy_commands.cpp
   script/test_legacy_host.cpp
   script/test_legacy_scripts_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::script)
+# The generated legacy API declarations (enum values as the scripts see them).
+target_include_directories(oe_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
 # Test scripts in the original dialect.
 target_compile_definitions(oe_tests PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts")
 

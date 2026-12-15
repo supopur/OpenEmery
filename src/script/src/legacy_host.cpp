@@ -4,6 +4,7 @@
 #include "host_hooks.hpp"
 #include "oe/core/text.hpp"
 #include "oe/script/legacy_preprocess.hpp"
+#include "oe/sim/world.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <unordered_map>
 
 #if defined(_WIN32)
 #include <process.h>
@@ -57,7 +59,18 @@ struct Constructed {
 
 bool g_cint_initialized = false;
 
+std::string lower_ascii(std::string_view s)
+{
+    std::string out(s);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return out;
+}
+
 } // namespace
+
+bool same_command_name(std::string_view a, std::string_view b) { return sim::same_command_name(a, b); }
 
 struct LegacyScriptHost::Impl {
     const vfs::Vfs& vfs;
@@ -69,6 +82,12 @@ struct LegacyScriptHost::Impl {
     ScriptId last_failed = 0;
     std::string pending; // CINT output not yet ended by a newline
     std::vector<Constructed> constructed;
+    // Command scripts by the address of their CommandScript part, and by lower-case name
+    // (in construction order).
+    std::map<const void*, CommandInfo> commands;
+    std::unordered_map<std::string, std::vector<const void*>> command_names;
+    std::vector<const void*> command_order;
+    std::string current_command;
     bool deadline_active = false;
     Clock::time_point deadline{};
 
@@ -157,6 +176,40 @@ struct LegacyScriptHost::Impl {
             pending.erase(0, nl + 1);
             cint_line(std::move(line));
         }
+    }
+
+    void add_command(const void* base, std::string name, ScriptId script)
+    {
+        remove_command(base);
+        command_names[lower_ascii(name)].push_back(base);
+        command_order.push_back(base);
+        commands[base] = CommandInfo{std::move(name), script, {}};
+    }
+
+    void remove_command(const void* base)
+    {
+        auto it = commands.find(base);
+        if (it == commands.end()) return;
+        auto names = command_names.find(lower_ascii(it->second.name));
+        if (names != command_names.end()) {
+            std::erase(names->second, base);
+            if (names->second.empty()) command_names.erase(names);
+        }
+        std::erase(command_order, base);
+        commands.erase(it);
+    }
+
+    const CommandInfo* find_command(std::string_view name) const
+    {
+        auto names = command_names.find(lower_ascii(name));
+        if (names == command_names.end()) return nullptr;
+        const CommandInfo* first = nullptr;
+        for (const void* base : names->second) {
+            const CommandInfo& c = commands.at(base);
+            if (c.name == name) return &c;
+            if (first == nullptr) first = &c;
+        }
+        return first;
     }
 
     void flush_output()
@@ -368,6 +421,11 @@ Result<ScriptId> LegacyScriptHost::Impl::load(std::string_view path, std::string
         current = saved_current;
         last_failed = id;
         std::erase_if(constructed, [id](const Constructed& c) { return c.script == id; });
+        std::vector<const void*> stale;
+        for (const auto& [base, c] : commands) {
+            if (c.script == id) stale.push_back(base);
+        }
+        for (const void* base : stale) remove_command(base);
         std::string why = "cannot load " + sr.path;
         for (const ScriptMessage& m : sr.messages) {
             if (m.severity == ScriptMessage::Severity::Error) {
@@ -673,6 +731,20 @@ std::vector<LegacyScriptHost::FunctionSignature> LegacyScriptHost::methods(Scrip
     return signatures_of(cls, o->class_name);
 }
 
+const CommandInfo* LegacyScriptHost::find_command(std::string_view name) const { return impl_->find_command(name); }
+
+std::vector<const CommandInfo*> LegacyScriptHost::commands() const
+{
+    std::vector<const CommandInfo*> out;
+    out.reserve(impl_->command_order.size());
+    for (const void* base : impl_->command_order) out.push_back(&impl_->commands.at(base));
+    return out;
+}
+
+const std::string& LegacyScriptHost::current_command() const { return impl_->current_command; }
+
+void LegacyScriptHost::set_current_command(std::string_view name) { detail::set_current_command(name); }
+
 // ---------------------------------------------------------------- hooks for the API implementations
 
 namespace detail {
@@ -682,12 +754,44 @@ void script_object_constructed(void* base_object, const char* base, const char* 
     if (g_host == nullptr) return;
     g_host->constructed.push_back({base_object, base != nullptr ? base : "", class_name != nullptr ? class_name : "",
                                    object_name != nullptr ? object_name : "", g_host->current});
+    if (base != nullptr && std::strcmp(base, "CommandScript") == 0 && object_name != nullptr && *object_name != 0) {
+        g_host->add_command(base_object, object_name, g_host->current);
+    }
 }
 
 void script_object_destroyed(void* base_object)
 {
     if (g_host == nullptr) return;
     std::erase_if(g_host->constructed, [base_object](const Constructed& c) { return c.base_address == base_object; });
+    g_host->remove_command(base_object);
+}
+
+CommandSettings* command_settings(const void* base_object)
+{
+    if (g_host == nullptr) return nullptr;
+    auto it = g_host->commands.find(base_object);
+    return it == g_host->commands.end() ? nullptr : &it->second.settings;
+}
+
+const CommandInfo* find_command(std::string_view name)
+{
+    return g_host != nullptr ? g_host->find_command(name) : nullptr;
+}
+
+const std::string& current_command()
+{
+    static const std::string kNone;
+    return g_host != nullptr ? g_host->current_command : kNone;
+}
+
+void set_current_command(std::string_view name)
+{
+    if (g_host == nullptr) return;
+    if (name.empty()) {
+        g_host->current_command.clear();
+    } else if (const CommandInfo* c = g_host->find_command(name)) {
+        g_host->current_command = c->name;
+    }
 }
 
 void script_output(ScriptMessage::Severity severity, std::string text)
