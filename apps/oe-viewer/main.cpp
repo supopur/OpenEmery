@@ -95,6 +95,9 @@ options:
                            frame to frame (nothing, all, each part) and report the
                            difference in GPU time, which other load cannot hide
   --light-shadows on|off   the better look's real shadows of searchlights and near lamps
+  --bloom <amount>         the better look's glow around lamps, coronas and fire (default 1, 0 off)
+  --wet <0..1>             the better look in rain: lamps streak on wet ground
+  --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
   --lights <list>          show these lights switched on: blue, head, brake, special, search,
                            left,
                            right, hazard, green, yellow, red (comma separated); in a model or
@@ -285,11 +288,15 @@ struct LightVariant {
     bool enhanced;
     bool lamps = true;   // the fixed lamps from the lamp map, not the original's flat glow
     bool shadows = true; // the hero lights' real shadows
+    bool bloom = true, wet = true, fog = true;
 };
 constexpr LightVariant kLightVariants[] = {{"none", 0, false},
                                            {"enhanced", oe::render::kLightAllParts, true},
                                            {"no lamp map", oe::render::kLightAllParts, true, false},
                                            {"no light shadows", oe::render::kLightAllParts, true, true, false},
+                                           {"no bloom", oe::render::kLightAllParts, true, true, true, false},
+                                           {"no wet road", oe::render::kLightAllParts, true, true, true, true, false},
+                                           {"no fog light", oe::render::kLightAllParts, true, true, true, true, true, false},
                                            {"legacy", oe::render::kLightAllParts, false},
                                            {"coronas", oe::render::kLightCoronas, false},
                                            {"lit polygons", oe::render::kLightPolygons, false},
@@ -622,6 +629,8 @@ struct Options {
     bool lights_off = false;  // --lights off
     bool lights_enhanced = true; // --lights legacy: the original's look
     bool light_shadows = true;   // --light-shadows: the better look's hero lights
+    float bloom = 1;             // --bloom: the better look's glow around bright things
+    float wet = 0, fog = 0;      // --wet, --fog: the engine reads no weather yet
     std::size_t light_stress = 0;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
@@ -686,6 +695,14 @@ int main(int argc, char** argv) {
                 return 2;
             }
             opt.light_shadows = v == "on";
+        } else if (a == "--bloom" || a == "--wet" || a == "--fog") {
+            const std::string v = next();
+            float amount = 0;
+            if (std::sscanf(v.c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= 8)) {
+                std::fprintf(stderr, "%s takes a number from 0 to 8\n", a.c_str());
+                return 2;
+            }
+            (a == "--bloom" ? opt.bloom : a == "--wet" ? opt.wet : opt.fog) = amount;
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -1063,6 +1080,15 @@ int main(int argc, char** argv) {
         return model_lights.lamps(loader, stream, scene.instances, scene.night(), frame_seconds, all);
     };
     // The better look's lights with real shadows. Call after lamp_frame().
+    bool bloom_variant = true, wet_variant = true, fog_variant = true; // --light-compare: without
+    // The better look's extras of one frame.
+    auto set_extras = [&](oe::render::FrameParams& p) {
+        const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
+        p.bloom = on && bloom_variant ? opt.bloom : 0.0f;
+        p.wetness = on && wet_variant ? std::min(opt.wet, 1.0f) : 0.0f;
+        // Rain alone brings a little mist.
+        p.fog = on && fog_variant ? std::max(opt.fog, 0.35f * std::min(opt.wet, 1.0f)) : 0.0f;
+    };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {
             return nullptr;
@@ -1172,6 +1198,7 @@ int main(int argc, char** argv) {
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
             p.lamps = lamp_frame(0, true);
             p.hero = hero_frame(0, true);
+            set_extras(p);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             return p;
         };
@@ -1494,12 +1521,16 @@ int main(int argc, char** argv) {
             model_lights.enhanced = kLightVariants[current.variant].enhanced;
             model_lights.no_lamps = !kLightVariants[current.variant].lamps;
             model_lights.shadows = opt.light_shadows && kLightVariants[current.variant].shadows;
+            bloom_variant = kLightVariants[current.variant].bloom;
+            wet_variant = kLightVariants[current.variant].wet;
+            fog_variant = kLightVariants[current.variant].fog;
         }
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
         params.lamps = lamp_frame(dt, false);
         const auto hero_start = Clock::now();
         params.hero = hero_frame(dt, false);
+        set_extras(params);
         if (measuring && params.hero) {
             current.hero_ms = ms_since(hero_start);
             current.heroes = params.hero->count;

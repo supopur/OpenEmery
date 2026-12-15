@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-087 — 2026-12-15 — Bloom, wet roads, light in fog
+Step 7 of the lights (presentation.md "Extras").
+- **Fog light is integrated per low-resolution pixel** up to the scene's distance, not into a
+  froxel volume: no compute shader with textures, no 3D texture, no banding from slices.
+  Transparent things and particles do not get their own depth; a volume can replace it if
+  that shows.
+- **Wetness wets everything that faces the sky**: the maps do not say which surfaces are road,
+  and rain wets roofs too.
+- **Weather is a viewer switch** until the engine reads the maps' weather.
+- **The extras belong to the enhanced look**; the legacy look stays as the original's.
+
 ## D-086 — 2026-12-15 — Hero shadows
 Step 6 of the lights (presentation.md "Shadows from lights").
 - **A lamp's tile holds only what moves**, and the shader takes that lamp's light away from

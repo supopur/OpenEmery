@@ -52,6 +52,7 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     SDL_GPUShader* glow_fs = make_shader(device_, shaders::kLightGlowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     corona_vs_ = make_shader(device_, shaders::kCoronaVert, SDL_GPU_SHADERSTAGE_VERTEX);
     corona_fs_ = make_shader(device_, shaders::kCoronaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    corona_bloom_fs_ = make_shader(device_, shaders::kCoronaBloomFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     auto release_shaders = [&] {
         for (auto* s : {vs, poly_fs, glow_fs}) {
             if (s) {
@@ -59,7 +60,7 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
             }
         }
     };
-    if (!vs || !poly_fs || !glow_fs || !corona_vs_ || !corona_fs_) {
+    if (!vs || !poly_fs || !glow_fs || !corona_vs_ || !corona_fs_ || !corona_bloom_fs_) {
         const std::string error = sdl_error("SDL_CreateGPUShader (lights)");
         release_shaders();
         return make_error(error);
@@ -207,7 +208,7 @@ void GpuLights::release() {
         SDL_ReleaseGPUGraphicsPipeline(device_, p);
     }
     coronas_.clear();
-    for (auto* s : {corona_vs_, corona_fs_}) {
+    for (auto* s : {corona_vs_, corona_fs_, corona_bloom_fs_}) {
         if (s) {
             SDL_ReleaseGPUShader(device_, s);
         }
@@ -617,7 +618,8 @@ void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_
     SDL_EndGPURenderPass(pass);
 }
 
-SDL_GPUGraphicsPipeline* GpuLights::corona_pipeline(SDL_GPUTextureFormat format) {
+SDL_GPUGraphicsPipeline* GpuLights::corona_pipeline(SDL_GPUTextureFormat format, bool bloom) {
+    // The bloom's format is none a picture is drawn in, so the format tells the two apart.
     for (auto& [f, p] : coronas_) {
         if (f == format) {
             return p;
@@ -635,7 +637,7 @@ SDL_GPUGraphicsPipeline* GpuLights::corona_pipeline(SDL_GPUTextureFormat format)
     color.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
     SDL_GPUGraphicsPipelineCreateInfo pi{};
     pi.vertex_shader = corona_vs_;
-    pi.fragment_shader = corona_fs_;
+    pi.fragment_shader = bloom ? corona_bloom_fs_ : corona_fs_;
     pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
     pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -650,11 +652,11 @@ SDL_GPUGraphicsPipeline* GpuLights::corona_pipeline(SDL_GPUTextureFormat format)
 }
 
 Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUTexture* distance,
-                                       SDL_GPUTextureFormat format) {
+                                       SDL_GPUTextureFormat format, bool bloom) {
     if (!frame_ || !(frame_->parts & render::kLightCoronas) || frame_->blocks.empty()) {
         return {};
     }
-    SDL_GPUGraphicsPipeline* pipeline = corona_pipeline(format);
+    SDL_GPUGraphicsPipeline* pipeline = corona_pipeline(format, bloom);
     if (!pipeline) {
         return make_error(sdl_error("creating the corona pipeline"));
     }

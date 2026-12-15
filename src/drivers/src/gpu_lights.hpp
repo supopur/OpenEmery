@@ -84,9 +84,10 @@ class GpuLights {
     void record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
     // A pass of its own into `hdr`, reading the scene's `distance`.
     void record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_GPUTexture* distance);
-    // In the tone-mapping pass, into a target of `format`.
+    // In the tone-mapping pass, into a target of `format`; `bloom`: once more, into the bloom's
+    // first level, in linear light.
     Result<void> record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUTexture* distance,
-                                SDL_GPUTextureFormat format);
+                                SDL_GPUTextureFormat format, bool bloom = false);
 
     std::uint32_t draws() const { return draws_; }
     std::uint32_t corona_slots() const { return corona_slots_; }
@@ -102,7 +103,7 @@ class GpuLights {
         std::uint32_t size = 0, layers = 0, uploaded = 0;
         bool dirty = false; // mipmaps to generate
     };
-    SDL_GPUGraphicsPipeline* corona_pipeline(SDL_GPUTextureFormat format);
+    SDL_GPUGraphicsPipeline* corona_pipeline(SDL_GPUTextureFormat format, bool bloom);
     bool ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags usage, bool exact = false);
     Result<void> upload_library(SDL_GPUCommandBuffer* cmd, const render::LightLibrary& library);
     Result<void> create_compute();
@@ -118,6 +119,7 @@ class GpuLights {
     std::vector<std::pair<SDL_GPUTextureFormat, SDL_GPUGraphicsPipeline*>> coronas_;
     SDL_GPUShader* corona_vs_ = nullptr;
     SDL_GPUShader* corona_fs_ = nullptr;
+    SDL_GPUShader* corona_bloom_fs_ = nullptr;
     SDL_GPUSampler* linear_ = nullptr;  // clamped, mipmapped: light textures
     SDL_GPUSampler* nearest_ = nullptr; // the distance target
 

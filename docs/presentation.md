@@ -34,8 +34,8 @@ map objects, plus the reflective materials that answer to them. Facts about the 
 [legacy/vehicle-lights.md](legacy/vehicle-lights.md). Steps 1 (legacy vehicle lights), 2
 (night and surroundings), 3 (150 vehicles, measured in
 [performance.md](performance.md)) and 4 (the enhanced look for switched lamps: clusters,
-retroreflection, fire lights), 5 (the baked lamp map) and 6 (hero shadows) are built; steps 7
-and 8 are not.
+retroreflection, fire lights), 5 (the baked lamp map), 6 (hero shadows) and 7 (bloom, wet
+roads, light in fog) are built; step 8 is not.
 
 ### What is drawn now
 
@@ -354,6 +354,20 @@ They read the same cluster lists, which are built whenever a setting needs them.
   lists and integrated along the view. Off when the map has neither fog nor rain.
 - **HDR bloom:** bright lamps, coronas and fire bleed light. The legacy sprite coronas stay
   as they are; they are also drawn into the bloom's input.
+
+Built (D-087), in the enhanced look only. The engine reads no weather from maps yet, so rain
+and fog are switched on in the viewer: `--wet <0..1>`, `--fog <amount>` (1: a light mist),
+`--bloom <amount>` (default 1).
+
+- **Wet roads** (`lighting.glsl`): every surface that faces the sky darkens and mirrors the
+  cluster lights, narrow across the view and long along it, sharper in puddles (noise).
+- **Fog light** (`fog_light.frag`, `drivers/gpu_fog`): not a froxel volume but one pass at an
+  eighth of the frame's size that follows each view ray through the grid's depth slices up to
+  what it hits, with the closed integral of 1/distance² per lamp; the fixed lamps from the lamp
+  map over the ray's last stretch. Rain alone adds a little mist.
+- **Bloom** (`bloom_down.frag`, `bloom_up.frag`, `drivers/gpu_bloom`): six halved levels of
+  R11G11B10 from what is brighter than the display's white, plus the coronas four times as
+  bright as their sprites.
 
 ### Optimisation
 

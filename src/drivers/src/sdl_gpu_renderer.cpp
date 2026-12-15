@@ -14,6 +14,7 @@
 //      (mesh, material) pair one instanced draw; then overlays (decals, blended,
 //      pulled towards the camera, by layer) and water (premultiplied blending,
 //      reading the terrain's heights and a wave normal map);
+//      then, with FrameParams::bloom, the bloom's passes (gpu_bloom.hpp);
 //   4. tone-mapping pass from the resolved HDR target into the swapchain (window)
 //      or an RGBA8 target that is downloaded (screenshots); coronas and then the
 //      interface (render::UiDrawList) are drawn over it in the same pass.
@@ -30,6 +31,8 @@
 #include "oe/drivers/renderer.hpp"
 
 #include "gpu_common.hpp"
+#include "gpu_bloom.hpp"
+#include "gpu_fog.hpp"
 #include "gpu_lamps.hpp"
 #include "gpu_lights.hpp"
 #include "shaders.generated.hpp"
@@ -345,6 +348,9 @@ class SdlGpuRenderer final : public Renderer {
     bool haze_this_frame_ = false;
     GpuLights gpu_lights_;
     GpuLamps gpu_lamps_;
+    GpuBloom gpu_bloom_;
+    GpuFog gpu_fog_;
+    bool fog_this_frame_ = false;
     void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
     void record_hero_shadows(SDL_GPUCommandBuffer* cmd, const render::HeroFrame& heroes);
     std::size_t hero_base_ = 0; // of the hero lights' renders in shadow_bases_
@@ -431,6 +437,8 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         release_shadow_textures();
         gpu_lights_.release();
         gpu_lamps_.release();
+        gpu_bloom_.release();
+        gpu_fog_.release();
         if (shadow_dummy_) {
             SDL_ReleaseGPUTexture(device_, shadow_dummy_);
         }
@@ -620,6 +628,12 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     clamp_linear_ = SDL_CreateGPUSampler(device_, &li);
     if (!sampler_ || !frame_sampler_ || !shadow_wrap_ || !shadow_clamp_ || !clamp_linear_) {
         return make_error(sdl_error("SDL_CreateGPUSampler"));
+    }
+    if (auto r = gpu_bloom_.create(device_, clamp_linear_); !r) {
+        return r;
+    }
+    if (auto r = gpu_fog_.create(device_, frame_sampler_); !r) {
+        return r;
     }
     SDL_GPUTextureCreateInfo di{};
     di.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
@@ -1970,6 +1984,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         for (std::size_t c = 0; c < 3; ++c) {
             lu.cluster_forward[c] = -frame.view.m[2][c];
         }
+        lu.cluster_forward[3] = frame.wetness;
     }
     for (std::uint32_t i = 0; i < lights; ++i) {
         const render::Light& l = frame.lights[i];
@@ -2091,6 +2106,30 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     gpu_lights_.record_glow(cmd, target.hdr, target.dist);
     if (particles) {
         record_particles(cmd, target, frame, *particles);
+    }
+    fog_this_frame_ = false;
+    if (frame.fog > 0 && (lu.cluster_grid[3] != 0 || lu.lamp_params[0] > 0)) {
+        if (SDL_GPURenderPass* fog = gpu_fog_.begin(cmd, target.dist, target.width, target.height)) {
+            constexpr float kScatter = 5e-5f; // per world unit at fog 1
+            FogUniforms fu{};
+            set3(fu.eye, frame.eye, frame.fog * kScatter);
+            for (std::size_t c = 0; c < 3; ++c) {
+                fu.forward[c] = -frame.view.m[2][c];
+                fu.right[c] = frame.view.m[0][c] / frame.projection.m[0][0];
+                fu.up[c] = frame.view.m[1][c] / frame.projection.m[1][1];
+            }
+            fu.forward[3] = static_cast<float>(lu.cluster_grid[3]);
+            std::copy(lu.cluster_grid, lu.cluster_grid + 4, fu.cluster_grid);
+            std::copy(lu.cluster_depth, lu.cluster_depth + 4, fu.cluster_depth);
+            fu.screen[0] = static_cast<float>(target.width);
+            fu.screen[1] = static_cast<float>(target.height);
+            std::copy(lu.lamp_map, lu.lamp_map + 4, fu.lamp_map);
+            std::copy(lu.lamp_params, lu.lamp_params + 4, fu.lamp_params);
+            gpu_lamps_.bind(fog, 1);
+            gpu_lights_.bind_clusters(fog);
+            gpu_fog_.draw(cmd, fog, fu);
+            fog_this_frame_ = true;
+        }
     }
     return {};
 }
@@ -2621,6 +2660,23 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
             return r;
         }
     }
+    // The bloom's passes come first: tone mapping adds its result.
+    stats_.light_draws = 0;
+    SDL_GPUTexture* bloom = target.hdr; // bound but not read without bloom
+    float bloom_strength = 0;
+    if (frame.bloom > 0) {
+        if (SDL_GPURenderPass* first =
+                gpu_bloom_.begin(cmd, target.hdr, target.width, target.height, frame.exposure)) {
+            Result<void> glow = gpu_lights_.record_coronas(cmd, first, target.dist, gpu_bloom_.format(), true);
+            SDL_EndGPURenderPass(first);
+            if (!glow) {
+                return glow;
+            }
+            gpu_bloom_.finish(cmd);
+            bloom = gpu_bloom_.result();
+            bloom_strength = gpu_bloom_.strength() * frame.bloom;
+        }
+    }
     SDL_GPUColorTargetInfo color{};
     color.texture = output;
     color.load_op = SDL_GPU_LOADOP_DONT_CARE;
@@ -2632,17 +2688,26 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     SDL_GPUViewport vp{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
     SDL_SetGPUViewport(pass, &vp);
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
-    const SDL_GPUTextureSamplerBinding tsb[2] = {{target.hdr, clamp_linear_}, {target.haze, frame_sampler_}};
-    SDL_BindGPUFragmentSamplers(pass, 0, tsb, 2);
-    const float params[4] = {frame.exposure, (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f), 1.0f / static_cast<float>(target.width),
-                             1.0f / static_cast<float>(target.height)};
+    const SDL_GPUTextureSamplerBinding tsb[4] = {
+        {target.hdr, clamp_linear_},
+        {target.haze, frame_sampler_},
+        {bloom, clamp_linear_},
+        {fog_this_frame_ ? gpu_fog_.result() : target.hdr, clamp_linear_}};
+    SDL_BindGPUFragmentSamplers(pass, 0, tsb, 4);
+    const float params[8] = {frame.exposure,
+                             (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f),
+                             1.0f / static_cast<float>(target.width),
+                             1.0f / static_cast<float>(target.height),
+                             bloom_strength,
+                             fog_this_frame_ ? 1.0f : 0.0f};
     SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     Result<void> coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, format);
     stats_.light_draws = gpu_lights_.draws();
     stats_.corona_slots = gpu_lights_.corona_slots();
     stats_.light_bytes = gpu_lights_.memory() + gpu_lamps_.memory() +
-                         2 * render::kHeroAtlas * render::kHeroAtlas; // the hero atlas, D16
+                         2 * render::kHeroAtlas * render::kHeroAtlas + // the hero atlas, D16
+                         gpu_bloom_.memory() + gpu_fog_.memory();
     stats_.draws += gpu_lights_.draws();
     if (ui && ui_uploaded_) {
         SDL_BindGPUGraphicsPipeline(pass, ui);

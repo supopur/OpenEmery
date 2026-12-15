@@ -1,0 +1,109 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Light scattered towards the eye by fog and rain (docs/presentation.md "Lights", extras), at an
+// eighth of the frame's size: halos around lamps, cones from headlights, glowing air under the
+// street lamps. The view ray goes through the light grid's depth slices up to what it hits; a
+// cluster's lights are added with the closed integral of 1 / distance^2 over the ray's piece in
+// the slice, so there are no steps to see. The fixed lamps come from the lamp map, sampled along
+// the last stretch of the ray.
+
+#include "cluster_common.glsl"
+#include "common.glsl"
+
+layout(location = 0) in vec2 in_uv;
+layout(location = 0) out vec4 out_color;
+
+layout(set = 2, binding = 0) uniform sampler2D scene_distance; // from the eye
+layout(set = 2, binding = 1) uniform sampler2D lamp_light;
+layout(set = 2, binding = 2) uniform sampler2D lamp_toward;
+
+layout(std430, set = 2, binding = 3) readonly buffer LiveLights {
+    LiveLight live_lights[];
+};
+layout(std430, set = 2, binding = 4) readonly buffer ClusterCounts {
+    uint cluster_counts[];
+};
+layout(std430, set = 2, binding = 5) readonly buffer ClusterIndices {
+    uint cluster_indices[];
+};
+
+layout(set = 3, binding = 0) uniform Fog {
+    vec4 eye;           // xyz; w: scattering per world unit
+    vec4 forward;       // xyz: the camera's; w: 1 when the light grid is filled
+    vec4 right;         // xyz: from the middle of the view to its right edge, at depth 1
+    vec4 up;            // the same, to its top edge
+    uvec4 cluster_grid; // x, y: tiles; z: tile size (pixels)
+    vec4 cluster_depth; // x: near, y: scale
+    vec4 screen;        // xy: size of the frame
+    vec4 lamp_map;      // as in lighting.glsl
+    vec4 lamp_params;   // x: how much it shows, 0: none
+};
+
+void main() {
+    vec2 ndc = vec2(in_uv.x * 2.0 - 1.0, 1.0 - in_uv.y * 2.0);
+    vec3 dir = normalize(forward.xyz + right.xyz * ndc.x + up.xyz * ndc.y);
+    float per_depth = max(dot(dir, forward.xyz), 1e-3); // view depth per unit along the ray
+    // The sky: as far as the fog reaches.
+    float hit = min(textureLod(scene_distance, in_uv, 0.0).r, 20000.0);
+    vec3 sum = vec3(0.0);
+
+    if (forward.w > 0.0) {
+        uvec2 tile = min(uvec2(in_uv * screen.xy) / cluster_grid.z, cluster_grid.xy - 1u);
+        float from = 0.0;
+        for (uint s = 0u; s < uint(CLUSTER_SLICES) && from < hit; ++s) {
+            float to = min(cluster_depth.x * exp2(float(s + 1u) / cluster_depth.y) / per_depth, hit);
+            if (s == uint(CLUSTER_SLICES) - 1u) {
+                to = hit;
+            }
+            uint c = (s * cluster_grid.y + tile.y) * cluster_grid.x + tile.x;
+            uint count = min(cluster_counts[c], uint(CLUSTER_CAPACITY));
+            for (uint i = 0u; i < count; ++i) {
+                LiveLight l = live_lights[cluster_indices[c * uint(CLUSTER_CAPACITY) + i]];
+                vec3 d = l.position.xyz - eye.xyz;
+                float along = dot(d, dir);
+                // The point of the ray's piece nearest to the lamp.
+                vec3 near = d - dir * clamp(along, from, to);
+                float range2 = l.position.w * l.position.w;
+                float q = dot(near, near) / range2;
+                if (q >= 1.0) {
+                    continue;
+                }
+                float beam = 1.0;
+                if (l.direction.w > -1.5) {
+                    beam = smoothstep(l.direction.w, mix(l.direction.w, 1.0, 0.75),
+                                      dot(-normalize(near), l.direction.xyz));
+                }
+                float h2 = max(dot(d, d) - along * along, 0.0) + 0.002 * range2;
+                float inv_h = inversesqrt(h2);
+                float integral = (atan((to - along) * inv_h) - atan((from - along) * inv_h)) * inv_h;
+                float window = 1.0 - q;
+                sum += l.color.rgb * (window * window * beam * integral);
+            }
+            from = to;
+        }
+    }
+
+    if (lamp_params.x > 0.0) {
+        // The last stretch of the ray, up to about a lamp's height above what it hits.
+        const int kSteps = 16;
+        float top = 600.0;
+        float length_in = min(top / max(-dir.z, 0.15), hit);
+        float step_length = length_in / float(kSteps);
+        float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        vec3 lamps = vec3(0.0);
+        for (int i = 0; i < kSteps; ++i) {
+            vec3 p = eye.xyz + dir * (hit - (float(i) + dither) * step_length);
+            vec2 uv = (p.xy - lamp_map.xy) * lamp_map.zw;
+            vec4 toward = textureLod(lamp_toward, uv, 0.0);
+            if (toward.w <= 0.0) {
+                continue;
+            }
+            float below = toward.z / toward.w - p.z; // under the lamps here
+            lamps += textureLod(lamp_light, uv, 0.0).rgb * clamp(below / 64.0, 0.0, 1.0);
+        }
+        // An irradiance, so without the lamp's distance: about as much as the lamps' own term.
+        sum += lamps * (lamp_params.x * step_length * 1.5);
+    }
+
+    out_color = vec4(sum * eye.w, 1.0);
+}

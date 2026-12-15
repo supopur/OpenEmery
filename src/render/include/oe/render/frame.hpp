@@ -71,6 +71,10 @@ struct FrameParams {
     float fog_start = 1e30f;                  // world units from the eye; fog off by default
     float fog_end = 1e31f;
     float exposure = 1;
+    // The better look's extras (docs/presentation.md "Lights"), 0: off.
+    float bloom = 0;   // bright lamps, coronas and fire bleed light; 1 as designed
+    float wetness = 0; // rain on the ground: lamps streak on it, 0..1
+    float fog = 0;     // light scattered in fog and rain: halos and cones; 1 a light mist
     double time = 0; // seconds; animates water
     // When on, surfaces take their sun and ambient light from `daylight` (lights[0] still gives the
     // sun's direction and shadows).

@@ -42,7 +42,7 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 view_z;
     uvec4 cluster_grid;   // x, y: tiles; z: tile size (pixels); w: 1 when the light grid is filled
     vec4 cluster_depth;   // x: near, y: scale (cluster_slice); w: 1 at night
-    vec4 cluster_forward; // xyz: the camera's forward
+    vec4 cluster_forward; // xyz: the camera's forward; w: how wet the ground is (rain)
     vec4 lamp_map;        // xy: world origin of the lamp map, zw: 1 / its size
     vec4 lamp_params;     // x: how much it shows (0: none), y: size of a texel
     vec4 hero_count;      // x: lights with real shadows
@@ -240,10 +240,24 @@ layout(std430, set = 2, binding = CLUSTER_STORAGE + 2) readonly buffer ClusterIn
     uint cluster_indices[];
 };
 
-// The lamps of this pixel's cluster: the light they put on the surface, and in `retro` what
-// reaches its reflective material (shine_back).
-vec3 cluster_lighting(Surface s, out vec3 retro) {
+// The lamps of this pixel's cluster: the light they put on the surface, in `retro` what
+// reaches its reflective material (shine_back), and in `streak` their mirror image in a wet
+// surface (`wet` 0: dry).
+vec3 cluster_lighting(Surface s, float wet, out vec3 retro, out vec3 streak) {
     retro = vec3(0.0);
+    streak = vec3(0.0);
+    // A wet road mirrors a lamp narrow across the line of sight and long along it. The water
+    // stands in patches (puddles), where the image is sharper and stronger.
+    vec3 mirrored = vec3(0.0);
+    vec2 side = vec2(0.0);
+    float across_width = 0.0, puddle = 0.0;
+    if (wet > 0.0) {
+        vec3 view = normalize(eye.xyz - s.position);
+        mirrored = vec3(-view.x, -view.y, view.z);
+        side = normalize(vec2(-mirrored.y, mirrored.x) + vec2(0.0, 1e-5));
+        puddle = smoothstep(0.35, 0.7, value_noise3(s.position * 0.004));
+        across_width = mix(0.11, 0.04, puddle) * (0.7 + 0.6 * value_noise3(s.position * 0.06));
+    }
     uvec2 tile = min(uvec2(gl_FragCoord.xy) / cluster_grid.z, cluster_grid.xy - 1u);
     float depth = dot(s.position - eye.xyz, cluster_forward.xyz);
     uint slice = cluster_slice(depth, cluster_depth.x, cluster_depth.y);
@@ -275,6 +289,13 @@ vec3 cluster_lighting(Surface s, out vec3 retro) {
         }
         vec3 light = l.color.rgb * (window * window * beam);
         diffuse += light * (lambert / (dist2 + l.color.a * range2));
+        if (wet > 0.0 && dot(mirrored.xy, to_light.xy) > 0.0) {
+            float across = dot(side, to_light.xy) / across_width;
+            float along = (mirrored.z - to_light.z) / 0.3;
+            float image = exp(-across * across - along * along);
+            // A lamp's beam shapes its image only in part: the glass is seen from off the beam too.
+            streak += l.color.rgb * ((1.0 - q) * max(beam, 0.15) * image / (0.1025 * range2));
+        }
         // Reflective material looks about as bright anywhere in the lamp's reach.
         retro += light * (smoothstep(0.0, 0.35, n_dot_l) / (0.1025 * range2));
     }
@@ -285,12 +306,16 @@ vec3 cluster_lighting(Surface s, out vec3 retro) {
 // Light leaving the surface towards the eye.
 vec3 evaluate_lighting(Surface s) {
     bool by_time = light_count.y != 0u;
+    // Rain wets what faces the sky, and wet ground is darker.
+    float wet = cluster_forward.w * smoothstep(0.9, 0.98, s.normal.z);
+    s.albedo *= 1.0 - 0.35 * wet;
+    vec3 streak = vec3(0.0);
     vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);
     vec3 retro = vec3(0.0);
 #ifdef CLUSTER_STORAGE
     bool clustered = cluster_grid.w != 0u;
     if (clustered) {
-        irradiance += cluster_lighting(s, retro);
+        irradiance += cluster_lighting(s, wet, retro, streak);
     }
 #else
     bool clustered = false;
@@ -309,7 +334,7 @@ vec3 evaluate_lighting(Surface s) {
             irradiance += lights[i].color.rgb * (n_dot_l * attenuation * light_visibility(i, s, n_dot_l));
         }
     }
-    return s.albedo * irradiance + shine_back(s, retro);
+    return s.albedo * irradiance + shine_back(s, retro) + streak * (0.35 * wet);
 }
 
 // Light from the sky arriving from direction `dir` (unit length, pointing away from
