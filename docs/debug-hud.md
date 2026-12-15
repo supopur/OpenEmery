@@ -90,7 +90,7 @@ one line in `main.cpp`).
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | built |
 | Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | planned |
 | Lights | Lights: groups of the selection, forced groups, night | hud-lights | done |
-| Audio | Audio: volumes, ambience areas, voices in use | hud-audio | planned |
+| Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
 
 ## Missing
 

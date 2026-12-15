@@ -55,12 +55,25 @@ public:
     std::size_t size() const noexcept { return items_.size(); }
     std::size_t areas_around_listener() const noexcept { return inside_; }
 
+    struct AreaInfo {
+        std::string name;
+        Vec3 position;
+        float spread = 0;
+        float volume = 1;
+        float distance = 0;
+        bool inside = false;
+        VoiceId voice;
+    };
+    void areas(std::vector<AreaInfo>& out) const;
+
 private:
     struct Item {
         AmbientArea area;
         VoiceId voice;
         Vec3 sent_position;
         float sent_spread = -1;
+        float distance = 0;
+        bool inside = false;
     };
 
     void start(Item& item);

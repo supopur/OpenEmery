@@ -62,14 +62,17 @@ void AmbientField::update(const Listener& listener) {
         const Vec2 q = nearest_point_in_polygon(item.area.polygon, lp, &in);
         Vec3 pos;
         float spread = 1;
+        float dist = 0;
         if (in) {
             ++inside_;
             pos = listener.position;
         } else {
             pos = {q.x, q.y, item.area.height};
-            const float d = std::hypot(q.x - lp.x, q.y - lp.y);
-            spread = std::clamp(1 - d / std::max(settings_.surround_distance, 1.0f), 0.0f, 1.0f);
+            dist = std::hypot(q.x - lp.x, q.y - lp.y);
+            spread = std::clamp(1 - dist / std::max(settings_.surround_distance, 1.0f), 0.0f, 1.0f);
         }
+        item.inside = in;
+        item.distance = dist;
         const float moved = std::abs(pos.x - item.sent_position.x) + std::abs(pos.y - item.sent_position.y) +
                             std::abs(pos.z - item.sent_position.z);
         if (!engine_.playing(item.voice)) {
@@ -86,6 +89,22 @@ void AmbientField::update(const Listener& listener) {
             engine_.set_spread(item.voice, spread);
             item.sent_spread = spread;
         }
+    }
+}
+
+void AmbientField::areas(std::vector<AreaInfo>& out) const {
+    out.clear();
+    out.reserve(items_.size());
+    for (const Item& item : items_) {
+        out.push_back({
+            item.area.name,
+            item.sent_position,
+            std::max(item.sent_spread, 0.0f),
+            item.area.volume,
+            item.distance,
+            item.inside,
+            item.voice,
+        });
     }
 }
 

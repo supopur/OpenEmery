@@ -13,6 +13,7 @@ namespace oe::audio {
 struct Engine::Slot {
     std::uint32_t generation = 0;
     bool in_use = false;
+    VoiceParams params;
     std::shared_ptr<const model::SoundClip> clip; // kept alive while the voice plays
     std::shared_ptr<Stream> stream;
 };
@@ -112,6 +113,7 @@ VoiceId Engine::start(std::shared_ptr<const model::SoundClip> clip, std::shared_
     VoiceSetup& setup = mixer_->setup(index);
     setup = VoiceSetup{};
     setup.params = sanitize(params);
+    slot.params = setup.params;
     if (stream) {
         setup.ring = &stream->ring;
         setup.sample_rate = stream->source->sample_rate();
@@ -270,12 +272,16 @@ void Engine::set_position(VoiceId id, Vec3 position, Vec3 velocity) {
     if (!playing(id)) {
         return;
     }
+    const Vec3 p = sane(position);
+    const Vec3 v = sane(velocity);
+    slots_[id.index].params.position = p;
+    slots_[id.index].params.velocity = v;
     Command c;
     c.type = CommandType::Position;
     c.voice = id.index;
     c.generation = id.generation;
-    c.v[0] = sane(position);
-    c.v[1] = sane(velocity);
+    c.v[0] = p;
+    c.v[1] = v;
     send(c);
 }
 
@@ -283,11 +289,13 @@ void Engine::set_volume(VoiceId id, float volume) {
     if (!playing(id)) {
         return;
     }
+    const float val = std::max(0.0f, sane(volume));
+    slots_[id.index].params.volume = val;
     Command c;
     c.type = CommandType::Volume;
     c.voice = id.index;
     c.generation = id.generation;
-    c.value = std::max(0.0f, sane(volume));
+    c.value = val;
     send(c);
 }
 
@@ -295,11 +303,13 @@ void Engine::set_pitch(VoiceId id, float pitch) {
     if (!playing(id)) {
         return;
     }
+    const float val = std::clamp(sane(pitch, 1), 1.0f / 64, 64.0f);
+    slots_[id.index].params.pitch = val;
     Command c;
     c.type = CommandType::Pitch;
     c.voice = id.index;
     c.generation = id.generation;
-    c.value = std::clamp(sane(pitch, 1), 1.0f / 64, 64.0f);
+    c.value = val;
     send(c);
 }
 
@@ -307,11 +317,13 @@ void Engine::set_spread(VoiceId id, float spread) {
     if (!playing(id)) {
         return;
     }
+    const float val = std::clamp(sane(spread), 0.0f, 1.0f);
+    slots_[id.index].params.spread = val;
     Command c;
     c.type = CommandType::Spread;
     c.voice = id.index;
     c.generation = id.generation;
-    c.value = std::clamp(sane(spread), 0.0f, 1.0f);
+    c.value = val;
     send(c);
 }
 
@@ -340,8 +352,33 @@ void Engine::set_master_volume(float volume) {
     send(c);
 }
 
+void Engine::set_doppler_scale(float scale) {
+    Command c;
+    c.type = CommandType::DopplerScale;
+    c.value = std::max(0.0f, sane(scale));
+    send(c);
+}
+
 bool Engine::playing(VoiceId id) const noexcept {
     return id.index < slots_.size() && slots_[id.index].in_use && slots_[id.index].generation == id.generation;
+}
+
+void Engine::active_voices(std::vector<VoiceInfo>& out) const {
+    out.clear();
+    for (std::size_t i = 0; i < slots_.size(); ++i) {
+        const Slot& slot = slots_[i];
+        if (!slot.in_use) {
+            continue;
+        }
+        const auto idx = static_cast<std::uint32_t>(i);
+        const auto& snap = mixer_->voice_snapshot(idx);
+        out.push_back({
+            {idx, slot.generation},
+            slot.params,
+            snap.loudness.load(std::memory_order_relaxed),
+            snap.mixed.load(std::memory_order_relaxed),
+        });
+    }
 }
 
 void Engine::update() {
@@ -385,6 +422,7 @@ EngineStats Engine::stats() const noexcept {
     s.stream_underruns = mixer_->stat_underruns.load(std::memory_order_relaxed);
     s.commands_deferred = commands_deferred_;
     s.voices_dropped = voices_dropped_;
+    s.voices_stolen = mixer_->stat_stolen.load(std::memory_order_relaxed);
     return s;
 }
 

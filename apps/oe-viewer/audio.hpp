@@ -2,12 +2,18 @@
 // Sound in the viewer (--audio): plays a map's Sound entities, the original
 // game's ambient areas, around the camera, and the fires (audio::FireSounds).
 
+#include "oe/audio/ambience.hpp"
+#include "oe/audio/engine.hpp"
+#include "oe/audio/fire.hpp"
+#include "oe/audio/library.hpp"
 #include "oe/model/fire.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/vfs/vfs.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace oe::viewer {
 
@@ -22,6 +28,37 @@ public:
     // loaded, and plays the fires of `fire` (null: none). `dt`: seconds since the
     // previous call.
     virtual void update(const render::OrbitCamera& camera, const model::FireFrame* fire, float dt) = 0;
+
+    // Device & listener info.
+    virtual std::string device_name() const = 0;
+    virtual std::uint32_t device_sample_rate() const = 0;
+    virtual std::uint32_t device_buffer_frames() const = 0;
+    virtual audio::Listener last_listener() const = 0;
+
+    // Master and per-bus volume / mute.
+    virtual float master_volume() const = 0;
+    virtual void set_master_volume(float volume) = 0;
+    virtual bool master_muted() const = 0;
+    virtual void set_master_muted(bool muted) = 0;
+    virtual float bus_volume(audio::Bus bus) const = 0;
+    virtual void set_bus_volume(audio::Bus bus, float volume) = 0;
+    virtual bool bus_muted(audio::Bus bus) const = 0;
+    virtual void set_bus_muted(audio::Bus bus, bool muted) = 0;
+
+    // Doppler.
+    virtual bool doppler_enabled() const = 0;
+    virtual void set_doppler_enabled(bool enabled) = 0;
+    virtual float doppler_scale() const = 0;
+    virtual void set_doppler_scale(float scale) = 0;
+
+    // Engine, ambience, fire, and library inspection.
+    virtual audio::Engine& engine() = 0;
+    virtual const audio::Engine& engine() const = 0;
+    virtual audio::AmbientField& ambience() = 0;
+    virtual const audio::AmbientField& ambience() const = 0;
+    virtual audio::FireSounds* fire_sounds() = 0;
+    virtual double fire_update_us() const = 0;
+    virtual const audio::SoundLibrary& library() const = 0;
 };
 
 } // namespace oe::viewer
