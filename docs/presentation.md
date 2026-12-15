@@ -44,8 +44,10 @@ in daylight.
 - **"Active at night":** lamps and windows switch on by themselves, vehicles put their
   headlights on.
 - **A better look as a setting** (D-026): real light on the ground and nearby surfaces, also
-  for vehicles without radiation, and reflective stripes that light up when a lamp points at
-  them.
+  for vehicles without radiation, and reflective stripes and liveries that light up when a
+  lamp points at them.
+- **Looks right without real occlusion:** no lamp glows through a body, light from inside
+  does not leak out, and outside light does not light interiors.
 - **Extensions for new and modded vehicles:** several switchable flash patterns, optional
   flashing in step, real rotating beacons.
 - **Very high frame rates with about 150 flashing vehicles on screen**, in a city at night.
@@ -124,7 +126,8 @@ radiation quads, and all corona textures in one 2D array.
   into world-space buffers per map chunk, one for polygons and one for quads. The night flag
   is a uniform and the random choice a per-vertex seed, so dusk costs nothing and a frame
   costs one draw per visible chunk. A removed or hidden object rebuilds its chunk.
-- Flash time is `frame time - switch-on time`, both modulo 1024 s, with rates rounded to
+- Flash time is sim time, so lights stop while the game is paused (as in the original):
+  `now - switch-on time`, both modulo 1024 s, with rates rounded to
   1/1024 Hz, so the wrap is seamless and float precision holds.
 - A flash never falls between two frames: the threshold used is
   `min(threshold, cos(π · rate · frame_time))`. This changes nothing at 60 fps and above
@@ -151,6 +154,20 @@ radiation quads, and all corona textures in one 2D array.
 - Fill: whole objects and chunks are culled (bounds grown by their glow quads), not light by
   light.
 
+### Which side a light shows on
+
+No ray tests and no shadows; cheap fakes instead, in both looks:
+
+- **Coronas** are hidden where the scene is nearer than the lamp (the distance target, with a
+  tolerance because lamps sit on or just inside the body). Each also gets an outward direction
+  at bake time (from the object's middle to the lamp) and fades when seen from behind, so a
+  rear lamp does not show through from the front. Lamps high up and central (roof bars,
+  beacons) show all round.
+- **Surface lights** (better look) light only the half space they face, so an outside lamp
+  does not light the cabin through the panel behind it.
+- **Interior lights** (cabins, rooms; marked in the sidecar) stay inside a box.
+- The legacy radiation quads and lit polygons stay as the modder drew them.
+
 ### Better look (`lights: legacy | enhanced`)
 
 Off by default. Coronas and lit polygons stay; radiation quads are replaced by (or added to)
@@ -168,19 +185,23 @@ surface lights, and coronas may also be drawn into the HDR frame so bloom can ca
 - **Static lamps** are baked into a top-down light texture of the map (about 0.5 m per texel,
   with a height falloff) that `lighting.glsl` samples: no cost per lamp. If walls look wrong,
   they go into the tile lists, binned once.
-- **Retroreflection:** materials with the reflective flag light up in the same light loop, so
-  no pass and no light is added:
-  `alpha · light colour · level · attenuation · facing · beam · gain`, where `facing` is how
-  much the surface faces the lamp and `beam` the cone of a directed lamp (headlights). It is
+- **Retroreflection:** masked areas light up in the same light loop, so no pass and no light
+  is added: `mask · mix(texture colour, white, 0.3) · light colour · level · attenuation ·
+  facing · beam · gain`, where `facing` is how much the surface faces the lamp and `beam` the
+  cone of a directed lamp (headlights). The texture's colour keeps blue and yellow stripes
+  blue and yellow under headlights; the bit of white lets them answer a blue lamp too. It is
   fake on purpose (no dependence on the camera), so stripes show from the game's high view
-  whenever a lamp points at them: headlights, blue lights, street lamps, flashes, in the
-  lamp's colour. Strong at night, about a quarter by day. Baked street lamps feed it through
-  the light texture, without a direction.
+  whenever a lamp points at them: headlights, blue lights, street lamps, flashes. The gain is
+  high enough that stripes are the brightest thing on a dark vehicle at night, about a quarter
+  of that by day. Baked street lamps feed it through the light texture, without a direction.
 - No shadows from flashing lights. Shadows of steady local lights, if ever, follow the
   cached design of [shadows.md](shadows.md).
 
-In the target mods few vehicle prototypes have the reflective flag (BFERF 1, KH 3), so their
-liveries stay dull unless a modder turns it on and paints the alpha mask.
+**Where the mask comes from:** only the original's way, the alpha of the diffuse textures of a
+prototype flagged `AlphaReflection`. Each attached part (doors, superstructures) is its own
+prototype with its own flag. A livery without such an alpha channel does not reflect, and no
+mask is guessed (maintainer). The target mods' liveries carry none (flag on 1 BFERF and 3 KH
+vehicle prototypes); new liveries made with it also shine in the original.
 
 ### Patterns, sync and rotating beacons (extension)
 
@@ -289,7 +310,7 @@ Each is its own session, in this order.
    like the original in screenshots.
 3. **150 vehicles.** `--light-stress`, the benchmark above on the Windows and Mac machines,
    optimisation until the targets hold, without visible change to earlier screenshots.
-4. **Better look.** Surface lights, tiles, distant path, baked static light,
+4. **Better look.** Surface lights with their facing, tiles, distant path, baked static light,
    retroreflection, `lights: enhanced`, its benchmark.
 5. **Extensions.** The sidecar format (a TOML parser is a new dependency: its own
    decision), patterns and their switching, flashing in step, rotating beacons, a short page

@@ -281,6 +281,9 @@ Every light of every placed object (attached children included), if all of them 
 | dds DXT3 | constant alpha | 2 |
 | dds DXT3 | varying alpha | 86 |
 
+Textures of the vehicles with blue lights (attached children's models not followed): 34, with an alpha channel: 1.
+In 1 of those (an even sample), the share of texels with alpha ≥ 32 has the median 20%: a livery mask would be a small share.
+
 ## BFERF v1.0.2
 
 - Prototypes read: 3000, failed to parse: 0
@@ -592,6 +595,9 @@ Every light of every placed object (attached children included), if all of them 
 | dds uncompressed | varying alpha | 38 |
 | png | varying alpha | 1 |
 
+Textures of the vehicles with blue lights (attached children's models not followed): 462, with an alpha channel: 286.
+In 72 of those (an even sample), the share of texels with alpha ≥ 32 has the median 100%: a livery mask would be a small share.
+
 ## Kralovske Hradiste (KH)
 
 - Prototypes read: 3116, failed to parse: 0
@@ -901,3 +907,6 @@ Every light of every placed object (attached children included), if all of them 
 | dds uncompressed | no alpha | 1 |
 | dds uncompressed | varying alpha | 3 |
 | jpg | no alpha | 1 |
+
+Textures of the vehicles with blue lights (attached children's models not followed): 444, with an alpha channel: 207.
+In 63 of those (an even sample), the share of texels with alpha ≥ 32 has the median 100%: a livery mask would be a small share.

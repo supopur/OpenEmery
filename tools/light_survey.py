@@ -701,6 +701,7 @@ def report_maps(out, corpus):
 
 TEXTURE_EXTENSIONS = (".dds", ".png", ".tga", ".jpg", ".bmp")
 MASK_LEVEL = 32  # alpha at or above this counts as reflective area
+LIVERY_SAMPLE = 60  # decoding every livery PNG in Python would take too long
 
 
 def find_texture(corpus, model_rel, reference):
@@ -884,6 +885,50 @@ def report_reflection(out, corpus, cache):
           [[kind, state, count] for (kind, state), count in sorted(kinds.items())])
 
 
+def report_liveries(out, corpus, cache):
+    """Do emergency vehicles' textures already carry a reflection mask in their alpha?"""
+    textures = set()
+    for p, lights in corpus.vehicles():
+        if not any(x["lighttype"] == 2 for x in lights) or not p["model"]:
+            continue
+        model = virtual_path(p["model"])
+        path = corpus.find_file(model)[0]
+        if not path:
+            continue
+        try:
+            with open(path, "rb") as f:
+                surfaces = v3o_survey.parse_v3o(f.read())["surfaces"]
+        except (v3o_survey.ParseError, UnicodeDecodeError, OSError, IndexError, ValueError):
+            continue
+        found = (find_texture(corpus, model, s["texture"]) for s in surfaces if s["texture"])
+        textures.update(path for path in found if path)
+    with_alpha = []
+    for path in sorted(textures):
+        with open(path, "rb") as f:
+            head = f.read(128)
+        if head[:4] == b"DDS ":
+            alpha = head[84:88] in (b"DXT3", b"DXT5") or (
+                head[84:88] == b"\0\0\0\0" and struct.unpack_from("<I", head, 88)[0] == 32)
+        else:
+            alpha = head[:4] == b"\x89PNG" and head[25] in (4, 6)
+        if alpha:
+            with_alpha.append(path)
+    sample = with_alpha[::max(1, len(with_alpha) // LIVERY_SAMPLE)]
+    shares = []
+    for path in sample:
+        if path not in cache:
+            cache[path] = texture_alpha(path)
+        kind, state, share = cache[path]
+        if state != "no alpha":
+            shares.append(share if state == "varying alpha" else 1.0)
+    out.append(f"Textures of the vehicles with blue lights (attached children's models not followed): "
+               f"{len(textures)}, with an alpha channel: {len(with_alpha)}.")
+    if shares:
+        out.append(f"In {len(shares)} of those (an even sample), the share of texels with alpha ≥ {MASK_LEVEL} "
+                   f"has the median {percentile(shares, 0.5):.0%}: a livery mask would be a small share.")
+    out.append("")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("corpora", nargs="+", metavar="NAME=DIR")
@@ -924,6 +969,7 @@ def main():
         report_environment(out, corpus)
         report_maps(out, corpus)
         report_reflection(out, corpus, texture_cache)
+        report_liveries(out, corpus, texture_cache)
 
     text = "\n".join(out).rstrip() + "\n"
     if args.out:

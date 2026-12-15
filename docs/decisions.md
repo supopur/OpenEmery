@@ -21,13 +21,17 @@ One system for vehicles, street lamps, windows and map objects. Design in
   shadows from flashing lights.
 - **Better look as a setting** (D-026): surface lights merged per vehicle in screen tiles, a
   low-resolution path for distant ones, static lamps in a light texture, and fake
-  retroreflection in the same light loop.
+  retroreflection in the same light loop, masked only by the `AlphaReflection` alpha
+  (maintainer: a livery without that alpha channel is not supported).
+- **Sides are faked:** depth test and outward direction for coronas, a half space for surface
+  lights, a box for interior lights.
 - **Extensions in a TOML file beside the prototype:** switchable flash patterns (several at
   once), optional flashing in step, rotating beacons.
 Rejected: one real light per legacy light as the default (changes every vehicle's look, and
 thousands of lights per frame); flashing evaluated on the CPU; one global flash clock (the
 original starts each vehicle at switch-on); lights as particles (the fire particle budget and
-soft fading do not fit coronas); a deferred renderer for this alone; a separate pass for
+soft fading do not fit coronas); ray-traced or shadow-mapped lamp occlusion; mask pictures
+or guessed masks for liveries without the alpha; a deferred renderer for this alone; a separate pass for
 reflective surfaces; physically based retroreflection (from the game's high camera it would
 rarely show); extra attributes inside `.e4p` (the original editor may drop them); turning
 faked multi-corona beacons into rotating ones automatically.

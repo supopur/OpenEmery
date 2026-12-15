@@ -111,7 +111,8 @@ Other switches:
 - A placed object on a map stores a list of light ids ([formats/e4m.md](../formats/e4m.md)).
   Its meaning is **unknown**: most placed objects with lights store an empty list; mission 9
   (22:50) lists all its night lamps and windows, mission 11 (11:00) none of its lamps but many
-  cars; the night missions 3 and 5 list few. It looks like saved on/off state, not a mask.
+  cars; the night missions 3 and 5 list few. It looks like saved on/off state, not a mask
+  (mission 9's lamps and windows are probably lit, maintainer, which fits).
 - `burnstatus`: values 1, 3 and 7, likely a bit mask of damage states in which the light
   works (**unknown**).
 - `billboard`: the add-on calls it "fake volume"; 70 lights in all three corpora (**unknown**).
@@ -167,6 +168,7 @@ then dark), and a light flashes `flashfreq / 2` times per second.
 | Claim | Evidence | Status |
 |---|---|---|
 | Identical vehicles are not in step: switching the lights on starts the pattern from its beginning | maintainer | confirmed |
+| Lights do not flash while the game is paused | maintainer | confirmed |
 | Offsets 1.0 apart are in anti-phase (the cycle is 2 units, only the positive half lights) | Left/right mirrored blue lamp pairs whose two sides differ by one shift for all their lamps: KH 176 pairs shift 1.0 (112 none, 39 other); BFERF 51 shift 1.0 (189 none). The common "alternate" settings are `{0, 0.4}` against `{1.0, 1.4}` and `{0, 0.5}` against `{1.0, 1.5}`. Modders' offsets mostly stay in [0, 2). The tutorial says 1.0/1.5 time differently from 0.0/0.5 | likely |
 | `ilimit` is a threshold on the sine: higher gives a shorter blink | Tutorial; range 0–0.99; the editor default 0.71 ≈ sin 45° gives a lit quarter of the cycle | likely |
 | `capintensity` = full brightness while above the threshold (square blink); off = follow the curve (smooth, halogen-like, with `ilimit` 0) | About 99 % of flashing lights set it; the name; the tutorial's "halogen-like sine" | likely |
@@ -221,7 +223,13 @@ Hi-vis vests, uniforms and some signs shine through a prototype flag, not throug
 Use (data): base 213 prototypes (objects 94, persons 59, open houses 30, houses 20,
 vehicles 10), BFERF 73 (persons 50), KH 37 (persons 21); 91, 71 and 28 textures. **Vehicle
 liveries mostly do not use it** (10, 1 and 3 vehicle prototypes): vehicles use `Reflection=1`,
-which reflects the surroundings on the whole model (base 273, BFERF 23, KH 313).
+which reflects the surroundings on the whole model (base 273, BFERF 23, KH 313). Their livery
+textures hold no hidden mask either: where they have an alpha channel it is nearly all opaque
+([light-survey.md](light-survey.md)).
+
+The look the maintainer wants (a photo, not stored in the repository): a Czech police estate at
+night, lit by the headlights of a car behind it. The blue and yellow livery glows brightly in
+its own colours, the dark paint around it stays nearly black, and the number plate shows white.
 
 ## Reference vehicles
 
@@ -244,10 +252,6 @@ Answers need the original game or its editor. In order of how much they change t
    about 60?
 2. **Night.** At what time do street lamps come on and go off? Is it the same on maps with a
    long-day gradient?
-3. **Mission 9 (night).** Are its street lamps and windows lit? (Settles what the map's light
-   id list means.)
-4. **Glow through bodywork.** Do you see a rear light's glow from the front, through the body?
-5. **Pause.** Do lights keep flashing while the game is paused?
-6. **Burn status.** What options does the light dialog offer for it?
-7. **Cap intensity off.** Does the light fade in and out? Unknown to the maintainer; a video
+3. **Cap intensity off.** Does the light fade in and out? Unknown to the maintainer; a video
    of one such light in the original would settle it.
+4. **Burn status.** What the values mean is unknown to the maintainer too.
