@@ -121,6 +121,16 @@ class Scene {
 Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                              const std::string& path, const ViewOptions& view, Scene& scene);
 
+// --lineup: every vehicle with blue lights of one or more prototype folders, side by side on an
+// empty ground (to see many lights at once).
+struct LineupItem {
+    std::shared_ptr<const Prototype> prototype;
+    Mat4 world;
+};
+// `folders`: vfs folders, separated by commas.
+Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                                                 const std::string& folders, const ViewOptions& view, Scene& scene);
+
 // A map. start() builds the terrain and asks the loader for every prototype,
 // nearest to the starting view first; pump() places what has finished loading.
 class MapStream {
@@ -144,6 +154,7 @@ class MapStream {
         bool mover = false;       // a vehicle or person
         Mat4 world;               // where the map put it
         std::vector<Scene::Part> parts;
+        const Prototype* prototype = nullptr; // kept alive by the loader
     };
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
     // Also keeps the instances of these map objects (ids), like named ones, so that the

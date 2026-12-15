@@ -15,6 +15,7 @@ add_library(oe_render
   src/overlays.cpp
   src/fire.cpp
   src/ui.cpp
+  src/lights.cpp
 )
 add_library(oe::render ALIAS oe_render)
 target_include_directories(oe_render PUBLIC include)

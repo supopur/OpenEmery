@@ -123,8 +123,9 @@ value ranges: [legacy/light-survey.md](../legacy/light-survey.md).
   not signed integers (**confirmed**, BFERF).
 - Attached children (doors, superstructures) carry their own lights, in their own space.
 
-The codec keeps lights in the generic `PropertyDocument` (round trip is byte-exact) but
-has no typed reader for them yet (D-083, step 1).
+`codec::legacy::read_lights` (`oe/codec/legacy/lights.hpp`) reads them into
+`model::Light`; the `PropertyDocument` still keeps every attribute (round trip is
+byte-exact).
 
 ### Reflection flags
 

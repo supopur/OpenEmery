@@ -244,7 +244,6 @@ void GameObject::SetChildTraceAccuracy_OBox(const char*) {}
 void GameObject::SetChildTraceAccuracy_Polygons(const char*) {}
 const char* GameObject::GetChildName(int) { return ""; }
 bool GameObject::OccludesSightLine(GameObject&) { return false; }
-void GameObject::SetLightEnabled(int, bool) {}
 void GameObject::SetHighlighted(bool) {}
 float GameObject::GetSpeedFactor(const Vector&) const { return 0; }
 float GameObject::GetTerrainSpeed(GameObject*) { return 0; }

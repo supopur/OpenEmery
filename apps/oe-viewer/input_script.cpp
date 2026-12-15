@@ -9,6 +9,9 @@ namespace {
 // The key a letter or digit names, or Count.
 drivers::Key key_named(const std::string& name) {
     using drivers::Key;
+    if (name.size() == 2 && (name[0] | 0x20) == 'f' && name[1] >= '1' && name[1] <= '3') {
+        return static_cast<Key>(static_cast<int>(Key::F1) + (name[1] - '1'));
+    }
     if (name.size() != 1) {
         return Key::Count;
     }
@@ -85,7 +88,7 @@ bool InputScript::load(const std::string& path, std::string& error) {
             return false;
         }
         if (s.verb == "key" && key_named(s.arg) == drivers::Key::Count) {
-            error = path + ":" + std::to_string(number) + ": key wants one letter";
+            error = path + ":" + std::to_string(number) + ": key wants one letter or digit, or F1..F3";
             return false;
         }
         steps_.push_back(std::move(s));

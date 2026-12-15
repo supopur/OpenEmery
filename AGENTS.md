@@ -152,7 +152,10 @@ Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame tim
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
 `oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
-shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay; orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
+shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/F2/F3
+blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
+any view; `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
+of the folders with blue lights side by side); orders run the game's command scripts, docs/sim.md "Viewer"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and
 `--hud-open fire|police|ambulance|technical|messages` for screenshots). Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,

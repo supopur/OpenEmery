@@ -1,0 +1,119 @@
+#include "view_lights.hpp"
+
+#include "oe/render/math.hpp"
+#include "oe/render/texture_decode.hpp"
+
+#include <algorithm>
+#include <array>
+#include <vector>
+
+namespace oe::viewer {
+
+bool ViewLights::parse(const std::string& list, std::uint16_t& groups) {
+    using G = model::LightGroup;
+    const auto bit = [](G g) { return static_cast<std::uint16_t>(1u << static_cast<unsigned>(g)); };
+    const std::pair<const char*, std::uint16_t> names[] = {
+        {"blue", bit(G::Blue)},
+        {"head", bit(G::Head)},
+        {"brake", bit(G::Brake)},
+        {"special", bit(G::Special)},
+        {"left", bit(G::BlinkerLeft)},
+        {"right", bit(G::BlinkerRight)},
+        {"hazard", static_cast<std::uint16_t>(bit(G::BlinkerLeft) | bit(G::BlinkerRight))},
+        {"green", bit(G::TrafficGreen)},
+        {"yellow", bit(G::TrafficYellow)},
+        {"red", bit(G::TrafficRed)},
+    };
+    std::size_t at = 0;
+    while (at <= list.size()) {
+        const std::size_t comma = std::min(list.find(',', at), list.size());
+        const std::string word = list.substr(at, comma - at);
+        at = comma + 1;
+        if (word.empty()) {
+            continue;
+        }
+        const auto* found = std::find_if(std::begin(names), std::end(names),
+                                         [&](const auto& n) { return word == n.first; });
+        if (found == std::end(names)) {
+            return false;
+        }
+        groups |= found->second;
+    }
+    return true;
+}
+
+void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, double time,
+                       double frame_time) {
+    loader_ = &loader;
+    frustum_ = render::frustum_from(render::operator*(camera.projection(aspect), camera.view()));
+    builder_.begin(library_, &frustum_, time, frame_time, false); // night comes with a later step
+}
+
+void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches) {
+    auto it = sets_.find(&prototype);
+    if (it == sets_.end()) {
+        it = sets_.emplace(&prototype, bake(prototype)).first;
+    }
+    if (it->second) {
+        switches.groups |= forced_groups;
+        builder_.add(*it->second, world, switches);
+    }
+}
+
+void ViewLights::end() {
+    builder_.end();
+}
+
+const render::LightFrame* ViewLights::frame() const {
+    return builder_.frame().empty() ? nullptr : &builder_.frame();
+}
+
+std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
+    if (prototype.lights.empty()) {
+        return std::nullopt;
+    }
+    // The model's box tells which way each lamp faces.
+    Aabb bounds{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    for (const PrototypePart& part : prototype.parts) {
+        const Aabb& b = part.model->render.bounds;
+        for (int corner = 0; corner < 8; ++corner) {
+            const Vec3 p = render::transform_point(
+                part.transform, {corner & 1 ? b.max.x : b.min.x, corner & 2 ? b.max.y : b.min.y,
+                                 corner & 4 ? b.max.z : b.min.z});
+            bounds.min = {std::min(bounds.min.x, p.x), std::min(bounds.min.y, p.y), std::min(bounds.min.z, p.z)};
+            bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y), std::max(bounds.max.z, p.z)};
+        }
+    }
+    std::vector<render::PlacedLights> parts;
+    for (const PrototypeLights& l : prototype.lights) {
+        parts.push_back({&l.lights, l.transform});
+    }
+    return library_.add(parts, bounds, [this](render::LightTextureKind kind, const std::string& name) {
+        return image(kind, name);
+    });
+}
+
+const model::Image* ViewLights::image(render::LightTextureKind kind, const std::string& name) {
+    const char* folder = kind == render::LightTextureKind::Corona     ? "mod:Textures/Coronas/"
+                         : kind == render::LightTextureKind::Lightmap ? "mod:Textures/Lightmaps/"
+                                                                      : "mod:Textures/";
+    std::string file = folder + name;
+    // As the original: another image format of the same name if this one is not there.
+    if (!loader_->vfs().exists(file)) {
+        const std::string stem = file.substr(0, file.find_last_of('.'));
+        for (const char* extension : {".dds", ".tga", ".png"}) {
+            if (loader_->vfs().exists(stem + extension)) {
+                file = stem + extension;
+                break;
+            }
+        }
+    }
+    const auto texture = loader_->texture(file);
+    if (!texture || !texture->ok()) {
+        return nullptr;
+    }
+    decoded_ = texture->image ? *texture->image : render::decode_texture(*texture->texture);
+    return decoded_.valid() ? &decoded_ : nullptr;
+}
+
+} // namespace oe::viewer

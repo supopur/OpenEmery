@@ -12,6 +12,9 @@
 //                vehicle, EmptyCar on itself, MoveTo on the ground...). On the ground,
 //                several units spread out around the point.
 //   Escape: drop the picked command.
+//   F1 / F2: blue lights / headlights of the selected vehicles on or off; F3: their
+//      blinkers (off, left, right, both). Brake lights and blinkers also come on by
+//      themselves while driving (docs/sim.md).
 //   G: show the road network (centre lines, and the street edges as the map's
 //      widths give them) and the route of the selection
 //
@@ -22,6 +25,7 @@
 #include "fire_debug.hpp"
 #include "sim_fire.hpp"
 #include "scene.hpp"
+#include "view_lights.hpp"
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
@@ -73,6 +77,10 @@ class SimView {
     const model::FireFrame& fire_frame() const { return fire_.frame(); }
     // --fire-demo <n>: sets the n burnable houses nearest to `centre` on fire.
     void ignite_near(Vec3 centre, std::uint32_t n);
+    // The lights of the vehicles and objects as of the last frame(), or null.
+    const render::LightFrame* lights() const { return lights_.frame(); }
+    // --lights: groups shown switched on on every vehicle (ViewLights).
+    void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }
@@ -162,6 +170,7 @@ class SimView {
     void order(std::vector<sim::ObjectId> units, const std::string& command, sim::ObjectId target, Vec3 position,
                bool on_self = false);
     void request_bar(double now);
+    void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now);
     void place_squad(const Scene& scene);
     bool is_vehicle(sim::ObjectId id) const;
@@ -272,6 +281,8 @@ class SimView {
     std::vector<render::Vertex> route_vertices_;
     FireDebug fire_debug_;
     SimFire fire_;
+    ViewLights lights_;
+    AssetLoader* loader_ = nullptr;
 };
 
 } // namespace oe::viewer

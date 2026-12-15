@@ -9,6 +9,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <unordered_set>
 #include <cmath>
 #include <numbers>
@@ -69,6 +70,27 @@ void frame_bounds(Scene& scene, const Aabb& b) {
     scene.camera.distance = radius / std::sin(scene.camera.vertical_fov * 0.5f);
     scene.zoom_min = radius * 0.05f;
     scene.zoom_max = radius * 50;
+}
+
+// A ground under the models, to catch their shadows.
+void add_ground(drivers::Renderer& renderer, Scene& scene, const Aabb& bounds) {
+    const float r = std::max(render::length(bounds.max - bounds.min), 1.0f) * 3;
+    const Vec3 c = (bounds.min + bounds.max) * 0.5f;
+    const float z = bounds.min.z;
+    render::RenderMesh ground;
+    const Vec3 corners[4] = {
+        {c.x - r, c.y - r, z}, {c.x + r, c.y - r, z}, {c.x + r, c.y + r, z}, {c.x - r, c.y + r, z}};
+    for (const Vec3& p : corners) {
+        ground.vertices.push_back({p, {0, 0, 1}, {0, 0}, 0xff8c9496});
+    }
+    ground.indices = {0, 1, 2, 0, 2, 3};
+    ground.submeshes.push_back({0, 6, 0});
+    ground.materials.emplace_back();
+    ground.bounds = {{c.x - r, c.y - r, z}, {c.x + r, c.y + r, z}};
+    if (auto mesh = renderer.create_mesh(ground)) {
+        scene.instances.add(*mesh, Mat4{}, ground.bounds);
+    }
+    scene.shadow_bounds = {{c.x - r, c.y - r, z - 10}, {c.x + r, c.y + r, bounds.max.z + r}};
 }
 
 } // namespace
@@ -360,30 +382,92 @@ Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Rende
             bounds = merge(bounds, transform_bounds(g.bounds, part.transform * g.local));
         }
     }
-    // A ground under the model, to catch its shadow.
-    {
-        const float r = std::max(render::length(bounds.max - bounds.min), 1.0f) * 3;
-        const Vec3 c = (bounds.min + bounds.max) * 0.5f;
-        const float z = bounds.min.z;
-        render::RenderMesh ground;
-        const Vec3 corners[4] = {
-            {c.x - r, c.y - r, z}, {c.x + r, c.y - r, z}, {c.x + r, c.y + r, z}, {c.x - r, c.y + r, z}};
-        for (const Vec3& p : corners) {
-            ground.vertices.push_back({p, {0, 0, 1}, {0, 0}, 0xff8c9496});
-        }
-        ground.indices = {0, 1, 2, 0, 2, 3};
-        ground.submeshes.push_back({0, 6, 0});
-        ground.materials.emplace_back();
-        ground.bounds = {{c.x - r, c.y - r, z}, {c.x + r, c.y + r, z}};
-        if (auto mesh = renderer.create_mesh(ground)) {
-            scene.instances.add(*mesh, Mat4{}, ground.bounds);
-        }
-        scene.shadow_bounds = {{c.x - r, c.y - r, z - 10}, {c.x + r, c.y + r, bounds.max.z + r}};
-    }
+    add_ground(renderer, scene, bounds);
     scene.world_bounds = bounds;
     frame_bounds(scene, bounds);
     scene.apply_view_options(view);
     return {};
+}
+
+Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                                                 const std::string& folders, const ViewOptions& view, Scene& scene) {
+    std::vector<std::string> prefixes;
+    for (std::size_t at = 0; at <= folders.size();) {
+        const std::size_t comma = std::min(folders.find(',', at), folders.size());
+        std::string folder = vfs::fold_case(folders.substr(at, comma - at));
+        at = comma + 1;
+        std::replace(folder.begin(), folder.end(), '\\', '/');
+        if (const auto colon = folder.find(':'); colon != std::string::npos) {
+            folder.erase(0, colon + 1);
+        }
+        if (!folder.empty()) {
+            prefixes.push_back(folder.back() == '/' ? folder : folder + "/");
+        }
+    }
+    // Vehicles only: parts (doors, wheels) are placed by their vehicle.
+    std::vector<std::string> files;
+    for (const std::string& file : loader.vfs().list()) {
+        std::string folded = vfs::fold_case(file);
+        std::replace(folded.begin(), folded.end(), '\\', '/');
+        const bool inside = std::any_of(prefixes.begin(), prefixes.end(),
+                                        [&](const std::string& p) { return folded.starts_with(p); });
+        const std::string name = folded.substr(folded.find_last_of('/') + 1);
+        if (inside && name.ends_with(".e4p") && name.find("_door") == std::string::npos &&
+            name.find("_d0") == std::string::npos && name.find("wheel") == std::string::npos) {
+            files.push_back(file);
+        }
+    }
+    std::sort(files.begin(), files.end());
+    struct Found {
+        std::shared_ptr<const Prototype> prototype;
+        Aabb bounds;
+    };
+    std::vector<Found> found;
+    Vec3 cell{0, 0, 0};
+    for (const std::string& file : files) {
+        auto proto = loader.prototype("mod:" + file);
+        const bool blue = std::any_of(proto->lights.begin(), proto->lights.end(), [](const PrototypeLights& set) {
+            return std::any_of(set.lights.begin(), set.lights.end(),
+                               [](const model::Light& l) { return l.group == model::LightGroup::Blue; });
+        });
+        if (proto->status != Prototype::Status::Ok || !blue) {
+            continue;
+        }
+        Aabb b = kEmpty;
+        for (const auto& part : proto->parts) {
+            const GpuModel& g = gpu.model(*part.model);
+            b = merge(b, transform_bounds(g.bounds, part.transform * g.local));
+        }
+        cell = {std::max(cell.x, b.max.x - b.min.x), std::max(cell.y, b.max.y - b.min.y), 0};
+        found.push_back({std::move(proto), b});
+    }
+    if (found.empty()) {
+        return make_error("no vehicle with blue lights in " + folders);
+    }
+    // Room between them: ground light reaches a few metres.
+    cell = {cell.x + 200, cell.y + 260, 0};
+    const auto columns = static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<double>(found.size()) * 0.9)));
+    std::vector<LineupItem> items;
+    Aabb all = kEmpty;
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        const Aabb& b = found[i].bounds;
+        const Vec3 at{static_cast<float>(i % columns) * cell.x - (b.min.x + b.max.x) * 0.5f,
+                      static_cast<float>(i / columns) * cell.y - (b.min.y + b.max.y) * 0.5f, -b.min.z};
+        const Mat4 world = render::translation(at);
+        scene.place(gpu, *found[i].prototype, world);
+        all = merge(all, transform_bounds(b, world));
+        items.push_back({found[i].prototype, world});
+        std::printf("lineup: %s\n", found[i].prototype->path.c_str());
+    }
+    add_ground(renderer, scene, all);
+    scene.world_bounds = all;
+    frame_bounds(scene, all);
+    scene.camera.yaw = 20 * kDegrees;
+    scene.camera.pitch = 42 * kDegrees;
+    scene.camera.distance *= 0.75f;
+    scene.apply_view_options(view);
+    scene.notes.push_back("lineup: " + std::to_string(items.size()) + " vehicles with blue lights");
+    return items;
 }
 
 Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
@@ -540,6 +624,7 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                 mover->map_id = obj.id;
                 mover->mover = obj.mover;
                 mover->world = world;
+                mover->prototype = &p;
             }
             if (p.status == Prototype::Status::Broken) {
                 // A box where the map says the object is.
@@ -610,6 +695,7 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     PlacedObject& o = tracked_.emplace_back();
     o.map_id = id;
     o.mover = true;
+    o.prototype = &p;
     auto& pool = spawn_pool_[key->second];
     if (!pool.empty()) {
         o.parts = std::move(pool.back());

@@ -16,7 +16,8 @@ Every *.vert and *.frag file is one shader; *.glsl files are included by them
 (GL_GOOGLE_include_directive). Resources must follow SDL_GPU's layout:
   vertex:   samplers, storage textures, storage buffers in set 0; uniform buffers in set 1
   fragment: samplers, storage textures, storage buffers in set 2; uniform buffers in set 3
-with bindings numbered from 0 within each kind. The script checks this, writes the
+with sampler and uniform bindings numbered from 0, and storage buffer bindings following the
+samplers of the same set (SDL_GPU's order within a set). The script checks this, writes the
 resource counts SDL_GPU needs next to the code, and renumbers the MSL buffers the
 way SDL_GPU binds them on Metal (uniform buffers first, then storage buffers),
 which spirv-cross does not do by itself.
@@ -41,19 +42,20 @@ def ident(path: pathlib.Path) -> str:
     return "".join(p.capitalize() for p in stem.split("_")) + stage.capitalize()
 
 
-def check_bindings(src, kind, items, want_set):
+def check_bindings(src, kind, items, want_set, first=0):
     for it in items:
         if it["set"] != want_set:
             raise SystemExit(f"{src.name}: {kind} {it['name']} is in set {it['set']}, "
                              f"SDL_GPU wants {want_set}")
     bindings = sorted(it["binding"] for it in items)
-    if bindings != list(range(len(items))):
-        raise SystemExit(f"{src.name}: {kind} bindings {bindings} are not 0..{len(items) - 1}")
+    if bindings != list(range(first, first + len(items))):
+        raise SystemExit(f"{src.name}: {kind} bindings {bindings} are not {first}..{first + len(items) - 1}")
 
 
-def renumber_msl(src, msl, ubos, ssbos):
-    """Assigns [[buffer(n)]]: uniform buffer b -> b, storage buffer b -> len(ubos) + b."""
-    for blocks, base in ((ubos, 0), (ssbos, len(ubos))):
+def renumber_msl(src, msl, ubos, ssbos, samplers):
+    """Assigns [[buffer(n)]]: uniform buffer b -> b, storage buffer s -> len(ubos) + s, where s counts
+    the storage buffers from 0 (their GLSL bindings follow the samplers)."""
+    for blocks, base in ((ubos, 0), (ssbos, len(ubos) - samplers)):
         for b in blocks:
             pattern = re.compile(r"(\b" + re.escape(b["name"]) + r"&\s+\w+\s+\[\[buffer\()(\d+)(\)\]\])")
             msl, n = pattern.subn(lambda m: m.group(1) + str(base + b["binding"]) + m.group(3), msl)
@@ -99,11 +101,11 @@ def main() -> int:
             ssbos = refl.get("ssbos", [])
             ubos = refl.get("ubos", [])
             check_bindings(src, "sampler", samplers, resource_set)
-            check_bindings(src, "storage buffer", ssbos, resource_set)
+            check_bindings(src, "storage buffer", ssbos, resource_set, len(samplers))
             check_bindings(src, "uniform buffer", ubos, uniform_set)
             if images:
                 raise SystemExit(f"{src.name}: storage textures are not supported by this script yet")
-            msl = renumber_msl(src, msl, ubos, ssbos)
+            msl = renumber_msl(src, msl, ubos, ssbos, len(samplers))
             if ')msl"' in msl:
                 raise SystemExit("MSL output contains the raw string delimiter")
             data = spv.read_bytes()

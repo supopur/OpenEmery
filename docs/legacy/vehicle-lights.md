@@ -255,3 +255,8 @@ Answers need the original game or its editor. In order of how much they change t
 3. **Cap intensity off.** Does the light fade in and out? Unknown to the maintainer; a video
    of one such light in the original would settle it.
 4. **Burn status.** What the values mean is unknown to the maintainer too.
+5. **Corona colour of the NEF.** Its two blue lights name `corona0.tga`, a warm white glow,
+   and only their radiation is blue. OpenEmery therefore draws white flashes with blue ground
+   light. Is that how it looks in the original?
+6. **Corona size.** With `coronasize` taken as the sprite's side, do the beacons and blinkers
+   look as large as in the original? Blinkers of 12 and 20 units are small glints.

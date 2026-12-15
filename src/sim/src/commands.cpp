@@ -310,6 +310,9 @@ template <class A> void fields(A& a, cmd::SetCombat& c) {
 template <class A> void fields(A& a, cmd::SetLight& c) {
     a(c.object, c.kind, c.value);
 }
+template <class A> void fields(A& a, cmd::SetLightEnabled& c) {
+    a(c.object, c.light, c.enabled);
+}
 template <class A> void fields(A& a, cmd::LightOnAction& c) {
     a(c.object, c.on, c.insert);
 }
@@ -894,6 +897,10 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetLight& c) const {
             return "SetLight " + id_text(c.object) + " kind " + std::to_string(static_cast<int>(c.kind)) + " = " +
                    std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetLightEnabled& c) const {
+            return "SetLightEnabled " + id_text(c.object) + " light " + std::to_string(c.light) +
+                   (c.enabled ? " on" : " off");
         }
         std::string operator()(const cmd::LightOnAction& c) const {
             return std::string(c.on ? "LightOn " : "LightOff ") + id_text(c.object);

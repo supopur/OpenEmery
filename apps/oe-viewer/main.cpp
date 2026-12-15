@@ -12,6 +12,7 @@
 #include "hud_view.hpp"
 #include "input_script.hpp"
 #include "sim_view.hpp"
+#include "view_lights.hpp"
 
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
@@ -75,7 +76,14 @@ options:
   --size <w>x<h>           window or screenshot size (default 1280x720)
   --clip <name>            animation clip for skinned models (default: walk, or
                            the first clip that is not the bind pose)
-  --time <ms>              animation time of the screenshot
+  --time <ms>              animation time of the screenshot (also the time since the
+                           lights of --lights were switched on, for flashing ones)
+  --lineup                 the path is one or more folders of prototypes (comma separated):
+                           every vehicle with blue lights in them, side by side; use
+                           with --lights
+  --lights <list>          show these lights switched on: blue, head, brake, special, left,
+                           right, hazard, green, yellow, red (comma separated); in a model or
+                           prototype view, or on every vehicle with --sim
   --camera <x,y,z,yaw,pitch,distance>
                            orbit camera: target point, angles in degrees
   --list-clips             print the clips that fit the model and exit
@@ -111,6 +119,7 @@ options:
   --fire-test-agent <kind> with --fire-test: apply an agent (jet, spray, foam, powder, co2)
   --fire-test-event <kind> with --fire-test: trigger an event (explosion, flareup, arc)
   --sim                    maps: run the simulation; click to select and order units
+                           (F1 blue lights, F2 headlights, F3 blinkers of the selection)
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
                            persons that follow their path); named objects (callout assets,
                            which the mods' freeplay scripts hide) are hidden
@@ -466,6 +475,8 @@ struct Options {
     oe::render::FireQuality fire = oe::render::FireQuality::High;
     std::uint32_t fire_demo = 0; // fires lit across the map
     oe::viewer::FireTestConfig fire_test;
+    std::uint16_t lights = 0; // --lights: groups shown switched on
+    bool lineup = false;      // --lineup: the path is prototype folders
 };
 
 } // namespace
@@ -498,6 +509,14 @@ int main(int argc, char** argv) {
                 return 2;
             }
             opt.view.camera = v;
+        } else if (a == "--lights") {
+            if (!oe::viewer::ViewLights::parse(next(), opt.lights)) {
+                std::fprintf(stderr, "--lights takes blue, head, brake, special, left, right, hazard, green, "
+                                     "yellow, red\n");
+                return 2;
+            }
+        } else if (a == "--lineup") {
+            opt.lineup = true;
         } else if (a == "--list-clips") {
             opt.list_clips = true;
         } else if (a == "--benchmark") {
@@ -708,7 +727,8 @@ int main(int argc, char** argv) {
     }
     const std::string path = positional.back();
     const bool is_map = ends_with_ci(path, ".e4m");
-    if (!opt.check_prototypes && !is_map && !ends_with_ci(path, ".v3o") && !ends_with_ci(path, ".e4p")) {
+    if (!opt.check_prototypes && !opt.lineup && !is_map && !ends_with_ci(path, ".v3o") &&
+        !ends_with_ci(path, ".e4p")) {
         std::fprintf(stderr, "%s: unsupported file type (expected .v3o, .e4p or .e4m)\n", path.c_str());
         return 1;
     }
@@ -745,9 +765,18 @@ int main(int argc, char** argv) {
     const auto load_start = Clock::now();
     oe::viewer::Scene scene;
     oe::viewer::MapStream stream;
-    oe::Result<void> loaded = is_map
-                                  ? stream.start(loader, assets, gpu, path, opt.view, scene)
-                                  : oe::viewer::load_model_view(loader, assets, gpu, path, opt.view, scene);
+    std::vector<oe::viewer::LineupItem> lineup;
+    oe::Result<void> loaded;
+    if (opt.lineup) {
+        if (auto found = oe::viewer::load_lineup_view(loader, assets, gpu, path, opt.view, scene); found) {
+            lineup = std::move(*found);
+        } else {
+            loaded = found.error();
+        }
+    } else {
+        loaded = is_map ? stream.start(loader, assets, gpu, path, opt.view, scene)
+                        : oe::viewer::load_model_view(loader, assets, gpu, path, opt.view, scene);
+    }
     if (!loaded) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().message.c_str());
         return 1;
@@ -766,6 +795,7 @@ int main(int argc, char** argv) {
             sim_view.hide_named(scene); // STOPGAP: see docs/sim.md, "Temporary stopgaps"
         }
         sim_view.show_roads(scene, opt.roads);
+        sim_view.force_lights(opt.lights);
         if (opt.squad) {
             sim_view.spawn_squad(scene);
         }
@@ -784,6 +814,24 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // Lights: from the simulation with --sim; a model or prototype view shows its own.
+    oe::viewer::ViewLights model_lights;
+    model_lights.forced_groups = opt.lights;
+    const std::shared_ptr<const oe::viewer::Prototype> viewed = is_map || opt.lineup ? nullptr : loader.prototype(path);
+    auto view_lights = [&](float aspect, double seconds, double frame_seconds) -> const oe::render::LightFrame* {
+        if (!viewed && lineup.empty()) {
+            return sim_view.lights();
+        }
+        model_lights.begin(loader, scene.camera, aspect, seconds, frame_seconds);
+        if (viewed) {
+            model_lights.add(*viewed, oe::Mat4{});
+        }
+        for (const auto& item : lineup) {
+            model_lights.add(*item.prototype, item.world);
+        }
+        model_lights.end();
+        return model_lights.frame();
+    };
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
     const bool sim_fire = opt.sim && is_map;
@@ -875,6 +923,7 @@ int main(int argc, char** argv) {
             auto p = scene.frame(aspect);
             fire.apply(p);
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
+            p.object_lights = view_lights(aspect, opt.view.time_ms / 1000.0, 0);
             return p;
         };
         // Draws a frame that prepares the screenshot: offscreen, or in the window
@@ -1173,6 +1222,7 @@ int main(int argc, char** argv) {
         auto params = scene.frame(aspect);
         fire.apply(params);
         params.ui = hud.loaded() ? &hud.draw_list() : nullptr;
+        params.object_lights = view_lights(aspect, time_ms / 1000.0, paused ? 0 : dt);
         if (measuring) {
             current.hud_ms = hud.last_ms();
         }

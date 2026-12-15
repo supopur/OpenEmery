@@ -15,6 +15,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/animation.hpp"
 #include "oe/model/image.hpp"
+#include "oe/model/light.hpp"
 #include "oe/model/mesh.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/mesh.hpp"
@@ -60,6 +61,12 @@ struct PrototypePart {
     Mat4 transform;
 };
 
+// The lights of the prototype or of one attached to it, placed like a part.
+struct PrototypeLights {
+    std::vector<model::Light> lights;
+    Mat4 transform;
+};
+
 struct Prototype {
     enum class Status : std::uint8_t {
         Ok,      // parts loaded (some parts may have been skipped with a warning)
@@ -69,6 +76,7 @@ struct Prototype {
     std::string path;
     Status status = Status::Ok;
     std::vector<PrototypePart> parts;
+    std::vector<PrototypeLights> lights;
     // Vehicles and persons move in the game: their shadows are drawn every frame,
     // not cached. Taken from the prototype's folder until prototypes are typed.
     bool movable = false;

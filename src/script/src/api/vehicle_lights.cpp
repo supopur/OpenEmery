@@ -29,6 +29,13 @@ const sim::LightState* lights_of(const Actor& a) {
 
 } // namespace
 
+// **likely**: applies to the lights with this id of the object and its attached parts.
+void GameObject::SetLightEnabled(int id, bool enabled) {
+    if (const sim::ObjectId object = object_id(*this); object && id >= 0) {
+        bridge::execute(sim::cmd::SetLightEnabled{object, static_cast<std::uint32_t>(id), enabled});
+    }
+}
+
 void GameObject::EnableBlueLights(bool on) { set_light(*this, sim::LightKind::Blue, on); }
 
 bool GameObject::IsBlueLightEnabled() const {

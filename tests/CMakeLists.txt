@@ -12,6 +12,8 @@ add_executable(oe_tests
   codec/test_e4m_game_data.cpp
   codec/test_e4p.cpp
   codec/test_e4p_game_data.cpp
+  codec/test_lights.cpp
+  codec/test_lights_game_data.cpp
   codec/test_fire_game_data.cpp
   codec/test_v3o.cpp
   codec/test_v3o_game_data.cpp
@@ -46,6 +48,7 @@ target_sources(oe_tests PRIVATE
   render/test_water.cpp
   render/test_overlays.cpp
   render/test_fire.cpp
+  render/test_lights.cpp
   render/test_map_placement_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::render)
@@ -125,6 +128,7 @@ target_sources(oe_tests PRIVATE
   sim/test_violence.cpp
   sim/test_ladder.cpp
   sim/test_water_air.cpp
+  sim/test_lights.cpp
   sim/test_physics.cpp
   sim/test_sim_game_data.cpp
 )

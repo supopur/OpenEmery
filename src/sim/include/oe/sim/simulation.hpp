@@ -202,6 +202,15 @@ struct NumberedEvent {
     Event event;
 };
 
+// Lights of an object whose switches differ from all off (lights.hpp).
+struct ObjectLights {
+    ObjectId id;
+    std::uint16_t groups = 0; // lit groups, light_bit of each
+    // The sim time each group was switched on (flash patterns start there).
+    std::array<double, model::kLightGroupCount> since{};
+    std::vector<std::uint32_t> disabled; // light ids switched off, sorted
+};
+
 // What the renderer (and later the network) reads: the movers' states, sorted by
 // id, and the tick's events.
 struct Snapshot {
@@ -222,6 +231,8 @@ struct Snapshot {
         std::string prototype;
     };
     std::vector<Spawned> spawned;
+    // Objects with lights switched on (vehicles, traffic lights), sorted by id.
+    std::vector<ObjectLights> lights;
     // Names of ObjectState::animation (index 0 is ""); shared, replaced when one is added.
     std::shared_ptr<const std::vector<std::string>> animation_names;
     // Fire (docs/fire.md, "Logic to graphics and sound"): what burns or smokes,
@@ -540,6 +551,9 @@ class Simulation {
     void plan_path(Mover& m, const MapPath& path);
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
+    void update_driving_lights();
+    std::uint8_t upcoming_turn(const Mover& m) const;
+    void write_lights(Snapshot& out) const;
     bool walk(Mover& m, float speed_factor);
     void place(Mover& m, Vec3 position);
     struct Gap {

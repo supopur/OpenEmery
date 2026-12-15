@@ -3,6 +3,7 @@
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/render/animation.hpp"
@@ -386,6 +387,9 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         std::replace(folded.begin(), folded.end(), '\\', '/');
         out.movable = folded.find("prototypes/vehicles/") != std::string::npos ||
                       folded.find("prototypes/persons/") != std::string::npos;
+    }
+    if (auto lights = codec::legacy::read_lights(*proto); !lights.empty()) {
+        out.lights.push_back({std::move(lights), parent});
     }
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {

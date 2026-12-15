@@ -917,7 +917,10 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetResponse>) {
                 if (check_mover(c.object)) {
                     world_.mover(c.object)->response = c.response;
-                    world_.edit_lights(c.object).blue = c.response != Response::None;
+                    LightState& l = world_.edit_lights(c.object);
+                    const std::uint16_t before = l.groups();
+                    l.blue = c.response != Response::None;
+                    l.switched(before, tick_);
                 }
             } else if constexpr (std::is_same_v<T, cmd::Spawn>) {
                 if (system_only()) {
@@ -1064,6 +1067,7 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetLight>) {
                 if (system_only() && check(c.object)) {
                     LightState& l = world_.edit_lights(c.object);
+                    const std::uint16_t before = l.groups();
                     // Blue lights on mean the vehicle is responding (emergency driving);
                     // off, normal driving. A siren (LightsAndSiren) stays as it is.
                     if (c.kind == LightKind::Blue && c.value <= 1) {
@@ -1089,6 +1093,22 @@ void Simulation::apply(const CommandMessage& msg) {
                         case LightKind::Work: l.work = c.value != 0; break;
                         case LightKind::Searchlight: l.searchlight = c.value != 0; break;
                         }
+                        l.switched(before, tick_);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetLightEnabled>) {
+                if (system_only() && check(c.object)) {
+                    LightState& l = world_.edit_lights(c.object);
+                    const auto it = std::lower_bound(l.disabled.begin(), l.disabled.end(), c.light);
+                    const bool off = it != l.disabled.end() && *it == c.light;
+                    if (!c.enabled && !off) {
+                        if (l.disabled.size() >= kMaxDisabledLights) {
+                            reject("too many lights switched off");
+                        } else {
+                            l.disabled.insert(it, c.light);
+                        }
+                    } else if (c.enabled && off) {
+                        l.disabled.erase(it);
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::LightOnAction>) {
@@ -3302,6 +3322,7 @@ void Simulation::tick() {
     }
     follow_tow();
     remove_doomed();
+    update_driving_lights();
     update_ladders();
     update_hoses();
     // Traffic: new vehicles and persons first (the vehicle index is this tick's),
@@ -3348,6 +3369,94 @@ void Simulation::tick() {
     stats_.total_ms = ms_since(t0);
 }
 
+// Brake lights while slowing down and blinkers before a turn, without any script
+// (docs/sim.md, "Lights").
+void Simulation::update_driving_lights() {
+    const DrivingLightRules& rules = kDrivingLightRules;
+    for (Mover& m : world_.movers()) {
+        if (!m.vehicle_like() || m.params.mover_class == MoverClass::Airplane) {
+            continue;
+        }
+        const float speed = std::abs(m.speed);
+        const float slowed = m.light_speed - speed;
+        m.light_speed = speed;
+        if (slowed > rules.brake_share * m.params.deceleration * dt_) {
+            m.brake_hold = rules.brake_hold;
+        } else {
+            m.brake_hold = std::max(0.0f, m.brake_hold - dt_);
+        }
+        std::uint8_t turn = 0;
+        if (m.speed > 0 && m.next > 0 && m.next < m.route.size()) {
+            turn = upcoming_turn(m);
+        }
+        if (turn != 0) {
+            m.blinker_hold = rules.blinker_hold;
+            m.blinker_side = turn;
+        } else {
+            m.blinker_hold = m.speed > 0 ? std::max(0.0f, m.blinker_hold - dt_) : 0.0f;
+        }
+        const bool brake = m.brake_hold > 0;
+        const std::uint8_t blinker = m.blinker_hold > 0 ? m.blinker_side : 0;
+        const LightState& current = world_.lights(m.id);
+        if (current.auto_brake != brake || current.auto_blinker != blinker) {
+            LightState& l = world_.edit_lights(m.id);
+            const std::uint16_t before = l.groups();
+            l.auto_brake = brake;
+            l.auto_blinker = blinker;
+            l.switched(before, tick_);
+        }
+    }
+}
+
+// The side of a sharp turn of the road route ahead of a vehicle (1 left, 2 right), or 0.
+std::uint8_t Simulation::upcoming_turn(const Mover& m) const {
+    const DrivingLightRules& rules = kDrivingLightRules;
+    const auto& r = m.route;
+    const Vec3 pos = world_.position(m.slot);
+    float ahead = distance_xy(pos, r[m.next].position); // to route point k
+    for (std::size_t k = m.next; k + 1 < r.size() && ahead < rules.blinker_distance; ++k) {
+        // Turns gathered over a short stretch, so that a corner of several small legs counts and a
+        // long bend does not. Only on roads (off them a vehicle is manoeuvring).
+        float turned = 0, stretch = 0;
+        for (std::size_t j = k; j + 1 < r.size() && stretch <= rules.blinker_span; ++j) {
+            if (r[j - 1].half_width <= 0 || r[j].half_width <= 0) {
+                break;
+            }
+            turned += wrap_angle(heading_to(r[j].position, r[j + 1].position) -
+                                 heading_to(r[j - 1].position, r[j].position));
+            if (std::abs(turned) > rules.blinker_turn) {
+                return turned > 0 ? 1 : 2;
+            }
+            stretch += distance_xy(r[j].position, r[j + 1].position);
+        }
+        ahead += distance_xy(r[k].position, r[k + 1].position);
+    }
+    return 0;
+}
+
+void Simulation::write_lights(Snapshot& out) const {
+    std::size_t n = 0;
+    for (const auto& [id, l] : world_.light_states()) {
+        const std::uint16_t groups = l.groups();
+        if ((groups == 0 && l.disabled.empty()) || !world_.exists(id)) {
+            continue;
+        }
+        if (n == out.lights.size()) {
+            out.lights.emplace_back();
+        }
+        ObjectLights& o = out.lights[n++];
+        o.id = id;
+        o.groups = groups;
+        for (std::uint32_t g = 0; g < model::kLightGroupCount; ++g) {
+            o.since[g] = static_cast<double>(l.since[g]) * dt_;
+        }
+        o.disabled.assign(l.disabled.begin(), l.disabled.end());
+    }
+    out.lights.resize(n);
+    std::sort(out.lights.begin(), out.lights.end(),
+              [](const ObjectLights& a, const ObjectLights& b) { return a.id < b.id; });
+}
+
 void Simulation::write_snapshot(Snapshot& out) const {
     out.tick = tick_;
     out.time = time();
@@ -3391,6 +3500,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         animation_names_ = std::make_shared<const std::vector<std::string>>(animations_);
     }
     out.animation_names = animation_names_;
+    write_lights(out);
     out.game_speed = game_speed_;
     out.money = money_;
     for (std::size_t g = 0; g < groups_.size(); ++g) {
