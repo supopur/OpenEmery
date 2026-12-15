@@ -25,6 +25,31 @@ struct Light {
     float cone_cos = 0.7f;    // spot: cosine of the half angle of the cone
 };
 
+// Where fire has charred things (docs/presentation.md "Fire"): a soft patch of soot and char
+// around a point, drawn on the surfaces of instances whose `burn` is above 0 (InstanceSet::set_burn
+// switches an instance on, the sources say where). `amount` 0..1 how burnt the patch is, `heat`
+// 0..1 how hot it is now (embers glow along its edge while it burns).
+struct CharSource {
+    Vec3 position;
+    float radius = 0;
+    float amount = 0;
+    float heat = 0;
+};
+inline constexpr std::uint32_t kMaxCharSources = 32;
+
+// An opening of a burning room (a window or door found on the facade): while the room burns its
+// glass glows from the fire inside, and the facade above it takes a plume-shaped soot stain that
+// grows with how long flames came out of it. Drawn on instances whose `burn` is above 0.
+struct FireVent {
+    Vec3 center;          // middle of the opening, on the facade
+    Vec3 normal;          // out of the building (horizontal, unit)
+    float half_width = 0; // along the facade
+    float half_height = 0;
+    float glow = 0; // 0..1: how bright the fire inside is now
+    float soot = 0; // 0..1: how black the facade above it is
+};
+inline constexpr std::uint32_t kMaxFireVents = 64;
+
 struct FrameParams {
     Mat4 view;
     Mat4 projection;
@@ -40,6 +65,10 @@ struct FrameParams {
     float fog_end = 1e31f;
     float exposure = 1;
     double time = 0; // seconds; animates water
+    std::array<CharSource, kMaxCharSources> char_sources{};
+    std::uint32_t char_count = 0;
+    std::array<FireVent, kMaxFireVents> fire_vents{};
+    std::uint32_t fire_vent_count = 0;
     // What else is drawn (oe-viewer --water, --decals): water surfaces (Shading::Water)
     // at this quality, overlays (AlphaMode::Blend) or not.
     std::uint8_t water_quality = 2; // 0 off, 1 low, 2 high (render::WaterQuality)

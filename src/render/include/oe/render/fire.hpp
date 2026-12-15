@@ -9,7 +9,7 @@
 // The particles are stateless: a particle's position, size and colour are
 // functions of its emitter, its index and the time, evaluated in the vertex
 // shader. Nothing is simulated or stored per particle, nothing is read back, and a
-// frame uploads only the emitters (160 bytes each). A continuous emitter of N
+// frame uploads only the emitters (176 bytes each). A continuous emitter of N
 // particles with lifetime L gives birth every L / N seconds; particle n's random
 // numbers come from a hash of (emitter seed, n), so the same particle looks the
 // same in every frame. Bursts (explosions) give birth to all their particles
@@ -124,7 +124,7 @@ enum class ParticleKind : std::uint8_t {
 enum class ParticleTexture : std::uint8_t { FlameA, FlameB, SmokeA, SmokeB, Dot, Haze, Scorch, Streak };
 inline constexpr std::uint32_t kParticleTextureLayers = 8;
 
-// One emitter as the GPU reads it (std430, ten vec4). See particles.vert.
+// One emitter as the GPU reads it (std430, eleven vec4). See particles.vert.
 struct ParticleEmitterGpu {
     float origin[4];   // xyz: base position; w: spawn radius (horizontal)
     float velocity[4]; // xyz: mean start velocity; w: random speed added in any direction
@@ -138,8 +138,11 @@ struct ParticleEmitterGpu {
                        // w: share of particles alive (intensity)
     float light[4];    // rgb: light of the emitter's fire on its particles; w: turbulence
     float extra[4];    // x: vertical spawn extent; y: spin (rad/s); z: stretch; w: LOD shift
+    float wall[4];     // xyz: out of the wall the particles leave and then hug (unit, horizontal; zero:
+                       // none): they spawn along a line of half width w across it, never pass behind
+                       // the wall's plane, and flames lean along their motion
 };
-static_assert(sizeof(ParticleEmitterGpu) == 160);
+static_assert(sizeof(ParticleEmitterGpu) == 176);
 
 inline constexpr std::uint32_t kParticleBlock = 16; // particles per entry of ParticleFrame::blocks
 inline constexpr std::uint32_t kFlagBurst = 1;      // all particles born at once (misc.w)
@@ -265,6 +268,7 @@ class FireEffects {
     };
 
     void add_fire(const model::FireEmitter& f, const FireView& view, std::uint32_t group);
+    void add_vent(const model::FireEmitter& f, const FireView& view, std::uint32_t group);
     void add_stream(const model::AgentStream& s, const FireView& view, std::uint32_t group);
     void add_burst(const Burst& b, const FireView& view, double time, std::uint32_t group);
     void add_scorch(const Scorch& s, const FireView& view, std::uint32_t group);

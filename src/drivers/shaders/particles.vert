@@ -19,6 +19,7 @@ struct Emitter {
     vec4 timing;   // x: newest birth (bits); y: phase / burst age; z: spacing; w: alive share
     vec4 light;    // rgb: light of its fire; w: turbulence
     vec4 extra;    // x: vertical spawn extent; y: spin; z: stretch; w: LOD shift
+    vec4 wall;     // xyz: out of the wall the particles leave and hug (zero: none); w: spawn half width along it
 };
 
 layout(std430, set = 0, binding = 0) readonly buffer Emitters {
@@ -117,9 +118,18 @@ void main() {
 
     // Motion: start in a disc (plus a vertical extent), velocity with drag towards a
     // terminal velocity accel / drag; closed form.
-    float ra = rnd(h, 2u) * 6.2831853;
-    float rr = sqrt(rnd(h, 3u)) * e.origin.w;
-    vec3 start = e.origin.xyz + vec3(cos(ra) * rr, sin(ra) * rr, rnd(h, 4u) * e.extra.x);
+    bool on_wall = dot(e.wall.xyz, e.wall.xyz) > 0.25;
+    vec3 start;
+    if (on_wall) {
+        // Out of an opening: along its width, a little in depth.
+        vec3 across = vec3(-e.wall.y, e.wall.x, 0.0);
+        start = e.origin.xyz + across * ((rnd(h, 3u) * 2.0 - 1.0) * e.wall.w) +
+                e.wall.xyz * ((rnd(h, 2u) - 0.5) * e.origin.w) + vec3(0.0, 0.0, rnd(h, 4u) * e.extra.x);
+    } else {
+        float ra = rnd(h, 2u) * 6.2831853;
+        float rr = sqrt(rnd(h, 3u)) * e.origin.w;
+        start = e.origin.xyz + vec3(cos(ra) * rr, sin(ra) * rr, rnd(h, 4u) * e.extra.x);
+    }
     vec3 v0 = e.velocity.xyz + random_in_sphere(h) * e.velocity.w;
     float k = e.accel.w;
     vec3 a = e.accel.xyz;
@@ -140,6 +150,13 @@ void main() {
         float p1 = rnd(h, 5u) * 6.2831853, p2 = rnd(h, 6u) * 6.2831853;
         float amp = turb * mix(e.shape.x, e.shape.y, t) * 0.35 * t;
         pos += vec3(sin(age * 1.9 + p1), sin(age * 1.6 + p2), 0.25 * sin(age * 2.3 + p1 + p2)) * amp;
+    }
+    if (on_wall) { // never behind the wall's plane: what is pulled back lies along the facade
+        float behind = dot(pos - e.origin.xyz, e.wall.xyz) - 4.0;
+        if (behind < 0.0) {
+            pos -= e.wall.xyz * behind;
+            vel -= e.wall.xyz * min(dot(vel, e.wall.xyz), 0.0);
+        }
     }
 
     // Size and colour over the lifetime, by kind.
@@ -167,7 +184,8 @@ void main() {
         float life_fade = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.42, 1.0, t));
         upright = (flags & kFlagBurst) == 0u || e.velocity.z > e.velocity.w;
         float sway = 0.16 * sin(time * 4.5 * max(e.extra.y, 0.5) + rnd(h, 15u) * 6.2831853);
-        angle = upright ? (rnd(h, 9u) - 0.5) * 0.65 + sway : rnd(h, 9u) * 6.2831853 + spin * age;
+        angle = upright ? (rnd(h, 9u) - 0.5) * (on_wall ? 0.3 : 0.65) + sway * (on_wall ? 0.5 : 1.0)
+                        : rnd(h, 9u) * 6.2831853 + spin * age;
         out_color = vec4(e.color0.rgb * (flick * intensity_fade), e.color0.a);
         out_decal = vec4(e.color1.rgb * (flick * intensity_fade), life_fade);
         out_aux = vec4(e.light.rgb * intensity_fade, t);
@@ -244,6 +262,10 @@ void main() {
     if (upright) {
         vec3 fwd = normalize(pos - eye.xyz);
         vec3 z = vec3(0.0, 0.0, 1.0);
+        if (on_wall && dot(vel, vel) > 1.0) {
+            // A tongue out of an opening leans along its motion: out of the window first, then up.
+            z = normalize(mix(z, normalize(vel), 0.75));
+        }
         vec3 u = z - fwd * dot(z, fwd);
         float len = length(u);
         if (len > 0.2) { // not looking straight down

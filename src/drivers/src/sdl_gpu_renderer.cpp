@@ -60,8 +60,14 @@ struct LightingUniforms {
     float fog_range[4];
     std::uint32_t light_count[4];
     LightUniform lights[render::kMaxLights];
+    std::uint32_t char_count[4];                        // x
+    float char_sources[2 * render::kMaxCharSources][4]; // per source: xyz position, w radius; x amount, y heat
+    float fire_params[4];                               // x: vents; y: time (s, wraps)
+    float fire_vents[3 * render::kMaxFireVents][4];     // per vent: centre, half width; normal, half height;
+                                                        // glow, soot
 };
-static_assert(sizeof(LightingUniforms) == 96 + 48 * render::kMaxLights);
+static_assert(sizeof(LightingUniforms) ==
+              96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources + 16 + 48 * render::kMaxFireVents);
 struct MaterialUniforms {
     float color[4];
     float params[4]; // x: alpha cutoff, y: unlit
@@ -1861,6 +1867,24 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 o.position[c] /= len;
             }
         }
+    }
+    const std::uint32_t chars = std::min(frame.char_count, render::kMaxCharSources);
+    lu.char_count[0] = chars;
+    for (std::uint32_t i = 0; i < chars; ++i) {
+        const render::CharSource& c = frame.char_sources[i];
+        set3(lu.char_sources[2 * i], c.position, c.radius);
+        lu.char_sources[2 * i + 1][0] = c.amount;
+        lu.char_sources[2 * i + 1][1] = c.heat;
+    }
+    const std::uint32_t vents = std::min(frame.fire_vent_count, render::kMaxFireVents);
+    lu.fire_params[0] = static_cast<float>(vents);
+    lu.fire_params[1] = static_cast<float>(std::fmod(frame.time, 3600.0));
+    for (std::uint32_t i = 0; i < vents; ++i) {
+        const render::FireVent& v = frame.fire_vents[i];
+        set3(lu.fire_vents[3 * i], v.center, v.half_width);
+        set3(lu.fire_vents[3 * i + 1], v.normal, v.half_height);
+        lu.fire_vents[3 * i + 2][0] = v.glow;
+        lu.fire_vents[3 * i + 2][1] = v.soot;
     }
     const render::ShadowUniforms& su = shadows ? shadows->uniforms : no_shadows_;
     auto push_frame = [&] {

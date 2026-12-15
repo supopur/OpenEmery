@@ -222,7 +222,7 @@ soft edges, and four times the fill cost of the large smoke quads).
 
 ## D-071 — 2026-12-14 — Stateless GPU particles, one draw for all fire
 Every fire, smoke column, ember stream, hose jet, explosion and scorch mark is an
-emitter of 160 bytes (`render::ParticleEmitterGpu`) in a storage buffer; a block table
+emitter of 176 bytes (`render::ParticleEmitterGpu`) in a storage buffer; a block table
 names the emitter of every 16 particles. One instanced draw (6 vertices per particle)
 computes each particle in the vertex shader from its emitter, its index and the time:
 continuous emitters give birth at a fixed rate and particle 0 is always the newest, so

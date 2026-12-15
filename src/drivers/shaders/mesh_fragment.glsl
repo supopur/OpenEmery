@@ -38,26 +38,73 @@ void main() {
     if (dot(n, eye.xyz - in_world) < 0.0) {
         n = -n;
     }
-    // Fire damage: char spreads over the surface in blotches as `burn` grows; while
-    // it burns, embers glow along the edge of the char.
+    // Fire (docs/presentation.md "Fire"), on instances that are switched on (`burn` above 0; below
+    // 0.75: metal, which burns to bare grey and rust instead of black):
+    //   - the openings of burning rooms (the frame's fire vents): their glass glows and flickers with
+    //     the fire inside, brightest where the glass is dark; flames came out of them, so the facade
+    //     above takes a plume-shaped soot stain that widens upwards, and the opening itself goes black;
+    //   - soft patches of soot around other places that burnt (the char sources): trees, vehicles.
     vec3 glow = vec3(0.0);
     if (in_burn.x > 0.0) {
-        float n1 = value_noise3(in_world * 0.025) * 0.65 + value_noise3(in_world * 0.11) * 0.35;
-        float front = in_burn.x * 1.25 - 0.15;
-        float charred = smoothstep(n1 - 0.06, n1 + 0.06, front);
-        float soot = smoothstep(0.0, 0.6, in_burn.x) * 0.45; // darkened before it chars
-        c.rgb *= 1.0 - soot;
-        c.rgb = mix(c.rgb, c.rgb * 0.06 + vec3(0.012, 0.010, 0.009), charred);
-        if (in_burn.y > 0.0) {
-            // A narrow glowing band at the char front, and faint glowing cracks in
-            // the char, pulsing slowly.
-            float edge = smoothstep(0.0, 0.02, front - n1) * (1.0 - smoothstep(0.02, 0.06, front - n1));
-            // Cracks are thin lines where a finer noise crosses its middle, broken up
-            // by a second noise so they do not join into a net.
-            float v = value_noise3(in_world * 0.09 + vec3(0.0, 0.0, 3.0));
-            float line = 1.0 - smoothstep(0.0, 0.03, abs(v - 0.5));
-            float mask = smoothstep(0.45, 0.7, value_noise3(in_world * 0.03 + vec3(7.0, 1.0, 0.0)));
-            glow = vec3(1.0, 0.22, 0.025) * (in_burn.y * (edge * 1.6 + charred * line * mask * 0.6));
+        float soot = 0.0;
+        float irregular = 1.0 + (value_noise3(in_world * 0.015) - 0.5) * 0.45;
+        for (uint i = 0u; i < char_count.x && i < uint(MAX_CHAR); ++i) {
+            vec4 a = char_src[2u * i];
+            vec4 b = char_src[2u * i + 1u];
+            vec3 d = in_world - a.xyz;
+            d.z *= d.z > 0.0 ? 0.5 : 1.3;
+            float w = (1.0 - smoothstep(0.3 * a.w, a.w, length(d) * irregular)) * b.x;
+            soot = 1.0 - (1.0 - soot) * (1.0 - w);
+        }
+        float pane = 0.0;  // how much fire shows through here
+        float pane_v = 0.0; // height in that opening, -1 bottom .. 1 top
+        uint vents = uint(fire_params.x);
+        for (uint i = 0u; i < vents && i < uint(MAX_VENTS); ++i) {
+            vec4 a = fire_vents[3u * i];
+            vec4 b = fire_vents[3u * i + 1u];
+            vec4 g = fire_vents[3u * i + 2u];
+            vec3 d = in_world - a.xyz;
+            if (abs(dot(d, b.xyz)) > 70.0) {
+                continue; // another facade, or the far side of the building
+            }
+            vec3 t = vec3(-b.y, b.x, 0.0);
+            float u = dot(d, t) / max(a.w, 1.0);    // -1 .. 1 across the opening
+            float v = d.z / max(b.w, 1.0);          // -1 .. 1 from sill to lintel
+            float inside = (1.0 - smoothstep(0.9, 1.08, abs(u))) * (1.0 - smoothstep(0.9, 1.08, abs(v)));
+            if (inside * g.x > pane) {
+                pane = inside * g.x;
+                pane_v = v;
+            }
+            float above = v - 1.0; // 0 at the lintel, in half heights of the opening
+            float spread = 1.0 + 0.3 * max(above, 0.0);
+            float across = 1.0 - smoothstep(0.55 * spread, 1.2 * spread, abs(u) * irregular);
+            float rise = smoothstep(-0.5, 0.1, above) * (1.0 - smoothstep(1.2, 5.5, above * irregular));
+            float streak = 0.8 + 0.2 * value_noise3(vec3(u * 5.0, above * 0.6, float(i) * 7.0));
+            float w = max(across * rise * streak, inside * 0.9) * g.y;
+            soot = 1.0 - (1.0 - soot) * (1.0 - w);
+        }
+        float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+        soot = smoothstep(0.0, 1.0, soot);
+        if (in_burn.x < 0.75) {
+            // Metal: the paint burns off to pale grey, rust-brown towards the edge of the burnt part.
+            float edge = smoothstep(0.08, 0.35, soot) * (1.0 - smoothstep(0.45, 0.85, soot));
+            vec3 bare = mix(vec3(0.34, 0.33, 0.31), vec3(0.16, 0.06, 0.02), edge);
+            c.rgb = mix(c.rgb, bare * (0.8 + 0.4 * value_noise3(in_world * 0.05)), smoothstep(0.05, 0.6, soot));
+        } else {
+            c.rgb = mix(c.rgb, c.rgb * 0.05 + vec3(0.010, 0.009, 0.008), soot);
+        }
+        if (pane > 0.0) {
+            // Fire behind the glass: rolling, brighter under the lintel (the hot layer), most on the
+            // dark glass, less on the frames.
+            float time = fire_params.y;
+            float n1 = value_noise3(vec3((in_world.x + in_world.y) * 0.013, in_world.z * 0.022 - time * 1.7, time * 0.35));
+            float n2 = value_noise3(vec3((in_world.x - in_world.y) * 0.031, in_world.z * 0.05 - time * 3.1, time * 0.8));
+            float flames = clamp(0.25 + 0.9 * n1 + 0.45 * (n2 - 0.5), 0.0, 1.4);
+            float glass = 1.0 - smoothstep(0.035, 0.16, lum);
+            float layer = 0.55 + 0.45 * smoothstep(-0.6, 0.9, pane_v);
+            vec3 fire = mix(vec3(1.0, 0.13, 0.015), vec3(1.0, 0.42, 0.08), clamp(n1 * 1.3 - 0.15, 0.0, 1.0));
+            glow = fire * (2.3 * pane * flames * layer * (0.35 + 0.65 * glass));
+            c.rgb *= 1.0 - 0.8 * pane * glass; // the glass shows the fire, not the sky
         }
     }
     Surface s = Surface(in_world, n, c.rgb);

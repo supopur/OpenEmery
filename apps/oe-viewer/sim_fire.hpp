@@ -4,13 +4,23 @@
 //   - builds the model::FireFrame that FireDemo's particle effects and FireSounds draw and play
 //     (sim::write_fire_frame; the same path as --fire-demo, D-071),
 //   - chars the instances of burning objects (InstanceSet::set_burn) by their burn amount.
-// The sim's fire is a thermal model: a burning house is four fires, each 600 units wide, at ground
-// level. Drawn as they are they would be giant flames hanging in the air. So each fire is drawn as
-// a few small flames whose bases lie on the burning object's own surface (sampled from its
-// triangles, never the ground), growing in number with the fire, with its strength smoothed so
-// that nothing pulses.
+// The sim's fire is a thermal model: a burning house is a few fires (its prototype's fire points,
+// one per room), each 600 units wide, inside the building. Drawn as they are they would be giant
+// flames hanging in the air. So the viewer draws what such a room fire looks like from outside
+// (docs/presentation.md "Fire", docs/fire-visual-plan.md):
+//   - the openings of the building (windows found in its textures, fire_openings.hpp) near a
+//     burning room glow from the fire inside, pour smoke, and once the room is well alight send
+//     flames out that bend up the facade; the room's fire spreads to openings farther away as it
+//     grows, and soot stains the facade above every opening that flamed;
+//   - late, flames break through the roof above the room;
+//   - a burning vehicle burns from its cabin (a tall flame mass, flames out of its windows), with a
+//     burning pool and tyres under it, and its paint burns off around the fire;
+//   - anything else (trees, persons, buildings without openings found) shows small flames on its
+//     own surface around the fire point, spreading from there.
+// The sim's strength is smoothed so that nothing pulses.
 // It owns no game state.
 
+#include "fire_openings.hpp"
 #include "scene.hpp"
 
 #include "oe/model/fire.hpp"
@@ -21,6 +31,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace oe::viewer {
@@ -56,21 +67,55 @@ class SimFire {
     // face up or sideways and lie above its lower part: where its flames may start.
     struct Surface {
         std::vector<Vec3> points;
+        Vec3 lo{0, 0, 0}, hi{0, 0, 0}; // bounds of the object's vertices, in its own frame
         bool ready = false;
     };
     const Surface* surface_of(const MapStream::PlacedObject& object);
-    // Replaces `frame_.emitters` (one per snapshot emitter) by the flames on the object surfaces.
-    void anchor(const sim::Snapshot& latest, const MapStream& stream, float dt);
+    // Replaces `frame_.emitters` (one per snapshot emitter) by the flames on the object surfaces and
+    // grows the char patches.
+    void anchor(const sim::Snapshot& latest, const MapStream& stream, float dt, float sim_dt, Scene& scene);
+    // Where one fire's flames are, in its object's frame (chosen when the fire is first seen).
+    struct Placement {
+        bool ready = false;
+        std::vector<Vec3> points; // nearest to the fire point first
+        float radius = 40;
+    };
+    // The char around one fire: where it burnt and how much (kept when the fire is out).
+    struct Char {
+        Vec3 position;
+        float radius = 0, amount = 0, heat = 0;
+    };
+    // The openings of one object, how hot the room behind each is now and how black the facade
+    // above it is (kept when the fire is out).
+    struct Openings {
+        bool ready = false;
+        std::vector<Opening> list;
+        std::vector<float> heat, soot;
+        Vec3 lo{0, 0, 0}, hi{0, 0, 0}; // bounds of the object, in its own frame
+        Mat4 world;                    // where it is this frame
+        float smoke = 0.7f;
+        model::FireType type = model::FireType::Solid;
+        bool seen = false; // touched by a fire this frame
+    };
+    Openings& openings_of(const MapStream::PlacedObject& object);
+    void add_vents(Scene& scene, float sim_dt);
+    void add_vehicle(const model::FireEmitter& base, const Openings& op, float share);
+    void add_roof(const model::FireEmitter& base, const MapStream::PlacedObject& object, const Mat4& world, Vec3 at,
+                  float share);
 
     std::unordered_map<std::uint32_t, Surface> surfaces_; // by object id
     std::unordered_map<std::uint32_t, float> smooth_;     // fire id -> smoothed intensity
-    double last_time_ = -1;
+    std::unordered_map<std::uint32_t, Placement> placements_; // by fire id
+    std::unordered_map<std::uint32_t, Char> chars_;           // by fire id
+    std::unordered_map<std::uint32_t, Openings> openings_;    // by object id
+    OpeningFinder finder_;
+    std::vector<render::FireVent> vents_;                     // scratch
+    std::unordered_set<std::uint32_t> gated_;                 // objects whose instances show char
+    double last_time_ = -1, last_sim_time_ = -1;
     std::vector<model::FireEmitter> anchored_;            // scratch
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> chosen_; // scratch: (hash, sample)
     std::unordered_map<std::uint32_t, Body> bodies_; // objects that can burn and do not move
     std::unordered_map<std::uint32_t, std::size_t> placed_index_; // object id -> index in stream.placed_objects()
     std::size_t indexed_upto_ = 0;
-    std::unordered_map<std::uint32_t, float> heat_; // scratch: strongest fire of each object this frame
     std::uint64_t last_event_ = 0; // the newest event drawn (Snapshot::recent_fire_events)
     bool seen_events_ = false;
     model::FireFrame frame_;
