@@ -93,6 +93,9 @@ struct PersonState {
     std::uint64_t treated_tick = 0; // 1 + the tick it was last treated in; 0: never
     ObjectId carried_by;           // who carries it
     ObjectId carrying;             // whom it carries
+    ObjectId led_by;               // the officer holding it (arrest or link); it copies the officer
+    ObjectId leading;              // whom it holds
+    bool arrested = false;         // arrested and not released yet (also while sitting in a car)
     float fire_condition = 1;      // last life share the fire system reported (fire damage)
 
     bool wounded_squad() const { return role == PersonRole::Squad && !injured && health < max_health; }

@@ -347,6 +347,72 @@ TEST_CASE("persons: a carrier going down drops the person") {
     CHECK_FALSE(person(sim, pat).carried_by);
 }
 
+TEST_CASE("persons: an arrested person follows the officer, rides in the car and is released") {
+    Simulation sim(person_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId crook = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
+    const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", {0, 1500, 0}, PlayerId{1});
+
+    sim.execute(cmd::Arrest{cop, crook, false, ActionInsert::NewList});
+    run(sim, 8);
+    CHECK(person(sim, cop).leading == crook);
+    CHECK(person(sim, crook).led_by == cop);
+    CHECK(person(sim, crook).arrested);
+    CHECK(sim.world().mover(cop)->linked == crook);
+
+    // Walking away: the suspect keeps a fixed offset and the officer's rotation.
+    sim.execute(cmd::MoveTo{cop, {0, -600, 0}});
+    run(sim, 10);
+    const float d = distance_xy(pos(sim, crook), pos(sim, cop));
+    CHECK(d > 30);
+    CHECK(d < 100);
+    CHECK(sim.world().rotation(sim.world().slot(crook)).m[0][0] ==
+          doctest::Approx(sim.world().rotation(sim.world().slot(cop)).m[0][0]));
+    // An arrested or held person is not arrested again, and cannot be told to walk.
+    const ObjectId other = spawn(sim, ObjectKind::Person, "doctor.e4p", {500, -600, 0}, PlayerId{1});
+    sim.execute(cmd::Arrest{other, crook, false, ActionInsert::NewList});
+    run(sim, 2);
+    CHECK_FALSE(person(sim, other).leading);
+    sim.execute(cmd::MoveTo{crook, {900, 900, 0}});
+    run(sim, 2);
+    CHECK(distance_xy(pos(sim, crook), pos(sim, cop)) < 100);
+
+    // Release.
+    sim.execute(cmd::Release{cop, ActionInsert::NewList});
+    sim.tick();
+    CHECK_FALSE(person(sim, cop).leading);
+    CHECK_FALSE(person(sim, crook).led_by);
+    CHECK_FALSE(person(sim, crook).arrested);
+    CHECK(sim.world().mover(cop)->linked == kNoObject);
+
+    // Arrest again and put into the car: the link ends, the arrest stays.
+    sim.execute(cmd::Arrest{cop, crook, false, ActionInsert::NewList});
+    run(sim, 8);
+    REQUIRE(person(sim, cop).leading == crook);
+    sim.execute(cmd::PutInVehicle{cop, rtw, kNoObject, ActionInsert::NewList});
+    run(sim, 30);
+    const Mover* v = sim.world().mover(rtw);
+    REQUIRE(v);
+    CHECK(std::find(v->transports.begin(), v->transports.end(), crook) != v->transports.end());
+    CHECK_FALSE(person(sim, cop).leading);
+    CHECK_FALSE(person(sim, crook).led_by);
+    CHECK(person(sim, crook).arrested);
+}
+
+TEST_CASE("persons: a hurt officer lets the arrested person go, a link does not arrest") {
+    Simulation sim(person_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId crook = spawn(sim, ObjectKind::Person, "civil.e4p", {100, 0, 0});
+    sim.execute(cmd::Arrest{cop, crook, true, ActionInsert::NewList});
+    run(sim, 3);
+    REQUIRE(person(sim, cop).leading == crook);
+    CHECK_FALSE(person(sim, crook).arrested); // only linked
+    sim.execute(cmd::InjurePerson{cop, InjuryReason::Shot});
+    run(sim, 1);
+    CHECK_FALSE(person(sim, cop).leading);
+    CHECK_FALSE(person(sim, crook).led_by);
+}
+
 TEST_CASE("persons: fire heat injures, and its partial damage costs health") {
     Simulation sim(person_setup());
     const ObjectId p = spawn(sim, ObjectKind::Person, "civil.e4p", {0, 0, 0});

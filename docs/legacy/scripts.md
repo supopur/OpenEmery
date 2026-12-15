@@ -550,6 +550,14 @@ jail):
 | `GameObject::PushActionArrest`, `PushActionRelease`, `PushActionFistFight`, `PushActionPutInCar` | 4, 3, 2, 2 | 6, 4, 3, 4 |
 | `GameObject::PushActionEquipWeapon`, `PushActionShoot` (DrawWeapon, Shoot) | 3, 5 | 3, 6 |
 
+**Arrest chain, real** (`src/script/src/api/arrest.cpp`, `cmd::Arrest`, `cmd::Release`):
+`Person::IsLinkedWithPerson`, `IsLinkedWithContaminatedPerson`, `GetState` (**likely**: no
+comatose state), `GetArrested`, `GetArrestedID` (-1 without), `IsArrested` and
+`GameObject::PushActionArrest` (`fight` ignored, **likely**), `PushActionRelease`,
+`PushActionLinkPerson`, `PushActionUnfastenPerson` (person caller: release; stretcher: not built).
+The base `Arrest`, `ReleaseArrested` and `PutInCar` scripts run unchanged
+(tests/script/test_arrest_scripts_game_data.cpp); see [behaviour.md](behaviour.md#arrest).
+
 **For BFERF, before any chain works:** `PushActionExecuteCommand` (75 scripts), `HasCommand`
 (79), `AssignCommand` (59), `RemoveCommand` (48), `PushActionDeleteOwner` (38),
 `Actor::GetUserData`/`SetUserData` (37, 25), `PushActionSwitchAnim` (34), `Game::IsMultiplayer`

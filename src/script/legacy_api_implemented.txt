@@ -594,3 +594,13 @@ OpenHouseList::GetOpenHouse(int) const
 Person::IsInHouseWithGroundEntrance() const
 Person::GetEnteredHouseEntrancePosition(bool) const
 Person::GetEnteredHouseEntrancePosition(bool,float&,float&,float&) const
+Person::IsLinkedWithPerson() const
+Person::IsLinkedWithContaminatedPerson() const
+Person::GetState() const
+Person::GetArrested() const
+Person::GetArrestedID()
+Person::IsArrested() const
+GameObject::PushActionArrest(ActionInsertMode,Actor*,bool)
+GameObject::PushActionRelease(ActionInsertMode)
+GameObject::PushActionLinkPerson(ActionInsertMode,Person*)
+GameObject::PushActionUnfastenPerson(ActionInsertMode)

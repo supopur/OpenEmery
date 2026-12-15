@@ -223,6 +223,12 @@ template <class A> void fields(A& a, cmd::SetFirePosition& c) {
 template <class A> void fields(A& a, cmd::SetHouseState& c) {
     a(c.object, c.door, c.open, c.locked);
 }
+template <class A> void fields(A& a, cmd::Arrest& c) {
+    a(c.object, c.target, c.link_only, c.insert);
+}
+template <class A> void fields(A& a, cmd::Release& c) {
+    a(c.object, c.insert);
+}
 template <class A> void fields(A& a, cmd::ShowCeiling& c) {
     a(c.object, c.show);
 }
@@ -688,6 +694,10 @@ std::string describe(const Command& command) {
             return "SetHouseState " + id_text(c.object) + " door " + std::to_string(c.door) +
                    (c.open ? " open" : " closed") + (c.locked ? " locked" : " unlocked");
         }
+        std::string operator()(const cmd::Arrest& c) const {
+            return std::string(c.link_only ? "Link " : "Arrest ") + id_text(c.object) + " holds " + id_text(c.target);
+        }
+        std::string operator()(const cmd::Release& c) const { return "Release " + id_text(c.object); }
         std::string operator()(const cmd::ShowCeiling& c) const {
             return "ShowCeiling " + id_text(c.object) + (c.show ? " on" : " off");
         }

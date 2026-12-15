@@ -461,6 +461,20 @@ struct UnloadPerson {
     ObjectId object;
     ActionInsert insert = ActionInsert::NewList;
 };
+// `object` walks up to `target` and takes hold of it: the target is arrested (with
+// `link_only` it is only linked, for scripted scenes) and from then on copies the officer's
+// position and rotation at a fixed offset until released or put into a vehicle.
+struct Arrest {
+    ObjectId object;
+    ObjectId target;
+    bool link_only = false;
+    ActionInsert insert = ActionInsert::Append;
+};
+// `object` lets go of the person it holds; that person is free (no longer arrested).
+struct Release {
+    ObjectId object;
+    ActionInsert insert = ActionInsert::NewList;
+};
 // Seats a person in a vehicle at once, as if it had got in (legacy Vehicle::AddPassenger;
 // a called-in vehicle's crew; game only). Nothing if the vehicle is full or the person
 // already sits in one.
@@ -566,7 +580,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::ChangePrototype, cmd::ChangeModel, cmd::SetMaxPassengers,
                              cmd::SetMaxTransports, cmd::RemovePassenger, cmd::AddTransport,
                              cmd::RemoveTransport, cmd::SetEnclosedPerson,
-                             cmd::RemoveEnclosedPerson, cmd::ExecuteCommand, cmd::SetHouseState, cmd::ShowCeiling>;
+                             cmd::RemoveEnclosedPerson, cmd::ExecuteCommand, cmd::SetHouseState, cmd::ShowCeiling,
+                             cmd::Arrest, cmd::Release>;
 
 // A command and who gave it.
 struct CommandMessage {
