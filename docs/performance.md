@@ -183,6 +183,34 @@ Tests must not depend on each other or on running alone (temp folders get random
 each process has its own script host); mark a group that cannot run in parallel with
 `RESOURCE_LOCK` or `RUN_SERIAL`, not by serializing everything.
 
+#### The script library (`oe_script`) in Debug (2026-12-15)
+
+`liboe_script.a` reached 2.9 GB (4 GB earlier, where Apple's `ranlib` failed). Cause: 25 files in
+`src/script/src/api/` each built a `sim::Command` (a `std::variant` of about 110 command structs)
+through the inline `bridge::execute`. Every object then carried the variant's copy, move and
+destroy tables: about 27,000 symbols with mangled names of 1.5 KB (the whole type list is in each
+name), which is 41 MB of symbol strings and, with full debug info, 29 MB of debug strings per
+object. Not the generated bindings (the largest, `legacy_api_dict.cpp.o`, is 1.3 MB) and not
+CINT.
+
+Fix: API code calls `bridge::execute(cmd::Something{...})`, a template that only boxes the struct
+on the heap and passes its index in `sim::Command`. The one place that builds the variant is
+`src/script/src/api/command_box.cpp`. **Rule: no other file in `src/script` may name or build a
+`sim::Command` or `CommandMessage`.** The same holds for any new module that issues commands from
+many files.
+
+Debug build, 10-core Mac, `-j4`, no ccache, viewer off (`OE_BUILD_VIEWER=OFF`):
+
+| | Before | After |
+|---|---|---|
+| `liboe_script.a`, `-g1` (Clang) | 2,890 MB | 249 MB with full `-g` (the stopgap `-g1` is gone) |
+| largest object | 75 MB (25 of them) | `command_box.cpp.o` 103 MB (one), next 5 MB |
+| full Debug build, all targets | 173 s | 160 s |
+| relink of `oe_script` (one small file recompiled, then archive) | 10 s | 1 s |
+
+Check after changes with `ls -l build/dev/src/script/liboe_script.a` (should stay well under
+1 GB) and `find build/dev/src/script -name '*.o' -size +20M`: only `command_box.cpp.o` is big.
+
 ### Measure
 
 - Every app that renders has a frame-time display (CPU and GPU), draw-call and

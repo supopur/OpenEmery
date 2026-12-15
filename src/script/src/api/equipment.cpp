@@ -35,7 +35,7 @@ GameObject object_handle(sim::ObjectId id) {
     return g;
 }
 
-void push(sim::Command c) {
+template <class C> void push(C c) {
     bridge::execute(std::move(c));
 }
 
