@@ -308,6 +308,10 @@ template <class A> void fields(A& a, cmd::SetCombat& c) {
     a(c.object, c.what, c.value, c.target);
 }
 
+template <class A> void fields(A& a, cmd::SetTrainWaggon& c) {
+    a(c.train, c.waggon, c.on);
+}
+
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
 }
@@ -827,6 +831,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::AimAction& c) const {
             return std::string(c.end ? "AimEnd " : "PrepareAim ") + id_text(c.person);
+        }
+        std::string operator()(const cmd::SetTrainWaggon& c) const {
+            return std::string(c.on ? "Couple " : "Uncouple ") + id_text(c.waggon) + " at train " + id_text(c.train);
         }
         std::string operator()(const cmd::SetCombat& c) const {
             return "SetCombat " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +

@@ -188,11 +188,20 @@ struct Mover {
     float equipment_used = 0;         // people: seconds the held extinguisher has sprayed
     float halted_time = 0;            // seconds left standing because a policeman halted it
     bool stopped_by_roadblock = false; // vehicles: a policeman stopped it (Vehicle::WasStoppedByRoadblock)
-    std::vector<ObjectId> carried_objects; // objects picked up (hidden, riding along); PickUp, Drop
+    std::vector<ObjectId> carried_objects; // objects picked up (hidden, riding along); PickUp, Drop;
+                                           // a vehicle's load (crane, flatbed, trailer): visible, on top of it
+    ObjectId pulling;                 // people: the object they drag behind them (OrderKind::Pull)
+    ObjectId loaded_on;               // the vehicle carrying this object (it cannot act meanwhile)
+    std::vector<ObjectId> waggons;    // trains: the waggons coupled behind, in order (SetTrainWaggon)
+    std::uint8_t uplift = 0;          // vehicles: ladder basket 0 down, 1 on its way, 2 up (Vehicle::IsUplifted)
 
     bool vehicle_like() const { return params.turn_radius > 0; }
     bool moving() const { return speed != 0 || !actions.empty(); }
 };
+
+// How far a crane reaches from the middle of its vehicle (OrderKind::LiftWithCrane, DropWithCrane);
+// flatbeds and trailers load from as far (OrderKind::LoadUp). **likely**: the original's value is unknown.
+inline constexpr float kCraneReach = 1500;
 
 // What changes about an open house while playing (SetHouseState, ShowCeiling). Doors are
 // 1-based; a door not listed is closed and unlocked.

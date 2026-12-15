@@ -197,7 +197,10 @@ const char* order_class(std::uint8_t kind) {
     static constexpr const char* kNames[sim::kOrderKindCount] = {
         "EActionHalt",   "EActionRedirect",       "EActionRedirectCar", "EActionNegotiate",
         "EActionAskPerson", "EActionSendPeople", "EActionEvacuate",    "EActionEvacuatePerson",
-        "EActionTag",    "EActionPickUp",         "EActionDrop"};
+        "EActionTag",    "EActionPickUp",         "EActionDrop",
+        // likely names; no script tests them
+        "EActionPull",   "EActionStopPulling",    "EActionLoadUp",      "EActionUnload",
+        "EActionLiftWithCrane", "EActionDropWithCrane", "EActionPutInBase"};
     return kind < sim::kOrderKindCount ? kNames[kind] : "";
 }
 

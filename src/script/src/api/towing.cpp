@@ -1,0 +1,237 @@
+// Pulling, towing, crane lifts, loading onto flatbeds and trailers, train waggons and taking
+// prisoners to the base (Stage S5, docs/sim.md "Towing"). Every action becomes a
+// sim::cmd::PushOrder; queries read the movers of sim::World. Reach values are **likely**
+// (sim::kCraneReach): the original's are unknown.
+#include "api/bridge.hpp"
+
+#include "legacy_api.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace oe::legacy_api {
+namespace {
+
+using sim::OrderKind;
+
+constexpr std::int32_t kVtTrailer = 101;     // VT_THW_FGRR_TRL
+constexpr std::int32_t kVtBoatTrailer = 13;  // VT_FIREFIGHTERS_TFMB
+
+sim::ObjectId target_id(const Actor* target) {
+    return bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
+}
+
+void push_order(const Actor& self, ActionInsertMode mode, OrderKind kind, sim::ObjectId target = sim::kNoObject,
+                oe::Vec3 point = {}) {
+    const sim::ObjectId id = bridge::as_object(self);
+    if (!id) {
+        return;
+    }
+    sim::cmd::PushOrder c;
+    c.object = id;
+    c.kind = kind;
+    c.target = target;
+    c.point = point;
+    c.insert = bridge::insert_mode(mode);
+    bridge::execute(std::move(c));
+}
+
+const sim::Mover* mover_of(const Actor& a) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(a);
+    return s && id ? s->world().mover(id) : nullptr;
+}
+
+// The vehicle type number of a vehicle, 0 if it is none.
+std::int32_t type_of(const Actor& a) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(a);
+    const model::UnitPrototype* u = s && id ? s->unit(id) : nullptr;
+    return u ? u->type : 0;
+}
+
+// True if `a` carries a vehicle (its load is a mover that drives).
+bool carries_vehicle(const Actor& a) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::Mover* m = mover_of(a);
+    if (!s || !m) {
+        return false;
+    }
+    for (const sim::ObjectId id : m->carried_objects) {
+        const sim::Mover* l = s->world().mover(id);
+        if (l && l->vehicle_like()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool within_reach(const Actor& vehicle, oe::Vec3 p) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(vehicle);
+    const std::uint32_t slot = s && id ? s->world().slot(id) : sim::World::kNoSlot;
+    return slot != sim::World::kNoSlot && sim::distance_xy(s->world().position(slot), p) <= sim::kCraneReach;
+}
+
+bool can_drop(const Vehicle& v, oe::Vec3 p) {
+    const sim::Mover* m = mover_of(v);
+    return m && m->vehicle_like() && !m->carried_objects.empty() && within_reach(v, p);
+}
+
+bool unload_possible(const Vehicle& v, GameObject* obj) {
+    const sim::Mover* m = mover_of(v);
+    const sim::ObjectId id = target_id(obj);
+    return m && id && std::find(m->carried_objects.begin(), m->carried_objects.end(), id) != m->carried_objects.end();
+}
+
+sim::ObjectId vehicle_object(const Vehicle& v) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(v);
+    return s && id && bridge::is_kind(v, sim::ObjectKind::Vehicle) ? id : sim::kNoObject;
+}
+
+} // namespace
+
+// --- GameObject: pulling ---------------------------------------------------------------
+
+// The person drags an object behind it until it is told to stop (or is hurt).
+void GameObject::PushActionPull(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::Pull, t);
+    }
+}
+
+void GameObject::PushActionStopPulling(ActionInsertMode mode) {
+    push_order(*this, mode, OrderKind::StopPull);
+}
+
+bool GameObject::IsPulling() const {
+    const sim::Mover* m = mover_of(*this);
+    return m && m->pulling;
+}
+
+// --- GameObject: loading and cranes -----------------------------------------------------
+
+// A crane or flatbed takes the target aboard; a vehicle sent to a trailer drives onto it
+// (the base game uses both: loadup.script, UploadVehicle.script, ShipUpWater.script).
+void GameObject::PushActionLoadUp(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::LoadUp, t);
+    }
+}
+
+// **likely**: the point id of the original's landing stages is ignored; the load is set
+// down behind the vehicle.
+void GameObject::PushActionUnload(ActionInsertMode mode, int) {
+    push_order(*this, mode, OrderKind::Unload);
+}
+
+void GameObject::PushActionLiftWithCrane(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::LiftWithCrane, t);
+    }
+}
+
+void GameObject::PushActionDropWithCrane(ActionInsertMode mode, const Vector& point) {
+    push_order(*this, mode, OrderKind::DropWithCrane, sim::kNoObject, bridge::vec_from_legacy(point));
+}
+
+// **likely**: a person hands the held prisoner to the base (it leaves the map); a vehicle
+// delivers its arrested passengers.
+void GameObject::PushActionPutInBase(ActionInsertMode mode) {
+    push_order(*this, mode, OrderKind::PutInBase);
+}
+
+// --- Vehicle ------------------------------------------------------------------------------
+
+// The ladder basket (docs/legacy/scripts-base.md): 2 when raised. Set by sim::Mover::uplift;
+// no basket action sets it yet.
+bool Vehicle::IsUplifted() {
+    const sim::Mover* m = mover_of(*this);
+    return m && m->uplift == 2;
+}
+
+// On its way up or down.
+bool Vehicle::IsUplifting() {
+    const sim::Mover* m = mover_of(*this);
+    return m && m->uplift == 1;
+}
+
+// A trailer for equipment vehicles with one on its bed.
+bool Vehicle::HasVehicleUploaded() {
+    return type_of(*this) == kVtTrailer && carries_vehicle(*this);
+}
+
+// A boat trailer with a boat on it.
+bool Vehicle::HasBoatUploaded() {
+    return type_of(*this) == kVtBoatTrailer && carries_vehicle(*this);
+}
+
+// True if the crane could lift `obj` from where it stands: it carries nothing and the object
+// is free and within sim::kCraneReach.
+bool Vehicle::CanBeTaken(GameObject* obj) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::Mover* m = mover_of(*this);
+    const sim::ObjectId id = target_id(obj);
+    const std::uint32_t slot = s && id ? s->world().slot(id) : sim::World::kNoSlot;
+    if (!m || !m->vehicle_like() || !m->carried_objects.empty() || slot == sim::World::kNoSlot ||
+        id == bridge::as_object(*this) || (s->world().flags(slot) & sim::kHidden)) {
+        return false;
+    }
+    const sim::Mover* l = s->world().mover(id);
+    return !(l && l->loaded_on) && within_reach(*this, s->world().position(slot));
+}
+
+bool Vehicle::CanBeDropped(const Vector& point) const {
+    return can_drop(*this, bridge::vec_from_legacy(point));
+}
+
+bool Vehicle::CanBeDropped(float x, float y, float z) {
+    return can_drop(*this, {x, y, z});
+}
+
+bool Vehicle::CanBeDropped(GameObject* obj) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = target_id(obj);
+    const std::uint32_t slot = s && id ? s->world().slot(id) : sim::World::kNoSlot;
+    return slot != sim::World::kNoSlot && can_drop(*this, s->world().position(slot));
+}
+
+// **likely**: unloading works whenever the vehicle carries `obj`; the original may also test
+// the point (water for boats).
+bool Vehicle::CheckUnloadPossible(GameObject* obj, const Vector&) const {
+    return unload_possible(*this, obj);
+}
+
+bool Vehicle::CheckUnloadPossible(GameObject* obj, float, float, float) {
+    return unload_possible(*this, obj);
+}
+
+// Couples `waggon` behind this train; the waggons follow in line.
+bool Vehicle::AddTrainWaggon(GameObject* waggon) {
+    const sim::ObjectId train = vehicle_object(*this);
+    const sim::ObjectId w = target_id(waggon);
+    if (!train || !w || train == w) {
+        return false;
+    }
+    const sim::Mover* m = mover_of(*this);
+    if (!m || std::find(m->waggons.begin(), m->waggons.end(), w) != m->waggons.end()) {
+        return false; // already coupled
+    }
+    bridge::execute(sim::cmd::SetTrainWaggon{train, w, true});
+    m = mover_of(*this);
+    return m && std::find(m->waggons.begin(), m->waggons.end(), w) != m->waggons.end();
+}
+
+bool Vehicle::RemoveTrainWaggon(GameObject* waggon) {
+    const sim::ObjectId train = vehicle_object(*this);
+    const sim::ObjectId w = target_id(waggon);
+    const sim::Mover* m = mover_of(*this);
+    if (!train || !w || !m || std::find(m->waggons.begin(), m->waggons.end(), w) == m->waggons.end()) {
+        return false;
+    }
+    bridge::execute(sim::cmd::SetTrainWaggon{train, w, false});
+    return true;
+}
+
+} // namespace oe::legacy_api

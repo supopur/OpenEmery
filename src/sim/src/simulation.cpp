@@ -512,6 +512,10 @@ void Simulation::apply(const CommandMessage& msg) {
                         world_.set_position(os, at);
                     }
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetTrainWaggon>) {
+                if (system_only() && check(c.train) && check(c.waggon)) {
+                    couple_waggon(c);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetCarried>) {
                 if (system_only() && check(c.person)) {
                     PersonState* p = persons_.find(c.person);
@@ -559,7 +563,9 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::PushOrder>) {
                 const bool needs_target = c.kind == OrderKind::Negotiate || c.kind == OrderKind::AskPerson ||
-                                          c.kind == OrderKind::EvacuatePerson || c.kind == OrderKind::PickUp;
+                                          c.kind == OrderKind::EvacuatePerson || c.kind == OrderKind::PickUp ||
+                                          c.kind == OrderKind::Pull || c.kind == OrderKind::LoadUp ||
+                                          c.kind == OrderKind::LiftWithCrane;
                 if (check_mover(c.object)) {
                     if (c.target && !check(c.target)) {
                         // rejected by check
@@ -2283,11 +2289,20 @@ bool Simulation::walk(Mover& m, float factor) {
 }
 
 void Simulation::update(Mover& m) {
-    // Objects picked up ride along with the carrier.
-    for (const ObjectId o : m.carried_objects) {
-        if (const std::uint32_t os = world_.slot(o); os != World::kNoSlot) {
-            world_.set_position(os, world_.position(m.slot));
+    // Objects picked up ride along with the carrier (a vehicle's load is placed in tick()).
+    if (!m.vehicle_like()) {
+        for (const ObjectId o : m.carried_objects) {
+            if (const std::uint32_t os = world_.slot(o); os != World::kNoSlot) {
+                world_.set_position(os, world_.position(m.slot));
+            }
         }
+    }
+    if (m.loaded_on) { // on a flatbed, a trailer or a crane hook: it cannot act
+        m.actions.clear();
+        m.route.clear();
+        m.next = 0;
+        m.speed = 0;
+        return;
     }
     const bool released = !m.actions.empty() && m.actions.front().type == Action::Type::Order &&
                           m.actions.front().mode == static_cast<std::uint8_t>(OrderKind::RedirectCar);
@@ -3118,6 +3133,7 @@ void Simulation::tick() {
             }
         }
     }
+    follow_tow();
     remove_doomed();
     update_hoses();
     // Traffic: new vehicles and persons first (the vehicle index is this tick's),

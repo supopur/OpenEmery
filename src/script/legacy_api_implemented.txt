@@ -686,3 +686,25 @@ Vehicle::EnableAutoTarget(bool)
 Vehicle::AddRifleToGetawayCar()
 Vehicle::SetAutoShoot(bool)
 Vehicle::GetAutoShoot() const
+
+# Towing, cranes, loading, train waggons, base delivery (api/towing.cpp)
+GameObject::PushActionPull(ActionInsertMode,Actor*)
+GameObject::PushActionStopPulling(ActionInsertMode)
+GameObject::IsPulling() const
+GameObject::PushActionLoadUp(ActionInsertMode,Actor*)
+GameObject::PushActionUnload(ActionInsertMode,int)
+GameObject::PushActionLiftWithCrane(ActionInsertMode,Actor*)
+GameObject::PushActionDropWithCrane(ActionInsertMode,const Vector&)
+GameObject::PushActionPutInBase(ActionInsertMode)
+Vehicle::IsUplifted()
+Vehicle::IsUplifting()
+Vehicle::HasVehicleUploaded()
+Vehicle::HasBoatUploaded()
+Vehicle::CanBeTaken(GameObject*)
+Vehicle::CanBeDropped(const Vector&) const
+Vehicle::CanBeDropped(float,float,float)
+Vehicle::CanBeDropped(GameObject*)
+Vehicle::CheckUnloadPossible(GameObject*,const Vector&) const
+Vehicle::CheckUnloadPossible(GameObject*,float,float,float)
+Vehicle::AddTrainWaggon(GameObject*)
+Vehicle::RemoveTrainWaggon(GameObject*)
