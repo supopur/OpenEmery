@@ -130,6 +130,9 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetCombat{ObjectId{407}, CombatValue::PrimaryTarget, 2.5f, ObjectId{408}},
         cmd::SetLight{ObjectId{409}, LightKind::Blinker, 3},
         cmd::LightOnAction{ObjectId{410}, false, ActionInsert::Insert},
+        cmd::SetObjectAnimation{ObjectId{410}, cmd::AnimOp::SetTime, "rotation", 1.5f, false},
+        cmd::SetChildEnabled{ObjectId{411}, "smoke", true},
+        cmd::PlayDoorAnimation{ObjectId{412}, "type:2", false, 0.75f, ObjectId{413}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

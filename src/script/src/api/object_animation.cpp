@@ -1,0 +1,210 @@
+// Scripted object animation and attached children (Stage S5): SetAnimation & co, the
+// children of a prototype (particle effects, doors, wheels) and vehicle door animations.
+// Reads come from sim::World::anim_state and the unit prototype (children, animations);
+// every change is a sim command. The viewer plays what World::anim_state says.
+#include "api/bridge.hpp"
+
+#include "legacy_api.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace oe::legacy_api {
+namespace {
+
+struct Bound {
+    sim::Simulation* sim = nullptr;
+    sim::ObjectId id;
+    const model::UnitPrototype* unit = nullptr;
+    explicit operator bool() const { return sim && id; }
+};
+
+Bound bind(const Actor& a) {
+    Bound b;
+    b.sim = bridge::simulation();
+    b.id = bridge::as_object(a);
+    if (b.sim && b.id) {
+        if (b.sim->world().slot(b.id) == sim::World::kNoSlot) {
+            b.id = sim::kNoObject;
+        } else {
+            b.unit = b.sim->unit(b.id);
+        }
+    }
+    return b;
+}
+
+std::string lower(std::string_view s) {
+    std::string r(s);
+    std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return r;
+}
+
+// The child called `name` (ASCII case ignored), or null.
+const model::UnitChild* find_child(const Bound& b, const char* name) {
+    if (!b.unit || !name) {
+        return nullptr;
+    }
+    for (const model::UnitChild& c : b.unit->children) {
+        if (bridge::equal_ci(c.name, name)) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+// The child numbered `id` (its ID in the prototype), or null.
+const model::UnitChild* find_child(const Bound& b, int id) {
+    if (!b.unit) {
+        return nullptr;
+    }
+    for (const model::UnitChild& c : b.unit->children) {
+        if (c.id == id) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+// A child is on if a script said so, else as the prototype makes it.
+bool child_enabled(const Bound& b, const model::UnitChild& c) {
+    const auto& over = b.sim->world().anim_state(b.id).children;
+    const auto it = over.find(lower(c.name));
+    return it != over.end() ? it->second : c.instantiate;
+}
+
+void play_door(const Actor& self, const std::string& door, bool open, float duration, GameObject* person) {
+    const Bound b = bind(self);
+    if (!b || !std::isfinite(duration)) {
+        return;
+    }
+    const sim::ObjectId pid = bridge::valid_ptr(person) ? bridge::as_object(*person) : sim::kNoObject;
+    bridge::execute(sim::cmd::PlayDoorAnimation{b.id, door, open, duration, pid});
+}
+
+std::string door_key(DoorActionType type) {
+    return "type:" + std::to_string(static_cast<int>(type));
+}
+
+} // namespace
+
+// --- GameObject: animation ----------------------------------------------------------
+
+// **likely**: an object has the animations its prototype lists in `<animations>`; the
+// clips of a person come from the shared person animation set and are not checked here.
+bool GameObject::HasAnimation(const char* name) {
+    const Bound b = bind(*this);
+    if (!b || !b.unit || !name) {
+        return false;
+    }
+    return std::any_of(b.unit->animations.begin(), b.unit->animations.end(),
+                       [&](const std::string& a) { return bridge::equal_ci(a, name); });
+}
+
+void GameObject::SetAnimation(const char* name) {
+    if (const Bound b = bind(*this); b && name) {
+        bridge::execute(sim::cmd::SetObjectAnimation{b.id, sim::cmd::AnimOp::Play, name, 0, true});
+    }
+}
+
+// **likely**: the second flag says whether the animation goes on playing from that time.
+void GameObject::SetAnimationTime(float time, bool play) {
+    if (const Bound b = bind(*this); b && std::isfinite(time)) {
+        bridge::execute(sim::cmd::SetObjectAnimation{b.id, sim::cmd::AnimOp::SetTime, {}, time, play});
+    }
+}
+
+void GameObject::StopAnimation() {
+    if (const Bound b = bind(*this)) {
+        bridge::execute(sim::cmd::SetObjectAnimation{b.id, sim::cmd::AnimOp::Stop, {}, 0, false});
+    }
+}
+
+// The animation set by SetAnimation, else the one a SwitchAnim action started.
+bool GameObject::IsCurrentAnimation(const char* name) {
+    const Bound b = bind(*this);
+    if (!b || !name) {
+        return false;
+    }
+    const std::string& set = b.sim->world().anim_state(b.id).animation;
+    if (!set.empty()) {
+        return bridge::equal_ci(set, name);
+    }
+    const sim::Mover* m = b.sim->world().mover(b.id);
+    return m && m->animation != 0 && bridge::equal_ci(b.sim->animation_name(m->animation), name);
+}
+
+// **likely**: like SwitchAnim, an animation that goes in front of what the object is doing;
+// the length and loop arguments are ignored.
+void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name) {
+    if (const Bound b = bind(*this); b && name) {
+        bridge::execute(sim::cmd::SwitchAnim{b.id, name, bridge::insert_mode(mode)});
+    }
+}
+
+void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name, float, bool) {
+    PushActionInterruptAnim(mode, name);
+}
+
+// --- GameObject: children ---------------------------------------------------------
+
+bool GameObject::HasChild(const char* name) const {
+    return find_child(bind(*this), name) != nullptr;
+}
+
+void GameObject::SetChildEnabled(const char* name, bool enabled) {
+    if (const Bound b = bind(*this); b && name && find_child(b, name)) {
+        bridge::execute(sim::cmd::SetChildEnabled{b.id, name, enabled});
+    }
+}
+
+bool GameObject::IsChildEnabled(const char* name) {
+    const Bound b = bind(*this);
+    const model::UnitChild* c = b ? find_child(b, name) : nullptr;
+    return c && child_enabled(b, *c);
+}
+
+bool GameObject::IsChildEnabled(int id) {
+    const Bound b = bind(*this);
+    const model::UnitChild* c = b ? find_child(b, id) : nullptr;
+    return c && child_enabled(b, *c);
+}
+
+// **likely**: the child's place in the world (its prototype position carried by the object's
+// position and rotation); the zero vector for an unknown child.
+Vector GameObject::GetChildPosition(int id) const {
+    const Bound b = bind(*this);
+    const model::UnitChild* c = b ? find_child(b, id) : nullptr;
+    return c ? RelativeToWorldPosition(bridge::vec_to_legacy(c->position)) : Vector{};
+}
+
+Vector GameObject::GetChildPosition(const char* name) const {
+    const Bound b = bind(*this);
+    const model::UnitChild* c = b ? find_child(b, name) : nullptr;
+    return c ? RelativeToWorldPosition(bridge::vec_to_legacy(c->position)) : Vector{};
+}
+
+// --- Vehicle: door animations ----------------------------------------------------------
+
+// **likely**: the third argument is the person using the door; the time is in seconds.
+void Vehicle::PlayAnimOpenDoor(DoorActionType type, float seconds, GameObject* user) {
+    play_door(*this, door_key(type), true, seconds, user);
+}
+
+void Vehicle::PlayAnimCloseDoor(DoorActionType type, float seconds, GameObject* user) {
+    play_door(*this, door_key(type), false, seconds, user);
+}
+
+void Vehicle::PlayAnimOpenDoor(const char* name, float seconds, GameObject* user) {
+    if (name) {
+        play_door(*this, lower(name), true, seconds, user);
+    }
+}
+
+void Vehicle::PlayAnimCloseDoor(const char* name, float seconds, GameObject* user) {
+    if (name) {
+        play_door(*this, lower(name), false, seconds, user);
+    }
+}
+
+} // namespace oe::legacy_api

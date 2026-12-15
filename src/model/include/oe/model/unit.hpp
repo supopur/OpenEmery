@@ -56,6 +56,16 @@ struct UnitDoor {
     bool entrance = false; // the entrance of a building
 };
 
+// An attached child prototype of a unit (Children, Wheels, Doors, Superstructures): what
+// GameObject::HasChild, SetChildEnabled and GetChildPosition address.
+struct UnitChild {
+    std::string name;
+    std::int32_t id = 0;    // the child's ID (its index in the list when the prototype gives none)
+    Vec3 position;          // in prototype space
+    bool instantiate = true; // made with the object (**likely**: enabled from the start)
+    bool operator==(const UnitChild&) const = default;
+};
+
 // Per-unit shooting stats (OpenEmery extension, docs/sim.md "Violence"): what mods can define for a
 // person or a vehicle with a rifle. A value of 0 (accuracy: negative) means the simulation's
 // CombatRules default. Script calls (SetShootRange, SetShootPower, SetShootFrequency) override them.
@@ -78,6 +88,10 @@ struct UnitPrototype {
     std::int32_t passengers = -1;
     std::int32_t transports = -1;
     std::vector<UnitDoor> doors;
+    // Attached children in file order (Children, Wheels, Doors, Superstructures).
+    std::vector<UnitChild> children;
+    // The names (lower case) of the prototype's `<animations>`: what HasAnimation finds.
+    std::vector<std::string> animations;
     // The commands the prototype gives every object made from it (`<commands>`), in
     // the prototype's order: the order of the command bar (likely).
     std::vector<std::string> commands;

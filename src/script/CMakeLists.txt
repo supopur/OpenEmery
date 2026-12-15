@@ -6,6 +6,7 @@ add_library(oe_script
   src/legacy_preprocess.cpp
   src/cint_support.cpp
   src/api/bridge.cpp
+  src/api/object_animation.cpp
   src/api/commands.cpp
   src/api/create_objects.cpp
   src/api/equipment.cpp

@@ -1097,6 +1097,53 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.path = animation_index(c.animation);
                     push_action(c.object, a, c.insert);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetObjectAnimation>) {
+                if (check(c.object)) {
+                    AnimState& st = world_.edit_anim_state(c.object);
+                    Mover* m = world_.mover(c.object);
+                    if (c.op == cmd::AnimOp::SetTime) {
+                        if (std::isfinite(c.time) && !st.animation.empty()) {
+                            st.time = std::max(0.0f, c.time);
+                            st.has_time = true;
+                            st.playing = c.flag;
+                        }
+                    } else {
+                        st.animation = c.op == cmd::AnimOp::Play ? c.animation : std::string{};
+                        st.time = 0;
+                        st.has_time = false;
+                        st.playing = true;
+                        if (m) {
+                            m->animation = animation_index(st.animation);
+                        }
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetChildEnabled>) {
+                if (check(c.object)) {
+                    const model::UnitPrototype* u = unit(c.object);
+                    const std::string key = lower_ascii(c.child);
+                    const bool known =
+                        u && std::any_of(u->children.begin(), u->children.end(),
+                                         [&](const model::UnitChild& ch) { return lower_ascii(ch.name) == key; });
+                    if (known) {
+                        world_.edit_anim_state(c.object).children[key] = c.enabled;
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::PlayDoorAnimation>) {
+                const model::UnitPrototype* u = check(c.object) ? unit(c.object) : nullptr;
+                const std::string key = lower_ascii(c.door);
+                bool known = false;
+                if (u && key.rfind("type:", 0) == 0) {
+                    const int use = std::atoi(key.c_str() + 5);
+                    known = std::any_of(u->doors.begin(), u->doors.end(),
+                                        [&](const model::UnitDoor& d) { return static_cast<int>(d.use) == use; });
+                } else if (u) {
+                    known = std::any_of(u->children.begin(), u->children.end(),
+                                        [&](const model::UnitChild& ch) { return lower_ascii(ch.name) == key; });
+                }
+                if (known && std::isfinite(c.duration)) {
+                    world_.edit_anim_state(c.object).doors[key] =
+                        DoorAnimation{c.open, std::max(0.0f, c.duration), time(), c.person};
+                }
             } else if constexpr (std::is_same_v<T, cmd::PlaceInRightHand>) {
                 if (check(c.person) && world_.kind(world_.slot(c.person)) == ObjectKind::Person) {
                     Mover& m = world_.ensure_mover(c.person, default_params(ObjectKind::Person));

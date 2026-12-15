@@ -55,6 +55,12 @@ const HouseState& World::house_state(ObjectId id) const {
     return it == houses_.end() ? kDefault : it->second;
 }
 
+const AnimState& World::anim_state(ObjectId id) const {
+    static const AnimState kDefault;
+    const auto it = anims_.find(id);
+    return it == anims_.end() ? kDefault : it->second;
+}
+
 bool World::remove(ObjectId id) {
     const std::uint32_t s = slot(id);
     if (s == kNoSlot) {
@@ -82,6 +88,7 @@ bool World::remove(ObjectId id) {
     houses_.erase(id);
     combat_.erase(id);
     lights_.erase(id);
+    anims_.erase(id);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
     if (s2 != last) {

@@ -348,6 +348,39 @@ struct ShowCeiling {
     bool show = true;
 };
 
+// --- Object animations and children (legacy GameObject::SetAnimation & co; the viewer reads
+// World::anim_state). ---
+
+enum class AnimOp : std::uint8_t {
+    Play = 0,    // start `animation` (empty: same as Stop)
+    SetTime = 1, // jump to `time` seconds into the current animation; `flag`: keep playing
+    Stop = 2,    // no animation
+};
+// Starts, positions or stops the object's scripted animation. A person or vehicle (an
+// object with a mover) also shows a played animation like SwitchAnim does.
+struct SetObjectAnimation {
+    ObjectId object;
+    AnimOp op = AnimOp::Play;
+    std::string animation;
+    float time = 0;
+    bool flag = true;
+};
+// Turns an attached child of the object's prototype (by name, ASCII case ignored) on or off.
+struct SetChildEnabled {
+    ObjectId object;
+    std::string child;
+    bool enabled = true;
+};
+// Plays a vehicle door animation. `door` is "type:<n>" (n = DoorUse 1..3, every door of
+// that use) or the name of a door child; `duration` is in seconds.
+struct PlayDoorAnimation {
+    ObjectId object;
+    std::string door;
+    bool open = true;
+    float duration = 1;
+    ObjectId person; // who uses the door, or kNoObject
+};
+
 // --- Equipment and hoses (docs/sim.md, "Equipment and hoses"). Equipment values are
 // model::Equipment bits (one item at a time for a person). ---
 
@@ -748,7 +781,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::PushOrder,
 
                              cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
-                             cmd::SetCombat, cmd::SetLight, cmd::LightOnAction>;
+                             cmd::SetCombat, cmd::SetLight, cmd::LightOnAction,
+                             cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation>;
 
 // A command and who gave it.
 struct CommandMessage {
