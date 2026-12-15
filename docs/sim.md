@@ -295,6 +295,15 @@ it stands in for exists; search the code for `STOPGAP`.
   the freeplay mission script runs in the simulation; then the script decides what
   is hidden.
 
+- **EnterCar ordered although its CheckTarget refuses** (`SimView::order_click`,
+  `oe-viewer --sim`). The base EnterCar lets a person into a squad vehicle only if the
+  person has the right commands (`HasCommand("Extinguish")` for a TLF, `"Heal"` for an
+  RTW), and `HasCommand` is a stub on the unit-actions branch, so every person is
+  refused. The viewer prints the refusal and runs `PushActions` anyway. **Remove** once
+  `HasCommand` is real (the command-script work, `World::commands`) and spawned units get
+  the commands of their prototype (`<commands>` in the `.e4p`; the map's `cmds` list
+  covers only placed objects).
+
 ## Plan: a navigation mesh
 
 The grid is the first, coarse step: it knows the area grid, areas and streets, but

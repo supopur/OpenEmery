@@ -1,6 +1,8 @@
 #include "sim_view.hpp"
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
@@ -56,6 +58,19 @@ void quad_indices(std::vector<std::uint32_t>& indices, std::size_t quads) {
 
 const Mat4 kHidden = render::translation({0, 0, -1e7f}); // far below the map: culled
 
+// --squad (base game prototypes).
+constexpr const char* kSquadTlf = "mod:Prototypes/Vehicles/Fire Department/tlf.e4p";
+constexpr const char* kSquadRtw = "mod:Prototypes/Vehicles/Ambulance/rtw.e4p";
+constexpr const char* kSquadRhc = "mod:Prototypes/Vehicles/Ambulance/rhc.e4p";
+constexpr const char* kSquadFirefighter = "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p";
+constexpr const char* kSquadParamedic = "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p";
+
+std::string lower_ascii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+    return s;
+}
+
 } // namespace
 
 SimView::~SimView() {
@@ -97,6 +112,25 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     }
     setup.units = codec::legacy::unit_prototypes(read, *map, seats);
     fire_debug_.prepare_setup(loader, *map, setup, scene);
+    // Units that the map does not place but that can be spawned (every vehicle of the
+    // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's
+    // energy (EnterCar refuses a wreck), which comes from it.
+    std::vector<std::string> spawnable;
+    for (const auto& [path, unit] : setup.units) {
+        spawnable.push_back(path);
+    }
+    spawnable.push_back(lower_ascii(kSquadFirefighter));
+    spawnable.push_back(lower_ascii(kSquadParamedic));
+    for (const auto& path : spawnable) {
+        if (setup.fire.prototypes.contains(path)) {
+            continue;
+        }
+        if (auto bytes = loader.read(path)) {
+            if (auto doc = codec::legacy::read_e4p(*bytes)) {
+                setup.fire.prototypes.emplace(path, codec::legacy::fire_prototype(*doc));
+            }
+        }
+    }
     for (const auto& o : map->objects) {
         std::string folded = o.name;
         std::transform(folded.begin(), folded.end(), folded.begin(),
@@ -221,16 +255,16 @@ void SimView::place_squad(const Scene& scene) {
         Vec3 position;
     };
     const Unit units[] = {
-        {sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p", "squad_tlf", spots[0]},
-        {sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Ambulance/rtw.e4p", "squad_rtw", spots[1]},
-        {sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Ambulance/rhc.e4p", "squad_rhc", spots[2]},
-        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p", "squad_ff1",
+        {sim::ObjectKind::Vehicle, kSquadTlf, "squad_tlf", spots[0]},
+        {sim::ObjectKind::Vehicle, kSquadRtw, "squad_rtw", spots[1]},
+        {sim::ObjectKind::Vehicle, kSquadRhc, "squad_rhc", spots[2]},
+        {sim::ObjectKind::Person, kSquadFirefighter, "squad_ff1",
          spots[0] + Vec3{0, 350, 0}},
-        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p", "squad_ff2",
+        {sim::ObjectKind::Person, kSquadFirefighter, "squad_ff2",
          spots[0] + Vec3{120, 350, 0}},
-        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p", "squad_pm1",
+        {sim::ObjectKind::Person, kSquadParamedic, "squad_pm1",
          spots[1] + Vec3{0, 350, 0}},
-        {sim::ObjectKind::Person, "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p", "squad_pm2",
+        {sim::ObjectKind::Person, kSquadParamedic, "squad_pm2",
          spots[1] + Vec3{120, 350, 0}},
     };
     std::vector<Unit> list(std::begin(units), std::end(units));
@@ -343,8 +377,9 @@ bool truthy(const Result<script::Value>& v) {
 
 // One command script for one unit, on the simulation thread: CheckPossible and
 // CheckTarget, then PushActions. Refusals and errors go to stderr.
+// `push_if_refused`: STOPGAP (docs/sim.md, "Temporary stopgaps"), see order_click.
 void run_command(script::LegacyScriptHost& host, script::ScriptId script, const std::string& object,
-                 sim::ObjectId unit, sim::ObjectId target) {
+                 sim::ObjectId unit, sim::ObjectId target, bool push_if_refused = false) {
     auto args = [&] { // fresh references for every call: the bridge lends them from a ring
         return std::vector<script::Value>{script::game_object_ref(unit), script::game_object_ref(target),
                                           std::int64_t{0}};
@@ -356,8 +391,11 @@ void run_command(script::LegacyScriptHost& host, script::ScriptId script, const 
     }
     if (host.has_method(script, object, "CheckTarget") &&
         !truthy(host.call_method(script, object, "CheckTarget", args()))) {
-        std::fprintf(stderr, "%s: target refused for unit %u\n", object.c_str(), unit.value);
-        return;
+        std::fprintf(stderr, "%s: target refused for unit %u%s\n", object.c_str(), unit.value,
+                     push_if_refused ? " (HasCommand is still a stub: ordered anyway)" : "");
+        if (!push_if_refused) {
+            return;
+        }
     }
     if (auto done = host.call_method(script, object, "PushActions", args()); !done) {
         std::fprintf(stderr, "%s: %s\n", object.c_str(), done.error().message.c_str());
@@ -375,17 +413,18 @@ std::optional<script::ScriptId> SimView::script_of(std::string_view object) cons
     return std::nullopt;
 }
 
-void SimView::order(const std::string& object, sim::ObjectId target, Vec3 position, bool on_self) {
+void SimView::order(const std::string& object, sim::ObjectId target, Vec3 position, bool on_self,
+                    bool push_if_refused) {
     const auto script = script_of(object);
     if (!script || selected_.empty()) {
         return;
     }
-    runner_->post([host = scripts_.get(), script = *script, object, target, position, on_self,
+    runner_->post([host = scripts_.get(), script = *script, object, target, position, on_self, push_if_refused,
                    units = selected_](sim::Simulation& sim) {
         script::set_command_position(position);
         for (const auto unit : units) {
             if (sim.world().exists(unit)) {
-                run_command(*host, script, object, unit, on_self ? unit : target);
+                run_command(*host, script, object, unit, on_self ? unit : target, push_if_refused);
             }
         }
     });
@@ -399,7 +438,11 @@ void SimView::order_click(sim::ObjectId target, Vec3 position) {
         return;
     }
     if (!is_vehicle(unit) && target && target != unit && is_vehicle(target)) {
-        order("EnterCar", target, position);
+        // STOPGAP (docs/sim.md, "Temporary stopgaps"): EnterCar's CheckTarget lets a person
+        // in only with the right commands (HasCommand "Extinguish", "Heal"...), a stub on
+        // this branch, so it refuses everybody. Ordered anyway until HasCommand is real and
+        // spawned units get their prototype's commands; then drop push_if_refused.
+        order("EnterCar", target, position, false, true);
         return;
     }
     // A helicopter flies (FlyTo), everything else walks or drives (MoveTo). The unit

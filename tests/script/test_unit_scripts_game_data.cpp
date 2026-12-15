@@ -3,6 +3,7 @@
 // Specs/vehicles.xml. Needs OE_GAME_DIR; skipped otherwise.
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
@@ -116,6 +117,24 @@ TEST_CASE("base game: MoveTo, EnterCar, EmptyCar, GoHome and FlyTo move units" *
     SimSetup setup;
     setup.units = codec::legacy::unit_prototypes(read, model::Map{}, *seats);
     setup.base = Vec3{5000, 0, 0};
+    // Fire data and materials: a vehicle's energy comes from them, and EnterCar refuses a
+    // vehicle at 10 % energy or less.
+    auto materials_xml = v.read("Specs/materials.xml");
+    REQUIRE(materials_xml);
+    auto materials = codec::legacy::read_fire_materials(*materials_xml);
+    REQUIRE(materials);
+    setup.fire.materials = &materials->materials;
+    for (const char* p : {kRtw, kRhc}) {
+        auto bytes = read(p);
+        REQUIRE(bytes);
+        auto doc = codec::legacy::read_e4p(*bytes);
+        REQUIRE(doc);
+        std::string key = p;
+        for (char& c : key) {
+            c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+        setup.fire.prototypes.emplace(key, codec::legacy::fire_prototype(*doc));
+    }
     Simulation sim(setup);
     const ObjectId rtw = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, kRtw, "rtw", {0, 0, 0}, 0, PlayerId{1}});
@@ -161,6 +180,10 @@ TEST_CASE("base game: MoveTo, EnterCar, EmptyCar, GoHome and FlyTo move units" *
     // EnterCar: walk to the RTW's passenger door, turn, get in.
     {
         const auto a = args(medic, rtw);
+        // With fire data the RTW is whole (EnterCar refuses a vehicle at 10 % energy or
+        // less). CheckTarget itself still refuses here: it asks HasCommand("Heal"), which
+        // the command-script work makes real.
+        CHECK(sim.fire().energy(rtw) > 0.1f * sim.fire().max_energy(rtw));
         REQUIRE(host.call_method(enter, "EnterCar", "PushActions", a));
         const auto& q = sim.world().mover(medic)->actions;
         REQUIRE(q.size() == 3);

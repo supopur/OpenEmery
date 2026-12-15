@@ -75,7 +75,8 @@ class SimView {
     // simulation thread: CheckPossible and CheckTarget, then PushActions.
     // `target`: the actor clicked on (kNoObject: the ground at `position`); `on_self`:
     // every unit is its own target (EmptyCar, GoHome).
-    void order(const std::string& object, sim::ObjectId target, Vec3 position, bool on_self = false);
+    void order(const std::string& object, sim::ObjectId target, Vec3 position, bool on_self = false,
+               bool push_if_refused = false);
     // A right click on `target` (or the ground at `position`) with one unit selected.
     void order_click(sim::ObjectId target, Vec3 position);
     void place_squad(const Scene& scene);
