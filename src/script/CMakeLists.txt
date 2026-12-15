@@ -24,6 +24,7 @@ add_library(oe_script
   src/api/persons.cpp
   src/api/selection.cpp
   src/api/paths_math.cpp
+  src/api/range_queries.cpp
   generated/legacy_api_dict.cpp
   generated/legacy_api_stubs.cpp
   generated/legacy_api_table.cpp
