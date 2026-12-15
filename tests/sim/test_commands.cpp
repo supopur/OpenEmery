@@ -95,6 +95,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetObjectsSelectable{false},
         cmd::SetFirePosition{FireId{12}, {10.5f, 20.5f, 30.5f}},
         cmd::SetTimeOfDay{43215.5f},
+        cmd::ExecuteCommand{ObjectId{3}, "Extinguish", ObjectId{4}, FireId{5}, {1.5f, 2.5f, 3.5f}, true, 7, false,
+                            ActionInsert::Insert},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {
