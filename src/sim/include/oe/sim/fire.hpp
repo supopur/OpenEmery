@@ -448,6 +448,7 @@ class FireSystem {
     void explode_at(Vec3 at, float force, float radius, ObjectId source, std::vector<FireEvent>& events);
     bool set_value(const World& world, ObjectId object, FireId fire, FireValue what, float value,
                    std::vector<FireEvent>& events);
+    bool set_position(FireId id, Vec3 position);
     void set_wind(Vec3 direction, float speed);
     bool set_param(std::string_view name, float value) { return params_.set(name, value); }
     void extinguish_all(std::vector<FireEvent>& events);

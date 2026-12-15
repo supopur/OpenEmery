@@ -575,7 +575,34 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetHidden>) {
                 if (check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
-                    world_.set_flags(s, c.hidden ? world_.flags(s) | kHidden : world_.flags(s) & ~kHidden);
+                    const std::uint32_t f = world_.flags(s);
+                    world_.set_flags(s, c.hidden ? ((f | kHidden) & ~kSelected) : (f & ~kHidden));
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetSelected>) {
+                if (check(c.object)) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    const std::uint32_t f = world_.flags(s);
+                    if (c.selected) {
+                        if ((f & (kHidden | kNotSelectable)) == 0) {
+                            world_.set_flags(s, f | kSelected);
+                        }
+                    } else {
+                        world_.set_flags(s, f & ~kSelected);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetSelectable>) {
+                if (system_only() && check(c.object)) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    const std::uint32_t f = world_.flags(s);
+                    world_.set_flags(s, c.selectable ? (f & ~kNotSelectable) : ((f | kNotSelectable) & ~kSelected));
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetObjectsSelectable>) {
+                if (system_only()) {
+                    objects_selectable_ = c.selectable;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetFirePosition>) {
+                if (system_only()) {
+                    fire_.set_position(c.fire, c.position);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetCommandable>) {
                 if (system_only() && check(c.object)) {

@@ -90,6 +90,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::UnloadPerson{ObjectId{349}, ActionInsert::NewList},
         cmd::SetUserData{ObjectId{350}, -42},
         cmd::AddPassenger{ObjectId{351}, ObjectId{352}},
+        cmd::SetSelected{ObjectId{353}, true},
+        cmd::SetSelectable{ObjectId{354}, false},
+        cmd::SetObjectsSelectable{false},
+        cmd::SetFirePosition{FireId{12}, {10.5f, 20.5f, 30.5f}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

@@ -208,6 +208,18 @@ template <class A> void fields(A& a, cmd::AddPassenger& c) {
 template <class A> void fields(A& a, cmd::SetUserData& c) {
     a(c.object, c.value);
 }
+template <class A> void fields(A& a, cmd::SetSelected& c) {
+    a(c.object, c.selected);
+}
+template <class A> void fields(A& a, cmd::SetSelectable& c) {
+    a(c.object, c.selectable);
+}
+template <class A> void fields(A& a, cmd::SetObjectsSelectable& c) {
+    a(c.selectable);
+}
+template <class A> void fields(A& a, cmd::SetFirePosition& c) {
+    a(c.fire, c.position);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -620,6 +632,18 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetUserData& c) const {
             return "SetUserData " + id_text(c.object) + " " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetSelected& c) const {
+            return std::string(c.selected ? "Select " : "Deselect ") + id_text(c.object);
+        }
+        std::string operator()(const cmd::SetSelectable& c) const {
+            return "SetSelectable " + id_text(c.object) + (c.selectable ? " on" : " off");
+        }
+        std::string operator()(const cmd::SetObjectsSelectable& c) const {
+            return std::string("SetObjectsSelectable ") + (c.selectable ? "on" : "off");
+        }
+        std::string operator()(const cmd::SetFirePosition& c) const {
+            return "SetFirePosition" + fire_text(c.fire) + " " + vec_text(c.position);
         }
     };
     return std::visit(Visitor{}, command);

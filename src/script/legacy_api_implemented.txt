@@ -386,3 +386,22 @@ VehicleList::VehicleList(VehicleType,VehicleType)
 VehicleList::~VehicleList()
 VehicleList::GetNumVehicles() const
 VehicleList::GetVehicle(int) const
+Actor::SetPosition(const Vector&)
+FireObject::SetPosition(const Vector&)
+GameObject::SetPosition(const Vector&)
+GameObject::SetPosition(const GameObject*)
+GameObject::Select()
+GameObject::Deselect()
+GameObject::IsSelected() const
+GameObject::SetSelectable(bool)
+GameObject::SetCommandable(bool)
+GameObject::IsCommandable() const
+GameObject::Hide()
+GameObject::Show()
+GameObject::IsHidden() const
+GameObjectList::ContainsSquad() const
+GameObjectList::ContainsPoliceSquad() const
+GameObjectList::ContainsNonSquad() const
+Game::GetNumSelectedGameObjects()
+Game::GetSelectedGameObjects()
+Game::SetObjectsSelectable(bool)
