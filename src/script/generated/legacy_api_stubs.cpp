@@ -101,10 +101,6 @@ bool Game::IsParamedicWithInjuredInSelection(GameObject*) { return false; }
 PersonList Game::GetParamedics() { return {}; }
 PersonList Game::GetDoctors() { return {}; }
 PersonList Game::GetFirefighters() { return {}; }
-GameObject Game::CreateObject(const char*, const char*) { return {}; }
-Person Game::CreatePerson(const char*, const char*) { return {}; }
-Vehicle Game::CreateVehicle(const char*, const char*) { return {}; }
-void Game::RemoveGameObject(GameObject*) {}
 bool Game::ExecuteCommand(const char*, GameObject*) { return false; }
 bool Game::ExecuteCommand(const char*, GameObject*, Actor*) { return false; }
 float Game::MetersToUnits(float) { return 0; }
@@ -731,7 +727,6 @@ Vector SpawnPoint::GetPosition() const { return {}; }
 void SpawnPoint::GetPosition(float&, float&, float&) {}
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
 void SpawnPoint::SetEnabled(bool) {}
-void Vehicle::Destroy() {}
 bool Vehicle::RemovePassenger(Person&) { return false; }
 void Vehicle::SetMaxPassengers(int, bool) {}
 bool Vehicle::IsInstalled() { return false; }

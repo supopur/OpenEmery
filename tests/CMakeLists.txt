@@ -67,6 +67,7 @@ target_sources(oe_tests PRIVATE
   script/test_game_queries_bridge.cpp
   script/test_legacy_commands.cpp
   script/test_command_dispatch.cpp
+  script/test_create_objects_bridge.cpp
   script/test_unit_bridge.cpp
   script/test_unit_kinds_bridge.cpp
   script/test_equipment_bridge.cpp
