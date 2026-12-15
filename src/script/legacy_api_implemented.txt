@@ -528,3 +528,16 @@ ScriptSerializer::Read(FireObjectList&)
 ScriptSerializer::Read(OpenHouseList&)
 ScriptSerializer::Read(PathList&)
 ScriptSerializer::Read(Vector&)
+
+# Range, spatial and reachability queries (api/range_queries.cpp)
+GameObject::IsInsideMap()
+GameObject::CanStopAction() const
+GameObject::IsCommandInRange(float) const
+GameObject::GetClosestObjectInRange(float,int)
+GameObject::GetClosestObjectInRange(float,float,int)
+GameObject::GetObjectsWithNameInRange(float,const char*,int)
+Vehicle::FindReachablePosition(GameObject*,Vector&) const
+Vehicle::FindReachablePosition(GameObject*,float&,float&,float&)
+Game::FindFreePosition(GameObject*,Vector&,float)
+Game::FindAvailablePosition(GameObject*,Vector&,float,bool)
+Game::GetPotentialCollisions(Actor*,ActorList&,float,unsigned int)

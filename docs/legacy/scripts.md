@@ -573,6 +573,20 @@ for valid paths until `.e4m` path speed fields are confirmed (**likely**).
 `GetGFXExtensionsString` return fixed strings, and `ScriptSerializer::Read`, `ReadBool` and
 `Write` are harmless no-ops returning success (1 / `false`).
 
+**Range, spatial and reachability queries** (`src/script/src/api/range_queries.cpp`,
+real): `GameObject::GetObjectsWithNameInRange` (case-insensitive name + XY distance,
+sorted ascending) and `GetClosestObjectInRange` (with optional min distance) follow
+`GetObjectsInRange`. `IsInsideMap` checks `NavGrid` cells against `kOutside` (**likely**,
+`true` on empty test worlds). `IsCommandInRange` checks XY distance to the active command
+position (**likely**), and `CanStopAction` is `true` when the mover has a front action
+other than `DeleteOwner` (**likely**). `Game::FindFreePosition` searches concentric
+rings for a passable, non-overlapping point (**likely**); `Game::FindAvailablePosition`
+prefers `RoadGraph::nearest` for road/water vehicles and falls back to ring search /
+`NavGrid::nearest_passable` (**likely**); `Game::GetPotentialCollisions` collects
+non-hidden/outside-vehicle objects whose XY bounding radius + margin overlaps (**likely**);
+and `Vehicle::FindReachablePosition` queries `RoadGraph::nearest` + `find_route` (or
+`NavGrid::nearest_passable` / `approach_point`) toward the target (**likely**).
+
 ## KH against BFERF
 
 KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them
