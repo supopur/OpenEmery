@@ -386,3 +386,16 @@ VehicleList::VehicleList(VehicleType,VehicleType)
 VehicleList::~VehicleList()
 VehicleList::GetNumVehicles() const
 VehicleList::GetVehicle(int) const
+
+# Unit kind queries (api/unit_kinds.cpp)
+Vehicle::IsFirefighter() const
+Vehicle::IsAmbulance() const
+Vehicle::IsThw() const
+Vehicle::IsPolice() const
+Vehicle::IsCivilCar() const
+Person::IsDoctor() const
+Person::IsEngineer() const
+Person::IsFireFighterABC() const
+Person::IsPolarBear() const
+Person::GetGender() const
+Person::GetPersonType() const
