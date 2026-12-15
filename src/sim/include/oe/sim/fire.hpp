@@ -478,6 +478,8 @@ class FireSystem {
     float energy(ObjectId object) const;
     float max_energy(ObjectId object) const;
     float life(ObjectId object) const;
+    float max_life(ObjectId object) const;
+    bool injured(ObjectId object) const; // a person injured or collapsed
     bool is_smoking(ObjectId object) const;
     float smoke_level_duration(ObjectId object) const;
     float temperature(ObjectId object) const;   // highest script temperature across the object's fires

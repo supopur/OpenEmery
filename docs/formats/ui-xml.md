@@ -1,0 +1,141 @@
+# UI dialogs (`UI/**/*.xml`)
+
+The original's interface is described by XML dialogs under `Data/UI/` (`desktop.xml`,
+`Game/`, `Dialogs/`); mods replace single files. Read by `codec::legacy::read_ui_dialog`
+into `model::UiDialog`; laid out and drawn by `src/ui` (`ui::Panel`, `ui::Hud`).
+Base game: 124 dialogs read, BFERF 125, KH 124, none fail.
+
+Confidence: **confirmed** (checked against many files and the original's look),
+**likely**, **unknown**.
+
+## Files
+
+- UTF-16LE with BOM, like the other XML of the game; parsed with the legacy XML reader
+  (TinyXML quirks: duplicate attributes, stray text). **confirmed**
+- Top element `<dialog version="1" id x y width height>`; a few files use `<page>`. Style
+  sheets (`<stylesheet>` as the top element) hold only templates. **confirmed**
+- Paths name a device: `base:` is the base game only, `mod:` the mod over the base game.
+  Mods that change a dialog switch its paths to `mod:` (BFERF's navigator, info bar and
+  minimap). Folder and file case does not matter (`def_templates.xml` is
+  `DEF_Templates.xml` on disk). **confirmed**
+- Coordinates are pixels of a 1024 × 768 screen. **confirmed** (the bottom bar's pictures
+  add up to 1024: navigator 629 + selected unit 395)
+
+## Templates
+
+- `<stylesheet file="…"/>` inside a dialog loads the `<define>` elements of another file
+  (which may load more). `<define id … attributes/>` anywhere in a dialog defines a
+  template. **confirmed**
+- `call="a;b"` applies templates in order, each overriding the one before; a template may
+  call others. The element's own attributes win over all templates (e.g. a
+  `textmargintop="4"` next to `call` of a template with `textmargintop="5"`). **confirmed**
+- A repeated attribute: the last one counts (`navigator.xml`'s `boxNavigator` has
+  `y="0" … y="200"`). **likely**: with `y="200"` the navigator's 256-high picture ends
+  at the dialog's bottom (455).
+- A `call` to a missing template is ignored with a warning (base files call `defFont`
+  from files that do not define it). **confirmed**
+
+## Elements
+
+| Tag | Model kind | What |
+|---|---|---|
+| `box` | Box | group; children are placed relative to it |
+| `staticbitmap` | Bitmap | a picture |
+| `statictext`, `texttemplate` | Text | a text |
+| `em3blinktext` | BlinkText | a text that can blink (`blinkcolor`) |
+| `button`, `togglebutton` | Button, ToggleButton | clicked / switched |
+| `em3scrolltext` (`textwindow`, `texttemplate`, `slider`) | ScrollText | scrolling text |
+| `em3vehiclelist` (`prev`, `next`, `element`) | ItemList | the vehicle list: `element` is the row template |
+| `modelpreview` | ModelPreview | a 3D model |
+| anything else | Style | a named look the game uses (minimap symbols such as `firedeptvehicle`) |
+
+State children of buttons: `normal`, `highlighted`, `pressed`, `disabled`, and for toggle
+buttons `true` (switched on) and `false`. A state only lists what differs. **confirmed**
+for the tags, **likely** for the fallbacks OpenEmery uses (pressed → highlighted → normal;
+on → pressed).
+
+**Order.** Children are listed front to back: backgrounds come last in every dialog
+(`bg`, `radarbackground`, `background`). Drawn in reverse order, picked in listed order.
+**likely** (every dialog fits; nothing contradicts it)
+
+## Attributes
+
+| Attribute | Meaning | Confidence |
+|---|---|---|
+| `id` | name the game looks elements up by; not unique (`.` for tooltip-only buttons) | confirmed |
+| `x`, `y`, `width`, `height` | relative to the parent; without a size, the picture's size, else the parent's | likely |
+| `image` | picture path; drawn texel for pixel from the element's top left, cut at its edges, repeated over larger elements (`white4x4.dds` fills 1024 × 768) | confirmed (32 × 20 speed buttons use 32 × 32 pictures whose visible part is 32 × 21; BFERF hides buttons with `width="1" height="1"`) |
+| `imagewidth`, `imageheight` | that part of the picture (texels) stretched over the element | likely (portrait: `big.dds` 128 × 128 with 110 × 95 used, element 109 × 94, `imagewidth="109" imageheight="93"`) |
+| `imagecolor` | multiplies the picture: `rrggbb` or `rrggbb:aa` (hex) | confirmed |
+| `text` | literal text or a text table id (`ID_…`) | confirmed |
+| `font` | bitmap font path without extension: `.def` + `.dds` ([fonts.md](fonts.md)) | confirmed |
+| `color`, `textcolor` | text colour, same syntax as `imagecolor` | confirmed |
+| `blinkcolor` | the colour a blinking text alternates with | likely |
+| `textheight` | glyph scale (always 1 in the base game) | likely |
+| `texthalign` | `left`, `center`, `right` | confirmed |
+| `textvalign` | `top`, `center`, `bottom`; `left` appears and is read as top | likely |
+| `textmarginleft/top/right/bottom` | text inset in pixels | likely |
+| `charspaceh`, `charspacev` | added glyph / line spacing in tenths of a pixel (`-60` with `arial_8_bold` whose glyph cells carry a 6-pixel shadow margin) | likely |
+| `singleline` | `true`/`1`: no word wrap | likely |
+| `canbepicked` | `false`: clicks go through | confirmed |
+| `useclipping` | `false`: children are not cut at the element's edges (the minimap's view frame) | likely |
+| `tooltip` | text table id | confirmed |
+| `contentTopEdge`, `elementHeight`, `numDisplayElements` | list rows: first row's y, row height, rows shown | likely (vehicle list: 14, 61, 9 fill the 600-high window) |
+| `fixedknobsize`, `enforceSelection`, `adjustToParent`, … | kept in `UiElement::extra`; meaning **unknown** | unknown |
+
+## The in-game HUD
+
+Where the game puts each dialog is decided by the program, not the files (most say
+`x="0" y="0"`). OpenEmery's placement, from the pictures (`ui::Hud::place`):
+
+| Dialog | Place | Confidence |
+|---|---|---|
+| `Game/Navigator/navigator.xml` (630 × 455) | left edge; its picture (`bg`) on the bottom edge | confirmed for the base game; BFERF leaves the picture's left part transparent (no service tabs drawn in it) |
+| `Game/InfoBar/infobar.xml` (594 × 173, `x="430" y="595"`) | right of the navigator's picture, on the bottom edge | confirmed at 1024 × 768 (629 + 395); wider windows: likely |
+| `Game/radar/radar.xml` (250 × 205) | top right | likely |
+| `Game/BaseWindow/basewindow.xml` (610 × 512, `x="164"`) | top, left of the minimap (164 + 610 = 1024 − 250) | likely |
+| `Game/VehicleBrowser/VehicleBrowser.xml` (165 × 600) | left, above the navigator, while a service tab is on | likely |
+
+- **Scale:** the 1024 × 768 layout scaled evenly by `min(width / 1024, height / 768)`.
+  OpenEmery's choice; the original's behaviour at other resolutions is **unknown**.
+- **Collapsing:** each of these has `btnOpen` and `btnClose` at the same place; one shows
+  at a time. The bottom panels slide down to their tab, the minimap and the messages
+  panel slide up (the messages panel keeps its message line, `boxMessageTicker`, and tab).
+  Arrows point where the panel will go. **likely**; the messages panel starts collapsed
+  (**likely**).
+- **Navigator ids:** `btnFireDept`, `btnPolice`, `btnAmbulance`, `btnTHW` (service tabs),
+  `btnGroup` and `btnGroup1`–`6`, `btnSpeed0`–`3` (pause, 1×, 2×, 4×), `budget`,
+  `timeofday`, `survivors` (casualties still in the area), `countdown` with
+  `btnCountdown`/`bmpCountdownBG` (missions), `boxCommands` with `button0`–`19` (toggle
+  buttons, 5 per row) and `buttonEqu0`–`9` (equipment), all without pictures: the game
+  sets command icons at run time. **confirmed** ids, **likely** roles.
+- **Info bar ids:** `selection` (`selected` portrait, `selstate` 7 × 90 health bar,
+  transport icons `transprtw`/`transprhc`, `contam`), `passengers` (`seat0`–`11` with
+  `seatNstate` bars), `info` (a second unit: `ekg` pulse, `repair`, `selectedinfo`),
+  `transports`, `infotext` (status line). **confirmed** ids, **likely** roles.
+- **Minimap ids:** `radar_map` (the map picture, `emptymap.dds` until the game sets the
+  map's own), `radar_map_button` (clicks), `radar_clip/radardisplay/radar_square` (the
+  view frame), `radar_position1`–`3` (saved camera positions; pictures `cam1_on/ov/cl`
+  and `cam1_set_on/ov/cl` once saved; tooltips: left click saves, then restores, right
+  click deletes), `radar_fires`, `radar_injuries`, `radar_men`, `radar_vehicles` (layers;
+  `_on/_ov/_cl` and `_cl_ov`: OpenEmery shows `_cl` while a layer is on, **likely**).
+  Symbol styles: `firedeptvehicle`/`person`, `policevehicle`/`person`,
+  `ambulancevehicle`/`person`, `civilprotectionvehicle`/`person`, `fire`, `injured`,
+  `gangster`, `missionspot`, `tfmbspot`, `fgrbspot`, `teammatevehicle`/`person`, `border`,
+  `mark`, `ping`, each with a picture, size and colour.
+- **Minimap area:** the map's minimap picture `Maps/<map>.dds` (256 × 256) shows the
+  bounding box of the map's outer boundary polygon, stretched (m05: 22,974 × 16,975 units).
+  **likely**: the boundary matches the map's area grid ([e4m.md](e4m.md), value 255 outside).
+- **Vehicle list:** one row per unit of the open service from `Units/`
+  ([units.md](units.md)); row texts `textPrice`, `textCount`, `textRemainingTime`; the
+  button `btnSelect` takes the unit's `browser_on/ov/cl/dis.dds`. **likely**
+- **Free play values:** start money (`StartBudget`) and the clock's start (`starttime`,
+  e.g. `7:30`) from `Specs/fp_params_endless.xml`; `timeofday` shows `h:mm`. **likely**
+
+## Open questions (for the maintainer)
+
+- The maintainer remembers four collapsible bottom panels; the files have two tabs on
+  the bottom bar (navigator: service tabs, game controls and commands in one picture;
+  info bar: the selected unit). Which parts collapse separately?
+- The budget's number format (OpenEmery: `75,000`), whether dead people are shown next to
+  the casualties, and whether layer buttons look pressed while the layer is shown.

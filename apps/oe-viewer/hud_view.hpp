@@ -1,0 +1,75 @@
+#pragma once
+// The original game's in-game interface in the viewer (--sim): loads the HUD's
+// dialogs, pictures, fonts, texts and unit list from the game and mod files,
+// fills them from the simulation every frame and turns clicks into orders.
+//
+//   speed buttons, keypad 0-3: pause, normal, 2x, 4x
+//   1-6: select a group; Ctrl + 1-6 (or the group button, then a number): put the
+//        selection into the group
+//   camera buttons under the minimap: left click saves the view, then brings it
+//        back; right click forgets it. A click or drag on the minimap moves the view.
+//
+// Mouse input over the interface does not reach the world.
+
+#include "assets.hpp"
+#include "scene.hpp"
+#include "sim_view.hpp"
+
+#include "oe/drivers/renderer.hpp"
+#include "oe/render/camera.hpp"
+#include "oe/render/ui.hpp"
+#include "oe/ui/hud.hpp"
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+
+namespace oe::viewer {
+
+class HudResources;
+
+class HudView {
+  public:
+    HudView();
+    ~HudView();
+    HudView(const HudView&) = delete;
+    HudView& operator=(const HudView&) = delete;
+
+    // Reads the interface for a map (before the simulation starts: it sets the
+    // start money). Problems are noted in `scene.notes`; without the UI files the
+    // HUD stays off.
+    void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene,
+              SimView& sim);
+    bool loaded() const { return hud_ != nullptr; }
+    // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
+    // (vehicle lists) or "messages"; false for an unknown name.
+    bool open(const std::string& what);
+
+    // Updates the HUD from the simulation and handles its input. Returns the input
+    // left for the world: without the mouse while the pointer is over the HUD.
+    drivers::InputFrame frame(const drivers::InputFrame& input, SimView& sim, Scene& scene, std::uint32_t width,
+                              std::uint32_t height, double time);
+    const render::UiDrawList& draw_list() const { return list_; }
+    double last_ms() const { return last_ms_; } // CPU time of the last frame()
+
+  private:
+    // The minimap symbol of a unit (a ui::RadarSymbol), or -1; found once per unit.
+    int symbol_kind(const SimView& sim, sim::ObjectId id);
+
+    std::unique_ptr<HudResources> resources_;
+    std::unique_ptr<ui::Hud> hud_;
+    std::unique_ptr<model::UnitCatalog> catalog_;
+    render::UiDrawList list_;
+    ui::HudData data_;
+    sim::ObjectId selected_;
+    std::unordered_map<std::uint32_t, std::int8_t> symbol_kinds_;
+    std::string minimap_;
+    double start_time_of_day_ = 0; // seconds after midnight
+    std::array<std::optional<render::OrbitCamera>, 3> cameras_;
+    bool left_was_down_ = false, right_was_down_ = false;
+    double last_ms_ = 0;
+};
+
+} // namespace oe::viewer

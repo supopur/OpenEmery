@@ -15,6 +15,7 @@
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/world.hpp"
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -47,6 +48,7 @@ struct SimSetup {
     // prototype path in ASCII lower case; the app fills it from the models.
     std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
     std::uint32_t seed = 1; // for the spawners' choices
+    std::int32_t money = 0; // what the players start with (free play: StartBudget)
     // Fire: materials, the fire part of prototypes, the map's FireObjects and the
     // parameters (docs/fire.md). Empty: objects have no fires except vehicles and persons.
     FireSetup fire;
@@ -98,6 +100,9 @@ struct ObjectState {
     float heading = 0;
     float speed = 0;
     Mat3 rotation; // rotation_z(heading) if kUpright is set
+    // Persons: life / maximum life; vehicles: energy / maximum energy; 1 if the
+    // object has neither.
+    float health = 1;
 };
 
 // What the renderer (and later the network) reads: the movers' states, sorted by
@@ -105,6 +110,10 @@ struct ObjectState {
 struct Snapshot {
     std::uint64_t tick = 0;
     double time = 0; // simulated seconds
+    float game_speed = 1; // cmd::SetGameSpeed; 0 is paused
+    std::int32_t money = 0;
+    // Members of the unit groups 1..kGroupCount (index 0 is group 1).
+    std::array<std::vector<ObjectId>, kGroupCount> groups;
     std::vector<ObjectState> objects;
     std::vector<Event> events;
     // Route of the watched object (see Simulation::watch), for debug drawing.
@@ -171,6 +180,8 @@ class Simulation {
     std::size_t spawners() const { return spawners_.size(); }
     std::size_t traffic_alive() const { return traffic_.size(); }
     double time() const { return static_cast<double>(tick_) * dt_; }
+    float game_speed() const { return game_speed_; }
+    std::int32_t money() const { return money_; }
     float dt() const { return dt_; }
     const World& world() const { return world_; }
     const RoadGraph& roads() const { return roads_; }
@@ -302,6 +313,9 @@ class Simulation {
     void take_fire_events();
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
+    float game_speed_ = 1;
+    std::int32_t money_ = 0;
+    std::array<std::vector<ObjectId>, kGroupCount> groups_;
     TickStats stats_;
     ObjectId watched_;
 

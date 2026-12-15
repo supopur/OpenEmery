@@ -281,8 +281,30 @@ struct SwitchAnim {
     std::string animation;
     ActionInsert insert = ActionInsert::Append;
 };
+// Game speed for everyone: 0 pauses (commands are still applied), 1 is normal,
+// 2 and 4 run that many ticks in the time of one. Values are clamped to 0..8.
+struct SetGameSpeed {
+    float speed = 1;
+};
+// The money the players have (legacy Mission::SetMoney); the game only.
+struct SetMoney {
+    std::int32_t amount = 0;
+};
+// Adds to the money (negative: spends); the game only.
+struct AddMoney {
+    std::int32_t amount = 0;
+};
+// Makes group `group` (1..kGroupCount) exactly these objects (an empty list
+// clears it). Objects may be in several groups.
+struct SetGroup {
+    std::int32_t group = 0;
+    std::vector<ObjectId> objects;
+};
 
 } // namespace cmd
+
+// Unit groups: the keys 1..6 of the original, numbered from 1.
+inline constexpr std::int32_t kGroupCount = 9;
 
 // The order of the alternatives is part of the encoded form: only append.
 using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnTo, cmd::EnterVehicle,
@@ -294,7 +316,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::ReceivePersonEnergy, cmd::AssignCommand, cmd::RemoveCommand,
                              cmd::EnableCommand, cmd::DisableAllCommands,
                              cmd::FlyTo, cmd::EnterHouse, cmd::LeaveHouse,
-                             cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim>;
+                             cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim,
+                             cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup>;
 
 // A command and who gave it.
 struct CommandMessage {

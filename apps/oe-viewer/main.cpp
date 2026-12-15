@@ -9,6 +9,7 @@
 #include "audio.hpp"
 #include "fire_demo.hpp"
 #include "scene.hpp"
+#include "hud_view.hpp"
 #include "sim_view.hpp"
 
 #include "oe/codec/image/image.hpp"
@@ -116,6 +117,10 @@ options:
   --roads                  with --sim: show the road network (also key G)
   --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
                            rescue helicopter, two firefighters, two paramedics)
+  --no-hud                 with --sim: without the game's interface
+  --select <name>          with --sim: select the vehicle or person with this name at the start
+  --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
+                           messages at the start (repeatable)
 
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
@@ -225,8 +230,8 @@ void benchmark_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& s
 // One measured benchmark frame.
 struct FrameRecord {
     float t = 0; // position on the camera path; the second pass runs from 1 to 2
-    double ms = 0, record_ms = 0, acquire_ms = 0, gpu_ms = 0, update_ms = 0;
-    std::uint32_t draws = 0, instances = 0;
+    double ms = 0, record_ms = 0, acquire_ms = 0, gpu_ms = 0, update_ms = 0, hud_ms = 0;
+    std::uint32_t draws = 0, instances = 0, ui_draws = 0, ui_vertices = 0;
     std::uint64_t triangles = 0;
     std::uint32_t shadow_draws = 0, cache_tiles = 0, dynamic_casters = 0;
     std::uint64_t shadow_triangles = 0;
@@ -331,6 +336,17 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass)
                         rebake_gpu / static_cast<double>(rebake_frames), rebake_gpu_worst);
         }
     }
+    double hud = 0, hud_worst = 0, ui_draws = 0, ui_vertices = 0;
+    for (const auto& f : r) {
+        hud += f.hud_ms;
+        hud_worst = std::max(hud_worst, f.hud_ms);
+        ui_draws += f.ui_draws;
+        ui_vertices += f.ui_vertices;
+    }
+    if (ui_draws > 0) {
+        std::printf("  interface per frame: %.3f ms CPU (slowest %.3f ms), %.1f draw calls, %.0f vertices\n",
+                    hud / dn, hud_worst, ui_draws / dn, ui_vertices / dn);
+    }
     std::printf("  C++ heap allocations per frame on the main thread: %.3f in culling and animation, %.2f in "
                 "total (the rest inside SDL and the GPU driver)\n",
                 scene_alloc / dn, alloc / dn);
@@ -428,9 +444,12 @@ struct Options {
     bool audio = false;
     bool sim = false;         // run the map's simulation
     bool sim_traffic = false; // send every vehicle and person somewhere at the start
+    bool hud = true;          // with --sim: the game's interface
     float sim_seconds = 0;    // with --screenshot: let the simulation run this long first
     bool roads = false;       // show the road network overlay
     bool squad = false;       // spawn a test squad near the camera
+    std::string select;       // with --sim: select this unit at the start
+    std::vector<std::string> hud_open; // with --sim: parts of the interface to open at the start
     bool depth_prepass = true;
     oe::render::FireQuality fire = oe::render::FireQuality::High;
     std::uint32_t fire_demo = 0; // fires lit across the map
@@ -618,6 +637,14 @@ int main(int argc, char** argv) {
             opt.sim = opt.roads = true;
         } else if (a == "--squad") {
             opt.sim = opt.squad = true;
+        } else if (a == "--no-hud") {
+            opt.hud = false;
+        } else if (a == "--select") {
+            opt.sim = true;
+            opt.select = next();
+        } else if (a == "--hud-open") {
+            opt.sim = true;
+            opt.hud_open.push_back(next());
         } else if (a == "--threads") {
             opt.threads = static_cast<unsigned>(std::max(1, std::atoi(next().c_str())));
         } else if (a == "-h" || a == "--help") {
@@ -700,6 +727,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     oe::viewer::SimView sim_view;
+    oe::viewer::HudView hud;
+    if (opt.sim && is_map && opt.hud) {
+        hud.load(loader, gpu, path, scene, sim_view); // before the simulation: it sets the start money
+    }
     if (opt.sim && is_map) {
         if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic); !started) {
             std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
@@ -711,6 +742,14 @@ int main(int argc, char** argv) {
         sim_view.show_roads(scene, opt.roads);
         if (opt.squad) {
             sim_view.spawn_squad(scene);
+        }
+        if (!opt.select.empty() && !sim_view.select_by_name(opt.select)) {
+            std::fprintf(stderr, "--select: no vehicle or person named %s\n", opt.select.c_str());
+        }
+        for (const auto& part : opt.hud_open) {
+            if (!hud.open(part)) {
+                std::fprintf(stderr, "--hud-open: unknown part %s\n", part.c_str());
+            }
         }
     }
     oe::viewer::FireDemo fire;
@@ -746,6 +785,7 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::duration<double>(opt.sim_seconds));
         }
         oe::drivers::InputFrame no_input;
+        no_input.mouse_x = no_input.mouse_y = -1;
         sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
         if (sim_view.running()) { // units the simulation spawned (--squad): let their prototypes load
             for (int i = 0; i < 100; ++i) {
@@ -754,6 +794,7 @@ int main(int argc, char** argv) {
                 sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
             }
         }
+        hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0);
         scene.update(gpu, opt.view.time_ms);
         const float aspect = static_cast<float>(opt.width) / static_cast<float>(opt.height);
         // Fire: let the stand-in logic run a while (fires develop, char), then draw at
@@ -766,6 +807,7 @@ int main(int argc, char** argv) {
         auto frame_params = [&] {
             auto p = scene.frame(aspect);
             fire.apply(p);
+            p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
             return p;
         };
         // Draws a frame that prepares the screenshot: offscreen, or in the window
@@ -774,6 +816,7 @@ int main(int argc, char** argv) {
             if (opt.show) {
                 oe::drivers::InputFrame in;
                 gpu.poll_input(in);
+                in = hud.frame(in, sim_view, scene, opt.width, opt.height, 0);
                 sim_view.frame(in, stream, scene, gpu, opt.width, opt.height);
                 return gpu.draw(frame_params(), scene.visible(aspect), sf);
             }
@@ -882,6 +925,14 @@ int main(int argc, char** argv) {
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
         last = now;
+        if (hud.loaded()) {
+            // The interface first: what it takes of the mouse does not reach the world.
+            std::uint32_t hw = opt.width, hh = opt.height;
+            if (!opt.offscreen) {
+                gpu.drawable_size(hw, hh);
+            }
+            in = hud.frame(in, sim_view, scene, hw, hh, std::chrono::duration<double>(now - start_time).count());
+        }
 
         if (benchmark) {
             if (measuring) { // the frame that just ended
@@ -891,6 +942,8 @@ int main(int argc, char** argv) {
                 current.acquire_ms = s.acquire_ms;
                 current.gpu_ms = opt.offscreen ? s.acquire_ms : s.gpu_wait_ms;
                 current.draws = s.draws;
+                current.ui_draws = s.ui_draws;
+                current.ui_vertices = s.ui_vertices;
                 current.instances = s.instances;
                 current.triangles = s.triangles;
                 current.shadow_draws = s.shadow_draws;
@@ -968,6 +1021,10 @@ int main(int argc, char** argv) {
         }
         auto params = scene.frame(aspect);
         fire.apply(params);
+        params.ui = hud.loaded() ? &hud.draw_list() : nullptr;
+        if (measuring) {
+            current.hud_ms = hud.last_ms();
+        }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
                                          : gpu.draw(params, visible, shadows);
         if (!drawn) {

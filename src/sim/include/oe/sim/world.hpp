@@ -34,6 +34,8 @@ enum ObjectFlag : std::uint32_t {
     kTraffic = 1u << 5,   // NPC traffic from a spawn point (removed when done or stuck)
     kInHouse = 1u << 6,   // a person inside a building (Mover::house)
     kAirborne = 1u << 7,  // a flying unit off the ground
+    kInjured = 1u << 8,   // in snapshots: a person injured or collapsed (fire system), alive
+    kDead = 1u << 9,      // in snapshots: a person whose life has run out
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)

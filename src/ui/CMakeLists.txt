@@ -1,0 +1,10 @@
+# The in-game interface: dialogs from the UI model laid out, drawn into a
+# render::UiDrawList and driven by pointer input. No GPU, no platform code.
+add_library(oe_ui
+  src/panel.cpp
+  src/hud.cpp
+)
+add_library(oe::ui ALIAS oe_ui)
+target_include_directories(oe_ui PUBLIC include)
+target_link_libraries(oe_ui PUBLIC oe::core oe::model oe::render)
+oe_set_warnings(oe_ui)

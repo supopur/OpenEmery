@@ -85,3 +85,11 @@ target_sources(oe_tests PRIVATE
   sim/test_sim_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::sim)
+
+# The in-game interface.
+target_sources(oe_tests PRIVATE
+  codec/test_ui.cpp
+  ui/test_panel.cpp
+  ui/test_hud_game_data.cpp
+)
+target_link_libraries(oe_tests PRIVATE oe::ui)

@@ -51,9 +51,10 @@ SimRunner::View SimRunner::view() const {
     View v;
     v.previous = previous_;
     v.latest = latest_;
-    const double period = static_cast<double>(sim_->dt()) / time_scale_.load();
+    const float speed = game_speed_.load();
+    const double period = static_cast<double>(sim_->dt()) / (time_scale_.load() * std::max(speed, 0.01f));
     const double since = std::chrono::duration<double>(Clock::now() - latest_time_).count();
-    v.alpha = paused_.load() ? 1.0f : static_cast<float>(std::clamp(since / period, 0.0, 1.0));
+    v.alpha = paused_.load() || speed <= 0 ? 1.0f : static_cast<float>(std::clamp(since / period, 0.0, 1.0));
     return v;
 }
 
@@ -83,8 +84,10 @@ void SimRunner::run() {
             next = Clock::now();
             continue;
         }
-        const auto period = std::chrono::duration_cast<Clock::duration>(
-            std::chrono::duration<double>(static_cast<double>(sim_->dt()) / time_scale_.load()));
+        // Game speed 0 (paused in game) still ticks at the normal rate so commands apply.
+        const float speed = game_speed_.load();
+        const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
+            static_cast<double>(sim_->dt()) / (time_scale_.load() * (speed > 0 ? speed : 1.0f))));
         {
             std::unique_lock lock(mutex_);
             wake_.wait_until(lock, next, [this] { return !running_.load(); });
@@ -115,6 +118,7 @@ void SimRunner::run() {
             latest_ = std::move(snap);
             latest_time_ = Clock::now();
             stats_ = sim_->stats();
+            game_speed_.store(sim_->game_speed());
         }
         next += period;
         const auto now = Clock::now();

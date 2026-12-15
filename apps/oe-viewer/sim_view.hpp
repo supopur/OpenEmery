@@ -24,8 +24,11 @@
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/runner.hpp"
 
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +63,23 @@ class SimView {
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }
+
+    // For the interface (hud_view.hpp).
+    sim::SimRunner* runner() const { return runner_.get(); }
+    const std::vector<sim::ObjectId>& selection() const { return selected_; }
+    void set_selection(std::vector<sim::ObjectId> selection) { selected_ = std::move(selection); }
+    struct UnitInfo {
+        std::string prototype, name;
+        bool vehicle = false;
+    };
+    // Prototype and name of a vehicle or person the map placed or traffic spawned.
+    const UnitInfo* unit(sim::ObjectId id) const;
+    // Selects the first vehicle or person with this name (ASCII case ignored).
+    bool select_by_name(const std::string& name);
+    // Money at the start (before start()).
+    void set_start_money(std::int32_t money) { start_money_ = money; }
+    // The world rectangle (x0, y0, x1, y1) the map's minimap picture shows.
+    const std::array<float, 4>& minimap_bounds() const { return minimap_bounds_; }
 
   private:
     struct Ray {
@@ -108,6 +128,9 @@ class SimView {
     };
     std::vector<StartMover> movers_at_start_;
     std::vector<std::uint32_t> vehicle_ids_;                       // sorted: map ids of vehicles
+    std::unordered_map<std::uint32_t, UnitInfo> units_;
+    std::int32_t start_money_ = 0;
+    std::array<float, 4> minimap_bounds_{-16384, -16384, 16384, 16384};
 
     bool overlay_ = false;
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;

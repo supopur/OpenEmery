@@ -1,0 +1,710 @@
+#include "oe/ui/hud.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <utility>
+
+namespace oe::ui {
+namespace {
+
+using model::UiKind;
+using render::UiRect;
+using Part = Hud::Part;
+
+char lower(char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool eq(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (lower(a[i]) != lower(b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// "btnGroup3" with prefix "btnGroup" -> 3; -1 if the id is not prefix + number.
+int numbered(std::string_view id, std::string_view prefix) {
+    if (id.size() <= prefix.size() || !eq(id.substr(0, prefix.size()), prefix)) {
+        return -1;
+    }
+    int n = 0;
+    for (const char c : id.substr(prefix.size())) {
+        if (c < '0' || c > '9') {
+            return -1;
+        }
+        n = n * 10 + (c - '0');
+    }
+    return n;
+}
+
+// "base:UI/Game/Radar/cam1_on.dds" -> "base:UI/Game/Radar/cam1" + suffix.
+std::string with_suffix(const std::string& on_image, std::string_view suffix) {
+    const std::string_view tail = "_on.dds";
+    if (on_image.size() < tail.size() || !eq(std::string_view(on_image).substr(on_image.size() - tail.size()), tail)) {
+        return on_image;
+    }
+    return on_image.substr(0, on_image.size() - tail.size()) + std::string(suffix);
+}
+
+const std::string* normal_image(const model::UiElement& e) {
+    const auto& n = e.states[static_cast<std::size_t>(model::UiState::Normal)];
+    if (n && n->image) {
+        return &*n->image;
+    }
+    return e.look.image ? &*e.look.image : nullptr;
+}
+
+std::string thousands(std::int64_t v) {
+    const bool negative = v < 0;
+    std::string digits = std::to_string(negative ? -v : v);
+    std::string out;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && (digits.size() - i) % 3 == 0) {
+            out += ',';
+        }
+        out += digits[i];
+    }
+    return negative ? "-" + out : out;
+}
+
+std::string time_of_day(double seconds) {
+    const auto m = static_cast<long long>(std::max(0.0, seconds)) / 60;
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%lld:%02lld", (m / 60) % 24, m % 60);
+    return buf;
+}
+
+std::string clock(double seconds) {
+    const auto s = static_cast<long long>(std::max(0.0, seconds));
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%lld:%02lld:%02lld", s / 3600, (s / 60) % 60, s % 60);
+    return buf;
+}
+
+constexpr const char* kServiceButtons[] = {"btnFireDept", "btnPolice", "btnAmbulance", "btnTHW"};
+constexpr const char* kLayerButtons[] = {"radar_fires", "radar_injuries", "radar_men", "radar_vehicles"};
+constexpr const char* kSymbolStyles[] = {
+    "firedeptvehicle", "firedeptperson",         "policevehicle",         "policeperson",
+    "ambulancevehicle", "ambulanceperson",       "civilprotectionvehicle", "civilprotectionperson",
+    "fire",            "injured",                "gangster",              "missionspot"};
+static_assert(std::size(kSymbolStyles) == static_cast<std::size_t>(RadarSymbol::Count));
+
+RadarLayer layer_of(RadarSymbol s) {
+    switch (s) {
+    case RadarSymbol::Fire:
+        return RadarLayer::Fires;
+    case RadarSymbol::Injured:
+        return RadarLayer::Injured;
+    case RadarSymbol::FirePerson:
+    case RadarSymbol::PolicePerson:
+    case RadarSymbol::AmbulancePerson:
+    case RadarSymbol::TechnicalPerson:
+    case RadarSymbol::Gangster:
+        return RadarLayer::People;
+    default:
+        return RadarLayer::Vehicles;
+    }
+}
+
+// Front to back, for the pointer.
+constexpr Part kPickOrder[] = {Part::VehicleBrowser, Part::Navigator, Part::Infobar, Part::Radar, Part::Basewindow};
+
+} // namespace
+
+Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* catalog)
+    : resources_(&resources), catalog_(catalog) {
+    init_slot(Part::Navigator, dialogs.navigator, "bg");
+    init_slot(Part::Infobar, dialogs.infobar, "bg");
+    init_slot(Part::Radar, dialogs.radar, "radarbackground");
+    init_slot(Part::Basewindow, dialogs.basewindow, "background");
+    init_slot(Part::VehicleBrowser, dialogs.vehicle_browser, "bmpWndBackground");
+
+    Panel& radar = slot(Part::Radar).panel;
+    if (!radar.empty()) {
+        radar_map_ = radar.find("radar_map");
+        radar_square_ = radar.find("radar_square");
+        radar_display_ = radar.find("radardisplay");
+        for (const auto& c : radar.dialog().root.children) {
+            if (c.kind != UiKind::Style) {
+                continue;
+            }
+            for (std::size_t s = 0; s < std::size(kSymbolStyles); ++s) {
+                if (eq(c.type, kSymbolStyles[s])) {
+                    symbol_styles_[s] = &c;
+                }
+            }
+        }
+    }
+
+    // Parts of the panels the game fills at run time that OpenEmery does not yet:
+    // hidden until they have something to show.
+    Panel& nav = slot(Part::Navigator).panel;
+    if (!nav.empty()) {
+        for (int i = 0; i < 10; ++i) {
+            nav.set_visible(nav.find("buttonEqu" + std::to_string(i)), false);
+        }
+    }
+    Panel& info = slot(Part::Infobar).panel;
+    if (!info.empty()) {
+        for (const char* id : {"dlg/info", "dlg/transports", "dlg/passengers", "dlg/selection/transrep",
+                               "dlg/selection/transrepon", "dlg/selection/transprtw", "dlg/selection/transprtwon",
+                               "dlg/selection/transprtwoff", "dlg/selection/transprhc", "dlg/selection/transprhcon",
+                               "dlg/selection/transprhcoff", "dlg/selection/contam"}) {
+            info.set_visible(info.find(id), false);
+        }
+    }
+    Panel& base = slot(Part::Basewindow).panel;
+    if (!base.empty()) {
+        for (const char* id : {"boxQuests", "boxTipps", "boxScores", "boxObjectives", "map_Box"}) {
+            base.set_visible(base.find(id), false);
+        }
+        for (int i = 0; i < 5; ++i) {
+            ids_.tabs[static_cast<std::size_t>(i)] = base.find("btn" + std::to_string(i + 1));
+        }
+    }
+
+    if (!nav.empty()) {
+        ids_.budget = nav.find("budget");
+        ids_.timeofday = nav.find("timeofday");
+        ids_.survivors = nav.find("survivors");
+        ids_.countdown = nav.find("countdown");
+        ids_.countdown_button = nav.find("btnCountdown");
+        ids_.countdown_bg = nav.find("bmpCountdownBG");
+        for (int i = 0; i < 4; ++i) {
+            ids_.speed[static_cast<std::size_t>(i)] = nav.find("btnSpeed" + std::to_string(i));
+            ids_.service[static_cast<std::size_t>(i)] = nav.find(kServiceButtons[i]);
+        }
+        ids_.group = nav.find("btnGroup");
+    }
+    if (!info.empty()) {
+        ids_.selection = info.find("dlg/selection");
+        ids_.portrait = info.find("dlg/selection/selected");
+        ids_.health = info.find("dlg/selection/selstate");
+        ids_.status = info.find("infotext");
+        if (ids_.health >= 0) {
+            health_top_ = info.rect(ids_.health).y0;
+            health_bottom_ = info.rect(ids_.health).y1;
+        }
+    }
+    if (!radar.empty()) {
+        for (std::size_t l = 0; l < std::size(kLayerButtons); ++l) {
+            const int b = radar.find(kLayerButtons[l]);
+            ids_.layer[l] = b;
+            if (const std::string* on = b >= 0 ? normal_image(*radar.node(b).element) : nullptr) {
+                layer_images_[l] = {with_suffix(*on, "_cl.dds"), with_suffix(*on, "_cl_ov.dds")};
+            }
+        }
+        for (std::size_t c = 0; c < 3; ++c) {
+            const int b = radar.find("radar_position" + std::to_string(c + 1));
+            ids_.camera[c] = b;
+            if (const std::string* on = b >= 0 ? normal_image(*radar.node(b).element) : nullptr) {
+                camera_images_[c] = {with_suffix(*on, "_set_on.dds"), with_suffix(*on, "_set_ov.dds"),
+                                     with_suffix(*on, "_set_cl.dds")};
+            }
+        }
+    }
+    Panel& browser = slot(Part::VehicleBrowser).panel;
+    if (!browser.empty()) {
+        ids_.list = browser.find("listVehicles");
+    }
+}
+
+const std::string& Hud::tooltip() const {
+    static const std::string none;
+    return tooltip_ ? *tooltip_ : none;
+}
+
+void Hud::init_slot(Part p, std::optional<model::UiDialog>& dialog, const char* background) {
+    Slot& s = slot(p);
+    if (!dialog) {
+        s.shown = false;
+        return;
+    }
+    s.panel = Panel(std::move(*dialog), *resources_);
+    const int bg = s.panel.find(background);
+    s.frame = bg >= 0 ? s.panel.opaque_rect(bg) : s.panel.rect(0);
+    s.open = s.panel.find("btnOpen");
+    s.close = s.panel.find("btnClose");
+}
+
+UiRect Hud::screen_rect(Part p) const {
+    const Slot& s = slot(p);
+    if (s.panel.empty() || !s.shown) {
+        return {};
+    }
+    return {s.at.sx(s.frame.x0), s.at.sy(s.frame.y0), s.at.sx(s.frame.x1), s.at.sy(s.frame.y1)};
+}
+
+void Hud::place(float width, float height) {
+    // The original was made for 1024 x 768; larger windows scale it up evenly.
+    scale_ = std::max(0.5f, std::min(width / 1024.0f, height / 768.0f));
+    const float k = scale_;
+    auto tab = [](const Slot& s) { return s.open >= 0 ? s.panel.rect(s.open) : s.frame; };
+
+    // Bottom left: the navigator, its dialog at the left edge and its picture on the
+    // bottom edge (mods leave part of the picture transparent: BFERF has no service
+    // tabs). Collapsed, only its tab stays at the bottom edge.
+    Slot& nav = slot(Part::Navigator);
+    float bar_right = 0, bar_top = height;
+    if (!nav.panel.empty()) {
+        nav.at.scale = k;
+        nav.at.x = 0;
+        nav.at.y = collapsed(Part::Navigator) ? height - tab(nav).y1 * k : height - nav.frame.y1 * k;
+        bar_right = nav.at.sx(nav.frame.x1);
+        bar_top = nav.at.sy(nav.frame.y0);
+    }
+    // Right of it: the selected unit.
+    Slot& info = slot(Part::Infobar);
+    if (!info.panel.empty()) {
+        info.at.scale = k;
+        info.at.x = bar_right - info.frame.x0 * k;
+        info.at.y = collapsed(Part::Infobar) ? height - tab(info).y1 * k : height - info.frame.y1 * k;
+    }
+    // Top right: the minimap. Collapsed, it slides up to its tab.
+    Slot& radar = slot(Part::Radar);
+    float radar_left = width;
+    if (!radar.panel.empty()) {
+        radar.at.scale = k;
+        radar.at.x = width - radar.panel.rect(0).x1 * k;
+        radar.at.y = collapsed(Part::Radar) ? -tab(radar).y0 * k : -radar.frame.y0 * k;
+        radar_left = radar.at.sx(radar.panel.rect(0).x0);
+    }
+    // Left of the minimap at the top: messages and objectives. Collapsed, the
+    // message line and the tab stay.
+    Slot& base = slot(Part::Basewindow);
+    if (!base.panel.empty()) {
+        base.at.scale = k;
+        base.at.x = radar_left - base.panel.rect(0).x1 * k;
+        float up = 0;
+        if (collapsed(Part::Basewindow)) {
+            const int ticker = base.panel.find("boxMessageTicker");
+            up = ticker >= 0 ? base.panel.rect(ticker).y0 - 6 : tab(base).y0;
+        }
+        base.at.y = -up * k;
+    }
+    // Above the navigator on the left: the vehicle list of the open service.
+    Slot& browser = slot(Part::VehicleBrowser);
+    if (!browser.panel.empty()) {
+        browser.at.scale = k;
+        browser.at.x = -browser.frame.x0 * k;
+        browser.at.y = bar_top - browser.frame.y1 * k;
+        browser.shown = service_ != model::Service::Count;
+    }
+}
+
+void Hud::fill_vehicle_list() {
+    Panel& p = slot(Part::VehicleBrowser).panel;
+    const int list = p.find("listVehicles");
+    if (list < 0) {
+        return;
+    }
+    auto& n = p.node(list);
+    n.items.clear();
+    n.first_item = 0;
+    if (!catalog_ || service_ == model::Service::Count) {
+        return;
+    }
+    for (const auto& u : catalog_->units) {
+        if (u.service != service_ || u.prototype.empty()) {
+            continue;
+        }
+        UiListItem item;
+        item.button_id = "btnSelect";
+        item.button_images = u.button_images;
+        item.texts.emplace_back("textPrice", std::to_string(u.price));
+        item.texts.emplace_back("textRemainingTime", "");
+        if (u.count > 0) {
+            item.texts.emplace_back("textCount", std::to_string(u.count));
+        } else {
+            item.hidden = {"textCount", "imgCountBG"};
+        }
+        item.hidden.emplace_back("imgSlots");
+        n.items.push_back(std::move(item));
+    }
+}
+
+void Hud::open_service(model::Service s) {
+    service_ = s;
+    fill_vehicle_list();
+}
+
+void Hud::show(const HudData& data) {
+    // Navigator.
+    Panel& nav = slot(Part::Navigator).panel;
+    if (!nav.empty()) {
+        if (data.money != shown_money_) {
+            shown_money_ = data.money;
+            nav.set_text(ids_.budget, thousands(data.money));
+        }
+        if (ids_.budget >= 0) {
+            nav.node(ids_.budget).blink = data.money_blink;
+        }
+        if (const auto minute = static_cast<long long>(std::max(0.0, data.time_of_day_seconds)) / 60;
+            minute != shown_minute_) {
+            shown_minute_ = minute;
+            nav.set_text(ids_.timeofday, time_of_day(data.time_of_day_seconds));
+        }
+        if (data.injured != shown_injured_) {
+            shown_injured_ = data.injured;
+            nav.set_text(ids_.survivors, std::to_string(data.injured));
+        }
+        const bool countdown = data.countdown_seconds.has_value();
+        nav.set_visible(ids_.countdown, countdown);
+        nav.set_visible(ids_.countdown_button, countdown);
+        nav.set_visible(ids_.countdown_bg, countdown);
+        if (countdown) {
+            if (const auto s = static_cast<long long>(std::max(0.0, *data.countdown_seconds)); s != shown_countdown_) {
+                shown_countdown_ = s;
+                nav.set_text(ids_.countdown, clock(*data.countdown_seconds));
+            }
+        }
+        const int speed_button = data.game_speed <= 0 ? 0 : data.game_speed < 1.5f ? 1 : data.game_speed < 3 ? 2 : 3;
+        for (int i = 0; i < 4; ++i) {
+            if (const int b = ids_.speed[static_cast<std::size_t>(i)]; b >= 0) {
+                nav.node(b).checked = i == speed_button;
+            }
+            if (const int b = ids_.service[static_cast<std::size_t>(i)]; b >= 0) {
+                nav.node(b).checked = static_cast<int>(service_) == i;
+            }
+        }
+        if (ids_.group >= 0) {
+            nav.node(ids_.group).checked = group_mode_;
+        }
+    }
+
+    // Selected unit.
+    Panel& info = slot(Part::Infobar).panel;
+    if (!info.empty()) {
+        info.set_visible(ids_.selection, data.selection.has_value());
+        if (ids_.status >= 0) {
+            auto& text = info.node(ids_.status).text;
+            static const std::string kNone;
+            const std::string& name = data.selection ? data.selection->name : kNone;
+            if (!text || *text != name) {
+                text = name;
+            }
+        }
+        if (data.selection) {
+            if (ids_.portrait >= 0) {
+                auto& image = info.node(ids_.portrait).image;
+                if (data.selection->portrait.empty()) {
+                    image.reset();
+                } else if (!image || *image != data.selection->portrait) {
+                    image = data.selection->portrait;
+                }
+            }
+            if (ids_.health >= 0) {
+                // The bar shrinks from the top as health falls.
+                const float health = std::clamp(data.selection->health, 0.0f, 1.0f);
+                auto& r = info.node(ids_.health).rect;
+                r.y1 = health_bottom_;
+                r.y0 = health_bottom_ - (health_bottom_ - health_top_) * health;
+            }
+        }
+    }
+
+    // Minimap.
+    Panel& radar = slot(Part::Radar).panel;
+    if (!radar.empty()) {
+        world_[0] = data.world_x0;
+        world_[1] = data.world_y0;
+        world_[2] = data.world_x1;
+        world_[3] = data.world_y1;
+        if (radar_map_ >= 0 && !data.minimap_image.empty()) {
+            auto& n = radar.node(radar_map_);
+            if (!n.image || *n.image != data.minimap_image) {
+                if (const UiImage* img = resources_->image(data.minimap_image)) {
+                    n.image = data.minimap_image;
+                    n.image_width = img->width; // the whole picture over the map area
+                    n.image_height = img->height;
+                }
+            }
+        }
+        if (radar_display_ >= 0 && radar_map_ >= 0) {
+            const UiRect map = radar.rect(radar_map_);
+            const float fx = (data.camera_x - world_[0]) / std::max(world_[2] - world_[0], 1e-3f);
+            const float fy = (world_[3] - data.camera_y) / std::max(world_[3] - world_[1], 1e-3f);
+            const UiRect d = radar.rect(radar_display_);
+            const float cx = map.x0 + fx * map.width(), cy = map.y0 + fy * map.height();
+            radar.set_rect(radar_display_, {cx - d.width() * 0.5f, cy - d.height() * 0.5f, cx + d.width() * 0.5f,
+                                            cy + d.height() * 0.5f});
+            radar.set_visible(radar_display_, fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1);
+        }
+        symbols_.assign(data.symbols.begin(), data.symbols.end());
+        const Panel::Hit hover = hover_part_ == Part::Radar ? radar.hover() : Panel::Hit{};
+        for (std::size_t l = 0; l < ids_.layer.size(); ++l) {
+            const int b = ids_.layer[l];
+            if (b < 0) {
+                continue;
+            }
+            auto& image = radar.node(b).image;
+            const std::string& on = layer_images_[l][hover.node == b ? 1 : 0];
+            if (!layers_[l] || on.empty()) {
+                image.reset();
+            } else if (!image || *image != on) {
+                image = on;
+            }
+        }
+        for (std::size_t c = 0; c < ids_.camera.size(); ++c) {
+            const int b = ids_.camera[c];
+            if (b < 0) {
+                continue;
+            }
+            auto& image = radar.node(b).image;
+            const bool held = held_part_ == Part::Radar && held_.node == b;
+            const std::string& set = camera_images_[c][held && hover.node == b ? 2 : hover.node == b ? 1 : 0];
+            if (!data.camera_slots[c] || set.empty()) {
+                image.reset();
+            } else if (!image || *image != set) {
+                image = set;
+            }
+        }
+    }
+
+    // Collapse tabs: "open" shows while collapsed, "close" while open.
+    for (std::size_t p = 0; p < slots_.size(); ++p) {
+        Slot& s = slots_[p];
+        if (s.panel.empty()) {
+            continue;
+        }
+        s.panel.set_visible(s.open, collapsed_[p]);
+        s.panel.set_visible(s.close, !collapsed_[p] || static_cast<Part>(p) == Part::VehicleBrowser);
+    }
+}
+
+std::pair<float, float> Hud::minimap_to_world(float sx, float sy) const {
+    const Slot& s = slot(Part::Radar);
+    const UiRect map = s.panel.rect(radar_map_);
+    const float fx = std::clamp((sx - s.at.sx(map.x0)) / std::max(map.width() * s.at.scale, 1.0f), 0.0f, 1.0f);
+    const float fy = std::clamp((sy - s.at.sy(map.y0)) / std::max(map.height() * s.at.scale, 1.0f), 0.0f, 1.0f);
+    return {world_[0] + fx * (world_[2] - world_[0]), world_[3] - fy * (world_[3] - world_[1])};
+}
+
+void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, const HudInput& input) {
+    Slot& s = slot(p);
+    const std::string& id = s.panel.id(hit.node);
+    if (eq(id, "btnClose")) {
+        if (p == Part::VehicleBrowser) {
+            service_ = model::Service::Count;
+        } else {
+            set_collapsed(p, true);
+        }
+        return;
+    }
+    if (eq(id, "btnOpen")) {
+        set_collapsed(p, false);
+        return;
+    }
+    switch (p) {
+    case Part::Navigator: {
+        for (std::size_t i = 0; i < std::size(kServiceButtons); ++i) {
+            if (eq(id, kServiceButtons[i])) {
+                const auto service = static_cast<model::Service>(i);
+                service_ = service_ == service ? model::Service::Count : service;
+                fill_vehicle_list();
+                return;
+            }
+        }
+        if (eq(id, "btnGroup")) {
+            group_mode_ = !group_mode_;
+            return;
+        }
+        if (const int g = numbered(id, "btnGroup"); g >= 1 && g <= 6) {
+            if (group_mode_ || input.ctrl) {
+                out.assign_group = g;
+                group_mode_ = false;
+            } else {
+                out.select_group = g;
+            }
+            return;
+        }
+        if (const int sp = numbered(id, "btnSpeed"); sp >= 0 && sp <= 3) {
+            constexpr float kSpeeds[] = {0, 1, 2, 4};
+            out.set_speed = kSpeeds[sp];
+            return;
+        }
+        if (const int c = numbered(id, "button"); c >= 0 && c < 20) {
+            out.command = c;
+        }
+        return;
+    }
+    case Part::Radar: {
+        for (std::size_t l = 0; l < std::size(kLayerButtons); ++l) {
+            if (eq(id, kLayerButtons[l])) {
+                layers_[l] = !layers_[l];
+                return;
+            }
+        }
+        if (const int c = numbered(id, "radar_position"); c >= 1 && c <= 3) {
+            if (right) {
+                out.camera_delete = c;
+            } else {
+                // An empty slot saves the camera, a saved one brings it back.
+                if (camera_slots_[static_cast<std::size_t>(c - 1)]) {
+                    out.camera_restore = c;
+                } else {
+                    out.camera_save = c;
+                }
+            }
+        }
+        return;
+    }
+    case Part::Basewindow: {
+        if (const int b = numbered(id, "btn"); b >= 1 && b <= 5) {
+            for (int i = 0; i < 5; ++i) {
+                if (const int n = ids_.tabs[static_cast<std::size_t>(i)]; n >= 0) {
+                    s.panel.node(n).checked = i + 1 == b;
+                }
+            }
+        }
+        return;
+    }
+    case Part::VehicleBrowser: {
+        const int list = s.panel.find("listVehicles");
+        if (list < 0) {
+            return;
+        }
+        auto& n = s.panel.node(list);
+        const int rows = 9;
+        if (eq(id, "btnUp")) {
+            n.first_item = std::max(0, n.first_item - 1);
+        } else if (eq(id, "btnDown")) {
+            n.first_item = std::clamp(n.first_item + 1, 0, std::max(0, static_cast<int>(n.items.size()) - rows));
+        } else if (hit.node == list && hit.item >= 0 && catalog_) {
+            int index = 0;
+            for (const auto& u : catalog_->units) {
+                if (u.service != service_ || u.prototype.empty()) {
+                    continue;
+                }
+                if (index++ == hit.item) {
+                    out.call_unit = u.id;
+                    break;
+                }
+            }
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+HudEvents Hud::update(const HudInput& input, const HudData& data, float width, float height) {
+    HudEvents out;
+    camera_slots_ = data.camera_slots;
+    place(width, height);
+
+    // What is under the pointer, front to back.
+    Panel::Hit hover;
+    Part hover_part = Part::Count;
+    for (const Part p : kPickOrder) {
+        Slot& s = slot(p);
+        if (s.panel.empty() || !s.shown) {
+            continue;
+        }
+        if (const Panel::Hit h = s.panel.pick(input.mouse_x, input.mouse_y, s.at)) {
+            hover = h;
+            hover_part = p;
+            break;
+        }
+    }
+    hover_part_ = hover_part;
+
+    if ((input.left_pressed || input.right_pressed) && held_part_ == Part::Count && hover_part != Part::Count) {
+        held_part_ = hover_part;
+        held_ = hover;
+        held_right_ = !input.left_pressed;
+    }
+    const bool same = held_part_ != Part::Count && held_part_ == hover_part && held_.node == hover.node &&
+                      held_.item == hover.item;
+    // Dragging over the minimap moves the camera.
+    if (held_part_ == Part::Radar && !held_right_ && radar_map_ >= 0) {
+        const auto& id = slot(Part::Radar).panel.id(held_.node);
+        if ((eq(id, "radar_map") || eq(id, "radar_map_button")) && input.left_down) {
+            out.minimap_jump = minimap_to_world(input.mouse_x, input.mouse_y);
+        }
+    }
+    const bool released = held_right_ ? input.right_released : input.left_released;
+    if (held_part_ != Part::Count && released) {
+        if (same) {
+            clicked(held_part_, held_, held_right_, out, input);
+        }
+        held_part_ = Part::Count;
+        held_ = {};
+    } else if (held_part_ != Part::Count && !input.left_down && !held_right_ && !input.left_pressed) {
+        held_part_ = Part::Count; // the release was missed (focus lost)
+        held_ = {};
+    }
+    // A drag that began in the world keeps going over the interface.
+    captures_ = held_part_ != Part::Count || (hover_part != Part::Count && !input.left_down && !input.right_down);
+
+    tooltip_ = nullptr;
+    for (std::size_t p = 0; p < slots_.size(); ++p) {
+        Slot& s = slots_[p];
+        if (s.panel.empty()) {
+            continue;
+        }
+        const bool here = static_cast<Part>(p) == hover_part;
+        s.panel.set_hover(here ? hover : Panel::Hit{});
+        s.panel.set_held(static_cast<Part>(p) == held_part_ && !held_right_ ? held_ : Panel::Hit{});
+        if (here && hover.node >= 0) {
+            const std::string& tip = s.panel.node(hover.node).element->tooltip;
+            tooltip_ = tip.empty() ? nullptr : &tip;
+        }
+    }
+
+    show(data);
+    place(width, height); // collapsing or opening may have moved panels
+    return out;
+}
+
+void Hud::draw(render::UiDrawList& list, double time) const {
+    const UiRect screen{-1e6f, -1e6f, 1e6f, 1e6f};
+    constexpr Part kDrawOrder[] = {Part::Basewindow, Part::Radar, Part::Infobar, Part::Navigator,
+                                   Part::VehicleBrowser};
+    for (const Part p : kDrawOrder) {
+        const Slot& s = slot(p);
+        if (s.panel.empty() || !s.shown) {
+            continue;
+        }
+        s.panel.draw(list, s.at, screen, time);
+        if (p == Part::Radar && radar_map_ >= 0) {
+            // Symbols over the map, cut at its edges.
+            const UiRect map = s.panel.rect(radar_map_);
+            const UiRect clip{s.at.sx(map.x0), s.at.sy(map.y0), s.at.sx(map.x1), s.at.sy(map.y1)};
+            const float ww = std::max(world_[2] - world_[0], 1e-3f), wh = std::max(world_[3] - world_[1], 1e-3f);
+            for (const auto& sym : symbols_) {
+                if (!layers_[static_cast<std::size_t>(layer_of(sym.kind))]) {
+                    continue;
+                }
+                const model::UiElement* style = symbol_styles_[static_cast<std::size_t>(sym.kind)];
+                if (!style || !style->look.image) {
+                    continue;
+                }
+                const UiImage* img = resources_->image(*style->look.image);
+                if (!img || img->width <= 0) {
+                    continue;
+                }
+                const float w = static_cast<float>(style->width.value_or(img->width));
+                const float h = static_cast<float>(style->height.value_or(img->height));
+                const float iw = static_cast<float>(style->look.image_width.value_or(img->width));
+                const float ih = static_cast<float>(style->look.image_height.value_or(img->height));
+                const float cx = clip.x0 + (sym.x - world_[0]) / ww * clip.width();
+                const float cy = clip.y0 + (world_[3] - sym.y) / wh * clip.height();
+                const float hw = w * 0.5f * s.at.scale, hh = h * 0.5f * s.at.scale;
+                const std::uint32_t color = style->look.image_color.value_or(model::UiColor{}).packed();
+                list.quad({cx - hw, cy - hh, cx + hw, cy + hh},
+                          {0, 0, iw / static_cast<float>(img->width), ih / static_cast<float>(img->height)},
+                          img->texture, color, clip);
+            }
+        }
+    }
+}
+
+} // namespace oe::ui

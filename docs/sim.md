@@ -272,8 +272,8 @@ Orders go through the game's own command scripts (`Scripts/Game/Command/`, run b
 legacy script host on the simulation thread): with one unit selected, a right click on
 a vehicle makes a person get in (`EnterCar`), a helicopter flies to the click (`FlyTo`),
 everything else goes there (`MoveTo`); several units spread out around the point
-(`MoveGroup`, no script). Keys **`1`** let everybody out of the selected vehicles
-(`EmptyCar`), **`2`** sends the selection home (`GoHome`), **`3`** lands a selected
+(`MoveGroup`, no script). Keys **`F1`** let everybody out of the selected vehicles
+(`EmptyCar`), **`F2`** sends the selection home (`GoHome`), **`F3`** lands a selected
 helicopter at the cursor (`FlyToLanding`). The scripts' refusals and messages go to
 stderr. `--squad` puts a test squad of the player's on the roads nearest the camera (TLF,
 RTW, RHC, two firefighters, two paramedics), because maps place no squad. This is a test

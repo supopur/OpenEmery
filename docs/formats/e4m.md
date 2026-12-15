@@ -282,7 +282,11 @@ outside the playable area share tiles (the table repeats indices). Tiles have no
 levels; the viewer decodes them and lets the GPU build mipmaps.
 
 `Maps/<map>.dds` beside each map is its 256 × 256 minimap (**likely**: it shows the
-playable area of the map from above, +Y up).
+playable area of the map from above, +Y up). The in-game minimap stretches it over the
+bounding box of the outer boundary polygon (**likely**: that box matches the area grid's
+non-255 blocks, e.g. m05 x −11,458…11,516, y −7,441…9,534). The 16-byte `minimap` record
+of the map is not that rectangle: base `freeplay` holds the floats 369, 120, 369, 121
+(**unknown**).
 
 ---
 

@@ -130,6 +130,18 @@ template <class A> void fields(A& a, cmd::DeleteOwner& c) {
 template <class A> void fields(A& a, cmd::SwitchAnim& c) {
     a(c.object, c.animation, c.insert);
 }
+template <class A> void fields(A& a, cmd::SetGameSpeed& c) {
+    a(c.speed);
+}
+template <class A> void fields(A& a, cmd::SetMoney& c) {
+    a(c.amount);
+}
+template <class A> void fields(A& a, cmd::AddMoney& c) {
+    a(c.amount);
+}
+template <class A> void fields(A& a, cmd::SetGroup& c) {
+    a(c.group, c.objects);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -167,6 +179,7 @@ class Writer {
     void put(PlayerId v) { u32(v.value); }
     void put(FireId v) { u32(v.value); }
     void put(bool v) { u8(v ? 1 : 0); }
+    void put(std::int32_t v) { u32(static_cast<std::uint32_t>(v)); }
     void put(float v) {
         std::uint32_t bits;
         std::memcpy(&bits, &v, 4);
@@ -208,6 +221,11 @@ class Reader {
     void get(ObjectId& v) { take(in_.u32(), v.value); }
     void get(PlayerId& v) { take(in_.u32(), v.value); }
     void get(FireId& v) { take(in_.u32(), v.value); }
+    void get(std::int32_t& v) {
+        std::uint32_t u = 0;
+        take(in_.u32(), u);
+        v = static_cast<std::int32_t>(u);
+    }
     void get(bool& v) {
         std::uint8_t b = 0;
         take(in_.u8(), b);
@@ -450,6 +468,14 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::DeleteOwner& c) const { return "DeleteOwner " + id_text(c.object); }
         std::string operator()(const cmd::SwitchAnim& c) const {
             return "SwitchAnim " + id_text(c.object) + " '" + c.animation + "'";
+        }
+        std::string operator()(const cmd::SetGameSpeed& c) const {
+            return "SetGameSpeed " + std::to_string(c.speed);
+        }
+        std::string operator()(const cmd::SetMoney& c) const { return "SetMoney " + std::to_string(c.amount); }
+        std::string operator()(const cmd::AddMoney& c) const { return "AddMoney " + std::to_string(c.amount); }
+        std::string operator()(const cmd::SetGroup& c) const {
+            return "SetGroup " + std::to_string(c.group) + " of " + std::to_string(c.objects.size());
         }
     };
     return std::visit(Visitor{}, command);

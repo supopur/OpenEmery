@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <numbers>
 #include <memory>
 #include <random>
@@ -71,6 +73,29 @@ std::string lower_ascii(std::string s) {
     return s;
 }
 
+// The world rectangle the minimap picture shows: the bounding box of the map's
+// outer boundary polygon (likely, docs/formats/ui-xml.md "Minimap"); without one,
+// the whole terrain.
+std::array<float, 4> minimap_bounds_of(const model::Map& map) {
+    const auto& t = map.terrain;
+    std::array<float, 4> bounds{t.origin.x, t.origin.y,
+                                t.origin.x + static_cast<float>(std::max<std::uint32_t>(t.width, 2) - 1) * t.spacing,
+                                t.origin.y + static_cast<float>(std::max<std::uint32_t>(t.height, 2) - 1) * t.spacing};
+    if (!map.boundaries.empty() && map.boundaries.front().points.size() >= 3) {
+        bounds = {1e30f, 1e30f, -1e30f, -1e30f};
+        for (const auto& p : map.boundaries.front().points) {
+            bounds[0] = std::min(bounds[0], p.x);
+            bounds[1] = std::min(bounds[1], p.y);
+            bounds[2] = std::max(bounds[2], p.x);
+            bounds[3] = std::max(bounds[3], p.y);
+        }
+    }
+    if (!(bounds[2] > bounds[0]) || !(bounds[3] > bounds[1])) {
+        bounds = {-16384, -16384, 16384, 16384};
+    }
+    return bounds;
+}
+
 } // namespace
 
 SimView::~SimView() {
@@ -111,6 +136,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
     }
     setup.units = codec::legacy::unit_prototypes(read, *map, seats);
+    setup.money = start_money_;
+    minimap_bounds_ = minimap_bounds_of(*map);
     fire_debug_.prepare_setup(loader, *map, setup, scene);
     // Units that the map does not place but that can be spawned (every vehicle of the
     // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's
@@ -147,6 +174,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         if (m.vehicle_like()) {
             vehicle_ids_.push_back(m.id.value);
         }
+        units_[m.id.value] = {simulation->world().prototype(m.slot), simulation->world().name(m.slot),
+                              m.vehicle_like()};
     }
     std::sort(vehicle_ids_.begin(), vehicle_ids_.end());
     const auto& roads = simulation->roads();
@@ -205,6 +234,34 @@ void SimView::load_command_scripts(const vfs::Vfs& vfs, Scene& scene) {
     }
     scene.notes.push_back("command scripts: " + std::to_string(commands_.size()) + " loaded" +
                           (missing.empty() ? std::string() : " (not found or failed: " + missing + ")"));
+}
+
+const SimView::UnitInfo* SimView::unit(sim::ObjectId id) const {
+    const auto it = units_.find(id.value);
+    return it == units_.end() ? nullptr : &it->second;
+}
+
+bool SimView::select_by_name(const std::string& name) {
+    auto fold = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(),
+                       [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+        return s;
+    };
+    const std::string want = fold(name);
+    std::uint32_t best = 0;
+    for (const auto& [id, info] : units_) {
+        if (fold(info.name) == want && (best == 0 || id < best)) {
+            best = id;
+        }
+    }
+    if (best == 0) {
+        return false;
+    }
+    selected_ = {sim::ObjectId{best}};
+    if (runner_) {
+        runner_->submit(sim::cmd::SetHidden{sim::ObjectId{best}, false});
+    }
+    return true;
 }
 
 bool SimView::is_vehicle(sim::ObjectId id) const {
@@ -502,13 +559,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
         }
     }
-    if (in.was_pressed(drivers::Key::Digit1)) {
+    if (in.was_pressed(drivers::Key::F1)) {
         order("EmptyCar", sim::kNoObject, {}, true);
     }
-    if (in.was_pressed(drivers::Key::Digit2)) {
+    if (in.was_pressed(drivers::Key::F2)) {
         order("GoHome", sim::kNoObject, {}, true);
     }
-    if (in.was_pressed(drivers::Key::Digit3)) {
+    if (in.was_pressed(drivers::Key::F3)) {
         if (auto target = ground_hit(ray_at(scene, in.mouse_x, in.mouse_y, width, height))) {
             order("FlyToLanding", sim::kNoObject, *target);
         }
@@ -528,6 +585,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     for (const auto& t : latest.spawned) {
         if (!std::binary_search(shown_traffic_.begin(), shown_traffic_.end(), t.id.value)) {
             stream.spawn(t.id.value, t.prototype, scene);
+            units_[t.id.value] = {t.prototype, {}, false};
         }
     }
     for (const auto id : shown_traffic_) {

@@ -63,6 +63,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::ReturnToBase{ObjectId{138}, ActionInsert::NewList},
         cmd::DeleteOwner{ObjectId{139}, ActionInsert::Append},
         cmd::SwitchAnim{ObjectId{140}, "kneeldown", ActionInsert::Insert},
+        cmd::SetGameSpeed{2.0f},
+        cmd::SetMoney{75000},
+        cmd::AddMoney{-1250},
+        cmd::SetGroup{3, {ObjectId{232}, ObjectId{233}}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

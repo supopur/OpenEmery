@@ -62,6 +62,7 @@ class SimRunner {
     std::thread thread_;
     std::atomic<bool> running_{false}, paused_{false};
     std::atomic<double> time_scale_{1.0};
+    std::atomic<float> game_speed_{1.0f}; // the simulation's own speed (cmd::SetGameSpeed)
     std::atomic<std::uint32_t> watched_{0};
 
     mutable std::mutex mutex_;

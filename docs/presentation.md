@@ -56,6 +56,32 @@ These cost little now and are expensive to retrofit:
 Each feature has a performance budget and a quality switch; see
 [performance.md](performance.md).
 
+## In-game interface
+
+Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mod's)
+`UI/Game/` dialogs, pictures, bitmap fonts and text tables
+([formats/ui-xml.md](formats/ui-xml.md)):
+
+- **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
+  per unit of `Units/`, with its picture, price and count; calling is not wired yet),
+  game speed pause/1×/2×/4× (also keypad 0–3) set the sim's tick rate, money, time of
+  day and casualties, groups 1–6 (`btnGroup` or Ctrl+number stores the selection, a
+  number selects it), the command grid (laid out, empty until commands are wired).
+- **Info bar** (bottom, right of the navigator): the selected unit's portrait, name and
+  health bar.
+- **Minimap** (top right): the map's minimap picture with symbols for units by service,
+  casualties, people and fires, four layer switches, the camera's view frame, click or
+  drag to move the camera, three saved camera positions (click saves, then restores,
+  right click deletes).
+- **Messages panel** (top): starts collapsed to its message line.
+- Every panel collapses with its tab. The layout scales evenly with the window; clicks on
+  the HUD never reach the world.
+
+Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
+screenshots), `--hud-open fire|police|ambulance|technical|messages`. Tooltips are known
+(`Hud::tooltip`) but not drawn yet. Cost: about 0.1 ms CPU per frame, 62 draws
+([performance.md](performance.md)).
+
 ## Fire
 
 Built (D-070 to D-075; input and ownership in [fire.md](fire.md)). Graphics and sound
