@@ -1,0 +1,444 @@
+# The original's scripts: what they do and what OpenEmery needs
+
+Most gameplay of Emergency 4 lives in the C++ `.script` files that CINT runs, not in the
+engine ([behaviour.md](behaviour.md)). This page says how the engine calls those scripts,
+which of them OpenEmery must run and which it can drop, and which engine functions to
+implement first. Surveyed 2026-12-15.
+
+- Per-script details: [scripts-base.md](scripts-base.md) (the 125 base game scripts) and
+  [scripts-bferf.md](scripts-bferf.md) (the 95 BFERF v1.0.2 scripts). KH is not surveyed;
+  where it replaces a BFERF script outright is listed [below](#kh-against-bferf).
+- Facts about the original are marked **confirmed** (the scripts or data plainly show it),
+  **likely** or **unknown**. What an engine call really does is inferred from its name and
+  how scripts use it, so it is **likely** at best. Mod scripts are summarised, never copied.
+- `*` after a function name: still a stub in our host (not in
+  `src/script/legacy_api_implemented.txt` on 2026-12-15).
+- Counts come from `tools/script_survey.py` (per-script API calls with stub marks, which
+  prototypes and maps list each command, callback signatures) and `oe-tool scripts`. They
+  scan source text, so a method name is sometimes counted for the wrong class.
+
+## In short
+
+- **Almost every script is needed.** Of the 125 base and 95 BFERF scripts, only the start-up
+  script, the editor scripts, the `.pscript` caches and a few dead mission commands and mod
+  leftovers can go. Everything else must run unchanged on CINT
+  ([list](#what-openemery-needs-and-what-it-does-not)).
+- **Three host problems come before any engine function:**
+  1. **String comparison.** All 21 mission scripts dispatch their callbacks with
+     `switch (name) { case "x": … }` or `name == "x"`. In our host these compare addresses
+     and never match (**confirmed** with a test script: a `switch` on a callback's string
+     argument fails against an equal literal, an equal `const char[]` and an equal local
+     buffer; `StrCompare` succeeds). So no mission timer, trigger, action or command hook
+     fires today. The original must compare `char*` by content in `switch`, `==` and `!=`
+     (**likely**: many case labels, such as `case TIMER_HINT2:`, are arrays, which no pointer
+     trick can match). Needs a CINT change (third_party/cint/README.md).
+  2. **Command names are case-insensitive.** Scripts, prototypes and XML spell the same
+     command differently in dozens of places (`VcmdAlarm` / `VCmdAlarm`, `"extinguish"` /
+     `Extinguish`, `GetFlashGrenade` / `GetFlashgrenade`). BFERF's turnouts and automatic
+     siren work only if `AssignCommand`, `HasCommand`, `RemoveCommand`, `ExecuteCommand`, the
+     prototype command lists and the label lookup ignore case (**likely**).
+  3. **Command metadata is not recorded.** Every `CommandScript::Set…` call is a stub, so the
+     engine knows no command's targets, restrictions, group, priority or icon. These are the
+     most-called stubs of all (`SetValidTargets`: 85 base and 154 BFERF calls).
+- **BFERF runs on the action queue.** Its state lives in hidden "flag" commands
+  (`AssignCommand`/`HasCommand`/`RemoveCommand`: more than 750 calls in `Bieberfelde.script`
+  and `Equipment.script` alone) and its control flow in commands that queue commands
+  (`PushActionExecuteCommand`: more than 670 calls there, with `childID` as a step number).
+- **Freeplay.** The base game's freeplay has no script: its events are engine classes driven
+  by `Specs/fp_params_*.xml` and `freeplaybase*.xml` (**confirmed**: no base script, the
+  `EFP*` event names are in the exe). BFERF adds a script layer on top of those events
+  (`fp_freeplay.script` and the 152 objects of `Bieberfelde.script`).
+
+## How the engine calls scripts
+
+### Kinds of script and how they are found
+
+| Kind | Where | How it starts | Callbacks |
+|---|---|---|---|
+| Command (`CommandScript` object) | `mod:/Scripts/Game/Command/*.script` | object looked up **by name** when a prototype, map object or script names the command | [below](#command-scripts) |
+| Mission (`MissionScript` object) | the file named per mission in `Specs/campaign.xml` | the engine loads the map, then calls `Start()` (**likely**) | [below](#mission-callbacks) |
+| Freeplay | `mod:/Scripts/Game/Mission/fp_freeplay.script`, `mp_freeplay.script`, `mp_challenge.script` (names fixed in the exe, **confirmed**) | `run <file>`, then the global `bool OnLoad()`; plain functions, no object | `OnLoad()`; `OnUnload()` and `OnThink()` exist as exe strings, unused by these mods |
+| Start-up | `Data/Scripts/startup.script` | run at start (**confirmed**, `logfile.txt`) | global `OnLoad()` |
+| Editor (`EditorScript` object) | `base:/Scripts/Editor/<folder>/*.script` (base folder only) | the editor's tool menu | [below](#editor-callbacks) |
+
+Every script runs as a "process": it has a `PROCESS_ID`, may end itself with
+`Process::Kill()`, and the exe logs "Process %s (%i) started/terminated" (**confirmed** from
+strings). How the original schedules processes is **unknown**; our host runs each call to its
+end.
+
+**How a callback is invoked.** The exe holds one `printf` format per callback, such as
+`%s.OnTrigger("%%s", (Actor*)%%d);` and `%s.PushActions((GameObject*)%%d, (Actor*)%%d,
+(int)%%d);` (**confirmed**, exe strings). The engine **likely** formats a C expression with
+the object name and the argument values and lets CINT evaluate it: string arguments then
+reach the script as string literals and pointers as integers cast back. The format for
+`OnLoadUp` lacks a `(`, so that callback **likely** never worked.
+
+### Command scripts
+
+Each command is one global object, shared by every unit and player (**confirmed**: the
+preprocessor creates exactly one instance per object). Its constructor sets metadata; it has
+up to five callbacks:
+
+| Callback | Signature | Defined by | Role |
+|---|---|---|---|
+| `CheckPossible` | `bool (GameObject *Caller)` | 44 of 100 base, 245 of 510 BFERF objects | is the button available for this unit; missing = available (**likely**) |
+| `CheckGroupVisibility` | `bool (GameObject *Caller)` | 32 base, 29 BFERF | which member of a command group fills the group's one button slot |
+| `CheckTarget` | `bool (GameObject *Caller, Actor *Target, int childID)` | all | is this target valid for this unit; runs on hover (**likely**) |
+| `PushActions` | `void (GameObject *Caller, Actor *Target, int childID)` | all base, 409 BFERF | carry the command out: queue actions, or change state at once |
+| `PushActionsWithPosition` | `(GameObject*, float, float, float)` | none | an exe string only |
+
+The setters describe the command to the engine. All are stubs today. Their meaning, **likely**
+from how the scripts use them:
+
+| Setter | Meaning | Calls (base / BFERF) |
+|---|---|---|
+| `SetValidTargets(ACTOR_* mask)` | actor types the command can target (floor, object, house, open house, vehicle, person, virtual) | 85 / 154 |
+| `SetRestrictions(RESTRICT_*)`, `SetRestrictions2` | engine pre-filter on the target before `CheckTarget`: burning, injured, arrested, linked, `OF_*` flags, hydrant. `RESTRICT_SELFEXECUTE`: acts on the caller itself | 55 / 131 |
+| `SetPossibleCallers(ACTOR_*)`, `SetPossibleEquipment(EQUIP_*)` | caller must be this type / hold this equipment | 33 / 71, 13 / 15 |
+| `SetPossibleExists(CPE_*)` | button only while such a thing exists on the map (an injured person, a free ladder truck, a locked house…); replaced script code that called `Game::Exists…` | 20 / 14 |
+| `SetNeedsCarWithFlagSet(OF_HAS_*)` | button only while some vehicle carries that equipment | 8 / 7 |
+| `SetNeedsConnectedHose(CFN_*)` | `CFN_NEEDED`: a hose holder must have it connected; `CFN_FAIL`: not while holding a connected hose | 8 / 5 |
+| `SetGroupID(id)`, `SetGroupLeader(bool)` | a group shares one button slot; the leader owns it. Built-in `CGROUP_*` and mod numbers (BFERF uses 20, 22, 23, 29 to hide flag commands) | 40 / 243, 16 / 45 |
+| `SetPriority(int)` | ranks commands that accept the same click (default actions, below) | 44 / 97 |
+| `SetDoubleClickable(true)` | candidate for the default action on the unit itself | 20 / 6 |
+| `SetSelfClickActivation(true)` | candidate for a plain right-click on another target | 10 / 6 |
+| `SetActivationByLeftClick(true)` | **unknown** (commented out in base; one BFERF `zoom` command) | 0 / 1 |
+| `SetKeepAsCurrentCommand(true)` | stays the active command after use (Extinguish, Cool, AimedShot) | 3 / 4 |
+| `SetDeselectCaller(false)` | the unit stays selected after the order (so the default **likely** deselects) | 25 / 9 |
+| `SetHighlightingEnabled(false)` | no highlight of the target under the cursor (ground clicks) | 10 / 4 |
+| `SetIcon`, `SetCursor` | button icon and mouse cursor; names are matched without case (**likely**) | 33 / 257, 36 / 190 |
+
+Scripts also call `SetPriority`, `SetIcon` and `SetCursor` inside `CheckPossible`,
+`CheckTarget` and `PushActions` (**confirmed**: EnterCar raises its priority from 200 to 2000
+while the priority key is held; GoHome returns 105 instead of 0 when an ambulance carries a
+patient; Shoot drops to −700 on squad cars; UseAxe changes its cursor per door). The object is
+shared, so the engine must read these values right after each callback, for that unit.
+
+#### The command bar
+
+For each selected unit and each command it has (its prototype's `<commands>` list, plus
+commands assigned at run time, minus removed or disabled ones), the engine **likely**:
+
+1. checks the static preconditions: `SetPossibleCallers`, `SetPossibleEquipment`,
+   `SetPossibleExists`, `SetNeedsCarWithFlagSet`, `SetNeedsConnectedHose`;
+2. calls `CheckPossible(Caller)` if the object defines it;
+3. for a grouped command, calls `CheckGroupVisibility(Caller)` and shows one member per group.
+   The pairs have complementary conditions (LightOn/LightOff, DrawWeapon/HolsterWeapon,
+   AttachFireHose/RemoveFirehose, Lift/UnloadPerson, PickUp/Drop, Pull/StopPull,
+   Install/Deinstall, Arrest/ReleaseArrested…). Which member shows when both or neither pass
+   is **unknown**.
+
+With several units selected the bar shows the commands all of them share
+([behaviour.md](behaviour.md#in-game-interface-hud)). Hidden flag commands never show: BFERF
+keeps them off the bar with `CheckPossible` returning false or a private group ID.
+
+#### Targeting and running a command
+
+1. **Hover.** With a command active, for the actor under the cursor the engine **likely**
+   filters by `SetValidTargets` and `SetRestrictions`, calls `CheckTarget(Caller, Target,
+   childID)` and shows the command's cursor if the target is valid. That this runs on hover
+   is **likely**: AimedShot switches the scope overlay on inside `CheckTarget`, and two
+   mission commands write to the log on every call.
+2. **Arguments.**
+   - `Caller` is the selected unit, a person or a vehicle.
+   - `Target` is the clicked actor. A click on bare ground arrives as a **non-null but
+     invalid** `Target`, and the point is read with `Game::GetCommandPos()` (**confirmed**:
+     several scripts depend on it). Some scripts still test for a null `Target`.
+   - `childID` is the clicked part of the target: the door of a house (UseAxe) and, passed on
+     to `Commands::CheckMoveConditions` and `PushActionUseEquipment`, **likely** other
+     children. Scripts that queue commands themselves use it as a free integer (below).
+   - Scripts wrap the pointers in typed handles (`Person p(Caller)`, `Vehicle v(Target)`,
+     `OpenHouse h(Target)`). A handle of the wrong kind must simply be invalid with neutral
+     getters: several scripts use that as their type test.
+3. **Click.** For each selected unit the engine calls `CheckTarget` and, if it returns true,
+   `PushActions` with the same arguments **immediately after**. This is a **confirmed**
+   requirement: about 25 base and BFERF commands store results of `CheckTarget` in object
+   members and read them in `PushActions` (MoveTo's `MoveResult`, EnterCar's target position,
+   Extinguish's ladder-truck flag). Nothing may call the same command object in between, not
+   even a hover.
+4. **Mission hooks.** A running mission can veto the command with `bool OnCheckCommand(const
+   char *Command, GameObject *Caller, Actor *Target)` and hears about it through
+   `OnPreCommand` / `OnPostCommand` (same arguments). The order **likely** is OnCheckCommand →
+   CheckTarget → OnPreCommand → PushActions → OnPostCommand (**unknown** beyond the names).
+5. **Afterwards** the unit is deselected unless `SetDeselectCaller(false)`, and the command
+   stops being the active one unless `SetKeepAsCurrentCommand(true)` (**likely**).
+
+`RESTRICT_SELFEXECUTE` commands (LightOn, EmptyCar, GoHome, DrawWeapon, Stop, WaterOn…) test
+`Target == Caller` in `CheckTarget`. Pressing their button **likely** runs them on the unit at
+once, without a target click.
+
+#### Default actions
+
+The maintainer's input rules ([behaviour.md](behaviour.md#selection-and-orders-engine)) meet the
+script flags like this (**likely**; the exact selection rule is **unknown**, see the
+[questions](#questions-for-the-maintainer)):
+
+- **Right-click on the unit itself, and double-click on it.** Among the unit's commands whose
+  `CheckTarget(Caller, Caller, 0)` passes, the highest priority wins; `SetDoubleClickable(true)`
+  marks the double-click candidates. From the data: EmptyCar (100, double-clickable) is a
+  vehicle's default, but GoHome raises itself to 105 when an ambulance carries a patient, so
+  right-clicking a loaded ambulance sends it to hospital. DrawWeapon and HolsterWeapon (700)
+  are a policeman's default.
+- **Right-click on another target.** Commands with `SetSelfClickActivation(true)` compete by
+  priority: EnterCar 200 (a person on a vehicle), Heal 300 (doctor on a casualty), Lift 400
+  (paramedics on a casualty), AskPerson 600, Repair 600, Throw 600, ScoutHouse 600, Negotiate
+  700, Use 700, UseRoadBlock 700. Scripts step aside on purpose: FlyTo returns false over an
+  injured person so that LiftWithRope wins; EnterHouse returns false for a locked house when
+  the unit holds an axe so that UseAxe wins; the priority key (`Input::PriorityKeyPressed`)
+  lifts EnterCar to 2000.
+- **Right-click on the map.** The active command runs, by default `MoveTo` (base: no priority
+  set, **likely** 0, the fallback; BFERF's `move.script` sets 200). MoveTo accepts floor, objects, virtual objects, houses and open
+  houses and hands the decision to `Commands::CheckMoveConditions`, whose `MoveResult` says
+  walk there, into a house, from house to house or out of a house, and whether to uninstall a
+  vehicle or lower a ladder basket first. MoveTo then queues the moves, with the hose when one
+  is connected, and switches the lights back on for a vehicle that had them on.
+
+#### Commands that run other commands
+
+- `Game::ExecuteCommand(name, Caller[, Target])` runs a command at once (75 calls in BFERF's
+  freeplay). It **likely** skips `CheckPossible` and runs `PushActions`.
+- `GameObject::PushActionExecuteCommand(mode, name, Target = NULL, childID = 0, bool
+  CheckTarget = true)` queues a command as an action of the unit. When the action is reached
+  the command runs, after its `CheckTarget` unless the last argument is false (**likely**, from
+  the SDK's parameter name). BFERF passes `childID` as a **step number** (GetAxe: 0 = walk to
+  the vehicle, 42 = open the door; `ZZ_Evacuate` 1–4) or as a **parameter** (an event id, a
+  sound handle, a person type), and re-queues the same command to build state machines and
+  timers (`PushActionWait(n)` then execute itself; some loops run every tick).
+- **Hidden flag commands.** A command can be attached to any object only to mark it:
+  `AssignCommand("DummyIsLocked")`, `HasCommand(…)`, `RemoveCommand(…)`. Maps carry such
+  flags too (BFERF `freeplay.e4m`: `DummyIsOelspur` on 166 cars, gate markers on 46 objects).
+  The flag commands exist as script objects but never show.
+- **Commands per unit from XML.** BFERF's `Strings/Command_childs.xml` lists, per actor name,
+  commands to assign and remove and model children to show or hide; `Xmlutil::init` applies
+  them when a vehicle spawns. A command that no prototype lists is therefore not necessarily
+  unused.
+- **Script globals persist.** Globals of a script file hold game state for the whole session:
+  BFERF's water tank and hose tables, hospital beds, breathing-set stock, event frequency and a
+  per-file `advanced` switch that a command toggles with `childID` 99 (**confirmed**). One
+  interpreter state per file must live as long as the game; all units share it.
+- **Unknown command names do nothing.** BFERF assigns, tests and executes commands that no
+  script defines (`oelspureinsatzAbschliessen`, `gefahrgut_explode`, `DummyCrane`, `Weihnachten`,
+  `HabeSchere`, …); these must be silent no-ops, and `HasCommand` must still work for them,
+  because some are pure flags.
+- **Commands on map objects.** A map object's `cmds` list ([e4m.md](../formats/e4m.md)) gives
+  it buttons. BFERF puts the station's turnout buttons (`VCmdLZW1`, `VCmdHZW1`, …) on
+  `ZugalarmW1/W2`, the roof switch `VcmdRoof` and `DeactiveMonoSpawn` on `dach_panel`, and the
+  workshop places `platz1–3` on `werkstatt`. The base game's maps assign none.
+
+#### Actions
+
+`PushAction…` calls append to (`ACTION_APPEND`), replace (`ACTION_NEWLIST`) or go in front of
+(`ACTION_INSERT`) the unit's action list. Scripts see the engine's action classes by name:
+`IsCurrentAction("EActionCool")`, and missions receive `OnPreAction`, `OnPostAction` and
+`OnAbortAction(const char *Action, ActionCallback *Data)` with names such as
+`EActionEnterCar`, `EActionTreatPerson`, `EActionExtinguish`, `EActionArrestPerson`
+(**confirmed**, in scripts and exe strings). OpenEmery's actions must keep these names and the
+`ActionCallback` layout (`Owner`, `Parameters[0..4]` with `iValue`/`fValue`).
+`PushActionTag(name)` makes the engine call `OnActionTag(name)`.
+
+### Mission callbacks
+
+Names and argument casts come from the exe's format strings (**confirmed**); return types and
+use from the 23 base mission scripts. Helper methods with other names (`ShowHint`,
+`RunCutscene`, …) belong to the script; the engine must not call them.
+
+| Callback | Returns | When (**likely**, from use) |
+|---|---|---|
+| `Start()` | void | after the map is loaded |
+| `Update()` | void | every frame or tick; also while paused after `Game::EnableUpdateMissionOnPause(true)` |
+| `GetMissionState()` | `MissionState` | polled; running, succeeded or failed. Mission 9 advances its phases here |
+| `GetFailReason()`, `GetFailComment()`, `GetSuccessComment(Mission::MissionScoring*)`, `GetRating()` | key strings, float | result screen; keys in `fail.xml` and the supervisor XML; the rating is a score factor |
+| `OnTimer(const char *Name, float Time)` | void | a `Mission::StartSingleTimer` / `StartIntervalTimer` timer fired |
+| `OnTrigger(const char *Name, Actor*)` | void | an actor entered a map trigger ([editor-manual.md](editor-manual.md#map-areas)) |
+| `OnPreAction`, `OnPostAction`, `OnAbortAction(const char*, ActionCallback*)` | `ActionCallbackResult` | around every unit action; `ACTION_SKIP` suppresses it |
+| `OnActionTag(const char*)` | void | an action list reached a `PushActionTag` |
+| `OnCheckCommand`, `OnPreCommand`, `OnPostCommand(const char*, GameObject*, Actor*)` | bool or void | around player commands (above) |
+| `OnCheckSendToTarget(Vector*)` | bool | may veto where a called vehicle goes (tutorial) |
+| `OnPathFinished(const char*, GameObject*)` | `PathFinishedAction` | an object reached the end of a named path |
+| `OnCheckMoveCollision(GameObject*, Actor*)` | `MoveCollCheck` | a moving object is blocked |
+| `OnCollision(GameObject*, GameObject*)`, `OnPhysicsEvent(GameObject*)`, `OnContact(…)` | void | physics |
+| `OnStartBurning`, `OnStopBurning`, `OnExplode`, `OnObjectFullburned(GameObject*)` | bool or void | fire state changes; `OnExplode` returning false suppresses the default explosion (**likely**) |
+| `OnHit(GameObject*, GameObject*, Vector*)` | bool | a shot hit something |
+| `OnSquadArrived(Person*)`, `OnSquadVehicleArrived(Vehicle*)`, `OnPersonArrived`, `OnVehicleArrived` | void | an ordered unit entered the map; missions swap commands here |
+| `OnMissionLeft(GameObject*)` | void | an object left the map |
+| `OnHalt(Person*, GameObject*)`, `OnRedirectVehicle(Person*, Vehicle*)`, `OnGangsterWarning(Person*)` | bool | police actions |
+| `OnPersonInjured`, `OnPersonKilled(Person*)`, `OnVehicleDestroyed`, `OnVehicleStolen(Vehicle*)`, `OnStretcherCreated`, `OnTreeChopped`, `OnTreeLogCreated`, `OnLoadUp`, `OnStartPull`, `OnStartLiftWithCrane`, `OnStartPhysicsMovement` | void | event notifications |
+| `OnCameraTransitionFinished()`, `UpdateCutScene()`, `OnCountDownEnded()` | void | cut-scenes and countdowns |
+| `OnUnitSelected(GameObject*)`, `OnVehicleBrowserOpened(OrderGroupID)`, `OnVehicleBrowserClicked(VehicleType)`, `OnCommandPopup(bool, Actor*)`, `OnClickedElement`, `OnTextEditFinished`, `OnKey7`…`OnKey0(bool, bool)`, `OnJumpToEntryPoint()`, `IsTutorial()` | | interface guidance (tutorial, mission 1) |
+| `SerializeTo`, `SerializeFrom(ScriptSerializer*)` | bool | saving and loading |
+
+Mission conditions use the engine's counters (`Mission::GetCounter("Burning Houses")`,
+`"Injured Persons"`, …), the set the editor manual lists
+([editor-manual.md](editor-manual.md#mission-conditions)).
+
+### Editor callbacks
+
+`OnThink()` (every frame), `OnFloorClicked(float, float, float)`, and `OnPlaceObject(float,
+float, float)` and `OnObjectPlaced()` returning `ScriptResult` (exe strings, **confirmed**). The
+terrain scripts do their work in the constructor and end with `Process::Kill()`.
+
+### What the host must accept
+
+Beyond [engine.md](engine.md#script-dialect-what-cint-accepts-and-mods-rely-on):
+
+- `char*` compared by content in `switch`, `==` and `!=` (above). Missing today.
+- Callbacks a command does not define get defaults: missing `CheckPossible` or `CheckTarget`
+  means true (**likely**); many BFERF helpers define only `PushActions`.
+- `childID` passed through as any `int`, and `Target` as `NULL` when a script runs a command
+  without one.
+- Non-static members called through the class name, statements at namespace scope, writing
+  into a string literal, `return;` in a `bool` function (BFERF).
+- `< =` and `> =` written with a space (`entercar.script`, `Mission/5.script`).
+- Functions that end without `return` give 0 or false (`Shoot.CheckPossible`, several BFERF
+  checks, tutorial functions).
+- `break` outside a loop, variables declared inside an `if` and used after it, one variable
+  declared twice in a scope, a string literal assigned to an `int` (BFERF).
+- Command, icon and label names matched without case.
+- A preprocessed file whose base-class initialiser sits inside a `//` comment
+  (`PCmdUmleitung.script`, `VCmdWLFUnload` and `VCmdWLFLoadup`) still declares its object;
+  whether the original could call such an object by name is **unknown**.
+
+## What OpenEmery needs and what it does not
+
+### Run unchanged
+
+Everything not listed below. In the base game: the 96 command files except the dead mission
+commands, the 20 campaign missions, the tutorial, and `empty.script` (**likely** the default
+when a campaign entry names no script). In BFERF: the 91 command files except the dead ones
+below, `fp_freeplay`, `mp_freeplay`, `mp_challenge` and the tutorial `1.script`. Under BFERF,
+40 base command files are replaced by the mod's and the other 56 stay active.
+
+"Unchanged" includes the original's bugs: they are listed per script in the detail pages and
+must not be fixed silently (for example BFERF's oil-spill event never closes, which blocks
+later script events; `Cool` queues its action twice; `UseShears` reads the linear speed twice).
+
+### Not needed
+
+| Script | Why |
+|---|---|
+| `startup.script` | probes OpenGL extensions to switch features of the old renderer; nothing in it is gameplay |
+| `Game/Mission/*.pscript` (21) | the engine's preprocessed copies; identical to their `.script` (**confirmed**). We read the `.script` |
+| `Editor/Terrain/noise`, `random_terrain`, `soften`, `star`, `Editor/Tools/sprayer` | tools of `Em4.exe -editor`; our editor (goal 6) replaces them. They stay loadable; offering them later needs only the `EditorScript` callbacks and terrain functions |
+| BFERF debug commands (`estart`, `estop`, `eboost`, the `10_00_00` debug station, `SoundDebug`) | developer buttons; keep them working, they are not part of play |
+| `System::SetEnv("e4_doocclusion" / "e4_mptimeout")` calls | settings of the old engine; accept and ignore, or map to ours |
+
+### Dead or broken (load them, expect nothing)
+
+| Script or object | Why |
+|---|---|
+| base `M10EnterHouse`, `M14UseShears`, `M18EnterStation`, `M18EvacuateStation`, `M19EnterPanelRoom` | never assigned (the missions' assignments are commented out). `M19EnterPanelRoom` also has a syntax error in `CheckTarget` that only lazy parsing hides |
+| base `Evacuate` | `CheckPossible` wants a person, `CheckTarget` a vehicle, and only helicopters list it, so it is **likely** never usable. The maintainer does not know whether it works in the original: reproduce it as it is. BFERF replaces it with a ground evacuation |
+| base `animals.script` | loads a map that does not exist; not in `campaign.xml` |
+| base `campaign.xml` entries `MISSIOND01`–`D03` | deluxe missions listed but not installed |
+| base missions 2–20 under BFERF | BFERF's `campaign.xml` lists only its tutorial |
+| BFERF `Futter.script`, `Tram.script`, `Unload.script`, `WaterSupplyFreeplay.script`, `VCmdMount.script`, `attachfirehose_RapidDeployment.script`, `zoom.script` | never assigned or called (`WaterSupplyFreeplay` was replaced by `Wasserlogik`, `attachfirehose_RapidDeployment` by `Schnellangriff`) |
+| BFERF objects `GF_Hydrant`, `VcmdCannonSwitch`, `VcmdPumpSwitch`, `DummyLimitedWater`, `VcmdFaltInstall`/`Deinstall`, `To_KH_4`, `Test_run`, `Pumpe_starten` | never assigned, empty or debug leftovers |
+| BFERF `TLF_Cool` | **likely** never usable: its restriction wants a target that is not burning, its `CheckTarget` wants active fire |
+| BFERF `VCmdStreife` nearest-path branch, `Verkehrskontrolle` `parken`, `entercar` childID 114 | syntax error or undeclared variable in code that is reached rarely or never; the files still load in our host |
+| BFERF `Betrunken`, `bmaeinsatz_brandgase`, `ZZ_PCmDEndGame` and other objects of `Bieberfelde.script` | unreachable or empty ([details](scripts-bferf.md)) |
+| BFERF references to commands that do not exist (`VCmDWache`, `DummyFollow`, `UseSupporter`, `Alarm_05_24_01`, …) | the calls do nothing and must not fail |
+
+### Engine functions to implement first
+
+**0. Before any chain:** the three host fixes (string comparison, case-insensitive command
+names, recording the `CommandScript::Set…` metadata) and the command dispatch itself: command
+bar, `CheckTarget` on hover, `CheckTarget` → `PushActions` on click, default actions.
+
+Then the five chains. Counts are scripts that call the function: base game, and BFERF
+together with the base scripts it keeps. Everything is a stub today unless marked real.
+
+**1. Moving a unit** (MoveTo, FlyTo, and the first step of nearly every other command):
+
+| Function | Base | BFERF |
+|---|---|---|
+| `GameObject::PushActionMove` (to a point, to an actor's target point; the `bool` flag) | 63 | 95 |
+| `GameObject::PushActionTurnTo` | 43 | 69 |
+| `Actor::GetTargetPoint` (door, treatment, hose hook-up and extinguish points of prototypes) | 24 | 32 |
+| `Game::GetCommandPos` | 16 | 24 |
+| `GameObject::PushActionWait` | 15 | 73 |
+| `GameObject::PushActionFlyTo` | 11 | 11 |
+| `GameObject::PushActionEnterHouse`, `PushActionLeaveHouse` | 8, 4 | 10, 6 |
+| `Commands::CheckMoveConditions` and `MoveResult`; `PushActionMoveWithHose` | 2 | 2 |
+
+**2. Entering and leaving vehicles** (EnterCar, EmptyCar, GoHome):
+
+| Function | Base | BFERF |
+|---|---|---|
+| `Person::GetEnteredCarID` | 53 | 66 |
+| `Vehicle::GetVehicleType` | 35 | 49 |
+| `Vehicle::GetPassengers`, `GetNumPassengers`, `GetTransports`, `GetNumTransported`, `GetFreeTransports`, `GetFreePassengers` and `PersonList` | 3–5 each | 6–19 each |
+| `Vehicle::IsOnGround` | 11 | 13 |
+| `GameObject::PushActionEnterCar`, `PushActionLeaveCar` | 5, 5 | 8, 17 |
+| `PushActionPutInCar`, `PushActionReturnToBase`, `Commands::IsEnterCarPossible` (base only), `Input::PriorityKeyPressed` | 1–2 | 1–4 |
+
+**3. Treating a casualty** (Heal, Lift, UnloadPerson; BFERF adds stretcher, triage, hospital):
+
+| Function | Base | BFERF |
+|---|---|---|
+| `Person::IsInjured`, `GetLife`, `SetLife` | real | real |
+| `Person::GetRole` | 26 | 34 |
+| `Person::IsCarryingPerson`, `IsCarried`, `GetCarried` | 22, 11, 4 | 33, 13, 3 |
+| `Person::IsDead`, `IsDrowning`, `IsRescueDog`, `IsParamedicTeam`, `IsClassified` | 10, 8, 5, 3, 3 | 21, 8, 8, 5, 2 |
+| `Person::Injure`, `SetInjuredLifeDrain`, `SetMedicalLifeGain` (drain 2.0, gain 10.0 by default per the [editor manual](editor-manual.md#people-prototype-and-instance-traits)) | 10, 1, 1 | 11, 3, 1 |
+| `GameObject::PushActionHeal`, `PushActionLift`, `PushActionUnloadPerson` | 1, 3, 2 | 1, 5, 2 |
+| `Game::ExistsInjuredPerson` (or `SetPossibleExists`) | 3 | 3 |
+
+**4. Extinguishing** (GetFirehose, GetExtinguisher, AttachFireHose, Extinguish, Cool,
+RemoveFirehose; BFERF adds its water supply):
+
+| Function | Base | BFERF |
+|---|---|---|
+| `GameObject::GetEquipment`, `IsEquipped` | 38, 12 | 49, 27 |
+| `GameObject::IsFlagSet` (`OF_HAS_*` equipment flags of vehicles) | 21 | 28 |
+| `GameObject::GetFirehoseID` | 19 | 26 |
+| `GameObject::PushActionGetEquipment`, `PushActionRemoveEquipment`, `PushActionUseEquipment` | 8, 1, 8 | 14, 6, 8 |
+| `GameObject::IsHydrant`, `IsHydrantInUse`, `GetHydrant`, `Vehicle::IsConnectorFree`, `PushActionCheckFreeConnector` | 1–3 | 1–4 |
+| `PushActionCool`, `PushActionTurnBase`, `Vehicle::CheckExtinguishDistance`, `Person::CanUseDLKCannon` | 1–2 | 1–3 |
+| `PushActionExtinguish`, `PushActionCannonExtinguish`, `IsBurning…`, fire children | real | real |
+
+**5. Arresting** (Arrest, PutInCar, DriveAwayPerson, ReleaseArrested; BFERF adds custody and
+jail):
+
+| Function | Base | BFERF |
+|---|---|---|
+| `Person::IsLinkedWithPerson` | 29 | 43 |
+| `Person::GetState`, `GetArrested`, `GetArrestedID` | 3, 3, 3 | 5, 3, 3 |
+| `GameObject::PushActionArrest`, `PushActionRelease`, `PushActionFistFight`, `PushActionPutInCar` | 4, 3, 2, 2 | 6, 4, 3, 4 |
+| `GameObject::PushActionEquipWeapon`, `PushActionShoot` (DrawWeapon, Shoot) | 3, 5 | 3, 6 |
+
+**For BFERF, before any chain works:** `PushActionExecuteCommand` (75 scripts), `HasCommand`
+(79), `AssignCommand` (59), `RemoveCommand` (48), `PushActionDeleteOwner` (38),
+`Actor::GetUserData`/`SetUserData` (37, 25), `PushActionSwitchAnim` (34), `Game::IsMultiplayer`
+(28), `SetCommandable` (26), `Game::GetGameString` (20, reads `Strings/*.xml`),
+`Game::ExecuteCommand` (11), `Mission::PlayHint` (50), and the freeplay event calls
+`Game::ShowEvent` and `Game::SetEventFinished`.
+**For the campaign:** the `Mission::` timer, objective, counter, hint and cut-scene functions,
+each used by 20 or 21 of the 21 missions, and the mission callbacks above.
+
+## KH against BFERF
+
+KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them
+`Bieberfelde.script`, `Knast.script`, `Tram.script`, `Werkstatt.script`) are absent from KH.
+Compared line by line after unwrapping, without comments:
+
+- **Emptied by KH** (0 bytes; the command no longer exists): `GetAxe`, `GetEmcase`,
+  `GetExtinguisher`, `GetFirehose`, `GetShears`. KH gets equipment in its own
+  `Equipment.script`.
+- **Rewritten** (under 45 % of lines in common): `dummy`, `arrest`, `Equipment`, `move`,
+  `RemoveEquipment`, `VCmdChange`, `useshears`, `VCmdLights`, `fp_freeplay`, `mp_freeplay`.
+- **Changed a lot** (45–65 %): `GetChainsaw`, `VCmdStart`, `VCmdLichtmast`, `EnterHouse`,
+  `wachampel`, `FlyToLanding`, `GetPatient`, `heal`, `VCmdHospital`, `PCmdStretcher`, `lift`,
+  `VCmdUpgrade`, `Evacuate`, `hund`, `Sichtung`, `Wasserlogik`, `emptycar`.
+- The other 46 keep 65–99 % of BFERF's lines; KH's `1.script` and `mp_challenge` are nearly
+  identical to BFERF's.
+
+## Questions for the maintainer
+
+- Right-click on another unit or object without a picked command: does the original choose
+  among the `SetSelfClickActivation` commands by priority (enter a vehicle, treat, lift, ask)?
+  And on a burning object, does a firefighter holding a hose extinguish or walk there?
+- Is a unit deselected after an order unless the command says otherwise?
+- Are command names case-insensitive in the original? (BFERF's automatic siren depends on it.)
+- What do `PushActionMove(…, true)` and `PushActionReturnToBase` do in the original?
+- The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
+  works; reproduce it as it is.
