@@ -406,3 +406,81 @@ TEST_CASE("ambient areas: full and all around inside, quieter and to one side ou
     render(e, 512);
     CHECK(e.voices_playing() == 0);
 }
+
+TEST_CASE("active_voices reports loudness, mixed state, and stolen voices") {
+    EngineConfig c = offline();
+    c.max_mixed = 1;
+    Engine e(c);
+    const auto clip = constant(0.5f, 48000);
+    VoiceParams p1;
+    p1.priority = 100;
+    p1.bus = Bus::Effects;
+    const VoiceId v1 = e.play(clip, p1);
+    REQUIRE(v1.valid());
+    render(e, 512);
+
+    std::vector<VoiceInfo> voices;
+    e.active_voices(voices);
+    REQUIRE(voices.size() == 1);
+    CHECK(voices[0].id == v1);
+    CHECK(voices[0].mixed);
+    CHECK(voices[0].loudness > 0.1f);
+
+    // Higher-priority voice steals the single mix slot from v1.
+    VoiceParams p2;
+    p2.priority = 200;
+    p2.bus = Bus::Voice;
+    const VoiceId v2 = e.play(clip, p2);
+    REQUIRE(v2.valid());
+    render(e, 512);
+
+    CHECK(e.stats().voices_stolen >= 1);
+    e.active_voices(voices);
+    REQUIRE(voices.size() == 2);
+    for (const VoiceInfo& vi : voices) {
+        if (vi.id == v1) {
+            CHECK_FALSE(vi.mixed);
+        } else {
+            CHECK(vi.id == v2);
+            CHECK(vi.mixed);
+        }
+    }
+}
+
+TEST_CASE("set_doppler_scale disables and scales Doppler shift live") {
+    Engine e(offline());
+    // Moving source approaching stationary listener along Y.
+    const auto clip = constant(0.5f, 48000);
+    VoiceParams p;
+    p.positional = true;
+    p.position = {0, 500, 0};
+    p.velocity = {0, -3430, 0};
+    const VoiceId v = e.play(clip, p);
+    REQUIRE(v.valid());
+    e.set_doppler_scale(0.0f);
+    render(e, 512);
+    CHECK(e.playing(v));
+    e.set_doppler_scale(2.0f);
+    render(e, 512);
+    CHECK(e.playing(v));
+}
+
+TEST_CASE("ambient areas expose AreaInfo with inside and distance") {
+    Engine e(offline());
+    AmbientField field(e);
+    AmbientArea area;
+    area.name = "river";
+    area.polygon = {{-100, -100}, {100, -100}, {100, 100}, {-100, 100}};
+    area.clip = constant(0.5f, 4800);
+    field.add(area);
+
+    Listener l;
+    l.position = {300, 0, 0};
+    field.update(l);
+    std::vector<AmbientField::AreaInfo> areas;
+    field.areas(areas);
+    REQUIRE(areas.size() == 1);
+    CHECK(areas[0].name == "river");
+    CHECK_FALSE(areas[0].inside);
+    CHECK(areas[0].distance == doctest::Approx(200.0f));
+}

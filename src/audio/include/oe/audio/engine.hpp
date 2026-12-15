@@ -101,6 +101,15 @@ struct EngineStats {
     std::uint64_t stream_underruns = 0; // frames a stream could not deliver in time
     std::uint64_t commands_deferred = 0; // updates that found commands still waiting for queue space
     std::uint64_t voices_dropped = 0;    // sounds not started because every voice was taken
+    std::uint64_t voices_stolen = 0;     // mixed voices evicted by priority/limit mid-playback
+};
+
+// Snapshot of an active voice for diagnostics (game thread).
+struct VoiceInfo {
+    VoiceId id;
+    VoiceParams params;
+    float loudness = 0; // last block's peak matrix gain at the listener
+    bool mixed = false; // true if mixed, false if virtual/culled
 };
 
 class Mixer;
@@ -130,16 +139,19 @@ public:
     void set_listener(const Listener& listener);
     void set_bus_volume(Bus bus, float volume);
     void set_master_volume(float volume);
+    void set_doppler_scale(float scale);
 
     // True from play() until update() learns that the voice ended.
     bool playing(VoiceId id) const noexcept;
     std::size_t voices_playing() const noexcept { return voices_in_use_; }
+    void active_voices(std::vector<VoiceInfo>& out) const;
 
     // Call once per frame: takes the audio thread's reports of ended voices and
     // releases their sounds, and sends commands that waited for queue space.
     void update();
 
     EngineStats stats() const noexcept;
+    const EngineConfig& config() const noexcept { return config_; }
     std::uint32_t sample_rate() const noexcept { return config_.sample_rate; }
 
     // Decodes ahead for every stream; only needed with streaming_thread = false.

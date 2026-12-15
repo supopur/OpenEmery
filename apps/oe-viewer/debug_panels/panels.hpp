@@ -6,5 +6,6 @@ namespace oe::viewer {
 class DebugHud;
 
 void add_frame_panels(DebugHud& hud);
+void add_audio_panels(DebugHud& hud);
 
 } // namespace oe::viewer

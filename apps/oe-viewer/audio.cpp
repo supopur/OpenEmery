@@ -16,6 +16,7 @@
 #include "oe/drivers/audio_device.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -188,6 +189,7 @@ public:
             l.position = t;
         }
         // No listener velocity: camera jumps would make every sound warble (Doppler).
+        last_listener_ = l;
         engine_.set_listener(l);
         field_.update(l);
         if (fire_) {
@@ -199,6 +201,68 @@ public:
         }
         engine_.update();
     }
+
+    std::string device_name() const override { return device_ ? device_->name() : "none"; }
+    std::uint32_t device_sample_rate() const override { return device_ ? device_->device_sample_rate() : 0; }
+    std::uint32_t device_buffer_frames() const override { return device_ ? device_->device_buffer_frames() : 0; }
+    audio::Listener last_listener() const override { return last_listener_; }
+
+    float master_volume() const override { return master_volume_; }
+    void set_master_volume(float volume) override {
+        master_volume_ = std::max(0.0f, volume);
+        engine_.set_master_volume(master_muted_ ? 0.0f : master_volume_);
+    }
+    bool master_muted() const override { return master_muted_; }
+    void set_master_muted(bool muted) override {
+        master_muted_ = muted;
+        engine_.set_master_volume(master_muted_ ? 0.0f : master_volume_);
+    }
+
+    float bus_volume(audio::Bus bus) const override {
+        const auto idx = static_cast<std::size_t>(bus);
+        return idx < audio::kBusCount ? bus_volumes_[idx] : 1.0f;
+    }
+    void set_bus_volume(audio::Bus bus, float volume) override {
+        const auto idx = static_cast<std::size_t>(bus);
+        if (idx >= audio::kBusCount) {
+            return;
+        }
+        bus_volumes_[idx] = std::max(0.0f, volume);
+        engine_.set_bus_volume(bus, bus_muted_[idx] ? 0.0f : bus_volumes_[idx]);
+    }
+    bool bus_muted(audio::Bus bus) const override {
+        const auto idx = static_cast<std::size_t>(bus);
+        return idx < audio::kBusCount ? bus_muted_[idx] : false;
+    }
+    void set_bus_muted(audio::Bus bus, bool muted) override {
+        const auto idx = static_cast<std::size_t>(bus);
+        if (idx >= audio::kBusCount) {
+            return;
+        }
+        bus_muted_[idx] = muted;
+        engine_.set_bus_volume(bus, bus_muted_[idx] ? 0.0f : bus_volumes_[idx]);
+    }
+
+    bool doppler_enabled() const override { return doppler_enabled_; }
+    void set_doppler_enabled(bool enabled) override {
+        doppler_enabled_ = enabled;
+        engine_.set_doppler_scale(doppler_enabled_ ? doppler_scale_ : 0.0f);
+    }
+    float doppler_scale() const override { return doppler_scale_; }
+    void set_doppler_scale(float scale) override {
+        doppler_scale_ = std::max(0.0f, scale);
+        engine_.set_doppler_scale(doppler_enabled_ ? doppler_scale_ : 0.0f);
+    }
+
+    audio::Engine& engine() override { return engine_; }
+    const audio::Engine& engine() const override { return engine_; }
+    audio::AmbientField& ambience() override { return field_; }
+    const audio::AmbientField& ambience() const override { return field_; }
+    audio::FireSounds* fire_sounds() override { return fire_.get(); }
+    double fire_update_us() const override {
+        return fire_updates_ ? static_cast<double>(fire_ns_) / 1e3 / static_cast<double>(fire_updates_) : 0.0;
+    }
+    const audio::SoundLibrary& library() const override { return library_; }
 
 private:
     audio::Engine engine_;
@@ -214,6 +278,13 @@ private:
     std::unique_ptr<audio::FireSounds> fire_; // declared after engine_: destroyed before it
     model::FireFrame no_fire_;
     std::uint64_t fire_ns_ = 0, fire_updates_ = 0;
+    audio::Listener last_listener_;
+    float master_volume_ = 1.0f;
+    bool master_muted_ = false;
+    std::array<float, audio::kBusCount> bus_volumes_{1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<bool, audio::kBusCount> bus_muted_{};
+    bool doppler_enabled_ = true;
+    float doppler_scale_ = 1.0f;
 };
 
 } // namespace
