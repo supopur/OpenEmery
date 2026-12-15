@@ -1,4 +1,5 @@
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/core/text.hpp"
 
 #include <doctest/doctest.h>
@@ -174,4 +175,42 @@ TEST_CASE("a binary file whose path length byte is '<' is still binary") {
     CHECK((*bytes)[0] == '<');
     CHECK(detect_e4p(*bytes) == E4pEncoding::Binary);
     CHECK(read_e4p(*bytes).ok());
+}
+
+TEST_CASE("declared fire class parses cleanly from materials XML and prototype XML") {
+    const std::string mats_xml =
+        "<Materials>\n"
+        "  <material name=\"LegacyKitchen\" combustion=\"2000\" maxtemp=\"2000\" burntime=\"120\" "
+        "chargetime=\"5\" cooling=\"10\" heatres=\"0\" force=\"0\" forceradius=\"0\" explode=\"0\" />\n"
+        "  <material name=\"ModernFryer\" combustion=\"2000\" maxtemp=\"2000\" burntime=\"120\" "
+        "chargetime=\"5\" cooling=\"10\" heatres=\"0\" force=\"0\" forceradius=\"0\" explode=\"0\" "
+        "fireclass=\"cooking_oil\" />\n"
+        "  <material name=\"Switchgear\" combustion=\"5000\" maxtemp=\"2000\" burntime=\"60\" "
+        "chargetime=\"10\" cooling=\"20\" heatres=\"0\" force=\"0\" forceradius=\"0\" explode=\"0\" "
+        "fireclass=\"E\" />\n"
+        "</Materials>\n";
+    auto mats = read_fire_materials(Bytes(mats_xml.begin(), mats_xml.end()));
+    REQUIRE(mats.ok());
+    CHECK(mats->bad_values == 0);
+    REQUIRE(mats->materials.materials.size() == 3);
+    CHECK_FALSE(mats->materials.materials[0].fire_class.has_value());
+    CHECK(mats->materials.materials[1].fire_class == FireClass::CookingOil);
+    CHECK(mats->materials.materials[2].fire_class == FireClass::Electrical);
+
+    const std::string proto_xml =
+        "<Prototype Name=\"Cabinet\" Material=\"Box\" FireClass=\"Electrical\">\n"
+        "  <Children>\n"
+        "    <FireChild Name=\"F0\" ID=\"1\" PosX=\"0\" PosY=\"0\" PosZ=\"0\" InnerRadius=\"50\" "
+        "OuterRadius=\"100\" Material=\"Wood\" />\n"
+        "    <FireChild Name=\"F1\" ID=\"2\" PosX=\"10\" PosY=\"0\" PosZ=\"0\" InnerRadius=\"50\" "
+        "OuterRadius=\"100\" Material=\"Fat\" FireClass=\"cooking_oil\" />\n"
+        "  </Children>\n"
+        "</Prototype>\n";
+    auto doc = read_e4p(utf16_file(proto_xml));
+    REQUIRE(doc.ok());
+    const FirePrototype fp = fire_prototype(*doc);
+    CHECK(fp.fire_class == FireClass::Electrical);
+    REQUIRE(fp.children.size() == 2);
+    CHECK_FALSE(fp.children[0].fire_class.has_value());
+    CHECK(fp.children[1].fire_class == FireClass::CookingOil);
 }

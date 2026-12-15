@@ -45,25 +45,25 @@ SimSetup make_bridge_setup() {
     s.fire.materials = &bridge_materials();
 
     model::FirePrototype oh;
-    oh.children.push_back({"RoomFire", 1, {0, 0, 0}, 120, 300, "HouseInterior", true, false});
-    oh.children.push_back({"RoofFire", 2, {180, 0, 0}, 200, 400, "HouseSmall", false, false});
+    oh.children.push_back({"RoomFire", 1, {0, 0, 0}, 120, 300, "HouseInterior", true, false, std::nullopt});
+    oh.children.push_back({"RoofFire", 2, {180, 0, 0}, 200, 400, "HouseSmall", false, false, std::nullopt});
     s.fire.prototypes["oh.e4p"] = oh;
 
     model::FirePrototype spill;
-    spill.children.push_back({"Pool", 1, {0, 0, 0}, 100, 300, "Petrol", false, false});
+    spill.children.push_back({"Pool", 1, {0, 0, 0}, 100, 300, "Petrol", false, false, std::nullopt});
     s.fire.prototypes["petrol.e4p"] = spill;
 
     model::FirePrototype elec;
-    elec.children.push_back({"Panel", 1, {0, 0, 0}, 60, 200, "ElectricalCabinet", true, false});
+    elec.children.push_back({"Panel", 1, {0, 0, 0}, 60, 200, "ElectricalCabinet", true, false, std::nullopt});
     s.fire.prototypes["elec.e4p"] = elec;
 
     model::FirePrototype gas;
-    gas.children.push_back({"Pipe", 1, {0, 0, 0}, 60, 200, "Gas", false, false});
+    gas.children.push_back({"Pipe", 1, {0, 0, 0}, 60, 200, "Gas", false, false, std::nullopt});
     s.fire.prototypes["gas.e4p"] = gas;
 
     s.fire.prototypes["car.e4p"].material = "Car";
     s.fire.prototypes["ff.e4p"].material = "Person";
-    s.fire.map_fires.push_back({10, "map_camp", {4000, 0, 0}, 80, 250, "HouseSmall"});
+    s.fire.map_fires.push_back({10, "map_camp", {4000, 0, 0}, 80, 250, "HouseSmall", std::nullopt});
     return s;
 }
 
@@ -168,6 +168,8 @@ int TestFiresAndObjects()
 
     GameObjectList sl = Game::GetGameObjects("spill_1");
     GameObject* s = sl.GetObject(0);
+    OEFire::SetFireClass(s, OEFire::FIRECLASS_LIQUID);
+    if (OEFire::GetFireClass(s) != OEFire::FIRECLASS_LIQUID) return -28;
     s->Burn();
     if (OEFire::GetHeatRelease(s) <= 0.0f) return -27;
     v.PushActionCannonExtinguish(ACTION_NEWLIST, s, 0.25f, false);

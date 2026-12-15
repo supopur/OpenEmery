@@ -34,6 +34,27 @@ const model::PropertyNode* find_child_ci(const model::PropertyNode& n, std::stri
     return nullptr;
 }
 
+std::optional<std::string> get_string_ci(const model::PropertyNode& n, std::string_view key) {
+    for (const auto& p : n.properties) {
+        if (equal_ci(p.key, key)) {
+            return model::to_string(p.value);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<model::FireClass> opt_fire_class(const model::PropertyNode& n, std::size_t* bad_values = nullptr) {
+    const auto s = get_string_ci(n, "fireclass");
+    if (!s || s->empty()) {
+        return std::nullopt;
+    }
+    const auto cls = model::parse_fire_class(*s);
+    if (!cls && bad_values) {
+        ++(*bad_values);
+    }
+    return cls;
+}
+
 std::optional<Bytes> from_hex(std::string_view hex) {
     if (hex.size() % 2 != 0) {
         return std::nullopt;
@@ -100,6 +121,7 @@ Result<FireMaterialsResult> read_fire_materials(ByteView data) {
         m.force = number("force");
         m.force_radius = number("forceradius");
         m.explodes = number("explode") != 0;
+        m.fire_class = opt_fire_class(n, &out.bad_values);
         out.materials.materials.push_back(std::move(m));
     }
     return out;
@@ -118,6 +140,9 @@ model::FirePrototype fire_prototype(const model::PropertyDocument& doc) {
             if (auto m = n.get_string("Material")) {
                 out.material = *m;
             }
+        }
+        if (!out.fire_class) {
+            out.fire_class = opt_fire_class(n);
         }
         if (out.smoke_level_duration == 0) {
             if (auto s = n.get_float("SmokeLevelDuration")) {
@@ -157,6 +182,7 @@ model::FirePrototype fire_prototype(const model::PropertyDocument& doc) {
         f.inner_radius = std::max(0.0f, c.get_float("InnerRadius").value_or(0));
         f.outer_radius = std::max(f.inner_radius, c.get_float("OuterRadius").value_or(0));
         f.material = c.get_string("Material").value_or("");
+        f.fire_class = opt_fire_class(c);
         f.inside = c.get_int("Inhouse").value_or(0) != 0;
         f.unlink = c.get_int("Unlink").value_or(0) != 0;
         out.children.push_back(std::move(f));
@@ -221,6 +247,7 @@ std::vector<model::MapFireObject> map_fire_objects(const model::Map& map) {
         f.inner_radius = f32_at(*bytes, 40);
         f.outer_radius = f32_at(*bytes, 44);
         f.material = e.reference;
+        f.fire_class = opt_fire_class(e.extra);
         const auto finite = [](float v) { return v == v && v > -1e9f && v < 1e9f; };
         if (!finite(f.position.x) || !finite(f.position.y) || !finite(f.position.z) || !finite(f.inner_radius) ||
             !finite(f.outer_radius)) {

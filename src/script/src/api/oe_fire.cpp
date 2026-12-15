@@ -3,6 +3,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace oe::legacy_api::OEFire {
@@ -148,6 +149,41 @@ void CloseGasValve(Actor* target) {
             check_and_close(s->fire().fire_child(oid, i));
         }
     }
+}
+
+void SetFireClass(Actor* target, OEFire::FireClass fire_class) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !bridge::valid_ptr(target)) {
+        return;
+    }
+    const auto ci = static_cast<long>(fire_class);
+    const float value = ci < 0 ? -1.0f : static_cast<float>(ci);
+    if (const sim::FireId fid = bridge::as_fire(*target)) {
+        if (const auto info = s->fire().fire(fid)) {
+            bridge::execute(sim::cmd::SetFireValue{info->object, fid, sim::FireValue::Class, value});
+        }
+        return;
+    }
+    if (const sim::ObjectId oid = bridge::as_object(*target)) {
+        bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::Class, value});
+    }
+}
+
+OEFire::FireClass GetFireClass(Actor* target) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !bridge::valid_ptr(target)) {
+        return OEFire::FIRECLASS_SOLID;
+    }
+    if (const sim::FireId fid = bridge::as_fire(*target)) {
+        if (const auto info = s->fire().fire(fid)) {
+            return static_cast<OEFire::FireClass>(info->fire_class);
+        }
+        return OEFire::FIRECLASS_SOLID;
+    }
+    if (const sim::ObjectId oid = bridge::as_object(*target)) {
+        return static_cast<OEFire::FireClass>(s->fire().fire_class(oid));
+    }
+    return OEFire::FIRECLASS_SOLID;
 }
 
 } // namespace oe::legacy_api::OEFire

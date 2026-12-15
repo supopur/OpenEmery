@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-065 — 2026-12-15 — Agents opt-in via declared `FireClass` alongside old mods (supersedes D-062)
+`FireParams::agents_enabled` defaults to `1`, but agent rules consult only a fire's
+*declared* `FireClass` (`std::optional<FireClass>` from `Specs/materials.xml` `fireclass`,
+`.e4p` prototype/`FireChild` `FireClass`, `.e4m` `FireObject`, or `OEFire::SetFireClass` /
+`SetFireValue(Class)`). Undeclared fires remain ordinary Class A (`Solid`) for agent
+suppression and wrong-agent hazards while inferred `FireCategory` still drives heat, growth,
+smoke and visuals, so unmodified mods using only water actions play unchanged. Declared
+`Electrical` and `CookingOil` fires give water (`WaterJet`, `WaterSpray`) `0` power.
+Setting `agents_enabled = 0` turns the system off completely: every agent acts like water on
+Class A with all hazards disabled.
+Rejected: inferring agent failures/hazards from legacy material names (breaks old mods that
+only have hoses), or giving water non-zero suppression on declared electrical/grease fires.
+
 ## D-064 — 2026-12-15 — Viewer fire debug controls (`N` / `P`) and `IgnitionProgress` in `Snapshot`
 `oe-viewer --sim` adds `fire_debug.cpp` (`N` to ignite the burnable object or map
 fire under the cursor via `cmd::Ignite`, `P` to toggle a 3D debug overlay showing

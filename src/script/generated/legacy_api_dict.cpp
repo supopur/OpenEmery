@@ -14381,6 +14381,21 @@ int oe_stub_1360(OE_STUB_ARGS)
     return 1;
 }
 
+int oe_stub_1361(OE_STUB_ARGS)
+{
+    ++g_call_counts[1361];
+    ::oe::legacy_api::OEFire::SetFireClass((::oe::legacy_api::Actor*) G__int(libp->para[0]), (::oe::legacy_api::OEFire::FireClass) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1362(OE_STUB_ARGS)
+{
+    ++g_call_counts[1362];
+    G__letint(result7, 105, (G__long) (::oe::legacy_api::OEFire::GetFireClass((::oe::legacy_api::Actor*) G__int(libp->para[0]))));
+    return 1;
+}
+
 int oe_auto_Actor_ctor(OE_STUB_ARGS)
 {
     ::oe::legacy_api::Actor* p = nullptr;
@@ -17131,6 +17146,8 @@ void setup_memfunc_ns_OEFire()
     G__memfunc_setup("PushActionExtinguishWith", 2498, oe_stub_1358, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - i 'ActionInsertMode' - 0 - - U 'Actor' - 0 - - i 'OEFire::Agent' - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
     G__memfunc_setup("CutPower", 825, oe_stub_1359, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__memfunc_setup("CloseGasValve", 1295, oe_stub_1360, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetFireClass", 1192, oe_stub_1361, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Actor' - 0 - - i 'OEFire::FireClass' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFireClass", 1180, oe_stub_1362, 105, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 

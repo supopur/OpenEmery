@@ -12,7 +12,8 @@ using namespace oe::sim;
 namespace {
 
 model::FireMaterial material(const char* name, float ignition, float output, float burn, float growth, float cooling,
-                             float resistance = 0.0f, bool explodes = false, float force = 0.0f, float radius = 0.0f) {
+                             float resistance = 0.0f, bool explodes = false, float force = 0.0f, float radius = 0.0f,
+                             std::optional<FireClass> declared_class = std::nullopt) {
     model::FireMaterial m;
     m.name = name;
     m.ignition_heat = ignition;
@@ -24,6 +25,7 @@ model::FireMaterial material(const char* name, float ignition, float output, flo
     m.explodes = explodes;
     m.force = force;
     m.force_radius = radius;
+    m.fire_class = declared_class;
     return m;
 }
 
@@ -33,12 +35,16 @@ const model::FireMaterials& test_materials() {
         material("HouseInterior", 2000, 3000, 120, 20, 100, 50),
         material("HouseSmall", 20000, 3000, 120, 20, 100, 50),
         material("HouseVerySmall", 10000, 2000, 100, 15, 100, 30),
-        material("Kitchen", 2000, 2000, 120, 5, 10),
-        material("Petrol", 500, 5000, 30, 3, 10),
-        material("GasTank", 2000, 4000, 60, 5, 10, 0, true, 4000, 900),
-        material("Gas", 1000, 3000, 60, 5, 10, 0, false, 3000, 600),
-        material("ElectricalCabinet", 5000, 2000, 60, 10, 20),
-        material("MetalMagnesium", 10000, 4000, 120, 20, 10),
+        material("LegacyKitchen", 2000, 2000, 120, 5, 10),
+        material("LegacyPetrol", 500, 5000, 30, 3, 10),
+        material("LegacyGas", 1000, 3000, 60, 5, 10),
+        material("LegacyElectricalCabinet", 5000, 2000, 60, 10, 20),
+        material("Kitchen", 2000, 2000, 120, 5, 10, 0.0f, false, 0.0f, 0.0f, FireClass::CookingOil),
+        material("Petrol", 500, 5000, 30, 3, 10, 0.0f, false, 0.0f, 0.0f, FireClass::Liquid),
+        material("GasTank", 2000, 4000, 60, 5, 10, 0, true, 4000, 900, FireClass::Gas),
+        material("Gas", 1000, 3000, 60, 5, 10, 0, false, 3000, 600, FireClass::Gas),
+        material("ElectricalCabinet", 5000, 2000, 60, 10, 20, 0.0f, false, 0.0f, 0.0f, FireClass::Electrical),
+        material("MetalMagnesium", 10000, 4000, 120, 20, 10, 0.0f, false, 0.0f, 0.0f, FireClass::Metal),
         material("CarExplosive", 50000, 2000, 1, 1, 100, 150, true, 3500, 700),
         material("Concrete", 1000000, 0, 100, 100, 100, 1000),
         material("Train", 999999, 0, 100, 100, 100, 99999),
@@ -96,6 +102,10 @@ struct FireWorld {
         s.fire.materials = mats ? mats : &test_materials();
         s.fire.base_materials = base_mats;
         s.fire.prototypes["crate.e4p"] = single_child_proto("WoodCrate");
+        s.fire.prototypes["legacy_fryer.e4p"] = single_child_proto("LegacyKitchen");
+        s.fire.prototypes["legacy_petrol.e4p"] = single_child_proto("LegacyPetrol", 120.0f);
+        s.fire.prototypes["legacy_gas.e4p"] = single_child_proto("LegacyGas");
+        s.fire.prototypes["legacy_elec.e4p"] = single_child_proto("LegacyElectricalCabinet", 60.0f, 300.0f, true);
         s.fire.prototypes["fryer.e4p"] = single_child_proto("Kitchen");
         s.fire.prototypes["petrol.e4p"] = single_child_proto("Petrol", 120.0f);
         s.fire.prototypes["gas.e4p"] = single_child_proto("Gas");
@@ -258,25 +268,106 @@ TEST_CASE("fire: fireproof materials and mod/base ratios") {
 }
 
 TEST_CASE("fire: legacy water-only mode vs full agent matrix and hazards") {
-    SUBCASE("agents_enabled = 0: water works everywhere without hazards") {
+    SUBCASE("agents_enabled = 0: every agent acts like water on Class A without hazards") {
         FireParams p;
         p.agents_enabled = 0.0f;
+        p.reignite_delay = 1.0f;
         FireWorld w(p);
         const ObjectId fryer = w.spawn(ObjectKind::Object, "fryer.e4p", {0, 0, 0});
+        const ObjectId elec = w.spawn(ObjectKind::Object, "elec.e4p", {2000, 0, 0});
+        const ObjectId metal = w.spawn(ObjectKind::Object, "metal.e4p", {4000, 0, 0});
+        const ObjectId ff = w.spawn(ObjectKind::Person, "person.e4p", {2100, 0, 0});
         w.sim.execute(cmd::Ignite{fryer, {}, 0});
+        w.sim.execute(cmd::Ignite{elec, {}, 0});
+        w.sim.execute(cmd::Ignite{metal, {}, 0});
+        w.run(5.0f);
+
         bool flared = false;
-        for (int i = 0; i < 600; ++i) {
+        bool exploded = false;
+        bool shocked = false;
+        for (int i = 0; i < 1200; ++i) {
             w.sim.execute(cmd::Extinguish{fryer, {}, Agent::WaterSpray, 0.5f, {}});
+            w.sim.execute(cmd::Extinguish{elec, {}, Agent::CO2, 0.5f, ff});
+            w.sim.execute(cmd::Extinguish{metal, {}, Agent::WaterJet, 0.5f, {}});
             w.sim.tick();
             if (has_any_event<event::FlaredUp>(w.sim.events())) {
                 flared = true;
             }
-            if (!w.fire().is_burning(fryer)) {
+            if (has_any_event<event::Exploded>(w.sim.events())) {
+                exploded = true;
+            }
+            if (has_any_event<event::Injured>(w.sim.events())) {
+                shocked = true;
+            }
+            if (!w.fire().is_burning(fryer) && !w.fire().is_smouldering(fryer) &&
+                !w.fire().is_burning(elec) && !w.fire().is_smouldering(elec) &&
+                !w.fire().is_burning(metal) && !w.fire().is_smouldering(metal)) {
                 break;
             }
         }
+        w.run(2.0f);
         CHECK_FALSE(flared);
+        CHECK_FALSE(exploded);
+        CHECK_FALSE(shocked);
         CHECK_FALSE(w.fire().is_burning(fryer));
+        CHECK_FALSE(w.fire().is_burning(elec));
+        CHECK_FALSE(w.fire().is_burning(metal));
+    }
+
+    SUBCASE("old-mod defaults (no declared class) are put out by water even when agents_enabled = 1") {
+        FireParams p;
+        p.agents_enabled = 1.0f;
+        p.gas_cloud_delay = 1.0f;
+        p.reignite_delay = 1.0f;
+        FireWorld w(p);
+        const ObjectId kitchen = w.spawn(ObjectKind::Object, "legacy_fryer.e4p", {0, 0, 0});
+        const ObjectId elec = w.spawn(ObjectKind::Object, "legacy_elec.e4p", {2000, 0, 0});
+        const ObjectId petrol = w.spawn(ObjectKind::Object, "legacy_petrol.e4p", {4000, 0, 0});
+        const ObjectId gas = w.spawn(ObjectKind::Object, "legacy_gas.e4p", {6000, 0, 0});
+        const ObjectId ff = w.spawn(ObjectKind::Person, "person.e4p", {2100, 0, 0});
+
+        // Inferred categories still drive visuals/smoke/physics, while declared_class stays unset.
+        CHECK(w.fire().category(kitchen) == FireCategory::Fryer);
+        CHECK(w.fire().category(elec) == FireCategory::Electrical);
+        CHECK_FALSE(w.fire().fire(w.fire().fire_child(kitchen, std::size_t{0}))->declared_class.has_value());
+
+        w.sim.execute(cmd::Ignite{kitchen, {}, 0});
+        w.sim.execute(cmd::Ignite{elec, {}, 0});
+        w.sim.execute(cmd::Ignite{petrol, {}, 0});
+        w.sim.execute(cmd::Ignite{gas, {}, 0});
+        w.run(2.0f);
+
+        bool flared = false;
+        bool exploded = false;
+        bool shocked = false;
+        for (int i = 0; i < 1200; ++i) {
+            w.sim.execute(cmd::Extinguish{kitchen, {}, Agent::WaterSpray, 0.5f, ff});
+            w.sim.execute(cmd::Extinguish{elec, {}, Agent::WaterSpray, 0.5f, ff});
+            w.sim.execute(cmd::Extinguish{petrol, {}, Agent::WaterSpray, 1.5f, {}});
+            w.sim.execute(cmd::Extinguish{gas, {}, Agent::WaterSpray, 0.5f, {}});
+            w.sim.tick();
+            if (has_any_event<event::FlaredUp>(w.sim.events())) {
+                flared = true;
+            }
+            if (has_any_event<event::Exploded>(w.sim.events())) {
+                exploded = true;
+            }
+            if (has_any_event<event::Injured>(w.sim.events())) {
+                shocked = true;
+            }
+            if (!w.fire().is_burning(kitchen) && !w.fire().is_burning(elec) && !w.fire().is_burning(petrol) &&
+                !w.fire().is_burning(gas)) {
+                break;
+            }
+        }
+        w.run(2.0f);
+        CHECK_FALSE(flared);
+        CHECK_FALSE(exploded);
+        CHECK_FALSE(shocked);
+        CHECK_FALSE(w.fire().is_burning(kitchen));
+        CHECK_FALSE(w.fire().is_burning(elec));
+        CHECK_FALSE(w.fire().is_burning(petrol));
+        CHECK_FALSE(w.fire().is_burning(gas));
     }
 
     SUBCASE("non-cooling CO2 knockdown re-ignites without water overhaul") {
@@ -306,16 +397,23 @@ TEST_CASE("fire: legacy water-only mode vs full agent matrix and hazards") {
         CHECK_FALSE(w.fire().is_burning(crate));
     }
 
-    SUBCASE("cooking oil boil-over fireball vs wet chemical") {
+    SUBCASE("cooking oil boil-over fireball: water fails vs wet chemical") {
         FireParams p;
         p.agents_enabled = 1.0f;
         FireWorld w(p);
         const ObjectId fryer = w.spawn(ObjectKind::Object, "fryer.e4p", {0, 0, 0});
         const ObjectId ff = w.spawn(ObjectKind::Person, "person.e4p", {100, 0, 0}); // 1.6 m away
         w.sim.execute(cmd::Ignite{fryer, {}, 0});
-        w.sim.execute(cmd::Extinguish{fryer, {}, Agent::WaterSpray, 5.0f, ff});
-        w.sim.tick();
-        CHECK(has_any_event<event::FlaredUp>(w.sim.events()));
+        bool flared = false;
+        for (int i = 0; i < 60; ++i) {
+            w.sim.execute(cmd::Extinguish{fryer, {}, Agent::WaterSpray, 5.0f, ff});
+            w.sim.tick();
+            if (has_any_event<event::FlaredUp>(w.sim.events())) {
+                flared = true;
+            }
+        }
+        CHECK(flared);
+        CHECK(w.fire().is_burning(fryer)); // water must NOT put out cooking oil
         w.run(2.0f);
         CHECK(w.fire().heat_dose(ff) > 0.0f);
 
@@ -372,7 +470,7 @@ TEST_CASE("fire: legacy water-only mode vs full agent matrix and hazards") {
         CHECK_FALSE(w.fire().is_burning(petrol));
     }
 
-    SUBCASE("live electrical shocks close water user and stays out after isolation") {
+    SUBCASE("live electrical: water fails & shocks close operator, CO2 + isolation puts it out") {
         FireParams p;
         p.agents_enabled = 1.0f;
         p.reignite_delay = 2.0f;
@@ -381,14 +479,22 @@ TEST_CASE("fire: legacy water-only mode vs full agent matrix and hazards") {
         const ObjectId ff = w.spawn(ObjectKind::Person, "person.e4p", {300, 0, 0}); // 4.8 m < 10 m
         w.sim.execute(cmd::Ignite{elec, {}, 0});
         CHECK(w.fire().is_live(elec));
-        w.sim.execute(cmd::Extinguish{elec, {}, Agent::WaterJet, 5.0f, ff});
-        w.sim.tick();
+        // Neither WaterJet nor WaterSpray can extinguish a declared electrical fire.
+        bool shocked = false;
+        for (int i = 0; i < 60; ++i) {
+            w.sim.execute(cmd::Extinguish{elec, {}, Agent::WaterJet, 5.0f, ff});
+            w.sim.tick();
+            if (has_event<event::Injured>(w.sim.events(), [&](const auto& e) {
+                    return e.object == ff && e.cause == InjuryCause::Shock;
+                })) {
+                shocked = true;
+            }
+        }
+        CHECK(w.fire().is_burning(elec));
         CHECK(w.fire().life(ff) == 0.0f);
-        CHECK(has_event<event::Injured>(w.sim.events(), [&](const auto& e) {
-            return e.object == ff && e.cause == InjuryCause::Shock;
-        }));
+        CHECK(shocked);
 
-        // CO2 indoors puts flame out, re-ignites while live, stays out once Live=0 and cooled.
+        // CO2 indoors puts flame out, re-ignites while live, stays out once Live=0 and extinguished with CO2.
         const ObjectId masked_ff = w.spawn(ObjectKind::Person, "firefighter.e4p", {300, 100, 0});
         for (int i = 0; i < 20; ++i) {
             w.sim.execute(cmd::Extinguish{elec, {}, Agent::CO2, 1.0f, masked_ff});
@@ -400,12 +506,52 @@ TEST_CASE("fire: legacy water-only mode vs full agent matrix and hazards") {
 
         w.sim.execute(cmd::SetFireValue{elec, {}, FireValue::Live, 0.0f});
         CHECK_FALSE(w.fire().is_live(elec));
-        for (int i = 0; i < 120; ++i) {
-            w.sim.execute(cmd::Extinguish{elec, {}, Agent::WaterSpray, 2.0f, masked_ff});
+        // WaterSpray still cannot extinguish a declared electrical fire even after isolation.
+        for (int i = 0; i < 60; ++i) {
+            w.sim.execute(cmd::Extinguish{elec, {}, Agent::WaterSpray, 5.0f, masked_ff});
+            w.sim.tick();
+        }
+        CHECK(w.fire().is_burning(elec));
+
+        // CO2 now extinguishes it permanently without re-ignition.
+        for (int i = 0; i < 20; ++i) {
+            w.sim.execute(cmd::Extinguish{elec, {}, Agent::CO2, 1.0f, masked_ff});
             w.sim.tick();
         }
         w.run(4.0f);
         CHECK_FALSE(w.fire().is_burning(elec));
+    }
+
+    SUBCASE("opt-in via prototype, map entity and SetFireValue") {
+        SimSetup s = FireWorld::setup({});
+        auto proto_elec = single_child_proto("WoodCrate");
+        proto_elec.fire_class = FireClass::Electrical;
+        s.fire.prototypes["proto_elec.e4p"] = proto_elec;
+        s.fire.map_fires.push_back({99, "map_grease", {2000, 0, 0}, 60.0f, 300.0f, "WoodCrate", FireClass::CookingOil});
+        Simulation sim(std::move(s));
+
+        const ObjectId pe = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, "proto_elec.e4p", "", {0, 0, 0}, 0, kNoPlayer});
+        const ObjectId crate = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "", {4000, 0, 0}, 0, kNoPlayer});
+        const FireId mf = sim.fire().map_fire("map_grease");
+        REQUIRE(mf);
+
+        sim.execute(cmd::Ignite{pe, {}, 0});
+        sim.execute(cmd::Ignite{kNoObject, mf, 0});
+        sim.execute(cmd::Ignite{crate, {}, 0});
+        sim.execute(cmd::SetFireValue{crate, {}, FireValue::Class, static_cast<float>(FireClass::CookingOil)});
+
+        for (int i = 0; i < 40; ++i) {
+            sim.execute(cmd::Extinguish{pe, {}, Agent::WaterSpray, 5.0f, {}});
+            sim.execute(cmd::Extinguish{kNoObject, mf, Agent::WaterSpray, 5.0f, {}});
+            sim.execute(cmd::Extinguish{crate, {}, Agent::WaterSpray, 5.0f, {}});
+            sim.tick();
+        }
+        CHECK(sim.fire().is_burning(pe));
+        REQUIRE(sim.fire().fire(mf));
+        CHECK(sim.fire().fire(mf)->burning);
+        CHECK(sim.fire().is_burning(crate));
     }
 
     SUBCASE("live gas cloud explosion vs valve close and tank BLEVE vs cooling") {

@@ -50,6 +50,36 @@ std::string_view fire_class_name(FireClass c) {
     return "unknown";
 }
 
+std::optional<FireClass> parse_fire_class(std::string_view name) {
+    while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) {
+        name.remove_prefix(1);
+    }
+    while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) {
+        name.remove_suffix(1);
+    }
+    const std::string n = lower_ascii(name);
+    if (n == "solid" || n == "a" || n == "class_a" || n == "ordinary") {
+        return FireClass::Solid;
+    }
+    if (n == "liquid" || n == "b" || n == "class_b") {
+        return FireClass::Liquid;
+    }
+    if (n == "gas" || n == "c" || n == "class_c") {
+        return FireClass::Gas;
+    }
+    if (n == "metal" || n == "d" || n == "class_d") {
+        return FireClass::Metal;
+    }
+    if (n == "electrical" || n == "e" || n == "class_e") {
+        return FireClass::Electrical;
+    }
+    if (n == "cooking_oil" || n == "cookingoil" || n == "grease" || n == "fat" || n == "f" ||
+        n == "class_f") {
+        return FireClass::CookingOil;
+    }
+    return std::nullopt;
+}
+
 std::string_view fire_category_name(FireCategory c) {
     switch (c) {
     case FireCategory::Standard: return "standard";

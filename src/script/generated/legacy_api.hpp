@@ -1665,6 +1665,8 @@ float GetIgnitionDose(Actor*);
 void PushActionExtinguishWith(GameObject*, ActionInsertMode, Actor*, OEFire::Agent, float = 0.0f);
 void CutPower(Actor*);
 void CloseGasValve(Actor*);
+void SetFireClass(Actor*, OEFire::FireClass);
+OEFire::FireClass GetFireClass(Actor*);
 }
 
 

@@ -8,6 +8,7 @@
 #include "oe/core/math.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +27,11 @@ enum class FireClass : std::uint8_t {
     Count
 };
 inline constexpr std::size_t kFireClassCount = static_cast<std::size_t>(FireClass::Count);
+
+// Parses an explicit fire class name or letter ("solid"/"A", "liquid"/"B",
+// "gas"/"C", "metal"/"D", "electrical"/"E", "cooking_oil"/"grease"/"F"),
+// case-insensitive. Returns nullopt when unrecognised.
+std::optional<FireClass> parse_fire_class(std::string_view name);
 
 // Real-world fire behaviour categories mapped from legacy material names and Inhouse
 // flags (docs/fire-research.md, "Mapping the original's material values").
@@ -65,6 +71,9 @@ struct FireMaterial {
     float force = 0;           // force: strength of its explosion
     float force_radius = 0;    // forceradius: radius of its explosion
     bool explodes = false;     // explode: it explodes when it burns out or is destroyed
+    // Optional OpenEmery extension ("fireclass" XML attribute). When unset, legacy
+    // material names only infer FireCategory for visuals/smoke, never agent rules.
+    std::optional<FireClass> fire_class;
 
     bool operator==(const FireMaterial&) const = default;
 };
@@ -88,6 +97,7 @@ struct FireChildSpec {
     std::string material;   // FireMaterial name; empty: the object's own material
     bool inside = false;    // Inhouse: a fire inside a building
     bool unlink = false;    // Unlink: meaning unknown
+    std::optional<FireClass> fire_class; // optional OpenEmery FireClass extension
 
     bool operator==(const FireChildSpec&) const = default;
 };
@@ -95,6 +105,7 @@ struct FireChildSpec {
 // What of a prototype concerns fire.
 struct FirePrototype {
     std::string material;                // the object's own material ("Car", "Person"); may be empty
+    std::optional<FireClass> fire_class; // optional OpenEmery FireClass extension on prototype
     std::vector<FireChildSpec> children; // its fire children, in file order
     float smoke_level_duration = 0;      // SmokeLevelDuration (vehicles); meaning unknown
     bool has_half_burned_model = false;
@@ -111,6 +122,7 @@ struct MapFireObject {
     float inner_radius = 0;
     float outer_radius = 0;
     std::string material;
+    std::optional<FireClass> fire_class;
 
     bool operator==(const MapFireObject&) const = default;
 };

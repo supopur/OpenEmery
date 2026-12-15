@@ -1547,8 +1547,10 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         finish_action(m, false);
         return;
     }
-    // Keep cooling what was put out but could flare up again.
-    const bool agent_cools = fire_.params().agents[static_cast<std::size_t>(agent)].cools >= 0.5f;
+    // Keep cooling what was put out but could flare up again. When agents are off,
+    // every agent behaves as cooling Class-A water.
+    const bool agent_cools =
+        fire_.params().agents_enabled < 0.5f || fire_.params().agents[static_cast<std::size_t>(agent)].cools >= 0.5f;
     const bool need = fire_.needs_extinguish(a.fire ? kNoObject : a.other, a.fire, agent_cools);
     if (!need) {
         finish_action(m, true);

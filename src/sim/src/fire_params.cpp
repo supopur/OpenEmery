@@ -120,8 +120,7 @@ std::vector<Entry> make_entries() {
         OE_P(half_burned_at, "0-1", "Burnt fuel share at which burn status becomes HalfBurned."),
         OE_P(full_burned_at, "0-1", "Burnt fuel share at which burn status becomes FullBurned."),
 
-        OE_P(agents_enabled, "0/1", "0: legacy water-only (half power off Class A, no hazards); 1: full agent matrix and hazards."),
-        OE_P(agents_off_water_factor, "factor", "Water power multiplier off Class A when agents_enabled == 0."),
+        OE_P(agents_enabled, "0/1", "1: agent rules apply where content declares a fire class (default Class A); 0: every agent acts like water on Class A with no hazards."),
         OE_P(critical_fraction, "share", "S <= critical_fraction*Q slows growth; S > critical_fraction*Q knocks fire down."),
         OE_P(knockdown_below_fraction, "share", "Q/peak below this during active suppression completes knockdown."),
         OE_P(reignite_residual_heat, "0-1", "Extinguished fire with residual_heat above this can re-ignite."),

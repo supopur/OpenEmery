@@ -84,6 +84,21 @@
           "params": [
             {"type": "Actor*", "default": null}
           ]
+        },
+        {
+          "name": "SetFireClass",
+          "returns": "void",
+          "params": [
+            {"type": "Actor*", "default": null},
+            {"type": "FireClass", "default": null}
+          ]
+        },
+        {
+          "name": "GetFireClass",
+          "returns": "FireClass",
+          "params": [
+            {"type": "Actor*", "default": null}
+          ]
         }
       ]
     }

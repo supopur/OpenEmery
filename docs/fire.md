@@ -1,7 +1,7 @@
 # Fire
 
 Fire is the first core system built behind the script API (D-025). This file documents the
-physical fire model (D-033, D-060–D-064), the legacy script bridge, calibration results,
+physical fire model (D-033, D-060–D-065), the legacy script bridge, calibration results,
 every named parameter, and open questions for the maintainer. Facts about the original game
 data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
@@ -28,13 +28,15 @@ data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
 - `Specs/materials.xml` (`src/codec/src/legacy/fire.cpp`): per material `combustion`, `maxtemp`,
   `burntime`, `chargetime`, `cooling`, `heatres`, `force`, `forceradius`, `explode`
-  (**confirmed**). Their internal formula in `Em4.exe` is **unknown**.
+  (**confirmed**), plus optional OpenEmery `fireclass` attribute (`solid`/`A`, `liquid`/`B`,
+  `gas`/`C`, `metal`/`D`, `electrical`/`E`, `cooking_oil`/`grease`/`F`).
 - `.e4m` FireObject entities (`58` across base maps, [formats/e4m.md](formats/e4m.md)): map-placed
-  burning/burnable objects with `position`, `inner_radius`, `outer_radius`, and material name
-  (**confirmed**).
+  burning/burnable objects with `position`, `inner_radius`, `outer_radius`, material name
+  (**confirmed**), and optional OpenEmery `fireclass` property.
 - Prototypes ([formats/e4p.md](formats/e4p.md)): `Material` on the prototype (vehicles, persons,
-  small objects), `SmokeLevelDuration` on vehicles, and `<FireChild>` children (`Pos`,
-  `InnerRadius`, `OuterRadius`, `Material`, `Inhouse`, `Unlink`) (**confirmed**).
+  small objects), `SmokeLevelDuration` on vehicles, `<FireChild>` children (`Pos`,
+  `InnerRadius`, `OuterRadius`, `Material`, `Inhouse`, `Unlink`) (**confirmed**), and
+  optional OpenEmery `FireClass` on prototype or `FireChild`.
 
 ## Session ownership and boundaries
 
@@ -95,23 +97,35 @@ with `heatres >= 99,999` (`Train`) never ignite from heat.
   at 1.0 FED). Firefighters with `heatres >= mask_heatres` (`800`) take 0 smoke FED. `PushIgnoreEnergy`
   blocks damage.
 
-### Extinguishing agents, overhaul and hazards
+### Extinguishing agents, overhaul and hazards (D-065)
 
-- **Legacy compatibility (`agents_enabled = 0`, default):** Water streams suppress all classes with
-  `agents_off_water_factor = 0.5` off Class A and all wrong-agent hazards disabled, so unmodified
-  original scripts work without surprising failures.
-- **Full agent matrix (`agents_enabled = 1`):** `WaterJet`, `WaterSpray`, `FoamA`, `FoamB`, `CO2`,
-  `Powder`, `PowderD`, and `WetChemical`. Suppression power `S` slows growth when `S <= 0.3 * Q`
-  and knocks flames down when `S > 0.3 * Q`. Cooling agents remove `residual_heat`; non-cooling
-  knocks down flames only, leaving hot embers (`is_smouldering`) that re-ignite after
-  `reignite_delay = 30 s` if `residual_heat > 0.3`. `FoamB` builds a persistent Class B blanket.
-- **Wrong-agent hazards (when `agents_enabled = 1`):** Water/foam on `CookingOil` triggers a boil-over
-  fireball (`4 m`, `2 s`, `100 kW/m²`); water/foam on `Metal` surges `Q` and causes periodic small
-  hydrogen blasts (`500` force every `5 s`); `WaterJet` on `Liquid` grows spill area/peak (`+20%/10 s`);
-  water on live `Electrical` shocks operators within `10 m` (jet) / `5 m` (spray) and resists cooling
-  until `CutPower`; `CO2` indoors suffocates unmasked operators (`0.04 FED/kg`); extinguishing a live
-  `Gas` flame without closing the valve detonates an unburnt gas cloud after `20 s` (`CloseGasValve`
-  burns it out over `5 s`); flame impingement on an exploding `Gas` container progresses toward BLEVE
+- **Opt-in alongside old mods (declared vs. inferred class):** Name inference (`FireCategory` ->
+  `FireClass`) drives heat release, growth, smoke soot/toxicity and visuals, **never** agent
+  failure or wrong-agent hazards. Agent rules consult only a fire's *declared* class (precedence:
+  `FireChild` / map `FireObject` `FireClass` -> `Prototype` `FireClass` -> `Specs/materials.xml`
+  `fireclass`, or `OEFire::SetFireClass` / `cmd::SetFireValue{FireValue::Class}` at run time).
+  Any fire without a declared class counts as Class A (`Solid`) for suppression and hazards so
+  unmodified legacy mods using water hoses, cannons and air drops work unchanged.
+- **On/off toggle (`agents_enabled`, default `1`):**
+  - `0` (**Off**): every agent acts as water does on Class A (`WaterJet` at jet flow power, all
+    other agents at spray power, all cooling), with all wrong-agent hazards disabled.
+  - `1` (**On**): agent effectiveness matrix (`WaterJet`, `WaterSpray`, `FoamA`, `FoamB`, `CO2`,
+    `Powder`, `PowderD`, `WetChemical`; placeholder values pending research sign-off) applies
+    where content opts in with a declared fire class (or uses a non-water agent such as CO2
+    indoors). Suppression power `S` slows growth when `S <= 0.3 * Q` and knocks flames down when
+    `S > 0.3 * Q`. Cooling agents remove `residual_heat`; non-cooling knocks down flames only,
+    leaving hot embers (`is_smouldering`) that re-ignite after `reignite_delay = 30 s` if
+    `residual_heat > 0.3`. `FoamB` builds a persistent Class B blanket.
+- **Wrong agents fail or make it worse (`agents_enabled = 1` on declared class):** `WaterJet` and
+  `WaterSpray` have **`0` suppression power** on declared `Electrical`, `CookingOil`, `Gas` and
+  `Metal` fires (`WaterJet` is also `0` on `Liquid`; `WaterSpray` is `0` on `Petrol`). Hazards:
+  water/foam on `CookingOil` triggers a boil-over fireball (`4 m`, `2 s`, `100 kW/m²`); water/foam
+  on `Metal` surges `Q` and causes periodic small hydrogen blasts (`500` force every `5 s`);
+  `WaterJet` on `Liquid` grows spill area/peak (`+20%/10 s`); water on live `Electrical` shocks
+  operators within `10 m` (jet) / `5 m` (spray) and energized arcs re-ignite until `CutPower`;
+  `CO2` indoors suffocates unmasked operators (`0.04 FED/kg`); extinguishing a live `Gas` flame
+  without closing the valve detonates an unburnt gas cloud after `20 s` (`CloseGasValve` burns it
+  out over `5 s`); flame impingement on an exploding `Gas` container progresses toward BLEVE
   (`160 s` game time) unless cooled at `>= 1.667 L/s`.
 
 ## Legacy & `OEFire` script bridge
@@ -136,7 +150,7 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `Person` (`ReceiveEnergy`, `PushIgnoreEnergy`/`PopIgnoreEnergy`, `GetLife`/`SetLife`, `IsInjured`) | `cmd::ReceivePersonEnergy`, `FireValue::IgnoreEnergy`, `FireValue::Life` |
 | `OpenHouse::GetInhouseFires(FireObjectList&)` | Filters `inside` child `FireId`s into `FireObjectList` |
 | `Game::ExtinguishAllFires()` | `cmd::ExtinguishAll` |
-| `OEFire` (`api/openemery/fire.json`: `SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`, `PushActionExtinguishWith`, `CutPower`, `CloseGasValve`) | `cmd::SetFireParam`, `heat_release()`, `ignition_dose()`, `cmd::ExtinguishAction` with `OEFire::Agent`, `FireValue::Live = 0` |
+| `OEFire` (`api/openemery/fire.json`: `SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`, `PushActionExtinguishWith`, `CutPower`, `CloseGasValve`, `SetFireClass`, `GetFireClass`) | `cmd::SetFireParam`, `heat_release()`, `ignition_dose()`, `cmd::ExtinguishAction` with `OEFire::Agent`, `FireValue::Live = 0`, `FireValue::Class` |
 
 ## Balancing, calibration & benchmarks (`Release`, Apple M4)
 
@@ -150,10 +164,10 @@ empty. Every mutation dispatches an `oe::sim::Command`.
   - `5 m/s` (`18 km/h`) downwind: `#1` catches at `485 s`, `#2` at `925 s`.
 - **Car fire** (`civilcar01_silver.e4p`):
   - Unfought: peaks `5.00 MW` without auto-explosion, half-burned `303 s`, burns out `640 s`.
-  - One hose (`3.33 L/s` @ `250 s`, `agents_enabled=1`): knockdown `299 s` (`49 s`), overhaul `389 s`, stays out.
+  - One hose (`3.33 L/s` @ `250 s`): knockdown `299 s` (`49 s`), overhaul `389 s`, stays out.
 - **KH `freeplay` map benchmark** (`oe-sim fire-bench`, 7,697 fires total):
-  - `120` houses lit (up to `470` burning, `1,941` active): `0.1802 ms` avg, `0.3228 ms` p99, `0.3904 ms` max, 0 ticks > 1 ms.
-  - `400` houses (`325` houses lit, up to `1,270` burning, `4,201` active): `0.4337 ms` avg, `0.8327 ms` p99, `1.1513 ms` max, 0 ticks > 2 ms.
+  - `120` houses lit (`352` burning, `1,044` active): `0.0880 ms` avg, `0.1374 ms` p99, `0.3678 ms` max, 0 ticks > 1 ms.
+  - `400` houses (`325` houses lit, `925` burning, `2,663` active): `0.2737 ms` avg, `0.4143 ms` p99, `0.4747 ms` max, 0 ticks > 1 ms.
 - **Viewer debug (`oe-viewer --sim`)**: press **`N`** to ignite the burnable object/map fire under the cursor
   and **`P`** to toggle the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
 
@@ -161,8 +175,8 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 
 1. Should `wall_factor` stay `0.35` (calibrated so flashover breaks out of single rooms across exterior
    partition walls in ~45–120 s before room fuel exhaustion) or revert to `0.25` with lower `Building::ignition_energy`?
-2. Should `agents_enabled` stay `0` by default for base/legacy mods until command scripts specify agents,
-   or switch to `1` once `OEFire` command scripts are wired?
+2. Final agent suppression effectiveness values (`agent.*`) await research sign-off to replace the
+   current placeholders once mod content starts opting into declared fire classes.
 3. Confirm whether legacy `PushActionCannonExtinguish` values (`0.25` in docs vs `25.0` in base/KH scripts)
    should stay dual-normalized (`<= 1 ? v/0.25 : v/25`) or fixed once mod scripts are audited.
 4. Placeholder categories (`Explosion`, `Person`, and `Gas`/`Fryer` critical flux defaults) await
@@ -214,8 +228,7 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `person_outer_radius` | 150 | world units | Fallback outer radius for a person's own fire. |
 | `half_burned_at` | 0.5 | 0-1 | Burnt fuel share at which burn status becomes HalfBurned. |
 | `full_burned_at` | 0.98 | 0-1 | Burnt fuel share at which burn status becomes FullBurned. |
-| `agents_enabled` | 0 | 0/1 | 0: legacy water-only (half power off Class A, no hazards); 1: full agent matrix and hazards. |
-| `agents_off_water_factor` | 0.5 | factor | Water power multiplier off Class A when agents_enabled == 0. |
+| `agents_enabled` | 1 | 0/1 | 1: agent rules apply where content declares a fire class (default Class A); 0: every agent acts like water on Class A with no hazards. |
 | `critical_fraction` | 0.3 | share | S <= critical_fraction*Q slows growth; S > critical_fraction*Q knocks fire down. |
 | `knockdown_below_fraction` | 0.005 | share | Q/peak below this during active suppression completes knockdown. |
 | `reignite_residual_heat` | 0.3 | 0-1 | Extinguished fire with residual_heat above this can re-ignite. |
@@ -273,4 +286,4 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `explosion_min_radius` | 300 | world units | Minimum blast radius for explosions. |
 | `explosion_default_force` | 1000 | force | Default force when Explode() is called with force <= 0. |
 
-Category rows (`cat.<category>.*`) and agent matrix (`agent.<agent>.*`): run `oe-sim fire-params --markdown` for the full 318-row parameter table (18 categories × 9 attributes, 8 agents × 7 attributes).
+Category rows (`cat.<category>.*`) and agent matrix (`agent.<agent>.*`): run `oe-sim fire-params --markdown` for the full 317-row parameter table (18 categories × 9 attributes, 8 agents × 7 attributes).

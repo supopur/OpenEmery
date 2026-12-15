@@ -3,6 +3,7 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>

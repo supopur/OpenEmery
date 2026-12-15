@@ -71,7 +71,7 @@ enum class FireValue : std::uint8_t {
     Life,               // object: life (persons)
     Temperature,        // fire (or every fire of the object): temperature on script scale (0..maxtemp)
     Fuel,               // fire (or every fire of the object): fuel left, 0 to 1
-    Class,              // fire (or every fire of the object): FireClass as a number
+    Class,              // fire (or every fire of the object): declared FireClass (0..5), or <0 to clear
     Active,             // fire: may burn (FireObject::SetActive); 0 or 1
     Smoking,            // object: smokes (vehicles), 0 or 1
     SmokeLevelDuration, // object: the prototype's SmokeLevelDuration
@@ -152,8 +152,7 @@ struct FireParams {
     float half_burned_at = 0.5f;              // burnt share for OBS_HALFBURNED
     float full_burned_at = 0.98f;             // burnt share for OBS_FULLBURNED
     // Extinguishing and overhaul
-    float agents_enabled = 0.0f;              // 0: legacy water-only (half power off class A, no hazards); 1: full agent rules
-    float agents_off_water_factor = 0.5f;     // water power multiplier off class A when agents_enabled == 0
+    float agents_enabled = 1.0f;              // 0: off (every agent works as water on class A, no hazards); 1: on (where content declares a class)
     float critical_fraction = 0.3f;           // S < 0.3*Q only slows growth; above knocks down
     float knockdown_below_fraction = 0.005f;  // Q/peak below this during suppression -> knocked down
     float reignite_residual_heat = 0.3f;      // re-ignites if residual > 0.3 after reignite_delay without cooling
@@ -257,14 +256,14 @@ struct FireParams {
 
     // Per-agent suppression power (MW per L/s or kg/s) by FireClass: {Solid, Liquid, Gas, Metal, Electrical, CookingOil}.
     std::array<AgentParams, kAgentCount> agents{{
-        // WaterJet: cools; Liquid spreads, Metal hydrogen blast, Electrical shocks inside distance, CookingOil fireball
-        {1.0f, {0.9f, 0.0f, 0.0f, 0.0f, 0.9f, 0.0f}},
-        // WaterSpray: cools; Liquid 0 petrol / 0.5 heavy oil (handled per category), Electrical shocks close
-        {1.0f, {1.6f, 0.5f, 0.0f, 0.0f, 1.6f, 0.0f}},
+        // WaterJet: cools; fails on declared Electrical & CookingOil, Liquid spreads, Metal hydrogen blast, CookingOil fireball
+        {1.0f, {0.9f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+        // WaterSpray: cools; fails on petrol/Electrical/CookingOil (Liquid 0.5 heavy oil)
+        {1.0f, {1.6f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f}},
         // FoamA: class A wetting agent
         {1.0f, {2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
         // FoamB: class B AFFF / fluorine-free blanket
-        {1.0f, {1.6f, 3.0f, 0.0f, 0.0f, 0.0f, 0.5f}},
+        {1.0f, {1.6f, 3.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
         // CO2: non-cooling gas
         {0.0f, {3.0f, 15.0f, 15.0f, 0.0f, 15.0f, 0.0f}},
         // Powder (ABC): non-cooling
@@ -407,6 +406,7 @@ class FireSystem {
         std::string name;
         Vec3 position;
         FireClass fire_class = FireClass::Solid;
+        std::optional<FireClass> declared_class; // set only when content or script opted in
         FireCategory category = FireCategory::Standard;
         std::string material;
         float heat_release = 0, peak = 0;           // MW
@@ -522,6 +522,7 @@ class FireSystem {
         float growth_ratio = 1.0f;  // mod chargetime / base
         float ignition_ratio = 1.0f; // mod combustion / base
         float cooling_ratio = 1.0f; // mod cooling / base
+        std::optional<FireClass> declared_class;
     };
     struct CategoryMedians {
         float burn_time = 0, growth_time = 0, ignition_heat = 0, cooling = 0;
@@ -552,7 +553,9 @@ class FireSystem {
     void compute_base_medians();
     std::uint32_t material_index(const std::string& name);
     std::uint32_t add_fire(ObjectId owner, const std::string& name, Vec3 local, Vec3 world, float inner,
-                           float outer, std::uint32_t material, bool inside, std::uint8_t flags);
+                           float outer, std::uint32_t material, bool inside, std::uint8_t flags,
+                           std::optional<FireClass> declared_class = std::nullopt);
+    FireClass agent_class_of(std::uint32_t i) const;
     void init_fire_category(std::uint32_t i, FireCategory cat);
     void add_object_fires(const World& world, std::uint32_t slot);
     std::uint32_t index_of(FireId id) const;
@@ -595,6 +598,7 @@ class FireSystem {
     std::vector<float> inner_, outer_;
     std::vector<std::uint32_t> material_;
     std::vector<FireClass> class_;
+    std::vector<std::optional<FireClass>> declared_class_;
     std::vector<FireCategory> category_;
     std::vector<std::uint8_t> flags_;
     std::vector<float> q_, peak_, fuel_, start_fuel_, ignition_dose_, residual_heat_;
