@@ -559,6 +559,20 @@ vehicles by `VehicleType` (**likely**).
 
 Implemented `Game::` queries (`src/script/src/api/game_queries.cpp`): `IsFreeplay` (reads `SimSetup::freeplay`), `IsMultiplayer` (returns `false`), `GetTime()`, `GetTime(int&,int&,int&)`/`SetTime(int,int,int)` (via system-only `cmd::SetTimeOfDay`; **likely**: advances at 1 game second per sim second, wrapping at 24 h), `GetLastTickDuration`, `HasNamePrefix`, `GetActor`, `GetGroundHeight`, `GetFloorHeight` (**likely**: matches `Simulation::ground_height`, which includes street/bridge decks and terrain, without separate building-roof heights), `IsWater` (**likely**: uses `NavGrid::water_cell`, which excludes bridges and does not yet distinguish shallow vs deep water), `GetGameString` (via `LegacyScriptHost::Options::game_string` hook; **likely**: writes the key itself into `buffer` and returns `false` when unset or missing), and `GetGlobalEventFrequencyFactor`/`SetGlobalEventFrequencyFactor` (stored locally).
 
+**Paths, 3D math, modifier keys, GFX info and serializer** (`src/script/src/api/paths_math.cpp`,
+real): `PathList` (`GetNumPaths`, `GetPath`) and `Path` (`GetNumPoints`, `GetPoint`,
+`GetPointID`, `GetDistance`, `GetNearestPoint`, `GetNearestPointIndex`, `GetStartPosition`,
+`GetPathSpeed`) read `Simulation::paths()` ([sim.md](../sim.md#map-paths)); `GetPointID`
+returns the point index (**likely**), `GetDistance` measures 3D polyline distance (**likely**),
+`GetNearestPoint` returns the nearest vertex (**likely**), and `GetPathSpeed` returns 100.0
+for valid paths until `.e4m` path speed fields are confirmed (**likely**).
+`Math::EulerToMatrix` (degrees, intrinsic Z-Y-X row-major, **likely**), `MultiplyMatrices`
+(`a = a * b`, **likely**) and `RotateVector` (`M * v`) operate on row-major 3×3 matrices.
+`Input::LCtrlPressed`, `RCtrlPressed` and `RShiftPressed` mirror `LShiftPressed` via
+`oe::script::set_*`. `System::GetGFXVendorString`, `GetGFXRendererString` and
+`GetGFXExtensionsString` return fixed strings, and `ScriptSerializer::Read`, `ReadBool` and
+`Write` are harmless no-ops returning success (1 / `false`).
+
 ## KH against BFERF
 
 KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them

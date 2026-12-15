@@ -22,6 +22,7 @@ add_library(oe_script
   src/api/unit_kinds.cpp
   src/api/persons.cpp
   src/api/selection.cpp
+  src/api/paths_math.cpp
   generated/legacy_api_dict.cpp
   generated/legacy_api_stubs.cpp
   generated/legacy_api_table.cpp

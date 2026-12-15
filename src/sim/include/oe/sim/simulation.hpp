@@ -258,6 +258,12 @@ class Simulation {
     std::int32_t money() const { return money_; }
     bool objects_selectable() const { return objects_selectable_; }
     float dt() const { return dt_; }
+    struct MapPath {
+        std::string name;
+        std::vector<Vec3> points;
+        std::uint8_t mode = 0; // 0 forward, 1 backward, 2 loop, 3 ping-pong (likely, docs/formats/e4m.md)
+    };
+    const std::vector<MapPath>& paths() const { return paths_; }
     const World& world() const { return world_; }
     const RoadGraph& roads() const { return roads_; }
     const NavGrid& grid() const { return grid_; }
@@ -322,12 +328,6 @@ class Simulation {
     float hose_length() const { return setup_.hoses.hose_length; }
 
   private:
-    struct MapPath {
-        std::string name;
-        std::vector<Vec3> points;
-        std::uint8_t mode = 0; // 0 forward, 1 backward, 2 loop, 3 ping-pong (likely, docs/formats/e4m.md)
-    };
-
     void apply(const CommandMessage& message);
     // Equipment and hose commands (equipment.cpp); false if the command is another one.
     bool apply_equipment(const CommandMessage& message);

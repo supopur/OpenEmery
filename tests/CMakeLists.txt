@@ -77,6 +77,7 @@ target_sources(oe_tests PRIVATE
   script/test_object_queries_bridge.cpp
   script/test_casualty_bridge.cpp
   script/test_selection_bridge.cpp
+  script/test_paths_math_bridge.cpp
   script/test_legacy_host.cpp
   script/test_legacy_scripts_game_data.cpp
   script/test_unit_scripts_game_data.cpp

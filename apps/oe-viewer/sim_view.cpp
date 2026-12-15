@@ -806,6 +806,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const sim::Snapshot& latest = *view.latest;
     const sim::Snapshot& previous = view.previous ? *view.previous : latest;
     script::set_left_shift(in.is_held(drivers::Key::LShift));
+    script::set_right_shift(in.is_held(drivers::Key::RShift));
+    script::set_left_ctrl(in.is_held(drivers::Key::LCtrl));
+    script::set_right_ctrl(in.is_held(drivers::Key::RCtrl));
 
     if (squad_pending_) {
         squad_pending_ = false;

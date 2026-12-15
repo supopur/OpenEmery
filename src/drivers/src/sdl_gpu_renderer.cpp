@@ -1148,7 +1148,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_2,      SDL_SCANCODE_3,        SDL_SCANCODE_4,     SDL_SCANCODE_5,
         SDL_SCANCODE_6,      SDL_SCANCODE_7,        SDL_SCANCODE_8,     SDL_SCANCODE_9,
         SDL_SCANCODE_KP_0,   SDL_SCANCODE_KP_1,     SDL_SCANCODE_KP_2,  SDL_SCANCODE_KP_3,
-        SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,    SDL_SCANCODE_LSHIFT};
+        SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,    SDL_SCANCODE_LSHIFT,
+        SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL,    SDL_SCANCODE_RCTRL};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
