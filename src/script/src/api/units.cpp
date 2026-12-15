@@ -475,6 +475,62 @@ Person* PersonList::GetPerson(int index) const {
     return bridge::borrow_person(sim::ObjectId{(*items)[static_cast<std::size_t>(index)].id});
 }
 
+// --- VehicleList -------------------------------------------------------------
+
+VehicleList::VehicleList() = default;
+
+VehicleList::VehicleList(const char* name) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !name) {
+        return;
+    }
+    std::vector<bridge::HandleItem> items;
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        if (s->world().kind(slot) == sim::ObjectKind::Vehicle &&
+            bridge::equal_ci(s->world().name(slot), name)) {
+            items.push_back({bridge::kObject, s->world().id(slot).value});
+        }
+    }
+    std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(std::move(items));
+}
+
+VehicleList::VehicleList(VehicleType from, VehicleType to) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return;
+    }
+    const int lo = static_cast<int>(from);
+    const int hi = static_cast<int>(to);
+    std::vector<bridge::HandleItem> items;
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        if (s->world().kind(slot) != sim::ObjectKind::Vehicle) {
+            continue;
+        }
+        const sim::ObjectId id = s->world().id(slot);
+        const model::UnitPrototype* u = s->unit(id);
+        const int vt = u ? static_cast<int>(u->type) : static_cast<int>(VT_NOSQUAD);
+        if (vt >= lo && vt <= hi) {
+            items.push_back({bridge::kObject, id.value});
+        }
+    }
+    std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(std::move(items));
+}
+
+VehicleList::~VehicleList() = default;
+
+int VehicleList::GetNumVehicles() const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    return items ? static_cast<int>(items->size()) : 0;
+}
+
+Vehicle* VehicleList::GetVehicle(int index) const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    if (!items || index < 0 || static_cast<std::size_t>(index) >= items->size()) {
+        return bridge::borrow_vehicle(sim::kNoObject);
+    }
+    return bridge::borrow_vehicle(sim::ObjectId{(*items)[static_cast<std::size_t>(index)].id});
+}
+
 // --- Game, Input, Commands ---------------------------------------------------
 
 Vector Game::GetCommandPos() {
