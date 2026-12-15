@@ -1,0 +1,131 @@
+// String comparison as the original game's interpreter does it: `switch` on a
+// `const char*` and `==` / `!=` between two strings compare the text, not the
+// address (third_party/cint/README.md, change 17). The base game's missions select
+// their timer, trigger and action handlers this way (Mission/10.script, OnTimer).
+
+const char TIMER_HINT[] = "hint";
+const char TIMER_END[] = "end";
+const char *TIMER_PTR = "ptr";
+
+object StringCompare : MissionScript
+{
+	char mBuffer[32];
+
+	StringCompare() {}
+
+	// case labels: a literal, a char array, a char pointer
+	int Switch(const char *name)
+	{
+		switch (name)
+		{
+			case "literal":
+				return 1;
+			case TIMER_HINT:
+				return 2;
+			case TIMER_PTR:
+				return 3;
+			case TIMER_END:
+			{
+				return 4;
+			}
+			default:
+				return 0;
+		}
+		return -1;
+	}
+
+	// fall-through into the next case still works
+	int FallThrough(const char *name)
+	{
+		int n = 0;
+		switch (name)
+		{
+			case "a":
+				n += 1;
+			case "b":
+				n += 10;
+				break;
+			case "c":
+				n += 100;
+				break;
+		}
+		return n;
+	}
+
+	int Equal(const char *name)
+	{
+		int bits = 0;
+		if (name == "literal") bits |= 1;
+		if ("literal" == name) bits |= 2;
+		if (name == TIMER_HINT) bits |= 4;
+		snprintf(mBuffer, 32, "%s", "literal");
+		if (name == mBuffer) bits |= 8;
+		char local[16];
+		snprintf(local, 16, "%s", "hint");
+		if (local == name) bits |= 16;
+		return bits;
+	}
+
+	int NotEqual(const char *name)
+	{
+		int bits = 0;
+		if (name != "literal") bits |= 1;
+		if (name != TIMER_HINT) bits |= 2;
+		bool same = name == "hint";
+		if (!same) bits |= 4;
+		return bits;
+	}
+
+	// a null pointer is still a pointer: it equals only another null pointer
+	int Null(const char *name)
+	{
+		int bits = 0;
+		const char *none = NULL;
+		if (name == NULL) bits |= 1;
+		if (name == 0) bits |= 2;
+		if (none == NULL) bits |= 4;
+		if (none == "literal") bits |= 8;
+		if (none != name) bits |= 16;
+		return bits;
+	}
+
+	// inside loops, which the interpreter compiles to bytecode
+	int InLoop(const char *name)
+	{
+		int matches = 0;
+		for (int i = 0; i < 4; i++)
+		{
+			if (name == "loop") matches += 1;
+			if (name != TIMER_END) matches += 10;
+			switch (name)
+			{
+				case "loop": matches += 100; break;
+				case TIMER_HINT: matches += 1000; break;
+				default: break;
+			}
+		}
+		return matches;
+	}
+
+	// pointers of other types still compare addresses
+	bool SameObject(GameObject *a, GameObject *b)
+	{
+		return a == b;
+	}
+
+	// what the missions do: dispatch on the name the engine passes
+	void OnTimer(const char *timer_, int counter_)
+	{
+		switch (timer_)
+		{
+			case TIMER_HINT:
+				System::Log("timer hint %d", counter_);
+				break;
+			case "other":
+				System::Log("timer other");
+				break;
+		}
+		if (timer_ == "spark_timer1")
+			System::Log("spark 1");
+	}
+};

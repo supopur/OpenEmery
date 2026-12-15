@@ -362,6 +362,8 @@ void G__doubleassignbyref(G__value *defined,double val);
 void G__intassignbyref(G__value *defined,G__int64 val);
 int G__scopeoperator(char *name,int *phash,G__long *pstruct_offset,int *ptagnum);
 int G__cmp(G__value buf1,G__value buf2);
+int G__oe_string_operands(const G__value* a,const G__value* b); /* OpenEmery */
+int G__oe_string_equal(const G__value* a,const G__value* b); /* OpenEmery */
 int G__getunaryop(const char unaryop,const char *expression,char *buf,G__value *preg);
 int G__overloadopr(int operatorin,G__value expressionin,G__value *defined);
 int G__parenthesisovldobj(G__value *result3,G__value *result,const char *realname,struct G__param *libp,int flag);

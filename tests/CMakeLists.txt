@@ -65,6 +65,8 @@ target_sources(oe_tests PRIVATE
   script/test_legacy_scripts_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::script)
+# Test scripts in the original dialect.
+target_compile_definitions(oe_tests PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts")
 
 # Simulation and navigation.
 target_sources(oe_tests PRIVATE

@@ -6,8 +6,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <span>
 #include <string>
+#include <vector>
 
 using namespace oe::script;
 
@@ -336,4 +339,92 @@ object LoopTest : MissionScript
             CHECK(std::get<std::int64_t>(*r) == 2);
         }
     }
+}
+
+namespace {
+
+std::string read_test_script(const char* name)
+{
+    const std::string path = std::string(OE_TEST_SCRIPT_DIR) + "/" + name;
+    std::string text;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        std::size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
+        std::fclose(f);
+    }
+    return text;
+}
+
+std::int64_t call_int(LegacyScriptHost& host, ScriptId id, const char* method, std::span<const Value> args)
+{
+    auto r = host.call_method(id, "StringCompare", method, args);
+    REQUIRE(r);
+    REQUIRE(std::holds_alternative<std::int64_t>(*r));
+    return std::get<std::int64_t>(*r);
+}
+
+} // namespace
+
+TEST_CASE("strings compare by text in switch, == and != (tests/script/scripts/string_compare.script)")
+{
+    oe::vfs::Vfs vfs;
+    std::vector<std::string> log;
+    LegacyScriptHost::Options options;
+    options.on_message = [&](const ScriptMessage& m) { log.push_back(m.text); };
+    auto created = LegacyScriptHost::create(vfs, options);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+
+    const std::string source = read_test_script("string_compare.script");
+    REQUIRE_FALSE(source.empty());
+    auto id = host.load_source("Scripts/Game/Mission/string_compare.script", source);
+    REQUIRE(id);
+
+    // The strings come from the host, as the engine's callback arguments do: equal text
+    // at another address.
+    const auto arg = [](const char* s) { return std::vector<Value>{std::string(s)}; };
+
+    CHECK(call_int(host, *id, "Switch", arg("literal")) == 1);
+    CHECK(call_int(host, *id, "Switch", arg("hint")) == 2);
+    CHECK(call_int(host, *id, "Switch", arg("ptr")) == 3);
+    CHECK(call_int(host, *id, "Switch", arg("end")) == 4);
+    CHECK(call_int(host, *id, "Switch", arg("Hint")) == 0); // case matters
+    CHECK(call_int(host, *id, "Switch", arg("")) == 0);
+
+    CHECK(call_int(host, *id, "FallThrough", arg("a")) == 11);
+    CHECK(call_int(host, *id, "FallThrough", arg("b")) == 10);
+    CHECK(call_int(host, *id, "FallThrough", arg("c")) == 100);
+    CHECK(call_int(host, *id, "FallThrough", arg("d")) == 0);
+
+    CHECK(call_int(host, *id, "Equal", arg("literal")) == (1 | 2 | 8));
+    CHECK(call_int(host, *id, "Equal", arg("hint")) == (4 | 16));
+    CHECK(call_int(host, *id, "Equal", arg("none")) == 0);
+
+    CHECK(call_int(host, *id, "NotEqual", arg("literal")) == (2 | 4));
+    CHECK(call_int(host, *id, "NotEqual", arg("hint")) == 1);
+
+    CHECK(call_int(host, *id, "Null", arg("x")) == (4 | 16));
+    CHECK(call_int(host, *id, "Null", std::vector<Value>{std::int64_t{0}}) == (1 | 2 | 4));
+
+    CHECK(call_int(host, *id, "InLoop", arg("loop")) == 4 * (1 + 10 + 100));
+    CHECK(call_int(host, *id, "InLoop", arg("hint")) == 4 * (10 + 1000));
+    CHECK(call_int(host, *id, "InLoop", arg("end")) == 0);
+
+    const Value two_objects[] = {neutral("GameObject"), neutral("GameObject")};
+    auto same = host.call_method(*id, "StringCompare", "SameObject", two_objects);
+    REQUIRE(same);
+    CHECK(std::get<bool>(*same));
+    const Value different[] = {neutral("GameObject"), ObjectRef{"GameObject", nullptr}};
+    auto diff = host.call_method(*id, "StringCompare", "SameObject", different);
+    REQUIRE(diff);
+    CHECK_FALSE(std::get<bool>(*diff));
+
+    const Value hint_timer[] = {std::string("hint"), std::int64_t{3}};
+    REQUIRE(host.call_method(*id, "StringCompare", "OnTimer", hint_timer));
+    const Value spark_timer[] = {std::string("spark_timer1"), std::int64_t{0}};
+    REQUIRE(host.call_method(*id, "StringCompare", "OnTimer", spark_timer));
+    CHECK(std::find(log.begin(), log.end(), "timer hint 3") != log.end());
+    CHECK(std::find(log.begin(), log.end(), "spark 1") != log.end());
+    CHECK(std::find(log.begin(), log.end(), "timer other") == log.end());
 }
