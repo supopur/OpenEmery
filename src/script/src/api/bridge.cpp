@@ -37,6 +37,8 @@ struct BridgeState {
     std::size_t fire_cursor = 0;
     std::array<Person, kBorrowRingSize> persons{};
     std::size_t person_cursor = 0;
+    std::array<Vehicle, kBorrowRingSize> vehicles{};
+    std::size_t vehicle_cursor = 0;
 
     oe::Vec3 command_pos;
     bool priority_key = false;
@@ -263,6 +265,17 @@ Person* borrow_person(sim::ObjectId id) {
     return &slot;
 }
 
+Vehicle* borrow_vehicle(sim::ObjectId id) {
+    BridgeState& st = state();
+    Vehicle& slot = st.vehicles[st.vehicle_cursor++ % kBorrowRingSize];
+    slot = Vehicle{};
+    if (id) {
+        slot.oe_kind_ = kObject;
+        slot.oe_id_ = id.value;
+    }
+    return &slot;
+}
+
 oe::Vec3 command_pos() {
     return state().command_pos;
 }
@@ -308,6 +321,7 @@ void set_bridge_simulation(sim::Simulation* sim) {
     st.game_cursor = 0;
     st.fire_cursor = 0;
     st.person_cursor = 0;
+    st.vehicle_cursor = 0;
 }
 
 sim::Simulation* bridge_simulation() {
