@@ -98,7 +98,7 @@ void draw_render_panel(DebugContext& ctx) {
                 char fmt[32];
                 std::snprintf(fmt, sizeof(fmt), "%02d:%02d (%s)", hh, mm, phase);
                 if (ImGui::SliderFloat("Time of day", &minutes, 0.0f, 1439.0f, fmt)) {
-                    scene.day_seconds = static_cast<double>(minutes) * 60.0;
+                    set_time_of_day(ctx, static_cast<double>(minutes) * 60.0);
                 }
             }
         } else {

@@ -1090,6 +1090,7 @@ int main(int argc, char** argv) {
         oe::viewer::add_selection_panels(debug_hud);
         oe::viewer::add_audio_panels(debug_hud);
         oe::viewer::add_fire_panels(debug_hud);
+        oe::viewer::add_sim_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
     }
     for (;;) {

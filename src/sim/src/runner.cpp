@@ -78,11 +78,24 @@ void SimRunner::run() {
     std::vector<Inbox> commands;
     auto next = Clock::now();
     while (running_.load()) {
+        bool stepping = false;
         if (paused_.load()) {
             std::unique_lock lock(mutex_);
-            wake_.wait_for(lock, std::chrono::milliseconds(10));
-            next = Clock::now();
-            continue;
+            wake_.wait_for(lock, std::chrono::milliseconds(10), [this] {
+                return !running_.load() || !paused_.load() || step_requests_.load() > 0;
+            });
+            if (!running_.load()) {
+                break;
+            }
+            if (paused_.load()) {
+                std::uint32_t s = step_requests_.load();
+                if (s > 0 && step_requests_.compare_exchange_strong(s, s - 1)) {
+                    stepping = true;
+                } else {
+                    next = Clock::now();
+                    continue;
+                }
+            }
         }
         // Game speed 0 (paused in game) still ticks at the normal rate so commands apply.
         const float speed = game_speed_.load();
@@ -90,9 +103,11 @@ void SimRunner::run() {
             static_cast<double>(sim_->dt()) / (time_scale_.load() * (speed > 0 ? speed : 1.0f))));
         {
             std::unique_lock lock(mutex_);
-            wake_.wait_until(lock, next, [this] { return !running_.load(); });
-            if (!running_.load()) {
-                break;
+            if (!stepping) {
+                wake_.wait_until(lock, next, [this] { return !running_.load(); });
+                if (!running_.load()) {
+                    break;
+                }
             }
             commands.swap(inbox_);
         }
@@ -123,10 +138,14 @@ void SimRunner::run() {
             stats_ = sim_->stats();
             game_speed_.store(sim_->game_speed());
         }
-        next += period;
         const auto now = Clock::now();
-        if (now - next > period * 5) {
-            next = now; // too far behind (a slow tick, a debugger): do not try to catch up
+        if (stepping) {
+            next = now;
+        } else {
+            next += period;
+            if (now - next > period * 5) {
+                next = now; // too far behind (a slow tick, a debugger): do not try to catch up
+            }
         }
     }
 }

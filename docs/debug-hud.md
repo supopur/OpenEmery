@@ -86,12 +86,13 @@ one line in `main.cpp`).
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
 | View | Render: shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
 | View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
-| Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | planned |
-| Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | built |
+| Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
+| Sim | Selection: inspector for the selected objects (prototype, state, actions, commands) | hud-select | done |
 | Fire | Fire: overlay, ignite, explosion, balance values | hud-fire | done |
 | Lights | Lights: groups of the selection, forced groups, night | hud-lights | done |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
 
 ## Missing
 
+- `Sim/Sim`: 3D walk grid (`NavGrid`) and navmesh debug overlays (no 3D overlay exists in `oe-viewer` yet; read-only `NavGrid` dimensions are shown).
 - `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.

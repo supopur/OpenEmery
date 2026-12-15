@@ -46,14 +46,6 @@ std::uint16_t snapshot_groups(const sim::Snapshot& snap, sim::ObjectId id) {
     return (it != snap.lights.end() && it->id == id) ? it->groups : 0;
 }
 
-void set_time(DebugContext& ctx, double seconds) {
-    if (sim::SimRunner* runner = ctx.sim.runner()) {
-        runner->submit(sim::cmd::SetTimeOfDay{static_cast<float>(seconds)});
-    } else {
-        ctx.scene.day_seconds = seconds;
-    }
-}
-
 void draw_selection_section(DebugContext& ctx) {
     if (!ImGui::CollapsingHeader("Selection (--sim)", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
@@ -199,11 +191,11 @@ void draw_night_section(DebugContext& ctx) {
         ImGui::TextDisabled("No time gradient (--time-of-day off or model view)");
     }
     if (ImGui::SmallButton("Day (12:00)")) {
-        set_time(ctx, 12.0 * 3600.0);
+        set_time_of_day(ctx, 12.0 * 3600.0);
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Night (23:00)")) {
-        set_time(ctx, 23.0 * 3600.0);
+        set_time_of_day(ctx, 23.0 * 3600.0);
     }
     help_marker("Quick jump; full time-of-day slider lives in Sim/Sim.");
 }

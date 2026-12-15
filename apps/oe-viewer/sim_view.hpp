@@ -73,6 +73,9 @@ class SimView {
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene,
                drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height);
     void show_roads(Scene& scene, bool show);
+    bool roads_shown() const { return overlay_; }
+    void show_route(bool show) { route_overlay_ = show; }
+    bool route_shown() const { return route_overlay_; }
     // The simulation's fire for the effects and sounds (SimFire), as of the last frame().
     const model::FireFrame& fire_frame() const { return fire_.frame(); }
     // --fire-demo <n>: sets the n burnable houses nearest to `centre` on fire.
@@ -121,6 +124,7 @@ class SimView {
         bool vehicle = true;
     };
     void set_callable(std::vector<CallableUnit> units) { callable_ = std::move(units); }
+    const std::vector<CallableUnit>& callable() const { return callable_; }
     // The world rectangle (x0, y0, x1, y1) the map's minimap picture shows.
     const std::array<float, 4>& minimap_bounds() const { return minimap_bounds_; }
 
@@ -354,6 +358,7 @@ class SimView {
     bool pointer_over_world_ = true;
 
     bool overlay_ = false;
+    bool route_overlay_ = true;
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;
     std::uint32_t route_mesh_ = 0;
     std::vector<render::Vertex> route_vertices_;

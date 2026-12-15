@@ -221,6 +221,9 @@ struct Snapshot {
     bool night = false;
     float game_speed = 1; // cmd::SetGameSpeed; 0 is paused
     std::int32_t money = 0;
+    bool traffic_enabled = false;
+    // Total world objects by ObjectKind (Object, House, OpenHouse, Vehicle, Person).
+    std::array<std::uint32_t, 5> kind_counts{};
     // Members of the unit groups 1..kGroupCount (index 0 is group 1).
     std::array<std::vector<ObjectId>, kGroupCount> groups;
     std::vector<ObjectState> objects;

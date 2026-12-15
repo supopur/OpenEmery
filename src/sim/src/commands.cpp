@@ -244,6 +244,9 @@ template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
 template <class A> void fields(A& a, cmd::SetDayCycle& c) {
     a(c.night_from, c.night_to);
 }
+template <class A> void fields(A& a, cmd::SetTrafficEnabled& c) {
+    a(c.enabled);
+}
 template <class A> void fields(A& a, cmd::ChangePrototype& c) {
     a(c.object, c.prototype);
 }
@@ -832,6 +835,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetDayCycle& c) const {
             return "SetDayCycle " + std::to_string(c.night_from) + " " + std::to_string(c.night_to);
+        }
+        std::string operator()(const cmd::SetTrafficEnabled& c) const {
+            return c.enabled ? "SetTrafficEnabled on" : "SetTrafficEnabled off";
         }
         std::string operator()(const cmd::ChangePrototype& c) const {
             return "ChangePrototype " + id_text(c.object) + " " + c.prototype;
