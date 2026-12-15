@@ -255,7 +255,7 @@ template <class A> void fields(A& a, cmd::SetEnclosedPerson& c) {
 }
 template <class A> void fields(A& a, cmd::RemoveEnclosedPerson& c) {
     a(c.vehicle);
-
+}
 template <class A> void fields(A& a, cmd::ExecuteCommand& c) {
     a(c.object, c.command, c.target, c.fire, c.target_pos, c.has_pos, c.child_id, c.check_target, c.insert);
 }
@@ -720,7 +720,7 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::RemoveEnclosedPerson& c) const {
             return "RemoveEnclosedPerson " + id_text(c.vehicle);
-
+        }
         std::string operator()(const cmd::ExecuteCommand& c) const {
             return "ExecuteCommand " + id_text(c.object) + " '" + c.command + "'";
         }

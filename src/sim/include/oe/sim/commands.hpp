@@ -524,6 +524,7 @@ struct SetEnclosedPerson {
 };
 struct RemoveEnclosedPerson {
     ObjectId vehicle;
+};
 
 // Queues a command script on `object` (legacy GameObject::PushActionExecuteCommand).
 struct ExecuteCommand {
@@ -565,11 +566,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::ChangePrototype, cmd::ChangeModel, cmd::SetMaxPassengers,
                              cmd::SetMaxTransports, cmd::RemovePassenger, cmd::AddTransport,
                              cmd::RemoveTransport, cmd::SetEnclosedPerson,
-                             cmd::RemoveEnclosedPerson>;
-
-                             cmd::SetObjectsSelectable, cmd::SetFirePosition, cmd::SetTimeOfDay, cmd::ExecuteCommand>;
-
-                             cmd::SetHouseState, cmd::ShowCeiling>;
+                             cmd::RemoveEnclosedPerson, cmd::ExecuteCommand, cmd::SetHouseState, cmd::ShowCeiling>;
 
 // A command and who gave it.
 struct CommandMessage {
