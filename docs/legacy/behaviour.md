@@ -69,11 +69,10 @@ top edge (**confirmed**).
    `BlinkFireDepartmentVehicle`. OpenEmery implements these functions so mods can enable,
    disable and highlight it.
 2. **Game controls and map statistics.**
-   - Game speed buttons. The maintainer named pause, normal and 2×; the screenshot shows four
-     buttons (pause, play, fast, faster), so a third speed is **likely**.
+   - Game speed buttons: pause, normal, 2× and 4× (**confirmed**).
    - Statistics: money (`GetMoneyLeft`), elapsed time, the number of injured or downed people,
-     and a fourth field with an hourglass (**unknown**: probably the time limit or remaining
-     time). Dead people are counted too (maintainer).
+     and a fourth field with an hourglass, which belongs to missions, not freeplay (**likely**:
+     a mission's time limit). Dead people are counted too.
    - **Groups:** buttons 1–6 and a group button. Units can be put into groups; a group may be
      a single unit. Mods define groups by default, e.g. for dispatch-centre (Leitstelle)
      logic. Script side: `IsInGroup` and related functions.
@@ -86,12 +85,12 @@ top edge (**confirmed**).
    transport it needs (ambulance, helicopter). A status line shows the unit's name and the
    command under the mouse or in progress (e.g. "paramedic – enter vehicle").
 
-**Top right: minimap**, collapsible. Below it, toggle buttons: three eye buttons (**unknown**:
-camera bookmarks or view modes) and layers for fire, injured, people and vehicles. Dots by
+**Top right: minimap**, collapsible. Below it, toggle buttons: three eye buttons for saved
+camera positions (**confirmed**) and layers for fire, injured, people and vehicles. Dots by
 service colour, fires as a heat map (see Minimap above).
 
-**Top centre:** a collapsed panel tab (**unknown**: probably messages or mission
-objectives; `BlinkNavigatorObjectivesButton` exists).
+**Top centre:** a collapsible panel for messages and mission objectives
+(**confirmed**; `BlinkNavigatorObjectivesButton` makes its button blink).
 
 ## Units and casualties (scripts)
 
@@ -131,7 +130,7 @@ objectives; `BlinkNavigatorObjectivesButton` exists).
 
 ## Game speed
 
-- Pause, normal and 2×.
+- Pause, normal, 2× and 4×.
 
 ## Mods
 
