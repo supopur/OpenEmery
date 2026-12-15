@@ -221,6 +221,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
     build_spawners(map);
+    build_water_air(map);
     // The delegated constructor built fires for an empty world; now for the map's objects.
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
@@ -384,7 +385,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 }
 
 void Simulation::apply(const CommandMessage& msg) {
-    if (apply_equipment(msg) || apply_violence(msg)) {
+    if (apply_equipment(msg) || apply_violence(msg) || apply_water_air(msg)) {
         return;
     }
     std::string reason;
@@ -1372,6 +1373,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::PrepareAim:
     case Action::Type::AimEnd:
         return start_violence(m, a);
+    case Action::Type::WaterAir:
+        return start_water_air(m, a);
     case Action::Type::Heal:
     case Action::Type::Lift:
     case Action::Type::Arrest: {
@@ -2342,6 +2345,9 @@ void Simulation::update(Mover& m) {
     case Action::Type::PrepareAim:
     case Action::Type::AimEnd:
         violence_step(m, a);
+        break;
+    case Action::Type::WaterAir:
+        water_air_step(m, a);
         break;
     case Action::Type::Move:
     case Action::Type::MoveWithHose:

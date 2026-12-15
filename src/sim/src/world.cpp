@@ -37,6 +37,12 @@ ObjectId World::create(const ObjectSpec& spec) {
     return id;
 }
 
+const WaterAirState& World::water_air(ObjectId id) const {
+    static const WaterAirState kDefault;
+    const auto it = water_air_.find(id);
+    return it == water_air_.end() ? kDefault : it->second;
+}
+
 const CombatState& World::combat(ObjectId id) const {
     static const CombatState kDefault;
     const auto it = combat_.find(id);
@@ -75,6 +81,7 @@ bool World::remove(ObjectId id) {
     }
     houses_.erase(id);
     combat_.erase(id);
+    water_air_.erase(id);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
     if (s2 != last) {

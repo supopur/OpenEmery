@@ -1,0 +1,169 @@
+// Water and air through the legacy script API against a bound oe::sim::Simulation.
+#include "oe/model/map.hpp"
+#include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/vfs/vfs.hpp"
+#include "../sim/sim_test_maps.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <string>
+
+using namespace oe;
+using namespace oe::script;
+using namespace oe::sim;
+
+namespace {
+
+const char* kScript = R"(
+int TestGame()
+{
+    int mask = 0;
+    if (Game::ExistsDiveArea()) mask |= 1;
+    if (Game::IsSubmergible(Vector(0, 0, 0))) mask |= 2;
+    if (!Game::IsSubmergible(Vector(0, 1500, 0))) mask |= 4;
+    if (Game::ExistsFreeLandingStage(true)) mask |= 8;
+    if (!Game::ExistsFreeLandingStage(false)) mask |= 16;
+    if (Game::ExistsFreeBridgeInstallPoint()) mask |= 32;
+    if (!Game::ExistsEmptyFGRR_RL() && !Game::ExistsEmptyFGRR_TRL()) mask |= 64;
+    return mask;
+}
+
+int TestStages()
+{
+    GameObjectList lb("boat");
+    Vehicle B(lb.GetObject(0));
+    Vehicle *Boat = &B;
+    int mask = 0;
+    Vector pos(1000, 100, 0);
+    int id = Boat->FindLandingStage(true, pos, 0.5);
+    if (id == 77) mask |= 1;
+    if (pos.y > 600 && pos.y < 800) mask |= 2; // rewritten towards the water side
+    Vector far(-1500, -1500, 0);
+    if (Boat->FindLandingStage(true, far, 0.5) < 0) mask |= 4;
+    Vector p2(1000, 600, 0);
+    if (!Boat->FindLandingStageFMB(p2, 0.7)) mask |= 8; // only a trailer stage exists
+    if (Boat->IsInLandingStage(true, p2, 0.0) < 0) mask |= 16; // the boat stands far from it
+    return mask;
+}
+
+int TestHeli()
+{
+    GameObjectList lh("heli");
+    Vehicle H(lh.GetObject(0));
+    Vehicle *Heli = &H;
+    int mask = 0;
+    if (Heli->HasEngineerOnBoard()) mask |= 1;
+    if (Heli->IsValidEngineerDropPosition(0, Vector(0, 1000, 0))) mask |= 2;
+    if (Heli->GetValidLandingAngle(0, Vector(0, 1000, 0)) >= 0) mask |= 4;
+    if (Heli->GetValidLandingAngle(0, Vector(0, 0, 0)) < 0) mask |= 8;
+    Heli->PushActionLetDownEngineer(ACTION_NEWLIST);
+    return mask;
+}
+
+int TestEngineerGone()
+{
+    GameObjectList lh("heli");
+    Vehicle H(lh.GetObject(0));
+    Vehicle *Heli = &H;
+    return Heli->HasEngineerOnBoard() ? 0 : 1;
+}
+
+int TestObjects()
+{
+    GameObjectList lp("diver");
+    GameObject *P = lp.GetObject(0);
+    GameObjectList lh("heli");
+    Vehicle H(lh.GetObject(0));
+    Vehicle *Heli = &H;
+    int mask = 0;
+    if (P->IsInsideWater()) mask |= 1;
+    P->SetInsideWater(false);
+    if (!P->IsInsideWater()) mask |= 2;
+    P->SetFloatage(0.5);
+    if (!P->IsBridge()) mask |= 4;
+    if (!Heli->IsFGRBEmpty()) mask |= 8;
+    if (!Heli->GetFollowTarget().IsValid()) mask |= 16;
+    P->PushActionDive(ACTION_NEWLIST, 2);
+    Heli->PushActionHeliFollow(ACTION_NEWLIST, P);
+    return mask;
+}
+
+int TestFollowTarget()
+{
+    GameObjectList lh("heli");
+    Vehicle H(lh.GetObject(0));
+    Vehicle *Heli = &H;
+    return Heli->GetFollowTarget().IsValid() ? 1 : 0;
+}
+)";
+
+std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
+    auto r = host.call_function(sid, fn);
+    REQUIRE_MESSAGE(r, fn);
+    REQUIRE(std::holds_alternative<std::int64_t>(*r));
+    return std::get<std::int64_t>(*r);
+}
+
+} // namespace
+
+TEST_CASE("script: water and air bridge") {
+    auto map = sim::test::flat_map();
+    sim::test::set_area(map, 0, 120, 255, 135, 253);
+    model::MapEntity stage;
+    stage.kind = model::MapEntityKind::WaitingPoint;
+    stage.id = 77;
+    stage.name = "tfmb1";
+    stage.waiting = model::MapWaitingPoint{{0, 1, 0}, {1000, 600, 0}, 300, 6};
+    map.entities.push_back(stage);
+    model::MapEntity br;
+    br.kind = model::MapEntityKind::Trigger;
+    br.id = 90;
+    br.name = "bridge_install_1";
+    br.points = {{-800, 0, 0}};
+    map.entities.push_back(br);
+
+    SimSetup setup;
+    model::UnitPrototype person;
+    person.person = model::PersonPrototype{};
+    setup.units["p.e4p"] = person;
+    model::UnitPrototype heli;
+    heli.type = 102;
+    heli.mover_class = model::MoverClass::Airplane;
+    setup.units["heli.e4p"] = heli;
+    setup.vehicle_sizes["heli.e4p"] = {600, 120};
+    setup.vehicle_sizes["boat.e4p"] = {600, 120};
+    Simulation sim(map, setup);
+    auto spawn = [&](ObjectKind k, const char* proto, const char* name, Vec3 at) {
+        const ObjectId id = sim.world().next_id();
+        sim.execute(cmd::Spawn{k, proto, name, at, 0, PlayerId{1}});
+        return id;
+    };
+    spawn(ObjectKind::Vehicle, "boat.e4p", "boat", {0, 1500, 0});
+    const ObjectId h = spawn(ObjectKind::Vehicle, "heli.e4p", "heli", {0, 1000, 0});
+    const ObjectId diver = spawn(ObjectKind::Person, "p.e4p", "diver", {0, 0, 0});
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("water_air_test.script", kScript);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+
+    CHECK(call_int(host, *sid, "TestGame") == 127);
+    CHECK(call_int(host, *sid, "TestStages") == 31);
+    CHECK(call_int(host, *sid, "TestHeli") == 15);
+    for (int i = 0; i < 100; ++i) {
+        sim.tick();
+    }
+    CHECK(call_int(host, *sid, "TestEngineerGone") == 1);
+    CHECK(sim.world().water_air(h).engineer_down);
+    CHECK(call_int(host, *sid, "TestObjects") == 31);
+    CHECK(sim.world().water_air(diver).inside_water == 0);
+    CHECK(sim.world().water_air(diver).floatage == doctest::Approx(0.5f));
+    sim.tick();
+    CHECK(call_int(host, *sid, "TestFollowTarget") == 1);
+    host.set_simulation(nullptr);
+}

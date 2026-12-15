@@ -1,0 +1,366 @@
+// Water and air: landing stages, diving, boats, rescue helicopters and bridge points
+// (docs/sim.md, "Water and air"). Everything the original does that is not documented is
+// marked likely.
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <numbers>
+#include <string_view>
+#include <type_traits>
+
+namespace oe::sim {
+namespace {
+
+// Legacy VehicleType numbers.
+constexpr std::int32_t kVtRescueHeli = 102;
+constexpr float kRopeReach = 100;      // a hoisting helicopter hangs this close (horizontally)
+constexpr float kHoistSeconds = 3;     // likely
+constexpr float kEngineerSeconds = 3;  // likely
+constexpr float kFollowDistance = 400; // likely: a following helicopter keeps within this
+constexpr float kBridgePointRadius = 300;
+
+bool starts_with_ci(std::string_view s, std::string_view prefix) {
+    if (s.size() < prefix.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < prefix.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(s[i])) != std::tolower(static_cast<unsigned char>(prefix[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+void Simulation::build_water_air(const model::Map& map) {
+    landing_stages_.clear();
+    bridge_points_.clear();
+    for (const auto& e : map.entities) {
+        if (e.kind == model::MapEntityKind::WaitingPoint && e.waiting && (e.waiting->type == 6 || e.waiting->type == 7)) {
+            LandingStage s;
+            s.id = e.id;
+            s.name = e.name;
+            s.centre = e.waiting->centre;
+            s.direction = e.waiting->direction;
+            s.radius = e.waiting->radius;
+            s.trailer = e.waiting->type == 6;
+            landing_stages_.push_back(std::move(s));
+            continue;
+        }
+        // unknown: the editor has bridge install points (docs/legacy/editor-manual.md) but the map
+        // format has no record we could identify; areas and points named like this count.
+        if (e.kind == model::MapEntityKind::Decal || e.kind == model::MapEntityKind::Street ||
+            e.kind == model::MapEntityKind::Path) {
+            continue;
+        }
+        if (starts_with_ci(e.name, "bridge_install") || starts_with_ci(e.name, "bridgeinstall") ||
+            starts_with_ci(e.name, "bridge install")) {
+            Vec3 c;
+            if (e.area && !e.area->points.empty()) {
+                for (const Vec3& p : e.area->points) {
+                    c = c + p;
+                }
+                c = c * (1.0f / static_cast<float>(e.area->points.size()));
+            } else if (!e.points.empty()) {
+                c = e.points[0];
+            } else if (e.bounds) {
+                c = (e.bounds->min + e.bounds->max) * 0.5f;
+            }
+            bridge_points_.push_back({e.id, e.name, c});
+        }
+    }
+    dive_area_ = false;
+    for (std::uint32_t c = 0; c < grid_.width() * grid_.height() && !dive_area_; ++c) {
+        dive_area_ = grid_.types()[grid_.type_of_cell(c)].speed_of(MoverClass::Diver) > 0;
+    }
+}
+
+// --- Queries ------------------------------------------------------------------------
+
+bool Simulation::landing_stage_free(const LandingStage& stage) const {
+    for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        if (world_.kind(s) == ObjectKind::Vehicle && distance_xy(world_.position(s), stage.centre) < stage.radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Simulation::bridge_point_free(const BridgePoint& point) const {
+    for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        if (world_.water_air(world_.id(s)).is_bridge &&
+            distance_xy(world_.position(s), point.centre) < kBridgePointRadius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const LandingStage* Simulation::nearest_landing_stage(bool trailer, Vec3 p, float reach, bool free_only) const {
+    const LandingStage* best = nullptr;
+    float best_d = 0;
+    for (const LandingStage& s : landing_stages_) {
+        const float d = distance_xy(p, s.centre);
+        if (s.trailer != trailer || d > s.radius + reach || (free_only && !landing_stage_free(s))) {
+            continue;
+        }
+        if (!best || d < best_d) {
+            best = &s;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+bool Simulation::is_submergible(Vec3 p) const {
+    return !grid_.empty() && grid_.speed(MoverClass::Diver, p.x, p.y) > 0 && grid_.speed(MoverClass::Car, p.x, p.y) == 0;
+}
+
+bool Simulation::inside_water(ObjectId object) const {
+    const WaterAirState& st = world_.water_air(object);
+    if (st.inside_water >= 0) {
+        return st.inside_water != 0;
+    }
+    const std::uint32_t s = world_.slot(object);
+    if (s == World::kNoSlot || grid_.empty()) {
+        return false;
+    }
+    const Vec3 p = world_.position(s);
+    const auto cell = grid_.cell_at(p.x, p.y);
+    return cell && grid_.water_cell(*cell) && !grid_.deck_height(p.x, p.y);
+}
+
+std::int32_t Simulation::vehicle_type(ObjectId object) const {
+    const std::uint32_t s = world_.slot(object);
+    if (s == World::kNoSlot || world_.kind(s) != ObjectKind::Vehicle) {
+        return 0;
+    }
+    const model::UnitPrototype* u = unit(object);
+    return u ? u->type : 0;
+}
+
+bool Simulation::has_engineer_on_board(ObjectId vehicle) const {
+    return vehicle_type(vehicle) == kVtRescueHeli && !world_.water_air(vehicle).engineer_down;
+}
+
+ObjectId Simulation::follow_target(ObjectId vehicle) const {
+    const Mover* m = world_.mover(vehicle);
+    if (!m || m->actions.empty()) {
+        return kNoObject;
+    }
+    const Action& a = m->actions.front();
+    return a.type == Action::Type::WaterAir && a.mode == static_cast<std::uint8_t>(WaterAirKind::HeliFollow) &&
+                   world_.exists(a.other)
+               ? a.other
+               : kNoObject;
+}
+
+float Simulation::valid_landing_angle(ObjectId vehicle, ObjectId clicked, Vec3 p) const {
+    const Mover* m = world_.mover(vehicle);
+    if (!m || (!grid_.empty() && !grid_.passable(MoverClass::HeliLanding, p.x, p.y))) {
+        return -1;
+    }
+    // likely: lands facing as the clicked object does, else as the helicopter does now.
+    const Mover* cm = clicked && clicked != vehicle ? world_.mover(clicked) : nullptr;
+    float deg = (cm ? cm->heading : m->heading) * 180.0f / std::numbers::pi_v<float>;
+    deg = std::fmod(deg, 360.0f);
+    return deg < 0 ? deg + 360.0f : deg;
+}
+
+bool Simulation::valid_engineer_drop(ObjectId vehicle, Vec3 p) const {
+    // likely: where a person could stand.
+    return has_engineer_on_board(vehicle) && (grid_.empty() || grid_.passable(MoverClass::Civilian, p.x, p.y));
+}
+
+bool Simulation::bridge_layer_empty(ObjectId vehicle) const {
+    return world_.water_air(vehicle).bridge_empty;
+}
+
+bool Simulation::exists_empty_vehicle_of_type(std::int32_t type) const {
+    for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        if (world_.kind(s) != ObjectKind::Vehicle || vehicle_type(world_.id(s)) != type) {
+            continue;
+        }
+        const Mover* m = world_.mover(world_.id(s));
+        if (!m || (m->carried_objects.empty() && m->transports.empty())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// --- Commands -----------------------------------------------------------------------
+
+bool Simulation::apply_water_air(const CommandMessage& msg) {
+    return std::visit(
+        [&](const auto& c) {
+            using T = std::decay_t<decltype(c)>;
+            if constexpr (!std::is_same_v<T, cmd::WaterAirAction> && !std::is_same_v<T, cmd::SetWaterAir>) {
+                return false;
+            } else {
+                auto reject = [&](std::string why) {
+                    events_.push_back(event::CommandRejected{
+                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+                };
+                if constexpr (std::is_same_v<T, cmd::WaterAirAction>) {
+                    std::string reason;
+                    if (!allowed(msg.issuer, c.object, reason)) {
+                        reject(reason);
+                    } else if (!world_.mover(c.object)) {
+                        reject("the object cannot act");
+                    } else if (!std::isfinite(c.value)) {
+                        reject("not a number");
+                    } else {
+                        Action a;
+                        a.type = Action::Type::WaterAir;
+                        a.mode = static_cast<std::uint8_t>(c.kind);
+                        a.other = c.target;
+                        a.value = std::max(0.0f, c.value);
+                        push_action(c.object, a, c.insert);
+                    }
+                } else {
+                    if (msg.issuer != kSystemPlayer) {
+                        reject("only the game may do this");
+                    } else if (!world_.exists(c.object) || !std::isfinite(c.value)) {
+                        reject("no such object");
+                    } else {
+                        WaterAirState& st = world_.edit_water_air(c.object);
+                        switch (c.what) {
+                        case WaterAirValue::InsideWater: st.inside_water = c.value < 0 ? -1 : (c.value != 0 ? 1 : 0); break;
+                        case WaterAirValue::Floatage: st.floatage = c.value; break;
+                        case WaterAirValue::BridgeEmpty: st.bridge_empty = c.value != 0; break;
+                        case WaterAirValue::IsBridge: st.is_bridge = c.value != 0; break;
+                        case WaterAirValue::EngineerOnBoard: st.engineer_down = c.value == 0; break;
+                        }
+                    }
+                }
+                return true;
+            }
+        },
+        msg.command);
+}
+
+// --- Actions ------------------------------------------------------------------------
+
+bool Simulation::start_water_air(Mover& m, Action& a) {
+    const Vec3 pos = world_.position(m.slot);
+    const bool flier = m.params.mover_class == MoverClass::Airplane;
+    switch (static_cast<WaterAirKind>(a.mode)) {
+    case WaterAirKind::Dive:
+        return persons_.find(m.id) && !m.vehicle && is_submergible(pos);
+    case WaterAirKind::EmptyBoat:
+        return m.vehicle_like();
+    case WaterAirKind::LiftWithRope: {
+        const Mover* t = world_.mover(a.other);
+        return flier && t && persons_.find(a.other) && !t->vehicle && !t->vehicle_like();
+    }
+    case WaterAirKind::LetDownEngineer:
+        a.value = kEngineerSeconds;
+        return flier && has_engineer_on_board(m.id);
+    case WaterAirKind::HeliFollow:
+        return flier && a.other != m.id && world_.exists(a.other);
+    }
+    return false;
+}
+
+void Simulation::water_air_step(Mover& m, Action& a) {
+    const Vec3 pos = world_.position(m.slot);
+    switch (static_cast<WaterAirKind>(a.mode)) {
+    case WaterAirKind::Dive:
+        world_.edit_water_air(m.id).inside_water = 1;
+        a.value -= dt_;
+        if (a.value <= 0) {
+            world_.edit_water_air(m.id).inside_water = -1;
+            finish_action(m, true);
+        }
+        break;
+    case WaterAirKind::EmptyBoat: {
+        std::vector<ObjectId> out = m.passengers;
+        out.insert(out.end(), m.transports.begin(), m.transports.end());
+        m.passengers.clear();
+        m.transports.clear();
+        float angle = 0;
+        for (const ObjectId p : out) {
+            Mover* pm = world_.mover(p);
+            if (!pm) {
+                continue;
+            }
+            pm->vehicle = kNoObject;
+            world_.set_flags(pm->slot, world_.flags(pm->slot) & ~(kHidden | kInVehicle));
+            world_.set_position(pm->slot, pos + Vec3{std::cos(angle) * 200, std::sin(angle) * 200, 0});
+            angle += 1.0f;
+            events_.push_back(event::LeftVehicle{p, m.id});
+        }
+        finish_action(m, true);
+        break;
+    }
+    case WaterAirKind::LiftWithRope: {
+        Mover* t = world_.mover(a.other);
+        if (!t || t->vehicle || (persons_.find(a.other) && persons_.find(a.other)->carried_by)) {
+            finish_action(m, false);
+            break;
+        }
+        const Vec3 tp = world_.position(t->slot);
+        if (distance_xy(pos, tp) > kRopeReach) {
+            Action f;
+            f.type = Action::Type::Fly;
+            f.target = tp;
+            f.value = -1;
+            fly(m, f);
+            break;
+        }
+        if (a.phase == 0) {
+            a.phase = 1;
+            a.timer = kHoistSeconds;
+        }
+        a.timer -= dt_;
+        if (a.timer > 0) {
+            break;
+        }
+        if (m.transports.size() >= m.max_transports) {
+            finish_action(m, false);
+            break;
+        }
+        t->actions.clear();
+        m.transports.push_back(t->id);
+        t->vehicle = m.id;
+        t->speed = 0;
+        world_.set_flags(t->slot, world_.flags(t->slot) | kHidden | kInVehicle);
+        world_.set_position(t->slot, pos);
+        events_.push_back(event::EnteredVehicle{t->id, m.id});
+        finish_action(m, true);
+        break;
+    }
+    case WaterAirKind::LetDownEngineer:
+        a.value -= dt_;
+        if (a.value <= 0) {
+            world_.edit_water_air(m.id).engineer_down = true;
+            finish_action(m, true);
+        }
+        break;
+    case WaterAirKind::HeliFollow: {
+        const std::uint32_t ts = world_.slot(a.other);
+        if (ts == World::kNoSlot) {
+            finish_action(m, false);
+            break;
+        }
+        const Vec3 tp = world_.position(ts);
+        if (distance_xy(pos, tp) > kFollowDistance) {
+            Action f;
+            f.type = Action::Type::Fly;
+            f.target = tp;
+            f.value = -1;
+            fly(m, f);
+        } else {
+            m.speed = 0;
+        }
+        break;
+    }
+    }
+}
+
+} // namespace oe::sim

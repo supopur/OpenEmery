@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -692,6 +693,29 @@ std::uint32_t entity_type(MapEntityKind kind) {
     return 0;
 }
 
+// The typed view of a waiting point's 77 bytes: bbox (24), version u32, direction (12),
+// centre (12), radius f32, a byte, the type byte, ... (docs/formats/e4m.md).
+std::optional<model::MapWaitingPoint> waiting_point_view(const PropertyNode& extra) {
+    const auto b = from_hex(extra.get_string("data").value_or(""));
+    if (!b || b->size() < 58) {
+        return std::nullopt;
+    }
+    auto f32 = [&](std::size_t at) {
+        const std::uint32_t u = static_cast<std::uint32_t>((*b)[at]) | static_cast<std::uint32_t>((*b)[at + 1]) << 8 |
+                                static_cast<std::uint32_t>((*b)[at + 2]) << 16 |
+                                static_cast<std::uint32_t>((*b)[at + 3]) << 24;
+        float v;
+        std::memcpy(&v, &u, 4);
+        return std::isfinite(v) ? v : 0.0f;
+    };
+    model::MapWaitingPoint w;
+    w.direction = {f32(28), f32(32), f32(36)};
+    w.centre = {f32(40), f32(44), f32(48)};
+    w.radius = f32(52);
+    w.type = (*b)[57];
+    return w;
+}
+
 // The common start of an entity record: version, type, id, name.
 template <class IO> void actor_header(IO& io, MapEntity& e) {
     const std::uint32_t version = x_u32(io, e.extra, "aver");
@@ -1012,6 +1036,9 @@ template <class IO> void map_layout(IO& io, Map& m) {
     section(io, m, MapEntityKind::WaitingPoint, [&](MapEntity& e) {
         actor_header(io, e);
         x_bytes(io, e.extra, "data", 77);
+        if constexpr (std::decay_t<decltype(io)>::kReading) {
+            e.waiting = waiting_point_view(e.extra);
+        }
     });
     section(io, m, MapEntityKind::Sound, [&](MapEntity& e) {
         actor_header(io, e);

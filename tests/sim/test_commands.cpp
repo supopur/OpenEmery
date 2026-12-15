@@ -128,6 +128,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::ThrowAction{ObjectId{405}, {1, 2, 3}, ThrowKind::Molotov, 1500, 250, ActionInsert::Append},
         cmd::AimAction{ObjectId{406}, true, ActionInsert::NewList},
         cmd::SetCombat{ObjectId{407}, CombatValue::PrimaryTarget, 2.5f, ObjectId{408}},
+        cmd::WaterAirAction{ObjectId{410}, WaterAirKind::LiftWithRope, ObjectId{411}, 5.5f, ActionInsert::Append},
+        cmd::SetWaterAir{ObjectId{412}, WaterAirValue::Floatage, 0.75f},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

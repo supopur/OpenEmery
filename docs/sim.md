@@ -435,6 +435,20 @@ guesses that look right in the viewer, not the original's values.
 whose unit is **unknown**; a person in KH is about 113 units tall, so a unit is
 probably about 1.6 cm.
 
+## Water and air
+
+`src/sim/src/water_air.cpp`, `water_air.hpp`. State per object in `World::water_air`
+(`WaterAirState`: inside-water override, floatage, bridge-layer empty, laid bridge, engineer let
+down), set only by the game through `cmd::SetWaterAir`. Map features: landing stages (waiting
+points of type 6 trailer / 7 boat, see formats/e4m.md), bridge points (**unknown** source: entities
+named `bridge_install*`), dive areas (terrain with a diver speed, no car speed; `is_submergible`).
+Actions (`cmd::WaterAirAction`, `Action::Type::WaterAir`), all **likely**: Dive (diver in a dive
+area, under for N seconds), EmptyBoat (everyone ashore around the boat), LiftWithRope (helicopter
+flies over the person, 3 s, then the person is a transport), LetDownEngineer (3 s, then
+`engineer_down`), HeliFollow (keeps within 400 units until another order). Engineer on board =
+vehicle type 102 and not let down. A landing stage is free when no vehicle stands in its circle.
+Landing angle: degrees, negative if the helicopter-landing terrain class is not allowed.
+
 ## Cost
 
 With `--traffic` (spawn points only, nothing sent, 300 simulated seconds, Release,

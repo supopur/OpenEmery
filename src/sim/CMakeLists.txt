@@ -11,6 +11,7 @@ add_library(oe_sim
   src/equipment.cpp
   src/orders.cpp
   src/violence.cpp
+  src/water_air.cpp
   src/runner.cpp
   src/fire.cpp
   src/fire_params.cpp

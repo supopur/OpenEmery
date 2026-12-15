@@ -17,6 +17,7 @@
 #include "oe/sim/ids.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/violence.hpp"
+#include "oe/sim/water_air.hpp"
 
 #include <cstdint>
 #include <string>
@@ -697,6 +698,22 @@ struct SetCombat {
     ObjectId target;
 };
 
+// --- Water and air (water_air.hpp, docs/sim.md "Water and air"). The actions are the game's. ---
+// `object` does a WaterAirKind; `target` and `value` as that kind says.
+struct WaterAirAction {
+    ObjectId object;
+    WaterAirKind kind = WaterAirKind::Dive;
+    ObjectId target;
+    float value = 0;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// Changes one value of an object's WaterAirState (WaterAirValue); the game only.
+struct SetWaterAir {
+    ObjectId object;
+    WaterAirValue what = WaterAirValue::InsideWater;
+    float value = 0;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -732,7 +749,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::PushOrder,
 
                              cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
-                             cmd::SetCombat>;
+                             cmd::SetCombat, cmd::WaterAirAction, cmd::SetWaterAir>;
 
 // A command and who gave it.
 struct CommandMessage {

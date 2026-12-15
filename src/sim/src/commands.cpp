@@ -307,6 +307,12 @@ template <class A> void fields(A& a, cmd::AimAction& c) {
 template <class A> void fields(A& a, cmd::SetCombat& c) {
     a(c.object, c.what, c.value, c.target);
 }
+template <class A> void fields(A& a, cmd::WaterAirAction& c) {
+    a(c.object, c.kind, c.target, c.value, c.insert);
+}
+template <class A> void fields(A& a, cmd::SetWaterAir& c) {
+    a(c.object, c.what, c.value);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -343,6 +349,12 @@ constexpr std::uint8_t max_enum(ThrowKind) {
 }
 constexpr std::uint8_t max_enum(CombatValue) {
     return kCombatValueCount - 1;
+}
+constexpr std::uint8_t max_enum(WaterAirKind) {
+    return kWaterAirKindCount - 1;
+}
+constexpr std::uint8_t max_enum(WaterAirValue) {
+    return kWaterAirValueCount - 1;
 }
 constexpr std::uint8_t max_enum(ObjectKind) {
     return static_cast<std::uint8_t>(ObjectKind::Person);
@@ -830,6 +842,14 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetCombat& c) const {
             return "SetCombat " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
+                   std::to_string(c.value);
+        }
+        std::string operator()(const cmd::WaterAirAction& c) const {
+            return "WaterAir " + std::to_string(static_cast<int>(c.kind)) + " " + id_text(c.object) + " target " +
+                   id_text(c.target) + " " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetWaterAir& c) const {
+            return "SetWaterAir " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +
                    std::to_string(c.value);
         }
     };
