@@ -140,7 +140,8 @@ declares (BFERF marks objects with `DummyIsLocked`, `DummyHasWarningLights` and
 similar). The legacy `GameObject::AssignCommand`, `RemoveCommand`, `EnableCommand` and
 `DisableAllCommands` become the commands `AssignCommand`, `RemoveCommand`,
 `EnableCommand` and `DisableAllCommands` (game only); `HasCommand` and
-`IsCommandEnabled` read the list. Names compare without ASCII case, like every command
+`IsCommandEnabled` read the list. `Actor::SetUserData` / `GetUserData` store a free
+integer per object through `SetUserData` (game only, default 0). Names compare without ASCII case, like every command
 name ([legacy/scripts.md](legacy/scripts.md#in-short)). Assigning a command the object
 has already changes nothing (it stays disabled if it was); enabling a command it lacks
 does nothing. A map object starts with its map `cmds` list. Not yet: the prototype's

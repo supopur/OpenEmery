@@ -433,6 +433,11 @@ struct UnloadPerson {
     ObjectId object;
     ActionInsert insert = ActionInsert::NewList;
 };
+// Sets the free script integer on an object (legacy Actor::SetUserData; game only).
+struct SetUserData {
+    ObjectId object;
+    int value = 0;
+};
 
 } // namespace cmd
 
@@ -455,7 +460,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::CheckFreeConnector, cmd::ConnectHose, cmd::DisconnectHose, cmd::MoveWithHose,
                              cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags,
                              cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue,
-                             cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson>;
+                             cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson, cmd::SetUserData>;
 
 // A command and who gave it.
 struct CommandMessage {

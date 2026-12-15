@@ -581,6 +581,10 @@ void Simulation::apply(const CommandMessage& msg) {
                         o.enabled = false;
                     }
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetUserData>) {
+                if (system_only() && check(c.object)) {
+                    world_.set_user_data(world_.slot(c.object), c.value);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetOwner>) {
                 if (system_only() && check(c.object)) {
                     world_.set_owner(world_.slot(c.object), c.owner);

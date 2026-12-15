@@ -19,6 +19,7 @@ ObjectId World::create(const ObjectSpec& spec) {
     positions_.push_back(spec.position);
     rotations_.push_back(spec.rotation);
     flags_.push_back(spec.flags);
+    user_data_.push_back(0);
     owners_.push_back(spec.owner);
     movers_of_.push_back(kNoSlot);
     names_.push_back(spec.name);
@@ -65,6 +66,7 @@ bool World::remove(ObjectId id) {
         positions_[s2] = positions_[last];
         rotations_[s2] = rotations_[last];
         flags_[s2] = flags_[last];
+        user_data_[s2] = user_data_[last];
         owners_[s2] = owners_[last];
         movers_of_[s2] = movers_of_[last];
         names_[s2] = std::move(names_[last]);
@@ -80,6 +82,7 @@ bool World::remove(ObjectId id) {
     positions_.pop_back();
     rotations_.pop_back();
     flags_.pop_back();
+    user_data_.pop_back();
     owners_.pop_back();
     movers_of_.pop_back();
     names_.pop_back();

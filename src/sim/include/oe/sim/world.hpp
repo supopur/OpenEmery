@@ -193,6 +193,7 @@ class World {
     Vec3 position(std::uint32_t s) const { return positions_[s]; }
     const Mat3& rotation(std::uint32_t s) const { return rotations_[s]; }
     std::uint32_t flags(std::uint32_t s) const { return flags_[s]; }
+    int user_data(std::uint32_t s) const { return user_data_[s]; }
     PlayerId owner(std::uint32_t s) const { return owners_[s]; }
     const std::string& name(std::uint32_t s) const { return names_[s]; }
     const std::string& prototype(std::uint32_t s) const { return prototypes_[s]; }
@@ -206,6 +207,7 @@ class World {
     void set_position(std::uint32_t s, Vec3 p) { positions_[s] = p; }
     void set_rotation(std::uint32_t s, const Mat3& r) { rotations_[s] = r; }
     void set_flags(std::uint32_t s, std::uint32_t f) { flags_[s] = f; }
+    void set_user_data(std::uint32_t s, int v) { user_data_[s] = v; }
     void set_owner(std::uint32_t s, PlayerId p) { owners_[s] = p; }
 
     // The first object with this name (ASCII case ignored, as the legacy API), or kNoObject.
@@ -227,6 +229,7 @@ class World {
     std::vector<Vec3> positions_;
     std::vector<Mat3> rotations_;
     std::vector<std::uint32_t> flags_;
+    std::vector<int> user_data_;
     std::vector<PlayerId> owners_;
     std::vector<std::uint32_t> movers_of_; // index into movers_, or kNoSlot
     std::vector<std::string> names_;
