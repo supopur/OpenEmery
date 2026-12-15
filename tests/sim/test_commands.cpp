@@ -134,6 +134,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetChildEnabled{ObjectId{411}, "smoke", true},
         cmd::PlayDoorAnimation{ObjectId{412}, "type:2", false, 0.75f, ObjectId{413}},
         cmd::SetTrainWaggon{ObjectId{409}, ObjectId{410}, true},
+
+        cmd::PushLadder{ObjectId{410}, LadderOp::Install, ObjectId{411}, {1, 2, 3}, 4, true, ActionInsert::Append},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

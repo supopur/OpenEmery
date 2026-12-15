@@ -10,6 +10,7 @@ add_library(oe_sim
   src/behaviour.cpp
   src/equipment.cpp
   src/orders.cpp
+  src/ladder.cpp
   src/violence.cpp
   src/runner.cpp
   src/fire.cpp

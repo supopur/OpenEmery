@@ -14,6 +14,7 @@
 #include "oe/sim/commands.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
+#include "oe/sim/ladder.hpp"
 
 #include <cstdint>
 #include <map>
@@ -97,6 +98,7 @@ struct Action {
         PrepareAim,
         AimEnd,
         LightOn, // value: 1 on, 0 off
+        Ladder, // ladder, basket, cannon, install, bucket; `mode` is the LadderOp
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -127,7 +129,9 @@ struct Action {
     float timer = 0;           // seconds of aiming, winding up or waiting left
     float power = 0, radius = 0;
     std::uint8_t phase = 0;    // 0: not begun; 1: going on
-    std::int32_t rounds = 0;   // FistFight: hits left (to the end: unused)
+    std::int32_t rounds = 0;   // FistFight: hits left (to the end: unused); Ladder: the install point
+                               // (Ladder: other is the target, target the point, agent 1 raises a bucket,
+                               // value the seconds left)
 };
 
 // A point of a mover's route.
@@ -195,7 +199,6 @@ struct Mover {
     ObjectId pulling;                 // people: the object they drag behind them (OrderKind::Pull)
     ObjectId loaded_on;               // the vehicle carrying this object (it cannot act meanwhile)
     std::vector<ObjectId> waggons;    // trains: the waggons coupled behind, in order (SetTrainWaggon)
-    std::uint8_t uplift = 0;          // vehicles: ladder basket 0 down, 1 on its way, 2 up (Vehicle::IsUplifted)
 
     bool vehicle_like() const { return params.turn_radius > 0; }
     bool moving() const { return speed != 0 || !actions.empty(); }
@@ -306,6 +309,10 @@ class World {
     // Lights of an object (lights.hpp): all off for one never changed.
     const LightState& lights(ObjectId id) const;
     LightState& edit_lights(ObjectId id) { return lights_[id]; }
+    // Ladder state of a vehicle (ladder.hpp): a default state for one never changed. Sorted by id.
+    const LadderState& ladder(ObjectId id) const;
+    LadderState& edit_ladder(ObjectId id) { return ladders_[id]; }
+    const std::map<ObjectId, LadderState>& ladders() const { return ladders_; }
 
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
@@ -338,6 +345,7 @@ class World {
     std::map<ObjectId, CombatState> combat_;
     std::unordered_map<ObjectId, LightState> lights_;
     std::map<ObjectId, AnimState> anims_;
+    std::map<ObjectId, LadderState> ladders_;
     std::uint32_t next_id_ = 1;
 };
 

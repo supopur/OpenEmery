@@ -16,6 +16,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
+#include "oe/sim/ladder.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/violence.hpp"
 
@@ -759,6 +760,21 @@ struct LightOnAction {
     bool on = true;
     ActionInsert insert = ActionInsert::Append;
 };
+// A vehicle or the person in its basket does something with its ladder, basket, cannon,
+// outriggers or bucket (ladder.hpp): an action (legacy PushActionBasketUp, BasketDown,
+// EnterBasket, StopUseCannon, WaterOn, WaterOff, Install, Deinstall, MoveBucket). `target`:
+// EnterBasket the vehicle, Install the house (or the vehicle itself), MoveBucket what the bucket
+// works at; `point`: where BasketDown walks a person to; `number`: Install's install point (-1
+// none); `flag`: MoveBucket raises.
+struct PushLadder {
+    ObjectId object;
+    LadderOp op = LadderOp::BasketUp;
+    ObjectId target;
+    Vec3 point;
+    std::int32_t number = -1;
+    bool flag = false;
+    ActionInsert insert = ActionInsert::NewList;
+};
 
 } // namespace cmd
 
@@ -797,7 +813,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
                              cmd::SetCombat, cmd::SetLight, cmd::LightOnAction,
                              cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation,
-                             cmd::SetTrainWaggon>;
+                             cmd::SetTrainWaggon,
+                             cmd::PushLadder>;
 
 // A command and who gave it.
 struct CommandMessage {

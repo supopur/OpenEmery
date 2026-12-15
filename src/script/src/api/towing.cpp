@@ -144,17 +144,22 @@ void GameObject::PushActionPutInBase(ActionInsertMode mode) {
 
 // --- Vehicle ------------------------------------------------------------------------------
 
-// The ladder basket (docs/legacy/scripts-base.md): 2 when raised. Set by sim::Mover::uplift;
-// no basket action sets it yet.
+// The ladder basket of a turntable ladder (sim::LadderState): raised and not on its way.
 bool Vehicle::IsUplifted() {
-    const sim::Mover* m = mover_of(*this);
-    return m && m->uplift == 2;
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (!s || !id || !s->world().exists(id)) {
+        return false;
+    }
+    const sim::LadderState& l = s->world().ladder(id);
+    return l.basket_up && !l.basket_moving;
 }
 
 // On its way up or down.
 bool Vehicle::IsUplifting() {
-    const sim::Mover* m = mover_of(*this);
-    return m && m->uplift == 1;
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    return s && id && s->world().exists(id) && s->world().ladder(id).basket_moving;
 }
 
 // A trailer for equipment vehicles with one on its bed.

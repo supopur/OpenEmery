@@ -627,3 +627,13 @@ Facts to get from the maintainer or the original game (not to guess):
 - How the original handles barricades and gates on streets: do vehicles route
   around them, wait, or are gates script-controlled? (The road graph ignores areas
   today; the walk grid respects them.)
+
+## Ladder and basket
+
+`cmd::PushLadder` pushes `Action::Type::Ladder` (`LadderOp`: BasketUp, BasketDown, EnterBasket, StopUseCannon, WaterOn, WaterOff, Install, Deinstall, MoveBucket). Per-vehicle state is `LadderState` (`World::ladder`, `src/sim/include/oe/sim/ladder.hpp`); timings are `SimSetup::ladder` (**likely**: 4 s install, 6 s basket, 2 s bucket). Rules:
+
+- An installed vehicle does not drive (Move, Fly, FollowPath, ReturnToBase fail) until Deinstall (needs basket down and empty).
+- Install at a house needs the house within `install_reach`; in the open the target is the vehicle itself. The basket rises only at a house; it goes up and down in `basket_time`, a person in it follows its place (`Simulation::basket_position`).
+- A person in the basket has `Mover::vehicle` = the ladder (not a seat). It may only do cannon work (Extinguish/Cool in cannon reach, no walking), TurnBase (turns the ladder), BasketDown (climb out when the basket is down), EnterHouse (basket up at that house).
+- `cannon_in_use` is true while the basket person's front action is Extinguish or Cool. An interrupted move (action list replaced) settles where it is.
+- Not done yet: water cannon spraying (`water_on` is state only), bucket effects, bridge install points.

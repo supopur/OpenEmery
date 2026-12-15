@@ -326,6 +326,9 @@ template <class A> void fields(A& a, cmd::PlayDoorAnimation& c) {
 template <class A> void fields(A& a, cmd::SetTrainWaggon& c) {
     a(c.train, c.waggon, c.on);
 }
+template <class A> void fields(A& a, cmd::PushLadder& c) {
+    a(c.object, c.op, c.target, c.point, c.number, c.flag, c.insert);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -356,6 +359,9 @@ constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
 }
 constexpr std::uint8_t max_enum(OrderKind) {
     return kOrderKindCount - 1;
+}
+constexpr std::uint8_t max_enum(LadderOp) {
+    return kLadderOpCount - 1;
 }
 constexpr std::uint8_t max_enum(ThrowKind) {
     return static_cast<std::uint8_t>(ThrowKind::Molotov);
@@ -877,6 +883,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::PlayDoorAnimation& c) const {
             return "PlayDoorAnimation " + id_text(c.object) + " '" + c.door + "' " + (c.open ? "open" : "close");
+        }
+        std::string operator()(const cmd::PushLadder& c) const {
+            return "PushLadder " + id_text(c.object) + " op " + std::to_string(static_cast<int>(c.op));
         }
     };
     return std::visit(Visitor{}, command);

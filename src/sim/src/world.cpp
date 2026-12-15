@@ -49,6 +49,12 @@ const LightState& World::lights(ObjectId id) const {
     return it == lights_.end() ? kDefault : it->second;
 }
 
+const LadderState& World::ladder(ObjectId id) const {
+    static const LadderState kDefault;
+    const auto it = ladders_.find(id);
+    return it == ladders_.end() ? kDefault : it->second;
+}
+
 const HouseState& World::house_state(ObjectId id) const {
     static const HouseState kDefault;
     const auto it = houses_.find(id);
@@ -66,6 +72,12 @@ bool World::remove(ObjectId id) {
     if (s == kNoSlot) {
         return false;
     }
+    // The person in a ladder's basket stays behind when the ladder goes.
+    if (const auto it = ladders_.find(id); it != ladders_.end() && it->second.basket_person) {
+        if (Mover* p = mover(it->second.basket_person)) {
+            p->vehicle = kNoObject;
+        }
+    }
     // Passengers go with their vehicle; a person leaves the vehicle it is in.
     if (Mover* m = mover(id)) {
         std::vector<ObjectId> inside = m->passengers;
@@ -73,6 +85,10 @@ bool World::remove(ObjectId id) {
         const ObjectId vehicle = m->vehicle;
         for (ObjectId p : inside) {
             remove(p);
+        }
+        if (const auto it = ladders_.find(vehicle); it != ladders_.end() && it->second.basket_person == id) {
+            it->second.basket_person = kNoObject;
+            it->second.cannon_in_use = false;
         }
         if (Mover* v = mover(vehicle)) {
             std::erase(v->passengers, id);
@@ -89,6 +105,7 @@ bool World::remove(ObjectId id) {
     combat_.erase(id);
     lights_.erase(id);
     anims_.erase(id);
+    ladders_.erase(id);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
     if (s2 != last) {

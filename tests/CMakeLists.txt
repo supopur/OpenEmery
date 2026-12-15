@@ -74,6 +74,7 @@ target_sources(oe_tests PRIVATE
   script/test_unit_kinds_bridge.cpp
   script/test_vehicle_load_bridge.cpp
   script/test_vehicle_lights_bridge.cpp
+  script/test_ladder_basket_bridge.cpp
   script/test_equipment_bridge.cpp
   script/test_execute_command_bridge.cpp
   script/test_objects_in_range_bridge.cpp
@@ -119,6 +120,7 @@ target_sources(oe_tests PRIVATE
   sim/test_persons.cpp
   sim/test_behaviour.cpp
   sim/test_violence.cpp
+  sim/test_ladder.cpp
   sim/test_sim_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::sim)

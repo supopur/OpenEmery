@@ -11,6 +11,7 @@
 #include "oe/model/unit.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
+#include "oe/sim/ladder.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/road_graph.hpp"
@@ -119,6 +120,8 @@ struct SimSetup {
     bool freeplay = false;
     // Shots, fists and thrown things (violence.hpp; docs/sim.md, "Violence").
     CombatRules combat;
+    // Ladders, baskets, outriggers and buckets (ladder.hpp; placeholders).
+    LadderRules ladder;
 };
 
 // A hose from a hydrant or a vehicle's connector to the person holding its nozzle.
@@ -387,8 +390,27 @@ class Simulation {
     std::optional<Vec3> hose_start(const Hose& hose) const;
     float hose_length() const { return setup_.hoses.hose_length; }
 
+    // --- Ladders (ladder.cpp; docs/sim.md, "Ladder and basket") ---
+    const LadderRules& ladder_rules() const { return setup_.ladder; }
+    // The person stands in a ladder's basket (its Mover::vehicle is the ladder).
+    bool in_basket(ObjectId person) const;
+    // Where the basket of a ladder is now: at its base, at the house it is installed at, or
+    // between while it moves.
+    Vec3 basket_position(ObjectId ladder) const;
+
   private:
     void apply(const CommandMessage& message);
+    // Ladder commands and actions (ladder.cpp); false if the command is another one.
+    bool apply_ladder(const CommandMessage& message);
+    bool start_ladder(Mover& m, Action& a);
+    void ladder_step(Mover& m, Action& a);
+    bool in_basket(const Mover& m) const;
+    // The person climbs out of the basket where it stands.
+    void leave_basket(Mover& m);
+    // A ladder whose action was dropped stops where it is (flags of a move in progress end).
+    void settle_ladder(ObjectId id);
+    // After movement: baskets carry their person, interrupted moves settle, cannon use is noted.
+    void update_ladders();
     // Violence commands (violence.cpp); false if the command is another one.
     bool apply_violence(const CommandMessage& message);
     bool start_violence(Mover& m, Action& a);

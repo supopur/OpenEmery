@@ -1,0 +1,389 @@
+// Turntable ladders: outriggers (install), the rescue basket and its cannon, water cannon
+// on and off, and a bucket going up and down (docs/sim.md, "Ladder and basket"; state in
+// ladder.hpp). The original's timings and reaches are unknown: every number is **likely**.
+// A ladder is a vehicle; the person in its basket has Mover::vehicle set to it (legacy
+// GetEnteredCarID), stands at the basket's place and may only work with the cannon, turn the
+// ladder, get out or step into the house the basket is at.
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace oe::sim {
+
+namespace {
+
+bool is_house(ObjectKind k) {
+    return k == ObjectKind::House || k == ObjectKind::OpenHouse;
+}
+
+} // namespace
+
+// --- Queries ------------------------------------------------------------------------
+
+bool Simulation::in_basket(const Mover& m) const {
+    return m.vehicle && !m.vehicle_like() && world_.ladder(m.vehicle).basket_person == m.id;
+}
+
+bool Simulation::in_basket(ObjectId person) const {
+    const Mover* m = world_.mover(person);
+    return m && in_basket(*m);
+}
+
+Vec3 Simulation::basket_position(ObjectId ladder) const {
+    const std::uint32_t vs = world_.slot(ladder);
+    const Mover* v = world_.mover(ladder);
+    if (vs == World::kNoSlot) {
+        return {};
+    }
+    const LadderState& ls = world_.ladder(ladder);
+    const Vec3 vp = world_.position(vs);
+    // The base: behind the vehicle's tail, on the ground.
+    const float back = (v ? v->params.length * 0.5f : 0.0f) + 150;
+    const float h = v ? v->heading : 0.0f;
+    Vec3 base = vp - Vec3{std::cos(h), std::sin(h), 0} * back;
+    base.z = ground_height(base.x, base.y);
+    if (ls.basket_t <= 0 || !world_.exists(ls.install_target)) {
+        return base;
+    }
+    // The top: at the house's wall facing the ladder, up at the floors.
+    Vec3 top = approach_point(ls.install_target, vp, 40);
+    top.z = ground_height(top.x, top.y) + setup_.ladder.basket_height;
+    const float t = std::clamp(ls.basket_t, 0.0f, 1.0f);
+    return base + (top - base) * t;
+}
+
+// --- Commands -----------------------------------------------------------------------
+
+bool Simulation::apply_ladder(const CommandMessage& msg) {
+    const auto* c = std::get_if<cmd::PushLadder>(&msg.command);
+    if (!c) {
+        return false;
+    }
+    auto reject = [&](std::string why) {
+        events_.push_back(
+            event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+    };
+    std::string reason;
+    if (!allowed(msg.issuer, c->object, reason)) {
+        reject(reason);
+        return true;
+    }
+    const std::uint32_t os = world_.slot(c->object);
+    if (!world_.mover(c->object)) {
+        reject("not a unit that can act");
+        return true;
+    }
+    if (c->target && !world_.exists(c->target)) {
+        reject("no such object");
+        return true;
+    }
+    if (!std::isfinite(c->point.x) || !std::isfinite(c->point.y) || !std::isfinite(c->point.z)) {
+        reject("bad point");
+        return true;
+    }
+    const bool person = world_.kind(os) == ObjectKind::Person;
+    const bool vehicle = world_.kind(os) == ObjectKind::Vehicle;
+    bool fits = false;
+    switch (c->op) {
+    case LadderOp::BasketUp:
+    case LadderOp::WaterOn:
+    case LadderOp::WaterOff:
+    case LadderOp::Install:
+    case LadderOp::Deinstall:
+    case LadderOp::MoveBucket: fits = vehicle; break;
+    case LadderOp::BasketDown: fits = vehicle || person; break;
+    case LadderOp::EnterBasket:
+        fits = person && c->target && world_.kind(world_.slot(c->target)) == ObjectKind::Vehicle;
+        break;
+    case LadderOp::StopUseCannon: fits = person; break;
+    }
+    if (!fits) {
+        reject("the object cannot do this");
+        return true;
+    }
+    Action a;
+    a.type = Action::Type::Ladder;
+    a.mode = static_cast<std::uint8_t>(c->op);
+    a.other = c->target;
+    a.target = c->point;
+    a.rounds = c->number;
+    a.agent = c->flag ? 1 : 0;
+    push_action(c->object, a, c->insert);
+    return true;
+}
+
+// --- Actions ------------------------------------------------------------------------
+
+void Simulation::settle_ladder(ObjectId id) {
+    const auto it = world_.ladders().find(id);
+    if (it == world_.ladders().end()) {
+        return;
+    }
+    const LadderState& cur = it->second;
+    if (!cur.busy && !cur.basket_moving && !cur.bucket_moving) {
+        return;
+    }
+    LadderState& ls = world_.edit_ladder(id);
+    if (ls.basket_moving) { // stops where it is: the half it is nearer to
+        ls.basket_up = ls.basket_t >= 0.5f;
+        ls.basket_t = ls.basket_up ? 1.0f : 0.0f;
+    }
+    ls.basket_moving = false;
+    ls.busy = false;
+    ls.bucket_moving = false;
+}
+
+void Simulation::leave_basket(Mover& m) {
+    if (!in_basket(m)) {
+        return;
+    }
+    LadderState& ls = world_.edit_ladder(m.vehicle);
+    ls.basket_person = kNoObject;
+    ls.cannon_in_use = false;
+    m.vehicle = kNoObject;
+    m.speed = 0;
+}
+
+bool Simulation::start_ladder(Mover& m, Action& a) {
+    const auto op = static_cast<LadderOp>(a.mode);
+    const LadderRules& rules = setup_.ladder;
+    if (m.vehicle_like()) {
+        settle_ladder(m.id); // whatever was going on was dropped
+    }
+    const LadderState& ls = world_.ladder(m.id);
+    switch (op) {
+    case LadderOp::BasketUp:
+        if (!m.vehicle_like() || !ls.installed || ls.basket_up || !world_.exists(ls.install_target) ||
+            ls.cannon_in_use) {
+            return false;
+        }
+        a.value = rules.basket_time;
+        world_.edit_ladder(m.id).basket_moving = true;
+        return true;
+    case LadderOp::BasketDown:
+        if (m.vehicle_like()) {
+            if (!ls.installed || !ls.basket_up || (ls.install_target && ls.cannon_in_use)) {
+                return false;
+            }
+            a.value = rules.basket_time;
+            world_.edit_ladder(m.id).basket_moving = true;
+            return true;
+        } else {
+            // A person climbs out of a basket that is down, and walks to the point.
+            if (!in_basket(m) || world_.ladder(m.vehicle).basket_up || world_.ladder(m.vehicle).basket_moving) {
+                return false;
+            }
+            Vec3 out = basket_position(m.vehicle);
+            leave_basket(m);
+            world_.set_position(m.slot, out);
+            if (distance_xy(out, a.target) > 20) {
+                plan_walk(m, out, a.target);
+            }
+            return true;
+        }
+    case LadderOp::EnterBasket: {
+        const Mover* v = world_.mover(a.other);
+        if (m.vehicle_like() || m.vehicle || !v || !v->vehicle_like() || !persons_.find(m.id)) {
+            return false;
+        }
+        a.value = rules.enter_wait;
+        return true;
+    }
+    case LadderOp::StopUseCannon:
+        return in_basket(m);
+    case LadderOp::WaterOn:
+    case LadderOp::WaterOff:
+        return m.vehicle_like();
+    case LadderOp::Install: {
+        if (!m.vehicle_like() || ls.basket_moving || ls.busy) {
+            return false;
+        }
+        ObjectId house;
+        if (a.other && a.other != m.id) {
+            const std::uint32_t hs = world_.slot(a.other);
+            if (hs == World::kNoSlot || !is_house(world_.kind(hs))) {
+                return false;
+            }
+            house = a.other;
+            const Vec3 vp = world_.position(m.slot);
+            if (distance_xy(approach_point(house, vp, 0), vp) > rules.install_reach) {
+                return false;
+            }
+        }
+        a.other = house; // from here on: where it installs (none: in the open)
+        m.speed = 0;
+        m.route.clear();
+        m.next = 0;
+        if (ls.installed) {
+            // Set up already: the same place is done at once, another needs the ladder taken in first.
+            if (ls.install_target != house || ls.install_point != a.rounds) {
+                return false;
+            }
+            a.value = 0;
+            return true;
+        }
+        a.value = rules.install_time;
+        world_.edit_ladder(m.id).busy = true;
+        return true;
+    }
+    case LadderOp::Deinstall:
+        if (!m.vehicle_like()) {
+            return false;
+        }
+        if (!ls.installed) { // nothing to take in (**likely**: not an error, a crane's chain may ask)
+            a.value = 0;
+            return true;
+        }
+        if (ls.basket_up || ls.basket_moving || ls.basket_person) {
+            return false;
+        }
+        a.value = rules.install_time;
+        world_.edit_ladder(m.id).busy = true;
+        return true;
+    case LadderOp::MoveBucket:
+        if (!m.vehicle_like()) {
+            return false;
+        }
+        if (ls.bucket_up == (a.agent == 1)) {
+            a.value = 0;
+            return true;
+        }
+        a.value = rules.bucket_time;
+        world_.edit_ladder(m.id).bucket_moving = true;
+        return true;
+    }
+    return false;
+}
+
+void Simulation::ladder_step(Mover& m, Action& a) {
+    const auto op = static_cast<LadderOp>(a.mode);
+    const LadderRules& rules = setup_.ladder;
+    switch (op) {
+    case LadderOp::BasketUp:
+    case LadderOp::BasketDown: {
+        if (!m.vehicle_like()) { // a person walking out of the basket
+            if (m.next < m.route.size() && !walk(m, 1)) {
+                break;
+            }
+            finish_action(m, true);
+            break;
+        }
+        a.value -= dt_;
+        LadderState& ls = world_.edit_ladder(m.id);
+        const bool up = op == LadderOp::BasketUp;
+        const float left = std::max(a.value, 0.0f) / std::max(rules.basket_time, 0.001f);
+        ls.basket_t = up ? 1.0f - left : left;
+        if (a.value <= 0) {
+            ls.basket_up = up;
+            ls.basket_t = up ? 1.0f : 0.0f;
+            ls.basket_moving = false;
+            finish_action(m, true);
+        }
+        break;
+    }
+    case LadderOp::EnterBasket: {
+        a.value -= dt_;
+        const Mover* v = world_.mover(a.other);
+        if (!v) {
+            finish_action(m, false);
+            break;
+        }
+        const LadderState& ls = world_.ladder(a.other);
+        if (ls.basket_person && ls.basket_person != m.id) {
+            finish_action(m, false);
+            break;
+        }
+        // Outdoors it climbs in from the ground; from a house, where the basket is up.
+        const bool state_ok = m.house ? (m.house == ls.install_target && ls.basket_up) : !ls.basket_up;
+        const bool ready = ls.installed && !ls.busy && !ls.basket_moving;
+        if (ready && state_ok &&
+            (m.house || distance_xy(world_.position(m.slot), basket_position(a.other)) <= rules.enter_reach)) {
+            world_.edit_ladder(a.other).basket_person = m.id;
+            m.vehicle = a.other;
+            m.house = kNoObject;
+            m.speed = 0;
+            world_.set_flags(m.slot, world_.flags(m.slot) & ~kInHouse);
+            world_.set_position(m.slot, basket_position(a.other));
+            finish_action(m, true);
+            break;
+        }
+        if (a.value <= 0) {
+            finish_action(m, false);
+        }
+        break;
+    }
+    case LadderOp::StopUseCannon:
+        finish_action(m, true);
+        break;
+    case LadderOp::WaterOn:
+    case LadderOp::WaterOff:
+        world_.edit_ladder(m.id).water_on = op == LadderOp::WaterOn;
+        finish_action(m, true);
+        break;
+    case LadderOp::Install:
+    case LadderOp::Deinstall: {
+        a.value -= dt_;
+        if (a.value > 0) {
+            break;
+        }
+        LadderState& ls = world_.edit_ladder(m.id);
+        if (op == LadderOp::Install) {
+            ls.installed = true;
+            ls.install_target = a.other;
+            ls.install_point = a.rounds;
+        } else {
+            ls.installed = false;
+            ls.install_target = kNoObject;
+            ls.install_point = -1;
+            ls.basket_up = false;
+            ls.basket_t = 0;
+            ls.water_on = false;
+        }
+        ls.busy = false;
+        finish_action(m, true);
+        break;
+    }
+    case LadderOp::MoveBucket: {
+        a.value -= dt_;
+        if (a.value > 0) {
+            break;
+        }
+        LadderState& ls = world_.edit_ladder(m.id);
+        ls.bucket_up = a.agent == 1;
+        ls.bucket_moving = false;
+        finish_action(m, true);
+        break;
+    }
+    }
+}
+
+void Simulation::update_ladders() {
+    for (const auto& entry : world_.ladders()) {
+        const ObjectId id = entry.first;
+        const LadderState& cur = entry.second;
+        const Mover* v = world_.mover(id);
+        // A move that lost its action stops where it is.
+        if (v && (cur.busy || cur.basket_moving || cur.bucket_moving) &&
+            (v->actions.empty() || v->actions.front().type != Action::Type::Ladder)) {
+            settle_ladder(id);
+        }
+        LadderState& ls = world_.edit_ladder(id);
+        if (!ls.basket_person) {
+            ls.cannon_in_use = false;
+            continue;
+        }
+        Mover* p = world_.mover(ls.basket_person);
+        if (!v || !p || p->vehicle != id) { // the person went away by other means
+            ls.basket_person = kNoObject;
+            ls.cannon_in_use = false;
+            continue;
+        }
+        ls.cannon_in_use = !p->actions.empty() && (p->actions.front().type == Action::Type::Extinguish ||
+                                                   p->actions.front().type == Action::Type::Cool);
+        world_.set_position(p->slot, basket_position(id));
+    }
+}
+
+} // namespace oe::sim

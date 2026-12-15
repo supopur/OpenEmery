@@ -238,17 +238,6 @@ void GameObject::PushActionTurnBase(ActionInsertMode mode, Actor* target) {
 
 // --- Person ------------------------------------------------------------------
 
-// Only from a turntable ladder's basket, which OpenEmery does not have yet (EnterBasket is
-// a stub), so never for now.
-bool Person::CanUseDLKCannon() {
-    return false;
-}
-
-// The house whose basket a turntable-ladder crew member stands in front of; no baskets yet.
-int Person::GetEnteredCarTargetID() const {
-    return -1;
-}
-
 // The house an object inside an open house belongs to (its furniture, its floors). The
 // simulation has no such link yet, so every object is outside any house: -1, which is
 // what the base Extinguish script needs to let a hose put out an ordinary object.
