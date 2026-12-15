@@ -33,13 +33,16 @@ and one test file each) so several helper agents can work in parallel without co
 | S7 | Freeplay engine and editor | The base game's script-less freeplay events (`EFP*`, `Specs/fp_params_*.xml`), `Game::ShowEvent/SetEventFinished`; `EditorScript::` with M8 | base freeplay spawns events; BFERF freeplay plays | planned |
 | S8 | Uncalled rest | Every remaining stub, real or a documented default | 0 stubs | planned |
 
+**Order** (maintainer, 2026-12-15): freeplay first. After S2 come S4 and S5 (police,
+civilians, technical vehicles) and the BFERF/KH part of S7, then S3 (campaign missions),
+then S6 and S8.
+
 Rules for every stage: what the original does is asked from the maintainer when unknown
 (docs/legacy/behaviour.md), never guessed as fact; a choice is marked **likely** in the
 docs. State changes go through sim commands (AGENTS.md).
 
 ## Open questions for the maintainer (asked 2026-12-15, no answer yet)
 
-- Order after S2: campaign missions (S3) before freeplay systems (S4/S5), or the reverse?
 - Physics (`ApplyForce`, `FreezePhysics`, `OnCollision`): a real rigid-body library, simple
   fakes, or later?
 - Does a hidden object (`Hide`) still collide, burn or count for mission counters?
