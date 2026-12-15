@@ -37,7 +37,7 @@ struct CommandButton {
     std::string label;       // SetCommandName, else the name: the text id of the label (Lang/*/command.xml)
     bool enabled = true;     // false: the object has it, disabled (EnableCommand(…, false))
     bool self_execute = false; // RESTRICT_SELFEXECUTE: pressing the button runs it on the units at once
-    bool equipment = false;  // CGROUP_GETEQUIPMENT: fetching equipment, shown in the equipment row (likely)
+    bool equipment = false;  // CGROUP_GETEQUIPMENT: shown behind the Equip button (docs/legacy/behaviour.md)
     bool left_click = false; // SetActivationByLeftClick: once picked, a left click runs it (likely)
 
     bool operator==(const CommandButton&) const = default;

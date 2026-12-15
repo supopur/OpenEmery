@@ -281,6 +281,8 @@ void HudView::commands(SimView& sim) {
         equipment_buttons_.clear();
         data.commands.clear();
         data.equipment.clear();
+        data.equip_images = command_images("get"); // GetEquipment's button
+        data.selection_key = sim.selection().empty() ? 0 : sim.selection().front().value;
         if (for_selection && !sim.selection().empty()) {
             for (const auto& b : bar.buttons) {
                 auto& buttons = b.equipment ? equipment_buttons_ : command_buttons_;
@@ -302,6 +304,7 @@ void HudView::commands(SimView& sim) {
     if (data.selection) {
         const int hovered = hud_->hovered_command() >= 0 ? hud_->hovered_command()
                             : hud_->hovered_equipment() >= 0 ? 100 + hud_->hovered_equipment()
+                            : hud_->hovered_equip_button()   ? 1000
                                                              : -1;
         if (hovered != status_command_) {
             status_command_ = hovered;
@@ -312,8 +315,9 @@ void HudView::commands(SimView& sim) {
                     ? &command_buttons_[static_cast<std::size_t>(hovered)]
                     : nullptr;
             data.selection->name = unit_name_;
-            if (b) {
-                const std::string& label = resources_->strings().text(b->label);
+            static const std::string kEquip = "GetEquipment"; // "Equip" (Lang/*/command.xml)
+            if (b || hovered == 1000) {
+                const std::string& label = resources_->strings().text(b ? b->label : kEquip);
                 data.selection->name += unit_name_.empty() ? label : " - " + label;
             }
         }

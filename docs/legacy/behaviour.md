@@ -106,6 +106,17 @@ the dead, `repair.dds` for a vehicle, a life bar) shows the casualty or damaged 
 under the pointer; which unit the original shows there is **unknown**
 ([questions](scripts.md#questions-for-the-maintainer)).
 
+**The Equip button (confirmed** from the maintainer's screenshots of the base game and BFERF and
+the navigator layout**).** Commands of group `CGROUP_GETEQUIPMENT` (GetFirehose, GetExtinguisher,
+GetAxe, …; mods add their own) never show in the command bar themselves. When a unit has any,
+the bar's first cell is an Equip button (label `GetEquipment`, "Equip"/"Ausrüsten"; pictures
+`UI/Game/Icons/Commands/get_*.dds`, which mods replace with their own) and the commands follow
+it. Pressing Equip keeps it pressed and fills the rest of the grid with the equipment commands
+(the navigator's `buttonEqu0..9`, which start at the second cell); pressing it again shows the
+commands again. Picking an item is an ordinary command: click it, then the vehicle to fetch
+it from. OpenEmery also closes the equipment when another unit is selected; whether the original
+closes it once an item is picked is **unknown**.
+
 **What the UI files say, compared** (OpenEmery's HUD, D-078, [formats/ui-xml.md](../formats/ui-xml.md)):
 the bottom bar is two dialogs with one collapse tab each: `navigator.xml` holds panels 1–3
 (service tabs, game controls, statistics, groups and the command grid in one picture) and

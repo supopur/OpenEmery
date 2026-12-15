@@ -265,6 +265,16 @@ UiRect Hud::command_rect(int i) const {
     return {s.at.sx(r.x0), s.at.sy(r.y0), s.at.sx(r.x1), s.at.sy(r.y1)};
 }
 
+UiRect Hud::equipment_rect(int i) const {
+    const Slot& s = slot(Part::Navigator);
+    if (s.panel.empty() || i < 0 || i >= static_cast<int>(equipment_ids_.size()) ||
+        equipment_ids_[static_cast<std::size_t>(i)] < 0) {
+        return {};
+    }
+    const UiRect r = s.panel.rect(equipment_ids_[static_cast<std::size_t>(i)]);
+    return {s.at.sx(r.x0), s.at.sy(r.y0), s.at.sx(r.x1), s.at.sy(r.y1)};
+}
+
 UiRect Hud::screen_rect(Part p) const {
     const Slot& s = slot(p);
     if (s.panel.empty() || !s.shown) {
@@ -416,8 +426,31 @@ void Hud::show(const HudData& data) {
                 nav.node(b).enabled = c.enabled && !navigator_disabled_;
             }
         };
-        fill(command_ids_, data.commands, hovered_command_);
-        fill(equipment_ids_, data.equipment, hovered_equipment_);
+        // With equipment, cell 0 is the Equip button and the rest shows the commands or,
+        // while it is pressed, the equipment.
+        if (data.equipment.empty() || data.selection_key != equip_key_) {
+            equipment_open_ = false;
+        }
+        equip_key_ = data.selection_key;
+        equip_shown_ = !data.equipment.empty();
+        static const std::vector<HudData::Command> kNone;
+        const std::span<const int> cells(command_ids_);
+        if (equip_shown_) {
+            HudData::Command& e = equip_button_.front();
+            if (e.images != data.equip_images) {
+                e.images = data.equip_images;
+            }
+            e.current = equipment_open_;
+            int over = -1;
+            fill(cells.first(1), equip_button_, over);
+            hovered_equip_ = over == 0;
+            fill(cells.subspan(1), equipment_open_ ? kNone : data.commands, hovered_command_);
+            fill(equipment_ids_, equipment_open_ ? data.equipment : kNone, hovered_equipment_);
+        } else {
+            hovered_equip_ = false;
+            fill(cells, data.commands, hovered_command_);
+            fill(equipment_ids_, kNone, hovered_equipment_);
+        }
         if (data.money != shown_money_) {
             shown_money_ = data.money;
             nav.set_text(ids_.budget, thousands(data.money));
@@ -646,7 +679,13 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
             return;
         }
         if (const int c = numbered(id, "button"); c >= 0 && c < 20) {
-            out.command = c;
+            if (!equip_shown_) {
+                out.command = c;
+            } else if (c == 0) {
+                equipment_open_ = !equipment_open_;
+            } else {
+                out.command = c - 1;
+            }
         } else if (const int e = numbered(id, "buttonEqu"); e >= 0 && e < 10) {
             out.equipment = e;
         }

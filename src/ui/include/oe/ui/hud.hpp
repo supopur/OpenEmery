@@ -100,7 +100,14 @@ struct HudData {
         bool current = false; // the picked command
     };
     std::vector<Command> commands;  // up to 20, five per row
-    std::vector<Command> equipment; // up to 10
+    // The equipment commands (CGROUP_GETEQUIPMENT), up to 10. When there are any, the first
+    // cell of the grid is the Equip button (GetEquipment, `equip_images`) and the commands
+    // follow it; Equip toggles the grid to the equipment, from the second cell on (the
+    // navigator's buttonEqu0..9 sit there), as the original does.
+    std::vector<Command> equipment;
+    std::array<std::string, 4> equip_images;
+    // The first selected unit: another one closes the equipment.
+    std::uint32_t selection_key = 0;
     // A picture drawn at the pointer instead of the system's (a command's cursor), or empty.
     std::string cursor;
 
@@ -154,6 +161,9 @@ class Hud {
     // equipment), or -1.
     int hovered_command() const { return hovered_command_; }
     int hovered_equipment() const { return hovered_equipment_; }
+    // The Equip button is under the pointer; the equipment shows instead of the commands.
+    bool hovered_equip_button() const { return hovered_equip_; }
+    bool equipment_open() const { return equipment_open_; }
 
     float scale() const { return scale_; }
     bool layer(RadarLayer l) const { return layers_[static_cast<std::size_t>(l)]; }
@@ -169,7 +179,8 @@ class Hud {
     // Screen rectangle of a panel's picture (for tests and screenshots).
     render::UiRect screen_rect(Part p) const;
     // Screen rectangle of command button `i` (0..19), empty without one.
-    render::UiRect command_rect(int i) const;
+    render::UiRect command_rect(int i) const;   // the grid's cell i (button<i>)
+    render::UiRect equipment_rect(int i) const; // buttonEqu<i>
 
   private:
     struct Slot {
@@ -232,6 +243,9 @@ class Hud {
     std::array<int, 20> command_ids_{};
     std::array<int, 10> equipment_ids_{};
     int hovered_command_ = -1, hovered_equipment_ = -1;
+    bool hovered_equip_ = false, equip_shown_ = false, equipment_open_ = false;
+    std::uint32_t equip_key_ = 0;
+    std::vector<HudData::Command> equip_button_ = std::vector<HudData::Command>(1);
     bool navigator_hidden_ = false, navigator_disabled_ = false;
     std::uint64_t open_requests_ = 0;
     std::vector<std::string> blinking_units_;

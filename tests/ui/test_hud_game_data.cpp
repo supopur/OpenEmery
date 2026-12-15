@@ -216,6 +216,48 @@ TEST_CASE("hud: command buttons, script navigator state and the casualty box" *
     hud.update(in, data, 1024, 768);
     CHECK(hud.hovered_command() == -1);
 
+    // Equipment: cell 0 becomes the Equip button and the commands move one cell on;
+    // Equip shows the equipment from the second cell (buttonEqu0) instead.
+    {
+        auto click = [&](const render::UiRect& r) {
+            in.mouse_x = (r.x0 + r.x1) / 2;
+            in.mouse_y = (r.y0 + r.y1) / 2;
+            in.left_pressed = in.left_down = true;
+            hud.update(in, data, 1024, 768);
+            in.left_pressed = in.left_down = false;
+            in.left_released = true;
+            const ui::HudEvents ev = hud.update(in, data, 1024, 768);
+            in.left_released = false;
+            return ev;
+        };
+        ui::HudData::Command item;
+        item.images = data.commands[0].images;
+        data.equipment = {item, item};
+        const std::string get = "UI/Game/Icons/Commands/get";
+        data.equip_images = {get + "_normal.dds", get + "_over.dds", get + "_mousedown.dds", get + "_disable.dds"};
+        data.selection_key = 7;
+        hud.update(in, data, 1024, 768);
+        CHECK(click(hud.command_rect(1)).command == 0); // the first command, one cell on
+        CHECK_FALSE(hud.equipment_open());
+        auto ev = click(hud.command_rect(0));           // Equip
+        CHECK(ev.command == -1);
+        CHECK(hud.equipment_open());
+        CHECK(hud.equipment_rect(0).x0 == doctest::Approx(hud.command_rect(1).x0));
+        CHECK(click(hud.equipment_rect(1)).equipment == 1);
+        CHECK(click(hud.command_rect(2)).command == -1); // the commands are hidden meanwhile
+        CHECK(hud.equipment_open());
+        // Another unit selected: the commands again.
+        data.selection_key = 8;
+        hud.update(in, data, 1024, 768);
+        CHECK_FALSE(hud.equipment_open());
+        click(hud.command_rect(0));
+        CHECK(hud.equipment_open());
+        click(hud.command_rect(0)); // Equip again closes it
+        CHECK_FALSE(hud.equipment_open());
+        data.equipment.clear();
+        hud.update(in, data, 1024, 768);
+    }
+
     // Scripts: a disabled navigator takes no clicks; a hidden one is not there.
     data.navigator_disabled = true;
     in.mouse_x = (b0.x0 + b0.x1) / 2;
