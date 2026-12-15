@@ -144,7 +144,7 @@ SimView::~SimView() {
 }
 
 Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                            Scene& scene, bool traffic) {
+                            Scene& scene, bool traffic, MapStream& stream) {
     auto data = loader.read(map_path);
     if (!data) {
         return make_error("not found");
@@ -256,6 +256,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
                           std::to_string(roads.streets()) + " streets, " + std::to_string(roads.edges().size()) +
                           " edges, " + std::to_string(roads.components()) + " connected parts");
     fire_debug_.init(simulation->world(), simulation->fire(), renderer, scene);
+    stream.track(fire_.init(simulation->world(), simulation->fire()));
     load_command_scripts(loader.vfs(), scene);
     if (scripts_) {
         scripts_->set_simulation(simulation.get()); // only called on the simulation thread from now on
@@ -965,6 +966,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     update_route_overlay(renderer, scene, latest);
+    fire_.update(latest, stream, scene);
+}
+
+void SimView::ignite_near(Vec3 centre, std::uint32_t n) {
+    if (runner_) {
+        fire_.ignite_near(*runner_, centre, n);
+    }
 }
 
 void SimView::hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
@@ -1210,7 +1218,7 @@ std::string SimView::status() const {
                   static_cast<unsigned long long>(view.latest ? view.latest->tick : 0), stats.total_ms,
                   stats.moving, selected_.size(), overlay_ ? ", roads shown" : "",
                   view.latest ? fire_debug_.status(*view.latest).c_str() : "");
-    return text;
+    return std::string(text) + fire_.status();
 }
 
 } // namespace oe::viewer

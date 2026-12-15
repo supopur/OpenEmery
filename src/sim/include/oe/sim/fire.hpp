@@ -318,6 +318,18 @@ struct FireEmitter {
     bool inside = false; // inside a building
 };
 
+// Agent being delivered this tick (a hose, an extinguisher, a cannon), for drawing the jet
+// and playing its sound. One per deliverer, none while nothing comes out.
+struct AgentJet {
+    ObjectId source;         // the person or vehicle delivering
+    Vec3 nozzle;             // where it leaves
+    Vec3 target;             // where it lands
+    Agent agent = Agent::WaterJet;
+    ExtinguishMode mode = ExtinguishMode::Hand;
+    float flow = 0;          // litres (or kg) per second
+    bool hits_fire = false;  // the target burns now
+};
+
 // How far an object has burnt, for burnt textures and models.
 struct BurnAmount {
     ObjectId object;

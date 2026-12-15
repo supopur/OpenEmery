@@ -471,7 +471,20 @@ void FireDemo::update(Scene& scene, float aspect, std::uint32_t height, double t
     }
     frame_.events.swap(pending_events_);
     pending_events_.clear();
+    update_effects(scene, aspect, height, time, dt);
+}
 
+void FireDemo::update_from_frame(Scene& scene, const model::FireFrame& frame, float aspect, std::uint32_t height,
+                                 double time, float dt) {
+    if (!enabled()) {
+        frame_.clear();
+        return;
+    }
+    frame_ = frame;
+    update_effects(scene, aspect, height, time, dt);
+}
+
+void FireDemo::update_effects(Scene& scene, float aspect, std::uint32_t height, double time, float dt) {
     render::FireView view;
     view.eye = scene.camera.eye();
     view.focus = scene.camera.target;

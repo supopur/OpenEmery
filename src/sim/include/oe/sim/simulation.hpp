@@ -196,6 +196,12 @@ struct ObjectState {
     std::uint8_t action = 0;
 };
 
+// An event with a number that only grows (Snapshot::recent_fire_events).
+struct NumberedEvent {
+    std::uint64_t seq = 0;
+    Event event;
+};
+
 // What the renderer (and later the network) reads: the movers' states, sorted by
 // id, and the tick's events.
 struct Snapshot {
@@ -226,6 +232,13 @@ struct Snapshot {
     std::vector<IgnitionProgress> ignition_progress;
     Vec3 wind_direction{1, 0, 0};
     float wind_speed = 0;
+    // The last fire events that a view draws once each (explosions, collapses,
+    // flashovers, flare-ups, a thrown molotov), oldest first. `events` holds only the last tick's: a
+    // view that draws less often than the simulation ticks would miss most of them, so it keeps
+    // the `seq` of the last one it drew.
+    std::vector<NumberedEvent> recent_fire_events;
+    // Agent coming out of hoses, extinguishers and cannons in this tick, for drawing and sound.
+    std::vector<AgentJet> agent_jets;
     // Connected hoses, from the hydrant or connector to the holder, sorted by id.
     struct HoseLine {
         std::uint32_t id = 0;
@@ -479,6 +492,10 @@ class Simulation {
     // Whether a person may put out fires with what it holds: not with a hose that is not connected.
     // Whether the person delivers water this tick; uses up an extinguisher.
     bool draw_water(Mover& m);
+    // Records the agent `m` delivers to `target` this tick (Snapshot::agent_jets).
+    void add_jet(const Mover& m, ExtinguishMode mode, Agent agent, float flow, Vec3 target, bool hits_fire);
+    // A cannon switched on (WaterOn) with no target: sprays ahead this tick.
+    void add_idle_cannons();
     bool connect_hose(ObjectId person, ObjectId source, std::int32_t connector);
     void disconnect_hose(ObjectId person);
     // After movement: hose holders stop where the hose ends; hoses whose holder or source is
@@ -486,6 +503,11 @@ class Simulation {
     void update_hoses();
     void write_hoses(std::vector<Snapshot::HoseLine>& out) const;
     std::vector<Hose> hoses_;
+    std::vector<AgentJet> jets_; // this tick's
+    std::vector<NumberedEvent> recent_fire_events_;
+    std::uint64_t event_seq_ = 0;
+    // Remembers this tick's events that Snapshot::recent_fire_events carries, drops old ones.
+    void remember_fire_events();
     std::uint32_t next_hose_ = 1;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at

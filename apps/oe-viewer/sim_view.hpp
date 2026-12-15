@@ -20,6 +20,7 @@
 // to stderr.
 
 #include "fire_debug.hpp"
+#include "sim_fire.hpp"
 #include "scene.hpp"
 
 #include "oe/drivers/renderer.hpp"
@@ -51,8 +52,9 @@ class SimView {
 
     // Reads the map and the terrain types, builds the simulation and starts it.
     // `traffic`: the map's spawn points make NPC vehicles and persons.
+    // `stream` keeps the instances of objects that can burn (for char).
     Result<void> start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene,
-                       bool traffic);
+                       bool traffic, MapStream& stream);
     // STOPGAP (docs/sim.md, "Temporary stopgaps"): remove once the freeplay mission
     // script runs. Hides every named vehicle, person and object. The mods' freeplay
     // scripts hide their callout assets (named objects) at the start; until scripts
@@ -67,6 +69,10 @@ class SimView {
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene,
                drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height);
     void show_roads(Scene& scene, bool show);
+    // The simulation's fire for the effects and sounds (SimFire), as of the last frame().
+    const model::FireFrame& fire_frame() const { return fire_.frame(); }
+    // --fire-demo <n>: sets the n burnable houses nearest to `centre` on fire.
+    void ignite_near(Vec3 centre, std::uint32_t n);
     // A short status for the window title.
     std::string status() const;
     bool running() const { return runner_ != nullptr; }
@@ -265,6 +271,7 @@ class SimView {
     std::uint32_t route_mesh_ = 0;
     std::vector<render::Vertex> route_vertices_;
     FireDebug fire_debug_;
+    SimFire fire_;
 };
 
 } // namespace oe::viewer

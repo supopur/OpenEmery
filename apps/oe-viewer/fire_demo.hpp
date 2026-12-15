@@ -45,6 +45,10 @@ class FireDemo {
     // Advances the stand-in fire logic, writes burn amounts into the scene's
     // instances and builds this frame's particles and lights.
     void update(Scene& scene, float aspect, std::uint32_t height, double time, float dt);
+    // --sim: the same effects and sounds, fed by the simulation's fire (sim::write_fire_frame)
+    // instead of the stand-in logic above. `frame` holds this frame's emitters, streams and events.
+    void update_from_frame(Scene& scene, const model::FireFrame& frame, float aspect, std::uint32_t height,
+                           double time, float dt);
     // Adds particles and fire lights to the frame.
     void apply(render::FrameParams& frame) const;
 
@@ -69,6 +73,7 @@ class FireDemo {
         bool collapsed = false;
     };
 
+    void update_effects(Scene& scene, float aspect, std::uint32_t height, double time, float dt);
     Burning* fire_under(const Scene& scene, Vec3 origin, Vec3 dir);
     float ground(const Scene& scene, float x, float y, float fallback) const;
 

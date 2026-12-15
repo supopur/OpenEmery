@@ -2736,6 +2736,9 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         a.value > 0.0f ? a.value
                        : (mode == ExtinguishMode::Cannon ? fire_.params().legacy_cannon_flow
                                                          : 20.0f * fire_.params().legacy_flow_per_energy);
+    bool burning = a.fire ? fire_.fire(a.fire).value_or(FireSystem::FireInfo{}).heat_release > 0.0f
+                          : fire_.is_burning(a.other);
+    add_jet(m, mode, agent, rate, a.target, burning);
     fire_.extinguish(a.fire ? kNoObject : a.other, a.fire, agent, rate * dt_, &pos, m.id, fire_events_);
 }
 
@@ -3190,10 +3193,33 @@ void Simulation::retire_traffic() {
     }
 }
 
+void Simulation::remember_fire_events() {
+    for (const Event& e : events_) {
+        const bool show = std::holds_alternative<event::Exploded>(e) || std::holds_alternative<event::Collapsed>(e) ||
+                          std::holds_alternative<event::Flashover>(e) || std::holds_alternative<event::FlaredUp>(e) ||
+                          (std::holds_alternative<event::ThingThrown>(e) &&
+                           std::get<event::ThingThrown>(e).kind == ThrowKind::Molotov);
+        if (show) {
+            recent_fire_events_.push_back({++event_seq_, e});
+        }
+    }
+    // The last 64: they are rare, and a view reads them within a second.
+    constexpr std::size_t keep = 64;
+    if (recent_fire_events_.size() > keep) {
+        recent_fire_events_.erase(recent_fire_events_.begin(),
+                                  recent_fire_events_.end() - static_cast<std::ptrdiff_t>(keep));
+    }
+}
+
 void Simulation::tick() {
+    struct Remember { // the tick's events are final when it returns, paused or not
+        Simulation& sim;
+        ~Remember() { sim.remember_fire_events(); }
+    } remember{*this};
     const auto t0 = Clock::now();
     stats_ = {};
     events_.clear();
+    jets_.clear();
     events_.swap(early_events_);
     applying_.swap(pending_);
     pending_.clear();
@@ -3382,6 +3408,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.wind_direction = fire_.wind_direction();
     out.wind_speed = fire_.wind_speed();
     write_hoses(out.hoses);
+    out.agent_jets.assign(jets_.begin(), jets_.end());
+    out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());
     out.watched = watched_;
     out.watched_route.clear();
     if (const Mover* m = world_.mover(watched_)) {

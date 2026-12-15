@@ -2,6 +2,7 @@
 // Debug controls and 3D overlay for fire in `oe-viewer --sim`:
 //   N: ignite the burnable object or map fire under the cursor
 //   P: toggle the fire debug overlay (heat release, ignition dose, burn state)
+//   C: explosion at the cursor (the ground under it)
 
 #include "assets.hpp"
 #include "scene.hpp"
@@ -44,7 +45,7 @@ class FireDebug {
     std::unordered_map<std::uint32_t, Vec3> pos_by_id_;
     sim::ObjectId last_ignited_;
 
-    bool visible_ = true;
+    bool visible_ = false; // P: the flames and smoke show the fire; the overlay shows its numbers
     std::optional<render::InstanceSet::Id> instance_;
     std::uint32_t mesh_ = 0;
     std::vector<render::Vertex> vertices_;

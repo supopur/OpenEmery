@@ -115,6 +115,8 @@ options:
                            persons that follow their path); named objects (callout assets,
                            which the mods' freeplay scripts hide) are hidden
   --sim-time <s>           with --screenshot: let the simulation run this long first
+  --sim-speed <x>          with --sim: run the simulation x times faster than real time (fires develop
+                           in minutes: for screenshots)
   --roads                  with --sim: show the road network (also key G)
   --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
                            rescue helicopter, two firefighters, two paramedics)
@@ -452,6 +454,7 @@ struct Options {
     bool sim_traffic = false; // send every vehicle and person somewhere at the start
     bool hud = true;          // with --sim: the game's interface
     float sim_seconds = 0;    // with --screenshot: let the simulation run this long first
+    float sim_speed = 1;      // with --sim: the simulation runs this many times faster than real time
     bool roads = false;       // show the road network overlay
     bool squad = false;       // spawn a test squad near the camera
     std::string select;       // with --sim: select this unit at the start
@@ -639,6 +642,8 @@ int main(int argc, char** argv) {
             opt.sim = true;
         } else if (a == "--traffic") {
             opt.sim = opt.sim_traffic = true;
+        } else if (a == "--sim-speed") {
+            opt.sim_speed = std::max(0.1f, static_cast<float>(std::atof(next().c_str())));
         } else if (a == "--sim-time") {
             opt.sim = true;
             opt.sim_seconds = static_cast<float>(std::atof(next().c_str()));
@@ -753,7 +758,7 @@ int main(int argc, char** argv) {
         hud.load(loader, gpu, path, scene, sim_view); // before the simulation: it sets the start money
     }
     if (opt.sim && is_map) {
-        if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic); !started) {
+        if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream); !started) {
             std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
             return 1;
         }
@@ -763,6 +768,12 @@ int main(int argc, char** argv) {
         sim_view.show_roads(scene, opt.roads);
         if (opt.squad) {
             sim_view.spawn_squad(scene);
+        }
+        if (opt.sim_speed != 1.0f && sim_view.runner()) {
+            sim_view.runner()->set_time_scale(opt.sim_speed);
+        }
+        if (opt.fire_demo > 0) { // the simulation's own fire: the houses nearest to the camera
+            sim_view.ignite_near(scene.camera.target, opt.fire_demo);
         }
         if (!opt.select.empty() && !sim_view.select_by_name(opt.select) && !opt.squad) {
             std::fprintf(stderr, "--select: no vehicle or person named %s\n", opt.select.c_str());
@@ -774,7 +785,10 @@ int main(int argc, char** argv) {
         }
     }
     oe::viewer::FireDemo fire;
-    fire.configure(opt.fire, is_map ? opt.fire_demo : 0, is_map ? opt.fire_test : oe::viewer::FireTestConfig{});
+    // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
+    const bool sim_fire = opt.sim && is_map;
+    fire.configure(opt.fire, is_map && !sim_fire ? opt.fire_demo : 0,
+                   is_map && !sim_fire ? opt.fire_test : oe::viewer::FireTestConfig{});
     bool load_reported = false;
     auto report_load = [&] {
         if (is_map) {
@@ -805,6 +819,7 @@ int main(int argc, char** argv) {
         if (sim_view.running() && opt.sim_seconds > 0) {
             std::this_thread::sleep_for(std::chrono::duration<double>(opt.sim_seconds));
         }
+        double shot_clock = 20; // the fire effects' clock while the screenshot is prepared
         oe::drivers::InputFrame no_input;
         no_input.mouse_x = opt.pointer_x;
         no_input.mouse_y = opt.pointer_y;
@@ -828,6 +843,12 @@ int main(int argc, char** argv) {
                 }
                 const auto world = hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0);
                 sim_view.frame(world, stream, scene, gpu, opt.width, opt.height);
+                if (sim_fire) { // each frame's events of the fire reach the effects once
+                    fire.update_from_frame(scene, sim_view.fire_frame(),
+                                           static_cast<float>(opt.width) / static_cast<float>(opt.height),
+                                           opt.height, shot_clock, 0.01f);
+                    shot_clock += 0.01;
+                }
             }
             if (!pressed) {
                 std::fprintf(stderr, "--command: %s is not on the selection's command bar\n", opt.command.c_str());
@@ -846,7 +867,7 @@ int main(int argc, char** argv) {
         // Fire: let the stand-in logic run a while (fires develop, char), then draw at
         // an arbitrary moment (particles are a function of time, nothing to warm up).
         double fire_time = 20;
-        for (int i = 0; fire.enabled() && i < 120; ++i) {
+        for (int i = 0; fire.enabled() && !sim_fire && i < 120; ++i) {
             fire.update(scene, aspect, opt.height, fire_time, 0.25f);
             fire_time += 0.25;
         }
@@ -971,6 +992,7 @@ int main(int argc, char** argv) {
     }
     std::optional<Clock::time_point> script_start;
     std::string pending_shot;
+    std::string pending_command;
     // --select of a --squad unit: it exists only once the simulation has spawned it.
     bool select_pending = !opt.select.empty() && opt.squad && sim_view.selection().empty();
     for (;;) {
@@ -1019,12 +1041,26 @@ int main(int argc, char** argv) {
                     } else {
                         std::fprintf(stderr, "--input: no unit named %s\n", a.arg.c_str());
                     }
+                } else if (a.kind == Kind::Command) {
+                    pending_command = a.arg; // pressed when the command bar of the selection has arrived
                 } else if (a.kind == Kind::Shot) {
                     pending_shot = a.arg;
                 }
             }
             if (quit) {
                 break;
+            }
+        }
+        if (!pending_command.empty()) { // --input "command": the bar is made on the simulation thread
+            const auto bar = sim_view.command_bar();
+            if (!sim_view.selection().empty() && bar.units == sim_view.selection()) {
+                for (const auto& b : bar.buttons) {
+                    if (oe::script::same_command_name(b.name, pending_command)) {
+                        sim_view.press_command(b);
+                        break;
+                    }
+                }
+                pending_command.clear();
             }
         }
         // Escape quits, unless it drops a picked command.
@@ -1110,13 +1146,18 @@ int main(int argc, char** argv) {
         }
         const float aspect = static_cast<float>(w) / static_cast<float>(h);
         sim_view.frame(in, stream, scene, gpu, w, h);
-        if (!benchmark) {
+        if (!benchmark && !sim_fire) {
             fire.control(in, scene, w, h);
         }
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
         scene.update(gpu, time_ms);
-        fire.update(scene, aspect, h, std::chrono::duration<double>(now - start_time).count() + 20, dt);
+        const double fire_clock = std::chrono::duration<double>(now - start_time).count() + 20;
+        if (sim_fire) {
+            fire.update_from_frame(scene, sim_view.fire_frame(), aspect, h, fire_clock, dt);
+        } else {
+            fire.update(scene, aspect, h, fire_clock, dt);
+        }
         const auto& visible = scene.visible(aspect);
         const auto* shadows = scene.shadow_frame(aspect, h, dt);
         if (measuring) {

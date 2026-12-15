@@ -360,6 +360,7 @@ void Simulation::ladder_step(Mover& m, Action& a) {
 }
 
 void Simulation::update_ladders() {
+    add_idle_cannons();
     for (const auto& entry : world_.ladders()) {
         const ObjectId id = entry.first;
         const LadderState& cur = entry.second;

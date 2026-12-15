@@ -16,6 +16,7 @@ add_library(oe_sim
   src/runner.cpp
   src/fire.cpp
   src/fire_params.cpp
+  src/fire_frame.cpp
   src/persons.cpp
   src/physics.cpp
   src/simulation_physics.cpp

@@ -145,6 +145,38 @@ smoke, type), agent streams and events, plus a burn amount per instance.
   plays the original files ([formats/fire-sounds.md](formats/fire-sounds.md));
   synthesized stand-ins fill gaps.
 
+**In the game view (`oe-viewer --sim`)** the same effects draw the simulation's fire: `sim::write_fire_frame`
+(`src/sim/src/fire_frame.cpp`) turns a snapshot into a `model::FireFrame` (fire emitters and categories to fire
+types, `Snapshot::agent_jets` to agent streams, numbered `recent_fire_events` to explosions, collapses, flashovers
+and flare-ups, each drawn once), `FireDemo::update_from_frame` and `audio::FireSounds` consume it, and
+`apps/oe-viewer/sim_fire.cpp` chars the burning objects' instances from `Snapshot::burn_amounts`. There is no second
+path. What is drawn: flames, smoke, glow, embers and light on everything that burns (houses, trees, vehicles,
+persons, map fires); hand-line, cannon and ladder-cannon jets, with steam where they hit fire; cooling jets;
+explosions (including BLEVEs, which arrive as `Exploded`), collapses, flashovers, flare-ups and molotov fire;
+char darkening with burn amount; fire sounds with `--audio`.
+
+The sim's fires are a thermal model, not a picture: a burning house is four fires, each some 600 units wide at ground
+level, and a car's strength creeps from 0 to 0.07 over a minute. Drawn as they are they were giant flames hanging in
+the air, pulsing as their strength changed. So `SimFire::anchor` draws each fire as several small flames instead:
+- **Bases only on the burning object.** Each object's triangles (up-facing and sideways, above its lowest third, so
+  roof, windows and crown, never what touches the ground) give ~400 surface points, once per object, in its own frame
+  (moving objects follow the sim's transform). A fire of the sim is `ceil(size / 40)` flames (at most 40) started at
+  those points near it, in a fixed order, so a growing fire lights more places and nothing is rearranged. Fires the
+  map placed without an object are drawn where the map says. An object whose model has not loaded draws nothing.
+- **Small, rising flames.** Each flame is 40 to 70 units wide. A flame particle travels about 2.8 times its flame height
+  before it dies, so wider flames shoot far up: many small flames instead of a few big ones.
+- **No pulsing.** The strength is smoothed (about 1.5 s) and lifted (`0.2 + 0.8 * sqrt(share)`) so a lit fire shows
+  at once and grows steadily; its number of flames grows with it.
+
+Not drawn yet: arcs (water on live equipment: the sim raises no event), air drops (one tick, no jet), a model swap
+for fully burnt objects (only char), the aim of a ladder cannon (it sprays along the base heading),
+`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the `P`
+overlay), flashover and flare-up events at an emitter's raw sim position (they are not snapped to the object),
+events older than the last 64 or missed by a frame slower than that. `oe-viewer --sim` keys: `N` sets the object
+under the cursor burning, `C` explodes at the cursor, `P` toggles the debug overlay (off by default), `--fire-demo
+<n>` sets the n houses nearest the camera on fire through the sim, `--sim-speed <x>` runs the sim faster; `--input`
+scripts have `key <letter>` and `command <name>`.
+
 Later: a shadow from the strongest fire light (High); the original's emitter effects
 ([formats/emitters.md](formats/emitters.md)) and smut patches ([formats/smu.md](formats/smu.md))
 for mods that define their own; fire children's positions from prototypes.

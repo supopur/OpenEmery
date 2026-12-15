@@ -508,8 +508,38 @@ void Simulation::cool_step(Mover& m, Action& a) {
     m.speed = 0;
     const auto agent = static_cast<Agent>(std::min<std::uint8_t>(a.agent, kAgentCount - 1));
     const float rate = a.value > 0.0f ? a.value : 20.0f * fire_.params().legacy_flow_per_energy;
+    add_jet(m, mode, agent, rate, goal, fire_.is_burning(a.other));
     fire_.cool(a.other, kNoFire, agent, rate * dt_, &pos, m.id, fire_events_);
     ++a.path;
+}
+
+void Simulation::add_jet(const Mover& m, ExtinguishMode mode, Agent agent, float flow, Vec3 target, bool hits_fire) {
+    const Vec3 at = world_.position(m.slot);
+    // A hand line leaves at the hands (a person in a basket works from the basket); a vehicle's
+    // monitor at its roof.
+    const bool vehicle = m.vehicle_like();
+    const float h = vehicle ? 190.0f : 75.0f;
+    Vec3 aim = target - at;
+    aim.z = 0;
+    const float len = std::sqrt(aim.x * aim.x + aim.y * aim.y);
+    const Vec3 out = len > 1.0f ? aim * (std::min(len, 60.0f) / len) : Vec3{};
+    jets_.push_back({m.id, at + out + Vec3{0, 0, h}, target + Vec3{0, 0, 30}, agent, mode, flow, hits_fire});
+}
+
+void Simulation::add_idle_cannons() {
+    for (const auto& entry : world_.ladders()) {
+        if (!entry.second.water_on) {
+            continue;
+        }
+        const Mover* v = world_.mover(entry.first);
+        if (!v || std::any_of(jets_.begin(), jets_.end(), [&](const AgentJet& j) { return j.source == entry.first; })) {
+            continue;
+        }
+        const float h = entry.second.installed ? v->base_heading : v->heading;
+        const Vec3 at = world_.position(v->slot);
+        const Vec3 target = at + Vec3{std::cos(h), std::sin(h), 0} * (fire_.params().cannon_range * 0.5f);
+        add_jet(*v, ExtinguishMode::Cannon, Agent::WaterJet, fire_.params().legacy_cannon_flow, target, false);
+    }
 }
 
 } // namespace oe::sim

@@ -13,6 +13,8 @@
 //   <seconds> look <unit> [d]    centre the camera on a vehicle or person by name (d: its distance;
 //                                `last`: the unit bought last)
 //   <seconds> select <unit>      select a vehicle or person by name
+//   <seconds> key <k>            press a key (one letter or digit: N ignites, C explodes, P overlay...)
+//   <seconds> command <name>     press this button of the selection's command bar (e.g. Extinguish)
 //   <seconds> shot <file.png>    write a screenshot
 //   <seconds> quit
 // Seconds count from when the map has loaded.
@@ -33,7 +35,7 @@ class InputScript {
 
     // Steps the input cannot do itself, for the viewer.
     struct Action {
-        enum class Kind { Look, Select, Shot, Quit } kind;
+        enum class Kind { Look, Select, Command, Shot, Quit } kind;
         std::string arg;
     };
     // Changes `in` for the steps due at `t` (seconds) in a window of `width` x
