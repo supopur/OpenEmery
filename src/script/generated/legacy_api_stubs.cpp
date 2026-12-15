@@ -173,6 +173,9 @@ bool Game::DeactivateLiquid(const char*) { return false; }
 bool Game::IsSubmergible(const Vector&) { return false; }
 int Game::GetPhysicsStep() { return 0; }
 int Game::GetTick() { return 0; }
+bool Game::FindFreePosition(GameObject*, Vector&, float) { return false; }
+bool Game::FindAvailablePosition(GameObject*, Vector&, float, bool) { return false; }
+bool Game::GetPotentialCollisions(Actor*, ActorList&, float, unsigned int) { return false; }
 void Game::ActivateSceneLens(bool) {}
 void Game::StopAmbientSound(const char*) {}
 void Game::SetAmbientSoundVolumeByName(const char*, float) {}
@@ -221,15 +224,18 @@ void GameObject::SetLookatDir(Vector&) {}
 void GameObject::GetModelPosition(float&, float&, float&) {}
 float GameObject::GetPositionOffset() { return 0; }
 const char* GameObject::GetModelFileName() { return ""; }
+bool GameObject::IsInsideMap() { return false; }
 void GameObject::GetOrientedBBoxPoint(unsigned int, float&, float&, float&) {}
 void GameObject::DrawOrientedBBox(unsigned char, unsigned char, unsigned char) {}
 bool GameObject::IsJumppad() const { return false; }
 bool GameObject::IsRoadblock() const { return false; }
 bool GameObject::IsInsideWater() const { return false; }
+bool GameObject::CanStopAction() const { return false; }
 bool GameObject::IsShooted() const { return false; }
 bool GameObject::IsCarryingObjects() const { return false; }
 bool GameObject::IsAiming() const { return false; }
 bool GameObject::IsPulling() const { return false; }
+bool GameObject::IsCommandInRange(float) const { return false; }
 void GameObject::SetInsideWater(bool) {}
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
@@ -285,6 +291,8 @@ bool GameObject::GetPhysicsPosition(Vector&) const { return false; }
 bool GameObject::SetPhysicsPosition(const Vector&) { return false; }
 bool GameObject::HasPhysicsCollision() { return false; }
 void GameObject::SetAnimationTime(float, bool) {}
+GameObject GameObject::GetClosestObjectInRange(float, int) { return {}; }
+GameObject GameObject::GetClosestObjectInRange(float, float, int) { return {}; }
 bool GameObject::IsBridge() const { return false; }
 bool GameObject::IsCollidingWithTrigger(const char*) { return false; }
 bool GameObject::IsCollidingWithTrigger(GameObject*) { return false; }
@@ -435,6 +443,7 @@ void GameObject::ChangeModel(const char*) {}
 void GameObject::PauseParticleEffect() {}
 void GameObject::ResumeParticleEffect() {}
 void GameObject::PauseParticleEffectChild(const char*) {}
+GameObjectList GameObject::GetObjectsWithNameInRange(float, const char*, int) { return {}; }
 Vector GameObject::GetChildPosition(const char*) const { return {}; }
 void GameObject::SetEffect(const char*, const char*) {}
 void GameObject::PushActionShoot(ActionInsertMode, int) {}
@@ -753,6 +762,8 @@ float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { 
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidEngineerDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { return false; }
+bool Vehicle::FindReachablePosition(GameObject*, Vector&) const { return false; }
+bool Vehicle::FindReachablePosition(GameObject*, float&, float&, float&) { return false; }
 bool Vehicle::CanBeDropped(const Vector&) const { return false; }
 bool Vehicle::CanBeDropped(float, float, float) { return false; }
 bool Vehicle::CanBeDropped(GameObject*) { return false; }
