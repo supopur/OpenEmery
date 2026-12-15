@@ -536,6 +536,8 @@ jail):
 **For the campaign:** the `Mission::` timer, objective, counter, hint and cut-scene functions,
 each used by 20 or 21 of the 21 missions, and the mission callbacks above.
 
+Implemented `Game::` queries (`src/script/src/api/game_queries.cpp`): `IsFreeplay` (reads `SimSetup::freeplay`), `IsMultiplayer` (returns `false`), `GetTime()`, `GetTime(int&,int&,int&)`/`SetTime(int,int,int)` (via system-only `cmd::SetTimeOfDay`; **likely**: advances at 1 game second per sim second, wrapping at 24 h), `GetLastTickDuration`, `HasNamePrefix`, `GetActor`, `GetGroundHeight`, `GetFloorHeight` (**likely**: matches `Simulation::ground_height`, which includes street/bridge decks and terrain, without separate building-roof heights), `IsWater` (**likely**: uses `NavGrid::water_cell`, which excludes bridges and does not yet distinguish shallow vs deep water), `GetGameString` (via `LegacyScriptHost::Options::game_string` hook; **likely**: writes the key itself into `buffer` and returns `false` when unset or missing), and `GetGlobalEventFrequencyFactor`/`SetGlobalEventFrequencyFactor` (stored locally).
+
 ## KH against BFERF
 
 KH ships 73 scripts at the same paths as BFERF's 95; the other 22 BFERF files (among them

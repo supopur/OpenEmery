@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -82,6 +83,8 @@ public:
     // Attaches or detaches the simulation the script API reads and commands. Callers
     // keep `sim` alive until detached with nullptr or this host is destroyed.
     void set_simulation(sim::Simulation* sim);
+    // Looks up a localized string by key (legacy Game::GetGameString); nullopt if missing.
+    void set_game_string(std::function<std::optional<std::string>(std::string_view key)> lookup);
     // Same, with the source given (UTF-8 or Windows-1252); `path` only names it.
     Result<ScriptId> load_source(std::string_view path, std::string_view source);
     // Destroys the script's objects and removes its code.

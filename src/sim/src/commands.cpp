@@ -208,6 +208,9 @@ template <class A> void fields(A& a, cmd::AddPassenger& c) {
 template <class A> void fields(A& a, cmd::SetUserData& c) {
     a(c.object, c.value);
 }
+template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
+    a(c.seconds);
+}
 
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
@@ -620,6 +623,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetUserData& c) const {
             return "SetUserData " + id_text(c.object) + " " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetTimeOfDay& c) const {
+            return "SetTimeOfDay " + std::to_string(c.seconds);
         }
     };
     return std::visit(Visitor{}, command);

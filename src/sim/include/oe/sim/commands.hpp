@@ -308,6 +308,11 @@ struct SetGroup {
     std::int32_t group = 0;
     std::vector<ObjectId> objects;
 };
+// Time of day in seconds since midnight, wrapped to [0, 86400); the game only
+// (legacy Game::SetTime).
+struct SetTimeOfDay {
+    float seconds = 0;
+};
 
 // --- Equipment and hoses (docs/sim.md, "Equipment and hoses"). Equipment values are
 // model::Equipment bits (one item at a time for a person). ---
@@ -475,7 +480,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags,
                              cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue,
                              cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson, cmd::SetUserData,
-                             cmd::AddPassenger>;
+                             cmd::AddPassenger, cmd::SetTimeOfDay>;
 
 // A command and who gave it.
 struct CommandMessage {

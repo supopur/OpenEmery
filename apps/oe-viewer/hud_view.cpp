@@ -150,6 +150,13 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
 
     // Texts (US English: the only language of 911: First Responders).
     resources_->table() = codec::legacy::load_string_tables(read, "us", &warnings);
+    auto script_strings = std::make_shared<model::StringTable>(resources_->table());
+    sim.set_game_string([script_strings](std::string_view key) -> std::optional<std::string> {
+        if (const std::string* s = script_strings->find(key)) {
+            return *s;
+        }
+        return std::nullopt;
+    });
 
     // Units that can be called, for the vehicle list and the portraits.
     catalog_ = std::make_unique<model::UnitCatalog>(codec::legacy::load_unit_catalog(loader.vfs().list(), read,
