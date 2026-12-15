@@ -1085,6 +1085,7 @@ int main(int argc, char** argv) {
     oe::viewer::DebugHud debug_hud;
     if (config.debug_ui) {
         oe::viewer::add_frame_panels(debug_hud);
+        oe::viewer::add_lights_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
     }
     for (;;) {
@@ -1278,7 +1279,7 @@ int main(int argc, char** argv) {
         }
         if (config.debug_ui && debug_hud.visible()) {
             gpu.debug_ui_begin();
-            oe::viewer::DebugContext ctx{gpu, scene, sim_view, &fire, audio.get(), dt, frame_time};
+            oe::viewer::DebugContext ctx{gpu, scene, sim_view, &fire, audio.get(), &model_lights, dt, frame_time};
             debug_hud.frame(ctx);
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)

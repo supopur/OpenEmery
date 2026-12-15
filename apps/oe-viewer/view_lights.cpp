@@ -61,6 +61,7 @@ void ViewLights::add(const Prototype& prototype, const Mat4& world, render::Ligh
 }
 
 void ViewLights::end() {
+    builder_.set_options(draw_coronas, draw_polygons, draw_radiation, flash_speed);
     builder_.end();
 }
 
