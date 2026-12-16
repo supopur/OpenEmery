@@ -23,6 +23,8 @@ add_library(oe_sim
   src/sounds.cpp
   src/virtual_areas.cpp
   src/data.cpp
+  src/spatial_index.cpp
+  src/queries.cpp
 )
 add_library(oe::sim ALIAS oe_sim)
 target_include_directories(oe_sim PUBLIC include)
