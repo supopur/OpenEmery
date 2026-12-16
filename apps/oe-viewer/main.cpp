@@ -177,7 +177,7 @@ controls:
               (Esc drops it); right click with none picked: the default command (the
               game's command scripts decide); double click a unit: its own default
               (a vehicle lets everybody out); 1-6 groups, G roads,
-              N ignite object under cursor, P fire debug overlay on / off
+              N ignite under cursor (a building: its fire point there), P fire overlay
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
   H: water off / low / high    B: decals and detail polygons on / off

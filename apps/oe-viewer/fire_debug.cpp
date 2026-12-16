@@ -79,6 +79,7 @@ void write_ring(std::vector<render::Vertex>& verts, std::size_t& used, Vec3 cent
 }
 
 const Mat4 kHidden = render::translation({0, 0, -1e7f});
+constexpr float kAimRadius = 200.0f; // how near the cursor's ray a fire point counts
 
 } // namespace
 
@@ -129,6 +130,17 @@ void FireDebug::init(const sim::World& world, const sim::FireSystem& fire, drive
         const bool movable = world.mover_index(s) != sim::World::kNoSlot ||
                              world.kind(s) == sim::ObjectKind::Vehicle ||
                              world.kind(s) == sim::ObjectKind::Person;
+        // Something that stands still is aimed at by its fire points: a building's are spread over
+        // its walls and floors, so N lights the spot under the cursor and not the bush beside it.
+        if (!movable && nc > 0) {
+            for (std::size_t k = 0; k < nc; ++k) {
+                const sim::FireId child = fire.fire_child(id, k);
+                if (const auto info = fire.fire(child)) {
+                    targets_.push_back({id, child, info->position, std::max(kAimRadius, info->inner_radius), false});
+                }
+            }
+            continue;
+        }
         targets_.push_back({id, sim::kNoFire, p, radius, movable});
     }
     for (const sim::FireId fid : fire.map_fires()) {
@@ -190,7 +202,8 @@ bool FireDebug::ignite_at(Vec3 ray_origin, Vec3 ray_dir, std::optional<Vec3> gro
             }
             pos = s->position;
         }
-        const Vec3 centre = pos + Vec3{0, 0, 80.0f};
+        // A fire point is where it is; an object's origin lies on the ground.
+        const Vec3 centre = t.fire ? pos : pos + Vec3{0, 0, 80.0f};
         const Vec3 rel = centre - ray_origin;
         const float along = dot(rel, ray_dir);
         if (along > 0.0f) {
