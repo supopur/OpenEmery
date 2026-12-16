@@ -1,6 +1,7 @@
 #include "oe/editor/map_document.hpp"
 
 #include "oe/editor/map_commands.hpp"
+#include "oe/editor/map_files.hpp"
 
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/units.hpp"
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 
 namespace oe::editor {
 namespace {
@@ -147,7 +149,31 @@ const char* layer_name(MapLayer layer) {
     return i < kMapLayers ? kLayerNames[i] : "";
 }
 
+Bytes MapDocument::write() const {
+    const auto files = codec::native::write_map(native());
+    return files ? pack_map_files(*files) : Bytes{};
+}
+
+std::function<Bytes()> MapDocument::snapshot() const {
+    return [copy = std::make_shared<const codec::native::NativeMap>(native())] {
+        const auto files = codec::native::write_map(*copy);
+        return files ? pack_map_files(*files) : Bytes{};
+    };
+}
+
 Result<void> MapDocument::read(ByteView data) {
+    if (is_packed_map(data)) {
+        const auto files = unpack_map_files(data);
+        if (!files) {
+            return files.error();
+        }
+        auto native = codec::native::read_map(*files);
+        if (!native) {
+            return native.error();
+        }
+        set_native(std::move(*native));
+        return {};
+    }
     auto map = codec::legacy::read_e4m(data);
     if (!map) {
         return map.error();
@@ -157,7 +183,87 @@ Result<void> MapDocument::read(ByteView data) {
 }
 
 void MapDocument::set_map(model::Map map) {
+    std::vector<codec::native::NativeObject> objects(map.objects.size());
+    std::vector<std::uint64_t> entities(map.entities.size());
+    std::uint64_t id = 0;
+    for (auto& o : objects) {
+        o.id = ++id;
+    }
+    for (auto& e : entities) {
+        e = ++id;
+    }
     map_ = std::move(map);
+    floor_.reset();
+    unknown_.clear();
+    unknown_of_file_.clear();
+    build(objects, entities);
+}
+
+void MapDocument::set_native(codec::native::NativeMap native) {
+    map_ = std::move(native.map);
+    floor_ = std::move(native.floor);
+    unknown_ = std::move(native.unknown);
+    unknown_of_file_ = std::move(native.unknown_of_file);
+    native.objects.resize(map_.objects.size());
+    native.entity_ids.resize(map_.entities.size());
+    build(native.objects, native.entity_ids);
+}
+
+codec::native::NativeMap MapDocument::native() const {
+    codec::native::NativeMap out;
+    // Everything but the objects and entities, which are taken one by one below.
+    const model::Map& m = map_;
+    out.map.terrain = m.terrain;
+    out.map.floor_texture = m.floor_texture;
+    out.map.boundaries = m.boundaries;
+    out.map.precache = m.precache;
+    out.map.groups = m.groups;
+    out.map.regions = m.regions;
+    out.map.time_gradient = m.time_gradient;
+    out.map.start_time = m.start_time;
+    out.map.preset = m.preset;
+    out.map.cell_grid = m.cell_grid;
+    out.map.extra = m.extra;
+    out.floor = floor_;
+    out.unknown = unknown_;
+    out.unknown_of_file = unknown_of_file_;
+
+    std::vector<std::uint32_t> objects, entities;
+    for (std::uint32_t slot = 0; slot < elements_.size(); ++slot) {
+        const MapElement& e = elements_[slot];
+        if (is_object_layer(e.layer)) {
+            if (!e.removed) {
+                objects.push_back(slot);
+            }
+        } else if (e.layer != MapLayer::EntryPoints && e.layer != MapLayer::Regions) {
+            entities.push_back(slot);
+        }
+    }
+    const auto by_id = [this](std::uint32_t a, std::uint32_t b) { return elements_[a].id < elements_[b].id; };
+    std::sort(objects.begin(), objects.end(), by_id);
+    std::sort(entities.begin(), entities.end(), by_id);
+    out.map.objects.reserve(objects.size());
+    out.objects.reserve(objects.size());
+    for (const std::uint32_t slot : objects) {
+        const MapElement& e = elements_[slot];
+        out.map.objects.push_back(m.objects[e.index]);
+        out.objects.push_back({e.id.value, e.scale, e.group, e.hidden, e.locked});
+    }
+    out.map.entities.reserve(entities.size());
+    for (const std::uint32_t slot : entities) {
+        out.map.entities.push_back(m.entities[elements_[slot].index]);
+        out.entity_ids.push_back(elements_[slot].id.value);
+    }
+    return out;
+}
+
+ElementId MapDocument::new_element_id() {
+    last_id_ = std::max(make_element_id().value, last_id_ + 1);
+    return ElementId{last_id_};
+}
+
+void MapDocument::build(const std::vector<codec::native::NativeObject>& objects,
+                        const std::vector<std::uint64_t>& entities) {
     entry_points_ = codec::legacy::map_entry_points(map_);
     elements_.clear();
     by_id_.clear();
@@ -169,11 +275,18 @@ void MapDocument::set_map(model::Map map) {
     counts_.fill(0);
     selection().clear();
     next_map_id_ = 1;
+    last_id_ = 0;
 
+    // Entry points and regions are parts of the map's header, without ids of their own in the
+    // files: theirs are far above any other.
+    constexpr std::uint64_t kHeaderIds = std::uint64_t{1} << 62;
+    std::uint64_t header = kHeaderIds;
     const auto add = [&](MapElement e) {
-        do { // random ids: not twice, however unlikely
-            e.id = make_element_id();
-        } while (by_id_.contains(e.id.value));
+        if (!e.id) {
+            e.id = ElementId{++header};
+        } else {
+            last_id_ = std::max(last_id_, e.id.value);
+        }
         ++counts_[static_cast<std::size_t>(e.layer)];
         next_map_id_ = std::max(next_map_id_, e.legacy_id + 1);
         by_id_.emplace(e.id.value, static_cast<std::uint32_t>(elements_.size()));
@@ -197,14 +310,10 @@ void MapDocument::set_map(model::Map map) {
         const model::MapObject& o = map_.objects[i];
         count_name(o.name, 1);
         by_object_.push_back(static_cast<std::uint32_t>(elements_.size()));
-        add({{},
-             layer_of(o.kind),
-             static_cast<std::uint32_t>(i),
-             o.id,
-             label_of(o.name, o.prototype, o.id),
-             o.prototype,
-             o.position,
-             o.bounds});
+        const codec::native::NativeObject& n = objects[i];
+        add({ElementId{n.id}, layer_of(o.kind), static_cast<std::uint32_t>(i), o.id,
+             label_of(o.name, o.prototype, o.id), o.prototype, o.position, o.bounds, n.scale, n.group,
+             n.hidden, n.locked});
     }
     for (std::size_t i = 0; i < map_.entities.size(); ++i) {
         const model::MapEntity& e = map_.entities[i];
@@ -212,14 +321,8 @@ void MapDocument::set_map(model::Map map) {
         if (source.empty() && e.mesh && !e.mesh->materials.empty()) {
             source = e.mesh->materials[0].texture;
         }
-        add({{},
-             layer_of(e.kind),
-             static_cast<std::uint32_t>(i),
-             e.id,
-             label_of(e.name, source, e.id),
-             source,
-             position_of(e),
-             e.bounds});
+        add({ElementId{entities[i]}, layer_of(e.kind), static_cast<std::uint32_t>(i), e.id,
+             label_of(e.name, source, e.id), source, position_of(e), e.bounds});
     }
     for (std::size_t i = 0; i < entry_points_.size(); ++i) {
         const auto& p = entry_points_[i];

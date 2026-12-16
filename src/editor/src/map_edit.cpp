@@ -374,7 +374,7 @@ bool MapEdit::distribute(int axis, bool by_gaps) {
 
 ElementId MapEdit::place(ObjectState object, const std::string& label) {
     do {
-        object.id = make_element_id();
+        object.id = document_.new_element_id();
     } while (document_.slot(object.id));
     object.object.id = document_.new_map_id();
     const ElementId id = object.id;
@@ -447,9 +447,14 @@ std::size_t MapEdit::add_copies(std::vector<ObjectState> objects, Vec3 offset, c
     };
     std::unordered_map<std::uint32_t, std::uint32_t> map_ids; // old -> new
     std::unordered_map<std::uint64_t, std::uint64_t> groups;
+    // The copy of the active object is to be the active one.
+    const auto active = std::find_if(objects.begin(), objects.end(), [this](const ObjectState& s) {
+        return s.id == document_.selection().primary();
+    });
+    const std::size_t active_at = static_cast<std::size_t>(active - objects.begin());
     for (ObjectState& s : objects) {
         do {
-            s.id = make_element_id();
+            s.id = document_.new_element_id();
         } while (document_.slot(s.id));
         const std::uint32_t fresh = document_.new_map_id();
         map_ids.emplace(s.object.id, fresh);
@@ -494,6 +499,10 @@ std::size_t MapEdit::add_copies(std::vector<ObjectState> objects, Vec3 offset, c
     }
     const std::size_t n = objects.size();
     history_.seal();
+    if (active_at < objects.size()) { // add_objects makes the last one active
+        const auto at = objects.begin() + static_cast<std::ptrdiff_t>(active_at);
+        std::rotate(at, at + 1, objects.end());
+    }
     history_.push(add_objects(std::move(objects), label + " " + counted(n, "1 object")));
     history_.seal();
     return n;

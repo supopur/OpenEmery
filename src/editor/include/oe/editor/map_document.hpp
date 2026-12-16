@@ -2,17 +2,19 @@
 // A map open in the editor: what is placed on it, as elements with ids that the outliner, the
 // viewport and the inspector share.
 //
-// A legacy map is imported into memory. Its placed objects can be edited, through the commands of
-// map_commands.hpp only; the other elements (streets, areas, points) are read only until phase 4.
-// Nothing is written yet: the native map format comes with phase 2 (docs/editor-plan.md).
+// A legacy map is imported into memory; it is saved as a native map (a folder of text files,
+// oe/codec/native/map.hpp). Placed objects can be edited, through the commands of map_commands.hpp
+// only; the other elements (streets, areas, points) are read only until phase 4.
 //
 // An element keeps its place in elements() (its slot) for as long as the document lives: what is
 // removed is only marked, so that undo brings back the very same element.
 
+#include "oe/codec/native/map.hpp"
 #include "oe/editor/document.hpp"
 #include "oe/model/map.hpp"
 
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -100,15 +102,25 @@ struct MapProperty {
 class MapDocument final : public Document {
   public:
     std::string_view kind() const override { return "map"; }
-    // A legacy map is only looked at: there is nothing to write yet.
-    Bytes write() const override { return {}; }
-    // Imports a legacy map (the whole file, out of its container).
+    // The native map's files in one block (oe/editor/map_files.hpp); empty if it cannot be saved,
+    // and write_problem() says why.
+    Bytes write() const override;
+    std::function<Bytes()> snapshot() const override;
+    // Such a block, or a legacy map (the whole file, out of its container).
     Result<void> read(ByteView data) override;
     const CommandRegistry& commands() const override;
 
-    // As read(), from a map already decoded.
+    // As read(), from a map already decoded. The ids are 1, 2, 3 and on, the same each time.
     void set_map(model::Map map);
+    void set_native(codec::native::NativeMap native);
+    // What a save writes: the map without what has been removed, its lists in the order of the ids.
+    codec::native::NativeMap native() const;
     const model::Map& map() const { return map_; }
+    // The floor tiles, for a map that carries its own (an imported one, once set).
+    const std::optional<model::TerrainTexture>& floor() const { return floor_; }
+    void set_floor(std::optional<model::TerrainTexture> floor) { floor_ = std::move(floor); }
+    // For a new object: after every id there is.
+    ElementId new_element_id();
 
     // Every slot, the removed ones too. The order is that of the import, then of adding.
     const std::vector<MapElement>& elements() const { return elements_; }
@@ -178,6 +190,12 @@ class MapDocument final : public Document {
     std::uint64_t revision_ = 0, list_revision_ = 0;
     std::uint32_t next_map_id_ = 1;
     std::unordered_map<std::string, int> names_; // folded name -> placed objects of it
+    std::uint64_t last_id_ = 0;                  // the highest of an object or entity
+    std::optional<model::TerrainTexture> floor_;
+    std::map<std::uint64_t, codec::native::Table> unknown_;
+    std::map<std::string, codec::native::Table> unknown_of_file_;
+    void build(const std::vector<codec::native::NativeObject>& objects,
+               const std::vector<std::uint64_t>& entities);
 };
 
 } // namespace oe::editor

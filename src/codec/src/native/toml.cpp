@@ -182,9 +182,9 @@ bool has_section(const Value& v) {
     return std::holds_alternative<Table>(v.data) || list_of_tables(v);
 }
 
-void write_table(std::string& out, const Table& table, const std::string& path);
+void write_table(std::string& out, const Table& table, const std::string& path, bool rows);
 
-void write_section(std::string& out, const Table& table, const std::string& path, bool in_list) {
+void write_section(std::string& out, const Table& table, const std::string& path, bool in_list, bool rows) {
     // A table holding only tables needs no header of its own.
     const bool own = in_list || table.entries.empty() ||
                      std::any_of(table.entries.begin(), table.entries.end(),
@@ -195,15 +195,32 @@ void write_section(std::string& out, const Table& table, const std::string& path
         out += path;
         out += in_list ? "]]\n" : "]\n";
     }
-    write_table(out, table, path);
+    write_table(out, table, path, rows);
 }
 
-void write_table(std::string& out, const Table& table, const std::string& path) {
+bool list_of_lists(const Value& v) {
+    const auto* a = std::get_if<Array>(&v.data);
+    return a && a->size() > 1 && std::all_of(a->begin(), a->end(), [](const Value& item) {
+               return std::holds_alternative<Array>(item.data);
+           });
+}
+
+void write_table(std::string& out, const Table& table, const std::string& path, bool rows) {
     for (const auto& [key, value] : table.entries) {
         if (!has_section(value)) {
             write_key(out, key);
             out += " = ";
-            write_value(out, value);
+            if (rows && list_of_lists(value)) {
+                out += "[\n";
+                for (const Value& item : std::get<Array>(value.data)) {
+                    out += "    ";
+                    write_value(out, item);
+                    out += ",\n";
+                }
+                out += ']';
+            } else {
+                write_value(out, value);
+            }
             out += '\n';
         }
     }
@@ -214,10 +231,10 @@ void write_table(std::string& out, const Table& table, const std::string& path) 
         std::string child = path.empty() ? std::string() : path + '.';
         write_key(child, key);
         if (const auto* t = std::get_if<Table>(&value.data)) {
-            write_section(out, *t, child, false);
+            write_section(out, *t, child, false, rows);
         } else {
             for (const Value& item : std::get<Array>(value.data)) {
-                write_section(out, std::get<Table>(item.data), child, true);
+                write_section(out, std::get<Table>(item.data), child, true, rows);
             }
         }
     }
@@ -326,7 +343,13 @@ Result<Table> parse_toml(std::string_view text) {
 
 std::string write_toml(const Table& root) {
     std::string out;
-    write_table(out, root, "");
+    write_table(out, root, "", false);
+    return out;
+}
+
+std::string write_toml_rows(const Table& root) {
+    std::string out;
+    write_table(out, root, "", true);
     return out;
 }
 

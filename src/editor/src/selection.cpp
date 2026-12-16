@@ -1,51 +1,41 @@
 #include "oe/editor/selection.hpp"
 
+#include "oe/model/stable_id.hpp"
+
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <random>
 
 namespace oe::editor {
-namespace {
-
-constexpr std::string_view kDigits = "0123456789abcdefghjkmnpqrstvwxyz";
-constexpr std::size_t kIdLength = 13; // 5 bits each: 65, one more than needed
-
-} // namespace
-
 ElementId make_element_id() {
     thread_local std::mt19937_64 random = [] {
         std::random_device device;
         std::seed_seq seed{device(), device(), device(), device()};
         return std::mt19937_64(seed);
     }();
-    ElementId id;
-    while (!id) {
-        id.value = random();
-    }
-    return id;
+    static std::atomic<std::uint64_t> last{0};
+    constexpr std::int64_t kSince = 1767225600000; // 2026-01-01, in the system clock's milliseconds
+    const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+    const std::uint64_t made = (static_cast<std::uint64_t>(std::max<std::int64_t>(now - kSince, 1)) << 22) |
+                               (random() & ((1u << 22) - 1));
+    std::uint64_t before = last.load();
+    std::uint64_t id;
+    do {
+        id = std::max(made, before + 1);
+    } while (!last.compare_exchange_weak(before, id));
+    return ElementId{id};
 }
 
 std::string to_string(ElementId id) {
-    std::string out(kIdLength, '0');
-    std::uint64_t v = id.value;
-    for (std::size_t i = kIdLength; i-- > 0; v >>= 5) {
-        out[i] = kDigits[v & 31];
-    }
-    return out;
+    return model::id_text(id.value);
 }
 
 std::optional<ElementId> parse_element_id(std::string_view text) {
-    if (text.size() != kIdLength || kDigits.find(text[0]) > 15) { // the first digit has 4 bits
-        return std::nullopt;
-    }
-    ElementId id;
-    for (const char c : text) {
-        const auto digit = kDigits.find(c);
-        if (digit == std::string_view::npos) {
-            return std::nullopt;
-        }
-        id.value = (id.value << 5) | digit;
-    }
-    return id;
+    const auto id = model::parse_id_text(text);
+    return id ? std::optional<ElementId>(ElementId{*id}) : std::nullopt;
 }
 
 bool Selection::contains(ElementId id) const {

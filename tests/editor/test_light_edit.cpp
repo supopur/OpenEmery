@@ -400,11 +400,11 @@ TEST_CASE("editor lights: the blue switch follows the highest stage until it is 
     CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage1"});
     REQUIRE(f.edit.add_group("stage3"));
     CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage3"});
-    REQUIRE(f.edit.set_settings({false, {}})); // chosen: nothing
+    REQUIRE(f.edit.set_settings({false, {}, {}})); // chosen: nothing
     check_round_trip(f.d);
     REQUIRE(f.edit.add_group("stage2"));
     CHECK(f.d.setup().blue_switch.empty());
-    REQUIRE(f.edit.set_settings({false, {"stage3"}}));
+    REQUIRE(f.edit.set_settings({false, {"stage3"}, {}}));
     REQUIRE(f.edit.remove_group(1)); // stage3 goes: the switch moves down
     CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage2"});
 }

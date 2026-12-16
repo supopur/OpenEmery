@@ -64,6 +64,120 @@ void append(void* context, void* bytes, int size) {
 }
 } // namespace
 
+namespace {
+
+constexpr std::uint32_t kMaxGraySide = 8192;
+
+void big(Bytes& out, std::uint32_t v) {
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        out.push_back(static_cast<std::uint8_t>(v >> shift));
+    }
+}
+
+std::uint32_t crc32_of(const std::uint8_t* data, std::size_t size) {
+    std::uint32_t crc = 0xffffffffu;
+    for (std::size_t i = 0; i < size; ++i) {
+        crc ^= data[i];
+        for (int k = 0; k < 8; ++k) {
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+        }
+    }
+    return ~crc;
+}
+
+void chunk(Bytes& out, const char (&type)[5], const Bytes& data) {
+    big(out, static_cast<std::uint32_t>(data.size()));
+    const std::size_t from = out.size();
+    out.insert(out.end(), type, type + 4);
+    out.insert(out.end(), data.begin(), data.end());
+    big(out, crc32_of(out.data() + from, out.size() - from));
+}
+
+} // namespace
+
+Result<Bytes> write_gray_png(const GrayImage& image) {
+    const std::size_t count = std::size_t{image.width} * image.height;
+    if ((image.bits != 8 && image.bits != 16) || image.width == 0 || image.height == 0 ||
+        image.width > kMaxGraySide || image.height > kMaxGraySide || image.samples.size() != count) {
+        return make_error("invalid gray image");
+    }
+    Bytes raw;
+    raw.reserve(count * (image.bits / 8) + image.height);
+    for (std::uint32_t y = 0; y < image.height; ++y) {
+        raw.push_back(0); // no filter
+        for (std::uint32_t x = 0; x < image.width; ++x) {
+            const std::uint16_t v = image.samples[std::size_t{y} * image.width + x];
+            if (image.bits == 16) {
+                raw.push_back(static_cast<std::uint8_t>(v >> 8));
+            }
+            raw.push_back(static_cast<std::uint8_t>(v));
+        }
+    }
+    // A zlib stream of stored blocks.
+    Bytes z{0x78, 0x01};
+    for (std::size_t at = 0; at < raw.size();) {
+        const std::size_t n = std::min<std::size_t>(raw.size() - at, 65535);
+        z.push_back(at + n == raw.size() ? 1 : 0);
+        z.push_back(static_cast<std::uint8_t>(n));
+        z.push_back(static_cast<std::uint8_t>(n >> 8));
+        z.push_back(static_cast<std::uint8_t>(~n));
+        z.push_back(static_cast<std::uint8_t>(~n >> 8));
+        z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(at),
+                 raw.begin() + static_cast<std::ptrdiff_t>(at + n));
+        at += n;
+    }
+    std::uint32_t a = 1, b = 0; // Adler-32
+    for (const std::uint8_t v : raw) {
+        a = (a + v) % 65521;
+        b = (b + a) % 65521;
+    }
+    big(z, (b << 16) | a);
+
+    Bytes out{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    Bytes header;
+    big(header, image.width);
+    big(header, image.height);
+    header.push_back(static_cast<std::uint8_t>(image.bits));
+    header.insert(header.end(), {0, 0, 0, 0}); // gray; deflate, adaptive filters, not interlaced
+    chunk(out, "IHDR", header);
+    chunk(out, "IDAT", z);
+    chunk(out, "IEND", {});
+    return out;
+}
+
+Result<GrayImage> read_gray_png(ByteView data, int bits) {
+    if ((bits != 8 && bits != 16) || data.size() > static_cast<std::size_t>(INT_MAX)) {
+        return make_error("invalid gray image");
+    }
+    const int size = static_cast<int>(data.size());
+    int w = 0, h = 0, comp = 0;
+    if (!stbi_info_from_memory(data.data(), size, &w, &h, &comp) || w <= 0 || h <= 0 ||
+        static_cast<std::uint32_t>(w) > kMaxGraySide || static_cast<std::uint32_t>(h) > kMaxGraySide) {
+        return make_error("not a picture, or larger than 8192 on a side");
+    }
+    GrayImage out;
+    out.bits = bits;
+    out.width = static_cast<std::uint32_t>(w);
+    out.height = static_cast<std::uint32_t>(h);
+    const std::size_t count = std::size_t{out.width} * out.height;
+    if (bits == 16) {
+        stbi_us* px = stbi_load_16_from_memory(data.data(), size, &w, &h, &comp, 1);
+        if (!px) {
+            return make_error(std::string("cannot decode image: ") + stbi_failure_reason());
+        }
+        out.samples.assign(px, px + count);
+        stbi_image_free(px);
+    } else {
+        stbi_uc* px = stbi_load_from_memory(data.data(), size, &w, &h, &comp, 1);
+        if (!px) {
+            return make_error(std::string("cannot decode image: ") + stbi_failure_reason());
+        }
+        out.samples.assign(px, px + count);
+        stbi_image_free(px);
+    }
+    return out;
+}
+
 Result<Bytes> write_png(const model::Image& image) {
     if (!image.valid() || image.width == 0 || image.height == 0) {
         return make_error("invalid image");

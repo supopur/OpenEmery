@@ -21,6 +21,9 @@ bool is_dds(ByteView data) noexcept;
 // A file whose mip chain is cut short keeps the complete levels.
 Result<model::Texture> read_dds(ByteView data);
 
+// A DDS file of a BC1 texture, with its mip levels as they are.
+Result<Bytes> write_dds_bc1(const model::Texture& texture);
+
 // The pixels of one mip level of an Rgba8 or block-compressed texture: the smallest level that is
 // still at least `min_size` on its longer side (the largest, if none is). For what the CPU has to
 // see, such as thumbnails.

@@ -88,6 +88,11 @@ class Document {
     virtual std::string_view kind() const = 0; // "test.list"
     // The whole document, as it is saved.
     virtual Bytes write() const = 0;
+    // What write() would give now, to be called later on another thread: a copy of what it needs,
+    // so that an autosave does not hold up the editor. The default writes at once.
+    virtual std::function<Bytes()> snapshot() const {
+        return [data = write()] { return data; };
+    }
     // Replaces the contents; on an error they are left as they were.
     virtual Result<void> read(ByteView data) = 0;
     virtual const CommandRegistry& commands() const = 0;
