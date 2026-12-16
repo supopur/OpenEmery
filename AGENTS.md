@@ -148,6 +148,19 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # 
 ./build/dev/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
 ```
 
+**Build and test economy (maintainer, 2026-12-16): builds and tests are expensive, run as few as
+the change needs.** A debug build with all tests takes about 27 GB and minutes; the maintainer's
+Mac has little disk and 16 GB of memory.
+- **Docs-only or script-data-only change:** no build, no tests.
+- **Small code change:** compile only what you touched (`cmake --build --preset dev --target <lib>`,
+  or one object file through ninja), then build and run only the tests of that module
+  (`ctest --preset dev -R "<module>"`). No full suite for a few lines.
+- **Full suite:** once at the end of a phase or before a merge into `main`, never after each fix.
+- **Where:** on the Windows machine over SSH; the Mac builds only when the maintainer allows it
+  or once at the end to show the work. Never run benchmarks unless the task asks for numbers.
+- **Clean up:** delete your build folder when the task is done; never keep two build presets
+  around at once.
+
 **Parallel agents:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
 `tools/heavy.sh cmake --build --preset dev`, `tools/heavy.sh ctest --preset dev`). It is a
 machine-wide lock, so only one heavy job runs at a time, with at most `OE_HEAVY_JOBS` (default 4)
