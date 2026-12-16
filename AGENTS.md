@@ -68,6 +68,7 @@ original game.
 | [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
 | [docs/multiplayer.md](docs/multiplayer.md) | Integrated server and client, protocol, what is replicated, players and control; **rules for code that changes or shows game state** (D-093) |
+| [docs/editor-plan.md](docs/editor-plan.md) | The editor (`oe-editor`, M8): decisions, document model, native text format and bake, glTF, terrain and streaming, UI, phases, targets (D-097) |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |

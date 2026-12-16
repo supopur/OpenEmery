@@ -3,6 +3,29 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-097 — 2026-12-16 — The editor: `oe-editor`, native text plus baked binary
+Plan: [editor-plan.md](editor-plan.md) (milestone M8). Decided by the maintainer:
+- **Separate executable `oe-editor`** sharing the engine libraries; Windows, Linux, macOS; built for
+  the maintainer's KH workflow first. GUI is Dear ImGui (D-086) in a dockable layout.
+- **Editors in order:** map (placing props first, then terrain, roads and traffic network, prefabs and
+  bulk placement), prototype (vehicles, visual lights and sirens tied to lights step 8, persons,
+  fire, damage), mission node graph on OEEvent, OETimer and OEData. No script IDE.
+- **Formats:** legacy `.e4m`, `.e4p`, `.v3o`, `.eft` are read only. The native format is text source
+  (diff-friendly folders of small files) plus a baked binary the game loads; every file has a schema
+  version with automatic upgrade; prototypes inherit (base plus overrides). Models come in as glTF 2.0.
+  Terrain is a heightmap with painted layers and holes; maps are larger than the original and streamed
+  in chunks.
+- **Undo:** single user, unlimited, through editor commands (separate from sim commands), autosave and
+  crash recovery; teams use git on the text format.
+- **Testing:** a Play button (save, bake, launch the game) first; play-in-editor last. Mods are
+  self-contained projects with an asset browser and a pack step (release zip, used files only).
+Choices of the plan, not of the maintainer: **TOML** for the text source (D-006, and the lights step 8
+sidecar already uses it), parsed with **toml++** (new dependency, MIT, header-only) and written by our
+own canonical writer so output is stable; heights and splat weights as 16-bit and RGBA PNG side files;
+**cgltf** (new dependency, MIT, single C header, parse only) for glTF; chunks of 2048 units like the legacy
+floor; the ImGui **docking** branch. Rejected: JSON (no comments, noisy diffs), a custom format, tinygltf
+(JSON library, exceptions), fastgltf, Assimp.
+
 ## D-096 — 2026-12-16 — Spatial index and OEQuery (E4)
 Plan: [script-extensions-plan.md](script-extensions-plan.md) E4; how it works: [sim.md](sim.md) "Spatial queries".
 - **Index**: `sim::SpatialIndex`, a sparse uniform grid, one map of cells per group of object kinds
