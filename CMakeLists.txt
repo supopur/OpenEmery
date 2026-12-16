@@ -22,6 +22,9 @@ option(OE_BUILD_TESTS "Build unit tests" ON)
 option(OE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(OE_BUILD_VIEWER "Build oe-viewer and the SDL3 drivers it needs" ON)
 option(OE_BUILD_EDITOR "Build oe-editor (needs OE_BUILD_VIEWER)" ON)
+# "lines" is what the `check` preset uses: a much smaller build folder, see docs/performance.md.
+set(OE_DEBUG_INFO "full" CACHE STRING "Debug info in Debug builds: full, or lines (no debugger)")
+set_property(CACHE OE_DEBUG_INFO PROPERTY STRINGS full lines)
 
 include(FetchContent)
 include(cmake/DebugInfo.cmake) # before the dependencies: it applies to them too

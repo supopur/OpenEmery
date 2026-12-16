@@ -1,187 +1,249 @@
-add_executable(oe_tests
-  main.cpp
-  core/test_bytes.cpp
-  core/test_text.cpp
-  core/test_math.cpp
-  vfs/test_path.cpp
-  vfs/test_container.cpp
-  vfs/test_vfs.cpp
-  vfs/test_game_data.cpp
-  model/test_property_tree.cpp
-  codec/test_e4m.cpp
-  codec/test_e4m_game_data.cpp
-  codec/test_e4p.cpp
-  codec/test_e4p_game_data.cpp
-  codec/test_lights.cpp
-  codec/test_lights_game_data.cpp
-  codec/test_light_setup.cpp
-  codec/test_fire_game_data.cpp
-  codec/test_v3o.cpp
-  codec/test_v3o_game_data.cpp
-  codec/test_vmo.cpp
-  codec/test_vmo_game_data.cpp
-  codec/test_smu.cpp
-  codec/test_tex_vsf.cpp
-  codec/test_tex_vsf_game_data.cpp
-  codec/test_smu_game_data.cpp
-  codec/test_fonts.cpp
-  codec/test_fonts_game_data.cpp
-)
-target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec oe::model doctest::doctest ZLIB::ZLIB)
-# Include real standard headers instead of doctest's own forward declarations,
-# which new MSVC versions reject (C5285).
-target_compile_definitions(oe_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
-oe_set_warnings(oe_tests)
-# MSVC: int to float inside std::pair in the tests' data, which Clang lets pass.
-target_compile_options(oe_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/wd4244>)
+# One test executable per module (test folder), so a change rebuilds and relinks only the
+# tests of the module it touched:
+#
+#   cmake --build --preset check --target oe_tests_sim
+#   ctest --preset check -L sim
+#
+# `oe_tests` builds them all. Test names must be unique across all of them (checked by the
+# test "test names are unique across modules").
+
+# The shared doctest main. Real standard headers instead of doctest's own forward
+# declarations, which new MSVC versions reject (C5285).
+add_library(oe_test_main STATIC main.cpp)
+target_link_libraries(oe_test_main PUBLIC doctest::doctest)
+target_compile_definitions(oe_test_main PUBLIC DOCTEST_CONFIG_USE_STD_HEADERS)
+oe_set_warnings(oe_test_main)
+
 # One CTest test per doctest test case, so `ctest -j` uses every core.
 include(${PROJECT_SOURCE_DIR}/cmake/DiscoverDoctest.cmake)
-oe_discover_doctest(oe_tests)
 
-# Image codecs and GPU-independent rendering.
-target_sources(oe_tests PRIVATE
-  image/test_dds.cpp
-  image/test_truetype.cpp
-  image/test_dds_game_data.cpp
-  render/test_render_math.cpp
-  render/test_camera.cpp
-  render/test_animation.cpp
-  render/test_person_pose.cpp
-  render/test_terrain.cpp
-  render/test_instances.cpp
-  render/test_shadows.cpp
-  render/test_water.cpp
-  render/test_overlays.cpp
-  render/test_lamps.cpp
-  render/test_hose.cpp
-  render/test_hero_lights.cpp
-  render/test_fire.cpp
-  render/test_lights.cpp
-  render/test_light_setup_render.cpp
-  render/test_daylight.cpp
-  render/test_map_placement_game_data.cpp
+add_custom_target(oe_tests)
+
+# oe_add_tests(<module> LIBS <library>... SOURCES <file>...): the executable
+# oe_tests_<module>, its tests labelled <module>.
+function(oe_add_tests module)
+  cmake_parse_arguments(ARG "" "" "LIBS;SOURCES" ${ARGN})
+  set(target oe_tests_${module})
+  add_executable(${target} ${ARG_SOURCES})
+  target_link_libraries(${target} PRIVATE oe_test_main ${ARG_LIBS})
+  oe_set_warnings(${target})
+  # MSVC: int to float inside std::pair in the tests' data, which Clang lets pass.
+  target_compile_options(${target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/wd4244>)
+  oe_discover_doctest(${target} LABEL ${module})
+  add_dependencies(oe_tests ${target})
+endfunction()
+
+oe_add_tests(core
+  LIBS oe::core oe::model
+  SOURCES
+    core/test_bytes.cpp
+    core/test_text.cpp
+    core/test_math.cpp
+    core/test_spsc_queue.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::render)
 
-# Audio: sound codecs, the mixer and positional sound.
-target_sources(oe_tests PRIVATE
-  core/test_spsc_queue.cpp
-  codec/test_audio.cpp
-  codec/test_audio_game_data.cpp
-  codec/test_freeplay_params.cpp
-  audio/test_spatial.cpp
-  audio/test_engine.cpp
-  audio/test_fire_sound.cpp
-  audio/test_script_sounds.cpp
+oe_add_tests(vfs
+  LIBS oe::vfs ZLIB::ZLIB
+  SOURCES
+    vfs/test_path.cpp
+    vfs/test_container.cpp
+    vfs/test_vfs.cpp
+    vfs/test_game_data.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::audio)
 
-# Legacy script host.
-target_sources(oe_tests PRIVATE
-  script/test_fire_bridge.cpp
-  script/test_freeplay_bridge.cpp
-  script/test_game_queries_bridge.cpp
-  script/test_legacy_commands.cpp
-  script/test_command_dispatch.cpp
-  script/test_create_objects_bridge.cpp
-  script/test_data_bridge.cpp
-  script/test_query_bridge.cpp
-  script/test_tags_bridge.cpp
-  script/test_timers_bridge.cpp
-  script/test_events_bridge.cpp
-  script/test_unit_bridge.cpp
-  script/test_arrest_bridge.cpp
-  script/test_arrest_scripts_game_data.cpp
-  script/test_unit_kinds_bridge.cpp
-  script/test_vehicle_load_bridge.cpp
-  script/test_vehicle_lights_bridge.cpp
-  script/test_ladder_basket_bridge.cpp
-  script/test_equipment_bridge.cpp
-  script/test_execute_command_bridge.cpp
-  script/test_objects_in_range_bridge.cpp
-  script/test_user_data_bridge.cpp
-  script/test_vehicle_list_bridge.cpp
-  script/test_bounding_radius_bridge.cpp
-  script/test_object_queries_bridge.cpp
-  script/test_casualty_bridge.cpp
-  script/test_person_state_bridge.cpp
-  script/test_behaviour_bridge.cpp
-  script/test_selection_bridge.cpp
-  script/test_paths_math_bridge.cpp
-  script/test_range_queries_bridge.cpp
-
-  script/test_open_houses_bridge.cpp
-  script/test_police_bridge.cpp
-  script/test_towing_bridge.cpp
-  script/test_violence_bridge.cpp
-  script/test_object_animation_bridge.cpp
-  script/test_water_air_bridge.cpp
-  script/test_physics_bridge.cpp
-  script/test_audio_bridge.cpp
-  script/test_legacy_host.cpp
-  script/test_legacy_scripts_game_data.cpp
-  script/test_unit_scripts_game_data.cpp
-  script/test_equipment_scripts_game_data.cpp
-  script/test_siren_scripts_game_data.cpp
-  script/test_freeplay_start_game_data.cpp
-  script/test_police_game_data.cpp
+oe_add_tests(model
+  LIBS oe::model
+  SOURCES
+    model/test_property_tree.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::script)
+
+oe_add_tests(codec
+  LIBS oe::codec oe::vfs oe::model ZLIB::ZLIB
+  SOURCES
+    codec/test_e4m.cpp
+    codec/test_e4m_game_data.cpp
+    codec/test_e4p.cpp
+    codec/test_e4p_game_data.cpp
+    codec/test_lights.cpp
+    codec/test_lights_game_data.cpp
+    codec/test_light_setup.cpp
+    codec/test_fire_game_data.cpp
+    codec/test_v3o.cpp
+    codec/test_v3o_game_data.cpp
+    codec/test_vmo.cpp
+    codec/test_vmo_game_data.cpp
+    codec/test_smu.cpp
+    codec/test_tex_vsf.cpp
+    codec/test_tex_vsf_game_data.cpp
+    codec/test_smu_game_data.cpp
+    codec/test_fonts.cpp
+    codec/test_fonts_game_data.cpp
+    codec/test_audio.cpp
+    codec/test_audio_game_data.cpp
+    codec/test_freeplay_params.cpp
+    codec/test_terrain_types.cpp
+    codec/test_ui.cpp
+    codec/test_toml.cpp
+)
+
+oe_add_tests(image
+  LIBS oe::codec oe::vfs
+  SOURCES
+    image/test_dds.cpp
+    image/test_truetype.cpp
+    image/test_dds_game_data.cpp
+)
+
+oe_add_tests(render
+  LIBS oe::render oe::codec oe::vfs
+  SOURCES
+    render/test_render_math.cpp
+    render/test_camera.cpp
+    render/test_animation.cpp
+    render/test_person_pose.cpp
+    render/test_terrain.cpp
+    render/test_instances.cpp
+    render/test_shadows.cpp
+    render/test_water.cpp
+    render/test_overlays.cpp
+    render/test_lamps.cpp
+    render/test_hose.cpp
+    render/test_hero_lights.cpp
+    render/test_fire.cpp
+    render/test_lights.cpp
+    render/test_light_setup_render.cpp
+    render/test_daylight.cpp
+    render/test_map_placement_game_data.cpp
+)
+
+oe_add_tests(audio
+  LIBS oe::audio oe::codec oe::vfs
+  SOURCES
+    audio/test_spatial.cpp
+    audio/test_engine.cpp
+    audio/test_fire_sound.cpp
+    audio/test_script_sounds.cpp
+)
+
+oe_add_tests(script
+  LIBS oe::script oe::sim oe::codec oe::vfs
+  SOURCES
+    script/test_fire_bridge.cpp
+    script/test_freeplay_bridge.cpp
+    script/test_game_queries_bridge.cpp
+    script/test_legacy_commands.cpp
+    script/test_command_dispatch.cpp
+    script/test_create_objects_bridge.cpp
+    script/test_data_bridge.cpp
+    script/test_query_bridge.cpp
+    script/test_tags_bridge.cpp
+    script/test_timers_bridge.cpp
+    script/test_events_bridge.cpp
+    script/test_unit_bridge.cpp
+    script/test_arrest_bridge.cpp
+    script/test_arrest_scripts_game_data.cpp
+    script/test_unit_kinds_bridge.cpp
+    script/test_vehicle_load_bridge.cpp
+    script/test_vehicle_lights_bridge.cpp
+    script/test_ladder_basket_bridge.cpp
+    script/test_equipment_bridge.cpp
+    script/test_execute_command_bridge.cpp
+    script/test_objects_in_range_bridge.cpp
+    script/test_user_data_bridge.cpp
+    script/test_vehicle_list_bridge.cpp
+    script/test_bounding_radius_bridge.cpp
+    script/test_object_queries_bridge.cpp
+    script/test_casualty_bridge.cpp
+    script/test_person_state_bridge.cpp
+    script/test_behaviour_bridge.cpp
+    script/test_selection_bridge.cpp
+    script/test_paths_math_bridge.cpp
+    script/test_range_queries_bridge.cpp
+    script/test_open_houses_bridge.cpp
+    script/test_police_bridge.cpp
+    script/test_towing_bridge.cpp
+    script/test_violence_bridge.cpp
+    script/test_object_animation_bridge.cpp
+    script/test_water_air_bridge.cpp
+    script/test_physics_bridge.cpp
+    script/test_audio_bridge.cpp
+    script/test_legacy_host.cpp
+    script/test_legacy_scripts_game_data.cpp
+    script/test_unit_scripts_game_data.cpp
+    script/test_equipment_scripts_game_data.cpp
+    script/test_siren_scripts_game_data.cpp
+    script/test_freeplay_start_game_data.cpp
+    script/test_police_game_data.cpp
+)
 # The generated legacy API declarations (enum values as the scripts see them).
-target_include_directories(oe_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
+target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
 # Test scripts in the original dialect.
-target_compile_definitions(oe_tests PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts")
+target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts")
 
-# Simulation and navigation.
-target_sources(oe_tests PRIVATE
-  codec/test_terrain_types.cpp
-  sim/test_commands.cpp
-  sim/test_data.cpp
-  sim/test_queries.cpp
-  sim/test_tags.cpp
-  sim/test_timers.cpp
-  sim/test_events.cpp
-  sim/test_freeplay.cpp
-  sim/test_fire.cpp
-  sim/test_fire_game_data.cpp
-  sim/test_fire_frame.cpp
-  sim/test_navigation.cpp
-  sim/test_simulation.cpp
-  sim/test_unit_actions.cpp
-  sim/test_police_orders.cpp
-  sim/test_pursuit.cpp
-  sim/test_towing.cpp
-  sim/test_equipment.cpp
-  sim/test_persons.cpp
-  sim/test_behaviour.cpp
-  sim/test_violence.cpp
-  sim/test_ladder.cpp
-  sim/test_water_air.cpp
-  sim/test_lights.cpp
-  sim/test_physics.cpp
-  sim/test_sounds.cpp
-  sim/test_sim_game_data.cpp
+oe_add_tests(sim
+  LIBS oe::sim oe::codec oe::vfs
+  SOURCES
+    sim/test_commands.cpp
+    sim/test_data.cpp
+    sim/test_queries.cpp
+    sim/test_tags.cpp
+    sim/test_timers.cpp
+    sim/test_events.cpp
+    sim/test_freeplay.cpp
+    sim/test_fire.cpp
+    sim/test_fire_game_data.cpp
+    sim/test_fire_frame.cpp
+    sim/test_navigation.cpp
+    sim/test_simulation.cpp
+    sim/test_unit_actions.cpp
+    sim/test_police_orders.cpp
+    sim/test_pursuit.cpp
+    sim/test_towing.cpp
+    sim/test_equipment.cpp
+    sim/test_persons.cpp
+    sim/test_behaviour.cpp
+    sim/test_violence.cpp
+    sim/test_ladder.cpp
+    sim/test_water_air.cpp
+    sim/test_lights.cpp
+    sim/test_physics.cpp
+    sim/test_sounds.cpp
+    sim/test_sim_game_data.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::sim)
 
-# The in-game interface.
-target_sources(oe_tests PRIVATE
-  codec/test_ui.cpp
-  ui/test_panel.cpp
-  ui/test_ticker.cpp
-  ui/test_hud_game_data.cpp
+oe_add_tests(ui
+  LIBS oe::ui oe::codec oe::vfs
+  SOURCES
+    ui/test_panel.cpp
+    ui/test_ticker.cpp
+    ui/test_hud_game_data.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::ui)
 
-# The protocol and the game server.
-target_sources(oe_tests PRIVATE
-  net/test_net.cpp
-  server/test_server.cpp
+oe_add_tests(net
+  LIBS oe::net
+  SOURCES
+    net/test_net.cpp
 )
-target_link_libraries(oe_tests PRIVATE oe::net oe::server)
 
-# The editor's document logic (no SDL, no GPU).
-target_sources(oe_tests PRIVATE codec/test_toml.cpp editor/test_preferences.cpp editor/test_document_core.cpp
-  editor/test_project.cpp editor/test_assets.cpp editor/test_map.cpp editor/test_mutation.cpp
-  editor/test_edit.cpp)
-target_link_libraries(oe_tests PRIVATE oe::editor)
+oe_add_tests(server
+  LIBS oe::server oe::net
+  SOURCES
+    server/test_server.cpp
+)
+
+oe_add_tests(editor
+  LIBS oe::editor oe::codec
+  SOURCES
+    editor/test_preferences.cpp
+    editor/test_document_core.cpp
+    editor/test_project.cpp
+    editor/test_assets.cpp
+    editor/test_map.cpp
+    editor/test_mutation.cpp
+    editor/test_edit.cpp
+)
+
+# doctest_discover only sees one executable, so duplicates between modules are checked here.
+add_test(NAME "test names are unique across modules"
+  COMMAND "${CMAKE_COMMAND}" -D "TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+          -P "${PROJECT_SOURCE_DIR}/cmake/CheckTestNames.cmake")
