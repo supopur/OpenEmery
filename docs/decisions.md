@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-095 — 2026-12-16 — OEData: global and per-player stores (E2)
+Plan: [script-extensions-plan.md](script-extensions-plan.md) E2; rules: [sim.md](sim.md) "Script data".
+- **Scopes**: besides objects, data lives in one global store and one store per player, written
+  by commands like object data.
+- **Replication**: global and player values go to all clients; keys marked private go to none.
+- **Rejoin**: a player who leaves and comes back finds their values again, matched by name.
+- **Limits**: 128 keys per object, 4096 global, 512 per player; key names are interned and never
+  freed.
+- **`GetLocalPlayer()`** returns the host (player 1) when no player is asking, and the script's
+  player after `set_script_player`.
+
 ## D-094 — 2026-12-16 — OEData: script data on objects (E1)
 Plan: [script-extensions-plan.md](script-extensions-plan.md) E1; rules: [sim.md](sim.md) "Script data".
 - **Storage** is a world-owned store (`sim/data.hpp`) keyed by (object, key name), with key names

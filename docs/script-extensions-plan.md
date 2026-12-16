@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094), **E2 written, not built**; E3–E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095); E3–E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
