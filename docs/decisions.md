@@ -3,13 +3,27 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-103 — 2026-12-16 — Faster Windows builds: full parallelism, /Z7, compiler cache
+## D-103 — 2026-12-16 — Cheaper builds: one test program per module, a `check` preset, faster Windows
+Each `tests/<module>/` builds `oe_tests_<module>` (shared doctest main, CTest label `<module>`),
+so a change relinks and runs only its module's tests. `oe_tests` still builds them all, and a
+CTest test checks that names are unique across programs. New preset `check`
+(`OE_DEBUG_INFO=lines`): Debug with warnings as errors, line tables only on Clang and GCC, no
+debug information on MSVC, third-party code included. Agents and CI use it; `dev` keeps full
+debug info.
+
 The Windows build machine builds with ninja's default job count; the 4-job limit of
 `tools/heavy.sh` is for the Mac only. MSVC debug information goes into the object files (`/Z7`),
 third-party code included, so compiles do not serialise on `mspdbsrv` and can be cached; `ccache`
-is used when installed. Recipe: AGENTS.md "On the Windows machine". Not changed: incremental
-linking (already on); `/DEBUG:FASTLINK` (linking is a small part of a rebuild after a change).
-Rejected: `/Zi` with a shared PDB.
+is used when installed. `check` builds also set `hash_dir=false` and compile Jolt without a
+precompiled header, so that all build folders share the cache. Recipe: AGENTS.md "On the Windows
+machine".
+
+Numbers: [performance.md](performance.md) "Build and test time". Reason: the maintainer's Mac
+has 16 GB of memory and little disk (rule "Build and test economy" in AGENTS.md), and Windows
+builds felt slow. Rejected: less debug info in `dev` itself (stepping through code must keep
+working); `/Zi` with a shared PDB; unity builds (one changed file would recompile a whole
+batch); no incremental linking (saves 1.4 GB on Windows but costs about 4 s on every rebuild);
+`/DEBUG:FASTLINK` (linking is a small part of a rebuild after a change).
 
 ## D-102 — 2026-12-16 — Editor gizmos are our own
 Move, rotate and scale handles are `oe::editor` code (`gizmo.hpp`: shapes, picking, what a drag

@@ -120,8 +120,8 @@ if(NOT Jolt_FOUND)
   set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
   set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
   set(CROSS_PLATFORM_DETERMINISTIC OFF CACHE BOOL "" FORCE)
-  # Jolt adds /Zi on its own, over our /Z7 (cmake/DebugInfo.cmake).
-  if(MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  # Jolt adds /Zi or -g on its own, over our choice (cmake/DebugInfo.cmake).
+  if(OE_DEBUG_INFO STREQUAL "lines" OR (MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug"))
     set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
   endif()
   set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -139,6 +139,11 @@ if(NOT Jolt_FOUND)
     SOURCE_SUBDIR Build
     SYSTEM)
   FetchContent_MakeAvailable(JoltPhysics)
+  # A precompiled header differs from one build folder to the next, so ccache never hits the
+  # files that use it (check builds share the cache between folders, cmake/DebugInfo.cmake).
+  if(MSVC AND OE_CCACHE AND OE_DEBUG_INFO STREQUAL "lines")
+    set_target_properties(Jolt PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+  endif()
   # Include Jolt's headers as system headers: they do not pass our warning flags.
   get_target_property(_oe_jolt_inc Jolt INTERFACE_INCLUDE_DIRECTORIES)
   set_target_properties(Jolt PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "")
