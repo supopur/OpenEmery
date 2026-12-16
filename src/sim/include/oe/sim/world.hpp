@@ -12,6 +12,7 @@
 #include "oe/core/math.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/sim/commands.hpp"
+#include "oe/sim/data.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
 #include "oe/sim/ladder.hpp"
@@ -361,6 +362,9 @@ class World {
     // Water and air state (water_air.hpp): a default state for an object never changed.
     const WaterAirState& water_air(ObjectId id) const;
     WaterAirState& edit_water_air(ObjectId id) { return water_air_[id]; }
+    // What scripts keep on objects (data.hpp, docs/sim.md "Script data"). Dies with its object.
+    DataStore& data() { return data_; }
+    const DataStore& data() const { return data_; }
 
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
@@ -401,6 +405,7 @@ class World {
     std::map<ObjectId, AnimState> anims_;
     std::map<ObjectId, LadderState> ladders_;
     std::map<ObjectId, WaterAirState> water_air_;
+    DataStore data_;
     std::uint32_t next_id_ = 1;
 };
 

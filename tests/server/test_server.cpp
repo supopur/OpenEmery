@@ -127,12 +127,33 @@ TEST_CASE("server: two clients join and stay in step with it") {
     CHECK(guest.state().game_speed == 1);
     CHECK_FALSE(guest.client->paused());
 
+    // Script data reaches both, without the private keys.
+    const sim::DataOwner data_owner = sim::DataOwner::of(a);
+    host.client->game_command(sim::cmd::SetDataPrivate{"t.secret"});
+    host.client->game_command(sim::cmd::SetData{data_owner, "t.secret", sim::data_int(1)});
+    host.client->game_command(sim::cmd::SetData{data_owner, "t.name", sim::data_string("alpha")});
+    host.client->game_command(sim::cmd::AddData{data_owner, "t.count", 2});
+    // A player may not write it.
+    guest.client->command(sim::cmd::SetData{data_owner, "t.name", sim::data_string("guest")});
+    step(*server, {&host, &guest}, 2);
+    for (const Player* p : {&host, &guest}) {
+        REQUIRE(p->state().data);
+        const auto [first, last] = p->state().data->of(data_owner);
+        REQUIRE(last - first == 2);
+        CHECK(p->state().data->key_name(first[0].key) == "t.name");
+        CHECK(first[0].value == sim::data_string("alpha"));
+        CHECK(first[1].value == sim::data_int(2));
+    }
+    check_replicated(*server, guest);
+
     // A third joins a running game and gets the same state.
     Player late(*server, "late", false);
     step(*server, {&host, &guest, &late});
     REQUIRE(late.client->joined());
     CHECK(late.client->player() == sim::PlayerId{3});
     check_replicated(*server, late);
+    REQUIRE(late.state().data);
+    CHECK(*late.state().data == *host.state().data);
     check_replicated(*server, host);
 
     // Leaving drops the player's selection; the next one gets the number again.

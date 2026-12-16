@@ -319,6 +319,18 @@ template <class A> void fields(A& a, cmd::SetEnclosedPerson& c) {
 template <class A> void fields(A& a, cmd::RemoveEnclosedPerson& c) {
     a(c.vehicle);
 }
+template <class A> void fields(A& a, cmd::SetData& c) {
+    a(c.owner, c.key, c.value);
+}
+template <class A> void fields(A& a, cmd::RemoveData& c) {
+    a(c.owner, c.key);
+}
+template <class A> void fields(A& a, cmd::AddData& c) {
+    a(c.owner, c.key, c.delta);
+}
+template <class A> void fields(A& a, cmd::SetDataPrivate& c) {
+    a(c.key);
+}
 template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
@@ -399,6 +411,12 @@ template <class A> void fields(A& a, cmd::ExplosionForce& c) {
     a(c.object, c.radius, c.speed);
 }
 
+constexpr std::uint8_t max_enum(DataScope) {
+    return kDataScopeCount - 1;
+}
+constexpr std::uint8_t max_enum(DataType) {
+    return kDataTypeCount - 1;
+}
 constexpr std::uint8_t max_enum(PhysicsValue) {
     return kPhysicsValueCount - 1;
 }
@@ -495,6 +513,22 @@ class Writer {
         out_.insert(out_.end(), s.begin(), s.end());
     }
     template <class E> requires std::is_enum_v<E> void put(E v) { u8(static_cast<std::uint8_t>(v)); }
+    void put(const DataOwner& o) {
+        put(o.scope);
+        u32(o.id);
+    }
+    // The type, then the member of that type.
+    void put(const DataValue& v) {
+        put(v.type);
+        switch (v.type) {
+        case DataType::Int: put(v.integer); break;
+        case DataType::Float: put(v.number); break;
+        case DataType::Bool: put(v.integer != 0); break;
+        case DataType::String: put(v.text); break;
+        case DataType::Vector: put(v.vector); break;
+        case DataType::Object: put(v.object); break;
+        }
+    }
     void put(const std::vector<ObjectId>& v) {
         u32(static_cast<std::uint32_t>(v.size()));
         for (auto id : v) {
@@ -585,6 +619,30 @@ class Reader {
             fail("enum value out of range");
         }
         v = static_cast<E>(b);
+    }
+    void get(DataOwner& o) {
+        get(o.scope);
+        get(o.id);
+    }
+    void get(DataValue& v) {
+        v = DataValue{};
+        get(v.type);
+        if (!ok()) {
+            return;
+        }
+        switch (v.type) {
+        case DataType::Int: get(v.integer); break;
+        case DataType::Float: get(v.number); break;
+        case DataType::Bool: {
+            bool b = false;
+            get(b);
+            v.integer = b ? 1 : 0;
+            break;
+        }
+        case DataType::String: get(v.text); break;
+        case DataType::Vector: get(v.vector); break;
+        case DataType::Object: get(v.object); break;
+        }
     }
     template <class T, class U> void take(std::optional<T> got, U& v) {
         if (!ok()) {
@@ -972,6 +1030,16 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::ExecuteCommand& c) const {
             return "ExecuteCommand " + id_text(c.object) + " '" + c.command + "'";
         }
+        std::string operator()(const cmd::SetData& c) const {
+            return "SetData #" + std::to_string(c.owner.id) + " " + c.key + " = " + data_text(c.value);
+        }
+        std::string operator()(const cmd::RemoveData& c) const {
+            return "RemoveData #" + std::to_string(c.owner.id) + " " + c.key;
+        }
+        std::string operator()(const cmd::AddData& c) const {
+            return "AddData #" + std::to_string(c.owner.id) + " " + c.key + " + " + std::to_string(c.delta);
+        }
+        std::string operator()(const cmd::SetDataPrivate& c) const { return "SetDataPrivate " + c.key; }
         std::string operator()(const cmd::EquipWeapon& c) const {
             return std::string(c.draw ? "DrawWeapon " : "HolsterWeapon ") + id_text(c.person);
         }

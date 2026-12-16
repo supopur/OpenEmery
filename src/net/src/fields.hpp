@@ -51,6 +51,53 @@ template <class A> model::FireCategory enum_max(A&, model::FireCategory) {
     return static_cast<model::FireCategory>(model::kFireCategoryCount - 1);
 }
 
+// --- Script data -------------------------------------------------------------------
+
+template <class A> sim::DataScope enum_max(A&, sim::DataScope) {
+    return static_cast<sim::DataScope>(sim::kDataScopeCount - 1);
+}
+template <class A> sim::DataType enum_max(A&, sim::DataType) {
+    return static_cast<sim::DataType>(sim::kDataTypeCount - 1);
+}
+template <class A> void fields(A& a, sim::DataOwner& o) {
+    a(o.scope, o.id);
+}
+// The type, then the member of that type (the others stay empty).
+inline void fields(Writer& w, sim::DataValue& v) {
+    w(v.type);
+    switch (v.type) {
+    case sim::DataType::Int: w(v.integer); break;
+    case sim::DataType::Float: w(v.number); break;
+    case sim::DataType::Bool: w(v.integer != 0); break;
+    case sim::DataType::String: w(v.text); break;
+    case sim::DataType::Vector: w(v.vector); break;
+    case sim::DataType::Object: w(v.object); break;
+    }
+}
+inline void fields(Reader& r, sim::DataValue& v) {
+    v = sim::DataValue{};
+    r(v.type);
+    if (!r.ok()) {
+        return;
+    }
+    switch (v.type) {
+    case sim::DataType::Int: r(v.integer); break;
+    case sim::DataType::Float: r(v.number); break;
+    case sim::DataType::Bool: {
+        bool b = false;
+        r(b);
+        v.integer = b ? 1 : 0;
+        break;
+    }
+    case sim::DataType::String: r(v.text); break;
+    case sim::DataType::Vector: r(v.vector); break;
+    case sim::DataType::Object: r(v.object); break;
+    }
+}
+template <class A> void fields(A& a, sim::DataEntry& e) {
+    a(e.owner, e.key, e.value);
+}
+
 // --- Events ----------------------------------------------------------------------
 
 template <class A> void fields(A& a, sim::event::ActionFinished& e) {
