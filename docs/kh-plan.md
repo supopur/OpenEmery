@@ -451,6 +451,8 @@ the answer wins.
 - **Callouts and dispatch:** no callout is removed; callouts are only added and improved.
   Units respond only when the player dispatches them: no automatic dispatch. The game loop
   stays as it is ("perfect and really hooking"); new features support it, never replace it.
+- **No `#include`** (2026-12-16): no import mechanism; shared code is copied into the scripts
+  that use it, which is simpler for players and mod creators. Section 5's include proposal is dropped.
 - **Language:** player-facing text is Czech, maybe English too (no German). Code is 100%
   English: identifiers, comments, file names of new scripts.
 

@@ -36,6 +36,9 @@ These override anything below that disagrees, in particular "Clean-room process"
   KH folder only when asked, makes a backup).
 - **Water, ladder and boat:** go into the bundle (later phases).
 - **Language:** the bundle starts in English; KH is fully Czech.
+- **No `#include`:** dropped (maintainer, 2026-12-16). A mod creator copies the bundle's script
+  files into their mod's scripts; nothing is imported. Each command stays a self-contained
+  script file, and shared helpers are copied into the scripts that use them.
 
 ## Decided (maintainer, 2026-12-16)
 
