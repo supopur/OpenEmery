@@ -222,8 +222,10 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `Game::ExtinguishAllFires()` | `cmd::ExtinguishAll` |
 | `OEFire` (`api/openemery/fire.json`: `SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`, `PushActionExtinguishWith`, `CutPower`, `CloseGasValve`, `SetFireClass`, `GetFireClass`) | `cmd::SetFireParam`, `heat_release()`, `ignition_dose()`, `cmd::ExtinguishAction` with `OEFire::Agent`, `FireValue::Live = 0`, `FireValue::Class` |
 
-`GetNumActiveFireChilds` counts an object's own fire as one active child when the object
-has no fire children and burns. The game's Extinguish (base and BFERF) refuses targets with
+`GetNumActiveFireChilds` counts the fire children that are enabled and not burnt out,
+whether they burn or not (**likely**: KH's and the base game's scripts require it to be above
+0 before they set an object alight). It also counts an object's own fire as one active child
+when the object has no fire children and burns. The game's Extinguish (base and BFERF) refuses targets with
 0, and burning cars and trees can be put out in the original, so the original likely counts
 it the same way (**likely**). Before this, a firefighter could not put out a burning car.
 

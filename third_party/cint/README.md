@@ -105,6 +105,21 @@ headers needs the same macros: they are PUBLIC on the target.
     the original's interpreter therefore compared the text. Case matters, as in
     `strcmp` (**likely**: the missions spell each name the same way where they start a
     timer and where they test it). Test: `tests/script/scripts/string_compare.script`.
+18. **Array declarations run twice** (`src/var.cxx`, `G__letvariable`). There is no block
+    scope, so a `char s[] = "..."` in a loop, or in both arms of an `if`, declares the same
+    variable again. Upstream read the empty `[]` as an index ("Array index out of range"),
+    both interpreted and in loop bytecode; KH's call manager stopped there. The new string
+    now replaces the old one, and a `[]` declaration is left out of bytecode. Test:
+    `tests/script/test_legacy_host.cpp`.
+19. **An arm that is only compiled** (`src/var.cxx`, `G__letvariable`): while a loop is
+    compiled, the declaration in the `if` arm not taken no longer resets the object that
+    the other arm constructed under the same name ("called on a null object"; KH's alarm
+    system callouts). Same test.
+20. **Temporaries behind `&&` and `||`** (`src/expr.cxx`, `G__OE_CHECK_BRANCH_TEMPS`): when
+    the right side builds a temporary object, the statement is left out of bytecode. Upstream
+    destroyed the temporary after the statement even when the right side had been skipped
+    (a crash in KH's demonstration callouts). Test:
+    `tests/script/test_police_game_data.cpp`, "KH: callouts from the debug panel spawn".
 8. **String literals** (`src/Api.cxx`, `G__saveconststring`): a hash set of C strings
    instead of building two `std::string`s and searching a `std::set` each time a
    literal is evaluated.

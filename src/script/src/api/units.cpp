@@ -538,6 +538,26 @@ PersonList::PersonList(const char* name) {
     std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(std::move(items));
 }
 
+// Everyone on the map with that role (KH's call manager picks its casualties and witnesses
+// from the civilians).
+PersonList::PersonList(PersonRole role) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return;
+    }
+    std::vector<bridge::HandleItem> items;
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        if (s->world().kind(slot) != sim::ObjectKind::Person) {
+            continue;
+        }
+        const sim::PersonState* p = s->persons().find(s->world().id(slot));
+        if (p && static_cast<int>(p->role) == static_cast<int>(role)) {
+            items.push_back({bridge::kObject, s->world().id(slot).value});
+        }
+    }
+    std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(std::move(items));
+}
+
 PersonList::~PersonList() = default;
 
 int PersonList::GetNumPersons() const {

@@ -112,7 +112,8 @@ int TestFiresAndObjects()
     f0->Burn();
     f0->SetTemperature(f0->GetMaxMaterialTemperature() * 0.5f);
     if (!h->IsBurning() || !h->IsBurningInside() || h->IsBurningOutside()) return -8;
-    if (h->IsCompletelyBurning() || h->GetNumActiveFireChilds() != 1) return -9;
+    // "Active" is enabled and not burnt out, burning or not: scripts ask before they light.
+    if (h->IsCompletelyBurning() || h->GetNumActiveFireChilds() != 2) return -9;
     if (OEFire::GetHeatRelease(f0) <= 0.0f) return -10;
 
     // Map FireObject and FireObjectList

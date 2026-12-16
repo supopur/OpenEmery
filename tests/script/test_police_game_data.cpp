@@ -151,7 +151,9 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
 }
 
 // The debug HUD's callout spawner runs KH's own insert command: id + 1000 * place number.
-TEST_CASE("KH: the insert command starts the chosen callout" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+// A building fire needs free fire points, the stolen car the civilians as a list, and the
+// demonstration crashed CINT.
+TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
     if (!game.start("Kralovske Hradiste mod")) return;
     Simulation& sim = *game.sim;
@@ -164,11 +166,10 @@ TEST_CASE("KH: the insert command starts the chosen callout" * doctest::skip(std
         return std::count_if(snap.spawned.begin(), snap.spawned.end(),
                              [](const auto& s) { return s.name == "FOXCM WAIT OBJECT"; });
     };
-    const auto before = waiting();
-    // Vehicle fire, car crash, stolen car: at least one of each pair of tries finds a place.
-    int started = 0;
-    for (const int id : {2, 101, 721}) {
+    // Vehicle fire, building fire, stolen car, demonstration.
+    for (const int id : {2, 1, 721, 801}) {
         const auto had = waiting();
+        const auto persons = sim.world().size();
         for (int place = 1; place <= 6 && waiting() == had; ++place) {
             cmd::ExecuteCommand run;
             run.object = run.target = car;
@@ -176,12 +177,12 @@ TEST_CASE("KH: the insert command starts the chosen callout" * doctest::skip(std
             run.child_id = id + 1000 * place;
             run.check_target = false;
             sim.execute(run);
-            game.run(3);
+            game.run(8);
         }
-        started += waiting() > had ? 1 : 0;
-        MESSAGE("call " << id << std::string(waiting() > had ? " started" : " did not start"));
+        CAPTURE(id);
+        CHECK(waiting() > had);
+        CHECK(sim.world().size() >= persons);
     }
-    CHECK(started >= 2);
-    CHECK(waiting() > before);
-    game.report();
+    for (const auto& e : game.errors) MESSAGE(e);
+    CHECK(game.errors.empty());
 }

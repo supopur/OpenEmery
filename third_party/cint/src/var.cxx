@@ -926,6 +926,14 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
    G__def_struct_member = store_def_struct_member;
    G__var_type = store_vartype;
    G__var_type = store_var_type;
+   // OpenEmery: a `[]` declaration is not compiled into bytecode, which would store into the
+   // element of an index that is not there.
+   if (G__decl && !G__funcheader && (paran == 1) && !parameter[0][0]) {
+      G__abortbytecode();
+      if (G__asm_wholefunction) {
+         G__genericerror(0); // silently gives up compiling the function; it is interpreted
+      }
+   }
    //
    // Search local and global variables.
    //
@@ -1206,7 +1214,9 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
          if (G__reftype && (G__globalvarpointer != G__PVOID)) {
             var->p[ig15] = G__globalvarpointer;
          }
-         if (G__cppconstruct) {
+         // OpenEmery: an arm that is only compiled, not run, must not move the object the
+         // other arm constructed (there is no block scope, both name the same variable).
+         if (G__cppconstruct && !G__no_exec_compile) {
             var->p[ig15] = G__globalvarpointer;
          }
          return result;
@@ -1268,6 +1278,25 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
       // Variable found, set done flag.
       //
       ++done;
+      // OpenEmery: `char s[] = "..."` declared a second time (a loop, or both arms of an if:
+      // there is no block scope) replaces the string. Upstream read the empty [] as an index.
+      if (
+         G__decl && !G__funcheader && !G__struct_offset && !G__no_exec_compile &&
+         (var->type[ig15] == 'c') && (var->paran[ig15] == 1) && (paran == 1) && !parameter[0][0] &&
+         (result.type == 'C') && result.obj.i
+      ) {
+         G__abortbytecode(); // the bytecode would keep the first string
+         const char* text = (const char*) result.obj.i;
+         const size_t len = strlen(text);
+         char* copy = (char*) malloc(len + 1);
+         strcpy(copy, text); // just allocated for it
+         if (var->p[ig15]) {
+            free((void*) var->p[ig15]);
+         }
+         var->p[ig15] = (G__long) copy;
+         var->varlabel[ig15][1] = len;
+         return result;
+      }
       /*************************************************
        * int v[A][B][C][D]
        * v[i][j][k][m]

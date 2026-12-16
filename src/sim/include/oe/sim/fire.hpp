@@ -490,7 +490,7 @@ class FireSystem {
     BurnStatus burn_status(ObjectId object) const;
     float burn_amount(ObjectId object) const; // 0 to 1
     std::size_t num_fire_children(ObjectId object) const;
-    std::size_t num_active_fire_children(ObjectId object) const; // burning
+    std::size_t num_active_fire_children(ObjectId object) const; // enabled, not burnt out
     FireId fire_child(ObjectId object, std::size_t index) const;
     FireId fire_child(ObjectId object, std::string_view name) const;
     FireId own_fire(ObjectId object) const; // the object's own fire (its prototype's Material), if any

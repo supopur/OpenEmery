@@ -146,6 +146,23 @@ bool GameObject::IsHidden() const {
     return has_flag(*this, sim::kHidden);
 }
 
+// Lists of actors hand out Actor, which the SDK gives the same three.
+void Actor::Hide() {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::execute(sim::cmd::SetHidden{id, true});
+    }
+}
+
+void Actor::Show() {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::execute(sim::cmd::SetHidden{id, false});
+    }
+}
+
+bool Actor::IsHidden() {
+    return has_flag(*this, sim::kHidden);
+}
+
 // --- GameObjectList squad checks ---------------------------------------------
 
 bool GameObjectList::ContainsSquad() const {

@@ -2024,7 +2024,7 @@ std::size_t FireSystem::num_active_fire_children(ObjectId id) const {
     if (o) {
         for (const FireId c : o->children) {
             const std::uint32_t i = index_of(c);
-            n += i != kNone && (flags_[i] & kBurning) ? 1 : 0;
+            n += i != kNone && !(flags_[i] & (kDisabled | kBurntOut)) ? 1 : 0;
         }
     }
     return n;

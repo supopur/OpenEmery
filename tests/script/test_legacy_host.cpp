@@ -428,3 +428,51 @@ TEST_CASE("strings compare by text in switch, == and != (tests/script/scripts/st
     CHECK(std::find(log.begin(), log.end(), "spark 1") != log.end());
     CHECK(std::find(log.begin(), log.end(), "timer other") == log.end());
 }
+
+// CINT has no block scope, so a loop or both arms of an `if` declare the same array again;
+// KH's call manager does (third_party/cint/README.md).
+TEST_CASE("legacy scripts may declare a char array from a string more than once")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    const char* src = R"(
+int Lengths()
+{
+    int n = 0;
+    for (int k = 0; k < 4; k++) {
+        if (k < 2) char t[] = "ab";
+        else char t[] = "abcd";
+        n += strlen(t);
+    }
+    return n;
+}
+// The same for an object of an engine class: the arm not taken must leave it alone.
+int Arm(int first)
+{
+    int n = 0;
+    for (int k = 0; k < 3; k++) {
+        if (first) { Vector v(1.0f, 0.0f, 0.0f); }
+        else Vector v(2.0f, 0.0f, 0.0f);
+        n += int(v.x);
+    }
+    return n;
+}
+int Arms() { return Arm(1) * 10 + Arm(0); }
+)";
+    auto id = host.load_source("Scripts/startup.script", src);
+    REQUIRE(id);
+    auto arms = host.call_function(*id, "Arms");
+    REQUIRE(arms);
+    CHECK(std::visit([](const auto& v) {
+        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(v)>>) return static_cast<int>(v);
+        else return -1;
+    }, *arms) == 36);
+    auto r = host.call_function(*id, "Lengths");
+    REQUIRE(r);
+    CHECK(std::visit([](const auto& v) {
+        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(v)>>) return static_cast<int>(v);
+        else return -1;
+    }, *r) == 12);
+}

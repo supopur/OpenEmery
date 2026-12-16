@@ -5,6 +5,7 @@
 #include "oe/script/legacy_api_table.hpp"
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
@@ -44,6 +45,7 @@ struct FreePlay {
     vfs::Vfs vfs;
     codec::legacy::FileReader read;
     model::Map map;
+    std::optional<model::FireMaterials> materials, base_materials;
     std::unique_ptr<Simulation> sim;
     std::unique_ptr<LegacyScriptHost> host;
     model::StringTable strings;
@@ -84,6 +86,17 @@ struct FreePlay {
         setup.load_prototype = [this, seats = *seats](const std::string& path) {
             return codec::legacy::prototype_data(read, path, seats);
         };
+        // The fire points of the map's buildings, as the viewer loads them.
+        if (auto xml = read("base:Specs/materials.xml")) {
+            if (auto m = codec::legacy::read_fire_materials(*xml)) base_materials = std::move(m->materials);
+        }
+        if (auto xml = read("Specs/materials.xml")) {
+            if (auto m = codec::legacy::read_fire_materials(*xml)) materials = std::move(m->materials);
+        }
+        setup.fire.materials = materials ? &*materials : nullptr;
+        setup.fire.base_materials = base_materials ? &*base_materials : nullptr;
+        setup.fire.prototypes = codec::legacy::fire_prototypes(read, map);
+        setup.fire.map_fires = codec::legacy::map_fire_objects(map);
         sim = std::make_unique<Simulation>(map, setup);
 
         LegacyScriptHost::Options options;

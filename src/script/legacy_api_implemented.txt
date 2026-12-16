@@ -275,6 +275,7 @@ Vehicle::GetTransports() const
 Vehicle::GetFreeTransports() const
 PersonList::PersonList()
 PersonList::PersonList(const char*)
+PersonList::PersonList(PersonRole)
 PersonList::~PersonList()
 PersonList::GetNumPersons() const
 PersonList::GetPerson(int) const
@@ -400,6 +401,9 @@ GameObject::IsCommandable() const
 GameObject::Hide()
 GameObject::Show()
 GameObject::IsHidden() const
+Actor::Hide()
+Actor::Show()
+Actor::IsHidden()
 GameObjectList::ContainsSquad() const
 GameObjectList::ContainsPoliceSquad() const
 GameObjectList::ContainsNonSquad() const

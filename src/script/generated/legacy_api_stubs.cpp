@@ -18,9 +18,6 @@ void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
 bool Actor::SetVirtualObjectTerrain(const char*) { return false; }
 bool Actor::SetTerrain(TerrainClass) { return false; }
 bool Actor::RemoveFromRouter() { return false; }
-void Actor::Show() {}
-void Actor::Hide() {}
-bool Actor::IsHidden() { return false; }
 int Actor::AttachSound(const char*) { return 0; }
 bool Actor::IsInsideVirtualObject(Vector&) { return false; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}
@@ -355,7 +352,6 @@ GameObjectList GameObjectList::GetGameObjects(const char*) { return {}; }
 GameObjectList GameObjectList::GetGameObjectsWithPrefix(const char*) { return {}; }
 GameObjectList GameObjectList::GetSelectedGameObjects() { return {}; }
 int GameObjectList::GetNumObjectsWithStatus(int) { return 0; }
-PersonList::PersonList(PersonRole) {}
 SpawnPointList::SpawnPointList() {}
 SpawnPointList::SpawnPointList(const char*) {}
 SpawnPointList::~SpawnPointList() = default;

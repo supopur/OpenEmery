@@ -338,12 +338,23 @@ G__value G__calc(const char* exprwithspace);
    } \
 
 //
+//______________________________________________________________________________
+// OpenEmery: an object built on the right of && or || (a temporary) is destroyed after the
+// statement. Bytecode did that even when the right side was skipped, and destroyed an object
+// that was never built. Such a statement is left out of bytecode (README.md, changes).
+#define G__OE_CHECK_BRANCH_TEMPS \
+   if((pp_and || pp_or) && G__asm_noverflow && G__p_tempbuf != oe_temps_at_branch) { \
+      G__abortbytecode(); \
+      if(G__asm_wholefunction) G__genericerror(0); \
+   }
+
 #ifdef G__ASM_DBG
 //
 
 //______________________________________________________________________________
 #define G__SUSPEND_ANDOPR \
    if('u'!=vstack[sp-1].type) { \
+      if(!pp_and && !pp_or) oe_temps_at_branch = G__p_tempbuf; \
       store_no_exec_compile_and[pp_and] = G__no_exec_compile; \
       if(!G__no_exec_compile && 0.0 == G__double(vstack[sp-1])) { \
          if(G__asm_dbg) G__fprinterr(G__serr,"   G__no_exec_compile set\n"); \
@@ -367,6 +378,7 @@ G__value G__calc(const char* exprwithspace);
 //______________________________________________________________________________
 #define G__SUSPEND_OROPR \
    if('u'!=vstack[sp-1].type) { \
+      if(!pp_and && !pp_or) oe_temps_at_branch = G__p_tempbuf; \
       store_no_exec_compile_or[pp_or] = G__no_exec_compile; \
       if(!G__no_exec_compile && 0.0 != G__double(vstack[sp-1])) { \
          if(G__asm_dbg) G__fprinterr(G__serr,"   G__no_exec_compile set\n"); \
@@ -405,6 +417,7 @@ G__value G__calc(const char* exprwithspace);
 
 //______________________________________________________________________________
 #define G__RESTORE_ANDOPR \
+   G__OE_CHECK_BRANCH_TEMPS \
    if(G__asm_noverflow) { \
       while(pp_and) { \
          if(G__asm_dbg) \
@@ -427,6 +440,7 @@ G__value G__calc(const char* exprwithspace);
 
 //______________________________________________________________________________
 #define G__RESTORE_OROPR \
+   G__OE_CHECK_BRANCH_TEMPS \
    if(G__asm_noverflow) { \
       while(pp_or) { \
          if(G__asm_dbg) \
@@ -443,6 +457,7 @@ G__value G__calc(const char* exprwithspace);
 //______________________________________________________________________________
 #define G__SUSPEND_ANDOPR \
    if('u'!=vstack[sp-1].type) { \
+      if(!pp_and && !pp_or) oe_temps_at_branch = G__p_tempbuf; \
       store_no_exec_compile_and[pp_and] = G__no_exec_compile; \
       if(!G__no_exec_compile && 0.0 ==G__double(vstack[sp-1])) { \
          G__no_exec_compile = 1; \
@@ -461,6 +476,7 @@ G__value G__calc(const char* exprwithspace);
 //______________________________________________________________________________
 #define G__SUSPEND_OROPR \
    if('u'!=vstack[sp-1].type) { \
+      if(!pp_and && !pp_or) oe_temps_at_branch = G__p_tempbuf; \
       store_no_exec_compile_or[pp_or] = G__no_exec_compile; \
       if(!G__no_exec_compile && 0.0 != G__double(vstack[sp-1])) { \
          G__no_exec_compile = 1; \
@@ -488,6 +504,7 @@ G__value G__calc(const char* exprwithspace);
 
 //______________________________________________________________________________
 #define G__RESTORE_ANDOPR \
+   G__OE_CHECK_BRANCH_TEMPS \
    if(G__asm_noverflow) { \
       while(pp_and) { \
          if(G__PVOID==G__asm_inst[ppointer_and[pp_and-1]]) \
@@ -507,6 +524,7 @@ G__value G__calc(const char* exprwithspace);
 
 //______________________________________________________________________________
 #define G__RESTORE_OROPR \
+   G__OE_CHECK_BRANCH_TEMPS \
    if(G__asm_noverflow) { \
       while(pp_or) { \
          G__asm_inst[ppointer_or[--pp_or]] = G__asm_cp; \
@@ -1116,6 +1134,7 @@ G__value G__getexpr(const char* expression)
    int explicitdtor = 0;
    size_t inew = 0; /* ON994 */
    int pp_and = 0, pp_or = 0;
+   struct G__tempobject_list* oe_temps_at_branch = 0;
    int ppointer_and[G__STACKDEPTH], ppointer_or[G__STACKDEPTH];
    int store_no_exec_compile_and[G__STACKDEPTH];
    int store_no_exec_compile_or[G__STACKDEPTH];
