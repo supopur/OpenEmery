@@ -3,6 +3,22 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-094 — 2026-12-16 — OEData: script data on objects (E1)
+Plan: [script-extensions-plan.md](script-extensions-plan.md) E1; rules: [sim.md](sim.md) "Script data".
+- **Storage** is a world-owned store (`sim/data.hpp`) keyed by (object, key name), with key names
+  interned and strings kept once with a use count. Hard limits (keys per owner, key length,
+  string length, key names and values per world) refuse a write and change nothing. An object's
+  data goes when the object does; a prototype swap keeps it.
+- **Writes are commands** (appended to the `Command` variant after the existing ones, like every
+  state change); scripts, UI and network all use them. `SetPrivate` is its own command. Players
+  cannot write; limit errors are reported to the script.
+- **Replication** sends the per-object view without private keys, and it is the same while
+  nothing changes. Clients never see private data.
+- **API shape:** `GetKeys(o, prefix)` returns the count and `GetKey(o, prefix, index)` one name
+  in alphabetical order (`""` past the end). Rejected: returning a `std::vector<std::string>&`,
+  which CINT cannot take. Returned text is a copy valid for a few further calls.
+- Null objects are safe (reads return defaults, writes do nothing), as in the legacy API.
+
 ## D-093 — 2026-12-16 — Single-player is an integrated server with one client
 The multiplayer foundation, built before more features add state that is not network-ready
 (maintainer). Protocol and rules: [multiplayer.md](multiplayer.md).
