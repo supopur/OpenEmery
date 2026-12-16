@@ -1,0 +1,222 @@
+# Freeplay engine, `fp_params_*.xml`, and `EFP*` events
+
+Research for **Stage S7** of [script-roadmap.md](../script-roadmap.md). Sources (read-only):
+- Base game (`911 - First Responders/Data/Specs/`): `fp_params_endless.xml`, `fp_params_endless_d.xml` (Deluxe), `fp_params_challenge.xml`, `fp_params_endless_mp.xml`.
+- Mods: `BFERF v1.0.2/Specs/fp_params_endless*.xml`, `Kralovske Hradiste mod/Specs/fp_params_endless*.xml`, and their `Scripts/Game/Mission/{fp,mp}_freeplay.script` and command scripts.
+- OpenEmery codebase: `src/script/src/api/{freeplay.cpp,game_queries.cpp}`, `src/script/generated/legacy_api*.cpp`, `src/server/src/session.cpp`.
+
+Confidence markers used throughout:
+- **confirmed** — directly observed in XML files, scripts, or OpenEmery source.
+- **likely** — inferred from parameter names, values, supervisor keys, and mod behaviour; not verified against the original binary.
+- **unknown** — exact formula, threshold, or engine-internal detail not observable from data files alone.
+
+---
+
+## 1. How freeplay works in base game, BFERF, and KH
+
+### Base game (script-less)
+- **confirmed:** `911 - First Responders/Data/Scripts/Game/Mission/` has **no** `fp_freeplay.script`, `fp_challenge.script`, or `mp_freeplay.script`.
+- **confirmed:** Base freeplay and challenge maps (`freeplay.e4m`, `freeplay_d.e4m`, `mp_freeplay.e4m`) are driven entirely by the C++ engine using `Specs/fp_params_<mode>.xml` and map objects/triggers/virtual objects.
+
+### BFERF v1.0.2
+- **confirmed:** `Scripts/Game/Mission/fp_freeplay.script` and `mp_freeplay.script` define `OnLoad()` -> `start()` -> `Process::Kill(); return true;` (no `MissionScript` class).
+- **confirmed:** `start()` hides map callout props (`DummyIsOelspur`, `DummyIsOelspurVerursacher`, `bombe`, `ema`, `POS_`, `gsg`, `ding`), locks random `ACTOR_OPEN_HOUSE` doors, sets civilian fire resistance, and on the hidden `Person` `"EINSATZGEBER"` queues:
+  1. `bmaeinsatz_initialisierung` (BMA alarm setup)
+  2. `esetzen` (saves `Game::GetGlobalEventFrequencyFactor()` and calls `Game::SetGlobalEventFrequencyFactor(0.f)` to suppress engine-generated events until the player starts the round).
+- **confirmed:** BFERF still keeps several `EFPEvent*` entries enabled in `Specs/fp_params_endless*.xml` (medical, fire, accidents, some police, plus Deluxe `EFPBirdFlu` and `EFPZombie`).
+
+### Kralovske Hradiste mod (KH)
+- **confirmed:** `Scripts/Game/Mission/fp_freeplay.script` and `mp_freeplay.script` keep the mission script alive (`//Process::Kill();` commented out) and define `object fp_freeplay : MissionScript` / `mp_freeplay : MissionScript` with `OnPreAction`, `OnExplode`, and `OnRedirectVehicle`.
+- **confirmed:** `start()` runs the same `EINSATZGEBER` setup (`bmaeinsatz_initialisierung`, `esetzen`) and triggers `SpawnAll` on `"SpawnObject"`.
+- **confirmed:** `VCmdStart.script` exposes `esetzen`, `estart` (restores saved frequency), `estop` (sets `0.f`), and `eboost` (sets `22.f`). `SpawnAll` calls `Game::ShowEvent("ID_FREEPLAY_EVENT_START" / "ID_FREEPLAY_EVENT_MPSTART", ...)` on `"FOXA_Start"`, assigns `TenSecondGameLoop` to `"FOXA5"`, and runs `FOXCMInit`.
+- **confirmed:** `FOXCallManager.script` runs its own call generator (`FOXCMLOOP`, toggled by `FOXCMStart`) which uses `Mission::PlayHint`, `Mission::PlayComment`, `Audio::PlaySample`, and `ShowMessageTickerTextForSinglePlayer` (it does **not** call `Game::ShowEvent`).
+- **confirmed:** Scripted side-events in `FOXBFEEinsatz.script` and patient transports in `VCmdHospital.script` **do** call `Game::ShowEvent(key, pos)` and `Game::SetEventFinished(id, success, rating)`.
+
+---
+
+## 2. Script API and current OpenEmery status
+
+| Function | Original behaviour | Current OpenEmery status (**confirmed**) |
+|---|---|---|
+| `bool Game::IsFreeplay()` | True in freeplay/challenge modes (**confirmed**) | **Implemented** (`src/script/src/api/game_queries.cpp:26-29`): true when `map_file` starts with `"freeplay"` or `"mp_freeplay"` (`session.cpp:331`). |
+| `float Game::GetGlobalEventFrequencyFactor()` | Returns current global multiplier for `EFP*` spawning (**confirmed**) | **Local static only** (`game_queries.cpp:20,148-154`): defaults to `1.0f`, not read from `fp_params_*.xml` or synced across sim/MP. |
+| `void Game::SetGlobalEventFrequencyFactor(float)` | Sets global multiplier (`0.0f` pauses engine events) (**confirmed**) | **Local static only**: updates `g_event_frequency_factor`, no sim command, no consumer. |
+| `int Game::ShowEvent(const char* key, Vector pos)` | Creates a freeplay event entry + map marker/minimap ping + localized ticker/alert and returns an integer event ID (**confirmed** / **likely**) | **Partial** (`freeplay.cpp:114-121`): pushes a `MessageKind::Ticker` message and returns `messages().back().seq` (or `0`). No map marker, no event list entry. |
+| `bool Game::SetEventFinished(int id, bool success, int score)` | Closes the event `id`, clears its marker/list entry, and awards/penalizes score (**confirmed** / **likely**) | **Stubbed** (`legacy_api_stubs.cpp:160`): returns `false`. |
+
+- **confirmed:** `src/server/src/session.cpp:291-302` currently only reads `<freeplayparameters><StartBudget value="..."/>` from `fp_params_endless.xml`.
+- **confirmed (XML quirk):** Both BFERF and KH `fp_params_*.xml` contain a nested `<!--` inside a commented-out `<EFPBomber>` block (`<!--<EFPBomber> <!-- Gangster ... --> ... </EFPBomber>-->`). TinyXML in Em4 tolerates this; strict XML parsers reject it unless comments are stripped leniently.
+
+---
+
+## 3. `Specs/fp_params_*.xml` structure
+
+All scalar tags under `<freeplayparameters>` use `value="..."`.
+
+### Top-level scalar parameters
+
+| Tag | Base Endless | Base Deluxe | Base Challenge | Base MP | BFERF | KH | Meaning & confidence |
+|---|---|---|---|---|---|---|---|
+| `MinDurationBetweenEvents` | `30.0` | `30.0` | `30.0` | `20.0` | `70.0` | `70.0` | Minimum seconds between two engine-generated events (**likely**). |
+| `MaxIdleDuration` | `5.0` | `5.0` | `5.0` | `10.0` | `120.0` | `120.0` | Maximum idle seconds with no active event before forcing a new event (**likely**). |
+| `Seed` | `0` | `0` | `0` | `0` | `0` | `0` | RNG seed (`0` = time/random seed) (**likely**). |
+| `BuyFactor` | `10.0` | `10.0` | `10.0` | `10.0` | `0.0` | `0.0` | Multiplier on vehicle purchase price (`0.0` in mods = free/disabled base shop) (**likely**). |
+| `SellFactor` | `0.5` | `0.5` | `0.5` | `0.5` | `0.0` | `0.0` | Refund fraction when sending/selling a unit back (**likely**). |
+| `GlobalEventFrequencyFactor` | `1.0` | `1.0` | `1.0` | `2.0` | `2.0` | `2.0` | Initial value of `Game::GetGlobalEventFrequencyFactor()`; scales all `AverageFrequency` values (**confirmed**). |
+| `TimeSpeedFactor` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | Game-clock speed multiplier (**likely**). |
+| `StartBudget` | `75000` | `80000` | `75000` | `160000` | `4000000` | `4000000` | Starting money (**confirmed**). |
+| `MaxBudget` | `160000` | `450000` | `160000` | `300000` | `300000000` | `300000000` | Maximum money cap (**likely**). |
+| `Earnings` | `30000` | `45000` | `30000` | `90000` | `0` | `0` | Periodic/daily budget income (**likely**). |
+| `SquadPriceGrowth` | `30.0` | `30.0` | `30.0` | `20.0` | `0.0` | `0.0` | Percentage/rate by which unit prices scale over time or per purchase (**unknown** exact formula). |
+| `MaxParkingSpace` | `35` | `35` | `35` | `50` | `140` | `140` | Maximum vehicles allowed in base/on map at once (**likely**). |
+| `InitialEventFrequencyBoost` | `100000.0` | `100000.0` | `100000.0` | `100000.0` | `1000.0` | `1000.0` | Multiplier applied to trigger the very first event quickly (**likely**). |
+| `InitialEventWaitDuration` | `5.0` | `5.0` | `5.0` | `5.0` | `120.0` | `80.0` | Seconds after start before the first engine event can spawn (**likely**). |
+| `TimeActivePlayerSwitchMP` | — | — | — | — | `400.0` | `400.0` | Cooldown/interval (s) for switching active player/units in MP (**unknown**). |
+| `starttime` | `7:30` | `7:30` | `7:30` | `7:30` | `6:00` | `10:00` (`8:00` MP) | Initial time of day (`HH:MM`) (**confirmed**). |
+| `InitialScorePerMinute` | `500.0` | `500.0` | `500.0` | `500.0` | `500.0` | `500.0` | Base score awarded per minute (**likely**). |
+| `InnocentPersonWoundedPermanentPenalty` | `75.0` | `75.0` | `75.0` | `75.0` | `75.0` | `75.0` | Permanent rating/score penalty when an innocent person is wounded by player (**likely**). |
+| `InnocentPersonKilledPermanentPenalty` | `90.0` | `90.0` | `90.0` | `90.0` | `90.0` | `90.0` | Permanent penalty when an innocent person is killed by player (**likely**). |
+| `InnocentVehicleShotPermanentPenalty` | `75.0` | `75.0` | `75.0` | `75.0` | `75.0` | `75.0` | Permanent penalty when an innocent vehicle is shot by player (**likely**). |
+| `RegeneratePermanentPenaltyPerMinute` | `0.001` | `0.001` | `0.001` | `0.001` | `0.001` | `0.001` | Decay rate of permanent penalty per minute (**likely**). |
+| `MaxScoreStepPerMinute` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | Clamp on score rate change per minute (**unknown** exact formula). |
+| `CheatPenaltyMinTrafficJamRatio` | `0.5` | `0.5` | `0.5` | `0.5` | `0.5` | `0.5` | Traffic-jam ratio threshold triggering anti-cheat/stall penalty (**unknown**). |
+| `CheatPenalityScaling` | `""` | `""` | `""` | `""` | `0` | `0` | Scaling factor for cheat penalty (`""` / `0` = disabled) (**unknown**). |
+| `ContaminationRange` | `10.0` | `10.0` | `10.0` | `10.0` | `50.0` | `50.0` | Radius around hazmat/contaminated sources that contaminates nearby persons (**likely**). |
+| `TrainCycle` | `240.0` | `240.0` | `240.0` | `240.0` | `0` | `0` | Seconds between ambient train spawns (`0` = disabled) (**likely**). |
+
+Commented-out legacy tags in base XMLs (unused): `CheatPenaltyMinSpawnsBlockedPerMinute`, `CheatPenaltyMaxSpawnsBlockedPerMinute`, `BurningHousePenalty`, `BurningObjectPenalty`, `InjuredPersonPenalty`, `ContaminatedPersonPenalty`, `DeadPersonPenalty`, `DestroyedVehiclesPenalty`, `UnarmedGangsterPenalty`, `ArmedGangsterPenalty`, `HostagePenalty`.
+
+### `<Rating>`
+Controls city-chaos rating (used to gate new events and trigger Challenge-mode game over).
+- `UpperLimitEasy` (`35` base / `30` deluxe / `20` challenge / `85` base MP / `50` BFERF&KH / `150` BFERF&KH MP): rating threshold for easy/low intensity (**likely**).
+- `UpperLimitMedium` (`50` / `45` / `30` / `100` / `100` / `240`): medium threshold (**likely**).
+- `UpperLimitHard` (`75` / `70` / `45` / `120` / `150` / `350`): hard threshold; above this, new events stop spawning until chaos drops (**likely**).
+- `ChallengeAbortRatingDifference` (`100` base / `550` challenge / `200` MP / `1000` mods): excess above `UpperLimitHard` that ends a Challenge game (**likely**).
+- `ScoreUpperLimitBonus` (`0.0`): bonus score when rating stays below limits (**unknown**).
+- `TimeFactor` (`0.0` endless, `0.002` challenge): rate at which rating limits tighten over time in Challenge (**likely**).
+- `Factor name="..."` weights per active entity (**confirmed** names):
+  - `Burning Houses`: `15.0` (base), `30.0` (BFERF/KH)
+  - `Burning Objects`: `8.0` (`5.0` MP), `10.0` (BFERF/KH)
+  - `Gangsters`: `10.0` (`20.0` BFERF/KH)
+  - `Injured Persons`: `8.0` (`5.0` MP), `20.0` (BFERF/KH)
+  - `Dead Persons`: `5.0` (`3.0` MP), `5.0` (BFERF/KH)
+  - `Contaminated Persons`: `10.0` (`50.0` BFERF/KH)
+
+### `<cleanup>`
+Background sweeper that removes leftover wrecks, corpses, debris, and chopped trees when no player unit/person is nearby (**likely**).
+- `<wait min="..." max="..."/>`: delay range in seconds before cleanup (`300..600` base, `240..480` MP, `340..580` BFERF/KH) (**likely**).
+- `<choppedtree safetyradius_nopeople="8.0" safetyradius_nofire="50.0"/>`: clearance from persons and fire before deleting felled trees (**likely**).
+- `<killedperson safetyradius="..."/>`: clearance before removing dead bodies (`20.0` base, `200.0` BFERF, `2000000000.0` KH to disable corpse cleanup) (**confirmed** KH disables it).
+- `<deleteobject safetyradius="20.0"/>`: clearance before deleting temporary debris (**likely**).
+- `<deletewreck safetyradius="..."/>`: clearance before deleting burned/destroyed wrecks (`20.0` base, `200.0` BFERF/KH) (**likely**).
+- `<unburnobject safetyradius="100.0"/>`: clearance before resetting burned/charred objects (**unknown**).
+- `<restoreposition safetyradius_source="10.0" safetyradius_destination="10.0"/>`: clearance for restoring displaced map props (**unknown**).
+- `<sliceablecar waitmultiplier="5"/>`: extra wait multiplier for wrecks that must be cut open with shears (**likely**).
+
+### `<timezones>`
+Absent in `base_endless`, `base_challenge`, `base_mp`. Present in `base_deluxe` (9 blocks: `06:00`, `07:00`, `10:00`, `12:00`, `13:00`, `15:00`, `18:00`, `21:00`, `02:00`) and BFERF/KH (10 blocks, adding `17:00`).
+Each `<timezone starttime="...">` scales ambient traffic and crime event frequencies via `<* factor="..."/>` (**likely**):
+`pickpocketing`, `runningamok`, `murderer`, `shoplifting`, `vehicletraffic`, `persontraffic`, `bomber`, `rowdy`, `hostagetaking`, `arsonist`, `rabiddog`, `demonstration`, `bankrobbery`.
+
+### `<climate initial="fair">`
+Present in all files. Defines 6 `<weather>` states (`fair`, `cloudy`, `misty`, `light rain`, `heavy rain`, `thunderstorm`) with `changeduration`, `minduration`, `maxduration`, plus child tags `<fog intensity color/>`, `<rain intensity/>`, `<storm intensity speed/>`, `<flash frequencyfactor/>`, `<sound name/>`, `<sound2 name/>`, and weighted Markov `<transition state weight/>` (**confirmed**).
+
+---
+
+## 4. All 48 `<EFP*>` event types
+
+Common child elements on every `<EFP*>` block (all use `value="..."`):
+- `Enabled`: `1` = active, `0` = disabled (**confirmed**).
+- `AverageFrequency`: average occurrences per 10 minutes (**likely**; scaled by `GlobalEventFrequencyFactor` and `<timezones>`).
+- `Worth`: score/points awarded on completion (**likely**). Note: BFERF/KH use `ResolveValue` on several events (`Fall`, `Shock`, `FoodPoisoning`, `RandomFire`, `Cigarette`, `CarTheft`, `Arsonist`, `Pickpocketing`), either as an Em4 alias or mod-specific field (**unknown** whether base engine reads `ResolveValue`).
+- `SupervisorStart`: string key for supervisor announcement/ticker on start (**confirmed**).
+- `SupervisorFinish`: string key on finish (`""` in all 8 inspected files) (**confirmed**).
+- `MinDurationBetweenEventsOffset`: extra cooldown seconds after this event (**likely**).
+
+### A. Base game events (31 in Endless/Deluxe/Challenge; 13 active in Base MP)
+
+| Event tag | `SupervisorStart` | Sub-parameters (beyond common) | Behaviour & confidence |
+|---|---|---|---|
+| `EFPEventFall` | `ID_SUPERV_EVENT17` | *(common only)* | Spawns/injures a civilian from a fall (**confirmed**). Absent in `base_mp`. |
+| `EFPEventShock` | `ID_SUPERV_EVENT18` | *(common only)* | Civilian suffers medical shock (**confirmed**). Absent in `base_mp`. |
+| `EFPEventCirculatoryCollapse` | `ID_SUPERV_EVENT19` | *(common only)* | Civilian collapses (**confirmed**). Absent in `base_mp`. |
+| `EFPEventFoodPoisoning` | `ID_SUPERV_EVENT20` | *(common only)* | Civilian suffers food poisoning (**confirmed**). Absent in `base_mp`. |
+| `EFPEventHeartAttack` | `ID_SUPERV_EVENT21` | *(common only)* | Civilian suffers heart attack (**confirmed**). Active in all 8. |
+| `EFPEventStroke` | `ID_SUPERV_EVENT22` | *(common only)* | Civilian suffers stroke (**confirmed**). Active in all 8. |
+| `EFPEventFlashStrike` | `ID_SUPERV_EVENT36` | `DamageRadius` (`25`/`15`/`45`), `SearchDamageRounds` (`100`) | Lightning strike during storm/thunderstorm igniting/damaging within `DamageRadius` (**likely**; `SearchDamageRounds` **unknown**). |
+| `EFPRandomFire` | `ID_SUPERV_EVENT33` (`34` mods) | *(common only)* | Ignites a random burnable object/house (**confirmed**). Absent in `base_mp`. |
+| `EFPEventCigarette` | `ID_SUPERV_EVENT28` | `MaxDropDistance` (`10.0` base) | Pedestrian drops cigarette starting a fire within `MaxDropDistance` (**likely**). Absent in `base_mp`. |
+| `EFPEventShopLifting` | `ID_SUPERV_EVENT23` | `IsArmed` (`0.5`/`0.3`), `VictimWaitTime` (`3.0`), `VictimMoveDistance` (`4.0`/`5.0`), `VictimWaveTime` (`30.0`) | Shoplifter flees shop; shopkeeper chases/waves for help (**likely**). Absent in `base_mp`. |
+| `EFPEventCarTheft` | `ID_SUPERV_EVENT02` | `MaxRadius` (`75.0`/`300.0`) | Gangster steals a parked/traffic car within `MaxRadius` (**likely**). Absent in `base_mp`. |
+| `EFPEventCarAccident` | `ID_SUPERV_EVENT01` (`45` MP/mods) | `SafetyRadius` (`12`/`6`/`0.1`), `LifeDrain` (`2.0` base) | Vehicle collision/wreck with trapped/injured driver; `LifeDrain` drains victim health (**likely**). Active in all 8. |
+| `EFPRabidDog` | `ID_SUPERV_EVENT15` | `Resistance` (`10000.0`), `MaxDistance` (`50.0`) | Aggressive dog attacks civilians (**likely**). Absent in `base_mp` & KH. |
+| `EFPEventTrafficLightFailure` | `ID_SUPERV_EVENT37` | *(common only)* | Traffic light fails causing intersection jam/crash (**likely**). Disabled in `bferf_mp`, enabled in `kh_mp`, absent in `base_mp`/`bferf_endless`/`kh_endless`. |
+| `EFPEventRailwayCrossingFailure` | `ID_SUPERV_EVENT38` | *(common only)* | Railway crossing barrier fails (**likely**). Base SP/deluxe/challenge only. |
+| `EFPRowdy` | `ID_SUPERV_EVENT10` | `Resistance` (`100`/`300`), `MaxDistance` (`25.0`) | Rowdy civilian attacks people/objects (**likely**). Absent in `base_mp`. |
+| `EFPBomber` | `ID_SUPERV_EVENT14` | `MaxDistance` (`75`/`50`), `MinBombTime` (`90`/`120`), `MaxBombTime` (`120`/`160`), `Armed` (`75`/`100`) | Gangster plants timed bomb (**likely**). Commented out in BFERF/KH; absent in `base_mp`. |
+| `EFPHostageTaking` | `ID_SUPERV_EVENT13` (`40` mods) | `TimeFlightCar` (`180`/`300`), `MaxDistance` (`50`/`150`) | Hostage-taker in building demands getaway car (`TimeFlightCar`) (**likely**). Absent in `base_mp`. |
+| `EFPArsonist` | `ID_SUPERV_EVENT12` | `TimeToNextArson` (`45`/`5`), `MaxDistance` (`50`/`4`) | Arsonist sets fires periodically (**likely**). Absent in `base_mp`. |
+| `EFPDemonstration` | `ID_SUPERV_EVENT11` | `MaxDistance`, `MaxAttractRadius`, `MaxDemonstrants`, `MaxMolCockTime`, `CalmDownTime` | Illegal demonstration grows up to `MaxDemonstrants` and throws Molotovs after `MaxMolCockTime` (**likely**). Disabled in `kh_mp`. |
+| `EFPBankRobbery` | `ID_SUPERV_EVENT25` | `TimeInBank` (`15`/`120`/`150`), `MaxDistance` (`50.0`) | Armed bank robbery; `TimeInBank` before robber exits (**likely**). Disabled in KH; absent in `base_mp`. |
+| `EFPPickpocketing` | `ID_SUPERV_EVENT24` | `MaxDistance` (`50.0`), `Armed` (`25.0`) | Pickpocket steals from civilian; `Armed` % chance armed (**likely**). Absent in `base_mp`. |
+| `EFPEventSuicideDrowning` | `ID_SUPERV_EVENT26` | *(common only)* | Person jumps into water (**likely**). Enabled in `kh_mp`, disabled in `bferf_mp`, absent in `base_mp`/`bferf_endless`/`kh_endless`. |
+| `EFPEventSuicideTrack` | `ID_SUPERV_EVENT26` | `ChanceChangeMind` (`50.0`) | Person stands on train track (**likely**). Base SP/deluxe/challenge only. |
+| `EFPEventSuicideWindow` | `ID_SUPERV_EVENT27` | `ChanceChangeMind` (`25`), `WaitingTime` (`180`), `WaitingTimeIncrease` (`30`) | Person threatens to jump from window (**likely**). Disabled in `base_deluxe`, BFERF, KH; absent in `base_mp`. |
+| `EFPEventCivilcarDefect` | `ID_SUPERV_EVENT09` | `AverageTimeTillExplode` (`90`/`75`/`160`) | Civilian car breaks down and catches fire/explodes after `AverageTimeTillExplode` (**likely**). Active in all 8. |
+| `EFPGasExplosion` | `ID_SUPERV_EVENT32` | *(common only)* | Gas leak explosion igniting area and injuring nearby persons (**likely**). Active in all 8. |
+| `EFPEventShortCircuit` | `ID_SUPERV_EVENT03` | `InjureInhousePersons` (`50`/`60`/`80`), `BurnHouse` (`50`/`100`/`80`) | Electrical short circuit in building; % chance to injure occupants / burn house (**likely**). Active in all 8. |
+| `EFPRunningAmok` | `ID_SUPERV_EVENT40` | `ReactionRange`, `ShootRange`, `Spread`, `ShootPower`, `ShotDuration`, `SightAngle`, `ResistanceShot` | Armed gunman shoots civilians/police (**likely**). Active in all 8. |
+| `EFPBecomingMurderer` | `ID_SUPERV_EVENT39` | `MaxDistanceToVictim` (`25.0`) | Civilian becomes murderer and attacks nearby victim (**likely**). Absent in `base_mp`. |
+| `EFPEarthquake` | `ID_SUPERV_EVENT16` | `AverageNumberOfBurningHouses`, `AverageNumberOfInjuredPersons`, `CameraShakeDuration`, `CameraShakeStrength` | Map-wide earthquake shaking camera, igniting houses, injuring civilians (**likely**). Active in all 8. |
+
+### B. Base multiplayer-only events (4 in `base_mp`; 2 adopted by BFERF/KH)
+
+| Event tag | `SupervisorStart` | Sub-parameters | Availability & behaviour |
+|---|---|---|---|
+| `EFPBombExplosion` | `ID_SUPERV_EVENT41` | *(common only)* | `base_mp` only: sudden bomb blast (**likely**). |
+| `EFPForestFire` | `ID_SUPERV_EVENT44` | `BurnRange` (`500.0`) | `base_mp` only: forest fire spreading within `BurnRange` (**likely**). |
+| `EFPRiotMob` | `ID_SUPERV_EVENT43` | `InfectRadius`, `ChanceMolotovFire`, `MinMobSize`, `MaxMobSize`, `MolotovPause` | `base_mp`, BFERF, KH: violent mob recruiting bystanders and throwing Molotovs (**likely**). |
+| `EFPPunchFest` | `ID_SUPERV_EVENT46` | `InfectRadius`, `MinPunchFestSize`, `MaxPunchFestSize` | `base_mp`, BFERF, KH: mass brawl recruiting bystanders (**likely**). |
+
+### C. Deluxe-only events (13 in `base_deluxe`; 4 in BFERF; 0 in KH)
+
+| Event tag | `SupervisorStart` | Sub-parameters | Availability & behaviour |
+|---|---|---|---|
+| `EFPBirdFlu` | `ID_SUPERV_EVENT_D01` | `ContamRange` (`5.0`) | `base_deluxe` & BFERF (enabled): contaminated birds/area (**likely**). |
+| `EFPHail` | `ID_SUPERV_EVENT_D02` | `MinVictims` (`4`), `MaxVictims` (`8`), `MinDamagedVehicles` (`1`), `MaxDamagedVehicles` (`3`) | `base_deluxe` only: hailstorm injuring persons and damaging vehicles (**likely**). |
+| `EFPAmokDrive` | `ID_SUPERV_EVENT_D03` | `MaxPathDistance` (`2000.0`), `MinDurationBetweenEventsOffset` (`30.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`): runaway driver (**likely**). |
+| `EFPSaboteur` | `ID_SUPERV_EVENT_D04` | `SaboteurTime` (`15`), `WaitTime` (`30`), `AverageTimeTillExplode` (`90`), `MinDurationBetweenEventsOffset` (`60`) | `base_deluxe` only: saboteur plants explosive/sabotages object (**likely**). |
+| `EFPTrafficJam` | `ID_SUPERV_EVENT_D05` | `NumCarsStart` (`20`), `NumCarsFinish` (`10`), `CountdownTime` (`300.0`) | `base_deluxe` only: traffic congestion threshold event (**likely**). |
+| `EFPHydrantDamaged` | `ID_SUPERV_EVENT_D06` | *(common only)* | `base_deluxe` only: burst hydrant flooding/requiring repair (**likely**). |
+| `EFPMissingPerson` | `ID_SUPERV_EVENT_D07` | `InjureFactor` (`0.1`) | `base_deluxe` only: missing person search (**likely**). |
+| `EFPHomicide` | `ID_SUPERV_EVENT_D08` | `AttractorRadius` (`1000.0`) | `base_deluxe` only: homicide investigation (**likely**). |
+| `EFPRadioactiveCloud` | `ID_SUPERV_EVENT_D09` | `ContaminationRadius` (`1000.0`) | `base_deluxe` only: radioactive hazard cloud (**likely**). |
+| `EFPSniper` | `ID_SUPERV_EVENT_D10` | `MinDurationBetweenEventsOffset` (`30.0`) | `base_deluxe` only: sniper incident (**likely**). |
+| `EFPElectricShock` | `ID_SUPERV_EVENT_D11` | `AreaRadius` (`100.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`): electrocution hazard (**likely**). |
+| `EFPZombie` | `ID_SUPERV_EVENT_D12` | `IgnoreDate` (`0`) | `base_deluxe` & BFERF (enabled): Halloween/date-gated zombie event (**likely**). |
+| `EFPSylvester` | `ID_SUPERV_EVENT_D13` | `Duration` (`90.0`), `IgnoreDate` (`0`) | `base_deluxe` only: New Year's Eve fireworks/fires (**likely**). |
+
+---
+
+## 5. What OpenEmery needs for Stage S7
+
+Per [script-roadmap.md](../script-roadmap.md), Stage S7 has two parts:
+
+### Part 1: BFERF / KH freeplay support (immediate priority)
+1. **Lenient `fp_params_*.xml` loader:**
+   - Parse `<freeplayparameters>` (`StartBudget`, `MaxBudget`, `Earnings`, `BuyFactor`, `SellFactor`, `GlobalEventFrequencyFactor`, `TimeSpeedFactor`, `starttime`, `ContaminationRange`, `<Rating>`, `<cleanup>`, `<timezones>`, `<climate>`, and `<events>`).
+   - Strip nested `<!-- ... -->` comments leniently so BFERF/KH's commented `<EFPBomber>` block loads without error.
+2. **Real `Game::ShowEvent` and `Game::SetEventFinished`:**
+   - Store active freeplay events in `oe::sim::Simulation` (ID, title/string key, position, status) so state is deterministic and replicated in multiplayer.
+   - `Game::ShowEvent(key, pos)` creates an active event, emits a map marker/minimap alert + localized message, and returns the new event ID.
+   - `Game::SetEventFinished(id, success, score)` closes the event, removes the marker, updates score/money if applicable, and returns `true` when `id` was active.
+3. **Simulation-owned `GlobalEventFrequencyFactor`:**
+   - Move `g_event_frequency_factor` from local script static into `oe::sim::Simulation` (initialized from `fp_params_*.xml`) so `esetzen` / `estart` / `estop` / `eboost` work deterministically and in MP.
+4. **Clock and weather initialization:**
+   - Initialize sim time of day from `starttime` and `TimeSpeedFactor`, and initial weather from `<climate initial="..."/>`.
+
+### Part 2: Base-game script-less freeplay engine (`EFP*`)
+1. **Event scheduler:** periodic tick gated by `GlobalEventFrequencyFactor > 0`, `InitialEventWaitDuration`, `MinDurationBetweenEvents`, `MaxIdleDuration`, `<timezones>` multipliers, and `<Rating>` `UpperLimitHard`.
+2. **`EFP*` event generators:** implement the 31 base + 4 MP + 13 Deluxe event types on top of existing sim primitives (injure/contaminate/kill person, ignite house/object, spawn gangster/riot/traffic wreck, camera shake), starting with the medical, fire, accident, and basic crime events that BFERF/KH also leave enabled.
+3. **`<cleanup>` & `<Rating>` loop:** periodic safe removal of wrecks/debris/corpses (respecting `safetyradius`) and Challenge-mode rating/abort evaluation.
+4. **`EditorScript::` support** (M8, as scoped in S7).
