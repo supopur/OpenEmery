@@ -275,6 +275,12 @@ the player; custom events raised by a client script go through a command with th
 two mods exchange a custom event, the debug HUD lists recent events, and the dispatch cost
 for 1,000 events per tick holds its budget.
 
+## First user: KH
+
+Kralovske Hradiste is the mod that adopts these features first (maintainer, 2026-12-16); BFERF stays
+unchanged. Which hacks of KH each feature replaces, in what order and with what risk:
+[kh-plan.md](kh-plan.md).
+
 ## Documentation for modders
 
 When E1 is built, start `docs/modding/openemery-api.md`: one page for modders (not engine
