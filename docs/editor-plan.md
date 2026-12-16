@@ -627,23 +627,24 @@ Stability rules:
 | Original game data must never enter a pack | Import records `origin`; the packer excludes anything with origin `base` and warns on files with unknown origin |
 | Gizmo library (ImGuizmo, MIT) fit with docking | Evaluate in phase 1; an own gizmo is about 400 lines |
 
-### Open questions for the maintainer (not settled by the decisions)
+### Maintainer answers (2026-12-16)
 
-1. **Map size target.** How big should the first large map be: the design limit I assumed is 128×128
-   chunks (about 5 km square, 100 times the original's area), with 4 km as the first real test. Is
-   that the right order, or do you have a concrete map in mind?
-2. **KH migration.** Should the whole KH mod move to the native format (so its legacy `.e4m` files
-   are retired from the repository), or does KH stay legacy for now and the editor is first used for
-   *new* content? This sets how perfect the import must be in phase 2 and 4.
-3. **Packed mods: sources or binaries only?** My default is baked binaries only; an option to
-   include the text sources for open mods. OK?
-4. **Base game in a self-contained mod.** I assumed a mod may reference the base game's prototypes
-   (`extends = "base:..."`, `base:` textures) because every player owns it, but the pack never
-   contains base data. Correct, or must a mod also work with a different base?
-5. **Play before `openemery` exists.** Until then Play launches `oe-viewer --sim`. Fine, or should
-   Play wait for the game executable?
-6. **Where is "publish" going?** I assumed only a zip file on disk for now (no upload site, no
-   workshop). Correct?
-7. **Dormant simulation on huge maps.** Streaming renders only near chunks but the sim keeps the
-   whole map's logic alive. Do you expect maps where far-away things must stop simulating (a city
-   of many kilometres), or is "everything simulates" the rule?
+These settle the former open questions and override the plan where they differ.
+
+1. **Map size:** the assumed design limit of 128×128 chunks (about 5 km square) with 4 km as the
+   first real test is right.
+2. **KH moves fully to the native format.** Its legacy `.e4m` maps are retired once imported, so the
+   legacy import (phases 2 and 4) must be exact: every object, area, path and property survives.
+3. **Packed mods contain baked binaries only,** with an option to include the text sources.
+4. **Mods may reference the base game** (`extends = "base:..."`, `base:` textures); a pack never
+   contains base-game data.
+5. **Play launches `oe-viewer --sim`** until the `openemery` executable exists.
+6. **Publish is a zip on disk** for now: no upload site or workshop.
+7. **Far-away simulation goes to a lower level of detail, never stops.** Logic keeps running
+   everywhere: units keep moving along their routes, callouts progress, fires grow and spread,
+   casualties' health drains. What drops for far chunks is detail: no animation, no per-step
+   collision or walk-grid steering (units advance along the route at their speed), coarser fire
+   cells and a slower update rate (for example every few ticks with the elapsed time), no
+   particles or sound. A far unit must arrive at the same time and a far fire must reach the same
+   size as at full detail, within a stated tolerance, so the player never sees a difference when the
+   camera arrives. This is a sim design task of its own (sim LOD), needed with phase 10.
