@@ -145,6 +145,9 @@ void GameObject::SetFlag(int flag) {
     sim::ObjectId id;
     if (const sim::Simulation* s = bound(*this, id)) {
         set_flags(*this, s->object_flags(id) | static_cast<std::uint32_t>(flag));
+        if (static_cast<std::uint32_t>(flag) & kFlagHidden) { // the flag is how scripts hide, too
+            bridge::execute(sim::cmd::SetHidden{id, true});
+        }
     }
 }
 
@@ -152,6 +155,9 @@ void GameObject::ClearFlag(int flag) {
     sim::ObjectId id;
     if (const sim::Simulation* s = bound(*this, id)) {
         set_flags(*this, s->object_flags(id) & ~static_cast<std::uint32_t>(flag));
+        if (static_cast<std::uint32_t>(flag) & kFlagHidden) {
+            bridge::execute(sim::cmd::SetHidden{id, false});
+        }
     }
 }
 

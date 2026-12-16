@@ -80,9 +80,14 @@ bool is_air_class(sim::MoverClass c) {
     return c == sim::MoverClass::Airplane || c == sim::MoverClass::HeliLanding;
 }
 
+// A person asking for room is only in the way of other people: they walk and stand inside the
+// round footprint of a vehicle or object (walls are the grid's business), and a firefighter
+// beside an engine must find room to put something down.
 bool has_overlap_xy(const sim::Simulation& s, sim::ObjectId ignore_id, Vec3 pos, float radius_xy) {
+    const bool person = s.world().exists(ignore_id) &&
+                        s.world().kind(s.world().slot(ignore_id)) == sim::ObjectKind::Person;
     for (std::uint32_t slot = 0; slot < s.world().size(); ++slot) {
-        if (s.world().id(slot) == ignore_id) {
+        if (s.world().id(slot) == ignore_id || (person && s.world().kind(slot) != sim::ObjectKind::Person)) {
             continue;
         }
         const std::uint32_t flags = s.world().flags(slot);
