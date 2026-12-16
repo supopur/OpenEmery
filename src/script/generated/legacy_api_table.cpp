@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1417;
+const std::size_t kFunctionCount = 1427;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1425,9 +1425,19 @@ const FunctionInfo kFunctions[] = {
     {"OEFire", "SetFireClass", "void OEFire::SetFireClass(Actor*, OEFire::FireClass)", true},
     {"OEFire", "GetFireClass", "OEFire::FireClass OEFire::GetFireClass(Actor*)", true},
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
+    {"OEQuery", "InRadius", "GameObjectList OEQuery::InRadius(const Vector&, float, int, const char*, int)", true},
+    {"OEQuery", "Nearest", "GameObject* OEQuery::Nearest(const Vector&, float, int, const char*, GameObject*, int)", true},
+    {"OEQuery", "InBox", "GameObjectList OEQuery::InBox(const Vector&, const Vector&, int, const char*, int)", true},
+    {"OEQuery", "InVirtualObject", "GameObjectList OEQuery::InVirtualObject(const char*, int, const char*, int)", true},
+    {"OEQuery", "InVirtualObject", "GameObjectList OEQuery::InVirtualObject(Actor*, int, const char*, int)", true},
+    {"OEQuery", "Count", "int OEQuery::Count(const Vector&, float, int, const char*, int)", true},
+    {"OEQuery", "LineOfSight", "bool OEQuery::LineOfSight(const Vector&, const Vector&)", true},
+    {"OEQuery", "DrivingDistance", "float OEQuery::DrivingDistance(GameObject*, const Vector&)", true},
+    {"OEQuery", "DrivingTime", "float OEQuery::DrivingTime(GameObject*, const Vector&)", true},
+    {"OEQuery", "NearestByRoad", "GameObject* OEQuery::NearestByRoad(const Vector&, int, const char*, int, int)", true},
 };
 
-const std::size_t kScopeCount = 42;
+const std::size_t kScopeCount = 43;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1471,9 +1481,10 @@ const ScopeInfo kScopes[] = {
     {"OEData", "namespace", ""},
     {"OEFire", "namespace", ""},
     {"OEPolice", "namespace", ""},
+    {"OEQuery", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 418;
+const std::size_t kConstantCount = 424;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -1893,9 +1904,15 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_POWDER"},
     {"OEFire", "AGENT_POWDER_D"},
     {"OEFire", "AGENT_WET_CHEMICAL"},
+    {"OEQuery", "PERSONS"},
+    {"OEQuery", "VEHICLES"},
+    {"OEQuery", "HOUSES"},
+    {"OEQuery", "OBJECTS"},
+    {"OEQuery", "ALL"},
+    {"OEQuery", "HIDDEN"},
 };
 
-std::uint64_t g_call_counts[1417] = {};
+std::uint64_t g_call_counts[1427] = {};
 
 void* neutral_object(std::string_view class_name)
 {
