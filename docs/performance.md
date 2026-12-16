@@ -366,6 +366,7 @@ each process has its own script host); mark a group that cannot run in parallel 
 
 Windows machine (16 logical cores, MSVC 14.44, `-j 8`, no ccache, clean build folder, all
 targets including the viewer and editor). "Before" is one `oe_tests` program in the `dev` preset.
+The `dev` figures were taken with `/Zi`, before the change to `/Z7` below.
 
 | | Before (`dev`) | `dev` | `check` |
 |---|---|---|---|
@@ -385,6 +386,13 @@ take 2 s without game data and 37 s with it.
 - Incremental linking stays on in `check`: without it the folder is 7.86 GB, but the sim test
   program takes about 4 s longer to link and list after each change.
 - `dev` grew by 1 GB: 13 test programs each have their own PDB and `.ilk`.
+
+#### Full parallelism and `/Z7` on Windows (2026-12-16, D-103)
+
+The Windows machine (16 logical cores, 32 GB) builds at full parallelism; sessions had copied
+the Mac's `-j4` limit from `tools/heavy.sh`. MSVC debug information is embedded in the objects
+(`/Z7`), and `ccache` is used when installed. The effect was not timed (maintainer: no
+benchmarks).
 
 #### The script library (`oe_script`) in Debug (2026-12-15)
 

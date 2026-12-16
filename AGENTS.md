@@ -186,12 +186,35 @@ Mac has little disk and 16 GB of memory.
 - **Clean up:** delete your build folder when the task is done; never keep two build presets
   around at once.
 
-**Parallel agents:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
+**Parallel agents, on the Mac only:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
 `tools/heavy.sh cmake --build --preset check`, `tools/heavy.sh ctest --preset check`). It is a
 machine-wide lock, so only one heavy job runs at a time, with at most `OE_HEAVY_JOBS` (default 4)
 parallel jobs; the maintainer's Mac runs out of memory otherwise. Builds go through ccache when it is
 installed (`OE_USE_CCACHE`); give it `ccache --set-config base_dir=<repository folder>` so every
 worktree reuses the others' object files.
+
+#### On the Windows machine
+
+16 logical cores and 32 GB: **build at full parallelism.** No `-j`, no
+`CMAKE_BUILD_PARALLEL_LEVEL` and no `tools/heavy.sh`; its 4-job limit is for the Mac's memory.
+Ninja and the test presets then use every core. MSVC writes debug information into the object
+files (`/Z7`, `cmake/DebugInfo.cmake`), so parallel compiles do not queue on one PDB. A `ccache`
+on the `PATH` is used automatically (`OE_USE_CCACHE`); none is installed yet (2026-12-16).
+
+Over SSH from your worktree (`WIN=<user>@<address>`: ask the maintainer; `<folder>`: your own,
+under `%USERPROFILE%\oe`; the shell there is `cmd`):
+
+```bash
+ssh $WIN 'tasklist | findstr /i "cl.exe ninja.exe"'       # lines: someone is building, wait
+ssh $WIN 'mkdir oe\<folder>'
+git archive HEAD | ssh $WIN 'tar -xmf - -C oe\<folder>'    # committed files; -m: its clock is behind
+ssh $WIN 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" && cd oe\<folder> && cmake --preset check && cmake --build --preset check --target oe_tests_sim && ctest --preset check -L sim'
+ssh $WIN 'rmdir /s /q oe\<folder>'                        # when the task is done
+```
+
+That line builds and tests the `sim` module; use your module's names. For the game-data tests put
+`set "OE_GAME_DIR=%USERPROFILE%\Documents\911 - First Responders" &&` before `ctest`. After
+removing or renaming files, delete the folder before the next `git archive`.
 
 Every test case is its own CTest test and `ctest --preset <name>` runs them in parallel on
 all cores (`cmake/DiscoverDoctest.cmake`; one program alone:
