@@ -29,6 +29,8 @@ class AssetBrowser {
     std::string take_place() { return std::exchange(place_, {}); }
     // A prototype to open on its own, for editing.
     std::string take_edit() { return std::exchange(edit_, {}); }
+    // A file of the mod that "Rename" was asked for, as its path in the mod; else "".
+    std::string take_rename() { return std::exchange(rename_, {}); }
     // Another workspace: the results are of the old one.
     void reset() { results_.clear(), shown_.reset(), dirty_ = true; }
 
@@ -47,6 +49,7 @@ class AssetBrowser {
     std::string open_map_;
     std::string place_;
     std::string edit_;
+    std::string rename_;
     bool dirty_ = true;
     bool scroll_to_selected_ = false;
     double search_ms_ = 0;

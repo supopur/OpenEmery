@@ -5,10 +5,12 @@
 #include "oe/editor/map_document.hpp"
 #include "oe/editor/map_edit.hpp"
 #include "oe/editor/map_files.hpp"
+#include "oe/editor/rename_asset.hpp"
 #include "oe/editor/selection.hpp"
 
 #include <atomic>
 #include <doctest/doctest.h>
+#include <fstream>
 
 #include <filesystem>
 #include <map>
@@ -240,5 +242,50 @@ TEST_CASE("editor native map in the asset index") {
     editor::read_asset_references(index, {{mod, true}}, nullptr, 1, done, stop);
     CHECK_FALSE(index.assets()[0].broken);
     CHECK(index.assets()[0].references == std::vector<std::string>{tree.prototype});
+    fs::remove_all(mod);
+}
+
+TEST_CASE("editor renaming an asset updates the native maps") {
+    const fs::path mod = fs::temp_directory_path() / "oe-native-map-rename";
+    fs::remove_all(mod);
+    fs::create_directories(mod / "Prototypes" / "Objects");
+    for (const char* name : {"tree.e4p", "tree.oelights.toml", "other.e4p"}) {
+        std::ofstream(mod / "Prototypes" / "Objects" / name) << "x";
+    }
+    codec::native::NativeMap map = editor::flat_native_map();
+    for (const char* prototype : {"mod:Prototypes/Objects/tree.e4p", "mod:Prototypes/Objects/other.e4p",
+                                  "mod:Prototypes/Objects/Tree.e4p"}) {
+        model::MapObject object;
+        object.id = static_cast<std::uint32_t>(map.map.objects.size() + 1);
+        object.prototype = prototype;
+        map.map.objects.push_back(object);
+        map.objects.push_back({object.id});
+    }
+    const auto files = codec::native::write_map(map);
+    REQUIRE(files.ok());
+    REQUIRE(editor::save_map_folder(mod / "Maps" / "first", *files).ok());
+    editor::AssetIndex index = editor::list_assets({{mod, true}});
+    const std::size_t tree = index.find("Prototypes/Objects/tree.e4p");
+    REQUIRE(tree < index.size());
+
+    CHECK_FALSE(editor::rename_asset(mod, index, tree, "other").ok());
+    CHECK_FALSE(editor::rename_asset(mod, index, tree, "a/b").ok());
+    CHECK_FALSE(editor::rename_asset(mod, index, index.find("Maps/first/map.toml"), "x").ok());
+
+    const auto renamed = editor::rename_asset(mod, index, tree, "oak");
+    REQUIRE(renamed.ok());
+    CHECK(renamed->path == "Prototypes/Objects/oak.e4p");
+    CHECK(renamed->maps == 1);
+    CHECK(renamed->references == 2);
+    CHECK(fs::exists(mod / "Prototypes" / "Objects" / "oak.e4p"));
+    CHECK(fs::exists(mod / "Prototypes" / "Objects" / "oak.oelights.toml"));
+    CHECK_FALSE(fs::exists(mod / "Prototypes" / "Objects" / "tree.e4p"));
+    const auto after = editor::read_map_folder(mod / "Maps" / "first");
+    REQUIRE(after.ok());
+    const auto read = codec::native::read_map(*after);
+    REQUIRE(read.ok());
+    CHECK(read->map.objects[0].prototype == "mod:Prototypes/Objects/oak.e4p");
+    CHECK(read->map.objects[1].prototype == "mod:Prototypes/Objects/other.e4p");
+    CHECK(read->map.objects[2].prototype == "mod:Prototypes/Objects/oak.e4p");
     fs::remove_all(mod);
 }

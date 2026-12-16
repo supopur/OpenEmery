@@ -4,6 +4,7 @@
 #include "widgets.hpp"
 
 #include "oe/editor/map_files.hpp"
+#include "oe/editor/rename_asset.hpp"
 #include "oe/vfs/path.hpp"
 
 #include "imgui.h"
@@ -357,6 +358,82 @@ bool EditorApp::save_map() {
     return true;
 }
 
+void EditorApp::rename_popup() {
+    constexpr const char* kTitle = "Rename";
+    if (rename_asset_.empty() || rename_now_) {
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(24 * em, 0));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_NoResize)) {
+        return;
+    }
+    ImGui::TextWrapped("%s", rename_asset_.c_str());
+    ImGui::SetNextItemWidth(-1);
+    const bool entered = ImGui::InputText("##name", rename_edit_.data(), rename_edit_.size(),
+                                          ImGuiInputTextFlags_EnterReturnsTrue);
+    ui_mark("rename.name");
+    if (rename_left_ > 0) {
+        ImGui::TextDisabled("%zu old files keep the old name", rename_left_);
+        help("Prototypes, maps and scripts in the original formats are not rewritten.");
+    }
+    const bool unsaved = map_edited() || (lights_ && lights_->dirty());
+    if (unsaved) {
+        ImGui::TextDisabled("Save first");
+        help("What is open has unsaved changes.");
+    }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(unsaved || !rename_edit_[0]);
+    const bool yes = ImGui::Button("Rename") || (entered && !unsaved && rename_edit_[0]);
+    ui_mark("rename.ok");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    const bool no = ImGui::Button("Cancel");
+    ui_mark("rename.cancel");
+    if (yes) {
+        rename_now_ = true;
+    } else if (no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        rename_asset_.clear();
+    }
+    if (yes || rename_asset_.empty()) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void EditorApp::rename_pending() {
+    if (!std::exchange(rename_now_, false)) {
+        return;
+    }
+    const std::string path = std::exchange(rename_asset_, {});
+    const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr;
+    if (!p || p->read_only() || !workspace_->index) {
+        return;
+    }
+    // Nothing may hold the files: the view reads them, and its map may name the asset.
+    tools_.reset();
+    lights_.reset();
+    view_.reset();
+    renderer_.release_scene();
+    const editor::AssetIndex& index = *workspace_->index;
+    const auto renamed = editor::rename_asset(p->folder(), index, index.find(path), rename_edit_.data());
+    if (!renamed) {
+        log_.add("rename: " + renamed.error().message);
+    } else {
+        log_.add("renamed " + path + " to " + renamed->path + ", " + std::to_string(renamed->maps) +
+                 " maps updated");
+        if (!view_is_map_ && vfs::fold_case(view_path_) == vfs::fold_case(path)) {
+            view_path_ = renamed->path;
+        }
+        browser_.select(renamed->path);
+        files_stale_ = true;
+    }
+    show_pending_ = true;
+}
+
 void EditorApp::map_save_popup() {
     constexpr const char* kTitle = "New mod folder?";
     if (!ask_new_map_) {
@@ -497,6 +574,7 @@ void EditorApp::ask_before(std::function<void()> then) {
 void EditorApp::frame(double time, float dt) {
     // Before anything is shown: another mod, model or map, and pictures that are let go.
     switch_workspace();
+    rename_pending();
     load_view();
     if (std::exchange(close_lights_, false)) {
         lights_.reset();
@@ -529,7 +607,7 @@ void EditorApp::frame(double time, float dt) {
     if (!tools_ && view_ && view_->document() && view_->loaded()) {
         tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
     }
-    const bool asking = ask_unsaved_ || ask_map_ || ask_new_map_ || ask_lights_ || ask_legacy_save_ ||
+    const bool asking = ask_unsaved_ || ask_map_ || ask_new_map_ || !rename_asset_.empty() || ask_lights_ || ask_legacy_save_ ||
                         palette_open_ || dialog_ != Dialog::None || pending_recovery() != nullptr;
     const bool typing = ImGui::GetIO().WantTextInput;
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
@@ -585,6 +663,16 @@ void EditorApp::frame(double time, float dt) {
     if (const std::string prototype = browser_.take_place(); !prototype.empty() && tools_) {
         tools_->place(prototype);
     }
+    if (const std::string path = browser_.take_rename(); !path.empty() && workspace_ && workspace_->index) {
+        const editor::AssetIndex& index = *workspace_->index;
+        if (const std::size_t at = index.find(path); at < index.size()) {
+            rename_asset_ = path;
+            const std::string_view name = index.assets()[at].name();
+            std::snprintf(rename_edit_.data(), rename_edit_.size(), "%.*s",
+                          static_cast<int>(std::min(name.find_last_of('.'), name.size())), name.data());
+            rename_left_ = editor::rename_leaves(index, at).size();
+        }
+    }
     // "Edit", from the browser or from an object of the map.
     std::string edited = browser_.take_edit();
     if (edited.empty() && tools_) {
@@ -598,6 +686,7 @@ void EditorApp::frame(double time, float dt) {
     unsaved_popup();
     map_popup();
     map_save_popup();
+    rename_popup();
     lights_popups();
     palette_popup();
     if (editor::OpenDocument* file = lights_ ? lights_->file() : nullptr) {
@@ -1037,7 +1126,10 @@ void EditorApp::menu_bar() {
     }
     if (view_ && view_->document()) {
         ImGui::Separator();
-        ImGui::TextDisabled("%s%s", view_path_.substr(view_path_.find_last_of("/:") + 1).c_str(),
+        const std::string shown = editor::is_native_map(view_path_)
+                                      ? view_path_.substr(0, view_path_.find_last_of('/'))
+                                      : view_path_;
+        ImGui::TextDisabled("%s%s", shown.substr(shown.find_last_of("/:") + 1).c_str(),
                             map_edited() ? "*" : "");
         tip(map_edited() ? "Unsaved changes" : view_path_.c_str());
     }

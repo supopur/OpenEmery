@@ -149,6 +149,10 @@ class EditorApp {
     editor::OpenDocument::Options map_options(const std::filesystem::path& folder) const;
     // "Maps/<name>" for the imported map that is open.
     std::string imported_map_folder() const;
+    // Renaming a file of the mod from the asset browser: the dialog, and then the rename itself,
+    // between frames with nothing open.
+    void rename_popup();
+    void rename_pending();
     void log_panel();
     // Whether the shown thing is a prototype that lights can be edited of.
     bool can_edit_lights() const;
@@ -195,6 +199,10 @@ class EditorApp {
     std::function<void()> after_map_;
     bool ask_map_ = false;
     bool ask_new_map_ = false; // saving would make a folder in a legacy mod
+    std::string rename_asset_;  // the path of the asset being renamed; "" none
+    std::array<char, 101> rename_edit_{};
+    std::size_t rename_left_ = 0; // original-format files that name it and are not changed
+    bool rename_now_ = false;
     // The quick search.
     bool palette_open_ = false;
     std::array<char, 128> palette_query_{};

@@ -42,7 +42,7 @@ struct Asset {
     std::vector<std::uint32_t> uses, used_by;
     std::vector<std::uint32_t> missing; // indexes into `references` that name nothing
 
-    // The file name without folders.
+    // The file name without folders; for a native map, its folder's.
     std::string_view name() const;
 };
 

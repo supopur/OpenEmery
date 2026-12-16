@@ -256,6 +256,14 @@ void AssetBrowser::details(Workspace& workspace) {
         ui_mark("assets.place");
         tip("Place it on the open map (P); or drag it into the viewport");
     }
+    // Only in a mod project: in a legacy mod its own maps would lose it.
+    if (a.mod && a.kind != model::AssetKind::Map && workspace.project && !workspace.project->read_only()) {
+        if (ImGui::Button("Rename")) {
+            rename_ = a.path;
+        }
+        ui_mark("assets.rename");
+        tip("Rename the file; the mod's native maps follow");
+    }
     if (!workspace.scan->done()) {
         ImGui::TextDisabled("Reading...");
         return;

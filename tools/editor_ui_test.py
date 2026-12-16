@@ -302,6 +302,38 @@ def saving(editor, root, flows, game):
     flows.check("Maps: saving the original again does not overwrite the saved one", out is not None)
 
 
+def renaming(editor, root, flows, game):
+    mod = root / "renamemod"
+    out = run(editor, root, "rename-mod", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder",
+        "click dialog.folder", f"type {mod}", "click dialog.id", "type renametest",
+        "click dialog.ok", "project renamemod", "log map Maps/first/map.toml",
+    ])
+    flows.check("Rename: a mod project", out is not None)
+    folder = mod / "Prototypes" / "Objects"
+    folder.mkdir(parents=True, exist_ok=True)
+    source = pathlib.Path(game) / "Data" / "Prototypes" / "Objects" / "Street" / "hydrant01.e4p"
+    (folder / "oe_old.e4p").write_bytes(source.read_bytes())
+
+    def chunks():
+        return "".join(p.read_text(encoding="utf-8") for p in (mod / "Maps" / "first").rglob("chunk.toml"))
+
+    out = run(editor, root, "rename", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.Maps/first/map.toml",
+        "log map Maps/first/map.toml", "loaded", "wait assets.place", "remember any",
+        "click assets.place", "frames 5", "click viewport 0.5 0.5", "objects +1",
+        "wait assets.rename", "click assets.rename", "wait rename.name",
+        "click rename.cancel", "gone rename.name",
+        "click menu.file", "click action.Save", "log saved Maps/first/map.toml",
+        "click assets.rename", "wait rename.name", "click rename.name", "key ctrl+a", "type oe_new",
+        "click rename.ok", "log renamed Prototypes/Objects/oe_old.e4p to Prototypes/Objects/oe_new.e4p, 1 maps",
+        "loaded", "edited no",
+    ], "--select-asset", "Prototypes/Objects/oe_old.e4p", game, str(mod))
+    flows.check("Rename in the asset browser moves the file and the saved map follows",
+                out is not None and (folder / "oe_new.e4p").is_file() and not (folder / "oe_old.e4p").exists()
+                and "oe_new.e4p" in chunks() and "oe_old.e4p" not in chunks())
+
+
 def lights(editor, root, flows, game):
     mod = root / "lightsmod"
     out = run(editor, root, "lights-mod", [
@@ -409,6 +441,7 @@ def main():
             maps(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             saving(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            renaming(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
     print(f"{flows.failed} flows failed")
     return 1 if flows.failed else 0

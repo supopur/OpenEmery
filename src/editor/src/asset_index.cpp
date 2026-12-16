@@ -28,7 +28,10 @@ std::string key_of(std::string_view path) {
 } // namespace
 
 std::string_view Asset::name() const {
-    const std::string_view p = path;
+    std::string_view p = path;
+    if (kind == model::AssetKind::Map && is_native_map(p)) {
+        p = p.substr(0, p.find_last_of('/')); // a native map is called by its folder
+    }
     const auto slash = p.find_last_of('/');
     return slash == std::string_view::npos ? p : p.substr(slash + 1);
 }
