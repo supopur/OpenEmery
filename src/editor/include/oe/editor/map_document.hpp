@@ -150,10 +150,14 @@ class MapDocument final : public Document {
     std::uint64_t revision() const { return revision_; }
     // Counts what changes the lists: objects added, removed or renamed.
     std::uint64_t list_revision() const { return list_revision_; }
+    // How many placed objects are named so, in any case; 0 for no name. Kept up with every change,
+    // so that pasting need not look through the map.
+    int name_count(std::string_view name) const;
     // A map id that nothing on the map has had.
     std::uint32_t new_map_id() { return next_map_id_++; }
 
   private:
+    void count_name(const std::string& name, int by);
     void index_element(std::uint32_t slot); // the label and what search() looks in
     void insert_in_order(std::uint32_t slot);
     bool ordered_before(std::uint32_t a, std::uint32_t b) const;
@@ -173,6 +177,7 @@ class MapDocument final : public Document {
     std::vector<std::uint8_t> is_changed_;
     std::uint64_t revision_ = 0, list_revision_ = 0;
     std::uint32_t next_map_id_ = 1;
+    std::unordered_map<std::string, int> names_; // folded name -> placed objects of it
 };
 
 } // namespace oe::editor

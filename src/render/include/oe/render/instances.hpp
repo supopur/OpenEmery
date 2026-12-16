@@ -126,6 +126,8 @@ class InstanceSet {
     // new place both, appended to `out`. Returns false if more changed than is worth
     // listing (then everything should be treated as changed); the list is reset either way.
     bool take_static_changes(std::vector<Vec4>& out);
+    // Room for this many instances, so that adding one does not move them all.
+    void reserve(std::size_t count);
 
   private:
     void sort();

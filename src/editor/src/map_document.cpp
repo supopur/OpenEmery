@@ -180,8 +180,22 @@ void MapDocument::set_map(model::Map map) {
         elements_.push_back(std::move(e));
     };
     by_object_.clear();
+    // Room to grow: a paste must not have to move every object.
+    const std::size_t room =
+        map_.objects.size() + map_.entities.size() + std::max<std::size_t>(4096, map_.objects.size() / 4);
+    map_.objects.reserve(room);
+    elements_.reserve(room);
+    by_object_.reserve(room);
+    by_id_.reserve(room);
+    order_.reserve(room);
+    haystack_.reserve(room);
+    folded_.reserve(room);
+    is_changed_.reserve(room);
+    changed_.reserve(room);
+    names_.clear();
     for (std::size_t i = 0; i < map_.objects.size(); ++i) {
         const model::MapObject& o = map_.objects[i];
+        count_name(o.name, 1);
         by_object_.push_back(static_cast<std::uint32_t>(elements_.size()));
         add({{},
              layer_of(o.kind),
@@ -241,6 +255,21 @@ void MapDocument::set_map(model::Map map) {
     }
     std::sort(order_.begin(), order_.end(),
               [this](std::uint32_t a, std::uint32_t b) { return ordered_before(a, b); });
+}
+
+void MapDocument::count_name(const std::string& name, int by) {
+    if (!named(name)) {
+        return;
+    }
+    const auto at = names_.try_emplace(vfs::fold_case(name), 0).first;
+    if ((at->second += by) <= 0) {
+        names_.erase(at);
+    }
+}
+
+int MapDocument::name_count(std::string_view name) const {
+    const auto at = names_.find(vfs::fold_case(name));
+    return at == names_.end() ? 0 : at->second;
 }
 
 void MapDocument::index_element(std::uint32_t slot) {
@@ -382,6 +411,9 @@ void MapDocument::put(const ObjectState& state) {
         if (!is_object_layer(elements_[slot].layer)) {
             return; // a damaged journal: the id is not a placed object's
         }
+        if (!elements_[slot].removed) {
+            count_name(map_.objects[elements_[slot].index].name, -1);
+        }
         map_.objects[elements_[slot].index] = state.object;
         ordered = true;
     }
@@ -398,6 +430,7 @@ void MapDocument::put(const ObjectState& state) {
     e.layer = layer_of(o.kind);
     e.removed = false;
     ++counts_[static_cast<std::size_t>(e.layer)];
+    count_name(o.name, 1);
     e.legacy_id = o.id;
     e.label = std::move(label);
     e.source = o.prototype;
@@ -426,6 +459,7 @@ void MapDocument::set_removed(ElementId id, bool removed) {
         return;
     }
     e.removed = removed;
+    count_name(map_.objects[e.index].name, removed ? -1 : 1);
     auto& count = counts_[static_cast<std::size_t>(e.layer)];
     removed ? --count : ++count;
     touch(at->second);

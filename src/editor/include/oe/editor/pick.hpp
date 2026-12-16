@@ -48,6 +48,8 @@ class PickShapes {
     // Takes an element's meshes and boxes out (its lines and areas stay): it has moved.
     void remove(ElementId id);
     void clear();
+    // Room for this many meshes and boxes.
+    void reserve(std::size_t count);
 
     // Whether an element has any shape.
     bool has(ElementId id) const;

@@ -327,39 +327,45 @@ int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, c
         }
         document.selection().assign(ids, ids.empty() ? ElementId{} : ids.front());
     };
+    // One drag, from the frame that takes hold to the frames after letting go.
     const auto drag = [&](const char* name, std::size_t count, int frames) {
         select(count);
-        const auto t0 = Clock::now();
-        if (!edit.begin_gesture("Move")) {
-            return;
-        }
-        std::vector<ElementId> ids;
-        for (const auto& c : edit.gesture_objects()) {
-            ids.push_back(c.id);
-        }
-        view.begin_drag(ids);
-        std::printf("%-28s grabbed %zu in %.2f ms\n", name, ids.size(), ms(Clock::now() - t0));
-        double applying = 0, syncing = 0;
-        phase(name, frames, [&](int i) {
-            const float t = static_cast<float>(i) * 0.05f;
+        double grabbed = 0, released = 0, applying = 0, syncing = 0;
+        std::size_t held = 0;
+        phase(name, frames + 12, [&](int i) {
             const auto a = Clock::now();
-            edit.apply_gesture({{std::sin(t) * 400, (1 - std::cos(t)) * 400, 0}});
-            const auto b = Clock::now();
-            view.sync();
-            applying += ms(b - a);
-            syncing += ms(Clock::now() - b);
+            if (i == 0) {
+                if (edit.begin_gesture("Move")) {
+                    std::vector<ElementId> ids;
+                    for (const auto& c : edit.gesture_objects()) {
+                        ids.push_back(c.id);
+                    }
+                    held = ids.size();
+                    view.begin_drag(ids);
+                }
+                grabbed = ms(Clock::now() - a);
+            } else if (i <= frames) {
+                const float t = static_cast<float>(i) * 0.05f;
+                edit.apply_gesture({{std::sin(t) * 400, (1 - std::cos(t)) * 400, 0}});
+                const auto b = Clock::now();
+                view.sync();
+                applying += ms(b - a);
+                syncing += ms(Clock::now() - b);
+            } else if (i == frames + 1) {
+                edit.end_gesture();
+                view.end_drag();
+                released = ms(Clock::now() - a);
+            }
         });
-        std::printf("%-28s per frame: document %.2f ms, viewport %.2f ms\n", name, applying / frames,
-                    syncing / frames);
-        const auto t1 = Clock::now();
-        edit.end_gesture();
-        view.end_drag();
-        std::printf("%-28s let go in %.2f ms\n", name, ms(Clock::now() - t1));
-        step();
-        const auto t2 = Clock::now();
-        edit.history().undo();
-        view.sync();
-        std::printf("%-28s undone in %.2f ms\n", name, ms(Clock::now() - t2));
+        std::printf("%-28s %zu held; per frame: document %.2f ms, viewport %.2f ms; taking hold %.2f ms, "
+                    "letting go %.2f ms\n",
+                    name, held, applying / frames, syncing / frames, grabbed, released);
+        phase("  and undone", 20, [&](int i) {
+            if (i == 0) {
+                edit.history().undo();
+                view.sync();
+            }
+        });
     };
 
     phase("still", 300, {});

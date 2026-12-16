@@ -4,6 +4,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
@@ -58,6 +59,16 @@ std::string base64(ByteView data) {
     return out;
 }
 
+// A digit's value by its character, -1 for any other.
+constexpr std::array<std::int8_t, 256> kDigitValues = [] {
+    std::array<std::int8_t, 256> values{};
+    values.fill(-1);
+    for (std::size_t i = 0; i < kDigits.size(); ++i) {
+        values[static_cast<unsigned char>(kDigits[i])] = static_cast<std::int8_t>(i);
+    }
+    return values;
+}();
+
 std::optional<Bytes> from_base64(std::string_view text) {
     Bytes out;
     out.reserve(text.size() / 4 * 3);
@@ -67,8 +78,8 @@ std::optional<Bytes> from_base64(std::string_view text) {
         if (c == '\n' || c == '\r' || c == ' ') {
             continue; // as a chat or mail program may wrap it
         }
-        const auto digit = kDigits.find(c);
-        if (digit == std::string_view::npos) {
+        const int digit = kDigitValues[static_cast<unsigned char>(c)];
+        if (digit < 0) {
             return std::nullopt;
         }
         bits = (bits << 6) | static_cast<std::uint32_t>(digit);
@@ -423,22 +434,17 @@ Result<std::size_t> MapEdit::paste(std::string_view text, std::optional<Vec3> at
 }
 
 std::size_t MapEdit::add_copies(std::vector<ObjectState> objects, Vec3 offset, const std::string& label) {
-    // How many have each name: on the map, and among these.
-    std::unordered_map<std::string, int> names, copied;
-    for (const MapElement& e : document_.elements()) {
-        if (!e.removed && is_object_layer(e.layer)) {
-            const std::string& name = document_.map().objects[e.index].name;
-            if (is_name(name)) {
-                ++names[vfs::fold_case(name)];
-            }
-        }
-    }
-    const std::unordered_map<std::string, int> before = names;
+    // How many of these have each name, and the names given to them.
+    std::unordered_map<std::string, int> copied;
+    std::unordered_set<std::string> given;
     for (const ObjectState& s : objects) {
         if (is_name(s.object.name)) {
             ++copied[vfs::fold_case(s.object.name)];
         }
     }
+    const auto taken = [&](const std::string& name) {
+        return document_.name_count(name) > 0 || given.contains(vfs::fold_case(name));
+    };
     std::unordered_map<std::uint32_t, std::uint32_t> map_ids; // old -> new
     std::unordered_map<std::uint64_t, std::uint64_t> groups;
     for (ObjectState& s : objects) {
@@ -461,21 +467,19 @@ std::size_t MapEdit::add_copies(std::vector<ObjectState> objects, Vec3 offset, c
         // Scripts find objects by name, so a name of one object stays one object's: its copy is
         // counted up. A name that several share (a map's hydrants) is a kind, and is kept.
         if (is_name(s.object.name)) {
-            const std::string key = vfs::fold_case(s.object.name);
-            const auto on_map = before.find(key);
-            if (on_map != before.end() && on_map->second == 1 && copied[key] == 1) {
+            if (document_.name_count(s.object.name) == 1 && copied[vfs::fold_case(s.object.name)] == 1) {
                 const std::string whole = s.object.name, stem = without_number(whole);
-                const std::string& base = names.contains(vfs::fold_case(stem)) ? stem : whole;
+                const std::string& base = taken(stem) ? stem : whole;
                 std::string next;
                 for (int n = 2;; ++n) {
                     next = base + "_" + std::to_string(n);
-                    if (!names.contains(vfs::fold_case(next))) {
+                    if (!taken(next)) {
                         break;
                     }
                 }
                 s.object.name = std::move(next);
             }
-            ++names[vfs::fold_case(s.object.name)];
+            given.insert(vfs::fold_case(s.object.name));
         }
     }
     // Attached objects: the copies of those that were copied too; the rest stay with the originals.

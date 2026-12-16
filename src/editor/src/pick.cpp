@@ -206,6 +206,11 @@ void PickShapes::insert(Placed placed) {
     by_id_.emplace(placed.id.value, at);
 }
 
+void PickShapes::reserve(std::size_t count) {
+    placed_.reserve(count);
+    by_id_.reserve(count);
+}
+
 void PickShapes::remove(ElementId id) {
     const auto [begin, end] = by_id_.equal_range(id.value);
     for (auto at = begin; at != end; ++at) {

@@ -143,6 +143,9 @@ class MapView {
     void refresh(std::size_t slot);
     void set_local_box(std::size_t slot);
     void add_shapes(std::size_t slot);
+    void add_pick_shapes(std::size_t slot) const;
+    // Makes pick shapes that were put off, for up to so many milliseconds (all of them by default).
+    void flush_shapes(double budget_ms = 1e9) const;
     bool visible(const editor::MapElement& e) const;
     bool static_instance(const Visual& v, const viewer::Scene::Part& part) const;
 
@@ -159,7 +162,12 @@ class MapView {
     bool complete_ = false;
     std::size_t placed_seen_ = 0; // of stream_->placed_objects()
     std::size_t warnings_logged_ = 0;
-    editor::PickShapes shapes_;
+    // After a large move the pick shapes are made over a few frames, or at once by what picks.
+    mutable editor::PickShapes shapes_;
+    mutable std::vector<std::uint32_t> stale_shapes_; // slots
+    mutable std::vector<std::uint8_t> stale_;         // by slot
+    bool defer_shapes_ = false;
+    bool shapes_wait_ = false;                      // not in the frame of the move itself
     std::vector<Shape> overlay_;                    // one per element of the document
     std::vector<Visual> visuals_;                   // one per element of the document
     std::deque<render::RenderMesh> surface_meshes_; // decals and detail polygons, to pick them

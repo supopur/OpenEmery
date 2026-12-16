@@ -80,6 +80,16 @@ InstanceSet::Id InstanceSet::add(std::uint32_t mesh, const Mat4& transform, cons
     return id;
 }
 
+void InstanceSet::reserve(std::size_t count) {
+    mesh_.reserve(count);
+    flags_.reserve(count);
+    gpu_.reserve(count);
+    sphere_.reserve(count);
+    local_sphere_.reserve(count);
+    id_of_slot_.reserve(count);
+    slot_of_id_.reserve(count);
+}
+
 void InstanceSet::note_static_change(std::uint32_t slot) {
     if ((flags_[slot] & (kDynamic | kCastsShadow)) != kCastsShadow || static_changes_overflow_) {
         return;

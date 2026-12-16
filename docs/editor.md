@@ -325,7 +325,8 @@ In `src/editor` (headers in `include/oe/editor/`):
 Undo of a map stores old and new values only. An element keeps its place in the document when it is
 removed (marked, not erased), so undo brings back the very same one. The view (`MapView::sync`)
 re-places only what a command touched; while dragged, static objects are drawn as moving ones (or,
-above 500, without shadows) so that the cached static shadows are not redone every frame.
+above 500, without shadows) so that the cached static shadows are not redone every frame. The pick shapes of a large move are made later
+(`flush_shapes`): whatever reads them must flush first.
 
 A new document type derives `Document`; each command derives `CommandOf<ItsDocument>`, stores only
 old and new values, writes itself and is registered in `commands()`.
@@ -335,29 +336,35 @@ old and new values, writes itself and is registered in `commands()`.
 | What | How |
 |---|---|
 | Logic (`src/editor`) | unit tests (`ctest --preset dev -R editor`) on macOS and Windows; under AddressSanitizer and UndefinedBehaviorSanitizer on macOS, with seeded damaged TOML, asset caches, mod descriptions and maps |
-| Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows (2026-12-16) |
+| Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
 | Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
 
 Editing on KH `freeplay` (9305 placed objects), `--benchmark-edit`, Release, Windows, GTX 1070,
-1920x1080 window, 2026-12-16. The target is at most 10 ms a frame and 2 ms for an edit.
+1920x1080 window, 2026-12-16, three runs on an otherwise idle machine. The target is at most 10 ms a
+frame and 2 ms for an edit. A drag's frames include the one that takes hold and the one that lets go.
 
-| What | Mean | 99th percentile |
+| What | Mean frame | 99th percentile |
 |---|---|---|
-| Still or turning; 1 to 9305 selected | 2.7 to 3.1 ms | at most 4.5 ms |
-| Dragging 1, 100 or 1000 objects | 3.1 ms | at most 5.2 ms |
-| Dragging all 9305 | 7.0 ms | 12.6 ms (one frame in 100) |
-| Building a scene (paste 100, move, turn, duplicate, scale, delete), 120 edits | 5.1 ms | 7.6 ms (in one of five runs 14.5 ms) |
-| Undoing, redoing all of it | 5.2 ms | 7.2 ms |
-| Night, turning; dragging one | 4.3 ms, 4.0 ms | 5.8 ms, 5.5 ms |
+| Still or turning; 1 to 9305 selected | 2.7 to 3.1 ms | at most 5.3 ms |
+| Dragging 1, 100 or 1000 objects | 2.7 to 3.1 ms | at most 4.7 ms |
+| Dragging all 9305 | 6.8 to 8.0 ms | 8.8 to 9.7 ms |
+| Building a scene (paste 100, move, turn, duplicate, scale, delete), 120 edits | 5.1 to 5.2 ms | at most 7.9 ms |
+| Undoing, redoing all of it | 4.9 to 5.2 ms | at most 7.5 ms |
+| Night, turning; dragging one | 4.0 ms, 3.7 to 3.9 ms | at most 5.9 ms, 5.5 ms |
 
-One edit of 100 objects, main thread: move, turn and scale 0.2 ms, delete 0.05 ms, duplicate 1.5 ms
-(worst 1.9), **paste 2.1 ms (worst 3.9), over the target**; about 0.8 ms of either is the viewport.
-Taking hold of all 9305 takes 3.6 ms, letting go 6 ms, undoing that drag 9.5 ms.
+One edit of 100 objects, main thread: move, turn and scale 0.2 ms, delete 0.05 ms, duplicate 1.2 ms
+(worst 1.5), paste 1.4 ms (worst 1.7); about 0.75 ms of either of the last two is the viewport.
+Taking hold of all 9305 takes 3.5 to 3.9 ms of its frame, letting go 1.2 to 1.6 ms. Undoing that drag
+is one frame of 15 to 16 ms (the edit is 5 ms of it, the rest mostly the static shadows drawn again).
 
-Not checked: Clang has built the editor but not the new tests; the **system's folder dialog**
+What keeps these: the document counts names as they change, so pasting does not look through the map;
+it and the view reserve room to grow when a map is opened; after more than 500 objects have moved, the
+view makes their pick shapes over the following frames (1.5 ms each), or at once when something picks.
+
+Not checked: the **system's folder dialog**
 ("Browse...": the script gives it its answer); Linux; and the Windows editor with a person at it.
 
 `toml++` 3.4 runs into its own asserts and "unreachable" branches on some bad input (an abort in a

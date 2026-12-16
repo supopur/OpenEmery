@@ -434,6 +434,38 @@ TEST_CASE("editor duplicate: a name that several share is kept") {
     CHECK(f.d.map_object(f.d.selection().primary())->name == "gate_2_2");
 }
 
+TEST_CASE("editor names: the count of each name follows every change") {
+    model::Map map = row_of(3);
+    map.objects[0].name = "Gate";
+    map.objects[1].name = map.objects[2].name = "water";
+    Fixture f(map);
+    CHECK(f.d.name_count("gate") == 1); // in any case
+    CHECK(f.d.name_count("WATER") == 2);
+    CHECK(f.d.name_count("Unnamed") == 0); // no name
+    f.select({0, 1});
+    const std::string text = f.edit.copy();
+    for (int i = 0; i < 2; ++i) {
+        const auto pasted = f.edit.paste(text, std::nullopt, "Paste");
+        REQUIRE(pasted);
+        REQUIRE(*pasted == 2);
+    }
+    CHECK(f.d.name_count("gate") == 1);
+    CHECK(f.d.name_count("gate_2") == 1);
+    CHECK(f.d.name_count("gate_3") == 1);
+    CHECK(f.d.name_count("water") == 4);
+    REQUIRE(f.edit.remove_selected()); // the second paste
+    CHECK(f.d.name_count("gate_3") == 0);
+    CHECK(f.d.name_count("water") == 3);
+    f.history.undo(); // the removal
+    f.history.undo(); // the second paste
+    f.history.undo(); // the first
+    CHECK(f.d.name_count("gate_2") == 0);
+    CHECK(f.d.name_count("water") == 2);
+    f.history.redo();
+    CHECK(f.d.name_count("gate_2") == 1);
+    CHECK(f.d.name_count("water") == 3);
+}
+
 TEST_CASE("editor groups, hiding and locking") {
     Fixture f(row_of(4));
     f.select({0, 1});

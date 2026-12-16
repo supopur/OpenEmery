@@ -11,8 +11,10 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <thread>
+#include <utility>
 
 namespace oe::editor_app {
 namespace {
@@ -134,6 +136,8 @@ Result<void> MapView::open_map(const std::string& path) {
     history_ = std::make_unique<editor::CommandStack>(*document_, std::move(history));
     stream_ = std::move(stream);
     path_ = path;
+    stale_shapes_.clear();
+    stale_.clear();
     overlay_.assign(document_->elements().size(), {});
     visuals_.assign(document_->elements().size(), {});
     add_entity_shapes();
@@ -227,8 +231,41 @@ void MapView::add_shapes(std::size_t slot) {
     const editor::MapElement& e = document_->elements()[slot];
     const Visual& v = visuals_[slot];
     Shape& shape = overlay_[slot];
-    shapes_.remove(e.id);
     shape = {};
+    if (!e.removed && !e.hidden) {
+        if (v.prototype && v.has_local) {
+            shape.box = corners(v.local, v.world);
+        } else if (v.prototype) { // a broken prototype's placeholder
+            shape.box = corners(document_->map().objects[e.index].bounds, Mat4{});
+        } else {
+            // Nothing to see: only the mark that is drawn (the stored bounds of an effect can cover
+            // what stands there).
+            shape.box = corners(marker_box(e.position), Mat4{});
+            shape.line = {e.position};
+        }
+        shape.has_box = true;
+    }
+    if (!defer_shapes_) {
+        add_pick_shapes(slot);
+        return;
+    }
+    if (slot >= stale_.size()) {
+        stale_.resize(visuals_.size());
+    }
+    shapes_wait_ = true;
+    if (!stale_[slot]) {
+        stale_[slot] = 1;
+        stale_shapes_.push_back(static_cast<std::uint32_t>(slot));
+    }
+}
+
+void MapView::add_pick_shapes(std::size_t slot) const {
+    const editor::MapElement& e = document_->elements()[slot];
+    const Visual& v = visuals_[slot];
+    if (slot < stale_.size()) {
+        stale_[slot] = 0;
+    }
+    shapes_.remove(e.id);
     if (e.removed || e.hidden) {
         return;
     }
@@ -239,19 +276,25 @@ void MapView::add_shapes(std::size_t slot) {
                 shapes_.add_mesh(e.id, part.model->render, v.world * part.transform);
             }
         }
-        shape.box = corners(v.local, v.world);
-    } else if (v.prototype) { // a broken prototype's placeholder
-        shapes_.add_box(e.id, stored.bounds);
-        shape.box = corners(stored.bounds, Mat4{});
     } else {
-        // Nothing to see: only the mark that is drawn (the stored bounds of an effect can cover
-        // what stands there).
-        const Aabb box = marker_box(e.position);
-        shapes_.add_box(e.id, box);
-        shape.box = corners(box, Mat4{});
-        shape.line = {e.position};
+        shapes_.add_box(e.id, v.prototype ? stored.bounds : marker_box(e.position));
     }
-    shape.has_box = true;
+}
+
+void MapView::flush_shapes(double budget_ms) const {
+    const auto begin = std::chrono::steady_clock::now();
+    for (std::size_t n = 1; !stale_shapes_.empty(); ++n) {
+        const std::uint32_t slot = stale_shapes_.back();
+        stale_shapes_.pop_back();
+        if (stale_[slot]) {
+            add_pick_shapes(slot);
+        }
+        if (n % 256 == 0 &&
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() >
+                budget_ms) {
+            break;
+        }
+    }
 }
 
 // Instances and shapes of the objects that have arrived since the last call.
@@ -268,7 +311,8 @@ void MapView::add_placed() {
         v.parts = object.parts;
         v.mover = object.mover;
         v.world = object.world;
-        v.path = viewer::asset_key(document_->map().objects[object.index].prototype);
+        v.source = document_->map().objects[object.index].prototype;
+        v.path = viewer::asset_key(v.source);
         if (object.prototype) {
             auto& known = loaded_prototypes_[v.path];
             if (!known) {
@@ -294,6 +338,12 @@ void MapView::add_placed() {
 void MapView::finish(Log& log) {
     complete_ = true;
     stream_->finish(scene_);
+    // Room to grow: a paste must not have to move everything.
+    const std::size_t room = document_->elements().size() + 4096;
+    visuals_.reserve(room);
+    overlay_.reserve(room);
+    shapes_.reserve(2 * room);
+    scene_.instances.reserve(scene_.instances.size() + 8192);
     map_day_seconds_ = scene_.day_seconds;
     // Objects whose prototype has no model (lights, sounds, markers): picked by where they are.
     std::size_t bare = 0;
@@ -304,7 +354,8 @@ void MapView::finish(Log& log) {
         }
         const model::MapObject& stored = document_->map().objects[elements[i].index];
         Visual& v = visual(i);
-        v.path = viewer::asset_key(stored.prototype);
+        v.source = stored.prototype;
+        v.path = viewer::asset_key(v.source);
         v.mover = stored.kind == model::MapObjectKind::Vehicle || stored.kind == model::MapObjectKind::Person;
         v.world = editor::object_matrix(*document_->placement(elements[i].id));
         add_shapes(i);
@@ -397,7 +448,8 @@ void MapView::refresh(std::size_t slot) {
         v.parts.clear();
         v.prototype.reset();
         v.has_local = false;
-        v.path = viewer::asset_key(stored.prototype);
+        v.source = stored.prototype;
+        v.path = viewer::asset_key(v.source);
         v.mover = stored.kind == model::MapObjectKind::Vehicle || stored.kind == model::MapObjectKind::Person;
         v.world = world;
         request(slot, stored.prototype);
@@ -433,9 +485,11 @@ void MapView::sync() {
         return;
     }
     document_->take_changes(changes_);
+    defer_shapes_ = changes_.size() > kFewDragged;
     for (const std::uint32_t slot : changes_) {
         refresh(slot);
     }
+    defer_shapes_ = false;
 }
 
 void MapView::take_loaded() {
@@ -464,6 +518,9 @@ void MapView::pump(double budget_ms, Log& log) {
     } else if (stream_) {
         take_loaded();
         sync();
+        if (!std::exchange(shapes_wait_, false)) {
+            flush_shapes(1.5);
+        }
     }
     // What could not be loaded; the first few, so that a broken mod does not fill the log.
     if (loaded()) {
@@ -511,6 +568,7 @@ std::vector<editor::PickShapes::Hit> MapView::pick(Vec2 at, Vec2 size) const {
         return {};
     }
     const float reach = ImGui::GetFontSize() * 0.4f;
+    flush_shapes();
     return shapes_.pick(view(size), at, reach, [this](editor::ElementId id) {
         const editor::MapElement* e = document_->find(id);
         return e && visible(*e) && !e->locked;
@@ -552,6 +610,7 @@ std::optional<Vec3> MapView::surface_at(Vec2 at, Vec2 size, const Excluded& excl
         return std::nullopt;
     }
     const editor::Ray ray = editor::view_ray(view(size), at);
+    flush_shapes();
     std::optional<Vec3> ground;
     float ground_distance = 1e30f;
     if (scene_.terrain) {
@@ -580,6 +639,7 @@ std::optional<float> MapView::ground_height(Vec3 from, const Excluded& excluded)
     // From a little above, so that what it stands on is found, but not the roof over it.
     const editor::Ray ray{{from.x, from.y, from.z + 2 * editor::kUnitsPerMetre}, {0, 0, -1}};
     std::optional<float> height = terrain_height(from.x, from.y);
+    flush_shapes();
     const auto hits = shapes_.pick_ray(
         ray,
         [&](editor::ElementId id) {
@@ -628,6 +688,7 @@ void MapView::end_drag() {
     }
     sync();
     dragging_ = false;
+    defer_shapes_ = dragged_.size() > kFewDragged;
     for (const std::uint32_t slot : dragged_) {
         Visual& v = visuals_[slot];
         v.dragged = false;
@@ -643,6 +704,7 @@ void MapView::end_drag() {
         }
         lamp_revision_ += v.lit;
     }
+    defer_shapes_ = false;
     dragged_.clear();
 }
 
@@ -760,6 +822,7 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
 }
 
 MapCheck MapView::check() {
+    flush_shapes();
     MapCheck out;
     if (!document_) {
         return out;
