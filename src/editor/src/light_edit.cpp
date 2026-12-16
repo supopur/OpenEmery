@@ -124,13 +124,15 @@ std::string top_stage(const std::vector<model::LightGroupDef>& groups, std::stri
 
 // The legacy blue light switch turns on the highest stage unless the user chose otherwise. The
 // sidecar always says what it does, so a new stage has to be written into it.
+LightSettings settings_of(const model::LightSetup& s) { return {s.sync, s.blue_switch, s.hidden}; }
+
 void follow_blue_switch(const model::LightSetup& s, const std::string& group, std::vector<LightChange>& out) {
     const std::string top = top_stage(s.groups);
     const bool follows =
         top.empty() ? s.blue_switch.empty()
                     : s.blue_switch == std::vector<std::string>{top} && stage_rank(group) > stage_rank(top);
     if (stage_rank(group) != 0 && follows) {
-        out.push_back(changed(LightSettings{s.sync, s.blue_switch}, LightSettings{s.sync, {group}}, 0));
+        out.push_back(changed(settings_of(s), LightSettings{s.sync, {group}, s.hidden}, 0));
     }
 }
 
@@ -413,6 +415,7 @@ std::size_t LightEdit::take_over(std::span<const model::Light> legacy) {
     for (const model::SetupLight& l : s.lights) {
         taken.insert(taken.end(), l.legacy.begin(), l.legacy.end());
     }
+    taken.insert(taken.end(), s.hidden.begin(), s.hidden.end());
     std::size_t at = s.lights.size();
     for (const model::Light& l : legacy) {
         if (at >= model::kMaxSetupLights || std::find(taken.begin(), taken.end(), l.id) != taken.end()) {
@@ -745,7 +748,7 @@ bool LightEdit::set_group(std::size_t i, model::LightGroupDef group, std::uint64
                 changes.push_back(changed(s.beacons[b], std::move(next), b));
             }
         }
-        LightSettings before{s.sync, s.blue_switch}, after = before;
+        LightSettings before = settings_of(s), after = before;
         if (replace(after.blue_switch, old, group.name)) {
             changes.push_back(changed(before, after, 0));
         }
@@ -767,7 +770,7 @@ bool LightEdit::remove_group(std::size_t i) {
             changes.push_back(changed(s.beacons[b], std::move(next), b));
         }
     }
-    LightSettings before{s.sync, s.blue_switch}, after = before;
+    LightSettings before = settings_of(s), after = before;
     if (replace(after.blue_switch, name, "")) {
         // The switch moves down to the highest stage left, rather than to nothing.
         if (const std::string top = top_stage(s.groups, name); after.blue_switch.empty() && !top.empty()) {
@@ -1154,13 +1157,44 @@ std::vector<std::string> LightEdit::mirror(std::span<const std::string> ids,
 
 // --- Settings ----------------------------------------------------------------------------------
 
+bool LightEdit::hide_lamps(std::span<const std::uint32_t> legacy, bool hide) {
+    const LightSettings before = settings_of(setup());
+    LightSettings after = before;
+    std::size_t count = 0;
+    for (const std::uint32_t id : legacy) {
+        const auto at = std::find(after.hidden.begin(), after.hidden.end(), id);
+        if (hide && at == after.hidden.end() && after.hidden.size() < model::kMaxHiddenLamps) {
+            after.hidden.push_back(id);
+            ++count;
+        } else if (!hide && at != after.hidden.end()) {
+            after.hidden.erase(at);
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return false;
+    }
+    std::sort(after.hidden.begin(), after.hidden.end());
+    history_.seal();
+    return push({changed(before, std::move(after), 0)},
+                std::string(hide ? "Hide " : "Show ") + std::to_string(count) +
+                    (count == 1 ? " lamp" : " lamps"));
+}
+
 bool LightEdit::set_settings(LightSettings settings) {
-    const LightSettings before{setup().sync, setup().blue_switch};
+    const LightSettings before = settings_of(setup());
     return push({changed(before, std::move(settings), 0)}, "Change light settings");
 }
 
 bool LightEdit::convert(std::span<const model::Light> legacy) {
-    const model::LightSetup next = model::convert_legacy_lights(legacy);
+    std::vector<model::Light> shown;
+    for (const model::Light& l : legacy) {
+        const auto& hidden = setup().hidden;
+        if (std::find(hidden.begin(), hidden.end(), l.id) == hidden.end()) {
+            shown.push_back(l);
+        }
+    }
+    const model::LightSetup next = model::convert_legacy_lights(shown);
     if (next.lights.empty()) {
         return false;
     }
@@ -1201,7 +1235,7 @@ bool LightEdit::convert(std::span<const model::Light> legacy) {
         changes.push_back(added(groups[i], i));
     }
     changes.push_back(
-        changed(LightSettings{s.sync, s.blue_switch}, LightSettings{s.sync, next.blue_switch}, 0));
+        changed(settings_of(s), LightSettings{s.sync, next.blue_switch, s.hidden}, 0));
     return push(std::move(changes), "Convert the legacy lights");
 }
 

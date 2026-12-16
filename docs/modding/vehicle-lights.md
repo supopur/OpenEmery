@@ -131,6 +131,18 @@ index = 1                 # optional: which of the lamps with that id; default a
 position = [-190, 40, 130]
 ```
 
+`hide` under `[lights]` switches lamps of the prototype off for good: no corona, no lit polygons,
+no radiation, no light on the surroundings, and no script switch brings them back.
+
+```toml
+[lights]
+hide = [84, 85, 86]       # the prototype's light ids
+```
+
+A `[[lights.light]]` that takes one of these ids over still shows: `hide` is about the lamp the
+prototype has, for a lamp you have replaced by nothing or by a light of your own with another
+position. Unknown ids are ignored.
+
 ### Patterns and groups
 
 A group is a switch with lamps (`lights`, flashing by their own `flash` or steady) and

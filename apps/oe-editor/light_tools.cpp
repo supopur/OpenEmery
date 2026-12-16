@@ -210,6 +210,37 @@ bool LightTools::selected(const Pick& pick) const {
     return std::find(selection_.begin(), selection_.end(), pick) != selection_.end();
 }
 
+bool LightTools::hidden(std::uint32_t lamp) const {
+    return std::find(setup().hidden.begin(), setup().hidden.end(), lamp) != setup().hidden.end();
+}
+
+std::vector<std::uint32_t> LightTools::selected_lamps() const {
+    std::vector<std::uint32_t> ids;
+    for (const Pick& p : selection_) {
+        if (p.kind == Kind::Lamp && !taken(p.lamp) && !hidden(p.lamp)) {
+            ids.push_back(p.lamp);
+        }
+    }
+    return ids;
+}
+
+void LightTools::hide_originals(const std::vector<std::string>& ids) {
+    std::vector<std::uint32_t> lamps = selected_lamps();
+    std::vector<std::string> taking;
+    for (const std::string& id : ids) {
+        if (const auto i = light_index(id); i && !setup().lights[*i].legacy.empty()) {
+            taking.push_back(id);
+            lamps.insert(lamps.end(), setup().lights[*i].legacy.begin(), setup().lights[*i].legacy.end());
+        }
+    }
+    history().seal();
+    history().begin("Hide lamps");
+    edit_->remove(taking);
+    edit_->hide_lamps(lamps, true);
+    history().end();
+    clear_selection();
+}
+
 void LightTools::select_one(const Pick& pick) {
     picked_ = pick;
     anchor_ = pick;
@@ -298,7 +329,7 @@ void LightTools::select_all() {
     selection_.clear();
     std::vector<std::uint32_t> listed;
     for (std::size_t i = 0; i < lamps_.size(); ++i) {
-        if (std::find(listed.begin(), listed.end(), lamps_[i].id) == listed.end()) {
+        if (!hidden(lamps_[i].id) && std::find(listed.begin(), listed.end(), lamps_[i].id) == listed.end()) {
             listed.push_back(lamps_[i].id);
             selection_.push_back(lamp_pick(i));
         }
@@ -622,16 +653,20 @@ void LightTools::remove_picked() {
         }
         return;
     default:
-        if (const auto ids = selected_ids(); !ids.empty()) {
+        {
+            // Lights and beacons are removed; the vehicle's own lamps cannot be, so they are hidden.
+            const std::vector<std::string> ids = selected_ids();
+            const std::vector<std::uint32_t> lamps = selected_lamps();
+            if (ids.empty() && lamps.empty()) {
+                return;
+            }
+            history().seal();
+            history().begin(ids.empty() ? "Hide lamps" : "Delete lights");
             edit_->remove(ids);
+            edit_->hide_lamps(lamps, true);
+            history().end();
             break;
         }
-        for (const Pick& p : selection_) { // lamps: back where the prototype has them
-            if (p.kind == Kind::Lamp) {
-                edit_->remove_moves(p.lamp);
-            }
-        }
-        return;
     }
     clear_selection();
 }
@@ -804,7 +839,7 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     // Every dot that can be picked, with where it is.
     const auto dots = [&](const auto& each) {
         for (std::size_t i = 0; i < lamps_.size(); ++i) {
-            if (!taken(lamps_[i].id)) {
+            if (!taken(lamps_[i].id) && !hidden(lamps_[i].id)) {
                 each(editor::lamp_place(setup(), lamps_, i), lamp_pick(i));
             }
         }
@@ -985,7 +1020,7 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
             const bool picked = selected(lamp_pick(i));
             const auto p = editor::project(view, editor::lamp_place(setup(), lamps_, i));
             // A lamp a light has taken over is shown only while it is the one being moved.
-            if (p && (picked || !taken(lamps_[i].id))) {
+            if (p && (picked || (!taken(lamps_[i].id) && !hidden(lamps_[i].id)))) {
                 draw.AddCircle(point(*p), r, picked ? kSelected : IM_COL32(200, 200, 200, 170), 0,
                                picked ? 2.5f : 1.0f);
                 ui_mark_at("lamp." + std::to_string(lamps_[i].id), from.x + p->x, from.y + p->y);

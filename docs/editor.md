@@ -175,6 +175,13 @@ Environment sets the time of day (night), rain and fog.
 | Sequencer | the step grid of a pattern: steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
 | Viewport | a dot per light (a ring per legacy lamp), a diamond with its beam per beacon; click to select, drag the arrows to move (Ctrl: in steps of 5 units), right click a dot for its menu |
 
+**The vehicle's own lamps** cannot be removed from the prototype, so **Delete** (or Backspace) on
+them *hides* them: the sidecar lists their ids (`hide`) and they draw nothing. Hidden ones are in
+the collapsed **Hidden** section with **Show** (one) and **Show all**; **Hide all** hides every lamp no
+light has taken over. Deleting a light that took a lamp over removes the light, and the lamp is as
+the vehicle has it again; its **Hide** button removes the light *and* hides the lamp. Convert and
+Take over leave hidden lamps alone.
+
 **Several at once.** Ctrl-click (Cmd on macOS) adds or removes a light or beacon, in the Outliner
 and the viewport; Shift-click takes a range of rows in the Outliner; dragging in the viewport draws
 a box (Ctrl or Shift adds); clicking a group selects its lights and beacons; Ctrl+A selects all,

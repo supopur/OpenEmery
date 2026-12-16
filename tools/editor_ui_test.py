@@ -191,6 +191,19 @@ def lights(editor, root, flows, game):
     sidecar = mod / "Prototypes" / "Vehicles" / "Ambulance" / "nef.oelights.toml"
     opening = ["loaded", "wait tool.Lights", "click tool.Lights", "wait lights.convert", "settled"]
 
+    # The vehicle's own lamps: three hidden at once with Backspace, undone, done again, one shown.
+    out = run(editor, root, "lights-hide", opening + [
+        "click lights.search", "type lamp", "wait row.lamp.11", "click row.lamp.11",
+        "range-click row.lamp.13", "key backspace", "wait show.11", "wait show.13", "gone row.lamp.12",
+        "key ctrl+z", "wait row.lamp.12", "gone show.11", "key ctrl+shift+z", "wait show.12",
+        "click show.12", "wait row.lamp.12",
+        "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+    ], game, str(mod), vehicle)
+    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
+    flows.check("Lights: hide legacy lamps with Backspace, undo, show one, save the list",
+                out is not None and "hide = [11, 13]" in text)
+    sidecar.unlink(missing_ok=True)  # the next flows start from the vehicle as it is
+
     # Convert the vehicle's own lights, add a beacon on the model, paint a step, save.
     out = run(editor, root, "lights-edit", opening + [
         "click lights.convert", "frames 5", "click lights.add_beacon", "click viewport 0.5 0.5",

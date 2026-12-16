@@ -289,3 +289,32 @@ TEST_CASE("surface lights: a beam stored at the object's centre goes to its lamp
         }
     }
 }
+
+TEST_CASE("light library: the sidecar hides legacy lamps, but not a light that took one over") {
+    std::vector<model::Light> part{lamp(model::LightGroup::Blue, {0, 40, 145}, true, 7),
+                                   lamp(model::LightGroup::Blue, {0, -40, 145}, true, 8),
+                                   lamp(model::LightGroup::Brake, {-190, 30, 60}, false, 5)};
+    part.back().polygons.push_back(quad_polygon());
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+
+    model::LightSetup setup;
+    setup.hidden = {7, 5, 99}; // 99: no such lamp
+    LightLibrary lib;
+    const auto set = lib.add(placed, kBox, textures, &setup);
+    REQUIRE(set);
+    CHECK(lib.set(*set).ids == std::vector<std::uint32_t>{8});
+    CHECK(lib.set(*set).brighten_count == 0); // the brake lamp's polygon went with it
+
+    setup.lights.push_back({});
+    setup.lights.back().id = "taken";
+    setup.lights.back().legacy = {7};
+    LightLibrary other;
+    const auto with = other.add(placed, kBox, textures, &setup);
+    REQUIRE(with);
+    CHECK(other.set(*with).ids == std::vector<std::uint32_t>{7, 8});
+
+    setup.lights.clear();
+    setup.hidden = {7, 8, 5};
+    LightLibrary none;
+    CHECK_FALSE(none.add(placed, kBox, textures, &setup)); // nothing left to draw
+}

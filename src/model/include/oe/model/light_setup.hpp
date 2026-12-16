@@ -24,6 +24,7 @@ inline constexpr std::size_t kMaxGlowSurfaces = 64;
 inline constexpr std::size_t kMaxSetupPolygons = 16; // of one light
 inline constexpr std::size_t kMaxPolygonPoints = 16;
 inline constexpr std::size_t kMaxLightMoves = 256;
+inline constexpr std::size_t kMaxHiddenLamps = 256;
 inline constexpr std::size_t kMaxSetupPatterns = 32;
 inline constexpr std::size_t kMaxSetupGroups = 32; // a bit each
 inline constexpr std::size_t kMaxPatternRows = 64;
@@ -139,8 +140,13 @@ struct LightSetup {
     std::vector<LightGroupDef> groups;
     std::vector<GlowSurface> surfaces;
     std::vector<LightMove> moves;
+    // Legacy light ids whose lamps draw nothing: no corona, polygon, quad or cast light. A sidecar
+    // light that takes such an id over still shows.
+    std::vector<std::uint32_t> hidden;
 
-    bool empty() const { return lights.empty() && beacons.empty() && groups.empty() && moves.empty(); }
+    bool empty() const {
+        return lights.empty() && beacons.empty() && groups.empty() && moves.empty() && hidden.empty();
+    }
 };
 
 // What scripts set on a vehicle's beacons while the game runs (replicated; the renderer computes

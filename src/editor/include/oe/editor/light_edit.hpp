@@ -49,6 +49,8 @@ class LightEdit {
                   std::uint64_t gesture = 0);
     // Takes back every move of the lamps of `legacy`.
     bool remove_moves(std::uint32_t legacy);
+    // The lamps of these ids draw nothing, or show again: one step.
+    bool hide_lamps(std::span<const std::uint32_t> legacy, bool hide);
     // Its id is made unique. It needs a position or legacy lamps.
     std::optional<std::size_t> add_light(model::SetupLight light, std::string_view label = "Add light");
     // An entry for every legacy lamp of these that none has yet; returns how many were made.

@@ -235,8 +235,18 @@ void LightTools::context_menu() {
     };
     const bool lamps_only = picked_.kind == Kind::Lamp && selected_ids().empty();
     if (lamps_only) {
-        if (!taken(picked_.lamp) && ImGui::MenuItem("Take over")) {
-            take_over_lamp(picked_.lamp);
+        if (!taken(picked_.lamp) && !hidden(picked_.lamp)) {
+            if (ImGui::MenuItem("Take over")) {
+                take_over_lamp(picked_.lamp);
+            }
+            item("Hide", Action::Delete, "menu.hide");
+        }
+        if (hidden(picked_.lamp) && ImGui::MenuItem("Show")) {
+            std::vector<std::uint32_t> ids;
+            for (const Pick& p : selection_) {
+                ids.push_back(p.lamp);
+            }
+            edit_->hide_lamps(ids, false);
         }
         if (ImGui::MenuItem("Put back")) {
             edit_->remove_moves(picked_.lamp);
@@ -258,7 +268,7 @@ namespace {
 
 // A section of the outliner, its "Add" button on the header line.
 bool section(const char* title, std::size_t count, const char* add_tip, const char* mark, bool open,
-             bool& add) {
+             bool& add, const char* button = "Add") {
     char text[64];
     std::snprintf(text, sizeof text, "%s %zu###%s", title, count, title);
     const bool shown = ImGui::CollapsingHeader(text, ImGuiTreeNodeFlags_AllowOverlap |
@@ -266,10 +276,10 @@ bool section(const char* title, std::size_t count, const char* add_tip, const ch
     add = false;
     if (add_tip) {
         ImGui::SameLine();
-        const float at = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - button_width("Add");
+        const float at = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - button_width(button);
         ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), at));
         ImGui::PushID(title);
-        add = ImGui::SmallButton("Add");
+        add = ImGui::SmallButton(button);
         ui_mark(mark);
         tip(add_tip);
         ImGui::PopID();
@@ -307,6 +317,19 @@ void LightTools::outliner() {
     }
     ui_mark("lights.take_over");
     tip("Make every legacy lamp a light that can be edited");
+    same_line_if_fits(button_width("Hide all"));
+    if (ImGui::Button("Hide all")) {
+        std::vector<std::uint32_t> ids;
+        for (const model::Light& lamp : lamps_) {
+            if (!taken(lamp.id) && std::find(ids.begin(), ids.end(), lamp.id) == ids.end()) {
+                ids.push_back(lamp.id);
+            }
+        }
+        edit_->hide_lamps(ids, true);
+        clear_selection();
+    }
+    ui_mark("lights.hide_all");
+    tip("Hide every legacy lamp that no light has taken over");
     ImGui::EndDisabled();
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##search", "Search", search_.data(), search_.size());
@@ -332,14 +355,15 @@ void LightTools::list_rows() {
     rows_.clear();
     // One row: the name, a menu on the right button and, where it can be removed, an "x".
     const auto row = [&](const Pick& pick, const std::string& text, const std::string& mark,
-                         const std::string& about, bool removable) {
+                         const std::string& about, bool removable, float reserve = 0) {
         const bool many = pick.kind == Kind::Light || pick.kind == Kind::Beacon || pick.kind == Kind::Lamp;
         const bool on = many ? selected(pick) : picked_.kind == pick.kind && picked_.name == pick.name;
         if (many) {
             rows_.push_back(pick);
         }
         ImGui::PushID(mark.c_str());
-        const float width = ImGui::GetContentRegionAvail().x - (removable ? remove_button_width() : 0);
+        const float width =
+            ImGui::GetContentRegionAvail().x - (removable ? remove_button_width() : 0) - reserve;
         if (ImGui::Selectable(text.c_str(), on, ImGuiSelectableFlags_AllowDoubleClick,
                               ImVec2(std::max(1.0f, width), 0))) {
             const ImGuiIO& io = ImGui::GetIO();
@@ -351,7 +375,8 @@ void LightTools::list_rows() {
             if (pick.kind == Kind::Pattern) {
                 shown_pattern_ = pick.name;
             }
-            if (pick.kind == Kind::Lamp && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            if (pick.kind == Kind::Lamp && !hidden(pick.lamp) &&
+                ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 take_over_lamp(pick.lamp);
             }
         }
@@ -482,7 +507,8 @@ void LightTools::list_rows() {
     std::vector<std::uint32_t> listed;
     for (std::size_t i = 0; i < lamps_.size(); ++i) {
         const model::Light& lamp = lamps_[i];
-        if (!taken(lamp.id) && std::find(listed.begin(), listed.end(), lamp.id) == listed.end()) {
+        if (!taken(lamp.id) && !hidden(lamp.id) &&
+            std::find(listed.begin(), listed.end(), lamp.id) == listed.end()) {
             listed.push_back(lamp.id);
             own.push_back(i);
         }
@@ -501,6 +527,47 @@ void LightTools::list_rows() {
                 ImGui::PopStyleColor();
             }
         }
+    }
+
+    // What the sidecar hides, so that it can be shown again.
+    if (setup().hidden.empty()) {
+        return;
+    }
+    std::vector<std::uint32_t> show;
+    bool all = false;
+    if (section("Hidden", setup().hidden.size(), "Show every hidden lamp", "lights.show_all", searching, all,
+                "Show all")) {
+        for (const std::uint32_t id : setup().hidden) {
+            const auto lamp = std::find_if(lamps_.begin(), lamps_.end(),
+                                           [&](const model::Light& l) { return l.id == id; });
+            const std::string text = std::to_string(id) + "  " +
+                                     (lamp == lamps_.end() ? "unknown" : lamp_group_name(lamp->group));
+            if (!wanted("lamp " + text)) {
+                continue;
+            }
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            const float button = button_width("Show") + ImGui::GetStyle().ItemSpacing.x;
+            if (lamp == lamps_.end()) {
+                ImGui::TextUnformatted(text.c_str());
+            } else {
+                row(lamp_pick(static_cast<std::size_t>(lamp - lamps_.begin())), text,
+                    "row.hidden." + std::to_string(id), "Hidden: draws nothing", false, button);
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            ImGui::PushID(static_cast<int>(id));
+            if (ImGui::SmallButton("Show")) {
+                show = {id};
+            }
+            ui_mark("show." + std::to_string(id));
+            ImGui::PopID();
+        }
+    }
+    if (all) {
+        show = setup().hidden;
+    }
+    if (!show.empty()) {
+        edit_->hide_lamps(show, false);
     }
 }
 
@@ -603,6 +670,14 @@ void LightTools::selection_fields() {
         }
         ui_mark("selection.take_over");
         tip("Make them lights that can be edited");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Hide")) {
+            edit_->hide_lamps(selected_lamps(), true);
+            clear_selection();
+            return;
+        }
+        ui_mark("selection.hide_lamps");
+        tip("Draw nothing (Delete or Backspace)");
     }
     if (ids.empty()) {
         return;
@@ -634,6 +709,20 @@ bool LightTools::selection_buttons(const char* mark) {
     button("Duplicate", Action::Duplicate, "A copy beside it (Ctrl/Cmd+D)", "duplicate");
     button("Mirror", Action::Mirror, "A copy on the other side (Ctrl/Cmd+Shift+D)", "mirror");
     button("Delete", Action::Delete, "Remove (Delete or Backspace)", "remove");
+    const std::vector<std::string> ids = selected_ids();
+    if (!pressed && std::any_of(ids.begin(), ids.end(), [&](const std::string& id) {
+            const auto i = light_index(id);
+            return i && !setup().lights[*i].legacy.empty();
+        })) {
+        same_line_if_fits(button_width("Hide"));
+        const bool now = ImGui::Button("Hide");
+        ui_mark(std::string(mark) + ".hide");
+        tip("Remove the light and hide the vehicle's own lamp it took over");
+        if (now) {
+            hide_originals(ids);
+            pressed = true;
+        }
+    }
     return pressed;
 }
 
@@ -895,6 +984,18 @@ void LightTools::lamp_fields() {
     }
     ui_mark("lamp.put_back");
     ImGui::EndDisabled();
+    if (!taken(id)) {
+        same_line_if_fits(button_width("Show"));
+        const bool off = hidden(id);
+        if (ImGui::Button(off ? "Show" : "Hide")) {
+            edit_->hide_lamps(std::span(&id, 1), !off);
+        }
+        ui_mark("lamp.hide");
+        tip(off ? "Draw it again" : "Draw nothing (Delete or Backspace)");
+        if (off) {
+            return;
+        }
+    }
     if (!taken(id)) {
         same_line_if_fits(button_width("Take over"));
         if (ImGui::Button("Take over")) {

@@ -434,6 +434,12 @@ prototype format (`.oeproto.toml`, editor phase 5) will hold under `[lights]`, s
 writes them later without a second format. Schema version and upgrade rules as in
 docs/editor-plan.md.
 
+**Hiding legacy lamps (added 2026-12-16).** `[lights]` may hold `hide = [84, 85, ...]`, legacy light
+ids whose lamps draw nothing: no corona, lit polygons, radiation or cast light, and they never
+flash. A sidecar light that takes one of those ids over still shows (hiding is about the
+prototype's own lamp). Ids that are negative, not integers or unknown to the prototype are
+ignored; at most 256. Without the list nothing changes.
+
 #### Lights
 
 Every light (legacy or new) can light its surroundings in the enhanced look.

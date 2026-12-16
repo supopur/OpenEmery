@@ -364,6 +364,29 @@ struct Reader {
         setup.moves.push_back(m);
     }
 
+    void hide(const Table& t, model::LightSetup& setup) {
+        const Array* a = array(t, "hide", "lights");
+        if (!a) {
+            return;
+        }
+        for (const Value& v : *a) {
+            const auto* id = std::get_if<std::int64_t>(&v.data);
+            if (!id || *id < 0 || *id > 0x7fffffff) {
+                warn("lights: 'hide' holds legacy light ids, one is left out");
+                continue;
+            }
+            const auto lamp = static_cast<std::uint32_t>(*id);
+            if (std::find(setup.hidden.begin(), setup.hidden.end(), lamp) != setup.hidden.end()) {
+                continue;
+            }
+            if (setup.hidden.size() >= model::kMaxHiddenLamps) {
+                warn("lights: more than 256 hidden lamps, the rest is left out");
+                return;
+            }
+            setup.hidden.push_back(lamp);
+        }
+    }
+
     void light(const Table& t, const std::string& where, model::LightSetup& setup) {
         model::SetupLight l;
         const auto id = name(t, "id", where);
@@ -849,6 +872,7 @@ Result<LightSetupFile> read_light_setup(std::string_view text) {
         r.list(*lights, "group", s, &Reader::group);
         r.list(*lights, "surface", s, &Reader::surface);
         r.list(*lights, "move", s, &Reader::move);
+        r.hide(*lights, s);
         r.check(s);
     }
     out.warnings = std::move(r.warnings);
@@ -1068,6 +1092,9 @@ std::string write_light_setup(const model::LightSetup& setup) {
     }
     if (!list.empty()) {
         lights.set("move", Value(std::move(list)));
+    }
+    if (!setup.hidden.empty()) {
+        lights.set("hide", ids_value(setup.hidden));
     }
     root.set("lights", Value(std::move(lights)));
     return write_toml(root);

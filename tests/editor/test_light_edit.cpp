@@ -500,3 +500,28 @@ TEST_CASE("editor lights: a copy of a taken over lamp looks like the lamp and ta
     REQUIRE(f.edit.paste(clip, "Paste").size() == 1);
     check_round_trip(f.d);
 }
+
+TEST_CASE("editor lights: legacy lamps hide and show in one step; taking over and converting skip them") {
+    Fixture f;
+    const std::vector<model::Light> lamps{legacy_light(3, model::LightGroup::Blue, 40),
+                                          legacy_light(4, model::LightGroup::Blue, -40),
+                                          legacy_light(5, model::LightGroup::Blue, 0)};
+    const std::string empty = text_of(f.d);
+    const std::uint32_t two[] = {4, 3};
+    REQUIRE(f.edit.hide_lamps(two, true));
+    CHECK(f.d.setup().hidden == std::vector<std::uint32_t>{3, 4});
+    CHECK_FALSE(f.edit.hide_lamps(two, true)); // already hidden: no step
+    check_round_trip(f.d);
+    CHECK(f.edit.take_over(lamps) == 1);
+    CHECK(f.d.setup().lights.back().legacy == std::vector<std::uint32_t>{5});
+    REQUIRE(f.edit.convert(lamps));
+    CHECK(f.d.setup().lights.size() == 1);
+    CHECK(f.d.setup().hidden.size() == 2); // converting keeps what is hidden
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == empty);
+    REQUIRE(f.history.redo());
+    REQUIRE(f.edit.hide_lamps(two, false));
+    CHECK(f.d.setup().hidden.empty());
+}

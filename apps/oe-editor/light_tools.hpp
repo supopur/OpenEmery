@@ -112,6 +112,11 @@ class LightTools {
     std::optional<std::size_t> shown_light() const;
 
     bool taken(std::uint32_t lamp) const;
+    bool hidden(std::uint32_t lamp) const; // by the sidecar's `hide`
+    // The legacy lamps among the selected that no light has taken over.
+    std::vector<std::uint32_t> selected_lamps() const;
+    // Removes these lights and hides the vehicle's own lamps they took over: one step.
+    void hide_originals(const std::vector<std::string>& ids);
     // Where a light is shown: its own position, else its first lamp's.
     std::optional<Vec3> light_position(const model::SetupLight& light) const;
     std::optional<Vec3> pivot() const; // of the selected light or beacon

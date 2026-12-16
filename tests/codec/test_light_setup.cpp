@@ -381,3 +381,23 @@ TEST_CASE("light setup: legacy lights convert to groups and patterns that look t
     CHECK(back.setup.lights.size() == s.lights.size());
     CHECK(model::convert_legacy_lights({}).empty());
 }
+
+TEST_CASE("light setup: hidden legacy lamps read and write back; bad ids are left out") {
+    const auto file = codec::native::read_light_setup(
+        "schema = 1\nkind = \"lights\"\n[lights]\nhide = [85, 84, 85, -1, \"x\", 4000000000, 7]\n");
+    REQUIRE(file);
+    CHECK(file->setup.hidden == std::vector<std::uint32_t>{85, 84, 7});
+    CHECK_FALSE(file->warnings.empty());
+    CHECK_FALSE(file->setup.empty()); // hiding alone is something to apply
+    const std::string text = codec::native::write_light_setup(file->setup);
+    const auto again = codec::native::read_light_setup(text);
+    REQUIRE(again);
+    CHECK(again->setup.hidden == file->setup.hidden);
+    CHECK(codec::native::write_light_setup(again->setup) == text);
+    // A sidecar without the list is as before, and writes none.
+    const auto plain = codec::native::read_light_setup("schema = 1\nkind = \"lights\"\n[lights]\n");
+    REQUIRE(plain);
+    CHECK(plain->setup.hidden.empty());
+    CHECK(codec::native::write_light_setup(plain->setup).find("hide") == std::string::npos);
+    CHECK(codec::native::read_light_setup("schema = 1\nkind = \"lights\"\n[lights]\nhide = 84\n"));
+}

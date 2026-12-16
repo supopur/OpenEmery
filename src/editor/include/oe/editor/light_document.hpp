@@ -19,6 +19,7 @@ namespace oe::editor {
 struct LightSettings {
     bool sync = false;
     std::vector<std::string> blue_switch;
+    std::vector<std::uint32_t> hidden;
     bool operator==(const LightSettings&) const = default;
 };
 

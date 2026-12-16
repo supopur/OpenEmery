@@ -458,6 +458,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             Source s{&l, &part.transform, kNoLightTexture, transform_point(part.transform, l.position)};
             s.setup = taking(l.id);
             const model::LightMove* move = moved(l.id);
+            if (s.setup < 0 && setup &&
+                std::find(setup->hidden.begin(), setup->hidden.end(), l.id) != setup->hidden.end()) {
+                continue;
+            }
             const model::SetupLight* over =
                 s.setup >= 0 ? &setup->lights[static_cast<std::size_t>(s.setup)] : nullptr;
             const bool first = over && !taken[static_cast<std::size_t>(s.setup)];
