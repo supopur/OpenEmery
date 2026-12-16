@@ -167,6 +167,38 @@ has already changes nothing (it stays disabled if it was); enabling a command it
 does nothing. An object starts with its prototype's `<commands>` list
 (`SimSetup::units`), a map object with its map `cmds` list after it.
 
+## Script data
+
+`World::data()` (`oe/sim/data.hpp`) is a typed key-value store per object for mod scripts
+(`namespace OEData`, [modding/openemery-api.md](modding/openemery-api.md)): int, float,
+bool, string, vector or object reference under a key such as `bferf.fms`. Scripts write it
+with `SetData`, `RemoveData`, `AddData` and `SetDataPrivate` (the game only, applied at
+once) and read it directly. Keys compare byte by byte (case counts).
+
+**Lifetime rule.** Data bound to an object dies with it: any removal of the object
+(`Remove`, a `DeleteOwner` or `ReturnToBase` action, traffic retiring, a passenger going
+with its vehicle) drops every value (`World::remove`). A prototype swap
+(`ChangePrototype`) keeps them, because mods swap prototypes to change looks, not
+identity. A stored object reference keeps the id: ids are never reused, so it reads as
+"none" once the object is gone. Tags, timers and subscriptions (the later steps of
+[script-extensions-plan.md](script-extensions-plan.md)) follow the same rule.
+
+**Limits** (a write beyond one changes nothing; the command is rejected, and the script
+API reports it once in the script's messages): 128 keys per object, keys of 1 to 128
+bytes, 4096 different key names and 100,000 values per world, strings up to 4096 bytes,
+numbers must be finite.
+
+**Storage.** Per owner a small vector of values sorted by key id; key names are interned
+and kept for the world's life, string values are counted and freed with their last use.
+A read allocates nothing; a write allocates when the key is new to the object or the
+string new to the world. The owner type (`DataOwner`) has room for the global and
+per-player scopes of step E2.
+
+**Replication.** `Snapshot::data` is a `DataView`: the values without the keys marked
+server-only, rebuilt only in a tick that changed something (that rebuild copies every
+value: measure it before mods keep thousands of fast-changing ones). See
+[multiplayer.md](multiplayer.md) "Replication".
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,
