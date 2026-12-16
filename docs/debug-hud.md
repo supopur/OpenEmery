@@ -89,6 +89,7 @@ one line in `main.cpp`).
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, script data by key prefix, commands) | hud-select | done |
 | Sim | Script data: the global values and each player's (`OEData`; server-only keys do not show) | E2 | written, not built |
+| Sim | Selection: the selected object's tags (`OETags`) above its script data | E3 | written, not built |
 | Sim | Callouts: start any of the mod's callouts (KH's call manager, through its `FOXCMInsertCall`) | callouts | done |
 | Fire | Fire: overlay, ignite, explosion, balance values; without `--sim` also hoses, clear and `--fire-test` scenes | hud-fire | done |
 | Lights | Lights: groups of the selection (searchlight too), forced groups (search too), night, look, flash speed, counts | hud-lights | done |

@@ -303,6 +303,14 @@ case is over the budget only because it returns more than five times as many obj
 The radius budget is for the walk and the sort; a script call also copies the matches into a
 script list.
 
+### Tags (E3)
+
+**Not measured yet.** Budget: 10,000 tagged objects cost under 0.1 ms per tick. A tick
+without a tag change costs nothing; one with a change rebuilds the replicated view (a sort of
+the tagged objects and a copy of every pair) and sends the difference. `Has`, `Add` and
+`Remove` are a hash lookup and a search of at most 32 tags; `Find` walks only the tag's
+objects. Measure with `oe-sim net-bench` once a mod tags thousands of objects.
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):

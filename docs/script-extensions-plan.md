@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); E3, E5 and E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 written, not built** (2026-12-16); E5 and E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -159,7 +159,7 @@ player values unless marked private).
 for modders: [modding/openemery-api.md](modding/openemery-api.md). What differs from the
 sketch below: virtual objects are areas to ask about, not results (they are not game
 objects), so `InVirtualObject` takes a name or an `Actor*`; `owner` is a trailing argument
-and `OEQuery::HIDDEN` a bit of `kinds`; the tag argument is ignored until E3; the route cache
+and `OEQuery::HIDDEN` a bit of `kinds`; the tag argument filters since E3; the route cache
 is keyed by start and destination; the fire module shares the cell arithmetic, not the object
 index (its grid holds fire sources); no debug HUD panel (the index lives in the server's
 simulation, which the HUD does not reach).
@@ -197,6 +197,11 @@ road search only on those, with a cache per (road node, destination) for the tic
 KH freeplay, and the fire module uses the shared index.
 
 ## E3 — Tags and fast lookup (`OETags`)
+
+**Status:** written, not built (2026-12-16). How it works: [sim.md](sim.md) "Tags"; for
+modders: [modding/openemery-api.md](modding/openemery-api.md). `OEQuery` filters by tag. Tags
+in prototype and map data (sidecar files) come with the editor's native format
+(`docs/editor-plan.md`, being written), not now.
 
 **Replaces:** name prefixes as categories (`HasNamePrefix`), scanning every object for "the
 station 3 garage", hidden helper objects as markers.

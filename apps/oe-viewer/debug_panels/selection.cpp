@@ -375,6 +375,28 @@ bool draw_script_data(DebugContext& ctx, sim::DataOwner owner, const char* title
     return true;
 }
 
+// The object's tags (OETags), by name.
+void draw_tags(const sim::Snapshot* snapshot, sim::ObjectId id) {
+    if (!snapshot || !snapshot->tags || !snapshot->data) {
+        return;
+    }
+    const auto [first, last] = snapshot->tags->of(id);
+    if (first == last) {
+        return;
+    }
+    std::vector<std::string_view> names;
+    for (const sim::TagEntry* e = first; e != last; ++e) {
+        names.push_back(snapshot->data->key_name(e->tag));
+    }
+    std::sort(names.begin(), names.end());
+    std::string line = "Tags: ";
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        line += i == 0 ? "" : ", ";
+        line += names[i];
+    }
+    ImGui::TextWrapped("%s", line.c_str());
+}
+
 // Sim/Script data: what scripts keep for the whole game and for each player.
 void draw_script_data_panel(DebugContext& ctx) {
     GameLink* game = ctx.sim.game();
@@ -547,6 +569,7 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
         }
     }
 
+    draw_tags(snapshot, id);
     draw_script_data(ctx, sim::DataOwner::of(id), "Script data", snapshot);
 
     if (det && !det->raw_commands.empty()) {

@@ -141,6 +141,70 @@ OEData::AddGlobalInt("mymod.calls", 1);
   what players must not learn from their own PC. Call it before or after writing; a key made
   private stays private until the game ends.
 
+## OETags: tags on objects
+
+A tag is a name on an object that says what it is or what it is for: `"kh.medic"`,
+`"mymod.station3"`, `"mymod.evacuate"`. An object can carry many, any number of objects can
+share one, and the engine keeps a list per tag, so finding them does not search the map.
+
+| Function | What it does |
+|---|---|
+| `Add(o, tag)` | gives the object the tag (nothing if it has it) |
+| `Remove(o, tag)` | takes it away |
+| `Has(o, tag)` | whether it has it |
+| `Find(tag)` | every object with the tag, oldest first |
+| `FindFirst(tag)` | the oldest one |
+| `Count(tag)` | how many there are |
+| `FindAll("a,b")` | the objects that have all of the listed tags |
+
+### Old way, new way
+
+A name prefix as a category, and a search of the whole map for it:
+
+```cpp
+// Old: every fire engine of the mod is named "fw_...".
+GameObjectList all = Game::GetGameObjects();
+for (int i = 0; i < all.GetNumObjects(); i++) {
+    GameObject* o = all.GetObject(i);
+    if (o->HasNamePrefix("fw_")) {
+        // ...
+    }
+}
+```
+
+```cpp
+// New: tagged once, when the script creates or first sees the vehicle.
+OETags::Add(Engine, "mymod.fire_engine");
+
+GameObjectList engines = OETags::Find("mymod.fire_engine");
+for (int i = 0; i < engines.GetNumObjects(); i++) {
+    GameObject* o = engines.GetObject(i);
+    // ...
+}
+```
+
+| In the original | With OETags |
+|---|---|
+| `HasNamePrefix("fw_")` as "is a fire engine" | `Has(o, "mymod.fire_engine")` |
+| A loop over `GetGameObjects` for the objects of a kind | `Find`, `Count` |
+| Two kinds at once, by clever names (`fw_st3_...`) | two tags and `FindAll("mymod.engine,mymod.station3")` |
+| Hidden helper objects that mark a place or a group | a tag on the objects that matter |
+| Nearest of a kind, by a loop with distances | `OEQuery::Nearest(pos, radius, kinds, "mymod.medic")` |
+
+### Rules
+
+- A tag is 1 to 128 bytes of text, without commas and without spaces at its ends. Upper and
+  lower case count. Start it with your mod's name, as with keys.
+- `Find`, `Count` and `FindAll` include hidden objects; `OEQuery` includes them only with
+  `OEQuery::HIDDEN`.
+- A null or deleted object is ignored. **Deleting an object drops its tags**; changing its
+  prototype keeps them.
+- **Limits:** 32 tags on an object, 100,000 in a game. Tag names and `OEData` key names share
+  the 4096 different names of a game. A write beyond a limit changes nothing and is reported
+  in the script's messages.
+- **Multiplayer:** every player's game gets the tags. `OEData::SetPrivate("mymod.suspect")`
+  keeps the tag of that name, like the key, on the server.
+
 ## OEQuery: finding objects
 
 "Which vehicles are near this fire", "who is the closest free medic", "what stands in the
@@ -166,8 +230,7 @@ All but `center`, `radius`, `from`, `min`, `max`, `to` and the area have default
   default) is all four. Add `OEQuery::HIDDEN` to find hidden objects too, people inside
   vehicles and buildings among them.
 - **owner**: a player number, `0` for objects nobody owns, `-1` (the default) for anyone's.
-- **tag**: not there yet. It will filter by the tags of `OETags`; until then it is ignored,
-  and the script's messages say so once. Pass `NULL`.
+- **tag**: only objects with this tag (`OETags`); `NULL` or `""` for any.
 - **Order**: nearest first. Distances are on the ground, height is ignored, and an object is
   where its position is, however large.
 - **Nothing found**: an empty list, or an object whose `IsValid()` is false.

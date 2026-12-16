@@ -86,6 +86,8 @@ A joining client gets everything (`full`); after that, only changes:
 - script data ([sim.md](sim.md) "Script data") by owner and key, with its key names: values
   on objects, global values and **every player's values**; keys a script marked private never
   leave the server,
+- tags of objects ([sim.md](sim.md) "Tags") as (object, tag) pairs; their names are the script
+  data's key names, and a private name hides its tag,
 - events of the tick,
 - per player: selection, groups, messages, camera jumps, the watched object's route and fires.
 
