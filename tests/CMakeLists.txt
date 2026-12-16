@@ -111,6 +111,7 @@ target_sources(oe_tests PRIVATE
   script/test_equipment_scripts_game_data.cpp
   script/test_siren_scripts_game_data.cpp
   script/test_freeplay_start_game_data.cpp
+  script/test_police_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::script)
 # The generated legacy API declarations (enum values as the scripts see them).
