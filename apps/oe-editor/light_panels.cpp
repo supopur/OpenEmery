@@ -677,7 +677,7 @@ void LightTools::selection_fields() {
             return;
         }
         ui_mark("selection.hide_lamps");
-        tip("Draw nothing (Delete or Backspace)");
+        tip("Draw nothing (H, X or Backspace)");
     }
     if (ids.empty()) {
         return;
@@ -706,9 +706,9 @@ bool LightTools::selection_buttons(const char* mark) {
             pressed = true;
         }
     };
-    button("Duplicate", Action::Duplicate, "A copy beside it (Ctrl/Cmd+D)", "duplicate");
-    button("Mirror", Action::Mirror, "A copy on the other side (Ctrl/Cmd+Shift+D)", "mirror");
-    button("Delete", Action::Delete, "Remove (Delete or Backspace)", "remove");
+    button("Duplicate", Action::Duplicate, "A copy beside it (Ctrl+D). Shift+D: and grab it", "duplicate");
+    button("Mirror", Action::Mirror, "A copy on the other side (Ctrl+Shift+D)", "mirror");
+    button("Delete", Action::Delete, "Remove (X, Delete or Backspace)", "remove");
     const std::vector<std::string> ids = selected_ids();
     if (!pressed && std::any_of(ids.begin(), ids.end(), [&](const std::string& id) {
             const auto i = light_index(id);
@@ -991,7 +991,7 @@ void LightTools::lamp_fields() {
             edit_->hide_lamps(std::span(&id, 1), !off);
         }
         ui_mark("lamp.hide");
-        tip(off ? "Draw it again" : "Draw nothing (Delete or Backspace)");
+        tip(off ? "Draw it again" : "Draw nothing (H, X or Backspace)");
         if (off) {
             return;
         }
@@ -1610,7 +1610,7 @@ void LightTools::toolbar() {
     box("Right", right_, "preview.right", "Right blinker");
     box("Beacons", beacons_on_, "preview.beacons", "Rotating beacons");
     box("Handles", handles_, "preview.handles", "Dots to pick and drag");
-    help("Drag: box select. Ctrl/Cmd or Shift: add. Alt/Option drag: orbit. "
+    help("Drag: box select. Ctrl or Shift: add. Alt drag: orbit. "
          "Right drag: look around. Middle drag: pan. Wheel: zoom.");
 }
 

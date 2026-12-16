@@ -173,12 +173,13 @@ def editing(editor, root, flows, game):
         "key shift+d", "key x", "key 3", "key enter", "objects +1", "offset 150 0 0",
         "key ctrl+z", "objects 0", "edited no", "unmoved",
         "key x", "objects -1", "key ctrl+z", "objects 0",
-        "key backspace", "objects -1", "key ctrl+z", "objects 0", "edited no",
+        "key backspace", "objects -1", "key ctrl+z", "objects 0",
+        "key ctrl+backspace", "objects -1", "key ctrl+z", "objects 0", "edited no",
         "wait inspector.position", "key n", "gone inspector.position", "key n", "wait inspector.position",
         "key alt+a", "selected none",
     ]
     out = run(editor, root, "transforms", transforms, game)
-    flows.check("Transforms: G, R, S and Shift+D with axes and numbers; X and Backspace delete",
+    flows.check("Transforms: G, R, S and Shift+D with axes and numbers; X, Backspace and Cmd+Backspace delete",
                 out is not None)
 
     # The browser's Place button, the environment, and leaving an edited map.

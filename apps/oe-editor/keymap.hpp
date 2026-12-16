@@ -6,6 +6,8 @@
 #include "imgui.h"
 
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace oe::editor_app {
 
@@ -101,7 +103,8 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::Duplicate, ImGuiMod_Ctrl | ImGuiKey_D, "Duplicate"},
     {Action::Delete, ImGuiKey_X, "Delete"},
     {Action::Delete, ImGuiKey_Delete, "Delete"},
-    {Action::Delete, ImGuiKey_Backspace, "Delete"}, // a MacBook has no other
+    {Action::Delete, ImGuiKey_Backspace, "Delete"}, // the Delete key of a MacBook
+    {Action::Delete, ImGuiMod_Ctrl | ImGuiKey_Backspace, "Delete"},
     {Action::SelectAll, ImGuiKey_A, "Select all"},
     {Action::SelectAll, ImGuiMod_Ctrl | ImGuiKey_A, "Select all"},
     {Action::Deselect, ImGuiMod_Alt | ImGuiKey_A, "Deselect"},
@@ -123,6 +126,7 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::FollowGround, ImGuiKey_B, "Follow ground"},
     {Action::Measure, ImGuiKey_M, "Measure"},
     {Action::Place, ImGuiKey_P, "Place the browser's prototype"},
+    {Action::DropToSurface, ImGuiMod_Shift | ImGuiKey_S, "Drop to surface"},
     {Action::DropToSurface, ImGuiKey_End, "Drop to surface"},
     {Action::Hide, ImGuiKey_H, "Hide"},
     {Action::UnhideAll, ImGuiMod_Alt | ImGuiKey_H, "Unhide all"},
@@ -194,22 +198,48 @@ inline ImGuiKeyChord emulated_numpad(ImGuiKeyChord chord) {
     return row == ImGuiKey_None ? 0 : (chord & ImGuiMod_Mask_) | row;
 }
 
+// The names of a Mac keyboard in a text written with the others': tooltips and hints.
+inline std::string platform_keys(std::string text) {
+    if (!ImGui::GetIO().ConfigMacOSXBehaviors) {
+        return text;
+    }
+    // In this order: "Delete or Backspace" is one key there, the one labelled Delete.
+    static constexpr std::pair<std::string_view, std::string_view> kNames[] = {
+        {"Delete or Backspace", "Delete"},
+        {"Backspace", "Delete"},
+        {"Ctrl", "Cmd"},
+        {"Alt", "Option"},
+        {"Enter", "Return"}};
+    for (const auto& [from, to] : kNames) {
+        for (std::size_t at = text.find(from); at != std::string::npos;
+             at = text.find(from, at + to.size())) {
+            text.replace(at, from.size(), to);
+        }
+    }
+    return text;
+}
+
 // "Cmd+Shift+R": what a menu shows beside the action.
 inline std::string key_text(ImGuiKeyChord chord) {
     if (chord == 0) {
         return {};
     }
+    const bool mac = ImGui::GetIO().ConfigMacOSXBehaviors;
     std::string out;
     if (chord & ImGuiMod_Ctrl) {
-        out += ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd+" : "Ctrl+";
+        out += mac ? "Cmd+" : "Ctrl+";
     }
     if (chord & ImGuiMod_Shift) {
         out += "Shift+";
     }
     if (chord & ImGuiMod_Alt) {
-        out += "Alt+";
+        out += mac ? "Option+" : "Alt+";
     }
-    return out + ImGui::GetKeyName(static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_));
+    const auto key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
+    if (mac && key == ImGuiKey_Delete) {
+        return out + "Fn+Delete";
+    }
+    return out + platform_keys(ImGui::GetKeyName(key));
 }
 
 } // namespace oe::editor_app

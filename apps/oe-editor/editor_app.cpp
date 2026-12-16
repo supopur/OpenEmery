@@ -986,7 +986,7 @@ void EditorApp::viewport_panel(double time, float dt) {
                                                : std::string();
             !hint.empty()) {
             draw->AddText(ImVec2(from.x + pad, from.y + pad + ImGui::GetTextLineHeightWithSpacing()),
-                          IM_COL32(255, 230, 120, 230), hint.c_str());
+                          IM_COL32(255, 230, 120, 230), platform_keys(hint).c_str());
         }
         draw->ChannelsMerge();
     }

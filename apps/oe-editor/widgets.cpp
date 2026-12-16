@@ -1,5 +1,7 @@
 #include "widgets.hpp"
 
+#include "keymap.hpp"
+
 #include "imgui.h"
 #include "imgui_internal.h" // RenderTextEllipsis
 
@@ -16,7 +18,7 @@ void tip(const char* text) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled) &&
         ImGui::BeginTooltip()) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 22);
-        ImGui::TextUnformatted(text);
+        ImGui::TextUnformatted(platform_keys(text).c_str());
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
     }
