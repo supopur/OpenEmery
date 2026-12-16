@@ -33,7 +33,8 @@ These override anything below that disagrees, in particular "Clean-room process"
 - **Base-command replacements (module 12):** wanted if worth it; keep it optional and last.
 - **KH switching to new command names:** edit KH's prototypes and maps, with a small
   refactoring tool that renames command references in bulk (`tools/`, reads and writes the
-  KH folder only when asked, makes a backup).
+  KH folder only when asked, makes a backup). Built: `tools/rename_commands.py`
+  (kh-plan.md "Progress").
 - **Water, ladder and boat:** go into the bundle (later phases).
 - **Language:** the bundle starts in English; KH is fully Czech.
 

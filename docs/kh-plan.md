@@ -1,7 +1,7 @@
 # Plan: Kralovske Hradiste (KH) as OpenEmery's bleeding-edge mod
 
-Status: **plan**, not built. Written 2026-12-16. Research and docs only: nothing was built, run or
-written under `reference/`.
+Status: **plan**; only part of step 0 is done ("Progress" in section 4). Written 2026-12-16 from
+research alone; later changes to KH are listed under "Progress".
 
 Decision (maintainer, 2026-12-16): **KH is OpenEmery's bleeding-edge mod.** It is the
 maintainer's own mod and is actively developed again. Its bugs may and should be fixed, its logic
@@ -273,6 +273,31 @@ callouts. A step that cannot meet that is split.
 Another sequencing rule: **no step touches `FOXCallManager` and `FOXBFE` in the same commit**; they
 are the two files that hold more than one fifth of all KH script lines, and the survey's top hacks
 all converge there.
+
+### Progress
+
+**Step 0, part (2026-12-16, KH commit `e02a8a2`, not pushed).** The KH repository has no `main`
+branch; the commit is on the checked-out `optimizace`, which tracks `origin/optimizace`.
+
+- Done: the 7 stale `Scripts/Game/*.script` copies deleted (they were never tracked, so they are not
+  in the commit; nothing referred to them by path), `Sirens.SCRIPT` renamed to `Sirens.script`.
+  This settles the "Corrections" entries about both. Backups: `.claude/kh-backups/2026-12-16-step0/`
+  in the main OpenEmery checkout.
+- Left: `mSirTest`, `KH_DEBUG` for the dump and the per-second log, German hints to game strings,
+  the `% count` guard, `KH_VERSION`.
+
+**Command rename tool** (for the move to `OECore` names, core-bundle-plan.md):
+`python3 -I tools/rename_commands.py <KH dir> --map old=new[,...] --scripts --strings --dry-run`;
+drop `--dry-run` to write. It has not been used to write to KH.
+
+- KH names commands in prototypes (binary `<commands>` lists), the commands assigned in maps, script
+  calls, and in `Strings/`: `<vehicle>_ac_<n>` / `_rc_<n>` values that `FOXBFEINIT` assigns and
+  removes (`--strings`) and the button labels keyed by command name in `command.xml`. A rename
+  without `--strings` would break vehicle set-up and lose the button texts.
+- Not renamed, check by hand: the script objects themselves, names built with `snprintf`, literals
+  outside command calls (the tool lists those as `left`) and the `*.e4p.xml` editor exports, which
+  the game does not read.
+- Matching ignores case, so a rename also unifies KH's mixed spellings (`emptycar` / `EmptyCar`).
 
 ## 5. Structure: shared code instead of copy-paste
 
