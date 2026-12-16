@@ -39,9 +39,30 @@ bool is_crime_event(std::string_view type) {
            type == "EFPPunchFest" || type == "EFPRabidDog" || type == "EFPSniper";
 }
 
+// std::uniform_*_distribution gives different numbers on libc++, libstdc++ and MSVC; the
+// engines of std::mt19937 do not. Map the raw output ourselves so a seed means the same everywhere.
+double rng_unit(std::mt19937& rng) {
+    return static_cast<double>(rng()) / 4294967296.0; // [0, 1)
+}
+
+std::size_t rng_index(std::mt19937& rng, std::size_t count) {
+    return std::min(count - 1, static_cast<std::size_t>(rng_unit(rng) * static_cast<double>(count)));
+}
+
 } // namespace
 
 bool Simulation::apply_freeplay(const CommandMessage& msg) {
+    if (std::holds_alternative<cmd::SetEventFrequency>(msg.command) ||
+        std::holds_alternative<cmd::ShowFreeplayEvent>(msg.command) ||
+        std::holds_alternative<cmd::FinishFreeplayEvent>(msg.command)) {
+        if (msg.issuer != kSystemPlayer) { // the game and its scripts only, never a client
+            events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+                                                     "only the game may do this"});
+            return true;
+        }
+    } else {
+        return false;
+    }
     if (const auto* c = std::get_if<cmd::SetEventFrequency>(&msg.command)) {
         freeplay_.event_frequency_factor = std::isfinite(c->factor) ? std::max(0.0f, c->factor) : 1.0f;
         return true;
@@ -172,15 +193,13 @@ void Simulation::update_freeplay() {
         const double boost = freeplay_.first_spawned ? 1.0 : static_cast<double>(params.initial_event_frequency_boost);
         const double rate = (total_freq / 600.0) * static_cast<double>(freeplay_.event_frequency_factor) * boost;
         const double prob = 1.0 - std::exp(-rate * static_cast<double>(dt_));
-        std::uniform_real_distribution<double> dist(0.0, 1.0);
-        if (dist(freeplay_.rng) >= prob) {
+        if (rng_unit(freeplay_.rng) >= prob) {
             return;
         }
     }
 
     // Weighted random pick.
-    std::uniform_real_distribution<double> pick_dist(0.0, total_freq);
-    double r = pick_dist(freeplay_.rng);
+    double r = rng_unit(freeplay_.rng) * total_freq;
     const model::FreeplayEventDef* chosen = candidates.back();
     for (const auto* c : candidates) {
         r -= static_cast<double>(c->average_frequency);
@@ -198,8 +217,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
     ObjectId target;
     Vec3 pos{};
     if (!roads_.nodes().empty()) {
-        std::uniform_int_distribution<std::size_t> n_dist(0, roads_.nodes().size() - 1);
-        pos = roads_.nodes()[n_dist(freeplay_.rng)];
+        pos = roads_.nodes()[rng_index(freeplay_.rng, roads_.nodes().size())];
     }
 
     auto pick_civilian = [&]() -> ObjectId {
@@ -211,8 +229,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             pool.push_back(p.id);
         }
         if (!pool.empty()) {
-            std::uniform_int_distribution<std::size_t> d(0, pool.size() - 1);
-            return pool[d(freeplay_.rng)];
+            return pool[rng_index(freeplay_.rng, pool.size())];
         }
         const ObjectId id = world_.next_id();
         apply(CommandMessage{kSystemPlayer, cmd::Spawn{ObjectKind::Person, "", "civilian", pos, 0.0f, kNoPlayer}});
@@ -229,8 +246,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             }
         }
         if (!burnables.empty()) {
-            std::uniform_int_distribution<std::size_t> d(0, burnables.size() - 1);
-            target = burnables[d(freeplay_.rng)];
+            target = burnables[rng_index(freeplay_.rng, burnables.size())];
             pos = world_.position(world_.slot(target));
             apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
             if (def.name == "EFPGasExplosion") {
@@ -255,8 +271,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             }
         }
         if (!vehicles.empty()) {
-            std::uniform_int_distribution<std::size_t> d(0, vehicles.size() - 1);
-            target = vehicles[d(freeplay_.rng)];
+            target = vehicles[rng_index(freeplay_.rng, vehicles.size())];
             pos = world_.position(world_.slot(target));
             if (fire_.max_energy(target) > 0.0f) {
                 apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
