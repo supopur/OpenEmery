@@ -306,6 +306,7 @@ GameObject::IsEquipped() const
 GameObject::SetEquipment(EquipmentType)
 GameObject::PushActionGetEquipment(ActionInsertMode,Actor*,EquipmentType)
 GameObject::PushActionRemoveEquipment(ActionInsertMode)
+GameObject::RemoveEquipment()
 GameObject::PushActionUseEquipment(ActionInsertMode,Actor*,int,float)
 GameObject::PushActionUseEquipment(ActionInsertMode,const Vector&,float)
 GameObject::IsFlagSet(int) const

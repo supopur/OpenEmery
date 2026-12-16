@@ -22,6 +22,9 @@ texts, queued hiding, hiding lists) took them to **204 / 211 / 211**.
 
 KH's call list (the camera scripts move and read, call titles) took them to **201 / 208 / 207**.
 
+The water check (D-090: `GameObject::RemoveEquipment`, KH's "put equipment back") took them to
+**200 / 207 / 206**.
+
 Of 1,361 bound functions 186 were real then; the ~620 stubs no script calls come last.
 
 ## Stages

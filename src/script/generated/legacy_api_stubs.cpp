@@ -180,7 +180,6 @@ bool GameObject::IsRoadblock() const { return false; }
 bool GameObject::IsShooted() const { return false; }
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
-void GameObject::RemoveEquipment() {}
 int GameObject::GetFlags() const { return 0; }
 void GameObject::ToggleFlag(int) {}
 void GameObject::StartParticleEffect() {}

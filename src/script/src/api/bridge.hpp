@@ -42,6 +42,20 @@ sim::Simulation* simulation();
 // command is boxed here and turned into the variant once, in bridge.cpp.
 void execute_boxed(std::size_t index, void* owned);
 
+// One script call from the engine. With `queue` (a command's PushActions), a unit that the
+// call has already given a new action list gets further ACTION_NEWLIST actions appended.
+class CallLists {
+public:
+    explicit CallLists(bool queue);
+    ~CallLists();
+    CallLists(const CallLists&) = delete;
+    CallLists& operator=(const CallLists&) = delete;
+
+private:
+    std::vector<std::uint32_t> units_;
+    std::vector<std::uint32_t>* outer_;
+};
+
 template <class C> constexpr std::size_t command_index() {
     return []<class... Ts>(const std::variant<Ts...>*) {
         constexpr bool same[] = {std::is_same_v<C, Ts>...};

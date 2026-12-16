@@ -1,5 +1,7 @@
 #include "oe/script/legacy_host.hpp"
 
+#include "api/bridge.hpp"
+
 #include "cint_support.hpp"
 #include "host_hooks.hpp"
 #include "oe/core/text.hpp"
@@ -548,6 +550,7 @@ Result<Value> LegacyScriptHost::Impl::invoke(ScriptId id, G__ClassInfo& scope, G
     // Like G__calc: remember the dictionary, and after an error undo what the failed
     // call half-defined and reset the interpreter's error state.
     G__storerewindposition();
+    const legacy_api::bridge::CallLists lists(function == "PushActions");
     G__value result = call.Execute(reinterpret_cast<void*>(address));
     deadline_active = false;
     const bool cint_error = G__oe_error_state() != 0;

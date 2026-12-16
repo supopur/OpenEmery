@@ -78,6 +78,13 @@ bool GameObject::IsEquipped() const {
     return GetEquipment() != EQUIP_NONE;
 }
 
+void GameObject::RemoveEquipment() {
+    sim::ObjectId id;
+    if (bound(*this, id)) {
+        push(sim::cmd::SetEquipment{id, 0});
+    }
+}
+
 void GameObject::SetEquipment(EquipmentType equipment) {
     sim::ObjectId id;
     if (bound(*this, id)) {

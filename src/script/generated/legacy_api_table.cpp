@@ -368,7 +368,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "SetSelectable", "void GameObject::SetSelectable(bool)", true},
     {"GameObject", "SetEquipment", "void GameObject::SetEquipment(EquipmentType)", true},
     {"GameObject", "GetEquipment", "EquipmentType GameObject::GetEquipment() const", true},
-    {"GameObject", "RemoveEquipment", "void GameObject::RemoveEquipment()", false},
+    {"GameObject", "RemoveEquipment", "void GameObject::RemoveEquipment()", true},
     {"GameObject", "GetFlags", "int GameObject::GetFlags() const", false},
     {"GameObject", "SetFlags", "void GameObject::SetFlags(int)", true},
     {"GameObject", "ClearFlags", "void GameObject::ClearFlags()", true},

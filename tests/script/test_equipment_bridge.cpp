@@ -200,6 +200,27 @@ object TCool : CommandScript
     }
 };
 
+// BFERF's quick attack starts a second new list in the same call; both lists run.
+object TTwoLists : CommandScript
+{
+    TTwoLists() {}
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        Caller->PushActionWait(ACTION_NEWLIST, 1.0f);
+        Caller->PushActionWait(ACTION_APPEND, 1.0f);
+        Caller->PushActionWait(ACTION_NEWLIST, 1.0f);
+    }
+};
+
+object TEmptyHands : CommandScript
+{
+    TEmptyHands() {}
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        Caller->RemoveEquipment();
+    }
+};
+
 GameObject *Find(const char *name)
 {
     GameObjectList l = Game::GetGameObjects(name);
@@ -359,4 +380,26 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     CHECK(call_int(host, sid, "Flags") == 1);
     CHECK(call_int(host, sid, "ExtinguishDistance") == 0); // both far from the tender
     host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: a second new action list in one PushActions queues, a new one replaces") {
+    Simulation sim(setup());
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "", "ff", {0, 0, 0});
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/equipment_test.script", kScript);
+    REQUIRE(sid);
+
+    order(host, *sid, "TTwoLists", ff, ff);
+    REQUIRE(sim.world().mover(ff));
+    CHECK(sim.world().mover(ff)->actions.size() == 3);
+    order(host, *sid, "TTwoLists", ff, ff);
+    CHECK(sim.world().mover(ff)->actions.size() == 3);
+
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireHose});
+    order(host, *sid, "TEmptyHands", ff, ff);
+    CHECK(sim.equipment(ff) == 0);
 }

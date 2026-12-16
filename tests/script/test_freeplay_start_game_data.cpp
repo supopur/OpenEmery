@@ -124,6 +124,38 @@ struct FreePlay {
         for (int i = 0; i < static_cast<int>(seconds / sim->dt()); ++i) sim->tick();
     }
 
+    Vec3 position(ObjectId id) const { return sim->world().position(sim->world().slot(id)); }
+
+    // A new person, vehicle or object `dx`, `dy` from `near`.
+    ObjectId spawn(ObjectKind kind, const std::string& prototype, const std::string& name, ObjectId near, float dx,
+                   float dy) {
+        const ObjectId id = sim->world().next_id();
+        const Vec3 at = near == kNoObject ? Vec3{} : position(near);
+        sim->execute(cmd::Spawn{kind, prototype, name, {at.x + dx, at.y + dy, at.z}, 0, PlayerId{1}});
+        run(0.1f);
+        return id;
+    }
+
+    // Runs `command` of `who` on `target` and waits until every one of `busy` has done its actions.
+    bool order(const char* command, ObjectId who, ObjectId target, std::vector<ObjectId> busy = {}) {
+        const CommandRun r = run_command(*host, *sim, command, who, target, position(target));
+        if (!r.ran) {
+            MESSAGE(std::string(command), " refused: ", std::string(r.refused));
+            return false;
+        }
+        busy.push_back(who);
+        for (int i = 0; i < static_cast<int>(90 / sim->dt()); ++i) {
+            sim->tick();
+            bool working = false;
+            for (const ObjectId id : busy) {
+                const Mover* m = sim->world().mover(id);
+                working = working || (m && !m->actions.empty());
+            }
+            if (!working && i > 30) break;
+        }
+        return true;
+    }
+
     // Vehicles made since the start, by prototype name, that have `command`.
     std::map<std::string, ObjectId> with_command(const char* command) const {
         Snapshot snap;
@@ -230,4 +262,94 @@ TEST_CASE("KH: a call's button on the overview desk moves the camera" *
         text += " | " + game.sim->messages()[k].text;
     }
     MESSAGE(call, " messages:", text);
+}
+
+TEST_CASE("KH: a hydrant supplies the engine, its pump feeds the hose and the fire goes out" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    game.run(90);
+    Simulation& sim = *game.sim;
+    const ObjectId engine = game.with_command("FOXHabeStandrohr").at("01_42_01");
+    const char* fireman = "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p";
+    const ObjectId hydrant = game.spawn(ObjectKind::Object, "mod:Prototypes/Objects/Street/hydrant01.e4p",
+                                        "hydrant", engine, 900, 600);
+    const ObjectId supply = game.spawn(ObjectKind::Person, fireman, "supply", engine, 500, 300);
+    const ObjectId attack = game.spawn(ObjectKind::Person, fireman, "attack", engine, 400, -300);
+    const ObjectId pump = game.spawn(ObjectKind::Person, fireman, "pump", engine, -500, 300);
+
+    // The mod's equipment menus open as a side effect of CheckTarget, which then says no.
+    const auto menu = [&](ObjectId who) {
+        (void)run_command(*game.host, sim, "FOXEG1", who, who, game.position(who));
+        game.run(0.5f);
+    };
+
+    // "Put equipment back" empties the hands.
+    menu(supply);
+    CHECK(game.order("FOXGetStandrohr", supply, engine));
+    CHECK(sim.equipment(supply) != 0);
+    CHECK(game.order("RemoveEquipment", supply, supply));
+    CHECK(sim.equipment(supply) == 0);
+
+    menu(supply);
+    CHECK(game.order("FOXGetBSchlauch", supply, engine));
+    CHECK(game.order("AttachFireHose", supply, hydrant));
+    CHECK(game.order("attachfirehose_wv", supply, engine));
+    CHECK(has_command(sim, engine, "has_wv"));
+
+    menu(attack);
+    CHECK(game.order("GetFirehose", attack, engine));
+    CHECK(game.order("AttachFireHose", attack, engine));
+    CHECK(sim.hose_of(attack) != nullptr);
+
+    // A dispatched engine (the mod's water loop looks at those) and its operator.
+    sim.execute(cmd::AssignCommand{engine, "ALARM_DUMMY"});
+    sim.execute(cmd::AssignCommand{pump, "PcmdPumpSwitch"});
+    CHECK(game.order("PcmdPumpSwitch", pump, engine));
+    game.run(5);
+    CHECK(has_command(sim, engine, "ZZ_pumpon"));
+
+    const ObjectId car = game.spawn(ObjectKind::Vehicle, sim.world().prototype(sim.world().slot(engine)),
+                                    "burning", engine, 900, -900);
+    sim.execute(cmd::Ignite{car, {}, 0});
+    game.run(8);
+    REQUIRE(sim.fire().is_burning(car));
+    CHECK(game.order("Extinguish", attack, car));
+    game.run(60);
+    CHECK_FALSE(sim.fire().is_burning(car));
+}
+
+TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire goes out" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("BFERF v1.0.2")) return;
+    const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
+                                     "BFE_ALL", kNoObject, 0, 0);
+    REQUIRE(game.order("VCmdStartInit", desk, desk));
+    game.run(90);
+    Simulation& sim = *game.sim;
+    const ObjectId engine = game.with_command("VCmdEinsteigen").at("01_46_01");
+    std::vector<ObjectId> crew;
+    for (int k = 0; k < 2; ++k) {
+        // The mod lets only a vehicle's own crew (same name) use its outlets.
+        crew.push_back(game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p", "01_46_01",
+                                  engine, 400, 300.0f * static_cast<float>(k)));
+    }
+    for (const ObjectId id : crew) CHECK(game.order("EnterCar", id, engine));
+    sim.execute(cmd::AssignCommand{crew[1], "PcmdPumpSwitch"});
+    sim.execute(cmd::AssignCommand{engine, "ALARM_DUMMY"});
+
+    CHECK(game.order("Schnellangriff", engine, engine, crew));
+    game.run(5);
+    CHECK(sim.hose_of(crew[0]) != nullptr);
+    CHECK(has_command(sim, engine, "ZZ_pumpon"));
+
+    const ObjectId car = game.spawn(ObjectKind::Vehicle, sim.world().prototype(sim.world().slot(engine)),
+                                    "burning", engine, 1500, 800);
+    sim.execute(cmd::Ignite{car, {}, 0});
+    game.run(8);
+    REQUIRE(sim.fire().is_burning(car));
+    CHECK(game.order("Extinguish", crew[0], car));
+    game.run(60);
+    CHECK_FALSE(sim.fire().is_burning(car));
 }

@@ -297,7 +297,19 @@ unknown, this is our reading of the data; each such point is in the
 #### Actions
 
 `PushAction…` calls append to (`ACTION_APPEND`), replace (`ACTION_NEWLIST`) or go in front of
-(`ACTION_INSERT`) the unit's action list. Scripts see the engine's action classes by name:
+(`ACTION_INSERT`) the unit's action list. Within one `PushActions` a second `ACTION_NEWLIST`
+for the same unit queues after what the call already gave it instead of dropping it (**likely**:
+BFERF's quick attack, `Schnellangriff`, starts "leave the engine, fetch the hose" and then a
+second new list "walk to the outlet and connect", which only works that way; KH's
+`FOXEinsatzAbbruch` queues three new lists in a row).
+
+Water in the two mods, checked end to end by `tests/script/test_freeplay_start_game_data.cpp`:
+KH connects the engine to a hydrant (`attachfirehose_wv`), a second firefighter connects a hose
+to the engine, and `Extinguish` is enabled by `Wasserlogik.script` once the pump is on (only for
+an engine that has `ALARM_DUMMY`, i.e. was dispatched, and is parked). BFERF's `Schnellangriff`
+gets the crew out; only a vehicle's own crew (same name) may use its outlets. BFERF's
+`PlaceVerteiler` runs `DummyEquipment`, which the mod does not ship (KH does), so no distributor
+can be placed with BFERF alone. Scripts see the engine's action classes by name:
 `IsCurrentAction("EActionCool")`, and missions receive `OnPreAction`, `OnPostAction` and
 `OnAbortAction(const char *Action, ActionCallback *Data)` with names such as
 `EActionEnterCar`, `EActionTreatPerson`, `EActionExtinguish`, `EActionArrestPerson`
