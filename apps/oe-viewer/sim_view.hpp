@@ -24,6 +24,7 @@
 
 #include "fire_debug.hpp"
 #include "hose_view.hpp"
+#include "order_log.hpp"
 #include "sim_fire.hpp"
 #include "scene.hpp"
 #include "view_lights.hpp"
@@ -72,6 +73,8 @@ class SimView {
     void spawn_squad(Scene& scene);
     // --hose-demo (with --squad): the first firefighter lays a hose from the engine.
     void demo_hose() { hose_demo_ = true; }
+    // --log-orders: orders, buttons and hose water marks on stderr (order_log.hpp).
+    void log_orders() { order_log_ = std::make_shared<OrderLog>(); }
     // Input, then the placed movers moved to the latest simulation state; traffic
     // the simulation spawned or removed is added to or dropped from the stream.
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene,
@@ -304,6 +307,7 @@ class SimView {
     std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows
     HoseView hose_view_;
     bool hose_demo_ = false;
+    std::shared_ptr<OrderLog> order_log_; // used on the simulation thread only
     std::unordered_map<std::uint32_t, Vec3> hose_hands_; // this frame's hands, by person id
 
     struct ClipRef {

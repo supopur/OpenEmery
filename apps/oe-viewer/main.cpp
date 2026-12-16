@@ -92,6 +92,7 @@ options:
   --hose flat|tube|auto    fire hoses as a flat strip, a round tube, or (auto) by distance
   --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
   --hose-demo              with --squad: a firefighter lays a hose from the engine
+  --log-orders             with --sim: print orders, the selection's buttons and hose water marks
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
                            head, special and both blinkers on); with --benchmark the
                            camera sees all of them, then flies along one row, and the
@@ -651,6 +652,7 @@ struct Options {
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
     bool hose_demo = false;
+    bool log_orders = false;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
     bool light_compare = false;
@@ -897,6 +899,8 @@ int main(int argc, char** argv) {
                                                : oe::viewer::HoseView::Style::Auto;
         } else if (a == "--hose-demo") {
             opt.hose_demo = true;
+        } else if (a == "--log-orders") {
+            opt.log_orders = true;
         } else if (a == "--hose-stress") {
             opt.hose_stress = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--no-hud") {
@@ -1037,6 +1041,9 @@ int main(int argc, char** argv) {
         sim_view.force_lights(opt.lights);
         sim_view.enhance_lights(opt.lights_enhanced);
         sim_view.light_shadows(opt.light_shadows);
+        if (opt.log_orders) {
+            sim_view.log_orders();
+        }
         if (opt.squad) {
             if (opt.hose_demo) {
                 sim_view.demo_hose();

@@ -769,8 +769,8 @@ void SimView::order(std::vector<sim::ObjectId> units, const std::string& command
     if (!scripts_ || units.empty()) {
         return;
     }
-    runner_->post([this, host = scripts_.get(), units = std::move(units), command, target, position,
-                   on_self, scenery = floor != nullptr,
+    runner_->post([this, host = scripts_.get(), log = order_log_, units = std::move(units), command, target,
+                   position, on_self, scenery = floor != nullptr,
                    below = floor ? *floor : position](sim::Simulation& sim) {
         // On the ground several units spread out; each command script gets its own point.
         const std::vector<Vec3> spots =
@@ -796,9 +796,15 @@ void SimView::order(std::vector<sim::ObjectId> units, const std::string& command
                 name = command.empty() ? script::default_command(*host, sim, unit, on, at) : command;
             }
             if (name.empty()) {
+                if (log) {
+                    log->order(sim, name, false, unit, on, at, {});
+                }
                 continue;
             }
             const script::CommandRun r = script::run_command(*host, sim, name, unit, on, at);
+            if (log) {
+                log->order(sim, name, !command.empty(), unit, on, at, r.ran ? std::string_view{} : r.refused);
+            }
             if (!r.ran) {
                 const sim::Mover* m = sim.world().mover(unit);
                 const std::uint32_t ts = on ? sim.world().slot(on) : sim::World::kNoSlot;
@@ -827,7 +833,9 @@ void SimView::order(std::vector<sim::ObjectId> units, const std::string& command
         std::lock_guard lock(ui_mutex_);
         to_deselect_.insert(to_deselect_.end(), deselect.begin(), deselect.end());
         drop_current_ = drop_current_ || (drop && ran_any);
-        bar_.serial = 0; // the order may change the bar (equipment taken, lights on)
+        // The order may change the bar (equipment taken, lights on). Never back to an
+        // earlier number: the HUD would take the next new bar for the one it has.
+        ++bar_.serial;
     });
 }
 
@@ -842,9 +850,12 @@ void SimView::request_bar(double now) {
     bar_selection_ = selected_;
     bar_requested_ = now;
     bar_pending_ = true;
-    runner_->post([this, host = scripts_.get(), units = selected_](sim::Simulation& sim) {
+    runner_->post([this, host = scripts_.get(), log = order_log_, units = selected_](sim::Simulation& sim) {
         CommandBar bar;
         bar.buttons = script::command_bar(*host, sim, units);
+        if (log) {
+            log->state(sim, units, bar.buttons);
+        }
         bar.units = units;
         std::lock_guard lock(ui_mutex_);
         bar.serial = bar_.serial + 1;

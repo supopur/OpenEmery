@@ -1,5 +1,5 @@
 find_package(Threads REQUIRED)
-add_executable(oe-viewer main.cpp assets.cpp fire_debug.cpp scene.cpp sim_view.cpp sim_fire.cpp fire_openings.cpp hud_view.cpp input_script.cpp view_lights.cpp hose_view.cpp)
+add_executable(oe-viewer main.cpp assets.cpp fire_debug.cpp scene.cpp sim_view.cpp sim_fire.cpp fire_openings.cpp hud_view.cpp input_script.cpp view_lights.cpp hose_view.cpp order_log.cpp)
 target_link_libraries(oe-viewer PRIVATE oe::vfs oe::codec oe::drivers oe::sim oe::script oe::ui Threads::Threads)
 oe_set_warnings(oe-viewer)
 

@@ -152,6 +152,8 @@ window, let the viewer write a screenshot and open the PNG:
 Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame times,
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
+`--log-orders` (with `--sim`) prints every order with its outcome, the selection's commands and
+buttons and each connected hose's water marks, for explaining a missing order from a play log.
 `oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
 shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/F2/F3
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
