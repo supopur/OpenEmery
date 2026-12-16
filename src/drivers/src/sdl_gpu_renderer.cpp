@@ -418,9 +418,9 @@ class SdlGpuRenderer final : public Renderer {
     void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
     void record_hero_shadows(SDL_GPUCommandBuffer* cmd, const render::HeroFrame& heroes);
     void record_vehicle_shadows(SDL_GPUCommandBuffer* cmd, const render::EmergencyShadowFrame& shadows);
-    std::size_t hero_base_ = 0; // of the hero lights' renders in shadow_bases_
+    std::size_t hero_base_ = 0;    // of the hero lights' renders in shadow_bases_
     std::size_t vehicle_base_ = 0; // of the vehicles' emergency shadows
-    std::size_t lamp_base_ = 0; // of the lamp map's renders in shadow_bases_
+    std::size_t lamp_base_ = 0;    // of the lamp map's renders in shadow_bases_
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
     WaterUniforms water_{};
@@ -621,6 +621,8 @@ SdlGpuRenderer::~SdlGpuRenderer() {
 Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     wait_for_gpu_ = config.wait_for_gpu;
     depth_prepass_ = config.depth_prepass;
+    // Two fingers on a Mac's touchpad keep a list rolling, as in other programs.
+    SDL_SetHint(SDL_HINT_MAC_SCROLL_MOMENTUM, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         return make_error(sdl_error("SDL_Init"));
     }
@@ -1357,6 +1359,13 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         case SDL_EVENT_MOUSE_WHEEL:
             input.wheel += e.wheel.y;
             break;
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+        case SDL_EVENT_PINCH_UPDATE:
+            if (e.pinch.scale > 0) {
+                input.pinch *= e.pinch.scale;
+            }
+            break;
+#endif
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT) {
@@ -2079,8 +2088,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             return r;
         }
     }
-    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows);
-        !r) {
+    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows); !r) {
         return r;
     }
     const render::ParticleFrame* particles =

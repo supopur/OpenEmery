@@ -3,6 +3,7 @@
 // a file of `key = value` lines in the user's preference folder.
 
 #include "oe/core/result.hpp"
+#include "oe/editor/navigation.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -22,6 +23,7 @@ struct Preferences {
 #else
     bool emulate_numpad = false;
 #endif
+    Navigation navigation = Navigation::Auto;
     std::string game_dir;                 // the base game's folder, as last given (UTF-8)
     std::vector<std::string> recent_mods; // mod folders, the latest first (UTF-8)
     // Legacy mod folders the editor may write into (UTF-8). Only the user adds to it, in the file.

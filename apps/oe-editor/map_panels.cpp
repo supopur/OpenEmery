@@ -401,6 +401,12 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
     }
     ImGui::SeparatorText("This object");
     ImGui::TextWrapped("Prototype %s", object->prototype.c_str());
+    if (ImGui::SmallButton("Edit")) {
+        show_model(object->prototype);
+    }
+    ui_mark("inspector.edit");
+    tip("Open the prototype on its own, to edit its lights");
+    ImGui::SameLine();
     if (ImGui::SmallButton("Show")) {
         assets().select(without_prefix(object->prototype));
         show_assets();

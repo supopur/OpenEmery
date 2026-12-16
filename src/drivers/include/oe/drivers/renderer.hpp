@@ -104,6 +104,7 @@ struct InputFrame {
     bool quit = false;
     float mouse_dx = 0, mouse_dy = 0; // pixels
     float wheel = 0;                  // scroll steps, positive away from the user
+    float pinch = 1;                  // a touchpad's pinch: how much apart the fingers got
     bool left_button = false, right_button = false, middle_button = false;
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
     // A button went down and up again without the mouse moving much (a click, not a drag).

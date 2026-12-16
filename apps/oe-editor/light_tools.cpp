@@ -972,7 +972,10 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
         if (io.MouseDown[ImGuiMouseButton_Left]) {
             editor::Snapping snapping;
             snapping.move = io.KeyCtrl ? 5.0f : 0.0f;
-            set_position(drag_start_ + drag_->motion(view, mouse_, snapping).move, drag_gesture_);
+            // Not before the pointer has moved: a light tap on a handle must not nudge anything.
+            if (io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16) {
+                set_position(drag_start_ + drag_->motion(view, mouse_, snapping).move, drag_gesture_);
+            }
         } else {
             drag_.reset();
             drag_places_.clear();
@@ -1014,10 +1017,10 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     editor::Gizmo gizmo;
     if (at) {
         gizmo.pivot = *at;
-        gizmo.size = editor::gizmo_size(view, *at, 70 * ImGui::GetFontSize() / 16);
+        gizmo.size = editor::gizmo_size(view, *at, 85 * ImGui::GetFontSize() / 16);
         if (hovered) {
             hover_ =
-                editor::pick_handle(view, gizmo, editor::Tool::Move, mouse_, 9 * ImGui::GetFontSize() / 16);
+                editor::pick_handle(view, gizmo, editor::Tool::Move, mouse_, 14 * ImGui::GetFontSize() / 16);
         }
     }
     // Every dot that can be picked, with where it is.
@@ -1037,7 +1040,7 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
         }
     };
     const auto nearest = [&](bool shapes) {
-        float best = 10 * ImGui::GetFontSize() / 16;
+        float best = 14 * ImGui::GetFontSize() / 16;
         std::optional<Pick> found;
         const auto try_dot = [&](Vec3 position, Pick pick) {
             if (const auto p = editor::project(view, position)) {
@@ -1139,7 +1142,7 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
 void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
     size_ = size;
     const editor::PickView view = view_.view(size);
-    const float r = ImGui::GetFontSize() * 0.22f;
+    const float r = ImGui::GetFontSize() * 0.3f;
     const auto point = [&](Vec2 p) { return ImVec2(from.x + p.x, from.y + p.y); };
     constexpr ImU32 kSelected = IM_COL32(255, 210, 40, 255), kEdge = IM_COL32(20, 20, 20, 200);
     draw.PushClipRect(ImVec2(from.x, from.y), ImVec2(from.x + size.x, from.y + size.y), true);
@@ -1269,7 +1272,7 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
     if (const auto at = pivot(); at && placing_ == Placing::None) {
         editor::Gizmo gizmo;
         gizmo.pivot = *at;
-        gizmo.size = editor::gizmo_size(view, *at, 70 * ImGui::GetFontSize() / 16);
+        gizmo.size = editor::gizmo_size(view, *at, 85 * ImGui::GetFontSize() / 16);
         const editor::Handle active = drag_ ? drag_->handle() : hover_;
         for (const editor::HandleShape& shape : editor::gizmo_shapes(gizmo, editor::Tool::Move)) {
             ImU32 color = IM_COL32(230, 230, 230, 255);

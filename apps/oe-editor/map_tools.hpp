@@ -38,6 +38,8 @@ class MapTools {
     MapTools(MapView& view, ToolSettings& settings, Log& log);
 
     editor::MapEdit& edit() { return edit_; }
+    // A prototype the map's menu asked to open on its own, once; else "".
+    std::string take_edit() { return std::exchange(edit_prototype_, {}); }
 
     // --- The viewport ------------------------------------------------------------------------
     // The row of tool buttons, above the picture.
@@ -73,6 +75,7 @@ class MapTools {
     editor::Snapping snapping(bool invert) const;
     float grid_units() const { return settings_.grid_m * editor::kUnitsPerMetre; }
     void click(Vec2 at, Vec2 size);
+    void context_menu();
     void select_box(Vec2 a, Vec2 b, Vec2 size, bool add);
     void select_all();
     void step_selection(int by);
@@ -109,8 +112,9 @@ class MapTools {
     std::optional<Vec2> box_;  // where a box selection started
     Vec2 last_pick_{-1, -1};   // clicks at one place go through what lies under it
     std::string placing_;      // the prototype's vfs path
-    bool dropping_ = false;    // a ghost of a drag from the asset browser
-    float heading_ = 0;        // of the ghost, radians
+    std::string edit_prototype_;
+    bool dropping_ = false; // a ghost of a drag from the asset browser
+    float heading_ = 0;     // of the ghost, radians
     std::optional<Vec3> ghost_at_;
     bool ghost_drawn_ = false; // it has a model
     std::vector<Vec3> ruler_;

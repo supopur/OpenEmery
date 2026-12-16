@@ -182,6 +182,34 @@ def editing(editor, root, flows, game):
     flows.check("Transforms: G, R, S and Shift+D with axes and numbers; X, Backspace and Cmd+Backspace delete",
                 out is not None)
 
+    # A touchpad: two fingers orbit, with Shift pan, with Ctrl zoom, pinch zooms; a wheel still zooms
+    # and a list scrolls without moving the view. A tap on a handle nudges nothing; the two-finger
+    # click has the menu.
+    touchpad = open_map + [
+        "key rbracket", "key f", "frames 10", "camera remember",
+        "scroll viewport 0.6 -1.3", "camera orbited", "camera remember",
+        "scroll viewport 1.5 0.8 shift", "camera panned", "camera remember",
+        "scroll viewport 0 -1.7 ctrl", "camera zoomed", "camera remember",
+        "pinch viewport 1.3", "camera zoomed", "frames 40", "camera remember",
+        "scroll viewport 0 1", "camera zoomed", "camera remember",
+        "scroll outliner.search 0 -3.5", "camera still",
+        "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 2 1", "unmoved", "edited no",
+        "menu-click viewport 0.5 0.5", "wait menu.duplicate", "click menu.duplicate", "key x", "key 1",
+        "key enter", "objects +1", "key ctrl+z", "objects 0", "edited no",
+    ]
+    out = run(editor, root, "touchpad", touchpad, game)
+    flows.check("Touchpad: orbit, pan, zoom, pinch; tap nudges nothing; context menu", out is not None)
+
+    # A prototype opens on its own from an object of the map, and from the asset browser.
+    out = run(editor, root, "edit-object", open_map + [
+        "key rbracket", "wait inspector.edit", "click inspector.edit", "loaded", "gone tool.Measure",
+    ], game)
+    from_browser = run(editor, root, "edit-asset", [
+        "log assets:", "wait assets.edit", "click assets.edit", "loaded", "wait tool.Lights",
+    ], "--select-asset", "Prototypes/Vehicles/Ambulance/nef.e4p", game)
+    flows.check("Edit opens a prototype from the map's Inspector and from the asset browser",
+                out is not None and from_browser is not None)
+
     # The browser's Place button, the environment, and leaving an edited map.
     browser = [
         "log assets:", "wait assets.place", "key space", "wait palette.query",

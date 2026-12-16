@@ -242,6 +242,7 @@ int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, c
         oe::drivers::InputFrame input;
         gpu.poll_input(input);
         closed = closed || input.quit;
+        app.pinch(input.pinch);
         const auto now = Clock::now();
         const float dt = static_cast<float>(std::min(std::chrono::duration<double>(now - last).count(), 0.1));
         last = now;
@@ -626,6 +627,7 @@ int main(int argc, char** argv) {
             }
             app.request_quit();
         }
+        app.pinch(input.pinch);
         // A hidden run is a check: its time steps by the frame, so that it repeats.
         const double time =
             opt.hidden ? frame / 60.0

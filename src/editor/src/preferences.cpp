@@ -38,6 +38,8 @@ constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
                               {"show_history", &Preferences::show_history},
                               {"emulate_numpad", &Preferences::emulate_numpad}};
 
+constexpr std::string_view kNavigation[] = {"auto", "touchpad", "mouse"}; // as the enum
+
 } // namespace
 
 void Preferences::add_recent_mod(const std::string& folder) {
@@ -60,7 +62,13 @@ Preferences parse_preferences(std::string_view text) {
         }
         const std::string_view key = trim(line.substr(0, equals));
         const std::string_view value = trim(line.substr(equals + 1));
-        if (key == "game_dir") {
+        if (key == "navigation") {
+            for (std::size_t i = 0; i < std::size(kNavigation); ++i) {
+                if (value == kNavigation[i]) {
+                    out.navigation = static_cast<Navigation>(i);
+                }
+            }
+        } else if (key == "game_dir") {
             out.game_dir = value;
         } else if (key == "recent_mod" && !value.empty() &&
                    out.recent_mods.size() < Preferences::kRecentMods) {
@@ -94,6 +102,8 @@ std::string write_preferences(const Preferences& preferences) {
     for (const auto& k : kFlags) {
         out += std::string(k.name) + " = " + (preferences.*k.member ? "true" : "false") + "\n";
     }
+    out +=
+        "navigation = " + std::string(kNavigation[static_cast<std::size_t>(preferences.navigation)]) + "\n";
     // A path with a line break cannot be kept in a file of lines.
     const auto line = [&out](std::string_view key, const std::string& value) {
         if (!value.empty() && value.find_first_of("\r\n") == std::string::npos) {

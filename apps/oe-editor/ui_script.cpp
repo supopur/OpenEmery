@@ -193,6 +193,78 @@ bool UiScript::step(EditorApp& app, const Log& log) {
         } else if (++phase_ > 4) {
             done();
         }
+    } else if (c.name == "scroll") { // "mark h v [shift|ctrl]": two fingers, or a wheel's notches
+        std::istringstream args(c.rest);
+        std::string mark, held;
+        float h = 0, v = 0;
+        args >> mark >> h >> v >> held;
+        const ImGuiKey mod = held == "shift"            ? ImGuiMod_Shift
+                             : held != "ctrl"           ? ImGuiMod_None
+                             : io.ConfigMacOSXBehaviors ? ImGuiMod_Super
+                                                        : ImGuiMod_Ctrl;
+        if (phase_ == 0) {
+            const Rect* r = find_mark(mark);
+            if (!r) {
+                if (given_up()) {
+                    fail("no such widget");
+                }
+                return !failed_;
+            }
+            io.AddMousePosEvent((r->min.x + r->max.x) / 2, (r->min.y + r->max.y) / 2);
+            if (mod != ImGuiMod_None) {
+                io.AddKeyEvent(mod, true);
+            }
+        } else if (phase_ == 3) {
+            io.AddMouseWheelEvent(h, v);
+        } else if (phase_ == 5 && mod != ImGuiMod_None) {
+            io.AddKeyEvent(mod, false);
+        }
+        if (++phase_ > 7) {
+            done();
+        }
+    } else if (c.name == "pinch") { // "mark scale"
+        std::istringstream args(c.rest);
+        std::string mark;
+        float scale = 1;
+        args >> mark >> scale;
+        if (phase_ == 0) {
+            const Rect* r = find_mark(mark);
+            if (!r) {
+                if (given_up()) {
+                    fail("no such widget");
+                }
+                return !failed_;
+            }
+            io.AddMousePosEvent((r->min.x + r->max.x) / 2, (r->min.y + r->max.y) / 2);
+        } else if (phase_ == 3) {
+            app.pinch(scale);
+        }
+        if (++phase_ > 6) {
+            done();
+        }
+    } else if (c.name == "camera") { // "remember", or "orbited", "panned", "zoomed", "still" since
+        const auto now = app.camera_state();
+        if (c.rest == "remember") {
+            camera_ = now ? std::optional(std::array<float, 6>{now->yaw, now->pitch, now->distance,
+                                                               now->target.x, now->target.y, now->target.z})
+                          : std::nullopt;
+            now ? done() : fail("no view");
+            return !failed_;
+        }
+        bool is_true = false;
+        if (now && camera_) {
+            const auto& was = *camera_;
+            const bool orbited = std::abs(now->yaw - was[0]) + std::abs(now->pitch - was[1]) > 1e-3f;
+            const bool zoomed = std::abs(now->distance - was[2]) > was[2] * 1e-3f;
+            const bool panned = std::abs(now->target.x - was[3]) + std::abs(now->target.y - was[4]) +
+                                    std::abs(now->target.z - was[5]) >
+                                0.5f;
+            is_true = c.rest == "orbited"  ? orbited && !zoomed && !panned
+                      : c.rest == "panned" ? panned && !orbited && !zoomed
+                      : c.rest == "zoomed" ? zoomed && !orbited && !panned
+                                           : c.rest == "still" && !orbited && !zoomed && !panned;
+        }
+        wait_for(is_true);
     } else if (c.name == "drag") {
         // Press at the mark, move by dx dy in a few steps, let go.
         std::istringstream args(c.rest);

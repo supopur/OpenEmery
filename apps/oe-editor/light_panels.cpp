@@ -234,6 +234,10 @@ void LightTools::context_menu() {
         ui_mark(mark);
     };
     const bool lamps_only = picked_.kind == Kind::Lamp && selected_ids().empty();
+    if (!lamps_only) {
+        item("Grab", Action::ModalGrab, "menu.grab");
+        item("Rotate", Action::ModalRotate, "menu.rotate");
+    }
     if (lamps_only) {
         if (!taken(picked_.lamp) && !hidden(picked_.lamp)) {
             if (ImGui::MenuItem("Take over")) {

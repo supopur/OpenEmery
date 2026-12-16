@@ -24,8 +24,8 @@ using render::operator-;
 using render::operator*;
 
 constexpr float kDegrees = std::numbers::pi_v<float> / 180;
-constexpr float kGizmoPixels = 90; // the length of an arrow, at a font size of 16
-constexpr int kGridLines = 20;     // each way from the middle
+constexpr float kGizmoPixels = 100; // the length of an arrow, at a font size of 16
+constexpr int kGridLines = 20;      // each way from the middle
 
 float gizmo_pixels() {
     return kGizmoPixels * ImGui::GetFontSize() / 16;
@@ -148,6 +148,32 @@ void MapTools::select(ElementId id, bool toggle, bool single) {
         all.insert(all.end(), ids.begin(), ids.end());
         selection.assign(std::move(all), id);
     }
+}
+
+void MapTools::context_menu() {
+    if (!ImGui::BeginPopup("map_menu")) {
+        return;
+    }
+    static constexpr std::pair<Action, const char*> kItems[] = {
+        {Action::ModalGrab, "menu.grab"},    {Action::ModalRotate, "menu.rotate"},
+        {Action::ModalScale, "menu.scale"},  {Action::DuplicateGrab, "menu.duplicate"},
+        {Action::Hide, "menu.hide_objects"}, {Action::Delete, "menu.delete"}};
+    for (const auto& [action, mark] : kItems) {
+        if (ImGui::MenuItem(binding(action).label, key_text(binding(action).chord).c_str())) {
+            run(action);
+        }
+        ui_mark(mark);
+    }
+    const editor::MapDocument& d = *view_.document();
+    if (const model::MapObject* object = d.map_object(d.selection().primary());
+        object && !object->prototype.empty()) {
+        ImGui::Separator();
+        if (ImGui::MenuItem("Edit prototype")) {
+            edit_prototype_ = object->prototype;
+        }
+        ui_mark("menu.edit_prototype");
+    }
+    ImGui::EndPopup();
 }
 
 void MapTools::click(Vec2 at, Vec2 size) {
@@ -539,12 +565,13 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
         return;
     }
     if (drag_) {
-        if (io.MouseDown[ImGuiMouseButton_Left]) {
+        if (!io.MouseDown[ImGuiMouseButton_Left]) {
+            end_handle(true);
+        } else if (io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16) {
+            // Not before: a light tap on a handle must not nudge anything.
             motion_ = drag_->motion(view_.view(size), mouse_, snapping(io.KeyCtrl));
             edit_.apply_gesture(motion_);
             view_.sync();
-        } else {
-            end_handle(true);
         }
         return;
     }
@@ -560,10 +587,23 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
         return;
     }
 
+    context_menu();
+    // A two-finger click or Ctrl-click: what can be done with what is under it.
+    if (right_clicked) {
+        const editor::Selection& selection = view_.document()->selection();
+        if (const auto hits = view_.pick(mouse_, size);
+            !hits.empty() && !selection.contains(hits.front().id)) {
+            select(hits.front().id, false, io.KeyAlt);
+        }
+        if (selection.size() != 0) {
+            ImGui::OpenPopup("map_menu");
+        }
+    }
+
     const editor::PickView view = view_.view(size);
     hover_ = Handle::None;
     if (const auto g = gizmo(view); g && hovered_) {
-        hover_ = editor::pick_handle(view, *g, settings_.tool, mouse_, 9 * ImGui::GetFontSize() / 16);
+        hover_ = editor::pick_handle(view, *g, settings_.tool, mouse_, 14 * ImGui::GetFontSize() / 16);
     }
     if (pressed && !io.KeyAlt) {
         if (hover_ != Handle::None) {
@@ -932,6 +972,29 @@ void MapTools::draw_grid(ImDrawList& draw, Vec2 from, const editor::PickView& vi
         middle = *pivot;
     }
     const float x0 = editor::snap(middle.x, step), y0 = editor::snap(middle.y, step);
+    // A front or side view sees the ground edge on: an upright grid facing it instead.
+    const render::OrbitCamera& camera = view_.scene().camera;
+    const Vec3 eye = camera.eye();
+    const Vec3 look{camera.target.x - eye.x, camera.target.y - eye.y, camera.target.z - eye.z};
+    const float length = std::sqrt(look.x * look.x + look.y * look.y + look.z * look.z);
+    const bool along_x = std::abs(look.x) > 0.9999f * length;
+    if (camera.narrow() && (along_x || std::abs(look.y) > 0.9999f * length)) {
+        const float u0 = along_x ? y0 : x0, z0 = editor::snap(middle.z, step);
+        const float reach = step * static_cast<float>(kGridLines);
+        const auto point = [&](float u, float z) {
+            return along_x ? Vec3{middle.x, u, z} : Vec3{u, middle.y, z};
+        };
+        std::vector<std::pair<Vec2, Vec2>> pieces;
+        for (int i = -kGridLines; i <= kGridLines; ++i) {
+            const float at = step * static_cast<float>(i);
+            const ImU32 color = IM_COL32(255, 255, 255, i == 0 ? 90 : 45);
+            add_line(draw, from, view, {point(u0 + at, z0 - reach), point(u0 + at, z0 + reach)}, false, color,
+                     1, pieces);
+            add_line(draw, from, view, {point(u0 - reach, z0 + at), point(u0 + reach, z0 + at)}, false, color,
+                     1, pieces);
+        }
+        return;
+    }
     const auto height = [&](float x, float y) { return view_.terrain_height(x, y).value_or(middle.z) + 3; };
     std::vector<std::pair<Vec2, Vec2>> segments;
     std::vector<Vec3> line;

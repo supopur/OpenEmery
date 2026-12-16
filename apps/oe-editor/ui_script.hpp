@@ -31,6 +31,7 @@
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <optional>
@@ -71,6 +72,7 @@ class UiScript {
     std::string remembered_;
     std::size_t remembered_count_ = 0;
     std::optional<Vec3> remembered_at_;
+    std::optional<std::array<float, 6>> camera_; // yaw, pitch, distance, target
     std::pair<float, float> drag_from_{};
     std::string screenshot_;
 };

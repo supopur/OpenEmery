@@ -148,7 +148,7 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
                         if (a.kind == model::AssetKind::Map) {
                             open_map_ = editor::asset_vfs_path(a);
                         } else if (a.kind == model::AssetKind::Prototype) {
-                            place_ = editor::asset_vfs_path(a);
+                            edit_ = editor::asset_vfs_path(a);
                         }
                     }
                 }
@@ -244,6 +244,12 @@ void AssetBrowser::details(Workspace& workspace) {
         ui_mark("assets.open_map");
     }
     if (a.kind == model::AssetKind::Prototype) {
+        if (ImGui::Button("Edit")) {
+            edit_ = editor::asset_vfs_path(a);
+        }
+        ui_mark("assets.edit");
+        tip("Open it on its own, to edit its lights (double-click)");
+        ImGui::SameLine();
         if (ImGui::Button("Place")) {
             place_ = editor::asset_vfs_path(a);
         }

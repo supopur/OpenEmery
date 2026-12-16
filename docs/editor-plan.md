@@ -464,6 +464,21 @@ E4 OEQuery.)
 - It works with a **touchpad** and without a forward-Delete key.
 - **Check:** a screenshot at 1470×956 (MacBook Air 13").
 
+**Rule: Blender-like UX (maintainer, 2026-12-16), for every phase.** The maintainer knows Blender;
+where the editor and Blender differ, Blender wins. What is built is in [editor.md](editor.md).
+
+- A **navigation gizmo** at the viewport's top right: click an axis for its view (again: the other
+  side), drag to orbit; small buttons for zoom, pan, perspective/orthographic and frame selected.
+- **Orthographic** views: an axis view switches to it, orbiting switches back, a toggle does both.
+  Picking, gizmos, snapping, a grid per view and previews work in it.
+- **View keys:** numpad 1, 3, 7 (Ctrl: opposite), 5, `.`; an "emulate numpad" preference, on by
+  default on macOS; the same entries in the View menu.
+- **Transforms:** G, R, S with X/Y/Z (Shift: exclude), typed numbers, Enter or click, Esc or right
+  click; Shift+D, A, Alt+A, H, Alt+H, X, N. In every editor that has something to move, one undo
+  step each.
+- **Touchpad:** two fingers orbit, Shift pans, pinch or Ctrl zooms. Nothing needs a middle button or
+  a right drag. A tap never moves anything; handles are large enough to tap.
+
 ### 4.1 Layout (dockable, saved per user, dark theme)
 
 | Panel | Shows |
@@ -487,14 +502,16 @@ E4 OEQuery.)
 
 | Keys | Action |
 |---|---|
-| Q / W / E / R | Select / move / rotate / scale tool; T rect or terrain context tool |
+| G / R / S | Grab, rotate, scale (the rule above) |
+| Q / W / E | Select / move / rotate tool; T rect or terrain context tool |
 | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | Undo, redo |
-| Ctrl+C, Ctrl+V, Ctrl+D, Delete | Copy, paste, duplicate, delete (copy and paste work between maps and open editors) |
+| Ctrl+C, Ctrl+V, Ctrl+D, Shift+D | Copy, paste, duplicate, duplicate and grab (copy and paste work between maps and open editors) |
+| X, Delete, Backspace | Delete |
 | Ctrl+S, Ctrl+Shift+S | Save, save all |
-| F | Frame selection; Shift+F: frame all |
+| F or numpad `.` | Frame selection; Shift+F: frame all |
 | Right mouse + WASD | Fly camera; middle mouse pans, Alt+left orbits, wheel zooms |
-| X | Toggle local and world space; G toggles grid snap; Hold Ctrl while dragging to snap |
-| End | Drop selection to the surface (surface snapping) |
+| Comma; Shift+Tab | Local or world space; grid snap (Ctrl while moving turns it round) |
+| Shift+S or End | Drop selection to the surface (surface snapping) |
 | H / Alt+H | Hide / unhide selection; L locks |
 | Ctrl+G / Ctrl+Shift+G | Group (prefab), ungroup |
 | Space | Open the quick-search palette (assets, objects, commands) |

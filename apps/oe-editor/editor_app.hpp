@@ -47,6 +47,14 @@ class EditorApp {
     // For scripts and tests: what the map holds and whether it has been changed.
     std::size_t object_count() const;
     bool map_edited() const;
+    // This frame's pinch of a touchpad (InputFrame::pinch), before frame().
+    void pinch(float scale) { pinch_ *= scale; }
+    // Where the camera is, for scripts: yaw, pitch, distance and what it looks at.
+    struct CameraState {
+        float yaw, pitch, distance;
+        Vec3 target;
+    };
+    std::optional<CameraState> camera_state() const;
     std::optional<Vec3> selected_position() const; // of the map's primary element, or the lights'
     // Selects the first element of the open map that the search finds and frames it.
     bool select_element(const std::string& words);
@@ -106,9 +114,9 @@ class EditorApp {
     void map_outliner(editor::MapDocument& document);
     void map_inspector(editor::MapDocument& document);
     void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
-    void apply_text();               // what has been typed into an inspector field
-    void control_camera(float dt);   // of the viewport item just submitted
-    void view_action(Action action); // axis views, orbit steps and zoom
+    void apply_text();                         // what has been typed into an inspector field
+    void control_camera(float dt, bool drags); // of the viewport item just submitted
+    void view_action(Action action);           // axis views, orbit steps and zoom
     void asset_panel();
     void switch_workspace();
     // Runs `then` at once, or after asking what to do with unsaved changes that it would drop.
@@ -217,6 +225,8 @@ class EditorApp {
     bool reset_layout_ = false;
     bool open_about_ = false;
     bool quit_ = false;
+    editor::ScrollSource scroll_source_;
+    float pinch_ = 1;
 };
 
 } // namespace oe::editor_app
