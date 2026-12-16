@@ -22,6 +22,16 @@ if(MSVC)
     set(CMAKE_EXE_LINKER_FLAGS_DEBUG "/INCREMENTAL")
     set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "/INCREMENTAL")
     set(CMAKE_MODULE_LINKER_FLAGS_DEBUG "/INCREMENTAL")
+    # ccache hashes the build folder (hash_dir), so another folder never hits. A check build
+    # has no debug info to hold paths, so let folders share the cache. __FILE__ in a shared
+    # object may then name the folder that compiled it first.
+    if(OE_CCACHE)
+      foreach(lang C CXX)
+        if(CMAKE_${lang}_COMPILER_LAUNCHER STREQUAL OE_CCACHE)
+          list(APPEND CMAKE_${lang}_COMPILER_LAUNCHER hash_dir=false)
+        endif()
+      endforeach()
+    endif()
   else()
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
   endif()

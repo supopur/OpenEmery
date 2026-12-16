@@ -200,8 +200,11 @@ worktree reuses the others' object files.
 Ninja and the test presets then use every core. MSVC writes debug information into the object
 files (`/Z7`, `cmake/DebugInfo.cmake`), so parallel compiles do not queue on one PDB. A `ccache`
 on the `PATH` is used automatically (`OE_USE_CCACHE`): ccache 4.14 is installed for the user (winget,
-2026-12-16), cache in `%LOCALAPPDATA%\ccache`, 20 GB, `base_dir=C:\Users\mat` so every build folder
-under it shares the cache. A new ssh shell finds it on the `PATH`.
+2026-12-16), cache in `%LOCALAPPDATA%\ccache`, 20 GB, `base_dir=C:\Users\mat`. A new ssh shell
+finds it on the `PATH`. **With `check`, every build folder shares the cache** (a second folder
+hits 100%); `dev` only hits when the same folder is rebuilt, because its debug info holds paths.
+A folder configured before the install needs `cmake --preset check` again. `ccache -s` shows the
+totals.
 
 Over SSH from your worktree (`WIN=<user>@<address>`: ask the maintainer; `<folder>`: your own,
 under `%USERPROFILE%\oe`; the shell there is `cmd`):

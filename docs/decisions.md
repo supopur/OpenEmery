@@ -14,7 +14,9 @@ debug info.
 The Windows build machine builds with ninja's default job count; the 4-job limit of
 `tools/heavy.sh` is for the Mac only. MSVC debug information goes into the object files (`/Z7`),
 third-party code included, so compiles do not serialise on `mspdbsrv` and can be cached; `ccache`
-is used when installed. Recipe: AGENTS.md "On the Windows machine".
+is used when installed. `check` builds also set `hash_dir=false` and compile Jolt without a
+precompiled header, so that all build folders share the cache. Recipe: AGENTS.md "On the Windows
+machine".
 
 Numbers: [performance.md](performance.md) "Build and test time". Reason: the maintainer's Mac
 has 16 GB of memory and little disk (rule "Build and test economy" in AGENTS.md), and Windows

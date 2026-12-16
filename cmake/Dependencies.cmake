@@ -139,6 +139,11 @@ if(NOT Jolt_FOUND)
     SOURCE_SUBDIR Build
     SYSTEM)
   FetchContent_MakeAvailable(JoltPhysics)
+  # A precompiled header differs from one build folder to the next, so ccache never hits the
+  # files that use it (check builds share the cache between folders, cmake/DebugInfo.cmake).
+  if(MSVC AND OE_CCACHE AND OE_DEBUG_INFO STREQUAL "lines")
+    set_target_properties(Jolt PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+  endif()
   # Include Jolt's headers as system headers: they do not pass our warning flags.
   get_target_property(_oe_jolt_inc Jolt INTERFACE_INCLUDE_DIRECTORIES)
   set_target_properties(Jolt PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "")

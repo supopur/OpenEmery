@@ -393,8 +393,23 @@ take 2 s without game data and 37 s with it.
 
 The Windows machine (16 logical cores, 32 GB) builds at full parallelism; sessions had copied
 the Mac's `-j4` limit from `tools/heavy.sh`. MSVC debug information is embedded in the objects
-(`/Z7`), and `ccache` is used when installed. The effect was not timed (maintainer: no
+(`/Z7`), and `ccache` (4.14.4) is used when installed. The effect was not timed (maintainer: no
 benchmarks).
+
+Cache hits, building `oe_tests_sim` (227 compiles, 126 of them Jolt):
+
+| | Hits |
+|---|---|
+| `check`, same folder again | 100% |
+| `check`, another folder | 100% |
+| `check`, another folder, before the two settings below | 0% |
+| `dev`, same folder again | 100% |
+| `dev`, another folder | 0% |
+
+`check` needs `hash_dir=false` (ccache hashes the build folder by default) and Jolt without its
+precompiled header (that file differs per folder, so Jolt's files never hit). Both are set only
+for MSVC `check` builds with ccache. `dev` keeps the folder in the hash: its debug info holds
+paths.
 
 #### The script library (`oe_script`) in Debug (2026-12-15)
 
