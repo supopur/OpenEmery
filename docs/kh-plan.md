@@ -428,7 +428,31 @@ but:
 - Two script behaviours that KH changes and BFERF keeps: sirens on `AttachSound` without a helper,
   clock factor 30 (BFERF has a different mechanism), `Fahrzeuge` count. They are in KH's copies.
 
-## 8. Open questions for the maintainer
+## 8. Maintainer answers (2026-12-16)
+
+These settle part of the open questions below; where an answer contradicts the plan above,
+the answer wins.
+
+- **Permission:** KH has its authors' permission for the four files marked "not for other
+  mods" (`VCmdHospital`, `LADirectionalLights`, `PCmdStretcher`, `Waterswitch`).
+- **Versioning:** KH work goes on the `main` branch of KH's own repository (no separate
+  `openemery` branch). The LAN remote is the source of truth.
+- **Original game:** KH drops compatibility with the original Em4 engine. It may use
+  `#include`, `OE*` calls and anything else OpenEmery offers. (BFERF still must run unchanged.)
+- **Mod unloading:** the original can unload mods but crashes doing it. Nice to have in
+  OpenEmery, but only if it takes under about 100 lines of code; otherwise drop it.
+- **Duplicates:** the 7 `Game/*.script` copies are dead and may be deleted. The upper-case
+  `Sirens.SCRIPT` is not intentional: rename it to `Sirens.script`.
+- **Clock and limits:** unknown to the maintainer (the 1 s loop with a 30x clock; 4 hospital
+  players, 21 calls, 94 vehicles). Treat them as accidents to make configurable, keeping the
+  current values as defaults, and measure before changing the pace.
+- **Callouts and dispatch:** no callout is removed; callouts are only added and improved.
+  Units respond only when the player dispatches them: no automatic dispatch. The game loop
+  stays as it is ("perfect and really hooking"); new features support it, never replace it.
+- **Language:** player-facing text is Czech, maybe English too (no German). Code is 100%
+  English: identifiers, comments, file names of new scripts.
+
+## 9. Open questions for the maintainer
 
 1. **Intent and legality.** Four files carry their author's header ("not allowed in other
    mods without permission", `VCmdHospital`, `LADirectionalLights`, `PCmdStretcher`, `Waterswitch`, `WaterSupplyFreeplay`). Does KH have that permission, and
