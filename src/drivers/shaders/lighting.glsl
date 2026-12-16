@@ -4,11 +4,10 @@
 // ambient_light(), clustered lights by replacing the light loop's source.
 //
 // Values are linear (not sRGB) and unbounded: the frame is tone-mapped at the end.
-// Fragment uniform buffer 0 (SDL_GPU: set 3, binding 0).
+// Fragment uniform buffer 0 (SDL_GPU: set 3, binding 0). No block may exceed 4096 bytes
+// (docs/presentation.md "Uniform blocks"), so the fire's arrays are in mesh_fragment.glsl.
 
 #define MAX_LIGHTS 16
-#define MAX_CHAR 32
-#define MAX_VENTS 64
 
 struct Light {
     vec4 position;  // xyz: position; for w = 0 (directional) the direction the light travels
@@ -32,10 +31,8 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 fog_range;      // x: distance where fog starts, y: where it is complete
     uvec4 light_count;   // x; y: 1 when `daylight` lights the surfaces
     Light lights[MAX_LIGHTS];
-    uvec4 char_count;                // x: fire char patches (render::CharSource)
-    vec4 char_src[2 * MAX_CHAR];     // per patch: xyz position, w radius; x amount, y heat
-    vec4 fire_params;                // x: vents (render::FireVent); y: time (s)
-    vec4 fire_vents[3 * MAX_VENTS];  // per vent: centre, half width; normal, half height; x glow, y soot
+    uvec4 char_count;    // x: fire char patches (render::CharSource)
+    vec4 fire_params;    // x: vents (render::FireVent); y: time (s)
     vec4 daylight[8];    // rgb: the time-of-day light from away from the sun to towards it
     vec4 view_x;         // the camera's right, up and backward axes (xyz)
     vec4 view_y;

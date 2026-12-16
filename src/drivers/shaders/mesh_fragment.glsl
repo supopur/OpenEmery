@@ -25,6 +25,16 @@ layout(set = 2, binding = 0) uniform sampler2D albedo_map;
 // What shiny materials reflect (slots 1..3 are the shadow maps), display values.
 layout(set = 2, binding = 4) uniform sampler2D reflection_map;
 
+#define MAX_CHAR 32
+#define MAX_VENTS 64
+
+// Fragment uniform buffer 3: where the fire shows and leaves soot (`char_count` and
+// `fire_params` in lighting.glsl say how much of it is used). Exactly 4096 bytes.
+layout(set = 3, binding = 3) uniform FireShapes {
+    vec4 char_src[2 * MAX_CHAR];    // per patch: xyz position, w radius; x amount, y heat
+    vec4 fire_vents[3 * MAX_VENTS]; // per vent: centre, half width; normal, half height; x glow, y soot
+};
+
 // Fragment uniform buffer 1: the material.
 layout(set = 3, binding = 1) uniform Material {
     vec4 material_color; // linear, multiplies the texture

@@ -27,6 +27,22 @@ These cost little now and are expensive to retrofit:
 - **Quality settings** select features per pass, so weaker machines turn off
   effects instead of getting a different renderer.
 
+### Uniform blocks: at most 4096 bytes
+
+SDL_GPU's Vulkan backend (3.4.16, `MAX_UBO_SECTION_SIZE`) binds only the first 4096
+bytes of a uniform block, although a longer push is accepted. Reads past that return zero
+on NVIDIA (undefined in general). Metal has no such limit, so a block that grew too long
+looks right on macOS and is broken on Windows and Linux, with no error from SDL.
+
+This happened to `Lighting`, which grew to 5712 bytes: `daylight`, the view axes, the light
+grid, the lamp map and the hero lights all lay past byte 4096. On Vulkan every surface lit
+by time of day was black, and fixed lamps, dynamic lamps and searchlights never showed.
+The fire's two arrays now have their own block, `FireShapes` (`mesh_fragment.glsl`,
+fragment slot 3, exactly 4096 bytes).
+
+`tools/compile_shaders.py` rejects a larger block. A block that must grow is split (an
+SDL_GPU stage has 4 uniform slots; `water.frag` uses all four) or becomes a storage buffer.
+
 ## Lights
 
 Design (D-083) for every light emitter: vehicles, street lamps, windows, traffic lights and

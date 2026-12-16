@@ -62,7 +62,9 @@
 namespace oe::drivers {
 namespace {
 
-// Uniform blocks, laid out as in the shaders (std140).
+// Uniform blocks, laid out as in the shaders (std140). SDL_GPU's Vulkan backend binds only the
+// first 4096 bytes of one; tools/compile_shaders.py rejects a longer block.
+constexpr std::size_t kMaxUniformBlock = 4096;
 struct LightUniform {
     float position[4];
     float color[4];
@@ -77,11 +79,7 @@ struct LightingUniforms {
     std::uint32_t light_count[4];
     LightUniform lights[render::kMaxLights];
     std::uint32_t char_count[4]; // x
-    float char_sources[2 * render::kMaxCharSources]
-                      [4];                          // per source: xyz position, w radius; x amount, y heat
-    float fire_params[4];                           // x: vents; y: time (s, wraps)
-    float fire_vents[3 * render::kMaxFireVents][4]; // per vent: centre, half width; normal, half height;
-                                                    // glow, soot
+    float fire_params[4];        // x: vents; y: time (s, wraps)
     float daylight[render::kDaylightColumns][4];
     float view_axes[3][4];
     std::uint32_t cluster_grid[4];
@@ -92,10 +90,18 @@ struct LightingUniforms {
     float hero_count[4];
     render::HeroLightGpu hero[render::kMaxHeroLights];
 };
-static_assert(sizeof(LightingUniforms) == 96 + 48 * render::kMaxLights + 16 + 32 * render::kMaxCharSources +
-                                              16 + 48 * render::kMaxFireVents +
+static_assert(sizeof(LightingUniforms) == 96 + 48 * render::kMaxLights + 16 + 16 +
                                               16 * render::kDaylightColumns + 48 + 48 + 32 + 16 +
                                               112 * render::kMaxHeroLights);
+static_assert(sizeof(LightingUniforms) <= kMaxUniformBlock);
+struct FireShapeUniforms {
+    float char_sources[2 * render::kMaxCharSources]
+                      [4];                          // per source: xyz position, w radius; x amount, y heat
+    float fire_vents[3 * render::kMaxFireVents][4]; // per vent: centre, half width; normal, half height;
+                                                    // glow, soot
+};
+static_assert(sizeof(FireShapeUniforms) == 32 * render::kMaxCharSources + 48 * render::kMaxFireVents);
+static_assert(sizeof(FireShapeUniforms) <= kMaxUniformBlock);
 struct MaterialUniforms {
     float color[4];
     float params[4]; // x: alpha cutoff, y: unlit
@@ -2224,6 +2230,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     vfu.params[0] = kOverlayPull;
     vfu.params[1] = kOverlayPullUnits;
     LightingUniforms lu{};
+    FireShapeUniforms fire{};
     set3(lu.eye, frame.eye);
     set3(lu.sky_ambient, frame.sky_ambient);
     set3(lu.ground_ambient, frame.ground_ambient);
@@ -2287,25 +2294,26 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     lu.char_count[0] = chars;
     for (std::uint32_t i = 0; i < chars; ++i) {
         const render::CharSource& c = frame.char_sources[i];
-        set3(lu.char_sources[2 * i], c.position, c.radius);
-        lu.char_sources[2 * i + 1][0] = c.amount;
-        lu.char_sources[2 * i + 1][1] = c.heat;
+        set3(fire.char_sources[2 * i], c.position, c.radius);
+        fire.char_sources[2 * i + 1][0] = c.amount;
+        fire.char_sources[2 * i + 1][1] = c.heat;
     }
     const std::uint32_t vents = std::min(frame.fire_vent_count, render::kMaxFireVents);
     lu.fire_params[0] = static_cast<float>(vents);
     lu.fire_params[1] = static_cast<float>(std::fmod(frame.time, 3600.0));
     for (std::uint32_t i = 0; i < vents; ++i) {
         const render::FireVent& v = frame.fire_vents[i];
-        set3(lu.fire_vents[3 * i], v.center, v.half_width);
-        set3(lu.fire_vents[3 * i + 1], v.normal, v.half_height);
-        lu.fire_vents[3 * i + 2][0] = v.glow;
-        lu.fire_vents[3 * i + 2][1] = v.soot;
+        set3(fire.fire_vents[3 * i], v.center, v.half_width);
+        set3(fire.fire_vents[3 * i + 1], v.normal, v.half_height);
+        fire.fire_vents[3 * i + 2][0] = v.glow;
+        fire.fire_vents[3 * i + 2][1] = v.soot;
     }
     const render::ShadowUniforms& su = shadows ? shadows->uniforms : no_shadows_;
     auto push_frame = [&] {
         SDL_PushGPUVertexUniformData(cmd, 0, &vfu, sizeof(vfu));
         SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof(lu));
         SDL_PushGPUFragmentUniformData(cmd, 2, &su, sizeof(su));
+        SDL_PushGPUFragmentUniformData(cmd, 3, &fire, sizeof(fire)); // water.frag's slot 3 is its own
     };
 
     // Depth pre-pass: the opaque surfaces' depth, no shading.
