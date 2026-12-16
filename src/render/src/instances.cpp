@@ -29,6 +29,7 @@ template <typename T> void permute(std::vector<T>& v, const std::vector<std::uin
 
 constexpr std::uint8_t kDynamic = 1;
 constexpr std::uint8_t kCastsShadow = 2;           // also used by InstanceSet::for_each
+constexpr std::uint8_t kHidden = 4;                // also used by InstanceSet::for_each
 constexpr std::size_t kMaxStaticChanges = 1 << 16; // beyond this, everything counts as changed
 
 } // namespace
@@ -130,7 +131,7 @@ std::optional<InstanceSet::Pick> InstanceSet::pick(Vec3 origin, Vec3 direction, 
     std::optional<Pick> best;
     for (std::size_t s = 0; s < sphere_.size(); ++s) {
         const Vec4& sp = sphere_[s];
-        if (sp.w <= 0 || sp.w > max_radius) {
+        if (sp.w <= 0 || sp.w > max_radius || (flags_[s] & kHidden) != 0) {
             continue;
         }
         const Vec3 rel{sp.x - origin.x, sp.y - origin.y, sp.z - origin.z};
@@ -151,7 +152,8 @@ void InstanceSet::find_inside(Vec3 center, float radius, float max_radius, std::
     for (std::size_t s = 0; s < sphere_.size(); ++s) {
         const Vec4& sp = sphere_[s];
         const Vec3 rel{sp.x - center.x, sp.y - center.y, sp.z - center.z};
-        if (sp.w > 0 && sp.w <= max_radius && dot(rel, rel) <= radius * radius) {
+        if (sp.w > 0 && sp.w <= max_radius && dot(rel, rel) <= radius * radius &&
+            (flags_[s] & kHidden) == 0) {
             out.push_back(id_of_slot_[s]);
         }
     }
@@ -182,6 +184,17 @@ void InstanceSet::set_casts_shadow(Id id, bool casts_shadow) {
         flags_[s] |= kCastsShadow; // recorded as a caster, so that its shadow goes away or appears
         note_static_change(s);
         flags_[s] = static_cast<std::uint8_t>(casts_shadow ? flags_[s] : flags_[s] & ~kCastsShadow);
+    }
+}
+
+void InstanceSet::set_visible(Id id, bool visible) {
+    if (id >= slot_of_id_.size()) {
+        return;
+    }
+    const std::uint32_t s = slot_of_id_[id];
+    if (((flags_[s] & kHidden) == 0) != visible) {
+        flags_[s] ^= kHidden;
+        note_static_change(s); // its shadow goes or comes
     }
 }
 
@@ -229,7 +242,7 @@ void InstanceSet::cull(const Frustum& frustum, DrawList& out) {
     out.ranges.reserve(n);
     for (std::size_t s = 0; s < n; ++s) {
         const Vec4& sp = sphere_[s];
-        if (sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {
+        if ((flags_[s] & kHidden) == 0 && sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {
             out.add(mesh_[s], gpu_[s]);
         }
     }
@@ -249,7 +262,8 @@ void InstanceSet::cull(const Frustum& frustum, DrawList& out, const CullFilter& 
     out.ranges.reserve(end - begin);
     for (std::size_t s = begin; s < end; ++s) {
         const Vec4& sp = sphere_[s];
-        if (sp.w < filter.min_radius || (filter.shadow_casters && (flags_[s] & kCastsShadow) == 0)) {
+        if (sp.w < filter.min_radius || (filter.shadow_casters && (flags_[s] & kCastsShadow) == 0) ||
+            (flags_[s] & kHidden) != 0) {
             continue;
         }
         if (sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {

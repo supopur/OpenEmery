@@ -588,12 +588,19 @@ Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::s
 
 Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                               const std::string& path, const ViewOptions& view, Scene& scene) {
-    loader_ = &loader;
-    gpu_ = &gpu;
     auto map = read_map(loader, path);
     if (!map) {
         return map.error();
     }
+    return start(loader, gpu, renderer, *map, path, view, scene);
+}
+
+Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                              const model::Map& source, const std::string& path, const ViewOptions& view,
+                              Scene& scene) {
+    loader_ = &loader;
+    gpu_ = &gpu;
+    const model::Map* map = &source;
 
     // Terrain: one mesh per chunk, textured with its floor texture tile.
     auto chunks = render::build_terrain(map->terrain, 16);
@@ -699,6 +706,12 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     }
     started_ = true;
     return {};
+}
+
+void MapStream::track_all() {
+    for (Object& o : objects_) {
+        o.tracked = true;
+    }
 }
 
 void MapStream::track(const std::vector<std::uint32_t>& ids) {
@@ -827,6 +840,7 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
             if (obj.tracked && p.status != Prototype::Status::NoModel) {
                 mover = &tracked_.emplace_back();
                 mover->map_id = obj.id;
+                mover->index = index;
                 mover->mover = obj.mover;
                 mover->world = world;
                 mover->prototype = &p;

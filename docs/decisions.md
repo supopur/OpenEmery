@@ -94,6 +94,18 @@ to is read by `codec/legacy` (`asset_refs`), so the asset database knows no lega
 mod folder opens read only and its caches go under the editor's user folder. The asset index is a
 flat list searched by substring (a few ms for 29,000 assets) with a binary cache; rejected: a
 database library (nothing needs queries yet).
+**Phase 0d (legacy map view):** a legacy map is a `MapDocument` in memory, held beside the test
+document and not through `OpenDocument`: it has no file, journal or commands until the native format
+(phases 1 and 2). The viewport's content is replaced as a whole (`Renderer::release_scene`), for maps
+and mods alike. Picking is on the CPU against the drawn triangles (`editor::PickShapes`, no GPU id
+buffer: testable without a device, and fast enough for a click); lines and marks of entities are drawn
+with Dear ImGui over the picture. A small click-and-type script (`--ui-script`) checks the interface
+instead of an ImGui test engine (a dependency with its own licence terms). `toml++`'s asserts are
+turned off in the one file that includes it, and non-ASCII outside strings and comments is refused
+before it parses: damaged-input tests found an abort and undefined behaviour there; rejected: writing
+our own TOML parser. A run without a window keeps one picture and one read-back buffer in the
+renderer: making and freeing them every frame made an allocation fail on Vulkan ("Failed to bind memory
+for buffer", GTX 1070) after a few thousand frames.
 
 ## D-096 — 2026-12-16 — Spatial index and OEQuery (E4)
 Plan: [script-extensions-plan.md](script-extensions-plan.md) E4; how it works: [sim.md](sim.md) "Spatial queries".

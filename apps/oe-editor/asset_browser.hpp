@@ -8,6 +8,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oe::editor_app {
@@ -19,6 +20,9 @@ class AssetBrowser {
     void set_query(const std::string& query);
     void set_kinds(unsigned mask) { kinds_ = mask, dirty_ = true; }
     void select(std::string path) { selected_ = std::move(path), scroll_to_selected_ = true; }
+    // The map that was double-clicked or asked to be opened since the last call, as a path in the
+    // open mod's files; else "".
+    std::string take_open_map() { return std::exchange(open_map_, {}); }
     // Another workspace: the results are of the old one.
     void reset() { results_.clear(), shown_.reset(), dirty_ = true; }
 
@@ -34,6 +38,7 @@ class AssetBrowser {
     std::shared_ptr<const editor::AssetIndex> shown_; // what results_ indexes
     std::vector<std::uint32_t> results_;
     std::string selected_; // a path, so that it survives a new index
+    std::string open_map_;
     bool dirty_ = true;
     bool scroll_to_selected_ = false;
     double search_ms_ = 0;

@@ -3,13 +3,13 @@
 The editor of OpenEmery (milestone M8). What it is to become: [editor-plan.md](editor-plan.md)
 (decision D-097). This file says what exists.
 
-Status: **phases 0a (shell), 0b (document core) and 0c (mod project and asset browser)**: a window
-with dockable panels, a 3D viewport showing one model, a camera, hotkeys, a remembered layout, a
-crash report, documents with undo, save and crash recovery, mod projects, and a browser of every
-asset of the game and the open mod. The only document so far is a test one (a list of named points,
-`--test-document`); maps come in phase 0d. Built and run on macOS (Metal, 2026-12-16). **Not built
-yet on Windows or Linux**; the shaders and the renderer are the viewer's, and what is new and
-platform-specific is the display scaling, the crash report and the folder dialog.
+Status: **phase 0 is done** (0a shell, 0b document core, 0c mod project and asset browser, 0d legacy
+map view): a window with dockable panels, a camera, hotkeys, a remembered layout, a crash report,
+documents with undo, save and crash recovery, mod projects, a browser of every asset of the game and
+the open mod, and **a view of legacy maps** with an Outliner, picking and an Inspector. A map is only
+looked at; editing and placing come with phases 1 and 2. The only document that can be changed so far
+is a test one (a list of named points, `--test-document`). Run on macOS (Metal) and Windows (Vulkan, MSVC),
+2026-12-16. [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
 ## Build and run
 
@@ -20,7 +20,7 @@ tools/heavy.sh cmake --build --preset dev --target oe-editor
 ```
 
 ```bash
-./build/dev/apps/oe-editor/oe-editor "reference/game/911 - First Responders" "reference/mods/<mod>" "mod:Models/Vehicles/<...>.v3o"
+./build/dev/apps/oe-editor/oe-editor --map Maps/freeplay.e4m "reference/game/911 - First Responders" "reference/mods/<mod>"
 ```
 
 The arguments are `[<game dir> [mod dir...] [<path in vfs>]]`: the game's install or `Data` folder,
@@ -36,6 +36,11 @@ that game, or nothing on the first start.
 | `--hidden` | no window; draws offscreen and remembers nothing unless `--config-dir` is given |
 | `--screenshot <png>` | `--hidden`, then save the whole window after the frames (default 5) once the viewport's shadows are complete |
 | `--project <dir>` | open this mod project or legacy mod folder |
+| `--map <path>` | open this map (`Maps/freeplay.e4m`; `base:` in front means the game's own, not the mod's) |
+| `--select <words>` | with `--map`: select the first thing the Outliner's search finds, and frame it |
+| `--check-maps` | hidden: open every map of the mod and the game in turn, point at everything on it and report what cannot be picked (with `--map`, only that one); exit status 1 on a failure |
+| `--benchmark <seconds>` | with `--map`: turn the camera around the loaded map without vsync, print frame times and quit |
+| `--ui-script <file>` | click and type as the file says (`apps/oe-editor/ui_script.hpp`), then quit |
 | `--search <text>`, `--kinds <list>`, `--select-asset <path>` | start the asset browser with this search, these kinds (`prototype,model,texture,sound,map`) and this asset selected |
 | `--test-document <file>` | open or start a test document (markers), to try editing, undo, save and recovery |
 | `--test-edits` | with `--test-document`: make a few edits at the start (adds, a drag, a rename, a delete, one undo) |
@@ -45,14 +50,15 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 
 ## Window
 
-- **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Save, Quit), Edit (Undo and Redo with the step's name, Delete), View (a tick
-  per panel, Frame all, Reset layout), Help (About). The open mod's name and the open document's
+- **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Open map, Close map, Save, Quit),
+  Edit (Undo and Redo with the step's name, Delete), View (a tick per panel, Layers, Frame selection,
+  Frame all, Reset layout), Help (About). The open mod's name and the open document's
   name (with `*` when it has unsaved changes) are in the menu bar and the window title.
 - **Panels** dock into each other and into the window's edges; drag a tab to move one.
   - **Viewport:** the scene, drawn by the game's renderer into a texture.
   - **Log:** what the editor loaded and what went wrong (also on stderr).
-  - **Outliner:** the document's elements. **Inspector:** the selected element's fields. A dragged
-    value is one undo step. Both show test markers only so far.
+  - **Outliner** and **Inspector:** what is on the open map (below). Without a map they show the
+    test document's markers, where a dragged value is one undo step.
   - **History:** every step, oldest first; "(saved)" marks what is on disk, undone steps are grey,
     a click goes there. The footer shows the steps' memory use and how many are on disk.
   - **Asset browser:** below. It is in front of the Log in the default layout.
@@ -60,6 +66,37 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 Quitting (menu, Ctrl+Q or the window's close button) with unsaved changes asks to save them, drop
 them or cancel. A layout saved by phase 0a does not know the History panel: it floats until Reset
 layout.
+
+## Maps
+
+**File > Open map** lists every map of the mod (first) and the game; a double-click on a map in the
+asset browser or its **Open map** button does the same. A legacy map is read into memory
+(`editor::MapDocument`): it has no file of its own, nothing can be changed and nothing is written, so
+a read-only legacy mod opens like any other. It is loaded from the open mod's files: opening another
+mod loads the same map path again from those (or says it is not there). A map of the game is read as
+`base:Maps/...`, so that a mod's file of the same name does not take its place; what the map refers
+to is still looked up in the mod first, as the game does.
+
+- **Outliner:** everything on the map in groups: Objects, Houses, Open houses, Vehicles, Persons,
+  Streets, Paths, Triggers, Virtual objects, Spawn points, Waiting points, Stopping points, Fire
+  objects, Sounds, Liquids, Volumes, Detail polygons, Decals, Entry points, Regions. A thing without
+  a name goes by its prototype and map id. **Search** takes words that must all be in the name,
+  prototype or `#id`. A click selects (Ctrl-click adds or removes), a double-click frames.
+- **Picking:** a click in the viewport selects what is under the pointer, and the Outliner opens its
+  group and scrolls to it (a search that would hide it is cleared). Another click at the same place
+  selects the next thing under it, so everything can be reached. Lines and points are found first
+  (within a few pixels), then meshes and boxes from the front, then areas. An object whose prototype
+  has no model is picked at its mark.
+- **Inspector**, read only: kind, name, map id, position, heading, size, prototype, category, path,
+  animation, commands, a person's health and life, a street's width, a spawn point's choices, groups
+  and so on, and a **Frame** button.
+- **Layers** (the tick in each Outliner group, or View > Layers) show or hide a kind, and only shown
+  things are picked. Placed objects, decals and detail polygons are on at first; lines and marks of
+  the rest are off (they are drawn over the picture, without depth). Decals and detail polygons are
+  switched together. Water is always drawn: the Liquids tick is for its outlines.
+
+Limits: no box selection, the Outliner groups by kind (not by map group or chunk), and the selection
+is shown as a box or outline drawn over everything.
 
 ## Viewport camera
 
@@ -82,7 +119,7 @@ The plan's "Modern" preset, one table in `apps/oe-editor/keymap.hpp`. On macOS, 
 | Ctrl+Z | undo |
 | Ctrl+Y, Ctrl+Shift+Z | redo |
 | Delete | delete the selection |
-| F | frame the selection (elements have no place in the viewport yet: the model) |
+| F | frame the selection (nothing selected: everything) |
 | Shift+F | frame all |
 | Ctrl+Shift+R | reset layout: default docking, every panel shown |
 | Ctrl+Q | quit |
@@ -183,6 +220,8 @@ docking.
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
 | `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport, camera input |
+| `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, pick shapes, layers, the lines and marks over the picture |
+| `apps/oe-editor/ui_script.{hpp,cpp}` | `--ui-script`; `tools/editor_ui_test.py` uses it |
 | `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
 | `apps/oe-editor/asset_browser.{hpp,cpp}` | the asset browser panel |
 | `apps/oe-editor/thumbnails.{hpp,cpp}` | loading, drawing and keeping thumbnails |
@@ -206,11 +245,30 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `test_document.hpp` | the test document and its commands: the example for a new document type |
 | `preferences.hpp` | the preferences file |
 | `project.hpp` | `Project`: a mod folder, `mod.toml`, its documents |
+| `map_document.hpp` | `MapDocument`: a map's elements, groups, search and properties |
+| `pick.hpp` | `PickShapes`: what is under the pointer |
 | `asset_index.hpp` | `AssetIndex` (search, where used, cache) and `AssetScan` (on a thread) |
 | `thumbnail_cache.hpp` | thumbnail files and their names |
 
 A new document type derives `Document`; each command derives `CommandOf<ItsDocument>`, stores only
 old and new values, writes itself and is registered in `commands()`.
+
+## What is checked and what is not
+
+| What | How |
+|---|---|
+| Logic (`src/editor`) | unit tests (`ctest --preset dev -R editor`) on macOS and Windows; under AddressSanitizer and UndefinedBehaviorSanitizer on macOS, with seeded damaged TOML, asset caches, mod descriptions and maps |
+| Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
+| Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
+| Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
+
+Not checked: the **system's folder dialog** ("Browse...": the script gives it its answer), Linux, and
+the Windows editor with a person at it.
+
+`toml++` 3.4 runs into its own asserts and "unreachable" branches on some bad input (an abort in a
+debug build, undefined behaviour in a release one). `codec/native/toml.cpp` turns its asserts off
+(its parser then reports the error) and refuses non-ASCII outside strings and comments, which valid
+TOML never has, before the parser sees it.
 
 Rules (from the plan): panels only call `oe::editor`; `oe::editor` never includes ImGui or SDL;
 only `src/drivers` includes SDL, so the editor reads input through Dear ImGui and draws the scene

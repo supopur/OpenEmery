@@ -1,5 +1,7 @@
 #include "editor_app.hpp"
 
+#include "ui_script.hpp"
+
 #include "imgui.h"
 #include "imgui_internal.h" // the dock builder
 
@@ -7,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <utility>
 
 namespace oe::editor_app {
@@ -56,10 +59,9 @@ float axis(ImGuiKey positive, ImGuiKey negative) {
 
 } // namespace
 
-EditorApp::EditorApp(drivers::Renderer& renderer, viewer::Scene& scene, editor::Preferences& preferences,
-                     Log& log, std::string model_path, WorkspaceSetup setup)
-    : renderer_(renderer), scene_(scene), preferences_(preferences), log_(log),
-      model_path_(std::move(model_path)), setup_(std::move(setup)) {
+EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferences, Log& log,
+                     WorkspaceSetup setup)
+    : renderer_(renderer), preferences_(preferences), log_(log), setup_(std::move(setup)) {
     ImGuiStyle& style = ImGui::GetStyle();
     const float s = style.FontScaleDpi;
     style.FrameRounding = style.GrabRounding = style.TabRounding = 3 * s;
@@ -99,12 +101,122 @@ void EditorApp::switch_workspace() {
     }
     name_active_ = false;
     browser_.reset();
+    view_.reset(); // it reads the workspace's files
+    renderer_.release_scene();
     workspace_.reset(); // before the next: it lets go of locks and pictures
     workspace_ = std::make_unique<Workspace>(renderer_, setup_, std::move(next_project_));
     if (const editor::Project* p = workspace_->project.get()) {
         log_.add("opened " + p->info().name + " (" + to_utf8(p->folder()) + ")" +
                  (p->note().empty() ? "" : ", " + p->note()));
     }
+    show_pending_ = true; // the same model or map, from the new files
+    load_view();
+}
+
+void EditorApp::show(const std::string& path, bool map) {
+    view_path_ = path;
+    view_is_map_ = map;
+    show_pending_ = true;
+    if (!in_frame_) {
+        load_view();
+    }
+}
+
+void EditorApp::load_view() {
+    if (!workspace_ || !std::exchange(show_pending_, false)) {
+        return;
+    }
+    const auto fresh = [&] {
+        view_.reset();
+        renderer_.release_scene();
+        view_ = std::make_unique<MapView>(renderer_, workspace_->files);
+    };
+    fresh();
+    outliner_dirty_ = true;
+    outliner_shows_ = {};
+    last_pick_ = {-1, -1};
+    outliner_open_.fill(false);
+    if (view_path_.empty()) {
+        return;
+    }
+    const auto r = view_is_map_ ? view_->open_map(view_path_) : view_->show_model(view_path_);
+    if (!r) {
+        log_.add(view_path_ + ": " + r.error().message);
+        view_path_.clear();
+        fresh();
+        return;
+    }
+    if (!view_is_map_) {
+        log_.add("showing " + view_path_);
+    }
+    for (const auto& note : view_->scene().notes) {
+        log_.add(note);
+    }
+}
+
+std::string EditorApp::project_folder() const {
+    const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr;
+    return p ? to_utf8(p->folder()) : std::string();
+}
+
+std::string EditorApp::selected_name() const {
+    if (const editor::MapDocument* d = view_ ? view_->document() : nullptr) {
+        const editor::MapElement* e = d->find(d->selection().primary());
+        return e ? e->label : std::string();
+    }
+    if (document_) {
+        const auto& d = static_cast<const editor::TestDocument&>(document_->document());
+        const auto* m = d.find(document_->document().selection().primary());
+        return m ? m->name : std::string();
+    }
+    return {};
+}
+
+std::vector<std::string> EditorApp::map_paths() const {
+    std::vector<std::string> out;
+    if (!assets_listed()) {
+        return out;
+    }
+    for (const bool mod : {true, false}) { // the mod's own first
+        for (const editor::Asset& a : workspace_->index->assets()) {
+            if (a.kind == model::AssetKind::Map && a.mod == mod) {
+                out.push_back(editor::asset_vfs_path(a));
+            }
+        }
+    }
+    return out;
+}
+
+bool EditorApp::assets_listed() const {
+    return workspace_ && workspace_->index;
+}
+
+void EditorApp::select(editor::ElementId id, bool toggle) {
+    editor::MapDocument* d = view_ ? view_->document() : nullptr;
+    if (!d) {
+        return;
+    }
+    if (toggle) {
+        d->selection().toggle(id);
+    } else {
+        d->selection().set(id);
+    }
+}
+
+bool EditorApp::select_element(const std::string& words) {
+    editor::MapDocument* d = view_ ? view_->document() : nullptr;
+    if (!d) {
+        return false;
+    }
+    std::vector<std::uint32_t> found;
+    d->search(words, found);
+    if (found.empty()) {
+        return false;
+    }
+    const editor::ElementId id = d->elements()[found.front()].id;
+    d->selection().set(id);
+    view_->frame_element(id);
+    return true;
 }
 
 void EditorApp::open_test_document(const std::filesystem::path& file) {
@@ -142,8 +254,9 @@ void EditorApp::ask_before(std::function<void()> then) {
 }
 
 void EditorApp::frame(double time, float dt) {
-    // Before anything is shown: another mod, and pictures that are let go.
+    // Before anything is shown: another mod, model or map, and pictures that are let go.
     switch_workspace();
+    load_view();
     in_frame_ = true;
     if (workspace_) {
         if (workspace_->refresh() && workspace_->scan->done() && !workspace_->roots.empty()) {
@@ -152,6 +265,16 @@ void EditorApp::frame(double time, float dt) {
                           workspace_->index->size(), workspace_->scan->total_seconds(),
                           workspace_->scan->list_seconds());
             log_.add(line);
+            std::size_t broken = 0;
+            for (const editor::Asset& a : workspace_->index->assets()) {
+                if (a.broken && ++broken <= 20) {
+                    log_.add(std::string(a.mod ? "mod " : "game ") + a.path +
+                             " cannot be read: " + a.problem);
+                }
+            }
+            if (broken > 20) {
+                log_.add(std::to_string(broken - 20) + " more files cannot be read");
+            }
         }
         workspace_->thumbnails->new_frame();
     }
@@ -184,6 +307,9 @@ void EditorApp::frame(double time, float dt) {
         ImGui::SetWindowFocus(kAssets);
     }
     mod_dialog();
+    if (const std::string map = browser_.take_open_map(); !map.empty()) {
+        open_map(map);
+    }
     about_popup();
     recovery_popup();
     unsaved_popup();
@@ -211,7 +337,13 @@ bool EditorApp::view_settled() const {
         (!workspace_->scan->done() || !workspace_->index || !workspace_->thumbnails->idle())) {
         return false;
     }
-    const render::ShadowStats& shadows = scene_.last_shadow_frame().stats;
+    if (!view_loaded()) {
+        return false;
+    }
+    if (!view_) {
+        return true;
+    }
+    const render::ShadowStats& shadows = view_->scene().last_shadow_frame().stats;
     return shadows.missing_tiles == 0 && !shadows.rebaking && !shadows.fading;
 }
 
@@ -233,9 +365,17 @@ void EditorApp::run(Action action) {
     case Action::Delete:
         delete_selected();
         break;
-    case Action::FrameSelection: // nothing can be selected yet: the same as all
+    case Action::FrameSelection:
+        if (const editor::MapDocument* d = view_ ? view_->document() : nullptr;
+            d && !d->selection().empty()) {
+            view_->frame_element(d->selection().primary());
+            break;
+        }
+        [[fallthrough]]; // nothing selected: everything
     case Action::FrameAll:
-        frame_scene();
+        if (view_ && !view_path_.empty()) {
+            view_->frame_all();
+        }
         break;
     case Action::ResetLayout:
         reset_layout_ = true;
@@ -320,29 +460,24 @@ void EditorApp::make_test_edits() {
     d->selection().set(first);
 }
 
-void EditorApp::frame_scene() {
-    if (model_path_.empty()) {
-        return;
-    }
-    const Aabb& b = scene_.world_bounds;
-    const float x = b.max.x - b.min.x, y = b.max.y - b.min.y, z = b.max.z - b.min.z;
-    scene_.camera.frame({b.min.x + x / 2, b.min.y + y / 2, b.min.z + z / 2},
-                        std::max(1.0f, std::sqrt(x * x + y * y + z * z) / 2));
-}
-
 void EditorApp::menu_item(Action action) {
     const KeyBinding& b = binding(action);
     if (ImGui::MenuItem(b.label, key_text(b.chord).c_str())) {
         run(action);
     }
+    ui_mark(std::string("action.") + b.label);
 }
 
 void EditorApp::menu_bar() {
     if (!ImGui::BeginMainMenuBar()) {
         return;
     }
-    if (ImGui::BeginMenu("File")) {
+    const bool file = ImGui::BeginMenu("File");
+    ui_mark("menu.file");
+    if (file) {
         mod_menu();
+        ImGui::Separator();
+        map_menu();
         ImGui::Separator();
         ImGui::BeginDisabled(!document_);
         menu_item(Action::Save);
@@ -375,6 +510,8 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem(kLog, nullptr, &preferences_.show_log);
         ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
         ImGui::Separator();
+        layer_menu();
+        menu_item(Action::FrameSelection);
         menu_item(Action::FrameAll);
         menu_item(Action::ResetLayout);
         ImGui::EndMenu();
@@ -390,6 +527,10 @@ void EditorApp::menu_bar() {
         ImGui::TextDisabled("%s%s%s%s", p->info().name.c_str(), p->info().version.empty() ? "" : " ",
                             p->info().version.c_str(), p->read_only() ? " (read only)" : "");
     }
+    if (view_ && view_->document()) {
+        ImGui::Separator();
+        ImGui::TextDisabled("%s (view only)", view_path_.c_str());
+    }
     if (document_) {
         ImGui::Separator();
         const std::string name = document_->file().filename().string() + (document_->dirty() ? "*" : "");
@@ -402,6 +543,9 @@ void EditorApp::update_title() {
     std::string title = "oe-editor";
     if (const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr) {
         title += " - " + p->info().name;
+    }
+    if (view_ && view_->document()) {
+        title += " - " + view_path_;
     }
     if (document_) {
         title += " - " + document_->file().filename().string() + (document_->dirty() ? "*" : "");
@@ -429,6 +573,9 @@ void EditorApp::dock_space() {
 }
 
 void EditorApp::viewport_panel(double time, float dt) {
+    if (view_) {
+        view_->pump(10, log_); // also while the panel is closed or covered
+    }
     if (!preferences_.show_viewport) {
         return;
     }
@@ -440,22 +587,29 @@ void EditorApp::viewport_panel(double time, float dt) {
     const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
     const auto width = static_cast<std::uint32_t>(std::max(0.0f, size.x * scale.x));
     const auto height = static_cast<std::uint32_t>(std::max(0.0f, size.y * scale.y));
-    if (visible && width > 0 && height > 0) {
+    if (visible && view_ && width > 0 && height > 0) {
+        viewer::Scene& scene = view_->scene();
         const ImVec2 from = ImGui::GetCursorScreenPos();
         const ImVec2 to(from.x + size.x, from.y + size.y);
         // A button over the whole panel keeps drags in the viewport (they would move the window).
         ImGui::InvisibleButton("view", size,
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                                    ImGuiButtonFlags_MouseButtonMiddle);
+        ui_mark("viewport");
         control_camera(dt);
+        // A click, not a drag that orbited.
+        const ImGuiIO& io = ImGui::GetIO();
+        if (ImGui::IsItemDeactivated() && io.MouseReleased[ImGuiMouseButton_Left] &&
+            io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16) {
+            pick_in_viewport({io.MousePos.x - from.x, io.MousePos.y - from.y}, {size.x, size.y});
+        }
 
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
-        scene_.advance_sun(dt);
-        scene_.update(renderer_, time * 1000);
-        const auto* shadows = scene_.shadow_frame(aspect, height, dt);
-        const auto params = scene_.frame(aspect);
-        const auto picture =
-            renderer_.draw_to_view(0, params, scene_.visible(aspect), width, height, shadows);
+        scene.advance_sun(dt);
+        scene.update(renderer_, time * 1000);
+        const auto* shadows = scene.shadow_frame(aspect, height, dt);
+        const auto params = scene.frame(aspect);
+        const auto picture = renderer_.draw_to_view(0, params, scene.visible(aspect), width, height, shadows);
         ImDrawList* draw = ImGui::GetWindowDrawList();
         if (picture) {
             draw->AddImage(ImTextureRef(static_cast<ImTextureID>(*picture)), from, to);
@@ -463,35 +617,69 @@ void EditorApp::viewport_panel(double time, float dt) {
             view_error_ = picture.error().message;
             log_.add("viewport: " + view_error_);
         }
+        view_->draw_overlay(*draw, {from.x, from.y}, {size.x, size.y});
         const float pad = ImGui::GetStyle().ItemSpacing.x;
-        draw->AddText(ImVec2(from.x + pad, from.y + pad), IM_COL32(230, 230, 230, 220),
-                      model_path_.empty() ? "No model. Start with: oe-editor <game dir> [mod dir] <file.v3o>"
-                                          : model_path_.c_str());
+        std::string text = view_path_;
+        if (view_path_.empty()) {
+            text = "Nothing open. File > Open map, or double-click a map in the asset browser.";
+        } else if (!view_->loaded()) {
+            text += "  (loading)";
+        }
+        draw->AddText(ImVec2(from.x + pad, from.y + pad), IM_COL32(230, 230, 230, 220), text.c_str());
     }
     ImGui::End();
+}
+
+void EditorApp::pick_in_viewport(Vec2 at, Vec2 size) {
+    editor::MapDocument* d = view_ ? view_->document() : nullptr;
+    if (!d) {
+        return;
+    }
+    const bool toggle = ImGui::GetIO().KeyCtrl;
+    const auto hits = view_->pick(at, size);
+    if (hits.empty()) {
+        if (!toggle) {
+            d->selection().clear();
+        }
+        last_pick_ = {-1, -1};
+        return;
+    }
+    // Again at the same place: the next one under it.
+    std::size_t next = 0;
+    if (!toggle && std::abs(at.x - last_pick_.x) < 4 && std::abs(at.y - last_pick_.y) < 4) {
+        for (std::size_t i = 0; i < hits.size(); ++i) {
+            if (hits[i].id == d->selection().primary()) {
+                next = (i + 1) % hits.size();
+            }
+        }
+    }
+    last_pick_ = at;
+    select(hits[next].id, toggle);
 }
 
 // Left drag (also with Alt): orbit. Middle drag: pan. Wheel: zoom. Right drag: look around, and
 // WASD flies, Q and E down and up, Shift faster.
 void EditorApp::control_camera(float dt) {
     const ImGuiIO& io = ImGui::GetIO();
-    render::OrbitCamera& camera = scene_.camera;
+    viewer::Scene& scene = view_->scene();
+    render::OrbitCamera& camera = scene.camera;
     if (ImGui::IsItemActive()) { // a button went down here and is still held
         if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
             camera.look(io.MouseDelta.x, io.MouseDelta.y);
             // At the pace of what is looked at, and never so slow that a close-up cannot leave.
             const float pace =
-                std::max(camera.distance, scene_.zoom_min * 4) * dt * (io.KeyShift ? 2.5f : 0.8f);
+                std::max(camera.distance, scene.zoom_min * 4) * dt * (io.KeyShift ? 2.5f : 0.8f);
             camera.fly(axis(ImGuiKey_D, ImGuiKey_A) * pace, axis(ImGuiKey_W, ImGuiKey_S) * pace,
                        axis(ImGuiKey_E, ImGuiKey_Q) * pace);
         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
             camera.drag_pan(io.MouseDelta.x, io.MouseDelta.y);
-        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                   io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16) {
             camera.drag_orbit(io.MouseDelta.x, io.MouseDelta.y);
         }
     }
     if (ImGui::IsItemHovered() && io.MouseWheel != 0) {
-        camera.zoom(io.MouseWheel, scene_.zoom_min, scene_.zoom_max);
+        camera.zoom(io.MouseWheel, scene.zoom_min, scene.zoom_max);
     }
 }
 
@@ -509,13 +697,20 @@ void EditorApp::mod_menu() {
     if (ImGui::MenuItem("New mod...")) {
         show_dialog(true);
     }
+    ui_mark("menu.new_mod");
     if (ImGui::MenuItem("Open mod...")) {
         show_dialog(false);
     }
-    if (ImGui::BeginMenu("Recent mods", !preferences_.recent_mods.empty())) {
+    ui_mark("menu.open_mod");
+    const bool recent_open = ImGui::BeginMenu("Recent mods", !preferences_.recent_mods.empty());
+    ui_mark("menu.recent");
+    if (recent_open) {
         const std::vector<std::string> recent = preferences_.recent_mods; // opening reorders it
-        for (const auto& folder : recent) {
-            if (ImGui::MenuItem(folder.c_str())) {
+        for (std::size_t i = 0; i < recent.size(); ++i) {
+            const std::string& folder = recent[i];
+            const bool chosen = ImGui::MenuItem(folder.c_str());
+            ui_mark("menu.recent." + std::to_string(i));
+            if (chosen) {
                 if (const std::string error = open_mod(to_path(folder)); !error.empty()) {
                     log_.add(folder + ": " + error);
                 }
@@ -526,6 +721,198 @@ void EditorApp::mod_menu() {
     const bool open = workspace_ && workspace_->project;
     if (ImGui::MenuItem("Close mod", nullptr, false, open)) {
         ask_before([this] { switch_pending_ = true; });
+    }
+    ui_mark("menu.close_mod");
+}
+
+void EditorApp::map_menu() {
+    const bool listed = workspace_ && workspace_->index;
+    const bool open = ImGui::BeginMenu("Open map", listed);
+    ui_mark("menu.open_map");
+    if (open) {
+        const std::vector<std::string> paths = map_paths();
+        for (const std::string& path : paths) {
+            if (ImGui::MenuItem(path.c_str(), nullptr, path == view_path_)) {
+                open_map(path);
+            }
+            ui_mark("menu.map." + path);
+        }
+        if (paths.empty()) {
+            ImGui::TextDisabled("No maps.");
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Close map", nullptr, false, view_ && view_->document())) {
+        open_map("");
+    }
+}
+
+void EditorApp::layer_menu() {
+    if (!ImGui::BeginMenu("Layers", view_ && view_->document())) {
+        return;
+    }
+    for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
+        const auto layer = static_cast<editor::MapLayer>(i);
+        if (view_->document()->count(layer) == 0) {
+            continue;
+        }
+        bool shown = view_->shown(layer);
+        if (ImGui::Checkbox(editor::layer_name(layer), &shown)) {
+            view_->set_shown(layer, shown);
+        }
+    }
+    ImGui::EndMenu();
+}
+
+// Everything placed, in groups; only the rows in view are made.
+void EditorApp::map_outliner(editor::MapDocument& document) {
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputTextWithHint("##search", "Search name, prototype or id", outliner_query_.data(),
+                                 outliner_query_.size())) {
+        outliner_dirty_ = true;
+    }
+    ui_mark("outliner.search");
+    // A selection made elsewhere is opened and scrolled to.
+    const editor::ElementId primary = document.selection().primary();
+    const bool follow = primary != outliner_shows_;
+    outliner_shows_ = primary;
+    const editor::MapElement* selected = follow ? document.find(primary) : nullptr;
+    if (selected && outliner_query_[0]) {
+        // A search that would hide it is dropped.
+        const auto index = static_cast<std::uint32_t>(selected - document.elements().data());
+        if (std::find(outliner_found_.begin(), outliner_found_.end(), index) == outliner_found_.end()) {
+            outliner_query_[0] = 0;
+            outliner_dirty_ = true;
+        }
+    }
+    const bool searching = outliner_query_[0] != 0;
+    if (selected && !outliner_open_[static_cast<std::size_t>(selected->layer)]) {
+        outliner_open_[static_cast<std::size_t>(selected->layer)] = true;
+        outliner_dirty_ = true;
+    }
+
+    if (std::exchange(outliner_dirty_, false)) {
+        document.search(outliner_query_.data(), outliner_found_);
+        std::array<std::size_t, editor::kMapLayers> matches{};
+        for (const std::uint32_t i : outliner_found_) {
+            ++matches[static_cast<std::size_t>(document.elements()[i].layer)];
+        }
+        outliner_rows_.clear();
+        std::size_t at = 0; // outliner_found_ is in the order of the layers
+        for (std::size_t l = 0; l < editor::kMapLayers; ++l) {
+            if (matches[l] == 0) {
+                continue;
+            }
+            const auto layer = static_cast<editor::MapLayer>(l);
+            outliner_rows_.push_back({layer, -1});
+            if (searching || outliner_open_[l]) {
+                for (std::size_t i = 0; i < matches[l]; ++i) {
+                    outliner_rows_.push_back({layer, static_cast<std::int32_t>(outliner_found_[at + i])});
+                }
+            }
+            at += matches[l];
+        }
+    }
+
+    ImGui::TextDisabled("%zu of %zu", outliner_found_.size(), document.elements().size());
+    ImGui::BeginChild("rows");
+    int target = -1;
+    if (selected) {
+        const auto index = static_cast<std::int32_t>(selected - document.elements().data());
+        for (std::size_t i = 0; i < outliner_rows_.size(); ++i) {
+            if (outliner_rows_[i].element == index) {
+                target = static_cast<int>(i);
+            }
+        }
+    }
+    const float height = ImGui::GetFrameHeight();
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(outliner_rows_.size()), height + ImGui::GetStyle().ItemSpacing.y);
+    if (target >= 0) {
+        clipper.IncludeItemByIndex(target);
+    }
+    bool rows_change = false;
+    while (clipper.Step()) {
+        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+            const OutlinerRow r = outliner_rows_[static_cast<std::size_t>(row)];
+            const auto l = static_cast<std::size_t>(r.layer);
+            ImGui::PushID(row);
+            if (r.element < 0) {
+                const bool open = searching || outliner_open_[l];
+                if (ImGui::ArrowButton("open", open ? ImGuiDir_Down : ImGuiDir_Right) && !searching) {
+                    outliner_open_[l] = !outliner_open_[l];
+                    rows_change = true;
+                }
+                ui_mark(std::string("outliner.layer.") + editor::layer_name(r.layer));
+                ImGui::SameLine();
+                bool shown = view_->shown(r.layer);
+                if (ImGui::Checkbox("##shown", &shown)) {
+                    view_->set_shown(r.layer, shown);
+                }
+                ui_mark(std::string("outliner.shown.") + editor::layer_name(r.layer));
+                ImGui::SetItemTooltip(
+                    r.layer == editor::MapLayer::Liquids ? "Outlines and picking; water is always drawn"
+                    : r.layer == editor::MapLayer::Decals || r.layer == editor::MapLayer::DetailPolygons
+                        ? "Decals and detail polygons are shown together"
+                        : "Show in the viewport");
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text("%s (%zu)", editor::layer_name(r.layer), document.count(r.layer));
+            } else {
+                const editor::MapElement& e = document.elements()[static_cast<std::size_t>(r.element)];
+                ImGui::Indent();
+                ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
+                if (ImGui::Selectable(e.label.c_str(), document.selection().contains(e.id),
+                                      ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, height))) {
+                    select(e.id, ImGui::GetIO().KeyCtrl);
+                    outliner_shows_ = document.selection().primary(); // already in view
+                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                        view_->frame_element(e.id);
+                    }
+                }
+                ImGui::PopStyleVar();
+                ui_mark("outliner.row." + std::to_string(row));
+                if (e.id == document.selection().primary()) {
+                    ui_mark("outliner.selected");
+                }
+                ImGui::SetItemTooltip("%s\n#%u", e.source.c_str(), e.legacy_id);
+                ImGui::Unindent();
+            }
+            if (row == target) {
+                ImGui::SetScrollHereY();
+            }
+            ImGui::PopID();
+        }
+    }
+    outliner_dirty_ = outliner_dirty_ || rows_change;
+    ImGui::EndChild();
+}
+
+void EditorApp::map_inspector(editor::MapDocument& document) {
+    const editor::ElementId primary = document.selection().primary();
+    const editor::MapElement* element = document.find(primary);
+    if (!element) {
+        ImGui::TextDisabled("Nothing selected.");
+        return;
+    }
+    if (document.selection().size() > 1) {
+        ImGui::TextDisabled("%zu selected; the last one:", document.selection().size());
+    }
+    ImGui::TextWrapped("%s", element->label.c_str());
+    if (ImGui::Button("Frame")) {
+        view_->frame_element(primary);
+    }
+    if (ImGui::BeginTable("properties", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+        for (const editor::MapProperty& p : document.properties(primary)) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", p.name.c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextWrapped("%s", p.value.c_str());
+        }
+        ImGui::EndTable();
     }
 }
 
@@ -569,14 +956,22 @@ void EditorApp::mod_dialog() {
                         create ? "A folder that is new or empty:" : "A mod project or a legacy mod folder:");
     ImGui::SetNextItemWidth(-7 * em);
     ImGui::InputText("##folder", folder_edit_.data(), folder_edit_.size());
+    ui_mark("dialog.folder");
     ImGui::SameLine();
     if (ImGui::Button("Browse...")) {
-        renderer_.choose_folder(folder_edit_.data());
+        if (scripted_folder_.empty()) {
+            renderer_.choose_folder(folder_edit_.data());
+        } else {
+            std::snprintf(folder_edit_.data(), folder_edit_.size(), "%s", scripted_folder_.c_str());
+        }
     }
+    ui_mark("dialog.browse");
     if (create) {
         ImGui::InputText("Id", id_edit_.data(), id_edit_.size());
+        ui_mark("dialog.id");
         ImGui::SetItemTooltip("Letters, digits and '_'");
         ImGui::InputText("Name", mod_name_edit_.data(), mod_name_edit_.size());
+        ui_mark("dialog.name");
         ImGui::InputText("Version", version_edit_.data(), version_edit_.size());
         ImGui::InputText("Author", author_edit_.data(), author_edit_.size());
         ImGui::InputText("Description", info_edit_.data(), info_edit_.size());
@@ -590,8 +985,11 @@ void EditorApp::mod_dialog() {
         dialog_error_ = create ? create_mod() : open_mod(to_path(folder_edit_.data()));
         close = dialog_error_.empty();
     }
+    ui_mark("dialog.ok");
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    const bool cancel = ImGui::Button("Cancel");
+    ui_mark("dialog.cancel");
+    if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         close = true;
     }
     if (close) {
@@ -606,7 +1004,9 @@ void EditorApp::outliner_panel() {
         return;
     }
     if (ImGui::Begin(kOutliner, &preferences_.show_outliner)) {
-        if (editor::TestDocument* d = editable()) {
+        if (editor::MapDocument* map = view_ ? view_->document() : nullptr) {
+            map_outliner(*map);
+        } else if (editor::TestDocument* d = editable()) {
             if (ImGui::Button("Add marker")) {
                 add_marker();
             }
@@ -624,7 +1024,7 @@ void EditorApp::outliner_panel() {
                 }
             }
         } else {
-            ImGui::TextDisabled("No document.\nPlaced things are listed here once maps open (phase 0d).");
+            ImGui::TextDisabled("No map open.\nFile > Open map lists what is placed on one here.");
         }
     }
     ImGui::End();
@@ -635,7 +1035,11 @@ void EditorApp::inspector_panel() {
         return;
     }
     if (ImGui::Begin(kInspector, &preferences_.show_inspector)) {
-        editor::TestDocument* d = editable();
+        editor::MapDocument* map = view_ ? view_->document() : nullptr;
+        if (map) {
+            map_inspector(*map);
+        }
+        editor::TestDocument* d = map ? nullptr : editable();
         const auto* marker = d ? d->find(d->selection().primary()) : nullptr;
         // A name being typed is finished even when the click that ends it selects something else.
         if (d && (marker || name_active_)) {
@@ -670,7 +1074,7 @@ void EditorApp::inspector_panel() {
                     delete_selected();
                 }
             }
-        } else {
+        } else if (!map) {
             name_active_ = false;
             ImGui::TextDisabled("Nothing selected.");
         }
@@ -721,6 +1125,8 @@ void EditorApp::history_panel() {
             ImGui::TextDisabled("%zu steps, %zu KB, %zu on disk", history.size(),
                                 history.memory_used() / 1024, history.steps_on_disk());
             history.jump(target); // after the list: it changes what the list shows
+        } else if (view_ && view_->document()) {
+            ImGui::TextDisabled("A legacy map is only looked at:\nthere is nothing to undo.");
         } else {
             ImGui::TextDisabled("No document.");
         }
@@ -741,12 +1147,16 @@ void EditorApp::recovery_popup() {
         ImGui::Text("%s has %zu change%s that %s never saved.", document_->file().filename().string().c_str(),
                     changes, changes == 1 ? "" : "s", changes == 1 ? "was" : "were");
         ImGui::Spacing();
-        if (ImGui::Button("Recover")) {
+        const bool recover = ImGui::Button("Recover");
+        ui_mark("recovery.recover");
+        if (recover) {
             log_.add(document_->recover());
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Discard")) {
+        const bool discard = ImGui::Button("Discard");
+        ui_mark("recovery.discard");
+        if (discard) {
             document_->discard_recovery();
             log_.add("unsaved changes discarded (kept as journal.discarded)");
             ImGui::CloseCurrentPopup();
@@ -768,17 +1178,23 @@ void EditorApp::unsaved_popup() {
         ImGui::Spacing();
         bool done = false;
         bool go_on = false;
-        if (ImGui::Button("Save")) {
+        const bool keep = ImGui::Button("Save");
+        ui_mark("unsaved.save");
+        if (keep) {
             go_on = save();
             done = true;
         }
         ImGui::SameLine();
-        if (ImGui::Button("Don't save")) {
+        const bool drop = ImGui::Button("Don't save");
+        ui_mark("unsaved.dont_save");
+        if (drop) {
             document_->discard_changes();
             go_on = done = true;
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        const bool cancel = ImGui::Button("Cancel");
+        ui_mark("unsaved.cancel");
+        if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             done = true;
         }
         if (done) {

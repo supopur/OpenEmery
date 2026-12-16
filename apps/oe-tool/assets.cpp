@@ -62,6 +62,11 @@ int cmd_assets(const std::vector<std::string>& args) {
     std::printf("assets %zu, references %zu, links %zu, missing %zu, unreadable files %zu\n", index->size(),
                 references, links, missing, broken);
     std::printf("listed in %.2f s, all read in %.2f s\n", scan.list_seconds(), scan.total_seconds());
+    for (const auto& a : index->assets()) {
+        if (a.broken) {
+            std::printf("unreadable: %s %s: %s\n", a.mod ? "mod" : "base", a.path.c_str(), a.problem.c_str());
+        }
+    }
     std::vector<std::uint32_t> found;
     const auto from = std::chrono::steady_clock::now();
     index->search("fire", editor::kAllAssetKinds, editor::AssetFrom::All, found);

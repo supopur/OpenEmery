@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <type_traits>
 #include <string>
 #include <string_view>
@@ -716,6 +717,49 @@ std::optional<model::MapWaitingPoint> waiting_point_view(const PropertyNode& ext
     return w;
 }
 
+// Where some entities are, read from the bytes their records keep: a decal's placement, a fire
+// object's position and box, a volume's box. Nothing of this is written back from these fields.
+void place_entities(model::Map& map) {
+    const auto floats = [](const PropertyNode& extra, const char* key, std::size_t at,
+                           std::span<float> out) {
+        const auto b = from_hex(extra.get_string(key).value_or(""));
+        if (!b || b->size() < at + out.size() * 4) {
+            return false;
+        }
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            std::uint32_t u = 0;
+            for (std::size_t k = 0; k < 4; ++k) {
+                u |= static_cast<std::uint32_t>((*b)[at + i * 4 + k]) << (8 * k);
+            }
+            std::memcpy(&out[i], &u, 4);
+            if (!std::isfinite(out[i])) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (model::MapEntity& e : map.entities) {
+        float v[6];
+        if (e.kind == model::MapEntityKind::Decal) {
+            // 24 bytes: an angle, 64, 256, then the position (docs/formats/e4m.md, "Decals").
+            if (floats(e.extra, "placement", 12, std::span(v, 3))) {
+                e.points = {{v[0], v[1], v[2]}};
+            }
+        } else if (e.kind == model::MapEntityKind::FireObject) {
+            if (floats(e.extra, "b48", 28, std::span(v, 3))) {
+                e.points = {{v[0], v[1], v[2]}};
+            }
+            if (floats(e.extra, "b48", 0, v)) {
+                e.bounds = Aabb{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}};
+            }
+        } else if (e.kind == model::MapEntityKind::Volume) {
+            if (floats(e.extra, "data", 0, v)) {
+                e.bounds = Aabb{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}};
+            }
+        }
+    }
+}
+
 // The common start of an entity record: version, type, id, name.
 template <class IO> void actor_header(IO& io, MapEntity& e) {
     const std::uint32_t version = x_u32(io, e.extra, "aver");
@@ -1150,6 +1194,7 @@ Result<model::Map> read_e4m(ByteView data) {
     if (!in.ok()) {
         return make_error(in.error());
     }
+    place_entities(m);
     return m;
 }
 

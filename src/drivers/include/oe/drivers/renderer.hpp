@@ -215,6 +215,10 @@ class Renderer {
     // time, such as the editor's thumbnails.
     virtual void destroy_texture(std::uint32_t texture) { (void)texture; }
     virtual void destroy_mesh(std::uint32_t mesh) { (void)mesh; }
+    // Frees every mesh, texture and bone palette made since the renderer started, and the terrain's
+    // heights: for loading something else in the same run (the editor's maps). Pictures for the
+    // interface stay. No handle from before may be used again.
+    virtual void release_scene() {}
 
     // Pictures for the user interface (RendererConfig::debug_ui): shown as they are, returned as
     // an ImTextureID for ImGui::Image until destroyed.

@@ -1,0 +1,412 @@
+#include "oe/editor/map_document.hpp"
+
+#include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/units.hpp"
+#include "oe/vfs/path.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace oe::editor {
+namespace {
+
+constexpr const char* kLayerNames[] = {"Objects",         "Houses",       "Open houses",    "Vehicles",
+                                       "Persons",         "Streets",      "Paths",          "Triggers",
+                                       "Virtual objects", "Spawn points", "Waiting points", "Stopping points",
+                                       "Fire objects",    "Sounds",       "Liquids",        "Volumes",
+                                       "Detail polygons", "Decals",       "Entry points",   "Regions"};
+static_assert(std::size(kLayerNames) == kMapLayers);
+
+MapLayer layer_of(model::MapObjectKind kind) {
+    switch (kind) {
+    case model::MapObjectKind::House:
+        return MapLayer::Houses;
+    case model::MapObjectKind::OpenHouse:
+        return MapLayer::OpenHouses;
+    case model::MapObjectKind::Vehicle:
+        return MapLayer::Vehicles;
+    case model::MapObjectKind::Person:
+        return MapLayer::Persons;
+    case model::MapObjectKind::Object:
+        break;
+    }
+    return MapLayer::Objects;
+}
+
+MapLayer layer_of(model::MapEntityKind kind) {
+    using K = model::MapEntityKind;
+    switch (kind) {
+    case K::Liquid:
+        return MapLayer::Liquids;
+    case K::VirtualObject:
+        return MapLayer::VirtualObjects;
+    case K::Path:
+        return MapLayer::Paths;
+    case K::FireObject:
+        return MapLayer::FireObjects;
+    case K::Trigger:
+        return MapLayer::Triggers;
+    case K::Street:
+        return MapLayer::Streets;
+    case K::SpawnPoint:
+        return MapLayer::SpawnPoints;
+    case K::DetailPolygon:
+        return MapLayer::DetailPolygons;
+    case K::WaitingPoint:
+        return MapLayer::WaitingPoints;
+    case K::Sound:
+        return MapLayer::Sounds;
+    case K::Volume:
+        return MapLayer::Volumes;
+    case K::StoppingPoint:
+        return MapLayer::StoppingPoints;
+    case K::Decal:
+        break;
+    }
+    return MapLayer::Decals;
+}
+
+// "mod:Prototypes/Objects/Trees/oak.e4p" -> "oak"
+std::string stem(std::string_view path) {
+    const auto slash = path.find_last_of("/\\:");
+    if (slash != std::string_view::npos) {
+        path.remove_prefix(slash + 1);
+    }
+    const auto dot = path.find_last_of('.');
+    if (dot != std::string_view::npos && dot > 0) {
+        path = path.substr(0, dot);
+    }
+    return std::string(path);
+}
+
+bool named(const std::string& name) {
+    return !name.empty() && vfs::fold_case(name) != "unnamed";
+}
+
+std::string label_of(const std::string& name, std::string_view source, std::uint32_t id) {
+    if (named(name)) {
+        return name;
+    }
+    const std::string what = stem(source);
+    return (what.empty() ? std::string("Unnamed") : what) + " #" + std::to_string(id);
+}
+
+Vec3 middle(const std::vector<Vec3>& points) {
+    Vec3 sum{};
+    for (const Vec3& p : points) {
+        sum = {sum.x + p.x, sum.y + p.y, sum.z + p.z};
+    }
+    const float n = static_cast<float>(std::max<std::size_t>(1, points.size()));
+    return {sum.x / n, sum.y / n, sum.z / n};
+}
+
+Vec3 position_of(const model::MapEntity& e) {
+    if (e.waiting) {
+        return e.waiting->centre;
+    }
+    if (e.area && !e.area->points.empty()) {
+        return middle(e.area->points);
+    }
+    if (!e.points.empty()) {
+        return middle(e.points);
+    }
+    if (e.bounds) {
+        return {(e.bounds->min.x + e.bounds->max.x) / 2, (e.bounds->min.y + e.bounds->max.y) / 2,
+                (e.bounds->min.z + e.bounds->max.z) / 2};
+    }
+    return {};
+}
+
+std::string number(float v) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f", static_cast<double>(v));
+    return text;
+}
+
+std::string point(Vec3 p) {
+    return number(p.x) + ", " + number(p.y) + ", " + number(p.z);
+}
+
+float line_length(const std::vector<Vec3>& points, bool closed) {
+    float total = 0;
+    for (std::size_t i = 0; i + 1 < points.size() + (closed ? 1 : 0); ++i) {
+        const Vec3 &a = points[i], &b = points[(i + 1) % points.size()];
+        const float x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
+        total += std::sqrt(x * x + y * y + z * z);
+    }
+    return total;
+}
+
+} // namespace
+
+const char* layer_name(MapLayer layer) {
+    const auto i = static_cast<std::size_t>(layer);
+    return i < kMapLayers ? kLayerNames[i] : "";
+}
+
+const CommandRegistry& MapDocument::commands() const {
+    static const CommandRegistry kNone;
+    return kNone;
+}
+
+Result<void> MapDocument::read(ByteView data) {
+    auto map = codec::legacy::read_e4m(data);
+    if (!map) {
+        return map.error();
+    }
+    set_map(std::move(*map));
+    return {};
+}
+
+void MapDocument::set_map(model::Map map) {
+    map_ = std::move(map);
+    entry_points_ = codec::legacy::map_entry_points(map_);
+    elements_.clear();
+    by_id_.clear();
+    counts_.fill(0);
+    selection().clear();
+
+    const auto add = [&](MapElement e) {
+        e.id = make_element_id();
+        ++counts_[static_cast<std::size_t>(e.layer)];
+        elements_.push_back(std::move(e));
+    };
+    for (std::size_t i = 0; i < map_.objects.size(); ++i) {
+        const model::MapObject& o = map_.objects[i];
+        add({{},
+             layer_of(o.kind),
+             static_cast<std::uint32_t>(i),
+             o.id,
+             label_of(o.name, o.prototype, o.id),
+             o.prototype,
+             o.position,
+             o.bounds});
+    }
+    for (std::size_t i = 0; i < map_.entities.size(); ++i) {
+        const model::MapEntity& e = map_.entities[i];
+        std::string source = e.reference;
+        if (source.empty() && e.mesh && !e.mesh->materials.empty()) {
+            source = e.mesh->materials[0].texture;
+        }
+        add({{},
+             layer_of(e.kind),
+             static_cast<std::uint32_t>(i),
+             e.id,
+             label_of(e.name, source, e.id),
+             source,
+             position_of(e),
+             e.bounds});
+    }
+    for (std::size_t i = 0; i < entry_points_.size(); ++i) {
+        const auto& p = entry_points_[i];
+        const auto n = static_cast<std::uint32_t>(i);
+        add({{},
+             MapLayer::EntryPoints,
+             n,
+             n + 1,
+             std::string(p.distance > 0 ? "Entry" : "Exit") + " #" + std::to_string(n + 1),
+             "",
+             p.position,
+             std::nullopt});
+    }
+    for (std::size_t i = 0; i < map_.regions.size(); ++i) {
+        const auto& r = map_.regions[i];
+        add({{},
+             MapLayer::Regions,
+             static_cast<std::uint32_t>(i),
+             r.id,
+             label_of(r.name, "region", r.id),
+             "",
+             r.position,
+             std::nullopt});
+    }
+
+    std::vector<std::string> folded;
+    folded.reserve(elements_.size());
+    for (const MapElement& e : elements_) {
+        folded.push_back(vfs::fold_case(e.label));
+    }
+    std::vector<std::uint32_t> order(elements_.size());
+    for (std::uint32_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::stable_sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
+        return elements_[a].layer != elements_[b].layer ? elements_[a].layer < elements_[b].layer
+                                                        : folded[a] < folded[b];
+    });
+    std::vector<MapElement> sorted;
+    sorted.reserve(order.size());
+    haystack_.clear();
+    by_object_.assign(map_.objects.size(), 0);
+    for (const std::uint32_t i : order) {
+        MapElement& e = elements_[i];
+        const auto at = static_cast<std::uint32_t>(sorted.size());
+        while (by_id_.contains(e.id.value)) { // random ids: not twice, however unlikely
+            e.id = make_element_id();
+        }
+        by_id_.emplace(e.id.value, at);
+        if (is_object_layer(e.layer)) {
+            by_object_[e.index] = at;
+        }
+        const std::string& name = is_object_layer(e.layer) ? map_.objects[e.index].name : e.label;
+        haystack_.push_back(folded[i] + '\n' + vfs::fold_case(e.source) + '\n' + vfs::fold_case(name) +
+                            "\n#" + std::to_string(e.legacy_id));
+        sorted.push_back(std::move(e));
+    }
+    elements_ = std::move(sorted);
+}
+
+const MapElement* MapDocument::find(ElementId id) const {
+    const auto at = by_id_.find(id.value);
+    return at == by_id_.end() ? nullptr : &elements_[at->second];
+}
+
+const MapElement* MapDocument::object(std::size_t index) const {
+    return index < by_object_.size() ? &elements_[by_object_[index]] : nullptr;
+}
+
+void MapDocument::search(std::string_view query, std::vector<std::uint32_t>& out) const {
+    std::vector<std::string> words;
+    const std::string folded = vfs::fold_case(query);
+    for (std::size_t at = 0; at < folded.size();) {
+        const std::size_t end = std::min(folded.find(' ', at), folded.size());
+        if (end > at) {
+            words.push_back(folded.substr(at, end - at));
+        }
+        at = end + 1;
+    }
+    out.clear();
+    for (std::uint32_t i = 0; i < haystack_.size(); ++i) {
+        if (std::all_of(words.begin(), words.end(),
+                        [&](const std::string& w) { return haystack_[i].find(w) != std::string::npos; })) {
+            out.push_back(i);
+        }
+    }
+}
+
+std::vector<MapProperty> MapDocument::properties(ElementId id) const {
+    std::vector<MapProperty> out;
+    const MapElement* element = find(id);
+    if (!element) {
+        return out;
+    }
+    const auto add = [&](const char* name, std::string value) {
+        if (!value.empty()) {
+            out.push_back({name, std::move(value)});
+        }
+    };
+    add("Kind", layer_name(element->layer));
+    if (element->layer == MapLayer::EntryPoints) {
+        const auto& p = entry_points_[element->index];
+        add("Position", point(p.position));
+        add("Direction", point(p.direction));
+        add("Distance", p.distance > 0 ? number(p.distance) : "none (an exit)");
+        return out;
+    }
+    if (element->layer == MapLayer::Regions) {
+        const auto& r = map_.regions[element->index];
+        add("Name", r.name);
+        add("Map id", std::to_string(r.id));
+        add("Position", point(r.position));
+        return out;
+    }
+
+    const std::string& name = is_object_layer(element->layer) ? map_.objects[element->index].name
+                                                              : map_.entities[element->index].name;
+    add("Name", name);
+    add("Map id", std::to_string(element->legacy_id));
+    add("Element id", to_string(element->id));
+    add("Position", point(element->position));
+
+    if (is_object_layer(element->layer)) {
+        const model::MapObject& o = map_.objects[element->index];
+        const auto& m = o.rotation.m;
+        constexpr float kDegrees = 57.29577951f;
+        add("Heading", number(std::atan2(m[1][0], m[0][0]) * kDegrees) + " degrees");
+        if (std::abs(m[2][2] - 1) > 1e-3f) {
+            add("Tilt", number(std::acos(std::clamp(m[2][2], -1.0f, 1.0f)) * kDegrees) + " degrees");
+        }
+        add("Size", point({o.bounds.max.x - o.bounds.min.x, o.bounds.max.y - o.bounds.min.y,
+                           o.bounds.max.z - o.bounds.min.z}));
+        add("Prototype", o.prototype);
+        add("Category", o.category);
+        add("Path", o.path);
+        add("Animation", o.animation);
+        std::string commands;
+        for (const auto& c : o.commands) {
+            commands += (commands.empty() ? "" : ", ") + c;
+        }
+        add("Commands", commands);
+        if (!o.children.empty()) {
+            add("Attached", std::to_string(o.children.size()) + " objects");
+        }
+        if (o.kind == model::MapObjectKind::Person) {
+            if (const auto traits = codec::legacy::person_traits(o)) {
+                add("Health", number(traits->health));
+                add("Life", number(traits->life));
+                add("Injured",
+                    traits->injured ? "yes, reason " + std::to_string(traits->injury_reason) : "no");
+            }
+        }
+    } else {
+        const model::MapEntity& e = map_.entities[element->index];
+        using K = model::MapEntityKind;
+        const char* refers = e.kind == K::Liquid          ? "Material"
+                             : e.kind == K::VirtualObject ? "Terrain type"
+                             : e.kind == K::FireObject    ? "Fire material"
+                             : e.kind == K::Trigger       ? "Target"
+                             : e.kind == K::Sound         ? "Sound"
+                             : e.kind == K::SpawnPoint    ? "Path"
+                                                          : "Refers to";
+        add(refers, e.reference);
+        if (e.area) {
+            add("Corners", std::to_string(e.area->points.size()));
+            add("Outline length", number(line_length(e.area->points, true)));
+        }
+        if (e.points.size() > 1) {
+            add("Points", std::to_string(e.points.size()));
+            add("Length", number(line_length(e.points, false)));
+        }
+        if (e.kind == K::Street && !e.widths.empty()) {
+            const auto [low, high] =
+                std::minmax_element(e.widths.begin(), e.widths.end() - (e.widths.size() > 1));
+            add("Width", *low == *high ? number(*low) : number(*low) + " to " + number(*high));
+        }
+        if (e.kind == K::Path) {
+            constexpr const char* kModes[] = {"forward", "backward", "loop", "ping-pong"};
+            add("Followed", e.path_mode < 4 ? kModes[e.path_mode] : std::to_string(e.path_mode));
+        }
+        if (e.kind == K::SpawnPoint) {
+            add("Spawns", e.spawn.kind == 1 ? "vehicles" : "persons");
+            add("Active", e.spawn.active ? "from the start" : "waits for a script");
+            add("Interval", number(e.spawn.interval));
+            add("Speed", number(e.spawn.speed));
+            for (const auto& choice : e.spawns) {
+                add("Choice", stem(choice.prototype) + " (weight " + number(choice.weight) + ")");
+            }
+        }
+        if (e.waiting) {
+            add("Direction", point(e.waiting->direction));
+            add("Radius", number(e.waiting->radius));
+            add("Type", std::to_string(e.waiting->type));
+        }
+        if (e.mesh) {
+            add("Triangles", std::to_string(e.mesh->triangles.size()));
+            if (!e.mesh->materials.empty()) {
+                add("Texture", e.mesh->materials[0].texture);
+            }
+        }
+    }
+
+    std::string groups;
+    for (const auto& g : map_.groups) {
+        if (!name.empty() && std::find(g.members.begin(), g.members.end(), name) != g.members.end()) {
+            groups += (groups.empty() ? "" : ", ") + g.name;
+        }
+    }
+    add("Groups", groups);
+    return out;
+}
+
+} // namespace oe::editor

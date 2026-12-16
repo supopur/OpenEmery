@@ -132,6 +132,8 @@ struct MapEntity {
     std::optional<Aabb> bounds;
     std::optional<MapPolygon> area; // ground polygon of areas, triggers, sounds
     std::vector<Vec3> points;       // Path, Street: the line's points; SpawnPoint: its position
+    // The reader also gives a Decal and a FireObject their position here, and a FireObject and a
+    // Volume their bounds, from bytes kept in `extra`: for looking at, never written back.
     // Street: one value per point as stored (one value if there are no points). Value i
     // is the width of the street from point i to point i + 1; the last one is unused
     // (usually 0). Whether it is the full or the half width: see docs/formats/e4m.md.

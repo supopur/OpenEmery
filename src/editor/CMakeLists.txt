@@ -3,6 +3,8 @@
 # and the asset database. The user interface is in apps/oe-editor.
 add_library(oe_editor
   src/asset_index.cpp
+  src/map_document.cpp
+  src/pick.cpp
   src/command_stack.cpp
   src/file_io.cpp
   src/journal.cpp
@@ -16,5 +18,5 @@ add_library(oe_editor
 add_library(oe::editor ALIAS oe_editor)
 target_include_directories(oe_editor PUBLIC include)
 find_package(Threads REQUIRED)
-target_link_libraries(oe_editor PUBLIC oe::core oe::model PRIVATE oe::codec oe::vfs Threads::Threads)
+target_link_libraries(oe_editor PUBLIC oe::core oe::model oe::render PRIVATE oe::codec oe::vfs Threads::Threads)
 oe_set_warnings(oe_editor)

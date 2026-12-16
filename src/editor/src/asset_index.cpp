@@ -16,7 +16,7 @@
 namespace oe::editor {
 namespace {
 
-constexpr std::string_view kMagic = "OEASSET1";
+constexpr std::string_view kMagic = "OEASSET2";
 
 std::string key_of(std::string_view path) {
     return vfs::fold_case(vfs::parse(path).path);
@@ -143,6 +143,9 @@ Result<void> AssetIndex::save(const std::filesystem::path& file) const {
         for (const auto& r : a.references) {
             out.text(r);
         }
+        if (a.broken) {
+            out.text(a.problem);
+        }
     }
     return write_file_atomic(file, out.data());
 }
@@ -182,6 +185,13 @@ Result<AssetIndex> AssetIndex::load(const std::filesystem::path& file, bool link
                 return make_error("a damaged asset cache");
             }
             a.references.push_back(std::move(*text));
+        }
+        if (a.broken) {
+            auto problem = read_text(in);
+            if (!problem) {
+                return make_error("a damaged asset cache");
+            }
+            a.problem = std::move(*problem);
         }
         index.add(std::move(a));
     }
@@ -236,7 +246,7 @@ void read_asset_references(AssetIndex& index, const std::vector<AssetRoot>& root
     // Workers fill their own slots; the index itself is changed only afterwards.
     struct Found {
         std::vector<std::string> references;
-        bool broken = false;
+        std::string problem; // empty: read
     };
     const auto& assets = index.assets();
     std::vector<Found> found(assets.size());
@@ -250,7 +260,7 @@ void read_asset_references(AssetIndex& index, const std::vector<AssetRoot>& root
                 const std::size_t old = cache ? cache->find(a.path) : 0;
                 if (cache && old < cache->size() && cache->assets()[old].size == a.size &&
                     cache->assets()[old].modified == a.modified && cache->assets()[old].mod == a.mod) {
-                    found[i] = {cache->assets()[old].references, cache->assets()[old].broken};
+                    found[i] = {cache->assets()[old].references, cache->assets()[old].problem};
                 } else {
                     // The device picks the root: a mod file's name alone would do the same, but a
                     // base file must not be read from the mod by mistake.
@@ -260,7 +270,8 @@ void read_asset_references(AssetIndex& index, const std::vector<AssetRoot>& root
                     if (refs) {
                         found[i].references = std::move(*refs);
                     } else {
-                        found[i].broken = true;
+                        found[i].problem =
+                            refs.error().message.empty() ? "cannot be read" : refs.error().message;
                     }
                 }
             }
@@ -279,7 +290,8 @@ void read_asset_references(AssetIndex& index, const std::vector<AssetRoot>& root
     for (std::size_t i = 0; i < assets.size(); ++i) {
         Asset a = assets[i];
         a.references = std::move(found[i].references);
-        a.broken = found[i].broken;
+        a.broken = !found[i].problem.empty();
+        a.problem = std::move(found[i].problem);
         filled.add(std::move(a));
     }
     filled.link();
@@ -330,7 +342,13 @@ void AssetScan::run(const std::vector<AssetRoot>& roots, const std::filesystem::
                 std::filesystem::create_directories(cache.parent_path(), ignored);
                 static_cast<void>(index.save(cache)); // only a cache: the next start reads again
             }
-            publish(std::make_shared<const AssetIndex>(std::move(index)));
+            old.reset(); // takes a while: not between the two lines below
+            // Together, so that whoever takes this index finds the scan done.
+            const auto final_index = std::make_shared<const AssetIndex>(std::move(index));
+            const std::lock_guard lock(mutex_);
+            ready_ = final_index;
+            total_seconds_ = seconds();
+            done_ = true;
         }
     } catch (const std::exception&) {
         // Out of memory or a file system that fails under the walk: what was published stays.
