@@ -506,7 +506,8 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     const Snapshot& s = next.snapshot;
     const Snapshot* was = base ? &base->snapshot : nullptr;
     w(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
-      s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats);
+      s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
+      s.event_frequency_factor, s.freeplay_score);
 
     const bool objects_changed = !base || base->objects != next.objects;
     w(objects_changed);
@@ -545,6 +546,8 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
         w, was ? &was->recent_fire_events : nullptr, s.recent_fire_events,
         [](const auto& v) { return v.seq; }, [](const auto& a, const auto& b) { return a.seq == b.seq; });
     write_if_changed(w, was ? &was->agent_jets : nullptr, s.agent_jets);
+    write_keyed(w, was ? &was->freeplay_events : nullptr, s.freeplay_events,
+                [](const auto& v) { return v.id; }, equal);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -612,7 +615,8 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     }
 
     r(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
-      s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats);
+      s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
+      s.event_frequency_factor, s.freeplay_score);
 
     bool objects_changed = false;
     r(objects_changed);
@@ -647,6 +651,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.sounds, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_fire_events, [](const auto& v) { return v.seq; }, ignore);
     read_if_changed(r, s.agent_jets);
+    read_keyed(r, s.freeplay_events, [](const auto& v) { return v.id; }, ignore);
 
     const auto mask = static_cast<std::uint16_t>(r.varint());
     if ((mask & ~kKnownPlayerFields) != 0) {

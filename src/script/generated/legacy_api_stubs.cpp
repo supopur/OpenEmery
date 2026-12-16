@@ -157,7 +157,6 @@ int Game::GetMaxParkingSpace() { return 0; }
 void Game::SetMaxParkingSpace(int) {}
 float Game::GetTimeActivePlayerSwitchMP() { return 0; }
 void Game::SetTimeActivePlayerSwitchMP(float) {}
-bool Game::SetEventFinished(int, bool, int) { return false; }
 bool Game::IsPositionAcceptable(Vector) { return false; }
 ActionCallback::ActionCallback() {}
 bool GameObject::IsAnimationFinished() const { return false; }

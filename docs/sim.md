@@ -993,3 +993,12 @@ Facts to get from the maintainer or the original game (not to guess):
 - A person in the basket has `Mover::vehicle` = the ladder (not a seat). It may only do cannon work (Extinguish/Cool in cannon reach, no walking), TurnBase (turns the ladder), BasketDown (climb out when the basket is down), EnterHouse (basket up at that house).
 - `cannon_in_use` is true while the basket person's front action is Extinguish or Cool. An interrupted move (action list replaced) settles where it is.
 - Not done yet: water cannon spraying (`water_on` is state only), bucket effects, bridge install points.
+
+## Freeplay
+
+Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
+
+- **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot` (`kProtocolVersion = 7`).
+- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, healed, or arrested. Player-owned units are never dispatched by the director.
+- **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
+- **Not done yet:** `<timezones>` multipliers, `<cleanup>` sweeper, `<climate>` weather Markov transitions, Challenge-mode abort (`ChallengeAbortRatingDifference`), and dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake` or `EFPDemonstration` crowds).
