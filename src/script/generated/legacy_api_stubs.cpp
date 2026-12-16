@@ -36,8 +36,6 @@ bool Audio::IsTextureVideoPlaying(const char*) { return false; }
 void Camera::Move(const Vector&, const Vector&, float) {}
 void Camera::Move(const char*, const float) {}
 void Camera::Rotate(float, float, float, float) {}
-void Camera::Set(const Vector&) {}
-Vector Camera::Get() { return {}; }
 void Camera::SetRotation(float, float, float) {}
 void Camera::GetRotation(float&, float&, float&) {}
 void Camera::SetCameraRotationTo(const float, const float, const float) {}
@@ -50,7 +48,6 @@ void Camera::FollowTarget(const GameObject*, const Vector&, bool) {}
 void Camera::LookAtTarget(const GameObject*, bool, float, float) {}
 void Camera::LookAtPoint(const Vector&, bool, float, float) {}
 void Camera::LookAt(const Vector&, const Vector&) {}
-void Camera::GetDirection(float&, float&, float&) {}
 void Camera::SynchronizeWithPhysics() {}
 void Camera::SynchronizeWithGame() {}
 bool Camera::IsMoving() { return false; }
@@ -410,7 +407,6 @@ void Mission::ShowBlackBars(float) {}
 void Mission::HideBlackBars(float) {}
 void Mission::CloseBlackBars(float, float) {}
 void Mission::ShowMessageTickerText(const char*, float, float, float) {}
-void Mission::PlayComment(const char*) {}
 bool Mission::IsCommentPlaying() { return false; }
 int Mission::GetMissionTime() { return 0; }
 int Mission::GetMoneyLeft() { return 0; }

@@ -13,6 +13,7 @@
 
 #include "oe/model/ui.hpp"
 #include "oe/ui/panel.hpp"
+#include "oe/ui/ticker.hpp"
 
 #include <array>
 #include <cstdint>
@@ -29,6 +30,7 @@ struct HudDialogs {
     std::optional<model::UiDialog> radar;           // UI/Game/radar/radar.xml
     std::optional<model::UiDialog> basewindow;      // UI/Game/BaseWindow/basewindow.xml
     std::optional<model::UiDialog> vehicle_browser; // UI/Game/VehicleBrowser/VehicleBrowser.xml
+    std::optional<model::UiDialog> help_text;       // UI/Game/HelpTextWindow/HelpTextWindow.xml
 };
 
 // What a minimap symbol stands for; the radar dialog has a style for each.
@@ -77,6 +79,11 @@ struct HudData {
     };
     std::optional<Casualty> casualty;
     double real_time = 0; // seconds; moves the heartbeat
+
+    // What scripts tell the player: texts new this frame for the running message line
+    // of the top panel, and the hint window ("" for none).
+    std::vector<std::string> ticker;
+    std::string hint;
 
     std::array<bool, 6> groups_used{}; // groups that have members
 
@@ -198,8 +205,16 @@ class Hud {
     void show(const HudData& data);
     void fill_vehicle_list();
     void clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, const HudInput& input);
+    void run_ticker(const HudData& data);
+    void draw_ticker(render::UiDrawList& list) const;
     std::pair<float, float> minimap_to_world(float sx, float sy) const;
 
+    Ticker ticker_;
+    double ticker_time_ = 0; // HudData::real_time of the last step
+    // The hint window: no buttons, over the navigator in the middle.
+    Panel help_;
+    UiPlacement help_at_;
+    bool help_shown_ = false;
     std::array<Slot, static_cast<std::size_t>(Part::Count)> slots_;
     std::array<bool, static_cast<std::size_t>(Part::Count)> collapsed_{false, false, false, true, false};
     UiResources* resources_ = nullptr;
@@ -222,6 +237,7 @@ class Hud {
         int budget = -1, timeofday = -1, survivors = -1, countdown = -1, countdown_button = -1, countdown_bg = -1;
         std::array<int, 4> speed{-1, -1, -1, -1}, service{-1, -1, -1, -1};
         int group = -1;
+        int ticker = -1, ticker_box = -1, help_text = -1;
         int selection = -1, portrait = -1, health = -1, status = -1;
         std::array<int, 4> layer{-1, -1, -1, -1};
         std::array<int, 3> camera{-1, -1, -1};

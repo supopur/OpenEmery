@@ -169,7 +169,9 @@ float draw_text(UiDrawList& list, std::string_view utf8, const UiRect& box, cons
             const float w = width_of(line, style);
             x = style.halign == model::UiHAlign::Center ? box.x0 + (box.width() - w) * 0.5f : box.x1 - w;
         }
-        x = std::round(x);
+        if (style.snap_x) {
+            x = std::round(x);
+        }
         for (std::size_t pos = 0; pos < line.size();) {
             char32_t c = next_code_point(line, pos);
             const model::Glyph* g = font.glyph(c);

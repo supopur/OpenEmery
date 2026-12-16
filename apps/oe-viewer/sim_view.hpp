@@ -268,6 +268,10 @@ class SimView {
     // Scripts select and deselect units (GameObject::Select); the player's choice goes back
     // the same way, so IsSelected answers for it.
     void sync_selection(const sim::Snapshot& latest);
+    // A script's Camera::Set moves the view; the simulation learns where the view is.
+    void sync_camera(const sim::Snapshot& latest, Scene& scene);
+    std::uint32_t camera_jumps_ = 0;
+    Vec3 told_eye_{}, told_forward_{};
     std::vector<sim::ObjectId> script_selected_, told_selected_; // last seen / last sent
     void place_squad(const Scene& scene);
     bool is_vehicle(sim::ObjectId id) const;

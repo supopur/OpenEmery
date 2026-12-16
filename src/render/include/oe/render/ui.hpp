@@ -86,6 +86,7 @@ struct UiTextStyle {
     model::UiHAlign halign = model::UiHAlign::Left;
     model::UiVAlign valign = model::UiVAlign::Top;
     bool single_line = true; // false: words wrap at the box's width
+    bool snap_x = true;      // false: between pixels, for text that moves slowly
 };
 
 // Width of one line of UTF-8 text in pixels.

@@ -14,6 +14,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -187,4 +188,46 @@ TEST_CASE("BFERF: the dispatch desk spawns every station's vehicles with the mod
     for (const auto& [name, id] : vehicles) names += " " + name;
     MESSAGE(vehicles.size(), " vehicles:", names);
     CHECK(vehicles.size() > 60);
+}
+
+TEST_CASE("KH: a call's button on the overview desk moves the camera" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    game.run(90);
+    // The dispatcher starts the watch; the call manager starts calls by itself.
+    ObjectId lead = kNoObject;
+    for (std::uint32_t n = 1; n < game.sim->world().next_id().value && lead == kNoObject; ++n) {
+        if (game.sim->world().exists({n}) && has_command(*game.sim, {n}, "FOXCM_Schicht")) lead = {n};
+    }
+    REQUIRE(lead != kNoObject);
+    CHECK(run_command(*game.host, *game.sim, "FOXCM_Schicht", lead, lead, {}).ran);
+    game.run(200);
+
+    // Unit group 6 holds the overview desk, which gets a button for each open call.
+    ObjectId desk = kNoObject;
+    std::string call;
+    for (const ObjectId id : game.sim->group(6)) {
+        for (int k = 0; k < 21 && call.empty(); ++k) {
+            const std::string name = "FOXCM" + std::to_string(k);
+            if (has_command(*game.sim, id, name.c_str())) {
+                desk = id;
+                call = name;
+            }
+        }
+    }
+    REQUIRE(desk != kNoObject);
+    const ObjectId one[] = {desk};
+    (void)command_bar(*game.host, *game.sim, one); // as the window does before a click
+    const std::size_t before_messages = game.sim->messages().size();
+    const oe::Vec3 before = game.sim->camera_eye();
+    CHECK(run_command(*game.host, *game.sim, call, desk, desk, {}).ran);
+    game.run(2);
+    const oe::Vec3 after = game.sim->camera_eye();
+    CHECK(std::hypot(after.x - before.x, after.y - before.y) > 100.0f);
+    std::string text;
+    for (std::size_t k = before_messages; k < game.sim->messages().size(); ++k) {
+        text += " | " + game.sim->messages()[k].text;
+    }
+    MESSAGE(call, " messages:", text);
 }

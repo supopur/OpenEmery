@@ -229,7 +229,10 @@ unknown, this is our reading of the data; each such point is in the
   text from `Lang/us/command.xml` (`SetCommandName`), e.g. "FWM - Move".
 - **Picking.** A click on a button makes it the current command and asks the script host to
   `set_current_command` (scripts' `IsCurrentCommand`); its cursor is
-  `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command (`RESTRICT_SELFEXECUTE`)
+  `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command that refuses itself is
+  asked a second time within the same click (**likely**: KH's call buttons arm on the first
+  `CheckTarget` and move the camera on the second, and reset in `CheckPossible`).
+  A self-executing command (`RESTRICT_SELFEXECUTE`)
   runs on the unit at once instead. Clicking the current command again, Esc, or an empty
   selection drops it.
 - **Target check.** `SetValidTargets` first (bare ground counts as `ACTOR_FLOOR`, the unit

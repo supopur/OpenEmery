@@ -786,6 +786,16 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && std::isfinite(c.z) && c.z >= 0) {
                     (c.upper ? camera_max_z_ : camera_min_z_) = c.z;
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetCamera>) {
+                if (system_only() && std::isfinite(c.eye.x) && std::isfinite(c.eye.y) && std::isfinite(c.eye.z)) {
+                    camera_jump_eye_ = camera_eye_ = c.eye;
+                    ++camera_jump_;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ReportCamera>) {
+                if (system_only()) {
+                    camera_eye_ = c.eye;
+                    camera_forward_ = c.forward;
+                }
             } else if constexpr (std::is_same_v<T, cmd::ShowHide>) {
                 // Any object, as for DeleteOwner: scripts hide helpers and new units.
                 if (check(c.object)) {
@@ -3603,6 +3613,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.money = money_;
     out.camera_min_z = camera_min_z_;
     out.camera_max_z = camera_max_z_;
+    out.camera_jump = camera_jump_;
+    out.camera_jump_eye = camera_jump_eye_;
     out.traffic_enabled = setup_.traffic;
     out.kind_counts.fill(0);
     for (std::size_t s = 0; s < world_.size(); ++s) {

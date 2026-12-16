@@ -237,6 +237,9 @@ struct Snapshot {
     std::int32_t money = 0;
     bool traffic_enabled = false;
     std::optional<float> camera_min_z, camera_max_z; // limits a script set
+    // The last Camera::Set of a script; a view moves there when `camera_jump` grows.
+    std::uint32_t camera_jump = 0;
+    Vec3 camera_jump_eye;
     // Total world objects by ObjectKind (Object, House, OpenHouse, Vehicle, Person).
     std::array<std::uint32_t, 5> kind_counts{};
     // Members of the unit groups 1..kGroupCount (index 0 is group 1).
@@ -365,6 +368,9 @@ class Simulation {
     // Camera height limits a script set, if any.
     std::optional<float> camera_min_z() const { return camera_min_z_; }
     std::optional<float> camera_max_z() const { return camera_max_z_; }
+    // Where the player looks from, as a view reported it or a script set it.
+    Vec3 camera_eye() const { return camera_eye_; }
+    Vec3 camera_forward() const { return camera_forward_; }
     // Members of the unit group `group` (1..kGroupCount), else empty.
     std::vector<ObjectId> group(std::int32_t group) const {
         return group >= 1 && group <= kGroupCount ? groups_[static_cast<std::size_t>(group - 1)]
@@ -746,6 +752,9 @@ class Simulation {
     float game_speed_ = 1;
     std::int32_t money_ = 0;
     std::optional<float> camera_min_z_, camera_max_z_;
+    std::uint32_t camera_jump_ = 0;
+    Vec3 camera_jump_eye_, camera_eye_;
+    Vec3 camera_forward_{0, 0.766f, -0.643f}; // until a view reports its own
     bool objects_selectable_ = true;
     std::array<std::vector<ObjectId>, kGroupCount> groups_;
     TickStats stats_;

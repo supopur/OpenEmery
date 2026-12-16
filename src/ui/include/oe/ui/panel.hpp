@@ -117,6 +117,8 @@ class Panel {
     // Convenience setters that ignore -1.
     void set_visible(int i, bool v);
     void set_text(int i, std::string text);
+    // How element i draws its text at `scale` pixels per layout unit; false without a font.
+    bool text_style(int i, float scale, render::UiTextStyle& out) const;
 
     // A node's rectangle relative to the panel, accounting for hidden parents not.
     render::UiRect rect(int i) const { return node(i).rect; }

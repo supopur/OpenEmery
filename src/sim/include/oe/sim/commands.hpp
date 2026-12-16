@@ -311,6 +311,15 @@ struct SetCameraLimit {
     bool upper = false; // the maximum, else the minimum
     float z = 0;
 };
+// Where scripts move the player's camera (legacy Camera::Set): the eye goes there and
+// keeps its direction.
+struct SetCamera {
+    Vec3 eye;
+};
+// Where a view's camera is, for scripts that read it (Camera::Get, GetDirection).
+struct ReportCamera {
+    Vec3 eye, forward; // forward has length 1
+};
 // SetHidden as a queued action (legacy PushActionShowHide): any object hides or shows
 // itself when its turn comes.
 struct ShowHide {
@@ -938,7 +947,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled,
                              cmd::SetDayCycle, cmd::SetTrafficEnabled,
                              cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
-                             cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit>;
+                             cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit,
+                             cmd::SetCamera, cmd::ReportCamera>;
 
 // A command and who gave it.
 struct CommandMessage {

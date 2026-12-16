@@ -646,6 +646,34 @@ std::vector<Vec3> spread(Vec3 centre, std::size_t n) {
 
 } // namespace
 
+void SimView::sync_camera(const sim::Snapshot& latest, Scene& scene) {
+    auto& camera = scene.camera;
+    const float cp = std::cos(camera.pitch);
+    const Vec3 forward{std::sin(camera.yaw) * cp, std::cos(camera.yaw) * cp, -std::sin(camera.pitch)};
+    if (latest.camera_jump != camera_jumps_) {
+        camera_jumps_ = latest.camera_jump;
+        const Vec3 eye = latest.camera_jump_eye;
+        // The same eye and direction: the target is where the view line meets the ground.
+        float distance = camera.distance;
+        if (forward.z < -0.05f) {
+            float ground = runner_->ground_height(eye.x, eye.y);
+            for (int i = 0; i < 2; ++i) {
+                distance = std::max((eye.z - ground) / -forward.z, 1.0f);
+                ground = runner_->ground_height(eye.x + forward.x * distance, eye.y + forward.y * distance);
+            }
+        }
+        camera.distance = distance;
+        camera.target = eye + forward * distance;
+    }
+    const Vec3 eye = camera.eye();
+    if (eye.x != told_eye_.x || eye.y != told_eye_.y || eye.z != told_eye_.z || forward.x != told_forward_.x ||
+        forward.y != told_forward_.y || forward.z != told_forward_.z) {
+        told_eye_ = eye;
+        told_forward_ = forward;
+        runner_->submit(sim::cmd::ReportCamera{eye, forward});
+    }
+}
+
 void SimView::sync_selection(const sim::Snapshot& latest) {
     const auto in = [](const std::vector<sim::ObjectId>& v, sim::ObjectId id) {
         return std::find(v.begin(), v.end(), id) != v.end();
@@ -1066,7 +1094,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     script::set_left_ctrl(in.is_held(drivers::Key::LCtrl));
     script::set_right_ctrl(in.is_held(drivers::Key::RCtrl));
 
-    // What scripts wrote (the ticker, the hint window). The HUD has no place for it yet.
+    // What scripts wrote, also on stderr (the HUD shows it too).
     for (const sim::TextMessage& m : latest.messages) {
         if (m.seq > messages_shown_) {
             messages_shown_ = m.seq;
@@ -1148,6 +1176,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     fire_debug_.handle_input(in, cursor_ray.origin, cursor_ray.direction, ground_hit(cursor_ray), latest, *runner_);
     fire_debug_.update(renderer, scene, latest);
     sync_spawned(latest, stream, scene);
+    sync_camera(latest, scene);
     // The camera height a script allows (the eye's height over the point it looks at).
     if (const float rise = std::sin(scene.camera.pitch); rise > 0.05f) {
         if (latest.camera_max_z) {

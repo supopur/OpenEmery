@@ -254,9 +254,17 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
         return out;
     }
     set_command_position(position);
-    if (host.has_method(c->script, c->name, "CheckTarget") && !truthy(call(host, *c, "CheckTarget", unit, target, child))) {
-        out.refused = "its CheckTarget said no";
-        return out;
+    if (host.has_method(c->script, c->name, "CheckTarget")) {
+        bool accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
+        // A self-executing button asks twice (likely): KH's call list arms itself on the
+        // first and moves the camera on the second.
+        if (!accepted && unit == target && (c->settings.restrictions.value_or(0) & kRestrictSelfExecute) != 0) {
+            accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
+        }
+        if (!accepted) {
+            out.refused = "its CheckTarget said no";
+            return out;
+        }
     }
     if (host.has_method(c->script, c->name, "PushActions")) {
         (void)call(host, *c, "PushActions", unit, target, child); // errors reach the host's messages

@@ -133,6 +133,12 @@ template <class A> void fields(A& a, cmd::ShowHide& c) {
 template <class A> void fields(A& a, cmd::SetCameraLimit& c) {
     a(c.upper, c.z);
 }
+template <class A> void fields(A& a, cmd::SetCamera& c) {
+    a(c.eye);
+}
+template <class A> void fields(A& a, cmd::ReportCamera& c) {
+    a(c.eye, c.forward);
+}
 template <class A> void fields(A& a, cmd::SwitchAnim& c) {
     a(c.object, c.animation, c.insert);
 }
@@ -755,6 +761,11 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetCameraLimit& c) const {
             return std::string(c.upper ? "SetCameraMaxZ " : "SetCameraMinZ ") + std::to_string(c.z);
         }
+        std::string operator()(const cmd::SetCamera& c) const {
+            return "SetCamera " + std::to_string(c.eye.x) + " " + std::to_string(c.eye.y) + " " +
+                   std::to_string(c.eye.z);
+        }
+        std::string operator()(const cmd::ReportCamera&) const { return "ReportCamera"; }
         std::string operator()(const cmd::PlaceInRightHand& c) const {
             return "PlaceInRightHand " + id_text(c.person) + " '" + c.model + "'";
         }

@@ -46,6 +46,25 @@ float Camera::GetMaxCamZ() {
     return s ? s->camera_max_z().value_or(kNoUpperLimit) : kNoUpperLimit;
 }
 
+Vector Camera::Get() {
+    const sim::Simulation* s = bridge::simulation();
+    return s ? bridge::vec_to_legacy(s->camera_eye()) : Vector{};
+}
+
+void Camera::GetDirection(float& x, float& y, float& z) {
+    const sim::Simulation* s = bridge::simulation();
+    const Vector d = s ? bridge::vec_to_legacy(s->camera_forward()) : Vector{};
+    x = d.x;
+    y = d.y;
+    z = d.z;
+}
+
+void Camera::Set(const Vector& position) {
+    if (bridge::simulation()) {
+        bridge::execute(sim::cmd::SetCamera{bridge::vec_from_legacy(position)});
+    }
+}
+
 void Camera::SetMinCamZ(float z) { set_camera_limit(false, z); }
 void Camera::SetMaxCamZ(float z) { set_camera_limit(true, z); }
 
@@ -99,6 +118,15 @@ int Game::ShowEvent(const char* key, Vector) {
     }
     bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::Ticker, sim::kNoObject, localized(key), -1, {1, 1, 1}});
     return s->messages().empty() ? 0 : static_cast<int>(s->messages().back().seq);
+}
+
+// The original plays the report's video (a dispatcher reading the call); only its title
+// is shown, in the ticker.
+void Mission::PlayComment(const char* key) {
+    if (bridge::simulation() && key && *key) {
+        bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::Ticker, sim::kNoObject, localized(key), -1,
+                                              {1, 1, 1}});
+    }
 }
 
 // The second argument's meaning is **unknown**; only the hint's text is shown.

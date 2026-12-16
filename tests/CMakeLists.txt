@@ -146,6 +146,7 @@ target_link_libraries(oe_tests PRIVATE oe::sim)
 target_sources(oe_tests PRIVATE
   codec/test_ui.cpp
   ui/test_panel.cpp
+  ui/test_ticker.cpp
   ui/test_hud_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::ui)

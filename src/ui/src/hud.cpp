@@ -125,6 +125,10 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
     init_slot(Part::Radar, dialogs.radar, "radarbackground");
     init_slot(Part::Basewindow, dialogs.basewindow, "background");
     init_slot(Part::VehicleBrowser, dialogs.vehicle_browser, "bmpWndBackground");
+    if (dialogs.help_text) {
+        help_ = Panel(std::move(*dialogs.help_text), resources);
+        ids_.help_text = help_.find("helptext");
+    }
 
     Panel& radar = slot(Part::Radar).panel;
     if (!radar.empty()) {
@@ -177,6 +181,9 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
         for (int i = 0; i < 5; ++i) {
             ids_.tabs[static_cast<std::size_t>(i)] = base.find("btn" + std::to_string(i + 1));
         }
+        ids_.ticker = base.find("boxMessageTicker/messagetext");
+        ids_.ticker_box = base.find("boxMessageTicker");
+        base.set_text(ids_.ticker, ""); // drawn by draw_ticker
     }
 
     if (!nav.empty()) {
@@ -331,6 +338,12 @@ void Hud::place(float width, float height) {
         }
         base.at.y = -up * k;
     }
+    if (!help_.empty()) {
+        const UiRect r = help_.rect(0);
+        help_at_.scale = k;
+        help_at_.x = width * 0.5f - (r.x0 + r.x1) * 0.5f * k;
+        help_at_.y = bar_top - (r.y1 + 6) * k;
+    }
     // Above the navigator on the left: the vehicle list of the open service.
     Slot& browser = slot(Part::VehicleBrowser);
     if (!browser.panel.empty()) {
@@ -379,7 +392,46 @@ void Hud::open_service(model::Service s) {
     fill_vehicle_list();
 }
 
+void Hud::run_ticker(const HudData& data) {
+    const Panel& base = slot(Part::Basewindow).panel;
+    render::UiTextStyle style;
+    ticker_.advance(data.real_time - ticker_time_);
+    ticker_time_ = data.real_time;
+    if (data.ticker.empty() || ids_.ticker_box < 0 || !base.text_style(ids_.ticker, 1.0f, style)) {
+        return;
+    }
+    const float width = base.rect(ids_.ticker_box).width();
+    for (const std::string& text : data.ticker) {
+        ticker_.add(text, width,
+                    [&](const std::string& shown) { return render::text_width(shown, style); });
+    }
+}
+
+void Hud::draw_ticker(render::UiDrawList& list) const {
+    const Slot& base = slot(Part::Basewindow);
+    render::UiTextStyle style;
+    if (ids_.ticker_box < 0 || !base.panel.text_style(ids_.ticker, base.at.scale, style)) {
+        return;
+    }
+    style.halign = model::UiHAlign::Left;
+    style.snap_x = false;
+    const UiRect r = base.panel.rect(ids_.ticker_box);
+    const UiRect strip{base.at.sx(r.x0), base.at.sy(r.y0), base.at.sx(r.x1), base.at.sy(r.y1)};
+    for (const Ticker::Item& item : ticker_.items()) {
+        if (item.x >= r.width()) {
+            break; // not on the line yet, nor any behind it
+        }
+        const float x = base.at.sx(r.x0 + item.x);
+        const float end = base.at.sx(r.x0 + item.x + item.width) + 2;
+        render::draw_text(list, item.text, {x, strip.y0, end, strip.y1}, style, strip);
+    }
+}
+
 void Hud::show(const HudData& data) {
+    run_ticker(data);
+    help_.set_text(ids_.help_text, data.hint);
+    help_shown_ = !data.hint.empty();
+
     // Navigator.
     Panel& nav = slot(Part::Navigator).panel;
     navigator_hidden_ = data.navigator_hidden;
@@ -833,6 +885,9 @@ void Hud::draw(render::UiDrawList& list, double time) const {
             continue;
         }
         s.panel.draw(list, s.at, screen, time);
+        if (p == Part::Basewindow) {
+            draw_ticker(list);
+        }
         if (p == Part::Radar && radar_map_ >= 0) {
             // Symbols over the map, cut at its edges.
             const UiRect map = s.panel.rect(radar_map_);
@@ -863,6 +918,9 @@ void Hud::draw(render::UiDrawList& list, double time) const {
                           img->texture, color, clip);
             }
         }
+    }
+    if (help_shown_ && !help_.empty()) {
+        help_.draw(list, help_at_, screen, time);
     }
     // The command's cursor at the pointer, over everything (not over the interface).
     if (!cursor_.empty() && !captures_ && mouse_x_ >= 0) {

@@ -79,6 +79,8 @@ class HudView {
     std::string minimap_;
     std::array<std::optional<render::OrbitCamera>, 3> cameras_;
     bool left_was_down_ = false, right_was_down_ = false;
+    std::uint64_t message_seq_ = 0; // the last script message taken
+    double hint_until_ = 0;
     double last_ms_ = 0;
     drivers::Renderer* renderer_ = nullptr;
     // The command bar shown: the buttons behind data_.commands and data_.equipment.

@@ -152,6 +152,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetSoundVolume{7, 0.5f},
         cmd::ShowMessage{MessageKind::HintWindow, ObjectId{505}, "text", 3.0f, {1, 0.5f, 0}},
         cmd::SetRotation{ObjectId{506}, {0, 1, 0}, {-1, 0, 0}, {0, 0, 1}},
+        cmd::ShowHide{ObjectId{507}, true, ActionInsert::Append},
+        cmd::SetCameraLimit{true, 2500},
+        cmd::SetCamera{{1, 2, 3}},
+        cmd::ReportCamera{{4, 5, 6}, {0, 1, 0}},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

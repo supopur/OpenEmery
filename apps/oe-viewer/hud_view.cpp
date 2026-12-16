@@ -194,6 +194,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     dialogs.radar = dialog("mod:UI/Game/radar/radar.xml");
     dialogs.basewindow = dialog("mod:UI/Game/BaseWindow/basewindow.xml");
     dialogs.vehicle_browser = dialog("mod:UI/Game/VehicleBrowser/VehicleBrowser.xml");
+    dialogs.help_text = dialog("mod:UI/Game/HelpTextWindow/HelpTextWindow.xml");
     if (!dialogs.navigator && !dialogs.infobar && !dialogs.radar) {
         scene.notes.push_back("hud: no interface files; HUD off");
         resources_.reset();
@@ -383,6 +384,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     // What to show. The same HudData every frame, so its storage is reused.
     ui::HudData& data = data_;
     data.symbols.clear();
+    data.ticker.clear();
     data.injured = data.dead = 0;
     data.minimap_image = minimap_;
     const auto& b = sim.minimap_bounds();
@@ -397,6 +399,22 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     }
     if (view.latest) {
         const sim::Snapshot& snap = *view.latest;
+        for (const sim::TextMessage& m : snap.messages) {
+            if (m.seq <= message_seq_) {
+                continue;
+            }
+            message_seq_ = m.seq;
+            if (m.kind == sim::MessageKind::HintWindow) {
+                data.hint = m.text;
+                // Without a duration of its own a hint stays 5 seconds (**unknown**).
+                hint_until_ = time + (m.duration >= 0 ? m.duration : 5.0f);
+            } else {
+                data.ticker.push_back(m.text);
+            }
+        }
+        if (time >= hint_until_) {
+            data.hint.clear();
+        }
         data.money = snap.money;
         data.game_speed = snap.game_speed;
         data.time_of_day_seconds = snap.time_of_day;

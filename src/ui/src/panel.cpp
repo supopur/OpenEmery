@@ -195,6 +195,26 @@ void Panel::set_text(int i, std::string text) {
     }
 }
 
+bool Panel::text_style(int i, float scale, render::UiTextStyle& out) const {
+    if (i < 0 || !resources_) {
+        return false;
+    }
+    const Look l = look(node(i), state_of(i, false, false), nullptr);
+    const render::UiFont* font = l.font ? resources_->font(*l.font) : nullptr;
+    if (!font) {
+        return false;
+    }
+    out.font = font;
+    out.scale = l.text_scale * scale;
+    out.char_spacing = l.char_spacing;
+    out.line_spacing = l.line_spacing;
+    out.color = l.text_color.packed();
+    out.halign = l.halign;
+    out.valign = l.valign;
+    out.single_line = true;
+    return true;
+}
+
 void Panel::set_rect(int i, const UiRect& r) {
     if (i < 0) {
         return;

@@ -517,8 +517,12 @@ volume, length (from the file's header) and start tick. Commands `PlaySound`, `S
 - At most 512 at once.
 
 `Game::ShowHelpTextWindow` and `ScriptInterface::ShowMessageTickerText…` become
-`ShowMessage`; the last 32 are in the snapshot. The HUD does not draw them yet:
-`oe-viewer --sim` prints them.
+`ShowMessage`; the last 32 are in the snapshot, `oe-viewer --sim` prints them, and the
+HUD draws them: ticker texts run from right to left along the top panel's message line,
+one behind the other with "+" between them (`ui::Ticker`: a new one never moves what is
+on the line, and the speed goes by time, not frames; 75 layout units a second, the
+original's is **unknown**), and hints show in `HelpTextWindow.xml` over the navigator
+(5 s without a duration of their own, **unknown**).
 
 ## Virtual objects
 
@@ -559,6 +563,12 @@ their commands. What the engine does for that (D-090):
 - `Camera::SetMinCamZ` / `SetMaxCamZ` limit the eye's height (`cmd::SetCameraLimit`);
   before a script sets one there is no limit (**unknown** what the original's are).
 - `Game::ShowEvent` and `Mission::PlayHint` only write their text (ticker, hint window).
+- `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker. The
+  original plays the report's video (`Lang/de/Melder/*.mpg`) in the small supervisor window
+  at the right; not built.
+- `Camera::Set(pos)` puts the player's eye there with its direction unchanged
+  (`cmd::SetCamera`); `Camera::Get` and `GetDirection` answer from what the view reports
+  (`cmd::ReportCamera`). KH's call list moves to a call this way.
 
 ## Water and air
 
@@ -641,7 +651,9 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
 
 - The bar shows the selection's commands (`script::command_bar`, refreshed on a
   selection change and every 0.3 s). A click picks one (`set_current_command`, its
-  cursor at the pointer); a self-executing one (`RESTRICT_SELFEXECUTE`: GoHome,
+  cursor at the pointer); one that acts on the unit itself keeps it selected (**likely**:
+  KH's dispatch desks mark one vehicle after another and then send them with a right click
+  on the street); a self-executing one (`RESTRICT_SELFEXECUTE`: GoHome,
   EmptyCar, LightOn…) runs on the unit at once. **Esc** drops the picked command.
 - A right click runs the picked command on the target for each selected unit
   (`CheckTarget`, then `PushActions` at once); with none picked, each unit's default

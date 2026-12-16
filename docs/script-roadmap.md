@@ -20,6 +20,8 @@ player, `HasObjectPath`) took them from 217 / 238 / 240 to **206 / 219 / 221**.
 The free-play start of BFERF and KH (D-090: camera limits, unit groups, event and hint
 texts, queued hiding, hiding lists) took them to **204 / 211 / 211**.
 
+KH's call list (the camera scripts move and read, call titles) took them to **201 / 208 / 207**.
+
 Of 1,361 bound functions 186 were real then; the ~620 stubs no script calls come last.
 
 ## Stages
