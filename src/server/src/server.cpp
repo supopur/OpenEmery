@@ -1,0 +1,925 @@
+#include "oe/server/server.hpp"
+
+#include "order_log.hpp"
+#include "session.hpp"
+
+#include "oe/net/protocol.hpp"
+#include "oe/script/legacy_command_dispatch.hpp"
+#include "oe/script/legacy_dispatch.hpp"
+#include "oe/script/legacy_interface.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <numbers>
+#include <thread>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <process.h>
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+namespace oe::server {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using sim::operator+;
+using sim::operator*;
+
+// The server thread runs the mods' scripts, and CINT recurses deeply: a KH dispatch
+// overflowed the 512 KB macOS gives a secondary thread. std::thread cannot choose the size.
+constexpr std::size_t kStackBytes = 16 * 1024 * 1024;
+// A client this many messages behind gets nothing more until it has caught up, then the
+// whole state.
+constexpr std::size_t kBacklog = 600;
+// Messages taken from one client between two ticks; the rest wait.
+constexpr std::size_t kMessagesPerTick = 1024;
+
+struct Client {
+    std::unique_ptr<net::Connection> connection;
+    bool host = false;
+    bool joined = false;
+    bool needs_full = true;
+    sim::PlayerId player = sim::kNoPlayer;
+    std::string name;
+    std::string current_command;
+    sim::ObjectId watched;
+    bool wants_fire_params = false;
+    // The player's parts of the last state sent and of the next one (the rest empty).
+    sim::Snapshot sent, next;
+    sim::NavigatorState navigator;
+};
+
+// Spots around `centre` for `n` units, so that a group spreads out instead of queueing
+// for one point: the first at the centre, the others on rings around it.
+std::vector<Vec3> spread(Vec3 centre, std::size_t n) {
+    std::vector<Vec3> out;
+    out.reserve(n);
+    if (n > 0) {
+        out.push_back(centre);
+    }
+    constexpr float kSpacing = 250;
+    for (int ring = 1; out.size() < n; ++ring) {
+        const float radius = kSpacing * static_cast<float>(ring);
+        const int count = 6 * ring;
+        for (int k = 0; k < count && out.size() < n; ++k) {
+            const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(k) / static_cast<float>(count);
+            out.push_back({centre.x + radius * std::cos(a), centre.y + radius * std::sin(a), centre.z});
+        }
+    }
+    return out;
+}
+
+// What can burn, for views that mark it and aim at it.
+std::vector<net::Burnable> burnables(const sim::Simulation& sim) {
+    const sim::World& world = sim.world();
+    const sim::FireSystem& fire = sim.fire();
+    std::vector<net::Burnable> out;
+    for (std::uint32_t s = 0; s < world.size(); ++s) {
+        const sim::ObjectId id = world.id(s);
+        if (!fire.has_fire(id)) {
+            continue;
+        }
+        net::Burnable b;
+        b.object = id;
+        b.kind = world.kind(s);
+        b.moves = world.mover_index(s) != sim::World::kNoSlot || b.kind == sim::ObjectKind::Vehicle ||
+                  b.kind == sim::ObjectKind::Person;
+        b.position = world.position(s);
+        b.radius_xy = world.radius_xy(s);
+        if (const sim::FireId own = fire.own_fire(id)) {
+            if (const auto info = fire.fire(own)) {
+                b.radius = std::max(b.radius, info->inner_radius);
+            }
+        }
+        const std::size_t children = fire.num_fire_children(id);
+        for (std::size_t k = 0; k < children; ++k) {
+            const sim::FireId child = fire.fire_child(id, k);
+            if (const auto info = fire.fire(child)) {
+                b.radius = std::max(b.radius, info->inner_radius);
+                if (!b.moves) {
+                    b.fires.push_back({child, info->position, info->inner_radius});
+                }
+            }
+        }
+        out.push_back(std::move(b));
+    }
+    for (const sim::FireId id : fire.map_fires()) {
+        if (const auto info = fire.fire(id)) {
+            net::Burnable b;
+            b.position = info->position;
+            b.radius = info->inner_radius;
+            b.fires.push_back({id, info->position, info->inner_radius});
+            out.push_back(std::move(b));
+        }
+    }
+    return out;
+}
+
+net::ObjectDetails details_of(const sim::Simulation& sim, sim::ObjectId id) {
+    const sim::World& w = sim.world();
+    net::ObjectDetails d;
+    d.id = id;
+    const std::uint32_t s = w.slot(id);
+    if (s == sim::World::kNoSlot) {
+        return d;
+    }
+    d.exists = true;
+    d.kind = w.kind(s);
+    d.name = w.name(s);
+    d.prototype = w.prototype(s);
+    d.position = w.position(s);
+    d.rotation = w.rotation(s);
+    d.flags = w.flags(s);
+    d.owner = w.owner(s);
+    d.user_data = w.user_data(s);
+    d.raw_commands = w.commands(s);
+    if (const sim::Mover* m = w.mover(id)) {
+        d.has_mover = true;
+        d.heading = m->heading;
+        d.speed = m->speed;
+        d.max_speed = m->params.max_speed;
+        d.response = m->response;
+        d.actions = m->actions;
+        d.route_next = m->next;
+        d.route_size = static_cast<std::uint32_t>(m->route.size());
+        d.equipment = m->equipment;
+        d.vehicle = m->vehicle;
+        d.house = m->house;
+        d.linked = m->linked;
+        d.pulling = m->pulling;
+        d.loaded_on = m->loaded_on;
+        d.enclosed_person = m->enclosed_person;
+        d.passengers = m->passengers;
+        d.max_passengers = m->max_passengers;
+        d.transports = m->transports;
+        d.max_transports = m->max_transports;
+        d.carried_objects = m->carried_objects;
+        d.waggons = m->waggons;
+    }
+    if (const sim::PersonState* p = sim.persons().find(id)) {
+        d.has_person = true;
+        d.person = *p;
+    }
+    d.energy = sim.fire().energy(id);
+    d.max_energy = sim.fire().max_energy(id);
+    if (const model::UnitPrototype* u = sim.unit(id)) {
+        d.has_unit_proto = true;
+        d.unit_type = u->type;
+        d.proto_passengers = u->passengers;
+        d.proto_transports = u->transports;
+        d.door_count = static_cast<std::uint32_t>(u->doors.size());
+        for (const auto& door : u->doors) {
+            d.equip_doors += door.use == model::DoorUse::Equipment ? 1 : 0;
+            d.person_doors += door.use == model::DoorUse::Person ? 1 : 0;
+            d.special_doors += door.use == model::DoorUse::Special ? 1 : 0;
+        }
+        d.connector_count = static_cast<std::uint32_t>(u->connectors.size());
+        d.carries = u->carries;
+        d.hydrant = u->hydrant;
+    }
+    return d;
+}
+
+void set_keys(std::uint8_t keys) {
+    script::set_left_shift((keys & net::kLeftShift) != 0);
+    script::set_right_shift((keys & net::kRightShift) != 0);
+    script::set_left_ctrl((keys & net::kLeftCtrl) != 0);
+    script::set_right_ctrl((keys & net::kRightCtrl) != 0);
+}
+
+} // namespace
+
+struct GameServer::Impl {
+    ServerOptions options;
+    std::unique_ptr<Session> session;
+    std::unique_ptr<OrderLog> order_log;
+
+    std::vector<std::unique_ptr<Client>> clients;
+    std::mutex arriving_mutex;
+    std::vector<std::unique_ptr<Client>> arriving;
+
+    net::ObjectTable objects;
+    net::SharedState sent, scratch; // the last state sent and the one being made
+
+    bool paused = false;
+    double time_scale = 1;
+    std::uint32_t steps = 0;
+    bool control_changed = false;
+
+    std::atomic<bool> running{false};
+#if defined(_WIN32)
+    HANDLE thread = nullptr;
+#else
+    pthread_t thread{};
+#endif
+
+    sim::Simulation& sim() { return *session->simulation; }
+
+    void log(const std::string& text) const { options.log(text); }
+
+    // --- Clients -------------------------------------------------------------------
+
+    void receive() {
+        {
+            std::lock_guard lock(arriving_mutex);
+            for (auto& c : arriving) {
+                clients.push_back(std::move(c));
+            }
+            arriving.clear();
+        }
+        for (auto& c : clients) {
+            for (std::size_t n = 0; n < kMessagesPerTick; ++n) {
+                auto delivery = c->connection->receive();
+                if (!delivery) {
+                    break;
+                }
+                auto message = net::decode_client(delivery->data);
+                if (!message) {
+                    log("server: dropping " + (c->name.empty() ? std::string("a client") : c->name) + ": " +
+                        message.error().message);
+                    c->connection->close();
+                    break;
+                }
+                handle(*c, *message);
+            }
+        }
+        std::erase_if(clients, [this](const std::unique_ptr<Client>& c) {
+            if (c->connection->open()) {
+                return false;
+            }
+            if (c->joined) {
+                sim().remove_player(c->player);
+            }
+            return true;
+        });
+    }
+
+    void refuse(Client& c, std::string reason) {
+        c.connection->send(net::encode(net::Refused{std::move(reason)}));
+        c.connection->close();
+    }
+
+    bool taken(sim::PlayerId player) const {
+        return std::any_of(clients.begin(), clients.end(),
+                           [player](const auto& c) { return c->joined && c->player == player; });
+    }
+
+    void join(Client& c, const net::Hello& hello) {
+        if (c.joined) {
+            return;
+        }
+        if (hello.protocol != net::kProtocolVersion) {
+            refuse(c, "this server speaks protocol " + std::to_string(net::kProtocolVersion));
+            return;
+        }
+        const auto players = static_cast<std::uint32_t>(
+            std::count_if(clients.begin(), clients.end(), [](const auto& other) { return other->joined; }));
+        // The host is player 1; others get the lowest free number above it.
+        sim::PlayerId id = sim::kHostPlayer;
+        if (!c.host) {
+            id.value = 2;
+            while (id.value <= sim::kMaxPlayerId && taken(id)) {
+                ++id.value;
+            }
+        }
+        if (players >= options.max_players || id.value > sim::kMaxPlayerId || taken(id)) {
+            refuse(c, "the game is full");
+            return;
+        }
+        c.joined = true;
+        c.needs_full = true;
+        c.player = id;
+        c.name = hello.name.substr(0, 64);
+        net::Welcome welcome;
+        welcome.player = id;
+        welcome.host = c.host;
+        welcome.tick_rate = static_cast<std::uint32_t>(std::lround(1.0f / sim().dt()));
+        welcome.map = options.map;
+        welcome.notes = session->notes;
+        welcome.callouts = session->callouts;
+        welcome.burnables = burnables(sim());
+        c.connection->send(net::encode(welcome));
+        log("server: " + c.name + " joined as player " + std::to_string(id.value) +
+            (c.host ? " (host)" : ""));
+    }
+
+    // --- Messages ------------------------------------------------------------------
+
+    void handle(Client& c, net::ClientMessage& message) {
+        if (const auto* hello = std::get_if<net::Hello>(&message)) {
+            join(c, *hello);
+            return;
+        }
+        if (!c.joined) {
+            return;
+        }
+        if (auto* m = std::get_if<net::SendCommand>(&message)) {
+            command(c, *m);
+        } else if (auto* order_message = std::get_if<net::Order>(&message)) {
+            order(c, *order_message);
+        } else if (const auto* bar = std::get_if<net::RequestCommandBar>(&message)) {
+            command_bar(c, *bar);
+        } else if (const auto* pointer = std::get_if<net::RequestPointer>(&message)) {
+            pointer_at(c, *pointer);
+        } else if (const auto* pick = std::get_if<net::PickCommand>(&message)) {
+            c.current_command = pick->name;
+            if (session->scripts) {
+                session->scripts->set_current_command(c.current_command);
+            }
+        } else if (const auto* call = std::get_if<net::CallUnit>(&message)) {
+            call_unit(c, *call);
+        } else if (const auto* watch = std::get_if<net::Watch>(&message)) {
+            c.watched = watch->object;
+        } else if (std::holds_alternative<net::RequestFireParams>(message)) {
+            c.wants_fire_params = true;
+        } else if (const auto* report = std::get_if<net::NavigatorReport>(&message)) {
+            if (c.host) { // the scripts know one interface: the host's
+                script::change_navigator([report](sim::NavigatorState& state) {
+                    state.window_open = report->window_open;
+                    state.fire_window_open = report->fire_window_open;
+                    state.selected_vehicle = report->selected_vehicle;
+                });
+            }
+        } else if (c.host) {
+            host_message(c, message);
+        }
+    }
+
+    // What only the host may ask: the server's clock, tests and debug tools.
+    void host_message(Client& c, net::ClientMessage& message) {
+        if (const auto* control = std::get_if<net::Control>(&message)) {
+            switch (control->kind) {
+            case net::ControlKind::Pause:
+                paused = true;
+                break;
+            case net::ControlKind::Resume:
+                paused = false;
+                break;
+            case net::ControlKind::Step:
+                ++steps;
+                break;
+            case net::ControlKind::TimeScale:
+                time_scale = std::clamp(control->value, 0.01, 100.0);
+                break;
+            }
+            control_changed = true;
+        } else if (const auto* squad = std::get_if<net::SpawnSquad>(&message)) {
+            spawn_squad(c, *squad);
+        } else if (const auto* callout = std::get_if<net::StartCallout>(&message)) {
+            start_callout(callout->id);
+        } else if (const auto* request = std::get_if<net::RequestDetails>(&message)) {
+            net::Details details;
+            for (const sim::ObjectId id : request->objects) {
+                if (details.objects.size() == 256) {
+                    break;
+                }
+                details.objects.push_back(details_of(sim(), id));
+            }
+            c.connection->send(net::encode(details));
+        }
+    }
+
+    void command(const Client& c, net::SendCommand& m) {
+        sim::CommandMessage& message = m.message;
+        if (m.as_game) {
+            if (!c.host) {
+                log("server: " + c.name + " may not send game commands");
+                return;
+            }
+            message.issuer = sim::kSystemPlayer;
+        } else {
+            message.issuer = c.player; // whatever the client wrote
+            // The game's speed and running a script command by name are not for players:
+            // the latter runs as the game, so it goes through an Order, which checks.
+            if (std::holds_alternative<sim::cmd::ExecuteCommand>(message.command) ||
+                (!c.host && std::holds_alternative<sim::cmd::SetGameSpeed>(message.command))) {
+                log("server: " + c.name + ": " + sim::describe(message.command) + " refused");
+                return;
+            }
+        }
+        sim().submit(std::move(message));
+    }
+
+    // Scripts answer for this player until done_answering().
+    void answer_for(const Client& c, std::uint8_t keys) {
+        sim().set_script_player(c.player);
+        set_keys(keys);
+        session->scripts->set_current_command(c.current_command);
+    }
+    void done_answering() { sim().set_script_player(sim::kNoPlayer); }
+
+    void order(Client& c, const net::Order& m) {
+        net::OrderDone done;
+        if (!session->scripts) {
+            return;
+        }
+        script::LegacyScriptHost& host = *session->scripts;
+        sim::Simulation& s = sim();
+        answer_for(c, m.keys);
+        const sim::ObjectId target = m.click.target;
+        const bool on_self = m.on_self, scenery = m.click.scenery;
+        const Vec3 position = m.click.position;
+        const Vec3 below = scenery ? m.click.floor : position;
+        const std::string& command = m.command;
+        std::vector<sim::ObjectId> units;
+        for (const sim::ObjectId unit : m.units) {
+            std::string reason;
+            if (s.may_command(c.player, unit, &reason)) {
+                units.push_back(unit);
+            } else if (s.world().exists(unit)) {
+                log("order refused for unit " + std::to_string(unit.value) + ": " + reason);
+            }
+        }
+        // On the ground several units spread out; each command script gets its own point.
+        const std::vector<Vec3> spots =
+            !target && !on_self ? spread(position, units.size()) : std::vector<Vec3>(units.size(), position);
+        bool drop = false, ran_any = false;
+        for (std::size_t i = 0; i < units.size(); ++i) {
+            const sim::ObjectId unit = units[i];
+            if (!s.world().exists(unit)) {
+                continue;
+            }
+            Vec3 at = spots[i];
+            at.z = s.ground_height(at.x, at.y);
+            sim::ObjectId on = on_self ? unit : target;
+            std::string name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
+            // A house or thing no command takes (or a hidden one) is just ground.
+            if (scenery && on &&
+                (name.empty() || !s.world().exists(on) ||
+                 (s.world().flags(s.world().slot(on)) & sim::kHidden) ||
+                 !script::check_target(host, s, name, unit, on, at).valid)) {
+                on = {};
+                at = below;
+                at.z = s.ground_height(at.x, at.y);
+                name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
+            }
+            if (name.empty()) {
+                if (order_log) {
+                    order_log->order(s, name, false, unit, on, at, {});
+                }
+                continue;
+            }
+            const script::CommandRun r = script::run_command(host, s, name, unit, on, at);
+            if (order_log) {
+                order_log->order(s, name, !command.empty(), unit, on, at,
+                                 r.ran ? std::string_view{} : r.refused);
+            }
+            if (!r.ran) {
+                const sim::Mover* mover = s.world().mover(unit);
+                const std::uint32_t ts = on ? s.world().slot(on) : sim::World::kNoSlot;
+                log(name + ": refused for unit " + std::to_string(unit.value) + " (" +
+                    s.world().prototype(s.world().slot(unit)) + ", holds equipment " +
+                    std::to_string(mover ? mover->equipment : 0u) + "): " + std::string(r.refused) +
+                    "; target " + std::to_string(on.value) +
+                    (ts == sim::World::kNoSlot ? std::string(" (the ground)")
+                                               : " " + s.world().prototype(ts)) +
+                    (on && s.fire().is_burning(on) ? ", burning"
+                     : on                          ? ", not burning"
+                                                   : ""));
+                continue;
+            }
+            ran_any = true;
+            if (std::getenv("OE_VIEWER_VERBOSE")) {
+                log("order: " + name + " ran for unit " + std::to_string(unit.value) + ", target " +
+                    std::to_string(on.value) + " at " + std::to_string(std::lround(at.x)) + " " +
+                    std::to_string(std::lround(at.y)));
+            }
+            // A button that acts on the unit itself keeps it selected (likely): the mods'
+            // dispatch desks mark one vehicle after another and then send them.
+            if (r.deselect && !on_self) {
+                done.deselect.push_back(unit);
+            }
+            drop = drop || (!command.empty() && !r.keep_current);
+        }
+        done_answering();
+        done.drop_current = drop && ran_any;
+        c.connection->send(net::encode(done));
+    }
+
+    void command_bar(const Client& c, const net::RequestCommandBar& m) {
+        if (!session->scripts) {
+            return;
+        }
+        net::CommandBar bar;
+        bar.units = m.units;
+        std::vector<sim::ObjectId> units;
+        for (const sim::ObjectId unit : m.units) {
+            if (sim().may_command(c.player, unit)) {
+                units.push_back(unit);
+            }
+        }
+        answer_for(c, 0);
+        if (!units.empty()) {
+            bar.buttons = script::command_bar(*session->scripts, sim(), units);
+        }
+        done_answering();
+        if (order_log) {
+            order_log->state(sim(), m.units, bar.buttons);
+        }
+        c.connection->send(net::encode(bar));
+    }
+
+    void pointer_at(const Client& c, const net::RequestPointer& m) {
+        net::Pointer out;
+        sim::Simulation& s = sim();
+        if (session->scripts && s.may_command(c.player, m.unit)) {
+            script::LegacyScriptHost& host = *session->scripts;
+            answer_for(c, m.keys);
+            Vec3 at = m.click.position;
+            at.z = s.ground_height(at.x, at.y);
+            const auto check = [&](sim::ObjectId on, Vec3 where) {
+                const std::string name =
+                    m.command.empty() ? script::default_command(host, s, m.unit, on, where) : m.command;
+                if (!name.empty()) {
+                    const script::TargetCheck t = script::check_target(host, s, name, m.unit, on, where);
+                    out.valid = t.valid;
+                    out.cursor = t.cursor;
+                }
+            };
+            check(m.click.target, at);
+            if (m.click.scenery && !out.valid) { // as the order does: then it is the ground
+                Vec3 ground = m.click.floor;
+                ground.z = s.ground_height(ground.x, ground.y);
+                out = {};
+                check({}, ground);
+            }
+            done_answering();
+        }
+        c.connection->send(net::encode(out));
+    }
+
+    // Buys a unit of the catalogue: spends its price and brings it in at the map's entry
+    // point, driving in, with its default crew (unit.xml <personnel>) in its seats.
+    void call_unit(const Client& c, const net::CallUnit& m) {
+        sim::Simulation& s = sim();
+        const model::UnitCatalog& catalog = session->catalog;
+        const auto it =
+            std::find_if(catalog.units.begin(), catalog.units.end(), [&m](const model::UnitEntry& u) {
+                return static_cast<std::uint8_t>(u.service) == m.service && !u.prototype.empty() &&
+                       u.id == m.unit;
+            });
+        if (it == catalog.units.end()) {
+            return;
+        }
+        const std::int32_t price = m.free && c.host ? 0 : it->price;
+        if (s.money() < price) {
+            return;
+        }
+        std::vector<std::string> crew;
+        for (const auto& member : it->crew) {
+            const model::UnitEntry* person = catalog.find(member.unit);
+            for (int i = 0; person && !person->prototype.empty() && i < member.count; ++i) {
+                crew.push_back(person->prototype);
+            }
+        }
+        const Vec3 at = session->entry ? session->entry->position : session->centre;
+        const Vec3 direction = session->entry ? session->entry->direction : Vec3{1, 0, 0};
+        const float distance = session->entry ? session->entry->distance : 0;
+
+        const sim::ObjectId id = s.world().next_id();
+        Vec3 start = at;
+        start.z = s.ground_height(start.x, start.y);
+        s.execute(sim::cmd::AddMoney{-price});
+        s.execute(sim::cmd::Spawn{it->vehicle ? sim::ObjectKind::Vehicle : sim::ObjectKind::Person,
+                                  it->prototype, it->id, start, std::atan2(direction.y, direction.x),
+                                  c.player});
+        if (!s.world().exists(id)) {
+            s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
+            return;
+        }
+        for (const std::string& person : crew) { // seated inside (unnamed: likely)
+            const sim::ObjectId p = s.world().next_id();
+            s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, person, "", start, 0, c.player});
+            if (s.world().exists(p)) {
+                s.execute(sim::cmd::AddPassenger{id, p});
+            }
+        }
+        if (distance > 0) { // drive (walk) in from the entry
+            Vec3 goal = start + direction * distance;
+            goal.z = s.ground_height(goal.x, goal.y);
+            s.execute(sim::cmd::MoveTo{id, goal});
+        }
+    }
+
+    // --squad: a fire engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two
+    // firefighters and two paramedics on the road nodes nearest to `centre`.
+    void spawn_squad(const Client& c, const net::SpawnSquad& m) {
+        sim::Simulation& s = sim();
+        std::vector<Vec3> nodes = s.roads().nodes();
+        const auto to_centre = [&m](Vec3 a) { return std::hypot(a.x - m.centre.x, a.y - m.centre.y); };
+        std::sort(nodes.begin(), nodes.end(), [&](Vec3 a, Vec3 b) { return to_centre(a) < to_centre(b); });
+        std::vector<Vec3> spots; // at least a vehicle length apart
+        for (const Vec3 n : nodes) {
+            if (spots.size() == 3) {
+                break;
+            }
+            if (std::all_of(spots.begin(), spots.end(),
+                            [&](Vec3 o) { return std::hypot(o.x - n.x, o.y - n.y) > 900; })) {
+                spots.push_back(n);
+            }
+        }
+        while (spots.size() < 3) { // no roads: in a row at the centre
+            spots.push_back(
+                {m.centre.x + 1000.0f * static_cast<float>(spots.size()), m.centre.y, m.centre.z});
+        }
+        // The crew carry their vehicle's name, as mods' crews do (BFERF and KH find "their"
+        // vehicle by it); --select and input scripts find them by their label.
+        struct Unit {
+            sim::ObjectKind kind;
+            const std::string& prototype;
+            const char* name;
+            const char* label;
+            Vec3 position;
+        };
+        const Squad& squad = session->squad;
+        const auto beside = [&spots](std::size_t i, float x, float y) {
+            return Vec3{spots[i].x + x, spots[i].y + y, spots[i].z};
+        };
+        const Unit units[] = {
+            {sim::ObjectKind::Vehicle, squad.engine, "squad_tlf", "squad_tlf", spots[0]},
+            {sim::ObjectKind::Vehicle, squad.ambulance, "squad_rtw", "squad_rtw", spots[1]},
+            {sim::ObjectKind::Vehicle, squad.helicopter, "squad_rhc", "squad_rhc", spots[2]},
+            {sim::ObjectKind::Person, squad.firefighter, "squad_tlf", "squad_ff1", beside(0, 0, 350)},
+            {sim::ObjectKind::Person, squad.firefighter, "squad_tlf", "squad_ff2", beside(0, 120, 350)},
+            {sim::ObjectKind::Person, squad.paramedic, "squad_rtw", "squad_pm1", beside(1, 0, 350)},
+            {sim::ObjectKind::Person, squad.paramedic, "squad_rtw", "squad_pm2", beside(1, 120, 350)},
+        };
+        net::SquadSpawned made;
+        const auto labelled = [&made](std::string_view label) {
+            for (const auto& [name, id] : made.labels) {
+                if (name == label) {
+                    return id;
+                }
+            }
+            return sim::ObjectId{};
+        };
+        for (const Unit& u : units) {
+            const sim::ObjectId id = s.world().next_id();
+            Vec3 at = u.position;
+            at.z = s.ground_height(at.x, at.y);
+            s.execute(sim::cmd::Spawn{u.kind, u.prototype, u.name, at, 0, c.player});
+            if (s.world().exists(id)) {
+                made.labels.emplace_back(u.label, id);
+            }
+        }
+        if (m.searchlight) { // --lights search: the helicopter lights up its firefighters
+            const sim::ObjectId heli = labelled("squad_rhc");
+            s.execute(sim::cmd::SetLight{heli, sim::LightKind::Searchlight, 1});
+            s.execute(sim::cmd::WaterAirAction{heli, sim::WaterAirKind::HeliFollow, labelled("squad_ff1"), 0,
+                                               sim::ActionInsert::NewList});
+        }
+        if (m.hose_demo) { // --hose-demo: a firefighter lays a hose from the engine, round a corner and back
+            const sim::ObjectId crew = labelled("squad_ff1");
+            s.execute(sim::cmd::SetEquipment{crew, model::kEquipFireHose});
+            s.execute(sim::cmd::ConnectHose{crew, labelled("squad_tlf"), -1});
+            const Vec3 from = units[0].position;
+            const Vec3 way[] = {{150, 700, 0}, {-550, 800, 0}, {-750, 1350, 0}, {200, 1550, 0}};
+            auto insert = sim::ActionInsert::NewList;
+            for (const Vec3& step : way) {
+                s.execute(sim::cmd::MoveTo{crew, {from.x + step.x, from.y + step.y, from.z}, insert});
+                insert = sim::ActionInsert::Append;
+            }
+        }
+        c.connection->send(net::encode(made));
+    }
+
+    void start_callout(std::int32_t id) {
+        // The command takes the call and a number that picks its place: id + 1000 * number. It
+        // is queued as the mod's scripts queue it (PushActionExecuteCommand) on any idle vehicle.
+        const std::int32_t child = id + 1000 * (1 + std::rand() % 100000);
+        for (const sim::Mover& m : sim().world().movers()) {
+            if (m.vehicle_like() && m.actions.empty() && sim().world().exists(m.id)) {
+                sim::cmd::ExecuteCommand run;
+                run.object = run.target = m.id;
+                run.command = "FOXCMInsertCall";
+                run.child_id = child;
+                run.check_target = false;
+                sim().execute(run);
+                return;
+            }
+        }
+    }
+
+    // --- State ---------------------------------------------------------------------
+
+    void send_state(bool ticked) {
+        control_changed = false;
+        if (std::none_of(clients.begin(), clients.end(), [](const auto& c) { return c->joined; })) {
+            return;
+        }
+        sim::Simulation& s = sim();
+        if (std::any_of(clients.begin(), clients.end(), [](const auto& c) { return c->wants_fire_params; })) {
+            s.request_fire_params();
+        }
+        s.write_snapshot(scratch.snapshot);
+        if (!ticked) {
+            scratch.snapshot.events.clear(); // the last tick's were sent with it
+        }
+        scratch.objects = objects.update(s.world());
+
+        const sim::NavigatorState navigator = script::navigator_state();
+        Bytes delta, full;
+        for (auto& c : clients) {
+            if (!c->joined) {
+                continue;
+            }
+            if (c->connection->unread() > kBacklog) {
+                c->needs_full = true;
+                continue;
+            }
+            Bytes& shared = c->needs_full ? full : delta;
+            if (shared.empty()) {
+                net::write_shared(c->needs_full ? nullptr : &sent, scratch, shared);
+            }
+            s.write_player(c->player, c->watched, c->next);
+            c->next.fire_params =
+                c->wants_fire_params ? scratch.snapshot.fire_params : std::optional<sim::FireParams>{};
+            c->wants_fire_params = false;
+            net::State state;
+            state.full = c->needs_full;
+            state.paused = paused;
+            state.time_scale = time_scale;
+            state.stats = s.stats();
+            state.payload = shared;
+            net::write_player(c->needs_full ? nullptr : &c->sent, c->needs_full ? nullptr : &c->navigator,
+                              c->next, navigator, state.payload);
+            c->connection->send(net::encode(net::ServerMessage{std::move(state)}));
+            std::swap(c->sent, c->next);
+            c->navigator = navigator;
+            c->needs_full = false;
+        }
+        std::swap(sent, scratch);
+    }
+
+    bool someone_waits() const {
+        return std::any_of(clients.begin(), clients.end(),
+                           [](const auto& c) { return c->joined && c->needs_full; });
+    }
+
+    void tick() {
+        sim().tick();
+        send_state(true);
+    }
+
+    void run() {
+        auto next = Clock::now();
+        while (running.load()) {
+            bool stepping = false;
+            if (paused) {
+                receive();
+                if (control_changed || someone_waits()) {
+                    send_state(false);
+                }
+                if (paused) {
+                    if (steps == 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                        next = Clock::now();
+                        continue;
+                    }
+                    --steps;
+                    stepping = true;
+                }
+            }
+            // Game speed 0 (paused in game) still ticks at the normal rate so commands apply.
+            const float speed = sim().game_speed();
+            const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
+                static_cast<double>(sim().dt()) / (time_scale * (speed > 0 ? speed : 1.0f))));
+            if (!stepping) {
+                // In short sleeps, so that stopping does not wait for a slow clock.
+                while (running.load() && Clock::now() < next) {
+                    std::this_thread::sleep_until(
+                        std::min(next, Clock::now() + std::chrono::milliseconds(20)));
+                }
+                if (!running.load()) {
+                    break;
+                }
+            }
+            receive();
+            tick();
+            const auto now = Clock::now();
+            if (stepping) {
+                next = now;
+            } else {
+                next += period;
+                if (now - next > period * 5) {
+                    next = now; // too far behind (a slow tick, a debugger): do not try to catch up
+                }
+            }
+        }
+    }
+};
+
+GameServer::GameServer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+GameServer::~GameServer() {
+    stop();
+}
+
+Result<std::unique_ptr<GameServer>> GameServer::create(const vfs::Vfs& vfs, ServerOptions options) {
+    if (!options.log) {
+        options.log = [](const std::string& text) { std::fprintf(stderr, "%s\n", text.c_str()); };
+    }
+    auto session = Session::create(vfs, options);
+    if (!session) {
+        return session.error();
+    }
+    auto impl = std::make_unique<Impl>();
+    impl->options = std::move(options);
+    impl->session = std::move(*session);
+    if (impl->options.log_orders) {
+        impl->order_log = std::make_unique<OrderLog>();
+    }
+    return std::unique_ptr<GameServer>(new GameServer(std::move(impl)));
+}
+
+void GameServer::connect(std::unique_ptr<net::Connection> connection, bool host) {
+    auto client = std::make_unique<Client>();
+    client->connection = std::move(connection);
+    client->host = host;
+    std::lock_guard lock(impl_->arriving_mutex);
+    impl_->arriving.push_back(std::move(client));
+}
+
+void GameServer::start() {
+    if (impl_->running.exchange(true)) {
+        return;
+    }
+#if defined(_WIN32)
+    const auto entry = [](void* self) -> unsigned {
+        static_cast<Impl*>(self)->run();
+        return 0;
+    };
+    impl_->thread =
+        reinterpret_cast<HANDLE>(::_beginthreadex(nullptr, static_cast<unsigned>(kStackBytes), entry,
+                                                  impl_.get(), STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr));
+    const bool started = impl_->thread != nullptr;
+#else
+    const auto entry = [](void* self) -> void* {
+        static_cast<Impl*>(self)->run();
+        return nullptr;
+    };
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, kStackBytes);
+    const bool started = pthread_create(&impl_->thread, &attributes, entry, impl_.get()) == 0;
+    pthread_attr_destroy(&attributes);
+#endif
+    if (!started) {
+        impl_->running = false;
+        impl_->log("server: could not start its thread");
+    }
+}
+
+void GameServer::stop() {
+    if (!impl_->running.exchange(false)) {
+        return;
+    }
+#if defined(_WIN32)
+    ::WaitForSingleObject(impl_->thread, INFINITE);
+    ::CloseHandle(impl_->thread);
+#else
+    pthread_join(impl_->thread, nullptr);
+#endif
+}
+
+bool GameServer::running() const {
+    return impl_->running.load();
+}
+
+void GameServer::poll() {
+    impl_->receive();
+    impl_->send_state(false);
+}
+
+void GameServer::step() {
+    impl_->receive();
+    impl_->tick();
+}
+
+const std::vector<std::string>& GameServer::notes() const {
+    return impl_->session->notes;
+}
+
+sim::Simulation& GameServer::simulation() {
+    return impl_->sim();
+}
+
+const net::SharedState& GameServer::replicated() const {
+    return impl_->sent;
+}
+
+} // namespace oe::server

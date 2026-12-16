@@ -83,70 +83,26 @@ constexpr float kAimRadius = 200.0f; // how near the cursor's ray a fire point c
 
 } // namespace
 
-void FireDebug::prepare_setup(AssetLoader& loader, const model::Map& map, sim::SimSetup& setup, Scene& scene) {
-    if (auto base_xml = loader.read("base:Specs/materials.xml")) {
-        if (auto m = codec::legacy::read_fire_materials(*base_xml)) {
-            base_materials_ = std::move(m->materials);
-        }
-    }
-    if (auto xml = loader.read("Specs/materials.xml")) {
-        if (auto m = codec::legacy::read_fire_materials(*xml)) {
-            materials_ = std::move(m->materials);
-        } else {
-            scene.notes.push_back("Specs/materials.xml: " + m.error().message);
-        }
-    }
-    setup.fire.materials = materials_ ? &*materials_ : nullptr;
-    setup.fire.base_materials = base_materials_ ? &*base_materials_ : nullptr;
-    setup.fire.prototypes = codec::legacy::fire_prototypes([&](const std::string& p) { return loader.read(p); }, map);
-    setup.fire.map_fires = codec::legacy::map_fire_objects(map);
-    scene.notes.push_back("fire: " + std::to_string(materials_ ? materials_->materials.size() : 0) +
-                          " materials, " + std::to_string(setup.fire.prototypes.size()) + " prototypes, " +
-                          std::to_string(setup.fire.map_fires.size()) + " map fires");
-}
-
-void FireDebug::init(const sim::World& world, const sim::FireSystem& fire, drivers::Renderer& renderer, Scene& scene) {
+void FireDebug::init(const std::vector<net::Burnable>& burnables, drivers::Renderer& renderer, Scene& scene) {
     targets_.clear();
     pos_by_id_.clear();
-    for (std::uint32_t s = 0; s < world.size(); ++s) {
-        const sim::ObjectId id = world.id(s);
-        if (!fire.has_fire(id)) {
+    for (const net::Burnable& b : burnables) {
+        if (!b.object) { // a FireObject of the map
+            for (const net::FirePoint& f : b.fires) {
+                targets_.push_back({sim::kNoObject, f.fire, f.position, std::max(100.0f, f.inner_radius), false});
+            }
             continue;
         }
-        const Vec3 p = world.position(s);
-        pos_by_id_.emplace(id.value, p);
-        float radius = 140.0f;
-        if (const sim::FireId own = fire.own_fire(id)) {
-            if (const auto info = fire.fire(own)) {
-                radius = std::max(radius, info->inner_radius);
-            }
-        }
-        const std::size_t nc = fire.num_fire_children(id);
-        for (std::size_t k = 0; k < nc; ++k) {
-            if (const auto info = fire.fire(fire.fire_child(id, k))) {
-                radius = std::max(radius, info->inner_radius);
-            }
-        }
-        const bool movable = world.mover_index(s) != sim::World::kNoSlot ||
-                             world.kind(s) == sim::ObjectKind::Vehicle ||
-                             world.kind(s) == sim::ObjectKind::Person;
+        pos_by_id_.emplace(b.object.value, b.position);
         // Something that stands still is aimed at by its fire points: a building's are spread over
         // its walls and floors, so N lights the spot under the cursor and not the bush beside it.
-        if (!movable && nc > 0) {
-            for (std::size_t k = 0; k < nc; ++k) {
-                const sim::FireId child = fire.fire_child(id, k);
-                if (const auto info = fire.fire(child)) {
-                    targets_.push_back({id, child, info->position, std::max(kAimRadius, info->inner_radius), false});
-                }
+        if (!b.moves && !b.fires.empty()) {
+            for (const net::FirePoint& f : b.fires) {
+                targets_.push_back({b.object, f.fire, f.position, std::max(kAimRadius, f.inner_radius), false});
             }
             continue;
         }
-        targets_.push_back({id, sim::kNoFire, p, radius, movable});
-    }
-    for (const sim::FireId fid : fire.map_fires()) {
-        if (const auto info = fire.fire(fid)) {
-            targets_.push_back({sim::kNoObject, fid, info->position, std::max(100.0f, info->inner_radius), false});
-        }
+        targets_.push_back({b.object, sim::kNoFire, b.position, std::max(140.0f, b.radius), b.moves});
     }
 
     render::RenderMesh dyn;
@@ -174,21 +130,21 @@ void FireDebug::init(const sim::World& world, const sim::FireSystem& fire, drive
 
 void FireDebug::handle_input(const drivers::InputFrame& in, Vec3 ray_origin, Vec3 ray_dir,
                              std::optional<Vec3> ground_hit, const sim::Snapshot& snapshot,
-                             sim::SimRunner& runner) {
+                             GameLink& game) {
     if (in.was_pressed(drivers::Key::P)) {
         visible_ = !visible_;
     }
     if (in.was_pressed(drivers::Key::C) && ground_hit) {
-        runner.submit(sim::cmd::ExplodeAt{*ground_hit + Vec3{0, 0, 30.0f}, 1000.0f, 0.0f});
+        game.submit(sim::cmd::ExplodeAt{*ground_hit + Vec3{0, 0, 30.0f}, 1000.0f, 0.0f});
     }
     if (!in.was_pressed(drivers::Key::N)) {
         return;
     }
-    ignite_at(ray_origin, ray_dir, ground_hit, snapshot, runner);
+    ignite_at(ray_origin, ray_dir, ground_hit, snapshot, game);
 }
 
 bool FireDebug::ignite_at(Vec3 ray_origin, Vec3 ray_dir, std::optional<Vec3> ground_hit,
-                          const sim::Snapshot& snapshot, sim::SimRunner& runner) {
+                          const sim::Snapshot& snapshot, GameLink& game) {
     sim::ObjectId best_obj;
     sim::FireId best_fire;
     float best_score = 1.0f;
@@ -238,7 +194,7 @@ bool FireDebug::ignite_at(Vec3 ray_origin, Vec3 ray_dir, std::optional<Vec3> gro
     }
 
     if (best_obj || best_fire) {
-        runner.submit(sim::cmd::Ignite{best_obj, best_fire, 0.0f});
+        game.submit(sim::cmd::Ignite{best_obj, best_fire, 0.0f});
         last_ignited_ = best_obj;
         return true;
     }

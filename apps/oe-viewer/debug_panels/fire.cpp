@@ -10,7 +10,7 @@
 #include "oe/render/terrain.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
-#include "oe/sim/runner.hpp"
+#include "game_link.hpp"
 
 #include "imgui.h"
 
@@ -289,8 +289,8 @@ void draw_fire_panel(DebugContext& ctx) {
                     "disables haze.");
     }
 
-    sim::SimRunner* runner = ctx.sim.runner();
-    if (!runner) {
+    GameLink* game = ctx.sim.game();
+    if (!game) {
         if (ctx.fire) {
             ImGui::Separator();
             int t = static_cast<int>(ctx.fire->next_type());
@@ -317,7 +317,7 @@ void draw_fire_panel(DebugContext& ctx) {
         ctx.sim.fire_debug().set_visible(overlay);
     }
 
-    const sim::SimRunner::View view = runner->view();
+    const GameLink::View view = game->view();
     const sim::Snapshot* snap = view.latest.get();
     if (!snap) {
         ImGui::TextDisabled("Waiting for simulation snapshot...");
@@ -325,7 +325,7 @@ void draw_fire_panel(DebugContext& ctx) {
     }
 
     if (!params_loaded) {
-        runner->request_fire_params();
+        game->request_fire_params();
         params_loaded = true;
     }
     if (snap->fire_params) {
@@ -340,10 +340,10 @@ void draw_fire_panel(DebugContext& ctx) {
         const Ray ray = camera_ray(ctx.scene, mp.x - vp->Pos.x, mp.y - vp->Pos.y, vp->Size.x, vp->Size.y);
         const std::optional<Vec3> hit = ray_ground_hit(ctx.scene, ray);
         if (arm_ignite) {
-            ctx.sim.fire_debug().ignite_at(ray.origin, ray.direction, hit, *snap, *runner);
+            ctx.sim.fire_debug().ignite_at(ray.origin, ray.direction, hit, *snap, *game);
             arm_ignite = false;
         } else if (arm_explode && hit) {
-            runner->submit(sim::cmd::ExplodeAt{*hit + Vec3{0, 0, 30.0f}, explode_force, 0.0f});
+            game->submit(sim::cmd::ExplodeAt{*hit + Vec3{0, 0, 30.0f}, explode_force, 0.0f});
             arm_explode = false;
         }
     }
@@ -354,19 +354,19 @@ void draw_fire_panel(DebugContext& ctx) {
         ImGui::BeginDisabled(sel.empty());
         if (ImGui::Button("Ignite selection")) {
             for (const sim::ObjectId id : sel) {
-                runner->submit(sim::cmd::Ignite{id, sim::kNoFire, 0.0f});
+                game->submit(sim::cmd::Ignite{id, sim::kNoFire, 0.0f});
             }
         }
         ImGui::SameLine();
         if (ImGui::Button("Stop selection")) {
             for (const sim::ObjectId id : sel) {
-                runner->submit(sim::cmd::StopBurning{id, sim::kNoFire});
+                game->submit(sim::cmd::StopBurning{id, sim::kNoFire});
             }
         }
         ImGui::SameLine();
         if (ImGui::Button("Explode selection")) {
             for (const sim::ObjectId id : sel) {
-                runner->submit(sim::cmd::Explode{id, explode_force});
+                game->submit(sim::cmd::Explode{id, explode_force});
             }
         }
         ImGui::EndDisabled();
@@ -387,7 +387,7 @@ void draw_fire_panel(DebugContext& ctx) {
         help_marker("0 uses the material's force (or explosion_default_force).");
 
         if (ImGui::Button("Extinguish All Fires")) {
-            runner->submit(sim::cmd::ExtinguishAll{});
+            game->submit(sim::cmd::ExtinguishAll{});
         }
 
         ImGui::SetNextItemWidth(100.0f);
@@ -412,7 +412,7 @@ void draw_fire_panel(DebugContext& ctx) {
         wind_changed |= ImGui::SliderFloat("Dir (deg)", &wind_deg, 0.0f, 360.0f, "%.0f");
         if (wind_changed) {
             const float rad = wind_deg * (std::numbers::pi_v<float> / 180.0f);
-            runner->submit(sim::cmd::SetWind{{std::cos(rad), std::sin(rad), 0.0f}, wind_speed});
+            game->submit(sim::cmd::SetWind{{std::cos(rad), std::sin(rad), 0.0f}, wind_speed});
         }
     }
 
@@ -452,15 +452,15 @@ void draw_fire_panel(DebugContext& ctx) {
                             static_cast<double>(f.residual_heat), static_cast<double>(f.temperature),
                             static_cast<double>(f.max_temperature));
                 if (ImGui::SmallButton("Ignite")) {
-                    runner->submit(sim::cmd::Ignite{f.object, f.id, 0.0f});
+                    game->submit(sim::cmd::Ignite{f.object, f.id, 0.0f});
                 }
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Stop")) {
-                    runner->submit(sim::cmd::StopBurning{f.object, f.id});
+                    game->submit(sim::cmd::StopBurning{f.object, f.id});
                 }
                 ImGui::SameLine();
                 if (ImGui::SmallButton(f.live ? "Live: ON" : "Live: OFF")) {
-                    runner->submit(
+                    game->submit(
                         sim::cmd::SetFireValue{f.object, f.id, sim::FireValue::Live, f.live ? 0.0f : 1.0f});
                 }
                 ImGui::PopID();
@@ -494,7 +494,7 @@ void draw_fire_panel(DebugContext& ctx) {
             ImGui::SetNextItemWidth(130.0f);
             if (ImGui::DragFloat(label, &val, step, min_v, max_v, fmt)) {
                 ui_params.set(name, val);
-                runner->submit(sim::cmd::SetFireParam{name, val});
+                game->submit(sim::cmd::SetFireParam{name, val});
             }
             if (tip) {
                 help_marker(tip);
@@ -502,7 +502,7 @@ void draw_fire_panel(DebugContext& ctx) {
         };
 
         if (ImGui::Button("Refresh from Sim")) {
-            runner->request_fire_params();
+            game->request_fire_params();
         }
         ImGui::SameLine();
         if (ImGui::Button("Reset Defaults")) {
@@ -512,7 +512,7 @@ void draw_fire_panel(DebugContext& ctx) {
                 const auto dv = def.get(info.name);
                 if (cur && dv && *cur != *dv) {
                     ui_params.set(info.name, *dv);
-                    runner->submit(sim::cmd::SetFireParam{info.name, *dv});
+                    game->submit(sim::cmd::SetFireParam{info.name, *dv});
                 }
             }
         }
@@ -546,14 +546,14 @@ void draw_fire_panel(DebugContext& ctx) {
             if (ImGui::Checkbox("Agents enabled", &agents_on)) {
                 const float v = agents_on ? 1.0f : 0.0f;
                 ui_params.agents_enabled = v;
-                runner->submit(sim::cmd::SetFireParam{"agents_enabled", v});
+                game->submit(sim::cmd::SetFireParam{"agents_enabled", v});
             }
             ImGui::SameLine();
             bool ign_all = ui_params.burn_ignites_all >= 0.5f;
             if (ImGui::Checkbox("Burn() ignites all", &ign_all)) {
                 const float v = ign_all ? 1.0f : 0.0f;
                 ui_params.burn_ignites_all = v;
-                runner->submit(sim::cmd::SetFireParam{"burn_ignites_all", v});
+                game->submit(sim::cmd::SetFireParam{"burn_ignites_all", v});
             }
             ImGui::TreePop();
         }
@@ -637,7 +637,7 @@ void draw_fire_panel(DebugContext& ctx) {
                     if (ImGui::Checkbox("##cools", &cools)) {
                         const float v = cools ? 1.0f : 0.0f;
                         ui_params.agents[a].cools = v;
-                        runner->submit(
+                        game->submit(
                             sim::cmd::SetFireParam{std::string("agent.") + agent_key(ag) + ".cools", v});
                     }
                     ImGui::PopID();
@@ -651,7 +651,7 @@ void draw_fire_panel(DebugContext& ctx) {
                             ui_params.agents[a].power[c] = v;
                             const std::string name = std::string("agent.") + agent_key(ag) + "." +
                                                      class_key(static_cast<model::FireClass>(c));
-                            runner->submit(sim::cmd::SetFireParam{name, v});
+                            game->submit(sim::cmd::SetFireParam{name, v});
                         }
                         ImGui::PopID();
                     }
@@ -675,7 +675,7 @@ void draw_fire_panel(DebugContext& ctx) {
                 if (ImGui::InputFloat(info.name.c_str(), &val, 0.0f, 0.0f, "%.4g",
                                       ImGuiInputTextFlags_EnterReturnsTrue)) {
                     ui_params.set(info.name, val);
-                    runner->submit(sim::cmd::SetFireParam{info.name, val});
+                    game->submit(sim::cmd::SetFireParam{info.name, val});
                 }
                 if (!info.doc.empty()) {
                     help_marker((info.unit + ": " + info.doc).c_str());

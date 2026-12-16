@@ -6,7 +6,7 @@
 #include "oe/sim/commands.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/road_graph.hpp"
-#include "oe/sim/runner.hpp"
+#include "game_link.hpp"
 
 #include "imgui.h"
 
@@ -47,13 +47,13 @@ const char* service_name(model::Service s) {
 }
 
 void draw_sim_panel(DebugContext& ctx) {
-    sim::SimRunner* runner = ctx.sim.runner();
-    if (!runner) {
+    GameLink* game = ctx.sim.game();
+    if (!game) {
         ImGui::TextDisabled("Simulation not running (start with --sim).");
         return;
     }
 
-    const sim::SimRunner::View view = runner->view();
+    const GameLink::View view = game->view();
     if (!view.latest) {
         ImGui::TextDisabled("Waiting for first snapshot...");
         return;
@@ -62,22 +62,22 @@ void draw_sim_panel(DebugContext& ctx) {
 
     // --- Execution & Speed ---
     if (ImGui::CollapsingHeader("Execution & Speed", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const bool paused = runner->paused();
+        const bool paused = game->paused();
         if (ImGui::Button(paused ? "Resume" : "Pause")) {
-            runner->set_paused(!paused);
+            game->set_paused(!paused);
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!paused);
         if (ImGui::Button("Step 1 tick")) {
-            runner->step();
+            game->step();
         }
         ImGui::EndDisabled();
         help_marker("Pause stops the simulation thread; Step advances one fixed tick while paused.");
 
-        float time_scale = static_cast<float>(runner->time_scale());
+        float time_scale = static_cast<float>(game->time_scale());
         if (ImGui::SliderFloat("Viewer time scale", &time_scale, 0.01f, 16.0f, "%.2fx",
                                ImGuiSliderFlags_Logarithmic)) {
-            runner->set_time_scale(static_cast<double>(time_scale));
+            game->set_time_scale(static_cast<double>(time_scale));
         }
         help_marker("Viewer-side tick rate multiplier (--sim-speed). Does not affect sim game_speed.");
         for (const float preset : {0.5f, 1.0f, 2.0f, 4.0f}) {
@@ -85,13 +85,13 @@ void draw_sim_panel(DebugContext& ctx) {
             char label[16];
             std::snprintf(label, sizeof(label), "%gx##ts", preset);
             if (ImGui::SmallButton(label)) {
-                runner->set_time_scale(preset);
+                game->set_time_scale(preset);
             }
         }
 
         float game_speed = snap.game_speed;
         if (ImGui::SliderFloat("Game speed", &game_speed, 0.0f, 8.0f, "%.1fx")) {
-            runner->submit(sim::cmd::SetGameSpeed{game_speed});
+            game->submit(sim::cmd::SetGameSpeed{game_speed});
         }
         help_marker("Simulation game speed (0 = in-game pause, commands still apply; 1 = normal; max 8).");
         for (const float preset : {0.0f, 1.0f, 2.0f, 4.0f}) {
@@ -99,7 +99,7 @@ void draw_sim_panel(DebugContext& ctx) {
             char label[16];
             std::snprintf(label, sizeof(label), "%g##gs", preset);
             if (ImGui::SmallButton(label)) {
-                runner->submit(sim::cmd::SetGameSpeed{preset});
+                game->submit(sim::cmd::SetGameSpeed{preset});
             }
         }
     }
@@ -123,15 +123,15 @@ void draw_sim_panel(DebugContext& ctx) {
 
         int money = snap.money;
         if (ImGui::InputInt("Money", &money, 1000, 10000, ImGuiInputTextFlags_EnterReturnsTrue)) {
-            runner->submit(sim::cmd::SetMoney{money});
+            game->submit(sim::cmd::SetMoney{money});
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("+1k")) {
-            runner->submit(sim::cmd::AddMoney{1000});
+            game->submit(sim::cmd::AddMoney{1000});
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("+10k")) {
-            runner->submit(sim::cmd::AddMoney{10000});
+            game->submit(sim::cmd::AddMoney{10000});
         }
     }
 
@@ -139,13 +139,13 @@ void draw_sim_panel(DebugContext& ctx) {
     if (ImGui::CollapsingHeader("World, Traffic & Overlays", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool traffic = snap.traffic_enabled;
         if (ImGui::Checkbox("Traffic spawners", &traffic)) {
-            runner->submit(sim::cmd::SetTrafficEnabled{traffic});
+            game->submit(sim::cmd::SetTrafficEnabled{traffic});
         }
         help_marker("Enable or disable map NPC traffic spawners (--traffic).");
 
         ImGui::SameLine();
         if (ImGui::Button("Spawn squad")) {
-            ctx.sim.spawn_squad(ctx.scene);
+            ctx.sim.spawn_squad();
         }
         help_marker("Spawn test squad near the camera (--squad).");
 
@@ -163,8 +163,8 @@ void draw_sim_panel(DebugContext& ctx) {
 
     // --- Tick Cost Statistics ---
     if (ImGui::CollapsingHeader("Tick Cost Statistics", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const sim::TickStats st = runner->last_stats();
-        const float budget_ms = runner->dt() * 1000.0f;
+        const sim::TickStats st = game->last_stats();
+        const float budget_ms = game->dt() * 1000.0f;
         ImGui::Text("Total: %.2f ms / %.0f ms budget", st.total_ms, budget_ms);
         ImGui::Text("  Commands: %.2f ms (%u applied)", st.commands_ms, st.commands);
         ImGui::Text("  Movement: %.2f ms (plan %.2f ms, %u routes, %u moving)", st.movement_ms,
@@ -211,10 +211,10 @@ void draw_sim_panel(DebugContext& ctx) {
 
     // --- Navigation Stats ---
     if (ImGui::CollapsingHeader("Navigation (Read-Only)")) {
-        const sim::RoadGraph& roads = runner->roads();
+        const sim::RoadGraph& roads = game->roads();
         ImGui::Text("RoadGraph: %zu streets, %zu nodes, %zu edges, %zu components", roads.streets(),
                     roads.nodes().size(), roads.edges().size(), roads.components());
-        const sim::NavGrid& grid = runner->grid();
+        const sim::NavGrid& grid = game->grid();
         ImGui::Text("NavGrid: %ux%u cells (%.0f u/cell), origin (%.0f, %.0f), %zu terrain types",
                     grid.width(), grid.height(), grid.cell_size(), grid.origin().x, grid.origin().y,
                     grid.types().size());
@@ -254,7 +254,7 @@ void draw_sim_panel(DebugContext& ctx) {
                 }
                 ImGui::PushID(static_cast<int>(i));
                 if (ImGui::SmallButton("Call")) {
-                    ctx.sim.call_unit(u.prototype, "", free_call ? 0 : 100, u.vehicle);
+                    ctx.sim.call_unit(u.id, u.service, free_call ? 0 : u.price, free_call);
                 }
                 ImGui::SameLine();
                 ImGui::Text("[%s%s] %s", service_name(u.service), u.vehicle ? "" : "/P", u.prototype.c_str());
@@ -268,8 +268,8 @@ void draw_sim_panel(DebugContext& ctx) {
 } // namespace
 
 void set_time_of_day(DebugContext& ctx, double seconds) {
-    if (auto* runner = ctx.sim.runner()) {
-        runner->submit(sim::cmd::SetTimeOfDay{static_cast<float>(seconds)});
+    if (auto* game = ctx.sim.game()) {
+        game->submit(sim::cmd::SetTimeOfDay{static_cast<float>(seconds)});
     } else {
         ctx.scene.day_seconds = seconds;
     }

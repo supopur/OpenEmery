@@ -302,13 +302,36 @@ class World {
     const ObjectCommand* find_command(std::uint32_t s, std::string_view name) const;
     ObjectCommand* find_command(std::uint32_t s, std::string_view name);
 
-    void set_position(std::uint32_t s, Vec3 p) { positions_[s] = p; }
-    void set_rotation(std::uint32_t s, const Mat3& r) { rotations_[s] = r; }
-    void set_flags(std::uint32_t s, std::uint32_t f) { flags_[s] = f; }
+    void set_position(std::uint32_t s, Vec3 p) {
+        positions_[s] = p;
+        touch_static(s);
+    }
+    void set_rotation(std::uint32_t s, const Mat3& r) {
+        rotations_[s] = r;
+        touch_static(s);
+    }
+    void set_flags(std::uint32_t s, std::uint32_t f) {
+        flags_[s] = f;
+        touch_static(s);
+    }
     void set_user_data(std::uint32_t s, int v) { user_data_[s] = v; }
-    void set_owner(std::uint32_t s, PlayerId p) { owners_[s] = p; }
-    void set_prototype(std::uint32_t s, std::string p) { prototypes_[s] = std::move(p); }
-    void set_model(std::uint32_t s, std::string m) { models_[s] = std::move(m); }
+    void set_owner(std::uint32_t s, PlayerId p) {
+        owners_[s] = p;
+        ++static_revision_;
+    }
+    void set_prototype(std::uint32_t s, std::string p) {
+        prototypes_[s] = std::move(p);
+        ++static_revision_;
+    }
+    void set_model(std::uint32_t s, std::string m) {
+        models_[s] = std::move(m);
+        ++static_revision_;
+    }
+
+    // Grows when anything of the object table changes: an object appears, goes or starts to
+    // move, its owner, prototype or model changes, or the place or flags of one that does not
+    // move. What replication has to look at again (movers' states go with every snapshot).
+    std::uint64_t static_revision() const { return static_revision_; }
 
     // The first object with this name (ASCII case ignored, as the legacy API), or kNoObject.
     ObjectId find_by_name(const std::string& name) const;
@@ -349,6 +372,12 @@ class World {
 
   private:
     void reindex_movers(std::size_t from);
+    void touch_static(std::uint32_t s) {
+        if (movers_of_[s] == kNoSlot) {
+            ++static_revision_;
+        }
+    }
+    std::uint64_t static_revision_ = 1;
 
     std::vector<ObjectId> ids_;
     std::vector<ObjectKind> kinds_;

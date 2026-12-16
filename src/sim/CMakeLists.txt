@@ -14,7 +14,6 @@ add_library(oe_sim
   src/ladder.cpp
   src/violence.cpp
   src/water_air.cpp
-  src/runner.cpp
   src/fire.cpp
   src/fire_params.cpp
   src/fire_frame.cpp

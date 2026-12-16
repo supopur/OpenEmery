@@ -3,7 +3,7 @@
 #include "sim_view.hpp"
 
 #include "oe/drivers/renderer.hpp"
-#include "oe/sim/runner.hpp"
+#include "game_link.hpp"
 
 #include "imgui.h"
 
@@ -68,10 +68,10 @@ void draw_frame_panel(DebugContext& ctx) {
         ImGui::Text("Game UI: %u draws, %u verts", s.ui_draws, s.ui_vertices);
     }
 
-    if (const sim::SimRunner* runner = ctx.sim.runner()) {
+    if (const GameLink* game = ctx.sim.game()) {
         if (ImGui::CollapsingHeader("Simulation tick", ImGuiTreeNodeFlags_DefaultOpen)) {
-            const sim::TickStats st = runner->last_stats();
-            ImGui::Text("Total: %.2f ms (dt %.0f ms)", st.total_ms, runner->dt() * 1000.0f);
+            const sim::TickStats st = game->last_stats();
+            ImGui::Text("Total: %.2f ms (dt %.0f ms)", st.total_ms, game->dt() * 1000.0f);
             ImGui::Text("  Commands: %.2f ms  |  Movement: %.2f ms (plan %.2f ms)", st.commands_ms,
                         st.movement_ms, st.planning_ms);
             ImGui::Text("  Fire: %.2f ms  |  Physics: %.2f ms", st.fire_ms, st.physics_ms);

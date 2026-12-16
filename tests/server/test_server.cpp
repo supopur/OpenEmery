@@ -1,0 +1,275 @@
+// The game server with clients over local connections (docs/multiplayer.md).
+
+#include "oe/net/client.hpp"
+#include "oe/server/server.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <thread>
+
+using namespace oe;
+
+namespace {
+
+struct Player {
+    std::unique_ptr<net::GameClient> client;
+
+    Player(server::GameServer& server, const char* name, bool host) {
+        auto [mine, theirs] = net::make_local_connection();
+        server.connect(std::move(theirs), host);
+        client = std::make_unique<net::GameClient>(std::move(mine), name);
+    }
+    const sim::Snapshot& state() const { return *client->view().latest; }
+};
+
+// One tick, and everyone takes in what it sent.
+void step(server::GameServer& server, std::initializer_list<Player*> players, int ticks = 1) {
+    for (int i = 0; i < ticks; ++i) {
+        server.step();
+        for (Player* p : players) {
+            REQUIRE(p->client->update());
+        }
+    }
+}
+
+Bytes whole(const net::SharedState& state) {
+    Bytes out;
+    net::write_shared(nullptr, state, out);
+    return out;
+}
+
+// The client's copy is what the server sent, and its player parts are the player's own.
+void check_replicated(server::GameServer& server, const Player& player) {
+    const net::SharedState copy{player.state(), player.client->object_list()};
+    CHECK(whole(copy) == whole(server.replicated()));
+    CHECK(*copy.objects == *server.replicated().objects);
+    sim::Snapshot own;
+    server.simulation().write_player(player.client->player(), {}, own);
+    CHECK(player.state().selected == own.selected);
+    CHECK(player.state().groups == own.groups);
+    CHECK(player.state().messages == own.messages);
+    CHECK(player.state().camera_jump == own.camera_jump);
+}
+
+bool selected(const Player& p, sim::ObjectId id) {
+    return std::binary_search(p.state().selected.begin(), p.state().selected.end(), id);
+}
+
+std::unique_ptr<server::GameServer> flat_server(const vfs::Vfs& vfs, sim::ControlPolicy policy) {
+    server::ServerOptions options;
+    options.map = "flat";
+    options.scripts = false;
+    options.money = 1000;
+    options.policy = policy;
+    options.log = [](const std::string&) {};
+    auto server = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(server);
+    return std::move(*server);
+}
+
+} // namespace
+
+TEST_CASE("server: two clients join and stay in step with it") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true), guest(*server, "guest", false);
+    server->poll();
+    REQUIRE(host.client->update());
+    REQUIRE(guest.client->update());
+    REQUIRE(host.client->joined());
+    REQUIRE(guest.client->joined());
+    CHECK(host.client->player() == sim::kHostPlayer);
+    CHECK(guest.client->player() == sim::PlayerId{2});
+    CHECK(host.client->host());
+    CHECK_FALSE(guest.client->host());
+    CHECK(guest.state().money == 1000);
+
+    host.client->game_command(
+        sim::cmd::Spawn{sim::ObjectKind::Person, "", "a", {0, 0, 0}, 0, sim::kHostPlayer});
+    host.client->game_command(
+        sim::cmd::Spawn{sim::ObjectKind::Person, "", "b", {200, 0, 0}, 0, sim::PlayerId{2}});
+    step(*server, {&host, &guest});
+    REQUIRE(host.state().objects.size() == 2);
+    const sim::ObjectId a = host.state().objects[0].id, b = host.state().objects[1].id;
+    host.client->game_command(sim::cmd::SetCommandable{a, true});
+    host.client->game_command(sim::cmd::SetCommandable{b, true});
+    REQUIRE(guest.client->object(a));
+    CHECK(guest.client->object(a)->name == "a");
+
+    // Each player selects and groups for itself.
+    host.client->command(sim::cmd::SetSelected{a, true});
+    guest.client->command(sim::cmd::SetSelected{b, true});
+    guest.client->command(sim::cmd::SetGroup{1, {b}});
+    host.client->command(sim::cmd::MoveTo{a, {600, 0, 0}});
+    guest.client->command(sim::cmd::MoveTo{b, {200, 600, 0}});
+    step(*server, {&host, &guest}, 20);
+    CHECK(selected(host, a));
+    CHECK_FALSE(selected(host, b));
+    CHECK(selected(guest, b));
+    CHECK_FALSE(selected(guest, a));
+    CHECK(guest.state().groups[0] == std::vector<sim::ObjectId>{b});
+    CHECK(host.state().groups[0].empty());
+    CHECK(host.state().find(a)->position.x > 50);
+    CHECK(guest.state().find(b)->position.y > 50);
+    check_replicated(*server, host);
+    check_replicated(*server, guest);
+
+    // What only the host may do is refused for others.
+    guest.client->game_command(sim::cmd::SetMoney{9});
+    guest.client->command(sim::cmd::SetGameSpeed{0});
+    guest.client->control(net::ControlKind::Pause);
+    step(*server, {&host, &guest}, 2);
+    CHECK(guest.state().money == 1000);
+    CHECK(guest.state().game_speed == 1);
+    CHECK_FALSE(guest.client->paused());
+
+    // A third joins a running game and gets the same state.
+    Player late(*server, "late", false);
+    step(*server, {&host, &guest, &late});
+    REQUIRE(late.client->joined());
+    CHECK(late.client->player() == sim::PlayerId{3});
+    check_replicated(*server, late);
+    check_replicated(*server, host);
+
+    // Leaving drops the player's selection; the next one gets the number again.
+    guest.client.reset();
+    step(*server, {&host, &late});
+    CHECK_FALSE(server->simulation().is_selected(b, sim::PlayerId{2}));
+    Player next(*server, "next", false);
+    step(*server, {&host, &late, &next});
+    CHECK(next.client->player() == sim::PlayerId{2});
+}
+
+TEST_CASE("server: with the owner policy a player commands only its own units") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Owner);
+    Player host(*server, "host", true), guest(*server, "guest", false);
+    step(*server, {&host, &guest});
+    host.client->game_command(
+        sim::cmd::Spawn{sim::ObjectKind::Person, "", "a", {0, 0, 0}, 0, sim::kHostPlayer});
+    step(*server, {&host, &guest});
+    const sim::ObjectId a = host.state().objects.front().id;
+    host.client->game_command(sim::cmd::SetCommandable{a, true});
+
+    // Whatever issuer the client writes, the command is the connection's player's.
+    guest.client->send(net::SendCommand{false, {sim::kHostPlayer, sim::cmd::MoveTo{a, {900, 0, 0}}}});
+    step(*server, {&host, &guest});
+    const auto& events = guest.state().events;
+    CHECK(std::any_of(events.begin(), events.end(), [](const sim::Event& e) {
+        const auto* rejected = std::get_if<sim::event::CommandRejected>(&e);
+        return rejected && rejected->issuer == sim::PlayerId{2};
+    }));
+    step(*server, {&host, &guest}, 10);
+    CHECK(host.state().find(a)->position.x == doctest::Approx(0));
+    CHECK_FALSE(server->simulation().may_command(sim::PlayerId{2}, a));
+    CHECK(server->simulation().may_command(sim::kHostPlayer, a));
+}
+
+TEST_CASE("server: the host pauses and steps the server's clock") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true);
+    server->poll();
+    REQUIRE(host.client->update());
+    host.client->control(net::ControlKind::Pause);
+    server->start();
+    const auto wait_for = [&](auto&& done) {
+        for (int i = 0; i < 400; ++i) {
+            REQUIRE(host.client->update());
+            if (done()) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    };
+    REQUIRE(wait_for([&] { return host.client->paused(); }));
+    const std::uint64_t tick = host.state().tick;
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    REQUIRE(host.client->update());
+    CHECK(host.state().tick == tick);
+    host.client->control(net::ControlKind::Step);
+    REQUIRE(wait_for([&] { return host.state().tick == tick + 1; }));
+    host.client->control(net::ControlKind::TimeScale, 10);
+    host.client->control(net::ControlKind::Resume);
+    REQUIRE(wait_for([&] { return host.state().tick > tick + 20; }));
+    CHECK(host.client->time_scale() == doctest::Approx(10));
+    CHECK(host.client->view().alpha >= 0);
+    CHECK(host.client->view().alpha <= 1);
+    server->stop();
+    server->stop(); // twice is fine
+}
+
+TEST_CASE("server: a free play game keeps two clients in step" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    if (std::filesystem::is_directory(game / "Data")) {
+        game /= "Data";
+    }
+    vfs::Vfs vfs;
+    auto base = vfs::DirectoryMount::open(game);
+    REQUIRE(base);
+    vfs.add_mount("base", std::move(*base));
+    server::ServerOptions options;
+    options.map = "Maps/freeplay.e4m";
+    options.traffic = true;
+    options.money = 100000;
+    options.time_of_day = 22 * 3600.0f;
+    options.log = [](const std::string&) {};
+    auto created = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(created);
+    server::GameServer& server = **created;
+    Player host(server, "host", true), guest(server, "guest", false);
+    server.poll();
+    REQUIRE(host.client->update());
+    REQUIRE(guest.client->update());
+    REQUIRE(host.client->joined());
+    CHECK_FALSE(host.client->welcome().burnables.empty());
+    CHECK(host.client->objects().size() > 100);
+    check_replicated(server, guest);
+
+    // A squad on the road, at night, with its blue lights on; a house on fire; a bought unit.
+    host.client->send(net::SpawnSquad{{0, 0, 0}, false, false});
+    step(server, {&host, &guest});
+    REQUIRE(host.client->squad().labels.size() == 7);
+    const auto unit = [&](std::string_view label) {
+        for (const auto& [name, id] : host.client->squad().labels) {
+            if (name == label) {
+                return id;
+            }
+        }
+        return sim::ObjectId{};
+    };
+    const sim::ObjectId engine = unit("squad_tlf"), medic = unit("squad_pm1");
+    const Vec3 start = host.state().find(engine)->position;
+    host.client->command(sim::cmd::SetSelected{engine, true});
+    guest.client->command(sim::cmd::SetSelected{medic, true});
+    host.client->game_command(sim::cmd::SetLight{engine, sim::LightKind::Blue, 1});
+    host.client->send(net::RequestCommandBar{{engine}});
+    host.client->send(
+        net::Order{{engine}, "", {{}, {start.x + 3000, start.y, start.z}, false, {}}, false, 0});
+    for (const net::Burnable& b : host.client->welcome().burnables) {
+        if (b.object && b.kind == sim::ObjectKind::House) {
+            host.client->game_command(sim::cmd::Ignite{b.object, sim::kNoFire, 0});
+            break;
+        }
+    }
+    step(server, {&host, &guest}, 40);
+    CHECK_FALSE(host.client->command_bar().buttons.empty());
+    CHECK_FALSE(host.client->take_order_results().empty());
+    CHECK_FALSE(guest.state().fire_emitters.empty());
+    CHECK_FALSE(guest.state().lights.empty());
+    CHECK(selected(host, engine));
+    CHECK_FALSE(selected(guest, engine));
+    const Vec3 now = guest.state().find(engine)->position;
+    CHECK(std::hypot(now.x - start.x, now.y - start.y) > 100);
+    for (int i = 0; i < 5; ++i) {
+        step(server, {&host, &guest}, 20);
+        check_replicated(server, host);
+        check_replicated(server, guest);
+    }
+}

@@ -1025,15 +1025,15 @@ int main(int argc, char** argv) {
     oe::viewer::SimView sim_view;
     oe::viewer::HudView hud;
     if (opt.sim && is_map && opt.hud) {
-        hud.load(loader, gpu, path, scene, sim_view); // before the simulation: it sets the start money
+        hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
     }
     if (opt.sim && is_map) {
+        if (opt.log_orders) {
+            sim_view.log_orders();
+        }
         if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream); !started) {
             std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
             return 1;
-        }
-        if (opt.sim_traffic) {
-            sim_view.hide_named(scene); // STOPGAP: see docs/sim.md, "Temporary stopgaps"
         }
         sim_view.show_roads(scene, opt.roads);
         sim_view.hoses().set_style(opt.hose_style);
@@ -1041,17 +1041,14 @@ int main(int argc, char** argv) {
         sim_view.force_lights(opt.lights);
         sim_view.enhance_lights(opt.lights_enhanced);
         sim_view.light_shadows(opt.light_shadows);
-        if (opt.log_orders) {
-            sim_view.log_orders();
-        }
         if (opt.squad) {
             if (opt.hose_demo) {
                 sim_view.demo_hose();
             }
-            sim_view.spawn_squad(scene);
+            sim_view.spawn_squad();
         }
-        if (opt.sim_speed != 1.0f && sim_view.runner()) {
-            sim_view.runner()->set_time_scale(opt.sim_speed);
+        if (opt.sim_speed != 1.0f && sim_view.game()) {
+            sim_view.game()->set_time_scale(opt.sim_speed);
         }
         if (opt.fire_demo > 0) { // the simulation's own fire: the houses nearest to the camera
             sim_view.ignite_near(scene.camera.target, opt.fire_demo);
@@ -1217,7 +1214,7 @@ int main(int argc, char** argv) {
                 }
                 if (!pressed) { // the command bar arrives from the simulation thread
                     for (const auto& b : sim_view.command_bar().buttons) {
-                        if (oe::script::same_command_name(b.name, opt.command) &&
+                        if (oe::sim::same_command_name(b.name, opt.command) &&
                             sim_view.command_bar().units == sim_view.selection()) {
                             sim_view.press_command(b);
                             pressed = true;
@@ -1435,8 +1432,8 @@ int main(int argc, char** argv) {
                 } else if (a.kind == Kind::Select && !sim_view.select_by_name(a.arg)) {
                     std::fprintf(stderr, "--input: no unit named %s\n", a.arg.c_str());
                 } else if (a.kind == Kind::Look) {
-                    const auto* runner = sim_view.runner();
-                    const auto view = runner ? runner->view() : oe::sim::SimRunner::View{};
+                    const auto* game = sim_view.game();
+                    const auto view = game ? game->view() : oe::viewer::GameLink::View{};
                     std::string name = a.arg;
                     float distance = 0;
                     if (const auto space = name.rfind(' '); space != std::string::npos) {
@@ -1472,7 +1469,7 @@ int main(int argc, char** argv) {
             const auto bar = sim_view.command_bar();
             if (!sim_view.selection().empty() && bar.units == sim_view.selection()) {
                 for (const auto& b : bar.buttons) {
-                    if (oe::script::same_command_name(b.name, pending_command)) {
+                    if (oe::sim::same_command_name(b.name, pending_command)) {
                         sim_view.press_command(b);
                         break;
                     }
@@ -1567,8 +1564,8 @@ int main(int argc, char** argv) {
         }
         scene.advance_sun(dt);
         if (audio) {
-            if (const auto* runner = sim_view.runner()) {
-                audio->script_sounds(runner->view(), runner->paused());
+            if (const auto* game = sim_view.game()) {
+                audio->script_sounds(game->view(), game->paused());
             }
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
                           static_cast<float>(dt));

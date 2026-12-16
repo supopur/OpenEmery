@@ -1,0 +1,216 @@
+// The protocol (docs/multiplayer.md): messages, the transport and the state's deltas.
+
+#include "oe/net/protocol.hpp"
+#include "oe/net/replication.hpp"
+#include "oe/net/transport.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <doctest/doctest.h>
+
+#include <limits>
+
+using namespace oe;
+using namespace oe::net;
+
+namespace {
+
+Bytes whole(const SharedState& state) {
+    Bytes out;
+    write_shared(nullptr, state, out);
+    return out;
+}
+
+// The payload of a State message: both parts.
+Bytes payload(const SharedState* base, const SharedState& next, const sim::Snapshot* player_base,
+              const sim::Snapshot& player, const sim::NavigatorState& navigator) {
+    Bytes out;
+    write_shared(base, next, out);
+    write_player(player_base, player_base ? &navigator : nullptr, player, navigator, out);
+    return out;
+}
+
+sim::ObjectState mover(std::uint32_t id, float x) {
+    sim::ObjectState s;
+    s.id = sim::ObjectId{id};
+    s.position = {x, 2, 3};
+    s.flags = sim::kUpright;
+    s.heading = x * 0.01f;
+    s.rotation = sim::rotation_z(s.heading);
+    return s;
+}
+
+SharedState sample() {
+    SharedState s;
+    sim::Snapshot& snap = s.snapshot;
+    snap.tick = 7;
+    snap.time = 0.35;
+    snap.money = 5000;
+    snap.objects = {mover(3, 10), mover(9, 20), mover(1000, 30)};
+    snap.objects[2].flags = 0; // tipped over: its rotation is its own
+    snap.objects[2].rotation = sim::rotation_z(1.5f);
+    snap.events = {sim::event::Spawned{sim::ObjectId{3}},
+                   sim::event::CommandRejected{sim::PlayerId{2}, 4, "not yours"},
+                   sim::event::ActionTag{sim::ObjectId{9}, "tag"}};
+    snap.spawned = {{sim::ObjectId{9}, "mod:a.e4p", "a", true}};
+    snap.lights = {{sim::ObjectId{3}, 5, {}, {1, 2}}};
+    snap.fire_emitters.push_back({sim::FireId{4}, sim::ObjectId{12}, {1, 1, 1}, 200, 0.5f, 0.2f, 1.5f});
+    snap.hoses.push_back({1, sim::ObjectId{9}, sim::ObjectId{3}, 0, {}, {1, 2, 3}, {{4, 5, 6}}, true});
+    snap.sounds.push_back({2, "mod:Audio/a.wav", {1, 2, 3}, {}, true, true, 0.5f, 2, 3});
+    snap.recent_fire_events = {{1, sim::event::Exploded{{}, {1, 2, 3}, 100, 50}}};
+    snap.animation_names =
+        std::make_shared<const std::vector<std::string>>(std::vector<std::string>{"", "wave"});
+    WorldObject house;
+    house.id = sim::ObjectId{12};
+    house.kind = sim::ObjectKind::House;
+    house.position = {100, 200, 0};
+    house.prototype = "mod:house.e4p";
+    WorldObject car;
+    car.id = sim::ObjectId{3};
+    car.kind = sim::ObjectKind::Vehicle;
+    car.moves = true;
+    car.name = "car";
+    s.objects = std::make_shared<const ObjectList>(ObjectList{car, house});
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("net: client messages survive encoding") {
+    const ClientMessage messages[] = {
+        Hello{kProtocolVersion, "Anna"},
+        SendCommand{true, {sim::kSystemPlayer, sim::cmd::MoveTo{sim::ObjectId{5}, {1, 2, 3}}}},
+        Order{{sim::ObjectId{1}, sim::ObjectId{2}},
+              "MoveTo",
+              {sim::ObjectId{7}, {1, 2, 3}, true, {4, 5, 6}},
+              false,
+              kLeftCtrl},
+        CallUnit{"RTW", 2, true},
+        Control{ControlKind::TimeScale, 4.0},
+        NavigatorReport{true, false, "HLF"},
+    };
+    for (const ClientMessage& message : messages) {
+        const Bytes bytes = encode(message);
+        const auto back = decode_client(bytes);
+        REQUIRE(back);
+        CHECK(back->index() == message.index());
+        CHECK(encode(*back) == bytes);
+        for (std::size_t n = 0; n < bytes.size(); ++n) {
+            CHECK_FALSE(decode_client(ByteView(bytes).first(n)));
+        }
+        Bytes longer = bytes;
+        longer.push_back(0);
+        CHECK_FALSE(decode_client(longer));
+    }
+}
+
+TEST_CASE("net: a server refuses what a client should not send") {
+    CHECK_FALSE(decode_client(Bytes{}));
+    CHECK_FALSE(decode_client(Bytes{200}));
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(decode_client(encode(ClientMessage{SpawnSquad{{nan, 0, 0}, false, false}})));
+    CHECK_FALSE(decode_client(encode(ClientMessage{
+        SendCommand{false, {sim::kNoPlayer, sim::cmd::MoveTo{sim::ObjectId{5}, {nan, 0, 0}}}}})));
+    // A list that claims more items than the message holds.
+    Bytes order = encode(ClientMessage{RequestCommandBar{{sim::ObjectId{1}}}});
+    order[1] = 0xff;
+    order.push_back(0xff);
+    order.push_back(0x7f);
+    CHECK_FALSE(decode_client(order));
+}
+
+TEST_CASE("net: the local connection delivers whole messages in order") {
+    auto [a, b] = make_local_connection();
+    CHECK(a->send({1, 2}));
+    CHECK(a->send({3}));
+    CHECK(a->unread() == 2);
+    CHECK(b->unread() == 0);
+    auto first = b->receive();
+    REQUIRE(first);
+    CHECK(first->data == Bytes{1, 2});
+    CHECK(a->unread() == 1);
+    a->close();
+    CHECK_FALSE(b->open());
+    CHECK_FALSE(b->send({4}));
+    auto second = b->receive(); // sent before the close
+    REQUIRE(second);
+    CHECK(second->data == Bytes{3});
+    CHECK_FALSE(b->receive());
+}
+
+TEST_CASE("net: destroying an end of a local connection closes it") {
+    auto [a, b] = make_local_connection();
+    a.reset();
+    CHECK_FALSE(b->open());
+}
+
+TEST_CASE("net: a state arrives whole and then as its changes") {
+    const SharedState first = sample();
+    sim::Snapshot player;
+    player.groups[0] = {sim::ObjectId{3}};
+    player.selected = {sim::ObjectId{9}};
+    player.messages.push_back({1, sim::MessageKind::Ticker, {}, "hello", -1, {1, 1, 1}});
+    sim::NavigatorState navigator;
+    navigator.hidden = true;
+
+    SharedState client;
+    sim::NavigatorState client_navigator;
+    std::vector<sim::ObjectId> changed;
+    const Bytes full = payload(nullptr, first, nullptr, player, navigator);
+    REQUIRE(read_state(full, true, client, client_navigator, &changed));
+    CHECK(whole(client) == whole(first));
+    CHECK(*client.objects == *first.objects);
+    CHECK(client.snapshot.selected == player.selected);
+    CHECK(client.snapshot.groups == player.groups);
+    CHECK(client.snapshot.messages == player.messages);
+    CHECK(client_navigator == navigator);
+    CHECK(client.snapshot.objects[1].rotation == first.snapshot.objects[1].rotation);
+    CHECK(changed.size() == 2);
+
+    SharedState second = first;
+    second.snapshot.tick = 8;
+    second.snapshot.objects[0] = mover(3, 11);                          // moved
+    second.snapshot.objects.erase(second.snapshot.objects.begin() + 1); // gone
+    second.snapshot.objects.push_back(mover(1001, 40));                 // new
+    second.snapshot.events.clear();
+    second.snapshot.spawned.clear();
+    second.snapshot.lights = {{sim::ObjectId{3}, 1, {}, {}}, {sim::ObjectId{8}, 2, {}, {}}};
+    second.snapshot.recent_fire_events.push_back({2, sim::event::Collapsed{sim::ObjectId{12}}});
+    ObjectList objects = *first.objects;
+    objects[1].flags = sim::kHidden; // the house
+    second.objects = std::make_shared<const ObjectList>(objects);
+
+    changed.clear();
+    const Bytes delta = payload(&first, second, &player, player, navigator);
+    CHECK(delta.size() < full.size());
+    // Nothing changed: the clock, the counters and one byte per list.
+    CHECK(payload(&second, second, &player, player, navigator).size() < delta.size() / 2);
+    REQUIRE(read_state(delta, false, client, client_navigator, &changed));
+    CHECK(whole(client) == whole(second));
+    CHECK(*client.objects == *second.objects);
+    CHECK(client.snapshot.lights == second.snapshot.lights);
+    CHECK(client.snapshot.selected == player.selected); // unchanged, not sent again
+    CHECK(changed == std::vector<sim::ObjectId>{sim::ObjectId{12}});
+
+    // A join replaces whatever was there.
+    changed.clear();
+    REQUIRE(read_state(payload(nullptr, first, nullptr, player, navigator), true, client, client_navigator,
+                       &changed));
+    CHECK(whole(client) == whole(first));
+}
+
+TEST_CASE("net: a damaged state is refused without harm") {
+    const SharedState state = sample();
+    const Bytes full = payload(nullptr, state, nullptr, sim::Snapshot{}, {});
+    for (std::size_t n = 0; n < full.size(); ++n) {
+        SharedState client;
+        sim::NavigatorState navigator;
+        CHECK_FALSE(read_state(ByteView(full).first(n), true, client, navigator));
+    }
+    for (std::size_t i = 0; i < full.size(); ++i) {
+        Bytes damaged = full;
+        damaged[i] = static_cast<std::uint8_t>(damaged[i] ^ 0xff);
+        SharedState client;
+        sim::NavigatorState navigator;
+        (void)read_state(damaged, true, client, navigator); // may fail or differ, must not crash
+    }
+}

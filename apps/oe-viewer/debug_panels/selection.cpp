@@ -4,7 +4,7 @@
 #include "sim_view.hpp"
 
 #include "oe/sim/commands.hpp"
-#include "oe/sim/runner.hpp"
+#include "game_link.hpp"
 
 #include "imgui.h"
 
@@ -114,7 +114,7 @@ bool contains_icase(std::string_view hay, std::string_view needle) {
 
 void select_single(DebugContext& ctx, sim::ObjectId id) {
     ctx.sim.set_selection({id});
-    if (sim::SimRunner* r = ctx.sim.runner()) {
+    if (GameLink* r = ctx.sim.game()) {
         r->watch(id);
     }
 }
@@ -178,7 +178,7 @@ void draw_object_directory(DebugContext& ctx) {
     if (ImGui::Button("Select##by_name") || enter_select) {
         name_not_found = !ctx.sim.select_by_name(name_buf);
         if (!name_not_found && !ctx.sim.selection().empty()) {
-            ctx.sim.runner()->watch(ctx.sim.selection().front());
+            ctx.sim.game()->watch(ctx.sim.selection().front());
         }
     }
     if (name_not_found) {
@@ -282,7 +282,7 @@ void draw_command_bar(DebugContext& ctx) {
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     for (std::size_t i = 0; i < bar.buttons.size(); ++i) {
         const auto& btn = bar.buttons[i];
-        const bool picked = !current.empty() && script::same_command_name(current, btn.name);
+        const bool picked = !current.empty() && sim::same_command_name(current, btn.name);
         const float w = ImGui::CalcTextSize(btn.name.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
         if (i > 0 && used + spacing + w < avail) {
             ImGui::SameLine();
@@ -471,47 +471,47 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
     }
 
     ImGui::SeparatorText("Debug Actions (via sim commands)");
-    sim::SimRunner* runner = ctx.sim.runner();
+    GameLink* game = ctx.sim.game();
     if (det && det->has_person) {
         const auto& p = det->person;
         ImGui::BeginDisabled(p.dead);
         if (ImGui::SmallButton("Heal")) {
             if (p.injured) {
-                runner->submit(sim::cmd::SetPersonValue{id, sim::PersonValue::Life, p.max_life});
+                game->submit(sim::cmd::SetPersonValue{id, sim::PersonValue::Life, p.max_life});
             } else {
-                runner->submit(sim::cmd::SetPersonValue{id, sim::PersonValue::Health, p.max_health});
+                game->submit(sim::cmd::SetPersonValue{id, sim::PersonValue::Health, p.max_health});
             }
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("Kill")) {
-            runner->submit(sim::cmd::KillPerson{id, sim::InjuryReason::Unknown});
+            game->submit(sim::cmd::KillPerson{id, sim::InjuryReason::Unknown});
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
     }
     if (ImGui::SmallButton("Teleport to Cam")) {
         Vec3 p = ctx.scene.camera.target;
-        p.z = runner->ground_height(p.x, p.y);
-        runner->submit(sim::cmd::SetPosition{id, p});
+        p.z = game->ground_height(p.x, p.y);
+        game->submit(sim::cmd::SetPosition{id, p});
     }
     if (ImGui::SmallButton("Ignite")) {
-        runner->submit(sim::cmd::Ignite{id, sim::kNoFire, 0.0f});
+        game->submit(sim::cmd::Ignite{id, sim::kNoFire, 0.0f});
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Extinguish")) {
-        runner->submit(sim::cmd::StopBurning{id, sim::kNoFire});
+        game->submit(sim::cmd::StopBurning{id, sim::kNoFire});
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Clear Actions")) {
-        runner->submit(sim::cmd::ClearActions{id});
-        runner->submit(sim::cmd::StopMovement{id});
+        game->submit(sim::cmd::ClearActions{id});
+        game->submit(sim::cmd::StopMovement{id});
     }
     if (ImGui::SmallButton((flags & sim::kHidden) ? "Unhide" : "Hide")) {
-        runner->submit(sim::cmd::SetHidden{id, !(flags & sim::kHidden)});
+        game->submit(sim::cmd::SetHidden{id, !(flags & sim::kHidden)});
     }
     ImGui::SameLine();
     if (ImGui::SmallButton((flags & sim::kCommandable) ? "Uncommandable" : "Commandable")) {
-        runner->submit(sim::cmd::SetCommandable{id, !(flags & sim::kCommandable)});
+        game->submit(sim::cmd::SetCommandable{id, !(flags & sim::kCommandable)});
     }
 
     if (ImGui::TreeNode("Teleport XYZ / Heading")) {
@@ -527,11 +527,11 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
         }
         ImGui::InputFloat3("XYZ", edit_pos);
         if (ImGui::SmallButton("Apply Pos")) {
-            runner->submit(sim::cmd::SetPosition{id, Vec3{edit_pos[0], edit_pos[1], edit_pos[2]}});
+            game->submit(sim::cmd::SetPosition{id, Vec3{edit_pos[0], edit_pos[1], edit_pos[2]}});
         }
         ImGui::SliderFloat("Heading (deg)", &edit_deg, -180.0f, 180.0f, "%.1f");
         if (ImGui::SmallButton("Apply Heading")) {
-            runner->submit(sim::cmd::SetHeading{id, edit_deg * (std::numbers::pi_v<float> / 180.0f)});
+            game->submit(sim::cmd::SetHeading{id, edit_deg * (std::numbers::pi_v<float> / 180.0f)});
         }
         ImGui::TreePop();
     }
@@ -540,13 +540,13 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
 }
 
 void draw_selection_panel(DebugContext& ctx) {
-    sim::SimRunner* runner = ctx.sim.runner();
-    if (!runner) {
+    GameLink* game = ctx.sim.game();
+    if (!game) {
         ImGui::TextDisabled("Simulation not running (start with --sim).");
         return;
     }
 
-    const sim::SimRunner::View view = runner->view();
+    const GameLink::View view = game->view();
     const sim::Snapshot* snapshot = view.latest.get();
     ctx.sim.request_selection_details(ImGui::GetTime());
 
@@ -555,7 +555,7 @@ void draw_selection_panel(DebugContext& ctx) {
     ImGui::SameLine();
     if (ImGui::SmallButton("Clear")) {
         ctx.sim.set_selection({});
-        runner->watch(sim::kNoObject);
+        game->watch(sim::kNoObject);
     }
     if (const sim::ObjectId hov = ctx.sim.hovered()) {
         const SimView::UnitInfo* u = ctx.sim.unit(hov);

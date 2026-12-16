@@ -1,6 +1,5 @@
 #include "sim_test_maps.hpp"
 
-#include "oe/sim/runner.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -418,38 +417,7 @@ TEST_CASE("simulation: snapshots are sorted by id") {
     CHECK(s.tick == 1);
 }
 
-TEST_CASE("simulation runner: ticks on its own thread and hands out snapshots") {
-    auto sim = std::make_unique<Simulation>(SimSetup{});
-    SimRunner runner(std::move(sim));
-    runner.submit(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kNoPlayer});
-    runner.set_time_scale(10);
-    runner.start();
-    std::shared_ptr<const Snapshot> latest;
-    for (int i = 0; i < 200; ++i) {
-        latest = runner.view().latest;
-        if (latest && latest->tick >= 5 && !latest->objects.empty()) {
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    REQUIRE(latest);
-    REQUIRE_FALSE(latest->objects.empty());
-    const ObjectId p = latest->objects.front().id;
-    runner.submit(cmd::MoveTo{p, {300, 0, 0}});
-    for (int i = 0; i < 400; ++i) {
-        latest = runner.view().latest;
-        if (latest->objects.front().position.x > 299) {
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(latest->objects.front().position.x == doctest::Approx(300).epsilon(0.01));
-    const auto view = runner.view();
-    CHECK(view.alpha >= 0);
-    CHECK(view.alpha <= 1);
-    runner.stop();
-    runner.stop(); // twice is fine
-
+TEST_CASE("interpolation between two states of an object") {
     ObjectState a, b;
     a.position = {0, 0, 0};
     b.position = {10, 20, 0};
@@ -623,27 +591,4 @@ TEST_CASE("simulation: traffic toggle and snapshot kind counts") {
     sim.tick();
     sim.write_snapshot(snap);
     CHECK(snap.traffic_enabled == false);
-}
-
-TEST_CASE("SimRunner: step advances one tick while paused and time_scale reports scale") {
-    SimSetup setup;
-    auto sim = std::make_unique<Simulation>(setup);
-    SimRunner runner(std::move(sim));
-    runner.set_time_scale(2.5);
-    CHECK(runner.time_scale() == doctest::Approx(2.5));
-    runner.set_paused(true);
-    runner.start();
-
-    const std::uint64_t t0 = runner.view().latest->tick;
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
-    CHECK(runner.view().latest->tick == t0);
-
-    runner.step();
-    for (int i = 0; i < 50 && runner.view().latest->tick == t0; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    CHECK(runner.view().latest->tick == t0 + 1);
-    std::this_thread::sleep_for(std::chrono::milliseconds(60));
-    CHECK(runner.view().latest->tick == t0 + 1);
-    runner.stop();
 }

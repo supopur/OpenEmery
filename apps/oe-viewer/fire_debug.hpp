@@ -9,7 +9,8 @@
 
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/drivers/renderer.hpp"
-#include "oe/sim/runner.hpp"
+#include "game_link.hpp"
+#include "oe/net/protocol.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -21,17 +22,16 @@ namespace oe::viewer {
 
 class FireDebug {
   public:
-    void prepare_setup(AssetLoader& loader, const model::Map& map, sim::SimSetup& setup, Scene& scene);
-    void init(const sim::World& world, const sim::FireSystem& fire, drivers::Renderer& renderer, Scene& scene);
+    void init(const std::vector<net::Burnable>& burnables, drivers::Renderer& renderer, Scene& scene);
     void handle_input(const drivers::InputFrame& in, Vec3 ray_origin, Vec3 ray_dir,
                       std::optional<Vec3> ground_hit, const sim::Snapshot& snapshot,
-                      sim::SimRunner& runner);
+                      GameLink& game);
     void update(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot);
     std::string status(const sim::Snapshot& snapshot) const;
     bool visible() const { return visible_; }
     void set_visible(bool visible) { visible_ = visible; }
     bool ignite_at(Vec3 ray_origin, Vec3 ray_dir, std::optional<Vec3> ground_hit, const sim::Snapshot& snapshot,
-                   sim::SimRunner& runner);
+                   GameLink& game);
 
   private:
     struct Target {
@@ -42,8 +42,6 @@ class FireDebug {
         bool movable = false;
     };
 
-    std::optional<model::FireMaterials> base_materials_;
-    std::optional<model::FireMaterials> materials_;
     std::vector<Target> targets_;
     std::unordered_map<std::uint32_t, Vec3> pos_by_id_;
     sim::ObjectId last_ignited_;

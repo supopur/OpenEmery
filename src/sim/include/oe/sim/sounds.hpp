@@ -23,6 +23,7 @@ struct ScriptSound {
     float volume = 1;       // 0..1
     float length = 0;       // seconds of one pass through the file
     std::uint64_t start_tick = 0;
+    bool operator==(const ScriptSound&) const = default;
 };
 
 inline constexpr std::size_t kMaxScriptSounds = 512;
@@ -42,6 +43,7 @@ struct TextMessage {
     std::string text;
     float duration = -1;   // HintWindow: seconds; negative: the default
     Vec3 color{1, 1, 1};   // Ticker: red, green, blue
+    bool operator==(const TextMessage&) const = default;
 };
 
 inline constexpr std::size_t kKeptMessages = 32;

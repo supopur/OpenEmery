@@ -154,3 +154,10 @@ target_sources(oe_tests PRIVATE
   ui/test_hud_game_data.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::ui)
+
+# The protocol and the game server.
+target_sources(oe_tests PRIVATE
+  net/test_net.cpp
+  server/test_server.cpp
+)
+target_link_libraries(oe_tests PRIVATE oe::net oe::server)

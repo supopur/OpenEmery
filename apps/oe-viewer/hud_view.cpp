@@ -5,7 +5,6 @@
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/render/texture_decode.hpp"
-#include "oe/script/legacy_interface.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -165,8 +164,8 @@ ui::RadarSymbol symbol_for(model::Service s, bool vehicle) {
 HudView::HudView() = default;
 HudView::~HudView() = default;
 
-void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene,
-                   SimView& sim) {
+void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
+                   Scene& scene) {
     const auto t0 = std::chrono::steady_clock::now();
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
     resources_ = std::make_unique<HudResources>(loader, renderer);
@@ -174,26 +173,10 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
 
     // Texts (US English: the only language of 911: First Responders).
     resources_->table() = codec::legacy::load_string_tables(read, "us", &warnings);
-    auto script_strings = std::make_shared<model::StringTable>(resources_->table());
-    sim.set_game_string([script_strings](std::string_view key) -> std::optional<std::string> {
-        if (const std::string* s = script_strings->find(key)) {
-            return *s;
-        }
-        return std::nullopt;
-    });
-
     // Units that can be called, for the vehicle list and the portraits.
     catalog_ = std::make_unique<model::UnitCatalog>(codec::legacy::load_unit_catalog(loader.vfs().list(), read,
                                                                                    &warnings));
-    std::vector<SimView::CallableUnit> callable;
-    for (const auto& u : catalog_->units) {
-        if (!u.prototype.empty()) {
-            callable.push_back({u.prototype, u.service, u.vehicle});
-        }
-    }
-    sim.set_callable(std::move(callable));
     renderer_ = &renderer;
-    script::reset_navigator();
 
     // Dialogs; "mod:" so a mod's own copy wins.
     ui::HudDialogs dialogs;
@@ -225,13 +208,10 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
         return;
     }
 
-    // Free play settings: start money and the clock.
+    // Free play settings: the clock (the server reads the money).
     if (auto bytes = loader.read("Specs/fp_params_endless.xml")) {
         if (auto doc = codec::legacy::read_legacy_xml(*bytes)) {
             if (const auto* params = doc->root.child("freeplayparameters")) {
-                if (const auto* budget = params->child("StartBudget")) {
-                    sim.set_start_money(budget->get_int("value").value_or(0));
-                }
                 if (const auto* start = params->child("starttime")) {
                     const std::string t = start->get_string("value").value_or("0:00");
                     int h = 0, m = 0;
@@ -341,7 +321,7 @@ void HudView::commands(SimView& sim) {
                 ui::HudData::Command c;
                 c.images = command_images(b.icon);
                 c.enabled = b.enabled;
-                c.current = script::same_command_name(b.name, bar_current_);
+                c.current = sim::same_command_name(b.name, bar_current_);
                 shown.push_back(std::move(c));
                 buttons.push_back(b);
             }
@@ -356,7 +336,7 @@ void HudView::commands(SimView& sim) {
                                                              : -1;
         if (hovered != status_command_) {
             status_command_ = hovered;
-            const script::CommandButton* b =
+            const sim::CommandButton* b =
                 hovered >= 100 && static_cast<std::size_t>(hovered - 100) < equipment_buttons_.size()
                     ? &equipment_buttons_[static_cast<std::size_t>(hovered - 100)]
                 : hovered >= 0 && static_cast<std::size_t>(hovered) < command_buttons_.size()
@@ -376,7 +356,7 @@ void HudView::commands(SimView& sim) {
     // Money that cannot pay blinks.
     data.money_blink = money_blink_until_ > 0 && last_time_ < money_blink_until_;
     // The navigator as scripts set it.
-    const script::NavigatorState st = script::navigator_state();
+    const sim::NavigatorState st = sim.navigator();
     data.navigator_hidden = st.hidden;
     data.navigator_disabled = st.disabled;
     data.navigator_open_requests = st.open_requests;
@@ -415,8 +395,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         return input;
     }
     const auto t0 = std::chrono::steady_clock::now();
-    sim::SimRunner* runner = sim.runner();
-    const auto view = runner ? runner->view() : sim::SimRunner::View{};
+    GameLink* game = sim.game();
+    const auto view = game ? game->view() : GameLink::View{};
 
     // What to show. The same HudData every frame, so its storage is reused.
     ui::HudData& data = data_;
@@ -562,11 +542,11 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
 
     // Orders.
     for (const ui::HudEvents* e : std::initializer_list<const ui::HudEvents*>{&ev, &keys}) {
-        if (runner && e->set_speed) {
-            runner->submit(sim::cmd::SetGameSpeed{*e->set_speed});
+        if (game && e->set_speed) {
+            game->command(sim::cmd::SetGameSpeed{*e->set_speed});
         }
-        if (runner && e->assign_group > 0) {
-            runner->submit(sim::cmd::SetGroup{e->assign_group, sim.selection()});
+        if (game && e->assign_group > 0) {
+            game->command(sim::cmd::SetGroup{e->assign_group, sim.selection()});
         }
         if (e->select_group > 0 && view.latest) {
             sim.set_selection(view.latest->groups[static_cast<std::size_t>(e->select_group - 1)]);
@@ -594,33 +574,19 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     if (!ev.call_unit.empty()) {
         for (const auto& u : catalog_->units) {
             if (u.service == hud_->open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
-                std::string name = u.id;
-                std::vector<std::string> crew; // its default crew (unit.xml <personnel>)
-                for (const auto& c : u.crew) {
-                    const model::UnitEntry* person = catalog_->find(c.unit);
-                    for (int i = 0; person && !person->prototype.empty() && i < c.count; ++i) {
-                        crew.push_back(person->prototype);
-                    }
-                }
-                if (!sim.call_unit(u.prototype, name, u.price, u.vehicle, std::move(crew))) {
+                if (!sim.call_unit(u.id, u.service, u.price)) {
                     money_blink_until_ = time + 2; // not enough money
                 }
                 if (u.service == model::Service::Fire) {
-                    script::change_navigator([&](script::NavigatorState& st) { st.selected_vehicle = u.id; });
+                    selected_vehicle_ = u.id;
                 }
                 break;
             }
         }
     }
     // What scripts ask of the navigator, and what they may read back.
-    {
-        const bool open = !hud_->collapsed(ui::Hud::Part::Navigator) && !data.navigator_hidden;
-        const bool fire = hud_->open_service() == model::Service::Fire;
-        script::change_navigator([&](script::NavigatorState& st) {
-            st.window_open = open;
-            st.fire_window_open = fire;
-        });
-    }
+    sim.report_navigator(!hud_->collapsed(ui::Hud::Part::Navigator) && !data.navigator_hidden,
+                         hud_->open_service() == model::Service::Fire, selected_vehicle_);
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
         renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse());

@@ -1,0 +1,211 @@
+#pragma once
+// How the types of the simulation go on the wire (oe/net/wire.hpp). Private to oe::net.
+
+#include "oe/net/wire.hpp"
+#include "oe/sim/commands.hpp"
+#include "oe/sim/interface_state.hpp"
+#include "oe/sim/simulation.hpp"
+
+#include <variant>
+
+namespace oe::net::wire {
+
+// The largest value of each enum sent: a new enumerator changes these.
+template <class A> sim::ObjectKind enum_max(A&, sim::ObjectKind) {
+    return sim::ObjectKind::Person;
+}
+template <class A> sim::Response enum_max(A&, sim::Response) {
+    return sim::Response::LightsAndSiren;
+}
+template <class A> sim::Action::Type enum_max(A&, sim::Action::Type) {
+    return sim::Action::Type::Evade;
+}
+template <class A> sim::ThrowKind enum_max(A&, sim::ThrowKind) {
+    return sim::ThrowKind::Molotov;
+}
+template <class A> sim::Agent enum_max(A&, sim::Agent) {
+    return static_cast<sim::Agent>(sim::kAgentCount - 1);
+}
+template <class A> sim::ExtinguishMode enum_max(A&, sim::ExtinguishMode) {
+    return sim::ExtinguishMode::Air;
+}
+template <class A> sim::InjuryCause enum_max(A&, sim::InjuryCause) {
+    return sim::InjuryCause::Blast;
+}
+template <class A> sim::InjuryReason enum_max(A&, sim::InjuryReason) {
+    return sim::InjuryReason::ContamBiological;
+}
+template <class A> sim::PersonRole enum_max(A&, sim::PersonRole) {
+    return sim::PersonRole::Animal;
+}
+template <class A> sim::BurnStatus enum_max(A&, sim::BurnStatus) {
+    return sim::BurnStatus::FullBurned;
+}
+template <class A> sim::MessageKind enum_max(A&, sim::MessageKind) {
+    return sim::MessageKind::HintWindow;
+}
+template <class A> model::FireClass enum_max(A&, model::FireClass) {
+    return static_cast<model::FireClass>(model::kFireClassCount - 1);
+}
+template <class A> model::FireCategory enum_max(A&, model::FireCategory) {
+    return static_cast<model::FireCategory>(model::kFireCategoryCount - 1);
+}
+
+// --- Events ----------------------------------------------------------------------
+
+template <class A> void fields(A& a, sim::event::ActionFinished& e) {
+    a(e.object, e.action, e.success, e.order);
+}
+template <class A> void fields(A& a, sim::event::CommandRejected& e) {
+    a(e.issuer, e.command, e.reason);
+}
+template <class A> void fields(A& a, sim::event::Spawned& e) {
+    a(e.object);
+}
+template <class A> void fields(A& a, sim::event::Removed& e) {
+    a(e.object);
+}
+template <class A> void fields(A& a, sim::event::EnteredVehicle& e) {
+    a(e.person, e.vehicle);
+}
+template <class A> void fields(A& a, sim::event::LeftVehicle& e) {
+    a(e.person, e.vehicle);
+}
+template <class A> void fields(A& a, sim::event::Ignited& e) {
+    a(e.fire, e.object);
+}
+template <class A> void fields(A& a, sim::event::Extinguished& e) {
+    a(e.fire, e.object);
+}
+template <class A> void fields(A& a, sim::event::BurntOut& e) {
+    a(e.fire, e.object);
+}
+template <class A> void fields(A& a, sim::event::BurnStatusChanged& e) {
+    a(e.object, e.status);
+}
+template <class A> void fields(A& a, sim::event::Exploded& e) {
+    a(e.object, e.position, e.radius, e.force);
+}
+template <class A> void fields(A& a, sim::event::Collapsed& e) {
+    a(e.object);
+}
+template <class A> void fields(A& a, sim::event::Flashover& e) {
+    a(e.fire, e.object);
+}
+template <class A> void fields(A& a, sim::event::FlaredUp& e) {
+    a(e.fire, e.object);
+}
+template <class A> void fields(A& a, sim::event::Destroyed& e) {
+    a(e.object);
+}
+template <class A> void fields(A& a, sim::event::Endangered& e) {
+    a(e.object, e.cause);
+}
+template <class A> void fields(A& a, sim::event::Injured& e) {
+    a(e.object, e.cause);
+}
+template <class A> void fields(A& a, sim::event::PersonInjured& e) {
+    a(e.object, e.reason);
+}
+template <class A> void fields(A& a, sim::event::PersonDied& e) {
+    a(e.object, e.reason);
+}
+template <class A> void fields(A& a, sim::event::PersonTreated& e) {
+    a(e.object, e.by);
+}
+template <class A> void fields(A& a, sim::event::ActionTag& e) {
+    a(e.object, e.tag);
+}
+template <class A> void fields(A& a, sim::event::ShotFired& e) {
+    a(e.shooter, e.target, e.hit, e.origin, e.impact, e.travel);
+}
+template <class A> void fields(A& a, sim::event::ThingThrown& e) {
+    a(e.thrower, e.kind, e.point);
+}
+template <class A> void fields(A& a, sim::event::FistHit& e) {
+    a(e.attacker, e.victim);
+}
+template <class A> void fields(A& a, sim::event::PhysicsEvent& e) {
+    a(e.object);
+}
+template <class A> void fields(A& a, sim::event::Contact& e) {
+    a(e.a, e.b);
+}
+
+// An event: the index of the alternative, then its members.
+inline void write_event(Writer& w, const sim::Event& event) {
+    w.u8(static_cast<std::uint8_t>(event.index()));
+    std::visit([&w](const auto& e) { w(e); }, event);
+}
+template <std::size_t I = 0> void read_alternative(Reader& r, std::size_t index, sim::Event& out) {
+    if constexpr (I < std::variant_size_v<sim::Event>) {
+        if (index == I) {
+            r(out.emplace<I>());
+        } else {
+            read_alternative<I + 1>(r, index, out);
+        }
+    } else {
+        r.fail("unknown event");
+    }
+}
+inline void fields(Writer& w, sim::Event& e) {
+    write_event(w, e);
+}
+inline void fields(Reader& r, sim::Event& e) {
+    read_alternative(r, r.u8(), e);
+}
+
+// --- The snapshot's lists ----------------------------------------------------------
+
+template <class A> void fields(A& a, sim::Snapshot::Spawned& s) {
+    a(s.id, s.prototype, s.name, s.vehicle);
+}
+template <class A> void fields(A& a, sim::ObjectLights& l) {
+    a(l.id, l.groups, l.since, l.disabled);
+}
+template <class A> void fields(A& a, sim::SearchlightState& s) {
+    a(s.id, s.target);
+}
+template <class A> void fields(A& a, sim::FireEmitter& e) {
+    a(e.fire, e.object, e.position, e.size, e.intensity, e.smoke, e.heat_release, e.fire_class, e.category,
+      e.inside);
+}
+template <class A> void fields(A& a, sim::BurnAmount& b) {
+    a(b.object, b.amount, b.status);
+}
+template <class A> void fields(A& a, sim::IgnitionProgress& p) {
+    a(p.fire, p.object, p.position, p.dose);
+}
+template <class A> void fields(A& a, sim::Snapshot::HoseLine& h) {
+    a(h.id, h.holder, h.source, h.connector, h.from, h.to, h.path, h.in_hand);
+}
+template <class A> void fields(A& a, sim::ScriptSound& s) {
+    a(s.id, s.path, s.position, s.object, s.positional, s.loop, s.volume, s.length, s.start_tick);
+}
+template <class A> void fields(A& a, sim::NumberedEvent& n) {
+    a(n.seq, n.event);
+}
+template <class A> void fields(A& a, sim::AgentJet& j) {
+    a(j.source, j.nozzle, j.target, j.agent, j.mode, j.flow, j.hits_fire);
+}
+template <class A> void fields(A& a, sim::FireStats& s) {
+    a(s.ms, s.spread_ms, s.objects_ms, s.fires, s.active, s.burning, s.spread_pairs);
+}
+template <class A> void fields(A& a, sim::TickStats& s) {
+    a(s.total_ms, s.commands_ms, s.movement_ms, s.planning_ms, s.fire_ms, s.physics_ms, s.bodies, s.commands,
+      s.moving, s.routes_planned, s.traffic_spawned, s.traffic_arrived, s.traffic_stuck);
+}
+template <class A> void fields(A& a, sim::TextMessage& m) {
+    a(m.seq, m.kind, m.object, m.text, m.duration, m.color);
+}
+template <class A> void fields(A& a, sim::FireSystem::FireInfo& f) {
+    a(f.id, f.object, f.name, f.position, f.fire_class, f.declared_class, f.category, f.material,
+      f.heat_release, f.peak, f.fuel, f.fuel_mj, f.start_fuel_mj, f.ignition_dose, f.ignition_energy,
+      f.residual_heat, f.temperature, f.max_temperature, f.intensity, f.smoke, f.inner_radius, f.outer_radius,
+      f.burning, f.burnt_out, f.inside, f.active, f.live);
+}
+template <class A> void fields(A& a, sim::CommandButton& b) {
+    a(b.name, b.icon, b.label, b.enabled, b.self_execute, b.equipment, b.left_click);
+}
+
+} // namespace oe::net::wire

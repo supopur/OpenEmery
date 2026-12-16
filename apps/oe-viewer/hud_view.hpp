@@ -20,7 +20,6 @@
 #include "sim_view.hpp"
 
 #include "oe/drivers/renderer.hpp"
-#include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/ui/hud.hpp"
@@ -46,8 +45,7 @@ class HudView {
     // Reads the interface for a map (before the simulation starts: it sets the
     // start money). Problems are noted in `scene.notes`; without the UI files the
     // HUD stays off.
-    void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene,
-              SimView& sim);
+    void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene);
     bool loaded() const { return hud_ != nullptr; }
     // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
     // (vehicle lists) or "messages"; false for an unknown name.
@@ -90,7 +88,8 @@ class HudView {
     std::uint64_t bar_serial_ = ~0ull;
     std::string bar_current_;
     std::vector<sim::ObjectId> bar_units_;
-    std::vector<script::CommandButton> command_buttons_, equipment_buttons_;
+    std::string selected_vehicle_; // the unit id last picked in the vehicle list (scripts ask)
+    std::vector<sim::CommandButton> command_buttons_, equipment_buttons_;
     std::unordered_map<std::string, std::array<std::string, 4>> command_images_;
     std::unordered_map<std::string, std::string> cursor_images_;
     std::string unit_name_;          // the selected unit's name, for the status line

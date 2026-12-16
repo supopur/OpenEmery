@@ -13,6 +13,7 @@ ObjectId World::create(const ObjectSpec& spec) {
         return kNoObject;
     }
     next_id_ = std::max(next_id_, id.value + 1);
+    ++static_revision_;
     const auto s = static_cast<std::uint32_t>(ids_.size());
     ids_.push_back(id);
     kinds_.push_back(spec.kind);
@@ -78,6 +79,7 @@ bool World::remove(ObjectId id) {
     if (s == kNoSlot) {
         return false;
     }
+    ++static_revision_;
     // The person in a ladder's basket stays behind when the ladder goes.
     if (const auto it = ladders_.find(id); it != ladders_.end() && it->second.basket_person) {
         if (Mover* p = mover(it->second.basket_person)) {
@@ -204,6 +206,7 @@ Mover& World::ensure_mover(ObjectId id, const MoverParams& params) {
         return *m;
     }
     const std::uint32_t s = slot(id);
+    ++static_revision_;
     Mover m;
     m.id = id;
     m.slot = s;

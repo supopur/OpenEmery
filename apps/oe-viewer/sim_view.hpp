@@ -1,7 +1,8 @@
 #pragma once
-// The simulation in the viewer (--sim): runs the map's simulation on a thread of
-// its own, moves the vehicles and persons the map stream placed, and gives orders
-// with the mouse.
+// The simulation in the viewer (--sim): a client of the game (docs/multiplayer.md). It
+// starts the integrated server, which runs the map's simulation and scripts on a thread
+// of its own, connects to it, moves the vehicles and persons the map stream placed by the
+// replicated state, and sends the player's orders.
 //
 //   left click: select the vehicle or person under the cursor; on the selected unit
 //               or on empty ground: deselect. Shift + left click: add or remove a unit.
@@ -19,33 +20,28 @@
 //      widths give them) and the route of the selection
 //
 // The command scripts are the game's or the mod's (Scripts/Game/Command/...); they run
-// on the simulation thread (oe/script/legacy_command_dispatch.hpp). Their messages go
-// to stderr.
+// on the server. Their messages go to stderr.
 
 #include "fire_debug.hpp"
+#include "game_link.hpp"
 #include "hose_view.hpp"
-#include "order_log.hpp"
-#include "sim_fire.hpp"
 #include "scene.hpp"
+#include "sim_fire.hpp"
 #include "view_lights.hpp"
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
-#include "oe/script/legacy_command_dispatch.hpp"
-#include "oe/script/legacy_host.hpp"
-#include "oe/sim/runner.hpp"
+#include "oe/server/server.hpp"
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <unordered_map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace oe::viewer {
@@ -57,37 +53,27 @@ class SimView {
     SimView(const SimView&) = delete;
     SimView& operator=(const SimView&) = delete;
 
-    // Reads the map and the terrain types, builds the simulation and starts it.
-    // `traffic`: the map's spawn points make NPC vehicles and persons.
+    // Starts the integrated server for the map, connects to it and reads the map for the
+    // view's own picking. `traffic`: the map's spawn points make NPC vehicles and persons.
     // `stream` keeps the instances of objects that can burn (for char).
-    Result<void> start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene,
-                       bool traffic, MapStream& stream);
-    // STOPGAP (docs/sim.md, "Temporary stopgaps"): remove once the freeplay mission
-    // script runs. Hides every named vehicle, person and object. The mods' freeplay
-    // scripts hide their callout assets (named objects) at the start; until scripts
-    // run, this stands in for that.
-    void hide_named(Scene& scene);
-    void load_callouts(const vfs::Vfs& vfs);
+    Result<void> start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
+                       Scene& scene, bool traffic, MapStream& stream);
     // --squad: a test squad of the player's on the roads nearest to the camera: a fire
     // engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two firefighters and
-    // two paramedics (base game prototypes).
-    void spawn_squad(Scene& scene);
+    // two paramedics.
+    void spawn_squad() { squad_pending_ = true; }
     // The mod's callouts (KH's call manager lists them in its script); empty without one.
-    struct Callout {
-        int id = 0;
-        int service = 0; // 0 fire and technical, 1 rescue, 2 police
-        std::string name;
-    };
-    const std::vector<Callout>& callouts() const { return callouts_; }
+    using Callout = net::Callout;
+    const std::vector<Callout>& callouts() const;
     void start_callout(int id); // through the mod's own FOXCMInsertCall command
     // --hose-demo (with --squad): the first firefighter lays a hose from the engine.
     void demo_hose() { hose_demo_ = true; }
-    // --log-orders: orders, buttons and hose water marks on stderr (order_log.hpp).
-    void log_orders() { order_log_ = std::make_shared<OrderLog>(); }
+    // --log-orders (before start()): orders, buttons and hose water marks on stderr.
+    void log_orders() { log_orders_ = true; }
     // Input, then the placed movers moved to the latest simulation state; traffic
     // the simulation spawned or removed is added to or dropped from the stream.
-    void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene,
-               drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height);
+    void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene, drivers::Renderer& renderer,
+               std::uint32_t width, std::uint32_t height);
     void show_roads(Scene& scene, bool show);
     bool roads_shown() const { return overlay_; }
     void show_route(bool show) { route_overlay_ = show; }
@@ -103,8 +89,9 @@ class SimView {
     ViewLights& view_lights() { return lights_; }
     HoseView& hoses() { return hose_view_; }
     const ViewLights& view_lights() const { return lights_; }
+
   private:
-    std::vector<std::uint32_t> hidden_lamps_; // map ids of hidden objects (sorted), this frame
+    std::vector<std::uint32_t> hidden_lamps_;       // map ids of hidden objects (sorted), this frame
     std::vector<render::Searchlight> searchlights_; // those on, this frame
 
   public:
@@ -113,18 +100,19 @@ class SimView {
         return lights_.heroes(instances, searchlights_, focus, dt, all);
     }
     void enhance_lights(bool on) { lights_.enhanced = on; }
-    const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream, render::InstanceSet& instances,
-                                   bool night, double dt, bool all) {
+    const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream,
+                                   render::InstanceSet& instances, bool night, double dt, bool all) {
         return lights_.lamps(loader, stream, instances, night, dt, all, hidden_lamps_);
     }
     // A short status for the window title.
     std::string status() const;
-    bool running() const { return runner_ != nullptr; }
+    bool running() const { return link_ != nullptr; }
     FireDebug& fire_debug() { return fire_debug_; }
     const FireDebug& fire_debug() const { return fire_debug_; }
 
     // For the interface (hud_view.hpp).
-    sim::SimRunner* runner() const { return runner_.get(); }
+    // The connection to the game, or null without --sim.
+    GameLink* game() const { return link_.get(); }
     const std::vector<sim::ObjectId>& selection() const { return selected_; }
     // The object under the pointer in the world at the last frame(), or none.
     sim::ObjectId hovered() const { return hovered_; }
@@ -141,38 +129,22 @@ class SimView {
     sim::ObjectId find_by_name(const std::string& name) const;
     // The name of the unit call_unit() bought last, or empty.
     const std::string& last_called() const { return last_called_; }
-    // Money at the start (before start()).
-    void set_start_money(std::int32_t money) { start_money_ = money; }
-    // Text table lookup for scripts (Game::GetGameString), set before start().
-    void set_game_string(std::function<std::optional<std::string>(std::string_view)> fn) {
-        game_string_ = std::move(fn);
-    }
-    // The units the player can call (before start()): the simulation needs their unit
-    // data (commands, seats); --squad picks its units from them.
-    struct CallableUnit {
-        std::string prototype;
-        model::Service service = model::Service::Fire;
-        bool vehicle = true;
-    };
-    void set_callable(std::vector<CallableUnit> units) { callable_ = std::move(units); }
-    const std::vector<CallableUnit>& callable() const { return callable_; }
     // The world rectangle (x0, y0, x1, y1) the map's minimap picture shows.
     const std::array<float, 4>& minimap_bounds() const { return minimap_bounds_; }
 
-    // Commands (the HUD's command bar). The bar of the selection, made on the
-    // simulation thread when the selection changes and a few times a second; `serial`
-    // grows with every new bar.
+    // Commands (the HUD's command bar). The bar of the selection, asked of the server when
+    // the selection changes and a few times a second; `serial` grows with every new bar.
     struct CommandBar {
-        std::vector<script::CommandButton> buttons;
+        std::vector<sim::CommandButton> buttons;
         std::vector<sim::ObjectId> units; // the selection it was made for
         std::uint64_t serial = 0;
     };
-    CommandBar command_bar() const;
+    const CommandBar& command_bar() const { return bar_; }
     // The serial of the latest bar: copy it with command_bar() only when this changed.
-    std::uint64_t command_bar_serial() const;
+    std::uint64_t command_bar_serial() const { return bar_.serial; }
     // A command button was pressed: a self-executing command runs on the selected units
     // at once; any other becomes the picked command (pressed again: dropped).
-    void press_command(const script::CommandButton& button);
+    void press_command(const sim::CommandButton& button);
     const std::string& current_command() const { return current_; }
     void drop_current_command();
     // The pointer over the world: the cursor of the command a right click would run
@@ -181,19 +153,29 @@ class SimView {
         std::string cursor;
         bool valid = false;
     };
-    Pointer pointer() const;
+    const Pointer& pointer() const { return pointer_; }
     // Whether the pointer is over the world (not over the interface): the viewer tells.
     void set_pointer_over_world(bool over) { pointer_over_world_ = over; }
-    // Buys a unit from the vehicle list: spends `price` and brings it in at the map's
-    // entry point, driving in, with `crew` (person prototypes) in its seats. Refused
+    // Buys a unit from the vehicle list: the server spends its price and brings it in at
+    // the map's entry point with its crew. `id` is the unit's id in the catalogue. Refused
     // (returns false) without enough money.
-    bool call_unit(const std::string& prototype, const std::string& name, std::int32_t price, bool vehicle,
-                   std::vector<std::string> crew = {});
-    // Where called units arrive and leave (the map's entry points); for docs and tests.
-    std::optional<Vec3> entry_point() const { return entry_; }
+    // `free`: for nothing (the debug panel, the host only).
+    bool call_unit(const std::string& id, model::Service service, std::int32_t price, bool free = false);
+    // The units of the catalogue that can be called (the debug panel's list).
+    struct CallableUnit {
+        std::string id, prototype;
+        model::Service service = model::Service::Fire;
+        bool vehicle = true;
+        std::int32_t price = 0;
+    };
+    const std::vector<CallableUnit>& callable() const { return callable_; }
 
-    // Developer debug HUD (Sim/Selection): read-only snapshots of World / Mover / PersonState /
-    // UnitPrototype fetched asynchronously from the simulation thread via runner_->post().
+    // The navigator as scripts set it, and what the interface tells them about it.
+    const sim::NavigatorState& navigator() const;
+    void report_navigator(bool window_open, bool fire_window_open, const std::string& selected_vehicle);
+
+    // Developer debug HUD (Sim/Selection): the replicated objects, and details of the
+    // selected ones asked of the server.
     struct ObjectSummary {
         sim::ObjectId id;
         sim::ObjectKind kind = sim::ObjectKind::Object;
@@ -202,63 +184,11 @@ class SimView {
         std::uint32_t flags = 0;
     };
     void request_object_directory(bool force = false);
-    std::vector<ObjectSummary> object_directory() const;
+    const std::vector<ObjectSummary>& object_directory() const { return directory_; }
 
-    struct ObjectDetails {
-        sim::ObjectId id;
-        bool exists = false;
-        sim::ObjectKind kind = sim::ObjectKind::Object;
-        std::string name;
-        std::string prototype;
-        Vec3 position;
-        Mat3 rotation;
-        std::uint32_t flags = 0;
-        sim::PlayerId owner = sim::kNoPlayer;
-        int user_data = 0;
-        std::vector<sim::ObjectCommand> raw_commands;
-
-        bool has_mover = false;
-        float heading = 0;
-        float speed = 0;
-        float max_speed = 0;
-        sim::Response response = sim::Response::None;
-        std::vector<sim::Action> actions;
-        std::uint32_t route_next = 0;
-        std::uint32_t route_size = 0;
-        std::uint32_t equipment = 0;
-        sim::ObjectId vehicle;
-        sim::ObjectId house;
-        sim::ObjectId linked;
-        sim::ObjectId pulling;
-        sim::ObjectId loaded_on;
-        sim::ObjectId enclosed_person;
-        std::vector<sim::ObjectId> passengers;
-        std::uint32_t max_passengers = 0;
-        std::vector<sim::ObjectId> transports;
-        std::uint32_t max_transports = 0;
-        std::vector<sim::ObjectId> carried_objects;
-        std::vector<sim::ObjectId> waggons;
-
-        bool has_person = false;
-        sim::PersonState person;
-
-        float energy = 0;
-        float max_energy = 0;
-
-        bool has_unit_proto = false;
-        std::int32_t unit_type = 0;
-        std::int32_t proto_passengers = -1;
-        std::int32_t proto_transports = -1;
-        std::uint32_t door_count = 0;
-        std::uint32_t equip_doors = 0;
-        std::uint32_t person_doors = 0;
-        std::uint32_t special_doors = 0;
-        std::uint32_t connector_count = 0;
-        std::uint32_t carries = 0;
-        bool hydrant = false;
-    };
+    using ObjectDetails = net::ObjectDetails;
     void request_selection_details(double now);
-    std::vector<ObjectDetails> selection_details() const;
+    const std::vector<ObjectDetails>& selection_details() const;
 
   private:
     struct Ray {
@@ -277,15 +207,17 @@ class SimView {
         Vec3 point, floor; // the point aimed at, and the ground behind it
     };
     Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
-    void load_command_scripts(const vfs::Vfs& vfs, Scene& scene);
-    void start_free_play(const vfs::Vfs& vfs, Scene& scene);
-    void choose_entry(const model::Map& map, sim::SimSetup& setup);
-    // Runs `command` (empty: each unit's default action) for `units` on the simulation
-    // thread, on `target` (kNoObject: the ground at `position`; several units then
-    // spread out around it); `on_self`: every unit is its own target.
-    void order(std::vector<sim::ObjectId> units, const std::string& command, sim::ObjectId target, Vec3 position,
-               bool on_self = false, const Vec3* floor = nullptr); // floor: the target is scenery
+    // Sends the order: `command` (empty: each unit's default action) for `units` on
+    // `target` (kNoObject: the ground at `position`); `on_self`: every unit is its own
+    // target; `floor`: the target is scenery, with this ground behind it.
+    void order(const std::vector<sim::ObjectId>& units, const std::string& command, sim::ObjectId target,
+               Vec3 position, bool on_self = false, const Vec3* floor = nullptr);
     void request_bar(double now);
+    // What has arrived from the server since the last frame: objects, answers.
+    void take_in();
+    void update_object(sim::ObjectId id);
+    // Hides what the game hid or removed of the map's standing objects, and shows again.
+    void apply_hidden(MapStream& stream, Scene& scene);
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr);
     void sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene);
@@ -297,7 +229,6 @@ class SimView {
     std::uint32_t camera_jumps_ = 0;
     Vec3 told_eye_{}, told_forward_{};
     std::vector<sim::ObjectId> script_selected_, told_selected_; // last seen / last sent
-    void place_squad(const Scene& scene);
     bool is_vehicle(sim::ObjectId id) const;
     void build_road_overlay(drivers::Renderer& renderer, Scene& scene);
     void update_route_overlay(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot);
@@ -305,9 +236,11 @@ class SimView {
     // and plays the clip that fits what the person does.
     // Returns the model-space transform of the right hand (bone hand_r) as posed, if any.
     std::optional<Mat4> animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
-                                     const sim::ObjectState& state, const sim::Snapshot& snapshot, double dt_ms);
+                                     const sim::ObjectState& state, const sim::Snapshot& snapshot,
+                                     double dt_ms);
     // Held equipment drawn at the hand (render::equipment_prototype); `hand` in world space.
-    void hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype, const Mat4& hand);
+    void hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
+              const Mat4& hand);
     struct Held {
         std::string prototype;
         Scene::Part part;
@@ -316,7 +249,6 @@ class SimView {
     std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows
     HoseView hose_view_;
     bool hose_demo_ = false;
-    std::shared_ptr<OrderLog> order_log_; // used on the simulation thread only
     std::unordered_map<std::uint32_t, Vec3> hose_hands_; // this frame's hands, by person id
 
     struct ClipRef {
@@ -340,79 +272,50 @@ class SimView {
     std::vector<std::uint8_t> anim_scratch_;
     double last_frame_s_ = -1;
 
-    // Declared before the runner: destroyed after it, once its thread has stopped.
-    std::shared_ptr<std::size_t> preprocessed_ = std::make_shared<std::size_t>(0); // scripts the original had preprocessed
-    std::unique_ptr<script::LegacyScriptHost> scripts_;
-    std::unique_ptr<sim::SimRunner> runner_;
-    // Units spawned on the simulation thread (--squad), for the stream to place.
-    bool squad_pending_ = false;
-    std::mutex spawned_mutex_;
-    struct Spawned {
-        std::uint32_t id;
-        std::string prototype, name;
-        bool vehicle;
-        std::string label; // --squad: the name to find it by, if not its own
-    };
-    std::vector<Spawned> spawned_; // guarded by spawned_mutex_
-    std::optional<model::TerrainTypes> terrain_types_;
-    std::vector<std::uint32_t> named_ids_; // sorted: map ids of named objects
-    bool hide_named_ = false;
-    bool free_play_started_ = false; // the mod's fp_freeplay.script ran
-    std::vector<Callout> callouts_;
+    // Declared before the link: the client leaves first, then the server stops.
+    std::unique_ptr<server::GameServer> server_;
+    std::unique_ptr<GameLink> link_;
+    bool squad_pending_ = false; // asked for at the first frame, where the camera is
+    bool log_orders_ = false;
     // Units made while the game runs that the stream has, by id, with their prototype.
     std::map<std::uint32_t, std::string> shown_spawned_;
     std::vector<std::uint32_t> spawned_now_; // scratch, sorted
-    std::size_t hidden_upto_ = 0; // placed objects checked for hiding
+    // The map's standing objects the game has hidden or removed, and what is drawn so.
+    std::unordered_set<std::uint32_t> hidden_objects_, hidden_drawn_;
+    std::unordered_map<std::uint32_t, std::size_t> standing_; // map id -> index in placed_objects()
+    std::size_t standing_upto_ = 0;
+    std::vector<std::uint32_t> hidden_changed_;
     std::vector<sim::ObjectId> selected_;
-    struct StartMover {
-        sim::ObjectId id;
-        Vec3 position;
-        bool vehicle = false;
-        bool named = false;
-    };
-    std::vector<StartMover> movers_at_start_;
-    std::vector<std::uint32_t> vehicle_ids_;                       // sorted: map ids of vehicles
+    std::vector<std::uint32_t> vehicle_ids_; // sorted: map ids of vehicles
     std::unordered_map<std::uint32_t, UnitInfo> units_;
-    std::int32_t start_money_ = 0;
-    std::function<std::optional<std::string>(std::string_view)> game_string_;
-    std::vector<CallableUnit> callable_;
-    std::vector<std::string> mod_crew_; // Squad<n> of mod:Strings/Command_childs.xml
-    // --squad's prototypes: the mod's own units when it has them (choose_squad).
-    struct SquadPrototypes {
-        std::string engine, ambulance, helicopter, firefighter, paramedic;
-    };
-    SquadPrototypes squad_;
-    void choose_squad(const AssetLoader& loader, const sim::SimSetup& setup);
     // --select / input-script names of the squad (its crew carry their vehicle's name).
     std::unordered_map<std::string, std::uint32_t> labels_;
+    std::vector<CallableUnit> callable_;
     std::array<float, 4> minimap_bounds_{-16384, -16384, 16384, 16384};
-    std::optional<Vec3> entry_;                // where called units arrive
-    Vec3 entry_direction_{1, 0, 0};
-    float entry_distance_ = 0;                 // how far they drive in
 
-    // Commands: results of the simulation thread for the main thread.
-    mutable std::mutex ui_mutex_;
-    CommandBar bar_;                             // guarded by ui_mutex_
-    Pointer pointer_;                            // guarded by ui_mutex_
+    // Answers of the server.
+    CommandBar bar_;
+    Pointer pointer_;
     sim::ObjectId hovered_;
     std::string last_called_;
-    std::uint64_t messages_shown_ = 0; // seq of the last script message printed
-    std::vector<sim::ObjectId> to_deselect_;     // guarded by ui_mutex_: units an order deselected
-    bool drop_current_ = false;                  // guarded by ui_mutex_: the order used up the picked command
-    std::atomic<bool> bar_pending_{false}, pointer_pending_{false};
-    std::atomic<bool> directory_pending_{false}, details_pending_{false};
-    std::vector<sim::ObjectId> bar_selection_;  // the selection of the last bar request
+    std::uint64_t messages_shown_ = 0;                      // seq of the last script message printed
+    std::uint64_t bar_answered_ = 0, pointer_answered_ = 0; // the client's serials seen
+    bool bar_pending_ = false, pointer_pending_ = false;
+    std::vector<sim::ObjectId> bar_selection_; // the selection of the last bar request
     double bar_requested_ = -1, pointer_requested_ = -1;
-    std::vector<ObjectSummary> directory_;       // guarded by ui_mutex_
+    std::vector<ObjectSummary> directory_;
     bool directory_loaded_ = false;
-    std::vector<ObjectDetails> details_;         // guarded by ui_mutex_
     std::vector<sim::ObjectId> details_selection_;
     double details_requested_ = -1;
     sim::ObjectId pointer_target_;
     std::string pointer_command_;
-    std::string current_;                        // the picked command ("" for none)
-    bool current_left_click_ = false;            // it runs on a left click (SetActivationByLeftClick)
+    std::string current_;             // the picked command ("" for none)
+    bool current_left_click_ = false; // it runs on a left click (SetActivationByLeftClick)
     bool pointer_over_world_ = true;
+    std::uint8_t keys_ = 0;        // net::kLeftShift and the rest, held now
+    sim::NavigatorState reported_; // what the server was last told of the navigator
+    bool reported_any_ = false;
+    bool lost_ = false; // the connection failed (said once)
 
     bool overlay_ = false;
     bool route_overlay_ = true;

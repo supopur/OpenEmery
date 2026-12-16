@@ -25,7 +25,7 @@ struct LightProbe;
 struct DebugContext {
     drivers::Renderer& gpu;
     Scene& scene;
-    SimView& sim;                 // sim.runner() is null without --sim
+    SimView& sim;                 // sim.game() is null without --sim
     FireDemo* fire = nullptr;     // the fire effects (fire_demo.hpp), if any
     ViewerAudio* audio = nullptr; // with --audio
     ViewLights* model_lights = nullptr;

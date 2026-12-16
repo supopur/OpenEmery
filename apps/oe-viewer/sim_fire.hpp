@@ -21,11 +21,11 @@
 // It owns no game state.
 
 #include "fire_openings.hpp"
+#include "game_link.hpp"
 #include "scene.hpp"
 
 #include "oe/model/fire.hpp"
 #include "oe/sim/fire_frame.hpp"
-#include "oe/sim/runner.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -38,13 +38,13 @@ namespace oe::viewer {
 
 class SimFire {
   public:
-    // Reads what can burn from the simulation (call before the stream places objects). Returns the
-    // map ids of the placed objects that can burn: the stream keeps their instances for char.
-    std::vector<std::uint32_t> init(const sim::World& world, const sim::FireSystem& fire);
+    // Takes what can burn from the server's welcome (call before the stream places objects). Returns
+    // the map ids of the placed objects that can burn: the stream keeps their instances for char.
+    std::vector<std::uint32_t> init(const std::vector<net::Burnable>& burnables);
 
     // --fire-demo <n>: sets the n burnable objects nearest to `centre` on fire (a house or a tree
     // each), through the simulation like any other fire.
-    void ignite_near(sim::SimRunner& runner, Vec3 centre, std::uint32_t n);
+    void ignite_near(GameLink& game, Vec3 centre, std::uint32_t n);
 
     // Once per frame: the frame for the effects and the char of burning objects;
     // each event of the fire is given once.

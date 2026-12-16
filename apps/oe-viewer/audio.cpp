@@ -159,7 +159,7 @@ public:
         });
     }
 
-    void script_sounds(const sim::SimRunner::View& view, bool paused) override {
+    void script_sounds(const GameLink::View& view, bool paused) override {
         if (!view.latest) {
             return;
         }

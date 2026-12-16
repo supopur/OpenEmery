@@ -15,32 +15,26 @@ using render::operator+;
 using render::operator-;
 using render::operator*;
 
-std::vector<std::uint32_t> SimFire::init(const sim::World& world, const sim::FireSystem& fire) {
+std::vector<std::uint32_t> SimFire::init(const std::vector<net::Burnable>& burnables) {
     bodies_.clear();
     placed_index_.clear();
     indexed_upto_ = 0;
     std::vector<std::uint32_t> ids;
-    for (std::uint32_t s = 0; s < world.size(); ++s) {
-        const sim::ObjectId id = world.id(s);
-        if (!fire.has_fire(id)) {
-            continue;
-        }
-        const bool mover = world.mover_index(s) != sim::World::kNoSlot ||
-                           world.kind(s) == sim::ObjectKind::Vehicle || world.kind(s) == sim::ObjectKind::Person;
-        if (mover) {
+    for (const net::Burnable& burnable : burnables) {
+        if (!burnable.object || burnable.moves) {
             continue; // movers are tracked by the stream already
         }
         Body b;
-        b.position = world.position(s);
-        b.radius = std::max(140.0f, world.radius_xy(s));
-        b.house = world.kind(s) == sim::ObjectKind::OpenHouse || world.kind(s) == sim::ObjectKind::House;
-        bodies_.emplace(id.value, b);
-        ids.push_back(id.value);
+        b.position = burnable.position;
+        b.radius = std::max(140.0f, burnable.radius_xy);
+        b.house = burnable.kind == sim::ObjectKind::OpenHouse || burnable.kind == sim::ObjectKind::House;
+        bodies_.emplace(burnable.object.value, b);
+        ids.push_back(burnable.object.value);
     }
     return ids;
 }
 
-void SimFire::ignite_near(sim::SimRunner& runner, Vec3 centre, std::uint32_t n) {
+void SimFire::ignite_near(GameLink& game, Vec3 centre, std::uint32_t n) {
     std::vector<std::pair<float, std::uint32_t>> candidates;
     for (const auto& [id, b] : bodies_) {
         if (b.house) {
@@ -49,7 +43,7 @@ void SimFire::ignite_near(sim::SimRunner& runner, Vec3 centre, std::uint32_t n) 
     }
     std::sort(candidates.begin(), candidates.end());
     for (std::size_t i = 0; i < candidates.size() && i < n; ++i) {
-        runner.submit(sim::cmd::Ignite{sim::ObjectId{candidates[i].second}, sim::kNoFire, 0.0f});
+        game.submit(sim::cmd::Ignite{sim::ObjectId{candidates[i].second}, sim::kNoFire, 0.0f});
     }
     std::fprintf(stderr, "fire demo: %zu objects set on fire\n", std::min<std::size_t>(n, candidates.size()));
 }

@@ -316,6 +316,7 @@ struct FireEmitter {
     FireClass fire_class = FireClass::Solid;
     FireCategory category = FireCategory::Standard;
     bool inside = false; // inside a building
+    bool operator==(const FireEmitter&) const = default;
 };
 
 // Agent being delivered this tick (a hose, an extinguisher, a cannon), for drawing the jet
@@ -328,6 +329,7 @@ struct AgentJet {
     ExtinguishMode mode = ExtinguishMode::Hand;
     float flow = 0;          // litres (or kg) per second
     bool hits_fire = false;  // the target burns now
+    bool operator==(const AgentJet&) const = default;
 };
 
 // How far an object has burnt, for burnt textures and models.
@@ -335,6 +337,7 @@ struct BurnAmount {
     ObjectId object;
     float amount = 0; // 0 (intact) to 1 (burnt out)
     BurnStatus status = BurnStatus::Normal;
+    bool operator==(const BurnAmount&) const = default;
 };
 
 // An unburning fire being heated toward ignition (debug overlay / snapshots).
@@ -343,6 +346,7 @@ struct IgnitionProgress {
     ObjectId object;
     Vec3 position;
     float dose = 0; // ignition_dose / ignition_energy (0..1)
+    bool operator==(const IgnitionProgress&) const = default;
 };
 
 namespace event {
@@ -431,6 +435,7 @@ class FireSystem {
         float intensity = 0, smoke = 0;             // 0..1
         float inner_radius = 0, outer_radius = 0;
         bool burning = false, burnt_out = false, inside = false, active = true, live = false;
+        bool operator==(const FireInfo&) const = default;
     };
 
     FireSystem() = default;

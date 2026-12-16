@@ -21,6 +21,7 @@
 #include "oe/sim/world.hpp"
 
 #include <array>
+#include <map>
 #include <memory>
 #include <functional>
 #include <optional>
@@ -91,6 +92,9 @@ struct BehaviourRules {
 struct SimSetup {
     int tick_rate = 20;
     ControlPolicy policy = ControlPolicy::Shared;
+    // The control policy of the session, for players' commands (docs/multiplayer.md): why
+    // `player` may not command the object in `slot`, or empty if it may. Unset: `policy`.
+    std::function<std::string(PlayerId player, const World& world, std::uint32_t slot)> control;
     const model::TerrainTypes* terrain_types = nullptr; // Specs/terrain.xml, if loaded
     float grid_cell = 64;
     // Movement parameters of a vehicle or person placed on the map; defaults by kind if empty.
@@ -184,6 +188,11 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::ShotFired, event::ThingThrown, event::FistHit, event::PhysicsEvent,
                            event::Contact>;
 
+// The player a single-player game is: the first one that joins a server.
+inline constexpr PlayerId kHostPlayer{1};
+// Players whose selection the simulation keeps apart (ids 1..63).
+inline constexpr std::uint32_t kMaxPlayerId = 63;
+
 // State of one moving object at the end of a tick.
 struct ObjectState {
     ObjectId id;
@@ -221,12 +230,14 @@ struct ObjectLights {
     // The sim time each group was switched on (flash patterns start there).
     std::array<double, model::kLightGroupCount> since{};
     std::vector<std::uint32_t> disabled; // light ids switched off, sorted
+    bool operator==(const ObjectLights&) const = default;
 };
 
 // A searchlight that is on.
 struct SearchlightState {
     ObjectId id;     // of the unit that carries it
     ObjectId target; // what it follows (kNoObject: nothing)
+    bool operator==(const SearchlightState&) const = default;
 };
 
 // What the renderer (and later the network) reads: the movers' states, sorted by
@@ -248,17 +259,20 @@ struct Snapshot {
     // Members of the unit groups 1..kGroupCount (index 0 is group 1).
     std::array<std::vector<ObjectId>, kGroupCount> groups;
     std::vector<ObjectState> objects;
+    std::vector<ObjectId> selected; // by the player the snapshot is for, sorted
     std::vector<Event> events;
     // Route of the watched object (see Simulation::watch), for debug drawing.
     ObjectId watched;
     std::vector<Vec3> watched_route;
     // Vehicles and persons made while the game runs (traffic, units scripts and players
     // create), with their current prototype: views create and drop what they draw from it.
+    // Sorted by id.
     struct Spawned {
         ObjectId id;
         std::string prototype;
         std::string name; // "" for traffic
         bool vehicle = false;
+        bool operator==(const Spawned&) const = default;
     };
     std::vector<Spawned> spawned;
     // Objects with lights switched on (vehicles, traffic lights), sorted by id.
@@ -292,6 +306,7 @@ struct Snapshot {
         // False while the holder is hidden (a script's stand-in at a splitter) or inside:
         // the end lies at `to` instead of reaching a hand.
         bool in_hand = true;
+        bool operator==(const HoseLine&) const = default;
     };
     std::vector<HoseLine> hoses;
     FireStats fire_stats;
@@ -305,6 +320,22 @@ struct Snapshot {
     std::optional<FireParams> fire_params;
 
     const ObjectState* find(ObjectId id) const; // binary search
+};
+
+// Position and rotation between two states of an object, t from 0 (a) to 1 (b).
+void interpolate(const ObjectState& a, const ObjectState& b, float t, Vec3& position, Mat3& rotation);
+
+// The fixed ground a map gives: the terrain, the walk grid with its street decks and the
+// road network. The simulation builds it; a view builds its own from its copy of the map,
+// for picking and overlays.
+struct MapGeometry {
+    model::Heightfield terrain;
+    NavGrid grid;
+    RoadGraph roads;
+
+    static MapGeometry build(const model::Map& map, const model::TerrainTypes* terrain_types, float cell = 64);
+    // Ground height at x, y: a street deck if there is one, else the terrain.
+    float ground_height(float x, float y) const;
 };
 
 // Cost of the last tick.
@@ -376,14 +407,30 @@ class Simulation {
     // Camera height limits a script set, if any.
     std::optional<float> camera_min_z() const { return camera_min_z_; }
     std::optional<float> camera_max_z() const { return camera_max_z_; }
-    // Where the player looks from, as a view reported it or a script set it.
-    Vec3 camera_eye() const { return camera_eye_; }
-    Vec3 camera_forward() const { return camera_forward_; }
-    // Members of the unit group `group` (1..kGroupCount), else empty.
-    std::vector<ObjectId> group(std::int32_t group) const {
-        return group >= 1 && group <= kGroupCount ? groups_[static_cast<std::size_t>(group - 1)]
-                                                  : std::vector<ObjectId>{};
-    }
+    // Where the player looks from, as a view reported it or a script set it: the player
+    // the running script answers (script_player), else the host.
+    Vec3 camera_eye() const { return view_of(context_player()).eye; }
+    Vec3 camera_forward() const { return view_of(context_player()).forward; }
+    // Members of the unit group `group` (1..kGroupCount) of that player, else empty.
+    std::vector<ObjectId> group(std::int32_t group) const;
+
+    // --- Players (docs/multiplayer.md "Players") ---
+    // The player whose order or question scripts are answering now (none: the game's own
+    // scripts, such as timers and the mission). The server sets it around those calls.
+    void set_script_player(PlayerId player) { script_player_ = player; }
+    PlayerId script_player() const { return script_player_; }
+    // Selected by `player`; by anybody with kNoPlayer. kSelected means the latter.
+    bool is_selected(ObjectId object, PlayerId player) const;
+    // Forgets a player who left: its selection, groups and view.
+    void remove_player(PlayerId player);
+    // Whether the control policy lets `player` command the object; why not in `reason`.
+    // Orders through command scripts are checked with this alone (the scripts decide what a
+    // unit can do); a raw command of a player also needs the object to be commandable.
+    bool may_command(PlayerId player, ObjectId object, std::string* reason = nullptr) const;
+    // Fills the parts of a snapshot that differ from player to player: groups, selection,
+    // the camera a script set, the watched object's route and fires, and the messages
+    // for this player.
+    void write_player(PlayerId player, ObjectId watched, Snapshot& out) const;
     bool objects_selectable() const { return objects_selectable_; }
     float dt() const { return dt_; }
     struct MapPath {
@@ -620,6 +667,22 @@ class Simulation {
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at
     std::unordered_map<std::uint64_t, std::int32_t> handed_out_; // (object << 32 | item): count // set by SetObjectFlags
     bool allowed(PlayerId issuer, ObjectId object, std::string& reason) const;
+    struct PlayerView {
+        Vec3 eye, forward{0, 0.766f, -0.643f}; // until a view reports its own
+        Vec3 jump_eye;                         // where a script moved it last
+        std::uint32_t jumps = 0;
+    };
+    PlayerId context_player() const { return script_player_ != kNoPlayer ? script_player_ : kHostPlayer; }
+    // Who a command acts for: its issuer, or for the game's the player a script answers.
+    PlayerId player_of(PlayerId issuer) const { return issuer != kSystemPlayer ? issuer : context_player(); }
+    const PlayerView& view_of(PlayerId player) const;
+    PlayerView& edit_view(PlayerId player);
+    void set_selected(std::uint32_t slot, PlayerId player, bool selected);
+    void deselect_all(std::uint32_t slot);
+    std::unordered_map<ObjectId, std::uint64_t> selected_by_; // bit per player
+    PlayerId script_player_ = kNoPlayer;
+    PlayerView default_view_;
+    std::map<std::uint32_t, PlayerView> views_;
     void push_action(ObjectId object, const Action& action, ActionInsert insert);
     void move_group(const cmd::MoveGroup& c);
 
@@ -773,11 +836,8 @@ class Simulation {
     float game_speed_ = 1;
     std::int32_t money_ = 0;
     std::optional<float> camera_min_z_, camera_max_z_;
-    std::uint32_t camera_jump_ = 0;
-    Vec3 camera_jump_eye_, camera_eye_;
-    Vec3 camera_forward_{0, 0.766f, -0.643f}; // until a view reports its own
     bool objects_selectable_ = true;
-    std::array<std::vector<ObjectId>, kGroupCount> groups_;
+    std::map<std::uint32_t, std::array<std::vector<ObjectId>, kGroupCount>> groups_; // by player
     TickStats stats_;
     ObjectId watched_;
     mutable bool fire_params_requested_ = false;

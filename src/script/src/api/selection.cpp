@@ -110,7 +110,10 @@ void GameObject::Deselect() {
 }
 
 bool GameObject::IsSelected() const {
-    return has_flag(*this, sim::kSelected);
+    // In a player's order: selected by that player; in the game's own scripts: by anybody.
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    return s && id && s->is_selected(id, s->script_player());
 }
 
 void GameObject::SetSelectable(bool selectable) {
@@ -240,7 +243,7 @@ int GetNumSelectedGameObjects() {
     }
     int count = 0;
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if ((s->world().flags(slot) & sim::kSelected) != 0) {
+        if (s->is_selected(s->world().id(slot), s->script_player())) {
             ++count;
         }
     }
@@ -255,7 +258,7 @@ GameObjectList GetSelectedGameObjects() {
     }
     std::vector<bridge::HandleItem> items;
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if ((s->world().flags(slot) & sim::kSelected) != 0) {
+        if (s->is_selected(s->world().id(slot), s->script_player())) {
             items.push_back({bridge::kObject, s->world().id(slot).value});
         }
     }

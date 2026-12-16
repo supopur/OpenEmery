@@ -1,0 +1,234 @@
+#pragma once
+// The messages between a client and a server (docs/multiplayer.md "Messages"). A client
+// sends commands and requests; the server answers and replicates the game's state
+// (replication.hpp). Nothing else crosses.
+
+#include "oe/core/result.hpp"
+#include "oe/sim/commands.hpp"
+#include "oe/sim/interface_state.hpp"
+#include "oe/sim/simulation.hpp"
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace oe::net {
+
+inline constexpr std::uint32_t kProtocolVersion = 1;
+
+// --- Client to server ------------------------------------------------------------
+
+// Asks to join. The server answers with Welcome and the whole state, or with Refused.
+struct Hello {
+    std::uint32_t protocol = kProtocolVersion;
+    std::string name;
+};
+// A command. The server sets the issuer from the connection, whatever the message says.
+// `as_game`: as the game itself (cheats and debug tools); only the host may.
+struct SendCommand {
+    bool as_game = false;
+    sim::CommandMessage message;
+};
+// What the pointer was on.
+struct Click {
+    sim::ObjectId target; // none: the ground at `position`
+    Vec3 position;
+    bool scenery = false; // a map object that counts as the ground where no command takes it
+    Vec3 floor;           // scenery: the ground behind it
+};
+// Keys that command scripts read while they answer.
+inline constexpr std::uint8_t kLeftShift = 1, kRightShift = 2, kLeftCtrl = 4, kRightCtrl = 8;
+// Runs `command` (empty: each unit's default action) with `units` on what was clicked;
+// on the ground several units spread out. `on_self`: every unit is its own target.
+struct Order {
+    std::vector<sim::ObjectId> units;
+    std::string command;
+    Click click;
+    bool on_self = false;
+    std::uint8_t keys = 0;
+};
+struct RequestCommandBar {
+    std::vector<sim::ObjectId> units;
+};
+struct RequestPointer {
+    sim::ObjectId unit;
+    std::string command; // the picked command; empty: the unit's default action
+    Click click;
+    std::uint8_t keys = 0;
+};
+// The command the player picked on the command bar ("" for none): scripts ask for it.
+struct PickCommand {
+    std::string name;
+};
+// Buys a unit of the server's catalogue (by its id) and brings it in.
+struct CallUnit {
+    std::string unit;
+    std::uint8_t service = 0; // model::Service of the catalogue's entry
+    bool free = false;        // costs nothing (a debug tool; the host only)
+};
+// The server's own clock; the host only.
+enum class ControlKind : std::uint8_t { Pause, Resume, Step, TimeScale };
+struct Control {
+    ControlKind kind = ControlKind::Pause;
+    double value = 1;
+};
+// The object whose route and fires this client's snapshots carry (debug drawing).
+struct Watch {
+    sim::ObjectId object;
+};
+struct RequestFireParams {};
+// A test squad at the roads nearest to `centre` (--squad); the host only.
+struct SpawnSquad {
+    Vec3 centre;
+    bool searchlight = false; // the helicopter lights its firefighters
+    bool hose_demo = false;   // a firefighter lays a hose from the engine
+};
+// Starts one of the mod's callouts (Welcome::callouts); the host only.
+struct StartCallout {
+    std::int32_t id = 0;
+};
+// The state of these objects for the debug HUD; the host only.
+struct RequestDetails {
+    std::vector<sim::ObjectId> objects;
+};
+// What scripts may ask about this player's interface.
+struct NavigatorReport {
+    bool window_open = false, fire_window_open = false;
+    std::string selected_vehicle;
+};
+
+// The order of the alternatives is part of the encoded form.
+using ClientMessage =
+    std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
+                 Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport>;
+
+// --- Server to client ------------------------------------------------------------
+
+struct Callout {
+    std::int32_t id = 0;
+    std::int32_t service = 0; // 0 fire and technical, 1 rescue, 2 police
+    std::string name;
+};
+// Something that can burn, for views that mark it: where it is and where its fires are.
+struct FirePoint {
+    sim::FireId fire;
+    Vec3 position;
+    float inner_radius = 0;
+};
+struct Burnable {
+    sim::ObjectId object; // none: a FireObject of the map (one point)
+    sim::ObjectKind kind = sim::ObjectKind::Object;
+    bool moves = false;
+    Vec3 position;
+    float radius = 0;             // the largest flame radius of its fires
+    float radius_xy = 0;          // its footprint
+    std::vector<FirePoint> fires; // of what stands still
+};
+struct Welcome {
+    std::uint32_t protocol = kProtocolVersion;
+    sim::PlayerId player;
+    bool host = false; // may run the server's clock, use game commands and debug tools
+    std::uint32_t tick_rate = 20;
+    std::string map;
+    std::vector<std::string> notes;
+    std::vector<Callout> callouts;
+    std::vector<Burnable> burnables;
+};
+struct Refused {
+    std::string reason;
+};
+// The game's state: a header, then what replication.hpp encodes. `full`: from nothing.
+struct State {
+    bool full = false;
+    bool paused = false;
+    double time_scale = 1;
+    sim::TickStats stats;
+    Bytes payload;
+};
+struct CommandBar {
+    std::vector<sim::ObjectId> units;
+    std::vector<sim::CommandButton> buttons;
+};
+struct Pointer {
+    std::string cursor; // "" for the normal pointer
+    bool valid = false;
+};
+struct OrderDone {
+    std::vector<sim::ObjectId> deselect; // units the commands deselected
+    bool drop_current = false;           // the picked command is used up
+};
+struct SquadSpawned {
+    std::vector<std::pair<std::string, sim::ObjectId>> labels; // "squad_ff1" and so on
+};
+// One object as the debug HUD shows it.
+struct ObjectDetails {
+    sim::ObjectId id;
+    bool exists = false;
+    sim::ObjectKind kind = sim::ObjectKind::Object;
+    std::string name;
+    std::string prototype;
+    Vec3 position;
+    Mat3 rotation;
+    std::uint32_t flags = 0;
+    sim::PlayerId owner = sim::kNoPlayer;
+    std::int32_t user_data = 0;
+    std::vector<sim::ObjectCommand> raw_commands;
+
+    bool has_mover = false;
+    float heading = 0;
+    float speed = 0;
+    float max_speed = 0;
+    sim::Response response = sim::Response::None;
+    std::vector<sim::Action> actions;
+    std::uint32_t route_next = 0;
+    std::uint32_t route_size = 0;
+    std::uint32_t equipment = 0;
+    sim::ObjectId vehicle;
+    sim::ObjectId house;
+    sim::ObjectId linked;
+    sim::ObjectId pulling;
+    sim::ObjectId loaded_on;
+    sim::ObjectId enclosed_person;
+    std::vector<sim::ObjectId> passengers;
+    std::uint32_t max_passengers = 0;
+    std::vector<sim::ObjectId> transports;
+    std::uint32_t max_transports = 0;
+    std::vector<sim::ObjectId> carried_objects;
+    std::vector<sim::ObjectId> waggons;
+
+    bool has_person = false;
+    sim::PersonState person;
+
+    float energy = 0;
+    float max_energy = 0;
+
+    bool has_unit_proto = false;
+    std::int32_t unit_type = 0;
+    std::int32_t proto_passengers = -1;
+    std::int32_t proto_transports = -1;
+    std::uint32_t door_count = 0;
+    std::uint32_t equip_doors = 0;
+    std::uint32_t person_doors = 0;
+    std::uint32_t special_doors = 0;
+    std::uint32_t connector_count = 0;
+    std::uint32_t carries = 0;
+    bool hydrant = false;
+};
+struct Details {
+    std::vector<ObjectDetails> objects;
+};
+
+using ServerMessage =
+    std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned, Details>;
+
+// One message as bytes: a u8 type, then its fields.
+Bytes encode(const ClientMessage& message);
+Bytes encode(const ServerMessage& message);
+// Fail on unknown types, truncated or trailing bytes and values out of range; from a
+// client also on numbers that are not finite.
+Result<ClientMessage> decode_client(ByteView data);
+Result<ServerMessage> decode_server(ByteView data);
+
+} // namespace oe::net

@@ -8,6 +8,7 @@
 #include "oe/core/math.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/interface_state.hpp"
 
 #include <cstdint>
 #include <span>
@@ -30,18 +31,7 @@ inline constexpr std::uint32_t kActorPerson = 16;              // ACTOR_PERSON
 inline constexpr std::uint32_t kRestrictSelfExecute = 1u << 31; // RESTRICT_SELFEXECUTE
 inline constexpr std::int32_t kGroupEquipment = 100;            // CGROUP_GETEQUIPMENT
 
-// One button of the command bar.
-struct CommandButton {
-    std::string name;        // the command, as its script spells it
-    std::string icon;        // SetIcon, else the name in lower case (UI/Game/Icons/Commands/<icon>_*.dds)
-    std::string label;       // SetCommandName, else the name: the text id of the label (Lang/*/command.xml)
-    bool enabled = true;     // false: the object has it, disabled (EnableCommand(…, false))
-    bool self_execute = false; // RESTRICT_SELFEXECUTE: pressing the button runs it on the units at once
-    bool equipment = false;  // CGROUP_GETEQUIPMENT: shown behind the Equip button (docs/legacy/behaviour.md)
-    bool left_click = false; // SetActivationByLeftClick: once picked, a left click runs it (likely)
-
-    bool operator==(const CommandButton&) const = default;
-};
+using sim::CommandButton; // one button of the command bar
 
 // The command bar for these units: the commands every one of them shows, in the order
 // of the first unit's list (its prototype's `<commands>`, then commands assigned

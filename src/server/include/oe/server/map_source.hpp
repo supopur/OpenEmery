@@ -1,0 +1,24 @@
+#pragma once
+// The map a game is played on, as both a server and a view of it read it.
+
+#include "oe/core/result.hpp"
+#include "oe/model/map.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <array>
+#include <string>
+#include <string_view>
+
+namespace oe::server {
+
+// "flat" instead of a map file: empty flat ground, for trying units, hoses and orders.
+bool is_flat_map(std::string_view path);
+model::Map flat_map();
+// The map at `path` in the mounted files, or the flat one.
+Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path);
+// The world rectangle (x0, y0, x1, y1) the game is played in, which the minimap picture
+// shows: the bounding box of the map's outer boundary polygon (likely,
+// docs/formats/ui-xml.md "Minimap"); without one, the whole terrain.
+std::array<float, 4> playable_bounds(const model::Map& map);
+
+} // namespace oe::server

@@ -10,7 +10,7 @@
 #include "oe/render/lights.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/lights.hpp"
-#include "oe/sim/runner.hpp"
+#include "game_link.hpp"
 
 #include "imgui.h"
 
@@ -50,8 +50,8 @@ void draw_selection_section(DebugContext& ctx) {
     if (!ImGui::CollapsingHeader("Selection (--sim)", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    sim::SimRunner* runner = ctx.sim.runner();
-    if (!runner) {
+    GameLink* game = ctx.sim.game();
+    if (!game) {
         ImGui::TextDisabled("Requires --sim");
         return;
     }
@@ -60,7 +60,7 @@ void draw_selection_section(DebugContext& ctx) {
         ImGui::TextDisabled("No selection");
         return;
     }
-    const sim::SimRunner::View view = runner->view();
+    const GameLink::View view = game->view();
     if (!view.latest) {
         ImGui::TextDisabled("Waiting for snapshot...");
         return;
@@ -78,7 +78,7 @@ void draw_selection_section(DebugContext& ctx) {
         if (ImGui::Checkbox(label, &on)) {
             const std::uint32_t val = on ? 1u : 0u;
             for (sim::ObjectId id : sel) {
-                runner->submit(sim::cmd::SetLight{id, kind, val});
+                game->submit(sim::cmd::SetLight{id, kind, val});
             }
         }
     };
@@ -95,7 +95,7 @@ void draw_selection_section(DebugContext& ctx) {
     }
     if (ImGui::Checkbox("Searchlight", &search)) {
         for (sim::ObjectId id : sel) {
-            runner->submit(sim::cmd::SetLight{id, sim::LightKind::Searchlight, search ? 1u : 0u});
+            game->submit(sim::cmd::SetLight{id, sim::LightKind::Searchlight, search ? 1u : 0u});
         }
     }
     help_marker("On a helicopter the special lights are the searchlight (D-087).");
@@ -111,7 +111,7 @@ void draw_selection_section(DebugContext& ctx) {
         }
         if (ImGui::SmallButton(label)) {
             for (sim::ObjectId id : sel) {
-                runner->submit(sim::cmd::SetLight{id, sim::LightKind::Blinker, mode});
+                game->submit(sim::cmd::SetLight{id, sim::LightKind::Blinker, mode});
             }
         }
         if (active) {
@@ -186,8 +186,8 @@ void draw_night_section(DebugContext& ctx) {
     }
     double day_seconds = ctx.scene.day_seconds;
     bool night = ctx.scene.night();
-    if (const sim::SimRunner* runner = ctx.sim.runner()) {
-        if (const auto latest = runner->view().latest) {
+    if (const GameLink* game = ctx.sim.game()) {
+        if (const auto latest = game->view().latest) {
             day_seconds = latest->time_of_day;
             night = latest->night;
         }
@@ -337,8 +337,8 @@ void draw_hero_section(DebugContext& ctx, ViewLights& vl) {
         vl.hero_limit = static_cast<std::uint32_t>(limit);
     }
     std::size_t searchlights = 0;
-    if (const sim::SimRunner* runner = ctx.sim.runner()) {
-        if (const auto latest = runner->view().latest) {
+    if (const GameLink* game = ctx.sim.game()) {
+        if (const auto latest = game->view().latest) {
             searchlights = latest->searchlights.size();
         }
     }

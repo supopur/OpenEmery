@@ -1,0 +1,447 @@
+#include "session.hpp"
+
+#include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/codec/legacy/ui.hpp"
+#include "oe/codec/legacy/units.hpp"
+#include "oe/codec/legacy/vehicle_sizes.hpp"
+#include "oe/codec/legacy/xml.hpp"
+#include "oe/core/text.hpp"
+#include "oe/script/legacy_interface.hpp"
+#include "oe/server/map_source.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <unordered_map>
+
+namespace oe::server {
+
+std::string lower_ascii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+    return s;
+}
+
+namespace {
+
+// --squad (base game prototypes).
+constexpr const char* kSquadTlf = "mod:Prototypes/Vehicles/Fire Department/tlf.e4p";
+constexpr const char* kSquadRtw = "mod:Prototypes/Vehicles/Ambulance/rtw.e4p";
+constexpr const char* kSquadRhc = "mod:Prototypes/Vehicles/Ambulance/rhc.e4p";
+constexpr const char* kSquadFirefighter = "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p";
+constexpr const char* kSquadParamedic = "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p";
+
+// BFERF and KH make their crews from the Squad<n> entries of Strings/Command_childs.xml
+// (docs/legacy/alarm.md): candidates for the --squad crew besides the catalogue.
+std::vector<std::string> mod_crew(const vfs::Vfs& vfs) {
+    std::vector<std::string> out;
+    if (auto bytes = vfs.read("mod:Strings/Command_childs.xml")) {
+        model::StringTable table;
+        if (codec::legacy::read_string_table(*bytes, table)) {
+            for (int n = 1; n < 200; ++n) {
+                if (const std::string* p = table.find("Squad" + std::to_string(n)); p && !p->empty()) {
+                    out.push_back(*p);
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// The squad's units: the first of the catalogue (in list order) that the mod itself
+// provides and that fit, else the base game's TLF, RTW, RHC, firefighter and paramedic.
+Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model::UnitCatalog& catalog,
+                   const std::vector<std::string>& crew) {
+    Squad squad{kSquadTlf, kSquadRtw, kSquadRhc, kSquadFirefighter, kSquadParamedic};
+    auto own = [&](const std::string& prototype) {
+        vfs::ReadInfo info;
+        return vfs.read_raw(prototype, &info) && info.mount_name != "base";
+    };
+    auto unit = [&](const std::string& prototype) -> const model::UnitPrototype* {
+        const auto it = setup.units.find(lower_ascii(prototype));
+        return it != setup.units.end() ? &it->second : nullptr;
+    };
+    auto pick = [&](std::string& out, model::Service service, bool vehicle, auto&& fits) {
+        if (!vehicle) { // the mod's own crew list first: its alarm scripts make these
+            for (const auto& p : crew) {
+                const model::UnitPrototype* u = unit(p);
+                if (u && fits(*u) && own(p)) {
+                    out = p;
+                    return;
+                }
+            }
+        }
+        for (const auto& c : catalog.units) {
+            if (c.prototype.empty() || c.service != service || c.vehicle != vehicle) {
+                continue;
+            }
+            const model::UnitPrototype* u = unit(c.prototype);
+            if (u && fits(*u) && own(c.prototype)) {
+                out = c.prototype;
+                return;
+            }
+        }
+    };
+    constexpr std::int32_t kRtw = 24, kRhc = 22; // VT_AMBULANCE_RTW, VT_AMBULANCE_RHC
+    pick(squad.engine, model::Service::Fire, true, [](const model::UnitPrototype& u) {
+        return !u.flying() && (u.carries & model::kEquipFireHose) && u.passengers > 0;
+    });
+    pick(squad.ambulance, model::Service::Ambulance, true,
+         [](const model::UnitPrototype& u) { return !u.flying() && u.type == kRtw; });
+    pick(squad.helicopter, model::Service::Ambulance, true,
+         [](const model::UnitPrototype& u) { return u.flying() && u.type == kRhc; });
+    if (squad.helicopter == kSquadRhc) { // mods' rescue helicopters are often typed otherwise
+        pick(squad.helicopter, model::Service::Ambulance, true,
+             [](const model::UnitPrototype& u) { return u.flying() && u.passengers > 0; });
+    }
+    pick(squad.firefighter, model::Service::Fire, false, [](const model::UnitPrototype& u) {
+        return u.person && u.person->squad_type == 1 && !u.person->paramedic_team;
+    });
+    // The paramedic: an ambulance squad member (squad type 3) that treats. The base
+    // paramedic_single treats with "Heal"; BFERF's and KH's medics treat with the
+    // emergency case they fetch (GetEmcase), so that counts too.
+    pick(squad.paramedic, model::Service::Ambulance, false, [](const model::UnitPrototype& u) {
+        const bool treats = std::any_of(u.commands.begin(), u.commands.end(), [](const std::string& c) {
+            const std::string l = lower_ascii(c);
+            return l.find("heal") != std::string::npos || l.find("treat") != std::string::npos ||
+                   l == "getemcase";
+        });
+        return u.person && u.person->squad_type == 3 && !u.person->paramedic_team && !u.person->rescue_dog &&
+               treats;
+    });
+    return squad;
+}
+
+// Called units arrive at an entry point and leave at an exit (docs/formats/e4m.md,
+// "Entry points"). Which entry the original picks is unknown: the one farthest from the
+// playable area's centre (a road at the edge, so units drive in), and the exit nearest to
+// it as the base units return to.
+std::optional<Entry> choose_entry(const model::Map& map, Vec3 centre, sim::SimSetup& setup) {
+    const auto distance = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); };
+    const auto points = codec::legacy::map_entry_points(map);
+    const model::MapEntryPoint* best = nullptr;
+    for (const auto& p : points) {
+        if (p.distance > 0 && std::hypot(p.direction.x, p.direction.y) > 0.5f &&
+            (!best || distance(p.position, centre) > distance(best->position, centre))) {
+            best = &p;
+        }
+    }
+    if (!best) {
+        return std::nullopt;
+    }
+    const model::MapEntryPoint* exit = nullptr;
+    for (const auto& p : points) {
+        if (p.distance <= 0 &&
+            (!exit || distance(p.position, best->position) < distance(exit->position, best->position))) {
+            exit = &p;
+        }
+    }
+    if (exit && !setup.base) {
+        setup.base = exit->position;
+    }
+    const float length = std::hypot(best->direction.x, best->direction.y);
+    return Entry{best->position, {best->direction.x / length, best->direction.y / length, 0}, best->distance};
+}
+
+// Materials, the fire parts of prototypes and the map's FireObjects.
+void prepare_fire(const vfs::Vfs& vfs, const model::Map& map, Session& session, sim::SimSetup& setup) {
+    if (auto base_xml = vfs.read("base:Specs/materials.xml")) {
+        if (auto m = codec::legacy::read_fire_materials(*base_xml)) {
+            session.base_materials = std::move(m->materials);
+        }
+    }
+    if (auto xml = vfs.read("Specs/materials.xml")) {
+        if (auto m = codec::legacy::read_fire_materials(*xml)) {
+            session.materials = std::move(m->materials);
+        } else {
+            session.notes.push_back("Specs/materials.xml: " + m.error().message);
+        }
+    }
+    const codec::legacy::FileReader read = [&vfs](const std::string& p) -> std::optional<Bytes> {
+        auto data = vfs.read(p);
+        return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
+    };
+    setup.fire.materials = session.materials ? &*session.materials : nullptr;
+    setup.fire.base_materials = session.base_materials ? &*session.base_materials : nullptr;
+    setup.fire.prototypes = codec::legacy::fire_prototypes(read, map);
+    setup.fire.map_fires = codec::legacy::map_fire_objects(map);
+    session.notes.push_back(
+        "fire: " + std::to_string(session.materials ? session.materials->materials.size() : 0) +
+        " materials, " + std::to_string(setup.fire.prototypes.size()) + " prototypes, " +
+        std::to_string(setup.fire.map_fires.size()) + " map fires");
+}
+
+// Every command script of the game and the mod (Scripts/Game/Command/, a mod's file
+// replacing the game's of the same path), as the original loads them at the start.
+void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Session& session) {
+    script::LegacyScriptHost::Options host_options;
+    // CINT reports some complaints about the API dictionary while it starts; those are
+    // not about the command scripts, so only messages after the start are shown.
+    auto started = std::make_shared<bool>(false);
+    // Mods ship scripts the original had already preprocessed (BFERF: most of them): one
+    // count in the summary, each only with OE_VIEWER_VERBOSE.
+    auto preprocessed = std::make_shared<std::size_t>(0);
+    const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
+    host_options.on_message = [started, preprocessed, verbose,
+                               log = options.log](const script::ScriptMessage& m) {
+        if (!*started) {
+            return;
+        }
+        if (m.text.starts_with("the file holds a script the original engine had already preprocessed")) {
+            ++*preprocessed;
+            if (!verbose) {
+                return;
+            }
+        }
+        static constexpr const char* kSeverity[] = {"error", "warning", "log"};
+        log("script " + std::string(kSeverity[static_cast<int>(m.severity)]) + ": " + m.file + ":" +
+            std::to_string(m.line) + ": " + m.text);
+    };
+    auto host = script::LegacyScriptHost::create(vfs, std::move(host_options));
+    if (!host) {
+        session.notes.push_back("command scripts: " + host.error().message);
+        return;
+    }
+    session.scripts = std::move(*host);
+    *started = true;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::size_t files = 0, failed = 0;
+    for (const auto& path : vfs.list()) {
+        const std::string folded = lower_ascii(path);
+        if (!folded.starts_with("scripts/game/command/") || !folded.ends_with(".script")) {
+            continue;
+        }
+        ++files;
+        if (!session.scripts->load(path)) {
+            ++failed;
+        }
+    }
+    const double ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    char line[200];
+    std::snprintf(line, sizeof line,
+                  "command scripts: %zu files (%zu preprocessed by the original), %zu commands, %zu failed, "
+                  "loaded in %.0f ms",
+                  files, *preprocessed, session.scripts->commands().size(), failed, ms);
+    session.notes.push_back(line);
+}
+
+// KH's call manager (and mods built on it) declares each callout as
+// `AddCallToList(id, service, ...); // name`, and starts one with its FOXCMInsertCall command.
+std::vector<net::Callout> read_callouts(const vfs::Vfs& vfs, const script::LegacyScriptHost& scripts) {
+    std::vector<net::Callout> out;
+    const auto bytes = vfs.read("Scripts/Game/Command/FOXCallManager.script");
+    if (!bytes || !scripts.find_command("FOXCMInsertCall")) {
+        return out;
+    }
+    const std::string text = oe::text::decode_legacy_text(*bytes);
+    for (std::size_t start = 0; start < text.size();) {
+        std::size_t end = text.find('\n', start);
+        end = end == std::string::npos ? text.size() : end;
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        const std::size_t call = line.find("AddCallToList(");
+        if (call == std::string::npos || call > line.find("//")) {
+            continue;
+        }
+        net::Callout callout;
+        if (std::sscanf(line.c_str() + call, "AddCallToList( %d , %d", &callout.id, &callout.service) != 2) {
+            continue; // (the function's own declaration)
+        }
+        if (const std::size_t comment = line.find("//", call); comment != std::string::npos) {
+            callout.name = line.substr(comment + 2);
+            callout.name.erase(0, callout.name.find_first_not_of(" \t"));
+            callout.name.erase(callout.name.find_last_not_of(" \t\r") + 1);
+        }
+        out.push_back(std::move(callout));
+    }
+    return out;
+}
+
+// What the original does when a free play game starts (docs/legacy/scripts.md, "Missions"):
+// it runs the mod's fp_freeplay.script and calls OnLoad. The base game ships none. KH's
+// hides its callout assets and starts the script that spawns every station's vehicles.
+void start_free_play(const vfs::Vfs& vfs, Session& session) {
+    static constexpr const char* kScript = "Scripts/Game/Mission/fp_freeplay.script";
+    if (!vfs.read(kScript)) {
+        return;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    if (const auto started = session.scripts->start_mission(kScript); !started) {
+        session.notes.push_back("free play script: " + started.error().message);
+        return;
+    }
+    session.free_play = true;
+    session.callouts = read_callouts(vfs, *session.scripts);
+    if (!session.callouts.empty()) {
+        session.notes.push_back(std::to_string(session.callouts.size()) +
+                                " callouts in the debug HUD (F12, Sim/Callouts)");
+    }
+    char line[80];
+    std::snprintf(line, sizeof line, "free play script: OnLoad ran in %.0f ms",
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    session.notes.push_back(line);
+}
+
+// Free play settings of the mod: the money to start with.
+std::int32_t start_budget(const vfs::Vfs& vfs) {
+    if (auto bytes = vfs.read("Specs/fp_params_endless.xml")) {
+        if (auto doc = codec::legacy::read_legacy_xml(*bytes)) {
+            if (const auto* params = doc->root.child("freeplayparameters")) {
+                if (const auto* budget = params->child("StartBudget")) {
+                    return budget->get_int("value").value_or(0);
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
+Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const ServerOptions& options) {
+    auto map = read_map(vfs, options.map);
+    if (!map) {
+        return map.error();
+    }
+    auto session = std::make_unique<Session>();
+    const codec::legacy::FileReader read = [&vfs](const std::string& p) -> std::optional<Bytes> {
+        auto data = vfs.read(p);
+        return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
+    };
+    if (auto xml = vfs.read("Specs/terrain.xml")) {
+        if (auto types = codec::legacy::read_terrain_types(*xml)) {
+            session->terrain_types = std::move(*types);
+        } else {
+            session->notes.push_back("Specs/terrain.xml: " + types.error().message);
+        }
+    }
+    sim::SimSetup setup;
+    setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
+    setup.traffic = options.traffic;
+    setup.policy = options.policy;
+    setup.control = options.control;
+    const auto slash = options.map.find_last_of("/\\:");
+    const std::string map_file =
+        lower_ascii(slash == std::string::npos ? options.map : options.map.substr(slash + 1));
+    setup.freeplay = map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
+    setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
+    // Unit data (doors, seats, flying): the prototypes, with seats from Specs/vehicles.xml.
+    std::unordered_map<std::string, std::pair<int, int>> seats;
+    if (auto xml = vfs.read("Specs/vehicles.xml")) {
+        if (auto parsed = codec::legacy::read_vehicle_seats(*xml)) {
+            seats = std::move(*parsed);
+        } else {
+            session->notes.push_back("Specs/vehicles.xml: " + parsed.error().message);
+        }
+    }
+    session->catalog = codec::legacy::load_unit_catalog(vfs.list(), read, nullptr);
+    const std::vector<std::string> crew = mod_crew(vfs);
+    std::vector<std::string> more;
+    for (const auto& u : session->catalog.units) {
+        if (!u.prototype.empty()) {
+            more.push_back(u.prototype);
+        }
+    }
+    more.insert(more.end(), crew.begin(), crew.end());
+    more.push_back(kSquadFirefighter);
+    more.push_back(kSquadParamedic);
+    setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    session->squad = choose_squad(vfs, setup, session->catalog, crew);
+    setup.money = options.money.value_or(start_budget(vfs));
+    const auto bounds = playable_bounds(*map);
+    session->centre = {(bounds[0] + bounds[2]) * 0.5f, (bounds[1] + bounds[3]) * 0.5f, 0};
+    session->entry = choose_entry(*map, session->centre, setup);
+    prepare_fire(vfs, *map, *session, setup);
+    // Units that the map does not place but that can be spawned (every vehicle of the
+    // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's
+    // energy (EnterCar refuses a wreck), which comes from it.
+    std::vector<std::string> spawnable;
+    for (const auto& [path, unit] : setup.units) {
+        spawnable.push_back(path);
+    }
+    spawnable.push_back(lower_ascii(kSquadFirefighter));
+    spawnable.push_back(lower_ascii(kSquadParamedic));
+    for (const auto& path : spawnable) {
+        if (setup.fire.prototypes.contains(path)) {
+            continue;
+        }
+        if (auto bytes = vfs.read(path)) {
+            if (auto doc = codec::legacy::read_e4p(*bytes)) {
+                setup.fire.prototypes.emplace(path, codec::legacy::fire_prototype(*doc));
+            }
+        }
+    }
+    // Units that scripts make from prototypes named at run time (the mods' station
+    // vehicles come from game strings).
+    setup.load_prototype = [&vfs, seats](const std::string& path) {
+        return codec::legacy::prototype_data(
+            [&vfs](const std::string& p) -> std::optional<Bytes> {
+                auto data = vfs.read(p);
+                return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
+            },
+            path, seats);
+    };
+    session->simulation = std::make_unique<sim::Simulation>(*map, setup);
+    sim::Simulation& sim = *session->simulation;
+
+    std::size_t vehicles = 0;
+    for (const auto& m : sim.world().movers()) {
+        vehicles += m.vehicle_like() ? 1 : 0;
+    }
+    const auto& roads = sim.roads();
+    session->notes.push_back("simulation: " + std::to_string(sim.world().movers().size()) + " movers (" +
+                             std::to_string(vehicles) + " vehicles), roads " +
+                             std::to_string(roads.streets()) + " streets, " +
+                             std::to_string(roads.edges().size()) + " edges, " +
+                             std::to_string(roads.components()) + " connected parts");
+
+    script::reset_navigator();
+    if (options.scripts) {
+        load_command_scripts(vfs, options, *session);
+    }
+    if (session->scripts) {
+        // Texts of the game (US English: the only language of 911: First Responders).
+        auto strings =
+            std::make_shared<model::StringTable>(codec::legacy::load_string_tables(read, "us", nullptr));
+        session->scripts->set_game_string([strings](std::string_view key) -> std::optional<std::string> {
+            if (const std::string* s = strings->find(key)) {
+                return *s;
+            }
+            return std::nullopt;
+        });
+        session->scripts->set_simulation(&sim);
+        if (map_file.starts_with("freeplay")) {
+            start_free_play(vfs, *session);
+        }
+    }
+    // STOPGAP: see docs/sim.md, "Temporary stopgaps". Hides every named vehicle, person
+    // and object: the mods' free play scripts hide their callout assets (named objects) at
+    // the start; where none runs, this stands in for it.
+    if (options.hide_named && !session->free_play) {
+        std::size_t hidden = 0;
+        for (const auto& o : map->objects) {
+            const std::string name = lower_ascii(o.name);
+            if (!name.empty() && name != "unnamed" && sim.world().exists(sim::ObjectId{o.id})) {
+                sim.execute(sim::cmd::SetHidden{sim::ObjectId{o.id}, true});
+                ++hidden;
+            }
+        }
+        session->notes.push_back("simulation: " + std::to_string(hidden) +
+                                 " named objects hidden (callout assets; the freeplay scripts hide them)");
+    }
+    // The clock, and when it is night: through commands, like everything else.
+    if (options.time_of_day) {
+        sim.execute(sim::cmd::SetTimeOfDay{*options.time_of_day});
+    }
+    if (options.day_cycle) {
+        sim.execute(sim::cmd::SetDayCycle{options.day_cycle->night_from, options.day_cycle->night_to});
+    }
+    return session;
+}
+
+} // namespace oe::server

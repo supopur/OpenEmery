@@ -148,12 +148,45 @@ Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.mone
     fire_.build(world_, std::move(setup_.fire));
 }
 
-Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulation(setup) {
-    terrain_ = map.terrain;
-    grid_ = NavGrid::build(map, {setup.grid_cell, setup.terrain_types});
+MapGeometry MapGeometry::build(const model::Map& map, const model::TerrainTypes* terrain_types, float cell) {
+    MapGeometry g;
+    g.terrain = map.terrain;
+    g.grid = NavGrid::build(map, {cell, terrain_types});
     RoadGraph::Options ro;
-    ro.grid = &grid_;
-    roads_ = RoadGraph::build(map, ro);
+    ro.grid = &g.grid;
+    g.roads = RoadGraph::build(map, ro);
+    return g;
+}
+
+namespace {
+
+float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x, float y) {
+    if (auto deck = grid.deck_height(x, y)) {
+        return *deck;
+    }
+    if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
+        return 0;
+    }
+    const float fx = std::clamp((x - t.origin.x) / t.spacing, 0.0f, static_cast<float>(t.width - 1));
+    const float fy = std::clamp((y - t.origin.y) / t.spacing, 0.0f, static_cast<float>(t.height - 1));
+    const auto c = std::min(static_cast<std::uint32_t>(fx), t.width - 2);
+    const auto r = std::min(static_cast<std::uint32_t>(fy), t.height - 2);
+    const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
+    const float* h = t.heights.data() + std::size_t{r} * t.width + c;
+    return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[t.width] * (1 - u) + h[t.width + 1] * u) * v;
+}
+
+} // namespace
+
+float MapGeometry::ground_height(float x, float y) const {
+    return ground_height_of(terrain, grid, x, y);
+}
+
+Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulation(setup) {
+    MapGeometry geometry = MapGeometry::build(map, setup.terrain_types, setup.grid_cell);
+    terrain_ = std::move(geometry.terrain);
+    grid_ = std::move(geometry.grid);
+    roads_ = std::move(geometry.roads);
     build_junctions();
     for (const auto& e : map.entities) {
         if (e.kind == model::MapEntityKind::VirtualObject && e.area && e.area->points.size() >= 3) {
@@ -278,20 +311,81 @@ void Simulation::build_spawners(const model::Map& map) {
 }
 
 float Simulation::ground_height(float x, float y) const {
-    if (auto deck = grid_.deck_height(x, y)) {
-        return *deck;
+    return ground_height_of(terrain_, grid_, x, y);
+}
+
+// --- Players --------------------------------------------------------------------
+
+std::vector<ObjectId> Simulation::group(std::int32_t group) const {
+    const auto it = groups_.find(context_player().value);
+    if (it == groups_.end() || group < 1 || group > kGroupCount) {
+        return {};
     }
-    const auto& t = terrain_;
-    if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
-        return 0;
+    return it->second[static_cast<std::size_t>(group - 1)];
+}
+
+const Simulation::PlayerView& Simulation::view_of(PlayerId player) const {
+    const auto it = views_.find(player.value);
+    return it == views_.end() ? default_view_ : it->second;
+}
+
+Simulation::PlayerView& Simulation::edit_view(PlayerId player) {
+    return views_.try_emplace(player.value, default_view_).first->second;
+}
+
+bool Simulation::is_selected(ObjectId object, PlayerId player) const {
+    const auto it = selected_by_.find(object);
+    if (it == selected_by_.end()) {
+        return false;
     }
-    const float fx = std::clamp((x - t.origin.x) / t.spacing, 0.0f, static_cast<float>(t.width - 1));
-    const float fy = std::clamp((y - t.origin.y) / t.spacing, 0.0f, static_cast<float>(t.height - 1));
-    const auto c = std::min(static_cast<std::uint32_t>(fx), t.width - 2);
-    const auto r = std::min(static_cast<std::uint32_t>(fy), t.height - 2);
-    const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
-    const float* h = t.heights.data() + std::size_t{r} * t.width + c;
-    return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[t.width] * (1 - u) + h[t.width + 1] * u) * v;
+    if (player == kNoPlayer) {
+        return it->second != 0;
+    }
+    return player.value <= kMaxPlayerId && (it->second & (std::uint64_t{1} << player.value)) != 0;
+}
+
+void Simulation::set_selected(std::uint32_t slot, PlayerId player, bool selected) {
+    if (player == kNoPlayer || player.value > kMaxPlayerId) {
+        return;
+    }
+    std::uint64_t& mask = selected_by_[world_.id(slot)];
+    const std::uint64_t bit = std::uint64_t{1} << player.value;
+    mask = selected ? mask | bit : mask & ~bit;
+    const std::uint32_t f = world_.flags(slot);
+    world_.set_flags(slot, mask != 0 ? f | kSelected : f & ~kSelected);
+}
+
+void Simulation::deselect_all(std::uint32_t slot) {
+    selected_by_.erase(world_.id(slot));
+    world_.set_flags(slot, world_.flags(slot) & ~kSelected);
+}
+
+void Simulation::remove_player(PlayerId player) {
+    for (const auto& [id, mask] : selected_by_) {
+        if (const std::uint32_t s = world_.slot(id); s != World::kNoSlot && is_selected(id, player)) {
+            set_selected(s, player, false);
+        }
+    }
+    groups_.erase(player.value);
+    views_.erase(player.value);
+}
+
+bool Simulation::may_command(PlayerId player, ObjectId object, std::string* reason) const {
+    const std::uint32_t s = world_.slot(object);
+    std::string why;
+    if (s == World::kNoSlot) {
+        why = "no such object";
+    } else if (player == kSystemPlayer) {
+        // the game itself
+    } else if (setup_.control) {
+        why = setup_.control(player, world_, s);
+    } else if (setup_.policy == ControlPolicy::Owner && world_.owner(s) != player) {
+        why = "owned by another player";
+    }
+    if (reason) {
+        *reason = why;
+    }
+    return why.empty();
 }
 
 // --- Commands -------------------------------------------------------------------
@@ -309,11 +403,7 @@ bool Simulation::allowed(PlayerId issuer, ObjectId object, std::string& reason) 
         reason = "not commandable";
         return false;
     }
-    if (setup_.policy == ControlPolicy::Owner && world_.owner(s) != issuer) {
-        reason = "owned by another player";
-        return false;
-    }
-    return true;
+    return may_command(issuer, object, &reason);
 }
 
 void Simulation::push_action(ObjectId id, const Action& action, ActionInsert insert) {
@@ -660,7 +750,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (c.group < 1 || c.group > kGroupCount) {
                     reject("no group " + std::to_string(c.group));
                 } else {
-                    auto& g = groups_[static_cast<std::size_t>(c.group - 1)];
+                    auto& g = groups_[player_of(msg.issuer).value][static_cast<std::size_t>(c.group - 1)];
                     g.clear();
                     for (const ObjectId id : c.objects) {
                         if (world_.exists(id) && std::find(g.begin(), g.end(), id) == g.end()) {
@@ -800,7 +890,10 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
                     const std::uint32_t f = world_.flags(s);
-                    world_.set_flags(s, c.hidden ? ((f | kHidden) & ~kSelected) : (f & ~kHidden));
+                    world_.set_flags(s, c.hidden ? f | kHidden : f & ~kHidden);
+                    if (c.hidden) {
+                        deselect_all(s);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetCameraLimit>) {
                 if (system_only() && std::isfinite(c.z) && c.z >= 0) {
@@ -808,14 +901,24 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetCamera>) {
                 if (system_only() && std::isfinite(c.eye.x) && std::isfinite(c.eye.y) && std::isfinite(c.eye.z)) {
-                    camera_jump_eye_ = camera_eye_ = c.eye;
-                    ++camera_jump_;
+                    const auto jump = [&](PlayerView& v) {
+                        v.jump_eye = v.eye = c.eye;
+                        ++v.jumps;
+                    };
+                    // The player a script answers, or everybody (a mission's camera).
+                    if (script_player_ != kNoPlayer) {
+                        jump(edit_view(script_player_));
+                    } else {
+                        jump(default_view_);
+                        for (auto& [player, v] : views_) {
+                            jump(v);
+                        }
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::ReportCamera>) {
-                if (system_only()) {
-                    camera_eye_ = c.eye;
-                    camera_forward_ = c.forward;
-                }
+                PlayerView& v = edit_view(player_of(msg.issuer));
+                v.eye = c.eye;
+                v.forward = c.forward;
             } else if constexpr (std::is_same_v<T, cmd::ShowHide>) {
                 // Any object, as for DeleteOwner: scripts hide helpers and new units.
                 if (check(c.object)) {
@@ -825,22 +928,27 @@ void Simulation::apply(const CommandMessage& msg) {
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetSelected>) {
-                if (check(c.object)) {
-                    const std::uint32_t s = world_.slot(c.object);
-                    const std::uint32_t f = world_.flags(s);
-                    if (c.selected) {
-                        if ((f & (kHidden | kNotSelectable)) == 0) {
-                            world_.set_flags(s, f | kSelected);
-                        }
-                    } else {
-                        world_.set_flags(s, f & ~kSelected);
+                // Selecting is not commanding: any player may select what it sees.
+                const std::uint32_t slot = world_.slot(c.object);
+                if (slot == World::kNoSlot) {
+                    reject("no such object");
+                } else if (c.selected) {
+                    if ((world_.flags(slot) & (kHidden | kNotSelectable)) == 0) {
+                        set_selected(slot, player_of(msg.issuer), true);
                     }
+                } else if (msg.issuer == kSystemPlayer && script_player_ == kNoPlayer) {
+                    deselect_all(slot); // the game's own scripts: nobody keeps it
+                } else {
+                    set_selected(slot, player_of(msg.issuer), false);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetSelectable>) {
                 if (system_only() && check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
                     const std::uint32_t f = world_.flags(s);
-                    world_.set_flags(s, c.selectable ? (f & ~kNotSelectable) : ((f | kNotSelectable) & ~kSelected));
+                    world_.set_flags(s, c.selectable ? f & ~kNotSelectable : f | kNotSelectable);
+                    if (!c.selectable) {
+                        deselect_all(s);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetObjectsSelectable>) {
                 if (system_only()) {
@@ -2779,7 +2887,10 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::ShowHide: {
         const std::uint32_t f = world_.flags(m.slot);
-        world_.set_flags(m.slot, a.value != 0 ? ((f | kHidden) & ~kSelected) : (f & ~kHidden));
+        world_.set_flags(m.slot, a.value != 0 ? f | kHidden : f & ~kHidden);
+        if (a.value != 0) {
+            deselect_all(m.slot);
+        }
         finish_action(m, true);
         break;
     }
@@ -3736,8 +3847,6 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.money = money_;
     out.camera_min_z = camera_min_z_;
     out.camera_max_z = camera_max_z_;
-    out.camera_jump = camera_jump_;
-    out.camera_jump_eye = camera_jump_eye_;
     out.traffic_enabled = setup_.traffic;
     out.kind_counts.fill(0);
     for (std::size_t s = 0; s < world_.size(); ++s) {
@@ -3745,9 +3854,6 @@ void Simulation::write_snapshot(Snapshot& out) const {
         if (k < out.kind_counts.size()) {
             ++out.kind_counts[k];
         }
-    }
-    for (std::size_t g = 0; g < groups_.size(); ++g) {
-        out.groups[g].assign(groups_[g].begin(), groups_[g].end());
     }
     out.events.assign(events_.begin(), events_.end());
     out.spawned.clear();
@@ -3760,19 +3866,57 @@ void Simulation::write_snapshot(Snapshot& out) const {
             out.spawned.push_back({id, world_.prototype(s), world_.name(s), world_.kind(s) == ObjectKind::Vehicle});
         }
     }
+    std::sort(out.spawned.begin(), out.spawned.end(),
+              [](const Snapshot::Spawned& a, const Snapshot::Spawned& b) { return a.id < b.id; });
     fire_.write_emitters(out.fire_emitters);
     fire_.write_burn_amounts(out.burn_amounts);
     fire_.write_ignition_progress(out.ignition_progress);
     out.wind_direction = fire_.wind_direction();
     out.sounds.assign(sounds_.begin(), sounds_.end());
-    out.messages.assign(messages_.begin(), messages_.end());
     out.wind_speed = fire_.wind_speed();
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());
-    out.watched = watched_;
+    write_player(kHostPlayer, watched_, out);
+    out.fire_stats = fire_.stats();
+    if (fire_params_requested_) {
+        out.fire_params = fire_.params();
+        fire_params_requested_ = false;
+    } else {
+        out.fire_params.reset();
+    }
+}
+
+void Simulation::write_player(PlayerId player, ObjectId watched, Snapshot& out) const {
+    const PlayerView& view = view_of(player);
+    out.camera_jump = view.jumps;
+    out.camera_jump_eye = view.jump_eye;
+    const auto groups = groups_.find(player.value);
+    for (std::size_t g = 0; g < out.groups.size(); ++g) {
+        if (groups == groups_.end()) {
+            out.groups[g].clear();
+        } else {
+            out.groups[g].assign(groups->second[g].begin(), groups->second[g].end());
+        }
+    }
+    out.selected.clear();
+    for (const auto& [id, mask] : selected_by_) {
+        if (world_.exists(id) && is_selected(id, player)) {
+            out.selected.push_back(id);
+        }
+    }
+    std::sort(out.selected.begin(), out.selected.end());
+    // A message about an object is for its owner (everybody, if it has none).
+    out.messages.clear();
+    for (const TextMessage& m : messages_) {
+        const std::uint32_t s = m.object ? world_.slot(m.object) : World::kNoSlot;
+        if (s == World::kNoSlot || world_.owner(s) == kNoPlayer || world_.owner(s) == player) {
+            out.messages.push_back(m);
+        }
+    }
+    out.watched = watched;
     out.watched_route.clear();
-    if (const Mover* m = world_.mover(watched_)) {
+    if (const Mover* m = world_.mover(watched)) {
         if (m->next < m->route.size()) {
             out.watched_route.push_back(world_.position(m->slot));
             for (std::size_t i = m->next; i < m->route.size(); ++i) {
@@ -3780,15 +3924,17 @@ void Simulation::write_snapshot(Snapshot& out) const {
             }
         }
     }
-    out.fire_stats = fire_.stats();
-    fire_.write_object_fires(watched_, out.watched_fires);
-    out.watched_heat_dose = watched_ ? fire_.heat_dose(watched_) : 0.0f;
-    out.watched_smoke_fed = watched_ ? fire_.smoke_fed(watched_) : 0.0f;
-    if (fire_params_requested_) {
-        out.fire_params = fire_.params();
-        fire_params_requested_ = false;
+    fire_.write_object_fires(watched, out.watched_fires);
+    out.watched_heat_dose = watched ? fire_.heat_dose(watched) : 0.0f;
+    out.watched_smoke_fed = watched ? fire_.smoke_fed(watched) : 0.0f;
+}
+
+void interpolate(const ObjectState& a, const ObjectState& b, float t, Vec3& position, Mat3& rotation) {
+    position = lerp(a.position, b.position, t);
+    if ((a.flags & kUpright) && (b.flags & kUpright)) {
+        rotation = rotation_z(a.heading + wrap_angle(b.heading - a.heading) * t);
     } else {
-        out.fire_params.reset();
+        rotation = t < 0.5f ? a.rotation : b.rotation;
     }
 }
 
