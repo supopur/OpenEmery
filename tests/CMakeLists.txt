@@ -14,6 +14,7 @@ add_executable(oe_tests
   codec/test_e4p_game_data.cpp
   codec/test_lights.cpp
   codec/test_lights_game_data.cpp
+  codec/test_light_setup.cpp
   codec/test_fire_game_data.cpp
   codec/test_v3o.cpp
   codec/test_v3o_game_data.cpp

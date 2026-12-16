@@ -5,12 +5,15 @@
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
+#include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/legacy/smu.hpp"
 #include "oe/codec/legacy/tex.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/legacy/vsf.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/native/lights.hpp"
+#include "oe/model/light_convert.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 #include "scripts.hpp"
@@ -258,6 +261,9 @@ constexpr const char* kUsage = R"(oe-tool - OpenEmery development tool
 Usage:
   oe-tool ls     --base <dir> [--mod <dir>]...          list visible files (mods override base)
   oe-tool cat    --base <dir> [--mod <dir>]... <path>   write a file to stdout, container unwrapped
+  oe-tool lights-convert --base <dir> [--mod <dir>]... <prototype.e4p>
+                                                        print a light sidecar made of the prototype's
+                                                        blue and special lights (docs/modding/vehicle-lights.md)
   oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
   oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
                                                         functions against the stub API, report per corpus
@@ -345,6 +351,59 @@ int cmd_cat(const Options& opt) {
     std::fwrite(data->data(), 1, data->size(), stdout);
     std::fprintf(stderr, "[%s] %s%s\n", info.mount_name.c_str(), info.stored_path.c_str(),
                  info.was_container ? " (container unwrapped)" : "");
+    return 0;
+}
+
+// The lights of a prototype and of the parts attached to it.
+bool gather_lights(oe::vfs::Vfs& vfs, const std::string& path, int depth, std::vector<oe::model::Light>& out) {
+    auto data = vfs.read(path);
+    if (!data) {
+        std::fprintf(stderr, "%s: %s\n", path.c_str(), data.error().message.c_str());
+        return false;
+    }
+    auto doc = oe::codec::legacy::read_e4p(*data);
+    if (!doc) {
+        std::fprintf(stderr, "%s: %s\n", path.c_str(), doc.error().message.c_str());
+        return false;
+    }
+    const oe::model::PropertyNode* proto = doc->root.child("Prototype");
+    if (!proto) {
+        std::fprintf(stderr, "%s: no Prototype node\n", path.c_str());
+        return false;
+    }
+    for (oe::model::Light& light : oe::codec::legacy::read_lights(*proto)) {
+        out.push_back(std::move(light));
+    }
+    for (const auto& list : proto->children) {
+        for (const auto& child : list.children) {
+            const std::string file = child.name == "Child" ? child.get_string("Filename").value_or("") : "";
+            if (!file.empty() && depth < 4) {
+                gather_lights(vfs, file, depth + 1, out); // a broken part is left out
+            }
+        }
+    }
+    return true;
+}
+
+int cmd_lights_convert(const Options& opt) {
+    if (opt.positional.size() != 1) {
+        std::fprintf(stderr, "lights-convert needs exactly one prototype\n");
+        return 2;
+    }
+    oe::vfs::Vfs vfs;
+    if (!build_vfs(opt, vfs)) {
+        return 2;
+    }
+    std::vector<oe::model::Light> lights;
+    if (!gather_lights(vfs, opt.positional[0], 0, lights)) {
+        return 1;
+    }
+    const oe::model::LightSetup setup = oe::model::convert_legacy_lights(lights);
+    if (setup.empty()) {
+        std::fprintf(stderr, "%s: no blue or special lights to convert\n", opt.positional[0].c_str());
+        return 1;
+    }
+    std::fputs(oe::codec::native::write_light_setup(setup).c_str(), stdout);
     return 0;
 }
 
@@ -445,6 +504,9 @@ int main(int argc, char** argv) {
     }
     if (cmd == "cat") {
         return cmd_cat(opt);
+    }
+    if (cmd == "lights-convert") {
+        return cmd_lights_convert(opt);
     }
     if (cmd == "corpus") {
         return cmd_corpus(opt);

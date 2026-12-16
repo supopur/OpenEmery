@@ -1,0 +1,145 @@
+#pragma once
+// What a vehicle's light sidecar (<name>.oelights.toml, codec/native/lights.hpp) says on top of
+// the prototype's legacy lights: emergency lights with range and shape, rotating beacons, step
+// patterns and the groups that switch them. Design: docs/presentation.md "Lights", "Step 8 spec".
+// Format-free; positions are in prototype units, ranges in units (the file writes metres).
+
+#include "oe/core/math.hpp"
+#include "oe/model/light.hpp"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace oe::model {
+
+inline constexpr float kUnitsPerMetre = 65; // prototype and world units
+
+// Limits of one sidecar; what does not fit is left out with a warning.
+inline constexpr std::size_t kMaxSetupLights = 256;
+inline constexpr std::size_t kMaxSetupBeacons = 8;
+inline constexpr std::size_t kMaxGlowSurfaces = 64;
+inline constexpr std::size_t kMaxSetupPatterns = 32;
+inline constexpr std::size_t kMaxSetupGroups = 32; // a bit each
+inline constexpr std::size_t kMaxPatternRows = 64;
+inline constexpr std::uint32_t kMaxPatternSteps = 64;
+inline constexpr std::size_t kMaxLightName = 64; // bytes of a group, pattern, light or beacon name
+inline constexpr int kMaxBeams = 4;
+
+// How the light spreads. Each is a small fixed lookup in the shader (render/light_shapes.hpp).
+enum class LightShape : std::uint8_t {
+    Omni,   // all round
+    Round,  // a spot with a cone angle and a soft edge
+    Wide,   // a wide flood lens: broad and even
+    Linear, // a light bar head: wide sideways, narrow up and down
+};
+
+// How the lamp switches: at once, or with the rise and fall of a filament.
+enum class LightSource : std::uint8_t { Led, Halogen };
+
+// The lamp a wig-wag row drives. It pauses while that side's blinker is on and, for a tail
+// lamp, while the vehicle brakes: the lamp then follows its normal switch.
+enum class WigWag : std::uint8_t { None, HeadLeft, HeadRight, TailLeft, TailRight };
+
+// An emergency light: either a new one (with a position) or the settings of legacy lights of the
+// prototype, which keep their coronas, lit polygons and radiation quads.
+struct SetupLight {
+    std::string id;
+    std::vector<std::uint32_t> legacy; // legacy light ids it takes over
+    std::optional<Vec3> position;      // a new light's; for legacy ones it moves the surface light
+    std::optional<Color8> color;       // of the light it casts, and of a generated corona
+    std::optional<float> range;        // units
+    std::optional<float> intensity;    // 1: as bright as a blue lamp
+    std::optional<LightShape> shape;   // default: the legacy light's, else omni
+    std::optional<Vec3> direction;     // object space; default: out of the body
+    std::optional<float> cone;         // half angle of a round shape, degrees
+    LightSource source = LightSource::Led;
+    float rise = 0.08f, fall = 0.14f; // seconds, of a halogen lamp
+    std::optional<Flash> flash;       // while a group without a pattern row lights it
+    std::optional<Corona> corona;     // replaces the legacy corona; a new light without one gets a glow
+};
+
+// A rotating light. Angles in degrees from the vehicle's front, positive to the left.
+struct Beacon {
+    std::string id;
+    Vec3 position;
+    Color8 color{40, 90, 255, 255};
+    float rpm = 120;     // turns a minute; negative: clockwise
+    int beams = 1;       // evenly spaced, 1 .. kMaxBeams
+    float cone = 16;     // half angle of each beam, degrees
+    float range = 25 * kUnitsPerMetre;
+    float intensity = 1;
+    LightShape shape = LightShape::Round;
+    std::vector<std::string> groups;               // switched by these
+    std::optional<Corona> corona;                  // default: a generated glow
+    std::optional<std::array<float, 2>> sweep;     // SLR mode: back and forth between two angles
+    std::optional<float> angle;                    // held at one angle
+    float start = 0;                               // angle at time 0
+    std::vector<std::uint32_t> replaces;           // legacy light ids hidden while it shows
+};
+
+// One row of a step pattern: the lights it drives and in which steps they are on.
+struct PatternRow {
+    std::vector<std::string> lights; // SetupLight ids
+    WigWag wigwag = WigWag::None;
+    std::uint64_t on = 0; // bit i: on in step i
+};
+
+struct StepPattern {
+    std::string id;
+    float bpm = 600; // steps a minute
+    std::uint32_t steps = 1;
+    std::vector<PatternRow> rows;
+};
+
+// A group scripts switch. A light in more than one active group follows the highest priority
+// (equal: the one whose name sorts later).
+struct LightGroupDef {
+    std::string name;
+    int priority = 0;
+    std::vector<std::string> lights;   // SetupLight ids, flashing by their own `flash` (or steady)
+    std::vector<std::string> patterns; // StepPattern ids
+};
+
+// Model geometry that glows with a light (presentation.md "Emissive surfaces from glTF
+// models"). Reserved: read and written, drawn once the engine draws glTF models.
+struct GlowSurface {
+    std::string light;    // the SetupLight or Beacon it follows
+    std::string mesh;     // the mesh of the vehicle's (or `model`'s) glTF that glows,
+    std::string material; // or every mesh of this material
+    std::string model;    // a light-head glTF of its own, beside the prototype; "" the vehicle's
+    Vec3 position;        // where that light head sits on the vehicle
+    float intensity = 1;
+};
+
+struct LightSetup {
+    bool sync = false; // the patterns run from the world clock: all synced vehicles flash together
+    // The groups the legacy blue light switch (EnableBlueLights) turns on.
+    std::vector<std::string> blue_switch;
+    std::vector<SetupLight> lights;
+    std::vector<Beacon> beacons;
+    std::vector<StepPattern> patterns;
+    std::vector<LightGroupDef> groups;
+    std::vector<GlowSurface> surfaces;
+
+    bool empty() const { return lights.empty() && beacons.empty() && groups.empty(); }
+};
+
+// What scripts set on a vehicle's beacons while the game runs (replicated; the renderer computes
+// the angle from it, render::beacon_angle).
+struct BeaconControl {
+    std::string beacon; // "" all of the vehicle's
+    bool has_angle = false;
+    float angle = 0; // held here, degrees
+    bool has_sweep = false;
+    float sweep_min = 0, sweep_max = 0;
+    bool has_rpm = false;
+    float rpm = 0;
+    bool frozen = false; // held where it was at `frozen_at`
+    double frozen_at = 0; // seconds of game time
+    bool operator==(const BeaconControl&) const = default;
+};
+
+} // namespace oe::model
