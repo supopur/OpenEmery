@@ -3,6 +3,14 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-103 — 2026-12-16 — Faster Windows builds: full parallelism, /Z7, compiler cache
+The Windows build machine builds with ninja's default job count; the 4-job limit of
+`tools/heavy.sh` is for the Mac only. MSVC debug information goes into the object files (`/Z7`),
+third-party code included, so compiles do not serialise on `mspdbsrv` and can be cached; `ccache`
+is used when installed. Recipe: AGENTS.md "On the Windows machine". Not changed: incremental
+linking (already on); `/DEBUG:FASTLINK` (linking is a small part of a rebuild after a change).
+Rejected: `/Zi` with a shared PDB.
+
 ## D-102 — 2026-12-16 — Editor gizmos are our own
 Move, rotate and scale handles are `oe::editor` code (`gizmo.hpp`: shapes, picking, what a drag
 means) drawn over the picture by the app. Rejected: ImGuizmo, a dependency that would keep the drag

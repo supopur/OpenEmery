@@ -24,6 +24,7 @@ option(OE_BUILD_VIEWER "Build oe-viewer and the SDL3 drivers it needs" ON)
 option(OE_BUILD_EDITOR "Build oe-editor (needs OE_BUILD_VIEWER)" ON)
 
 include(FetchContent)
+include(cmake/DebugInfo.cmake) # before the dependencies: it applies to them too
 include(cmake/Warnings.cmake)
 include(cmake/Dependencies.cmake)
 
