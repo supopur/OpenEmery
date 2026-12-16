@@ -140,3 +140,73 @@ OEData::AddGlobalInt("mymod.calls", 1);
 - **Multiplayer:** every player's game gets the values. `SetPrivate("mymod.cause")` keeps one key, wherever it is used, on the server: use it for
   what players must not learn from their own PC. Call it before or after writing; a key made
   private stays private until the game ends.
+
+## OEQuery: finding objects
+
+"Which vehicles are near this fire", "who is the closest free medic", "what stands in the
+parking area": the engine keeps every object sorted by place, so it answers without the script
+walking the whole map. A query changes nothing in the game.
+
+| Function | What it gives |
+|---|---|
+| `InRadius(center, radius, kinds, tag, owner)` | the objects within `radius` |
+| `Count(center, radius, kinds, tag, owner)` | how many those are, without making a list |
+| `Nearest(from, maxRadius, kinds, tag, exclude, owner)` | the closest one, leaving out `exclude` |
+| `InBox(min, max, kinds, tag, owner)` | the objects inside a rectangle, listed from its middle |
+| `InVirtualObject(name or area, kinds, tag, owner)` | the objects touching a virtual object of the map: all of that name, or the one `Actor` |
+| `LineOfSight(a, b)` | whether no house or large object stands between two points |
+| `DrivingDistance(unit, to)` | how far a move order would take the unit, by the streets; a person walks. Below 0: it cannot get there |
+| `DrivingTime(unit, to)` | the same at the unit's top speed, in seconds |
+| `NearestByRoad(to, kinds, tag, maxCandidates, owner)` | the unit with the shortest way to `to`, of the `maxCandidates` (8) nearest in a straight line |
+
+All but `center`, `radius`, `from`, `min`, `max`, `to` and the area have defaults, so
+`OEQuery::Nearest(pos, 5000)` is a complete call (`NearestByRoad` also needs `kinds`).
+
+- **kinds**: `OEQuery::PERSONS`, `VEHICLES`, `HOUSES`, `OBJECTS`, joined with `|`; `ALL` (the
+  default) is all four. Add `OEQuery::HIDDEN` to find hidden objects too, people inside
+  vehicles and buildings among them.
+- **owner**: a player number, `0` for objects nobody owns, `-1` (the default) for anyone's.
+- **tag**: not there yet. It will filter by the tags of `OETags`; until then it is ignored,
+  and the script's messages say so once. Pass `NULL`.
+- **Order**: nearest first. Distances are on the ground, height is ignored, and an object is
+  where its position is, however large.
+- **Nothing found**: an empty list, or an object whose `IsValid()` is false.
+- **LineOfSight** is rough: houses and large objects count as round, a bit narrower than
+  they are, and hills are not looked at.
+- **Routes** cost far more than the other queries (a search over the streets each). Ask when
+  you need to, not for every unit on the map. `NearestByRoad` only considers units that can
+  move, busy ones included: check that yourself.
+
+### Old way, new way
+
+The closest ambulance to a victim. The old way looks at every object of the map, and many
+scripts do it every second:
+
+```cpp
+GameObjectList all = Game::GetGameObjects();
+GameObject* best = NULL;
+float bestDistance = 1000000.0;
+for (int i = 0; i < all.GetNumObjects(); i++) {
+    GameObject* o = all.GetObject(i);
+    if (!StrCompare(o->GetName(), "rtw") == 0) {
+        continue;
+    }
+    Vector d = o->GetPosition() - victim->GetPosition();
+    if (d.GetLength() < bestDistance) {
+        bestDistance = d.GetLength();
+        best = o;
+    }
+}
+```
+
+```cpp
+// New: the closest vehicle of the player, by the road if it has to drive there.
+GameObject* best = OEQuery::NearestByRoad(victim->GetPosition(), OEQuery::VEHICLES, NULL, 8, 1);
+```
+
+| In the original | With OEQuery |
+|---|---|
+| `GetGameObjects` and a loop comparing distances | `InRadius`, `Nearest` |
+| Counting what is near with the same loop | `Count` |
+| A dummy virtual object and `CollectObstaclesOnVirtualObject` | `InVirtualObject` (still of a virtual object), or `InBox` without one |
+| Straight-line distance as a guess at who arrives first | `DrivingTime`, `NearestByRoad` |

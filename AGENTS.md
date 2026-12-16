@@ -85,7 +85,7 @@ original game.
 | `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
 | `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
 | `api/legacy/em4-enum-values.json` | Enumerator values read from Em4.exe where the SDK model is wrong (bit flags); applied by the generators |
-| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
+| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"), `query.json` (`namespace OEQuery`, docs/sim.md "Spatial queries"). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
 
 To regenerate the API files after adding mods or SDK sources:
 ```
@@ -115,7 +115,7 @@ script calls (stubs marked), which prototypes list each command and which maps a
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071) |
 | `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents` |
-| `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick (docs/sim.md) |
+| `src/sim/` | Simulation without GPU: world, commands, navigation, spatial index and queries, fixed tick (docs/sim.md) |
 | `src/net/` | Messages, replication, transport and `GameClient` (docs/multiplayer.md) |
 | `src/server/` | `GameServer`: loads the game, owns the simulation and scripts, ticks on its own thread. Single-player runs it inside the game (D-093) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
@@ -180,7 +180,8 @@ map is an empty flat ground (with `--squad`); `--hose flat|tube|auto`, `--hose-s
 `--hose-demo` (a squad firefighter walks a hose out) are for hoses, docs/presentation.md "Hoses". Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,
 `oe-sim fire-line [--prototype <e4p>] [--hose agent:L/s:start_s]` runs fire scenarios,
-`oe-sim fire-bench` measures fire tick cost, `oe-sim net-bench` what replication costs and
+`oe-sim fire-bench` measures fire tick cost, `oe-sim net-bench` what replication costs,
+`oe-sim query-bench` what spatial queries cost and
 `oe-sim roads ...` checks the road network.
 
 Sound: `oe-viewer --audio` plays a map's ambient areas around the camera.

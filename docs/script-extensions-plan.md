@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095); E3–E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 written, not built** (2026-12-16); E3, E5 and E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -154,6 +154,15 @@ test of the multiplayer work (both clients see the same global value; each sees 
 player values unless marked private).
 
 ## E4 — Spatial queries (`OEQuery`)
+
+**Status:** written, not built (2026-12-16). How it works: [sim.md](sim.md) "Spatial queries";
+for modders: [modding/openemery-api.md](modding/openemery-api.md). What differs from the
+sketch below: virtual objects are areas to ask about, not results (they are not game
+objects), so `InVirtualObject` takes a name or an `Actor*`; `owner` is a trailing argument
+and `OEQuery::HIDDEN` a bit of `kinds`; the tag argument is ignored until E3; the route cache
+is keyed by start and destination; the fire module shares the cell arithmetic, not the object
+index (its grid holds fire sources); no debug HUD panel (the index lives in the server's
+simulation, which the HUD does not reach). Open: the budgets are not measured.
 
 **Replaces:** `Game::GetGameObjects` + loop + distance or name compare, done every second by
 many scripts at once.
