@@ -12,7 +12,7 @@ using namespace oe::codec::legacy;
 namespace {
 
 ByteView bytes_of(std::string_view sv) {
-    return ByteView{reinterpret_cast<const std::byte*>(sv.data()), sv.size()};
+    return ByteView{reinterpret_cast<const std::uint8_t*>(sv.data()), sv.size()};
 }
 
 } // namespace

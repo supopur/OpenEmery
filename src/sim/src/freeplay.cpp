@@ -74,7 +74,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         const std::int32_t id = freeplay_.next_event_id++;
         freeplay_.active_events.push_back(
             ActiveFreeplayEvent{id, c->key, c->position, c->type, kNoObject, c->worth});
-        push_message(MessageKind::Ticker, kNoObject, c->key, -1.0f, {1, 1, 1});
+        apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Ticker, kNoObject, c->key, -1.0f, {1, 1, 1}}});
         return true;
     }
     if (const auto* c = std::get_if<cmd::FinishFreeplayEvent>(&msg.command)) {
@@ -113,12 +113,10 @@ float Simulation::freeplay_chaos_rating(const model::FreeplayRatingWeights& w) c
         } else if (p.injured) {
             rating += w.injured_persons;
         }
-        if (p.contaminated > 0) {
+        if (p.contamination != 0) {
             rating += w.contaminated_persons;
         }
-        if (p.behaviour == PersonBehaviour::GangsterFlee ||
-            p.behaviour == PersonBehaviour::GangsterFight ||
-            p.behaviour == PersonBehaviour::GangsterShoot) {
+        if (p.role == PersonRole::Gangster) {
             rating += w.gangsters;
         }
     }
@@ -145,7 +143,7 @@ void Simulation::update_freeplay() {
             resolved = !fire_.is_burning(ev.target);
         } else if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
-            resolved = !p || (!p->injured && !p->dead && p->contaminated == 0);
+            resolved = !p || (!p->injured && !p->dead && p->contamination == 0);
         } else if (is_crime_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || p->arrested || p->dead;
@@ -241,7 +239,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
             const ObjectId id = world_.id(s);
             if (world_.owner(s) != kNoPlayer) continue;
-            if (fire_.max_energy(id) > 0.0f && !fire_.is_burning(id)) {
+            if (fire_.has_fire(id) && !fire_.is_burning(id)) {
                 burnables.push_back(id);
             }
         }
@@ -258,9 +256,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         if (target) {
             pos = world_.position(world_.slot(target));
             if (is_hazmat_event(def.name)) {
-                apply(CommandMessage{kSystemPlayer, cmd::Contaminate{target, InjuryReason::ContamChemical, 1}});
+                apply(CommandMessage{kSystemPlayer, cmd::Contaminate{target, cmd::ContaminationKind::Chemical, true}});
             } else {
-                apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{target, InjuryReason::Other, 100.0f}});
+                apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{target, InjuryReason::Unknown}});
             }
         }
     } else if (is_accident_event(def.name)) {
@@ -273,7 +271,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         if (!vehicles.empty()) {
             target = vehicles[rng_index(freeplay_.rng, vehicles.size())];
             pos = world_.position(world_.slot(target));
-            if (fire_.max_energy(target) > 0.0f) {
+            if (fire_.has_fire(target)) {
                 apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
             }
         }
@@ -281,10 +279,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         target = pick_civilian();
         if (target) {
             pos = world_.position(world_.slot(target));
-            const PersonBehaviour beh = (def.name == "EFPRunningAmok" || def.name == "EFPSniper")
-                                            ? PersonBehaviour::GangsterShoot
-                                            : PersonBehaviour::GangsterFlee;
-            apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{target, beh}});
+            // There is no command yet that makes a civilian a gangster (role); the perpetrator runs away
+            // until arrested or dead. Shooting and fighting crimes are not played out yet.
+            apply(CommandMessage{kSystemPlayer,
+                                 cmd::SetPersonBehaviour{target, cmd::BehaviourSetting::Fleeing, 0.0f, true}});
         }
     }
 

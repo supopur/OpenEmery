@@ -198,7 +198,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::UnsubscribeEvent{14},
         cmd::RaiseEvent{"mod.custom", ObjectId{377}, ObjectId{378}, 11, 22, 1.5f, "hi", 0.5f},
         cmd::SetEventFrequency{0.5f},
-        cmd::ShowFreeplayEvent{"fp_event_key", Vec3{1.0f, 2.0f, 3.0f}, "EFPRandomFire", 40},
+        cmd::ShowFreeplayEvent{"fp_event_key", oe::Vec3{1.0f, 2.0f, 3.0f}, "EFPRandomFire", 40},
         cmd::FinishFreeplayEvent{5, false, 30},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);

@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-101 — 2026-12-16 — Freeplay director in the simulation, on a portable seeded RNG (S7)
+
+The base game's script-less freeplay events (`EFP*`) are made by `Simulation::update_freeplay`, from
+`Specs/fp_params_*.xml` read by `codec::legacy::read_freeplay_params` (the only place that knows the XML).
+The director only acts through sim commands (`Ignite`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`,
+and the new `SetEventFrequency`, `ShowFreeplayEvent`, `FinishFreeplayEvent`, appended to `Command`; the
+three are for the game only, a client's copy is rejected). Its state (RNG, active events, score, frequency
+factor) is part of the snapshot, so clients show events without touching the simulation
+(`kProtocolVersion` 7). The director never dispatches player units. The RNG is `std::mt19937` with our own
+mapping to numbers, because `std::uniform_*_distribution` differs between libc++, libstdc++ and MSVC, and a
+seed must give the same game everywhere (tests, replays). Rejected: a script-side director (the base
+game has no scripts for it; the server must run it with or without a script host).
+
 ## D-100 — 2026-12-16 — OEEvent: a queue dispatched at the end of the tick (E6)
 Script events ([sim.md](sim.md) "Events", plan E6 in [script-extensions-plan.md](script-extensions-plan.md)).
 - **Queue and dispatch:** events (engine and script-raised) go into a queue and are dispatched once, at

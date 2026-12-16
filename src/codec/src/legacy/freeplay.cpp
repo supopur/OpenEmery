@@ -75,7 +75,7 @@ std::optional<std::int32_t> child_int(const model::PropertyNode& parent, std::st
 
 std::optional<std::string> child_string(const model::PropertyNode& parent, std::string_view name) {
     if (const auto* n = parent.child(name)) {
-        if (const auto* v = n->get_string("value")) {
+        if (const auto v = n->get_string("value")) {
             return *v;
         }
     }
@@ -107,7 +107,7 @@ void read_rating(const model::PropertyNode& node, model::FreeplayRating& out) {
     if (auto v = child_float(node, "TimeFactor")) out.time_factor = *v;
     for (const auto& c : node.children) {
         if (c.name != "Factor") continue;
-        const auto* fname = c.get_string("name");
+        const auto fname = c.get_string("name");
         const auto fval = c.get_float("value");
         if (!fname || !fval) continue;
         if (*fname == "Burning Houses") out.weights.burning_houses = *fval;
@@ -145,7 +145,7 @@ model::FreeplayEventDef read_event(const model::PropertyNode& node) {
     bool has_worth = false;
     std::int32_t resolve_value = 0;
     for (const auto& c : node.children) {
-        const auto* val = c.get_string("value");
+        const auto val = c.get_string("value");
         if (!val) continue;
         if (c.name == "Enabled") {
             ev.enabled = c.get_int("value").value_or(0) != 0;
@@ -176,7 +176,7 @@ model::FreeplayEventDef read_event(const model::PropertyNode& node) {
 
 Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
     const std::string utf8 = strip_lenient_comments(text::decode_legacy_text(data));
-    auto doc = read_legacy_xml(ByteView{reinterpret_cast<const std::byte*>(utf8.data()), utf8.size()});
+    auto doc = read_legacy_xml(ByteView{reinterpret_cast<const std::uint8_t*>(utf8.data()), utf8.size()});
     if (!doc) {
         return doc.error();
     }
@@ -206,7 +206,7 @@ Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
     if (auto v = child_float(*root, "TrainCycle")) out.train_cycle = *v;
 
     if (const auto* climate = root->child("climate")) {
-        if (const auto* init = climate->get_string("initial")) {
+        if (const auto init = climate->get_string("initial")) {
             out.initial_weather = *init;
         }
     }
