@@ -142,6 +142,13 @@ Night (step 2, same run with `--time-of-day 23:00` and no forced lights, 8 s pat
 
 ### 150 flashing vehicles (step 3, D-083)
 
+**The GTX 1070 numbers of the enhanced look (steps 4, 5, 6 and 8 below) are too low and need
+measuring again.** Until 2026-12-16 the `Lighting` uniform block was longer than Vulkan reads
+(presentation.md "Uniform blocks"), so on Windows the mesh shaders did not shade by the light grid,
+the lamp map or the hero lights, and surfaces lit by time of day were black. Passes with their own
+shaders (binning, coronas, lit polygons, bakes, shadow atlases) did run. The Mac numbers are not
+affected, which is likely why the M4 looked so much more expensive at shading.
+
 KH `freeplay` with BFERF mounted, `--time-of-day 23:00 --light-stress 150 --benchmark 30
 --offscreen --light-compare` (Release, 2560x1440, 2026-12-15). The lights' cost is the median
 difference in GPU time between a frame that draws them and the frame before it that draws none;
