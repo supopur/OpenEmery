@@ -66,11 +66,11 @@ if(OE_BUILD_VIEWER)
     FetchContent_MakeAvailable(SDL3)
   endif()
 
-  # Dear ImGui: developer debug overlay in oe-viewer (D-086).
+  # Dear ImGui: oe-editor's user interface (D-097) and the debug overlay in oe-viewer (D-086).
+  # The `docking` branch at its v1.92.9-docking tag: master plus docking, which only it has.
   FetchContent_Declare(imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG v1.92.9
-    GIT_SHALLOW TRUE
+    URL https://github.com/ocornut/imgui/archive/9b4eb24cee2071e61dc1f9ef3e5228097cdde720.tar.gz
+    URL_HASH SHA256=7af17518117f40103be7c2b68312a496e7dc3e1de6d3ce985df36c612fb05506
     SYSTEM)
   FetchContent_MakeAvailable(imgui)
   add_library(oe_imgui STATIC

@@ -37,6 +37,13 @@ own canonical writer so output is stable; heights and splat weights as 16-bit an
 **cgltf** (new dependency, MIT, single C header, parse only) for glTF; chunks of 2048 units like the legacy
 floor; the ImGui **docking** branch. Rejected: JSON (no comments, noisy diffs), a custom format, tinygltf
 (JSON library, exceptions), fastgltf, Assimp.
+**Phase 0a (the shell, [editor.md](editor.md)):** Dear ImGui is pinned to the `docking` branch at commit
+`9b4eb24` (tag `v1.92.9-docking`: the same 1.92.9 as before plus docking), fetched as a tarball with its
+hash; `oe-viewer`'s debug HUD (D-086) uses it unchanged. A viewport is the scene rendered into a texture of
+the renderer's that ImGui shows (`Renderer::draw_to_view`), so SDL stays inside `src/drivers` and more
+viewports need no new path. Rejected: drawing the scene into the window behind a transparent central dock
+node (one viewport only). The viewer's asset loading and `Scene` are a static library (`oe_view`) the
+editor links, not copied or moved yet (other work changes these files; phase 0c reshapes them).
 
 ## D-096 — 2026-12-16 — Spatial index and OEQuery (E4)
 Plan: [script-extensions-plan.md](script-extensions-plan.md) E4; how it works: [sim.md](sim.md) "Spatial queries".

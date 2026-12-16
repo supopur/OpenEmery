@@ -68,6 +68,7 @@ original game.
 | [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
 | [docs/multiplayer.md](docs/multiplayer.md) | Integrated server and client, protocol, what is replicated, players and control; **rules for code that changes or shows game state** (D-093) |
+| [docs/editor.md](docs/editor.md) | `oe-editor` as built: build and run, options, panels, camera, hotkeys, remembered files, code |
 | [docs/editor-plan.md](docs/editor-plan.md) | The editor (`oe-editor`, M8): decisions, document model, native text format and bake, glTF, terrain and streaming, UI, phases, targets (D-097) |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
@@ -124,13 +125,14 @@ not renamed. Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071) |
 | `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents` |
+| `src/editor/` | The editor's logic without SDL, GPU or ImGui (`oe::editor`); the interface is `apps/oe-editor` (docs/editor.md) |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, spatial index and queries, fixed tick (docs/sim.md) |
 | `src/net/` | Messages, replication, transport and `GameClient` (docs/multiplayer.md) |
 | `src/server/` | `GameServer`: loads the game, owns the simulation and scripts, ticks on its own thread. Single-player runs it inside the game (D-093) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
 | `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
 | `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome** (maintainer): when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
-| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
+| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-editor`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
 
@@ -161,7 +163,9 @@ AddressSanitizer and UndefinedBehaviorSanitizer; Clang/GCC only). Run the tests 
 `asan` after risky changes to parsers or memory handling:
 `cmake --preset asan && cmake --build --preset asan && ctest --preset asan`.
 
-`-DOE_BUILD_VIEWER=OFF` skips `oe-viewer` and SDL3. To look at rendering without a
+`-DOE_BUILD_VIEWER=OFF` skips `oe-viewer`, `oe-editor` and SDL3 (`-DOE_BUILD_EDITOR=OFF` only
+the editor). The editor (docs/editor.md) is checked without watching it with
+`oe-editor --screenshot out.png <game dir> [mod dir...] [<model or prototype>]`. To look at rendering without a
 window, let the viewer write a screenshot and open the PNG:
 ```bash
 ./build/dev/apps/oe-viewer/oe-viewer --screenshot out.png "reference/game/911 - First Responders" "mod:Maps/m05.e4m"

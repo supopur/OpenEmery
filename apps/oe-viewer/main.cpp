@@ -988,6 +988,11 @@ int main(int argc, char** argv) {
     config.depth_prepass = opt.depth_prepass;
     config.debug_ui = config.window && opt.screenshot.empty() && opt.benchmark_s <= 0 && !opt.offscreen;
     config.title = "oe-viewer - " + path;
+    if (config.debug_ui) {
+        if (auto folder = oe::drivers::preferences_folder("oe-viewer")) {
+            config.ui_settings_file = *folder + "imgui.ini";
+        }
+    }
     auto renderer = oe::drivers::Renderer::create(config);
     if (!renderer) {
         std::fprintf(stderr, "cannot start the renderer: %s\n", renderer.error().message.c_str());
