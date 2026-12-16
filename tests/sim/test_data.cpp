@@ -22,9 +22,9 @@ ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, const char* 
 
 std::size_t rejections(Simulation& sim) {
     sim.tick();
-    return static_cast<std::size_t>(std::count_if(sim.events().begin(), sim.events().end(), [](const Event& e) {
-        return std::holds_alternative<event::CommandRejected>(e);
-    }));
+    return static_cast<std::size_t>(
+        std::count_if(sim.events().begin(), sim.events().end(),
+                      [](const Event& e) { return std::holds_alternative<event::CommandRejected>(e); }));
 }
 
 } // namespace

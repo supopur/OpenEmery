@@ -90,7 +90,8 @@ void write(const GameObject* object, const char* key, sim::DataValue value) {
     if (!t) {
         return;
     }
-    if (const sim::DataStatus status = t.data->check_set(t.owner, key, value); status != sim::DataStatus::Ok) {
+    if (const sim::DataStatus status = t.data->check_set(t.owner, key, value);
+        status != sim::DataStatus::Ok) {
         report_once(Severity::Warning, sim::data_status_text(status), key);
         return;
     }

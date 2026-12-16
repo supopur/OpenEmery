@@ -22,11 +22,11 @@
 namespace oe::sim {
 
 // Limits. A write beyond one is refused and changes nothing.
-inline constexpr std::size_t kMaxDataKeys = 128;       // keys of one owner
-inline constexpr std::size_t kMaxDataKeyLength = 128;  // bytes
-inline constexpr std::size_t kMaxDataKeyNames = 4096;  // different key names in a world
-inline constexpr std::size_t kMaxDataString = 4096;    // bytes of a string value (commands' limit)
-inline constexpr std::size_t kMaxDataValues = 100000;  // values in a world
+inline constexpr std::size_t kMaxDataKeys = 128;      // keys of one owner
+inline constexpr std::size_t kMaxDataKeyLength = 128; // bytes
+inline constexpr std::size_t kMaxDataKeyNames = 4096; // different key names in a world
+inline constexpr std::size_t kMaxDataString = 4096;   // bytes of a string value (commands' limit)
+inline constexpr std::size_t kMaxDataValues = 100000; // values in a world
 
 // What a value belongs to. E2 appends the global and the per-player scopes: only append.
 enum class DataScope : std::uint8_t {
@@ -88,10 +88,10 @@ struct DataView {
 // Why a write was refused.
 enum class DataStatus : std::uint8_t {
     Ok,
-    BadKey,      // empty or longer than kMaxDataKeyLength
-    BadValue,    // a number that is not finite
-    TooLong,     // a string longer than kMaxDataString
-    TooManyKeys, // kMaxDataKeys on the owner
+    BadKey,        // empty or longer than kMaxDataKeyLength
+    BadValue,      // a number that is not finite
+    TooLong,       // a string longer than kMaxDataString
+    TooManyKeys,   // kMaxDataKeys on the owner
     TooManyNames,  // kMaxDataKeyNames in the world
     TooManyValues, // kMaxDataValues in the world
     WrongType,     // AddData on a value that is not an int

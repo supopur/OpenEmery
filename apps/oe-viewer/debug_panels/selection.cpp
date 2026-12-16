@@ -320,7 +320,8 @@ void draw_script_data(DebugContext& ctx, sim::ObjectId id, const sim::Snapshot* 
         return;
     }
     char header[64];
-    std::snprintf(header, sizeof(header), "Script data (%zu)###script_data", static_cast<std::size_t>(last - first));
+    std::snprintf(header, sizeof(header), "Script data (%zu)###script_data",
+                  static_cast<std::size_t>(last - first));
     if (!ImGui::TreeNodeEx(header, ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }

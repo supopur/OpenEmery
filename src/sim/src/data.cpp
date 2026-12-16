@@ -77,31 +77,43 @@ DataValue data_object(ObjectId value) {
 std::string data_text(const DataValue& value) {
     char buf[96];
     switch (value.type) {
-    case DataType::Int: return std::to_string(value.integer);
+    case DataType::Int:
+        return std::to_string(value.integer);
     case DataType::Float:
         std::snprintf(buf, sizeof buf, "%g", static_cast<double>(value.number));
         return buf;
-    case DataType::Bool: return value.integer != 0 ? "true" : "false";
-    case DataType::String: return "\"" + value.text + "\"";
+    case DataType::Bool:
+        return value.integer != 0 ? "true" : "false";
+    case DataType::String:
+        return "\"" + value.text + "\"";
     case DataType::Vector:
         std::snprintf(buf, sizeof buf, "(%g, %g, %g)", static_cast<double>(value.vector.x),
                       static_cast<double>(value.vector.y), static_cast<double>(value.vector.z));
         return buf;
-    case DataType::Object: return "#" + std::to_string(value.object.value);
+    case DataType::Object:
+        return "#" + std::to_string(value.object.value);
     }
     return {};
 }
 
 const char* data_status_text(DataStatus status) {
     switch (status) {
-    case DataStatus::Ok: return "ok";
-    case DataStatus::BadKey: return "the key is empty or longer than 128 bytes";
-    case DataStatus::BadValue: return "the number is not finite";
-    case DataStatus::TooLong: return "the string is longer than 4096 bytes";
-    case DataStatus::TooManyKeys: return "the object has 128 keys already";
-    case DataStatus::TooManyNames: return "the world has 4096 different keys already";
-    case DataStatus::TooManyValues: return "the world holds 100000 values already";
-    case DataStatus::WrongType: return "the value is not an int";
+    case DataStatus::Ok:
+        return "ok";
+    case DataStatus::BadKey:
+        return "the key is empty or longer than 128 bytes";
+    case DataStatus::BadValue:
+        return "the number is not finite";
+    case DataStatus::TooLong:
+        return "the string is longer than 4096 bytes";
+    case DataStatus::TooManyKeys:
+        return "the object has 128 keys already";
+    case DataStatus::TooManyNames:
+        return "the world has 4096 different keys already";
+    case DataStatus::TooManyValues:
+        return "the world holds 100000 values already";
+    case DataStatus::WrongType:
+        return "the value is not an int";
     }
     return "unknown";
 }
@@ -255,12 +267,24 @@ DataStatus DataStore::set(DataOwner owner, std::string_view key, const DataValue
     }
     std::array<std::uint32_t, 3> bits{};
     switch (value.type) {
-    case DataType::Int: bits[0] = static_cast<std::uint32_t>(value.integer); break;
-    case DataType::Bool: bits[0] = value.integer != 0 ? 1u : 0u; break;
-    case DataType::Float: bits[0] = to_bits(value.number); break;
-    case DataType::String: bits[0] = strings_.acquire(value.text); break;
-    case DataType::Vector: bits = {to_bits(value.vector.x), to_bits(value.vector.y), to_bits(value.vector.z)}; break;
-    case DataType::Object: bits[0] = value.object.value; break;
+    case DataType::Int:
+        bits[0] = static_cast<std::uint32_t>(value.integer);
+        break;
+    case DataType::Bool:
+        bits[0] = value.integer != 0 ? 1u : 0u;
+        break;
+    case DataType::Float:
+        bits[0] = to_bits(value.number);
+        break;
+    case DataType::String:
+        bits[0] = strings_.acquire(value.text);
+        break;
+    case DataType::Vector:
+        bits = {to_bits(value.vector.x), to_bits(value.vector.y), to_bits(value.vector.z)};
+        break;
+    case DataType::Object:
+        bits[0] = value.object.value;
+        break;
     }
     Slot& s = slot_for(owner, intern_key(key));
     if (s.type == value.type && s.bits == bits) {
@@ -281,9 +305,8 @@ DataStatus DataStore::add(DataOwner owner, std::string_view key, std::int32_t de
     }
     Slot& s = slot_for(owner, intern_key(key));
     const std::int64_t sum = std::int64_t{static_cast<std::int32_t>(s.bits[0])} + delta;
-    const auto clamped = static_cast<std::int32_t>(
-        std::clamp<std::int64_t>(sum, std::numeric_limits<std::int32_t>::min(),
-                                 std::numeric_limits<std::int32_t>::max()));
+    const auto clamped = static_cast<std::int32_t>(std::clamp<std::int64_t>(
+        sum, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()));
     if (delta != 0) {
         s.bits[0] = static_cast<std::uint32_t>(clamped);
         view_.reset();
@@ -417,12 +440,18 @@ std::vector<std::string_view> DataStore::keys(DataOwner owner, std::string_view 
 
 DataValue DataStore::value_of(const Slot& s) const {
     switch (s.type) {
-    case DataType::Int: return data_int(static_cast<std::int32_t>(s.bits[0]));
-    case DataType::Float: return data_float(to_float(s.bits[0]));
-    case DataType::Bool: return data_bool(s.bits[0] != 0);
-    case DataType::String: return data_string(strings_.get(s.bits[0]));
-    case DataType::Vector: return data_vector({to_float(s.bits[0]), to_float(s.bits[1]), to_float(s.bits[2])});
-    case DataType::Object: return data_object(ObjectId{s.bits[0]});
+    case DataType::Int:
+        return data_int(static_cast<std::int32_t>(s.bits[0]));
+    case DataType::Float:
+        return data_float(to_float(s.bits[0]));
+    case DataType::Bool:
+        return data_bool(s.bits[0] != 0);
+    case DataType::String:
+        return data_string(strings_.get(s.bits[0]));
+    case DataType::Vector:
+        return data_vector({to_float(s.bits[0]), to_float(s.bits[1]), to_float(s.bits[2])});
+    case DataType::Object:
+        return data_object(ObjectId{s.bits[0]});
     }
     return {};
 }
