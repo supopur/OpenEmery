@@ -30,6 +30,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -208,6 +209,22 @@ class Renderer {
     virtual Result<std::uint32_t> create_mesh(const render::RenderMesh& mesh, bool dynamic = false) = 0;
     // Replaces the vertices of a dynamic, unskinned mesh (same count as at creation).
     virtual void update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) = 0;
+
+    // Frees a texture, or a mesh created with `dynamic` (other meshes share buffers and stay until
+    // the renderer goes). The handle is not used again. For what is made and thrown away at run
+    // time, such as the editor's thumbnails.
+    virtual void destroy_texture(std::uint32_t texture) { (void)texture; }
+    virtual void destroy_mesh(std::uint32_t mesh) { (void)mesh; }
+
+    // Pictures for the user interface (RendererConfig::debug_ui): shown as they are, returned as
+    // an ImTextureID for ImGui::Image until destroyed.
+    virtual Result<std::uint64_t> create_ui_image(const model::Image& image) = 0;
+    virtual void destroy_ui_image(std::uint64_t image) = 0;
+
+    // The system's folder dialog (window only). It does not block: the answer, if any, comes from
+    // take_chosen_folder() on a later frame (UTF-8).
+    virtual void choose_folder(const std::string& start) { (void)start; }
+    virtual std::optional<std::string> take_chosen_folder() { return std::nullopt; }
 
     // The terrain's heights, for the depth of the water (render::build_height_texture).
     // Without them water is drawn as if it were deep everywhere.

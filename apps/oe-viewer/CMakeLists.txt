@@ -1,10 +1,9 @@
 find_package(Threads REQUIRED)
 
-# Loading and showing game assets (assets.hpp, scene.hpp), shared with oe-editor. It moves to a
-# module of its own when the editor's asset database replaces the loader (docs/editor-plan.md 0c).
-add_library(oe_view STATIC assets.cpp scene.cpp map_surfaces.cpp) # map_surfaces: water, decals (D-030, D-031)
+# Showing game assets (scene.hpp), shared with oe-editor; loading them is in src/assets.
+add_library(oe_view STATIC scene.cpp map_surfaces.cpp) # map_surfaces: water, decals (D-030, D-031)
 target_include_directories(oe_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(oe_view PUBLIC oe::vfs oe::codec oe::drivers oe::server Threads::Threads)
+target_link_libraries(oe_view PUBLIC oe::assets oe::server Threads::Threads)
 oe_set_warnings(oe_view)
 
 add_executable(oe-viewer main.cpp fire_debug.cpp sim_view.cpp sim_fire.cpp fire_openings.cpp hud_view.cpp

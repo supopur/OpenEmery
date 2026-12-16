@@ -39,6 +39,14 @@ constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
 
 } // namespace
 
+void Preferences::add_recent_mod(const std::string& folder) {
+    std::erase(recent_mods, folder);
+    recent_mods.insert(recent_mods.begin(), folder);
+    if (recent_mods.size() > kRecentMods) {
+        recent_mods.resize(kRecentMods);
+    }
+}
+
 Preferences parse_preferences(std::string_view text) {
     Preferences out;
     while (!text.empty()) {
@@ -51,6 +59,12 @@ Preferences parse_preferences(std::string_view text) {
         }
         const std::string_view key = trim(line.substr(0, equals));
         const std::string_view value = trim(line.substr(equals + 1));
+        if (key == "game_dir") {
+            out.game_dir = value;
+        } else if (key == "recent_mod" && !value.empty() &&
+                   out.recent_mods.size() < Preferences::kRecentMods) {
+            out.recent_mods.emplace_back(value);
+        }
         for (const auto& k : kSizes) {
             std::uint32_t n = 0;
             const auto r = std::from_chars(value.data(), value.data() + value.size(), n);
@@ -75,6 +89,16 @@ std::string write_preferences(const Preferences& preferences) {
     }
     for (const auto& k : kFlags) {
         out += std::string(k.name) + " = " + (preferences.*k.member ? "true" : "false") + "\n";
+    }
+    // A path with a line break cannot be kept in a file of lines.
+    const auto line = [&out](std::string_view key, const std::string& value) {
+        if (!value.empty() && value.find_first_of("\r\n") == std::string::npos) {
+            out += std::string(key) + " = " + value + "\n";
+        }
+    };
+    line("game_dir", preferences.game_dir);
+    for (const auto& mod : preferences.recent_mods) {
+        line("recent_mod", mod);
     }
     return out;
 }

@@ -1,4 +1,4 @@
-#include "assets.hpp"
+#include "oe/assets/assets.hpp"
 
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
@@ -15,7 +15,7 @@
 #include <exception>
 #include <sstream>
 
-namespace oe::viewer {
+namespace oe::assets {
 namespace {
 
 using render::operator*;
@@ -623,4 +623,4 @@ const GpuModel& GpuAssets::model(const CpuModel& m) {
     return models_.emplace(&m, g).first->second;
 }
 
-} // namespace oe::viewer
+} // namespace oe::assets

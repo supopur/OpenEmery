@@ -7,6 +7,7 @@
 
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
+#include "oe/model/image.hpp"
 #include "oe/model/texture.hpp"
 
 namespace oe::codec::image {
@@ -19,5 +20,10 @@ bool is_dds(ByteView data) noexcept;
 // and uncompressed RGB(A) with 8-bit-aligned or 4-bit masks of 16, 24 or 32 bits.
 // A file whose mip chain is cut short keeps the complete levels.
 Result<model::Texture> read_dds(ByteView data);
+
+// The pixels of one mip level of an Rgba8 or block-compressed texture: the smallest level that is
+// still at least `min_size` on its longer side (the largest, if none is). For what the CPU has to
+// see, such as thumbnails.
+Result<model::Image> decode_level(const model::Texture& texture, std::uint32_t min_size);
 
 } // namespace oe::codec::image

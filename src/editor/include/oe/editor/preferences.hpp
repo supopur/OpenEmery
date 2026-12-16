@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace oe::editor {
 
@@ -15,6 +16,11 @@ struct Preferences {
     std::uint32_t window_width = 1600, window_height = 900;
     bool show_viewport = true, show_outliner = true, show_inspector = true, show_assets = true,
          show_log = true, show_history = true;
+    std::string game_dir;                 // the base game's folder, as last given (UTF-8)
+    std::vector<std::string> recent_mods; // mod folders, the latest first (UTF-8)
+
+    static constexpr std::size_t kRecentMods = 8;
+    void add_recent_mod(const std::string& folder);
 
     bool operator==(const Preferences&) const = default;
 };

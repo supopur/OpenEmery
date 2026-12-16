@@ -2,9 +2,10 @@
 // A document open in the editor: its file, its history, the journal and autosave that bring it back
 // after a crash, and the lock that keeps a second editor off it.
 //
-// Beside the file, as a mod project will have it (docs/editor-plan.md 3.3):
-//   .oe-editor/recovery/<file name>/  journal.bin, autosave.bin, lock
-//   .oe-editor/undo/<file name>.steps undo steps moved out of memory
+// In the .oe-editor folder of the mod project (Project), or else beside the file:
+//   recovery/<name>/  journal.bin, autosave.bin, lock
+//   undo/<name>.steps undo steps moved out of memory
+// <name> is the file's path in the project, or its file name.
 // Recovery data stays unless the changes are saved or given up: an editor that is killed, or closed
 // without an answer, offers them again.
 
@@ -20,6 +21,8 @@ class OpenDocument {
     struct Options {
         std::size_t memory_cap = std::size_t{1} << 30; // of the undo history
         double autosave_seconds = 30;
+        std::filesystem::path state_folder; // empty: .oe-editor beside the file
+        std::filesystem::path state_name;   // relative; empty: the file's name
     };
 
     // Reads `file` into `document`; a file that is not there is a new document. Fails if another

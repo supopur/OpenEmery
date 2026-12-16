@@ -3,12 +3,13 @@
 The editor of OpenEmery (milestone M8). What it is to become: [editor-plan.md](editor-plan.md)
 (decision D-097). This file says what exists.
 
-Status: **phases 0a (shell) and 0b (document core)**: a window with dockable panels, a 3D viewport
-showing one model, a camera, hotkeys, a remembered layout, a crash report, and documents with undo,
-save and crash recovery. The only document so far is a test one (a list of named points,
-`--test-document`); maps come in phase 0d. Built and run on macOS (Metal, 2026-12-16). **Not built yet on Windows or Linux**; the shaders and
-the renderer are the viewer's, and what is new and platform-specific is the display scaling and the
-crash report.
+Status: **phases 0a (shell), 0b (document core) and 0c (mod project and asset browser)**: a window
+with dockable panels, a 3D viewport showing one model, a camera, hotkeys, a remembered layout, a
+crash report, documents with undo, save and crash recovery, mod projects, and a browser of every
+asset of the game and the open mod. The only document so far is a test one (a list of named points,
+`--test-document`); maps come in phase 0d. Built and run on macOS (Metal, 2026-12-16). **Not built
+yet on Windows or Linux**; the shaders and the renderer are the viewer's, and what is new and
+platform-specific is the display scaling, the crash report and the folder dialog.
 
 ## Build and run
 
@@ -23,8 +24,9 @@ tools/heavy.sh cmake --build --preset dev --target oe-editor
 ```
 
 The arguments are `[<game dir> [mod dir...] [<path in vfs>]]`: the game's install or `Data` folder,
-mod folders mounted over it, and a `.v3o` model or `.e4p` prototype for the viewport. Without
-arguments the editor opens empty.
+mod folders mounted over it (the last one is opened as the mod), and a `.v3o` model or `.e4p`
+prototype for the viewport. The game folder is remembered; without arguments the asset browser shows
+that game, or nothing on the first start.
 
 | Option | Effect |
 |---|---|
@@ -33,6 +35,8 @@ arguments the editor opens empty.
 | `--frames <n>` | quit after n frames |
 | `--hidden` | no window; draws offscreen and remembers nothing unless `--config-dir` is given |
 | `--screenshot <png>` | `--hidden`, then save the whole window after the frames (default 5) once the viewport's shadows are complete |
+| `--project <dir>` | open this mod project or legacy mod folder |
+| `--search <text>`, `--kinds <list>`, `--select-asset <path>` | start the asset browser with this search, these kinds (`prototype,model,texture,sound,map`) and this asset selected |
 | `--test-document <file>` | open or start a test document (markers), to try editing, undo, save and recovery |
 | `--test-edits` | with `--test-document`: make a few edits at the start (adds, a drag, a rename, a delete, one undo) |
 
@@ -41,9 +45,9 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 
 ## Window
 
-- **Menu bar:** File (Save, Quit), Edit (Undo and Redo with the step's name, Delete), View (a tick
-  per panel, Frame all, Reset layout), Help (About). The open document's name, with `*` when it has
-  unsaved changes, is in the menu bar and the window title.
+- **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Save, Quit), Edit (Undo and Redo with the step's name, Delete), View (a tick
+  per panel, Frame all, Reset layout), Help (About). The open mod's name and the open document's
+  name (with `*` when it has unsaved changes) are in the menu bar and the window title.
 - **Panels** dock into each other and into the window's edges; drag a tab to move one.
   - **Viewport:** the scene, drawn by the game's renderer into a texture.
   - **Log:** what the editor loaded and what went wrong (also on stderr).
@@ -51,7 +55,7 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
     value is one undo step. Both show test markers only so far.
   - **History:** every step, oldest first; "(saved)" marks what is on disk, undone steps are grey,
     a click goes there. The footer shows the steps' memory use and how many are on disk.
-  - **Asset browser:** placeholder until phase 0c.
+  - **Asset browser:** below. It is in front of the Log in the default layout.
 
 Quitting (menu, Ctrl+Q or the window's close button) with unsaved changes asks to save them, drop
 them or cancel. A layout saved by phase 0a does not know the History panel: it floats until Reset
@@ -83,6 +87,52 @@ The plan's "Modern" preset, one table in `apps/oe-editor/keymap.hpp`. On macOS, 
 | Ctrl+Shift+R | reset layout: default docking, every panel shown |
 | Ctrl+Q | quit |
 
+## Mod projects
+
+A mod is a folder; the editor's `Project` is that folder with its open documents
+(`oe::editor::Project`).
+
+- **New mod** asks for an empty or new folder, id, name, version, author and description, and makes
+  the folders and `mod.toml` ([formats/native-mod.md](formats/native-mod.md)).
+- **Open mod** takes a native mod (it has `mod.toml`) or a **legacy mod folder** such as KH or BFERF
+  (it has `e4mod.info` or the usual folders). A legacy mod is **read only**: browsing only, and
+  nothing is ever written into it. A mod written by a newer editor is read only too.
+- **Recent mods** keeps the last 8.
+- Opening another mod asks about unsaved changes first, then replaces the whole workspace (file
+  system, index, thumbnails).
+
+The mod is mounted over the base game, as the game mounts it; mods under it (extra arguments) sit
+between. A file of the mod hides the base game's file of the same path.
+
+## Asset browser
+
+It lists the prototypes, models, textures, sounds and maps of the game and the mods.
+
+- **Search:** every word must be in the path, any case. Kind ticks and "Mod and base / Mod only /
+  Base only" narrow it. KH over the base game is 28,887 assets; a search takes a few milliseconds.
+- **Thumbnails** for prototypes, models and textures, made only for what is on screen: textures are
+  decoded on a worker thread; models load on worker threads and are drawn by the game's renderer, a
+  few per frame. Sounds and maps have none yet.
+- **Details** of the selected asset: path, origin, size, **Used by** (prototypes, maps and models that
+  refer to it), **Uses**, and references that were not found. A click in a list selects that asset.
+
+The index (`AssetIndex`, `AssetScan`) lists the folders first, so names appear in under a second,
+then reads the prototypes, models and maps for their references on several threads. It is cached by
+file size and time, so only changed files are read again. KH over the base game (2026-12-16, M-series
+Mac, Debug): listed in 0.3 s, references read in about 13 s with a cold index and 1.7 s from the
+cache; the cache is 4.2 MB. `oe-tool assets [--missing] <game dir> <mod dir>` reports the same.
+Files changed while the mod is open are seen when it is opened again.
+
+Where the caches are:
+
+| What | Native mod | Legacy mod (read only) | Base game alone |
+|---|---|---|---|
+| `assets.bin`, `thumbnails/*.png` (128 px) | `<mod>/.oe-editor/cache/` | `<user folder>/cache/<hash of the path>/cache/` | `<user folder>/cache/base/` |
+
+A thumbnail's file name is a hash of the asset and of what it uses (two steps: a prototype's model
+and the model's textures), so a changed texture gives a new picture. Old files are not removed; the
+folder can be deleted at any time.
+
 ## Documents, undo and recovery
 
 Every change to a document is an editor command (`oe::editor::Command`, not a simulation command)
@@ -92,11 +142,13 @@ run by the document's `CommandStack`:
 - Steps of one continuous edit (a drag) merge until the widget is released. A transaction makes
   many commands one step.
 - Memory for steps is capped (default 1 GB); the steps farthest from the current one go to
-  `.oe-editor/undo/<file name>.steps` and are read back when needed.
+  `.oe-editor/undo/<name>.steps` and are read back when needed.
 - Undo restores the selection the step had. Dirty means "not what was saved": undoing back to the
   saved step is clean again.
 
-Beside the document, in `.oe-editor/recovery/<file name>/` (the folder is for git to ignore):
+In `.oe-editor/recovery/<name>/`, a folder git ignores. For a document of a project it is the
+project's `.oe-editor`, and `<name>` is the document's path in the mod; a lone document
+(`--test-document`) has it beside its file:
 
 | File | Content |
 |---|---|
@@ -118,7 +170,8 @@ on Linux `~/.local/share/OpenEmery/oe-editor/`):
 | File | Content |
 |---|---|
 | `layout.ini` | Dear ImGui's window positions and docking; written every few seconds and at exit |
-| `preferences.ini` | window size and which panels are shown (`key = value` lines) |
+| `preferences.ini` | window size, which panels are shown, the game folder and recent mods (`key = value` lines) |
+| `cache/` | asset index and thumbnails of the base game and of legacy mods |
 | `crash.log` | after a crash: what happened, the last log lines and, on macOS and Linux, the call stack |
 
 A damaged preferences file gives defaults; delete `layout.ini` (or Reset layout) for the default
@@ -129,11 +182,17 @@ docking.
 | Path | Content |
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
-| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, dock space, panels, viewport, camera input |
+| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport, camera input |
+| `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
+| `apps/oe-editor/asset_browser.{hpp,cpp}` | the asset browser panel |
+| `apps/oe-editor/thumbnails.{hpp,cpp}` | loading, drawing and keeping thumbnails |
 | `apps/oe-editor/keymap.hpp` | the hotkey table |
 | `apps/oe-editor/crash_log.{hpp,cpp}` | the crash report |
 | `src/editor/` (`oe::editor`) | logic without SDL, GPU or ImGui, unit-tested (`tests/editor/`): see below |
-| `apps/oe-viewer/` (CMake target `oe_view`) | asset loading and `Scene`, shared with the viewer until phase 0c gives assets a module of their own |
+| `src/assets/` (`oe::assets`) | loading models, prototypes and textures and uploading them; shared with the viewer |
+| `apps/oe-viewer/` (CMake target `oe_view`) | the `Scene`, shared with the viewer |
+| `src/codec/src/legacy/asset_refs.cpp` | what a legacy file refers to, and `e4mod.info` |
+| `src/codec/src/native/toml.cpp` | TOML read (toml++) and the canonical writer |
 
 In `src/editor` (headers in `include/oe/editor/`):
 
@@ -146,6 +205,9 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `journal.hpp`, `file_io.hpp`, `serialize.hpp` | the journal, atomic writes and the lock, byte writing |
 | `test_document.hpp` | the test document and its commands: the example for a new document type |
 | `preferences.hpp` | the preferences file |
+| `project.hpp` | `Project`: a mod folder, `mod.toml`, its documents |
+| `asset_index.hpp` | `AssetIndex` (search, where used, cache) and `AssetScan` (on a thread) |
+| `thumbnail_cache.hpp` | thumbnail files and their names |
 
 A new document type derives `Document`; each command derives `CommandOf<ItsDocument>`, stores only
 old and new values, writes itself and is registered in `commands()`.

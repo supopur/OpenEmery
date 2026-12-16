@@ -22,8 +22,10 @@ Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Documen
     d->document_ = std::move(document);
     d->file_ = std::filesystem::absolute(file);
     d->options_ = options;
-    const std::filesystem::path state = d->file_.parent_path() / ".oe-editor";
-    d->recovery_ = state / "recovery" / d->file_.filename();
+    const std::filesystem::path state =
+        options.state_folder.empty() ? d->file_.parent_path() / ".oe-editor" : options.state_folder;
+    const std::filesystem::path name = options.state_name.empty() ? d->file_.filename() : options.state_name;
+    d->recovery_ = state / "recovery" / name;
     std::error_code error;
     std::filesystem::create_directories(d->recovery_, error);
     if (error) {
@@ -46,7 +48,7 @@ Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Documen
     }
     CommandStack::Options history;
     history.memory_cap = options.memory_cap;
-    history.spill_file = state / "undo" / d->file_.filename();
+    history.spill_file = state / "undo" / name;
     history.spill_file += ".steps";
     d->history_ = std::make_unique<CommandStack>(*d->document_, std::move(history));
 

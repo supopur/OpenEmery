@@ -210,4 +210,106 @@ Result<model::Texture> read_dds(ByteView data) {
     return t;
 }
 
+namespace {
+
+// The colour part of a 4 x 4 block (BC1, and the second half of BC2 and BC3) into `out`, 16 RGBA.
+void decode_colours(const std::uint8_t* block, bool bc1, std::uint8_t* out) {
+    const unsigned c0 = block[0] | (block[1] << 8), c1 = block[2] | (block[3] << 8);
+    std::uint8_t colours[4][4];
+    const auto expand = [](unsigned c, std::uint8_t* rgba) {
+        const unsigned r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+        rgba[0] = static_cast<std::uint8_t>((r << 3) | (r >> 2));
+        rgba[1] = static_cast<std::uint8_t>((g << 2) | (g >> 4));
+        rgba[2] = static_cast<std::uint8_t>((b << 3) | (b >> 2));
+        rgba[3] = 255;
+    };
+    expand(c0, colours[0]);
+    expand(c1, colours[1]);
+    const bool three = bc1 && c0 <= c1; // the fourth colour is then see-through black
+    for (int k = 0; k < 3; ++k) {
+        const int a = colours[0][k], b = colours[1][k];
+        colours[2][k] = static_cast<std::uint8_t>(three ? (a + b) / 2 : (2 * a + b) / 3);
+        colours[3][k] = static_cast<std::uint8_t>(three ? 0 : (a + 2 * b) / 3);
+    }
+    colours[2][3] = 255;
+    colours[3][3] = three ? 0 : 255;
+    for (int i = 0; i < 16; ++i) {
+        const unsigned index = (block[4 + i / 4] >> ((i % 4) * 2)) & 3;
+        std::copy_n(colours[index], 4, out + i * 4);
+    }
+}
+
+void decode_alpha(const std::uint8_t* block, bool bc3, std::uint8_t* out) {
+    if (!bc3) { // BC2: 4 bits per pixel
+        for (int i = 0; i < 16; ++i) {
+            const unsigned a = (block[i / 2] >> ((i % 2) * 4)) & 15;
+            out[i * 4 + 3] = static_cast<std::uint8_t>(a * 17);
+        }
+        return;
+    }
+    const int a0 = block[0], a1 = block[1];
+    int alpha[8] = {a0, a1};
+    for (int i = 1; i < 7; ++i) {
+        alpha[i + 1] = a0 > a1 ? ((7 - i) * a0 + i * a1) / 7 : i < 5 ? ((5 - i) * a0 + i * a1) / 5 : 0;
+    }
+    if (a0 <= a1) {
+        alpha[7] = 255;
+    }
+    std::uint64_t indices = 0;
+    for (int i = 0; i < 6; ++i) {
+        indices |= std::uint64_t{block[2 + i]} << (8 * i);
+    }
+    for (int i = 0; i < 16; ++i) {
+        out[i * 4 + 3] = static_cast<std::uint8_t>(alpha[(indices >> (3 * i)) & 7]);
+    }
+}
+
+} // namespace
+
+Result<model::Image> decode_level(const model::Texture& texture, std::uint32_t min_size) {
+    using model::PixelFormat;
+    const PixelFormat format = texture.format;
+    if (texture.width == 0 || texture.height == 0 || format == PixelFormat::R16) {
+        return make_error("nothing to show");
+    }
+    if (texture.width > 16384 || texture.height > 16384) {
+        return make_error("texture too large");
+    }
+    std::uint32_t level = 0;
+    std::size_t offset = 0;
+    std::uint32_t width = texture.width, height = texture.height;
+    while (level + 1 < texture.mip_levels && std::max(width, height) / 2 >= min_size) {
+        offset += model::texture_level_size(format, width, height);
+        width = std::max(1u, width / 2);
+        height = std::max(1u, height / 2);
+        ++level;
+    }
+    const std::size_t bytes = model::texture_level_size(format, width, height);
+    if (offset > texture.data.size() || bytes > texture.data.size() - offset) {
+        return make_error("texture data shorter than its mip levels");
+    }
+    model::Image image{width, height, std::vector<std::uint8_t>(std::size_t{width} * height * 4)};
+    const std::uint8_t* data = texture.data.data() + offset;
+    if (format == PixelFormat::Rgba8) {
+        std::copy_n(data, bytes, image.rgba.begin());
+        return image;
+    }
+    const std::size_t block_bytes = format == PixelFormat::Bc1 ? 8 : 16;
+    for (std::uint32_t y = 0; y < height; y += 4) {
+        for (std::uint32_t x = 0; x < width; x += 4) {
+            std::uint8_t pixels[64];
+            decode_colours(data + (block_bytes - 8), format == PixelFormat::Bc1, pixels);
+            if (format != PixelFormat::Bc1) {
+                decode_alpha(data, format == PixelFormat::Bc3, pixels);
+            }
+            data += block_bytes;
+            for (std::uint32_t row = 0; row < 4 && y + row < height; ++row) {
+                std::copy_n(pixels + row * 16, std::min(4u, width - x) * 4,
+                            image.rgba.data() + (std::size_t{y + row} * width + x) * 4);
+            }
+        }
+    }
+    return image;
+}
+
 } // namespace oe::codec::image

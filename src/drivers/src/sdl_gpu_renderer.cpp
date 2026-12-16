@@ -54,6 +54,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <memory>
+#include <mutex>
+#include <utility>
 #include <vector>
 
 namespace oe::drivers {
@@ -211,6 +214,12 @@ struct GpuMesh {
     std::vector<render::Material> materials;
 };
 
+// The answer of a folder dialog, which may come on another thread.
+struct FolderChoice {
+    std::mutex mutex;
+    std::optional<std::string> path;
+};
+
 struct DrawItem {
     std::uint32_t mesh;
     std::uint32_t submesh;
@@ -255,6 +264,12 @@ class SdlGpuRenderer final : public Renderer {
     void drawable_size(std::uint32_t& width, std::uint32_t& height) const override;
 
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
+    void destroy_texture(std::uint32_t texture) override;
+    void destroy_mesh(std::uint32_t mesh) override;
+    Result<std::uint64_t> create_ui_image(const model::Image& image) override;
+    void destroy_ui_image(std::uint64_t image) override;
+    void choose_folder(const std::string& start) override;
+    std::optional<std::string> take_chosen_folder() override;
     Result<std::uint32_t> create_texture(const model::Image& image, bool srgb) override;
     Result<std::uint32_t> create_mesh(const render::RenderMesh& mesh, bool dynamic) override;
     void update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) override;
@@ -470,6 +485,9 @@ class SdlGpuRenderer final : public Renderer {
     bool debug_ui_drawn_ = false; // the last frame drew ImGui: only then may it take the input
     std::string debug_ui_ini_path_;
     Target view_targets_[kViews];
+    std::vector<SDL_GPUTexture*> ui_images_;
+    // Shared with a dialog that may answer after the renderer is gone.
+    std::shared_ptr<FolderChoice> folder_ = std::make_shared<FolderChoice>();
 };
 
 SdlGpuRenderer::~SdlGpuRenderer() {
@@ -504,6 +522,9 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
+        }
+        for (auto* t : ui_images_) {
+            SDL_ReleaseGPUTexture(device_, t);
         }
         for (auto& b : blocks_) {
             SDL_ReleaseGPUBuffer(device_, b.vertices);
@@ -1549,6 +1570,79 @@ Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Image& image, 
         pending_mipmaps_.push_back(textures_[*handle]);
     }
     return handle;
+}
+
+void SdlGpuRenderer::destroy_texture(std::uint32_t texture) {
+    // 0 is the white texture that stands in for missing ones.
+    if (texture == 0 || texture >= textures_.size() || !textures_[texture] || !flush_uploads()) {
+        return;
+    }
+    SDL_ReleaseGPUTexture(device_, textures_[texture]); // SDL keeps it while frames use it
+    textures_[texture] = nullptr;
+}
+
+void SdlGpuRenderer::destroy_mesh(std::uint32_t mesh) {
+    if (mesh >= meshes_.size() || meshes_[mesh].block >= blocks_.size() || meshes_[mesh].submeshes.empty() ||
+        !blocks_[meshes_[mesh].block].dedicated || !flush_uploads()) {
+        return;
+    }
+    Block& b = blocks_[meshes_[mesh].block];
+    SDL_ReleaseGPUBuffer(device_, b.vertices);
+    SDL_ReleaseGPUBuffer(device_, b.indices);
+    b.vertices = nullptr;
+    b.indices = nullptr;
+    b.vertex_capacity = b.index_capacity = b.vertex_used = b.index_used = 0;
+    meshes_[mesh] = GpuMesh{}; // nothing to draw
+}
+
+Result<std::uint64_t> SdlGpuRenderer::create_ui_image(const model::Image& image) {
+    if (!debug_ui_enabled_ || !image.valid() || image.width == 0 || image.height == 0) {
+        return make_error("no user interface, or an empty picture");
+    }
+    // Not sRGB: the interface is drawn with the values as they are.
+    const model::Texture t{model::PixelFormat::Rgba8, image.width, image.height, image.rgba};
+    auto handle = upload_texture(t, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (!handle) {
+        return handle.error();
+    }
+    SDL_GPUTexture* texture = textures_.back();
+    textures_.pop_back();
+    ui_images_.push_back(texture);
+    if (auto r = flush_uploads(); !r) {
+        return r.error();
+    }
+    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(texture));
+}
+
+void SdlGpuRenderer::destroy_ui_image(std::uint64_t image) {
+    const auto it = std::find_if(ui_images_.begin(), ui_images_.end(), [image](SDL_GPUTexture* t) {
+        return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(t)) == image;
+    });
+    if (it != ui_images_.end()) {
+        SDL_ReleaseGPUTexture(device_, *it);
+        ui_images_.erase(it);
+    }
+}
+
+void SdlGpuRenderer::choose_folder(const std::string& start) {
+    if (!window_) {
+        return;
+    }
+    const auto answer = [](void* userdata, const char* const* list, int) {
+        const std::unique_ptr<std::shared_ptr<FolderChoice>> choice(
+            static_cast<std::shared_ptr<FolderChoice>*>(userdata));
+        if (list && list[0]) {
+            std::lock_guard lock((*choice)->mutex);
+            (*choice)->path = list[0];
+        }
+    };
+    SDL_ShowOpenFolderDialog(answer, new std::shared_ptr<FolderChoice>(folder_), window_,
+                             start.empty() ? nullptr : start.c_str(), false);
+}
+
+std::optional<std::string> SdlGpuRenderer::take_chosen_folder() {
+    std::lock_guard lock(folder_->mutex);
+    return std::exchange(folder_->path, std::nullopt);
 }
 
 Result<std::uint32_t> SdlGpuRenderer::upload_texture(const model::Texture& texture,
