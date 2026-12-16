@@ -4,10 +4,12 @@
 
 #include "oe/core/math.hpp"
 #include "oe/editor/selection.hpp"
+#include "oe/model/map.hpp"
 #include "oe/render/mesh.hpp"
 
 #include <functional>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -31,6 +33,8 @@ std::optional<Vec2> project(const PickView& view, Vec3 world);
 // camera.
 void screen_segments(const PickView& view, const std::vector<Vec3>& points, bool closed,
                      std::vector<std::pair<Vec2, Vec2>>& out);
+// Where the ray first goes below the terrain; none if it does not within `reach`.
+std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ray, float reach = 2e5f);
 
 class PickShapes {
   public:
@@ -41,7 +45,11 @@ class PickShapes {
     void add_line(ElementId id, std::vector<Vec3> points, bool closed);
     // A flat area, picked anywhere inside it, after everything else.
     void add_area(ElementId id, std::vector<Vec3> points);
+    // Takes an element's meshes and boxes out (its lines and areas stay): it has moved.
+    void remove(ElementId id);
     void clear();
+    // Room for this many meshes and boxes.
+    void reserve(std::size_t count);
 
     // Whether an element has any shape.
     bool has(ElementId id) const;
@@ -54,8 +62,10 @@ class PickShapes {
     // meshes and boxes along the ray, then areas. Each element once. `shown` filters; empty: all.
     std::vector<Hit> pick(const PickView& view, Vec2 at, float reach,
                           const std::function<bool(ElementId)>& shown = {}) const;
-    // Meshes and boxes along a ray, nearest first.
-    std::vector<Hit> pick_ray(const Ray& ray, const std::function<bool(ElementId)>& shown = {}) const;
+    // Meshes and boxes along a ray, nearest first. `meshes_only`: what has a surface, not the boxes
+    // that stand in for things without one.
+    std::vector<Hit> pick_ray(const Ray& ray, const std::function<bool(ElementId)>& shown = {},
+                              bool meshes_only = false) const;
     // A point on the element's shape (the middle of its largest triangle, its box or first line
     // point); none without a shape. For checks: a ray or pointer at it must find the element.
     struct Target {
@@ -70,13 +80,18 @@ class PickShapes {
         const render::RenderMesh* mesh = nullptr; // null: a box
         Mat4 world, local;                        // and its inverse
         Aabb box;                                 // in the world
+        bool gone = false;                        // removed: its place is free
     };
     struct Line {
         ElementId id;
         std::vector<Vec3> points;
         bool closed = false, area = false;
     };
+    void insert(Placed placed);
+
     std::vector<Placed> placed_;
+    std::unordered_multimap<std::uint64_t, std::uint32_t> by_id_; // into placed_
+    std::vector<std::uint32_t> free_;
     std::vector<Line> lines_;
 };
 

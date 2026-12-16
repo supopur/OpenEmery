@@ -74,10 +74,13 @@ TEST_CASE("editor map: what is placed becomes elements, grouped, named and searc
     CHECK(d.count(MapLayer::Vehicles) == 1);
     CHECK(d.count(MapLayer::Objects) == 1);
     CHECK(d.count(MapLayer::Streets) == 1);
-    // In the order of the layers; an unnamed object goes by its prototype and map id.
-    CHECK(d.elements()[0].label == "oak #3");
-    CHECK(d.elements()[1].label == "Engine 1");
-    CHECK(d.elements()[2].layer == MapLayer::Streets);
+    // Listed in the order of the layers; an unnamed object goes by its prototype and map id.
+    std::vector<std::uint32_t> listed;
+    d.search("", listed);
+    REQUIRE(listed.size() == 3);
+    CHECK(d.elements()[listed[0]].label == "oak #3");
+    CHECK(d.elements()[listed[1]].label == "Engine 1");
+    CHECK(d.elements()[listed[2]].layer == MapLayer::Streets);
     CHECK(d.object(0)->label == "Engine 1");
     CHECK(d.object(1)->label == "oak #3");
     CHECK(d.object(2) == nullptr);
@@ -99,7 +102,7 @@ TEST_CASE("editor map: what is placed becomes elements, grouped, named and searc
     CHECK(property(d, car, "Prototype") == "mod:Prototypes/Vehicles/dlk23.e4p");
     CHECK(property(d, car, "Groups") == "station");
     CHECK(property(d, car, "Position") == "100.0, 0.0, 0.0");
-    CHECK(property(d, d.elements()[2].id, "Width") == "300.0");
+    CHECK(property(d, d.elements()[listed[2]].id, "Width") == "300.0");
     CHECK(d.properties(ElementId{}).empty());
     CHECK(d.write().empty()); // a legacy map is only looked at
     CHECK_FALSE(d.read(ByteView{}));

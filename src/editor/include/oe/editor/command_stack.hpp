@@ -48,6 +48,8 @@ class CommandStack {
     // be read back (take_problem() says why).
     bool undo();
     bool redo();
+    // Forgets the undone steps: a drag that was cancelled is undone and not offered again.
+    void discard_redo() { drop_redo(); }
     // Undoes or redoes until `position` steps are applied.
     void jump(std::size_t position);
     // Forgets every step; the document stays as it is and counts as saved.

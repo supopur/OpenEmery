@@ -3,6 +3,12 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-102 — 2026-12-16 — Editor gizmos are our own
+Move, rotate and scale handles are `oe::editor` code (`gizmo.hpp`: shapes, picking, what a drag
+means) drawn over the picture by the app. Rejected: ImGuizmo, a dependency that would keep the drag
+logic inside ImGui, where it cannot be unit-tested, and would need adapting to our cameras and Z-up
+units.
+
 ## D-101 — 2026-12-16 — Freeplay director in the simulation, on a portable seeded RNG (S7)
 
 The base game's script-less freeplay events (`EFP*`) are made by `Simulation::update_freeplay`, from

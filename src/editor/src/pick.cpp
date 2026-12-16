@@ -1,6 +1,7 @@
 #include "oe/editor/pick.hpp"
 
 #include "oe/render/math.hpp"
+#include "oe/render/terrain.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -184,12 +185,40 @@ void PickShapes::add_mesh(ElementId id, const render::RenderMesh& mesh, const Ma
         return;
     }
     if (const auto local = inverse_affine(world)) {
-        placed_.push_back({id, &mesh, world, *local, world_box(mesh.bounds, world)});
+        insert({id, &mesh, world, *local, world_box(mesh.bounds, world)});
     }
 }
 
 void PickShapes::add_box(ElementId id, const Aabb& box) {
-    placed_.push_back({id, nullptr, {}, {}, box});
+    insert({id, nullptr, {}, {}, box});
+}
+
+void PickShapes::insert(Placed placed) {
+    std::uint32_t at;
+    if (free_.empty()) {
+        at = static_cast<std::uint32_t>(placed_.size());
+        placed_.push_back(placed);
+    } else {
+        at = free_.back();
+        free_.pop_back();
+        placed_[at] = placed;
+    }
+    by_id_.emplace(placed.id.value, at);
+}
+
+void PickShapes::reserve(std::size_t count) {
+    placed_.reserve(count);
+    by_id_.reserve(count);
+}
+
+void PickShapes::remove(ElementId id) {
+    const auto [begin, end] = by_id_.equal_range(id.value);
+    for (auto at = begin; at != end; ++at) {
+        placed_[at->second].gone = true;
+        placed_[at->second].mesh = nullptr;
+        free_.push_back(at->second);
+    }
+    by_id_.erase(id.value);
 }
 
 void PickShapes::add_line(ElementId id, std::vector<Vec3> points, bool closed) {
@@ -206,19 +235,21 @@ void PickShapes::add_area(ElementId id, std::vector<Vec3> points) {
 
 void PickShapes::clear() {
     placed_.clear();
+    by_id_.clear();
+    free_.clear();
     lines_.clear();
 }
 
 bool PickShapes::has(ElementId id) const {
-    return std::any_of(placed_.begin(), placed_.end(), [&](const auto& p) { return p.id == id; }) ||
+    return by_id_.contains(id.value) ||
            std::any_of(lines_.begin(), lines_.end(), [&](const auto& l) { return l.id == id; });
 }
 
-std::vector<PickShapes::Hit> PickShapes::pick_ray(const Ray& ray,
-                                                  const std::function<bool(ElementId)>& shown) const {
+std::vector<PickShapes::Hit> PickShapes::pick_ray(const Ray& ray, const std::function<bool(ElementId)>& shown,
+                                                  bool meshes_only) const {
     std::vector<Hit> found;
     for (const Placed& s : placed_) {
-        if (shown && !shown(s.id)) {
+        if (s.gone || (meshes_only && !s.mesh) || (shown && !shown(s.id))) {
             continue;
         }
         const auto enter = ray_box(ray.origin, ray.direction, s.box, 1e30f);
@@ -256,6 +287,32 @@ std::vector<PickShapes::Hit> PickShapes::pick_ray(const Ray& ray,
         add_once(out, hit); // an element of several parts
     }
     return out;
+}
+
+std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ray, float reach) {
+    if (terrain.spacing <= 0) {
+        return std::nullopt;
+    }
+    const auto above = [&](float t) -> std::optional<float> {
+        const Vec3 p = ray.origin + ray.direction * t;
+        const auto ground = render::terrain_height(terrain, p.x, p.y);
+        return ground ? std::optional<float>(p.z - *ground) : std::nullopt;
+    };
+    const float step = terrain.spacing / 2;
+    std::optional<float> last = above(0);
+    for (float t = step; t <= reach; t += step) {
+        const std::optional<float> now = above(t);
+        if (now && *now <= 0 && last && *last > 0) {
+            float low = t - step, high = t;
+            for (int i = 0; i < 16; ++i) {
+                const float middle = (low + high) / 2;
+                (above(middle).value_or(1) > 0 ? low : high) = middle;
+            }
+            return ray.origin + ray.direction * high;
+        }
+        last = now;
+    }
+    return std::nullopt;
 }
 
 std::vector<PickShapes::Hit> PickShapes::pick(const PickView& view, Vec2 at, float reach,
@@ -296,10 +353,9 @@ std::vector<PickShapes::Hit> PickShapes::pick(const PickView& view, Vec2 at, flo
 std::optional<PickShapes::Target> PickShapes::target(ElementId id) const {
     std::optional<Target> best;
     float best_area = -1;
-    for (const Placed& s : placed_) {
-        if (s.id != id) {
-            continue;
-        }
+    const auto [begin, end] = by_id_.equal_range(id.value);
+    for (auto entry = begin; entry != end; ++entry) {
+        const Placed& s = placed_[entry->second];
         if (!s.mesh) {
             return Target{{(s.box.min.x + s.box.max.x) / 2, (s.box.min.y + s.box.max.y) / 2,
                            (s.box.min.z + s.box.max.z) / 2},

@@ -82,6 +82,9 @@ class InstanceSet {
     void set_bone_base(Id id, std::uint32_t bone_base);
     void set_mesh(Id id, std::uint32_t mesh);
     void set_casts_shadow(Id id, bool casts_shadow);
+    // Changes whether it is cached as static or drawn every frame: the editor moves what is being
+    // dragged out of the shadow cache and back when it is let go. The next culling sorts again.
+    void set_mobility(Id id, Mobility mobility);
     // A hidden instance is not drawn, casts nothing and is not picked (the editor's layers).
     void set_visible(Id id, bool visible);
     // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
@@ -123,6 +126,8 @@ class InstanceSet {
     // new place both, appended to `out`. Returns false if more changed than is worth
     // listing (then everything should be treated as changed); the list is reset either way.
     bool take_static_changes(std::vector<Vec4>& out);
+    // Room for this many instances, so that adding one does not move them all.
+    void reserve(std::size_t count);
 
   private:
     void sort();

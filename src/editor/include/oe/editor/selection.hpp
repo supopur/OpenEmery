@@ -39,6 +39,10 @@ class Selection {
     void add(ElementId id);    // and makes it primary
     void remove(ElementId id); // the primary passes to another
     void toggle(ElementId id);
+    // Many at once (a whole map's worth in one go). `primary` if it is among them, else the last.
+    void assign(std::vector<ElementId> ids, ElementId primary = {});
+    void add_all(std::span<const ElementId> ids);
+    void remove_all(std::span<const ElementId> ids);
 
     bool operator==(const Selection&) const = default;
 

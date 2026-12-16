@@ -2,13 +2,14 @@
 // The editor's user interface: menu bar, dock space, panels, hotkeys and the 3D viewport.
 //
 // The open mod (Workspace: project, asset database, thumbnails), what the viewport shows (MapView:
-// a model, or a map and its document) and the test document are held here: panels read them and
-// change a document only through editor commands pushed on its history. A legacy map is only looked
-// at, so the test document is the one that can be edited.
+// a model, or a map, its document and history, with MapTools to edit it) and the test document are
+// held here: panels read them and change a document only through editor commands pushed on its
+// history. A map cannot be saved yet, so dropping an edited one asks first.
 
 #include "asset_browser.hpp"
 #include "keymap.hpp"
 #include "log.hpp"
+#include "map_tools.hpp"
 #include "map_view.hpp"
 #include "workspace.hpp"
 
@@ -20,7 +21,9 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace oe::editor_app {
@@ -30,9 +33,16 @@ class EditorApp {
     // The references must outlive the editor.
     EditorApp(drivers::Renderer& renderer, editor::Preferences& preferences, Log& log, WorkspaceSetup setup);
     // Shows a model or prototype, or opens a map, from the open mod's files: now or, during a frame,
-    // at the next one. "" shows nothing.
+    // at the next one. "" shows nothing. An edited map is only dropped after asking.
     void show_model(const std::string& path) { show(path, false); }
     void open_map(const std::string& path) { show(path, true); }
+    // Null without an open, loaded map.
+    MapTools* tools() { return tools_.get(); }
+    Environment& environment() { return environment_; }
+    // For scripts and tests: what the map holds and whether it has been changed.
+    std::size_t object_count() const;
+    bool map_edited() const;
+    std::optional<Vec3> selected_position() const; // of the primary element of the map
     // Selects the first element of the open map that the search finds and frames it.
     bool select_element(const std::string& words);
     // Whether the model or map asked for is all there.
@@ -77,14 +87,21 @@ class EditorApp {
     void menu_bar();
     void dock_space();
     void viewport_panel(double time, float dt);
-    void pick_in_viewport(Vec2 at, Vec2 size);
     void show(const std::string& path, bool map);
     void load_view();
     void select(editor::ElementId id, bool toggle);
+    void ask_before_map(std::function<void()> then);
+    void map_popup();
+    void edit_menu();
+    void environment_popup();
+    void palette_popup();
+    void start_placing_selected_asset();
     void map_menu();
     void layer_menu();
     void map_outliner(editor::MapDocument& document);
     void map_inspector(editor::MapDocument& document);
+    void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
+    void apply_text();             // what has been typed into an inspector field
     void control_camera(float dt); // of the viewport item just submitted
     void asset_panel();
     void switch_workspace();
@@ -130,8 +147,26 @@ class EditorApp {
     std::array<bool, editor::kMapLayers> outliner_open_{};
     bool outliner_dirty_ = true;
     editor::ElementId outliner_shows_; // the selection the list has scrolled to
-    // Clicks at one place of the viewport go through what lies under it.
-    Vec2 last_pick_{-1, -1};
+    std::unique_ptr<MapTools> tools_;  // of view_'s map: declared after it
+    ToolSettings tool_settings_;
+    Environment environment_;
+    std::function<void()> after_map_;
+    bool ask_map_ = false;
+    // The quick search.
+    bool palette_open_ = false;
+    std::array<char, 128> palette_query_{};
+    int palette_row_ = 0;
+    // The inspector's fields while they are edited.
+    std::uint64_t field_gesture_ = 0;
+    std::array<char, 128> text_edit_{};
+    editor::ElementId text_target_;
+    int text_field_ = 0; // 0: none is being typed into
+    std::array<char, 64> command_edit_{};
+    std::array<float, 3> euler_edit_{};
+    bool euler_active_ = false;
+    float turn_edit_ = 0;
+    std::unordered_map<std::string, std::vector<std::string>> prototype_commands_; // by folded path
+    std::uint64_t outliner_revision_ = 0;
     std::unique_ptr<editor::Project> next_project_; // becomes the workspace's at the next frame
     bool switch_pending_ = false;
     AssetBrowser browser_;

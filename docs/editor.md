@@ -3,13 +3,13 @@
 The editor of OpenEmery (milestone M8). What it is to become: [editor-plan.md](editor-plan.md)
 (decision D-097). This file says what exists.
 
-Status: **phase 0 is done** (0a shell, 0b document core, 0c mod project and asset browser, 0d legacy
-map view): a window with dockable panels, a camera, hotkeys, a remembered layout, a crash report,
-documents with undo, save and crash recovery, mod projects, a browser of every asset of the game and
-the open mod, and **a view of legacy maps** with an Outliner, picking and an Inspector. A map is only
-looked at; editing and placing come with phases 1 and 2. The only document that can be changed so far
-is a test one (a list of named points, `--test-document`). Run on macOS (Metal) and Windows (Vulkan, MSVC),
-2026-12-16. [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
+Status: **phase 0 is done** (window with dockable panels, camera, hotkeys, crash report, documents
+with undo, save and recovery, mod projects, asset browser, view of legacy maps) and **phase 1 is built:
+placing and editing objects on a map**. A map's placed objects can be selected, placed, moved,
+turned, scaled, aligned, copied, grouped, hidden, locked, deleted and given values of their own, with
+full undo; **nothing of a map is saved yet** (that is phase 2), and streets, areas, paths and points
+are still read only. Run on macOS (Metal) and Windows (Vulkan, MSVC), 2026-12-16.
+[What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
 ## Build and run
 
@@ -40,6 +40,7 @@ that game, or nothing on the first start.
 | `--select <words>` | with `--map`: select the first thing the Outliner's search finds, and frame it |
 | `--check-maps` | hidden: open every map of the mod and the game in turn, point at everything on it and report what cannot be picked (with `--map`, only that one); exit status 1 on a failure |
 | `--benchmark <seconds>` | with `--map`: turn the camera around the loaded map without vsync, print frame times and quit |
+| `--benchmark-edit` | with `--map`: without vsync, drag 1, 100, 1000 and all objects, build an edited scene, undo and redo all of it, the same at night; print each phase's frame times and what the edit itself took |
 | `--ui-script <file>` | click and type as the file says (`apps/oe-editor/ui_script.hpp`), then quit |
 | `--search <text>`, `--kinds <list>`, `--select-asset <path>` | start the asset browser with this search, these kinds (`prototype,model,texture,sound,map`) and this asset selected |
 | `--test-document <file>` | open or start a test document (markers), to try editing, undo, save and recovery |
@@ -51,7 +52,9 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 ## Window
 
 - **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Open map, Close map, Save, Quit),
-  Edit (Undo and Redo with the step's name, Delete), View (a tick per panel, Layers, Frame selection,
+  Edit (Undo and Redo with the step's name; with a map also Cut, Copy, Paste, Duplicate, Delete,
+  Select all, Group, Ungroup, Hide, Unhide all, Lock, Drop to surface, Align, Distribute, Place,
+  Search and run), View (a tick per panel, Layers, Frame selection,
   Frame all, Reset layout), Help (About). The open mod's name and the open document's
   name (with `*` when it has unsaved changes) are in the menu bar and the window title.
 - **Panels** dock into each other and into the window's edges; drag a tab to move one.
@@ -71,8 +74,9 @@ layout.
 
 **File > Open map** lists every map of the mod (first) and the game; a double-click on a map in the
 asset browser or its **Open map** button does the same. A legacy map is read into memory
-(`editor::MapDocument`): it has no file of its own, nothing can be changed and nothing is written, so
-a read-only legacy mod opens like any other. It is loaded from the open mod's files: opening another
+(`editor::MapDocument`): it has no file of its own and **nothing is written**, so a read-only legacy
+mod opens like any other. Its objects can be edited; opening another map or mod, closing it or
+quitting then asks first, because the changes would be lost. It is loaded from the open mod's files: opening another
 mod loads the same map path again from those (or says it is not there). A map of the game is read as
 `base:Maps/...`, so that a mod's file of the same name does not take its place; what the map refers
 to is still looked up in the mod first, as the game does.
@@ -87,22 +91,69 @@ to is still looked up in the mod first, as the game does.
   selects the next thing under it, so everything can be reached. Lines and points are found first
   (within a few pixels), then meshes and boxes from the front, then areas. An object whose prototype
   has no model is picked at its mark.
-- **Inspector**, read only: kind, name, map id, position, heading, size, prototype, category, path,
-  animation, commands, a person's health and life, a street's width, a spawn point's choices, groups
-  and so on, and a **Frame** button.
+- **Inspector:** below ("Editing").
 - **Layers** (the tick in each Outliner group, or View > Layers) show or hide a kind, and only shown
   things are picked. Placed objects, decals and detail polygons are on at first; lines and marks of
   the rest are off (they are drawn over the picture, without depth). Decals and detail polygons are
   switched together. Water is always drawn: the Liquids tick is for its outlines.
 
-Limits: no box selection, the Outliner groups by kind (not by map group or chunk), and the selection
-is shown as a box or outline drawn over everything.
+## Editing a map
+
+Editing starts when the map has loaded. Every change is one step of the map's history (the History
+panel, Ctrl+Z, Ctrl+Y); a drag, however long, is one step, and so is a held arrow key. Only placed
+objects (objects, houses, open houses, vehicles, persons) can be changed. The row above the picture
+holds the tools and their settings.
+
+- **Selecting:** click (Ctrl adds or removes), Shift-drag a box (Ctrl adds to the selection),
+  Ctrl+A all, `,` `.` the previous or next object of the Outliner. A click on one of a group takes
+  the whole group (Alt-click only the one, as does the Outliner).
+- **Gizmos** (Q select only, W move, E rotate, R scale): arrows and plane squares move, rings turn,
+  the boxes at the ends scale one axis, dragging in the middle scales evenly. Several objects
+  turn and scale about the primary one and are scaled evenly. **X** switches between the world's axes
+  and the primary object's (scale is always along the object's own). Escape while dragging takes the
+  drag back.
+- **Snap** (G, off at first): moving lands on the grid (step 0.1 to 10 m; 50 game units are a metre),
+  turning on the angle step, scaling on tenths; **Ctrl** while dragging turns it round. **Grid**
+  (Shift+G) draws it on the ground.
+- **Follow ground** (B, on): a moved object stays as high above the terrain as it was. **Drop to
+  surface** (End) puts the selection on what is under it: terrain or an object.
+- **Measure** (M): click points on the surface; lengths in metres and their sum. Backspace takes the
+  last back.
+- **Placing:** double-click a prototype in the asset browser, its **Place** button, **P**, or drag it
+  into the viewport. A stand-in follows the surface under the pointer; a click places (Shift keeps
+  placing), R turns it by the angle step, Enter places in the middle of the view, right click or
+  Escape stops. A new object takes its kind, category and commands from the map's others of that
+  prototype, else from the folder and the prototype; it is "Unnamed".
+- **Cut, copy, paste, duplicate, delete:** the clipboard holds text, so it works between maps and two
+  editors. Pasted objects get new ids. The name of one object is counted up (`Engine_2`,
+  `Engine_3`); a name several share (KH's hydrants are all `water`) is kept. Groups and attached
+  objects stay among the copies. Paste puts them at the pointer.
+- **Groups** (Ctrl+G, Ctrl+Shift+G), **hide** (H; Alt+H shows all), **lock** (L). Hidden and locked
+  are also ticks of each Outliner row. A locked object cannot be picked in the viewport or changed.
+  Legacy maps' own named groups are not these (they are shown in the Inspector's record).
+- **Align** (Edit menu or search): west, middle or east along X, the same along Y and Z, to the
+  primary object's box. **Distribute:** middles, or the gaps between, evenly; needs three.
+- **Inspector:** position (game units), rotation in degrees and scale as numbers (several selected:
+  their position, and "Turn by"); name, category, animation, path and commands of this instance, with
+  the commands marked when they differ from the prototype's and a button back to those; the person's
+  health and life (read only); the whole record under **Record**.
+- **Environment** (button above the picture): time of day (maps with a time gradient), sun direction,
+  rain (wet ground and mist; falling drops are not drawn), fog, the map's lamps and windows,
+  headlights and blue lights of the vehicles. A preview only.
+
+The scale of an object is kept by the editor; the original's map format has none, so it will only
+survive in the native format (phase 2).
+
+Limits: the Outliner groups by kind (not by map group or chunk); the selection is shown as boxes drawn
+over everything (the first 400, then one box around all); changing a prototype of placed objects,
+person traits, and objects carried by others are not edited; a moved person or vehicle does not take
+what the map attached to it along.
 
 ## Viewport camera
 
 | Input | Action |
 |---|---|
-| Left drag (also with Alt) | orbit around the target |
+| Left drag (also with Alt) | orbit around the target (not from a gizmo handle, and not with Shift) |
 | Middle drag | pan |
 | Wheel | zoom |
 | Right drag | look around; meanwhile W A S D fly, Q and E down and up, Shift faster |
@@ -111,18 +162,33 @@ The orbit, pan, zoom and framing are `render::OrbitCamera`'s, shared with `oe-vi
 
 ## Hotkeys
 
-The plan's "Modern" preset, one table in `apps/oe-editor/keymap.hpp`. On macOS, Ctrl is Cmd.
+The plan's "Modern" preset, one table in `apps/oe-editor/keymap.hpp`. On macOS, Ctrl is Cmd. Keys
+without Ctrl do nothing while a text field is being typed into or the right mouse button flies.
 
 | Keys | Action |
 |---|---|
+| Space | **search and run**: actions, maps, prototypes to place, objects to go to (Up, Down, Enter, Escape) |
 | Ctrl+S | save |
-| Ctrl+Z | undo |
-| Ctrl+Y, Ctrl+Shift+Z | redo |
+| Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | undo; redo |
+| Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D | cut, copy, paste, duplicate |
 | Delete | delete the selection |
-| F | frame the selection (nothing selected: everything) |
-| Shift+F | frame all |
+| Ctrl+A; `,` `.` | select all; previous, next object |
+| Q W E R | select, move, rotate, scale tool |
+| X; G; Shift+G; B | local or world axes; snap; grid; follow ground |
+| M; P; End | measure; place the browser's prototype; drop to surface |
+| H, Alt+H; L | hide, unhide all; lock |
+| Ctrl+G, Ctrl+Shift+G | group, ungroup |
+| Arrows; PageUp, PageDown | move by the grid step (Shift: ten steps) along the world axis nearest to the screen's; up, down |
+| `[` `]`; `-` `=` | turn by the angle step; scale by a tenth |
+| Alt+arrows; Ctrl+arrows; Ctrl+PageUp, Ctrl+PageDown | orbit; pan; zoom |
+| F; Shift+F | frame the selection (nothing selected: everything); frame all |
+| Escape | stop dragging, placing or measuring; else deselect |
+| Enter; R while placing | place in the middle of the view; turn the stand-in |
 | Ctrl+Shift+R | reset layout: default docking, every panel shown |
 | Ctrl+Q | quit |
+
+The keyboard alone is enough to open a map, find or step to objects, move, turn, scale, delete,
+duplicate, paste, place and undo. Menus, the Inspector's fields and box selection need the mouse.
 
 ## Mod projects
 
@@ -220,7 +286,9 @@ docking.
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
 | `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport, camera input |
-| `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, pick shapes, layers, the lines and marks over the picture |
+| `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
+| `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
+| `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
 | `apps/oe-editor/ui_script.{hpp,cpp}` | `--ui-script`; `tools/editor_ui_test.py` uses it |
 | `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
 | `apps/oe-editor/asset_browser.{hpp,cpp}` | the asset browser panel |
@@ -229,7 +297,7 @@ docking.
 | `apps/oe-editor/crash_log.{hpp,cpp}` | the crash report |
 | `src/editor/` (`oe::editor`) | logic without SDL, GPU or ImGui, unit-tested (`tests/editor/`): see below |
 | `src/assets/` (`oe::assets`) | loading models, prototypes and textures and uploading them; shared with the viewer |
-| `apps/oe-viewer/` (CMake target `oe_view`) | the `Scene`, shared with the viewer |
+| `apps/oe-viewer/` (CMake target `oe_view`) | the `Scene` and the lights (`ViewLights`), shared with the viewer |
 | `src/codec/src/legacy/asset_refs.cpp` | what a legacy file refers to, and `e4mod.info` |
 | `src/codec/src/native/toml.cpp` | TOML read (toml++) and the canonical writer |
 
@@ -245,10 +313,20 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `test_document.hpp` | the test document and its commands: the example for a new document type |
 | `preferences.hpp` | the preferences file |
 | `project.hpp` | `Project`: a mod folder, `mod.toml`, its documents |
-| `map_document.hpp` | `MapDocument`: a map's elements, groups, search and properties |
+| `map_document.hpp` | `MapDocument`: a map's elements, groups, search and properties; objects change only through commands |
+| `map_commands.hpp` | the commands of a map (add, remove, place, flags, group, values) and their byte form |
+| `map_edit.hpp` | `MapEdit`: what the user does, as steps (gestures, clipboard, align, groups) |
+| `transform.hpp` | rotation, scale, snapping, align and distribute math |
+| `gizmo.hpp` | the gizmos' handles, picking them and what a drag means |
 | `pick.hpp` | `PickShapes`: what is under the pointer |
 | `asset_index.hpp` | `AssetIndex` (search, where used, cache) and `AssetScan` (on a thread) |
 | `thumbnail_cache.hpp` | thumbnail files and their names |
+
+Undo of a map stores old and new values only. An element keeps its place in the document when it is
+removed (marked, not erased), so undo brings back the very same one. The view (`MapView::sync`)
+re-places only what a command touched; while dragged, static objects are drawn as moving ones (or,
+above 500, without shadows) so that the cached static shadows are not redone every frame. The pick shapes of a large move are made later
+(`flush_shapes`): whatever reads them must flush first.
 
 A new document type derives `Document`; each command derives `CommandOf<ItsDocument>`, stores only
 old and new values, writes itself and is registered in `commands()`.
@@ -258,12 +336,36 @@ old and new values, writes itself and is registered in `commands()`.
 | What | How |
 |---|---|
 | Logic (`src/editor`) | unit tests (`ctest --preset dev -R editor`) on macOS and Windows; under AddressSanitizer and UndefinedBehaviorSanitizer on macOS, with seeded damaged TOML, asset caches, mod descriptions and maps |
+| Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
+| Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
 
-Not checked: the **system's folder dialog** ("Browse...": the script gives it its answer), Linux, and
-the Windows editor with a person at it.
+Editing on KH `freeplay` (9305 placed objects), `--benchmark-edit`, Release, Windows, GTX 1070,
+1920x1080 window, 2026-12-16, three runs on an otherwise idle machine. The target is at most 10 ms a
+frame and 2 ms for an edit. A drag's frames include the one that takes hold and the one that lets go.
+
+| What | Mean frame | 99th percentile |
+|---|---|---|
+| Still or turning; 1 to 9305 selected | 2.7 to 3.1 ms | at most 5.3 ms |
+| Dragging 1, 100 or 1000 objects | 2.7 to 3.1 ms | at most 4.7 ms |
+| Dragging all 9305 | 6.8 to 8.0 ms | 8.8 to 9.7 ms |
+| Building a scene (paste 100, move, turn, duplicate, scale, delete), 120 edits | 5.1 to 5.2 ms | at most 7.9 ms |
+| Undoing, redoing all of it | 4.9 to 5.2 ms | at most 7.5 ms |
+| Night, turning; dragging one | 4.0 ms, 3.7 to 3.9 ms | at most 5.9 ms, 5.5 ms |
+
+One edit of 100 objects, main thread: move, turn and scale 0.2 ms, delete 0.05 ms, duplicate 1.2 ms
+(worst 1.5), paste 1.4 ms (worst 1.7); about 0.75 ms of either of the last two is the viewport.
+Taking hold of all 9305 takes 3.5 to 3.9 ms of its frame, letting go 1.2 to 1.6 ms. Undoing that drag
+is one frame of 15 to 16 ms (the edit is 5 ms of it, the rest mostly the static shadows drawn again).
+
+What keeps these: the document counts names as they change, so pasting does not look through the map;
+it and the view reserve room to grow when a map is opened; after more than 500 objects have moved, the
+view makes their pick shapes over the following frames (1.5 ms each), or at once when something picks.
+
+Not checked: the **system's folder dialog**
+("Browse...": the script gives it its answer); Linux; and the Windows editor with a person at it.
 
 `toml++` 3.4 runs into its own asserts and "unreachable" branches on some bad input (an abort in a
 debug build, undefined behaviour in a release one). `codec/native/toml.cpp` turns its asserts off

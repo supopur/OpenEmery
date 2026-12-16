@@ -20,6 +20,27 @@ struct Rect {
 bool g_marking = false;
 std::unordered_map<std::string, Rect> g_marks;
 
+// The key of a name in a script, or none.
+ImGuiKey key_of(const std::string& name) {
+    static const std::pair<const char*, ImGuiKey> kKeys[] = {
+        {"enter", ImGuiKey_Enter},          {"escape", ImGuiKey_Escape},  {"backspace", ImGuiKey_Backspace},
+        {"delete", ImGuiKey_Delete},        {"space", ImGuiKey_Space},    {"tab", ImGuiKey_Tab},
+        {"up", ImGuiKey_UpArrow},           {"down", ImGuiKey_DownArrow}, {"left", ImGuiKey_LeftArrow},
+        {"right", ImGuiKey_RightArrow},     {"end", ImGuiKey_End},        {"pageup", ImGuiKey_PageUp},
+        {"pagedown", ImGuiKey_PageDown},    {"comma", ImGuiKey_Comma},    {"period", ImGuiKey_Period},
+        {"minus", ImGuiKey_Minus},          {"equal", ImGuiKey_Equal},    {"lbracket", ImGuiKey_LeftBracket},
+        {"rbracket", ImGuiKey_RightBracket}};
+    if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') {
+        return static_cast<ImGuiKey>(ImGuiKey_A + (name[0] - 'a'));
+    }
+    for (const auto& [known, key] : kKeys) {
+        if (name == known) {
+            return key;
+        }
+    }
+    return ImGuiKey_None;
+}
+
 // A command that has not come true after this long, and this many frames, never will.
 constexpr auto kPatience = std::chrono::seconds(60);
 constexpr int kPatientFrames = 100;
@@ -35,6 +56,12 @@ const Rect* find_mark(const std::string& name) {
 void ui_mark(const std::string& name) {
     if (g_marking && ImGui::IsItemVisible()) {
         g_marks[name] = {ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetFrameCount()};
+    }
+}
+
+void ui_mark_at(const std::string& name, float x, float y) {
+    if (g_marking) {
+        g_marks[name] = {ImVec2(x, y), ImVec2(x, y), ImGui::GetFrameCount()};
     }
 }
 
@@ -125,24 +152,69 @@ bool UiScript::step(EditorApp& app, const Log& log) {
             done();
         }
     } else if (c.name == "key") {
-        const bool all = c.rest == "select-all";
-        const ImGuiKey key = c.rest == "enter"       ? ImGuiKey_Enter
-                             : c.rest == "escape"    ? ImGuiKey_Escape
-                             : c.rest == "backspace" ? ImGuiKey_Backspace
-                             : all                   ? ImGuiKey_A
-                                                     : ImGuiKey_None;
+        // "ctrl+shift+z"; "select-all" is "ctrl+a".
+        std::string chord = c.rest == "select-all" ? "ctrl+a" : c.rest;
+        std::vector<ImGuiKey> mods;
+        for (std::size_t plus; (plus = chord.find('+')) != std::string::npos; chord.erase(0, plus + 1)) {
+            const std::string mod = chord.substr(0, plus);
+            // As a keyboard sends it: ImGui makes its Cmd into Ctrl on macOS.
+            mods.push_back(mod == "shift"             ? ImGuiMod_Shift
+                           : mod == "alt"             ? ImGuiMod_Alt
+                           : io.ConfigMacOSXBehaviors ? ImGuiMod_Super
+                                                      : ImGuiMod_Ctrl);
+        }
+        const ImGuiKey key = key_of(chord);
         if (key == ImGuiKey_None) {
             fail("unknown key");
         } else if (phase_ < 2) {
-            if (all) {
-                // As a keyboard sends it: ImGui makes its Cmd into Ctrl on macOS.
-                io.AddKeyEvent(io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl, phase_ == 0);
+            for (const ImGuiKey mod : mods) {
+                io.AddKeyEvent(mod, phase_ == 0);
             }
             io.AddKeyEvent(key, phase_ == 0);
             ++phase_;
         } else if (++phase_ > 4) {
             done();
         }
+    } else if (c.name == "drag") {
+        // Press at the mark, move by dx dy in a few steps, let go.
+        std::istringstream args(c.rest);
+        std::string mark;
+        float dx = 0, dy = 0;
+        args >> mark >> dx >> dy;
+        constexpr int kSteps = 8;
+        if (phase_ == 0) {
+            const Rect* r = find_mark(mark);
+            if (!r) {
+                if (given_up()) {
+                    fail("no such widget");
+                }
+                return !failed_;
+            }
+            drag_from_ = {(r->min.x + r->max.x) / 2, (r->min.y + r->max.y) / 2};
+            io.AddMousePosEvent(drag_from_.first, drag_from_.second);
+        } else if (phase_ == 2) {
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        } else if (phase_ >= 4 && phase_ < 4 + kSteps) {
+            const float t = static_cast<float>(phase_ - 3) / kSteps;
+            io.AddMousePosEvent(drag_from_.first + dx * t, drag_from_.second + dy * t);
+        } else if (phase_ == 5 + kSteps) {
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        }
+        if (++phase_ > 9 + kSteps) {
+            done();
+        }
+    } else if (c.name == "objects") { // "+1": one more than at "remember"
+        wait_for(static_cast<long long>(app.object_count()) ==
+                 static_cast<long long>(remembered_count_) + std::atoi(c.rest.c_str()));
+        if (failed_) {
+            std::fprintf(stderr, "ui-script %d: there are %zu objects\n", c.line, app.object_count());
+        }
+    } else if (c.name == "moved" || c.name == "unmoved") {
+        const auto now = app.selected_position();
+        const bool same = now && remembered_at_ && *now == *remembered_at_;
+        wait_for(now && remembered_at_ && same == (c.name == "unmoved"));
+    } else if (c.name == "edited") {
+        wait_for(app.map_edited() == (c.rest == "yes"));
     } else if (c.name == "folder") {
         app.script_folder_choice(c.rest);
         done();
@@ -162,7 +234,9 @@ bool UiScript::step(EditorApp& app, const Log& log) {
         wait_for(c.rest == "none" ? name.empty() : name.find(c.rest) != std::string::npos);
     } else if (c.name == "remember") {
         remembered_ = app.selected_name();
-        if (remembered_.empty()) {
+        remembered_count_ = app.object_count();
+        remembered_at_ = app.selected_position();
+        if (remembered_.empty() && c.rest != "any") {
             fail("nothing is selected");
         } else {
             std::fprintf(stderr, "ui-script %d: remembering '%s'\n", c.line, remembered_.c_str());
