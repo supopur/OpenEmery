@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <numbers>
+#include <unordered_map>
 
 namespace oe::render {
 namespace {
@@ -419,12 +421,26 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     }
     static const Mat4 identity{};
     std::vector<Source> sources;
-    std::vector<model::Light> made; // the lights the sidecar adds; reserved, pointers are kept
-    std::vector<bool> taken;        // sidecar lights that found a legacy light
+    std::deque<model::Light> made; // lights the sidecar adds or changes; pointers to them are kept
+    std::vector<bool> taken;       // sidecar lights that found a legacy light
+    std::unordered_map<std::uint32_t, std::uint32_t> of_id; // lamps seen with each legacy id
     if (setup) {
-        made.reserve(setup->lights.size() + setup->beacons.size());
         taken.assign(setup->lights.size(), false);
     }
+    // Where the sidecar moves the next lamp of `id`, if it does.
+    const auto moved = [&](std::uint32_t id) -> const model::LightMove* {
+        if (!setup || setup->moves.empty()) {
+            return nullptr;
+        }
+        const std::uint32_t index = of_id[id]++;
+        const model::LightMove* found = nullptr;
+        for (const model::LightMove& m : setup->moves) {
+            if (m.legacy == id && (!m.index || *m.index == index)) {
+                found = &m;
+            }
+        }
+        return found;
+    };
     const auto taking = [&](std::uint32_t id) {
         for (std::size_t i = 0; setup && i < setup->lights.size(); ++i) {
             const auto& ids = setup->lights[i].legacy;
@@ -441,17 +457,45 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         for (const model::Light& l : *part.lights) {
             Source s{&l, &part.transform, kNoLightTexture, transform_point(part.transform, l.position)};
             s.setup = taking(l.id);
+            const model::LightMove* move = moved(l.id);
+            const model::SetupLight* over =
+                s.setup >= 0 ? &setup->lights[static_cast<std::size_t>(s.setup)] : nullptr;
+            const bool first = over && !taken[static_cast<std::size_t>(s.setup)];
+            // A lamp the sidecar reshapes: a copy of it in the vehicle's space.
+            if (move || (over && (!over->polygons.empty() || over->glow))) {
+                model::Light& copy = made.emplace_back(l);
+                for (model::LitPolygon& polygon : copy.polygons) {
+                    for (Vec3& p : polygon.points) {
+                        p = transform_point(part.transform, p);
+                    }
+                }
+                if (copy.glow) {
+                    for (Vec3& p : copy.glow->corners) {
+                        p = transform_point(part.transform, p);
+                    }
+                }
+                copy.position = move ? move->position : s.position;
+                if (over && !over->polygons.empty()) {
+                    copy.polygons = first ? over->polygons : std::vector<model::LitPolygon>{};
+                }
+                if (over && over->glow) {
+                    copy.glow = first ? over->glow : std::nullopt;
+                }
+                s.light = &copy;
+                s.transform = &identity;
+                s.position = copy.position;
+            }
             const model::Corona* corona = l.corona ? &*l.corona : nullptr;
-            if (s.setup >= 0) {
+            if (over) {
                 taken[static_cast<std::size_t>(s.setup)] = true;
-                const model::SetupLight& over = setup->lights[static_cast<std::size_t>(s.setup)];
                 // A corona without a texture only resizes the lamp's own.
-                corona = over.corona && !over.corona->texture.empty() ? &*over.corona : corona;
+                corona = over->corona && !over->corona->texture.empty() ? &*over->corona : corona;
             }
             if (corona) {
                 s.corona_layer = texture(LightTextureKind::Corona, corona->texture, textures);
             }
-            if (s.corona_layer != kNoLightTexture || !l.polygons.empty() || l.glow || s.setup >= 0) {
+            if (s.corona_layer != kNoLightTexture || !s.light->polygons.empty() || s.light->glow ||
+                s.setup >= 0) {
                 sources.push_back(s);
             }
         }
@@ -463,6 +507,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         l.id = 0xffffffffu;
         l.group = model::LightGroup::Blue;
         l.position = position;
+        if (light >= 0) {
+            l.polygons = setup->lights[static_cast<std::size_t>(light)].polygons;
+            l.glow = setup->lights[static_cast<std::size_t>(light)].glow;
+        }
         Source s{&l, &identity, kNoLightTexture, position, light, beacon, true};
         if (corona && !corona->texture.empty()) {
             s.corona_layer = texture(LightTextureKind::Corona, corona->texture, textures);

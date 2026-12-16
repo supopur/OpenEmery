@@ -21,6 +21,9 @@ inline constexpr float kUnitsPerMetre = 65; // prototype and world units
 inline constexpr std::size_t kMaxSetupLights = 256;
 inline constexpr std::size_t kMaxSetupBeacons = 8;
 inline constexpr std::size_t kMaxGlowSurfaces = 64;
+inline constexpr std::size_t kMaxSetupPolygons = 16; // of one light
+inline constexpr std::size_t kMaxPolygonPoints = 16;
+inline constexpr std::size_t kMaxLightMoves = 256;
 inline constexpr std::size_t kMaxSetupPatterns = 32;
 inline constexpr std::size_t kMaxSetupGroups = 32; // a bit each
 inline constexpr std::size_t kMaxPatternRows = 64;
@@ -59,6 +62,18 @@ struct SetupLight {
     float rise = 0.08f, fall = 0.14f; // seconds, of a halogen lamp
     std::optional<Flash> flash;       // while a group without a pattern row lights it
     std::optional<Corona> corona;     // replaces the legacy corona; a new light without one gets a glow
+    // Lit polygons and the radiation quad, in the vehicle's space. They take the place of those
+    // of all the lamps it takes over and switch with the first of them.
+    std::vector<LitPolygon> polygons;
+    std::optional<GroundGlow> glow;
+};
+
+// A legacy lamp put somewhere else: its corona and the light it casts. Lamps of one id share a
+// switch and there can be several; `index` picks one in prototype order, else all of them move.
+struct LightMove {
+    std::uint32_t legacy = 0;
+    std::optional<std::uint32_t> index;
+    Vec3 position; // the vehicle's space
 };
 
 // A rotating light. Angles in degrees from the vehicle's front, positive to the left.
@@ -123,8 +138,9 @@ struct LightSetup {
     std::vector<StepPattern> patterns;
     std::vector<LightGroupDef> groups;
     std::vector<GlowSurface> surfaces;
+    std::vector<LightMove> moves;
 
-    bool empty() const { return lights.empty() && beacons.empty() && groups.empty(); }
+    bool empty() const { return lights.empty() && beacons.empty() && groups.empty() && moves.empty(); }
 };
 
 // What scripts set on a vehicle's beacons while the game runs (replicated; the renderer computes

@@ -20,6 +20,7 @@ constexpr std::size_t kMaxWarnings = 100;  // of one file
 
 struct Reader {
     std::vector<std::string> warnings;
+    bool has_blue_switch = false; // the file says what the blue switch does, even if nothing
 
     void warn(std::string text) {
         if (warnings.size() < kMaxWarnings) {
@@ -185,18 +186,18 @@ struct Reader {
                    : c >= 'A' && c <= 'F' ? c - 'A' + 10
                                           : -1;
         };
-        std::uint8_t rgb[3] = {};
-        bool ok = s->size() == 7 && (*s)[0] == '#';
-        for (std::size_t i = 0; ok && i < 3; ++i) {
+        std::uint8_t rgb[4] = {0, 0, 0, 255};
+        bool ok = (s->size() == 7 || s->size() == 9) && (*s)[0] == '#';
+        for (std::size_t i = 0; ok && i < s->size() / 2; ++i) {
             const int a = hex((*s)[1 + 2 * i]), b = hex((*s)[2 + 2 * i]);
             ok = a >= 0 && b >= 0;
             rgb[i] = static_cast<std::uint8_t>(ok ? a * 16 + b : 0);
         }
         if (!ok) {
-            warn(where + ": color must be \"#rrggbb\"");
+            warn(where + ": color must be \"#rrggbb\" or \"#rrggbbaa\"");
             return std::nullopt;
         }
-        return model::Color8{rgb[0], rgb[1], rgb[2], 255};
+        return model::Color8{rgb[0], rgb[1], rgb[2], rgb[3]};
     }
 
     std::optional<model::LightShape> shape(const Table& t, const std::string& where) {
@@ -242,6 +243,125 @@ struct Reader {
         }
         out.size = ranged(*c, "size", 0, kMaxCorona, where).value_or(24);
         return out;
+    }
+
+    // Exactly `count` points, or `count` 0: 3 to kMaxPolygonPoints.
+    std::optional<std::vector<Vec3>> points(const Table& t, std::string_view key, std::size_t count,
+                                            const std::string& where) {
+        const Array* a = array(t, key, where);
+        std::vector<Vec3> out;
+        const bool sized = a && (count ? a->size() == count
+                                       : a->size() >= 3 && a->size() <= model::kMaxPolygonPoints);
+        for (std::size_t i = 0; sized && i < a->size(); ++i) {
+            const auto* p = std::get_if<Array>(&(*a)[i].data);
+            float v[3] = {};
+            std::size_t n = 0;
+            for (; p && p->size() == 3 && n < 3; ++n) {
+                double d = 0;
+                if (const auto* f = std::get_if<double>(&(*p)[n].data)) {
+                    d = *f;
+                } else if (const auto* k = std::get_if<std::int64_t>(&(*p)[n].data)) {
+                    d = static_cast<double>(*k);
+                } else {
+                    break;
+                }
+                if (!std::isfinite(d)) {
+                    break;
+                }
+                v[n] = static_cast<float>(std::clamp(d, -double{kMaxCoordinate}, double{kMaxCoordinate}));
+            }
+            if (n != 3) {
+                break;
+            }
+            out.push_back({v[0], v[1], v[2]});
+        }
+        if (!sized || out.size() != a->size()) {
+            warn(where + ": " + std::string(key) + " needs " +
+                 (count ? std::to_string(count) : std::string("3 to 16")) + " points [x, y, z]");
+            return std::nullopt;
+        }
+        return out;
+    }
+
+    // A texture's file name in Textures/Lightmaps/, never a path.
+    std::string lightmap(const Table& t, const std::string& where) {
+        std::string name = string(t, "texture", where).value_or("");
+        if (name.size() > 128 || name.find_first_of("/\\") != std::string::npos) {
+            warn(where + ": texture must be a file name");
+            name.clear();
+        }
+        return name;
+    }
+
+    void polygons(const Table& t, const std::string& where, model::SetupLight& light) {
+        const Array* a = array(t, "polygon", where);
+        for (std::size_t i = 0; a && i < a->size(); ++i) {
+            const Table* p = table((*a)[i]);
+            if (!p) {
+                warn(where + ": a polygon must be a table");
+                continue;
+            }
+            auto at = points(*p, "points", 0, where);
+            if (!at) {
+                continue;
+            }
+            model::LitPolygon polygon;
+            polygon.points = std::move(*at);
+            polygon.color = color(*p, where).value_or(model::Color8{});
+            polygon.texture = lightmap(*p, where);
+            if (const auto s = string(*p, "blend", where)) {
+                if (*s == "glow") {
+                    polygon.blend = model::PolygonBlend::Glow;
+                } else if (*s == "darken") {
+                    polygon.blend = model::PolygonBlend::Darken;
+                } else if (*s != "brighten") {
+                    warn(where + ": blend must be brighten, glow or darken");
+                }
+            }
+            if (light.polygons.size() >= model::kMaxSetupPolygons) {
+                warn(where + ": more than 16 polygons, left out");
+                return;
+            }
+            light.polygons.push_back(std::move(polygon));
+        }
+    }
+
+    void quad(const Table& t, const std::string& where, model::SetupLight& light) {
+        const Value* v = t.find("quad");
+        if (!v) {
+            return;
+        }
+        const Table* q = table(*v);
+        if (!q) {
+            warn(where + ": quad must be a table { corners, texture, color }");
+            return;
+        }
+        if (const auto corners = points(*q, "corners", 4, where)) {
+            model::GroundGlow glow;
+            std::copy(corners->begin(), corners->end(), glow.corners.begin());
+            glow.texture = lightmap(*q, where);
+            glow.color = color(*q, where).value_or(model::Color8{});
+            light.glow = std::move(glow);
+        }
+    }
+
+    void move(const Table& t, const std::string& where, model::LightSetup& setup) {
+        const Value* id = t.find("legacy");
+        const auto* legacy = id ? std::get_if<std::int64_t>(&id->data) : nullptr;
+        const auto position = vec3(t, "position", where);
+        if (!legacy || *legacy < 0 || *legacy > 0x7fffffff || !position) {
+            warn(where + ": a move needs a legacy light id and a position, left out");
+            return;
+        }
+        model::LightMove m{static_cast<std::uint32_t>(*legacy), std::nullopt, *position};
+        if (const auto i = ranged(t, "index", 0, 255, where)) {
+            m.index = static_cast<std::uint32_t>(*i);
+        }
+        if (setup.moves.size() >= model::kMaxLightMoves) {
+            warn(where + ": more than 256 moves, left out");
+            return;
+        }
+        setup.moves.push_back(m);
     }
 
     void light(const Table& t, const std::string& where, model::LightSetup& setup) {
@@ -295,6 +415,8 @@ struct Reader {
             }
         }
         l.corona = corona(t, at);
+        polygons(t, at, l);
+        quad(t, at, l);
         setup.lights.push_back(std::move(l));
     }
 
@@ -596,7 +718,7 @@ struct Reader {
             }
         }
         // Without a say in the file, the legacy blue switch turns on the highest stage there is.
-        if (s.blue_switch.empty()) {
+        if (!has_blue_switch) {
             for (const char* name : {"stage3", "stage2", "stage1"}) {
                 if (has_group(name)) {
                     s.blue_switch.push_back(name);
@@ -630,9 +752,12 @@ Value number(float v) {
 Value color_value(model::Color8 c) {
     constexpr char kHex[] = "0123456789abcdef";
     std::string s = "#";
-    for (const std::uint8_t v : {c.r, c.g, c.b}) {
+    for (const std::uint8_t v : {c.r, c.g, c.b, c.a}) {
         s += kHex[v >> 4];
         s += kHex[v & 15];
+    }
+    if (c.a == 255) {
+        s.resize(7);
     }
     return Value(std::move(s));
 }
@@ -716,12 +841,14 @@ Result<LightSetupFile> read_light_setup(std::string_view text) {
     } else {
         model::LightSetup& s = out.setup;
         s.sync = r.boolean(*lights, "sync", "lights").value_or(false);
+        r.has_blue_switch = r.array(*lights, "blue_switch", "lights") != nullptr;
         s.blue_switch = r.names(*lights, "blue_switch", "lights");
         r.list(*lights, "light", s, &Reader::light);
         r.list(*lights, "beacon", s, &Reader::beacon);
         r.list(*lights, "pattern", s, &Reader::pattern);
         r.list(*lights, "group", s, &Reader::group);
         r.list(*lights, "surface", s, &Reader::surface);
+        r.list(*lights, "move", s, &Reader::move);
         r.check(s);
     }
     out.warnings = std::move(r.warnings);
@@ -736,9 +863,7 @@ std::string write_light_setup(const model::LightSetup& setup) {
     if (setup.sync) {
         lights.set("sync", true);
     }
-    if (!setup.blue_switch.empty()) {
-        lights.set("blue_switch", strings_value(setup.blue_switch));
-    }
+    lights.set("blue_switch", strings_value(setup.blue_switch)); // [] is a say too: nothing
 
     Array list;
     for (const std::size_t i : sorted(setup.lights, [](const model::SetupLight& l) { return l.id; })) {
@@ -784,6 +909,39 @@ std::string write_light_setup(const model::LightSetup& setup) {
         }
         if (l.corona) {
             t.set("corona", corona_value(*l.corona));
+        }
+        Array polygons;
+        for (const model::LitPolygon& p : l.polygons) {
+            Table polygon;
+            Array points;
+            for (const Vec3& v : p.points) {
+                points.push_back(vec_value(v));
+            }
+            polygon.set("points", Value(std::move(points)));
+            polygon.set("color", color_value(p.color));
+            if (p.blend != model::PolygonBlend::Brighten) {
+                polygon.set("blend", p.blend == model::PolygonBlend::Glow ? "glow" : "darken");
+            }
+            if (!p.texture.empty()) {
+                polygon.set("texture", p.texture);
+            }
+            polygons.emplace_back(std::move(polygon));
+        }
+        if (!polygons.empty()) {
+            t.set("polygon", Value(std::move(polygons)));
+        }
+        if (l.glow) {
+            Table quad;
+            Array corners;
+            for (const Vec3& v : l.glow->corners) {
+                corners.push_back(vec_value(v));
+            }
+            quad.set("corners", Value(std::move(corners)));
+            quad.set("color", color_value(l.glow->color));
+            if (!l.glow->texture.empty()) {
+                quad.set("texture", l.glow->texture);
+            }
+            t.set("quad", Value(std::move(quad)));
         }
         list.emplace_back(std::move(t));
     }
@@ -896,6 +1054,20 @@ std::string write_light_setup(const model::LightSetup& setup) {
     }
     if (!list.empty()) {
         lights.set("surface", Value(std::move(list)));
+    }
+
+    list = {};
+    for (const model::LightMove& m : setup.moves) {
+        Table t;
+        t.set("legacy", static_cast<std::int64_t>(m.legacy));
+        if (m.index) {
+            t.set("index", static_cast<std::int64_t>(*m.index));
+        }
+        t.set("position", vec_value(m.position));
+        list.emplace_back(std::move(t));
+    }
+    if (!list.empty()) {
+        lights.set("move", Value(std::move(list)));
     }
     root.set("lights", Value(std::move(lights)));
     return write_toml(root);

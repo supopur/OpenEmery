@@ -178,6 +178,72 @@ TEST_CASE("light setup: what cannot be read is refused or left out, never crashe
     }
 }
 
+TEST_CASE("light setup: moved lamps, lit polygons and radiation quads read and write back") {
+    const auto file = read(with_lights(R"(blue_switch = []
+
+[[lights.light]]
+id = "a"
+legacy = [3]
+
+[[lights.light.polygon]]
+points = [[0, 0, 1], [10, 0, 1], [10, 10, 1]]
+color = "#ff000080"
+blend = "glow"
+texture = "lit.tga"
+
+[lights.light.quad]
+corners = [[0, 0, 0], [100, 0, 0], [100, 100, 0], [0, 100, 0]]
+texture = "glow.tga"
+
+[[lights.move]]
+legacy = 3
+position = [5, 6, 7]
+
+[[lights.move]]
+legacy = 4
+index = 1
+position = [1, 2, 3]
+
+[[lights.group]]
+name = "stage1"
+lights = ["a"]
+)"));
+    CHECK(file.warnings.empty());
+    const std::string text = codec::native::write_light_setup(file.setup);
+    const auto again = read(text);
+    CHECK(again.warnings.empty());
+    CHECK(codec::native::write_light_setup(again.setup) == text);
+    for (const model::LightSetup* s : {&file.setup, &again.setup}) {
+        CHECK(s->blue_switch.empty()); // said so: not the highest stage
+        REQUIRE(s->lights.size() == 1);
+        REQUIRE(s->lights[0].polygons.size() == 1);
+        const model::LitPolygon& polygon = s->lights[0].polygons[0];
+        CHECK(polygon.points.size() == 3);
+        CHECK(polygon.blend == model::PolygonBlend::Glow);
+        CHECK(polygon.color == model::Color8{255, 0, 0, 128});
+        CHECK(polygon.texture == "lit.tga");
+        REQUIRE(s->lights[0].glow);
+        CHECK(s->lights[0].glow->corners[2] == Vec3{100, 100, 0});
+        REQUIRE(s->moves.size() == 2);
+        CHECK_FALSE(s->moves[0].index);
+        CHECK(*s->moves[1].index == 1);
+        CHECK(s->moves[1].position == Vec3{1, 2, 3});
+    }
+    for (const char* body : {
+             "move = 1\n",
+             "[[lights.move]]\nposition = [0, 0, 0]\n",
+             "[[lights.move]]\nlegacy = 1\nposition = [0, 0]\n",
+             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\npolygon = [1]\n",
+             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n[[lights.light.polygon]]\npoints = [[0,0,0]]\n",
+             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n[[lights.light.polygon]]\npoints = [1, 2, 3]\n",
+             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n"
+             "quad = { corners = [[0,0,0], [1,0,0], [nan,1,0], [0,1,0]] }\n",
+         }) {
+        CAPTURE(body);
+        CHECK_FALSE(read(with_lights(body)).warnings.empty());
+    }
+}
+
 TEST_CASE("light setup: emissive glTF surfaces are reserved, read and written back") {
     const auto file = codec::native::read_light_setup(R"(
 schema = 1

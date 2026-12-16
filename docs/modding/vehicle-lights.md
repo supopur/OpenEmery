@@ -31,7 +31,7 @@ kind = "lights"
 
 [lights]
 sync = false               # true: the patterns run on the world clock, synced vehicles flash together
-blue_switch = ["stage3"]   # what EnableBlueLights() turns on (default: the highest stage)
+blue_switch = ["stage3"]   # what EnableBlueLights() turns on; [] nothing, left out: the highest stage
 
 # A lamp of the prototype, taken over: it keeps its corona, lit polygons and glow.
 [[lights.light]]
@@ -99,6 +99,37 @@ up. Angles are degrees from the front, positive to the left. Ranges are in metre
 | `source` | `led`, or `halogen` with `rise` and `fall` seconds |
 | `flash` | `{ hz, offset, cutoff, full }`: how it flashes when a group lights it without a pattern |
 | `corona` | `{ texture, size }`: a file in `Textures/Coronas/`; a new lamp without one gets a soft glow |
+
+### Lit polygons, a radiation quad and moved lamps
+
+A lamp in the sidecar can bring its own lit polygons and radiation quad, in the vehicle's space.
+They replace those of the lamps it takes over and switch with the first of them.
+
+```toml
+[[lights.light]]
+id = "scene"
+position = [0, 60, 150]
+
+[[lights.light.polygon]]                 # 3 to 16 points, a fan from the first; up to 16 polygons
+points = [[0, 60, 150], [20, 60, 150], [20, 60, 160]]
+color = "#ffffff"                        # or "#rrggbbaa"
+blend = "brighten"                       # or "glow", "darken"
+texture = "lamp.tga"                     # optional, a file in Textures/Lightmaps/
+
+[lights.light.quad]                      # the radiation: top left, top right, bottom right, bottom left
+corners = [[0, 100, 0], [200, 100, 0], [200, 300, 0], [0, 300, 0]]
+texture = "radiation.tga"
+```
+
+`[[lights.move]]` puts a legacy lamp's corona, and the light it casts, somewhere else without
+taking the lamp over:
+
+```toml
+[[lights.move]]
+legacy = 3                # the prototype's light id
+index = 1                 # optional: which of the lamps with that id; default all
+position = [-190, 40, 130]
+```
 
 ### Patterns and groups
 

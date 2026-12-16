@@ -184,6 +184,54 @@ TEST_CASE("sidecar bake: rules by priority, owned lamps, beacons and shape bits"
     CHECK(plain.records()[0].tint == 0xffffffffu);
 }
 
+TEST_CASE("sidecar bake: moved lamps, and polygons and quads of the sidecar's own") {
+    std::vector<model::Light> part{blue_lamp(1, {0, 40, 150}), blue_lamp(1, {0, -40, 150})};
+    model::LitPolygon polygon;
+    polygon.points = {{0, 0, 10}, {10, 0, 10}, {10, 10, 10}, {0, 10, 10}};
+    part.front().polygons.push_back(polygon);
+    const PlacedLights placed[] = {{&part, translation({0, 0, 100})}}; // the part sits higher
+
+    model::LightSetup s;
+    s.moves.push_back({1, 1u, {7, 8, 9}}); // the second lamp of id 1
+    model::SetupLight own;
+    own.id = "new";
+    own.position = Vec3{0, 0, 160};
+    model::LitPolygon triangle;
+    triangle.points = {{0, 0, 1}, {20, 0, 1}, {20, 20, 1}};
+    own.polygons = {triangle};
+    own.glow = model::GroundGlow{};
+    own.glow->corners = {Vec3{0, 0, 0}, Vec3{100, 0, 0}, Vec3{100, 100, 0}, Vec3{0, 100, 0}};
+    s.lights.push_back(own);
+
+    LightLibrary lib;
+    const auto set = lib.add(placed, kBox, textures, &s);
+    REQUIRE(set);
+    const LightSetRange& range = lib.set(*set);
+    REQUIRE(range.record_count == 3);
+    bool stayed = false, moved = false;
+    for (std::uint32_t i = 0; i < range.record_count; ++i) {
+        const LightRecordGpu& r = lib.records()[range.first_record + i];
+        stayed |= r.position[1] == 40 && r.position[2] == 250;
+        moved |= r.position[0] == 7 && r.position[1] == 8 && r.position[2] == 9;
+    }
+    CHECK(stayed);
+    CHECK(moved);
+    CHECK(range.brighten_count == 6 + 3); // the lamp's square and the sidecar's triangle
+    CHECK(range.glow_count > 0);
+
+    // A sidecar light that takes the lamps over replaces their polygons.
+    model::LightSetup over;
+    model::SetupLight take;
+    take.id = "take";
+    take.legacy = {1};
+    take.polygons = {triangle};
+    over.lights.push_back(take);
+    LightLibrary replaced;
+    const auto other = replaced.add(placed, kBox, textures, &over);
+    REQUIRE(other);
+    CHECK(replaced.set(*other).brighten_count == 3);
+}
+
 TEST_CASE("sidecar frame: groups on, the blue switch, beacon angles and shadow candidates") {
     const std::vector<model::Light> part{blue_lamp(1, {0, 40, 150}), blue_lamp(2, {0, -40, 150})};
     const PlacedLights placed[] = {{&part, Mat4{}}};
