@@ -150,6 +150,47 @@ template <class T> void read_if_changed(Reader& r, T& value) {
     }
 }
 
+// --- Script data -------------------------------------------------------------------
+
+using DataKey = std::pair<std::pair<std::uint8_t, std::uint32_t>, std::uint32_t>; // scope, id, key
+DataKey data_key(const sim::DataEntry& e) {
+    return {{static_cast<std::uint8_t>(e.owner.scope), e.owner.id}, e.key};
+}
+
+// The key names (whole when changed) and the values, by owner and key. The server's view is
+// the same object while nothing changed (DataStore::view), so this costs nothing then.
+void write_data(Writer& w, const sim::DataView* base, const sim::DataView* next) {
+    static const sim::DataView kNone;
+    const sim::DataView& was = base ? *base : kNone;
+    const sim::DataView& now = next ? *next : kNone;
+    const bool changed = base != next && !(was == now);
+    w(changed);
+    if (!changed) {
+        return;
+    }
+    write_if_changed(w, &was.keys, now.keys);
+    write_keyed(w, &was.entries, now.entries, data_key,
+                [](const sim::DataEntry& a, const sim::DataEntry& b) { return a == b; });
+}
+
+void read_data(Reader& r, std::shared_ptr<const sim::DataView>& data) {
+    bool changed = false;
+    r(changed);
+    if (!changed || !r.ok()) {
+        return;
+    }
+    auto made = std::make_shared<sim::DataView>(data ? *data : sim::DataView{});
+    read_if_changed(r, made->keys);
+    read_keyed(r, made->entries, data_key, [](const auto&) {});
+    for (const sim::DataEntry& e : made->entries) {
+        if (e.key == 0 || e.key > made->keys.size()) {
+            r.fail("unknown data key");
+            return;
+        }
+    }
+    data = std::move(made);
+}
+
 // --- Movers ------------------------------------------------------------------------
 
 enum : std::uint16_t {
@@ -374,6 +415,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     static const std::vector<std::string> kNoNames;
     const std::vector<std::string>& names = s.animation_names ? *s.animation_names : kNoNames;
     write_if_changed(w, was && was->animation_names ? was->animation_names.get() : nullptr, names);
+    write_data(w, was ? was->data.get() : nullptr, s.data.get());
 
     const auto equal = [](const auto& a, const auto& b) { return a == b; };
     write_keyed(w, was ? &was->spawned : nullptr, s.spawned, [](const auto& v) { return v.id; }, equal);
@@ -480,6 +522,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         r(names);
         s.animation_names = std::make_shared<const std::vector<std::string>>(std::move(names));
     }
+    read_data(r, s.data);
 
     const auto ignore = [](const auto&) {};
     read_keyed(r, s.spawned, [](const auto& v) { return v.id; }, ignore);

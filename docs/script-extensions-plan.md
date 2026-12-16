@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **plan**, not built. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: **E1 written, not yet built or tested** (2026-12-16); E2–E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -72,6 +72,13 @@ limits per object and per world (keys, string length, timers, subscriptions) wit
 refusal instead of unbounded growth.
 
 ## E1 — Metadata on objects (`OEData`)
+
+**Status:** written, not built (2026-12-16). Code: `sim/data.hpp`, `script/src/api/data.cpp`,
+`api/openemery/data.json`; rules: [sim.md](sim.md) "Script data"; for modders:
+[modding/openemery-api.md](modding/openemery-api.md). Differences from the block below:
+`GetKeys(o, prefix)` returns the count and `GetKey(o, prefix, index)` one name (CINT cannot
+take a `std::vector<std::string>&`); `SetPrivate` is its own command, `SetDataPrivate`.
+The budgets are not measured yet, and no legacy dummy command is bridged.
 
 **Replaces:** dummy commands as boolean flags (`AssignCommand`/`HasCommand` of
 `DUMMYHasSiren` and similar), state encoded in names or name prefixes, overloaded user data,

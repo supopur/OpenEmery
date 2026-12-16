@@ -214,3 +214,53 @@ TEST_CASE("net: a damaged state is refused without harm") {
         (void)read_state(damaged, true, client, navigator); // may fail or differ, must not crash
     }
 }
+
+TEST_CASE("net: script data arrives whole, then as its changes, without private keys") {
+    sim::DataStore store;
+    const sim::DataOwner car = sim::DataOwner::of(sim::ObjectId{3});
+    const sim::DataOwner house = sim::DataOwner::of(sim::ObjectId{12});
+    store.set_private("kh.cause");
+    store.set(car, "kh.cause", sim::data_string("arson"));
+    store.set(car, "kh.int", sim::data_int(-5));
+    store.set(car, "kh.float", sim::data_float(1.5f));
+    store.set(car, "kh.bool", sim::data_bool(true));
+    store.set(car, "kh.string", sim::data_string("Gr\xc3\xbc" "n"));
+    store.set(car, "kh.vector", sim::data_vector({1, 2, 3}));
+    store.set(house, "kh.object", sim::data_object(sim::ObjectId{3}));
+
+    SharedState first = sample();
+    first.snapshot.data = store.view();
+    SharedState client;
+    sim::NavigatorState navigator;
+    const Bytes full = payload(nullptr, first, nullptr, {}, {});
+    REQUIRE(read_state(full, true, client, navigator));
+    REQUIRE(client.snapshot.data);
+    CHECK(*client.snapshot.data == *first.snapshot.data);
+    CHECK(client.snapshot.data->entries.size() == 6);
+    for (const std::string& key : client.snapshot.data->keys) {
+        CHECK(key != "kh.cause");
+    }
+
+    // A change, a removal, a new value and a new key; the rest is not sent again.
+    SharedState second = first;
+    store.add(car, "kh.int", 1);
+    store.remove(car, "kh.bool");
+    store.set(house, "kh.new", sim::data_bool(false));
+    second.snapshot.data = store.view();
+    const Bytes delta = payload(&first, second, nullptr, {}, {});
+    CHECK(delta.size() < full.size());
+    REQUIRE(read_state(delta, false, client, navigator));
+    CHECK(*client.snapshot.data == *second.snapshot.data);
+    CHECK(whole(client) == whole(second));
+
+    // Nothing changed: the same view is not sent.
+    CHECK(payload(&second, second, nullptr, {}, {}).size() < delta.size());
+
+    // Everything removed leaves the client with nothing.
+    SharedState third = second;
+    store.erase(car);
+    store.erase(house);
+    third.snapshot.data = store.view();
+    REQUIRE(read_state(payload(&second, third, nullptr, {}, {}), false, client, navigator));
+    CHECK(client.snapshot.data->entries.empty());
+}

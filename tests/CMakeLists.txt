@@ -77,6 +77,7 @@ target_sources(oe_tests PRIVATE
   script/test_legacy_commands.cpp
   script/test_command_dispatch.cpp
   script/test_create_objects_bridge.cpp
+  script/test_data_bridge.cpp
   script/test_unit_bridge.cpp
   script/test_arrest_bridge.cpp
   script/test_arrest_scripts_game_data.cpp
@@ -124,6 +125,7 @@ target_compile_definitions(oe_tests PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_
 target_sources(oe_tests PRIVATE
   codec/test_terrain_types.cpp
   sim/test_commands.cpp
+  sim/test_data.cpp
   sim/test_fire.cpp
   sim/test_fire_game_data.cpp
   sim/test_fire_frame.cpp

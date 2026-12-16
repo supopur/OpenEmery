@@ -115,6 +115,7 @@ bool World::remove(ObjectId id) {
     anims_.erase(id);
     ladders_.erase(id);
     water_air_.erase(id);
+    data_.erase(DataOwner::of(id));
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
     if (s2 != last) {

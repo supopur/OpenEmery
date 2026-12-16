@@ -13,6 +13,7 @@
 #include "oe/core/bytes.hpp"
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
+#include "oe/sim/data.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
@@ -929,6 +930,30 @@ struct ShowMessage {
     Vec3 color{1, 1, 1};
 };
 
+// --- Script data (data.hpp, docs/sim.md "Script data"). The game only. A key is 1 to
+// kMaxDataKeyLength bytes; a write beyond a limit is rejected. ---
+
+// Writes a value on an owner, replacing one of any type.
+struct SetData {
+    DataOwner owner;
+    std::string key;
+    DataValue value;
+};
+struct RemoveData {
+    DataOwner owner;
+    std::string key;
+};
+// Adds to an int value (a missing one counts as 0), saturating.
+struct AddData {
+    DataOwner owner;
+    std::string key;
+    std::int32_t delta = 0;
+};
+// The key's values are never replicated from now on (OEData::SetPrivate).
+struct SetDataPrivate {
+    std::string key;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -973,7 +998,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
                              cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit,
                              cmd::SetCamera, cmd::ReportCamera, cmd::SetVehicleRole, cmd::Pursue,
-                             cmd::SetObjectPath, cmd::Escape>;
+                             cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData, cmd::AddData,
+                             cmd::SetDataPrivate>;
 
 // A command and who gave it.
 struct CommandMessage {

@@ -160,6 +160,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::Pursue{ObjectId{365}, ObjectId{366}, ActionInsert::Append},
         cmd::SetObjectPath{ObjectId{367}, "carescapepath01"},
         cmd::Escape{ObjectId{368}, 45.0f, ActionInsert::Append},
+        cmd::SetData{DataOwner::of(ObjectId{369}), "bferf.fms", data_string("on the way")},
+        cmd::RemoveData{DataOwner::of(ObjectId{370}), "bferf.fms"},
+        cmd::AddData{DataOwner::of(ObjectId{371}), "kh.count", -3},
+        cmd::SetDataPrivate{"kh.cause"},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {
@@ -239,4 +243,31 @@ TEST_CASE("sim commands: SetTrafficEnabled round-trips and describes") {
     CHECK(std::get<cmd::SetTrafficEnabled>(b->command).enabled == true);
     CHECK(describe(a->command) == "SetTrafficEnabled off");
     CHECK(describe(b->command) == "SetTrafficEnabled on");
+}
+
+TEST_CASE("sim commands: every type of a data value survives encode and decode") {
+    const DataValue values[] = {data_int(-7),         data_float(1.25f),
+                                data_bool(true),      data_bool(false),
+                                data_string(""),      data_string("Gr\xc3\xbc" "n"),
+                                data_vector({1, -2, 3}), data_object(ObjectId{12})};
+    for (const DataValue& v : values) {
+        CAPTURE(data_text(v));
+        const CommandMessage back =
+            round_trip({kSystemPlayer, cmd::SetData{DataOwner::of(ObjectId{4}), "a.b", v}});
+        const auto& set = std::get<cmd::SetData>(back.command);
+        CHECK(set.owner == DataOwner::of(ObjectId{4}));
+        CHECK(set.key == "a.b");
+        CHECK(set.value == v);
+    }
+    // A type or a scope that does not exist is refused.
+    oe::Bytes bytes;
+    encode({kSystemPlayer, cmd::SetData{DataOwner::of(ObjectId{4}), "a", data_int(1)}}, bytes);
+    oe::Bytes bad_scope = bytes;
+    bad_scope[5] = kDataScopeCount; // after the type and the issuer
+    oe::ByteReader r1(bad_scope);
+    CHECK_FALSE(decode(r1).ok());
+    oe::Bytes bad_type = bytes;
+    bad_type[bytes.size() - 5] = kDataTypeCount; // before the four bytes of the int
+    oe::ByteReader r2(bad_type);
+    CHECK_FALSE(decode(r2).ok());
 }

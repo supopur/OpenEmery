@@ -1,0 +1,94 @@
+{
+  "note": "OpenEmery extensions to the script API: a typed key-value store per game object (docs/modding/openemery-api.md, docs/sim.md \"Script data\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEData",
+      "functions": [
+        {"name": "Has", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Remove", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetInt", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetInt", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "SetFloat", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "GetFloat", "returns": "float", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetBool", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "GetBool", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": "false"}
+        ]},
+        {"name": "SetString", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "GetString", "returns": "const char*", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "SetVector", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "GetVector", "returns": "Vector", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetObject", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetObject", "returns": "GameObject*", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "AddInt", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetKeys", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "GetKey", "returns": "const char*", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "SetPrivate", "returns": "void", "params": [
+          {"type": "const char*", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

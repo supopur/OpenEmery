@@ -310,6 +310,9 @@ struct Snapshot {
     };
     std::vector<HoseLine> hoses;
     FireStats fire_stats;
+    // What scripts keep on objects (data.hpp), without server-only keys. The same pointer
+    // while nothing changes; null before the first snapshot.
+    std::shared_ptr<const DataView> data;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -641,6 +644,8 @@ class Simulation {
     // gone, inside a vehicle or too far come off.
     void update_hoses();
     void lay_hose(Hose& hose, Vec3 start, Vec3 holder, float length);
+    // Script data commands (data.cpp); false if the command is another one.
+    bool apply_data(const CommandMessage& message);
     // Sound and message commands (sounds.cpp); false if the command is another one.
     bool apply_sounds(const CommandMessage& message);
     // Attached sounds follow their objects; ended ones go.

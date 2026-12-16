@@ -83,6 +83,8 @@ A joining client gets everything (`full`); after that, only changes:
 - the object table (every object's fixed data; rebuilt when `World::static_revision()` changes),
 - moving objects field by field (position, heading, flags, health, …),
 - keyed lists (lights, fire emitters, hoses, sounds, …) by entry, small lists whole when changed,
+- script data ([sim.md](sim.md) "Script data") by object and key, with its key names; keys a
+  script marked private never leave the server,
 - events of the tick,
 - per player: selection, groups, messages, camera jumps, the watched object's route and fires.
 
