@@ -174,7 +174,9 @@ worktree reuses the others' object files.
 `CMAKE_BUILD_PARALLEL_LEVEL` and no `tools/heavy.sh`; its 4-job limit is for the Mac's memory.
 Ninja and the test presets then use every core. MSVC writes debug information into the object
 files (`/Z7`, `cmake/DebugInfo.cmake`), so parallel compiles do not queue on one PDB. A `ccache`
-on the `PATH` is used automatically (`OE_USE_CCACHE`); none is installed yet (2026-12-16).
+on the `PATH` is used automatically (`OE_USE_CCACHE`): ccache 4.14 is installed for the user (winget,
+2026-12-16), cache in `%LOCALAPPDATA%\ccache`, 20 GB, `base_dir=C:\Users\mat` so every build folder
+under it shares the cache. A new ssh shell finds it on the `PATH`.
 
 Over SSH from your worktree (`WIN=<user>@<address>`: ask the maintainer; `<folder>`: your own,
 under `%USERPROFILE%\oe`; the shell there is `cmd`):
