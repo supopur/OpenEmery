@@ -23,6 +23,10 @@ samplers of the same set (SDL_GPU's order within a set). The script checks this,
 resource counts SDL_GPU needs next to the code, and renumbers the MSL buffers the
 way SDL_GPU binds them on Metal (uniform buffers first, then storage buffers),
 which spirv-cross does not do by itself.
+
+A uniform block is at most 4096 bytes: SDL_GPU's Vulkan backend binds no more of it, so
+everything further in reads as zero on Windows and Linux while Metal shows it
+(docs/presentation.md "Uniform blocks"). The script rejects larger ones.
 """
 import json
 import pathlib
@@ -34,6 +38,9 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHADERS = ROOT / "src" / "drivers" / "shaders"
 OUT = ROOT / "src" / "drivers" / "src" / "shaders.generated.hpp"
+
+# The most SDL_GPU's Vulkan backend binds of a uniform block (its MAX_UBO_SECTION_SIZE).
+MAX_UNIFORM_BLOCK = 4096
 
 # MSVC limits a single string literal to about 16 KB; longer MSL is split.
 MSL_PIECE = 8000
@@ -86,6 +93,10 @@ def spirv(src, tmp):
                          check=True, capture_output=True, text=True).stdout
     refl = json.loads(subprocess.run(["spirv-cross", str(spv), "--reflect"], check=True,
                                      capture_output=True, text=True).stdout)
+    for block in refl.get("ubos", []):
+        if block["block_size"] > MAX_UNIFORM_BLOCK:
+            raise SystemExit(f"{src.name}: uniform block {block['name']} is {block['block_size']} bytes; "
+                             f"SDL_GPU on Vulkan reads only the first {MAX_UNIFORM_BLOCK}")
     return spv, msl, refl
 
 
