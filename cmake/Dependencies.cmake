@@ -120,8 +120,9 @@ if(NOT Jolt_FOUND)
   set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
   set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
   set(CROSS_PLATFORM_DETERMINISTIC OFF CACHE BOOL "" FORCE)
-  if(OE_DEBUG_INFO STREQUAL "lines")
-    set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE) # it adds /Zi or -g on its own
+  # Jolt adds /Zi or -g on its own, over our choice (cmake/DebugInfo.cmake).
+  if(OE_DEBUG_INFO STREQUAL "lines" OR (MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug"))
+    set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
   endif()
   set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
   # Portable x86-64: SSE4.2 only. AVX2 is a later, runtime-detected option.
