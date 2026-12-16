@@ -1,5 +1,5 @@
 # Run by oe_discover_doctest after the test executable is built (cmake -P).
-# Inputs: TEST_EXECUTABLE, TEST_WORKING_DIR, CTEST_FILE.
+# Inputs: TEST_EXECUTABLE, TEST_WORKING_DIR, CTEST_FILE, TEST_LABEL.
 
 cmake_policy(SET CMP0057 NEW) # IN_LIST: cmake -P sets no policies of its own
 if(NOT EXISTS "${TEST_EXECUTABLE}")
@@ -24,10 +24,12 @@ string(REPLACE "\n" ";" output "${output}")
 
 set(script "")
 set(seen "")
+set(names "") # one per line, still escaped, for CheckTestNames.cmake
 foreach(line IN LISTS output)
   if(line STREQUAL "" OR line MATCHES "^=+$" OR line MATCHES "^<OE-LBRACKET>doctest<OE-RBRACKET> ")
     continue()
   endif()
+  string(APPEND names "${line}\n")
   string(REPLACE "<OE-SEMI>" ";" name "${line}")
   string(REPLACE "<OE-LBRACKET>" "[" name "${name}")
   string(REPLACE "<OE-RBRACKET>" "]" name "${name}")
@@ -47,10 +49,12 @@ foreach(line IN LISTS output)
   string(APPEND script
     "add_test([==[${name}]==] [==[${TEST_EXECUTABLE}]==] [==[--test-case=${filter}]==] --case-sensitive=true)\n"
     "set_tests_properties([==[${name}]==] PROPERTIES WORKING_DIRECTORY [==[${TEST_WORKING_DIR}]==]"
-    " SKIP_REGULAR_EXPRESSION \"test cases: 0 [|] 0 passed\")\n")
+    " SKIP_REGULAR_EXPRESSION \"test cases: 0 [|] 0 passed\""
+    " LABELS [==[${TEST_LABEL}]==])\n")
 endforeach()
 
 if(script STREQUAL "")
   message(FATAL_ERROR "No test cases found in '${TEST_EXECUTABLE}'")
 endif()
 file(WRITE "${CTEST_FILE}" "${script}")
+file(WRITE "${CTEST_FILE}.names" "${names}")

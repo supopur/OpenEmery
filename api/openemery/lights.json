@@ -1,0 +1,52 @@
+{
+  "note": "OpenEmery extensions to the script API for vehicle lights with a sidecar (<prototype>.oelights.toml): light groups, rotating beacons, sync (docs/modding/vehicle-lights.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OELights",
+      "functions": [
+        {"name": "SetGroup", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": "true"}
+        ]},
+        {"name": "IsGroupOn", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "AllOff", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "SetBeaconSweep", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "const char*", "default": "NULL"}
+        ]},
+        {"name": "SetBeaconSpeed", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "float", "default": null},
+          {"type": "const char*", "default": "NULL"}
+        ]},
+        {"name": "SetBeaconAngle", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "float", "default": null},
+          {"type": "const char*", "default": "NULL"}
+        ]},
+        {"name": "FreezeBeacon", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "bool", "default": "true"},
+          {"type": "const char*", "default": "NULL"}
+        ]},
+        {"name": "ResetBeacon", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": "NULL"}
+        ]},
+        {"name": "SetSync", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "bool", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

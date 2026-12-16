@@ -15,6 +15,7 @@
 #include "oe/model/animation.hpp"
 #include "oe/model/image.hpp"
 #include "oe/model/light.hpp"
+#include "oe/model/light_setup.hpp"
 #include "oe/model/mesh.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/mesh.hpp"
@@ -78,6 +79,8 @@ struct Prototype {
     Status status = Status::Ok;
     std::vector<PrototypePart> parts;
     std::vector<PrototypeLights> lights;
+    // From <name>.oelights.toml beside the prototype (docs/modding/vehicle-lights.md), or null.
+    std::shared_ptr<const model::LightSetup> light_setup;
     // Vehicles and persons move in the game: their shadows are drawn every frame,
     // not cached. Taken from the prototype's folder until prototypes are typed.
     bool movable = false;

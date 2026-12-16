@@ -7,6 +7,8 @@
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/light.hpp"
+#include "oe/model/light_setup.hpp"
+#include "oe/render/beacons.hpp"
 #include "oe/render/lights.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/lights.hpp"
@@ -124,6 +126,92 @@ void draw_selection_section(DebugContext& ctx) {
     blinker_btn("Hazard", 3);
 }
 
+const sim::ObjectLights* snapshot_lights(const sim::Snapshot& snap, sim::ObjectId id) {
+    const auto it =
+        std::lower_bound(snap.lights.begin(), snap.lights.end(), id,
+                         [](const sim::ObjectLights& l, sim::ObjectId v) { return l.id.value < v.value; });
+    return (it != snap.lights.end() && it->id == id) ? &*it : nullptr;
+}
+
+// The groups, step patterns and beacons of the selected units' light sidecars.
+void draw_setup_section(DebugContext& ctx) {
+    GameLink* game = ctx.sim.game();
+    if (!game || ctx.sim.selected_light_setups().empty() ||
+        !ImGui::CollapsingHeader("Light sidecar (selection)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    const GameLink::View view = game->view();
+    if (!view.latest) {
+        return;
+    }
+    for (const auto& [id, setup] : ctx.sim.selected_light_setups()) {
+        ImGui::PushID(static_cast<int>(id.value));
+        const sim::ObjectLights* state = snapshot_lights(*view.latest, id);
+        ImGui::SeparatorText("Vehicle");
+        ImGui::SameLine();
+        ImGui::Text("%u", id.value);
+        for (const model::LightGroupDef& group : setup->groups) {
+            bool on = state && std::find(state->on_groups.begin(), state->on_groups.end(), group.name) !=
+                                   state->on_groups.end();
+            if (ImGui::Checkbox(group.name.c_str(), &on)) {
+                game->submit(sim::cmd::SetLightGroup{id, group.name, on});
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("priority %d", group.priority);
+        }
+        const std::uint8_t sync_state = state ? state->sync : 0;
+        bool synced = sync_state == 2 || (sync_state == 0 && setup->sync);
+        if (ImGui::Checkbox("Synced to the world clock", &synced)) {
+            game->submit(sim::cmd::SetLightSync{id, synced});
+        }
+        const double clock = ctx.sim.light_time() + (synced ? 0 : render::pattern_offset(id.value));
+        for (const model::StepPattern& pattern : setup->patterns) {
+            const std::uint32_t step = render::pattern_step(pattern.bpm, pattern.steps, clock);
+            ImGui::Text("%s: step %u of %u", pattern.id.c_str(), step + 1, pattern.steps);
+            for (const model::PatternRow& row : pattern.rows) {
+                char cells[model::kMaxPatternSteps + 1] = {};
+                for (std::uint32_t k = 0; k < pattern.steps && k < model::kMaxPatternSteps; ++k) {
+                    const bool lit = ((row.on >> k) & 1) != 0;
+                    cells[k] = k == step ? (lit ? '#' : '_') : (lit ? 'x' : '.');
+                }
+                const char* name = row.wigwag == model::WigWag::HeadLeft    ? "head left"
+                                   : row.wigwag == model::WigWag::HeadRight ? "head right"
+                                   : row.wigwag == model::WigWag::TailLeft  ? "tail left"
+                                   : row.wigwag == model::WigWag::TailRight ? "tail right"
+                                   : row.lights.empty()                     ? ""
+                                                                            : row.lights.front().c_str();
+                ImGui::TextDisabled("  %s %s", cells, name);
+            }
+        }
+        for (const model::Beacon& beacon : setup->beacons) {
+            ImGui::PushID(beacon.id.c_str());
+            const std::span<const model::BeaconControl> controls =
+                state ? std::span<const model::BeaconControl>(state->beacons)
+                      : std::span<const model::BeaconControl>{};
+            float angle = render::beacon_angle(beacon, controls, ctx.sim.light_time());
+            bool frozen = false;
+            for (const model::BeaconControl& c : controls) {
+                frozen = (c.beacon.empty() || c.beacon == beacon.id) ? c.frozen : frozen;
+            }
+            ImGui::Text("Beacon %s", beacon.id.c_str());
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Frozen", &frozen)) {
+                game->submit(sim::cmd::SetBeacon{id, beacon.id,
+                                                 frozen ? sim::BeaconOp::Freeze : sim::BeaconOp::Unfreeze});
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset")) {
+                game->submit(sim::cmd::SetBeacon{id, beacon.id, sim::BeaconOp::Reset});
+            }
+            if (ImGui::SliderFloat("Aim", &angle, -180.0f, 180.0f, "%.0f deg")) {
+                game->submit(sim::cmd::SetBeacon{id, beacon.id, sim::BeaconOp::Angle, angle});
+            }
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+    }
+}
+
 void draw_forced_section(ViewLights& vl) {
     if (!ImGui::CollapsingHeader("Forced groups (all objects)", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
@@ -236,6 +324,17 @@ void draw_render_section(DebugContext& ctx, ViewLights& vl) {
         ctx.sim.enhance_lights(enhanced);
     }
     help_marker("Lamps light their surroundings; off: the original's look (--lights legacy).");
+
+    ImGui::Checkbox("Beacons turn", &vl.beacons);
+    help_marker("Rotating beacons of light sidecars; off: the lights they replace show (--beacons off).");
+    using Casters = render::LightFrameBuilder::ShadowCasters;
+    int casters = static_cast<int>(vl.emergency_shadows);
+    static_assert(static_cast<int>(Casters::None) == 0 && static_cast<int>(Casters::Sidecar) == 1 &&
+                  static_cast<int>(Casters::All) == 2);
+    if (ImGui::Combo("Emergency shadows", &casters, "off\0sidecar vehicles\0all vehicles\0")) {
+        vl.emergency_shadows = static_cast<Casters>(casters);
+    }
+    help_marker("Which emergency lamps cast shadows (--emergency-shadows).");
 
     ImGui::SliderFloat("Flash speed", &vl.flash_speed, 0.0f, 4.0f, "%.2fx");
     help_marker("Multiplier on flash curve time (0 freezes flashing).");
@@ -403,6 +502,7 @@ void draw_grid_section(DebugContext& ctx, const ViewLights& vl) {
 void draw_lights_panel(DebugContext& ctx) {
     ViewLights* vl = ctx.sim.running() ? &ctx.sim.view_lights() : ctx.model_lights;
     draw_selection_section(ctx);
+    draw_setup_section(ctx);
     if (vl) {
         draw_forced_section(*vl);
     }

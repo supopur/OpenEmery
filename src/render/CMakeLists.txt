@@ -16,6 +16,8 @@ add_library(oe_render
   src/fire.cpp
   src/ui.cpp
   src/lights.cpp
+  src/beacons.cpp
+  src/emergency_shadows.cpp
   src/lamps.cpp
   src/hero_lights.cpp
   src/daylight.cpp

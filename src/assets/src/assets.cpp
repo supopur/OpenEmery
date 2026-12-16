@@ -6,6 +6,7 @@
 #include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
+#include "oe/codec/native/lights.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
@@ -499,6 +500,22 @@ std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& 
             p->parts.clear();
         } else if (p->parts.empty()) {
             p->status = Prototype::Status::NoModel;
+        }
+        // The lights a mod adds in a file of its own; a bad one only loses its own lights.
+        const std::string sidecar = codec::native::light_setup_path(path);
+        if (p->status != Prototype::Status::Broken && vfs_.exists(sidecar)) {
+            if (auto text = read(sidecar)) {
+                auto file = codec::native::read_light_setup(
+                    std::string_view(reinterpret_cast<const char*>(text->data()), text->size()));
+                if (!file) {
+                    warn(sidecar + ": " + file.error().message);
+                } else {
+                    for (const std::string& warning : file->warnings) {
+                        warn(sidecar + ": " + warning);
+                    }
+                    p->light_setup = std::make_shared<const model::LightSetup>(std::move(file->setup));
+                }
+            }
         }
     });
     if (!ok) {

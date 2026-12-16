@@ -75,6 +75,38 @@ int TestSetLightEnabled()
     return 0;
 }
 
+int TestOELights()
+{
+    GameObjectList l("car");
+    Vehicle V(l.GetObject(0));
+    Vehicle *Veh = &V;
+    int mask = 0;
+    if (!OELights::IsGroupOn(Veh, "stage3")) mask |= 1;
+    OELights::SetGroup(Veh, "stage3");
+    OELights::SetGroup(Veh, "ta_left", true);
+    if (OELights::IsGroupOn(Veh, "stage3") && OELights::IsGroupOn(Veh, "ta_left")) mask |= 2;
+    OELights::SetGroup(Veh, "ta_left", false);
+    if (!OELights::IsGroupOn(Veh, "ta_left")) mask |= 4;
+    OELights::SetGroup(Veh, "");
+    OELights::SetGroup(Veh, NULL);
+    OELights::SetBeaconSweep(Veh, -45, 45, "roof");
+    OELights::SetBeaconSpeed(Veh, 150);
+    OELights::SetBeaconAngle(Veh, 90, "roof");
+    OELights::FreezeBeacon(Veh);
+    OELights::FreezeBeacon(Veh, false, "roof");
+    OELights::SetSync(Veh, true);
+    return mask;
+}
+
+int TestOELightsOff()
+{
+    GameObjectList l("car");
+    Vehicle V(l.GetObject(0));
+    OELights::AllOff(&V);
+    OELights::ResetBeacon(&V);
+    return 0;
+}
+
 int TestOffAction()
 {
     GameObjectList l("car");
@@ -127,6 +159,17 @@ TEST_CASE("script: vehicle light bridge") {
     sim.tick();
     sim.tick();
     CHECK(!sim.world().lights(veh).work);
+
+    CHECK(call_int(host, *sid, "TestOELights") == 7);
+    CHECK(l.groups_on == std::vector<std::string>{"stage3"});
+    CHECK(l.sync == 2);
+    REQUIRE(l.beacons.size() == 2);
+    CHECK(l.beacons[0].rpm == 150);
+    CHECK(l.beacons[1].sweep_max == 45);
+    CHECK_FALSE(l.beacons[1].has_angle);
+    call_int(host, *sid, "TestOELightsOff");
+    CHECK(l.groups_on.empty());
+    CHECK(l.beacons.empty());
 
     // Lights go away with the object.
     sim.execute(cmd::Remove{veh});

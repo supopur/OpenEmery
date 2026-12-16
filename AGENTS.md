@@ -87,7 +87,7 @@ original game.
 | `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
 | `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
 | `api/legacy/em4-enum-values.json` | Enumerator values read from Em4.exe where the SDK model is wrong (bit flags); applied by the generators |
-| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"), `query.json` (`namespace OEQuery`, docs/sim.md "Spatial queries"), `tags.json` (`namespace OETags`, docs/sim.md "Tags"), `timers.json` (`namespace OETimer`, docs/sim.md "Timers"), `event.json` (`namespace OEEvent`, docs/sim.md "Events"). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
+| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"), `query.json` (`namespace OEQuery`, docs/sim.md "Spatial queries"), `tags.json` (`namespace OETags`, docs/sim.md "Tags"), `timers.json` (`namespace OETimer`, docs/sim.md "Timers"), `event.json` (`namespace OEEvent`, docs/sim.md "Events"), `lights.json` (`namespace OELights`, docs/modding/vehicle-lights.md). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
 
 To regenerate the API files after adding mods or SDK sources:
 ```
@@ -143,37 +143,93 @@ not renamed. Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 ### Build and test
 
 ```bash
-cmake --preset dev && cmake --build --preset dev && ctest --preset dev
-OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset dev   # include game-data tests
-./build/dev/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
+cmake --preset check && cmake --build --preset check && ctest --preset check   # everything
+OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset check   # include game-data tests
+./build/check/apps/oe-tool/oe-tool corpus "reference/game/911 - First Responders/Data" reference/mods/*
 ```
 
+**Use the `check` preset.** It is `dev` (Debug, warnings are errors) with minimal debug info
+(`OE_DEBUG_INFO=lines`), in `build/check`: a much smaller folder
+([docs/performance.md](docs/performance.md) "Build and test time"). Use `dev` (`build/dev`) only
+to step through code in a debugger. The other commands in this file say `build/dev`; with
+`check` the same programs are in `build/check`.
+
 **Build and test economy (maintainer, 2026-12-16): builds and tests are expensive, run as few as
-the change needs.** A debug build with all tests takes about 27 GB and minutes; the maintainer's
+the change needs.** A full debug build with all tests takes many GB and minutes; the maintainer's
 Mac has little disk and 16 GB of memory.
 - **Docs-only or script-data-only change:** no build, no tests.
-- **Small code change:** compile only what you touched (`cmake --build --preset dev --target <lib>`,
-  or one object file through ninja), then build and run only the tests of that module
-  (`ctest --preset dev -R "<module>"`). No full suite for a few lines.
+- **Small code change:** build only the test program of the module you touched and run only
+  its tests. No full suite for a few lines:
+  ```bash
+  cmake --preset check                                    # once per build folder
+  cmake --build --preset check --target oe_tests_sim      # src/sim and the sim tests
+  ctest --preset check -L sim                             # only the sim tests
+  ```
+  Each folder `tests/<module>/` is a program `oe_tests_<module>` and a CTest label `<module>`:
+  `core`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `net`,
+  `server`, `editor`. Several at once: `--target oe_tests_sim oe_tests_script` and
+  `-L "sim|script"`. One test: `ctest --preset check -R "<test name>"`.
+  - **What to run:** the module of the changed `src/<module>/`. `src/codec` is tested by
+    `codec` and `image`, `src/codec/audio` by `audio` too. If you changed a public header or
+    behaviour others rely on, add the modules that use it (`sim` is used by `script`, `net`
+    and `server`; `render` by `ui` and `editor`).
+  - **Game data makes some modules slow** (`sim` takes 37 s with `OE_GAME_DIR`, 2 s without):
+    set it when the change needs those tests.
+  - **Build before you run:** `ctest` runs what was last built. A module that was never built
+    fails as `oe_tests_<module>_NOT_BUILT`.
+  - **No tests for it** (`apps/`, `src/drivers`, `src/assets`): build the program alone,
+    for example `--target oe-viewer`. To only see that a library compiles: `--target oe_sim`.
 - **Full suite:** once at the end of a phase or before a merge into `main`, never after each fix.
 - **Where:** on the Windows machine over SSH; the Mac builds only when the maintainer allows it
   or once at the end to show the work. Never run benchmarks unless the task asks for numbers.
+- **One preset:** use `check`, not `dev` plus `check`.
 - **Clean up:** delete your build folder when the task is done; never keep two build presets
   around at once.
 
-**Parallel agents:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
-`tools/heavy.sh cmake --build --preset dev`, `tools/heavy.sh ctest --preset dev`). It is a
+**Parallel agents, on the Mac only:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
+`tools/heavy.sh cmake --build --preset check`, `tools/heavy.sh ctest --preset check`). It is a
 machine-wide lock, so only one heavy job runs at a time, with at most `OE_HEAVY_JOBS` (default 4)
 parallel jobs; the maintainer's Mac runs out of memory otherwise. Builds go through ccache when it is
 installed (`OE_USE_CCACHE`); give it `ccache --set-config base_dir=<repository folder>` so every
 worktree reuses the others' object files.
 
-Every test case is its own CTest test and `ctest --preset <name>` runs them in parallel on
-all cores (`cmake/DiscoverDoctest.cmake`; run one with `ctest --preset dev -R "<name>"`, or
-the executable with `--test-case=<name>`). Game-data tests show as *Skipped* without
-`OE_GAME_DIR`. Test names must be unique and contain no `*` or `?`. Times: docs/performance.md.
+#### On the Windows machine
 
-Presets: `dev` (Debug, warnings are errors), `release`, and `asan` (Debug with
+16 logical cores and 32 GB: **build at full parallelism.** No `-j`, no
+`CMAKE_BUILD_PARALLEL_LEVEL` and no `tools/heavy.sh`; its 4-job limit is for the Mac's memory.
+Ninja and the test presets then use every core. MSVC writes debug information into the object
+files (`/Z7`, `cmake/DebugInfo.cmake`), so parallel compiles do not queue on one PDB. A `ccache`
+on the `PATH` is used automatically (`OE_USE_CCACHE`): ccache 4.14 is installed for the user (winget,
+2026-12-16), cache in `%LOCALAPPDATA%\ccache`, 20 GB, `base_dir=C:\Users\mat`. A new ssh shell
+finds it on the `PATH`. **With `check`, every build folder shares the cache** (a second folder
+hits 100%); `dev` only hits when the same folder is rebuilt, because its debug info holds paths.
+A folder configured before the install needs `cmake --preset check` again. `ccache -s` shows the
+totals.
+
+Over SSH from your worktree (`WIN=<user>@<address>`: ask the maintainer; `<folder>`: your own,
+under `%USERPROFILE%\oe`; the shell there is `cmd`):
+
+```bash
+ssh $WIN 'tasklist | findstr /i "cl.exe ninja.exe"'       # lines: someone is building, wait
+ssh $WIN 'mkdir oe\<folder>'
+git archive HEAD | ssh $WIN 'tar -xmf - -C oe\<folder>'    # committed files; -m: its clock is behind
+ssh $WIN 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" && cd oe\<folder> && cmake --preset check && cmake --build --preset check --target oe_tests_sim && ctest --preset check -L sim'
+ssh $WIN 'rmdir /s /q oe\<folder>'                        # when the task is done
+```
+
+That line builds and tests the `sim` module; use your module's names. For the game-data tests put
+`set "OE_GAME_DIR=%USERPROFILE%\Documents\911 - First Responders" &&` before `ctest`. After
+removing or renaming files, delete the folder before the next `git archive`.
+
+Every test case is its own CTest test and `ctest --preset <name>` runs them in parallel on
+all cores (`cmake/DiscoverDoctest.cmake`; one program alone:
+`build/check/tests/oe_tests_<module> --test-case=<name>`). Game-data tests show as *Skipped*
+without `OE_GAME_DIR`. Test names must be unique across all modules and contain no `*` or `?`.
+A new test file goes into its module's list in `tests/CMakeLists.txt`. Times:
+docs/performance.md.
+
+Presets: `check` (Debug, warnings are errors, minimal debug info), `dev` (the same with full
+debug info), `release`, and `asan` (Debug with
 AddressSanitizer and UndefinedBehaviorSanitizer; Clang/GCC only). Run the tests under
 `asan` after risky changes to parsers or memory handling:
 `cmake --preset asan && cmake --build --preset asan && ctest --preset asan`.
@@ -201,7 +257,9 @@ fog light and bloom; the lights start in the enhanced look,
 `--lights legacy` or F4 shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;
-`--time-of-day 23:00` shows night; `--light-stress 150` with `--benchmark` and `--light-compare`
+`--time-of-day 23:00` shows night; `--lights stage3,ta_right` switches groups of light sidecars
+(docs/modding/vehicle-lights.md; `oe-tool lights-convert` writes a first one), `--beacons off`,
+`--emergency-shadows off|sidecar|all`; `--light-stress 150` with `--benchmark` and `--light-compare`
 measures the lights, docs/presentation.md "Lights"); orders run the game's command scripts, docs/sim.md "Viewer"; a `freeplay*.e4m` map also runs the
 mod's `fp_freeplay.script`, so KH spawns its stations' vehicles, docs/sim.md "Free play start"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and

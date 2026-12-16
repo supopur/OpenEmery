@@ -1,0 +1,176 @@
+#include "oe/render/emergency_shadows.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace oe::render {
+namespace {
+
+// Keep in step with vehicle_visibility() in shaders/lighting.glsl.
+constexpr float kNear = 40, kFar = 2000;
+constexpr float kLow = -2.1445069f, kHigh = 0.3639702f; // tan of -65 and 20 degrees
+constexpr float kAround = 1500;                         // what moves this near changes a standing map
+constexpr double kStill = 0.5;                          // seconds without moving: standing
+constexpr std::uint32_t kChecks = 8;                    // standing maps compared with their surroundings
+
+CullFilter casters(const Vec3& origin) {
+    CullFilter filter;
+    filter.shadow_casters = true;
+    filter.min_radius = 20;
+    filter.under = origin;
+    return filter;
+}
+
+} // namespace
+
+Mat4 emergency_face(Vec3 origin, std::uint32_t face) {
+    const Vec3 forward[4] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    const Vec3 f = forward[face & 3];
+    const Vec3 right{f.y, -f.x, 0}; // forward x up
+    const auto along = [&](const Vec3& v) { return v.x * origin.x + v.y * origin.y + v.z * origin.z; };
+    const Vec3 down{-(kHigh + kLow) * f.x / (kHigh - kLow), -(kHigh + kLow) * f.y / (kHigh - kLow),
+                    2 / (kHigh - kLow)};
+    const float depth = kFar / (kFar - kNear);
+    Mat4 m;
+    m.m[0] = {right.x, right.y, right.z, -along(right)};
+    m.m[1] = {down.x, down.y, down.z, -along(down)};
+    m.m[2] = {depth * f.x, depth * f.y, depth * f.z, -depth * (along(f) + kNear)};
+    m.m[3] = {f.x, f.y, f.z, -along(f)};
+    return m;
+}
+
+void EmergencyShadows::clear() {
+    slots_ = {};
+    tracks_.clear();
+    frame_.count = 0;
+}
+
+void EmergencyShadows::add_faces(InstanceSet& instances, std::uint32_t slot, Vec3 origin) {
+    for (std::uint32_t face = 0; face < 4; ++face) {
+        if (frame_.renders.size() <= frame_.count) {
+            frame_.renders.emplace_back();
+        }
+        ShadowRender& r = frame_.renders[frame_.count++];
+        r.x = (slot % 8) * kEmergencyTile + (face % 2) * kEmergencyFace;
+        r.y = (slot / 8) * kEmergencyTile + (face / 2) * kEmergencyFace;
+        r.width = r.height = kEmergencyFace;
+        r.view_projection = emergency_face(origin, face);
+        instances.cull(frustum_from(r.view_projection), r.list, casters(origin));
+    }
+}
+
+const EmergencyShadowFrame& EmergencyShadows::prepare(InstanceSet& instances, LightFrameBuilder& lights,
+                                                      Vec3 focus, double time, bool all) {
+    frame_.count = frame_.lit = frame_.baked = 0;
+    moving_ = 0;
+    const LightFrame& frame = lights.frame();
+    const auto& candidates = frame.shadow_candidates;
+    if (candidates.empty()) {
+        return frame_;
+    }
+    order_.clear();
+    for (std::uint32_t i = 0; i < candidates.size(); ++i) {
+        const Vec3& o = candidates[i].origin;
+        order_.push_back({std::hypot(o.x - focus.x, o.y - focus.y), i});
+    }
+    std::sort(order_.begin(), order_.end());
+
+    std::uint32_t budget = all ? kEmergencySlots * 4 : bake_faces;
+    ++turn_;
+    for (const auto& [distance, i] : order_) {
+        const ShadowCandidate& c = candidates[i];
+        const LightObjectGpu& object = frame.objects[c.object];
+        auto [it, fresh] = tracks_.try_emplace(c.id);
+        Track& t = it->second;
+        const float moved = std::hypot(c.origin.x - t.origin.x, c.origin.y - t.origin.y, c.origin.z - t.origin.z);
+        if (!fresh && (moved > 8 || std::abs(object.rows[0][0] - t.heading[0]) > 0.02f ||
+                       std::abs(object.rows[1][0] - t.heading[1]) > 0.02f)) {
+            t.moved_at = time;
+        }
+        if (fresh || t.moved_at == time) {
+            t.origin = c.origin;
+            t.heading[0] = object.rows[0][0];
+            t.heading[1] = object.rows[1][0];
+        }
+        t.seen_at = time;
+
+        // Its standing map, if it has one.
+        Slot* own = nullptr;
+        for (std::uint32_t s = kEmergencyMoving; s < kEmergencySlots; ++s) {
+            if (slots_[s].used && slots_[s].id == c.id) {
+                own = &slots_[s];
+            }
+        }
+        if (!all && std::abs(time - t.moved_at) < kStill) {
+            if (own) {
+                own->drawn = false; // it left
+            }
+            if (moving_ < std::min(moving_limit, kEmergencyMoving)) {
+                add_faces(instances, moving_, c.origin);
+                lights.set_shadow(c.object, c.origin, moving_);
+                ++moving_;
+                ++frame_.lit;
+            }
+            continue;
+        }
+        if (!own) {
+            // A free one, else the one not seen for the longest.
+            for (std::uint32_t s = kEmergencyMoving; s < kEmergencySlots; ++s) {
+                Slot& slot = slots_[s];
+                if (!slot.used) {
+                    own = &slot;
+                    break;
+                }
+                if (slot.seen_at < time && (!own || slot.seen_at < own->seen_at)) {
+                    own = &slot;
+                }
+            }
+            if (!own) {
+                continue; // more vehicles than maps: the far ones go without
+            }
+            *own = {};
+            own->used = true;
+            own->id = c.id;
+        }
+        own->seen_at = time;
+        const auto index = static_cast<std::uint32_t>(own - slots_.data());
+        // What stands around it, now and then: a changed sum means its map is stale.
+        std::uint64_t signature = own->signature;
+        const bool check = all || !own->drawn || (turn_ + index) % (kEmergencySlots / kChecks) == 0;
+        if (check) {
+            signature = 1;
+            CullFilter filter = casters(c.origin);
+            filter.statics = false;
+            instances.for_each(filter, [&](std::uint32_t mesh, const GpuInstance& g, const Vec4& sphere) {
+                if (std::abs(sphere.x - c.origin.x) > kAround || std::abs(sphere.y - c.origin.y) > kAround) {
+                    return;
+                }
+                const auto q = [](float v) { return static_cast<std::uint64_t>(std::llround(v)) * 0x9E3779B97F4A7C15ull; };
+                std::uint64_t h = q(sphere.x / 8) + (q(sphere.y / 8) << 1) + (q(sphere.z / 8) << 2) +
+                                  (q(g.rows[0][0] * 16) << 3) + (q(g.rows[1][0] * 16) << 4) + mesh;
+                signature += (h ^ (h >> 29)) * 0xBF58476D1CE4E5B9ull;
+            });
+        }
+        const bool stale = !own->drawn || signature != own->signature ||
+                           std::hypot(c.origin.x - own->origin.x, c.origin.y - own->origin.y) > 8;
+        if (stale && budget >= 4) {
+            budget -= 4;
+            add_faces(instances, index, c.origin);
+            own->origin = c.origin;
+            own->signature = signature;
+            own->drawn = true;
+            frame_.baked += 4;
+        }
+        if (own->drawn) { // a stale map serves until its turn comes
+            lights.set_shadow(c.object, own->origin, index);
+            ++frame_.lit;
+        }
+    }
+    // Forget vehicles long gone.
+    if (tracks_.size() > 4 * kEmergencySlots) {
+        std::erase_if(tracks_, [&](const auto& entry) { return time - entry.second.seen_at > 5; });
+    }
+    return frame_;
+}
+
+} // namespace oe::render

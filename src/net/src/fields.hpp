@@ -222,8 +222,12 @@ inline void fields(Reader& r, sim::Event& e) {
 template <class A> void fields(A& a, sim::Snapshot::Spawned& s) {
     a(s.id, s.prototype, s.name, s.vehicle);
 }
+template <class A> void fields(A& a, model::BeaconControl& b) {
+    a(b.beacon, b.has_angle, b.angle, b.has_sweep, b.sweep_min, b.sweep_max, b.has_rpm, b.rpm, b.frozen,
+      b.frozen_at);
+}
 template <class A> void fields(A& a, sim::ObjectLights& l) {
-    a(l.id, l.groups, l.since, l.disabled);
+    a(l.id, l.groups, l.since, l.disabled, l.on_groups, l.beacons, l.sync);
 }
 template <class A> void fields(A& a, sim::SearchlightState& s) {
     a(s.id, s.target);

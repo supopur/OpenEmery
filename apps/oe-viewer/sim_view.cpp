@@ -723,9 +723,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const auto& placed = stream.placed_objects();
     apply_hidden(stream, scene);
     // The lights of what is drawn: the simulation's switches, on its clock.
-    lights_.begin(
-        *loader_, scene.camera, static_cast<float>(width) / static_cast<float>(std::max(height, 1u)), height,
-        previous.time + (latest.time - previous.time) * view.alpha, anim_dt_ms / 1000.0, latest.night);
+    light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
+    lights_.begin(*loader_, scene.camera,
+                  static_cast<float>(width) / static_cast<float>(std::max(height, 1u)), height, light_time_,
+                  anim_dt_ms / 1000.0, latest.night);
+    selected_setups_.clear();
     if (latest.tick > 0) {
         scene.day_seconds = latest.time_of_day; // the scene's light follows the simulation's clock
     }
@@ -740,6 +742,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             [](const sim::ObjectLights& l, sim::ObjectId v) { return l.id.value < v.value; });
         if (it != latest.lights.end() && it->id == id) {
             switches = {it->groups, it->since, it->disabled};
+            switches.on_groups = it->on_groups;
+            switches.beacon_controls = it->beacons;
+            switches.sync = it->sync;
+        }
+        switches.object = id.value;
+        if (o.prototype->light_setup && std::find(selected_.begin(), selected_.end(), id) != selected_.end()) {
+            selected_setups_.emplace_back(id, o.prototype->light_setup.get());
         }
         lights_.add(*o.prototype, world, switches, !o.mover);
     };

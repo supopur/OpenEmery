@@ -330,7 +330,8 @@ class SdlGpuRenderer final : public Renderer {
     // Per-frame data.
     Result<void> upload_frame_data(SDL_GPUCommandBuffer* cmd, const render::DrawList& list,
                                    const render::ShadowFrame* shadows, const render::LampFrame* lamps,
-                                   const render::HeroFrame* heroes);
+                                   const render::HeroFrame* heroes,
+                                   const render::EmergencyShadowFrame* vehicles);
     bool ensure_buffer(SDL_GPUBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed,
                        SDL_GPUBufferUsageFlags usage);
     bool ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed);
@@ -410,7 +411,9 @@ class SdlGpuRenderer final : public Renderer {
     float bloom_strength_ = 0;
     void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
     void record_hero_shadows(SDL_GPUCommandBuffer* cmd, const render::HeroFrame& heroes);
+    void record_vehicle_shadows(SDL_GPUCommandBuffer* cmd, const render::EmergencyShadowFrame& shadows);
     std::size_t hero_base_ = 0; // of the hero lights' renders in shadow_bases_
+    std::size_t vehicle_base_ = 0; // of the vehicles' emergency shadows
     std::size_t lamp_base_ = 0; // of the lamp map's renders in shadow_bases_
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
@@ -478,6 +481,7 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUSampler* shadow_clamp_ = nullptr;        // dynamic layer
     SDL_GPUTexture* shadow_dummy_ = nullptr;        // bound while shadows are off
     SDL_GPUTexture* hero_atlas_ = nullptr;          // the hero lights' shadow maps
+    SDL_GPUTexture* vehicle_atlas_ = nullptr;       // emergency lamps' shadows, kept between frames
     std::uint32_t black_ = 0;                       // handle of a black texel: nothing to reflect
     std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
     std::vector<LiveLightGpu> extra_lights_;        // this frame's lights for the grid besides lamps
@@ -522,6 +526,10 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_fog_.release();
         if (shadow_dummy_) {
             SDL_ReleaseGPUTexture(device_, shadow_dummy_);
+        }
+        if (vehicle_atlas_) {
+            SDL_ReleaseGPUTexture(device_, vehicle_atlas_);
+            vehicle_atlas_ = nullptr;
         }
         if (hero_atlas_) {
             SDL_ReleaseGPUTexture(device_, hero_atlas_);
@@ -736,8 +744,16 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         SDL_SubmitGPUCommandBuffer(clear_cmd);
         return make_error(sdl_error("creating the hero shadow atlas"));
     }
+    di.format = shadow_cache_format_;
+    di.width = di.height = render::kEmergencyAtlas;
+    vehicle_atlas_ = SDL_CreateGPUTexture(device_, &di);
+    if (!vehicle_atlas_) {
+        SDL_SubmitGPUCommandBuffer(clear_cmd);
+        return make_error(sdl_error("creating the vehicle shadow atlas"));
+    }
     clear_depth_layers(clear_cmd, shadow_dummy_, 1);
     clear_depth_layers(clear_cmd, hero_atlas_, 1);
+    clear_depth_layers(clear_cmd, vehicle_atlas_, 1);
     SDL_SubmitGPUCommandBuffer(clear_cmd);
     model::Image white{1, 1, {255, 255, 255, 255}};
     if (auto t = create_texture(white, true); !t) {
@@ -1954,22 +1970,25 @@ bool SdlGpuRenderer::ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32
 Result<void> SdlGpuRenderer::upload_frame_data(SDL_GPUCommandBuffer* cmd, const render::DrawList& list,
                                                const render::ShadowFrame* shadows,
                                                const render::LampFrame* lamps,
-                                               const render::HeroFrame* heroes) {
-    // The scene's instances first, then those of every shadow render, of the lamp map's and of
-    // the hero lights'.
+                                               const render::HeroFrame* heroes,
+                                               const render::EmergencyShadowFrame* vehicles) {
+    // The scene's instances first, then those of every shadow render, of the lamp map's, of the
+    // hero lights' and of the vehicles'.
     std::size_t instance_count = list.instances.size();
     const std::size_t shadow_renders = shadows ? shadows->render_count : 0;
     const std::size_t lamp_renders = lamps ? lamps->render_count : 0;
     lamp_base_ = shadow_renders;
     hero_base_ = shadow_renders + lamp_renders;
-    const std::size_t renders = hero_base_ + (heroes ? heroes->count : 0);
+    vehicle_base_ = hero_base_ + (heroes ? heroes->count : 0);
+    const std::size_t renders = vehicle_base_ + (vehicles ? vehicles->count : 0);
     if (shadow_bases_.size() < renders) {
         shadow_bases_.resize(renders);
     }
     const auto list_of = [&](std::size_t i) -> const std::vector<render::GpuInstance>& {
-        return i < shadow_renders ? shadows->renders[i].list.instances
-               : i < hero_base_   ? lamps->renders[i - shadow_renders].list.instances
-                                  : heroes->renders[i - hero_base_].list.instances;
+        return i < shadow_renders  ? shadows->renders[i].list.instances
+               : i < hero_base_    ? lamps->renders[i - shadow_renders].list.instances
+               : i < vehicle_base_ ? heroes->renders[i - hero_base_].list.instances
+                                   : vehicles->renders[i - vehicle_base_].list.instances;
     };
     for (std::size_t i = 0; i < renders; ++i) {
         shadow_bases_[i] = static_cast<std::uint32_t>(instance_count);
@@ -2054,7 +2073,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             return r;
         }
     }
-    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero); !r) {
+    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows);
+        !r) {
         return r;
     }
     const render::ParticleFrame* particles =
@@ -2104,6 +2124,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     gpu_lamps_.record(cmd);
     if (frame.hero && frame.hero->count > 0) {
         record_hero_shadows(cmd, *frame.hero);
+    }
+    if (frame.vehicle_shadows && frame.vehicle_shadows->count > 0) {
+        record_vehicle_shadows(cmd, *frame.vehicle_shadows);
     }
     if (shadows) {
         record_shadows(cmd, *shadows);
@@ -2369,12 +2392,15 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         record_particles(cmd, target, frame, *particles);
     }
     fog_this_frame_ = false;
-    if (frame.fog > 0 && (lu.cluster_grid[3] != 0 || lu.lamp_params[0] > 0)) {
+    // A rotating beacon's beam shows faintly in clear air too, and strongly in fog.
+    const bool beams = frame.object_lights && frame.object_lights->beams && frame.object_lights->enhanced &&
+                       lu.cluster_grid[3] != 0;
+    if ((frame.fog > 0 && (lu.cluster_grid[3] != 0 || lu.lamp_params[0] > 0)) || beams) {
         if (SDL_GPURenderPass* fog =
                 gpu_fog_.begin(cmd, target.dist, target.width, target.height, frame.fog_divide)) {
             constexpr float kScatter = 5e-5f; // per world unit at fog 1
             FogUniforms fu{};
-            set3(fu.eye, frame.eye, frame.fog * kScatter);
+            set3(fu.eye, frame.eye, std::max(frame.fog, 0.0f) * kScatter);
             for (std::size_t c = 0; c < 3; ++c) {
                 fu.forward[c] = -frame.view.m[2][c];
                 fu.right[c] = frame.view.m[0][c] / frame.projection.m[0][0];
@@ -2387,6 +2413,10 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             fu.screen[1] = static_cast<float>(target.height);
             std::copy(lu.lamp_map, lu.lamp_map + 4, fu.lamp_map);
             std::copy(lu.lamp_params, lu.lamp_params + 4, fu.lamp_params);
+            fu.right[3] = beams ? kScatter * (0.4f + 5.0f * std::max(frame.fog, 0.0f)) : 0.0f;
+            if (frame.fog <= 0) {
+                fu.lamp_params[0] = 0;
+            }
             gpu_lamps_.bind(fog, 1);
             gpu_lights_.bind_clusters(fog);
             gpu_fog_.draw(cmd, fog, fu);
@@ -2431,8 +2461,9 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
                                              sampler_};
     SDL_BindGPUFragmentSamplers(pass, 4, &shine, 1);
     gpu_lamps_.bind(pass, 5);
-    const SDL_GPUTextureSamplerBinding atlas{hero_atlas_, shadow_clamp_};
-    SDL_BindGPUFragmentSamplers(pass, 7, &atlas, 1);
+    const SDL_GPUTextureSamplerBinding atlases[2] = {{hero_atlas_, shadow_clamp_},
+                                                     {vehicle_atlas_, shadow_clamp_}};
+    SDL_BindGPUFragmentSamplers(pass, 7, atlases, 2);
     gpu_lights_.bind_clusters(pass);
 }
 
@@ -2691,6 +2722,42 @@ void SdlGpuRenderer::record_hero_shadows(SDL_GPUCommandBuffer* cmd, const render
         SDL_SetGPUScissor(pass, &scissor);
         draw_casters(pass, cmd, r.list, shadow_bases_[hero_base_ + k], gpu_matrix(r.view_projection),
                      kShadowDynamic);
+    }
+    SDL_EndGPURenderPass(pass);
+}
+
+// The faces of the vehicles' shadow maps that changed; the others stay as they are.
+void SdlGpuRenderer::record_vehicle_shadows(SDL_GPUCommandBuffer* cmd,
+                                            const render::EmergencyShadowFrame& shadows) {
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = vehicle_atlas_;
+    d.load_op = SDL_GPU_LOADOP_LOAD;
+    d.store_op = SDL_GPU_STOREOP_STORE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
+    if (!pass) {
+        return;
+    }
+    ++stats_.shadow_passes;
+    for (std::uint32_t k = 0; k < shadows.count; ++k) {
+        const render::ShadowRender& r = shadows.renders[k];
+        const SDL_Rect scissor{static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width),
+                               static_cast<int>(r.height)};
+        SDL_SetGPUScissor(pass, &scissor);
+        SDL_GPUViewport viewport{static_cast<float>(r.x),
+                                 static_cast<float>(r.y),
+                                 static_cast<float>(r.width),
+                                 static_cast<float>(r.height),
+                                 1,
+                                 1};
+        SDL_SetGPUViewport(pass, &viewport); // depth 1 everywhere in the face
+        SDL_BindGPUGraphicsPipeline(pass, shadow_clear_);
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        viewport.min_depth = 0;
+        SDL_SetGPUViewport(pass, &viewport);
+        draw_casters(pass, cmd, r.list, shadow_bases_[vehicle_base_ + k], gpu_matrix(r.view_projection),
+                     kShadowCache);
     }
     SDL_EndGPURenderPass(pass);
 }

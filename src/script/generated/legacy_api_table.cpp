@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1451;
+const std::size_t kFunctionCount = 1460;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1434,6 +1434,15 @@ const FunctionInfo kFunctions[] = {
     {"OEFire", "CloseGasValve", "void OEFire::CloseGasValve(Actor*)", true},
     {"OEFire", "SetFireClass", "void OEFire::SetFireClass(Actor*, OEFire::FireClass)", true},
     {"OEFire", "GetFireClass", "OEFire::FireClass OEFire::GetFireClass(Actor*)", true},
+    {"OELights", "SetGroup", "void OELights::SetGroup(GameObject*, const char*, bool)", true},
+    {"OELights", "IsGroupOn", "bool OELights::IsGroupOn(GameObject*, const char*)", true},
+    {"OELights", "AllOff", "void OELights::AllOff(GameObject*)", true},
+    {"OELights", "SetBeaconSweep", "void OELights::SetBeaconSweep(GameObject*, float, float, const char*)", true},
+    {"OELights", "SetBeaconSpeed", "void OELights::SetBeaconSpeed(GameObject*, float, const char*)", true},
+    {"OELights", "SetBeaconAngle", "void OELights::SetBeaconAngle(GameObject*, float, const char*)", true},
+    {"OELights", "FreezeBeacon", "void OELights::FreezeBeacon(GameObject*, bool, const char*)", true},
+    {"OELights", "ResetBeacon", "void OELights::ResetBeacon(GameObject*, const char*)", true},
+    {"OELights", "SetSync", "void OELights::SetSync(GameObject*, bool)", true},
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
     {"OEQuery", "InRadius", "GameObjectList OEQuery::InRadius(const Vector&, float, int, const char*, int)", true},
     {"OEQuery", "Nearest", "GameObject* OEQuery::Nearest(const Vector&, float, int, const char*, GameObject*, int)", true},
@@ -1461,7 +1470,7 @@ const FunctionInfo kFunctions[] = {
     {"OETimer", "SetPaused", "void OETimer::SetPaused(int, bool)", true},
 };
 
-const std::size_t kScopeCount = 46;
+const std::size_t kScopeCount = 47;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1505,6 +1514,7 @@ const ScopeInfo kScopes[] = {
     {"OEData", "namespace", ""},
     {"OEEvent", "namespace", ""},
     {"OEFire", "namespace", ""},
+    {"OELights", "namespace", ""},
     {"OEPolice", "namespace", ""},
     {"OEQuery", "namespace", ""},
     {"OETags", "namespace", ""},
@@ -1939,7 +1949,7 @@ const ConstantInfo kConstants[] = {
     {"OEQuery", "HIDDEN"},
 };
 
-std::uint64_t g_call_counts[1451] = {};
+std::uint64_t g_call_counts[1460] = {};
 
 void* neutral_object(std::string_view class_name)
 {

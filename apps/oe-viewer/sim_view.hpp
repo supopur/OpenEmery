@@ -87,12 +87,20 @@ class SimView {
     // --lights: groups shown switched on on every vehicle (ViewLights).
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
     ViewLights& view_lights() { return lights_; }
+    // The light sidecars of the selected units as of the last frame(), and the clock their
+    // patterns ran on (debug HUD).
+    const std::vector<std::pair<sim::ObjectId, const model::LightSetup*>>& selected_light_setups() const {
+        return selected_setups_;
+    }
+    double light_time() const { return light_time_; }
     HoseView& hoses() { return hose_view_; }
     const ViewLights& view_lights() const { return lights_; }
 
   private:
     std::vector<std::uint32_t> hidden_lamps_;       // map ids of hidden objects (sorted), this frame
     std::vector<render::Searchlight> searchlights_; // those on, this frame
+    std::vector<std::pair<sim::ObjectId, const model::LightSetup*>> selected_setups_;
+    double light_time_ = 0;
 
   public:
     void light_shadows(bool on) { lights_.shadows = on; }

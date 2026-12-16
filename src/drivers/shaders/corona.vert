@@ -16,17 +16,19 @@ struct LightBlock {
     uint count;
     uint pad;
 };
-layout(std430, set = 0, binding = LIGHT_STORAGE + 2) readonly buffer LightBlocks {
+layout(std430, set = 0, binding = LIGHT_STORAGE + 3) readonly buffer LightBlocks {
     LightBlock blocks[];
 };
 
 layout(location = 0) out vec3 out_uv; // z: layer
 layout(location = 1) flat out float out_strength;
+layout(location = 2) flat out vec3 out_tint;
 
 void hide() {
     gl_Position = vec4(-2.0, -2.0, 0.0, 1.0);
     out_uv = vec3(0.0);
     out_strength = 0.0;
+    out_tint = vec3(1.0);
 }
 
 void main() {
@@ -54,8 +56,24 @@ void main() {
                                 dot(o.rows[2].xyz, r.facing.xyz));
         strength *= mix(1.0, smoothstep(-0.35, 0.0, dot(out_of_body, to_eye / d)), r.facing.w);
     }
-    vec4 centre = view_projection * vec4(position, 1.0);
     float size = r.position.w;
+    uint flags = floatBitsToUint(r.flash.w);
+    if ((flags & RECORD_BEACON) != 0u) {
+        // Dim from the side, flaring as a beam sweeps past the camera.
+        float angle = beacon_turn(o, r);
+        uint beams = max(uint(r.flash.y) >> 4, 1u);
+        float flare = 0.0;
+        for (uint beam = 0u; beam < beams; ++beam) {
+            float a = angle + 6.28318530718 * float(beam) / float(beams);
+            vec3 local = vec3(cos(a), sin(a), 0.0);
+            vec2 aim = vec2(dot(o.rows[0].xyz, local), dot(o.rows[1].xyz, local));
+            float facing = dot(aim, to_eye.xy) / max(length(aim) * length(to_eye.xy), 1e-3);
+            flare = max(flare, pow(max(facing, 0.0), 12.0));
+        }
+        strength *= 0.3 + 1.7 * flare;
+        size *= 1.0 + 1.4 * flare;
+    }
+    vec4 centre = view_projection * vec4(position, 1.0);
     if (centre.w <= 0.0 || strength <= 0.0) {
         hide();
         return;
@@ -84,4 +102,5 @@ void main() {
     gl_Position = view_projection * vec4(world, 1.0);
     out_uv = vec3(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5, float(r.corona.x));
     out_strength = strength;
+    out_tint = unpackUnorm4x8(r.corona.w).rgb;
 }

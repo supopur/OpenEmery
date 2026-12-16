@@ -412,6 +412,15 @@ template <class A> void fields(A& a, cmd::SetLight& c) {
 template <class A> void fields(A& a, cmd::SetLightEnabled& c) {
     a(c.object, c.light, c.enabled);
 }
+template <class A> void fields(A& a, cmd::SetLightGroup& c) {
+    a(c.object, c.group, c.on);
+}
+template <class A> void fields(A& a, cmd::SetBeacon& c) {
+    a(c.object, c.beacon, c.op, c.a, c.b);
+}
+template <class A> void fields(A& a, cmd::SetLightSync& c) {
+    a(c.object, c.sync);
+}
 template <class A> void fields(A& a, cmd::LightOnAction& c) {
     a(c.object, c.on, c.insert);
 }
@@ -497,6 +506,9 @@ constexpr std::uint8_t max_enum(CombatValue) {
 }
 constexpr std::uint8_t max_enum(LightKind) {
     return kLightKindCount - 1;
+}
+constexpr std::uint8_t max_enum(BeaconOp) {
+    return kBeaconOpCount - 1;
 }
 constexpr std::uint8_t max_enum(WaterAirKind) {
     return kWaterAirKindCount - 1;
@@ -1139,6 +1151,16 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetLight& c) const {
             return "SetLight " + id_text(c.object) + " kind " + std::to_string(static_cast<int>(c.kind)) + " = " +
                    std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetLightGroup& c) const {
+            return "SetLightGroup " + id_text(c.object) + " \"" + c.group + "\" " + (c.on ? "on" : "off");
+        }
+        std::string operator()(const cmd::SetBeacon& c) const {
+            return "SetBeacon " + id_text(c.object) + " \"" + c.beacon + "\" op " +
+                   std::to_string(static_cast<int>(c.op));
+        }
+        std::string operator()(const cmd::SetLightSync& c) const {
+            return "SetLightSync " + id_text(c.object) + (c.sync ? " on" : " off");
         }
         std::string operator()(const cmd::SetLightEnabled& c) const {
             return "SetLightEnabled " + id_text(c.object) + " light " + std::to_string(c.light) +
