@@ -15,6 +15,7 @@ add_library(oe_script
   src/api/execute_command.cpp
   src/api/fire.cpp
   src/api/freeplay.cpp
+  src/api/mission.cpp
   src/api/game_queries.cpp
   src/api/interface.cpp
   src/api/ladder_basket.cpp

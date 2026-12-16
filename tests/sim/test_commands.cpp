@@ -200,6 +200,20 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetEventFrequency{0.5f},
         cmd::ShowFreeplayEvent{"fp_event_key", oe::Vec3{1.0f, 2.0f, 3.0f}, "EFPRandomFire", 40},
         cmd::FinishFreeplayEvent{5, false, 30},
+        cmd::AddMissionObjective{"EXTINGUISH_FIRES", "c", "h", true},
+        cmd::RemoveMissionObjective{"EXTINGUISH_FIRES"},
+        cmd::RemoveAllMissionObjectives{},
+        cmd::SetMissionObjectiveState{"EXTINGUISH_FIRES", true, false},
+        cmd::StartMissionTimer{"t1", 5.0f, true, false},
+        cmd::StopMissionTimer{"t1"},
+        cmd::SetMissionTimerPaused{"t1", true},
+        cmd::StartMissionCountdown{120},
+        cmd::StopMissionCountdown{},
+        cmd::SetMissionCountdownColor{{1.0f, 0.2f, 0.1f}},
+        cmd::IncMissionCounter{"Injured Persons", 2},
+        cmd::SetMissionCounter{"Dead Persons", 3},
+        cmd::SetTriggerActive{"alarm_terrorists", false},
+        cmd::SetMissionCommentPlaying{40},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

@@ -97,8 +97,6 @@ void Game::SetDefaultMessageGroup(const char*) {}
 void Game::ShowHelpText(const char*, float) {}
 void Game::CloseHelpTextWindow() {}
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
-bool Game::CollectObstaclesOnTrigger(const char*, GameObjectList&, unsigned int) { return false; }
-bool Game::IsSquadInTrigger(const char*, unsigned int) { return false; }
 bool Game::IsSquadInVirtualObject(const char*) { return false; }
 bool Game::IsCivilianInVirtualObject(const char*) { return false; }
 bool Game::IsBurningObjectInVirtualObject(const char*) { return false; }
@@ -124,11 +122,8 @@ bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, VehicleType, int, int) { return false; }
-bool Game::ActivateTrigger(const char*) { return false; }
-bool Game::DeactivateTrigger(const char*) { return false; }
 bool Game::ActivateWaitingPoint(const char*) { return false; }
 bool Game::DeactivateWaitingPoint(const char*) { return false; }
-bool Game::IsInTrigger(const char*, const Vector&) { return false; }
 void Game::CreateAreaLightsAroundTrigger(const char*, const char*, float) {}
 bool Game::ActivateLiquid(const char*) { return false; }
 bool Game::DeactivateLiquid(const char*) { return false; }
@@ -196,8 +191,6 @@ bool GameObject::ReplacePhysicsObject(const GameObject*) { return false; }
 bool GameObject::HasHadContact() const { return false; }
 bool GameObject::IsCollidingWithTrigger(const char*) { return false; }
 bool GameObject::IsCollidingWithTrigger(GameObject*) { return false; }
-bool GameObject::ActivateTrigger() { return false; }
-bool GameObject::DeactivateTrigger() { return false; }
 void GameObject::SetTraceAccuracy_NoCollision() {}
 void GameObject::SetTraceAccuracy_AABox() {}
 void GameObject::SetTraceAccuracy_OBox() {}
@@ -360,29 +353,12 @@ SpawnPoint* SpawnPointList::GetSpawnPoint(int) const {
     return &neutral;
 }
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
-void Mission::AddObjective(const char*, const char*, const char*) {}
-void Mission::AddObjectivePlayComment(const char*, const char*, const char*) {}
-void Mission::RemoveObjective(const char*) {}
-void Mission::RemoveAllObjectives() {}
-bool Mission::HasObjective(const char*) { return false; }
-void Mission::SetObjectiveAccomplished(const char*, bool) {}
-bool Mission::IsObjectiveAccomplished(const char*) { return false; }
-bool Mission::AllObjectivesAccomplished() { return false; }
 int Mission::GetNumObjectivesAccomplished() { return 0; }
 int Mission::GetNumObjectivesNotAccomplished() { return 0; }
 bool Mission::IsDefaultLogicPositive() { return false; }
 bool Mission::IsDefaultLogicNegative() { return false; }
-bool Mission::StartSingleTimer(const char*, float, bool) { return false; }
-bool Mission::StartIntervalTimer(const char*, float, bool) { return false; }
-bool Mission::StopTimer(const char*) { return false; }
-bool Mission::PauseTimer(const char*) { return false; }
-bool Mission::ResumeTimer(const char*) { return false; }
 float Mission::ModifyTimeOut(const char*, float) { return 0; }
-bool Mission::TimerIsStarted(const char*) { return false; }
-int Mission::GetCounter(const char*) { return 0; }
-int Mission::IncCounter(const char*, int) { return 0; }
 int Mission::DecCounter(const char*, int) { return 0; }
-int Mission::SetCounter(const char*, int) { return 0; }
 void Mission::ResetCounters() {}
 void Mission::StartCutScene(bool) {}
 void Mission::EndCutScene(bool, float) {}
@@ -391,17 +367,11 @@ void Mission::ShowBlackBars(float) {}
 void Mission::HideBlackBars(float) {}
 void Mission::CloseBlackBars(float, float) {}
 void Mission::ShowMessageTickerText(const char*, float, float, float) {}
-bool Mission::IsCommentPlaying() { return false; }
 int Mission::GetMissionTime() { return 0; }
-int Mission::GetMoneyLeft() { return 0; }
-void Mission::SetMoney(int) {}
 const char* Mission::GetDefaultCommentForEfficiency(float) { return ""; }
-void Mission::StartCountDown(int) {}
 void Mission::PauseCountDown() {}
 void Mission::ResumeCountDown() {}
-void Mission::StopCountDown() {}
 int Mission::GetCountDownSeconds() { return 0; }
-void Mission::SetCountDownColor(float, float, float) {}
 void OpenHouse::CloseDoor(int) {}
 void OpenHouse::Close() {}
 bool OpenHouse::IsEntranceDoor(int) const { return false; }

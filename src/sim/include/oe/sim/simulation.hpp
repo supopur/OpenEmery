@@ -15,6 +15,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/freeplay.hpp"
 #include "oe/sim/ladder.hpp"
+#include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/physics.hpp"
@@ -333,6 +334,8 @@ struct Snapshot {
     float event_frequency_factor = 1.0f;
     std::int32_t freeplay_score = 0;
     std::vector<ActiveFreeplayEvent> freeplay_events;
+    std::vector<MissionObjective> mission_objectives;
+    MissionCountdown mission_countdown;
 
     const ObjectState* find(ObjectId id) const; // binary search
 };
@@ -447,6 +450,29 @@ class Simulation {
     std::int32_t freeplay_score() const { return freeplay_.score; }
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
+
+    // --- Missions & triggers (mission.hpp, docs/sim.md "Missions") ---
+    struct MissionCallback {
+        enum class Kind { Timer, Trigger, CountDownEnded };
+        Kind kind = Kind::Timer;
+        std::string name;
+        float value = 0.0f;
+        ObjectId object;
+    };
+    using MissionHandler = std::function<void(const MissionCallback&)>;
+    void set_mission_handler(MissionHandler handler) { mission_handler_ = std::move(handler); }
+
+    const std::vector<MissionObjective>& mission_objectives() const { return mission_.objectives; }
+    const MissionCountdown& mission_countdown() const { return mission_.countdown; }
+    bool has_mission_objective(std::string_view key) const;
+    bool is_mission_objective_accomplished(std::string_view key) const;
+    bool all_mission_objectives_accomplished() const;
+    bool is_mission_timer_started(std::string_view name) const;
+    std::int32_t mission_counter(std::string_view name) const;
+    bool is_comment_playing() const { return mission_.comment_ticks > 0; }
+    bool is_in_trigger(std::string_view name, Vec3 pos) const;
+    bool is_trigger_active(std::string_view name) const;
+    std::vector<ObjectId> trigger_objects(std::string_view name, std::uint32_t kind_mask) const;
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
     // Camera height limits a script set, if any.
@@ -957,6 +983,20 @@ class Simulation {
     float freeplay_chaos_rating(const model::FreeplayRatingWeights& w) const;
     void update_freeplay();
     void spawn_freeplay_event(const model::FreeplayEventDef& def, const model::FreeplayParams& params);
+
+    struct MapTrigger {
+        std::string name;
+        std::vector<Vec3> polygon;
+        bool active = true;
+        std::string target;
+    };
+    std::vector<MapTrigger> triggers_;
+    std::vector<std::pair<std::string, ObjectId>> trigger_occupants_;
+    MissionState mission_;
+    MissionHandler mission_handler_;
+    bool apply_mission(const CommandMessage& msg);
+    void update_mission();
+    void update_trigger_events();
 };
 
 } // namespace oe::sim

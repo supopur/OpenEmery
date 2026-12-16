@@ -78,6 +78,7 @@ target_link_libraries(oe_tests PRIVATE oe::audio)
 target_sources(oe_tests PRIVATE
   script/test_fire_bridge.cpp
   script/test_freeplay_bridge.cpp
+  script/test_mission_bridge.cpp
   script/test_game_queries_bridge.cpp
   script/test_legacy_commands.cpp
   script/test_command_dispatch.cpp
@@ -140,6 +141,7 @@ target_sources(oe_tests PRIVATE
   sim/test_timers.cpp
   sim/test_events.cpp
   sim/test_freeplay.cpp
+  sim/test_mission.cpp
   sim/test_fire.cpp
   sim/test_fire_game_data.cpp
   sim/test_fire_frame.cpp

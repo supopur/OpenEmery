@@ -202,6 +202,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (e.kind == model::MapEntityKind::VirtualObject && e.area && e.area->points.size() >= 3) {
             virtual_areas_.push_back({e.name, e.area->points});
         }
+        if (e.kind == model::MapEntityKind::Trigger && e.area && e.area->points.size() >= 3) {
+            triggers_.push_back({e.name, e.area->points, true, e.reference});
+        }
         if (e.kind == model::MapEntityKind::Path && !e.points.empty()) {
             paths_.push_back({e.name, e.points, static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3))});
         }
@@ -490,7 +493,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_freeplay(msg)) {
+        apply_events(msg) || apply_freeplay(msg) || apply_mission(msg)) {
         return;
     }
     std::string reason;
@@ -3734,6 +3737,8 @@ void Simulation::tick() {
     ++tick_;
     update_sounds(); // after everything moved
     update_area_events();
+    update_trigger_events();
+    update_mission();
     update_freeplay();
     queue_sim_events();
     dispatch_events();
@@ -3847,6 +3852,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.event_frequency_factor = freeplay_.event_frequency_factor;
     out.freeplay_score = freeplay_.score;
     out.freeplay_events = freeplay_.active_events;
+    out.mission_objectives = mission_.objectives;
+    out.mission_countdown = mission_.countdown;
     const auto& movers = world_.movers();
     out.objects.resize(movers.size());
     for (std::size_t i = 0; i < movers.size(); ++i) {

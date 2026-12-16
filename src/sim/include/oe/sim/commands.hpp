@@ -1030,6 +1030,59 @@ struct FinishFreeplayEvent {
     std::int32_t score = 0;
 };
 
+// --- Missions & triggers (mission.hpp, docs/sim.md "Missions"). The game only. ---
+
+struct AddMissionObjective {
+    std::string key;
+    std::string comment;
+    std::string hint;
+    bool play_comment = false;
+};
+struct RemoveMissionObjective {
+    std::string key;
+};
+struct RemoveAllMissionObjectives {};
+struct SetMissionObjectiveState {
+    std::string key;
+    bool accomplished = false;
+    bool failed = false;
+};
+struct StartMissionTimer {
+    std::string name;
+    float seconds = 0.0f;
+    bool repeat = false;
+    bool start_paused = false;
+};
+struct StopMissionTimer {
+    std::string name;
+};
+struct SetMissionTimerPaused {
+    std::string name;
+    bool paused = true;
+};
+struct StartMissionCountdown {
+    std::int32_t seconds = 0;
+};
+struct StopMissionCountdown {};
+struct SetMissionCountdownColor {
+    Vec3 color{1.0f, 1.0f, 1.0f};
+};
+struct IncMissionCounter {
+    std::string name;
+    std::int32_t delta = 1;
+};
+struct SetMissionCounter {
+    std::string name;
+    std::int32_t value = 0;
+};
+struct SetTriggerActive {
+    std::string name;
+    bool active = true;
+};
+struct SetMissionCommentPlaying {
+    std::uint32_t ticks = 0;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1065,7 +1118,12 @@ using Command = std::variant<
     cmd::SetVehicleRole, cmd::Pursue, cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData,
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
-    cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent>;
+    cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
+    cmd::AddMissionObjective, cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,
+    cmd::SetMissionObjectiveState, cmd::StartMissionTimer, cmd::StopMissionTimer,
+    cmd::SetMissionTimerPaused, cmd::StartMissionCountdown, cmd::StopMissionCountdown,
+    cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter,
+    cmd::SetTriggerActive, cmd::SetMissionCommentPlaying>;
 
 // A command and who gave it.
 struct CommandMessage {

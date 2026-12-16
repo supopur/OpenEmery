@@ -548,6 +548,8 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_if_changed(w, was ? &was->agent_jets : nullptr, s.agent_jets);
     write_keyed(w, was ? &was->freeplay_events : nullptr, s.freeplay_events,
                 [](const auto& v) { return v.id; }, equal);
+    write_if_changed(w, was ? &was->mission_objectives : nullptr, s.mission_objectives);
+    w(s.mission_countdown);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -652,6 +654,8 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.recent_fire_events, [](const auto& v) { return v.seq; }, ignore);
     read_if_changed(r, s.agent_jets);
     read_keyed(r, s.freeplay_events, [](const auto& v) { return v.id; }, ignore);
+    read_if_changed(r, s.mission_objectives);
+    r(s.mission_countdown);
 
     const auto mask = static_cast<std::uint16_t>(r.varint());
     if ((mask & ~kKnownPlayerFields) != 0) {

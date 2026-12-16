@@ -604,6 +604,7 @@ LegacyScriptHost::~LegacyScriptHost()
         prev->set_command_handler({});
         prev->set_timer_handler({});
         prev->set_event_handler({});
+        prev->set_mission_handler({});
     }
     detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
@@ -618,6 +619,7 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
         prev->set_command_handler({});
         prev->set_timer_handler({});
         prev->set_event_handler({});
+        prev->set_mission_handler({});
     }
     detail::set_bridge_simulation(sim);
     if (sim != nullptr) {
@@ -628,6 +630,8 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
             [](const sim::Simulation::TimerCall& call) { detail::run_timer_callback(call); });
         sim->set_event_handler(
             [](const sim::Simulation::EventCall& call) { detail::run_event_callback(call); });
+        sim->set_mission_handler(
+            [](const sim::Simulation::MissionCallback& call) { detail::run_mission_callback(call); });
     }
 }
 
@@ -959,6 +963,21 @@ std::string prototype_name(std::string_view path)
         }
     }
     return it->second;
+}
+
+std::vector<std::pair<ScriptId, std::string>> mission_objects()
+{
+    std::vector<std::pair<ScriptId, std::string>> out;
+    if (g_host == nullptr) return out;
+    for (const auto& [id, s] : g_host->scripts) {
+        if (!s.loaded) continue;
+        for (const ScriptObject& o : s.objects) {
+            if (o.base == "MissionScript") {
+                out.emplace_back(id, o.object_name);
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace detail

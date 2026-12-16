@@ -112,6 +112,12 @@ template <class A> void fields(A& a, sim::RecentEventEntry& e) {
 template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
     a(e.id, e.key, e.position, e.type, e.target, e.worth);
 }
+template <class A> void fields(A& a, sim::MissionObjective& o) {
+    a(o.key, o.comment, o.hint, o.accomplished, o.failed);
+}
+template <class A> void fields(A& a, sim::MissionCountdown& c) {
+    a(c.active, c.remaining_seconds, c.tick_accum, c.color);
+}
 
 // --- Events ----------------------------------------------------------------------
 
