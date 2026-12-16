@@ -83,8 +83,9 @@ A joining client gets everything (`full`); after that, only changes:
 - the object table (every object's fixed data; rebuilt when `World::static_revision()` changes),
 - moving objects field by field (position, heading, flags, health, …),
 - keyed lists (lights, fire emitters, hoses, sounds, …) by entry, small lists whole when changed,
-- script data ([sim.md](sim.md) "Script data") by object and key, with its key names; keys a
-  script marked private never leave the server,
+- script data ([sim.md](sim.md) "Script data") by owner and key, with its key names: values
+  on objects, global values and **every player's values**; keys a script marked private never
+  leave the server,
 - events of the tick,
 - per player: selection, groups, messages, camera jumps, the watched object's route and fires.
 
@@ -93,10 +94,21 @@ the viewer did before. A client with more than 600 unread messages stops getting
 full state when it catches up. Numbers are exact (no quantization yet). Interest management is not
 built: it would filter the state per client, with that client's own baseline.
 
+**Player values go to everybody** (E2 of the script extensions). Selection, groups and
+messages are sent only to their player; script data of the player scope is in the shared part,
+so a HUD or a `CheckPossible` can show what another player is doing, and it is encoded once
+for all. It is therefore no secret between players: a value that is one must use a private
+key, which then no client gets, not even the player it belongs to.
+
 ## Players and control
 
 - The host is `PlayerId` 1 (`kHostPlayer`); 0 is "no player", further clients get 2, 3, …
   (up to 63). A leaving player's selection and groups are dropped and the number is reused.
+- A player's script data (`OEData` player scope) is kept when they leave, until the session
+  ends. While a number holds values, it is kept for the name that left it: that name gets the
+  number back on rejoin, and others get another one. Only when every free number is kept is
+  the lowest of them given away, and its data dropped. The name is what the client sends in
+  `Hello`; it is not checked, so it identifies nobody until there are accounts or a lobby.
 - Each player has its own selection, control groups and camera. Money is shared.
 - A message about an object goes to its owner, to everybody if it has none. Hint windows and
   the navigator state are not yet per player.
@@ -108,7 +120,10 @@ built: it would filter the state per client, with that client's own baseline.
 ## Not done yet
 
 - Sockets, lobby, a dedicated `oe-server` program, saves for late joiners over a network.
-- `Game::IsMultiplayer()` still says false; no script "for player N" functions beyond selection.
+- `Game::IsMultiplayer()` still says false. Scripts have per-player values
+  (`OEData::GetLocalPlayer()`, `SetPlayerInt`, …) and selection, but no list of the players who
+  are in the game.
+- `GameLink` joins as `"player"`; names must differ for a rejoin to find the right data.
 - The client builds terrain, roads and drawing from its own copy of the game and mod files;
   nothing checks that they match the server's.
 - Questions about the original's multiplayer that are open: how players are numbered, who may
