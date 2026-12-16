@@ -37,10 +37,11 @@ std::span<const BeaconPreset> beacon_presets();
 class LightTools {
   public:
     struct Setup {
-        std::string prototype;                    // as the view shows it
-        const editor::Project* project = nullptr; // where the sidecar is saved; null: nowhere
-        std::filesystem::path base;               // the game's Data folder: nothing is written into it
-        std::filesystem::path cache_root;         // for recovery outside the project
+        std::string prototype;                         // as the view shows it
+        const editor::Project* project = nullptr;      // where the sidecar is saved; null: nowhere
+        std::filesystem::path base;                    // the game's Data folder: nothing is written into it
+        std::filesystem::path cache_root;              // for recovery outside the project
+        std::vector<std::string> writable_legacy_mods; // Preferences::writable_legacy_mods
     };
     // `view` shows the prototype and outlives this.
     static Result<std::unique_ptr<LightTools>> open(MapView& view, const Setup& setup, Log& log);

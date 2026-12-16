@@ -63,6 +63,12 @@ Result<std::unique_ptr<LightTools>> LightTools::open(MapView& view, const Setup&
         t->reason_ = "Open a mod to save lights: nothing is written into the game's folder.";
     } else if (project->read_only() && !project->legacy()) {
         t->reason_ = project->note();
+    } else if (const std::string refusal = project->legacy()
+                                               ? editor::legacy_write_refusal(project->folder(), setup.base,
+                                                                              setup.writable_legacy_mods)
+                                               : std::string();
+               !refusal.empty()) {
+        t->reason_ = refusal;
     } else {
         t->path_ = editor::file_in_folder(project->folder(), sidecar);
         t->legacy_mod_ = project->legacy();

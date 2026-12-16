@@ -664,7 +664,7 @@ void EditorApp::menu_bar() {
         ImGui::Separator();
         map_menu();
         ImGui::Separator();
-        ImGui::BeginDisabled(!document_ && !lights_);
+        ImGui::BeginDisabled(lights_ ? !lights_->file() : !document_);
         menu_item(Action::Save);
         ImGui::EndDisabled();
         menu_item(Action::Quit);
@@ -1296,6 +1296,7 @@ void EditorApp::edit_lights() {
     setup.project = workspace_ ? workspace_->project.get() : nullptr;
     setup.base = setup_.base;
     setup.cache_root = setup_.cache_root;
+    setup.writable_legacy_mods = preferences_.writable_legacy_mods;
     auto opened = LightTools::open(*view_, setup, log_);
     if (!opened) {
         log_.add("lights: " + opened.error().message);

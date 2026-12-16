@@ -177,6 +177,9 @@ void LightTools::add_pattern() {
 
 void LightTools::outliner() {
     ImGui::TextDisabled("%s%s", name_.c_str(), dirty() ? "*" : "");
+    if (!reason_.empty()) {
+        ImGui::TextWrapped("%s", reason_.c_str());
+    }
     if (ImGui::Button("Add light")) {
         placing_ = Placing::Light;
     }
@@ -374,9 +377,6 @@ void LightTools::inspector() {
 }
 
 void LightTools::setup_fields() {
-    if (!reason_.empty()) {
-        ImGui::TextWrapped("%s", reason_.c_str());
-    }
     editor::LightSettings next{setup().sync, setup().blue_switch};
     bool changed = ImGui::Checkbox("Synced with other vehicles", &next.sync);
     ImGui::SetItemTooltip("Patterns run from the world clock: all synced vehicles flash together");

@@ -184,10 +184,22 @@ Environment sets the time of day (night), rain and fog.
 **Saving** (Ctrl+S) writes the sidecar at the prototype's path inside the open mod's folder, also
 for a prototype that comes from the game or a mod below (it then overrides there). A sidecar that
 is already there is read first; one of a mod below is where the edits start. Nothing is ever
-written into the game's folder, and without a mod open nothing can be saved. In a **legacy mod
-folder** the editor asks before it adds the file; that is the only file it writes there
-(D-105). Recovery, autosave and "Save the lights?" work as for other documents; the recovery
-data of a legacy mod is under the editor's cache. A newly written file is seen by maps after the
+written into the game's folder, and without a mod open nothing can be saved.
+
+A **legacy mod folder** is read only (Save is disabled and the Outliner says why) unless the user
+lists it as writable (D-105). To list one, close the editor and add a line with the mod's full path
+to `preferences.ini` (below), one line per mod:
+
+```
+writable_legacy_mod = /path/to/mods/KH
+```
+
+The list is empty by default; the maintainer puts KH there and nothing else. The game's own folder
+is refused even if listed. In a listed mod the editor asks before it adds a sidecar, and sidecars
+are the only files it writes there.
+
+Recovery, autosave and "Save the lights?" work as for other documents; the recovery data of a
+legacy mod is under the editor's cache. A newly written file is seen by maps after the
 view changes (the editor then lists the mod's files again).
 
 Not there yet: placing and moving **lit polygons and radiation quads**, and moving a legacy
@@ -244,7 +256,7 @@ A mod is a folder; the editor's `Project` is that folder with its open documents
   the folders and `mod.toml` ([formats/native-mod.md](formats/native-mod.md)).
 - **Open mod** takes a native mod (it has `mod.toml`) or a **legacy mod folder** such as KH or BFERF
   (it has `e4mod.info` or the usual folders). A legacy mod is **read only**: browsing only, and
-  nothing is ever written into it. A mod written by a newer editor is read only too.
+  nothing is written into it (except light sidecars into a mod listed as writable, see "Lights"). A mod written by a newer editor is read only too.
 - **Recent mods** keeps the last 8.
 - Opening another mod asks about unsaved changes first, then replaces the whole workspace (file
   system, index, thumbnails).
@@ -318,7 +330,7 @@ on Linux `~/.local/share/OpenEmery/oe-editor/`):
 | File | Content |
 |---|---|
 | `layout.ini` | Dear ImGui's window positions and docking; written every few seconds and at exit |
-| `preferences.ini` | window size, which panels are shown, the game folder and recent mods (`key = value` lines) |
+| `preferences.ini` | window size, which panels are shown, the game folder, recent mods and the legacy mods that may be written (`writable_legacy_mod`, see "Lights"); `key = value` lines |
 | `cache/` | asset index and thumbnails of the base game and of legacy mods |
 | `crash.log` | after a crash: what happened, the last log lines and, on macOS and Linux, the call stack |
 

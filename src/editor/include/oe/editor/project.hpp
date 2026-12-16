@@ -28,6 +28,12 @@ Result<model::ModInfo> read_mod_toml(std::string_view text, std::int64_t* schema
 // Empty for a path that names no file.
 std::filesystem::path file_in_folder(const std::filesystem::path& folder, std::string_view path);
 
+// "" when the editor may write into the legacy mod folder `folder`, else one line saying why not.
+// `listed`: the folders the user allows (Preferences::writable_legacy_mods). `base`: the game's data
+// folder as the editor was given it, empty for none. The game's own folder is refused even if listed.
+std::string legacy_write_refusal(const std::filesystem::path& folder, const std::filesystem::path& base,
+                                 const std::vector<std::string>& listed);
+
 class Project {
   public:
     // Makes the folders, mod.toml and .gitignore in `folder`, which must be new or empty.
