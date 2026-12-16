@@ -266,6 +266,19 @@ const std::array<std::string, 4>& HudView::command_images(const std::string& ico
     return command_images_.emplace(icon, std::move(images)).first->second;
 }
 
+bool HudView::command_visible(const std::string& icon) {
+    const ui::UiImage* image = resources_->image("mod:UI/Game/Icons/Commands/" + icon + "_normal.dds");
+    if (!image) {
+        return false;
+    }
+    if (image->alpha.empty()) {
+        return true; // no transparent texel at all
+    }
+    // A real button picture fills its plate; KH's blank one still has two faint texels.
+    const auto seen = std::count_if(image->alpha.begin(), image->alpha.end(), [](auto a) { return a > 16; });
+    return static_cast<std::size_t>(seen) * 100 > image->alpha.size();
+}
+
 const std::string& HudView::cursor_image(const std::string& cursor) {
     if (const auto it = cursor_images_.find(cursor); it != cursor_images_.end()) {
         return it->second;
@@ -298,7 +311,7 @@ void HudView::commands(SimView& sim) {
             for (const auto& b : bar.buttons) {
                 auto& buttons = b.equipment ? equipment_buttons_ : command_buttons_;
                 auto& shown = b.equipment ? data.equipment : data.commands;
-                if (shown.size() >= (b.equipment ? 10u : 20u)) {
+                if (shown.size() >= (b.equipment ? 10u : 20u) || !command_visible(b.icon)) {
                     continue;
                 }
                 ui::HudData::Command c;

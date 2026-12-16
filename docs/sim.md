@@ -662,6 +662,11 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   the point, each with its own command position. A double click on a unit runs its
   own default (a vehicle with people inside lets them out).
 - Hover runs `CheckTarget` (every 0.15 s or when the target changes) for the cursor.
+- The pointer aims at a unit first, then at flames (their object), then at the nearest
+  map object whose triangles the ray hits (`MapStream::pick_scenery`; things flatter than
+  40 units, such as roads, are left to the ground). A map object is only a target, never
+  a selectable unit, and where no command accepts it (or it is hidden) the order and the
+  cursor treat it as the ground, so a right click on a house front still moves there.
 - Units bought in the vehicle list pay their price (`AddMoney`, refused when money is
   short) and appear at the map's entry point (the entry farthest from the map's
   centre, [formats/e4m.md](formats/e4m.md)), driving its distance in.

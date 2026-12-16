@@ -181,6 +181,10 @@ class MapStream {
         const Prototype* prototype = nullptr; // kept alive by the loader
     };
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
+    // The placed map object (not a vehicle or person) whose shape the ray hits first: its
+    // MapObject::id, and in `distance` how far along the ray; 0 if none. Flat things
+    // (roads, pavements) are left to the ground. `direction` has length 1.
+    std::uint32_t pick_scenery(Vec3 origin, Vec3 direction, float& distance) const;
     // Placed map objects with lights that are not in placed_objects(): lamps, windows, signs.
     struct LitObject {
         const Prototype* prototype = nullptr; // kept alive by the loader
@@ -217,6 +221,13 @@ class MapStream {
         bool tracked = false; // a mover or a named object
     };
     void place_spawn(std::uint32_t id, const Prototype& p, Scene& scene);
+    struct Scenery {
+        Aabb box; // around the shape, world space
+        Mat4 world;
+        const Prototype* prototype = nullptr; // kept alive by the loader
+        std::uint32_t id = 0;
+    };
+    std::vector<Scenery> scenery_;
     std::vector<PlacedObject> tracked_;
     std::vector<LitObject> lit_;
     std::unordered_map<std::string, std::shared_ptr<const Prototype>> movable_; // loaded vehicles and persons

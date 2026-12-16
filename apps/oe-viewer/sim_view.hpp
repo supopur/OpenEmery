@@ -252,7 +252,15 @@ class SimView {
     std::optional<Vec3> ground_hit(const Ray& ray) const;
     void pick(const Ray& ray, const sim::Snapshot& snapshot, bool add);
     // The vehicle or person nearest to the ray, or kNoObject.
-    sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const;
+    sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const; // a unit
+    // What an order or the pointer aims at: a unit, else flames, else a map object
+    // (`scenery`: one that counts as the ground where no command accepts it).
+    struct Aim {
+        sim::ObjectId id;
+        bool scenery = false;
+        Vec3 point, floor; // the point aimed at, and the ground behind it
+    };
+    Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
     void load_command_scripts(const vfs::Vfs& vfs, Scene& scene);
     void start_free_play(const vfs::Vfs& vfs, Scene& scene);
     void choose_entry(const model::Map& map, sim::SimSetup& setup);
@@ -260,10 +268,10 @@ class SimView {
     // thread, on `target` (kNoObject: the ground at `position`; several units then
     // spread out around it); `on_self`: every unit is its own target.
     void order(std::vector<sim::ObjectId> units, const std::string& command, sim::ObjectId target, Vec3 position,
-               bool on_self = false);
+               bool on_self = false, const Vec3* floor = nullptr); // floor: the target is scenery
     void request_bar(double now);
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
-    void request_pointer(sim::ObjectId target, Vec3 position, double now);
+    void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr);
     void sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene);
     // Scripts select and deselect units (GameObject::Select); the player's choice goes back
     // the same way, so IsSelected answers for it.

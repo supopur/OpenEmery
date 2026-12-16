@@ -713,6 +713,90 @@ void MapStream::track(const std::vector<std::uint32_t>& ids) {
     }
 }
 
+namespace {
+
+// Where a ray enters a box, if it does before `limit`.
+bool ray_box(Vec3 origin, Vec3 direction, const Aabb& box, float limit) {
+    float near = 0, far = limit;
+    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    const float lo[3] = {box.min.x, box.min.y, box.min.z}, hi[3] = {box.max.x, box.max.y, box.max.z};
+    for (int k = 0; k < 3; ++k) {
+        if (std::abs(d[k]) < 1e-8f) {
+            if (o[k] < lo[k] || o[k] > hi[k]) {
+                return false;
+            }
+            continue;
+        }
+        float a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
+        if (a > b) {
+            std::swap(a, b);
+        }
+        near = std::max(near, a);
+        far = std::min(far, b);
+        if (near > far) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Möller and Trumbore, both sides; the distance, or `limit` for a miss.
+float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float limit) {
+    using render::cross;
+    using render::dot;
+    const Vec3 e1 = b - a, e2 = c - a, p = cross(direction, e2);
+    const float det = dot(e1, p);
+    if (std::abs(det) < 1e-8f) {
+        return limit;
+    }
+    const Vec3 s = origin - a;
+    const float u = dot(s, p) / det;
+    if (u < 0 || u > 1) {
+        return limit;
+    }
+    const Vec3 q = cross(s, e1);
+    const float v = dot(direction, q) / det;
+    if (v < 0 || u + v > 1) {
+        return limit;
+    }
+    const float t = dot(e2, q) / det;
+    return t > 0 && t < limit ? t : limit;
+}
+
+} // namespace
+
+std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distance) const {
+    constexpr float kFar = 1e9f;
+    float best = kFar;
+    std::uint32_t found = 0;
+    for (const Scenery& s : scenery_) {
+        if (!ray_box(origin, direction, s.box, best)) {
+            continue;
+        }
+        for (const auto& part : s.prototype->parts) {
+            // The ray in the mesh's own space (placements are rigid).
+            const Mat4 local = render::inverse_rigid(s.world * part.transform);
+            const Vec3 o = render::transform_point(local, origin);
+            const Vec3 d = render::transform_point(local, origin + direction) - o;
+            const auto& mesh = part.model->render;
+            if (!ray_box(o, d, mesh.bounds, best)) {
+                continue;
+            }
+            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+                const float t = ray_triangle(o, d, mesh.vertices[mesh.indices[i]].position,
+                                             mesh.vertices[mesh.indices[i + 1]].position,
+                                             mesh.vertices[mesh.indices[i + 2]].position, best);
+                if (t < best) {
+                    best = t;
+                    found = s.id;
+                }
+            }
+        }
+    }
+    distance = best;
+    return found;
+}
+
 bool MapStream::pump(Scene& scene, double budget_ms) {
     if (!started_) {
         return false;
@@ -772,6 +856,10 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                 Aabb local = kEmpty;
                 for (const auto& part : p.parts) {
                     local = merge(local, transform_bounds(part.model->render.bounds, part.transform));
+                }
+                const Aabb shape = transform_bounds(local, world);
+                if (!obj.mover && shape.max.z - shape.min.z > 40.0f) {
+                    scenery_.push_back({shape, world, &p, obj.id});
                 }
                 const float size = render::length(obj.bounds.max - obj.bounds.min);
                 if (size > 1) {

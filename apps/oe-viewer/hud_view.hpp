@@ -65,6 +65,9 @@ class HudView {
     int symbol_kind(const SimView& sim, sim::ObjectId id);
     // The pictures of a command icon (normal, over, pressed, disabled), found once.
     const std::array<std::string, 4>& command_images(const std::string& icon);
+    // Whether a command's picture shows anything: scripts hide commands (and keep notes
+    // about a person) with a blank picture or none.
+    bool command_visible(const std::string& icon);
     // A cursor picture path, or "" if the game has none of that name.
     const std::string& cursor_image(const std::string& cursor);
     void commands(SimView& sim);

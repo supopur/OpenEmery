@@ -225,7 +225,10 @@ unknown, this is our reading of the data; each such point is in the
   (`CGROUP_GETEQUIPMENT`: GetExtinguisher, GetAxe, GetShears…) goes to the navigator's
   equipment row (`buttonEqu0`–`9`, **likely**), the rest to the 5 × 4 grid. The button shows
   `UI/Game/Icons/Commands/<icon>_normal|_over|_mousedown|_disable.dds` (`SetIcon`, else the
-  command's name in lower case; `missing.dds` when the game has none) and the status line its
+  command's name in lower case). A command whose normal picture is missing or blank (less
+  than 1 % of it visible: KH's `sendto` has two faint texels) takes no slot: mods hide
+  commands that way and use such commands to keep notes about a person (**confirmed** by
+  the maintainer for blank pictures, 2026-12-16; missing pictures **likely**). The status line shows its
   text from `Lang/us/command.xml` (`SetCommandName`), e.g. "FWM - Move".
 - **Picking.** A click on a button makes it the current command and asks the script host to
   `set_current_command` (scripts' `IsCurrentCommand`); its cursor is

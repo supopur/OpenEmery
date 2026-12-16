@@ -604,6 +604,43 @@ sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) 
     return best;
 }
 
+SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const {
+    Aim aim;
+    const std::optional<Vec3> ground = ground_hit(ray);
+    aim.floor = ground.value_or(Vec3{});
+    aim.point = aim.floor;
+    if (const sim::ObjectId unit = object_at(ray, snapshot)) {
+        const sim::ObjectState* state = snapshot.find(unit);
+        aim.id = unit;
+        aim.point = state ? state->position : aim.point;
+        return aim;
+    }
+    float distance = 1e9f;
+    const sim::ObjectId hit{stream.pick_scenery(ray.origin, ray.direction, distance)};
+    // Flames stand higher than what burns: aiming at them aims at it.
+    float best = 1;
+    for (const sim::FireEmitter& e : snapshot.fire_emitters) {
+        if (!e.object || e.inside) {
+            continue;
+        }
+        const float radius = std::max(e.size, 60.0f);
+        const Vec3 centre = e.position + Vec3{0, 0, radius};
+        const Vec3 rel = centre - ray.origin;
+        const float along = dot(rel, ray.direction);
+        const float score = length(rel - ray.direction * along) / radius;
+        if (along > 0 && along < distance + 2 * radius && score < best) {
+            best = score;
+            aim = {e.object, true, e.position, aim.floor};
+        }
+    }
+    if (!aim.id && hit) {
+        aim.id = hit;
+        aim.scenery = true;
+        aim.point = ray.origin + ray.direction * distance;
+    }
+    return aim;
+}
+
 void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
     const sim::ObjectId best = object_at(ray, snapshot);
     const auto it = std::find(selected_.begin(), selected_.end(), best);
@@ -710,12 +747,13 @@ void SimView::sync_selection(const sim::Snapshot& latest) {
 }
 
 void SimView::order(std::vector<sim::ObjectId> units, const std::string& command, sim::ObjectId target,
-                    Vec3 position, bool on_self) {
+                    Vec3 position, bool on_self, const Vec3* floor) {
     if (!scripts_ || units.empty()) {
         return;
     }
     runner_->post([this, host = scripts_.get(), units = std::move(units), command, target, position,
-                   on_self](sim::Simulation& sim) {
+                   on_self, scenery = floor != nullptr,
+                   below = floor ? *floor : position](sim::Simulation& sim) {
         // On the ground several units spread out; each command script gets its own point.
         const std::vector<Vec3> spots =
             !target && !on_self ? spread(position, units.size()) : std::vector<Vec3>(units.size(), position);
@@ -728,8 +766,17 @@ void SimView::order(std::vector<sim::ObjectId> units, const std::string& command
             }
             Vec3 at = spots[i];
             at.z = sim.ground_height(at.x, at.y);
-            const sim::ObjectId on = on_self ? unit : target;
-            const std::string name = command.empty() ? script::default_command(*host, sim, unit, on, at) : command;
+            sim::ObjectId on = on_self ? unit : target;
+            std::string name = command.empty() ? script::default_command(*host, sim, unit, on, at) : command;
+            // A house or thing no command takes (or a hidden one) is just ground.
+            if (scenery && on &&
+                (name.empty() || !sim.world().exists(on) || (sim.world().flags(sim.world().slot(on)) & sim::kHidden) ||
+                 !script::check_target(*host, sim, name, unit, on, at).valid)) {
+                on = {};
+                at = below;
+                at.z = sim.ground_height(at.x, at.y);
+                name = command.empty() ? script::default_command(*host, sim, unit, on, at) : command;
+            }
             if (name.empty()) {
                 continue;
             }
@@ -821,7 +868,7 @@ void SimView::drop_current_command() {
     runner_->post([host = scripts_.get()](sim::Simulation&) { host->set_current_command(""); });
 }
 
-void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now) {
+void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor) {
     if (!scripts_ || pointer_pending_ || selected_.empty()) {
         if (selected_.empty()) {
             std::lock_guard lock(ui_mutex_);
@@ -837,16 +884,27 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now) {
     pointer_requested_ = now;
     pointer_pending_ = true;
     runner_->post([this, host = scripts_.get(), unit = selected_.front(), command = current_, target,
-                   position](sim::Simulation& sim) {
+                   position, scenery = floor != nullptr,
+                   below = floor ? *floor : position](sim::Simulation& sim) {
         Pointer p;
         if (sim.world().exists(unit)) {
             Vec3 at = position;
             at.z = sim.ground_height(at.x, at.y);
-            const std::string name = command.empty() ? script::default_command(*host, sim, unit, target, at) : command;
-            if (!name.empty()) {
-                const script::TargetCheck t = script::check_target(*host, sim, name, unit, target, at);
-                p.valid = t.valid;
-                p.cursor = t.cursor;
+            const auto check = [&](sim::ObjectId on, Vec3 where) {
+                const std::string name =
+                    command.empty() ? script::default_command(*host, sim, unit, on, where) : command;
+                if (!name.empty()) {
+                    const script::TargetCheck t = script::check_target(*host, sim, name, unit, on, where);
+                    p.valid = t.valid;
+                    p.cursor = t.cursor;
+                }
+            };
+            check(target, at);
+            if (scenery && !p.valid) { // as the order does: then it is the ground
+                Vec3 ground = below;
+                ground.z = sim.ground_height(ground.x, ground.y);
+                p = {};
+                check({}, ground);
             }
         }
         std::lock_guard lock(ui_mutex_);
@@ -1138,17 +1196,20 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
-    const sim::ObjectId hovered = object_at(ray, latest);
+    const Aim aim = aim_at(ray, latest, stream);
+    const sim::ObjectId hovered = aim.id;
+    const sim::ObjectId unit_hovered = aim.scenery ? sim::ObjectId{} : hovered;
+    const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
     hovered_ = pointer_over_world_ ? hovered : sim::ObjectId{};
     const std::optional<Vec3> ground = ground_hit(ray);
-    const Vec3 point = hovered && latest.find(hovered) ? latest.find(hovered)->position : ground.value_or(Vec3{});
-    if (in.left_double_clicked && hovered) {
+    const Vec3 point = aim.point;
+    if (in.left_double_clicked && unit_hovered) {
         // Like a left click and then a right click on the unit: its default action on itself.
         selected_ = {hovered};
         order(selected_, "", hovered, point, true);
     } else if (in.left_clicked) {
         if (!current_.empty() && current_left_click_ && (hovered || ground)) {
-            order(selected_, current_, hovered, point);
+            order(selected_, current_, hovered, point, false, floor);
         } else {
             pick(ray, latest, in.is_held(drivers::Key::Shift));
         }
@@ -1158,7 +1219,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (current_.empty() && on_selected) {
             order({hovered}, "", hovered, point, true); // a unit's default action on itself
         } else {
-            order(selected_, current_, hovered, point);
+            order(selected_, current_, hovered, point, false, floor);
         }
     }
     if (in.was_pressed(drivers::Key::Escape)) {
@@ -1166,7 +1227,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     request_bar(now);
     if (pointer_over_world_ && (hovered || ground)) {
-        request_pointer(hovered, point, now);
+        request_pointer(hovered, point, now, floor);
     }
     if (in.was_pressed(drivers::Key::G)) {
         show_roads(scene, !overlay_);
