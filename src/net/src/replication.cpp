@@ -264,6 +264,39 @@ void read_timers(Reader& r, std::shared_ptr<const sim::TimerView>& timers) {
     }
 }
 
+// Script event subscriptions and recent events, for the debug HUD (clients run none).
+std::uint32_t event_sub_key(const sim::EventSubEntry& e) {
+    return e.id;
+}
+
+void write_script_events(Writer& w, const sim::EventView* base, const sim::EventView* next) {
+    static const sim::EventView kNone;
+    const sim::EventView& was = base ? *base : kNone;
+    const sim::EventView& now = next ? *next : kNone;
+    const bool changed = base != next && !(was == now);
+    w(changed);
+    if (!changed) {
+        return;
+    }
+    w(now.total_subscriptions, now.recent);
+    write_keyed(w, &was.subscriptions, now.subscriptions, event_sub_key,
+                [](const sim::EventSubEntry& a, const sim::EventSubEntry& b) { return a == b; });
+}
+
+void read_script_events(Reader& r, std::shared_ptr<const sim::EventView>& events) {
+    bool changed = false;
+    r(changed);
+    if (!changed || !r.ok()) {
+        return;
+    }
+    auto made = std::make_shared<sim::EventView>(events ? *events : sim::EventView{});
+    r(made->total_subscriptions, made->recent);
+    read_keyed(r, made->subscriptions, event_sub_key, [](const auto&) {});
+    if (r.ok()) {
+        events = std::move(made);
+    }
+}
+
 // --- Movers ------------------------------------------------------------------------
 
 enum : std::uint16_t {
@@ -491,6 +524,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_data(w, was ? was->data.get() : nullptr, s.data.get());
     write_tags(w, was ? was->tags.get() : nullptr, s.tags.get());
     write_timers(w, was ? was->timers.get() : nullptr, s.timers.get());
+    write_script_events(w, was ? was->script_events.get() : nullptr, s.script_events.get());
 
     const auto equal = [](const auto& a, const auto& b) { return a == b; };
     write_keyed(w, was ? &was->spawned : nullptr, s.spawned, [](const auto& v) { return v.id; }, equal);
@@ -600,6 +634,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_data(r, s.data);
     read_tags(r, s.data.get(), s.tags);
     read_timers(r, s.timers);
+    read_script_events(r, s.script_events);
 
     const auto ignore = [](const auto&) {};
     read_keyed(r, s.spawned, [](const auto& v) { return v.id; }, ignore);

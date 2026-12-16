@@ -317,6 +317,8 @@ struct Snapshot {
     std::shared_ptr<const TagView> tags;
     // The first script timers (timers.hpp), for the debug HUD; clients run none.
     std::shared_ptr<const TimerView> timers;
+    // Script event subscriptions and recent events (events.hpp), for the debug HUD; clients run none.
+    std::shared_ptr<const EventView> script_events;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -402,6 +404,19 @@ class Simulation {
     };
     using TimerHandler = std::function<void(const TimerCall&)>;
     void set_timer_handler(TimerHandler handler) { timer_handler_ = std::move(handler); }
+
+    // An event matched a subscription (events.hpp), handed out at the end of a tick.
+    struct EventCall {
+        std::uint32_t subscription = 0;
+        std::uint32_t script = 0;
+        std::string callback;
+        ScriptEvent event;
+        // On the tick's first call: how many events overflowed kMaxEventsPerTick and wait.
+        std::size_t deferred = 0;
+        bool depth_limit_hit = false;
+    };
+    using EventHandler = std::function<void(const EventCall&)>;
+    void set_event_handler(EventHandler handler) { event_handler_ = std::move(handler); }
 
     std::uint64_t tick_count() const { return tick_; }
 
@@ -688,6 +703,11 @@ class Simulation {
     // Timer commands and the run of the due timers (timers.cpp).
     bool apply_timers(const CommandMessage& message);
     void run_timers();
+    // Event bus commands and end-of-tick dispatch (events.cpp).
+    bool apply_events(const CommandMessage& message);
+    void update_area_events();
+    void queue_sim_events();
+    void dispatch_events();
     // Sound and message commands (sounds.cpp); false if the command is another one.
     bool apply_sounds(const CommandMessage& message);
     // Attached sounds follow their objects; ended ones go.
@@ -920,6 +940,8 @@ class Simulation {
     std::vector<ScriptCommandCall> pending_script_commands_;
     TimerHandler timer_handler_;
     std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
+    EventHandler event_handler_;
+    std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)
 };
 
 } // namespace oe::sim

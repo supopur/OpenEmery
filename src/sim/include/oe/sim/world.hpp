@@ -19,6 +19,7 @@
 #include "oe/sim/spatial_index.hpp"
 #include "oe/sim/tags.hpp"
 #include "oe/sim/timers.hpp"
+#include "oe/sim/events.hpp"
 
 #include <cstdint>
 #include <map>
@@ -384,6 +385,11 @@ class World {
     TimerTable& timers() { return timers_; }
     const TimerTable& timers() const { return timers_; }
 
+    // Script event bus (events.hpp); subscriptions are written only by commands and die with
+    // their filter object.
+    EventBus& events() { return events_; }
+    const EventBus& events() const { return events_; }
+
     // Where the objects are, by slot, always up to date (spatial_index.hpp).
     const SpatialIndex& spatial() const { return spatial_; }
     void set_spatial_cell_size(float cell) { spatial_.set_cell_size(cell); }
@@ -430,6 +436,7 @@ class World {
     DataStore data_;
     TagStore tags_;
     TimerTable timers_;
+    EventBus events_;
     SpatialIndex spatial_;
     std::uint32_t next_id_ = 1;
 };

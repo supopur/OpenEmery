@@ -194,6 +194,9 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::CancelTimer{12},
         cmd::CancelObjectTimers{ObjectId{375}},
         cmd::SetTimerPaused{13, false},
+        cmd::SubscribeEvent{2, "FireStarted", "OnFire", ObjectId{376}, "mod.tag"},
+        cmd::UnsubscribeEvent{14},
+        cmd::RaiseEvent{"mod.custom", ObjectId{377}, ObjectId{378}, 11, 22, 1.5f, "hi", 0.5f},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

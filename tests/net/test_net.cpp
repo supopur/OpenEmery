@@ -4,6 +4,7 @@
 #include "oe/net/replication.hpp"
 #include "oe/net/transport.hpp"
 #include "oe/sim/timers.hpp"
+#include "oe/sim/events.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/sim/world.hpp"
 
@@ -374,5 +375,35 @@ TEST_CASE("net: script timers arrive whole, then as their changes") {
     REQUIRE(read_state(delta, false, client, navigator));
     CHECK(*client.snapshot.timers == *second.snapshot.timers);
     CHECK(client.snapshot.timers->entries.front().due == 60); // ticks left while paused
+    CHECK(whole(client) == whole(second));
+}
+
+TEST_CASE("net: script event subscriptions and recent events replicate") {
+    sim::EventBus bus;
+    sim::TagStore tags;
+    const std::uint32_t sub = bus.subscribe({0, 1, "FireStarted", "OnFire", sim::ObjectId{4}, "mod.tag"});
+    bus.raise({"FireStarted", sim::ObjectId{4}, {}, 1, 0, 0.0f, "zone", 0});
+    bus.dispatch(5, tags, [](const sim::EventSubscription&, const sim::ScriptEvent&) {});
+
+    const auto state = [&] {
+        SharedState s = sample();
+        s.snapshot.script_events = bus.view();
+        return s;
+    };
+    const SharedState first = state();
+    SharedState client;
+    sim::NavigatorState navigator;
+    const Bytes full = payload(nullptr, first, nullptr, {}, {});
+    REQUIRE(read_state(full, true, client, navigator));
+    REQUIRE(client.snapshot.script_events);
+    CHECK(*client.snapshot.script_events == *first.snapshot.script_events);
+
+    REQUIRE(bus.unsubscribe(sub));
+    const SharedState second = state();
+    const Bytes delta = payload(&first, second, nullptr, {}, {});
+    CHECK(delta.size() < full.size());
+    REQUIRE(read_state(delta, false, client, navigator));
+    CHECK(*client.snapshot.script_events == *second.snapshot.script_events);
+    CHECK(client.snapshot.script_events->subscriptions.empty());
     CHECK(whole(client) == whole(second));
 }

@@ -483,7 +483,8 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
-        apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg)) {
+        apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
+        apply_events(msg)) {
         return;
     }
     std::string reason;
@@ -537,6 +538,8 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::HurtPerson>) {
                 if (system_only() && check(c.person)) {
                     persons_.hurt(c.person, c.reason, c.amount, person_events_);
+                    world_.events().raise(
+                        {"Damaged", c.person, {}, static_cast<std::int32_t>(c.reason), 0, c.amount, {}, 0});
                 }
             } else if constexpr (std::is_same_v<T, cmd::InjurePerson>) {
                 if (system_only() && check(c.person)) {
@@ -938,12 +941,19 @@ void Simulation::apply(const CommandMessage& msg) {
                     reject("no such object");
                 } else if (c.selected) {
                     if ((world_.flags(slot) & (kHidden | kNotSelectable)) == 0) {
-                        set_selected(slot, player_of(msg.issuer), true);
+                        const PlayerId p = player_of(msg.issuer);
+                        set_selected(slot, p, true);
+                        world_.events().raise(
+                            {"Selected", c.object, {}, static_cast<std::int32_t>(p.value), 0, 0.0f, {}, 0});
                     }
                 } else if (msg.issuer == kSystemPlayer && script_player_ == kNoPlayer) {
                     deselect_all(slot); // the game's own scripts: nobody keeps it
+                    world_.events().raise({"Deselected", c.object, {}, 0, 0, 0.0f, {}, 0});
                 } else {
-                    set_selected(slot, player_of(msg.issuer), false);
+                    const PlayerId p = player_of(msg.issuer);
+                    set_selected(slot, p, false);
+                    world_.events().raise(
+                        {"Deselected", c.object, {}, static_cast<std::int32_t>(p.value), 0, 0.0f, {}, 0});
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetSelectable>) {
                 if (system_only() && check(c.object)) {
@@ -1297,6 +1307,10 @@ void Simulation::apply(const CommandMessage& msg) {
                         case LightKind::Searchlight: l.searchlight = c.value != 0; break;
                         }
                         l.switched(before, tick_);
+                        if (l.groups() != before) {
+                            world_.events().raise(
+                                {"LightChanged", c.object, {}, static_cast<std::int32_t>(c.kind), 0, 0.0f, {}, 0});
+                        }
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetLightEnabled>) {
@@ -3673,6 +3687,8 @@ void Simulation::tick() {
             for (const auto& call : calls) {
                 if (world_.exists(call.caller)) {
                     command_handler_(call);
+                    world_.events().raise({"CommandExecuted", call.caller, call.target, call.child_id, 0, 0.0f,
+                                           call.command, 0});
                 }
             }
         }
@@ -3702,6 +3718,9 @@ void Simulation::tick() {
     time_of_day_ = wrap_time_of_day(time_of_day_ + dt_);
     ++tick_;
     update_sounds(); // after everything moved
+    update_area_events();
+    queue_sim_events();
+    dispatch_events();
     stats_.total_ms = ms_since(t0);
 }
 
@@ -3884,6 +3903,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.data = world_.data().view();
     out.tags = world_.tag_view();
     out.timers = world_.timers().view(dt_);
+    out.script_events = world_.events().view();
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());

@@ -103,6 +103,12 @@ template <class A> void fields(A& a, sim::TagEntry& e) {
 template <class A> void fields(A& a, sim::TimerEntry& e) {
     a(e.id, e.object, e.due, e.interval, e.paused, e.callback);
 }
+template <class A> void fields(A& a, sim::EventSubEntry& e) {
+    a(e.id, e.filter_object, e.event, e.callback, e.filter_tag);
+}
+template <class A> void fields(A& a, sim::RecentEventEntry& e) {
+    a(e.seq, e.tick, e.object, e.user, e.event, e.text);
+}
 
 // --- Events ----------------------------------------------------------------------
 
