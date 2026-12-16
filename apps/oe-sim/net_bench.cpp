@@ -86,6 +86,14 @@ int net_bench(const std::vector<std::string>& folders, const std::string& map, i
         }
     }
 
+    // The first tick takes the requests above (it loads the squad's prototypes): apart.
+    begin = Clock::now();
+    server.step();
+    std::printf("first tick, with those requests: %.2f ms\n", ms_since(begin));
+    if (!client.update()) {
+        return 1;
+    }
+
     Series step, simulate, rest, take, bytes, encode_full;
     net::SharedState previous;
     Bytes scratch;

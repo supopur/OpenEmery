@@ -260,6 +260,24 @@ Cost is the time inside `Engine::render` (the audio thread), as a share of one c
 - In the viewer (`--audio`), base `campaign` plays 19 ambient areas with at most 8
   mixed at once: 0.6 % of one core (Release, M4).
 
+### Replication (server and client, D-093)
+
+`oe-sim net-bench --ticks 1200`, Release, Apple Silicon Mac, 2026-12-16: one client, a squad,
+five houses on fire, traffic. Mean / 99th percentile, per 50 ms tick.
+
+| | Base freeplay | Kralovske Hradiste freeplay |
+|---|---|---|
+| Objects, of them moving | 6807, 520 | 9306, 1629 |
+| Sent to a client per tick | 5.5 / 6.0 KB | 1.5 / 3.1 KB |
+| Server: snapshot, encode, send | 0.09 / 0.61 ms | 0.30 / 1.13 ms |
+| of it the delta encoding | 0.02 / 0.11 ms | 0.05 / 0.26 ms |
+| Client: decode and copy | 0.03 / 0.23 ms | 0.09 / 0.38 ms |
+| Join: full state | 0.9 MB, 3.5 ms | 1.4 MB, 5.6 ms |
+
+The shared part is encoded once per tick however many clients there are; each further client
+adds its own part and a copy of the bytes. 5.5 KB a tick is 110 KB/s for each client, fine on a
+LAN; quantizing positions and headings is the first thing to do for slower links.
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):
