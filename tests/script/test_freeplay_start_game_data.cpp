@@ -229,3 +229,21 @@ TEST_CASE("KH: an equipment menu opened on one firefighter is closed on the next
     select(b, true);
     CHECK(bar(b) == closed);
 }
+
+TEST_CASE("KH: a crew member gets the commands of the role their prototype changes to" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    Simulation& sim = *game.sim;
+    const ObjectId man = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p", "crew",
+                                    kNoObject, 0, 0);
+    REQUIRE(has_command(sim, man, "FOXEG1"));
+    // As VehicleOut does for the machinist when the engine leaves the station.
+    sim.execute(cmd::ChangePrototype{man, "mod:Prototypes/Persons/__ Bieberfelde/FFI.e4p"});
+    game.run(0.1f);
+    CHECK(has_command(sim, man, "PcmdPumpSwitch"));
+    CHECK(has_command(sim, man, "FOXGeneratorStarten"));
+    CHECK_FALSE(has_command(sim, man, "FOXEG1"));
+    REQUIRE(sim.persons().find(man));
+    CHECK(sim.persons().find(man)->role == PersonRole::Squad);
+}

@@ -634,7 +634,11 @@ and `Vehicle::FindReachablePosition` queries `RoadGraph::nearest` + `find_route`
 real): `GameObject::ChangePrototype` and `ChangeModel` update `World::prototype` /
 `World::model` through `cmd::ChangePrototype` and `cmd::ChangeModel` (**likely**:
 `ChangePrototype` clears any `ChangeModel` override; the renderer picks both up from the
-world). `Vehicle::SetMaxPassengers`, `SetMaxTransports`, `RemovePassenger`,
+world). `ChangePrototype` also gives the object the new prototype's commands in place of all
+old ones and a person its role (**likely**: KH's `VehicleOut` turns volunteers into crew this
+way and re-assigns the one command it keeps). `SetFlag` / `ClearFlag` with `OF_HIDDEN` hide
+and show the object. `FindFreePosition` for a person only keeps clear of other people and
+impassable ground, so there is room beside a vehicle. `Vehicle::SetMaxPassengers`, `SetMaxTransports`, `RemovePassenger`,
 `AddTransport` and `RemoveTransport` update `Mover::passengers` / `Mover::transports` and
 their limits through sim commands (**likely**: `force == false` keeps the cap at or above
 the current count instead of evicting occupants). `Vehicle::HasEnclosedPerson`,

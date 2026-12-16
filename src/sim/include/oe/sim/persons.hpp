@@ -155,6 +155,8 @@ class PersonSystem {
     // Adds a person; `prototype` and `traits` may be null (defaults).
     void add(ObjectId id, const model::PersonPrototype* prototype, const model::PersonTraits* traits,
              bool squad);
+    // The person is now of another prototype: its role and squad data; health stays.
+    void change_prototype(ObjectId id, const model::PersonPrototype& prototype);
     PersonState* find(ObjectId id);
     const PersonState* find(ObjectId id) const;
     const std::vector<PersonState>& all() const { return persons_; }

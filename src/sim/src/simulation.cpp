@@ -952,6 +952,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     const std::uint32_t s = world_.slot(c.object);
                     world_.set_prototype(s, c.prototype);
                     world_.set_model(s, {});
+                    adopt_prototype(c.object, c.prototype);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ChangeModel>) {
                 if (system_only() && check(c.object) && !c.model.empty()) {
@@ -1303,6 +1304,28 @@ void Simulation::ensure_prototype(const std::string& prototype) {
 std::vector<std::string> Simulation::prototype_commands(const std::string& prototype) const {
     const auto it = setup_.units.find(lower_ascii(prototype));
     return it != setup_.units.end() ? it->second.commands : std::vector<std::string>{};
+}
+
+// The new prototype's commands replace all the old ones, assigned ones too (KH re-adds the one
+// it wants to keep), and a person takes its role: volunteers become crew, a crew member the
+// machinist. A prototype nothing is known about leaves both as they are.
+void Simulation::adopt_prototype(ObjectId id, const std::string& prototype) {
+    const auto it = setup_.units.find(lower_ascii(prototype));
+    if (it == setup_.units.end()) {
+        return;
+    }
+    std::vector<ObjectCommand>& commands = world_.commands(world_.slot(id));
+    commands.clear();
+    for (const std::string& name : it->second.commands) {
+        const bool known = std::any_of(commands.begin(), commands.end(),
+                                       [&](const ObjectCommand& c) { return same_command_name(c.name, name); });
+        if (!name.empty() && !known) {
+            commands.push_back({name, true});
+        }
+    }
+    if (it->second.person) {
+        persons_.change_prototype(id, *it->second.person);
+    }
 }
 
 void Simulation::init_unit(Mover& m, const std::string& prototype) {

@@ -34,6 +34,23 @@ InjuryReason reason_of(std::int32_t v) {
 
 } // namespace
 
+void PersonSystem::change_prototype(ObjectId id, const model::PersonPrototype& prototype) {
+    PersonState* p = find(id);
+    if (!p) {
+        return;
+    }
+    if (prototype.role >= 0 && prototype.role < kPersonRoleCount) {
+        p->role = static_cast<PersonRole>(prototype.role);
+    }
+    p->resistance = prototype.resistance;
+    p->paramedic_team = prototype.paramedic_team;
+    p->rescue_dog = prototype.rescue_dog;
+    p->squad_type = prototype.squad_type;
+    if (p->role == PersonRole::Squad) {
+        p->behaviour = std::max(0, p->squad_type);
+    }
+}
+
 void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, const model::PersonTraits* traits,
                        bool squad) {
     const auto it = std::lower_bound(persons_.begin(), persons_.end(), id,
