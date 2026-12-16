@@ -159,6 +159,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetVehicleRole{ObjectId{364}, 19},
         cmd::Pursue{ObjectId{365}, ObjectId{366}, ActionInsert::Append},
         cmd::SetObjectPath{ObjectId{367}, "carescapepath01"},
+        cmd::Escape{ObjectId{368}, 45.0f, ActionInsert::Append},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

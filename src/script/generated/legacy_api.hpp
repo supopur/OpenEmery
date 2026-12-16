@@ -1669,6 +1669,10 @@ void SetFireClass(Actor*, OEFire::FireClass);
 OEFire::FireClass GetFireClass(Actor*);
 }
 
+namespace OEPolice {
+void Escape(GameObject*, float = 30.0f);
+}
+
 
 } // namespace oe::legacy_api
 

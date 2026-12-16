@@ -130,7 +130,7 @@ bool Actor::IsValid() const {
 
 int Actor::GetID() const {
     if (bridge::as_area(*this)) { // apart from object ids, so that no script takes it for one
-        return 0x40000000 + static_cast<int>(oe_id_);
+        return static_cast<int>(bridge::kAreaIdBase + oe_id_);
     }
     return IsValid() ? static_cast<int>(oe_id_) : 0;
 }

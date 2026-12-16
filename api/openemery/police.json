@@ -1,0 +1,25 @@
+{
+  "note": "OpenEmery extensions to the script API for police work (docs/sim.md \"Pursuits\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEPolice",
+      "functions": [
+        {
+          "name": "Escape",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": "30.0f"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

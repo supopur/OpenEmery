@@ -91,6 +91,13 @@ struct Pursue {
     ObjectId target;
     ActionInsert insert = ActionInsert::NewList;
 };
+// A car drives off along the roads for `seconds` with nobody after it yet (OEPolice::Escape); a
+// pursuit takes over from there (docs/sim.md "Pursuits").
+struct Escape {
+    ObjectId object;
+    float seconds = 30;
+    ActionInsert insert = ActionInsert::NewList;
+};
 // The map path a script gives an object (GameObject::SetObjectPath); empty: none.
 struct SetObjectPath {
     ObjectId object;
@@ -966,7 +973,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
                              cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit,
                              cmd::SetCamera, cmd::ReportCamera, cmd::SetVehicleRole, cmd::Pursue,
-                             cmd::SetObjectPath>;
+                             cmd::SetObjectPath, cmd::Escape>;
 
 // A command and who gave it.
 struct CommandMessage {

@@ -186,3 +186,69 @@ TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv(
     for (const auto& e : game.errors) MESSAGE(e);
     CHECK(game.errors.empty());
 }
+
+// The maintainer's KH rewrite of the stolen car: the scene is at the marker, the car drives off
+// with its thieves inside and a police car can chase it.
+TEST_CASE("KH: the stolen car call is at the scene and can be chased") {
+    FreePlay game;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    Simulation& sim = *game.sim;
+    game.run(90);
+    const ObjectId car = police_car(game);
+    REQUIRE(car != kNoObject);
+    const auto named = [&](const char* name) {
+        std::vector<ObjectId> out;
+        const auto& w = sim.world();
+        for (std::uint32_t s = 0; s < w.size(); ++s) {
+            if (w.name(s) == name) out.push_back(w.id(s));
+        }
+        return out;
+    };
+    const auto distance = [&](ObjectId a, Vec3 b) {
+        const Vec3 p = sim.world().position(sim.world().slot(a));
+        return std::hypot(p.x - b.x, p.y - b.y);
+    };
+    for (int place = 1; place <= 6 && named("FOXCM WAIT OBJECT").empty(); ++place) {
+        cmd::ExecuteCommand run;
+        run.object = run.target = car;
+        run.command = "FOXCMInsertCall";
+        run.child_id = 721 + 1000 * place;
+        run.check_target = false;
+        sim.execute(run);
+        game.run(8);
+    }
+    REQUIRE(named("FOXCM WAIT OBJECT").size() == 1);
+    const Vec3 scene = sim.world().position(sim.world().slot(named("FOXCM WAIT OBJECT")[0]));
+    const ObjectId officer = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/POLm.e4p",
+                                        "officer", car, 300, 300);
+    sim.execute(cmd::SetPosition{officer, scene + Vec3{700, 0, 0}});
+    game.run(2);
+    ObjectId audi = kNoObject;
+    for (const ObjectId id : named("FOXCM_CALL_1_P")) {
+        CHECK(distance(id, scene) < 3000);
+        if (sim.vehicle_type(id) == 28) audi = id;
+    }
+    REQUIRE(audi != kNoObject);
+    CHECK(mover(sim, audi).passengers.size() >= 2);
+    const Vec3 parked = sim.world().position(sim.world().slot(audi));
+    game.run(8);
+    CHECK(distance(audi, parked) > 1500);
+
+    sim.execute(cmd::SetPosition{car, scene});
+    sim.execute(cmd::EnterVehicle{officer, car});
+    game.run(8);
+    CHECK(game.order("FOXChase", car, audi));
+    float farthest = 0;
+    for (int second = 0; second < 200 && !mover(sim, audi).passengers.empty(); second += 5) {
+        game.run(5);
+        farthest = std::max(farthest, distance(audi, scene));
+        const Vec3 p = sim.world().position(sim.world().slot(audi)); // it stays in the city
+        CHECK(sim.grid().cell_at(p.x - 1500, p.y - 1500));
+        CHECK(sim.grid().cell_at(p.x + 1500, p.y + 1500));
+    }
+    CHECK(farthest > 3000);
+    CHECK(mover(sim, audi).passengers.empty()); // cornered or wrecked: they ran for it
+    CHECK(distance(car, sim.world().position(sim.world().slot(audi))) > 150); // not driven into it
+    for (const auto& e : game.errors) MESSAGE(e);
+    CHECK(game.errors.empty());
+}

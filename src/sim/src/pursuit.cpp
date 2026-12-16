@@ -1,8 +1,9 @@
 // Pursuits (cmd::Pursue, docs/sim.md "Pursuits"). Pursuers drive the trail their quarry left, so
 // several line up behind it, at a speed set by the gap. A chased getaway car runs and turns
 // away from its hunters at junctions once it has no path left. For the first two minutes nothing
-// stops it; after that, cornered (a dead end, boxed in) or crashed (stuck, or run out of road
-// with the police on its tail) it stands, and everyone inside runs.
+// stops it unless it is really stuck (boxed in and not moving for seconds); after that, cornered
+// (a dead end, boxed in) or crashed (stuck, or run out of road with the police on its tail) it
+// stands, and everyone inside runs.
 // OpenEmery's own design: every number here is a choice, not a measurement of the original.
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -31,7 +32,11 @@ constexpr float kBailDelay = 6;             // seconds from standing to running
 constexpr float kRunRange = 4000;           // how far the people run
 constexpr float kShakenReach = 1800;        // nobody this close: the driver recovers
 constexpr float kBoxReach = 700;            // standing with a pursuer this close: caught
+constexpr float kStopGap = 350;             // pursuers pull up this short of a stopped car
+constexpr float kBumperGap = 40;            // between the bumpers of two stopped cars
+constexpr float kBackOffSpeed = 180;        // out of a car they ended up inside
 constexpr int kEvasionLegs = 6;             // junctions planned ahead while running away
+constexpr float kEdgeMargin = 2500;         // a getaway does not run this close to the map's edge
 constexpr std::int32_t kTrailReplan = 8;    // ticks between route updates on a trail
 constexpr std::int32_t kRoadReplan = 20;    // and on the road network
 
@@ -121,8 +126,9 @@ void Simulation::update_pursuits() {
         }
         t->chase_time += dt_;
         t->stall_time = std::abs(t->speed) < 100 ? t->stall_time + dt_ : 0;
-        if (t->chase_time >= kMinChase &&
-            (t->pressure >= kPressureLimit || boxed || t->stall_time > kStallLimit)) {
+        const bool cornered = boxed && t->stall_time > kStallLimit; // really stuck: no minimum
+        if (cornered || (t->chase_time >= kMinChase &&
+                         (t->pressure >= kPressureLimit || boxed || t->stall_time > kStallLimit))) {
             stop_getaway(*t);
             continue;
         }
@@ -184,8 +190,25 @@ void Simulation::pursue_step(Mover& m, Action& a) {
     a.value = moved < kStillSpeed * dt_ ? a.value + dt_ : 0;
     const bool running = t && t->chasing && t != &m && !t->gave_up &&
                          vehicle_type(a.other) == kGetawayType && world_.owner(t->slot) == kNoPlayer;
-    const bool still = !running && a.value > kStillTime && (!t || std::abs(t->speed) < kStillSpeed);
+    const bool still = (t && t->gave_up) ||
+                       (!running && a.value > kStillTime && (!t || std::abs(t->speed) < kStillSpeed));
     const float behind = distance_xy(world_.position(m.slot), there);
+    if (still && behind < kStopGap) { // short of it, not into it
+        // It can stop where a pursuer already is (it squeezed past, or turned round): back out.
+        if (t && t->vehicle_like() && behind < (m.params.length + t->params.length) * 0.5f + kBumperGap) {
+            const Vec3 fwd{std::cos(m.heading), std::sin(m.heading), 0};
+            Vec3 pos = world_.position(m.slot);
+            const float ahead = (there.x - pos.x) * fwd.x + (there.y - pos.y) * fwd.y;
+            m.speed = ahead >= 0 ? -kBackOffSpeed : kBackOffSpeed;
+            pos = pos + fwd * (m.speed * dt_);
+            pos.z = ground_height(pos.x, pos.y);
+            place(m, pos);
+            return;
+        }
+        m.speed = 0;
+        end(true);
+        return;
+    }
     if (still && (behind < kArriveReach || (behind < kQueueReach && m.blocked_time > 1))) {
         m.boost = 0; // brake
         if (std::abs(m.speed) < kStillSpeed || m.blocked_time > 1) {
@@ -253,11 +276,19 @@ void Simulation::plan_evasion(Mover& m) {
         }
         return std::min(best, 6000.0f);
     };
+    // Roads run off the map for traffic to come and go; a getaway stays in the city.
+    const auto off_map = [&](Vec3 p) {
+        return grid_.width() > 0 && (!grid_.cell_at(p.x - kEdgeMargin, p.y - kEdgeMargin) ||
+                                     !grid_.cell_at(p.x + kEdgeMargin, p.y + kEdgeMargin));
+    };
     const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
     std::uint32_t came = start->edge;
     const Vec3 to_a = nodes[edges[came].a] - pos, to_b = nodes[edges[came].b] - pos;
     const bool ahead_is_a = to_a.x * forward.x + to_a.y * forward.y > to_b.x * forward.x + to_b.y * forward.y;
     std::uint32_t at = ahead_is_a ? edges[came].a : edges[came].b;
+    if (off_map(nodes[at])) {
+        at = at == edges[came].a ? edges[came].b : edges[came].a;
+    }
     Vec3 from = pos;
     m.route.push_back({pos, edges[came].half_width, false});
     m.route.push_back({nodes[at], 0, false});
@@ -268,10 +299,10 @@ void Simulation::plan_evasion(Mover& m) {
         std::uint32_t best = RoadGraph::kNone, best_node = at;
         float best_score = -1e30f;
         for (const std::uint32_t e : roads_.edges_at(at)) {
-            if (e == arrived_by || edges[e].water) {
+            const std::uint32_t other = edges[e].a == at ? edges[e].b : edges[e].a;
+            if (e == arrived_by || edges[e].water || off_map(nodes[other])) {
                 continue;
             }
-            const std::uint32_t other = edges[e].a == at ? edges[e].b : edges[e].a;
             const Vec3 out = nodes[other] - nodes[at];
             const float out_len = std::max(1.0f, std::hypot(out.x, out.y));
             const float straight = (along.x * out.x + along.y * out.y) / (along_len * out_len);
@@ -299,12 +330,17 @@ void Simulation::plan_evasion(Mover& m) {
     }
 }
 
-void Simulation::evade_step(Mover& m, Action&) {
+void Simulation::evade_step(Mover& m, Action& a) {
     const bool hunted = std::any_of(hunters_.begin(), hunters_.end(), [&](ObjectId id) {
         const Mover* h = world_.mover(id);
         return h && !h->actions.empty() && h->actions.front().other == m.id;
     });
-    if (!hunted || m.gave_up) {
+    if (!hunted && a.value > 0) { // a script's Escape: off it goes before anyone follows
+        a.value -= dt_;
+        m.chasing = true;
+        m.boost = kFleeBoost;
+    }
+    if ((!hunted && a.value <= 0) || m.gave_up) {
         m.route.clear();
         m.next = 0;
         m.speed = 0;

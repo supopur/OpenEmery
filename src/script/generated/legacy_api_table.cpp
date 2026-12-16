@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1363;
+const std::size_t kFunctionCount = 1364;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1371,9 +1371,10 @@ const FunctionInfo kFunctions[] = {
     {"OEFire", "CloseGasValve", "void OEFire::CloseGasValve(Actor*)", true},
     {"OEFire", "SetFireClass", "void OEFire::SetFireClass(Actor*, OEFire::FireClass)", true},
     {"OEFire", "GetFireClass", "OEFire::FireClass OEFire::GetFireClass(Actor*)", true},
+    {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
 };
 
-const std::size_t kScopeCount = 40;
+const std::size_t kScopeCount = 41;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1415,6 +1416,7 @@ const ScopeInfo kScopes[] = {
     {"SDialog", "class", ""},
     {"SDialogEvent", "struct", ""},
     {"OEFire", "namespace", ""},
+    {"OEPolice", "namespace", ""},
 };
 
 const std::size_t kConstantCount = 418;
@@ -1839,7 +1841,7 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_WET_CHEMICAL"},
 };
 
-std::uint64_t g_call_counts[1363] = {};
+std::uint64_t g_call_counts[1364] = {};
 
 void* neutral_object(std::string_view class_name)
 {

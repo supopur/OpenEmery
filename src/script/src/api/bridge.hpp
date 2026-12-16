@@ -29,6 +29,9 @@ enum HandleKind : std::uint32_t {
     kArea = 4, // a virtual object of the map: id is its index + 1 (3 is a path)
 };
 
+// Actor::GetID of a virtual object is this plus its index plus 1.
+inline constexpr std::uint32_t kAreaIdBase = 0x40000000;
+
 struct HandleItem {
     std::uint32_t kind = kNone;
     std::uint32_t id = 0;

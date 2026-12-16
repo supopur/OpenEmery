@@ -82,6 +82,13 @@ Actor GetActor(int id) {
         return out;
     }
     const auto raw = static_cast<std::uint32_t>(id);
+    // Virtual objects have their own range of ids (Actor::GetID): scripts keep one in a plain
+    // int and look the place up again later.
+    if (raw > bridge::kAreaIdBase && raw - bridge::kAreaIdBase <= s->num_virtual_objects()) {
+        out.oe_kind_ = bridge::kArea;
+        out.oe_id_ = raw - bridge::kAreaIdBase;
+        return out;
+    }
     if (s->world().exists(sim::ObjectId{raw})) {
         out.oe_kind_ = bridge::kObject;
         out.oe_id_ = raw;

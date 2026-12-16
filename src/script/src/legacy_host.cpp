@@ -376,7 +376,9 @@ Result<void> init_cint()
     G__oe_set_loop_hook(&on_loop_check);
     {
         SavedSignals keep;
-        char arg0[] = "openemery";
+        // -DOPENEMERY: a mod's script can use engine extensions behind #ifdef and still run in
+        // the original (docs/sim.md "Pursuits").
+        char arg0[] = "openemery -DOPENEMERY";
         if (G__init_cint(arg0) == G__INIT_CINT_FAILURE) return make_error("the script interpreter failed to start");
     }
     // Level 4, CINT's default, compiles whole functions to bytecode; that compiler

@@ -691,6 +691,12 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.target = world_.position(world_.slot(c.target));
                     push_action(c.object, a, c.insert);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::Escape>) {
+                if (check_mover(c.object)) {
+                    Action a = action(Action::Type::Evade);
+                    a.value = std::max(0.0f, c.seconds);
+                    push_action(c.object, a, c.insert);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetObjectPath>) {
                 if (system_only() && check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
@@ -1746,27 +1752,32 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         const Vec3 vp = world_.position(v->slot);
         Vec3 door = vehicle_door(*v, vp);
-        // People getting out one after another stand side by side along the vehicle.
+        // People getting out one after another stand side by side along the vehicle, in
+        // further rows where there is no room. Spots are compared after snapping to walkable
+        // ground, which can bring several to one place.
         const Vec3 along{std::cos(v->heading), std::sin(v->heading), 0};
-        for (int k = 0; k < 12; ++k) {
-            const float shift = static_cast<float>((k + 1) / 2) * kPersonSpacing * (k % 2 == 1 ? 1.0f : -1.0f);
-            const Vec3 spot = door + along * shift;
-            bool free = true;
-            for (const Mover& o : world_.movers()) {
-                if (o.id != m.id && !o.vehicle && !o.vehicle_like() &&
-                    distance_xy(world_.position(o.slot), spot) < kPersonSpacing) {
-                    free = false;
-                    break;
-                }
-            }
-            if (free) {
-                door = spot;
-                break;
+        const float out_x = door.x - vp.x, out_y = door.y - vp.y;
+        const float out_len = std::max(1.0f, std::hypot(out_x, out_y));
+        const Vec3 away{out_x / out_len, out_y / out_len, 0};
+        const auto walkable = [&](Vec3 spot) {
+            const auto p = grid_.nearest_passable(m.params.mover_class, spot, 300);
+            return p ? *p : spot;
+        };
+        const auto taken = [&](Vec3 spot) {
+            return std::any_of(world_.movers().begin(), world_.movers().end(), [&](const Mover& o) {
+                return o.id != m.id && !o.vehicle && !o.vehicle_like() &&
+                       distance_xy(world_.position(o.slot), spot) < kPersonSpacing;
+            });
+        };
+        Vec3 stand = walkable(door);
+        for (int k = 0; k < 36 && taken(stand); ++k) {
+            const float shift = static_cast<float>((k % 12 + 1) / 2) * kPersonSpacing * (k % 2 == 1 ? 1.0f : -1.0f);
+            const float row = static_cast<float>(k / 12) * kPersonSpacing;
+            if (const Vec3 spot = walkable(door + along * shift + away * row); !taken(spot)) {
+                stand = spot;
             }
         }
-        if (auto p = grid_.nearest_passable(m.params.mover_class, door, 300)) {
-            door = *p;
-        }
+        door = stand;
         door.z = ground_height(door.x, door.y);
         const ObjectId vehicle = m.vehicle;
         std::erase(v->passengers, m.id);

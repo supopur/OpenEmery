@@ -1204,9 +1204,7 @@ def main():
         json.loads((ROOT / "api/legacy/em4-script-api.json").read_text(encoding="utf-8")),
         json.loads((ROOT / "api/legacy/em4-script-api-extra.json").read_text(encoding="utf-8")),
     ]
-    oe_fire = ROOT / "api/openemery/fire.json"
-    if oe_fire.exists():
-        sources.append(json.loads(oe_fire.read_text(encoding="utf-8")))
+    sources += [json.loads(p.read_text(encoding="utf-8")) for p in sorted((ROOT / "api/openemery").glob("*.json"))]
     impl_path = ROOT / "src/script/legacy_api_implemented.txt"
     implemented = set()
     if impl_path.exists():

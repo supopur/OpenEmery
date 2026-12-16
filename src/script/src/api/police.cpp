@@ -192,3 +192,17 @@ bool Person::GetDisableGangsterSymbol() {
 }
 
 } // namespace oe::legacy_api
+
+namespace oe::legacy_api::OEPolice {
+
+// Appended, so a script can have the car wait first.
+void Escape(GameObject* car, float seconds) {
+    if (!car) {
+        return;
+    }
+    if (const sim::ObjectId id = bridge::as_object(*car)) {
+        bridge::execute(sim::cmd::Escape{id, seconds, sim::ActionInsert::Append});
+    }
+}
+
+} // namespace oe::legacy_api::OEPolice

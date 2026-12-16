@@ -877,3 +877,4 @@ GameObject::RemoveObjectPath()
 GameObject::GetObjectPath() const
 GameObject::PushActionUsePath(ActionInsertMode,Path*,bool,float,bool)
 GameObject::PushActionUsePath(ActionInsertMode,const char*,float,bool)
+OEPolice::Escape(GameObject*,float)

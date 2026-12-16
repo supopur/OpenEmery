@@ -298,6 +298,9 @@ template <class A> void fields(A& a, cmd::SetVehicleRole& c) {
 template <class A> void fields(A& a, cmd::Pursue& c) {
     a(c.object, c.target, c.insert);
 }
+template <class A> void fields(A& a, cmd::Escape& c) {
+    a(c.object, c.seconds, c.insert);
+}
 template <class A> void fields(A& a, cmd::SetObjectPath& c) {
     a(c.object, c.path);
 }
@@ -927,6 +930,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::Pursue& c) const {
             return "Pursue " + id_text(c.object) + " " + id_text(c.target);
+        }
+        std::string operator()(const cmd::Escape& c) const {
+            return "Escape " + id_text(c.object);
         }
         std::string operator()(const cmd::SetObjectPath& c) const {
             return "SetObjectPath " + id_text(c.object) + " " + c.path;

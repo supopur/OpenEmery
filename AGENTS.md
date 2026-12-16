@@ -79,7 +79,7 @@ original game.
 | `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
 | `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
 | `api/legacy/em4-enum-values.json` | Enumerator values read from Em4.exe where the SDK model is wrong (bit flags); applied by the generators |
-| `api/openemery/fire.json` | OpenEmery fire extension API (`namespace OEFire`, merged by `tools/gen_legacy_bindings.py`) |
+| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits") |
 
 To regenerate the API files after adding mods or SDK sources:
 ```

@@ -113,6 +113,7 @@ static G__linked_taginfo G__LN_oe_Weather = { "Weather", 110, -1 };
 static G__linked_taginfo G__LN_oe_System = { "System", 110, -1 };
 static G__linked_taginfo G__LN_oe_Process = { "Process", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEFire = { "OEFire", 110, -1 };
+static G__linked_taginfo G__LN_oe_OEPolice = { "OEPolice", 110, -1 };
 
 namespace {
 
@@ -14396,6 +14397,24 @@ int oe_stub_1362(OE_STUB_ARGS)
     return 1;
 }
 
+int oe_stub_1363(OE_STUB_ARGS)
+{
+    ++g_call_counts[1363];
+    switch (libp->paran) {
+    case 2: {
+        ::oe::legacy_api::OEPolice::Escape((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
+        G__setnull(result7);
+        break;
+    }
+    case 1: {
+        ::oe::legacy_api::OEPolice::Escape((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
+        G__setnull(result7);
+        break;
+    }
+    }
+    return 1;
+}
+
 int oe_auto_Actor_ctor(OE_STUB_ARGS)
 {
     ::oe::legacy_api::Actor* p = nullptr;
@@ -15493,6 +15512,12 @@ void setup_memvar_ns_OEFire()
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_POWDER=5", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_POWDER_D=6", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEFire_Agent), -1, -2, 1, "AGENT_WET_CHEMICAL=7", 0, (char*) NULL);
+    G__tag_memvar_reset();
+}
+
+void setup_memvar_ns_OEPolice()
+{
+    G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OEPolice));
     G__tag_memvar_reset();
 }
 
@@ -17151,6 +17176,13 @@ void setup_memfunc_ns_OEFire()
     G__tag_memfunc_reset();
 }
 
+void setup_memfunc_ns_OEPolice()
+{
+    G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEPolice));
+    G__memfunc_setup("Escape", 593, oe_stub_1363, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 '30.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__tag_memfunc_reset();
+}
+
 void setup_global()
 {
     G__resetplocal();
@@ -17653,6 +17685,7 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_System), 0, -1, 0, (char*) NULL, setup_memvar_ns_System, setup_memfunc_ns_System);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Process), 0, -1, 0, (char*) NULL, setup_memvar_ns_Process, setup_memfunc_ns_Process);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEFire, setup_memfunc_ns_OEFire);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEPolice, setup_memfunc_ns_OEPolice);
 }
 
 void setup_typetable()
@@ -17745,6 +17778,7 @@ void reset_tagtable()
     G__LN_oe_System.tagnum = -1;
     G__LN_oe_Process.tagnum = -1;
     G__LN_oe_OEFire.tagnum = -1;
+    G__LN_oe_OEPolice.tagnum = -1;
 }
 
 class SizeP2MemFunc {

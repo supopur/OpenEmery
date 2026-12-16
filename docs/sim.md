@@ -297,15 +297,23 @@ design; the original's chasing was script-driven and every number here is a choi
 - **Traffic** (nobody's cars, not responding, not chased) pulls over and slows for a siren behind it.
 - **Getaway car** (nobody's, vehicle type 28 `VT_GANGSTER_GETAWAY`): runs at 1.2x. When its own actions
   (a script's escape path) are done it picks, junction by junction, the way that leads away from the
-  pursuers. It squeezes past a pursuer that pins it. **It lasts at least 2 minutes**: until then it turns
-  round at dead ends. After that it is done for when it reaches a dead end, is boxed in (standing with a
+  pursuers, never within 2500 of the map's edge. It squeezes past a pursuer that pins it. **It lasts at
+  least 2 minutes**: until then it turns round at dead ends. After that it is done for when it reaches a dead end, is boxed in (standing with a
   pursuer within 700), crashed (hardly moving for 6 s), or pursuers stayed within 600 long enough (25
-  pursuer-seconds). 6 s later everyone inside gets out and flees on foot.
+  pursuer-seconds). A car that is really stuck (boxed in and hardly moving for 6 s) is done for at any
+  time. 6 s later everyone inside gets out and flees on foot. Pursuers pull up 350 short of a stopped
+  car, backing out first if it stopped where they already are.
+- **Escape** (`OEPolice::Escape(car, seconds)`, `api/openemery/police.json`, `cmd::Escape`): OpenEmery's
+  extension for scripts. The car drives off along the roads before anyone follows; a pursuit takes over.
+  Scripts are loaded with the macro `OPENEMERY`, so a mod can put extension calls behind
+  `#ifdef OPENEMERY` and still run in the original.
 - Scripts give escape paths with `SetObjectPath` / `GetObjectPath` / `RemoveObjectPath` and drive them with
   `PushActionUsePath`.
 - **KH**: its `FOXChase` command was changed (maintainer's mod) to use `PushActionMoveFollow` instead of
-  repeated moves to where the car was; a missing `&&` in its `CheckTarget` was added. BFERF and the base
-  game have no ground chase; the base game's `Follow` is the helicopter's (`PushActionHeliFollow`).
+  repeated moves to where the car was; a missing `&&` in its `CheckTarget` was added. Its stolen car call
+  (721) was rewritten in the same way (`CreateGetaway` in `FOXCallManager.script`, behind
+  `#ifdef OPENEMERY`): the Audi starts at the scene with its thieves and drives off by itself. BFERF and
+  the base game have no ground chase; the base game's `Follow` is the helicopter's (`PushActionHeliFollow`).
 
 ## Towing
 
