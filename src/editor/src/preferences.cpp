@@ -1,9 +1,10 @@
 #include "oe/editor/preferences.hpp"
 
+#include "oe/editor/file_io.hpp"
+
 #include <charconv>
 #include <fstream>
 #include <iterator>
-#include <system_error>
 
 namespace oe::editor {
 namespace {
@@ -33,7 +34,8 @@ constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
                               {"show_outliner", &Preferences::show_outliner},
                               {"show_inspector", &Preferences::show_inspector},
                               {"show_assets", &Preferences::show_assets},
-                              {"show_log", &Preferences::show_log}};
+                              {"show_log", &Preferences::show_log},
+                              {"show_history", &Preferences::show_history}};
 
 } // namespace
 
@@ -91,23 +93,8 @@ Preferences load_preferences(const std::filesystem::path& file) {
 }
 
 Result<void> save_preferences(const std::filesystem::path& file, const Preferences& preferences) {
-    std::filesystem::path temporary = file;
-    temporary += ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary);
-        const std::string text = write_preferences(preferences);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.close();
-        if (!out) {
-            return make_error("cannot write the preferences");
-        }
-    }
-    std::error_code error;
-    std::filesystem::rename(temporary, file, error);
-    if (error) {
-        return make_error("cannot replace the preferences: " + error.message());
-    }
-    return {};
+    const std::string text = write_preferences(preferences);
+    return write_file_atomic(file, {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()});
 }
 
 } // namespace oe::editor

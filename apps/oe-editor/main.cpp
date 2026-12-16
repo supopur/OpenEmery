@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,9 @@ options:
   --config-dir <dir>     keep the layout, preferences and crash log there, not in the user's folder
   --frames <n>           quit after n frames
   --hidden               show no window; keeps nothing unless --config-dir is given
+  --test-document <file> open (or start) a test document: a list of markers, to try editing, undo
+                         and recovery until maps open
+  --test-edits           with --test-document: make a few edits at the start
   --screenshot <png>     --hidden, and save a picture of the whole window after the frames (default 5),
                          or later, once the viewport's shadows are complete
 )",
@@ -49,7 +53,8 @@ std::string to_utf8(const std::filesystem::path& path) {
 }
 
 struct Options {
-    std::string screenshot, config_dir;
+    std::string screenshot, config_dir, test_document;
+    bool test_edits = false;
     std::uint32_t width = 0, height = 0;
     int frames = 0; // 0: until closed
     bool hidden = false;
@@ -72,6 +77,10 @@ bool parse(int argc, char** argv, Options& opt) {
             }
         } else if (a == "--hidden") {
             opt.hidden = true;
+        } else if (a == "--test-document" && has_value) {
+            opt.test_document = argv[++i];
+        } else if (a == "--test-edits") {
+            opt.test_edits = true;
         } else if (a == "--size" && has_value) {
             if (std::sscanf(argv[++i], "%ux%u", &opt.width, &opt.height) != 2 || opt.width < 320 ||
                 opt.height < 240 || opt.width > 16384 || opt.height > 16384) {
@@ -185,7 +194,21 @@ int main(int argc, char** argv) {
         log.add("warning: " + warning);
     }
 
-    editor_app::EditorApp app(gpu, scene, preferences, log, model_path);
+    std::unique_ptr<editor::OpenDocument> document;
+    if (!opt.test_document.empty()) {
+        auto opened = editor::OpenDocument::open(std::make_unique<editor::TestDocument>(),
+                                                 to_path(opt.test_document), {});
+        if (opened) {
+            document = std::move(*opened);
+        } else {
+            log.add(opened.error().message);
+        }
+    }
+
+    editor_app::EditorApp app(gpu, scene, preferences, log, model_path, std::move(document));
+    if (opt.test_edits) {
+        app.make_test_edits();
+    }
     editor::Preferences saved = preferences;
     const auto save_preferences = [&] {
         if (config.empty()) {
@@ -204,7 +227,10 @@ int main(int argc, char** argv) {
         drivers::InputFrame input;
         gpu.poll_input(input);
         if (input.quit) {
-            break;
+            if (opt.hidden) {
+                break; // nobody could answer; unsaved changes are offered again next time
+            }
+            app.request_quit();
         }
         // A hidden run is a check: its time steps by the frame, so that it repeats.
         const double time =
