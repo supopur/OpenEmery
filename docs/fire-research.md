@@ -601,8 +601,8 @@ calibration targets.
 | Building part (exterior child) | A | 10 MW | 10 min after its room | 20 GJ | 12.5 | 1,500 | 45 | 120 | 0.03 | 1.0 | brown → black |
 | Car | A (fuel B) | 5 MW | 6 min | 5 GJ | 15 | 1,500 | 45 | 180 | 0.10 | 1.5 | black |
 | Bus, lorry | A | 25 MW | 12 min | 40 GJ | 15 | 2,000 | 60 | 240 | 0.10 | 1.5 | black |
-| Tree (conifer) | A | 10 MW | 30 s | 0.5 GJ | 10 | 600 | 20 | 60 | 0.015 | 0.5 | white-grey, darker when fast |
-| Bush, hedge | A | 2 MW | 60 s | 0.1 GJ | 10 | 400 | 15 | 30 | 0.015 | 0.5 | white-grey |
+| Tree (conifer) | A | 10 MW | 30 s | 2.5 GJ (game; real 0.15–0.9) | 10 | 600 | 20 | 60 | 0.015 | 0.5 | white-grey, darker when fast |
+| Bush, hedge | A | 2 MW | 60 s | 0.6 GJ (game; real about 0.1) | 10 | 400 | 15 | 30 | 0.015 | 0.5 | white-grey |
 | Grass (per m²) | A | 0.2 MW | seconds | 7 MJ | 10 | 50 | 5 | 0 | 0.015 | 0.5 | white-grey |
 | Petrol pool (per m²) | B | 2 MW (thin spill 0.4) | seconds | 32 MJ per mm depth | any flame | 0 | 10 | 0 | 0.04 | 1.0 | black |
 | Diesel, oil pool (per m²) | B | 1.5 MW | 30 s | 36 MJ per mm | 20 | 500 | 15 | 30 | 0.10 | 1.0 | heavy black |

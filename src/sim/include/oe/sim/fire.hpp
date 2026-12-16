@@ -229,9 +229,9 @@ struct FireParams {
         // Lorry
         {FireClass::Solid, 25.0f, 720.0f, 40000.0f, 15.0f, 2000.0f, 60.0f, 240.0f, 0.10f, 1.5f},
         // Tree (conifer)
-        {FireClass::Solid, 10.0f, 30.0f, 500.0f, 10.0f, 600.0f, 20.0f, 60.0f, 0.015f, 0.5f},
+        {FireClass::Solid, 10.0f, 30.0f, 2500.0f, 10.0f, 600.0f, 20.0f, 60.0f, 0.015f, 0.5f},
         // Bush / hedge
-        {FireClass::Solid, 2.0f, 60.0f, 100.0f, 10.0f, 400.0f, 15.0f, 30.0f, 0.015f, 0.5f},
+        {FireClass::Solid, 2.0f, 60.0f, 600.0f, 10.0f, 400.0f, 15.0f, 30.0f, 0.015f, 0.5f},
         // Grass
         {FireClass::Solid, 0.2f, 5.0f, 7.0f, 10.0f, 50.0f, 5.0f, 0.0f, 0.015f, 0.5f},
         // Petrol (20 m^2 thin spill placeholder: 8 MW, 320 MJ)
@@ -582,9 +582,10 @@ class FireSystem {
     std::uint32_t material_index(const std::string& name);
     std::uint32_t add_fire(ObjectId owner, const std::string& name, Vec3 local, Vec3 world, float inner,
                            float outer, std::uint32_t material, bool inside, std::uint8_t flags,
-                           std::optional<FireClass> declared_class = std::nullopt);
+                           std::optional<FireClass> declared_class = std::nullopt, float model_radius = 0);
     FireClass agent_class_of(std::uint32_t i) const;
     void init_fire_category(std::uint32_t i, FireCategory cat);
+    float fuel_load(std::uint32_t i) const; // MJ: category, material and model size
     void add_object_fires(const World& world, std::uint32_t slot);
     std::uint32_t index_of(FireId id) const;
     ObjectFire* object(ObjectId id);
@@ -630,6 +631,7 @@ class FireSystem {
     std::vector<FireCategory> category_;
     std::vector<std::uint8_t> flags_;
     std::vector<float> q_, peak_, fuel_, start_fuel_, ignition_dose_, residual_heat_;
+    std::vector<float> model_radius_; // of the object's model; 0 unknown
     std::vector<float> since_cooled_, wetted_, foam_blanket_, bleve_, gas_cloud_;
     std::vector<float> metal_water_, received_, smoke_in_, smoke_;
     std::vector<float> suppr_tick_, cool_suppr_tick_, cool_flow_tick_;

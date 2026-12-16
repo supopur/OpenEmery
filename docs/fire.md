@@ -140,6 +140,15 @@ of that category for mod-invented material names), clamped to `[mod_ratio_min, m
 (`[0.25, 4.0]`). Materials with `combustion >= fireproof_combustion` (`1,000,000`) or `>= 999,999`
 with `heatres >= 99,999` (`Train`) never ignite from heat.
 
+### Fuel by size
+
+A standing object's fuel is its category's load × the material's `burntime` ratio × a size factor:
+(the model's bounding radius / the typical one)^1.5, within 0.5–4. Typical radii (the median of KH's
+freeplay map): tree 300, bush 140, standard and plastic 100, room and building 600. Vehicles, spills and
+people are not scaled. Trees (2.5 GJ) and bushes (0.6 GJ) hold more than real ones: with real loads at
+`fire_burnout_time_scale` 3 a tree was out within a minute. Burnt-out trees and houses keep their
+unburnt model: the burnt models are not swapped in yet.
+
 ### Growth, radiation spread, smoke & burnout
 
 - **t² growth (`Q` in MW):** Starts at `start_q_fraction * peak` (`1%`). Grows as

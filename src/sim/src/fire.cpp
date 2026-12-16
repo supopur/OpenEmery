@@ -170,14 +170,33 @@ std::uint32_t FireSystem::material_index(const std::string& name) {
     return idx;
 }
 
+// Bigger things hold more: the fuel of a standing object goes by its model's size against the
+// typical one of its kind (bounding radius; KH's trees, bushes and buildings, docs/fire.md).
+float FireSystem::fuel_load(std::uint32_t i) const {
+    float typical = 0;
+    switch (category_[i]) {
+    case FireCategory::Tree: typical = 300; break;
+    case FireCategory::Bush: typical = 140; break;
+    case FireCategory::Standard:
+    case FireCategory::Plastic: typical = 100; break;
+    case FireCategory::Room:
+    case FireCategory::Building: typical = 600; break;
+    default: break; // vehicles, spills, people: their category says it all
+    }
+    const float size = typical > 0 && model_radius_[i] > 0
+                           ? std::clamp(std::pow(model_radius_[i] / typical, 1.5f), 0.5f, 4.0f)
+                           : 1.0f;
+    const CategoryParams& cp = params_.categories[static_cast<std::size_t>(category_[i])];
+    return std::max(0.1f, cp.fuel_mj * materials_[material_[i]].burn_ratio * size);
+}
+
 void FireSystem::init_fire_category(std::uint32_t i, FireCategory cat) {
     category_[i] = cat;
     class_[i] = declared_class_[i].value_or(model::category_fire_class(cat));
     const CategoryParams& cp = params_.categories[static_cast<std::size_t>(cat)];
-    const Material& m = materials_[material_[i]];
     const float prev_frac = start_fuel_[i] > 0.0f ? std::clamp(fuel_[i] / start_fuel_[i], 0.0f, 1.0f) : 1.0f;
     peak_[i] = std::max(0.01f, cp.peak_mw);
-    start_fuel_[i] = std::max(0.1f, cp.fuel_mj * m.burn_ratio);
+    start_fuel_[i] = fuel_load(i);
     fuel_[i] = (flags_[i] & kBurntOut) ? 0.0f : prev_frac * start_fuel_[i];
     const FireClass live_cls = declared_class_[i].value_or(class_[i]);
     live_[i] = (live_cls == FireClass::Electrical || live_cls == FireClass::Gas) ? 1 : 0;
@@ -185,7 +204,7 @@ void FireSystem::init_fire_category(std::uint32_t i, FireCategory cat) {
 
 std::uint32_t FireSystem::add_fire(ObjectId owner, const std::string& name, Vec3 local, Vec3 world,
                                    float inner, float outer, std::uint32_t material, bool inside,
-                                   std::uint8_t flags, std::optional<FireClass> declared_class) {
+                                   std::uint8_t flags, std::optional<FireClass> declared_class, float model_radius) {
     const auto i = static_cast<std::uint32_t>(ids_.size());
     const FireId id{next_fire_++};
     const std::string& mat_name = materials_[material].name;
@@ -209,6 +228,7 @@ std::uint32_t FireSystem::add_fire(ObjectId owner, const std::string& name, Vec3
     q_.push_back(0.0f);
     peak_.push_back(0.0f);
     fuel_.push_back(1.0f);
+    model_radius_.push_back(model_radius);
     start_fuel_.push_back(0.0f);
     ignition_dose_.push_back(0.0f);
     residual_heat_.push_back(0.0f);
@@ -283,7 +303,8 @@ void FireSystem::add_object_fires(const World& world, std::uint32_t slot) {
         const std::uint8_t own_flags =
             static_cast<std::uint8_t>(kOwnFire | move_flag | (person ? kPersonFire : 0));
         const std::uint32_t i =
-            add_fire(id, "", {}, at, inner, outer, own_mat, false, own_flags, proto ? proto->fire_class : std::nullopt);
+            add_fire(id, "", {}, at, inner, outer, own_mat, false, own_flags,
+                     proto ? proto->fire_class : std::nullopt, world.radius(slot));
         o.own = ids_[i];
     }
     if (proto) {
@@ -294,7 +315,7 @@ void FireSystem::add_object_fires(const World& world, std::uint32_t slot) {
             const float outer =
                 c.outer_radius > inner ? c.outer_radius : std::max(inner, params_.object_outer_radius);
             const std::uint32_t i = add_fire(id, c.name, c.position, transform(rot, c.position, at), inner, outer,
-                                             mat, c.inside, move_flag, child_decl);
+                                             mat, c.inside, move_flag, child_decl, world.radius(slot));
             o.children.push_back(ids_[i]);
         }
     }
@@ -326,6 +347,7 @@ void FireSystem::build(const World& world, FireSetup setup) {
     peak_.clear();
     fuel_.clear();
     start_fuel_.clear();
+    model_radius_.clear();
     ignition_dose_.clear();
     residual_heat_.clear();
     since_cooled_.clear();
@@ -1293,6 +1315,7 @@ void FireSystem::remove_dead(const World& world) {
             peak_[i] = peak_[last];
             fuel_[i] = fuel_[last];
             start_fuel_[i] = start_fuel_[last];
+            model_radius_[i] = model_radius_[last];
             ignition_dose_[i] = ignition_dose_[last];
             residual_heat_[i] = residual_heat_[last];
             since_cooled_[i] = since_cooled_[last];
@@ -1328,6 +1351,7 @@ void FireSystem::remove_dead(const World& world) {
         peak_.pop_back();
         fuel_.pop_back();
         start_fuel_.pop_back();
+        model_radius_.pop_back();
         ignition_dose_.pop_back();
         residual_heat_.pop_back();
         since_cooled_.pop_back();
@@ -2359,7 +2383,7 @@ bool FireSystem::set_param(std::string_view name, float value) {
                             if (is_fuel) {
                                 const float frac =
                                     start_fuel_[i] > 0.0f ? std::clamp(fuel_[i] / start_fuel_[i], 0.0f, 1.0f) : 1.0f;
-                                start_fuel_[i] = std::max(0.1f, cp.fuel_mj * materials_[material_[i]].burn_ratio);
+                                start_fuel_[i] = fuel_load(static_cast<std::uint32_t>(i));
                                 fuel_[i] = (flags_[i] & kBurntOut) ? 0.0f : frac * start_fuel_[i];
                             }
                         }

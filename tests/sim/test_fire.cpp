@@ -50,6 +50,7 @@ const model::FireMaterials& test_materials() {
         material("Train", 999999, 0, 100, 100, 100, 99999),
         material("Person", 1, 1, 1, 1, 0, 50),
         material("Firefighter", 1, 1, 1, 1, 0, 1200),
+        material("TreeLarge", 2500, 800, 270, 60, 40),
     }};
     return m;
 }
@@ -163,6 +164,30 @@ template <class E> bool has_any_event(const std::vector<Event>& events) {
 }
 
 } // namespace
+
+TEST_CASE("fire: a bigger model holds more fuel") {
+    model::Map map;
+    for (int i = 0; i < 2; ++i) {
+        model::MapObject o;
+        o.id = static_cast<std::uint32_t>(i + 1);
+        o.kind = model::MapObjectKind::Object;
+        o.prototype = "tree.e4p";
+        o.position = {static_cast<float>(i) * 5000.0f, 0, 0};
+        const float half = i == 0 ? 200.0f : 500.0f; // bounding radius 300 and 750
+        o.bounds = Aabb{{-half, -half, 0}, {half, half, half}};
+        map.objects.push_back(o);
+    }
+    SimSetup setup = FireWorld::setup({});
+    setup.fire.prototypes["tree.e4p"] = single_child_proto("TreeLarge");
+    Simulation sim(map, setup);
+    const auto fuel = [&](std::uint32_t id) {
+        const auto info = sim.fire().fire(sim.fire().fire_child(ObjectId{id}, 0));
+        REQUIRE(info);
+        CHECK(info->category == FireCategory::Tree);
+        return info->start_fuel_mj;
+    };
+    CHECK(fuel(2) > 3.5f * fuel(1));
+}
 
 TEST_CASE("fire: growth, indoor flashover, wall spread and collapse") {
     FireParams p;
