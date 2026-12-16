@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); E5 and E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 written, not built** (2026-12-16); E6 is plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -198,7 +198,7 @@ KH freeplay, and the fire module uses the shared index.
 
 ## E3 — Tags and fast lookup (`OETags`)
 
-**Status:** written, not built (2026-12-16). How it works: [sim.md](sim.md) "Tags"; for
+**Status:** built (2026-12-16, D-098). How it works: [sim.md](sim.md) "Tags"; for
 modders: [modding/openemery-api.md](modding/openemery-api.md). `OEQuery` filters by tag. Tags
 in prototype and map data (sidecar files) come with the editor's native format
 (`docs/editor-plan.md`, being written), not now.
@@ -230,6 +230,13 @@ build it when the sidecar exists.
 **Done when:** `Find` is O(result size), tag filters in E4 work, the HUD inspector shows tags.
 
 ## E5 — Real timers (`OETimer`)
+
+**Status:** written, not built (2026-12-16). How it works: [sim.md](sim.md) "Timers"; for
+modders: [modding/openemery-api.md](modding/openemery-api.md). What differs from the sketch
+below: the timers are a set sorted by (tick, id), so that cancelling leaves nothing behind;
+a callback's parameters are checked with its name; views get the first 128 timers for the
+debug HUD. Not done of "Done when": no mod's siren was rewritten, and the 1,000-timer budget
+is not measured.
 
 **Replaces:** commands that re-execute themselves with `PushActionWait` + `ExecuteCommand`,
 endless polling loops, hidden objects that exist only to wait.

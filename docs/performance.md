@@ -311,6 +311,14 @@ the tagged objects and a copy of every pair) and sends the difference. `Has`, `A
 `Remove` are a hash lookup and a search of at most 32 tags; `Find` walks only the tag's
 objects. Measure with `oe-sim net-bench` once a mod tags thousands of objects.
 
+### Timers (E5)
+
+**Not measured yet.** Target: the bookkeeping of 1,000 timers costs under 0.1 ms per tick.
+A tick with nothing due looks at the first timer only; each run moves one entry in a sorted
+set (no allocation for a repeating one) and copies its callback's name. When one of the 128
+shown timers runs, the view for the debug HUD is rebuilt. The script call itself is extra and
+likely the larger part: 1,000 timers of 1 s are 50 calls a tick.
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):

@@ -190,7 +190,7 @@ same key under two owners is two values.
 with its vehicle) drops every value (`World::remove`). A prototype swap
 (`ChangePrototype`) keeps them, because mods swap prototypes to change looks, not
 identity. A stored object reference keeps the id: ids are never reused, so it reads as
-"none" once the object is gone. Tags follow the same rule, and so will timers and
+"none" once the object is gone. Tags and timers follow the same rule, and so will
 subscriptions ([script-extensions-plan.md](script-extensions-plan.md)).
 
 A player's values stay when the player leaves (`Simulation::remove_player`), for a rejoin;
@@ -235,6 +235,40 @@ server-only, rebuilt only after a change (that rebuild sorts the tagged objects)
 
 Tags come from scripts only for now. Tags in prototype and map data (sidecar files) come
 with the editor's native format (`editor-plan.md`).
+
+## Timers
+
+`World::timers()` (`oe/sim/timers.hpp`, `namespace OETimer`) calls scripts back later. A timer
+holds the script's number and a callback name (the simulation hands both back and knows
+nothing more), an optional owner object, a user number, the tick it is due and, if it
+repeats, its interval. Scripts write with `StartTimer`, `CancelTimer`, `CancelObjectTimers`
+and `SetTimerPaused` (the game only, applied at once).
+
+**Time** is the tick count: a paused game (speed 0) does not tick, and a faster one ticks more
+often, so timers follow both. Seconds are rounded up to whole ticks (0.05 s), at least one.
+
+**Order.** `tick()` applies the queued commands, then runs the due timers, then everything
+else, so a timer of n ticks runs after n simulated ticks and what its callback changes counts
+at once. Running timers are kept sorted by (due tick, id); ids grow with every start and are
+never used again. The due ones are picked before the first call: a callback may cancel or
+pause a later one (it is skipped), and what it starts waits for a later tick. A one-shot
+timer is removed, and a repeating one moved on, before its call; a repeating one runs at most
+once a tick.
+
+A timer dies with its owner (`World::remove`) and survives `ChangePrototype`. Paused, it keeps
+the ticks it had left.
+
+**Callbacks** are `void F(GameObject* owner, int timer, int user)`, a function or
+`Object::Method` of the calling script, checked when the timer is started. The script host
+takes the calls (`Simulation::set_timer_handler`), so only the server, which has the scripts,
+runs them. A timer whose script was unloaded is cancelled when due.
+
+**Limits:** 4096 per world, 2048 per script, 1 to 128 bytes of callback name, 0 to a million
+seconds. At most 256 run in a tick (`kMaxTimersFiredPerTick`); the rest run first in the next
+one, and the first time that happens the host says so.
+
+**Views.** Clients run no timers. `Snapshot::timers` (`TimerView`) is for the debug HUD: the
+128 timers with the lowest ids and the total.
 
 ## Casualties
 

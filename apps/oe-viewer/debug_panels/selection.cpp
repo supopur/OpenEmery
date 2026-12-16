@@ -397,6 +397,36 @@ void draw_tags(const sim::Snapshot* snapshot, sim::ObjectId id) {
     ImGui::TextWrapped("%s", line.c_str());
 }
 
+// Script timers (OETimer): those of one object, or all with `object` 0. The server sends
+// the first sim::kMaxTimerViewEntries.
+void draw_timers(const sim::Snapshot* snapshot, sim::ObjectId object) {
+    if (!snapshot || !snapshot->timers) {
+        return;
+    }
+    const sim::TimerView& timers = *snapshot->timers;
+    for (const sim::TimerEntry& t : timers.entries) {
+        if (object && t.object != object) {
+            continue;
+        }
+        const std::uint64_t ticks = t.paused ? t.due : (t.due > snapshot->tick ? t.due - snapshot->tick : 0);
+        char every[32] = "";
+        if (t.interval != 0) {
+            std::snprintf(every, sizeof(every), ", every %.2f s",
+                          static_cast<double>(static_cast<float>(t.interval) * timers.tick_seconds));
+        }
+        char on[24] = "";
+        if (!object && t.object) {
+            std::snprintf(on, sizeof(on), " on #%u", t.object.value);
+        }
+        ImGui::Text("Timer %u %s%s: %.2f s%s%s", t.id, t.callback.c_str(), on,
+                    static_cast<double>(static_cast<float>(ticks) * timers.tick_seconds), every,
+                    t.paused ? " (paused)" : "");
+    }
+    if (!object && timers.total > timers.entries.size()) {
+        ImGui::TextDisabled("and %zu more", timers.total - timers.entries.size());
+    }
+}
+
 // Sim/Script data: what scripts keep for the whole game and for each player.
 void draw_script_data_panel(DebugContext& ctx) {
     GameLink* game = ctx.sim.game();
@@ -415,6 +445,10 @@ void draw_script_data_panel(DebugContext& ctx) {
     }
     if (!any) {
         ImGui::TextDisabled("Nothing stored (server-only keys do not show).");
+    }
+    if (snapshot && snapshot->timers && snapshot->timers->total > 0) {
+        ImGui::SeparatorText("Timers");
+        draw_timers(snapshot, sim::kNoObject);
     }
 }
 
@@ -570,6 +604,7 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
     }
 
     draw_tags(snapshot, id);
+    draw_timers(snapshot, id);
     draw_script_data(ctx, sim::DataOwner::of(id), "Script data", snapshot);
 
     if (det && !det->raw_commands.empty()) {
