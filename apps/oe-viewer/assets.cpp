@@ -308,6 +308,58 @@ void AssetLoader::pose_bind(CpuModel& m) {
     warn("no bind pose for skinned model " + m.path);
 }
 
+// AlphaReflection reads a texture's alpha as the shine mask. One that is opaque everywhere (a
+// JPEG, a picture without alpha) has none: it would light up whole, so it does not reflect.
+bool carries_shine_mask(const CpuTexture& t) {
+    const auto see_through = [](const std::uint8_t* rgba, std::size_t pixels) {
+        for (std::size_t i = 0; i < pixels; ++i) {
+            if (rgba[i * 4 + 3] != 255) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (t.image) {
+        return t.image->valid() && see_through(t.image->rgba.data(), t.image->rgba.size() / 4);
+    }
+    if (!t.texture) {
+        return false;
+    }
+    const model::Texture& x = *t.texture;
+    const std::size_t level = std::min(x.data.size(), model::texture_level_size(x.format, x.width, x.height));
+    switch (x.format) {
+    case model::PixelFormat::Rgba8:
+        return see_through(x.data.data(), level / 4);
+    case model::PixelFormat::Bc2: // 8 bytes of 4-bit alpha, then the colours
+        for (std::size_t at = 0; at + 16 <= level; at += 16) {
+            for (std::size_t i = 0; i < 8; ++i) {
+                if (x.data[at + i] != 0xff) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    case model::PixelFormat::Bc3: // two alpha ends and 3-bit indices, then the colours
+        for (std::size_t at = 0; at + 16 <= level; at += 16) {
+            if (x.data[at] != 255 || x.data[at + 1] != 255) {
+                return true;
+            }
+            std::uint64_t indices = 0;
+            for (std::size_t i = 0; i < 6; ++i) {
+                indices |= std::uint64_t{x.data[at + 2 + i]} << (8 * i);
+            }
+            for (std::size_t i = 0; i < 16; ++i) {
+                if (((indices >> (3 * i)) & 7) == 6) { // with equal ends, 6 is transparent
+                    return true;
+                }
+            }
+        }
+        return false;
+    default:
+        return false; // DXT1 has no alpha channel
+    }
+}
+
 std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path, bool reflective) {
     auto slot = models_.slot(asset_key(path) + (reflective ? "|reflective" : ""));
     std::call_once(slot->once, [&] { slot->value = load_model(path, reflective); });
@@ -340,7 +392,8 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             out->render.materials[i].alpha = !reflective && src.extra.get_int("srf7").value_or(0) == 2
                                                  ? render::AlphaMode::Test
                                                  : render::AlphaMode::Opaque;
-            out->render.materials[i].reflective = reflective;
+            const auto& texture = out->textures[i];
+            out->render.materials[i].reflective = reflective && texture && carries_shine_mask(*texture);
         }
         if (!out->mesh.skin.empty() && !out->mesh.bones.empty()) {
             std::size_t truncated = 0;

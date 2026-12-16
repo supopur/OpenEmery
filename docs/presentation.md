@@ -339,7 +339,9 @@ about a quarter of that by day. Baked street lamps feed it through the light tex
 **Where the mask comes from:** only the original's way, the alpha of the diffuse textures of a
 prototype flagged `AlphaReflection`. Each attached part (doors, superstructures) is its own
 prototype with its own flag. A livery without such an alpha channel does not reflect, and no
-mask is guessed (maintainer). The target mods' liveries carry none (flag on 1 BFERF and 3 KH
+mask is guessed (maintainer). A texture that is opaque everywhere (JPEG, a PNG without alpha,
+DXT1, or an alpha of 255 throughout) counts as unmasked, so that one flagged prototype with a
+painted livery and plain detail textures does not light up whole. The target mods' liveries carry none (flag on 1 BFERF and 3 KH
 vehicle prototypes); new liveries made with it also shine in the original.
 
 #### Extras, each an optional quality setting

@@ -213,7 +213,11 @@ Used when `[MUSCLE]` is set (`221` base files; always paired with `[MUSCLE_USE_N
    Base game is 100% CRLF (`3,670 / 3,670`). BFERF has `64` LF-only (`50` `[VNUM=1.43]`, `13` `Blender2v3o`, `1` `VNUM=1.43]`) and `6` mixed `CRLF`/`CR`; KH has `1,064` LF-only (`1,045` `Blender2v3o`, `19` `[VNUM=1.43]`) and `6` mixed `CRLF`/`CR`.
 5. **Vision 3 / `[LEVEL_OF_DETAIL]` files (2 in BFERF: `container001.V3O`, `digger02.V3O`):**
    Header `// Version: 3` and `[LEVEL_OF_DETAIL]`, `SRF` has 18 fields, `D[10..11]` are non-zero, `P` has 20 fields, bounds end with `N`, `BOX`, `5 5, 0`, `CBOX ...` (missing comma after `CBOX`).
-6. **Modder typos and broken files:**
+6. **Unreadable numbers in `D` (KH, Blender exporter):** some vertices carry 35-digit UVs
+   (`t61cso.v3o` lines 7685–7687, `t61csn.v3o`). The line still takes a vertex index: a reader
+   that skips it moves every later vertex up, and faces join the wrong points (long stray
+   faces over the roof). We read such a number as 0.
+7. **Modder typos and broken files:**
    - Trailing empty comma on `D` (104 BFERF files, 138,207 lines) or `K` with `count=0` (24 KH files).
    - Leading blank lines (`78` BFERF files), missing header (`2` BFERF, `2` KH), copyright brackets (`[(C) - Wuppertal Modifikation ...]`, `[Animation by Philip Thaben - 2010]`), un-commented German copyright lines (`3` BFERF, `6` KH `Lanterns/*.v3o`), stray `s` line (`station18m_walls11.V3O`), malformed `M` (`NAW_BFE-RD/Door02.v3o`) or `A` (`D_HDEC_rotor01.v3o`), 18-field `SRF` (`7` KH `Persons/__ Fuchsburg/...`), and `emcase2.v3o` (a binary `DDS` file misnamed `.v3o` in both BFERF and KH).
 

@@ -230,7 +230,7 @@ private:
         const auto& f = fields_;
         bool ok = true;
         if (tag == "D") {
-            ok = vertex(f);
+            ok = vertex(f, n);
         } else if (tag == "P") {
             ok = polygon(f, n);
         } else if (tag == "SRF") {
@@ -315,10 +315,17 @@ private:
         return true;
     }
 
-    bool vertex(const std::vector<std::string_view>& f) {
+    // Every D line takes an index, whatever it holds: skipping one would move all later
+    // vertices up and join faces to the wrong points. What cannot be read is zero; a
+    // Blender exporter writes 35-digit UVs for some vertices.
+    bool vertex(const std::vector<std::string_view>& f, std::size_t n) {
         std::array<std::int64_t, 8> v{};
         if (!ints(f, 0, v)) {
-            return false;
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                const auto value = i < f.size() ? to_int(f[i]) : std::nullopt;
+                v[i] = value.value_or(0);
+            }
+            warn_.add("unreadable numbers in a D record read as zero", n);
         }
         mesh_.vertices.push_back(model::MeshVertex{
             scaled(v[0], v[1], v[2], kPositionScale), unit_normal(v[3], v[4], v[5]),

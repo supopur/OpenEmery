@@ -171,6 +171,28 @@ TEST_CASE("mod quirks are tolerated and reported") {
     CHECK(all.find("zero bytes at end of file ignored") != std::string::npos);
 }
 
+TEST_CASE("a vertex line with unreadable numbers keeps its index") {
+    const std::string src = "SRF, m, 0, 0, 0, t.png, 517, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0\n"
+                            "D, 0, 0, 0, 0, 0, 256, 0, 0, 0, 0, 0, 0\n"
+                            "D, 100, 0, 0, 0, 0, 256, 42936157725436529604238069777563648, 7, 0, 0, 0, 0\n"
+                            "D, 0, 100, 0, 0, 0, 256, 0, 0, 0, 0, 0, 0\n"
+                            "D, 100, 100, 0, 0, 0, 256, 0, 0, 0, 0, 0, 0\n"
+                            "P, 3, 1, 3, 4, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\n";
+    std::vector<std::string> warnings;
+    auto mesh = read_v3o(bytes(src), &warnings);
+    REQUIRE(mesh.ok());
+    REQUIRE(mesh->vertices.size() == 4);
+    CHECK(mesh->vertices[1].position == Vec3{1, 0, 0});
+    CHECK(mesh->vertices[1].uv.x == 0);
+    CHECK(mesh->vertices[2].position == Vec3{0, 1, 0});
+    REQUIRE(mesh->triangles.size() == 1);
+    std::string all;
+    for (const auto& w : warnings) {
+        all += w + "\n";
+    }
+    CHECK(all.find("unreadable numbers in a D record read as zero (line 3)") != std::string::npos);
+}
+
 TEST_CASE("Windows-1252 names become UTF-8") {
     const std::string src = "SRF, Stra\xDF" "e, 0, 0, 0, gr\xFCn.dds, 517, 0, 0, 0, , 0, 0, 0, 0, 0, 0, 0, 0\n";
     auto mesh = read_v3o(bytes(src));
