@@ -361,6 +361,13 @@ Tests must not depend on each other or on running alone (temp folders get random
 each process has its own script host); mark a group that cannot run in parallel with
 `RESOURCE_LOCK` or `RUN_SERIAL`, not by serializing everything.
 
+#### Windows builds (2026-12-16, D-103)
+
+The Windows machine (16 logical cores, 32 GB) builds at full parallelism; sessions had copied
+the Mac's `-j4` limit from `tools/heavy.sh`. MSVC debug information is embedded in the objects
+(`/Z7`), and `ccache` is used when installed. The effect was not timed (maintainer: no
+benchmarks).
+
 #### The script library (`oe_script`) in Debug (2026-12-15)
 
 `liboe_script.a` reached 2.9 GB (4 GB earlier, where Apple's `ranlib` failed). Cause: 25 files in
