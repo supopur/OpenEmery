@@ -47,7 +47,7 @@ class EditorApp {
     // For scripts and tests: what the map holds and whether it has been changed.
     std::size_t object_count() const;
     bool map_edited() const;
-    std::optional<Vec3> selected_position() const; // of the primary element of the map
+    std::optional<Vec3> selected_position() const; // of the map's primary element, or the lights'
     // Selects the first element of the open map that the search finds and frames it.
     bool select_element(const std::string& words);
     // Whether the model or map asked for is all there.

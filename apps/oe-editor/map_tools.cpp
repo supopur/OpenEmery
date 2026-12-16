@@ -265,6 +265,79 @@ void MapTools::end_handle(bool keep) {
     drag_.reset();
 }
 
+void MapTools::start_modal(editor::ModalKind kind, bool duplicate) {
+    if (modal_ || drag_ || placing() || settings_.measuring || box_) {
+        return;
+    }
+    static constexpr const char* kLabels[] = {"Move", "Rotate", "Scale"};
+    if (duplicate) {
+        if (edit_.movable().empty()) {
+            return;
+        }
+        // One step: the copies and where they end up. Cancelled, the copies stay in place, as in
+        // Blender.
+        edit_.history().seal();
+        edit_.history().begin("Duplicate");
+        if (!edit_.duplicate({})) {
+            edit_.history().end();
+            return;
+        }
+        view_.sync();
+    }
+    const auto pivot = edit_.pivot();
+    const std::size_t n = edit_.movable().size();
+    const std::string label =
+        kLabels[static_cast<int>(kind)] + (n == 1 ? std::string() : " " + std::to_string(n) + " objects");
+    if (!pivot || !edit_.begin_gesture(label)) {
+        if (duplicate) {
+            edit_.history().end();
+        }
+        return;
+    }
+    duplicating_ = duplicate;
+    std::vector<ElementId> ids;
+    ids.reserve(edit_.gesture_objects().size());
+    for (const editor::PlacementChange& c : edit_.gesture_objects()) {
+        ids.push_back(c.id);
+    }
+    view_.begin_drag(ids);
+    Mat3 axes; // the world's
+    const editor::MapDocument& d = *view_.document();
+    if (const auto p = d.placement(d.selection().primary()); p && settings_.local) {
+        for (int a = 0; a < 3; ++a) {
+            const Vec3 axis = editor::object_axis(p->rotation, a);
+            const auto c = static_cast<std::size_t>(a);
+            axes.m[0][c] = axis.x;
+            axes.m[1][c] = axis.y;
+            axes.m[2][c] = axis.z;
+        }
+    }
+    modal_.emplace(kind, *pivot, axes, hovered_ ? mouse_ : Vec2{size_.x / 2, size_.y / 2});
+    modal_->keep_on_ground(true);
+    motion_ = {};
+}
+
+void MapTools::end_modal(bool keep) {
+    if (!modal_) {
+        return;
+    }
+    if (keep) {
+        edit_.end_gesture();
+    } else if (duplicating_) {
+        edit_.apply_gesture({}); // the copies back where they were made
+        edit_.end_gesture();
+    } else {
+        edit_.cancel_gesture();
+    }
+    if (duplicating_) {
+        edit_.history().end();
+        duplicating_ = false;
+    }
+    view_.end_drag();
+    view_.sync();
+    modal_.reset();
+}
+
 // --- Placing -----------------------------------------------------------------------------------
 
 std::optional<Vec3> MapTools::target_point(Vec2 at, bool invert_snap) const {
@@ -368,6 +441,7 @@ void MapTools::commit_place(bool keep) {
 }
 
 void MapTools::cancel() {
+    end_modal(false);
     end_handle(false);
     placing_.clear();
     dropping_ = false;
@@ -399,6 +473,24 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
     const bool owned = owns_left_;
     if (!io.MouseDown[ImGuiMouseButton_Left]) {
         owns_left_ = false;
+    }
+
+    if (modal_) {
+        const ModalInput input = modal_input(*modal_);
+        if (input == ModalInput::Cancel) {
+            end_modal(false);
+        } else {
+            motion_ = modal_->motion(view_.view(size), mouse_, snapping(io.KeyCtrl));
+            edit_.apply_gesture(motion_);
+            view_.sync();
+            if (input == ModalInput::Confirm) {
+                end_modal(true);
+            }
+        }
+        if (io.MouseDown[ImGuiMouseButton_Left]) {
+            owns_left_ = true; // the confirming click selects nothing
+        }
+        return;
     }
 
     // A prototype dragged here from the asset browser.
@@ -487,6 +579,9 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 }
 
 std::string MapTools::hint() const {
+    if (modal_) {
+        return modal_->status(motion_) + " · Enter: confirm · Esc: cancel";
+    }
     if (placing()) {
         return "Placing " + stem(placing_) + " · R: turn · Esc: stop";
     }
@@ -510,9 +605,9 @@ void MapTools::toolbar() {
         tip(key);
     };
     tool("Select", Tool::Select, "Q");
-    tool("Move", Tool::Move, "W");
-    tool("Rotate", Tool::Rotate, "E");
-    tool("Scale", Tool::Scale, "R");
+    tool("Move", Tool::Move, "W; G grabs at once");
+    tool("Rotate", Tool::Rotate, "E; R rotates at once");
+    tool("Scale", Tool::Scale, "S scales at once");
     // The row wraps in a narrow viewport: every item asks whether it still fits.
     const auto toggle = [&](const char* name, bool& value, const char* about) {
         same_line_if_fits(checkbox_width(name));
@@ -520,8 +615,8 @@ void MapTools::toolbar() {
         ui_mark(std::string("tool.") + name);
         tip(about);
     };
-    toggle("Local", settings_.local, "X: along the object's own axes");
-    toggle("Snap", settings_.snap, "G: to the grid and steps; Ctrl while dragging turns it round");
+    toggle("Local", settings_.local, "Comma: along the object's own axes");
+    toggle("Snap", settings_.snap, "Shift+Tab: to the grid and steps; Ctrl while moving turns it round");
     const auto steps = [&](const char* id, float& value, const std::initializer_list<float> choices,
                            const char* format, const char* about) {
         same_line_if_fits(ImGui::GetFontSize() * 5);
@@ -566,8 +661,23 @@ bool MapTools::run(Action action) {
     if (drag_) {
         return true; // nothing else happens in the middle of a drag
     }
+    if (modal_) {
+        return true;
+    }
     const auto align = [&](int axis, editor::Align how) { edit_.align(axis, how); };
     switch (action) {
+    case Action::ModalGrab:
+        start_modal(editor::ModalKind::Grab, false);
+        break;
+    case Action::ModalRotate:
+        start_modal(editor::ModalKind::Rotate, false);
+        break;
+    case Action::ModalScale:
+        start_modal(editor::ModalKind::Scale, false);
+        break;
+    case Action::DuplicateGrab:
+        start_modal(editor::ModalKind::Grab, true);
+        break;
     case Action::Undo:
         edit_.history().undo();
         break;
@@ -596,6 +706,9 @@ bool MapTools::run(Action action) {
     }
     case Action::SelectAll:
         select_all();
+        break;
+    case Action::Deselect:
+        d.selection().clear();
         break;
     case Action::ToolSelect:
         settings_.tool = Tool::Select;
@@ -731,6 +844,9 @@ void MapTools::nudge(Vec3 by, bool fresh) {
 
 void MapTools::keys(float dt) {
     const ImGuiIO& io = ImGui::GetIO();
+    if (modal_) {
+        return;
+    }
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         if (drag_ || placing() || box_) {
             cancel();
@@ -949,7 +1065,11 @@ void MapTools::draw(ImDrawList& draw, Vec2 from, Vec2 size) {
             draw.AddCircle(ImVec2(from.x + p->x, from.y + p->y), 8, IM_COL32(255, 230, 60, 255), 0, 2);
         }
     }
-    draw_gizmo(draw, from, view);
+    if (modal_) {
+        draw_modal_axes(draw, from, view, *modal_);
+    } else {
+        draw_gizmo(draw, from, view);
+    }
     // Where the handles are, for --ui-script.
     static constexpr std::pair<Handle, const char*> kMarked[] = {
         {Handle::X, "gizmo.x"}, {Handle::Y, "gizmo.y"}, {Handle::Z, "gizmo.z"}, {Handle::XY, "gizmo.xy"}};

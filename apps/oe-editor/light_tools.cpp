@@ -390,9 +390,9 @@ void LightTools::copy_selected(editor::LightClip& clip) {
     }
 }
 
-void LightTools::paste(const editor::LightClip& clip, const char* label) {
+void LightTools::paste(const editor::LightClip& clip, const char* label, bool in_place) {
     const std::size_t groups = setup().groups.size();
-    const std::vector<std::string> made = edit_->paste(clip, label);
+    const std::vector<std::string> made = edit_->paste(clip, label, in_place);
     for (std::size_t g = groups; g < setup().groups.size(); ++g) {
         groups_on_.push_back(setup().groups[g].name); // or the new ones stay dark
     }
@@ -519,6 +519,168 @@ void LightTools::set_position(Vec3 position, std::uint64_t gesture) {
         }
         edit_->set_light(*i, std::move(light), gesture);
     }
+}
+
+void LightTools::start_modal(editor::ModalKind kind, bool duplicate) {
+    if (modal_ || drag_ || placing_ != Placing::None || box_) {
+        return;
+    }
+    prune_selection();
+    if (duplicate) {
+        editor::LightClip copy;
+        copy_selected(copy);
+        if (copy.empty()) {
+            return;
+        }
+        history().seal();
+        history().begin("Duplicate lights");
+        paste(copy, "Duplicate lights", true);
+    }
+    const auto at = pivot();
+    const bool shape = picked_.kind == Kind::Polygon || picked_.kind == Kind::Quad;
+    const bool lamp = selected_ids().empty() && picked_.kind == Kind::Lamp && picked_.at < lamps_.size();
+    if (!at || (lamp && kind != editor::ModalKind::Grab)) {
+        if (at) {
+            log_.add("take the lamp over to turn or scale it");
+        }
+        if (duplicate) {
+            history().end();
+        }
+        return;
+    }
+    modal_lights_.clear();
+    modal_beacons_.clear();
+    if (shape) {
+        if (const auto i = shown_light()) {
+            modal_lights_.emplace_back(setup().lights[*i], *at);
+        }
+    } else {
+        for (const std::string& id : selected_ids()) {
+            if (const auto i = light_index(id)) {
+                if (const auto p = light_position(setup().lights[*i])) {
+                    modal_lights_.emplace_back(setup().lights[*i], *p);
+                }
+            } else if (const auto b = beacon_index(id)) {
+                modal_beacons_.push_back(setup().beacons[*b]);
+            }
+        }
+    }
+    duplicating_ = duplicate;
+    history().seal();
+    modal_steps_ = history().position();
+    drag_gesture_ = edit_->new_gesture();
+    drag_places_.clear();
+    const bool hovered = mouse_.x >= 0 && mouse_.y >= 0 && mouse_.x < size_.x && mouse_.y < size_.y;
+    modal_.emplace(kind, *at, Mat3{}, hovered ? mouse_ : Vec2{size_.x / 2, size_.y / 2});
+    motion_ = {};
+}
+
+void LightTools::apply_modal(const editor::Motion& m) {
+    constexpr float kPi = 3.14159265f;
+    const Vec3 pivot = modal_->pivot();
+    const Mat3 turn = editor::rotation_about(m.axis, m.angle);
+    const auto point = [&](Vec3 p) {
+        if (m.none()) {
+            return p;
+        }
+        Vec3 d{(p.x - pivot.x) * m.factors.x, (p.y - pivot.y) * m.factors.y, (p.z - pivot.z) * m.factors.z};
+        d = editor::multiply(turn, d);
+        const auto round = [](float v) { return std::round(v * 10) / 10; };
+        return Vec3{round(pivot.x + d.x + m.move.x), round(pivot.y + d.y + m.move.y),
+                    round(pivot.z + d.z + m.move.z)};
+    };
+    if (picked_.kind == Kind::Polygon || picked_.kind == Kind::Quad) {
+        const auto i = shown_light();
+        if (!i || modal_lights_.empty()) {
+            return;
+        }
+        model::SetupLight light = modal_lights_.front().first;
+        const auto apply = [&](auto& points) {
+            for (std::size_t k = 0; k < points.size(); ++k) {
+                if (picked_.point < 0 || static_cast<std::size_t>(picked_.point) == k) {
+                    // A single point has nothing to turn about but itself: it only moves.
+                    points[k] = point(points[k]);
+                }
+            }
+        };
+        if (picked_.kind == Kind::Polygon && picked_.at < light.polygons.size()) {
+            apply(light.polygons[picked_.at].points);
+        } else if (picked_.kind == Kind::Quad && light.glow) {
+            apply(light.glow->corners);
+        }
+        edit_->set_light(*i, std::move(light), drag_gesture_);
+        return;
+    }
+    if (modal_lights_.empty() && modal_beacons_.empty()) { // a legacy lamp: a grab only
+        if (!m.none() || history().position() > modal_steps_) {
+            set_position(point(pivot), drag_gesture_);
+        }
+        return;
+    }
+    edit_->change(
+        selected_ids(),
+        [&](model::SetupLight& l) {
+            for (const auto& [was, place] : modal_lights_) {
+                if (was.id != l.id) {
+                    continue;
+                }
+                l = was;
+                if (const Vec3 to = point(place); !(to == place)) {
+                    l.position = to;
+                }
+                if (m.angle != 0 && l.direction) {
+                    l.direction = editor::multiply(turn, *l.direction);
+                }
+            }
+        },
+        [&](model::Beacon& b) {
+            for (const model::Beacon& was : modal_beacons_) {
+                if (was.id != b.id) {
+                    continue;
+                }
+                b = was;
+                b.position = point(was.position);
+                // Its angles are from the front, about the vertical.
+                if (m.angle != 0 && std::abs(m.axis.z) > 0.99f) {
+                    const float degrees = m.angle * 180 / kPi * (m.axis.z < 0 ? -1.0f : 1.0f);
+                    b.start += degrees;
+                    if (b.angle) {
+                        *b.angle += degrees;
+                    }
+                    if (b.sweep) {
+                        (*b.sweep)[0] += degrees;
+                        (*b.sweep)[1] += degrees;
+                    }
+                }
+            }
+        },
+        modal_->kind() == editor::ModalKind::Grab     ? "Move lights"
+        : modal_->kind() == editor::ModalKind::Rotate ? "Rotate lights"
+                                                      : "Scale lights",
+        drag_gesture_);
+}
+
+void LightTools::end_modal(bool keep) {
+    if (!modal_) {
+        return;
+    }
+    if (duplicating_) {
+        if (!keep) {
+            apply_modal({}); // the copies back where they were made
+        }
+        history().end();
+        duplicating_ = false;
+    } else if (history().position() > modal_steps_ && (!keep || motion_.none())) {
+        history().seal();
+        if (history().undo()) {
+            history().discard_redo();
+        }
+    }
+    history().seal();
+    modal_.reset();
+    modal_lights_.clear();
+    modal_beacons_.clear();
+    prune_selection();
 }
 
 void LightTools::finish_polygon() {
@@ -749,6 +911,9 @@ void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t 
 // --- Viewport ----------------------------------------------------------------------------------
 
 std::string LightTools::hint() const {
+    if (modal_) {
+        return modal_->status(motion_) + " · Enter: confirm · Esc: cancel";
+    }
     if (placing_ == Placing::Light) {
         return "Click: light · Right: stop";
     }
@@ -777,6 +942,26 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     }
     const editor::PickView view = view_.view(size);
     prune_selection();
+    if (modal_) {
+        const ModalInput input = modal_input(*modal_);
+        if (input == ModalInput::Cancel) {
+            end_modal(false);
+        } else {
+            editor::Snapping snapping;
+            snapping.move = io.KeyCtrl ? 5.0f : 0.0f;
+            snapping.angle = io.KeyCtrl ? 0.0872665f : 0.0f; // 5 degrees
+            snapping.scale = io.KeyCtrl ? 0.1f : 0.0f;
+            motion_ = modal_->motion(view, mouse_, snapping);
+            apply_modal(motion_);
+            if (input == ModalInput::Confirm) {
+                end_modal(true);
+            }
+        }
+        if (io.MouseDown[ImGuiMouseButton_Left]) {
+            owns_left_ = true; // the confirming click selects nothing
+        }
+        return;
+    }
     context_menu();
     if (placing_ == Placing::Polygon && !io.WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_Enter)) {
@@ -1118,6 +1303,9 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
             }
         }
     }
+    if (modal_) {
+        draw_modal_axes(draw, from, view, *modal_);
+    }
     draw.PopClipRect();
 }
 
@@ -1130,8 +1318,17 @@ bool LightTools::can(Action action) const {
     case Action::Cut:
     case Action::Copy:
     case Action::Duplicate:
+    case Action::DuplicateGrab:
     case Action::Mirror:
         return !selected_ids().empty();
+    case Action::ModalGrab:
+    case Action::ModalRotate:
+    case Action::ModalScale:
+        return pivot().has_value();
+    case Action::Hide:
+        return !selected_lamps().empty() || !selected_ids().empty();
+    case Action::UnhideAll:
+        return !setup().hidden.empty();
     case Action::Paste:
         return !clip_->empty();
     default:
@@ -1140,8 +1337,40 @@ bool LightTools::can(Action action) const {
 }
 
 bool LightTools::run(Action action) {
+    if (modal_) {
+        return true;
+    }
     prune_selection();
     switch (action) {
+    case Action::ModalGrab:
+        start_modal(editor::ModalKind::Grab, false);
+        return true;
+    case Action::ModalRotate:
+        start_modal(editor::ModalKind::Rotate, false);
+        return true;
+    case Action::ModalScale:
+        start_modal(editor::ModalKind::Scale, false);
+        return true;
+    case Action::DuplicateGrab:
+        start_modal(editor::ModalKind::Grab, true);
+        return true;
+    case Action::Hide: {
+        const bool originals = std::any_of(selection_.begin(), selection_.end(), [&](const Pick& p) {
+            const auto i = p.kind == Kind::Light ? light_index(p.name) : std::nullopt;
+            return i && !setup().lights[*i].legacy.empty();
+        });
+        if (originals || !selected_lamps().empty()) {
+            hide_originals(selected_ids());
+        } else {
+            log_.add("only the vehicle's own lamps can be hidden");
+        }
+        return true;
+    }
+    case Action::UnhideAll:
+        if (const auto hidden_lamps = setup().hidden; !hidden_lamps.empty()) {
+            edit_->hide_lamps(hidden_lamps, false);
+        }
+        return true;
     case Action::Undo:
         history().undo();
         prune_selection();

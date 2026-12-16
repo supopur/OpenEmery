@@ -99,7 +99,7 @@ class LightEdit {
     LightClip copy(std::span<const std::string> ids, std::span<const model::Light> legacy) const;
     // Into the same groups and pattern rows, made where missing; a copy does not land on another
     // light. Returns the new ids.
-    std::vector<std::string> paste(const LightClip& clip, std::string_view label);
+    std::vector<std::string> paste(const LightClip& clip, std::string_view label, bool in_place = false);
     // Their copies on the other side; returns the new ids.
     std::vector<std::string> mirror(std::span<const std::string> ids, std::span<const model::Light> legacy);
 

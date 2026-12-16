@@ -155,11 +155,31 @@ def editing(editor, root, flows, game):
     drag = open_map + [
         "key rbracket", "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 80 0",
         "moved", "edited yes", "key ctrl+z", "unmoved", "edited no", "key ctrl+y", "moved",
-        "key e", "frames 3", "wait gizmo.z", "key r", "frames 3", "key w", "key h", "selected none",
+        "key e", "frames 3", "wait gizmo.z", "key w", "key h", "selected none",
         "key alt+h", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no",
     ]
     out = run(editor, root, "drag", drag, game)
     flows.check("Gizmo drag moves and is undone in one step; hide and unhide", out is not None)
+
+    # Blender's keys: grab along X by a typed amount, turn, scale, duplicate and grab, delete with
+    # X and Backspace; each one step. Without following the ground, so that the numbers are exact.
+    transforms = open_map + [
+        "key rbracket", "key f", "key 7", "log view: top", "key b", "frames 20", "remember",
+        "key g", "key x", "key 2", "key enter", "offset 100 0 0", "edited yes",
+        "key ctrl+z", "unmoved", "edited no",
+        "key g", "key y", "key minus", "key 1", "key escape", "unmoved", "edited no",
+        "key r", "key 4", "key 5", "key enter", "edited yes", "key ctrl+z", "edited no",
+        "key s", "key 2", "key enter", "edited yes", "key ctrl+z", "edited no",
+        "key shift+d", "key x", "key 3", "key enter", "objects +1", "offset 150 0 0",
+        "key ctrl+z", "objects 0", "edited no", "unmoved",
+        "key x", "objects -1", "key ctrl+z", "objects 0",
+        "key backspace", "objects -1", "key ctrl+z", "objects 0", "edited no",
+        "wait inspector.position", "key n", "gone inspector.position", "key n", "wait inspector.position",
+        "key alt+a", "selected none",
+    ]
+    out = run(editor, root, "transforms", transforms, game)
+    flows.check("Transforms: G, R, S and Shift+D with axes and numbers; X and Backspace delete",
+                out is not None)
 
     # The browser's Place button, the environment, and leaving an edited map.
     browser = [
@@ -233,6 +253,17 @@ def lights(editor, root, flows, game):
     flows.check("Lights: convert, add a beacon, a light and a pattern row, save the sidecar",
                 out is not None and all(part in text for part in (
                     "[[lights.beacon]]", "[[lights.pattern]]", "stage3", 'id = "light"')))
+
+    # The same keys on lights: two grabbed along X by a number, turned, duplicated, hidden.
+    out = run(editor, root, "lights-transforms", opening + [
+        "wait row.light.blue_9", "click row.light.blue_9", "add-click row.light.blue_10", "remember any",
+        "key g", "key x", "key 0", "key period", "key 2", "key enter", "offset 10 0 0",
+        "key ctrl+z", "offset 0 0 0", "key s", "key 2", "key escape", "offset 0 0 0",
+        "key r", "key z", "key 9", "key 0", "key enter", "offset 0 0 0", "key ctrl+z",
+        "key shift+d", "key z", "key 1", "key enter", "offset 0 0 50", "key ctrl+z", "click row.light.blue_9",
+        "add-click row.light.blue_10", "offset 0 0 0",
+    ], game, str(mod), vehicle)
+    flows.check("Lights: G, R, S and Shift+D on the selected lights", out is not None)
 
     # A taken over lamp: its corona moved, a polygon and a radiation quad of its own. A tall window,
     # so that the inspector shows the fields without scrolling.

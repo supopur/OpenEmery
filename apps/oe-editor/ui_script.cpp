@@ -231,6 +231,17 @@ bool UiScript::step(EditorApp& app, const Log& log) {
         const auto now = app.selected_position();
         const bool same = now && remembered_at_ && *now == *remembered_at_;
         wait_for(now && remembered_at_ && same == (c.name == "unmoved"));
+    } else if (c.name == "offset") { // "x y z": the selection is that far from where it was, in units
+        Vec3 by{};
+        const bool read = std::sscanf(c.rest.c_str(), "%f %f %f", &by.x, &by.y, &by.z) == 3;
+        const auto now = app.selected_position();
+        const auto near = [](float a, float b) { return std::abs(a - b) < 0.6f; };
+        wait_for(read && now && remembered_at_ && near(now->x - remembered_at_->x, by.x) &&
+                 near(now->y - remembered_at_->y, by.y) && near(now->z - remembered_at_->z, by.z));
+        if (failed_ && now && remembered_at_) {
+            std::fprintf(stderr, "ui-script %d: moved by %.1f %.1f %.1f\n", c.line,
+                         now->x - remembered_at_->x, now->y - remembered_at_->y, now->z - remembered_at_->z);
+        }
     } else if (c.name == "edited") {
         wait_for(app.map_edited() == (c.rest == "yes"));
     } else if (c.name == "folder") {

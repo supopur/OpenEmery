@@ -137,6 +137,9 @@ void EditorApp::show(const std::string& path, bool map) {
 }
 
 std::optional<Vec3> EditorApp::selected_position() const {
+    if (lights_) {
+        return lights_->position();
+    }
     const editor::MapDocument* d = view_ ? view_->document() : nullptr;
     const editor::MapElement* e = d ? d->find(d->selection().primary()) : nullptr;
     return e ? std::optional(e->position) : std::nullopt;
@@ -342,8 +345,10 @@ void EditorApp::frame(double time, float dt) {
                         dialog_ != Dialog::None || pending_recovery() != nullptr;
     const bool typing = ImGui::GetIO().WantTextInput;
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    // A running G, R or S has the keyboard.
+    const bool transforming = (tools_ && tools_->modal()) || (lights_ && lights_->modal());
     for (const auto& b : kModernKeys) {
-        if (asking || popup || b.chord == 0) {
+        if (asking || popup || transforming || b.chord == 0) {
             continue;
         }
         // A text field keeps its own editing keys; the right mouse button flies with the letters.
@@ -354,12 +359,12 @@ void EditorApp::frame(double time, float dt) {
             continue;
         }
         // Escape is the map tools' own; while measuring, Backspace takes a point back.
-        if ((b.action == Action::Deselect && !lights_) ||
+        if ((b.action == Action::Deselect && !lights_ && b.chord == ImGuiKey_Escape) ||
             (b.chord == ImGuiKey_Backspace && tool_settings_.measuring)) {
             continue;
         }
         // While placing, R turns the ghost.
-        if (b.action == Action::ToolScale && tools_ && tools_->placing()) {
+        if (b.action == Action::ModalRotate && tools_ && tools_->placing()) {
             continue;
         }
         const bool repeats = b.action == Action::Undo || b.action == Action::Redo ||
@@ -462,6 +467,9 @@ void EditorApp::run(Action action) {
         return;
     case Action::Place:
         start_placing_selected_asset();
+        return;
+    case Action::SidePanel:
+        preferences_.show_inspector = !preferences_.show_inspector;
         return;
     case Action::ViewFront:
     case Action::ViewBack:
@@ -694,8 +702,10 @@ void EditorApp::edit_menu() {
     }
     ImGui::Separator();
     if (lights_) {
-        for (const Action a : {Action::Cut, Action::Copy, Action::Paste, Action::Duplicate, Action::Mirror,
-                               Action::Delete, Action::SelectAll}) {
+        for (const Action a :
+             {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut, Action::Copy,
+              Action::Paste, Action::Duplicate, Action::DuplicateGrab, Action::Mirror, Action::Hide,
+              Action::UnhideAll, Action::Delete, Action::SelectAll, Action::Deselect}) {
             ImGui::BeginDisabled(!lights_->can(a));
             menu_item(a);
             ImGui::EndDisabled();
@@ -711,8 +721,9 @@ void EditorApp::edit_menu() {
         return;
     }
     ImGui::BeginDisabled(!tools_);
-    for (const Action a :
-         {Action::Cut, Action::Copy, Action::Paste, Action::Duplicate, Action::Delete, Action::SelectAll}) {
+    for (const Action a : {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut,
+                           Action::Copy, Action::Paste, Action::Duplicate, Action::DuplicateGrab,
+                           Action::Delete, Action::SelectAll, Action::Deselect}) {
         menu_item(a);
     }
     ImGui::Separator();
@@ -926,7 +937,9 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (lights_) {
             lights_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
-        control_camera(dt);
+        if (!(tools_ && tools_->modal()) && !(lights_ && lights_->modal())) {
+            control_camera(dt); // else the right button cancels and does not fly
+        }
         if (frame) {
             run(Action::FrameSelection);
         }

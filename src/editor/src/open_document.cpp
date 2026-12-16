@@ -190,7 +190,8 @@ void OpenDocument::discard_changes() {
 }
 
 void OpenDocument::tick(double now) {
-    if (pending_ || !changed_since_autosave_ || now - last_autosave_ < options_.autosave_seconds) {
+    if (pending_ || history().in_transaction() || !changed_since_autosave_ ||
+        now - last_autosave_ < options_.autosave_seconds) {
         return;
     }
     last_autosave_ = now;

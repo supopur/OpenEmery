@@ -1015,7 +1015,7 @@ LightClip LightEdit::copy(std::span<const std::string> ids, std::span<const mode
     return clip;
 }
 
-std::vector<std::string> LightEdit::paste(const LightClip& clip, std::string_view label) {
+std::vector<std::string> LightEdit::paste(const LightClip& clip, std::string_view label, bool in_place) {
     std::vector<std::string> made;
     if (clip.empty()) {
         return made;
@@ -1033,7 +1033,7 @@ std::vector<std::string> LightEdit::paste(const LightClip& clip, std::string_vie
     };
     // Half a metre towards the back until the place is free.
     const auto free_from = [&](Vec3 p) {
-        for (int i = 0; i < 64 && occupied(p); ++i) {
+        for (int i = 0; !in_place && i < 64 && occupied(p); ++i) {
             p.x -= model::kUnitsPerMetre / 2;
         }
         return p;

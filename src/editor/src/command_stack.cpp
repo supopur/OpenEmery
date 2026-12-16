@@ -142,7 +142,10 @@ void CommandStack::push(std::unique_ptr<Command> command) {
     }
     if (depth_ > 0) {
         command->apply(document_);
-        transaction_.push_back(std::move(command));
+        // The pushes of one drag are one, as outside a transaction.
+        if (transaction_.empty() || !transaction_.back()->merge(*command)) {
+            transaction_.push_back(std::move(command));
+        }
         return;
     }
     Selection before = document_.selection();

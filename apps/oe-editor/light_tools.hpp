@@ -8,6 +8,7 @@
 #include "keymap.hpp"
 #include "log.hpp"
 #include "map_view.hpp"
+#include "modal_input.hpp"
 #include "view_lights.hpp"
 
 #include "oe/editor/gizmo.hpp"
@@ -67,6 +68,10 @@ class LightTools {
     // The handles: after the viewport's item, then over the picture.
     void viewport(Vec2 from, Vec2 size);
     bool owns_left() const { return owns_left_; }
+    // The middle of what is selected, for scripts.
+    std::optional<Vec3> position() const { return pivot(); }
+    // A G, R or S transform is running: the keys and buttons are its own.
+    bool modal() const { return modal_.has_value(); }
     void draw(ImDrawList& draw, Vec2 from, Vec2 size, double time);
     // The previewed lights, into the frame.
     void light(render::FrameParams& params, float aspect, std::uint32_t height, double time, double dt);
@@ -128,7 +133,12 @@ class LightTools {
     void remove_picked();
     void mirror_picked();
     void copy_selected(editor::LightClip& clip);
-    void paste(const editor::LightClip& clip, const char* label);
+    void paste(const editor::LightClip& clip, const char* label, bool in_place = false);
+    // G, R or S on the selected lights and beacons, a polygon, quad or point, or (G only) a legacy
+    // lamp; with `duplicate`, on fresh copies (Shift+D), in one step with them.
+    void start_modal(editor::ModalKind kind, bool duplicate);
+    void apply_modal(const editor::Motion& motion);
+    void end_modal(bool keep);
     // The menu of a row or a dot: what can be done with what is selected.
     void context_menu();
     void take_over_lamp(std::uint32_t id);
@@ -204,6 +214,13 @@ class LightTools {
     std::uint64_t drag_gesture_ = 0;
     editor::Handle hover_ = editor::Handle::None;
     bool owns_left_ = false;
+    // The running transform and what it changes, as it was at the start.
+    std::optional<editor::ModalTransform> modal_;
+    editor::Motion motion_;
+    std::vector<std::pair<model::SetupLight, Vec3>> modal_lights_; // with where each is shown
+    std::vector<model::Beacon> modal_beacons_;
+    std::size_t modal_steps_ = 0; // of the history before it
+    bool duplicating_ = false;
     Vec2 mouse_, size_;
 
     // The sequencer's painting.
