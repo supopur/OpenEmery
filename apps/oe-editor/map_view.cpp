@@ -109,12 +109,29 @@ MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesy
 }
 
 Result<void> MapView::show_model(const std::string& path) {
-    const viewer::ViewOptions options;
+    viewer::ViewOptions options;
+    options.time_of_day = 12 * 3600.0; // loads the game's daylight, so that night can be previewed
     if (auto r = viewer::load_model_view(loader_, assets_, renderer_, path, options, scene_); !r) {
         return r.error();
     }
     path_ = path;
+    model_shapes_.clear();
+    const auto shown = loader_.prototype(path);
+    for (const auto& part : shown->parts) {
+        if (part.model->render.indices.size() >= 3) {
+            model_shapes_.add_mesh({1}, part.model->render, part.transform);
+        }
+    }
     return {};
+}
+
+std::optional<Vec3> MapView::model_hit(Vec2 at, Vec2 size) const {
+    const editor::Ray ray = editor::view_ray(view(size), at);
+    const auto hits = model_shapes_.pick_ray(ray, {}, true);
+    if (hits.empty()) {
+        return std::nullopt;
+    }
+    return ray.origin + ray.direction * hits.front().distance;
 }
 
 Result<void> MapView::open_map(const std::string& path) {
@@ -771,16 +788,15 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     scene_.sun_elevation = environment.sun_elevation;
     if (document_) {
         scene_.day_seconds = environment.time_of_day.value_or(map_day_seconds_);
+    } else {
+        scene_.day_seconds = environment.time_of_day.value_or(12 * 3600.0);
     }
     scene_.time_s = time;
     render::FrameParams p = scene_.frame(aspect);
-    if (!document_) {
-        return p;
-    }
     const float rain = std::clamp(environment.rain, 0.0f, 1.0f);
     p.wetness = rain;
     p.fog = std::max(environment.fog, 0.35f * rain); // rain alone brings a little mist
-    if (!environment.lights) {
+    if (!document_ || !environment.lights) {
         return p;
     }
     p.bloom = 1;

@@ -3,6 +3,14 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-105 — 2026-12-16 — The light editor may add a sidecar to a legacy mod folder
+Legacy mod folders are otherwise read only. The light editor writes one kind of file into one,
+`<prototype>.oelights.toml`, after asking: it is ours, the original game never reads it, no
+existing file changes, and without this a KH vehicle could only get lights after the whole mod
+was made a project. Nothing is written into the game's folder. Rejected: saving only in mod
+projects (no mod the maintainer has is one yet); keeping sidecars outside the mod (the engine
+would not find them).
+
 ## D-102 — 2026-12-16 — Editor gizmos are our own
 Move, rotate and scale handles are `oe::editor` code (`gizmo.hpp`: shapes, picking, what a drag
 means) drawn over the picture by the app. Rejected: ImGuizmo, a dependency that would keep the drag

@@ -75,6 +75,9 @@ class MapView {
     void set_shown(editor::MapLayer layer, bool shown);
 
     editor::PickView view(Vec2 size) const;
+    assets::AssetLoader& loader() { return loader_; }
+    // Where the pointer meets the shown model (not a map): for placing lights on it.
+    std::optional<Vec3> model_hit(Vec2 at, Vec2 size) const;
     // The elements at a place of the viewport (from its top left, in the interface's units).
     std::vector<editor::PickShapes::Hit> pick(Vec2 at, Vec2 size) const;
     // Turns the camera's target to the elements, or to the whole scene.
@@ -159,6 +162,7 @@ class MapView {
     std::unique_ptr<editor::CommandStack> history_;
     std::filesystem::path spill_;
     std::string path_;
+    editor::PickShapes model_shapes_; // of a shown model
     bool complete_ = false;
     std::size_t placed_seen_ = 0; // of stream_->placed_objects()
     std::size_t warnings_logged_ = 0;

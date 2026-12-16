@@ -4,10 +4,12 @@
 // The open mod (Workspace: project, asset database, thumbnails), what the viewport shows (MapView:
 // a model, or a map, its document and history, with MapTools to edit it) and the test document are
 // held here: panels read them and change a document only through editor commands pushed on its
-// history. A map cannot be saved yet, so dropping an edited one asks first.
+// history. A map cannot be saved yet, so dropping an edited one asks first. The lights of a shown
+// prototype are edited by LightTools, which has a document and history of its own.
 
 #include "asset_browser.hpp"
 #include "keymap.hpp"
+#include "light_tools.hpp"
 #include "log.hpp"
 #include "map_tools.hpp"
 #include "map_view.hpp"
@@ -38,6 +40,8 @@ class EditorApp {
     void open_map(const std::string& path) { show(path, true); }
     // Null without an open, loaded map.
     MapTools* tools() { return tools_.get(); }
+    // Null unless the lights of the shown prototype are being edited.
+    LightTools* lights() { return lights_.get(); }
     Environment& environment() { return environment_; }
     // For scripts and tests: what the map holds and whether it has been changed.
     std::size_t object_count() const;
@@ -123,6 +127,14 @@ class EditorApp {
     void delete_selected();
     bool save();
     void log_panel();
+    // Whether the shown thing is a prototype that lights can be edited of.
+    bool can_edit_lights() const;
+    void edit_lights();
+    bool save_lights();
+    void sequencer_panel();
+    void lights_popups();
+    // The document with unsaved changes of an earlier run, if one waits for an answer.
+    editor::OpenDocument* pending_recovery();
     void about_popup();
     void frame_scene();
 
@@ -146,8 +158,13 @@ class EditorApp {
     std::vector<std::uint32_t> outliner_found_;
     std::array<bool, editor::kMapLayers> outliner_open_{};
     bool outliner_dirty_ = true;
-    editor::ElementId outliner_shows_; // the selection the list has scrolled to
-    std::unique_ptr<MapTools> tools_;  // of view_'s map: declared after it
+    editor::ElementId outliner_shows_;   // the selection the list has scrolled to
+    std::unique_ptr<MapTools> tools_;    // of view_'s map: declared after it
+    std::unique_ptr<LightTools> lights_; // of view_'s prototype: declared after it
+    std::function<void()> after_lights_;
+    bool ask_lights_ = false, ask_legacy_save_ = false, close_lights_ = false;
+    bool files_stale_ = false; // a new file was written into the mod
+    int focus_sequencer_ = 0;
     ToolSettings tool_settings_;
     Environment environment_;
     std::function<void()> after_map_;

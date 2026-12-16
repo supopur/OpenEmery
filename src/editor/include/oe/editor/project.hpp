@@ -23,6 +23,11 @@ std::string write_mod_toml(const model::ModInfo& info);
 // `schema`: the file's, which may be newer than kModSchema.
 Result<model::ModInfo> read_mod_toml(std::string_view text, std::int64_t* schema = nullptr);
 
+// Where the game path `path` ("mod:Prototypes/a.e4p") is in a mod's folder: the folders and files
+// that are there keep their names whatever case the path is written in; the rest is as written.
+// Empty for a path that names no file.
+std::filesystem::path file_in_folder(const std::filesystem::path& folder, std::string_view path);
+
 class Project {
   public:
     // Makes the folders, mod.toml and .gitignore in `folder`, which must be new or empty.

@@ -181,5 +181,5 @@ target_link_libraries(oe_tests PRIVATE oe::net oe::server)
 # The editor's document logic (no SDL, no GPU).
 target_sources(oe_tests PRIVATE codec/test_toml.cpp editor/test_preferences.cpp editor/test_document_core.cpp
   editor/test_project.cpp editor/test_assets.cpp editor/test_map.cpp editor/test_mutation.cpp
-  editor/test_edit.cpp)
+  editor/test_edit.cpp editor/test_light_edit.cpp)
 target_link_libraries(oe_tests PRIVATE oe::editor)

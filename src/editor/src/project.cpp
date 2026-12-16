@@ -73,6 +73,22 @@ std::filesystem::path find_entry(const std::filesystem::path& folder, std::strin
 
 } // namespace
 
+std::filesystem::path file_in_folder(const std::filesystem::path& folder, std::string_view path) {
+    const std::string relative = vfs::parse(path).path; // ".." cannot leave it
+    if (relative.empty()) {
+        return {};
+    }
+    std::filesystem::path at = folder;
+    for (std::size_t start = 0; start <= relative.size();) {
+        const std::size_t end = std::min(relative.find('/', start), relative.size());
+        const std::string name = relative.substr(start, end - start);
+        const std::filesystem::path there = find_entry(at, vfs::fold_case(name));
+        at = there.empty() ? at / std::filesystem::path(std::u8string(name.begin(), name.end())) : there;
+        start = end + 1;
+    }
+    return at;
+}
+
 Result<void> check_mod_info(const model::ModInfo& info) {
     const bool id_ok =
         !info.id.empty() && info.id.size() <= 64 && std::all_of(info.id.begin(), info.id.end(), [](char c) {

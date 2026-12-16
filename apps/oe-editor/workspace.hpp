@@ -23,6 +23,9 @@ struct Workspace {
     Workspace(drivers::Renderer& renderer, const WorkspaceSetup& setup,
               std::unique_ptr<editor::Project> project);
 
+    // Reads the folders again, for a file that was written into the mod. No view may be open: it
+    // reads the files on threads of its own.
+    void remount(drivers::Renderer& renderer);
     // Takes what the background scan has found since the last call.
     bool refresh();
 
@@ -32,6 +35,10 @@ struct Workspace {
     std::unique_ptr<editor::AssetScan> scan;
     std::shared_ptr<const editor::AssetIndex> index; // null until the first listing
     std::unique_ptr<Thumbnails> thumbnails;          // uses `files`: declared after it
+
+  private:
+    void mount();
+    std::filesystem::path thumbnail_folder_;
 };
 
 } // namespace oe::editor_app
