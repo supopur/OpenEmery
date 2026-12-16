@@ -247,7 +247,8 @@ void LightTools::outliner() {
         ImGui::PopID();
     }
     std::vector<std::uint32_t> listed;
-    for (const model::Light& lamp : lamps_) {
+    for (std::size_t i = 0; i < lamps_.size(); ++i) {
+        const model::Light& lamp = lamps_[i];
         if (taken(lamp.id) || std::find(listed.begin(), listed.end(), lamp.id) != listed.end()) {
             continue;
         }
@@ -257,7 +258,7 @@ void LightTools::outliner() {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         if (ImGui::Selectable(text, picked_.kind == Kind::Lamp && picked_.lamp == lamp.id,
                               ImGuiSelectableFlags_AllowDoubleClick)) {
-            select_lamp(lamp.id);
+            select_lamp(i);
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 take_over_lamp(lamp.id);
             }
@@ -323,6 +324,8 @@ void LightTools::inspector() {
     bool shown = false;
     switch (picked_.kind) {
     case Kind::Light:
+    case Kind::Polygon:
+    case Kind::Quad:
         if (const auto i = light_index(picked_.name)) {
             light_fields(*i);
             shown = true;
@@ -347,22 +350,9 @@ void LightTools::inspector() {
         }
         break;
     case Kind::Lamp:
-        for (const model::Light& lamp : lamps_) {
-            if (lamp.id != picked_.lamp) {
-                continue;
-            }
-            if (!shown) {
-                ImGui::Text("Legacy lamp %u, %s", lamp.id, lamp_group_name(lamp.group));
-                ImGui::TextDisabled("It stays as the prototype has it until a light takes it over.");
-                if (ImGui::Button("Take over")) {
-                    take_over_lamp(lamp.id);
-                }
-                ui_mark("lamp.take_over");
-                shown = true;
-            }
-            const Vec3 p = editor::lamp_position(lamp);
-            ImGui::TextDisabled("at %.1f, %.1f, %.1f; %zu polygons%s", p.x, p.y, p.z, lamp.polygons.size(),
-                                lamp.corona ? ", corona" : "");
+        if (picked_.at < lamps_.size()) {
+            lamp_fields();
+            shown = true;
         }
         break;
     case Kind::None:
@@ -374,6 +364,156 @@ void LightTools::inspector() {
     ImGui::PopItemWidth();
     ImGui::PopID();
     ImGui::PopID();
+}
+
+void LightTools::lamp_fields() {
+    const std::size_t at = picked_.at;
+    const model::Light& lamp = lamps_[at];
+    const std::uint32_t id = lamp.id, count = editor::lamp_count(lamps_, id);
+    ImGui::Text("Legacy lamp %u, %s", id, lamp_group_name(lamp.group));
+    if (count > 1) {
+        ImGui::TextDisabled("%u of %u of this number", editor::lamp_instance(lamps_, at) + 1, count);
+    }
+    Vec3 position = editor::lamp_place(setup(), lamps_, at);
+    if (position_field(position)) {
+        set_position(position, field_gesture());
+    }
+    ui_mark("lamp.position");
+    ImGui::SetItemTooltip("Moves the corona and the light it casts; lit polygons stay");
+    ImGui::TextDisabled("%zu polygons%s%s", lamp.polygons.size(), lamp.corona ? ", corona" : "",
+                        lamp.glow ? ", radiation quad" : "");
+    ImGui::BeginDisabled(std::none_of(setup().moves.begin(), setup().moves.end(),
+                                      [&](const model::LightMove& m) { return m.legacy == id; }));
+    if (ImGui::Button("Put back")) {
+        edit_->remove_moves(id);
+    }
+    ui_mark("lamp.put_back");
+    ImGui::EndDisabled();
+    if (!taken(id)) {
+        ImGui::TextDisabled("It flashes as the prototype has it until a light takes it over.");
+        if (ImGui::Button("Take over")) {
+            take_over_lamp(id);
+        }
+        ui_mark("lamp.take_over");
+        return;
+    }
+    for (const model::SetupLight& l : setup().lights) {
+        if (std::find(l.legacy.begin(), l.legacy.end(), id) != l.legacy.end() &&
+            ImGui::Button(("Back to light " + l.id).c_str())) {
+            select(Kind::Light, l.id);
+            break;
+        }
+    }
+}
+
+// The lit polygons and the radiation quad of a light, under its fields.
+void LightTools::surface_fields(std::size_t i) {
+    model::SetupLight l = setup().lights[i];
+    const auto texture_field = [&](const char* label, std::string& name) {
+        if (!text_field(label, name)) {
+            return false;
+        }
+        if (name.find_first_of("/\\") != std::string::npos) {
+            log_.add("a texture is a file name in Textures/Lightmaps/, without a folder");
+            return false;
+        }
+        return true;
+    };
+    const auto color_and_alpha = [](model::Color8& c) {
+        bool did = color_field("Colour", c);
+        int alpha = c.a;
+        if (ImGui::SliderInt("Opacity", &alpha, 0, 255)) {
+            c.a = static_cast<std::uint8_t>(alpha);
+            did = true;
+        }
+        return did;
+    };
+    std::uint32_t polygons = 0;
+    bool quad = false;
+    for (const model::Light& lamp : lamps_) {
+        if (std::find(l.legacy.begin(), l.legacy.end(), lamp.id) != l.legacy.end()) {
+            polygons += static_cast<std::uint32_t>(lamp.polygons.size());
+            quad = quad || lamp.glow.has_value();
+        }
+    }
+    bool changed = false;
+
+    ImGui::SeparatorText("Lit polygons");
+    if (l.polygons.empty() && polygons > 0) {
+        ImGui::TextDisabled("%u of the lamp's own.", polygons);
+        if (ImGui::Button("Edit them")) {
+            edit_->own_surfaces(i, lamps_);
+            return;
+        }
+        ui_mark("light.own_polygons");
+    }
+    for (std::size_t p = 0; p < l.polygons.size(); ++p) {
+        const bool picked = picked_.kind == Kind::Polygon && picked_.at == p;
+        const std::string name = "Polygon " + std::to_string(p + 1) + " (" +
+                                 std::to_string(l.polygons[p].points.size()) + " corners)";
+        if (ImGui::Selectable(name.c_str(), picked)) {
+            picked_ = {Kind::Polygon, l.id, 0, p};
+        }
+        ui_mark("light.polygon." + std::to_string(p));
+        if (!picked) {
+            continue;
+        }
+        ImGui::Indent();
+        model::LitPolygon& polygon = l.polygons[p];
+        changed = color_and_alpha(polygon.color) || changed;
+        int blend = static_cast<int>(polygon.blend);
+        if (ImGui::Combo("Blend", &blend, "Brighten\0Glow\0Darken\0")) {
+            polygon.blend = static_cast<model::PolygonBlend>(blend);
+            changed = true;
+        }
+        changed = texture_field("Texture", polygon.texture) || changed;
+        if (ImGui::Button("Remove polygon")) {
+            remove_picked();
+            ImGui::Unindent();
+            return;
+        }
+        ImGui::Unindent();
+    }
+    if (ImGui::Button("Add polygon")) {
+        placing_ = Placing::Polygon;
+        points_.clear();
+        points_light_ = l.id;
+    }
+    ImGui::SetItemTooltip("Click its corners on the model, Enter or right click to finish");
+    ui_mark("light.add_polygon");
+
+    ImGui::SeparatorText("Radiation on the ground");
+    if (l.glow) {
+        const bool picked = picked_.kind == Kind::Quad;
+        if (ImGui::Selectable("Quad", picked)) {
+            picked_ = {Kind::Quad, l.id};
+        }
+        ui_mark("light.quad");
+        ImGui::Indent();
+        changed = color_field("Quad colour", l.glow->color) || changed;
+        changed = texture_field("Quad texture", l.glow->texture) || changed;
+        if (ImGui::Button("Remove quad")) {
+            l.glow.reset();
+            changed = true;
+            select(Kind::Light, l.id);
+        }
+        ImGui::Unindent();
+    } else {
+        if (quad) {
+            ImGui::TextDisabled("The lamp's own.");
+        }
+        if (ImGui::Button(quad ? "Edit it" : "Add quad")) {
+            add_quad(i);
+            return;
+        }
+        ui_mark("light.add_quad");
+    }
+    if (!l.legacy.empty() && (!l.polygons.empty() || l.glow)) {
+        ImGui::TextDisabled("These replace the lamp's; with all removed it has its own again.");
+    }
+    if (changed) {
+        edit_->set_light(i, std::move(l), field_gesture());
+    }
 }
 
 void LightTools::setup_fields() {
@@ -417,6 +557,17 @@ void LightTools::light_fields(std::size_t i) {
         changed = optional_field("Position", l.position, light_position(l).value_or(Vec3{}),
                                  [](const char*, Vec3& v) { return position_field(v); });
         ImGui::SetItemTooltip("Moves where the light comes from; the lamp's corona and polygons stay");
+        for (std::size_t at = 0; at < lamps_.size(); ++at) {
+            if (std::find(l.legacy.begin(), l.legacy.end(), lamps_[at].id) != l.legacy.end()) {
+                ImGui::PushID(static_cast<int>(at));
+                const std::string label = "Move corona of lamp " + std::to_string(lamps_[at].id);
+                if (ImGui::Button(label.c_str())) {
+                    select_lamp(at);
+                }
+                ui_mark("light.move_corona." + std::to_string(at));
+                ImGui::PopID();
+            }
+        }
     } else if (l.position) {
         changed = position_field(*l.position);
     }
@@ -515,15 +666,21 @@ void LightTools::light_fields(std::size_t i) {
         return;
     }
     ImGui::Separator();
+    const std::string id = l.id;
     if (ImGui::Button("Mirror to the other side")) {
+        select(Kind::Light, id); // not the polygon or quad that may be picked
         mirror_picked();
+        return;
     }
     ui_mark("light.mirror");
     ImGui::SameLine();
     if (ImGui::Button("Remove")) {
+        select(Kind::Light, id);
         remove_picked();
+        return;
     }
     ui_mark("light.remove");
+    surface_fields(i);
 }
 
 void LightTools::beacon_fields(std::size_t i) {

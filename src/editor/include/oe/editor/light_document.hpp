@@ -24,7 +24,7 @@ struct LightSettings {
 
 // One entry of one of the setup's lists, or its settings.
 using LightItem = std::variant<model::SetupLight, model::Beacon, model::StepPattern, model::LightGroupDef,
-                               model::GlowSurface, LightSettings>;
+                               model::GlowSurface, LightSettings, model::LightMove>;
 
 // An entry added (no `before`), removed (no `after`) or changed. `index`: its place in the list.
 struct LightChange {

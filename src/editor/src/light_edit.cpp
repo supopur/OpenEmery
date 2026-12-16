@@ -107,6 +107,51 @@ std::string swapped_side(std::string name) {
     return name;
 }
 
+int stage_rank(std::string_view name) {
+    return name == "stage3" ? 3 : name == "stage2" ? 2 : name == "stage1" ? 1 : 0;
+}
+
+std::string top_stage(const std::vector<model::LightGroupDef>& groups, std::string_view but = {}) {
+    std::string top;
+    for (const model::LightGroupDef& g : groups) {
+        if (g.name != but && stage_rank(g.name) > stage_rank(top)) {
+            top = g.name;
+        }
+    }
+    return top;
+}
+
+// The legacy blue light switch turns on the highest stage unless the user chose otherwise. The
+// sidecar always says what it does, so a new stage has to be written into it.
+void follow_blue_switch(const model::LightSetup& s, const std::string& group, std::vector<LightChange>& out) {
+    const std::string top = top_stage(s.groups);
+    const bool follows =
+        top.empty() ? s.blue_switch.empty()
+                    : s.blue_switch == std::vector<std::string>{top} && stage_rank(group) > stage_rank(top);
+    if (stage_rank(group) != 0 && follows) {
+        out.push_back(changed(LightSettings{s.sync, s.blue_switch}, LightSettings{s.sync, {group}}, 0));
+    }
+}
+
+// The groups of `names` that are not there yet.
+void add_named_groups(const model::LightSetup& s, const std::vector<std::string>& names,
+                      std::vector<LightChange>& out) {
+    std::size_t at = s.groups.size();
+    std::string stage;
+    for (const std::string& name : names) {
+        if (fits(name) && at < model::kMaxSetupGroups &&
+            std::none_of(
+                s.groups.begin(), s.groups.end(),
+                [&](const model::LightGroupDef& g) { return g.name == name; })) {
+            out.push_back(added(model::LightGroupDef{name, default_group_priority(name), {}, {}}, at++));
+            if (stage_rank(name) > stage_rank(stage)) {
+                stage = name;
+            }
+        }
+    }
+    follow_blue_switch(s, stage, out);
+}
+
 const char* legacy_prefix(model::LightGroup group) {
     switch (group) {
     case model::LightGroup::Blue:
@@ -236,6 +281,115 @@ bool LightEdit::set_light(std::size_t i, model::SetupLight light, std::uint64_t 
     return push(std::move(changes), "Change light " + light.id, gesture);
 }
 
+namespace {
+
+// The polygons and the quad of the lamps `light` takes over, where it has none of its own.
+void copy_surfaces(model::SetupLight& light, std::span<const model::Light> legacy) {
+    const bool polygons = light.polygons.empty(), glow = !light.glow;
+    for (const model::Light& lamp : legacy) {
+        if (std::find(light.legacy.begin(), light.legacy.end(), lamp.id) == light.legacy.end()) {
+            continue;
+        }
+        for (const model::LitPolygon& p : lamp.polygons) {
+            if (polygons && p.points.size() >= 3 && light.polygons.size() < model::kMaxSetupPolygons) {
+                light.polygons.push_back(p);
+                // The sidecar holds no more points of one polygon than this.
+                light.polygons.back().points.resize(std::min(p.points.size(), model::kMaxPolygonPoints));
+            }
+        }
+        if (glow && !light.glow) {
+            light.glow = lamp.glow;
+        }
+    }
+}
+
+} // namespace
+
+bool LightEdit::own_surfaces(std::size_t i, std::span<const model::Light> legacy) {
+    if (i >= setup().lights.size()) {
+        return false;
+    }
+    model::SetupLight light = setup().lights[i];
+    copy_surfaces(light, legacy);
+    return set_light(i, std::move(light));
+}
+
+bool LightEdit::add_polygon(std::size_t i, model::LitPolygon polygon, std::span<const model::Light> legacy) {
+    if (i >= setup().lights.size() || polygon.points.size() < 3 ||
+        polygon.points.size() > model::kMaxPolygonPoints) {
+        return false;
+    }
+    model::SetupLight light = setup().lights[i];
+    if (light.polygons.empty()) {
+        model::SetupLight own = light;
+        copy_surfaces(own, legacy);
+        light.polygons = std::move(own.polygons);
+    }
+    if (light.polygons.size() >= model::kMaxSetupPolygons) {
+        return false;
+    }
+    light.polygons.push_back(std::move(polygon));
+    return set_light(i, std::move(light));
+}
+
+// --- Moved lamps -------------------------------------------------------------------------------
+
+bool LightEdit::set_move(std::uint32_t legacy, std::optional<std::uint32_t> index, Vec3 position,
+                         std::uint64_t gesture) {
+    const model::LightSetup& s = setup();
+    // The last move that fits a lamp wins, so only the last one of this kind is changed.
+    for (std::size_t i = s.moves.size(); i-- > 0;) {
+        if (s.moves[i].legacy == legacy && s.moves[i].index == index) {
+            model::LightMove next = s.moves[i];
+            next.position = position;
+            return push({changed(s.moves[i], next, i)}, "Move lamp " + std::to_string(legacy), gesture);
+        }
+    }
+    if (s.moves.size() >= model::kMaxLightMoves) {
+        return false;
+    }
+    return push({added(model::LightMove{legacy, index, position}, s.moves.size())},
+                "Move lamp " + std::to_string(legacy), gesture);
+}
+
+bool LightEdit::remove_moves(std::uint32_t legacy) {
+    const model::LightSetup& s = setup();
+    std::vector<LightChange> changes;
+    for (std::size_t i = s.moves.size(); i-- > 0;) {
+        if (s.moves[i].legacy == legacy) {
+            changes.push_back(removed(s.moves[i], i));
+        }
+    }
+    return push(std::move(changes), "Put back lamp " + std::to_string(legacy));
+}
+
+std::uint32_t lamp_instance(std::span<const model::Light> lamps, std::size_t at) {
+    std::uint32_t before = 0;
+    for (std::size_t i = 0; i < at && i < lamps.size(); ++i) {
+        before += lamps[i].id == lamps[at].id ? 1u : 0u;
+    }
+    return before;
+}
+
+std::uint32_t lamp_count(std::span<const model::Light> lamps, std::uint32_t id) {
+    return static_cast<std::uint32_t>(
+        std::count_if(lamps.begin(), lamps.end(), [&](const model::Light& l) { return l.id == id; }));
+}
+
+Vec3 lamp_place(const model::LightSetup& setup, std::span<const model::Light> lamps, std::size_t at) {
+    if (at >= lamps.size()) {
+        return {};
+    }
+    const std::uint32_t instance = lamp_instance(lamps, at);
+    Vec3 out = lamp_position(lamps[at]);
+    for (const model::LightMove& m : setup.moves) {
+        if (m.legacy == lamps[at].id && (!m.index || *m.index == instance)) {
+            out = m.position;
+        }
+    }
+    return out;
+}
+
 std::optional<std::size_t> LightEdit::add_light(model::SetupLight light, std::string_view label) {
     const std::size_t at = setup().lights.size();
     if (at >= model::kMaxSetupLights || (light.legacy.empty() && !light.position)) {
@@ -295,6 +449,20 @@ std::optional<std::size_t> LightEdit::mirror_light(std::size_t i, Vec3 position)
     model::SetupLight copy = s.lights[i];
     copy.legacy.clear(); // the lamps stay where they are: the other side gets a light of its own
     copy.position = Vec3{position.x, -position.y, position.z};
+    for (model::LitPolygon& polygon : copy.polygons) {
+        for (Vec3& v : polygon.points) {
+            v.y = -v.y;
+        }
+    }
+    if (copy.glow) {
+        // Left and right corners change places too, so that the texture is not turned over.
+        const std::array<Vec3, 4> c = copy.glow->corners;
+        for (const auto& [to, from_corner] : {std::pair{0, 1}, {1, 0}, {2, 3}, {3, 2}}) {
+            copy.glow->corners[static_cast<std::size_t>(to)] = {c[static_cast<std::size_t>(from_corner)].x,
+                                                                -c[static_cast<std::size_t>(from_corner)].y,
+                                                                c[static_cast<std::size_t>(from_corner)].z};
+        }
+    }
     if (copy.direction) {
         copy.direction->y = -copy.direction->y;
     }
@@ -334,16 +502,7 @@ bool LightEdit::set_beacon(std::size_t i, model::Beacon beacon, std::uint64_t ge
         follow_surfaces(s, s.beacons[i].id, beacon.id, changes);
         gesture = 0;
     }
-    // A group the beacon names exists.
-    std::size_t at = s.groups.size();
-    for (const std::string& name : beacon.groups) {
-        if (fits(name) && at < model::kMaxSetupGroups &&
-            std::none_of(
-                s.groups.begin(), s.groups.end(),
-                [&](const model::LightGroupDef& g) { return g.name == name; })) {
-            changes.push_back(added(model::LightGroupDef{name, default_group_priority(name), {}, {}}, at++));
-        }
-    }
+    add_named_groups(s, beacon.groups, changes); // a group the beacon names exists
     return push(std::move(changes), "Change beacon " + beacon.id, gesture);
 }
 
@@ -355,16 +514,7 @@ std::optional<std::size_t> LightEdit::add_beacon(model::Beacon beacon, std::stri
     }
     beacon.id = unique_light_id(beacon.id.empty() ? "beacon" : beacon.id);
     std::vector<LightChange> changes;
-    std::size_t group = s.groups.size();
-    for (const std::string& name : beacon.groups) {
-        if (fits(name) && group < model::kMaxSetupGroups &&
-            std::none_of(
-                s.groups.begin(), s.groups.end(),
-                [&](const model::LightGroupDef& g) { return g.name == name; })) {
-            changes.push_back(
-                added(model::LightGroupDef{name, default_group_priority(name), {}, {}}, group++));
-        }
-    }
+    add_named_groups(s, beacon.groups, changes);
     changes.push_back(added(std::move(beacon), at));
     push(std::move(changes), std::string(label));
     return at;
@@ -564,8 +714,9 @@ std::optional<std::size_t> LightEdit::add_group(std::string_view name) {
         return std::nullopt;
     }
     const std::string unique = unique_group_name(name);
-    push({added(model::LightGroupDef{unique, default_group_priority(unique), {}, {}}, at)},
-         "Add group " + unique);
+    std::vector<LightChange> changes;
+    add_named_groups(setup(), {unique}, changes);
+    push(std::move(changes), "Add group " + unique);
     return at;
 }
 
@@ -613,6 +764,10 @@ bool LightEdit::remove_group(std::size_t i) {
     }
     LightSettings before{s.sync, s.blue_switch}, after = before;
     if (replace(after.blue_switch, name, "")) {
+        // The switch moves down to the highest stage left, rather than to nothing.
+        if (const std::string top = top_stage(s.groups, name); after.blue_switch.empty() && !top.empty()) {
+            after.blue_switch = {top};
+        }
         changes.push_back(changed(before, after, 0));
     }
     changes.push_back(removed(s.groups[i], i));

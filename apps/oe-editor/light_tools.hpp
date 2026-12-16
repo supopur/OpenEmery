@@ -73,12 +73,14 @@ class LightTools {
     std::string hint() const;
 
   private:
-    enum class Kind : std::uint8_t { None, Light, Lamp, Beacon, Pattern, Group };
+    enum class Kind : std::uint8_t { None, Light, Lamp, Beacon, Pattern, Group, Polygon, Quad };
     // What is selected, by name: places in the lists change with undo.
     struct Pick {
         Kind kind = Kind::None;
-        std::string name;
+        std::string name;       // Polygon and Quad: the light's
         std::uint32_t lamp = 0; // a legacy lamp's id (Kind::Lamp)
+        std::size_t at = 0;     // Lamp: which of lamps_; Polygon: which of the light's
+        int point = -1;         // of a polygon or quad; -1: the whole
         bool operator==(const Pick&) const = default;
     };
 
@@ -89,8 +91,10 @@ class LightTools {
     std::optional<std::size_t> beacon_index(const std::string& id) const;
     std::optional<std::size_t> pattern_index(const std::string& id) const;
     std::optional<std::size_t> group_index(const std::string& name) const;
-    void select(Kind kind, const std::string& name) { picked_ = {kind, name, 0}; }
-    void select_lamp(std::uint32_t id) { picked_ = {Kind::Lamp, {}, id}; }
+    void select(Kind kind, const std::string& name) { picked_ = {kind, name}; }
+    void select_lamp(std::size_t at) { picked_ = {Kind::Lamp, {}, lamps_[at].id, at}; }
+    // The light whose polygons and quad are shown: the selected one.
+    std::optional<std::size_t> shown_light() const;
 
     bool taken(std::uint32_t lamp) const;
     // Where a light is shown: its own position, else its first lamp's.
@@ -104,6 +108,9 @@ class LightTools {
     void remove_picked();
     void mirror_picked();
     void take_over_lamp(std::uint32_t id);
+    // The polygon being placed on the model, if it has points enough.
+    void finish_polygon();
+    void add_quad(std::size_t light);
     void add_pattern();
     // A text that takes effect when the field is left or Enter pressed; true then.
     bool text_field(const char* label, std::string& value);
@@ -111,6 +118,8 @@ class LightTools {
     bool group_checkboxes(std::vector<std::string>& names);
 
     void light_fields(std::size_t i);
+    void surface_fields(std::size_t i);
+    void lamp_fields();
     void beacon_fields(std::size_t i);
     void pattern_fields(std::size_t i);
     void group_fields(std::size_t i);
@@ -144,9 +153,11 @@ class LightTools {
     std::string shown_pattern_; // in the sequencer
 
     // The viewport.
-    enum class Placing : std::uint8_t { None, Light, Beacon };
+    enum class Placing : std::uint8_t { None, Light, Beacon, Polygon };
     Placing placing_ = Placing::None;
-    std::size_t preset_ = 0; // of the next beacon
+    std::size_t preset_ = 0;   // of the next beacon
+    std::vector<Vec3> points_; // of the polygon being placed
+    std::string points_light_; // on this light
     std::optional<editor::GizmoDrag> drag_;
     Vec3 drag_start_;
     std::uint64_t drag_gesture_ = 0;

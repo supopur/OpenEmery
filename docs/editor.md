@@ -171,13 +171,22 @@ Environment sets the time of day (night), rain and fog.
 | Sequencer | the step grid of a pattern: steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
 | Viewport | a dot per light (a ring per legacy lamp), a diamond with its beam per beacon; click to select, drag the arrows to move (Ctrl: in steps of 5 units) |
 
+**Coronas, lit polygons, radiation.** Selecting a legacy lamp's ring and dragging it moves its
+corona and the light it casts (`[[lights.move]]`); **Put back** undoes that. A taken over lamp's
+ring is hidden: its light's inspector has **Move corona**. A selected light shows its lit polygons
+and its radiation quad: click a corner to move it, the middle dot to move the whole shape.
+**Add polygon** takes clicks on the model (Enter or right click finishes, Esc cancels); **Add quad** puts a square on
+the ground. A taken over lamp's own shapes are drawn faintly until **Edit them** / **Edit it**
+copies them into the sidecar, where they replace the lamp's (with all removed it has its own
+again). **Delete** removes the selected corner, polygon or quad.
+
 - A new light or beacon goes into a previewed group (`stage3` if there is none yet), so that it
   can be seen.
 - **Delete** removes the selection, **Ctrl+D** mirrors a light or beacon to the other side,
   undo and redo are the light document's own.
 - Renaming carries to everything that refers to the name; removing takes it out.
-- With no group ticked for the blue light switch, the file reader (so the viewer and the preview)
-  still gives it the highest stage.
+- The blue light switch follows the highest stage as stages are added. With no group ticked it
+  turns nothing on, and the sidecar says so.
 - A wig-wag needs head (brake) lamps with their own light id on each side: lamps of one id
   share a switch.
 
@@ -202,9 +211,8 @@ Recovery, autosave and "Save the lights?" work as for other documents; the recov
 legacy mod is under the editor's cache. A newly written file is seen by maps after the
 view changes (the editor then lists the mod's files again).
 
-Not there yet: placing and moving **lit polygons and radiation quads**, and moving a legacy
-lamp's corona. The sidecar has no fields for them, so it needs an addition to the light model
-first; for a taken over lamp "Position" moves only where the light on the surroundings comes from.
+Not there yet: **emissive surfaces** of glTF models (phase 8b). The texture of a polygon or quad
+is typed as a file name; there is no picker.
 
 ## Viewport camera
 

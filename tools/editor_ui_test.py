@@ -206,6 +206,23 @@ def lights(editor, root, flows, game):
                 out is not None and all(part in text for part in (
                     "[[lights.beacon]]", "[[lights.pattern]]", "stage3", 'id = "light"')))
 
+    # A taken over lamp: its corona moved, a polygon and a radiation quad of its own. A tall window,
+    # so that the inspector shows the fields without scrolling.
+    (root / "config" / "preferences.ini").write_text(
+        "window_width = 1600\nwindow_height = 1800\nshow_history = false\n", encoding="utf-8")
+    out = run(editor, root, "lights-shapes", opening + [
+        "wait row.light.blue_9", "click row.light.blue_9", "wait light.add_quad", "click light.add_quad",
+        "wait light.quad", "click row.light.blue_9", "wait light.add_polygon", "click light.add_polygon",
+        "click viewport 0.5 0.5", "click viewport 0.53 0.5", "click viewport 0.52 0.54", "key enter",
+        "wait light.polygon.0", "click row.light.blue_9", "wait light.move_corona.0",
+        "click light.move_corona.0", "wait lamp.position", "drag lamp.9 40 -40", "wait lamp.put_back",
+        "settled", "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+    ], game, str(mod), vehicle)
+    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
+    flows.check("Lights: move a taken over lamp's corona, add a quad and a polygon, save them",
+                out is not None and all(part in text for part in (
+                    "[[lights.move]]", "[[lights.light.polygon]]", "[lights.light.quad]")))
+
     # It comes back; a removal is undone, then dropped on closing.
     out = run(editor, root, "lights-again", opening + [
         "wait row.beacon.beacon", "click row.beacon.beacon", "key delete", "gone row.beacon.beacon",

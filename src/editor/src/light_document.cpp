@@ -64,7 +64,17 @@ void write(ByteWriter& out, const std::array<float, 2>& v) {
     write(out, v[0]);
     write(out, v[1]);
 }
+void write(ByteWriter& out, model::PolygonBlend v) {
+    out.u8(static_cast<std::uint8_t>(v));
+}
+void write(ByteWriter& out, const std::array<Vec3, 4>& v) {
+    for (const Vec3& p : v) {
+        write(out, p);
+    }
+}
 void write(ByteWriter& out, const model::PatternRow& r);
+void write(ByteWriter& out, const model::LitPolygon& p);
+void write(ByteWriter& out, const model::GroundGlow& g);
 template <class T> void write(ByteWriter& out, const std::optional<T>& v) {
     write(out, v.has_value());
     if (v) {
@@ -81,6 +91,17 @@ void write(ByteWriter& out, const model::PatternRow& r) {
     write(out, r.lights);
     write(out, r.wigwag);
     write(out, r.on);
+}
+void write(ByteWriter& out, const model::LitPolygon& p) {
+    write(out, p.points);
+    write(out, p.color);
+    write(out, p.texture);
+    write(out, p.blend);
+}
+void write(ByteWriter& out, const model::GroundGlow& g) {
+    write(out, g.corners);
+    write(out, g.texture);
+    write(out, g.color);
 }
 
 bool read(ByteReader& in, bool& v) {
@@ -164,6 +185,15 @@ bool read(ByteReader& in, model::Corona& c) {
 bool read(ByteReader& in, std::array<float, 2>& v) {
     return read(in, v[0]) && read(in, v[1]);
 }
+bool read(ByteReader& in, model::PolygonBlend& v) {
+    return read_enum(in, v, model::PolygonBlend::Darken);
+}
+bool read(ByteReader& in, std::array<Vec3, 4>& v) {
+    return read(in, v[0]) && read(in, v[1]) && read(in, v[2]) && read(in, v[3]);
+}
+bool read(ByteReader& in, model::PatternRow& r);
+bool read(ByteReader& in, model::LitPolygon& p);
+bool read(ByteReader& in, model::GroundGlow& g);
 template <class T> bool read(ByteReader& in, std::optional<T>& v) {
     bool has = false;
     if (!read(in, has)) {
@@ -172,7 +202,6 @@ template <class T> bool read(ByteReader& in, std::optional<T>& v) {
     v.reset();
     return !has || read(in, v.emplace());
 }
-bool read(ByteReader& in, model::PatternRow& r);
 template <class T> bool read(ByteReader& in, std::vector<T>& v) {
     const auto n = in.u32();
     if (!n || *n > kMaxList || *n > in.remaining()) {
@@ -190,6 +219,12 @@ template <class T> bool read(ByteReader& in, std::vector<T>& v) {
 bool read(ByteReader& in, model::PatternRow& r) {
     return read(in, r.lights) && read(in, r.wigwag) && read(in, r.on);
 }
+bool read(ByteReader& in, model::LitPolygon& p) {
+    return read(in, p.points) && read(in, p.color) && read(in, p.texture) && read(in, p.blend);
+}
+bool read(ByteReader& in, model::GroundGlow& g) {
+    return read(in, g.corners) && read(in, g.texture) && read(in, g.color);
+}
 
 // The fields of each kind of entry, for writing and reading alike.
 template <class T, class Fn> bool fields(T&& v, Fn&& f) {
@@ -197,7 +232,7 @@ template <class T, class Fn> bool fields(T&& v, Fn&& f) {
     if constexpr (std::is_same_v<Item, model::SetupLight>) {
         return f(v.id) && f(v.legacy) && f(v.position) && f(v.color) && f(v.range) && f(v.intensity) &&
                f(v.shape) && f(v.direction) && f(v.cone) && f(v.source) && f(v.rise) && f(v.fall) &&
-               f(v.flash) && f(v.corona);
+               f(v.flash) && f(v.corona) && f(v.polygons) && f(v.glow);
     } else if constexpr (std::is_same_v<Item, model::Beacon>) {
         return f(v.id) && f(v.position) && f(v.color) && f(v.rpm) && f(v.beams) && f(v.cone) && f(v.range) &&
                f(v.intensity) && f(v.shape) && f(v.groups) && f(v.corona) && f(v.sweep) && f(v.angle) &&
@@ -208,6 +243,8 @@ template <class T, class Fn> bool fields(T&& v, Fn&& f) {
         return f(v.name) && f(v.priority) && f(v.lights) && f(v.patterns);
     } else if constexpr (std::is_same_v<Item, model::GlowSurface>) {
         return f(v.light) && f(v.mesh) && f(v.material) && f(v.model) && f(v.position) && f(v.intensity);
+    } else if constexpr (std::is_same_v<Item, model::LightMove>) {
+        return f(v.legacy) && f(v.index) && f(v.position);
     } else {
         static_assert(std::is_same_v<Item, LightSettings>);
         return f(v.sync) && f(v.blue_switch);
@@ -276,7 +313,8 @@ class LightCommand final : public CommandOf<LightDocument> {
         }
         for (std::size_t i = 0; i < changes_.size(); ++i) {
             const LightChange &a = changes_[i], &b = other->changes_[i];
-            if (a.index != b.index || !a.before || !a.after || !b.before || !b.after ||
+            // `a` may have added the entry that the rest of the drag then moves.
+            if (a.index != b.index || !a.after || !b.before || !b.after ||
                 a.after->index() != b.after->index()) {
                 return false;
             }
@@ -429,11 +467,14 @@ void LightDocument::apply(const LightChange& change, bool forward) {
     case 4:
         change_list(setup_.surfaces, from, to, change.index);
         break;
-    default:
+    case 5:
         if (const auto* s = to ? std::get_if<LightSettings>(&*to) : nullptr) {
             setup_.sync = s->sync;
             setup_.blue_switch = s->blue_switch;
         }
+        break;
+    default:
+        change_list(setup_.moves, from, to, change.index);
         break;
     }
 }

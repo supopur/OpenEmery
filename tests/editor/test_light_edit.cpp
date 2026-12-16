@@ -62,16 +62,11 @@ struct Fixture {
     }
 };
 
-// What the reader keeps of the document's text is the document. (With no blue light switch set,
-// the reader gives it the highest stage.)
+// What the reader keeps of the document's text is the document.
 void check_round_trip(const LightDocument& d) {
     const auto read = codec::native::read_light_setup(text_of(d));
     REQUIRE(read);
-    model::LightSetup expected = d.setup();
-    if (expected.blue_switch.empty()) {
-        expected.blue_switch = read->setup.blue_switch;
-    }
-    CHECK(codec::native::write_light_setup(read->setup) == codec::native::write_light_setup(expected));
+    CHECK(codec::native::write_light_setup(read->setup) == text_of(d));
 }
 
 } // namespace
@@ -335,4 +330,81 @@ TEST_CASE("editor lights: a sidecar goes beside the prototype, whatever the case
     CHECK(editor::file_in_folder(root, "../../x").parent_path() == root);
     CHECK(editor::file_in_folder(root, "mod:").empty());
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("editor lights: a moved corona is one step per drag and is taken back") {
+    Fixture f;
+    const std::vector<model::Light> lamps{legacy_light(3, model::LightGroup::Blue, 40),
+                                          legacy_light(3, model::LightGroup::Blue, -40)};
+    CHECK(editor::lamp_instance(lamps, 1) == 1);
+    CHECK(editor::lamp_count(lamps, 3) == 2);
+    const std::string empty = text_of(f.d);
+    const auto drag = f.edit.new_gesture();
+    REQUIRE(f.edit.set_move(3, 1, {1, 2, 3}, drag)); // adds the move
+    REQUIRE(f.edit.set_move(3, 1, {4, 5, 6}, drag)); // the same drag moves it on
+    f.history.seal();
+    REQUIRE(f.d.setup().moves.size() == 1);
+    CHECK(editor::lamp_place(f.d.setup(), lamps, 1).x == 4);
+    CHECK(editor::lamp_place(f.d.setup(), lamps, 0).x == 100);
+    check_round_trip(f.d);
+    const std::string moved = text_of(f.d);
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == empty);
+    CHECK_FALSE(f.history.can_undo());
+    REQUIRE(f.history.redo());
+    CHECK(text_of(f.d) == moved);
+    REQUIRE(f.edit.remove_moves(3));
+    CHECK(f.d.setup().moves.empty());
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == moved);
+}
+
+TEST_CASE("editor lights: a taken over lamp's polygons and quad are copied, edited, saved and mirrored") {
+    Fixture f;
+    model::Light lamp = legacy_light(5, model::LightGroup::Blue, 40);
+    model::LitPolygon polygon;
+    polygon.points = {{100, 40, 150}, {100, 50, 150}, {100, 50, 160}};
+    polygon.color = {10, 20, 30, 40};
+    polygon.blend = model::PolygonBlend::Glow;
+    lamp.polygons = {polygon};
+    lamp.glow = model::GroundGlow{{Vec3{0, 10, 0}, {0, 20, 0}, {5, 20, 0}, {5, 10, 0}}, "circle.tga", {}};
+    const std::vector<model::Light> lamps{lamp};
+    REQUIRE(f.edit.take_over(lamps) == 1);
+
+    model::LitPolygon more;
+    more.points = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}};
+    REQUIRE(f.edit.add_polygon(0, more, lamps)); // the lamp's own stay beside it
+    REQUIRE(f.d.setup().lights[0].polygons.size() == 2);
+    CHECK(f.d.setup().lights[0].polygons[0].blend == model::PolygonBlend::Glow);
+    REQUIRE(f.edit.own_surfaces(0, lamps));
+    REQUIRE(f.d.setup().lights[0].glow);
+    CHECK(f.d.setup().lights[0].polygons.size() == 2);
+    check_round_trip(f.d);
+    const std::string edited = text_of(f.d);
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.redo());
+    CHECK(text_of(f.d) == edited);
+
+    REQUIRE(f.edit.mirror_light(0, {100, 40, 150}));
+    const model::SetupLight& copy = f.d.setup().lights[1];
+    CHECK(copy.polygons[0].points[1].y == -50);
+    REQUIRE(copy.glow);
+    CHECK(copy.glow->corners[0].y == -20); // left and right changed places
+    CHECK(copy.glow->corners[1].y == -10);
+    check_round_trip(f.d);
+}
+
+TEST_CASE("editor lights: the blue switch follows the highest stage until it is chosen") {
+    Fixture f;
+    REQUIRE(f.edit.add_group("stage1"));
+    CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage1"});
+    REQUIRE(f.edit.add_group("stage3"));
+    CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage3"});
+    REQUIRE(f.edit.set_settings({false, {}})); // chosen: nothing
+    check_round_trip(f.d);
+    REQUIRE(f.edit.add_group("stage2"));
+    CHECK(f.d.setup().blue_switch.empty());
+    REQUIRE(f.edit.set_settings({false, {"stage3"}}));
+    REQUIRE(f.edit.remove_group(1)); // stage3 goes: the switch moves down
+    CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage2"});
 }

@@ -25,6 +25,18 @@ class LightEdit {
     std::uint64_t new_gesture() { return ++gestures_; }
 
     bool set_light(std::size_t i, model::SetupLight light, std::uint64_t gesture = 0);
+    // Gives a light that takes over lamps their lit polygons and radiation quad as its own, which
+    // can then be edited; what it already has stays. `legacy`: the prototype's lamps, placed.
+    bool own_surfaces(std::size_t i, std::span<const model::Light> legacy);
+    // The polygons of the lamps it takes over are copied first, as its own replace them all.
+    bool add_polygon(std::size_t i, model::LitPolygon polygon, std::span<const model::Light> legacy);
+
+    // A legacy lamp's corona, and the light it casts, at `position`. `index`: which of the lamps of
+    // that id, in prototype order; none: all of them.
+    bool set_move(std::uint32_t legacy, std::optional<std::uint32_t> index, Vec3 position,
+                  std::uint64_t gesture = 0);
+    // Takes back every move of the lamps of `legacy`.
+    bool remove_moves(std::uint32_t legacy);
     // Its id is made unique. It needs a position or legacy lamps.
     std::optional<std::size_t> add_light(model::SetupLight light, std::string_view label = "Add light");
     // An entry for every legacy lamp of these that none has yet; returns how many were made.
@@ -80,6 +92,12 @@ class LightEdit {
 
 // Where a lamp is: its corona's place, or the middle of its lit polygons.
 Vec3 lamp_position(const model::Light& lamp);
+
+// Which lamp of its id `lamps[at]` is, and how many of that id there are.
+std::uint32_t lamp_instance(std::span<const model::Light> lamps, std::size_t at);
+std::uint32_t lamp_count(std::span<const model::Light> lamps, std::uint32_t id);
+// lamp_position(), or where the sidecar moves that lamp.
+Vec3 lamp_place(const model::LightSetup& setup, std::span<const model::Light> lamps, std::size_t at);
 
 // The priority a group of this name gets (docs/presentation.md "Step 8 spec").
 int default_group_priority(std::string_view name);
