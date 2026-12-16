@@ -10,7 +10,16 @@ namespace {
 
 SimSetup make_freeplay_setup(std::uint32_t seed, float initial_wait = 0.0f, float freq_factor = 1.0f) {
     static const model::FireMaterials kMats{{
-        model::FireMaterial{"WoodCrate", 2000.0f, 1000.0f, 60.0f, 10.0f, 20.0f},
+        [] {
+            model::FireMaterial m;
+            m.name = "WoodCrate";
+            m.ignition_heat = 2000.0f;
+            m.heat_output = 1000.0f;
+            m.burn_time = 60.0f;
+            m.growth_time = 10.0f;
+            m.cooling = 20.0f;
+            return m;
+        }(),
     }};
     model::FirePrototype crate;
     crate.children.push_back(
