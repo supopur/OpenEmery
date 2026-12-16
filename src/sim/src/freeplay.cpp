@@ -282,7 +282,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             // There is no command yet that makes a civilian a gangster (role); the perpetrator runs away
             // until arrested or dead. Shooting and fighting crimes are not played out yet.
             apply(CommandMessage{kSystemPlayer,
-                                 cmd::SetPersonBehaviour{target, cmd::BehaviourSetting::Fleeing, 0.0f, true}});
+                                 cmd::SetPersonBehaviour{target, cmd::BehaviourSetting::Fleeing, 0.0f, true, {}}});
         }
     }
 
