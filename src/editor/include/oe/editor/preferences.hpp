@@ -16,6 +16,12 @@ struct Preferences {
     std::uint32_t window_width = 1600, window_height = 900;
     bool show_viewport = true, show_outliner = true, show_inspector = true, show_assets = true,
          show_log = true, show_history = true;
+    // The number row works as Blender's numpad (views); MacBooks have none.
+#ifdef __APPLE__
+    bool emulate_numpad = true;
+#else
+    bool emulate_numpad = false;
+#endif
     std::string game_dir;                 // the base game's folder, as last given (UTF-8)
     std::vector<std::string> recent_mods; // mod folders, the latest first (UTF-8)
     // Legacy mod folders the editor may write into (UTF-8). Only the user adds to it, in the file.

@@ -803,26 +803,6 @@ void MapTools::keys(float dt) {
             nudge({0, 0, up * step}, ImGui::IsKeyPressed(key, false));
         }
     }
-    const auto turn = [&](ImGuiKey key, const editor::Motion& m, const char* what) {
-        if (!ImGui::IsKeyPressed(key)) {
-            return;
-        }
-        if (ImGui::IsKeyPressed(key, false) || nudge_gesture_ == 0) {
-            nudge_gesture_ = edit_.new_gesture();
-        }
-        edit_.transform(m, what, nudge_gesture_);
-        view_.sync();
-    };
-    editor::Motion m;
-    m.angle = settings_.angle_degrees * kDegrees;
-    turn(ImGuiKey_LeftBracket, m, "Rotate");
-    m.angle = -m.angle;
-    turn(ImGuiKey_RightBracket, m, "Rotate");
-    m.angle = 0;
-    m.factors = {1.1f, 1.1f, 1.1f};
-    turn(ImGuiKey_Equal, m, "Scale");
-    m.factors = {1 / 1.1f, 1 / 1.1f, 1 / 1.1f};
-    turn(ImGuiKey_Minus, m, "Scale");
 }
 
 // --- Drawing -----------------------------------------------------------------------------------

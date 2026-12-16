@@ -538,10 +538,10 @@ void LightTools::list_rows() {
     if (section("Hidden", setup().hidden.size(), "Show every hidden lamp", "lights.show_all", searching, all,
                 "Show all")) {
         for (const std::uint32_t id : setup().hidden) {
-            const auto lamp = std::find_if(lamps_.begin(), lamps_.end(),
-                                           [&](const model::Light& l) { return l.id == id; });
-            const std::string text = std::to_string(id) + "  " +
-                                     (lamp == lamps_.end() ? "unknown" : lamp_group_name(lamp->group));
+            const auto lamp =
+                std::find_if(lamps_.begin(), lamps_.end(), [&](const model::Light& l) { return l.id == id; });
+            const std::string text =
+                std::to_string(id) + "  " + (lamp == lamps_.end() ? "unknown" : lamp_group_name(lamp->group));
             if (!wanted("lamp " + text)) {
                 continue;
             }

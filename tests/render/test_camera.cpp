@@ -50,3 +50,30 @@ TEST_CASE("camera framing looks at the middle of the sphere from outside it") {
     CHECK(close(c.target, {5, 6, 7}));
     CHECK(length(c.eye() - c.target) > 100);
 }
+
+TEST_CASE("camera with a narrow lens sees the target as large, from far back") {
+    OrbitCamera c;
+    c.target = {10, 20, 30};
+    c.distance = 500;
+    const float wide_half_height = c.distance * std::tan(c.vertical_fov / 2);
+    c.set_lens(OrbitCamera::kNarrowFov);
+    CHECK(c.narrow());
+    CHECK(c.distance * std::tan(c.vertical_fov / 2) == doctest::Approx(wide_half_height));
+    CHECK(c.logical_distance() == doctest::Approx(500));
+    // Zoom limits stay those of the default lens.
+    c.zoom(1000, 100, 900);
+    CHECK(c.logical_distance() == doctest::Approx(100));
+    c.set_lens(OrbitCamera::kDefaultFov);
+    CHECK(c.distance == doctest::Approx(100));
+}
+
+TEST_CASE("camera looks straight down with the chosen way up") {
+    OrbitCamera c;
+    c.yaw = 0;
+    c.pitch = 1.57079632679f;
+    c.distance = 100;
+    const Mat4 view = c.view();
+    // +Y is up in the picture and +X to the right.
+    CHECK(close(transform_direction(view, {0, 1, 0}), {0, 1, 0}));
+    CHECK(close(transform_direction(view, {1, 0, 0}), {1, 0, 0}));
+}

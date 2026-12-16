@@ -626,7 +626,14 @@ std::optional<Vec3> MapView::surface_at(Vec2 at, Vec2 size, const Excluded& excl
     if (!document_) {
         return std::nullopt;
     }
-    const editor::Ray ray = editor::view_ray(view(size), at);
+    editor::Ray ray = editor::view_ray(view(size), at);
+    if (scene_.camera.narrow()) { // the far eye: start the search near what is looked at
+        using render::operator+;
+        using render::operator*;
+        const float skip =
+            std::max(0.0f, render::length(render::operator-(scene_.camera.target, ray.origin)) - 1e5f);
+        ray.origin = ray.origin + ray.direction * skip;
+    }
     flush_shapes();
     std::optional<Vec3> ground;
     float ground_distance = 1e30f;
@@ -796,6 +803,12 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     const float rain = std::clamp(environment.rain, 0.0f, 1.0f);
     p.wetness = rain;
     p.fog = std::max(environment.fog, 0.35f * rain); // rain alone brings a little mist
+    if (scene_.camera.narrow()) {
+        // Fog is measured from the eye, which the narrow lens puts far behind everything.
+        p.fog = 0;
+        p.fog_start = 1e30f;
+        p.fog_end = 2e30f;
+    }
     if (!document_ || !environment.lights) {
         return p;
     }
@@ -850,6 +863,7 @@ MapCheck MapView::check() {
         out.objects += editor::is_object_layer(layer) ? document_->count(layer) : 0;
     }
     const render::OrbitCamera before = scene_.camera;
+    scene_.camera.set_lens(render::OrbitCamera::kDefaultFov);
     const Vec2 size{1280, 800};
     for (const editor::MapElement& e : document_->elements()) {
         if (e.removed || e.hidden) {
@@ -897,16 +911,25 @@ void MapView::frame_elements(std::span<const editor::ElementId> ids) {
     }
     scene_.camera.target = (box.min + box.max) * 0.5f;
     const float radius = std::max(150.0f, render::length(box.max - box.min) / 2);
-    scene_.camera.distance =
-        std::clamp(radius / std::sin(scene_.camera.vertical_fov * 0.5f), scene_.zoom_min, scene_.zoom_max);
+    const float lens = scene_.camera.lens_factor();
+    scene_.camera.distance = std::clamp(radius / std::sin(scene_.camera.vertical_fov * 0.5f),
+                                        scene_.zoom_min * lens, scene_.zoom_max * lens);
 }
 
 void MapView::frame_all() {
     const Aabb& b = scene_.world_bounds;
     const Vec3 center = (b.min + b.max) * 0.5f;
     const float radius = std::max(1.0f, render::length(b.max - b.min) / 2);
+    // An axis or orthographic view keeps looking the way it does.
+    const float yaw = scene_.camera.yaw, pitch = scene_.camera.pitch;
     scene_.camera.frame(center, radius);
-    scene_.camera.distance = std::clamp(scene_.camera.distance, scene_.zoom_min, scene_.zoom_max);
+    if (scene_.camera.narrow()) {
+        scene_.camera.yaw = yaw;
+        scene_.camera.pitch = pitch;
+    }
+    const float lens = scene_.camera.lens_factor();
+    scene_.camera.distance =
+        std::clamp(scene_.camera.distance, scene_.zoom_min * lens, scene_.zoom_max * lens);
 }
 
 void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {

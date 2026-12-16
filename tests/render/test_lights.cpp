@@ -107,8 +107,8 @@ TEST_CASE("light library: coronas first, triangles, textures and bounds") {
     CHECK(lib.lightmap_images().size() == 1);
     CHECK(lib.corona_images()[0].width == kCoronaTextureSize);
     CHECK(lib.records()[0].position[2] == 150); // the part's transform
-    CHECK(lib.records()[0].facing_weight == 0);  // a roof lamp shows all round
-    CHECK(lib.records()[1].facing[0] == 1);      // a head lamp looks forward
+    CHECK(lib.records()[0].facing_weight == 0); // a roof lamp shows all round
+    CHECK(lib.records()[1].facing[0] == 1);     // a head lamp looks forward
     CHECK(lib.records()[1].facing_weight > 0.9f);
     for (std::size_t i = s.brighten_first; i < s.brighten_first + s.brighten_count; ++i) {
         CHECK(lib.vertices()[i].light == 2);

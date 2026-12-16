@@ -139,11 +139,11 @@ def editing(editor, root, flows, game):
 
     # Without the mouse: select, duplicate, move, turn, delete, undo all of it, redo, place.
     keyboard = open_map + [
-        "edited no", "key period", "remember", "key ctrl+d", "objects +1", "differs", "edited yes",
+        "edited no", "key rbracket", "remember", "key ctrl+d", "objects +1", "differs", "edited yes",
         "remember", "key right", "moved", "remember", "key lbracket", "key delete", "objects -1",
         "key ctrl+z", "objects 0", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no", "key ctrl+y",
         "edited yes", "key ctrl+z",
-        "key period", "remember", "key ctrl+c", "key ctrl+v", "objects +1", "key ctrl+z", "objects 0",
+        "key rbracket", "remember", "key ctrl+c", "key ctrl+v", "objects +1", "key ctrl+z", "objects 0",
         "key space", "wait palette.query", "type place prototypes/objects", "key enter", "frames 5",
         "key enter", "objects +1", "key escape", "key ctrl+z", "objects 0", "edited no",
     ]
@@ -153,7 +153,7 @@ def editing(editor, root, flows, game):
 
     # A drag of the gizmo is one step.
     drag = open_map + [
-        "key period", "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 80 0",
+        "key rbracket", "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 80 0",
         "moved", "edited yes", "key ctrl+z", "unmoved", "edited no", "key ctrl+y", "moved",
         "key e", "frames 3", "wait gizmo.z", "key r", "frames 3", "key w", "key h", "selected none",
         "key alt+h", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no",
@@ -176,6 +176,21 @@ def editing(editor, root, flows, game):
     out = run(editor, root, "browser-place", browser, "--search", "hydrant01", "--kinds", "prototype",
               "--select-asset", "Prototypes/Objects/Street/hydrant01.e4p", game)
     flows.check("Place from the asset browser; environment preview; dropping an edited map asks",
+                out is not None)
+
+    # Blender-like views on a map: top with the number row and by the gizmo (orthographic, picking
+    # works), an orbit goes back to perspective, 5 toggles.
+    out = run(editor, root, "views", [
+        "loaded", "settled", "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m02.e4m",
+        "loaded", "settled",
+        "key 7", "log view: top", "frames 20", "click viewport 0.5 0.5", "wait outliner.selected",
+        "key 1", "log view: front", "frames 20", "click nav.z", "log view: top", "frames 20",
+        "click nav.z", "log view: bottom", "frames 20",
+        "drag viewport 80 40", "log view: perspective",
+        "key 5", "log view: orthographic", "click nav.ortho", "log view: perspective",
+        "key kp_3", "log view: right",
+    ], game)
+    flows.check("Views: number row and gizmo snap, ortho picking, orbiting returns to perspective",
                 out is not None)
 
 

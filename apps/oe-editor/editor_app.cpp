@@ -187,6 +187,7 @@ void EditorApp::load_view() {
             spill = setup_.cache_root / ("undo-" + editor::to_string(editor::make_element_id()) + ".tmp");
         }
         view_ = std::make_unique<MapView>(renderer_, workspace_->files, std::move(spill));
+        nav_.reset();
     };
     fresh();
     outliner_dirty_ = true;
@@ -363,7 +364,9 @@ void EditorApp::frame(double time, float dt) {
         }
         const bool repeats = b.action == Action::Undo || b.action == Action::Redo ||
                              b.action == Action::PreviousObject || b.action == Action::NextObject;
-        if (ImGui::Shortcut(b.chord, ImGuiInputFlags_RouteGlobal | (repeats ? ImGuiInputFlags_Repeat : 0))) {
+        const ImGuiInputFlags flags = ImGuiInputFlags_RouteGlobal | (repeats ? ImGuiInputFlags_Repeat : 0);
+        const ImGuiKeyChord row = preferences_.emulate_numpad ? emulated_numpad(b.chord) : 0;
+        if (ImGui::Shortcut(b.chord, flags) || (row != 0 && ImGui::Shortcut(row, flags))) {
             run(b.action);
         }
     }
@@ -460,6 +463,22 @@ void EditorApp::run(Action action) {
     case Action::Place:
         start_placing_selected_asset();
         return;
+    case Action::ViewFront:
+    case Action::ViewBack:
+    case Action::ViewRight:
+    case Action::ViewLeft:
+    case Action::ViewTop:
+    case Action::ViewBottom:
+    case Action::ViewOpposite:
+    case Action::ViewOrtho:
+    case Action::OrbitLeft:
+    case Action::OrbitRight:
+    case Action::OrbitUp:
+    case Action::OrbitDown:
+    case Action::ZoomIn:
+    case Action::ZoomOut:
+        view_action(action);
+        return;
     default:
         break;
     }
@@ -494,6 +513,63 @@ void EditorApp::run(Action action) {
         if (view_ && !view_path_.empty()) {
             view_->frame_all();
         }
+        break;
+    default:
+        break;
+    }
+}
+
+void EditorApp::view_action(Action action) {
+    if (!view_) {
+        return;
+    }
+    viewer::Scene& scene = view_->scene();
+    render::OrbitCamera& camera = scene.camera;
+    const bool vehicle = !view_->document(); // a prototype is seen as itself, a map as the world
+    constexpr float kStep = 0.2617994f;      // 15 degrees
+    const auto side = [&](editor::ViewSide s) {
+        nav_.look_from(camera, editor::side_axis(s, vehicle), vehicle);
+    };
+    switch (action) {
+    case Action::ViewFront:
+        side(editor::ViewSide::Front);
+        break;
+    case Action::ViewBack:
+        side(editor::ViewSide::Back);
+        break;
+    case Action::ViewRight:
+        side(editor::ViewSide::Right);
+        break;
+    case Action::ViewLeft:
+        side(editor::ViewSide::Left);
+        break;
+    case Action::ViewTop:
+        side(editor::ViewSide::Top);
+        break;
+    case Action::ViewBottom:
+        side(editor::ViewSide::Bottom);
+        break;
+    case Action::ViewOpposite:
+        nav_.look_opposite(camera, vehicle);
+        break;
+    case Action::ViewOrtho:
+        nav_.toggle_ortho(camera);
+        break;
+    case Action::OrbitLeft:
+        nav_.orbit_step(camera, kStep, 0);
+        break;
+    case Action::OrbitRight:
+        nav_.orbit_step(camera, -kStep, 0);
+        break;
+    case Action::OrbitUp:
+        nav_.orbit_step(camera, 0, kStep);
+        break;
+    case Action::OrbitDown:
+        nav_.orbit_step(camera, 0, -kStep);
+        break;
+    case Action::ZoomIn:
+    case Action::ZoomOut:
+        camera.zoom(action == Action::ZoomIn ? 1.0f : -1.0f, scene.zoom_min, scene.zoom_max);
         break;
     default:
         break;
@@ -693,6 +769,20 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
         ImGui::Separator();
         layer_menu();
+        ImGui::BeginDisabled(!view_);
+        const bool views = ImGui::BeginMenu("Camera");
+        ui_mark("menu.camera");
+        if (views) {
+            for (const Action v : {Action::ViewFront, Action::ViewBack, Action::ViewRight, Action::ViewLeft,
+                                   Action::ViewTop, Action::ViewBottom, Action::ViewOrtho}) {
+                menu_item(v);
+            }
+            ImGui::Separator();
+            ImGui::MenuItem("Emulate numpad", nullptr, &preferences_.emulate_numpad);
+            tip("1, 3, 7, 5 and . on the number row work as on a numpad");
+            ImGui::EndMenu();
+        }
+        ImGui::EndDisabled();
         menu_item(Action::FrameSelection);
         menu_item(Action::FrameAll);
         menu_item(Action::ResetLayout);
@@ -816,6 +906,15 @@ void EditorApp::viewport_panel(double time, float dt) {
         const auto picture_height = static_cast<std::uint32_t>(std::max(1.0f, picture_size.y * scale.y));
         const ImVec2 from = ImGui::GetCursorScreenPos();
         const ImVec2 to(from.x + picture_size.x, from.y + picture_size.y);
+        // The navigation gizmo first: what is submitted first gets the pointer. Its buttons are
+        // drawn on a layer above the picture.
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->ChannelsSplit(2);
+        draw->ChannelsSetCurrent(1);
+        nav_.update(scene.camera, dt);
+        const bool frame = nav_.controls(scene.camera, from, picture_size, !view_->document(), scene.zoom_min,
+                                         scene.zoom_max);
+        draw->ChannelsSetCurrent(0);
         // A button over the whole picture keeps drags in the viewport (they would move the window).
         ImGui::InvisibleButton("view", ImVec2(std::max(1.0f, picture_size.x), std::max(1.0f, picture_size.y)),
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
@@ -828,6 +927,9 @@ void EditorApp::viewport_panel(double time, float dt) {
             lights_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
         control_camera(dt);
+        if (frame) {
+            run(Action::FrameSelection);
+        }
 
         const float aspect = static_cast<float>(picture_width) / static_cast<float>(picture_height);
         scene.advance_sun(dt);
@@ -839,7 +941,6 @@ void EditorApp::viewport_panel(double time, float dt) {
         const auto* shadows = scene.shadow_frame(aspect, picture_height, dt);
         const auto picture =
             renderer_.draw_to_view(0, params, scene.visible(aspect), picture_width, picture_height, shadows);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
         if (picture) {
             draw->AddImage(ImTextureRef(static_cast<ImTextureID>(*picture)), from, to);
         } else if (picture.error().message != view_error_) {
@@ -853,6 +954,12 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (lights_) {
             lights_->draw(*draw, {from.x, from.y}, {picture_size.x, picture_size.y}, time);
         }
+        if (const std::string message = nav_.take_message(); !message.empty()) {
+            log_.add(message);
+        }
+        draw->ChannelsSetCurrent(1);
+        nav_.draw(*draw, scene.camera);
+        draw->ChannelsSetCurrent(0);
         const float pad = ImGui::GetStyle().ItemSpacing.x;
         std::string text = view_path_;
         if (view_path_.empty()) {
@@ -868,6 +975,7 @@ void EditorApp::viewport_panel(double time, float dt) {
             draw->AddText(ImVec2(from.x + pad, from.y + pad + ImGui::GetTextLineHeightWithSpacing()),
                           IM_COL32(255, 230, 120, 230), hint.c_str());
         }
+        draw->ChannelsMerge();
     }
     ImGui::End();
 }
@@ -880,10 +988,13 @@ void EditorApp::control_camera(float dt) {
     render::OrbitCamera& camera = scene.camera;
     if (ImGui::IsItemActive()) { // a button went down here and is still held
         if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+            if (camera.narrow() && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
+                nav_.perspective(camera);
+            }
             camera.look(io.MouseDelta.x, io.MouseDelta.y);
             // At the pace of what is looked at, and never so slow that a close-up cannot leave.
             const float pace =
-                std::max(camera.distance, scene.zoom_min * 4) * dt * (io.KeyShift ? 2.5f : 0.8f);
+                std::max(camera.logical_distance(), scene.zoom_min * 4) * dt * (io.KeyShift ? 2.5f : 0.8f);
             camera.fly(axis(ImGuiKey_D, ImGuiKey_A) * pace, axis(ImGuiKey_W, ImGuiKey_S) * pace,
                        axis(ImGuiKey_E, ImGuiKey_Q) * pace);
         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {

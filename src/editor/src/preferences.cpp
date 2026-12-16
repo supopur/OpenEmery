@@ -35,7 +35,8 @@ constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
                               {"show_inspector", &Preferences::show_inspector},
                               {"show_assets", &Preferences::show_assets},
                               {"show_log", &Preferences::show_log},
-                              {"show_history", &Preferences::show_history}};
+                              {"show_history", &Preferences::show_history},
+                              {"emulate_numpad", &Preferences::emulate_numpad}};
 
 } // namespace
 

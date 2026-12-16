@@ -652,21 +652,20 @@ void LightTools::remove_picked() {
             select(Kind::Light, picked_.name);
         }
         return;
-    default:
-        {
-            // Lights and beacons are removed; the vehicle's own lamps cannot be, so they are hidden.
-            const std::vector<std::string> ids = selected_ids();
-            const std::vector<std::uint32_t> lamps = selected_lamps();
-            if (ids.empty() && lamps.empty()) {
-                return;
-            }
-            history().seal();
-            history().begin(ids.empty() ? "Hide lamps" : "Delete lights");
-            edit_->remove(ids);
-            edit_->hide_lamps(lamps, true);
-            history().end();
-            break;
+    default: {
+        // Lights and beacons are removed; the vehicle's own lamps cannot be, so they are hidden.
+        const std::vector<std::string> ids = selected_ids();
+        const std::vector<std::uint32_t> lamps = selected_lamps();
+        if (ids.empty() && lamps.empty()) {
+            return;
         }
+        history().seal();
+        history().begin(ids.empty() ? "Hide lamps" : "Delete lights");
+        edit_->remove(ids);
+        edit_->hide_lamps(lamps, true);
+        history().end();
+        break;
+    }
     }
     clear_selection();
 }
@@ -1196,7 +1195,8 @@ bool LightTools::run(Action action) {
     case Action::FrameSelection:
         if (const auto at = pivot()) {
             view_.scene().camera.target = *at;
-            view_.scene().camera.distance = std::max(view_.scene().zoom_min, 200.0f);
+            view_.scene().camera.distance =
+                std::max(view_.scene().zoom_min, 200.0f) * view_.scene().camera.lens_factor();
         } else {
             view_.frame_all();
         }

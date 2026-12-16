@@ -234,8 +234,10 @@ lights = ["a"]
              "[[lights.move]]\nposition = [0, 0, 0]\n",
              "[[lights.move]]\nlegacy = 1\nposition = [0, 0]\n",
              "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\npolygon = [1]\n",
-             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n[[lights.light.polygon]]\npoints = [[0,0,0]]\n",
-             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n[[lights.light.polygon]]\npoints = [1, 2, 3]\n",
+             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n[[lights.light.polygon]]\npoints = "
+             "[[0,0,0]]\n",
+             "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n[[lights.light.polygon]]\npoints = [1, 2, "
+             "3]\n",
              "[[lights.light]]\nid = \"a\"\nposition = [0,0,0]\n"
              "quad = { corners = [[0,0,0], [1,0,0], [nan,1,0], [0,1,0]] }\n",
          }) {
@@ -358,8 +360,8 @@ TEST_CASE("light setup: legacy lights convert to groups and patterns that look t
                 CHECK(p.bpm == doctest::Approx(l.flash.rate_hz * static_cast<float>(p.steps) * 60));
                 for (std::uint32_t k = 0; k < p.steps; ++k) {
                     const double t = (k + 0.5) / p.steps / l.flash.rate_hz;
-                    const bool legacy = std::sin(2 * std::numbers::pi * (l.flash.rate_hz * t + l.flash.phase)) >
-                                        l.flash.threshold;
+                    const bool legacy = std::sin(2 * std::numbers::pi *
+                                                 (l.flash.rate_hz * t + l.flash.phase)) > l.flash.threshold;
                     CHECK(((r.on >> k) & 1) == (legacy ? 1u : 0u));
                 }
             }
@@ -370,8 +372,8 @@ TEST_CASE("light setup: legacy lights convert to groups and patterns that look t
     bool narrow = false;
     for (const model::StepPattern& p : s.patterns) {
         for (const model::PatternRow& r : p.rows) {
-            narrow = narrow || (std::find(r.lights.begin(), r.lights.end(), "blue_4") != r.lights.end() &&
-                                r.on != 0);
+            narrow = narrow ||
+                     (std::find(r.lights.begin(), r.lights.end(), "blue_4") != r.lights.end() && r.on != 0);
         }
     }
     CHECK(narrow);

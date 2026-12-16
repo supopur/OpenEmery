@@ -1,21 +1,20 @@
-#include "flat_map.hpp"
 #include "scene.hpp"
+#include "flat_map.hpp"
 
 #include "map_surfaces.hpp"
 
-#include "oe/render/daylight.hpp"
-#include "oe/render/texture_decode.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/render/daylight.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
-#include <cstdio>
-#include <unordered_set>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
+#include <unordered_set>
 
 namespace oe::viewer {
 namespace {
@@ -121,7 +120,8 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         const auto mobility = dynamic || p.movable || part.model->skinned ? render::Mobility::Dynamic
                                                                           : render::Mobility::Static;
         const Mat4 offset = part.transform * g.local;
-        const auto id = instances.add(g.mesh, world * offset, g.bounds, g.bone_base, mobility, p.casts_shadow);
+        const auto id =
+            instances.add(g.mesh, world * offset, g.bounds, g.bone_base, mobility, p.casts_shadow);
         if (parts) {
             parts->push_back({id, offset, part.model.get()});
         }
@@ -352,7 +352,9 @@ const render::ShadowFrame* Scene::shadow_frame(float aspect, std::uint32_t heigh
     const float eye_height = camera.distance * std::sin(camera.pitch);
     const float lowest =
         std::min(camera.pitch + camera.vertical_fov * 0.5f, std::numbers::pi_v<float> * 0.5f);
-    v.near_distance = std::max(camera.distance * 0.1f, eye_height / std::max(std::sin(lowest), 0.1f));
+    // A narrow lens sees nothing near its far eye.
+    const float nearest = camera.distance * (camera.narrow() ? 0.9f : 0.1f);
+    v.near_distance = std::max(nearest, eye_height / std::max(std::sin(lowest), 0.1f));
     v.dt = dt;
     v.view_frustum = render::frustum_from(camera.projection(aspect) * camera.view());
     v.use_view_frustum = true;
@@ -409,8 +411,9 @@ Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Rende
     return {};
 }
 
-Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
-                                                 const std::string& folders, const ViewOptions& view, Scene& scene) {
+Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets& gpu,
+                                                 drivers::Renderer& renderer, const std::string& folders,
+                                                 const ViewOptions& view, Scene& scene) {
     std::vector<std::string> prefixes;
     struct Placement {
         std::string file;
@@ -460,10 +463,11 @@ Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets&
     Vec3 cell{0, 0, 0};
     for (const std::string& file : files) {
         auto proto = loader.prototype("mod:" + file);
-        const bool blue = std::any_of(proto->lights.begin(), proto->lights.end(), [](const PrototypeLights& set) {
-            return std::any_of(set.lights.begin(), set.lights.end(),
-                               [](const model::Light& l) { return l.group == model::LightGroup::Blue; });
-        });
+        const bool blue =
+            std::any_of(proto->lights.begin(), proto->lights.end(), [](const PrototypeLights& set) {
+                return std::any_of(set.lights.begin(), set.lights.end(),
+                                   [](const model::Light& l) { return l.group == model::LightGroup::Blue; });
+            });
         if (proto->status != Prototype::Status::Ok || !blue) {
             continue;
         }
@@ -480,7 +484,8 @@ Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets&
     }
     // Room between them: ground light reaches a few metres.
     cell = {cell.x + 200, cell.y + 260, 0};
-    const auto columns = static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<double>(found.size()) * 0.9)));
+    const auto columns =
+        static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<double>(found.size()) * 0.9)));
     std::vector<LineupItem> items;
     Aabb all = kEmpty;
     for (std::size_t i = 0; i < found.size(); ++i) {
@@ -527,10 +532,10 @@ Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets&
 Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::size_t count, bool worst,
                                      Scene& scene) {
     const char* const five_corona = "mod:Prototypes/Vehicles/__RD_FEUERWEHR/RTW_BFE_FW_182_2.e4p";
-    const std::vector<const char*> reference = {"mod:Prototypes/Vehicles/Ambulance/nef.e4p",
-                                                "mod:Prototypes/Vehicles/Police/stw.e4p",
-                                                "mod:Prototypes/Vehicles/__ Feuerwehr/LF_08_1.e4p",
-                                                "mod:Prototypes/Vehicles/__RD_LANDKREIS/KTW_DRK_1.e4p", five_corona};
+    const std::vector<const char*> reference = {
+        "mod:Prototypes/Vehicles/Ambulance/nef.e4p", "mod:Prototypes/Vehicles/Police/stw.e4p",
+        "mod:Prototypes/Vehicles/__ Feuerwehr/LF_08_1.e4p",
+        "mod:Prototypes/Vehicles/__RD_LANDKREIS/KTW_DRK_1.e4p", five_corona};
     std::vector<std::shared_ptr<const Prototype>> vehicles;
     for (const char* path : reference) {
         if ((worst && std::string_view(path) != five_corona) || !loader.vfs().exists(path)) {
@@ -541,7 +546,8 @@ Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::s
         }
     }
     if (vehicles.empty()) {
-        return make_error("--light-stress: none of the reference vehicles is there (--light-worst needs BFERF)");
+        return make_error(
+            "--light-stress: none of the reference vehicles is there (--light-worst needs BFERF)");
     }
     const auto person = loader.prototype("mod:Prototypes/Persons/Fire Department/firefighternorm.e4p");
 
@@ -561,7 +567,8 @@ Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::s
     };
 
     constexpr float kAlong = 650, kAcross = 340; // vehicles face +X
-    const auto columns = static_cast<std::size_t>(std::max(1.0, std::round(std::sqrt(static_cast<double>(count) * 0.55))));
+    const auto columns =
+        static_cast<std::size_t>(std::max(1.0, std::round(std::sqrt(static_cast<double>(count) * 0.55))));
     const std::size_t rows = (count + columns - 1) / columns;
     LightStress stress;
     stress.half = {static_cast<float>(columns) * kAlong * 0.5f, static_cast<float>(rows) * kAcross * 0.5f};
@@ -574,8 +581,9 @@ Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::s
     };
     for (std::size_t i = 0; i < count; ++i) {
         const float x = stress.center.x - stress.half.x + (static_cast<float>(i % columns) + 0.5f) * kAlong;
-        const float y = stress.center.y - stress.half.y +
-                        (static_cast<float>(i / columns) + 0.5f) * kAcross; // NOLINT(bugprone-integer-division)
+        const float y =
+            stress.center.y - stress.half.y +
+            (static_cast<float>(i / columns) + 0.5f) * kAcross; // NOLINT(bugprone-integer-division)
         put(vehicles[i % vehicles.size()], x, y);
         if (i % 6 == 0 && person->status == Prototype::Status::Ok) {
             put(person, x + 300, y + 130);
@@ -676,7 +684,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     objects_.reserve(map->objects.size());
     for (const auto& obj : map->objects) {
         const auto index = static_cast<std::uint32_t>(objects_.size());
-        const bool mover = obj.kind == model::MapObjectKind::Vehicle || obj.kind == model::MapObjectKind::Person;
+        const bool mover =
+            obj.kind == model::MapObjectKind::Vehicle || obj.kind == model::MapObjectKind::Person;
         const bool named = !obj.name.empty() && vfs::fold_case(obj.name) != "unnamed";
         objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover, mover || named});
         const std::string key = asset_key(obj.prototype);
@@ -848,9 +857,9 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
             if (p.status == Prototype::Status::Broken) {
                 // A box where the map says the object is.
                 const GpuModel box = gpu_->placeholder(obj.bounds);
-                const auto id = scene.instances.add(
-                    box.mesh, box.local, box.bounds, 0,
-                    obj.mover ? render::Mobility::Dynamic : render::Mobility::Static);
+                const auto id =
+                    scene.instances.add(box.mesh, box.local, box.bounds, 0,
+                                        obj.mover ? render::Mobility::Dynamic : render::Mobility::Static);
                 if (mover) {
                     mover->parts.push_back({id, render::inverse_rigid(world) * box.local});
                 }
@@ -972,7 +981,7 @@ void MapStream::despawn(std::uint32_t id, Scene& scene) {
     }
     if (const auto e = spawn_entry_.find(id); e != spawn_entry_.end()) {
         PlacedObject& o = tracked_[e->second];
-        show_burnt(o, 0, scene); // the parts are reused for an intact one
+        show_burnt(o, 0, scene);                                // the parts are reused for an intact one
         const Mat4 hidden = render::translation({0, 0, -1e7f}); // far below the map: culled
         for (const auto& part : o.parts) {
             scene.instances.set_transform(part.id, hidden);

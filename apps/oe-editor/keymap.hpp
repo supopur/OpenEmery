@@ -60,6 +60,21 @@ enum class Action {
     // Of the light editor.
     Mirror,
     Deselect,
+    // Of the viewport.
+    ViewFront,
+    ViewBack,
+    ViewRight,
+    ViewLeft,
+    ViewTop,
+    ViewBottom,
+    ViewOpposite,
+    ViewOrtho,
+    OrbitLeft,
+    OrbitRight,
+    OrbitUp,
+    OrbitDown,
+    ZoomIn,
+    ZoomOut,
     Palette
 };
 
@@ -82,8 +97,8 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::Delete, ImGuiKey_Delete, "Delete"},
     {Action::Delete, ImGuiKey_Backspace, "Delete"}, // a MacBook has no other
     {Action::SelectAll, ImGuiMod_Ctrl | ImGuiKey_A, "Select all"},
-    {Action::PreviousObject, ImGuiKey_Comma, "Previous object"},
-    {Action::NextObject, ImGuiKey_Period, "Next object"},
+    {Action::PreviousObject, ImGuiKey_LeftBracket, "Previous object"},
+    {Action::NextObject, ImGuiKey_RightBracket, "Next object"},
     {Action::ToolSelect, ImGuiKey_Q, "Select tool"},
     {Action::ToolMove, ImGuiKey_W, "Move tool"},
     {Action::ToolRotate, ImGuiKey_E, "Rotate tool"},
@@ -117,6 +132,22 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::DistributeGapsZ, 0, "Distribute with even gaps along Z"},
     {Action::FrameSelection, ImGuiKey_F, "Frame selection"},
     {Action::FrameAll, ImGuiMod_Shift | ImGuiKey_F, "Frame all"},
+    {Action::FrameSelection, ImGuiKey_KeypadDecimal, "Frame selection"},
+    // Blender's numpad; the number row does the same with "Emulate numpad".
+    {Action::ViewFront, ImGuiKey_Keypad1, "Front"},
+    {Action::ViewBack, ImGuiMod_Ctrl | ImGuiKey_Keypad1, "Back"},
+    {Action::ViewRight, ImGuiKey_Keypad3, "Right"},
+    {Action::ViewLeft, ImGuiMod_Ctrl | ImGuiKey_Keypad3, "Left"},
+    {Action::ViewTop, ImGuiKey_Keypad7, "Top"},
+    {Action::ViewBottom, ImGuiMod_Ctrl | ImGuiKey_Keypad7, "Bottom"},
+    {Action::ViewOpposite, ImGuiKey_Keypad9, "Opposite view"},
+    {Action::ViewOrtho, ImGuiKey_Keypad5, "Orthographic"},
+    {Action::OrbitLeft, ImGuiKey_Keypad4, "Orbit left"},
+    {Action::OrbitRight, ImGuiKey_Keypad6, "Orbit right"},
+    {Action::OrbitUp, ImGuiKey_Keypad8, "Orbit up"},
+    {Action::OrbitDown, ImGuiKey_Keypad2, "Orbit down"},
+    {Action::ZoomIn, ImGuiKey_KeypadAdd, "Zoom in"},
+    {Action::ZoomOut, ImGuiKey_KeypadSubtract, "Zoom out"},
     {Action::Mirror, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_D, "Mirror"},
     {Action::Deselect, ImGuiKey_Escape, "Deselect"},
     {Action::Palette, ImGuiKey_Space, "Search..."},
@@ -131,6 +162,22 @@ inline const KeyBinding& binding(Action action) {
         }
     }
     return kModernKeys[0]; // unreachable while every action has a line
+}
+
+// The number row's chord for a numpad one, for keyboards without a numpad; 0 for the rest.
+inline ImGuiKeyChord emulated_numpad(ImGuiKeyChord chord) {
+    const auto key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
+    ImGuiKey row = ImGuiKey_None;
+    if (key >= ImGuiKey_Keypad0 && key <= ImGuiKey_Keypad9) {
+        row = static_cast<ImGuiKey>(ImGuiKey_0 + (key - ImGuiKey_Keypad0));
+    } else if (key == ImGuiKey_KeypadDecimal) {
+        row = ImGuiKey_Period;
+    } else if (key == ImGuiKey_KeypadAdd) {
+        row = ImGuiKey_Equal;
+    } else if (key == ImGuiKey_KeypadSubtract) {
+        row = ImGuiKey_Minus;
+    }
+    return row == ImGuiKey_None ? 0 : (chord & ImGuiMod_Mask_) | row;
 }
 
 // "Cmd+Shift+R": what a menu shows beside the action.

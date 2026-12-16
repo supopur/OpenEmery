@@ -124,7 +124,9 @@ std::string top_stage(const std::vector<model::LightGroupDef>& groups, std::stri
 
 // The legacy blue light switch turns on the highest stage unless the user chose otherwise. The
 // sidecar always says what it does, so a new stage has to be written into it.
-LightSettings settings_of(const model::LightSetup& s) { return {s.sync, s.blue_switch, s.hidden}; }
+LightSettings settings_of(const model::LightSetup& s) {
+    return {s.sync, s.blue_switch, s.hidden};
+}
 
 void follow_blue_switch(const model::LightSetup& s, const std::string& group, std::vector<LightChange>& out) {
     const std::string top = top_stage(s.groups);
@@ -1176,9 +1178,9 @@ bool LightEdit::hide_lamps(std::span<const std::uint32_t> legacy, bool hide) {
     }
     std::sort(after.hidden.begin(), after.hidden.end());
     history_.seal();
-    return push({changed(before, std::move(after), 0)},
-                std::string(hide ? "Hide " : "Show ") + std::to_string(count) +
-                    (count == 1 ? " lamp" : " lamps"));
+    return push({changed(before, std::move(after), 0)}, std::string(hide ? "Hide " : "Show ") +
+                                                            std::to_string(count) +
+                                                            (count == 1 ? " lamp" : " lamps"));
 }
 
 bool LightEdit::set_settings(LightSettings settings) {
@@ -1234,8 +1236,7 @@ bool LightEdit::convert(std::span<const model::Light> legacy) {
     for (std::size_t i = 0; i < groups.size(); ++i) {
         changes.push_back(added(groups[i], i));
     }
-    changes.push_back(
-        changed(settings_of(s), LightSettings{s.sync, next.blue_switch, s.hidden}, 0));
+    changes.push_back(changed(settings_of(s), LightSettings{s.sync, next.blue_switch, s.hidden}, 0));
     return push(std::move(changes), "Convert the legacy lights");
 }
 

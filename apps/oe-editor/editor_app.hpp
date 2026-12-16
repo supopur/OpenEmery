@@ -13,6 +13,7 @@
 #include "log.hpp"
 #include "map_tools.hpp"
 #include "map_view.hpp"
+#include "view_nav.hpp"
 #include "workspace.hpp"
 
 #include "oe/drivers/renderer.hpp"
@@ -105,8 +106,9 @@ class EditorApp {
     void map_outliner(editor::MapDocument& document);
     void map_inspector(editor::MapDocument& document);
     void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
-    void apply_text();             // what has been typed into an inspector field
-    void control_camera(float dt); // of the viewport item just submitted
+    void apply_text();               // what has been typed into an inspector field
+    void control_camera(float dt);   // of the viewport item just submitted
+    void view_action(Action action); // axis views, orbit steps and zoom
     void asset_panel();
     void switch_workspace();
     // Runs `then` at once, or after asking what to do with unsaved changes that it would drop.
@@ -167,6 +169,7 @@ class EditorApp {
     bool files_stale_ = false; // a new file was written into the mod
     int focus_sequencer_ = 0;
     ToolSettings tool_settings_;
+    ViewNav nav_;
     Environment environment_;
     std::function<void()> after_map_;
     bool ask_map_ = false;

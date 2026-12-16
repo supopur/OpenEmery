@@ -33,6 +33,12 @@ ImGuiKey key_of(const std::string& name) {
     if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') {
         return static_cast<ImGuiKey>(ImGuiKey_A + (name[0] - 'a'));
     }
+    if (name.size() == 1 && name[0] >= '0' && name[0] <= '9') {
+        return static_cast<ImGuiKey>(ImGuiKey_0 + (name[0] - '0'));
+    }
+    if (name.size() == 4 && name.starts_with("kp_") && name[3] >= '0' && name[3] <= '9') {
+        return static_cast<ImGuiKey>(ImGuiKey_Keypad0 + (name[3] - '0'));
+    }
     for (const auto& [known, key] : kKeys) {
         if (name == known) {
             return key;

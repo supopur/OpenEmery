@@ -25,7 +25,19 @@ Vec3 OrbitCamera::eye() const {
 }
 
 Mat4 OrbitCamera::view() const {
-    return look_at(eye(), target, Vec3{0, 0, 1});
+    // The camera's own up, which is also right when looking straight down or up.
+    const float sp = std::sin(pitch);
+    return look_at(eye(), target, Vec3{std::sin(yaw) * sp, std::cos(yaw) * sp, std::cos(pitch)});
+}
+
+float OrbitCamera::lens_factor() const {
+    return std::tan(kDefaultFov / 2) / std::tan(vertical_fov / 2);
+}
+
+void OrbitCamera::set_lens(float fov) {
+    distance /= lens_factor();
+    vertical_fov = fov;
+    distance *= lens_factor();
 }
 
 Mat4 OrbitCamera::projection(float aspect) const {
@@ -44,12 +56,13 @@ void OrbitCamera::drag_orbit(float dx, float dy) {
 }
 
 void OrbitCamera::drag_pan(float dx, float dy) {
-    const float scale = distance * kPanPerPixel;
+    const float scale = logical_distance() * kPanPerPixel;
     pan(-dx * scale, dy * scale);
 }
 
 void OrbitCamera::zoom(float steps, float min_distance, float max_distance) {
-    distance = std::clamp(distance * std::pow(0.88f, steps), min_distance, max_distance);
+    const float factor = lens_factor();
+    distance = std::clamp(distance * std::pow(0.88f, steps), min_distance * factor, max_distance * factor);
 }
 
 void OrbitCamera::frame(Vec3 center, float radius) {
