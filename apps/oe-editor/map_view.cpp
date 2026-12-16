@@ -791,7 +791,8 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
         forced += forced.empty() ? "blue" : ",blue";
     }
     if (!forced.empty()) {
-        viewer::ViewLights::parse(forced, groups, enhanced);
+        std::vector<std::string> sidecar_groups; // the editor's preview has no group switches yet
+        viewer::ViewLights::parse(forced, groups, enhanced, sidecar_groups);
     }
     lights_.forced_groups = groups;
     const bool night = scene_.night();

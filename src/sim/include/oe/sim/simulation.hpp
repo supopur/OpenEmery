@@ -232,6 +232,9 @@ struct ObjectLights {
     // The sim time each group was switched on (flash patterns start there).
     std::array<double, model::kLightGroupCount> since{};
     std::vector<std::uint32_t> disabled; // light ids switched off, sorted
+    std::vector<std::string> on_groups{};  // light sidecar groups on, sorted
+    std::vector<model::BeaconControl> beacons{}; // beacon controls, sorted by name ("" all)
+    std::uint8_t sync = 0;                     // LightState::sync
     bool operator==(const ObjectLights&) const = default;
 };
 

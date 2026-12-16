@@ -643,6 +643,10 @@ struct Options {
     std::uint32_t fire_demo = 0; // fires lit across the map
     oe::viewer::FireTestConfig fire_test;
     std::uint16_t lights = 0;       // --lights: groups shown switched on
+    std::vector<std::string> light_groups; // --lights: groups of light sidecars
+    bool beacons = true;            // --beacons
+    oe::render::LightFrameBuilder::ShadowCasters emergency_shadows =
+        oe::render::LightFrameBuilder::ShadowCasters::Sidecar; // --emergency-shadows
     bool lineup = false;            // --lineup: the path is prototype folders
     bool lights_off = false;        // --lights off
     bool lights_enhanced = true;    // --lights legacy: the original's look
@@ -704,12 +708,28 @@ int main(int argc, char** argv) {
             const std::string list = next();
             if (list == "off") {
                 opt.lights_off = true;
-            } else if (!oe::viewer::ViewLights::parse(list, opt.lights, opt.lights_enhanced)) {
+            } else if (!oe::viewer::ViewLights::parse(list, opt.lights, opt.lights_enhanced,
+                                                      opt.light_groups)) {
                 std::fprintf(stderr,
                              "--lights takes blue, head, brake, special, search, left, right, hazard, "
-                             "green, yellow, red, legacy, enhanced, off\n");
+                             "green, yellow, red, stage1.., ta_.., group:<name>, legacy, enhanced, off\n");
                 return 2;
             }
+        } else if (a == "--beacons") {
+            const std::string v = next();
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "--beacons takes on or off\n");
+                return 2;
+            }
+            opt.beacons = v == "on";
+        } else if (a == "--emergency-shadows") {
+            using Casters = oe::render::LightFrameBuilder::ShadowCasters;
+            const std::string v = next();
+            if (v != "off" && v != "sidecar" && v != "all") {
+                std::fprintf(stderr, "--emergency-shadows takes off, sidecar or all\n");
+                return 2;
+            }
+            opt.emergency_shadows = v == "off" ? Casters::None : v == "all" ? Casters::All : Casters::Sidecar;
         } else if (a == "--light-shadows") {
             const std::string v = next();
             if (v != "on" && v != "off") {
@@ -1046,6 +1066,9 @@ int main(int argc, char** argv) {
         sim_view.force_lights(opt.lights);
         sim_view.enhance_lights(opt.lights_enhanced);
         sim_view.light_shadows(opt.light_shadows);
+        sim_view.view_lights().forced_names = opt.light_groups;
+        sim_view.view_lights().beacons = opt.beacons;
+        sim_view.view_lights().emergency_shadows = opt.emergency_shadows;
         if (opt.squad) {
             if (opt.hose_demo) {
                 sim_view.demo_hose();
@@ -1082,7 +1105,8 @@ int main(int argc, char** argv) {
         stress = std::move(*added);
         lineup = stress.items; // their lights, as for --lineup
         if (opt.lights == 0) {
-            oe::viewer::ViewLights::parse("blue,head,special,hazard", opt.lights, opt.lights_enhanced);
+            oe::viewer::ViewLights::parse("blue,head,special,hazard", opt.lights, opt.lights_enhanced,
+                                          opt.light_groups);
         }
         if (!opt.view.camera) {
             stress_camera(scene, scene.camera, stress, 0);
@@ -1094,6 +1118,9 @@ int main(int argc, char** argv) {
     model_lights.parts = opt.light_parts;
     model_lights.enhanced = opt.lights_enhanced;
     model_lights.shadows = opt.light_shadows;
+    model_lights.forced_names = opt.light_groups;
+    model_lights.beacons = opt.beacons;
+    model_lights.emergency_shadows = opt.emergency_shadows;
     const std::shared_ptr<const oe::viewer::Prototype> viewed =
         is_map || opt.lineup ? nullptr : loader.prototype(path);
     auto view_lights = [&](float aspect, std::uint32_t height, double seconds,
@@ -1265,6 +1292,10 @@ int main(int argc, char** argv) {
             p.hero = hero_frame(0, true);
             set_extras(p);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
+            if (p.object_lights) {
+                oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
+                p.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.target, true);
+            }
             return p;
         };
         // Draws a frame that prepares the screenshot: offscreen, or in the window
@@ -1655,6 +1686,9 @@ int main(int argc, char** argv) {
             }
         }
         params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
+        if (params.object_lights) {
+            params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.target, false);
+        }
         if (measuring) {
             current.light_ms = ms_since(light_start);
             current.light_allocations = t_allocations - light_allocations;

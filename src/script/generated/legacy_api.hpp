@@ -1741,6 +1741,18 @@ void SetFireClass(Actor*, OEFire::FireClass);
 OEFire::FireClass GetFireClass(Actor*);
 }
 
+namespace OELights {
+void SetGroup(GameObject*, const char*, bool = true);
+bool IsGroupOn(GameObject*, const char*);
+void AllOff(GameObject*);
+void SetBeaconSweep(GameObject*, float, float, const char* = nullptr);
+void SetBeaconSpeed(GameObject*, float, const char* = nullptr);
+void SetBeaconAngle(GameObject*, float, const char* = nullptr);
+void FreezeBeacon(GameObject*, bool = true, const char* = nullptr);
+void ResetBeacon(GameObject*, const char* = nullptr);
+void SetSync(GameObject*, bool);
+}
+
 namespace OEPolice {
 void Escape(GameObject*, float = 30.0f);
 }

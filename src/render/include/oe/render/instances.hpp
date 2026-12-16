@@ -61,7 +61,15 @@ struct CullFilter {
     bool dynamics = true;
     float min_radius = 0;        // instances with a smaller bounding sphere are skipped
     bool shadow_casters = false; // only instances that cast shadows
+    // Skips the vehicle that stands under this point (a lamp of its own, whose shadow map would
+    // else be its roof): instances of a vehicle's size whose middle is near it, below it.
+    std::optional<Vec3> under = std::nullopt;
 };
+
+inline bool stands_under(const Vec4& sphere, const Vec3& point) {
+    const float dx = sphere.x - point.x, dy = sphere.y - point.y, near = sphere.w * 0.6f;
+    return sphere.w < 450 && sphere.z < point.z && dx * dx + dy * dy < near * near;
+}
 
 // Range of a value along an axis, e.g. the depth of culled instances along a light direction.
 struct AxisRange {
@@ -157,7 +165,7 @@ template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&&
     const std::size_t end = filter.dynamics ? mesh_.size() : first_dynamic_;
     for (std::size_t s = begin; s < end; ++s) {
         if (sphere_[s].w < filter.min_radius || (filter.shadow_casters && (flags_[s] & 2) == 0) ||
-            (flags_[s] & 4) != 0) {
+            (flags_[s] & 4) != 0 || (filter.under && stands_under(sphere_[s], *filter.under))) {
             continue;
         }
         fn(mesh_[s], gpu_[s], sphere_[s]);

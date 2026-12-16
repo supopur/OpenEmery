@@ -371,6 +371,26 @@ and fog are switched on in the viewer: `--wet <0..1>`, `--fog <amount>` (1: a li
 - **Bloom** (`bloom_down.frag`, `bloom_up.frag`, `drivers/gpu_bloom`): six halved levels of
   R11G11B10 from what is brighter than the display's white, plus the coronas four times as
   bright as their sprites.
+- **Light sidecars** (step 8, [modder page](modding/vehicle-lights.md)): `<name>.oelights.toml`
+  (`codec/native/lights`, `model::LightSetup`) adds lights, beacons, step patterns and groups to
+  a prototype. `LightLibrary` bakes them with the legacy lamps: a lamp in groups or wig-wags gets
+  a list of rules by priority (`LightRuleGpu`), which the shaders evaluate from the frame's group
+  mask and the light clock. A prototype without a sidecar bakes and draws as before.
+  - **Shapes** (`render/light_shapes.hpp`, `light_shapes.glsl`): small tables for `wide` and
+    `linear`, in the cluster loop and the fog volume.
+  - **Beacons:** the CPU computes each visible beacon's angle from game time
+    (`render/beacons`); the corona flares when a beam points at the camera, the beams light
+    surfaces through the clusters and the air through the fog volume (faint in clear air).
+  - **LOD and culling:** nothing below 1.5 px; a painted glow on the ground where surface lights
+    stop; weak lights among many strong ones light no surfaces.
+  - **Emergency shadows** (`render/emergency_shadows`): a 2048 atlas of 64 slots, four faces a
+    vehicle. A standing vehicle bakes once and again when something near it moves; moving ones
+    use the maps the hero lights leave and may take two from the lamps, nearest first. Default: only vehicles with a sidecar
+    (`--emergency-shadows off|sidecar|all`).
+- **Not yet:** drawing the emissive glTF surfaces of the spec. Their sidecar keys are read, and a
+  surface with a light head of its own (`model`) already hides the lit polygon of the lamps it
+  follows, so nothing is drawn there until editor phase 5.
+- **Not yet:** the editor's sequencer (editor phase 8).
 
 ### Optimisation
 

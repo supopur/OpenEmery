@@ -200,6 +200,9 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetEventFrequency{0.5f},
         cmd::ShowFreeplayEvent{"fp_event_key", oe::Vec3{1.0f, 2.0f, 3.0f}, "EFPRandomFire", 40},
         cmd::FinishFreeplayEvent{5, false, 30},
+        cmd::SetLightGroup{ObjectId{379}, "stage3", true},
+        cmd::SetBeacon{ObjectId{380}, "roof", BeaconOp::Sweep, -45, 45},
+        cmd::SetLightSync{ObjectId{381}, false},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

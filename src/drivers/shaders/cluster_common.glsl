@@ -18,7 +18,9 @@ struct LightBounds {
 struct LiveLight {
     vec4 position;  // xyz: world; w: range (0: dark)
     vec4 direction; // xyz: unit; w: cosine of the half angle (-2: all round)
-    vec4 color;     // rgb: linear times intensity; a: softening of the falloff, part of range^2
+    vec4 color;     // rgb: linear times intensity; a: softening of the falloff (part of range^2)
+                    // + the shape (1 wide, 2 linear; 0: by the cone) + 8 for a beacon
+    vec4 shadow;    // xyz: where the vehicle's shadows are cast from; w: slot + 1, 0: none
 };
 
 // near: the depth where the slices start; scale: CLUSTER_SLICES / log2(far / near).

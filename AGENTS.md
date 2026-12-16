@@ -87,7 +87,7 @@ original game.
 | `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
 | `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
 | `api/legacy/em4-enum-values.json` | Enumerator values read from Em4.exe where the SDK model is wrong (bit flags); applied by the generators |
-| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"), `query.json` (`namespace OEQuery`, docs/sim.md "Spatial queries"), `tags.json` (`namespace OETags`, docs/sim.md "Tags"), `timers.json` (`namespace OETimer`, docs/sim.md "Timers"), `event.json` (`namespace OEEvent`, docs/sim.md "Events"). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
+| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"), `query.json` (`namespace OEQuery`, docs/sim.md "Spatial queries"), `tags.json` (`namespace OETags`, docs/sim.md "Tags"), `timers.json` (`namespace OETimer`, docs/sim.md "Timers"), `event.json` (`namespace OEEvent`, docs/sim.md "Events"), `lights.json` (`namespace OELights`, docs/modding/vehicle-lights.md). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
 
 To regenerate the API files after adding mods or SDK sources:
 ```
@@ -257,7 +257,9 @@ fog light and bloom; the lights start in the enhanced look,
 `--lights legacy` or F4 shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;
-`--time-of-day 23:00` shows night; `--light-stress 150` with `--benchmark` and `--light-compare`
+`--time-of-day 23:00` shows night; `--lights stage3,ta_right` switches groups of light sidecars
+(docs/modding/vehicle-lights.md; `oe-tool lights-convert` writes a first one), `--beacons off`,
+`--emergency-shadows off|sidecar|all`; `--light-stress 150` with `--benchmark` and `--light-compare`
 measures the lights, docs/presentation.md "Lights"); orders run the game's command scripts, docs/sim.md "Viewer"; a `freeplay*.e4m` map also runs the
 mod's `fp_freeplay.script`, so KH spawns its stations' vehicles, docs/sim.md "Free play start"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and

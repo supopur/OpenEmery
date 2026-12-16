@@ -177,6 +177,9 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     second.snapshot.events.clear();
     second.snapshot.spawned.clear();
     second.snapshot.lights = {{sim::ObjectId{3}, 1, {}, {}}, {sim::ObjectId{8}, 2, {}, {}}};
+    second.snapshot.lights[1].on_groups = {"stage2", "ta_left"};
+    second.snapshot.lights[1].beacons = {{"roof", false, 0, true, -30, 30, true, 90, true, 12.5}};
+    second.snapshot.lights[1].sync = 2;
     second.snapshot.recent_fire_events.push_back({2, sim::event::Collapsed{sim::ObjectId{12}}});
     ObjectList objects = *first.objects;
     objects[1].flags = sim::kHidden; // the house

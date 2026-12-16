@@ -9,6 +9,7 @@
 
 #include "cluster_common.glsl"
 #include "common.glsl"
+#include "light_shapes.glsl"
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
@@ -30,7 +31,8 @@ layout(std430, set = 2, binding = 5) readonly buffer ClusterIndices {
 layout(set = 3, binding = 0) uniform Fog {
     vec4 eye;           // xyz; w: scattering per world unit
     vec4 forward;       // xyz: the camera's; w: 1 when the light grid is filled
-    vec4 right;         // xyz: from the middle of the view to its right edge, at depth 1
+    vec4 right;         // xyz: from the middle of the view to its right edge, at depth 1;
+                        // w: scattering of a beacon's beam per world unit (clear air too)
     vec4 up;            // the same, to its top edge
     uvec4 cluster_grid; // x, y: tiles; z: tile size (pixels)
     vec4 cluster_depth; // x: near, y: scale
@@ -46,6 +48,7 @@ void main() {
     // The sky: as far as the fog reaches.
     float hit = min(textureLod(scene_distance, in_uv, 0.0).r, 20000.0);
     vec3 sum = vec3(0.0);
+    vec3 beams = vec3(0.0);
 
     if (forward.w > 0.0) {
         uvec2 tile = min(uvec2(in_uv * screen.xy) / cluster_grid.z, cluster_grid.xy - 1u);
@@ -64,12 +67,44 @@ void main() {
                 // The point of the ray's piece nearest to the lamp.
                 vec3 near = d - dir * clamp(along, from, to);
                 float range2 = l.position.w * l.position.w;
+                int code = int(l.color.a);
+                if (eye.w <= 0.0 && code < 8) {
+                    continue; // clear air: only the beacons' beams show
+                }
+                if (code >= 8 && right.w > 0.0) {
+                    // A beacon's beam is narrow: look where the ray passes closest to its axis,
+                    // and count that once, in the slice where it is.
+                    vec3 axis = l.direction.xyz;
+                    float b = dot(dir, axis), e = -dot(d, axis);
+                    float denom = max(1.0 - b * b, 0.02);
+                    float t = (b * e + along) / denom;
+                    if (t >= from && t < to) {
+                        vec3 p = eye.xyz + dir * t - l.position.xyz;
+                        float out_along = max(dot(p, axis), 0.0);
+                        float off = length(p - axis * out_along);
+                        float radius = out_along * sqrt(max(1.0 - l.direction.w * l.direction.w, 0.0)) /
+                                           max(l.direction.w, 0.2) +
+                                       12.0;
+                        float spread = off / radius;
+                        float q = out_along * out_along / range2;
+                        if (spread < 2.0 && q < 1.0) {
+                            float crossed = min(2.0 * radius / sqrt(denom), 0.5 * l.position.w);
+                            float window = 1.0 - q * q;
+                            beams += l.color.rgb * (exp(-2.0 * spread * spread) * window * window * crossed /
+                                                    (out_along * out_along + 0.01 * range2));
+                        }
+                    }
+                }
                 float q = dot(near, near) / range2;
                 if (q >= 1.0) {
                     continue;
                 }
                 float beam = 1.0;
-                if (l.direction.w > -1.5) {
+                if ((code & 7) == 1) {
+                    beam = wide_gain(-normalize(near), l.direction.xyz);
+                } else if ((code & 7) == 2) {
+                    beam = linear_gain(-normalize(near), l.direction.xyz);
+                } else if (l.direction.w > -1.5) {
                     beam = smoothstep(l.direction.w, mix(l.direction.w, 1.0, 0.75),
                                       dot(-normalize(near), l.direction.xyz));
                 }
@@ -105,5 +140,5 @@ void main() {
         sum += lamps * (lamp_params.x * step_length * 1.5);
     }
 
-    out_color = vec4(sum * eye.w, 1.0);
+    out_color = vec4(sum * eye.w + beams * right.w, 1.0);
 }

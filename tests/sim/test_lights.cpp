@@ -155,3 +155,73 @@ TEST_CASE("lights: headlights come on at night for vehicles with somebody on boa
     sim.tick();
     CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Head));
 }
+
+TEST_CASE("lights: sidecar groups, beacons and sync are switches the snapshot carries") {
+    Simulation sim(SimSetup{});
+    const ObjectId car = spawn_car(sim, "car", {0, 0, 0});
+    Snapshot snap;
+
+    sim.submit(cmd::SetLightGroup{car, "ta_left", true});
+    sim.submit(cmd::SetLightGroup{car, "stage2", true});
+    sim.submit(cmd::SetLightGroup{car, "stage2", true}); // already on
+    sim.submit(cmd::SetLightSync{car, false});
+    sim.tick();
+    sim.write_snapshot(snap);
+    const ObjectLights* o = in_snapshot(snap, car);
+    REQUIRE(o);
+    CHECK(o->on_groups == std::vector<std::string>{"stage2", "ta_left"});
+    CHECK(o->sync == 1);
+    CHECK(o->groups == 0); // the legacy switches are untouched
+
+    sim.submit(cmd::SetBeacon{car, "roof", BeaconOp::Sweep, 40, -40});
+    sim.submit(cmd::SetBeacon{car, "", BeaconOp::Speed, 90, 0});
+    sim.tick();
+    const double now = snap.time + sim.dt();
+    sim.submit(cmd::SetBeacon{car, "roof", BeaconOp::Freeze, 0, 0});
+    sim.tick();
+    sim.write_snapshot(snap);
+    o = in_snapshot(snap, car);
+    REQUIRE(o);
+    REQUIRE(o->beacons.size() == 2);
+    CHECK(o->beacons[0].beacon.empty());
+    CHECK(o->beacons[0].has_rpm);
+    CHECK_FALSE(o->beacons[0].has_sweep);
+    CHECK(o->beacons[1].beacon == "roof");
+    CHECK(o->beacons[1].rpm == 90);
+    CHECK(o->beacons[1].sweep_min == -40);
+    CHECK(o->beacons[1].sweep_max == 40);
+    CHECK(o->beacons[1].frozen);
+    CHECK(o->beacons[1].frozen_at == doctest::Approx(now + sim.dt()).epsilon(0.05));
+
+    sim.submit(cmd::SetBeacon{car, "", BeaconOp::Angle, 500, 0}); // every beacon, clamped
+    sim.tick();
+    sim.write_snapshot(snap);
+    o = in_snapshot(snap, car);
+    REQUIRE(o->beacons.size() == 2);
+    CHECK(o->beacons[1].has_angle);
+    CHECK(o->beacons[1].angle == 360);
+    CHECK_FALSE(o->beacons[1].frozen);
+
+    sim.submit(cmd::SetBeacon{car, "", BeaconOp::Reset, 0, 0});
+    sim.submit(cmd::SetLightGroup{car, "", false});
+    sim.tick();
+    sim.write_snapshot(snap);
+    o = in_snapshot(snap, car);
+    REQUIRE(o); // sync is still set
+    CHECK(o->beacons.empty());
+    CHECK(o->on_groups.empty());
+
+    // Limits and a player's command are refused.
+    for (int i = 0; i < 40; ++i) {
+        sim.submit(cmd::SetLightGroup{car, "g" + std::to_string(i), true});
+        sim.submit(cmd::SetBeacon{car, "b" + std::to_string(i), BeaconOp::Speed, 1, 0});
+    }
+    sim.submit(CommandMessage{PlayerId{1}, cmd::SetLightSync{car, true}});
+    sim.tick();
+    sim.write_snapshot(snap);
+    o = in_snapshot(snap, car);
+    REQUIRE(o);
+    CHECK(o->on_groups.size() == kMaxGroupsOn);
+    CHECK(o->beacons.size() == kMaxBeaconControls);
+    CHECK(o->sync == 1);
+}

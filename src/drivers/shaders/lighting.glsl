@@ -229,6 +229,44 @@ vec3 shine_back(Surface s, vec3 retro) {
 
 #ifdef CLUSTER_STORAGE
 #include "cluster_common.glsl"
+#include "light_shapes.glsl"
+
+#ifdef LAMP_MAP
+// The shadows of vehicles' emergency lamps (render/emergency_shadows.hpp): per vehicle a tile of
+// four faces around one point above its lamps, +x, -x, +y, -y, each from 65 degrees below the
+// level to 20 above it.
+layout(set = 2, binding = LAMP_MAP + 3) uniform sampler2DShadow vehicle_atlas;
+
+// How much of a vehicle's lamps reaches the point: 1 outside what the tile covers.
+float vehicle_visibility(vec3 p, vec3 normal, vec4 shadow) {
+    const float kNear = 40.0, kFar = 2000.0, kLow = -2.1445069, kHigh = 0.3639702;
+    vec3 d = p + normal * 4.0 - shadow.xyz;
+    d *= max(1.0 - 8.0 / max(length(d), 1.0), 0.0); // a step towards the light
+    vec2 a = abs(d.xy);
+    bool along_x = a.x >= a.y;
+    float depth = along_x ? a.x : a.y;
+    if (depth <= kNear || depth >= kFar) {
+        return 1.0;
+    }
+    int face = along_x ? (d.x > 0.0 ? 0 : 1) : (d.y > 0.0 ? 2 : 3);
+    float across = (along_x ? (d.x > 0.0 ? -d.y : d.y) : (d.y > 0.0 ? d.x : -d.x)) / depth;
+    float down = (kHigh - d.z / depth) / (kHigh - kLow);
+    if (down <= 0.0 || down >= 1.0) {
+        return 1.0;
+    }
+    float z = kFar / (kFar - kNear) * (1.0 - kNear / depth);
+    int slot = int(shadow.w) - 1;
+    vec2 corner = vec2(float(slot & 7), float(slot >> 3)) * 256.0 +
+                  vec2(float(face & 1), float(face >> 1)) * 128.0;
+    vec2 at = corner + clamp(vec2(across * 0.5 + 0.5, down) * 128.0, vec2(1.5), vec2(126.5));
+    const float t = 1.0 / 2048.0; // a texel of the atlas
+    float v = texture(vehicle_atlas, vec3((at + vec2(-0.75, -0.75)) * t, z));
+    v += texture(vehicle_atlas, vec3((at + vec2(0.75, -0.75)) * t, z));
+    v += texture(vehicle_atlas, vec3((at + vec2(-0.75, 0.75)) * t, z));
+    v += texture(vehicle_atlas, vec3((at + vec2(0.75, 0.75)) * t, z));
+    return v * 0.25;
+}
+#endif
 
 layout(std430, set = 2, binding = CLUSTER_STORAGE) readonly buffer LiveLights {
     LiveLight live_lights[];
@@ -281,14 +319,24 @@ vec3 cluster_lighting(Surface s, float wet, out vec3 retro, out vec3 streak) {
         float window = clamp(1.0 - q * q, 0.0, 1.0);
         float beam = 1.0;
         float lambert = n_dot_l;
-        if (l.direction.w > -1.5) {
-            beam = smoothstep(l.direction.w, mix(l.direction.w, 1.0, 0.75), dot(-to_light, l.direction.xyz));
+        int shape = int(l.color.a) & 7;
+        float softening = fract(l.color.a);
+        if (l.direction.w > -1.5 || shape != 0) {
+            beam = shape == 1   ? wide_gain(-to_light, l.direction.xyz)
+                   : shape == 2 ? linear_gain(-to_light, l.direction.xyz)
+                                : smoothstep(l.direction.w, mix(l.direction.w, 1.0, 0.75),
+                                             dot(-to_light, l.direction.xyz));
             // Lamps sit low and meet the road at a grazing angle, where rough ground answers more
             // than a smooth surface would.
             lambert = sqrt(n_dot_l);
         }
         vec3 light = l.color.rgb * (window * window * beam);
-        diffuse += light * (lambert / (dist2 + l.color.a * range2));
+#ifdef LAMP_MAP
+        if (l.shadow.w > 0.0 && beam > 0.0) {
+            light *= vehicle_visibility(s.position, s.normal, l.shadow);
+        }
+#endif
+        diffuse += light * (lambert / (dist2 + softening * range2));
         if (wet > 0.0 && dot(mirrored.xy, to_light.xy) > 0.0) {
             float across = dot(side, to_light.xy) / across_width;
             float along = (mirrored.z - to_light.z) / 0.3;

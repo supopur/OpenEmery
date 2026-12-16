@@ -66,6 +66,7 @@ oe_add_tests(codec
     codec/test_e4p_game_data.cpp
     codec/test_lights.cpp
     codec/test_lights_game_data.cpp
+    codec/test_light_setup.cpp
     codec/test_fire_game_data.cpp
     codec/test_v3o.cpp
     codec/test_v3o_game_data.cpp
@@ -110,6 +111,7 @@ oe_add_tests(render
     render/test_hero_lights.cpp
     render/test_fire.cpp
     render/test_lights.cpp
+    render/test_light_setup_render.cpp
     render/test_daylight.cpp
     render/test_map_placement_game_data.cpp
 )

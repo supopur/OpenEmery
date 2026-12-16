@@ -14,7 +14,7 @@ struct SurfaceLight { // render::SurfaceLightGpu
     vec4 position;  // w: range
     vec4 direction; // w: cosine of the half angle
     vec3 color;
-    uint record;
+    uint record; // | shape << 24 | beacon << 28
 };
 
 struct SurfaceBlock { // render::LightBlockGpu: kSurfaceBlock lights of one object
@@ -24,14 +24,14 @@ struct SurfaceBlock { // render::LightBlockGpu: kSurfaceBlock lights of one obje
     uint pad;
 };
 
-layout(std430, set = 0, binding = 2) readonly buffer SurfaceLights {
+layout(std430, set = 0, binding = 3) readonly buffer SurfaceLights {
     SurfaceLight surfaces[];
 };
-layout(std430, set = 0, binding = 3) readonly buffer SurfaceBlocks {
+layout(std430, set = 0, binding = 4) readonly buffer SurfaceBlocks {
     SurfaceBlock blocks[];
 };
 // Lights that need no switching (fire), already in world space.
-layout(std430, set = 0, binding = 4) readonly buffer ExtraLights {
+layout(std430, set = 0, binding = 5) readonly buffer ExtraLights {
     LiveLight extras[];
 };
 
@@ -83,7 +83,7 @@ void main() {
     if (i >= tiles.w) {
         return;
     }
-    LiveLight l = LiveLight(vec4(0.0), vec4(0.0, 0.0, -1.0, -2.0), vec4(0.0));
+    LiveLight l = LiveLight(vec4(0.0), vec4(0.0, 0.0, -1.0, -2.0), vec4(0.0), vec4(0.0));
     if (i >= tiles.z) {
         l = extras[i - tiles.z];
     } else {
@@ -92,13 +92,29 @@ void main() {
         if (slot < b.count) {
             SurfaceLight s = surfaces[b.first + slot];
             LightObject o = light_objects[b.object];
-            float level = light_level(light_records[s.record], o, s.record);
+            uint record = s.record & 0xffffffu;
+            LightRecord r = light_records[record];
+            float level = light_level(r, o, record);
             if (level > 0.0) {
-                vec3 d = vec3(dot(o.rows[0].xyz, s.direction.xyz), dot(o.rows[1].xyz, s.direction.xyz),
-                              dot(o.rows[2].xyz, s.direction.xyz));
+                vec3 aim = s.direction.xyz;
+                uint beacon = s.record >> 28;
+                if (beacon != 0u) { // a rotating beam: turned about the vehicle's up
+                    float angle = beacon_turn(o, r);
+                    float c = cos(angle), sn = sin(angle);
+                    aim.xy = vec2(c * aim.x - sn * aim.y, sn * aim.x + c * aim.y);
+                }
+                vec3 d = vec3(dot(o.rows[0].xyz, aim), dot(o.rows[1].xyz, aim), dot(o.rows[2].xyz, aim));
                 l.position = vec4(light_world(o, s.position.xyz), s.position.w);
                 l.direction = vec4(normalize(d), s.direction.w);
-                l.color = vec4(s.color * level, 0.04);
+                l.color = vec4(s.color * level,
+                               0.04 + float((s.record >> 24) & 15u) + (beacon != 0u ? 8.0 : 0.0));
+                // The emergency lamps are those the vehicle's shadows are for.
+                uint flags = floatBitsToUint(r.flash.w);
+                uint group = (flags >> 4) & 15u;
+                if (group == 2u || group == 4u || (flags & (RECORD_OWNED | RECORD_BEACON)) != 0u ||
+                    (r.corona.y >> 20) != 0u) {
+                    l.shadow = o.shadow;
+                }
             }
         }
     }
