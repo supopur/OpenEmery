@@ -41,6 +41,7 @@ target_sources(oe_tests PRIVATE
   image/test_truetype.cpp
   image/test_dds_game_data.cpp
   render/test_render_math.cpp
+  render/test_camera.cpp
   render/test_animation.cpp
   render/test_person_pose.cpp
   render/test_terrain.cpp
@@ -165,3 +166,7 @@ target_sources(oe_tests PRIVATE
   server/test_server.cpp
 )
 target_link_libraries(oe_tests PRIVATE oe::net oe::server)
+
+# The editor's document logic (no SDL, no GPU).
+target_sources(oe_tests PRIVATE editor/test_preferences.cpp)
+target_link_libraries(oe_tests PRIVATE oe::editor)

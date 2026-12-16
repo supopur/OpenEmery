@@ -32,6 +32,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace oe::drivers {
 
@@ -132,8 +133,16 @@ struct RendererConfig {
     // Draw the opaque surfaces' depth first, so that the shading pass (lighting,
     // shadow sampling) runs once per pixel instead of once per overlapping surface.
     bool depth_prepass = true;
-    bool debug_ui = false; // create Dear ImGui context and backends (interactive window only)
+    bool debug_ui = false; // create Dear ImGui context and backends (needs a window)
+    // With debug_ui: the user interface is the program (oe-editor, docs/editor.md). ImGui windows
+    // dock into each other and are scaled with the display.
+    bool editor_ui = false;
+    std::string ui_settings_file; // ImGui's window positions and layout (UTF-8); empty: not kept
+    bool hidden_window = false;   // the window is never shown: for pictures with ui_to_image()
 };
+
+// The folder for a program's per-user files (created if missing), ending in a separator; UTF-8.
+Result<std::string> preferences_folder(std::string_view program);
 
 // The light grid of a frame a little while ago (Renderer::cluster_stats).
 struct ClusterStats {
@@ -223,6 +232,21 @@ class Renderer {
     virtual Result<void> draw_and_wait(const render::FrameParams& frame, const render::DrawList& list,
                                        std::uint32_t width, std::uint32_t height,
                                        const render::ShadowFrame* shadows = nullptr) = 0;
+
+    // Views shown inside the user interface (RendererConfig::debug_ui). Draws a frame into the
+    // renderer's picture number `view` (below kViews) and returns it as an ImTextureID for
+    // ImGui::Image, valid until the next call for that view. Call between debug_ui_begin() and
+    // the call that presents or saves the interface.
+    static constexpr std::uint32_t kViews = 4;
+    virtual Result<std::uint64_t> draw_to_view(std::uint32_t view, const render::FrameParams& frame,
+                                               const render::DrawList& list, std::uint32_t width,
+                                               std::uint32_t height,
+                                               const render::ShadowFrame* shadows = nullptr) = 0;
+    // Presents the user interface alone: what draw() does for a program whose scene is shown
+    // through draw_to_view().
+    virtual Result<void> draw_ui() = 0;
+    // Ends the interface's frame into an offscreen picture of the window's size instead.
+    virtual Result<model::Image> ui_to_image() = 0;
 
     virtual const FrameStats& stats() const = 0;
     // For developers: reads the light grid back without waiting, so the answer is some frames old.

@@ -23,9 +23,14 @@ Only `src/drivers` includes SDL, so the ImGui *platform and GPU backends*
 (`imgui_impl_sdl3`, `imgui_impl_sdlgpu3`) live there. ImGui's core (`imgui.h`) has no
 platform types, so the viewer calls `ImGui::Begin` and friends directly.
 
+Dear ImGui is its `docking` branch (D-097), which `oe-editor` needs; the HUD does not turn
+docking on.
+
 `oe::drivers`:
 - `RendererConfig::debug_ui` (default false): create the ImGui context and backends. Off for
-  offscreen renderers, benchmarks and `--screenshot`.
+  offscreen renderers, benchmarks and `--screenshot`. `ui_settings_file` says where window
+  positions are kept (empty: nowhere). `editor_ui`, `hidden_window`, `draw_to_view`, `draw_ui`
+  and `ui_to_image` serve `oe-editor` ([editor.md](editor.md)).
 - `Renderer::debug_ui_begin()`: starts an ImGui frame (backend `NewFrame`s, `ImGui::NewFrame`).
   Call it once per frame, after `poll_input` and before building windows. A frame without it
   draws no ImGui.

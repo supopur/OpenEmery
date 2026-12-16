@@ -65,12 +65,8 @@ bool is_bind_clip(const std::string& name) {
 
 // The camera looks at `bounds` from the front left and above.
 void frame_bounds(Scene& scene, const Aabb& b) {
-    const Vec3 center = (b.min + b.max) * 0.5f;
     const float radius = std::max(1.0f, render::length(b.max - b.min) * 0.5f);
-    scene.camera.target = center;
-    scene.camera.yaw = 35 * kDegrees;
-    scene.camera.pitch = 20 * kDegrees;
-    scene.camera.distance = radius / std::sin(scene.camera.vertical_fov * 0.5f);
+    scene.camera.frame((b.min + b.max) * 0.5f, radius);
     scene.zoom_min = radius * 0.05f;
     scene.zoom_max = radius * 50;
 }
@@ -258,12 +254,10 @@ void Scene::update(drivers::Renderer& renderer, double time_ms) {
 void Scene::control(const drivers::InputFrame& in, float dt) {
     using drivers::Key;
     if (in.left_button) {
-        camera.yaw += in.mouse_dx * 0.005f;
-        camera.pitch = std::clamp(camera.pitch + in.mouse_dy * 0.005f, -1.5f, 1.5f);
+        camera.drag_orbit(in.mouse_dx, in.mouse_dy);
     }
-    const float pan = camera.distance * 0.0015f;
     if (in.right_button || in.middle_button) {
-        camera.pan(-in.mouse_dx * pan, in.mouse_dy * pan);
+        camera.drag_pan(in.mouse_dx, in.mouse_dy);
     }
     const float speed = camera.distance * (in.is_held(Key::Shift) ? 2.5f : 0.8f) * dt;
     camera.pan(
@@ -276,7 +270,7 @@ void Scene::control(const drivers::InputFrame& in, float dt) {
     zoom += static_cast<float>((in.is_held(Key::R) || in.is_held(Key::PageUp)) -
                                (in.is_held(Key::F) || in.is_held(Key::PageDown))) *
             4 * dt;
-    camera.distance = std::clamp(camera.distance * std::pow(0.88f, zoom), zoom_min, zoom_max);
+    camera.zoom(zoom, zoom_min, zoom_max);
 }
 
 void Scene::control_sun(const drivers::InputFrame& in, float dt) {

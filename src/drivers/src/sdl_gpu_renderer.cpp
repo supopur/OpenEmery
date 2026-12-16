@@ -236,6 +236,11 @@ class SdlGpuRenderer final : public Renderer {
     std::string backend() const override { return SDL_GetGPUDeviceDriver(device_); }
     void poll_input(InputFrame& input) override;
     void debug_ui_begin() override;
+    Result<std::uint64_t> draw_to_view(std::uint32_t view, const render::FrameParams& frame,
+                                       const render::DrawList& list, std::uint32_t width,
+                                       std::uint32_t height, const render::ShadowFrame* shadows) override;
+    Result<void> draw_ui() override;
+    Result<model::Image> ui_to_image() override;
     void set_title(const char* title) override {
         if (window_) {
             SDL_SetWindowTitle(window_, title);
@@ -316,8 +321,15 @@ class SdlGpuRenderer final : public Renderer {
     Result<void> record_scene(SDL_GPUCommandBuffer* cmd, const Target& target,
                               const render::FrameParams& frame, const render::DrawList& list,
                               const render::ShadowFrame* shadows);
-    Result<void> record_offscreen(SDL_GPUCommandBuffer* cmd, const render::FrameParams& frame,
-                                  const render::DrawList& list, std::uint32_t width, std::uint32_t height,
+    ImDrawData* end_ui_frame();
+    void record_imgui(SDL_GPUCommandBuffer* cmd, ImDrawData* draw_data, SDL_GPUTexture* output,
+                      SDL_GPULoadOp load);
+    // The last command of `cmd` must have written `texture` (width x height, 4 bytes a pixel).
+    Result<model::Image> submit_and_download(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture,
+                                             std::uint32_t width, std::uint32_t height);
+    Result<void> record_offscreen(SDL_GPUCommandBuffer* cmd, const Target& target,
+                                  const render::FrameParams& frame, const render::DrawList& list,
+                                  std::uint32_t width, std::uint32_t height,
                                   const render::ShadowFrame* shadows);
 
     // Shadows.
@@ -457,6 +469,7 @@ class SdlGpuRenderer final : public Renderer {
     bool debug_ui_frame_begun_ = false;
     bool debug_ui_drawn_ = false; // the last frame drew ImGui: only then may it take the input
     std::string debug_ui_ini_path_;
+    Target view_targets_[kViews];
 };
 
 SdlGpuRenderer::~SdlGpuRenderer() {
@@ -473,6 +486,9 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         }
         release_target(window_target_);
         release_target(image_target_);
+        for (auto& t : view_targets_) {
+            release_target(t);
+        }
         release_shadow_textures();
         gpu_lights_.release();
         gpu_lamps_.release();
@@ -572,7 +588,8 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (config.window) {
         window_ = SDL_CreateWindow(config.title.c_str(), static_cast<int>(config.width),
                                    static_cast<int>(config.height),
-                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                       (config.hidden_window ? SDL_WINDOW_HIDDEN : 0));
         if (!window_) {
             return make_error(sdl_error("SDL_CreateWindow"));
         }
@@ -720,12 +737,22 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
-        if (char* pref = SDL_GetPrefPath("OpenEmery", "oe-viewer")) {
-            debug_ui_ini_path_ = std::string(pref) + "imgui.ini";
-            SDL_free(pref);
-            io.IniFilename = debug_ui_ini_path_.c_str();
-        }
+        debug_ui_ini_path_ = config.ui_settings_file;
+        io.IniFilename = debug_ui_ini_path_.empty() ? nullptr : debug_ui_ini_path_.c_str();
         ImGui::StyleColorsDark();
+        if (config.editor_ui) {
+            io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+            io.Fonts->AddFontDefaultVector(); // scales cleanly, unlike the pixel font
+            ImGui::GetStyle().FontSizeBase = 15;
+            // Where the system scales by the window's size in pixels (macOS), this is 1; where
+            // windows are in pixels (Windows), it is the display's scale setting.
+            const float density = SDL_GetWindowPixelDensity(window_);
+            const float scale = SDL_GetWindowDisplayScale(window_) / (density > 0 ? density : 1.0f);
+            if (scale > 1) {
+                ImGui::GetStyle().ScaleAllSizes(scale);
+                ImGui::GetStyle().FontScaleDpi = scale;
+            }
+        }
         ImGui_ImplSDL3_InitForSDLGPU(window_);
         ImGui_ImplSDLGPU3_InitInfo gpu_info{};
         gpu_info.Device = device_;
@@ -2887,13 +2914,7 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
     }
     stats_.acquire_ms = ms_since(t1);
     const auto t2 = std::chrono::steady_clock::now();
-    ImDrawData* imgui_draw = nullptr;
-    debug_ui_drawn_ = debug_ui_frame_begun_;
-    if (debug_ui_frame_begun_) {
-        ImGui::Render();
-        imgui_draw = ImGui::GetDrawData();
-        debug_ui_frame_begun_ = false;
-    }
+    ImDrawData* imgui_draw = end_ui_frame();
     if (swapchain && sw > 0 && sh > 0) { // null when minimized
         if (auto r = record_tonemap(cmd, window_target_, swapchain,
                                     SDL_GetGPUSwapchainTextureFormat(device_, window_), sw, sh, frame);
@@ -2902,15 +2923,7 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
             return r;
         }
         if (imgui_draw && imgui_draw->TotalVtxCount > 0) {
-            ImGui_ImplSDLGPU3_PrepareDrawData(imgui_draw, cmd);
-            SDL_GPUColorTargetInfo color{};
-            color.texture = swapchain;
-            color.load_op = SDL_GPU_LOADOP_LOAD;
-            color.store_op = SDL_GPU_STOREOP_STORE;
-            if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr)) {
-                ImGui_ImplSDLGPU3_RenderDrawData(imgui_draw, cmd, pass);
-                SDL_EndGPURenderPass(pass);
-            }
+            record_imgui(cmd, imgui_draw, swapchain, SDL_GPU_LOADOP_LOAD);
         }
     }
     const bool ok = SDL_SubmitGPUCommandBuffer(cmd);
@@ -2921,13 +2934,138 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
     return {};
 }
 
-Result<void> SdlGpuRenderer::record_offscreen(SDL_GPUCommandBuffer* cmd, const render::FrameParams& frame,
-                                              const render::DrawList& list, std::uint32_t width,
-                                              std::uint32_t height, const render::ShadowFrame* shadows) {
-    if (auto r = record_scene(cmd, image_target_, frame, list, shadows); !r) {
+ImDrawData* SdlGpuRenderer::end_ui_frame() {
+    debug_ui_drawn_ = debug_ui_frame_begun_;
+    if (!debug_ui_frame_begun_) {
+        return nullptr;
+    }
+    ImGui::Render();
+    debug_ui_frame_begun_ = false;
+    return ImGui::GetDrawData();
+}
+
+void SdlGpuRenderer::record_imgui(SDL_GPUCommandBuffer* cmd, ImDrawData* draw_data, SDL_GPUTexture* output,
+                                  SDL_GPULoadOp load) {
+    ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, cmd);
+    SDL_GPUColorTargetInfo color{};
+    color.texture = output;
+    color.load_op = load;
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    color.clear_color = {0.06f, 0.06f, 0.07f, 1.0f};
+    if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr)) {
+        ImGui_ImplSDLGPU3_RenderDrawData(draw_data, cmd, pass);
+        SDL_EndGPURenderPass(pass);
+    }
+}
+
+Result<std::uint64_t> SdlGpuRenderer::draw_to_view(std::uint32_t view, const render::FrameParams& frame,
+                                                   const render::DrawList& list, std::uint32_t width,
+                                                   std::uint32_t height, const render::ShadowFrame* shadows) {
+    if (view >= kViews || width == 0 || height == 0) {
+        return make_error("no such view or an empty one");
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    if (auto r = flush_uploads(); !r) {
+        return r.error();
+    }
+    Target& target = view_targets_[view];
+    if (auto r = ensure_target(target, width, height, true); !r) {
+        return r.error();
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
+    if (!cmd) {
+        return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
+    }
+    const auto recorded = record_offscreen(cmd, target, frame, list, width, height, shadows);
+    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
+    stats_.record_ms = ms_since(t0);
+    if (!recorded) {
+        return recorded.error();
+    }
+    if (!submitted) {
+        return make_error(sdl_error("SDL_SubmitGPUCommandBuffer"));
+    }
+    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(target.ldr));
+}
+
+Result<void> SdlGpuRenderer::draw_ui() {
+    if (!debug_ui_enabled_) {
+        return make_error("renderer has no user interface");
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
+    if (!cmd) {
+        return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
+    }
+    SDL_GPUTexture* swapchain = nullptr;
+    Uint32 sw = 0, sh = 0;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window_, &swapchain, &sw, &sh)) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return make_error(sdl_error("SDL_WaitAndAcquireGPUSwapchainTexture"));
+    }
+    ImDrawData* draw_data = end_ui_frame();
+    if (draw_data && swapchain && sw > 0 && sh > 0) {
+        record_imgui(cmd, draw_data, swapchain, SDL_GPU_LOADOP_CLEAR);
+    }
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return make_error(sdl_error("SDL_SubmitGPUCommandBuffer"));
+    }
+    if (!swapchain) {
+        SDL_Delay(50); // minimized: there is no picture to wait for, so do not spin
+    }
+    return {};
+}
+
+Result<model::Image> SdlGpuRenderer::ui_to_image() {
+    if (!debug_ui_enabled_) {
+        return make_error("renderer has no user interface");
+    }
+    ImDrawData* draw_data = end_ui_frame();
+    if (!draw_data) {
+        return make_error("no user interface frame was begun");
+    }
+    std::uint32_t width = 0, height = 0;
+    drawable_size(width, height);
+    // The interface's pipeline draws into the window's format.
+    const SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(device_, window_);
+    SDL_GPUTextureCreateInfo ci{};
+    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.format = format;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    ci.width = width;
+    ci.height = height;
+    ci.layer_count_or_depth = 1;
+    ci.num_levels = 1;
+    ci.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    SDL_GPUTexture* output = SDL_CreateGPUTexture(device_, &ci);
+    if (!output) {
+        return make_error(sdl_error("creating the picture of the interface"));
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
+    if (!cmd) {
+        SDL_ReleaseGPUTexture(device_, output);
+        return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
+    }
+    record_imgui(cmd, draw_data, output, SDL_GPU_LOADOP_CLEAR);
+    auto image = submit_and_download(cmd, output, width, height);
+    SDL_ReleaseGPUTexture(device_, output);
+    if (image && (format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
+                  format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB)) {
+        auto& rgba = image->rgba;
+        for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+            std::swap(rgba[i], rgba[i + 2]);
+        }
+    }
+    return image;
+}
+
+Result<void> SdlGpuRenderer::record_offscreen(SDL_GPUCommandBuffer* cmd, const Target& target,
+                                              const render::FrameParams& frame, const render::DrawList& list,
+                                              std::uint32_t width, std::uint32_t height,
+                                              const render::ShadowFrame* shadows) {
+    if (auto r = record_scene(cmd, target, frame, list, shadows); !r) {
         return r;
     }
-    return record_tonemap(cmd, image_target_, image_target_.ldr, kImageFormat, width, height, frame);
+    return record_tonemap(cmd, target, target.ldr, kImageFormat, width, height, frame);
 }
 
 Result<void> SdlGpuRenderer::draw_and_wait(const render::FrameParams& frame, const render::DrawList& list,
@@ -2944,7 +3082,7 @@ Result<void> SdlGpuRenderer::draw_and_wait(const render::FrameParams& frame, con
     if (!cmd) {
         return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
     }
-    if (auto r = record_offscreen(cmd, frame, list, width, height, shadows); !r) {
+    if (auto r = record_offscreen(cmd, image_target_, frame, list, width, height, shadows); !r) {
         SDL_SubmitGPUCommandBuffer(cmd);
         return r;
     }
@@ -2973,10 +3111,15 @@ Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& fr
     if (!cmd) {
         return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
     }
-    if (auto r = record_offscreen(cmd, frame, list, width, height, shadows); !r) {
+    if (auto r = record_offscreen(cmd, image_target_, frame, list, width, height, shadows); !r) {
         SDL_SubmitGPUCommandBuffer(cmd);
         return r.error();
     }
+    return submit_and_download(cmd, image_target_.ldr, width, height);
+}
+
+Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture,
+                                                         std::uint32_t width, std::uint32_t height) {
     const std::uint32_t bytes = width * height * 4;
     SDL_GPUTransferBufferCreateInfo ti{};
     ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
@@ -2988,7 +3131,7 @@ Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& fr
     }
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTextureRegion src{};
-    src.texture = image_target_.ldr;
+    src.texture = texture;
     src.w = width;
     src.h = height;
     src.d = 1;
@@ -3016,6 +3159,17 @@ Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& fr
 }
 
 } // namespace
+
+Result<std::string> preferences_folder(std::string_view program) {
+    const std::string name(program);
+    char* path = SDL_GetPrefPath("OpenEmery", name.c_str());
+    if (!path) {
+        return make_error(sdl_error("SDL_GetPrefPath"));
+    }
+    std::string out = path;
+    SDL_free(path);
+    return out;
+}
 
 Result<std::unique_ptr<Renderer>> Renderer::create(const RendererConfig& config) {
     auto r = std::make_unique<SdlGpuRenderer>();
