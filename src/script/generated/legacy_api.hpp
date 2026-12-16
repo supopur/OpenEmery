@@ -1657,6 +1657,27 @@ void Kill();
 void Boost(int, Process::ProcessPriority);
 }
 
+namespace OEData {
+bool Has(GameObject*, const char*);
+void Remove(GameObject*, const char*);
+void SetInt(GameObject*, const char*, int);
+int GetInt(GameObject*, const char*, int = 0);
+void SetFloat(GameObject*, const char*, float);
+float GetFloat(GameObject*, const char*, float = 0.0f);
+void SetBool(GameObject*, const char*, bool);
+bool GetBool(GameObject*, const char*, bool = false);
+void SetString(GameObject*, const char*, const char*);
+const char* GetString(GameObject*, const char*, const char* = "");
+void SetVector(GameObject*, const char*, const Vector&);
+Vector GetVector(GameObject*, const char*);
+void SetObject(GameObject*, const char*, GameObject*);
+GameObject* GetObject(GameObject*, const char*);
+int AddInt(GameObject*, const char*, int);
+int GetKeys(GameObject*, const char* = "");
+const char* GetKey(GameObject*, const char*, int);
+void SetPrivate(const char*);
+}
+
 namespace OEFire {
 bool SetFireParam(const char*, float);
 float GetFireParam(const char*);

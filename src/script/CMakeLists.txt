@@ -10,6 +10,7 @@ add_library(oe_script
   src/api/object_animation.cpp
   src/api/commands.cpp
   src/api/create_objects.cpp
+  src/api/data.cpp
   src/api/equipment.cpp
   src/api/execute_command.cpp
   src/api/fire.cpp

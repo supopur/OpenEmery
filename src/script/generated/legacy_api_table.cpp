@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1364;
+const std::size_t kFunctionCount = 1382;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1362,6 +1362,24 @@ const FunctionInfo kFunctions[] = {
     {"SDialog", "GetEvent", "bool SDialog::GetEvent(SDialogEvent&)", false},
     {"SDialog", "GetControl", "void* SDialog::GetControl(const char*)", false},
     {"SDialog", "GetCaption", "const char* SDialog::GetCaption(const char*)", false},
+    {"OEData", "Has", "bool OEData::Has(GameObject*, const char*)", true},
+    {"OEData", "Remove", "void OEData::Remove(GameObject*, const char*)", true},
+    {"OEData", "SetInt", "void OEData::SetInt(GameObject*, const char*, int)", true},
+    {"OEData", "GetInt", "int OEData::GetInt(GameObject*, const char*, int)", true},
+    {"OEData", "SetFloat", "void OEData::SetFloat(GameObject*, const char*, float)", true},
+    {"OEData", "GetFloat", "float OEData::GetFloat(GameObject*, const char*, float)", true},
+    {"OEData", "SetBool", "void OEData::SetBool(GameObject*, const char*, bool)", true},
+    {"OEData", "GetBool", "bool OEData::GetBool(GameObject*, const char*, bool)", true},
+    {"OEData", "SetString", "void OEData::SetString(GameObject*, const char*, const char*)", true},
+    {"OEData", "GetString", "const char* OEData::GetString(GameObject*, const char*, const char*)", true},
+    {"OEData", "SetVector", "void OEData::SetVector(GameObject*, const char*, const Vector&)", true},
+    {"OEData", "GetVector", "Vector OEData::GetVector(GameObject*, const char*)", true},
+    {"OEData", "SetObject", "void OEData::SetObject(GameObject*, const char*, GameObject*)", true},
+    {"OEData", "GetObject", "GameObject* OEData::GetObject(GameObject*, const char*)", true},
+    {"OEData", "AddInt", "int OEData::AddInt(GameObject*, const char*, int)", true},
+    {"OEData", "GetKeys", "int OEData::GetKeys(GameObject*, const char*)", true},
+    {"OEData", "GetKey", "const char* OEData::GetKey(GameObject*, const char*, int)", true},
+    {"OEData", "SetPrivate", "void OEData::SetPrivate(const char*)", true},
     {"OEFire", "SetFireParam", "bool OEFire::SetFireParam(const char*, float)", true},
     {"OEFire", "GetFireParam", "float OEFire::GetFireParam(const char*)", true},
     {"OEFire", "GetHeatRelease", "float OEFire::GetHeatRelease(Actor*)", true},
@@ -1374,7 +1392,7 @@ const FunctionInfo kFunctions[] = {
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
 };
 
-const std::size_t kScopeCount = 41;
+const std::size_t kScopeCount = 42;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1415,6 +1433,7 @@ const ScopeInfo kScopes[] = {
     {"EditorScript", "class", ""},
     {"SDialog", "class", ""},
     {"SDialogEvent", "struct", ""},
+    {"OEData", "namespace", ""},
     {"OEFire", "namespace", ""},
     {"OEPolice", "namespace", ""},
 };
@@ -1841,7 +1860,7 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_WET_CHEMICAL"},
 };
 
-std::uint64_t g_call_counts[1364] = {};
+std::uint64_t g_call_counts[1382] = {};
 
 void* neutral_object(std::string_view class_name)
 {
