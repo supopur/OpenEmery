@@ -43,8 +43,9 @@ struct LiveLightGpu {
     float cone_cos = -2;     // all round
     float color[3] = {};     // linear, times intensity
     float softening = 0.01f; // of the falloff: part of range^2
+    float shadow[4] = {};    // a vehicle's: where its shadows are cast from, and its tile + 1
 };
-static_assert(sizeof(LiveLightGpu) == 48);
+static_assert(sizeof(LiveLightGpu) == 64);
 inline constexpr std::uint32_t kLightBoundsBytes = 32; // LightBounds
 
 // What the light shaders need of the camera and the frame.
@@ -134,7 +135,7 @@ class GpuLights {
     // The library.
     const render::LightLibrary* library_ = nullptr;
     std::uint64_t version_ = 0;
-    Buffer records_, vertices_, surfaces_;
+    Buffer records_, vertices_, surfaces_, rules_;
     Textures corona_textures_, lightmaps_;
     SDL_GPUTransferBuffer* library_transfer_ = nullptr;
     std::uint32_t library_transfer_capacity_ = 0;

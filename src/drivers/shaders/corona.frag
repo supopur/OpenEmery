@@ -4,6 +4,7 @@
 
 layout(location = 0) in vec3 in_uv;
 layout(location = 1) flat in float in_strength;
+layout(location = 2) flat in vec3 in_tint; // white, but for the glows made for a sidecar
 
 layout(location = 0) out vec4 out_color;
 
@@ -14,5 +15,5 @@ void main() {
     if (t.a < 0.01) {
         discard;
     }
-    out_color = vec4(t.rgb * (t.a * in_strength), 0.0);
+    out_color = vec4(t.rgb * in_tint * (t.a * in_strength), 0.0);
 }

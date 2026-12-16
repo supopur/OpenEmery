@@ -9,6 +9,7 @@
 #include "scene.hpp"
 
 #include "oe/render/camera.hpp"
+#include "oe/render/emergency_shadows.hpp"
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
 #include "oe/render/lights.hpp"
@@ -18,6 +19,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace oe::viewer {
 
@@ -29,6 +31,10 @@ class ViewLights {
   public:
     // Groups switched on whatever the simulation says (bits as sim::ObjectLights::groups).
     std::uint16_t forced_groups = 0;
+    std::vector<std::string> forced_names; // the same for groups of light sidecars (--lights stage3)
+    bool beacons = true;                   // --beacons off: none turn, the lights they replace show
+    // --emergency-shadows: whose emergency lamps cast shadows (the vehicles' own maps).
+    render::LightFrameBuilder::ShadowCasters emergency_shadows = render::LightFrameBuilder::ShadowCasters::Sidecar;
     std::uint8_t parts = render::kLightAllParts; // --light-parts
     // The better look (lamps shine on the surroundings and reflective stripes answer them), or
     // the original's (--lights legacy, F4 switches).
@@ -39,9 +45,10 @@ class ViewLights {
     std::uint32_t hero_limit = render::kMaxHeroLights; // debug HUD: at most this many
 
     // The names --lights takes, comma separated: blue, head, brake, special, left, right,
-    // hazard (both blinkers), green, yellow, red, and the looks legacy and enhanced. False on a
-    // name it does not know.
-    static bool parse(const std::string& list, std::uint16_t& groups, bool& enhanced);
+    // hazard (both blinkers), green, yellow, red, the looks legacy and enhanced, and groups of
+    // light sidecars: stage1.., ta_left.. or group:<name>. False on a name it does not know.
+    static bool parse(const std::string& list, std::uint16_t& groups, bool& enhanced,
+                      std::vector<std::string>& names);
 
     // A new frame. `time` and `frame_time` in seconds of the simulation (or of the viewer).
     void begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, std::uint32_t height,
@@ -67,6 +74,10 @@ class ViewLights {
                                     std::span<const render::Searchlight> searchlights, Vec3 focus, double dt,
                                     bool all);
 
+    // The shadows of emergency lamps to draw this frame; call after the frame is built (end()),
+    // for a frame that is drawn. `all`: bake everything at once. Null without.
+    const render::EmergencyShadowFrame* vehicle_shadows(render::InstanceSet& instances, Vec3 focus, bool all);
+
     // For the debug HUD.
     std::uint32_t hero_count() const { return heroes_.frame().count; }
     double hero_cpu_ms() const { return hero_cpu_ms_; } // choosing them and culling, last frame
@@ -88,6 +99,8 @@ class ViewLights {
     const MapStream* lamp_stream_ = nullptr; // whose lamps are in it
     const render::LampFrame* lamp_frame_ = nullptr;
     render::HeroLights heroes_;
+    render::EmergencyShadows emergency_;
+    std::vector<std::string> names_; // a frame's switched groups, the forced ones included
     std::vector<std::uint32_t> lamp_hidden_; // the gone objects the lamps were collected without
 };
 

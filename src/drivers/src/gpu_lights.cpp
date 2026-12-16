@@ -227,7 +227,7 @@ void GpuLights::release() {
             SDL_ReleaseGPUSampler(device_, s);
         }
     }
-    for (auto* b : {&records_, &vertices_, &surfaces_, &objects_, &blocks_, &surface_blocks_, &extras_,
+    for (auto* b : {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_blocks_, &extras_,
                     &live_, &bounds_, &cluster_counts_, &cluster_indices_}) {
         if (b->buffer) {
             SDL_ReleaseGPUBuffer(device_, b->buffer);
@@ -303,7 +303,9 @@ Result<void> GpuLights::upload_library(SDL_GPUCommandBuffer* cmd, const render::
                         {&lightmaps_, &library.lightmap_images(), 0}};
     const auto surface_bytes =
         static_cast<std::uint32_t>(library.surfaces().size() * sizeof(render::SurfaceLightGpu));
-    std::uint32_t bytes = record_bytes + vertex_bytes + surface_bytes;
+    const auto rule_bytes =
+        static_cast<std::uint32_t>(library.rules().size() * sizeof(render::LightRuleGpu));
+    std::uint32_t bytes = record_bytes + vertex_bytes + surface_bytes + rule_bytes;
     for (Layers& l : layers) {
         const auto have = std::min(static_cast<std::uint32_t>(l.images->size()), l.textures->layers);
         l.count = have > l.textures->uploaded ? have - l.textures->uploaded : 0;
@@ -317,6 +319,7 @@ Result<void> GpuLights::upload_library(SDL_GPUCommandBuffer* cmd, const render::
     if (!ensure(records_, record_bytes, kTable) ||
         !ensure(surfaces_, std::max(surface_bytes, 1u), SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) ||
         !ensure(vertices_, std::max(vertex_bytes, 1u), SDL_GPU_BUFFERUSAGE_VERTEX) ||
+        !ensure(rules_, std::max(rule_bytes, 1u), kTable) ||
         !ensure_transfer(device_, library_transfer_, library_transfer_capacity_, bytes)) {
         return make_error(sdl_error("creating the light buffers"));
     }
@@ -331,7 +334,10 @@ Result<void> GpuLights::upload_library(SDL_GPUCommandBuffer* cmd, const render::
     if (surface_bytes) {
         std::memcpy(p + record_bytes + vertex_bytes, library.surfaces().data(), surface_bytes);
     }
-    std::uint32_t at = record_bytes + vertex_bytes + surface_bytes;
+    if (rule_bytes) {
+        std::memcpy(p + record_bytes + vertex_bytes + surface_bytes, library.rules().data(), rule_bytes);
+    }
+    std::uint32_t at = record_bytes + vertex_bytes + surface_bytes + rule_bytes;
     for (const Layers& l : layers) {
         for (std::uint32_t i = 0; i < l.count; ++i, at += layer_bytes(l.textures->size)) {
             const model::Image& image = (*l.images)[l.textures->uploaded + i];
@@ -356,7 +362,12 @@ Result<void> GpuLights::upload_library(SDL_GPUCommandBuffer* cmd, const render::
         dst = {surfaces_.buffer, 0, surface_bytes};
         SDL_UploadToGPUBuffer(copy, &src, &dst, true);
     }
-    at = record_bytes + vertex_bytes + surface_bytes;
+    if (rule_bytes) {
+        src.offset = record_bytes + vertex_bytes + surface_bytes;
+        dst = {rules_.buffer, 0, rule_bytes};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+    }
+    at = record_bytes + vertex_bytes + surface_bytes + rule_bytes;
     for (Layers& l : layers) {
         for (std::uint32_t i = 0; i < l.count; ++i, at += layer_bytes(l.textures->size)) {
             SDL_GPUTextureTransferInfo from{};
@@ -497,9 +508,9 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd) {
                                                          written_to(bounds_.buffer)};
     if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, lit, 2)) {
         SDL_BindGPUComputePipeline(pass, expand_);
-        SDL_GPUBuffer* read[5] = {objects_.buffer, records_.buffer, surfaces_.buffer, surface_blocks_.buffer,
-                                  extras_.buffer};
-        SDL_BindGPUComputeStorageBuffers(pass, 0, read, 5);
+        SDL_GPUBuffer* read[6] = {objects_.buffer,  records_.buffer,        rules_.buffer,
+                                  surfaces_.buffer, surface_blocks_.buffer, extras_.buffer};
+        SDL_BindGPUComputeStorageBuffers(pass, 0, read, 6);
         const LightViewUniforms view = view_uniforms();
         SDL_PushGPUComputeUniformData(cmd, 0, &view, sizeof(view));
         SDL_PushGPUComputeUniformData(cmd, 1, &grid, sizeof(grid));
@@ -590,6 +601,7 @@ LightViewUniforms GpuLights::view_uniforms() const {
     u.clock[3] = frame_->flash_speed;
     u.pull[0] = kPolygonPull;
     u.pull[1] = kPolygonPullUnits;
+    u.pull[2] = frame_->beacons_on ? 1.0f : 0.0f;
     u.fog_range[0] = camera_.fog_start;
     u.fog_range[1] = camera_.fog_end;
     u.screen[0] = 1.0f / static_cast<float>(std::max(camera_.width, 1u));
@@ -619,13 +631,20 @@ void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, 
         const std::uint32_t count = kind == kBrighten ? s.brighten_count
                                     : kind == kDarken ? s.darken_count
                                                       : glow;
-        if (count == 0) {
+        const bool far = kind == kGlow && d.far && s.far_count > 0;
+        if (count == 0 && !far) {
             continue;
         }
         const std::uint32_t uniform[4] = {d.first_object, kind == kGlow ? 1u : 0u, 0, 0};
         SDL_PushGPUVertexUniformData(cmd, 1, uniform, sizeof(uniform));
-        SDL_DrawGPUPrimitives(pass, count, d.count, first, 0);
-        ++draws_;
+        if (count > 0) {
+            SDL_DrawGPUPrimitives(pass, count, d.count, first, 0);
+            ++draws_;
+        }
+        if (far) { // too small for surface lights: the lamps' glow on the ground
+            SDL_DrawGPUPrimitives(pass, s.far_count, d.count, s.far_first, 0);
+            ++draws_;
+        }
     }
 }
 
@@ -648,8 +667,8 @@ void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pa
         push_pixel(cmd, kind == kDarken);
         const SDL_GPUBufferBinding vb{vertices_.buffer, 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-        SDL_GPUBuffer* storage[2] = {objects_.buffer, records_.buffer};
-        SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 2);
+        SDL_GPUBuffer* storage[3] = {objects_.buffer, records_.buffer, rules_.buffer};
+        SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
         const SDL_GPUTextureSamplerBinding maps{lightmaps_.array, linear_};
         SDL_BindGPUFragmentSamplers(pass, 0, &maps, 1);
         draw_ranges(cmd, pass, kind);
@@ -660,7 +679,7 @@ void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_
     if (!frame_ || !(frame_->parts & render::kLightRadiation) ||
         std::none_of(frame_->draws.begin(), frame_->draws.end(), [&](const render::LightDraw& d) {
             const render::LightSetRange& set = library_->set(d.set);
-            return (frame_->enhanced ? set.glow_kept : set.glow_count) > 0;
+            return (frame_->enhanced ? set.glow_kept : set.glow_count) > 0 || (d.far && set.far_count > 0);
         })) {
         return;
     }
@@ -680,8 +699,8 @@ void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_
     push_pixel(cmd, false);
     const SDL_GPUBufferBinding vb{vertices_.buffer, 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-    SDL_GPUBuffer* storage[2] = {objects_.buffer, records_.buffer};
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 2);
+    SDL_GPUBuffer* storage[3] = {objects_.buffer, records_.buffer, rules_.buffer};
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
     const SDL_GPUTextureSamplerBinding maps[2] = {{lightmaps_.array, linear_}, {distance, nearest_}};
     SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
     draw_ranges(cmd, pass, kGlow);
@@ -734,8 +753,8 @@ Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderP
     push_view(cmd);
     const SDL_GPUTextureSamplerBinding scene{distance, nearest_};
     SDL_BindGPUVertexSamplers(pass, 0, &scene, 1);
-    SDL_GPUBuffer* storage[3] = {objects_.buffer, records_.buffer, blocks_.buffer};
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
+    SDL_GPUBuffer* storage[4] = {objects_.buffer, records_.buffer, rules_.buffer, blocks_.buffer};
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 4);
     const SDL_GPUTextureSamplerBinding maps{corona_textures_.array, linear_};
     SDL_BindGPUFragmentSamplers(pass, 0, &maps, 1);
     const auto slots = static_cast<std::uint32_t>(frame_->blocks.size()) * render::kLightBlock;
@@ -747,7 +766,7 @@ Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderP
 
 std::uint32_t GpuLights::memory() const {
     std::uint32_t bytes = 0;
-    for (const Buffer* b : {&records_, &vertices_, &surfaces_, &objects_, &blocks_, &surface_blocks_,
+    for (const Buffer* b : {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_blocks_,
                             &extras_, &live_, &bounds_, &cluster_counts_, &cluster_indices_}) {
         bytes += b->capacity;
     }

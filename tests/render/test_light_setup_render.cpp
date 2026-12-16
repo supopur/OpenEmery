@@ -1,0 +1,302 @@
+// What a light sidecar adds to the renderer (lights step 8): the beam shapes, beacon angles and
+// pattern clock, the bake of rules and beacons, the frame records, and the emergency shadows.
+
+#include "oe/render/beacons.hpp"
+#include "oe/render/emergency_shadows.hpp"
+#include "oe/render/light_shapes.hpp"
+#include "oe/render/lights.hpp"
+#include "oe/render/math.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace oe;
+using namespace oe::render;
+
+namespace {
+
+const model::Image kWhite{2, 2, std::vector<std::uint8_t>(16, 255)};
+
+const model::Image* textures(LightTextureKind, const std::string&) {
+    return &kWhite;
+}
+
+const Aabb kBox{{-200, -80, 0}, {200, 80, 150}};
+constexpr std::uint16_t kBlue = 1u << static_cast<unsigned>(model::LightGroup::Blue);
+
+model::Light blue_lamp(std::uint32_t id, Vec3 at) {
+    model::Light l;
+    l.id = id;
+    l.group = model::LightGroup::Blue;
+    l.position = at;
+    l.corona = model::Corona{"corona.tga", 20};
+    l.flash.rate_hz = 2;
+    return l;
+}
+
+// Two blue lamps: one taken over by stage1 (a pattern) and stage3 (steady flash), one replaced by
+// a beacon in stage3; a new amber lamp in the traffic advisor.
+model::LightSetup setup() {
+    model::LightSetup s;
+    s.blue_switch = {"stage3"};
+    model::SetupLight left;
+    left.id = "left";
+    left.legacy = {1};
+    s.lights.push_back(left);
+    model::SetupLight amber;
+    amber.id = "amber";
+    amber.position = Vec3{-190, 0, 120};
+    amber.color = model::Color8{255, 160, 0, 255};
+    amber.shape = model::LightShape::Linear;
+    amber.direction = Vec3{-1, 0, 0};
+    s.lights.push_back(amber);
+    model::Beacon beacon;
+    beacon.id = "roof";
+    beacon.position = {0, 0, 160};
+    beacon.beams = 2;
+    beacon.groups = {"ta", "stage3"};
+    beacon.replaces = {2};
+    s.beacons.push_back(beacon);
+    model::StepPattern pattern;
+    pattern.id = "double";
+    pattern.bpm = 600;
+    pattern.steps = 4;
+    pattern.rows = {{{"left"}, model::WigWag::None, 0b0101}};
+    s.patterns.push_back(pattern);
+    s.groups = {{"stage1", 1, {}, {"double"}}, {"stage3", 3, {"left"}, {}}, {"ta", 10, {"amber"}, {}}};
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("light shapes: wide is broad, a bar head is wide sideways and narrow up and down") {
+    const Vec3 ahead{1, 0, 0};
+    const auto at = [](float degrees_side, float degrees_up) {
+        const float a = degrees_side * 3.14159265f / 180, b = degrees_up * 3.14159265f / 180;
+        return Vec3{std::cos(b) * std::cos(a), std::cos(b) * std::sin(a), std::sin(b)};
+    };
+    CHECK(wide_gain(ahead, ahead) == doctest::Approx(0.85f));
+    CHECK(wide_gain(at(45, 0), ahead) > 0.8f);
+    CHECK(wide_gain(at(180, 0), ahead) == 0);
+    CHECK(linear_gain(ahead, ahead) == doctest::Approx(1.0f));
+    CHECK(linear_gain(at(45, 0), ahead) > 0.8f);
+    CHECK(linear_gain(at(0, 20), ahead) < 0.45f);
+    CHECK(linear_gain(at(0, 45), ahead) == 0);
+    CHECK(linear_gain(at(180, 0), ahead) == 0);
+    CHECK(linear_gain({0, 0, 1}, ahead) == 0); // straight up does not divide by zero
+}
+
+TEST_CASE("beacon angle: spinning, held, sweeping and frozen") {
+    model::Beacon b;
+    b.id = "a";
+    b.rpm = 60; // 360 degrees a second
+    CHECK(beacon_angle(b, {}, 0) == 0);
+    CHECK(beacon_angle(b, {}, 0.25) == doctest::Approx(90));
+    b.sweep = {{-60.0f, 60.0f}};
+    b.rpm = 10; // 60 degrees a second
+    CHECK(beacon_angle(b, {}, 0) == doctest::Approx(-60));
+    CHECK(beacon_angle(b, {}, 2) == doctest::Approx(60));
+    CHECK(beacon_angle(b, {}, 3) == doctest::Approx(0));
+    CHECK(beacon_angle(b, {}, 4) == doctest::Approx(-60));
+    std::vector<model::BeaconControl> controls(2);
+    controls[1].beacon = "other"; // another beacon's does not matter
+    controls[1].has_angle = true;
+    controls[0].has_angle = true; // all of them
+    controls[0].angle = 90;
+    CHECK(beacon_angle(b, controls, 5) == 90);
+    controls[1] = {};
+    controls[1].beacon = "a"; // this one's own wins
+    controls[1].frozen = true;
+    controls[1].frozen_at = 3;
+    CHECK(beacon_angle(b, controls, 7.5) == doctest::Approx(0));
+    CHECK(beacon_angle(b, controls, 17.5, 10) == doctest::Approx(beacon_angle(b, {}, 13)));
+}
+
+TEST_CASE("pattern clock: steps, wrapping and a vehicle's own offset") {
+    CHECK(pattern_step(600, 4, 0) == 0);
+    CHECK(pattern_step(600, 4, 0.15) == 1);
+    CHECK(pattern_step(600, 4, 0.399) == 3);
+    for (const double t : {0.05, 0.55, 700.3}) {
+        CHECK(pattern_step(100, 7, t) == pattern_step(100, 7, t + kLightTimeWrap));
+    }
+    CHECK(pattern_offset(3) == pattern_offset(3));
+    CHECK(pattern_offset(3) != pattern_offset(4));
+    CHECK(pattern_offset(7) < kLightTimeWrap);
+}
+
+TEST_CASE("sidecar bake: rules by priority, owned lamps, beacons and shape bits") {
+    const std::vector<model::Light> part{blue_lamp(1, {0, 40, 150}), blue_lamp(2, {0, -40, 150})};
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    LightLibrary lib;
+    const model::LightSetup s = setup();
+    const auto set = lib.add(placed, kBox, textures, &s);
+    REQUIRE(set);
+    const LightSetRange& range = lib.set(*set);
+    CHECK(range.sidecar());
+    CHECK(range.group_names == std::vector<std::string>{"stage1", "stage3", "ta"});
+    CHECK(range.blue_mask == 0b010);
+    CHECK(range.beacon_masks == std::vector<std::uint32_t>{0b110});
+    CHECK(range.record_count == 4); // two legacy lamps, the amber one and the beacon
+    CHECK(range.has_emergency);
+    CHECK(range.shadow_origin.z > 150);
+
+    const auto record = [&](std::uint32_t id) -> const LightRecordGpu& {
+        const auto at = std::find(range.ids.begin(), range.ids.end(), id);
+        REQUIRE(at != range.ids.end());
+        return lib.records()[range.first_record + static_cast<std::size_t>(at - range.ids.begin())];
+    };
+    const LightRecordGpu& left = record(1);
+    CHECK((left.flags & kRecordOwned) != 0);
+    REQUIRE((left.rules >> 20) == 2);
+    const LightRuleGpu* rules = lib.rules().data() + (left.rules & 0xfffff);
+    CHECK((rules[0].what & 31) == 1); // stage3 first, by its own flash
+    CHECK((rules[0].what >> 16) == 0);
+    CHECK((rules[1].what & 31) == 0); // stage1 by the pattern
+    CHECK((rules[1].what >> 16) == 4);
+    CHECK(rules[1].on_low == 0b0101);
+    CHECK(rules[1].frequency == doctest::Approx(2.5f));
+    const LightRecordGpu& replaced = record(2);
+    CHECK((replaced.flags & kRecordOwned) == 0); // in no group: still the legacy switch
+    REQUIRE((replaced.rules >> 20) == 2);
+    CHECK(((lib.rules()[replaced.rules & 0xfffff].what >> 8) & 15) == 5); // hidden for the beacon
+
+    int beams = 0, linear = 0;
+    for (std::uint32_t i = 0; i < range.surface_count; ++i) {
+        const std::uint32_t bits = lib.surfaces()[range.surface_first + i].record;
+        beams += (bits >> 28) != 0 ? 1 : 0;
+        linear += ((bits >> 24) & 3) == 2 ? 1 : 0;
+        CHECK((bits & 0xffffff) >= range.first_record);
+        CHECK((bits & 0xffffff) < range.first_record + range.record_count);
+    }
+    CHECK(beams == 2);
+    CHECK(linear == 1);
+    CHECK(range.far_count > 0);
+
+    // The same lamps without a sidecar bake as before.
+    LightLibrary plain;
+    const auto before = plain.add(placed, kBox, textures);
+    REQUIRE(before);
+    CHECK_FALSE(plain.set(*before).sidecar());
+    CHECK(plain.rules().empty());
+    CHECK(plain.records()[0].rules == 0);
+    CHECK(plain.records()[0].tint == 0xffffffffu);
+}
+
+TEST_CASE("sidecar frame: groups on, the blue switch, beacon angles and shadow candidates") {
+    const std::vector<model::Light> part{blue_lamp(1, {0, 40, 150}), blue_lamp(2, {0, -40, 150})};
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    LightLibrary lib;
+    const model::LightSetup s = setup();
+    const auto set = lib.add(placed, kBox, textures, &s);
+    REQUIRE(set);
+
+    LightFrameBuilder builder;
+    builder.begin(lib, nullptr, 0.25, 1.0 / 60, true);
+    LightSwitches off;
+    builder.add(*set, Mat4{}, off);
+    CHECK(builder.end(kLightAllParts, true).objects.empty()); // nothing on
+
+    builder.begin(lib, nullptr, 0.25, 1.0 / 60, true);
+    LightSwitches blue;
+    blue.groups = kBlue;
+    blue.object = 7;
+    blue.sync = 2;
+    builder.add(*set, translation({100, 200, 0}), blue);
+    const LightFrame& frame = builder.end(kLightAllParts, true);
+    REQUIRE(frame.objects.size() == 1);
+    CHECK(frame.objects[0].mask == 0b010);
+    CHECK(frame.objects[0].offset == 0);
+    CHECK(frame.objects[0].beacons[0] == doctest::Approx(3.14159265f)); // 120 rpm, a quarter second
+    CHECK(frame.beams);
+    REQUIRE(frame.shadow_candidates.size() == 1);
+    CHECK(frame.shadow_candidates[0].id == 7);
+    CHECK(frame.shadow_candidates[0].origin.x == doctest::Approx(100).epsilon(0.5));
+
+    const std::vector<std::string> stage1{"stage1", "no such group"};
+    builder.begin(lib, nullptr, 0.25, 1.0 / 60, true);
+    LightSwitches staged;
+    staged.on_groups = stage1;
+    staged.object = 7;
+    builder.add(*set, Mat4{}, staged);
+    const LightFrame& second = builder.end(kLightAllParts, true);
+    REQUIRE(second.objects.size() == 1);
+    CHECK(second.objects[0].mask == 0b001);
+    CHECK(second.objects[0].offset == doctest::Approx(pattern_offset(7)));
+    CHECK_FALSE(second.beams);
+}
+
+TEST_CASE("sidecar bake: a light head's own model hides the lamp's lit polygon, not its corona") {
+    std::vector<model::Light> part{blue_lamp(1, {0, 40, 150})};
+    model::LitPolygon polygon;
+    polygon.points = {{0, 0, 10}, {10, 0, 10}, {10, 10, 10}};
+    part.back().polygons.push_back(polygon);
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    const auto bake = [&](const std::string& head) {
+        model::LightSetup s = setup();
+        s.surfaces.push_back({"left", "lens", "", head, {}, 1});
+        LightLibrary lib;
+        const auto set = lib.add(placed, kBox, textures, &s);
+        REQUIRE(set);
+        return std::pair{lib.set(*set).brighten_count, lib.set(*set).corona_count};
+    };
+    CHECK(bake("").first == 3);  // the vehicle's own mesh: a legacy model has none to show
+    CHECK(bake("head.glb").first == 0);
+    CHECK(bake("head.glb").second == bake("").second);
+}
+
+TEST_CASE("emergency shadows: the faces' view and moving against standing vehicles") {
+    const Vec3 origin{1000, 2000, 300};
+    const auto project = [&](std::uint32_t face, Vec3 p) {
+        const Mat4 m = emergency_face(origin, face);
+        float c[4] = {};
+        for (std::size_t r = 0; r < 4; ++r) {
+            c[r] = m.m[r][0] * p.x + m.m[r][1] * p.y + m.m[r][2] * p.z + m.m[r][3];
+        }
+        return std::array<float, 4>{c[0] / c[3], c[1] / c[3], c[2] / c[3], c[3]};
+    };
+    // Ahead of face 0, at 500: in the middle across; the level is just below the top.
+    const auto level = project(0, {1500, 2000, 300});
+    CHECK(level[0] == doctest::Approx(0).epsilon(0.001));
+    CHECK(level[1] > 0.6f);
+    CHECK(level[1] < 0.8f);
+    CHECK(level[3] == doctest::Approx(500));
+    CHECK(level[2] > 0);
+    CHECK(level[2] < 1);
+    CHECK(project(0, {1500, 1800, 300})[0] > 0);  // -y is its right
+    CHECK(project(2, {1200, 2500, 300})[0] > 0);  // +x is the right of the +y face
+    CHECK(project(3, {1000, 1500, 100})[3] > 0);
+
+    const std::vector<model::Light> part{blue_lamp(1, {0, 0, 150})};
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    LightLibrary lib;
+    const auto set = lib.add(placed, kBox, textures);
+    REQUIRE(set);
+    InstanceSet instances;
+    instances.add(0, translation({300, 0, 0}), {{-50, -50, 0}, {50, 50, 100}}, 0, Mobility::Dynamic);
+
+    LightFrameBuilder builder;
+    EmergencyShadows shadows;
+    LightSwitches on;
+    on.groups = kBlue;
+    on.object = 5;
+    const auto frame_at = [&](double time, float x) -> const EmergencyShadowFrame& {
+        builder.begin(lib, nullptr, time, 1.0 / 60, true);
+        builder.set_shadow_casters(LightFrameBuilder::ShadowCasters::All);
+        builder.add(*set, translation({x, 0, 0}), on);
+        builder.end(kLightAllParts, true);
+        return shadows.prepare(instances, builder, {0, 0, 0}, time);
+    };
+    CHECK(frame_at(1, 0).count == 4); // baked once
+    CHECK(builder.frame().objects[0].shadow[3] == kEmergencyMoving + 1);
+    for (int i = 0; i < 40; ++i) {
+        CHECK(frame_at(1.1 + i * 0.01, 0).count == 0); // standing: kept
+    }
+    CHECK(builder.frame().objects[0].shadow[3] == kEmergencyMoving + 1);
+    CHECK(frame_at(2, 50).count == 4); // moving: a map of the first four, every frame
+    CHECK(builder.frame().objects[0].shadow[3] == 1);
+    CHECK(frame_at(2.1, 90).count == 4);
+    CHECK(frame_at(3, 90).count == 4); // standing again: baked where it is now
+    CHECK(frame_at(3.1, 90).count == 0);
+}

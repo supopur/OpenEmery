@@ -10,8 +10,15 @@
 #include <vector>
 
 namespace oe::viewer {
+namespace {
 
-bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enhanced) {
+// Hero maps that moving vehicles' emergency shadows may take (they are drawn every frame too).
+constexpr std::uint32_t kMovingFromHeroes = 2;
+
+} // namespace
+
+bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enhanced,
+                       std::vector<std::string>& group_names) {
     using G = model::LightGroup;
     const auto bit = [](G g) { return static_cast<std::uint16_t>(1u << static_cast<unsigned>(g)); };
     const std::pair<const char*, std::uint16_t> names[] = {
@@ -39,6 +46,14 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enh
             enhanced = word == "enhanced";
             continue;
         }
+        if (word.starts_with("group:") && word.size() > 6) {
+            group_names.push_back(word.substr(6));
+            continue;
+        }
+        if (word.starts_with("stage") || word.starts_with("ta_")) {
+            group_names.push_back(word);
+            continue;
+        }
         const auto* found =
             std::find_if(std::begin(names), std::end(names), [&](const auto& n) { return word == n.first; });
         if (found == std::end(names)) {
@@ -55,6 +70,8 @@ void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, f
     frustum_ = render::frustum_from(render::operator*(camera.projection(aspect), camera.view()));
     builder_.begin(library_, &frustum_, time, frame_time, night);
     builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.vertical_fov / 2));
+    builder_.set_beacons(beacons);
+    builder_.set_shadow_casters(emergency_shadows);
 }
 
 void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches,
@@ -65,6 +82,11 @@ void ViewLights::add(const Prototype& prototype, const Mat4& world, render::Ligh
     }
     if (it->second) {
         switches.groups |= forced_groups;
+        if (!forced_names.empty()) {
+            names_.assign(switches.on_groups.begin(), switches.on_groups.end());
+            names_.insert(names_.end(), forced_names.begin(), forced_names.end());
+            switches.on_groups = names_;
+        }
         builder_.add(*it->second, world, switches,
                      fixed && enhanced && lamp_frame_ && lamp_frame_->strength > 0);
     }
@@ -138,8 +160,19 @@ const render::LightFrame* ViewLights::frame() const {
     return builder_.frame().empty() ? nullptr : &builder_.frame();
 }
 
+const render::EmergencyShadowFrame* ViewLights::vehicle_shadows(render::InstanceSet& instances, Vec3 focus,
+                                                                bool all) {
+    if (!enhanced || !shadows) {
+        return nullptr;
+    }
+    // Moving vehicles use the maps the hero lights leave, and may take two from the lamps.
+    const std::uint32_t taken = std::min(heroes_.frame().count, render::kEmergencyMoving);
+    emergency_.moving_limit = std::max(render::kEmergencyMoving - taken, kMovingFromHeroes);
+    return &emergency_.prepare(instances, builder_, focus, builder_.time(), all);
+}
+
 std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
-    if (prototype.lights.empty()) {
+    if (prototype.lights.empty() && !prototype.light_setup) {
         return std::nullopt;
     }
     // The model's box tells which way each lamp faces.
@@ -160,9 +193,10 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
     for (const PrototypeLights& l : prototype.lights) {
         placed.push_back({&l.lights, l.transform});
     }
-    return library_.add(placed, bounds, [this](render::LightTextureKind kind, const std::string& name) {
-        return image(kind, name);
-    });
+    return library_.add(
+        placed, bounds,
+        [this](render::LightTextureKind kind, const std::string& name) { return image(kind, name); },
+        prototype.light_setup.get());
 }
 
 const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,
@@ -174,7 +208,7 @@ const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,
     const std::span<const render::LampGpu> lamps =
         lamp_frame_ ? std::span(lamp_map_.lamps()) : std::span<const render::LampGpu>{};
     const float strength = lamp_frame_ ? lamp_frame_->strength : 0.0f;
-    heroes_.limit = hero_limit;
+    heroes_.limit = std::min(hero_limit, render::kMaxHeroLights - std::min(emergency_.moving(), kMovingFromHeroes));
     const auto start = std::chrono::steady_clock::now();
     const render::HeroFrame& heroes =
         heroes_.prepare(instances, searchlights, lamps, strength, focus, dt, all, shadows);
