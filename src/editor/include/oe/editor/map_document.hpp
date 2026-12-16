@@ -2,8 +2,12 @@
 // A map open in the editor: what is placed on it, as elements with ids that the outliner, the
 // viewport and the inspector share.
 //
-// Phase 0d imports a legacy map into memory to look at it: the document has no file of its own and
-// no commands. The native map format and editing come with phases 1 and 2 (docs/editor-plan.md).
+// A legacy map is imported into memory. Its placed objects can be edited, through the commands of
+// map_commands.hpp only; the other elements (streets, areas, points) are read only until phase 4.
+// Nothing is written yet: the native map format comes with phase 2 (docs/editor-plan.md).
+//
+// An element keeps its place in elements() (its slot) for as long as the document lives: what is
+// removed is only marked, so that undo brings back the very same element.
 
 #include "oe/editor/document.hpp"
 #include "oe/model/map.hpp"
@@ -52,6 +56,27 @@ inline bool is_object_layer(MapLayer layer) {
     return layer <= MapLayer::Persons;
 }
 
+// Where a placed object is: what gizmos, snapping, alignment and the numeric fields change.
+struct Placement {
+    Vec3 position;
+    Mat3 rotation;       // as the map stores it, row by row
+    Vec3 scale{1, 1, 1}; // along the object's own axes
+    Aabb bounds;         // around it in the world
+
+    bool operator==(const Placement&) const = default;
+};
+
+// Everything of one placed object: what is added, copied and pasted.
+struct ObjectState {
+    ElementId id;
+    model::MapObject object; // position, rotation and bounds included
+    Vec3 scale{1, 1, 1};
+    std::uint64_t group = 0; // 0: in none
+    bool hidden = false, locked = false;
+
+    bool operator==(const ObjectState&) const = default;
+};
+
 struct MapElement {
     ElementId id;
     MapLayer layer = MapLayer::Objects;
@@ -61,6 +86,11 @@ struct MapElement {
     std::string source; // the prototype, or what an entity refers to
     Vec3 position;      // where it is (the middle of an area or line)
     std::optional<Aabb> bounds;
+    // Of placed objects only.
+    Vec3 scale{1, 1, 1};
+    std::uint64_t group = 0; // 0: in none
+    bool hidden = false, locked = false;
+    bool removed = false;
 };
 
 struct MapProperty {
@@ -80,27 +110,69 @@ class MapDocument final : public Document {
     void set_map(model::Map map);
     const model::Map& map() const { return map_; }
 
-    // Grouped by layer in the order of MapLayer, sorted by label within one.
+    // Every slot, the removed ones too. The order is that of the import, then of adding.
     const std::vector<MapElement>& elements() const { return elements_; }
+    // Null if there is none, or it has been removed.
     const MapElement* find(ElementId id) const;
+    // The slot of an element, of a removed one too.
+    std::optional<std::uint32_t> slot(ElementId id) const;
     // The element of the map's object number `index`, or null.
     const MapElement* object(std::size_t index) const;
     std::size_t count(MapLayer layer) const { return counts_[static_cast<std::size_t>(layer)]; }
+    std::size_t live_count() const;
 
-    // Indices into elements() whose label, prototype, name or legacy id contain every word of
-    // `query` (any case); all of them for an empty query.
+    // Slots whose label, prototype, name or legacy id contain every word of `query` (any case);
+    // all of them for an empty query. Grouped by layer in the order of MapLayer, sorted by label
+    // within one. Removed elements are left out.
     void search(std::string_view query, std::vector<std::uint32_t>& out) const;
     // What the inspector shows, read only.
     std::vector<MapProperty> properties(ElementId id) const;
 
+    // A placed object that is there; none for anything else.
+    std::optional<ObjectState> state(ElementId id) const;
+    std::optional<Placement> placement(ElementId id) const;
+    // The object's record, or null.
+    const model::MapObject* map_object(ElementId id) const;
+
+    // Changes, for the commands of map_commands.hpp: anything else edits through a CommandStack.
+    // put() adds an object, or sets everything of the one that has its id. The selection is the
+    // caller's: a command deselects what it removes.
+    void put(const ObjectState& state);
+    void set_removed(ElementId id, bool removed);
+    void set_placement(ElementId id, const Placement& placement);
+    void set_flags(ElementId id, bool hidden, bool locked);
+    void set_group(ElementId id, std::uint64_t group);
+    void set_object(ElementId id, const model::MapObject& object);
+
+    // The slots changed since the last call (each once), for the view. Selecting changes nothing.
+    void take_changes(std::vector<std::uint32_t>& out);
+    // Counts every change.
+    std::uint64_t revision() const { return revision_; }
+    // Counts what changes the lists: objects added, removed or renamed.
+    std::uint64_t list_revision() const { return list_revision_; }
+    // A map id that nothing on the map has had.
+    std::uint32_t new_map_id() { return next_map_id_++; }
+
   private:
+    void index_element(std::uint32_t slot); // the label and what search() looks in
+    void insert_in_order(std::uint32_t slot);
+    bool ordered_before(std::uint32_t a, std::uint32_t b) const;
+    MapElement* placed(ElementId id); // a live placed object
+    void touch(std::uint32_t slot);
+
     model::Map map_;
     std::vector<model::MapEntryPoint> entry_points_;
     std::vector<MapElement> elements_;
     std::vector<std::string> haystack_; // lower case, one per element
+    std::vector<std::string> folded_;   // the label, lower case: the order
+    std::vector<std::uint32_t> order_;  // every slot, by layer and label
     std::unordered_map<std::uint64_t, std::uint32_t> by_id_;
     std::vector<std::uint32_t> by_object_; // map object index -> element index
     std::array<std::size_t, kMapLayers> counts_{};
+    std::vector<std::uint32_t> changed_;
+    std::vector<std::uint8_t> is_changed_;
+    std::uint64_t revision_ = 0, list_revision_ = 0;
+    std::uint32_t next_map_id_ = 1;
 };
 
 } // namespace oe::editor

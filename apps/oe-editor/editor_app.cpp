@@ -101,6 +101,7 @@ void EditorApp::switch_workspace() {
     }
     name_active_ = false;
     browser_.reset();
+    tools_.reset();
     view_.reset(); // it reads the workspace's files
     renderer_.release_scene();
     workspace_.reset(); // before the next: it lets go of locks and pictures
@@ -114,11 +115,44 @@ void EditorApp::switch_workspace() {
 }
 
 void EditorApp::show(const std::string& path, bool map) {
-    view_path_ = path;
-    view_is_map_ = map;
-    show_pending_ = true;
-    if (!in_frame_) {
-        load_view();
+    ask_before_map([this, path, map] {
+        view_path_ = path;
+        view_is_map_ = map;
+        show_pending_ = true;
+        if (!in_frame_) {
+            load_view();
+        }
+    });
+}
+
+std::optional<Vec3> EditorApp::selected_position() const {
+    const editor::MapDocument* d = view_ ? view_->document() : nullptr;
+    const editor::MapElement* e = d ? d->find(d->selection().primary()) : nullptr;
+    return e ? std::optional(e->position) : std::nullopt;
+}
+
+bool EditorApp::map_edited() const {
+    const editor::CommandStack* history = view_ ? view_->history() : nullptr;
+    return history && history->dirty();
+}
+
+std::size_t EditorApp::object_count() const {
+    std::size_t n = 0;
+    if (const editor::MapDocument* d = view_ ? view_->document() : nullptr) {
+        for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
+            const auto layer = static_cast<editor::MapLayer>(i);
+            n += editor::is_object_layer(layer) ? d->count(layer) : 0;
+        }
+    }
+    return n;
+}
+
+void EditorApp::ask_before_map(std::function<void()> then) {
+    if (map_edited()) {
+        ask_map_ = true;
+        after_map_ = std::move(then);
+    } else {
+        then();
     }
 }
 
@@ -127,14 +161,20 @@ void EditorApp::load_view() {
         return;
     }
     const auto fresh = [&] {
+        tools_.reset();
         view_.reset();
         renderer_.release_scene();
-        view_ = std::make_unique<MapView>(renderer_, workspace_->files);
+        std::filesystem::path spill; // where old undo steps go when memory is full
+        if (!setup_.cache_root.empty()) {
+            spill = setup_.cache_root / ("undo-" + editor::to_string(editor::make_element_id()) + ".tmp");
+        }
+        view_ = std::make_unique<MapView>(renderer_, workspace_->files, std::move(spill));
     };
     fresh();
     outliner_dirty_ = true;
     outliner_shows_ = {};
-    last_pick_ = {-1, -1};
+    text_field_ = 0;
+    prototype_commands_.clear();
     outliner_open_.fill(false);
     if (view_path_.empty()) {
         return;
@@ -191,18 +231,6 @@ bool EditorApp::assets_listed() const {
     return workspace_ && workspace_->index;
 }
 
-void EditorApp::select(editor::ElementId id, bool toggle) {
-    editor::MapDocument* d = view_ ? view_->document() : nullptr;
-    if (!d) {
-        return;
-    }
-    if (toggle) {
-        d->selection().toggle(id);
-    } else {
-        d->selection().set(id);
-    }
-}
-
 bool EditorApp::select_element(const std::string& words) {
     editor::MapDocument* d = view_ ? view_->document() : nullptr;
     if (!d) {
@@ -215,6 +243,7 @@ bool EditorApp::select_element(const std::string& words) {
     }
     const editor::ElementId id = d->elements()[found.front()].id;
     d->selection().set(id);
+    view_->sync();
     view_->frame_element(id);
     return true;
 }
@@ -245,12 +274,14 @@ void EditorApp::open_test_document(const std::filesystem::path& file) {
 }
 
 void EditorApp::ask_before(std::function<void()> then) {
-    if (document_ && document_->dirty() && !document_->recovery_available()) {
-        ask_unsaved_ = true;
-        after_ask_ = std::move(then);
-    } else {
-        then();
-    }
+    ask_before_map([this, then = std::move(then)] {
+        if (document_ && document_->dirty() && !document_->recovery_available()) {
+            ask_unsaved_ = true;
+            after_ask_ = then;
+        } else {
+            then();
+        }
+    });
 }
 
 void EditorApp::frame(double time, float dt) {
@@ -281,19 +312,37 @@ void EditorApp::frame(double time, float dt) {
     if (auto chosen = renderer_.take_chosen_folder(); chosen && dialog_ != Dialog::None) {
         std::snprintf(folder_edit_.data(), folder_edit_.size(), "%s", chosen->c_str());
     }
-    const bool asking =
-        ask_unsaved_ || dialog_ != Dialog::None || (document_ && document_->recovery_available());
+    // A map's tools come once it has loaded.
+    if (!tools_ && view_ && view_->document() && view_->loaded()) {
+        tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
+    }
+    const bool asking = ask_unsaved_ || ask_map_ || palette_open_ || dialog_ != Dialog::None ||
+                        (document_ && document_->recovery_available());
+    const bool typing = ImGui::GetIO().WantTextInput;
+    const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     for (const auto& b : kModernKeys) {
-        const bool edit = b.action == Action::Undo || b.action == Action::Redo || b.action == Action::Delete;
-        // A text field keeps its own undo and delete.
-        if (asking || (edit && ImGui::GetIO().WantTextInput)) {
+        if (asking || popup || b.chord == 0) {
             continue;
         }
-        const ImGuiInputFlags repeat =
-            b.action == Action::Undo || b.action == Action::Redo ? ImGuiInputFlags_Repeat : 0;
-        if (ImGui::Shortcut(b.chord, ImGuiInputFlags_RouteGlobal | repeat)) {
+        // A text field keeps its own editing keys; the right mouse button flies with the letters.
+        const bool app_wide =
+            b.action == Action::Save || b.action == Action::Quit || b.action == Action::ResetLayout;
+        const bool plain = (b.chord & ImGuiMod_Ctrl) == 0;
+        if (!app_wide && (typing || (plain && ImGui::IsMouseDown(ImGuiMouseButton_Right)))) {
+            continue;
+        }
+        // While placing, R turns the ghost.
+        if (b.action == Action::ToolScale && tools_ && tools_->placing()) {
+            continue;
+        }
+        const bool repeats = b.action == Action::Undo || b.action == Action::Redo ||
+                             b.action == Action::PreviousObject || b.action == Action::NextObject;
+        if (ImGui::Shortcut(b.chord, ImGuiInputFlags_RouteGlobal | (repeats ? ImGuiInputFlags_Repeat : 0))) {
             run(b.action);
         }
+    }
+    if (tools_ && !asking && !popup && !typing) {
+        tools_->keys(dt);
     }
     menu_bar(); // before the dock space, which fills what the bar leaves
     dock_space();
@@ -310,9 +359,14 @@ void EditorApp::frame(double time, float dt) {
     if (const std::string map = browser_.take_open_map(); !map.empty()) {
         open_map(map);
     }
+    if (const std::string prototype = browser_.take_place(); !prototype.empty() && tools_) {
+        tools_->place(prototype);
+    }
     about_popup();
     recovery_popup();
     unsaved_popup();
+    map_popup();
+    palette_popup();
     if (document_) {
         document_->tick(time);
         for (const auto& problem : document_->take_problems()) {
@@ -351,39 +405,69 @@ void EditorApp::run(Action action) {
     switch (action) {
     case Action::Save:
         save();
+        return;
+    case Action::ResetLayout:
+        reset_layout_ = true;
+        return;
+    case Action::Quit:
+        request_quit();
+        return;
+    case Action::Palette:
+        palette_open_ = true;
+        palette_query_ = {};
+        palette_row_ = 0;
+        return;
+    case Action::Place:
+        start_placing_selected_asset();
+        return;
+    default:
         break;
+    }
+    if (tools_ && tools_->run(action)) {
+        return;
+    }
+    switch (action) {
     case Action::Undo:
-        if (editable()) {
-            document_->history().undo();
+        if (!view_ || !view_->document()) {
+            if (editable()) {
+                document_->history().undo();
+            }
         }
         break;
     case Action::Redo:
-        if (editable()) {
-            document_->history().redo();
+        if (!view_ || !view_->document()) {
+            if (editable()) {
+                document_->history().redo();
+            }
         }
         break;
     case Action::Delete:
-        delete_selected();
-        break;
-    case Action::FrameSelection:
-        if (const editor::MapDocument* d = view_ ? view_->document() : nullptr;
-            d && !d->selection().empty()) {
-            view_->frame_element(d->selection().primary());
-            break;
+        if (!view_ || !view_->document()) {
+            delete_selected();
         }
-        [[fallthrough]]; // nothing selected: everything
+        break;
+    case Action::FrameSelection: // nothing selected: everything
     case Action::FrameAll:
         if (view_ && !view_path_.empty()) {
             view_->frame_all();
         }
         break;
-    case Action::ResetLayout:
-        reset_layout_ = true;
-        break;
-    case Action::Quit:
-        request_quit();
+    default:
         break;
     }
+}
+
+void EditorApp::start_placing_selected_asset() {
+    if (!tools_) {
+        log_.add("placing needs an open map");
+        return;
+    }
+    const std::string path = workspace_ ? browser_.selected_prototype(*workspace_) : std::string();
+    if (path.empty()) {
+        log_.add("select a prototype in the asset browser to place it");
+        return;
+    }
+    tools_->place(path);
 }
 
 void EditorApp::request_quit() {
@@ -468,6 +552,64 @@ void EditorApp::menu_item(Action action) {
     ui_mark(std::string("action.") + b.label);
 }
 
+void EditorApp::edit_menu() {
+    const bool open = ImGui::BeginMenu("Edit");
+    ui_mark("menu.edit");
+    if (!open) {
+        return;
+    }
+    const bool map = view_ && view_->document();
+    editor::CommandStack* history = map ? view_->history() : editable() ? &document_->history() : nullptr;
+    const bool undo = history && history->can_undo(), redo = history && history->can_redo();
+    const std::string undo_text = undo ? "Undo " + history->label(history->position() - 1) : "Undo";
+    const std::string redo_text = redo ? "Redo " + history->label(history->position()) : "Redo";
+    if (ImGui::MenuItem(undo_text.c_str(), key_text(binding(Action::Undo).chord).c_str(), false, undo)) {
+        run(Action::Undo);
+    }
+    ui_mark("action.Undo");
+    if (ImGui::MenuItem(redo_text.c_str(), key_text(binding(Action::Redo).chord).c_str(), false, redo)) {
+        run(Action::Redo);
+    }
+    ImGui::Separator();
+    if (!map) {
+        ImGui::BeginDisabled(!history || document_->document().selection().empty());
+        menu_item(Action::Delete);
+        ImGui::EndDisabled();
+        ImGui::EndMenu();
+        return;
+    }
+    ImGui::BeginDisabled(!tools_);
+    for (const Action a :
+         {Action::Cut, Action::Copy, Action::Paste, Action::Duplicate, Action::Delete, Action::SelectAll}) {
+        menu_item(a);
+    }
+    ImGui::Separator();
+    for (const Action a : {Action::Group, Action::Ungroup, Action::Hide, Action::UnhideAll, Action::Lock,
+                           Action::DropToSurface}) {
+        menu_item(a);
+    }
+    const bool align = ImGui::BeginMenu("Align");
+    ui_mark("menu.align");
+    if (align) {
+        for (int a = static_cast<int>(Action::AlignMinX); a <= static_cast<int>(Action::AlignMaxZ); ++a) {
+            menu_item(static_cast<Action>(a));
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Distribute")) {
+        for (int a = static_cast<int>(Action::DistributeX); a <= static_cast<int>(Action::DistributeGapsZ);
+             ++a) {
+            menu_item(static_cast<Action>(a));
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
+    menu_item(Action::Place);
+    menu_item(Action::Palette);
+    ImGui::EndDisabled();
+    ImGui::EndMenu();
+}
+
 void EditorApp::menu_bar() {
     if (!ImGui::BeginMainMenuBar()) {
         return;
@@ -485,23 +627,7 @@ void EditorApp::menu_bar() {
         menu_item(Action::Quit);
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Edit")) {
-        editor::CommandStack* history = editable() ? &document_->history() : nullptr;
-        const bool undo = history && history->can_undo(), redo = history && history->can_redo();
-        const std::string undo_text = undo ? "Undo " + history->label(history->position() - 1) : "Undo";
-        const std::string redo_text = redo ? "Redo " + history->label(history->position()) : "Redo";
-        if (ImGui::MenuItem(undo_text.c_str(), key_text(binding(Action::Undo).chord).c_str(), false, undo)) {
-            run(Action::Undo);
-        }
-        if (ImGui::MenuItem(redo_text.c_str(), key_text(binding(Action::Redo).chord).c_str(), false, redo)) {
-            run(Action::Redo);
-        }
-        ImGui::Separator();
-        ImGui::BeginDisabled(!history || document_->document().selection().empty());
-        menu_item(Action::Delete);
-        ImGui::EndDisabled();
-        ImGui::EndMenu();
-    }
+    edit_menu();
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem(kViewport, nullptr, &preferences_.show_viewport);
         ImGui::MenuItem(kOutliner, nullptr, &preferences_.show_outliner);
@@ -529,7 +655,7 @@ void EditorApp::menu_bar() {
     }
     if (view_ && view_->document()) {
         ImGui::Separator();
-        ImGui::TextDisabled("%s (view only)", view_path_.c_str());
+        ImGui::TextDisabled("%s%s", view_path_.c_str(), map_edited() ? "* (cannot be saved yet)" : "");
     }
     if (document_) {
         ImGui::Separator();
@@ -545,7 +671,7 @@ void EditorApp::update_title() {
         title += " - " + p->info().name;
     }
     if (view_ && view_->document()) {
-        title += " - " + view_path_;
+        title += " - " + view_path_ + (map_edited() ? "*" : "");
     }
     if (document_) {
         title += " - " + document_->file().filename().string() + (document_->dirty() ? "*" : "");
@@ -589,27 +715,40 @@ void EditorApp::viewport_panel(double time, float dt) {
     const auto height = static_cast<std::uint32_t>(std::max(0.0f, size.y * scale.y));
     if (visible && view_ && width > 0 && height > 0) {
         viewer::Scene& scene = view_->scene();
+        if (view_->document()) { // the tool row above the picture
+            ImGui::BeginDisabled(!tools_);
+            if (tools_) {
+                tools_->toolbar();
+            }
+            ImGui::EndDisabled();
+            if (ImGui::Button("Environment")) {
+                ImGui::OpenPopup("environment");
+            }
+            ui_mark("tool.Environment");
+            environment_popup();
+        }
+        const ImVec2 picture_size = ImGui::GetContentRegionAvail();
+        const auto picture_width = static_cast<std::uint32_t>(std::max(1.0f, picture_size.x * scale.x));
+        const auto picture_height = static_cast<std::uint32_t>(std::max(1.0f, picture_size.y * scale.y));
         const ImVec2 from = ImGui::GetCursorScreenPos();
-        const ImVec2 to(from.x + size.x, from.y + size.y);
-        // A button over the whole panel keeps drags in the viewport (they would move the window).
-        ImGui::InvisibleButton("view", size,
+        const ImVec2 to(from.x + picture_size.x, from.y + picture_size.y);
+        // A button over the whole picture keeps drags in the viewport (they would move the window).
+        ImGui::InvisibleButton("view", ImVec2(std::max(1.0f, picture_size.x), std::max(1.0f, picture_size.y)),
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                                    ImGuiButtonFlags_MouseButtonMiddle);
         ui_mark("viewport");
-        control_camera(dt);
-        // A click, not a drag that orbited.
-        const ImGuiIO& io = ImGui::GetIO();
-        if (ImGui::IsItemDeactivated() && io.MouseReleased[ImGuiMouseButton_Left] &&
-            io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16) {
-            pick_in_viewport({io.MousePos.x - from.x, io.MousePos.y - from.y}, {size.x, size.y});
+        if (tools_) {
+            tools_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
+        control_camera(dt);
 
-        const float aspect = static_cast<float>(width) / static_cast<float>(height);
+        const float aspect = static_cast<float>(picture_width) / static_cast<float>(picture_height);
         scene.advance_sun(dt);
         scene.update(renderer_, time * 1000);
-        const auto* shadows = scene.shadow_frame(aspect, height, dt);
-        const auto params = scene.frame(aspect);
-        const auto picture = renderer_.draw_to_view(0, params, scene.visible(aspect), width, height, shadows);
+        const auto params = view_->frame_params(environment_, aspect, picture_height, time, dt, false);
+        const auto* shadows = scene.shadow_frame(aspect, picture_height, dt);
+        const auto picture =
+            renderer_.draw_to_view(0, params, scene.visible(aspect), picture_width, picture_height, shadows);
         ImDrawList* draw = ImGui::GetWindowDrawList();
         if (picture) {
             draw->AddImage(ImTextureRef(static_cast<ImTextureID>(*picture)), from, to);
@@ -617,7 +756,10 @@ void EditorApp::viewport_panel(double time, float dt) {
             view_error_ = picture.error().message;
             log_.add("viewport: " + view_error_);
         }
-        view_->draw_overlay(*draw, {from.x, from.y}, {size.x, size.y});
+        view_->draw_overlay(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
+        if (tools_) {
+            tools_->draw(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
+        }
         const float pad = ImGui::GetStyle().ItemSpacing.x;
         std::string text = view_path_;
         if (view_path_.empty()) {
@@ -626,35 +768,12 @@ void EditorApp::viewport_panel(double time, float dt) {
             text += "  (loading)";
         }
         draw->AddText(ImVec2(from.x + pad, from.y + pad), IM_COL32(230, 230, 230, 220), text.c_str());
+        if (const std::string hint = tools_ ? tools_->hint() : std::string(); !hint.empty()) {
+            draw->AddText(ImVec2(from.x + pad, from.y + pad + ImGui::GetTextLineHeightWithSpacing()),
+                          IM_COL32(255, 230, 120, 230), hint.c_str());
+        }
     }
     ImGui::End();
-}
-
-void EditorApp::pick_in_viewport(Vec2 at, Vec2 size) {
-    editor::MapDocument* d = view_ ? view_->document() : nullptr;
-    if (!d) {
-        return;
-    }
-    const bool toggle = ImGui::GetIO().KeyCtrl;
-    const auto hits = view_->pick(at, size);
-    if (hits.empty()) {
-        if (!toggle) {
-            d->selection().clear();
-        }
-        last_pick_ = {-1, -1};
-        return;
-    }
-    // Again at the same place: the next one under it.
-    std::size_t next = 0;
-    if (!toggle && std::abs(at.x - last_pick_.x) < 4 && std::abs(at.y - last_pick_.y) < 4) {
-        for (std::size_t i = 0; i < hits.size(); ++i) {
-            if (hits[i].id == d->selection().primary()) {
-                next = (i + 1) % hits.size();
-            }
-        }
-    }
-    last_pick_ = at;
-    select(hits[next].id, toggle);
 }
 
 // Left drag (also with Alt): orbit. Middle drag: pan. Wheel: zoom. Right drag: look around, and
@@ -673,7 +792,7 @@ void EditorApp::control_camera(float dt) {
                        axis(ImGuiKey_E, ImGuiKey_Q) * pace);
         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
             camera.drag_pan(io.MouseDelta.x, io.MouseDelta.y);
-        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !(tools_ && tools_->owns_left()) &&
                    io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16) {
             camera.drag_orbit(io.MouseDelta.x, io.MouseDelta.y);
         }
@@ -762,158 +881,6 @@ void EditorApp::layer_menu() {
         }
     }
     ImGui::EndMenu();
-}
-
-// Everything placed, in groups; only the rows in view are made.
-void EditorApp::map_outliner(editor::MapDocument& document) {
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##search", "Search name, prototype or id", outliner_query_.data(),
-                                 outliner_query_.size())) {
-        outliner_dirty_ = true;
-    }
-    ui_mark("outliner.search");
-    // A selection made elsewhere is opened and scrolled to.
-    const editor::ElementId primary = document.selection().primary();
-    const bool follow = primary != outliner_shows_;
-    outliner_shows_ = primary;
-    const editor::MapElement* selected = follow ? document.find(primary) : nullptr;
-    if (selected && outliner_query_[0]) {
-        // A search that would hide it is dropped.
-        const auto index = static_cast<std::uint32_t>(selected - document.elements().data());
-        if (std::find(outliner_found_.begin(), outliner_found_.end(), index) == outliner_found_.end()) {
-            outliner_query_[0] = 0;
-            outliner_dirty_ = true;
-        }
-    }
-    const bool searching = outliner_query_[0] != 0;
-    if (selected && !outliner_open_[static_cast<std::size_t>(selected->layer)]) {
-        outliner_open_[static_cast<std::size_t>(selected->layer)] = true;
-        outliner_dirty_ = true;
-    }
-
-    if (std::exchange(outliner_dirty_, false)) {
-        document.search(outliner_query_.data(), outliner_found_);
-        std::array<std::size_t, editor::kMapLayers> matches{};
-        for (const std::uint32_t i : outliner_found_) {
-            ++matches[static_cast<std::size_t>(document.elements()[i].layer)];
-        }
-        outliner_rows_.clear();
-        std::size_t at = 0; // outliner_found_ is in the order of the layers
-        for (std::size_t l = 0; l < editor::kMapLayers; ++l) {
-            if (matches[l] == 0) {
-                continue;
-            }
-            const auto layer = static_cast<editor::MapLayer>(l);
-            outliner_rows_.push_back({layer, -1});
-            if (searching || outliner_open_[l]) {
-                for (std::size_t i = 0; i < matches[l]; ++i) {
-                    outliner_rows_.push_back({layer, static_cast<std::int32_t>(outliner_found_[at + i])});
-                }
-            }
-            at += matches[l];
-        }
-    }
-
-    ImGui::TextDisabled("%zu of %zu", outliner_found_.size(), document.elements().size());
-    ImGui::BeginChild("rows");
-    int target = -1;
-    if (selected) {
-        const auto index = static_cast<std::int32_t>(selected - document.elements().data());
-        for (std::size_t i = 0; i < outliner_rows_.size(); ++i) {
-            if (outliner_rows_[i].element == index) {
-                target = static_cast<int>(i);
-            }
-        }
-    }
-    const float height = ImGui::GetFrameHeight();
-    ImGuiListClipper clipper;
-    clipper.Begin(static_cast<int>(outliner_rows_.size()), height + ImGui::GetStyle().ItemSpacing.y);
-    if (target >= 0) {
-        clipper.IncludeItemByIndex(target);
-    }
-    bool rows_change = false;
-    while (clipper.Step()) {
-        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-            const OutlinerRow r = outliner_rows_[static_cast<std::size_t>(row)];
-            const auto l = static_cast<std::size_t>(r.layer);
-            ImGui::PushID(row);
-            if (r.element < 0) {
-                const bool open = searching || outliner_open_[l];
-                if (ImGui::ArrowButton("open", open ? ImGuiDir_Down : ImGuiDir_Right) && !searching) {
-                    outliner_open_[l] = !outliner_open_[l];
-                    rows_change = true;
-                }
-                ui_mark(std::string("outliner.layer.") + editor::layer_name(r.layer));
-                ImGui::SameLine();
-                bool shown = view_->shown(r.layer);
-                if (ImGui::Checkbox("##shown", &shown)) {
-                    view_->set_shown(r.layer, shown);
-                }
-                ui_mark(std::string("outliner.shown.") + editor::layer_name(r.layer));
-                ImGui::SetItemTooltip(
-                    r.layer == editor::MapLayer::Liquids ? "Outlines and picking; water is always drawn"
-                    : r.layer == editor::MapLayer::Decals || r.layer == editor::MapLayer::DetailPolygons
-                        ? "Decals and detail polygons are shown together"
-                        : "Show in the viewport");
-                ImGui::SameLine();
-                ImGui::AlignTextToFramePadding();
-                ImGui::Text("%s (%zu)", editor::layer_name(r.layer), document.count(r.layer));
-            } else {
-                const editor::MapElement& e = document.elements()[static_cast<std::size_t>(r.element)];
-                ImGui::Indent();
-                ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
-                if (ImGui::Selectable(e.label.c_str(), document.selection().contains(e.id),
-                                      ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, height))) {
-                    select(e.id, ImGui::GetIO().KeyCtrl);
-                    outliner_shows_ = document.selection().primary(); // already in view
-                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        view_->frame_element(e.id);
-                    }
-                }
-                ImGui::PopStyleVar();
-                ui_mark("outliner.row." + std::to_string(row));
-                if (e.id == document.selection().primary()) {
-                    ui_mark("outliner.selected");
-                }
-                ImGui::SetItemTooltip("%s\n#%u", e.source.c_str(), e.legacy_id);
-                ImGui::Unindent();
-            }
-            if (row == target) {
-                ImGui::SetScrollHereY();
-            }
-            ImGui::PopID();
-        }
-    }
-    outliner_dirty_ = outliner_dirty_ || rows_change;
-    ImGui::EndChild();
-}
-
-void EditorApp::map_inspector(editor::MapDocument& document) {
-    const editor::ElementId primary = document.selection().primary();
-    const editor::MapElement* element = document.find(primary);
-    if (!element) {
-        ImGui::TextDisabled("Nothing selected.");
-        return;
-    }
-    if (document.selection().size() > 1) {
-        ImGui::TextDisabled("%zu selected; the last one:", document.selection().size());
-    }
-    ImGui::TextWrapped("%s", element->label.c_str());
-    if (ImGui::Button("Frame")) {
-        view_->frame_element(primary);
-    }
-    if (ImGui::BeginTable("properties", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
-        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
-        for (const editor::MapProperty& p : document.properties(primary)) {
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::TextDisabled("%s", p.name.c_str());
-            ImGui::TableNextColumn();
-            ImGui::TextWrapped("%s", p.value.c_str());
-        }
-        ImGui::EndTable();
-    }
 }
 
 void EditorApp::show_dialog(bool create) {
@@ -1088,8 +1055,11 @@ void EditorApp::history_panel() {
         return;
     }
     if (ImGui::Begin(kHistory, &preferences_.show_history)) {
-        if (editable()) {
-            editor::CommandStack& history = document_->history();
+        const bool map = view_ && view_->document();
+        if (editor::CommandStack* shown = map          ? view_->history()
+                                          : editable() ? &document_->history()
+                                                       : nullptr) {
+            editor::CommandStack& history = *shown;
             const std::size_t position = history.position();
             std::size_t target = position;
             ImGui::BeginChild("steps", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing()));
@@ -1125,8 +1095,9 @@ void EditorApp::history_panel() {
             ImGui::TextDisabled("%zu steps, %zu KB, %zu on disk", history.size(),
                                 history.memory_used() / 1024, history.steps_on_disk());
             history.jump(target); // after the list: it changes what the list shows
-        } else if (view_ && view_->document()) {
-            ImGui::TextDisabled("A legacy map is only looked at:\nthere is nothing to undo.");
+            if (map) {
+                view_->sync();
+            }
         } else {
             ImGui::TextDisabled("No document.");
         }
@@ -1201,6 +1172,37 @@ void EditorApp::unsaved_popup() {
             ask_unsaved_ = false;
             const std::function<void()> then = std::exchange(after_ask_, nullptr);
             if (go_on && then) {
+                then();
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+// A map cannot be written yet: dropping an edited one loses the edits.
+void EditorApp::map_popup() {
+    constexpr const char* kTitle = "Drop the map's changes?";
+    if (!ask_map_) {
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("%s has been changed. Maps cannot be saved yet, so the changes would be lost.",
+                    view_path_.c_str());
+        ImGui::Spacing();
+        const bool drop = ImGui::Button("Drop changes");
+        ui_mark("map.drop");
+        ImGui::SameLine();
+        const bool keep = ImGui::Button("Cancel");
+        ui_mark("map.keep");
+        if (drop || keep || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ask_map_ = false;
+            const std::function<void()> then = std::exchange(after_map_, nullptr);
+            if (drop && then) {
+                view_->history()->clear(); // it counts as unchanged now
                 then();
             }
             ImGui::CloseCurrentPopup();

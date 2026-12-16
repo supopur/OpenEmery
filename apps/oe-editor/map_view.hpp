@@ -1,20 +1,27 @@
 #pragma once
 // What the viewport shows, read from the open mod's files: nothing, one model, or a map with the
-// document that lists what is placed on it. It loads in the background a little every frame.
+// document that lists what is placed on it and the history of its edits. It loads in the background
+// a little every frame, and follows the document's changes (sync()).
 //
 // Replaced as a whole when another model, map or mod is opened: destroy it, then call
 // Renderer::release_scene().
 
 #include "log.hpp"
 #include "scene.hpp"
+#include "view_lights.hpp"
 
-#include "oe/editor/map_document.hpp"
+#include "oe/editor/map_edit.hpp"
 #include "oe/editor/pick.hpp"
+#include "oe/editor/transform.hpp"
 
 #include <array>
 #include <deque>
+#include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 struct ImDrawList;
@@ -27,35 +34,83 @@ struct MapCheck {
     std::vector<std::string> failures; // elements that cannot be picked
 };
 
+// How the map is shown: the time of day, the weather and the lights. A preview, never saved.
+struct Environment {
+    std::optional<double> time_of_day; // seconds after midnight; else the map's
+    float rain = 0;                    // wet ground, 0..1
+    float fog = 0;                     // light scattered in the air, 0..2
+    float sun_azimuth = 37, sun_elevation = 45;
+    bool headlights = false, blue_lights = false; // of the vehicles
+    bool lights = true;                           // the maps' own lamps, coronas and windows
+};
+
+// Which objects a query of the surface leaves out.
+using Excluded = std::unordered_set<std::uint64_t>;
+
 class MapView {
   public:
-    // `files` must outlive the view.
-    MapView(drivers::Renderer& renderer, const vfs::Vfs& files);
+    // `files` must outlive the view. `spill`: where undo steps go when memory is full.
+    MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill = {});
 
     Result<void> show_model(const std::string& path);
     Result<void> open_map(const std::string& path);
-    // Places what has loaded, for at most `budget_ms`.
+    // Places what has loaded, for at most `budget_ms`, and follows the document's changes.
     void pump(double budget_ms, Log& log);
-    // Whether everything asked for is in the scene.
+    // Whether everything asked for is in the scene. Editing waits for it.
     bool loaded() const { return !stream_ || complete_; }
 
     viewer::Scene& scene() { return scene_; }
     const std::string& path() const { return path_; }
-    // The open map, else null.
+    // The open map and its history, else null.
     editor::MapDocument* document() { return document_.get(); }
     const editor::MapDocument* document() const { return document_.get(); }
+    editor::CommandStack* history() { return history_.get(); }
+
+    // Brings instances, pick shapes and outlines up to date with the document. pump() does it;
+    // call it to see an edit in the same frame.
+    void sync();
 
     // Layers: what is drawn over or in the picture and can be picked in it.
     bool shown(editor::MapLayer layer) const { return shown_[static_cast<std::size_t>(layer)]; }
     void set_shown(editor::MapLayer layer, bool shown);
 
+    editor::PickView view(Vec2 size) const;
     // The elements at a place of the viewport (from its top left, in the interface's units).
     std::vector<editor::PickShapes::Hit> pick(Vec2 at, Vec2 size) const;
-    // Turns the camera's target to an element, or to the whole scene.
-    void frame_element(editor::ElementId id);
+    // Turns the camera's target to the elements, or to the whole scene.
+    void frame_elements(std::span<const editor::ElementId> ids);
+    void frame_element(editor::ElementId id) { frame_elements({&id, 1}); }
     void frame_all();
     // Lines and markers of the shown layers and the selection, over the picture.
     void draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const;
+
+    // The box of an element's model in its own space, if its model is in.
+    std::optional<Aabb> local_box(editor::ElementId id) const;
+    // The box of an element in the world, for framing and rulers.
+    std::optional<Aabb> world_box(editor::ElementId id) const;
+    // What the pointer is on: the terrain or the nearest surface of a shown object.
+    std::optional<Vec3> surface_at(Vec2 at, Vec2 size, const Excluded& excluded) const;
+    // The height of what is under a point (from a little above it): terrain or an object.
+    std::optional<float> ground_height(Vec3 from, const Excluded& excluded) const;
+    std::optional<float> terrain_height(float x, float y) const;
+
+    // While these are dragged they are drawn as moving things, so that the cached shadows are not
+    // redone every frame; their pick shapes follow at the end.
+    void begin_drag(std::span<const editor::ElementId> ids);
+    void end_drag();
+
+    // A stand-in of what is about to be placed (it casts no shadow and is not picked).
+    // "" hides it. False if the prototype has nothing to draw.
+    bool show_ghost(const std::string& prototype);
+    void move_ghost(const Mat4& world);
+    // The prototype, loaded now if it was not.
+    std::shared_ptr<const viewer::Prototype> prototype(const std::string& path);
+    // The commands of the prototype's file (what a new object starts with).
+    std::vector<std::string> prototype_commands(const std::string& path) const;
+
+    // The frame's parameters for the preview: daylight, lamps, lit lights and weather.
+    render::FrameParams frame_params(const Environment& environment, float aspect, std::uint32_t height,
+                                     double time, double dt, bool all);
 
     // Once loaded: points at every element (a ray at its shape; for lines and areas the pointer, with
     // the camera turned to it) and reports those that are not found.
@@ -68,25 +123,60 @@ class MapView {
         std::array<Vec3, 8> box{}; // the corners of what a placed object fills
         bool has_box = false;
     };
-    editor::PickView view(Vec2 size) const;
+    // What is drawn of one element (by its slot).
+    struct Visual {
+        std::vector<viewer::Scene::Part> parts;
+        std::shared_ptr<const viewer::Prototype> prototype; // null: not loaded, or no model
+        std::string path;                                   // the prototype's, "" : not asked for
+        std::string source;                                 // and as the map names it
+        Aabb local{};
+        bool has_local = false, mover = false, dragged = false, lit = false;
+        Mat4 world;
+    };
+    Visual& visual(std::size_t slot);
     void add_entity_shapes();
     void add_placed();
     void finish(Log& log);
+    void take_loaded();
+    void request(std::size_t slot, const std::string& path);
+    void build(std::size_t slot, std::shared_ptr<const viewer::Prototype> prototype);
+    void refresh(std::size_t slot);
+    void set_local_box(std::size_t slot);
+    void add_shapes(std::size_t slot);
+    bool visible(const editor::MapElement& e) const;
+    bool static_instance(const Visual& v, const viewer::Scene::Part& part) const;
 
     drivers::Renderer& renderer_;
     assets::AssetLoader loader_;
     assets::GpuAssets assets_;
     viewer::Scene scene_;
+    viewer::ViewLights lights_;
     std::unique_ptr<viewer::MapStream> stream_;
     std::unique_ptr<editor::MapDocument> document_;
+    std::unique_ptr<editor::CommandStack> history_;
+    std::filesystem::path spill_;
     std::string path_;
     bool complete_ = false;
     std::size_t placed_seen_ = 0; // of stream_->placed_objects()
     std::size_t warnings_logged_ = 0;
     editor::PickShapes shapes_;
     std::vector<Shape> overlay_;                    // one per element of the document
+    std::vector<Visual> visuals_;                   // one per element of the document
     std::deque<render::RenderMesh> surface_meshes_; // decals and detail polygons, to pick them
     std::array<bool, editor::kMapLayers> shown_{};
+    std::vector<std::uint32_t> changes_;
+    std::vector<std::uint32_t> dragged_;
+    bool dragging_ = false;
+    std::unordered_map<std::string, std::vector<std::uint32_t>> waiting_; // prototype key -> slots
+    std::unordered_map<std::string, std::shared_ptr<const viewer::Prototype>> loaded_prototypes_;
+    std::vector<std::shared_ptr<const viewer::Prototype>> finished_;
+    double map_day_seconds_ = 12 * 3600.0; // the map's own start
+    std::vector<std::uint32_t> lit_;       // slots whose prototype has lights
+    std::vector<viewer::MapStream::LitObject> lamp_objects_;
+    std::uint64_t lamp_revision_ = 1, lamp_collected_ = 0;
+    // The ghost: instances per prototype, made once, shown one at a time.
+    std::unordered_map<std::string, std::vector<viewer::Scene::Part>> ghosts_;
+    std::string ghost_;
 };
 
 } // namespace oe::editor_app

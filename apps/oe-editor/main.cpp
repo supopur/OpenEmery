@@ -16,10 +16,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -51,6 +53,8 @@ options:
   --ui-script <file>     click and type as the file says (ui_script.hpp), then quit; fails on stderr
   --benchmark <seconds>  with --map: once it is loaded, turn the camera around it that long, without
                          vsync, print the frame times and quit
+  --benchmark-edit       with --map: without vsync, drag one object, many and all of them, then build
+                         an edited scene and undo and redo all of it; print the frame times of each
   --search <text>        start the asset browser with this search
   --kinds <list>         and these kinds: prototype,model,texture,sound,map
   --select-asset <path>  and this asset selected
@@ -74,7 +78,7 @@ struct Options {
     std::string project, search, kinds, select_asset;
     std::string map, select;
     std::string ui_script;
-    bool check_maps = false;
+    bool check_maps = false, benchmark_edit = false;
     int benchmark = 0;
     bool test_edits = false;
     std::uint32_t width = 0, height = 0;
@@ -116,6 +120,8 @@ bool parse(int argc, char** argv, Options& opt) {
             if (opt.benchmark <= 0) {
                 return false;
             }
+        } else if (a == "--benchmark-edit") {
+            opt.benchmark_edit = true;
         } else if (a == "--check-maps") {
             opt.check_maps = true;
             opt.hidden = true;
@@ -222,6 +228,217 @@ int check_maps(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, const
     return failed ? 1 : 0;
 }
 
+// --benchmark-edit: what editing costs, in the frames the user would see. Each phase prints its
+// frame times and the time the edit itself took on the main thread.
+int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, const std::string& map) {
+    using Clock = std::chrono::steady_clock;
+    using oe::editor::ElementId;
+    using oe::editor_app::Action;
+    const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+    bool closed = false, drawn = true;
+    const auto begun = Clock::now();
+    auto last = begun;
+    const auto step = [&] {
+        oe::drivers::InputFrame input;
+        gpu.poll_input(input);
+        closed = closed || input.quit;
+        const auto now = Clock::now();
+        const float dt = static_cast<float>(std::min(std::chrono::duration<double>(now - last).count(), 0.1));
+        last = now;
+        gpu.debug_ui_begin();
+        app.frame(std::chrono::duration<double>(now - begun).count(), dt);
+        if (auto r = gpu.draw_ui(); !r) {
+            std::fprintf(stderr, "cannot draw: %s\n", r.error().message.c_str());
+            drawn = false;
+            closed = true;
+        }
+    };
+    app.open_map(map);
+    while (!closed && !(app.view_settled() && app.tools()) &&
+           Clock::now() - begun < std::chrono::minutes(10)) {
+        step();
+    }
+    if (closed || !app.tools()) {
+        std::fputs("the map did not load\n", stderr);
+        return 1;
+    }
+    for (int i = 0; i < 120; ++i) {
+        step();
+    }
+    oe::editor_app::MapView& view = *app.view();
+    oe::editor::MapDocument& document = *view.document();
+    oe::editor::MapEdit& edit = app.tools()->edit();
+    std::printf("%s: %zu objects\n", map.c_str(), app.object_count());
+
+    // Runs `frames` frames, `work` before each; prints what they took.
+    const auto phase = [&](const char* name, int frames, const std::function<void(int)>& work) {
+        std::vector<double> frame, edits;
+        for (int i = 0; i < 10 && !closed; ++i) {
+            step();
+        }
+        auto previous = Clock::now();
+        for (int i = 0; i < frames && !closed; ++i) {
+            const auto t0 = Clock::now();
+            if (work) {
+                work(i);
+            }
+            edits.push_back(ms(Clock::now() - t0));
+            step();
+            const auto now = Clock::now();
+            frame.push_back(ms(now - previous));
+            previous = now;
+        }
+        if (frame.empty()) {
+            return;
+        }
+        const auto summary = [](std::vector<double>& v, double& mean, double& p99, double& worst) {
+            std::sort(v.begin(), v.end());
+            double sum = 0;
+            for (const double x : v) {
+                sum += x;
+            }
+            mean = sum / static_cast<double>(v.size());
+            p99 = v[v.size() * 99 / 100];
+            worst = v.back();
+        };
+        double mean, p99, worst, emean, ep99, eworst;
+        summary(frame, mean, p99, worst);
+        summary(edits, emean, ep99, eworst);
+        std::printf(
+            "%-28s %4zu frames: mean %6.2f ms, p99 %6.2f, max %7.2f | edit mean %5.2f ms, max %6.2f\n", name,
+            frame.size(), mean, p99, worst, emean, eworst);
+        std::fflush(stdout);
+    };
+
+    // The objects nearest the middle of the view.
+    const oe::Vec3 middle = view.scene().camera.target;
+    std::vector<std::pair<float, ElementId>> near;
+    for (const auto& e : document.elements()) {
+        if (oe::editor::is_object_layer(e.layer)) {
+            const float dx = e.position.x - middle.x, dy = e.position.y - middle.y;
+            near.emplace_back(dx * dx + dy * dy, e.id);
+        }
+    }
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const auto select = [&](std::size_t count) {
+        std::vector<ElementId> ids;
+        for (std::size_t i = 0; i < std::min(count, near.size()); ++i) {
+            ids.push_back(near[i].second);
+        }
+        document.selection().assign(ids, ids.empty() ? ElementId{} : ids.front());
+    };
+    const auto drag = [&](const char* name, std::size_t count, int frames) {
+        select(count);
+        const auto t0 = Clock::now();
+        if (!edit.begin_gesture("Move")) {
+            return;
+        }
+        std::vector<ElementId> ids;
+        for (const auto& c : edit.gesture_objects()) {
+            ids.push_back(c.id);
+        }
+        view.begin_drag(ids);
+        std::printf("%-28s grabbed %zu in %.2f ms\n", name, ids.size(), ms(Clock::now() - t0));
+        double applying = 0, syncing = 0;
+        phase(name, frames, [&](int i) {
+            const float t = static_cast<float>(i) * 0.05f;
+            const auto a = Clock::now();
+            edit.apply_gesture({{std::sin(t) * 400, (1 - std::cos(t)) * 400, 0}});
+            const auto b = Clock::now();
+            view.sync();
+            applying += ms(b - a);
+            syncing += ms(Clock::now() - b);
+        });
+        std::printf("%-28s per frame: document %.2f ms, viewport %.2f ms\n", name, applying / frames,
+                    syncing / frames);
+        const auto t1 = Clock::now();
+        edit.end_gesture();
+        view.end_drag();
+        std::printf("%-28s let go in %.2f ms\n", name, ms(Clock::now() - t1));
+        step();
+        const auto t2 = Clock::now();
+        edit.history().undo();
+        view.sync();
+        std::printf("%-28s undone in %.2f ms\n", name, ms(Clock::now() - t2));
+    };
+
+    phase("still", 300, {});
+    phase("camera turning", 300, [&](int) { view.scene().camera.yaw += 0.004f; });
+    select(1);
+    phase("one selected", 200, {});
+    drag("drag 1", 1, 300);
+    drag("drag 100", 100, 200);
+    drag("drag 1000", 1000, 200);
+    select(near.size());
+    phase("all selected", 200, {});
+    drag("drag all", near.size(), 100);
+
+    // A scene: place, paste, move, turn, scale, delete; then all of it undone and redone.
+    document.selection().clear();
+    edit.history().clear();
+    select(100);
+    const std::string hundred = edit.copy();
+    const auto initial = app.object_count();
+    int did = 0;
+    constexpr const char* kEdits[] = {"paste 100", "move", "rotate", "duplicate", "scale", "delete"};
+    double worst[6] = {}, total[6] = {}, drawing[6] = {};
+    phase("build a scene", 120, [&](int i) {
+        const auto begin = Clock::now();
+        const oe::Vec3 at{middle.x + static_cast<float>(i % 10) * 300,
+                          middle.y + static_cast<float>(i / 10) * 300, middle.z};
+        switch (i % 6) {
+        case 0:
+            did += edit.paste(hundred, at).ok();
+            break;
+        case 1:
+            did += edit.transform({{200, 100, 0}}, "Move");
+            break;
+        case 2:
+            did += edit.transform({{}, {0, 0, 1}, 0.4f, {1, 1, 1}}, "Rotate");
+            break;
+        case 3:
+            did += edit.duplicate({400, 0, 0});
+            break;
+        case 4:
+            did += edit.transform({{}, {0, 0, 1}, 0, {1.1f, 1.1f, 1.1f}}, "Scale");
+            break;
+        default:
+            did += edit.remove_selected();
+            break;
+        }
+        const auto changed = Clock::now();
+        view.sync();
+        drawing[i % 6] += ms(Clock::now() - changed);
+        const double took = ms(Clock::now() - begin);
+        worst[i % 6] = std::max(worst[i % 6], took);
+        total[i % 6] += took;
+    });
+    for (int k = 0; k < 6; ++k) {
+        std::printf("  %-10s mean %5.2f ms, max %5.2f ms, of it the viewport %5.2f ms\n", kEdits[k],
+                    total[k] / 20, worst[k], drawing[k] / 20);
+    }
+    const auto built = app.object_count();
+    const int steps = static_cast<int>(edit.history().position());
+    phase("undo it all", steps, [&](int) {
+        edit.history().undo();
+        view.sync();
+    });
+    const auto undone = app.object_count();
+    phase("redo it all", steps, [&](int) {
+        edit.history().redo();
+        view.sync();
+    });
+    std::printf("scene: %d edits, %d steps, objects %zu -> %zu -> %zu (undo) -> %zu (redo)\n", did, steps,
+                initial, built, undone, app.object_count());
+
+    app.environment().time_of_day = 23 * 3600.0;
+    phase("night, camera turning", 300, [&](int) { view.scene().camera.yaw += 0.004f; });
+    select(1);
+    drag("night, drag 1", 1, 200);
+    edit.history().clear(); // nothing to ask about
+    return drawn && undone == initial && app.object_count() == built ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -278,7 +495,7 @@ int main(int argc, char** argv) {
     renderer_config.debug_ui = true;
     renderer_config.editor_ui = true;
     renderer_config.hidden_window = opt.hidden;
-    renderer_config.vsync = renderer_config.vsync && opt.benchmark == 0;
+    renderer_config.vsync = renderer_config.vsync && opt.benchmark == 0 && !opt.benchmark_edit;
     if (!config.empty()) {
         renderer_config.ui_settings_file = to_utf8(config / "layout.ini");
     }
@@ -334,6 +551,9 @@ int main(int argc, char** argv) {
     }
     if (opt.check_maps) {
         return check_maps(gpu, app, opt.map);
+    }
+    if (opt.benchmark_edit) {
+        return benchmark_edit(gpu, app, opt.map);
     }
     if (!opt.map.empty()) {
         app.open_map(opt.map);

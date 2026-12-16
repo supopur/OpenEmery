@@ -187,6 +187,20 @@ void InstanceSet::set_casts_shadow(Id id, bool casts_shadow) {
     }
 }
 
+void InstanceSet::set_mobility(Id id, Mobility mobility) {
+    if (id >= slot_of_id_.size()) {
+        return;
+    }
+    const std::uint32_t s = slot_of_id_[id];
+    const bool dynamic = mobility == Mobility::Dynamic;
+    if (((flags_[s] & kDynamic) != 0) != dynamic) {
+        note_static_change(s); // leaving the cache
+        flags_[s] ^= kDynamic;
+        note_static_change(s); // or entering it
+        sorted_ = false;
+    }
+}
+
 void InstanceSet::set_visible(Id id, bool visible) {
     if (id >= slot_of_id_.size()) {
         return;

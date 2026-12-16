@@ -1,5 +1,7 @@
 #include "oe/editor/map_document.hpp"
 
+#include "oe/editor/map_commands.hpp"
+
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/vfs/path.hpp"
@@ -145,11 +147,6 @@ const char* layer_name(MapLayer layer) {
     return i < kMapLayers ? kLayerNames[i] : "";
 }
 
-const CommandRegistry& MapDocument::commands() const {
-    static const CommandRegistry kNone;
-    return kNone;
-}
-
 Result<void> MapDocument::read(ByteView data) {
     auto map = codec::legacy::read_e4m(data);
     if (!map) {
@@ -164,16 +161,28 @@ void MapDocument::set_map(model::Map map) {
     entry_points_ = codec::legacy::map_entry_points(map_);
     elements_.clear();
     by_id_.clear();
+    order_.clear();
+    haystack_.clear();
+    folded_.clear();
+    changed_.clear();
+    is_changed_.clear();
     counts_.fill(0);
     selection().clear();
+    next_map_id_ = 1;
 
     const auto add = [&](MapElement e) {
-        e.id = make_element_id();
+        do { // random ids: not twice, however unlikely
+            e.id = make_element_id();
+        } while (by_id_.contains(e.id.value));
         ++counts_[static_cast<std::size_t>(e.layer)];
+        next_map_id_ = std::max(next_map_id_, e.legacy_id + 1);
+        by_id_.emplace(e.id.value, static_cast<std::uint32_t>(elements_.size()));
         elements_.push_back(std::move(e));
     };
+    by_object_.clear();
     for (std::size_t i = 0; i < map_.objects.size(); ++i) {
         const model::MapObject& o = map_.objects[i];
+        by_object_.push_back(static_cast<std::uint32_t>(elements_.size()));
         add({{},
              layer_of(o.kind),
              static_cast<std::uint32_t>(i),
@@ -222,48 +231,60 @@ void MapDocument::set_map(model::Map map) {
              std::nullopt});
     }
 
-    std::vector<std::string> folded;
-    folded.reserve(elements_.size());
-    for (const MapElement& e : elements_) {
-        folded.push_back(vfs::fold_case(e.label));
+    haystack_.resize(elements_.size());
+    folded_.resize(elements_.size());
+    is_changed_.assign(elements_.size(), 0);
+    order_.resize(elements_.size());
+    for (std::uint32_t i = 0; i < order_.size(); ++i) {
+        index_element(i);
+        order_[i] = i;
     }
-    std::vector<std::uint32_t> order(elements_.size());
-    for (std::uint32_t i = 0; i < order.size(); ++i) {
-        order[i] = i;
+    std::sort(order_.begin(), order_.end(),
+              [this](std::uint32_t a, std::uint32_t b) { return ordered_before(a, b); });
+}
+
+void MapDocument::index_element(std::uint32_t slot) {
+    const MapElement& e = elements_[slot];
+    folded_[slot] = vfs::fold_case(e.label);
+    const std::string& name = is_object_layer(e.layer) ? map_.objects[e.index].name : e.label;
+    haystack_[slot] = folded_[slot] + '\n' + vfs::fold_case(e.source) + '\n' + vfs::fold_case(name) + "\n#" +
+                      std::to_string(e.legacy_id);
+}
+
+bool MapDocument::ordered_before(std::uint32_t a, std::uint32_t b) const {
+    if (elements_[a].layer != elements_[b].layer) {
+        return elements_[a].layer < elements_[b].layer;
     }
-    std::stable_sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
-        return elements_[a].layer != elements_[b].layer ? elements_[a].layer < elements_[b].layer
-                                                        : folded[a] < folded[b];
-    });
-    std::vector<MapElement> sorted;
-    sorted.reserve(order.size());
-    haystack_.clear();
-    by_object_.assign(map_.objects.size(), 0);
-    for (const std::uint32_t i : order) {
-        MapElement& e = elements_[i];
-        const auto at = static_cast<std::uint32_t>(sorted.size());
-        while (by_id_.contains(e.id.value)) { // random ids: not twice, however unlikely
-            e.id = make_element_id();
-        }
-        by_id_.emplace(e.id.value, at);
-        if (is_object_layer(e.layer)) {
-            by_object_[e.index] = at;
-        }
-        const std::string& name = is_object_layer(e.layer) ? map_.objects[e.index].name : e.label;
-        haystack_.push_back(folded[i] + '\n' + vfs::fold_case(e.source) + '\n' + vfs::fold_case(name) +
-                            "\n#" + std::to_string(e.legacy_id));
-        sorted.push_back(std::move(e));
-    }
-    elements_ = std::move(sorted);
+    return folded_[a] != folded_[b] ? folded_[a] < folded_[b] : a < b;
+}
+
+void MapDocument::insert_in_order(std::uint32_t slot) {
+    const auto at =
+        std::lower_bound(order_.begin(), order_.end(), slot,
+                         [this](std::uint32_t a, std::uint32_t b) { return ordered_before(a, b); });
+    order_.insert(at, slot);
 }
 
 const MapElement* MapDocument::find(ElementId id) const {
     const auto at = by_id_.find(id.value);
-    return at == by_id_.end() ? nullptr : &elements_[at->second];
+    return at == by_id_.end() || elements_[at->second].removed ? nullptr : &elements_[at->second];
+}
+
+std::optional<std::uint32_t> MapDocument::slot(ElementId id) const {
+    const auto at = by_id_.find(id.value);
+    return at == by_id_.end() ? std::nullopt : std::optional<std::uint32_t>(at->second);
 }
 
 const MapElement* MapDocument::object(std::size_t index) const {
     return index < by_object_.size() ? &elements_[by_object_[index]] : nullptr;
+}
+
+std::size_t MapDocument::live_count() const {
+    std::size_t n = 0;
+    for (const std::size_t c : counts_) {
+        n += c;
+    }
+    return n;
 }
 
 void MapDocument::search(std::string_view query, std::vector<std::uint32_t>& out) const {
@@ -277,11 +298,172 @@ void MapDocument::search(std::string_view query, std::vector<std::uint32_t>& out
         at = end + 1;
     }
     out.clear();
-    for (std::uint32_t i = 0; i < haystack_.size(); ++i) {
-        if (std::all_of(words.begin(), words.end(),
-                        [&](const std::string& w) { return haystack_[i].find(w) != std::string::npos; })) {
+    out.reserve(order_.size());
+    for (const std::uint32_t i : order_) {
+        if (!elements_[i].removed && std::all_of(words.begin(), words.end(), [&](const std::string& w) {
+                return haystack_[i].find(w) != std::string::npos;
+            })) {
             out.push_back(i);
         }
+    }
+}
+
+MapElement* MapDocument::placed(ElementId id) {
+    const auto at = by_id_.find(id.value);
+    if (at == by_id_.end()) {
+        return nullptr;
+    }
+    MapElement& e = elements_[at->second];
+    return !e.removed && is_object_layer(e.layer) ? &e : nullptr;
+}
+
+const model::MapObject* MapDocument::map_object(ElementId id) const {
+    const MapElement* e = find(id);
+    return e && is_object_layer(e->layer) ? &map_.objects[e->index] : nullptr;
+}
+
+std::optional<ObjectState> MapDocument::state(ElementId id) const {
+    const MapElement* e = find(id);
+    if (!e || !is_object_layer(e->layer)) {
+        return std::nullopt;
+    }
+    return ObjectState{e->id, map_.objects[e->index], e->scale, e->group, e->hidden, e->locked};
+}
+
+std::optional<Placement> MapDocument::placement(ElementId id) const {
+    const MapElement* e = find(id);
+    if (!e || !is_object_layer(e->layer)) {
+        return std::nullopt;
+    }
+    const model::MapObject& o = map_.objects[e->index];
+    return Placement{o.position, o.rotation, e->scale, o.bounds};
+}
+
+void MapDocument::touch(std::uint32_t slot) {
+    ++revision_;
+    if (!is_changed_[slot]) {
+        is_changed_[slot] = 1;
+        changed_.push_back(slot);
+    }
+}
+
+void MapDocument::take_changes(std::vector<std::uint32_t>& out) {
+    out.clear();
+    out.swap(changed_);
+    for (const std::uint32_t slot : out) {
+        is_changed_[slot] = 0;
+    }
+}
+
+void MapDocument::put(const ObjectState& state) {
+    ++list_revision_;
+    if (!state.id) {
+        return;
+    }
+    const auto known = by_id_.find(state.id.value);
+    std::uint32_t slot;
+    bool ordered = false; // already at its place in order_
+    if (known == by_id_.end()) {
+        slot = static_cast<std::uint32_t>(elements_.size());
+        MapElement e;
+        e.id = state.id;
+        e.layer = layer_of(state.object.kind);
+        e.index = static_cast<std::uint32_t>(map_.objects.size());
+        e.removed = true; // counted below
+        map_.objects.push_back(state.object);
+        by_object_.push_back(slot);
+        by_id_.emplace(state.id.value, slot);
+        elements_.push_back(std::move(e));
+        haystack_.emplace_back();
+        folded_.emplace_back();
+        is_changed_.push_back(0);
+    } else {
+        slot = known->second;
+        if (!is_object_layer(elements_[slot].layer)) {
+            return; // a damaged journal: the id is not a placed object's
+        }
+        map_.objects[elements_[slot].index] = state.object;
+        ordered = true;
+    }
+    const model::MapObject& o = state.object;
+    std::string label = label_of(o.name, o.prototype, o.id);
+    if (ordered && (elements_[slot].layer != layer_of(o.kind) || elements_[slot].label != label)) {
+        std::erase(order_, slot);
+        ordered = false;
+    }
+    MapElement& e = elements_[slot];
+    if (!e.removed) {
+        --counts_[static_cast<std::size_t>(e.layer)];
+    }
+    e.layer = layer_of(o.kind);
+    e.removed = false;
+    ++counts_[static_cast<std::size_t>(e.layer)];
+    e.legacy_id = o.id;
+    e.label = std::move(label);
+    e.source = o.prototype;
+    e.position = o.position;
+    e.bounds = o.bounds;
+    e.scale = state.scale;
+    e.group = state.group;
+    e.hidden = state.hidden;
+    e.locked = state.locked;
+    next_map_id_ = std::max(next_map_id_, o.id + 1);
+    index_element(slot);
+    if (!ordered) {
+        insert_in_order(slot);
+    }
+    touch(slot);
+}
+
+void MapDocument::set_removed(ElementId id, bool removed) {
+    ++list_revision_;
+    const auto at = by_id_.find(id.value);
+    if (at == by_id_.end()) {
+        return;
+    }
+    MapElement& e = elements_[at->second];
+    if (!is_object_layer(e.layer) || e.removed == removed) {
+        return;
+    }
+    e.removed = removed;
+    auto& count = counts_[static_cast<std::size_t>(e.layer)];
+    removed ? --count : ++count;
+    touch(at->second);
+}
+
+void MapDocument::set_placement(ElementId id, const Placement& p) {
+    if (MapElement* e = placed(id)) {
+        model::MapObject& o = map_.objects[e->index];
+        o.position = e->position = p.position;
+        o.rotation = p.rotation;
+        o.bounds = p.bounds;
+        e->bounds = p.bounds;
+        e->scale = p.scale;
+        touch(static_cast<std::uint32_t>(e - elements_.data()));
+    }
+}
+
+void MapDocument::set_flags(ElementId id, bool hidden, bool locked) {
+    if (MapElement* e = placed(id); e && (e->hidden != hidden || e->locked != locked)) {
+        e->hidden = hidden;
+        e->locked = locked;
+        touch(*slot(id));
+    }
+}
+
+void MapDocument::set_group(ElementId id, std::uint64_t group) {
+    if (MapElement* e = placed(id); e && e->group != group) {
+        e->group = group;
+        touch(*slot(id));
+    }
+}
+
+void MapDocument::set_object(ElementId id, const model::MapObject& object) {
+    ++list_revision_;
+    if (const auto s = state(id)) {
+        ObjectState next = *s;
+        next.object = object;
+        put(next);
     }
 }
 

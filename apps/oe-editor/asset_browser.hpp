@@ -23,6 +23,10 @@ class AssetBrowser {
     // The map that was double-clicked or asked to be opened since the last call, as a path in the
     // open mod's files; else "".
     std::string take_open_map() { return std::exchange(open_map_, {}); }
+    // The selected asset, if it is a prototype, as a path in the open mod's files; else "".
+    std::string selected_prototype(const Workspace& workspace) const;
+    // The prototype asked to be placed since the last call ("Place"), as above; else "".
+    std::string take_place() { return std::exchange(place_, {}); }
     // Another workspace: the results are of the old one.
     void reset() { results_.clear(), shown_.reset(), dirty_ = true; }
 
@@ -39,6 +43,7 @@ class AssetBrowser {
     std::vector<std::uint32_t> results_;
     std::string selected_; // a path, so that it survives a new index
     std::string open_map_;
+    std::string place_;
     bool dirty_ = true;
     bool scroll_to_selected_ = false;
     double search_ms_ = 0;

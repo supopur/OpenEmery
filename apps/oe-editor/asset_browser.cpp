@@ -1,5 +1,6 @@
 #include "asset_browser.hpp"
 
+#include "map_tools.hpp" // the drag and drop payload
 #include "ui_script.hpp"
 
 #include "imgui.h"
@@ -141,12 +142,22 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
                 if (ImGui::Selectable("##cell", index.find(selected_) == at,
                                       ImGuiSelectableFlags_AllowDoubleClick, cell)) {
                     selected_ = a.path;
-                    if (a.kind == model::AssetKind::Map &&
-                        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        open_map_ = editor::asset_vfs_path(a);
+                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                        if (a.kind == model::AssetKind::Map) {
+                            open_map_ = editor::asset_vfs_path(a);
+                        } else if (a.kind == model::AssetKind::Prototype) {
+                            place_ = editor::asset_vfs_path(a);
+                        }
                     }
                 }
                 ui_mark("assets.cell." + a.path);
+                // A prototype can be dragged into the viewport.
+                if (a.kind == model::AssetKind::Prototype && ImGui::BeginDragDropSource()) {
+                    const std::string path = editor::asset_vfs_path(a);
+                    ImGui::SetDragDropPayload(kPrototypePayload, path.data(), path.size());
+                    ImGui::TextUnformatted(std::string(a.name()).c_str());
+                    ImGui::EndDragDropSource();
+                }
                 if (ImGui::IsItemVisible()) {
                     ImDrawList* draw = ImGui::GetWindowDrawList();
                     const ImVec2 a0(from.x + pad, from.y + pad), a1(a0.x + picture, a0.y + picture);
@@ -229,6 +240,13 @@ void AssetBrowser::details(Workspace& workspace) {
         }
         ui_mark("assets.open_map");
     }
+    if (a.kind == model::AssetKind::Prototype) {
+        if (ImGui::Button("Place")) {
+            place_ = editor::asset_vfs_path(a);
+        }
+        ui_mark("assets.place");
+        ImGui::SetItemTooltip("Place it on the open map (P); or drag it into the viewport");
+    }
     if (!workspace.scan->done()) {
         ImGui::TextDisabled("Still reading references.");
         return;
@@ -241,6 +259,18 @@ void AssetBrowser::details(Workspace& workspace) {
             ImGui::TextWrapped("%s", a.references[r].c_str());
         }
     }
+}
+
+std::string AssetBrowser::selected_prototype(const Workspace& workspace) const {
+    if (!workspace.index || selected_.empty()) {
+        return {};
+    }
+    const std::size_t at = workspace.index->find(selected_);
+    if (at >= workspace.index->size()) {
+        return {};
+    }
+    const editor::Asset& a = workspace.index->assets()[at];
+    return a.kind == model::AssetKind::Prototype ? editor::asset_vfs_path(a) : std::string();
 }
 
 } // namespace oe::editor_app

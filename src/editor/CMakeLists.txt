@@ -4,6 +4,10 @@
 add_library(oe_editor
   src/asset_index.cpp
   src/map_document.cpp
+  src/map_commands.cpp
+  src/map_edit.cpp
+  src/transform.cpp
+  src/gizmo.cpp
   src/pick.cpp
   src/command_stack.cpp
   src/file_io.cpp
