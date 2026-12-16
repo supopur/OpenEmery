@@ -6,7 +6,6 @@
 // nothing.
 #include "api/bridge.hpp"
 
-#include "host_hooks.hpp"
 #include "legacy_api.hpp"
 #include "oe/sim/queries.hpp"
 
@@ -14,7 +13,6 @@
 #include <climits>
 #include <cstdint>
 #include <optional>
-#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -22,23 +20,14 @@
 namespace oe::legacy_api {
 namespace {
 
-using Severity = oe::script::ScriptMessage::Severity;
-
-// Tags come with E3; until then they filter nothing, and the script is told once per game.
-void check_tag(const char* tag) {
-    static const sim::Simulation* told = nullptr;
-    if (tag && *tag && told != bridge::simulation()) {
-        told = bridge::simulation();
-        oe::script::detail::script_output(Severity::Warning,
-                                          "OEQuery: tag filters are not there yet; the tag is ignored");
-    }
-}
-
+// NULL or "" asks for any tag. A tag nobody has been given finds nothing.
 sim::QueryFilter filter_of(int kinds, const char* tag, int owner) {
-    check_tag(tag);
     sim::QueryFilter filter;
     filter.kinds = static_cast<std::uint32_t>(kinds) & (sim::kQueryAllKinds | sim::kQueryHidden);
     filter.owner = owner;
+    if (const sim::Simulation* s = bridge::simulation(); s && tag && *tag) {
+        filter.tag = s->world().data().key_id(tag);
+    }
     return filter;
 }
 

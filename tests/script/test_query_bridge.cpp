@@ -8,7 +8,6 @@
 
 #include <doctest/doctest.h>
 
-#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -77,11 +76,14 @@ int TestQueries()
 int TestTag()
 {
     Vector O(0.0, 0.0, 0.0);
-    int n = 0;
-    for (int i = 0; i < 5; i++) {
-        n += OEQuery::Count(O, 500.0, OEQuery::ALL, "medic");
-    }
-    return n;
+    int mask = 0;
+    if (OEQuery::Count(O, 500.0, OEQuery::ALL, "medic") == 0) mask |= 1;
+    GameObjectList lm("man"); GameObject *Man = lm.GetObject(0);
+    OETags::Add(Man, "medic");
+    GameObject *Near = OEQuery::Nearest(O, 1000.0, OEQuery::ALL, "medic");
+    if (OEQuery::Count(O, 500.0, OEQuery::ALL, "medic") == 1 && Near->GetID() == Man->GetID()) mask |= 2;
+    if (OEQuery::Count(O, 500.0, OEQuery::ALL, "") == 2) mask |= 4;
+    return mask;
 }
 
 int TestHidden()
@@ -120,12 +122,7 @@ TEST_CASE("script: OEQuery finds objects by place and by road") {
 
     CHECK(call_int(host, *sid, "TestQueries") == 4095);
 
-    // A tag filters nothing yet, and the script hears so once.
-    CHECK(call_int(host, *sid, "TestTag") == 10);
-    const auto messages = host.messages(*sid);
-    CHECK(std::count_if(messages.begin(), messages.end(), [](const ScriptMessage& m) {
-              return m.text.find("tag filters") != std::string::npos;
-          }) == 1);
+    CHECK(call_int(host, *sid, "TestTag") == 7);
 
     sim.execute(cmd::SetHidden{man, true});
     CHECK(call_int(host, *sid, "TestHidden") == 12);

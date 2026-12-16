@@ -117,6 +117,7 @@ static G__linked_taginfo G__LN_oe_OEData = { "OEData", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEFire = { "OEFire", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEPolice = { "OEPolice", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEQuery = { "OEQuery", 110, -1 };
+static G__linked_taginfo G__LN_oe_OETags = { "OETags", 110, -1 };
 
 namespace {
 
@@ -15234,6 +15235,67 @@ int oe_stub_1426(OE_STUB_ARGS)
     return 1;
 }
 
+int oe_stub_1427(OE_STUB_ARGS)
+{
+    ++g_call_counts[1427];
+    ::oe::legacy_api::OETags::Add((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1428(OE_STUB_ARGS)
+{
+    ++g_call_counts[1428];
+    ::oe::legacy_api::OETags::Remove((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1429(OE_STUB_ARGS)
+{
+    ++g_call_counts[1429];
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OETags::Has((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1430(OE_STUB_ARGS)
+{
+    ++g_call_counts[1430];
+    {
+        ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OETags::Find((const char*) G__int(libp->para[0])));
+        result7->obj.i = (G__long) ((void*) pobj);
+        result7->ref = result7->obj.i;
+        G__store_tempobject(*result7);
+    }
+    return 1;
+}
+
+int oe_stub_1431(OE_STUB_ARGS)
+{
+    ++g_call_counts[1431];
+    G__letint(result7, 85, (G__long) (::oe::legacy_api::OETags::FindFirst((const char*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1432(OE_STUB_ARGS)
+{
+    ++g_call_counts[1432];
+    G__letint(result7, 105, (G__long) (::oe::legacy_api::OETags::Count((const char*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1433(OE_STUB_ARGS)
+{
+    ++g_call_counts[1433];
+    {
+        ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OETags::FindAll((const char*) G__int(libp->para[0])));
+        result7->obj.i = (G__long) ((void*) pobj);
+        result7->ref = result7->obj.i;
+        G__store_tempobject(*result7);
+    }
+    return 1;
+}
+
 int oe_auto_Actor_ctor(OE_STUB_ARGS)
 {
     ::oe::legacy_api::Actor* p = nullptr;
@@ -16355,6 +16417,12 @@ void setup_memvar_ns_OEQuery()
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "OBJECTS=8", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "ALL=15", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "HIDDEN=16", 0, (char*) NULL);
+    G__tag_memvar_reset();
+}
+
+void setup_memvar_ns_OETags()
+{
+    G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OETags));
     G__tag_memvar_reset();
 }
 
@@ -18095,6 +18163,19 @@ void setup_memfunc_ns_OEQuery()
     G__tag_memfunc_reset();
 }
 
+void setup_memfunc_ns_OETags()
+{
+    G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OETags));
+    G__memfunc_setup("Add", 265, oe_stub_1427, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Remove", 622, oe_stub_1428, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Has", 284, oe_stub_1429, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Find", 385, oe_stub_1430, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("FindFirst", 905, oe_stub_1431, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Count", 521, oe_stub_1432, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("FindAll", 666, oe_stub_1433, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__tag_memfunc_reset();
+}
+
 void setup_global()
 {
     G__resetplocal();
@@ -18601,6 +18682,7 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEFire, setup_memfunc_ns_OEFire);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEPolice, setup_memfunc_ns_OEPolice);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEQuery), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEQuery, setup_memfunc_ns_OEQuery);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OETags), 0, -1, 0, (char*) NULL, setup_memvar_ns_OETags, setup_memfunc_ns_OETags);
 }
 
 void setup_typetable()
@@ -18697,6 +18779,7 @@ void reset_tagtable()
     G__LN_oe_OEFire.tagnum = -1;
     G__LN_oe_OEPolice.tagnum = -1;
     G__LN_oe_OEQuery.tagnum = -1;
+    G__LN_oe_OETags.tagnum = -1;
 }
 
 class SizeP2MemFunc {

@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1427;
+const std::size_t kFunctionCount = 1434;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1435,9 +1435,16 @@ const FunctionInfo kFunctions[] = {
     {"OEQuery", "DrivingDistance", "float OEQuery::DrivingDistance(GameObject*, const Vector&)", true},
     {"OEQuery", "DrivingTime", "float OEQuery::DrivingTime(GameObject*, const Vector&)", true},
     {"OEQuery", "NearestByRoad", "GameObject* OEQuery::NearestByRoad(const Vector&, int, const char*, int, int)", true},
+    {"OETags", "Add", "void OETags::Add(GameObject*, const char*)", true},
+    {"OETags", "Remove", "void OETags::Remove(GameObject*, const char*)", true},
+    {"OETags", "Has", "bool OETags::Has(GameObject*, const char*)", true},
+    {"OETags", "Find", "GameObjectList OETags::Find(const char*)", true},
+    {"OETags", "FindFirst", "GameObject* OETags::FindFirst(const char*)", true},
+    {"OETags", "Count", "int OETags::Count(const char*)", true},
+    {"OETags", "FindAll", "GameObjectList OETags::FindAll(const char*)", true},
 };
 
-const std::size_t kScopeCount = 43;
+const std::size_t kScopeCount = 44;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1482,6 +1489,7 @@ const ScopeInfo kScopes[] = {
     {"OEFire", "namespace", ""},
     {"OEPolice", "namespace", ""},
     {"OEQuery", "namespace", ""},
+    {"OETags", "namespace", ""},
 };
 
 const std::size_t kConstantCount = 424;
@@ -1912,7 +1920,7 @@ const ConstantInfo kConstants[] = {
     {"OEQuery", "HIDDEN"},
 };
 
-std::uint64_t g_call_counts[1427] = {};
+std::uint64_t g_call_counts[1434] = {};
 
 void* neutral_object(std::string_view class_name)
 {
