@@ -112,9 +112,9 @@ such as `MoveTo{object, target}`, `EnterVehicle{person, vehicle}`, `Spawn{...}`
 
 ## Simulation and threading
 
-- Fixed-timestep simulation (20 Hz now, D-017) decoupled from rendering: `SimRunner`
-  ticks on its own thread and publishes snapshots; the renderer interpolates between
-  the last two.
+- Fixed-timestep simulation (20 Hz now, D-017) decoupled from rendering: the game server
+  (`oe::server`) ticks on its own thread and sends each client what changed; the client
+  interpolates between the last two states.
 - World in flat arrays keyed by stable ids (D-017); an ECS library may replace it
   when there are enough systems. Systems will declare what they read and write;
   the job system runs non-conflicting systems in parallel.
@@ -128,10 +128,15 @@ Rendering and audio design: [presentation.md](presentation.md).
 ## Multiplayer
 
 - **Server-authoritative client/server.** Clients send commands, the server
-  simulates and replicates state (snapshots + deltas, interest management).
+  simulates and replicates state (snapshots + deltas, later interest management).
   Lockstep was rejected: interpreted legacy scripts and floating point
   across compilers make bit-exact determinism unrealistic.
-- Listen server (host plays) and dedicated `oe-server`.
+- **Built (D-093, [multiplayer.md](multiplayer.md)):** `oe::net` (protocol, replication,
+  transport, client) and `oe::server`. Single-player is that server inside the game process
+  with one client over an in-process connection; `oe-viewer` is only a client. **Every new
+  feature must work this way:** change the game through commands or messages, and replicate
+  what the client shows ([rules](multiplayer.md#writing-multiplayer-ready-code)).
+- Later: sockets, a listen server others can join, and a dedicated `oe-server`.
 - Player count is a setting, not a constant. The original allows 4 (its config
   has exactly four chat colors); our target is 16+.
 - **Control policy** is pluggable per session:

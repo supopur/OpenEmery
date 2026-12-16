@@ -14,7 +14,7 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | World | `world.hpp` | Every object in flat arrays by slot (id, kind, position, rotation, flags, owner, name, prototype); a hash map from the stable `ObjectId` to the slot. Vehicles and people (and anything a command moved) also have a `Mover`: speed, heading, action queue, route. Movers are sorted by id. |
 | Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`, then the unit actions (see "Unit actions") `FlyTo`, `EnterHouse`, `LeaveHouse`, `PutInVehicle`, `ReturnToBase`, `DeleteOwner`, `SwitchAnim`, the interface commands `SetGameSpeed`, `SetMoney`, `AddMoney`, `SetGroup`, the casualty commands (see "Casualties") `HurtPerson`, `InjurePerson`, `KillPerson`, `SetPersonValue`, `Contaminate`, `Heal`, `Lift`, `UnloadPerson`, then the equipment and hose commands (see "Equipment and hoses"). Binary encoding for replays and the network; new commands are only appended. |
 | Simulation | `simulation.hpp` | Builds the world and the navigation data from a `model::Map`; `tick()` applies the queued commands, then moves every mover one step; events (`ActionFinished`, `CommandRejected`, `Spawned`, `Removed`, `EnteredVehicle`, `LeftVehicle`, `PersonInjured`, `PersonDied`, `PersonTreated`); snapshots for the renderer. |
-| Runner | `runner.hpp` | Runs a `Simulation` on its own thread at the tick rate; any thread submits commands and reads the two latest snapshots plus an interpolation factor. Snapshots are reused from a pool. `post()` runs a task on the simulation thread before the next tick (the viewer's script host calls into the simulation that way). |
+| Server | `src/server` | Runs a `Simulation` on its own thread at the tick rate and sends clients what changed ([multiplayer.md](multiplayer.md), D-093). `sim::Simulation` itself has no thread. |
 | Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
 | Persons | `persons.hpp` | Health, injuries, life, treatment and carrying of every person (`PersonSystem`; see "Casualties"). |
 | Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
@@ -27,7 +27,7 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
   rotation), sorted by id, the tick's events and the route of one watched object
   (debug drawing). The renderer draws between the previous and the latest snapshot
   (`interpolate()`), so movement is smooth at any frame rate.
-- The runner catches up at most 5 ticks at once (a stalled machine slows the game
+- The server catches up at most 5 ticks at once (a stalled machine slows the game
   instead of spiralling).
 
 ### Actions
@@ -140,6 +140,14 @@ Each object has an owner and a commandable flag. The game itself
 commandable objects; with `ControlPolicy::Owner` (the original's rule) only those
 it owns. Refused commands become `CommandRejected` events. `Spawn`, `Remove`,
 `SetOwner` and `SetCommandable` are for the game only.
+
+### Players
+
+Selection (`SetSelected`), control groups (`SetGroup`) and the camera (`SetCamera`,
+`ReportCamera`) are kept per `PlayerId`; `write_player` fills those parts of a snapshot.
+Scripts that ask about "the selection" get that of `script_player()`, which the server sets
+around each call. `may_command(player, object)` is the control policy alone (orders through
+command scripts); a raw command of a player also needs `kCommandable`.
 
 ### Commands of an object
 

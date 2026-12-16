@@ -50,6 +50,9 @@ original game.
   format-independent model types.
 - **All game state changes go through commands** (see architecture). UI,
   scripts, network, replays and AI all speak the same protocol.
+- **The game is a client of a server, also in single-player** (D-093). Client code never
+  touches the `Simulation`; follow [docs/multiplayer.md](docs/multiplayer.md)
+  "Writing multiplayer-ready code".
 
 ## Where things are
 
@@ -64,6 +67,7 @@ original game.
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
 | [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
+| [docs/multiplayer.md](docs/multiplayer.md) | Integrated server and client, protocol, what is replicated, players and control; **rules for code that changes or shows game state** (D-093) |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
@@ -109,7 +113,9 @@ script calls (stubs marked), which prototypes list each command and which maps a
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071) |
 | `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents` |
-| `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick on its own thread (docs/sim.md) |
+| `src/sim/` | Simulation without GPU: world, commands, navigation, fixed tick (docs/sim.md) |
+| `src/net/` | Messages, replication, transport and `GameClient` (docs/multiplayer.md) |
+| `src/server/` | `GameServer`: loads the game, owns the simulation and scripts, ticks on its own thread. Single-player runs it inside the game (D-093) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py` |
 | `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
 | `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome** (maintainer): when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
@@ -172,7 +178,8 @@ map is an empty flat ground (with `--squad`); `--hose flat|tube|auto`, `--hose-s
 `--hose-demo` (a squad firefighter walks a hose out) are for hoses, docs/presentation.md "Hoses". Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,
 `oe-sim fire-line [--prototype <e4p>] [--hose agent:L/s:start_s]` runs fire scenarios,
-`oe-sim fire-bench` measures fire tick cost and `oe-sim roads ...` checks the road network.
+`oe-sim fire-bench` measures fire tick cost, `oe-sim net-bench` what replication costs and
+`oe-sim roads ...` checks the road network.
 
 Sound: `oe-viewer --audio` plays a map's ambient areas around the camera.
 `oe-sound play [--base <game>] <file or vfs path> [--flyby <speed>] [--out x.wav]`

@@ -1,0 +1,119 @@
+# Multiplayer: server, clients and the protocol
+
+Single-player is a server on the player's own PC, and the game is a client of it (D-093).
+There is one code path: no mode bypasses the server. What exists is the split, the protocol and
+an in-process connection. Sockets, lobbies and remote players come later.
+
+```
+oe::server  GameServer: Simulation, scripts, physics, the 20 Hz tick (own thread). Owns all state.
+oe::net     messages, encoding, replication, Connection (transport), GameClient
+oe-viewer   a client: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
+```
+
+## Writing multiplayer-ready code
+
+- **The client has no `Simulation`.** `apps/oe-viewer` reads the replicated state
+  (`GameLink::view()`, `GameClient`) and changes the game only by sending messages. It must not
+  include script or server internals (it only creates, connects, starts and stops the integrated
+  server).
+- **A change of the game** is a `sim::Command` (`commands.hpp`): `GameLink::command()` for what a
+  player may do, `submit()` for debug tools and cheats (the host's run as the game itself).
+  Something that is not a command (a request that needs an answer, the server's clock) is a
+  message in `oe/net/protocol.hpp`, handled in `src/server/src/server.cpp`.
+- **State a client must see** goes into the `Snapshot`, and **every new `Snapshot` field must be
+  added to `write_shared`/`write_player` and `read_state`** in `src/net/src/replication.cpp`.
+  Nothing checks this for you: a field left out is simply empty on the client. Put it in
+  `write_player` if it differs from player to player (then fill it in `Simulation::write_player`).
+  New struct fields of a replicated type go into `src/net/src/fields.hpp` and need `operator==`.
+- **Fixed things about an object** (name, prototype, model, where scenery stands) travel in the
+  object table (`net::WorldObject`), not in the per-tick state.
+- **State that only one client has** (camera, overlays, what a panel shows) stays on the client.
+- **Per player, not global:** selection, groups and camera belong to a `PlayerId`. Do not assume
+  there is one player, or that the player is number 1.
+- **Scripts run on the server.** What a script asks about "the player" must be answered for the
+  player on whose behalf it runs (`Simulation::script_player()`), set by the server.
+- Never hand the client a pointer into server state, and never assume the answer to a request
+  arrives in the same frame.
+
+## Transport
+
+`net::Connection` carries whole messages (byte strings) in order: `send`, `receive`, `unread`,
+`close`. `make_local_connection()` is the in-process pair. It passes encoded bytes only, never
+pointers, so nothing can go around the protocol. A socket transport implements the same interface.
+
+## Messages
+
+A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
+with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
+leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
+`kProtocolVersion` must change with any change of the encoded form.
+
+| Client → server | Meaning | Who |
+|---|---|---|
+| `Hello` | join, with the protocol version | anyone |
+| `SendCommand` | a `sim::Command`; the server sets the issuer. `as_game`: as the game itself | `as_game`: host |
+| `Order` | a command script (or the default action) on what was clicked | units the player may command |
+| `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
+| `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
+| `CallUnit` | buy a unit of the catalogue and bring it in; `free` is a debug tool | anyone (`free`: host) |
+| `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
+| `Control` | pause, step, time scale | host |
+| `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
+| `NavigatorReport` | state of the interface that scripts read | taken from the host only |
+
+| Server → client | Meaning |
+|---|---|
+| `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn |
+| `Refused` | wrong protocol or the server is full |
+| `State` | the game's state after a tick (below), pause and time scale, tick statistics |
+| `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details` | answers |
+
+Messages are handled at the start of a tick (and while paused). A client keeps one command bar
+and one pointer question outstanding, and asks again only when the selection or the target
+changes, or after 0.3 s (bar) and 0.15 s (pointer).
+
+`CheckPossible`/`CheckTarget` are answered by the server, not by a second script host on the
+client: CINT allows one host per process, and scripts keep state that only the server has.
+
+## Replication
+
+`State` carries a shared part, encoded once per tick for everyone, and a part for this player.
+A joining client gets everything (`full`); after that, only changes:
+
+- the object table (every object's fixed data; rebuilt when `World::static_revision()` changes),
+- moving objects field by field (position, heading, flags, health, …),
+- keyed lists (lights, fire emitters, hoses, sounds, …) by entry, small lists whole when changed,
+- events of the tick,
+- per player: selection, groups, messages, camera jumps, the watched object's route and fires.
+
+The client keeps the last two states and interpolates between them by the time they arrived, as
+the viewer did before. A client with more than 600 unread messages stops getting deltas and gets a
+full state when it catches up. Numbers are exact (no quantization yet). Interest management is not
+built: it would filter the state per client, with that client's own baseline.
+
+## Players and control
+
+- The host is `PlayerId` 1 (`kHostPlayer`); 0 is "no player", further clients get 2, 3, …
+  (up to 63). A leaving player's selection and groups are dropped and the number is reused.
+- Each player has its own selection, control groups and camera. Money is shared.
+- A message about an object goes to its owner, to everybody if it has none. Hint windows and
+  the navigator state are not yet per player.
+- **Control policy**, checked on the server against the issuer: `Shared` (default), `Owner` (the
+  original's rule), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
+  Orders, the command bar and the pointer check the policy (`Simulation::may_command`); a raw
+  command of a player also needs the object to be commandable.
+
+## Not done yet
+
+- Sockets, lobby, a dedicated `oe-server` program, saves for late joiners over a network.
+- `Game::IsMultiplayer()` still says false; no script "for player N" functions beyond selection.
+- The client builds terrain, roads and drawing from its own copy of the game and mod files;
+  nothing checks that they match the server's.
+- Questions about the original's multiplayer that are open: how players are numbered, who may
+  command units that scripts create without an owner, and what other players see (messages,
+  hints, selection).
+
+## Cost
+
+`oe-sim net-bench <game> [mods...] <map>` runs the server with one client, a squad and a few
+fires, and reports the time and bytes per tick (numbers: [performance.md](performance.md)).

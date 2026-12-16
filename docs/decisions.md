@@ -3,6 +3,24 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-093 — 2026-12-16 — Single-player is an integrated server with one client
+The multiplayer foundation, built before more features add state that is not network-ready
+(maintainer). Protocol and rules: [multiplayer.md](multiplayer.md).
+- **One code path**, as in Minecraft: `oe::server` runs the simulation, scripts and tick in the
+  game process; the viewer is a client. Rejected: a single-player mode that reads the
+  simulation directly (it would rot the network path).
+- **The local connection passes encoded bytes**, not pointers, so nothing can leak around the
+  protocol. Sockets (ENet, GameNetworkingSockets) are a later decision.
+- **Snapshots plus deltas** against what was last sent: the connection is reliable and ordered.
+  Exact floats for now. Interest management later, as per-client filtering.
+- **`CheckPossible`/`CheckTarget` are server queries.** Rejected: a read-only script host on the
+  client's copy (CINT allows one host per process, and scripts keep state the client lacks).
+- **The host is player 1**, others 2, 3, …; 0 stays "no player". Selection, groups and camera
+  are per player; money is shared.
+- **Control policy is checked on the server** against the connection's player; `shared` is the
+  default, `owner` the original's rule, anything else a function (`SimSetup::control`).
+- Replaces `sim::SimRunner`; the tick thread is the server's.
+
 ## D-091 — 2026-12-16 — Hoses: one smooth hose along the walked path, KH's look
 How a hose is drawn ([presentation.md](presentation.md) "Hoses").
 - **One continuous hose (European)**, not the original's chain of segments with couplings in

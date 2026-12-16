@@ -44,7 +44,7 @@ of panels. A panel is a name, a menu path and a function that draws its window c
 struct DebugContext {            // what panels may look at and change; filled by main.cpp
     drivers::Renderer& gpu;
     Scene& scene;
-    SimView& sim;                // sim.runner() is null without --sim
+    SimView& sim;                // sim.game() is null without --sim
     FireDemo* fire = nullptr;    // the fire effects (fire_demo.hpp), if any
     ViewerAudio* audio = nullptr; // with --audio
     float dt = 0;                // seconds since the last frame
