@@ -308,6 +308,70 @@ void draw_command_bar(DebugContext& ctx) {
     }
 }
 
+// What scripts keep on the object (OEData), grouped by the part of the key before its first
+// '.'. Server-only keys are not replicated, so they do not show here.
+void draw_script_data(DebugContext& ctx, sim::ObjectId id, const sim::Snapshot* snapshot) {
+    if (!snapshot || !snapshot->data) {
+        return;
+    }
+    const sim::DataView& data = *snapshot->data;
+    const auto [first, last] = data.of(sim::DataOwner::of(id));
+    if (first == last) {
+        return;
+    }
+    char header[64];
+    std::snprintf(header, sizeof(header), "Script data (%zu)###script_data", static_cast<std::size_t>(last - first));
+    if (!ImGui::TreeNodeEx(header, ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    struct Row {
+        std::string_view group, name;
+        const sim::DataEntry* entry;
+    };
+    std::vector<Row> rows;
+    rows.reserve(static_cast<std::size_t>(last - first));
+    for (const sim::DataEntry* e = first; e != last; ++e) {
+        const std::string_view key = data.key_name(e->key);
+        const std::size_t dot = key.find('.');
+        if (dot == std::string_view::npos) {
+            rows.push_back({{}, key, e});
+        } else {
+            rows.push_back({key.substr(0, dot), key.substr(dot + 1), e});
+        }
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        return a.group != b.group ? a.group < b.group : a.name < b.name;
+    });
+    std::string_view group;
+    bool headed = false;
+    for (const Row& row : rows) {
+        if (!headed || row.group != group) {
+            group = row.group;
+            headed = true;
+            if (group.empty()) {
+                ImGui::TextDisabled("(no prefix)");
+            } else {
+                ImGui::TextDisabled("%.*s", static_cast<int>(group.size()), group.data());
+            }
+        }
+        const sim::DataValue& value = row.entry->value;
+        const std::string text = sim::data_text(value);
+        ImGui::Text("  %.*s = %s", static_cast<int>(row.name.size()), row.name.data(), text.c_str());
+        if (value.type == sim::DataType::Object && value.object) {
+            ImGui::SameLine();
+            const GameLink* game = ctx.sim.game();
+            if (game && game->client().object(value.object)) {
+                ImGui::PushID(static_cast<int>(row.entry->key));
+                object_link_button(ctx, "Go", value.object);
+                ImGui::PopID();
+            } else {
+                ImGui::TextDisabled("(gone)");
+            }
+        }
+    }
+    ImGui::TreePop();
+}
+
 void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snapshot* snapshot,
                            const SimView::ObjectDetails* det, bool default_open) {
     const sim::ObjectState* snap = snapshot ? snapshot->find(id) : nullptr;
@@ -458,6 +522,8 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
                         det->hydrant ? " [Hydrant]" : "");
         }
     }
+
+    draw_script_data(ctx, id, snapshot);
 
     if (det && !det->raw_commands.empty()) {
         char cmd_hdr[64];
