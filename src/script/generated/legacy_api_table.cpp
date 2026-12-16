@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1434;
+const std::size_t kFunctionCount = 1441;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1442,9 +1442,16 @@ const FunctionInfo kFunctions[] = {
     {"OETags", "FindFirst", "GameObject* OETags::FindFirst(const char*)", true},
     {"OETags", "Count", "int OETags::Count(const char*)", true},
     {"OETags", "FindAll", "GameObjectList OETags::FindAll(const char*)", true},
+    {"OETimer", "After", "int OETimer::After(float, const char*, GameObject*, int)", true},
+    {"OETimer", "Every", "int OETimer::Every(float, const char*, GameObject*, int, float)", true},
+    {"OETimer", "Cancel", "void OETimer::Cancel(int)", true},
+    {"OETimer", "CancelAll", "void OETimer::CancelAll(GameObject*)", true},
+    {"OETimer", "IsActive", "bool OETimer::IsActive(int)", true},
+    {"OETimer", "Remaining", "float OETimer::Remaining(int)", true},
+    {"OETimer", "SetPaused", "void OETimer::SetPaused(int, bool)", true},
 };
 
-const std::size_t kScopeCount = 44;
+const std::size_t kScopeCount = 45;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1490,6 +1497,7 @@ const ScopeInfo kScopes[] = {
     {"OEPolice", "namespace", ""},
     {"OEQuery", "namespace", ""},
     {"OETags", "namespace", ""},
+    {"OETimer", "namespace", ""},
 };
 
 const std::size_t kConstantCount = 424;
@@ -1920,7 +1928,7 @@ const ConstantInfo kConstants[] = {
     {"OEQuery", "HIDDEN"},
 };
 
-std::uint64_t g_call_counts[1434] = {};
+std::uint64_t g_call_counts[1441] = {};
 
 void* neutral_object(std::string_view class_name)
 {

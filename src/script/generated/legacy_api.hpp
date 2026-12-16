@@ -1755,6 +1755,16 @@ int Count(const char*);
 GameObjectList FindAll(const char*);
 }
 
+namespace OETimer {
+int After(float, const char*, GameObject* = nullptr, int = 0);
+int Every(float, const char*, GameObject* = nullptr, int = 0, float = -1.0f);
+void Cancel(int);
+void CancelAll(GameObject*);
+bool IsActive(int);
+float Remaining(int);
+void SetPaused(int, bool);
+}
+
 
 } // namespace oe::legacy_api
 

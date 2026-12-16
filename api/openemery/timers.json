@@ -1,0 +1,40 @@
+{
+  "note": "OpenEmery extensions to the script API: timers that call a script back (docs/modding/openemery-api.md, docs/sim.md \"Timers\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OETimer",
+      "functions": [
+        {"name": "After", "returns": "int", "params": [
+          {"type": "float", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": "NULL"},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "Every", "returns": "int", "params": [
+          {"type": "float", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": "NULL"},
+          {"type": "int", "default": "0"},
+          {"type": "float", "default": "-1.0f"}
+        ]},
+        {"name": "Cancel", "returns": "void", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "CancelAll", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "IsActive", "returns": "bool", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "Remaining", "returns": "float", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "SetPaused", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "bool", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

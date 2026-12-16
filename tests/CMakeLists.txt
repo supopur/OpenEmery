@@ -80,6 +80,7 @@ target_sources(oe_tests PRIVATE
   script/test_data_bridge.cpp
   script/test_query_bridge.cpp
   script/test_tags_bridge.cpp
+  script/test_timers_bridge.cpp
   script/test_unit_bridge.cpp
   script/test_arrest_bridge.cpp
   script/test_arrest_scripts_game_data.cpp
