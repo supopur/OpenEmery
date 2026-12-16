@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace oe::sim {
@@ -33,6 +34,9 @@ struct QueryFilter {
     std::int32_t owner = -1;      // a player number, 0 for nobody's; -1 for anyone's
     ObjectId exclude = kNoObject; // left out
     bool movers_only = false;     // only units that can move
+    // Only objects with this tag (World::tags, a key id). 0, the id of a name the world has
+    // never seen, matches nothing.
+    std::optional<std::uint32_t> tag;
 };
 
 struct QueryHit {

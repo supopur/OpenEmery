@@ -4,6 +4,7 @@
 #include "oe/net/replication.hpp"
 #include "oe/net/transport.hpp"
 #include "oe/sim/vec.hpp"
+#include "oe/sim/world.hpp"
 
 #include <doctest/doctest.h>
 
@@ -297,4 +298,51 @@ TEST_CASE("net: global and player data reach every client, private keys none") {
     const auto [first_game, last_game] = client.snapshot.data->of(game);
     REQUIRE(last_game - first_game == 1);
     CHECK(first_game->value == sim::data_int(4));
+}
+
+TEST_CASE("net: tags arrive whole, then as their changes, without private ones") {
+    sim::World world;
+    const auto make = [&] {
+        sim::World::ObjectSpec spec;
+        return world.create(spec);
+    };
+    const sim::ObjectId one = make(), two = make();
+    REQUIRE(world.add_tag(one, "kh.medic") == sim::TagStatus::Ok);
+    REQUIRE(world.add_tag(one, "kh.station") == sim::TagStatus::Ok);
+    REQUIRE(world.add_tag(two, "kh.medic") == sim::TagStatus::Ok);
+    REQUIRE(world.add_tag(two, "kh.suspect") == sim::TagStatus::Ok);
+    world.data().set_private("kh.suspect");
+
+    const auto state = [&] {
+        SharedState s = sample();
+        s.snapshot.data = world.data().view();
+        s.snapshot.tags = world.tag_view();
+        return s;
+    };
+    const SharedState first = state();
+    CHECK(first.snapshot.tags->entries.size() == 3);
+    SharedState client;
+    sim::NavigatorState navigator;
+    const Bytes full = payload(nullptr, first, nullptr, {}, {});
+    REQUIRE(read_state(full, true, client, navigator));
+    REQUIRE(client.snapshot.tags);
+    CHECK(*client.snapshot.tags == *first.snapshot.tags);
+    const auto [from, to] = client.snapshot.tags->of(two);
+    REQUIRE(to - from == 1);
+    CHECK(client.snapshot.data->key_name(from->tag) == "kh.medic");
+
+    // One tag more, one object's last tag gone: only that is sent.
+    REQUIRE(world.remove_tag(two, "kh.medic"));
+    REQUIRE(world.add_tag(one, "kh.new") == sim::TagStatus::Ok);
+    const SharedState second = state();
+    const Bytes delta = payload(&first, second, nullptr, {}, {});
+    CHECK(delta.size() < full.size());
+    REQUIRE(read_state(delta, false, client, navigator));
+    CHECK(*client.snapshot.tags == *second.snapshot.tags);
+    CHECK(whole(client) == whole(second));
+
+    world.remove(one);
+    const SharedState third = state();
+    REQUIRE(read_state(payload(&second, third, nullptr, {}, {}), false, client, navigator));
+    CHECK(client.snapshot.tags->entries.empty());
 }

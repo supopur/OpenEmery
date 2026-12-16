@@ -191,6 +191,46 @@ void read_data(Reader& r, std::shared_ptr<const sim::DataView>& data) {
     data = std::move(made);
 }
 
+// --- Tags ----------------------------------------------------------------------------
+
+using TagKey = std::pair<std::uint32_t, std::uint32_t>; // object, tag
+TagKey tag_key(const sim::TagEntry& e) {
+    return {e.object.value, e.tag};
+}
+
+// The (object, tag) pairs; the names are the script data's, sent with it.
+void write_tags(Writer& w, const sim::TagView* base, const sim::TagView* next) {
+    static const sim::TagView kNone;
+    const sim::TagView& was = base ? *base : kNone;
+    const sim::TagView& now = next ? *next : kNone;
+    const bool changed = base != next && !(was == now);
+    w(changed);
+    if (!changed) {
+        return;
+    }
+    write_keyed(w, &was.entries, now.entries, tag_key,
+                [](const sim::TagEntry& a, const sim::TagEntry& b) { return a == b; });
+}
+
+// After read_data: every tag must have a name.
+void read_tags(Reader& r, const sim::DataView* data, std::shared_ptr<const sim::TagView>& tags) {
+    bool changed = false;
+    r(changed);
+    if (!changed || !r.ok()) {
+        return;
+    }
+    auto made = std::make_shared<sim::TagView>(tags ? *tags : sim::TagView{});
+    read_keyed(r, made->entries, tag_key, [](const auto&) {});
+    const std::size_t names = data ? data->keys.size() : 0;
+    for (const sim::TagEntry& e : made->entries) {
+        if (e.tag == 0 || e.tag > names) {
+            r.fail("unknown tag");
+            return;
+        }
+    }
+    tags = std::move(made);
+}
+
 // --- Movers ------------------------------------------------------------------------
 
 enum : std::uint16_t {
@@ -416,6 +456,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     const std::vector<std::string>& names = s.animation_names ? *s.animation_names : kNoNames;
     write_if_changed(w, was && was->animation_names ? was->animation_names.get() : nullptr, names);
     write_data(w, was ? was->data.get() : nullptr, s.data.get());
+    write_tags(w, was ? was->tags.get() : nullptr, s.tags.get());
 
     const auto equal = [](const auto& a, const auto& b) { return a == b; };
     write_keyed(w, was ? &was->spawned : nullptr, s.spawned, [](const auto& v) { return v.id; }, equal);
@@ -523,6 +564,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         s.animation_names = std::make_shared<const std::vector<std::string>>(std::move(names));
     }
     read_data(r, s.data);
+    read_tags(r, s.data.get(), s.tags);
 
     const auto ignore = [](const auto&) {};
     read_keyed(r, s.spawned, [](const auto& v) { return v.id; }, ignore);

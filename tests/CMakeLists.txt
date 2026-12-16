@@ -128,6 +128,7 @@ target_sources(oe_tests PRIVATE
   sim/test_commands.cpp
   sim/test_data.cpp
   sim/test_queries.cpp
+  sim/test_tags.cpp
   sim/test_fire.cpp
   sim/test_fire_game_data.cpp
   sim/test_fire_frame.cpp

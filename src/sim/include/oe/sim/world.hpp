@@ -16,6 +16,7 @@
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
 #include "oe/sim/spatial_index.hpp"
+#include "oe/sim/tags.hpp"
 #include "oe/sim/ladder.hpp"
 
 #include <cstdint>
@@ -368,6 +369,15 @@ class World {
     DataStore& data() { return data_; }
     const DataStore& data() const { return data_; }
 
+    // Tags of objects (tags.hpp); like data(), written only by commands, and they die with
+    // their object. A tag's id is its name's key id in data().
+    const TagStore& tags() const { return tags_; }
+    TagStatus check_tag(ObjectId object, std::string_view tag) const;
+    TagStatus add_tag(ObjectId object, std::string_view tag);
+    bool remove_tag(ObjectId object, std::string_view tag); // false: it did not have it
+    bool has_tag(ObjectId object, std::string_view tag) const;
+    const std::shared_ptr<const TagView>& tag_view() const { return tags_.view(data_); }
+
     // Where the objects are, by slot, always up to date (spatial_index.hpp).
     const SpatialIndex& spatial() const { return spatial_; }
     void set_spatial_cell_size(float cell) { spatial_.set_cell_size(cell); }
@@ -412,6 +422,7 @@ class World {
     std::map<ObjectId, LadderState> ladders_;
     std::map<ObjectId, WaterAirState> water_air_;
     DataStore data_;
+    TagStore tags_;
     SpatialIndex spatial_;
     std::uint32_t next_id_ = 1;
 };

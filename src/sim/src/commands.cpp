@@ -331,6 +331,12 @@ template <class A> void fields(A& a, cmd::AddData& c) {
 template <class A> void fields(A& a, cmd::SetDataPrivate& c) {
     a(c.key);
 }
+template <class A> void fields(A& a, cmd::AddTag& c) {
+    a(c.object, c.tag);
+}
+template <class A> void fields(A& a, cmd::RemoveTag& c) {
+    a(c.object, c.tag);
+}
 template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
@@ -1040,6 +1046,12 @@ std::string describe(const Command& command) {
             return "AddData " + data_owner_text(c.owner) + " " + c.key + " + " + std::to_string(c.delta);
         }
         std::string operator()(const cmd::SetDataPrivate& c) const { return "SetDataPrivate " + c.key; }
+        std::string operator()(const cmd::AddTag& c) const {
+            return "AddTag " + id_text(c.object) + " " + c.tag;
+        }
+        std::string operator()(const cmd::RemoveTag& c) const {
+            return "RemoveTag " + id_text(c.object) + " " + c.tag;
+        }
         std::string operator()(const cmd::EquipWeapon& c) const {
             return std::string(c.draw ? "DrawWeapon " : "HolsterWeapon ") + id_text(c.person);
         }

@@ -164,6 +164,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::RemoveData{DataOwner::of(ObjectId{370}), "bferf.fms"},
         cmd::AddData{DataOwner::of(ObjectId{371}), "kh.count", -3},
         cmd::SetDataPrivate{"kh.cause"},
+        cmd::AddTag{ObjectId{372}, "kh.medic"},
+        cmd::RemoveTag{ObjectId{373}, "kh.medic"},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {
