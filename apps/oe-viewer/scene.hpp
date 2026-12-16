@@ -162,6 +162,11 @@ class MapStream {
   public:
     Result<void> start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                        const std::string& path, const ViewOptions& view, Scene& scene);
+    // The same for a map already read; `path` names it (a "flat" map has plain ground).
+    Result<void> start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                       const model::Map& map, const std::string& path, const ViewOptions& view, Scene& scene);
+    // Before pump(): keeps the instances of every object in placed_objects() (the editor).
+    void track_all();
     // Places prototypes that have finished loading, until `budget_ms` has passed
     // (0: no limit). Returns true once every object is placed.
     bool pump(Scene& scene, double budget_ms);
@@ -176,6 +181,7 @@ class MapStream {
     // (scripts find objects by name; "Unnamed" is the editor's default).
     struct PlacedObject {
         std::uint32_t map_id = 0; // MapObject::id
+        std::uint32_t index = 0;  // into the map's objects (not of spawned ones)
         bool mover = false;       // a vehicle or person
         Mat4 world;               // where the map put it
         std::vector<Scene::Part> parts;

@@ -62,7 +62,7 @@ TEST_CASE("editor project: broken and newer mod files, and folders that are no m
     TempDir dir;
     CHECK_FALSE(Project::open(dir.path / "missing", {}).ok());
     CHECK_FALSE(Project::open(dir.path, {}).ok()); // empty: neither kind of mod
-    std::ofstream(dir.path / "mod.toml") << "schema = \n";
+    std::ofstream(dir.path / "mod.toml", std::ios::binary) << "schema = \n";
     const auto broken = Project::open(dir.path, {});
     REQUIRE_FALSE(broken.ok());
     CHECK(broken.error().message.starts_with("mod.toml: line "));

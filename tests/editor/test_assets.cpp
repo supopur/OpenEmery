@@ -170,6 +170,23 @@ TEST_CASE("editor assets: a background scan gives a listing and then references"
     CHECK(std::filesystem::exists(dir.path / "cache" / "assets.bin"));
 }
 
+TEST_CASE("editor assets: whoever takes the index with references finds the scan done") {
+    TempDir dir;
+    const auto roots = fixture(dir.path);
+    for (int run = 0; run < 20; ++run) { // the second and later runs read the cache
+        AssetScan scan(roots, dir.path / "cache" / "assets.bin");
+        const auto start = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() - start < std::chrono::seconds(30)) {
+            const auto index = scan.take();
+            if (index && !index->assets()[index->find("Models/house.v3o")].used_by.empty()) {
+                CHECK(scan.done());
+                break;
+            }
+        }
+        CHECK(scan.done());
+    }
+}
+
 TEST_CASE("editor assets: 10,000 assets are searched in under 50 ms") {
     AssetIndex index;
     for (int i = 0; i < 10000; ++i) {

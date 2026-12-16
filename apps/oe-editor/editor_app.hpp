@@ -1,15 +1,15 @@
 #pragma once
 // The editor's user interface: menu bar, dock space, panels, hotkeys and the 3D viewport.
 //
-// The open mod (Workspace: project, asset database, thumbnails) and the open document are held
-// here: panels read them and change a document only through editor commands pushed on its history.
-// Until maps open (phase 0d) the only document is the test one; the viewport shows one model, which
-// is not a document.
+// The open mod (Workspace: project, asset database, thumbnails), what the viewport shows (MapView:
+// a model, or a map and its document) and the test document are held here: panels read them and
+// change a document only through editor commands pushed on its history. A legacy map is only looked
+// at, so the test document is the one that can be edited.
 
 #include "asset_browser.hpp"
 #include "keymap.hpp"
 #include "log.hpp"
-#include "scene.hpp"
+#include "map_view.hpp"
 #include "workspace.hpp"
 
 #include "oe/drivers/renderer.hpp"
@@ -21,14 +21,32 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace oe::editor_app {
 
 class EditorApp {
   public:
-    // `model_path`: what `scene` shows, empty for nothing. The references must outlive the editor.
-    EditorApp(drivers::Renderer& renderer, viewer::Scene& scene, editor::Preferences& preferences, Log& log,
-              std::string model_path, WorkspaceSetup setup);
+    // The references must outlive the editor.
+    EditorApp(drivers::Renderer& renderer, editor::Preferences& preferences, Log& log, WorkspaceSetup setup);
+    // Shows a model or prototype, or opens a map, from the open mod's files: now or, during a frame,
+    // at the next one. "" shows nothing.
+    void show_model(const std::string& path) { show(path, false); }
+    void open_map(const std::string& path) { show(path, true); }
+    // Selects the first element of the open map that the search finds and frames it.
+    bool select_element(const std::string& words);
+    // Whether the model or map asked for is all there.
+    bool view_loaded() const { return !show_pending_ && (!view_ || view_->loaded()); }
+    MapView* view() { return view_.get(); }
+    const std::string& view_path() const { return view_path_; }
+    // For ui_script.hpp: what is open and selected, and what "Browse..." chooses in place of the
+    // system's dialog ("": the dialog).
+    std::string project_folder() const;
+    std::string selected_name() const;
+    void script_folder_choice(std::string folder) { scripted_folder_ = std::move(folder); }
+    // The maps of the open mod and the game, once the files are listed (empty before).
+    std::vector<std::string> map_paths() const;
+    bool assets_listed() const;
 
     // Opens a mod project or a legacy mod folder, now or, during a frame, at the next one.
     // The error, or "".
@@ -59,6 +77,14 @@ class EditorApp {
     void menu_bar();
     void dock_space();
     void viewport_panel(double time, float dt);
+    void pick_in_viewport(Vec2 at, Vec2 size);
+    void show(const std::string& path, bool map);
+    void load_view();
+    void select(editor::ElementId id, bool toggle);
+    void map_menu();
+    void layer_menu();
+    void map_outliner(editor::MapDocument& document);
+    void map_inspector(editor::MapDocument& document);
     void control_camera(float dt); // of the viewport item just submitted
     void asset_panel();
     void switch_workspace();
@@ -84,12 +110,28 @@ class EditorApp {
     void frame_scene();
 
     drivers::Renderer& renderer_;
-    viewer::Scene& scene_;
     editor::Preferences& preferences_;
     Log& log_;
-    std::string model_path_;
     WorkspaceSetup setup_;
     std::unique_ptr<Workspace> workspace_;
+    std::unique_ptr<MapView> view_; // reads workspace_'s files: declared after it
+    std::string view_path_;         // what to show, kept when the mod changes
+    bool view_is_map_ = false;
+    bool show_pending_ = false;
+
+    // The outliner: its rows are made again when the search, the map or a group's state changes.
+    struct OutlinerRow {
+        editor::MapLayer layer;
+        std::int32_t element = -1; // -1: the layer's header
+    };
+    std::array<char, 128> outliner_query_{};
+    std::vector<OutlinerRow> outliner_rows_;
+    std::vector<std::uint32_t> outliner_found_;
+    std::array<bool, editor::kMapLayers> outliner_open_{};
+    bool outliner_dirty_ = true;
+    editor::ElementId outliner_shows_; // the selection the list has scrolled to
+    // Clicks at one place of the viewport go through what lies under it.
+    Vec2 last_pick_{-1, -1};
     std::unique_ptr<editor::Project> next_project_; // becomes the workspace's at the next frame
     bool switch_pending_ = false;
     AssetBrowser browser_;
@@ -108,6 +150,7 @@ class EditorApp {
     std::array<char, 32> version_edit_{};
     std::array<char, 512> info_edit_{};
     std::string dialog_error_;
+    std::string scripted_folder_;
     std::string title_;
     std::array<char, 128> name_edit_{};
     editor::ElementId name_target_;

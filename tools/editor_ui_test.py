@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Clicks through oe-editor without a person: the mod dialogs, recent mods, recovery of unsaved
+changes, the "Save changes?" question and, with a game folder, opening a map and picking on it.
+
+    python3 -I tools/editor_ui_test.py <oe-editor> [<game dir>]
+
+Everything is written under a temporary folder; the game folder is only read. The system's folder
+dialog cannot be driven: "Browse..." is given its answer by the script. Exit status 1 if a flow
+fails."""
+
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+
+def run(editor, root, name, script, *args):
+    """One run of the editor with a script; its stderr, or None if it failed."""
+    file = root / f"{name}.script"
+    file.write_text("\n".join(script) + "\n", encoding="utf-8")
+    command = [editor, "--hidden", "--config-dir", str(root / "config"), "--ui-script", str(file), *args]
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=600)
+    if done.returncode != 0:
+        print(f"FAIL {name}: exit {done.returncode}")
+        print("\n".join(done.stderr.splitlines()[-15:]))
+        return None
+    return done.stderr
+
+
+class Flows:
+    def __init__(self):
+        self.failed = 0
+
+    def check(self, name, ok):
+        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+        self.failed += 0 if ok else 1
+
+
+def mods(editor, root, flows):
+    new = root / "newmod"
+    out = run(editor, root, "new-mod", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder",
+        "click dialog.folder", f"type {new}", "click dialog.id", "type uitest",
+        "click dialog.name", "type UI test", "click dialog.ok", "project newmod", "gone dialog.ok",
+    ])
+    flows.check("New mod...: the dialog makes a project and opens it",
+                out is not None and (new / "mod.toml").is_file())
+
+    out = run(editor, root, "recent-mods", [
+        "project none", "click menu.file", "click menu.recent", "click menu.recent.0",
+        "project newmod", "click menu.file", "click menu.close_mod", "project none",
+    ])
+    flows.check("Recent mods opens the last one, Close mod closes it", out is not None)
+
+    out = run(editor, root, "open-mod", [
+        "project none",
+        # A folder that is not there: the dialog says so and stays.
+        "click menu.file", "click menu.open_mod", "wait dialog.folder", "click dialog.folder",
+        f"type {root / 'missing'}", "click dialog.ok", "frames 5", "wait dialog.ok", "project none",
+        "click dialog.cancel", "gone dialog.ok",
+        # The same through "Browse...".
+        f"folder {new}", "click menu.file", "click menu.open_mod", "click dialog.browse",
+        "click dialog.ok", "project newmod", "gone dialog.ok",
+    ])
+    flows.check("Open mod...: a wrong folder is refused, Cancel, Browse... and Open", out is not None)
+
+
+def unsaved_changes(editor, root, flows):
+    def left_behind(name):
+        """A test document with changes that a run never saved."""
+        file = root / name / "doc.toml"
+        file.parent.mkdir()
+        ok = run(editor, root, f"{name}-edit", ["frames 30"], "--test-document", str(file),
+                 "--test-edits") is not None
+        return ok, file
+
+    def saved(file):
+        return file.is_file() and b"Hydrant" in file.read_bytes()
+
+    ok, file = left_behind("recover")
+    out = run(editor, root, "recover", [
+        "wait recovery.recover", "click recovery.recover", "gone recovery.recover",
+        "click menu.file", "click action.Save", "log saved doc.toml",
+    ], "--test-document", str(file))
+    flows.check("Recover brings the changes back and Save writes them", ok and out is not None and saved(file))
+
+    ok, file = left_behind("discard")
+    out = run(editor, root, "discard", [
+        "wait recovery.discard", "click recovery.discard", "gone recovery.discard",
+        "log unsaved changes discarded", "frames 5",
+    ], "--test-document", str(file))
+    flows.check("Discard drops them", ok and out is not None and not saved(file)
+                and any(root.joinpath("discard").rglob("*discarded*")))
+
+    for button, kept in (("unsaved.save", True), ("unsaved.dont_save", False)):
+        folder = root / button
+        folder.mkdir()
+        file = folder / "doc.toml"
+        out = run(editor, root, button, [
+            "frames 10", "click menu.file", "click action.Quit", "wait unsaved.cancel",
+            "click unsaved.cancel", "gone unsaved.cancel", "click menu.file", "click action.Quit",
+            f"wait {button}", f"click {button}",
+            # The editor has quit by now: getting further would mean it had not.
+            "frames 30", "wait no-such-widget",
+        ], "--test-document", str(file), "--test-edits")
+        flows.check(f"Save changes?: Cancel stays, then {button.split('.')[1]} quits",
+                    out is not None and saved(file) == kept)
+
+
+def maps(editor, root, flows, game):
+    out = run(editor, root, "open-map", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m01.e4m",
+        "loaded", "log map base:Maps/m01.e4m",
+    ], game)
+    flows.check("File > Open map opens a map", out is not None)
+
+    pick = [
+        "log assets:", "wait assets.open_map", "click assets.open_map", "loaded",
+        "log map base:Maps/m01.e4m",
+        # Outliner to viewport: search, frame the first match, select another, then point at the
+        # middle of the picture, where the framed one is.
+        "click outliner.search", "type prototypes/vehicles", "wait outliner.row.1", "double-click outliner.row.1",
+        "remember", "frames 10", "click outliner.row.2", "differs", "click viewport 0.5 0.5", "same",
+        # Viewport to outliner: the row of what was pointed at is in view and marked.
+        "wait outliner.selected",
+        # A hidden layer is not picked.
+        "click outliner.shown.Vehicles", "frames 5", "click viewport 0.5 0.5", "differs",
+        "click outliner.shown.Vehicles",
+    ]
+    out = run(editor, root, "pick", pick, "--select-asset", "Maps/m01.e4m", game)
+    flows.check("Open map from the asset browser; Outliner and viewport select both ways; layers",
+                out is not None)
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        print(__doc__, file=sys.stderr)
+        return 2
+    editor = str(pathlib.Path(sys.argv[1]).resolve())
+    flows = Flows()
+    with tempfile.TemporaryDirectory(prefix="oe-editor-ui-") as folder:
+        root = pathlib.Path(folder).resolve()
+        mods(editor, root, flows)
+        unsaved_changes(editor, root, flows)
+        if len(sys.argv) == 3:
+            maps(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+    print(f"{flows.failed} flows failed")
+    return 1 if flows.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

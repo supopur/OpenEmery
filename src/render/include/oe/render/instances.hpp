@@ -82,6 +82,8 @@ class InstanceSet {
     void set_bone_base(Id id, std::uint32_t bone_base);
     void set_mesh(Id id, std::uint32_t mesh);
     void set_casts_shadow(Id id, bool casts_shadow);
+    // A hidden instance is not drawn, casts nothing and is not picked (the editor's layers).
+    void set_visible(Id id, bool visible);
     // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
     // `heat` 0 .. 1 (embers glowing along the char while it burns). Values are clamped.
     void set_burn(Id id, float burn, float heat = 0);
@@ -128,7 +130,7 @@ class InstanceSet {
 
     // Per slot, sorted by mobility, then mesh after sort().
     std::vector<std::uint32_t> mesh_;
-    std::vector<std::uint8_t> flags_; // kDynamic, kCastsShadow
+    std::vector<std::uint8_t> flags_; // kDynamic, kCastsShadow, kHidden
     std::vector<GpuInstance> gpu_;
     std::vector<Vec4> sphere_;       // world center, radius
     std::vector<Vec4> local_sphere_; // model-space center, radius
@@ -149,7 +151,8 @@ template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&&
     const std::size_t begin = filter.statics ? 0 : first_dynamic_;
     const std::size_t end = filter.dynamics ? mesh_.size() : first_dynamic_;
     for (std::size_t s = begin; s < end; ++s) {
-        if (sphere_[s].w < filter.min_radius || (filter.shadow_casters && (flags_[s] & 2) == 0)) {
+        if (sphere_[s].w < filter.min_radius || (filter.shadow_casters && (flags_[s] & 2) == 0) ||
+            (flags_[s] & 4) != 0) {
             continue;
         }
         fn(mesh_[s], gpu_[s], sphere_[s]);

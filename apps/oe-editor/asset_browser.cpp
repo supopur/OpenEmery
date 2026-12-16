@@ -1,5 +1,7 @@
 #include "asset_browser.hpp"
 
+#include "ui_script.hpp"
+
 #include "imgui.h"
 
 #include <algorithm>
@@ -136,9 +138,15 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
                 }
                 ImGui::PushID(static_cast<int>(at));
                 const ImVec2 from = ImGui::GetCursorScreenPos();
-                if (ImGui::Selectable("##cell", index.find(selected_) == at, 0, cell)) {
+                if (ImGui::Selectable("##cell", index.find(selected_) == at,
+                                      ImGuiSelectableFlags_AllowDoubleClick, cell)) {
                     selected_ = a.path;
+                    if (a.kind == model::AssetKind::Map &&
+                        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                        open_map_ = editor::asset_vfs_path(a);
+                    }
                 }
+                ui_mark("assets.cell." + a.path);
                 if (ImGui::IsItemVisible()) {
                     ImDrawList* draw = ImGui::GetWindowDrawList();
                     const ImVec2 a0(from.x + pad, from.y + pad), a1(a0.x + picture, a0.y + picture);
@@ -213,7 +221,13 @@ void AssetBrowser::details(Workspace& workspace) {
     ImGui::TextDisabled("%s, %s, %llu KB", kind_name(a.kind), a.mod ? "mod" : "base game",
                         static_cast<unsigned long long>((a.size + 1023) / 1024));
     if (a.broken) {
-        ImGui::TextWrapped("This file could not be read for its references.");
+        ImGui::TextWrapped("This file could not be read for its references: %s", a.problem.c_str());
+    }
+    if (a.kind == model::AssetKind::Map) {
+        if (ImGui::Button("Open map")) {
+            open_map_ = editor::asset_vfs_path(a);
+        }
+        ui_mark("assets.open_map");
     }
     if (!workspace.scan->done()) {
         ImGui::TextDisabled("Still reading references.");

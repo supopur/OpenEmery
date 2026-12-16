@@ -1,5 +1,11 @@
 #include "oe/codec/native/toml.hpp"
 
+// toml++ 3.4 reaches its own asserts on some bad input ("[[.x]]"): an abort in a debug build, and
+// undefined behaviour in a release one, where they become compiler assumptions. Without them its
+// parser goes on to the check that reports the error. This is the only file that includes it.
+#undef NDEBUG
+#define TOML_ASSERT(expression) static_assert(true)
+
 #define TOML_EXCEPTIONS 0
 #define TOML_ENABLE_FORMATTERS 0
 #include <toml++/toml.hpp>
@@ -250,7 +256,61 @@ std::int64_t Table::get_int(std::string_view key, std::int64_t fallback) const {
     return i ? *i : fallback;
 }
 
+namespace {
+
+// The line of the first byte outside ASCII that is in no string or comment; 0 if there is none.
+// Valid TOML has none, and toml++ 3.4 runs into undefined behaviour on some of them (an
+// "unreachable" branch of its test for whitespace).
+std::size_t stray_non_ascii(std::string_view text) {
+    std::size_t i = text.starts_with("\xEF\xBB\xBF") ? 3 : 0;
+    std::size_t line = 1;
+    char quote = 0; // of the string we are in
+    bool multi = false, comment = false;
+    const auto three = [&](char c) {
+        return text.substr(i, 3) == std::string_view(c == '"' ? "\"\"\"" : "'''");
+    };
+    for (; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == '\n') {
+            ++line;
+            comment = false;
+            quote = multi ? quote : 0;
+        } else if (comment) {
+            continue;
+        } else if (quote) {
+            if (c == '\\' && quote == '"') {
+                if (i + 1 < text.size() && text[i + 1] != '\n') {
+                    ++i; // the escaped character
+                }
+            } else if (c == quote && !multi) {
+                quote = 0;
+            } else if (c == quote && three(quote)) {
+                while (i + 1 < text.size() && text[i + 1] == quote) {
+                    ++i; // the three that end it, and up to two that belong to it
+                }
+                quote = 0;
+                multi = false;
+            }
+        } else if (c == '#') {
+            comment = true;
+        } else if (c == '"' || c == '\'') {
+            quote = c;
+            multi = three(c);
+            i += multi ? 2 : 0;
+        } else if (static_cast<unsigned char>(c) >= 0x80) {
+            return line;
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
 Result<Table> parse_toml(std::string_view text) {
+    if (const std::size_t line = stray_non_ascii(text)) {
+        return make_error("line " + std::to_string(line) +
+                          ": a character outside ASCII that is in no string");
+    }
     const toml::parse_result parsed = toml::parse(text);
     if (!parsed) {
         const auto& error = parsed.error();

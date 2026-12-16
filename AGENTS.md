@@ -68,7 +68,7 @@ original game.
 | [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
 | [docs/multiplayer.md](docs/multiplayer.md) | Integrated server and client, protocol, what is replicated, players and control; **rules for code that changes or shows game state** (D-093) |
-| [docs/editor.md](docs/editor.md) | `oe-editor` as built: build and run, options, panels, camera, hotkeys, remembered files, code |
+| [docs/editor.md](docs/editor.md) | `oe-editor` as built: build and run, options, maps, panels, camera, hotkeys, remembered files, code, what is checked how |
 | [docs/editor-plan.md](docs/editor-plan.md) | The editor (`oe-editor`, M8): decisions, document model, native text format and bake, glTF, terrain and streaming, UI, phases, targets (D-097) |
 | [docs/decisions.md](docs/decisions.md) | Decision log: what was decided, why, and what was rejected |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
@@ -167,7 +167,9 @@ AddressSanitizer and UndefinedBehaviorSanitizer; Clang/GCC only). Run the tests 
 
 `-DOE_BUILD_VIEWER=OFF` skips `oe-viewer`, `oe-editor` and SDL3 (`-DOE_BUILD_EDITOR=OFF` only
 the editor). The editor (docs/editor.md) is checked without watching it with
-`oe-editor --screenshot out.png <game dir> [mod dir...] [<model or prototype>]`. To look at rendering without a
+`oe-editor --screenshot out.png <game dir> [mod dir...] [<model or prototype>]`; `--check-maps`
+opens every map and reports what cannot be picked, and `tools/editor_ui_test.py` clicks through its
+dialogs (docs/editor.md "What is checked"). To look at rendering without a
 window, let the viewer write a screenshot and open the PNG:
 ```bash
 ./build/dev/apps/oe-viewer/oe-viewer --screenshot out.png "reference/game/911 - First Responders" "mod:Maps/m05.e4m"

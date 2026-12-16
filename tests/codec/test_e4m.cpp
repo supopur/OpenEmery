@@ -109,6 +109,13 @@ Map canonical(Map m) {
         sort_extra(o.extra);
     }
     for (auto& e : m.entities) {
+        // Read from the bytes in `extra` for looking at, never written (model::MapEntity).
+        if (e.kind == MapEntityKind::Decal || e.kind == MapEntityKind::FireObject) {
+            e.points.clear();
+        }
+        if (e.kind == MapEntityKind::FireObject || e.kind == MapEntityKind::Volume) {
+            e.bounds.reset();
+        }
         sort_extra(e.extra);
         if (e.area) {
             sort_extra(e.area->extra);

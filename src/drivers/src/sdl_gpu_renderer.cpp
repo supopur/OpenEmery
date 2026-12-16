@@ -266,6 +266,7 @@ class SdlGpuRenderer final : public Renderer {
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
     void destroy_texture(std::uint32_t texture) override;
     void destroy_mesh(std::uint32_t mesh) override;
+    void release_scene() override;
     Result<std::uint64_t> create_ui_image(const model::Image& image) override;
     void destroy_ui_image(std::uint64_t image) override;
     void choose_folder(const std::string& start) override;
@@ -437,7 +438,14 @@ class SdlGpuRenderer final : public Renderer {
     bool srgb_images_ = true; // sRGB textures can be mipmap targets
     Target window_target_;
     Target image_target_;
+    // Kept between calls: a run without a window reads a picture back every frame, and making and
+    // freeing these each time runs some drivers out of memory.
+    SDL_GPUTransferBuffer* download_ = nullptr;
+    std::uint32_t download_capacity_ = 0;
+    SDL_GPUTexture* ui_picture_ = nullptr;
+    std::uint32_t ui_picture_width_ = 0, ui_picture_height_ = 0;
     std::vector<SDL_GPUTexture*> textures_; // handle = index; 0 is plain white
+    std::size_t own_textures_ = 0;          // the renderer's own come first and stay
     std::vector<Block> blocks_;
     std::vector<GpuMesh> meshes_;
 
@@ -536,12 +544,13 @@ SdlGpuRenderer::~SdlGpuRenderer() {
                 SDL_ReleaseGPUBuffer(device_, b);
             }
         }
-        for (auto* t : {staging_, instance_transfer_, bone_transfer_, particle_transfer_, ui_transfer_}) {
+        for (auto* t :
+             {staging_, instance_transfer_, bone_transfer_, particle_transfer_, ui_transfer_, download_}) {
             if (t) {
                 SDL_ReleaseGPUTransferBuffer(device_, t);
             }
         }
-        for (auto* t : {wave_map_, terrain_heights_, particle_textures_}) {
+        for (auto* t : {wave_map_, terrain_heights_, particle_textures_, ui_picture_}) {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
@@ -754,6 +763,7 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         return r;
     }
     water_.params[2] = 0; // no terrain: water counts as deep
+    own_textures_ = textures_.size();
     if (config.debug_ui && window_) {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -1593,6 +1603,35 @@ void SdlGpuRenderer::destroy_mesh(std::uint32_t mesh) {
     b.indices = nullptr;
     b.vertex_capacity = b.index_capacity = b.vertex_used = b.index_used = 0;
     meshes_[mesh] = GpuMesh{}; // nothing to draw
+}
+
+void SdlGpuRenderer::release_scene() {
+    if (!flush_uploads()) {
+        return;
+    }
+    // SDL keeps what frames still in flight use until they are done.
+    for (std::size_t i = own_textures_; i < textures_.size(); ++i) {
+        if (textures_[i]) {
+            SDL_ReleaseGPUTexture(device_, textures_[i]);
+        }
+    }
+    textures_.resize(std::min(own_textures_, textures_.size()));
+    for (auto& b : blocks_) {
+        if (b.vertices) { // destroy_mesh leaves its block empty
+            SDL_ReleaseGPUBuffer(device_, b.vertices);
+            SDL_ReleaseGPUBuffer(device_, b.indices);
+        }
+    }
+    blocks_.clear();
+    meshes_.clear();
+    bone_rows_.clear();
+    bones_dirty_begin_ = bones_dirty_end_ = 0;
+    render::HeightTexture flat;
+    flat.width = flat.height = 1;
+    flat.values = {0};
+    flat.spacing = 1;
+    static_cast<void>(set_terrain_heights(flat));
+    water_.params[2] = 0;
 }
 
 Result<std::uint64_t> SdlGpuRenderer::create_ui_image(const model::Image& image) {
@@ -3121,27 +3160,32 @@ Result<model::Image> SdlGpuRenderer::ui_to_image() {
     drawable_size(width, height);
     // The interface's pipeline draws into the window's format.
     const SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(device_, window_);
-    SDL_GPUTextureCreateInfo ci{};
-    ci.type = SDL_GPU_TEXTURETYPE_2D;
-    ci.format = format;
-    ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-    ci.width = width;
-    ci.height = height;
-    ci.layer_count_or_depth = 1;
-    ci.num_levels = 1;
-    ci.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    SDL_GPUTexture* output = SDL_CreateGPUTexture(device_, &ci);
-    if (!output) {
-        return make_error(sdl_error("creating the picture of the interface"));
+    if (!ui_picture_ || ui_picture_width_ != width || ui_picture_height_ != height) {
+        if (ui_picture_) {
+            SDL_ReleaseGPUTexture(device_, ui_picture_);
+        }
+        SDL_GPUTextureCreateInfo ci{};
+        ci.type = SDL_GPU_TEXTURETYPE_2D;
+        ci.format = format;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        ci.width = width;
+        ci.height = height;
+        ci.layer_count_or_depth = 1;
+        ci.num_levels = 1;
+        ci.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        ui_picture_ = SDL_CreateGPUTexture(device_, &ci);
+        ui_picture_width_ = width;
+        ui_picture_height_ = height;
+        if (!ui_picture_) {
+            return make_error(sdl_error("creating the picture of the interface"));
+        }
     }
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
     if (!cmd) {
-        SDL_ReleaseGPUTexture(device_, output);
         return make_error(sdl_error("SDL_AcquireGPUCommandBuffer"));
     }
-    record_imgui(cmd, draw_data, output, SDL_GPU_LOADOP_CLEAR);
-    auto image = submit_and_download(cmd, output, width, height);
-    SDL_ReleaseGPUTexture(device_, output);
+    record_imgui(cmd, draw_data, ui_picture_, SDL_GPU_LOADOP_CLEAR);
+    auto image = submit_and_download(cmd, ui_picture_, width, height);
     if (image && (format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
                   format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB)) {
         auto& rgba = image->rgba;
@@ -3215,14 +3259,21 @@ Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& fr
 Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture,
                                                          std::uint32_t width, std::uint32_t height) {
     const std::uint32_t bytes = width * height * 4;
-    SDL_GPUTransferBufferCreateInfo ti{};
-    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-    ti.size = bytes;
-    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(device_, &ti);
-    if (!tb) {
+    if (bytes > download_capacity_) { // the fence below is waited for: nothing still writes it
+        if (download_) {
+            SDL_ReleaseGPUTransferBuffer(device_, download_);
+        }
+        SDL_GPUTransferBufferCreateInfo ti{};
+        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        ti.size = bytes;
+        download_ = SDL_CreateGPUTransferBuffer(device_, &ti);
+        download_capacity_ = download_ ? bytes : 0;
+    }
+    if (!download_) {
         SDL_SubmitGPUCommandBuffer(cmd);
         return make_error(sdl_error("SDL_CreateGPUTransferBuffer"));
     }
+    SDL_GPUTransferBuffer* tb = download_;
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTextureRegion src{};
     src.texture = texture;
@@ -3235,7 +3286,6 @@ Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* c
     SDL_EndGPUCopyPass(copy);
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     if (!fence) {
-        SDL_ReleaseGPUTransferBuffer(device_, tb);
         return make_error(sdl_error("SDL_SubmitGPUCommandBufferAndAcquireFence"));
     }
     SDL_WaitForGPUFences(device_, true, &fence, 1);
@@ -3248,7 +3298,6 @@ Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* c
         std::memcpy(img.rgba.data(), p, bytes);
         SDL_UnmapGPUTransferBuffer(device_, tb);
     }
-    SDL_ReleaseGPUTransferBuffer(device_, tb);
     return img;
 }
 

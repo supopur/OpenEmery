@@ -36,6 +36,7 @@ struct Asset {
     std::int64_t modified = 0;           // the file system's time, only to notice changes
     std::vector<std::string> references; // as written in the file
     bool broken = false;                 // could not be read for its references
+    std::string problem;                 // why, if broken
 
     // Filled by AssetIndex::link().
     std::vector<std::uint32_t> uses, used_by;
@@ -44,6 +45,12 @@ struct Asset {
     // The file name without folders.
     std::string_view name() const;
 };
+
+// The path to read an asset by from the files its roots are mounted in: the game's own as "base:",
+// so that a mod's file of the same name does not take its place.
+inline std::string asset_vfs_path(const Asset& asset) {
+    return asset.mod ? asset.path : "base:" + asset.path;
+}
 
 enum class AssetFrom : std::uint8_t { All, Mod, Base };
 inline constexpr unsigned kAllAssetKinds = (1u << model::kAssetKinds) - 1;

@@ -170,6 +170,9 @@ public:
         // A model is text. Reject binary files early (BFERF and KH ship a DDS
         // texture named emcase2.v3o).
         const std::size_t head = std::min<std::size_t>(data.size(), 64);
+        if (head >= 4 && data[0] == 'D' && data[1] == 'D' && data[2] == 'S' && data[3] == ' ') {
+            return make_error("not a text model: a DDS texture under a model's name");
+        }
         for (std::size_t i = 0; i < head; ++i) {
             if (data[i] == 0) {
                 return make_error("not a text model (binary data)");

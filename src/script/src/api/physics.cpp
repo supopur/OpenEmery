@@ -109,7 +109,7 @@ void GameObject::SetPhysicsFriction(float f) {
     change(*this, sim::PhysicsValue::Friction, f);
 }
 void GameObject::SetPhysicsStatic(bool on) {
-    change(*this, sim::PhysicsValue::Static, on ? 1 : 0);
+    change(*this, sim::PhysicsValue::Static, on ? 1.0f : 0.0f);
 }
 // **likely**: floating means a simulated body standing over water.
 bool GameObject::IsPhysicsObjectFloating() {
@@ -159,7 +159,7 @@ bool GameObject::CheckCollision(const Vector& at) const {
     return s && id && s->physics().would_collide(s->world(), id, bridge::vec_from_legacy(at));
 }
 void GameObject::EnableOnContactCallback(bool on) {
-    change(*this, sim::PhysicsValue::ContactCallback, on ? 1 : 0);
+    change(*this, sim::PhysicsValue::ContactCallback, on ? 1.0f : 0.0f);
 }
 
 } // namespace oe::legacy_api
