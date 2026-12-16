@@ -3,6 +3,9 @@
 Status: **plan**, not built. Written 2026-12-16. Research and docs only: nothing was built, run
 or written under `reference/`.
 
+**Repository:** a local repository `OpenEmery-Core` beside this one (no remote yet). The skeleton
+and module 1 (core utils) exist there since 2026-12-16; the other modules are description stubs.
+
 **OpenEmery Core** (working name) is a set of command and utility scripts that mod
 developers start from instead of copy-pasting the community frameworks (the `VCmd*` vehicle
 commands and the BFE/FOX framework: `FOXBFE*`, `FOXUTILS`, alarm menus, call manager, equipment,
