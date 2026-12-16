@@ -513,59 +513,10 @@ void SimView::place_squad(const Scene& scene) {
         {sim::ObjectKind::Person, squad_.paramedic, "squad_rtw", "squad_pm2", spots[1] + Vec3{120, 350, 0}},
     };
     std::vector<Unit> list(std::begin(units), std::end(units));
-    if (!chase_getaway_.empty()) {
-        list.clear(); // --chase-demo brings its own cars
-    }
     const bool search = (lights_.forced_groups & kForcedSearch) != 0;
     const bool hose = hose_demo_;
-    const std::string getaway = chase_getaway_, police = chase_police_;
-    const Vec3 chase_at = spots[0];
-    chase_camera_ = !getaway.empty();
-    runner_->post([this, list, search, hose, getaway, police, chase_at](sim::Simulation& sim) {
+    runner_->post([this, list, search, hose](sim::Simulation& sim) {
         std::vector<Spawned> made;
-        if (!getaway.empty()) {
-            // In a line along the longest street near the camera, all facing the same way.
-            const auto& nodes = sim.roads().nodes();
-            Vec3 head = chase_at, along{1, 0, 0};
-            float longest = 0;
-            for (const sim::RoadEdge& e : sim.roads().edges()) {
-                const Vec3 a = nodes[e.a], b = nodes[e.b];
-                if (!e.water && e.length > longest && length((a + b) * 0.5f - chase_at) < 6000) {
-                    longest = e.length;
-                    // Facing the end with more ways on from it, not a dead end.
-                    const bool back = sim.roads().edges_at(e.a).size() > sim.roads().edges_at(e.b).size();
-                    const Vec3 from = back ? b : a, to = back ? a : b;
-                    along = (to - from) * (1.0f / std::max(1.0f, e.length));
-                    head = from + (to - from) * 0.6f;
-                }
-            }
-            const float heading = std::atan2(along.y, along.x);
-            const auto add = [&](sim::ObjectKind kind, const std::string& prototype, const char* name,
-                                 const char* label, Vec3 at, sim::PlayerId owner) {
-                const sim::ObjectId id = sim.world().next_id();
-                at.z = sim.ground_height(at.x, at.y);
-                sim.execute(sim::cmd::Spawn{kind, prototype, name, at, heading, owner});
-                if (sim.world().exists(id)) {
-                    made.push_back({id.value, prototype, name, kind == sim::ObjectKind::Vehicle, label});
-                    return id;
-                }
-                return sim::ObjectId{};
-            };
-            const sim::ObjectId quarry =
-                add(sim::ObjectKind::Vehicle, getaway, "getaway", "chase_getaway", head, sim::kNoPlayer);
-            const sim::ObjectId gangster =
-                add(sim::ObjectKind::Person, "mod:Prototypes/Persons/Civil/arabman01.e4p", "getaway",
-                    "chase_gangster", head + Vec3{-along.y, along.x, 0} * 200.0f, sim::kNoPlayer);
-            sim.execute(sim::cmd::AddPassenger{quarry, gangster});
-            sim.execute(sim::cmd::SetVehicleRole{quarry, 28}); // VT_GANGSTER_GETAWAY
-            const char* labels[] = {"chase_police1", "chase_police2", "chase_police3"};
-            for (int i = 0; i < 3; ++i) {
-                const sim::ObjectId car = add(sim::ObjectKind::Vehicle, police, labels[i], labels[i],
-                                              head - along * (550.0f * static_cast<float>(i + 1)),
-                                              sim::PlayerId{1});
-                sim.execute(sim::cmd::Pursue{car, quarry});
-            }
-        }
         for (const Unit& u : list) {
             const sim::ObjectId id = sim.world().next_id();
             Vec3 at = u.position;
@@ -1269,20 +1220,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         drop_current_ = false;
     }
     sync_selection(latest);
-    if (chase_camera_) {
-        auto& target = scene.camera.target;
-        if (chase_aim_ && (chase_aim_->first != target.x || chase_aim_->second != target.y)) {
-            chase_camera_ = false; // the player took the camera
-        } else if (const sim::ObjectId id = find_by_name("chase_getaway")) {
-            for (const sim::ObjectState& o : latest.objects) {
-                if (o.id == id) {
-                    target.x = o.position.x;
-                    target.y = o.position.y;
-                    chase_aim_ = {target.x, target.y};
-                }
-            }
-        }
-    }
     if (drop || selected_.empty()) {
         drop_current_command();
     }
