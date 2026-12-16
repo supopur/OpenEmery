@@ -280,20 +280,25 @@ LAN; quantizing positions and headings is the first thing to do for slower links
 
 ### Spatial queries (E4)
 
-**Not measured yet.** Budgets of [script-extensions-plan.md](script-extensions-plan.md); measure
-with a Release build:
+Budgets of [script-extensions-plan.md](script-extensions-plan.md); measured 2026-12-16 on the
+maintainer's Mac (Apple Silicon, Release, clang), one thread:
 
 ```bash
 oe-sim query-bench
 oe-sim query-bench "<game>" "<KH mod>" Maps/freeplay.e4m
 ```
 
-| What | Budget | Measured |
+| What | Budget | Measured (mean; worst of the run) |
 |---|---|---|
-| Radius query, 10,000 objects (synthetic, and KH freeplay) | under 20 µs, no heap allocation in the sim | not measured |
-| Keeping the index when an object moves | O(1), lost in the tick time (`oe-sim bench` before and after) | not measured |
-| Nearest, count, box, line of sight | as the radius query | not measured |
-| Route queries | a route search each, once per tick for the same question | not measured |
+| Radius query, 10,000 objects (synthetic 32768 x 32768, about 110 found) | under 20 µs, no heap allocation in the sim | 4.5 to 5.8 µs (worst 17 to 23 µs); radius 500: 0.4 to 1.0 µs; radius 5000 with about 640 found: 27 µs |
+| Radius query, KH freeplay (9,305 objects, about 125 found) | as above | 4.3 µs (worst 18 µs) |
+| Keeping the index when an object moves | O(1), lost in the tick time | `set_position`, a short step: 0.02 µs mean (`oe-sim bench` before and after not run) |
+| Count, box, nearest vehicle | as the radius query | count 1.5 to 2.0 µs; box 4000 x 4000 5.2 to 5.5 µs; nearest vehicle 0.1 µs |
+| Line of sight, 3000 apart | as the radius query | 0.3 µs synthetic; 6.3 µs on KH freeplay (worst 39 µs) |
+| Route queries (KH freeplay) | a route search each, once per tick for the same question | driving distance 12.7 µs first time, 0.05 µs remembered; nearest by road over 8 candidates 76 µs (worst 199 µs) |
+
+The "worst" column is one run's slowest call and includes scheduler noise. The radius 5000
+case is over the budget only because it returns more than five times as many objects.
 
 The radius budget is for the walk and the sort; a script call also copies the matches into a
 script list.

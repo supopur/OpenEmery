@@ -132,3 +132,89 @@ Shift+F7 streets, Shift+F8 stopping points, F9 spawn points, Shift+F9 map proper
 Polygon tools: add, insert, move, delete, subdivide, subdivide smooth, optimize, move to
 floor, move to ground, flatten. A hide/show menu toggles every helper layer. Models are
 converted between binary and text `.v3o` with "unpack file"/"pack file".
+
+## Workflows and tools of the original editor (second pass)
+
+Added 2026-12-16 from the full manual, for [editor-plan.md](../editor-plan.md). Facts are
+**confirmed by the manual** (the manual itself has typos and one contradiction, noted).
+
+### Mods, models, maps
+
+- **New mod:** menu "Modifications" > "Create a new mod ...", enter a name; the mod folder is
+  made under the game's `Mods` folder and every change made while it is active lands there.
+  Switching mods is another entry of the same menu and asks for confirmation.
+- **Models** are binary, so editing one is: "unpack file ..." (overwrites the `.v3o` with its
+  ASCII form), edit in a text editor, "pack file ..." (overwrites the ASCII file with binary).
+  There is no model editor; our editor replaces this with glTF import.
+- **Maps** are loaded and saved from the "Maps" menu. One `.e4m` holds all map data; it stores the
+  *name* of the floor texture, not the picture. The in-game radar picture is a separate file
+  (below).
+
+### Terrain
+
+- **Floor texture, existing:** Floor > Load texture, pick an `.eft` (for example of `m01`) from the
+  `maps` folder.
+- **Floor texture, own:** paint a **24-bit TGA**, width and height a **multiple of 512**, at most
+  8192 wide (the manual says 9192 high, **likely a typo**). Scale: **1 metre = 12.5 pixels**,
+  so the largest side is 655.36 m. Floor > Import texture converts it to an `.eft` file under a
+  name the user types (for example `Maps/test`). The editor shows it as tiles, centred in the
+  available map space.
+- **Height** is a black and white heightmap that can be painted in an image program and is shown in the
+  terrain mode (the manual names F2 and, a few lines later, F12 for it: **contradiction**);
+  F11 toggles wireframe, which helps when shaping height.
+- **Brushes**: *Raise*, *Lower*, *Set* (right click picks the height to set, then paint it),
+  *Soften* (a blur). Power, size and shape are settable per brush.
+- **Masks** ("Edit Masks"): paint a mask that either shields areas from the brush or is the only
+  place the brush works. The mask mode must be left again before editing heights.
+
+### Scene mode (F1)
+
+- Selecting and moving the camera work as in the game; **Pause** toggles a free-fly camera (arrow
+  keys and mouse).
+- Left button selects, places and moves; **Alt + left** raises or lowers along Z (depends on the
+  prototype's "placement" option); **right button** rotates around local Z; Shift or Ctrl + right
+  rotates around world X or Y.
+- **Copy and paste (Ctrl+C, Ctrl+V) work only in scene mode.** F1 again hides the prototype window.
+- Prototype window: classes (objects, vehicles, persons, houses), groups, **Edit** (changes the
+  prototype for every map that uses it) and **Clone** (copies it to a new prototype; the
+  manual's advice is to clone instead of editing). **Properties** edits the *instance*, stored in the map
+  (for example a person's paths and traits); some options exist only there.
+- Prototype editors: **Edit Physics** (preview window with Shift, Ctrl, Alt and Space plus left or
+  right mouse to edit bodies; "Always use physics geometry"; "router collision"),
+  **Edit Children**, **Edit Fire Objects** (right mouse drag sets the radiation radius, Shift + right
+  drag the fire source; small and large effects), **Edit Lights** (forms, colours, intensities;
+  each light switchable per instance). Open houses and vehicles have their own children editors.
+- **Hide/Show** bar (bottom left) toggles every helper layer; a "Lights Off" toggle (bottom centre)
+  and "Map/Cam bounds" (bottom bar) show the boundaries.
+- Console on **F10**, with `set r_clipfar <value>` (the editor uses 32000 normally);
+  Shift+Enter sets the time to 12:00.
+
+### Area modes, controls
+
+| Mode | Controls and notes in the manual |
+|---|---|
+| Waiting points (Shift+F3) | Left click: position. Alt + left: height. Right: size of the zone. Ctrl + right: look direction. Shift + right: radius of the green circle (landing stage types). Probability, duration, size, type and look direction are fields. |
+| Triggers (F3), virtual objects (F5), liquids (F4), detail polygons (Shift+F4), ambient (Shift+F5) | Polygons: the "Polygon" window picks add, insert, move or delete for the next left click. Virtual objects should follow the floor grid and never span the map. |
+| Detail polygons | Textures from `Textures\Detailpoly\`; may carry alpha; may overlap; blend modes blend, modulate, detail; closed = area, open = line. |
+| Decals | Dialog with a list of placed decals (left) and of available textures (right); left drag moves, right drag rotates, width and height fields scale. New decals are DDS files copied into `data\textures\decals\` (sub-folders allowed). |
+| Water bodies (F4) | A shader effect per body; may slope, but a body with boats must be level and covered by shallow or deep water virtual objects. |
+| Map properties (Shift+F9) | Light texture, weather, camera start, entries and exits ("Edit Entries/Exits"), boundaries ("Edit Boundaries"), travel map ("Edit Ingame Map"), scoring table ("Edit scoring table"), camera locations. |
+| Edit menu | "Mission conditions" (the counters listed above, positive or negative) and "Materials" (fire materials, above). |
+
+### Making the radar picture (an all-manual workflow)
+
+The in-game radar picture is made from an editor screenshot: hide every layer except scene (F1),
+liquids (F4) and ceilings; lights off; time 12:00; map properties: light texture
+`Timegradient.tga`, object shadow intensity 20, terrain shadow intensity 40; raise `r_clipfar` to
+99999 and fly far above the map; take a screenshot; restore `r_clipfar`. In an image program:
+correct the perspective to the floor's borders, brightness +20, contrast +20, saturation -60,
+scale to at most 210 x 150 keeping proportions, sharpen, centre on a black 210 x 150 canvas,
+extend the canvas to 256 x 256 anchored top-left, save as **DXT1 DDS without alpha or mipmaps**
+named like the map, next to the `.e4m`. Our editor should render this picture itself.
+
+### What the original editor lacks (observed in the manual)
+
+No undo or redo is mentioned anywhere; no multi-select or group placement beyond copy and paste
+in scene mode; no search or thumbnails for prototypes; no model editing (text round trip only);
+no road drawing helpers beyond polygon points; no live preview of lights; no test play inside the
+editor; no packaging of a mod; the terrain texture is one imported picture, not paintable.
