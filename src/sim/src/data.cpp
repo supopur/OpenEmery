@@ -33,6 +33,48 @@ float to_float(std::uint32_t bits) {
 
 } // namespace
 
+bool DataOwner::valid() const {
+    switch (scope) {
+    case DataScope::Object:
+        return id != 0;
+    case DataScope::Global:
+        return id == 0;
+    case DataScope::Player:
+        return id >= 1 && id <= kMaxPlayerId;
+    case DataScope::Profile:
+        return false;
+    }
+    return false;
+}
+
+std::size_t max_data_keys(DataScope scope) {
+    switch (scope) {
+    case DataScope::Object:
+        return kMaxDataKeys;
+    case DataScope::Global:
+        return kMaxDataGlobalKeys;
+    case DataScope::Player:
+        return kMaxDataPlayerKeys;
+    case DataScope::Profile:
+        return 0;
+    }
+    return 0;
+}
+
+std::string data_owner_text(DataOwner owner) {
+    switch (owner.scope) {
+    case DataScope::Object:
+        return "#" + std::to_string(owner.id);
+    case DataScope::Global:
+        return "global";
+    case DataScope::Player:
+        return "player " + std::to_string(owner.id);
+    case DataScope::Profile:
+        return "profile " + std::to_string(owner.id);
+    }
+    return "unknown owner";
+}
+
 DataValue data_int(std::int32_t value) {
     DataValue v;
     v.integer = value;
@@ -107,13 +149,15 @@ const char* data_status_text(DataStatus status) {
     case DataStatus::TooLong:
         return "the string is longer than 4096 bytes";
     case DataStatus::TooManyKeys:
-        return "the object has 128 keys already";
+        return "too many keys (128 on an object, 4096 global, 512 for a player)";
     case DataStatus::TooManyNames:
         return "the world has 4096 different keys already";
     case DataStatus::TooManyValues:
         return "the world holds 100000 values already";
     case DataStatus::WrongType:
         return "the value is not an int";
+    case DataStatus::BadOwner:
+        return "there is no such player";
     }
     return "unknown";
 }
@@ -208,6 +252,9 @@ const DataStore::Slot* DataStore::find(DataOwner owner, std::string_view key, Da
 }
 
 DataStatus DataStore::check_room(DataOwner owner, std::string_view key) const {
+    if (!owner.valid()) {
+        return DataStatus::BadOwner;
+    }
     if (key.empty() || key.size() > kMaxDataKeyLength) {
         return DataStatus::BadKey;
     }
@@ -217,7 +264,7 @@ DataStatus DataStore::check_room(DataOwner owner, std::string_view key) const {
     if (key_id(key) == 0 && key_names_.size() >= kMaxDataKeyNames) {
         return DataStatus::TooManyNames;
     }
-    if (size(owner) >= kMaxDataKeys) {
+    if (size(owner) >= max_data_keys(owner.scope)) {
         return DataStatus::TooManyKeys;
     }
     return total_ >= kMaxDataValues ? DataStatus::TooManyValues : DataStatus::Ok;

@@ -224,3 +224,84 @@ TEST_CASE("sim data: players and missing objects cannot write, limits are report
     CHECK(sim.world().data().total() == 0);
     CHECK_FALSE(sim.world().data().is_private("k"));
 }
+
+TEST_CASE("sim data: the game and each player keep their own values") {
+    DataStore store;
+    const DataOwner game = DataOwner::global();
+    const DataOwner one = DataOwner::player(PlayerId{1}), two = DataOwner::player(PlayerId{2});
+    const DataOwner object = DataOwner::of(ObjectId{1});
+    CHECK(store.set(object, "k", data_int(10)) == DataStatus::Ok);
+    CHECK(store.set(game, "k", data_int(20)) == DataStatus::Ok);
+    CHECK(store.set(one, "k", data_int(30)) == DataStatus::Ok);
+    CHECK(store.add(two, "k", 40) == DataStatus::Ok);
+    std::int32_t i = 0;
+    CHECK(store.get_int(object, "k", i));
+    CHECK(i == 10);
+    CHECK(store.get_int(game, "k", i));
+    CHECK(i == 20);
+    CHECK(store.get_int(one, "k", i));
+    CHECK(i == 30);
+    CHECK(store.get_int(two, "k", i));
+    CHECK(i == 40);
+
+    // The view holds them by scope, then id.
+    const std::shared_ptr<const DataView> view = store.view();
+    REQUIRE(view->entries.size() == 4);
+    CHECK(view->entries[0].owner == object);
+    CHECK(view->entries[1].owner == game);
+    CHECK(view->entries[2].owner == one);
+    CHECK(view->entries[3].owner == two);
+
+    store.erase(two);
+    CHECK_FALSE(store.has(two, "k"));
+    CHECK(store.has(one, "k"));
+
+    // No player 0 or past the last, and nothing is kept between games yet.
+    for (const DataOwner bad : {DataOwner::player(kNoPlayer), DataOwner::player(PlayerId{kMaxPlayerId + 1}),
+                                DataOwner{DataScope::Global, 1}, DataOwner{DataScope::Profile, 0}}) {
+        CHECK(store.set(bad, "k", data_int(1)) == DataStatus::BadOwner);
+        CHECK(store.add(bad, "k", 1) == DataStatus::BadOwner);
+        CHECK_FALSE(store.has(bad, "k"));
+    }
+    CHECK(store.set(DataOwner::player(PlayerId{kMaxPlayerId}), "k", data_int(1)) == DataStatus::Ok);
+    CHECK(data_owner_text(object) == "#1");
+    CHECK(data_owner_text(game) == "global");
+    CHECK(data_owner_text(two) == "player 2");
+}
+
+TEST_CASE("sim data: the game and a player may keep more keys than an object") {
+    DataStore store;
+    const DataOwner player = DataOwner::player(PlayerId{1}), game = DataOwner::global();
+    for (std::size_t i = 0; i < kMaxDataPlayerKeys; ++i) {
+        REQUIRE(store.set(player, "k" + std::to_string(i), data_int(1)) == DataStatus::Ok);
+    }
+    CHECK(store.set(player, "one.more", data_int(1)) == DataStatus::TooManyKeys);
+    for (std::size_t i = 0; i < kMaxDataPlayerKeys + 1; ++i) {
+        REQUIRE(store.set(game, "g" + std::to_string(i), data_int(1)) == DataStatus::Ok);
+    }
+    CHECK(store.size(game) == kMaxDataPlayerKeys + 1);
+}
+
+TEST_CASE("sim data: global and player values outlive objects and players who leave") {
+    Simulation sim(SimSetup{});
+    const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0});
+    const DataOwner game = DataOwner::global(), two = DataOwner::player(PlayerId{2});
+    sim.tick();
+    sim.execute(cmd::AddData{game, "calls", 1});
+    sim.execute(cmd::SetData{two, "desk", data_string("fire")});
+    sim.execute(cmd::SetData{game, "car", data_object(car)});
+    CHECK(rejections(sim) == 0);
+    // Players cannot write any scope, and there is no player 0.
+    sim.execute({PlayerId{2}, cmd::SetData{game, "calls", data_int(99)}});
+    sim.execute({PlayerId{2}, cmd::AddData{two, "n", 1}});
+    sim.execute(cmd::SetData{DataOwner::player(kNoPlayer), "desk", data_int(1)});
+    CHECK(rejections(sim) == 3);
+
+    sim.execute(cmd::Remove{car});
+    sim.remove_player(PlayerId{2});
+    CHECK(sim.world().data().has(game, "calls"));
+    CHECK(sim.world().data().has(two, "desk"));
+    sim.clear_player_data(PlayerId{2});
+    CHECK_FALSE(sim.world().data().has(two, "desk"));
+    CHECK(sim.world().data().has(game, "car"));
+}

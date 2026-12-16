@@ -190,8 +190,6 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
 
 // The player a single-player game is: the first one that joins a server.
 inline constexpr PlayerId kHostPlayer{1};
-// Players whose selection the simulation keeps apart (ids 1..63).
-inline constexpr std::uint32_t kMaxPlayerId = 63;
 
 // State of one moving object at the end of a tick.
 struct ObjectState {
@@ -424,8 +422,11 @@ class Simulation {
     PlayerId script_player() const { return script_player_; }
     // Selected by `player`; by anybody with kNoPlayer. kSelected means the latter.
     bool is_selected(ObjectId object, PlayerId player) const;
-    // Forgets a player who left: its selection, groups and view.
+    // Forgets a player who left: its selection, groups and view. Its script data stays, for
+    // a rejoin (docs/multiplayer.md "Players").
     void remove_player(PlayerId player);
+    // Drops a player's script data: its number is given to somebody else.
+    void clear_player_data(PlayerId player) { world_.data().erase(DataOwner::player(player)); }
     // Whether the control policy lets `player` command the object; why not in `reason`.
     // Orders through command scripts are checked with this alone (the scripts decide what a
     // unit can do); a raw command of a player also needs the object to be commandable.

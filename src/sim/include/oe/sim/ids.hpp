@@ -29,6 +29,8 @@ struct PlayerId {
 inline constexpr PlayerId kSystemPlayer{0xffffffffu};
 // Nobody: objects without an owner.
 inline constexpr PlayerId kNoPlayer{0};
+// The highest player number (docs/multiplayer.md "Players").
+inline constexpr std::uint32_t kMaxPlayerId = 63;
 
 enum class ObjectKind : std::uint8_t { Object, House, OpenHouse, Vehicle, Person };
 
