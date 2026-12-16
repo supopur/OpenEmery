@@ -6,10 +6,12 @@
 // Snapshot.
 
 #include "oe/model/light.hpp"
+#include "oe/model/light_setup.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace oe::sim {
@@ -27,6 +29,19 @@ enum class LightKind : std::uint8_t {
 };
 inline constexpr std::uint8_t kLightKindCount = 8;
 inline constexpr std::size_t kMaxDisabledLights = 1024; // per object
+inline constexpr std::size_t kMaxGroupsOn = 32;          // sidecar light groups on, per object
+inline constexpr std::size_t kMaxBeaconControls = 16;    // per object
+
+// What cmd::SetBeacon does. Only append: the value is part of the encoded command.
+enum class BeaconOp : std::uint8_t {
+    Angle,    // hold at a degrees
+    Sweep,    // back and forth between a and b degrees
+    Speed,    // a turns a minute (sweeping: the same angular speed)
+    Freeze,   // hold where it is now
+    Unfreeze, // go on
+    Reset,    // as the prototype's sidecar says
+};
+inline constexpr std::uint8_t kBeaconOpCount = 6;
 
 // How a responding vehicle (blue lights on, Mover::response) drives. All values **likely**:
 // the maintainer only described the behaviour (docs/legacy/behaviour.md "Responding").
@@ -67,6 +82,11 @@ struct LightState {
     // The tick each group of groups() was switched on: flash patterns start there.
     std::array<std::uint64_t, model::kLightGroupCount> since{};
     std::vector<std::uint32_t> disabled; // light ids switched off (SetLightEnabled), sorted
+    // Extensions of a vehicle with a light sidecar (cmd::SetLightGroup, SetBeacon, SetLightSync).
+    // The sim does not read the sidecar: it keeps the names, the renderer matches them.
+    std::vector<std::string> groups_on;          // sorted
+    std::vector<model::BeaconControl> beacons;   // sorted by beacon name; "" is all of them
+    std::uint8_t sync = 0;                       // 0: as the sidecar says, 1: off, 2: on
 
     std::uint8_t blinking() const { return blinker != 0 ? blinker : auto_blinker; }
 
@@ -105,8 +125,10 @@ struct LightState {
     }
 
     bool any() const {
-        return blue || head || brake || special || work || searchlight || blinker != 0 || traffic != 0;
+        return blue || head || brake || special || work || searchlight || blinker != 0 || traffic != 0 ||
+               extended();
     }
+    bool extended() const { return !groups_on.empty() || !beacons.empty() || sync != 0; }
 };
 
 } // namespace oe::sim

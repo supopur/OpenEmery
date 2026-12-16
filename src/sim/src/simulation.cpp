@@ -481,6 +481,91 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
     }
 }
 
+namespace {
+
+// Switches a sidecar group on or off (kept sorted); "" off: all. False: too many on.
+bool set_light_group(LightState& l, const std::string& group, bool on) {
+    if (group.empty()) {
+        l.groups_on.clear();
+        return true;
+    }
+    const auto it = std::lower_bound(l.groups_on.begin(), l.groups_on.end(), group);
+    const bool there = it != l.groups_on.end() && *it == group;
+    if (on && !there) {
+        if (l.groups_on.size() >= kMaxGroupsOn) {
+            return false;
+        }
+        l.groups_on.insert(it, group);
+    } else if (!on && there) {
+        l.groups_on.erase(it);
+    }
+    return true;
+}
+
+void change_beacon(model::BeaconControl& b, const cmd::SetBeacon& c, double now) {
+    switch (c.op) {
+    case BeaconOp::Angle:
+        b.has_angle = true;
+        b.angle = std::clamp(c.a, -360.0f, 360.0f);
+        b.frozen = false;
+        break;
+    case BeaconOp::Sweep:
+        b.has_sweep = true;
+        b.sweep_min = std::clamp(std::min(c.a, c.b), -360.0f, 360.0f);
+        b.sweep_max = std::clamp(std::max(c.a, c.b), -360.0f, 360.0f);
+        b.has_angle = b.frozen = false;
+        break;
+    case BeaconOp::Speed:
+        b.has_rpm = true;
+        b.rpm = std::clamp(c.a, -1200.0f, 1200.0f);
+        break;
+    case BeaconOp::Freeze:
+        if (!b.frozen) {
+            b.frozen = true;
+            b.frozen_at = now;
+        }
+        break;
+    case BeaconOp::Unfreeze:
+        b.frozen = false;
+        b.has_angle = false;
+        break;
+    case BeaconOp::Reset: break;
+    }
+}
+
+// A command for "" also applies to every beacon set by name, and Reset then forgets all. False:
+// too many beacons set.
+bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
+    if (c.op == BeaconOp::Reset) {
+        std::erase_if(l.beacons, [&](const model::BeaconControl& b) { return c.beacon.empty() || b.beacon == c.beacon; });
+        return true;
+    }
+    auto it = std::lower_bound(l.beacons.begin(), l.beacons.end(), c.beacon,
+                               [](const model::BeaconControl& b, const std::string& name) { return b.beacon < name; });
+    if (it == l.beacons.end() || it->beacon != c.beacon) {
+        if (l.beacons.size() >= kMaxBeaconControls) {
+            return false;
+        }
+        // A beacon set by name starts from what was said for all of them.
+        model::BeaconControl fresh;
+        if (!l.beacons.empty() && l.beacons.front().beacon.empty()) {
+            fresh = l.beacons.front();
+        }
+        fresh.beacon = c.beacon;
+        it = l.beacons.insert(it, std::move(fresh));
+    }
+    if (c.beacon.empty()) {
+        for (model::BeaconControl& b : l.beacons) {
+            change_beacon(b, c, now);
+        }
+    } else {
+        change_beacon(*it, c, now);
+    }
+    return true;
+}
+
+} // namespace
+
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
@@ -1333,6 +1418,28 @@ void Simulation::apply(const CommandMessage& msg) {
                     } else if (c.enabled && off) {
                         l.disabled.erase(it);
                     }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetLightGroup>) {
+                if (system_only() && check(c.object)) {
+                    if (c.group.size() > model::kMaxLightName || (c.group.empty() && c.on)) {
+                        reject("bad light group name");
+                    } else if (!set_light_group(world_.edit_lights(c.object), c.group, c.on)) {
+                        reject("too many light groups on");
+                    } else {
+                        world_.events().raise({"LightChanged", c.object, {}, -1, c.on ? 1 : 0, 0.0f, c.group, 0});
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetBeacon>) {
+                if (system_only() && check(c.object)) {
+                    if (c.beacon.size() > model::kMaxLightName) {
+                        reject("bad beacon name");
+                    } else if (!set_beacon(world_.edit_lights(c.object), c, static_cast<double>(tick_) * dt_)) {
+                        reject("too many beacons set");
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetLightSync>) {
+                if (system_only() && check(c.object)) {
+                    world_.edit_lights(c.object).sync = c.sync ? 2 : 1;
                 }
             } else if constexpr (std::is_same_v<T, cmd::LightOnAction>) {
                 if (system_only() && check(c.object)) {
@@ -3813,7 +3920,7 @@ void Simulation::write_lights(Snapshot& out) const {
     std::size_t n = 0;
     for (const auto& [id, l] : world_.light_states()) {
         const std::uint16_t groups = l.groups();
-        if ((groups == 0 && l.disabled.empty()) || !world_.exists(id)) {
+        if ((groups == 0 && l.disabled.empty() && !l.extended()) || !world_.exists(id)) {
             continue;
         }
         if (n == out.lights.size()) {
@@ -3826,6 +3933,9 @@ void Simulation::write_lights(Snapshot& out) const {
             o.since[g] = static_cast<double>(l.since[g]) * dt_;
         }
         o.disabled.assign(l.disabled.begin(), l.disabled.end());
+        o.on_groups.assign(l.groups_on.begin(), l.groups_on.end());
+        o.beacons.assign(l.beacons.begin(), l.beacons.end());
+        o.sync = l.sync;
     }
     out.lights.resize(n);
     std::sort(out.lights.begin(), out.lights.end(),

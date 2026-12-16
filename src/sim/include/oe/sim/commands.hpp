@@ -803,6 +803,29 @@ struct SetLight {
     LightKind kind = LightKind::Blue;
     std::uint32_t value = 0;
 };
+// Switches a light group of the vehicle's sidecar (.oelights.toml) on or off; the game only.
+// An empty name with `on` false switches all of them off. A name the sidecar does not have does
+// nothing that shows.
+struct SetLightGroup {
+    ObjectId object;
+    std::string group;
+    bool on = true;
+};
+// Changes how a beacon of the vehicle's sidecar turns (BeaconOp; `a` and `b` as that says,
+// degrees or turns a minute); "" all of its beacons. The game only.
+struct SetBeacon {
+    ObjectId object;
+    std::string beacon;
+    BeaconOp op = BeaconOp::Reset;
+    float a = 0;
+    float b = 0;
+};
+// Whether the vehicle's step patterns run from the world clock (all synced ones flash
+// together) or from its own random phase; the game only.
+struct SetLightSync {
+    ObjectId object;
+    bool sync = true;
+};
 // When the map counts as night (seconds after midnight, model::DayCycle): headlights come on by
 // themselves then. The map loader sends it; without it there is no night. The game only.
 struct SetDayCycle {
@@ -1047,7 +1070,7 @@ using Command = std::variant<
     cmd::SetVehicleRole, cmd::Pursue, cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData,
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
-    cmd::RaiseEvent>;
+    cmd::RaiseEvent, cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync>;
 
 // A command and who gave it.
 struct CommandMessage {
