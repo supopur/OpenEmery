@@ -947,13 +947,19 @@ void Simulation::apply(const CommandMessage& msg) {
                             {"Selected", c.object, {}, static_cast<std::int32_t>(p.value), 0, 0.0f, {}, 0});
                     }
                 } else if (msg.issuer == kSystemPlayer && script_player_ == kNoPlayer) {
+                    const bool was = is_selected(c.object, kNoPlayer);
                     deselect_all(slot); // the game's own scripts: nobody keeps it
-                    world_.events().raise({"Deselected", c.object, {}, 0, 0, 0.0f, {}, 0});
+                    if (was) {
+                        world_.events().raise({"Deselected", c.object, {}, 0, 0, 0.0f, {}, 0});
+                    }
                 } else {
                     const PlayerId p = player_of(msg.issuer);
+                    const bool was = is_selected(c.object, p);
                     set_selected(slot, p, false);
-                    world_.events().raise(
-                        {"Deselected", c.object, {}, static_cast<std::int32_t>(p.value), 0, 0.0f, {}, 0});
+                    if (was) {
+                        world_.events().raise({"Deselected", c.object, {}, static_cast<std::int32_t>(p.value),
+                                               0, 0.0f, {}, 0});
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetSelectable>) {
                 if (system_only() && check(c.object)) {
@@ -3596,6 +3602,9 @@ void Simulation::tick() {
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
     if (game_speed_ <= 0) { // paused: commands apply, time stands still
+        // Events of commands applied now are still dispatched now, not lost to the next clear.
+        queue_sim_events();
+        dispatch_events();
         stats_.total_ms = ms_since(t0);
         return;
     }

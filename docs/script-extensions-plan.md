@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 written, not built** (2026-12-16). Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -272,7 +272,7 @@ behaviour as the legacy loop, pause stops timers, and 1,000 timers hold the budg
 
 ## E6 — Event bus (`OEEvent`)
 
-**Status:** written, not built (2026-12-16). Code: `sim/events.hpp`, `src/sim/src/events.cpp`,
+**Status:** built (2026-12-16, D-100). Code: `sim/events.hpp`, `src/sim/src/events.cpp`,
 `src/script/src/api/event.cpp`, `api/openemery/event.json`; rules: [sim.md](sim.md) "Events";
 for modders: [modding/openemery-api.md](modding/openemery-api.md). Differences from the sketch
 below: callback signature matches `OETimer` (`void F(GameObject*, int sub, int user)`);

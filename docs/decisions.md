@@ -3,6 +3,32 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-100 — 2026-12-16 — OEEvent: a queue dispatched at the end of the tick (E6)
+Script events ([sim.md](sim.md) "Events", plan E6 in [script-extensions-plan.md](script-extensions-plan.md)).
+- **Queue and dispatch:** events (engine and script-raised) go into a queue and are dispatched once, at
+  the end of the tick, in raise order, to the subscriptions in id order. Delayed events (`RaiseLater`)
+  are counted in ticks, so pause and game speed apply.
+- **Handler-raised events** go to the next tick, with a chain depth limit of 8 (`kMaxEventDepth`); one
+  past it is dropped with one message.
+- **Limit per tick:** `kMaxEventsPerTick` is 1024; the overflow is carried to the next tick, in order,
+  with one warning.
+- **Engine events:** `ObjectCreated`, `ObjectRemoved`, `FireStarted`, `FireExtinguished`, `Arrived`,
+  `Damaged`, `Injured`, `Died`, `EnteredVehicle`, `LeftVehicle`, `EnteredArea`, `LeftArea` (virtual
+  areas), `Selected`, `Deselected` (only when the object really was selected) and `CommandExecuted`.
+- **Callbacks** are `void F(GameObject*, int subscription, int user)` (a function or `Object::Method`),
+  checked when subscribing; the payload is read in the handler with `OEEvent::GetInt`, `GetInt2`,
+  `GetFloat`, `GetText` and `GetOther`.
+- **Failures:** a handler that fails 3 calls in a row is unsubscribed, with one message. A success
+  resets the count.
+- **Replication:** the first 128 subscriptions (lowest ids) and the last 32 events go to views for the
+  debug HUD; protocol version 6.
+- **Cost:** `EnteredArea` and `LeftArea` run spatial queries around each subscribed area every tick.
+  **Not measured yet**; measure before a mod subscribes to many areas.
+- **Pause fix:** a paused tick applies commands and used to return before the events were queued, so
+  their events were cleared next tick. It now queues and dispatches them at its own dispatch point.
+Rejected: calling handlers at the moment of the change (a handler would see half a tick, and could
+change what the tick is still computing).
+
 ## D-099 — 2026-12-16 — OETimer: a sorted queue run at the start of a tick (E5)
 Timers that call a script back ([sim.md](sim.md) "Timers", plan E5 in [script-extensions-plan.md](script-extensions-plan.md)).
 - **Queue:** a set sorted by (due tick, id), so cancelling leaves nothing behind and ties run in the

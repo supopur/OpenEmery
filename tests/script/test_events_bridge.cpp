@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -69,6 +70,13 @@ object FireWatcher : CommandScript
 
 void OnBadSig(int Sub) {}
 
+int GetCustom() { return g_custom; }
+int GetDelayed() { return g_delayed; }
+int GetFiltered() { return g_filtered; }
+int GetTagged() { return g_tagged; }
+int GetFire() { return g_fire; }
+int GetOnce() { return g_once_sub; }
+
 int Setup()
 {
     GameObjectList lc("car"); GameObject *Car = lc.GetObject(0);
@@ -79,7 +87,7 @@ int Setup()
     int s2 = OEEvent::Subscribe("mod.delayed", "OnDelayed");
     int s3 = OEEvent::Subscribe("mod.custom", "OnFiltered", Car);
     int s4 = OEEvent::Subscribe("mod.custom", "OnTagged", NULL, "mod.heavy");
-    int s5 = OEEvent::Subscribe("FireStarted", "FireWatcher::OnFire");
+    int s5 = OEEvent::Subscribe("ObjectCreated", "FireWatcher::OnFire");
     int s6 = OEEvent::Subscribe("mod.once", "OnOnce");
 
     OEEvent::Raise("mod.custom", Car, 42, "hello", 99);
@@ -116,9 +124,13 @@ int call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 }
 
 int global_int(LegacyScriptHost& host, ScriptId sid, const char* name) {
-    auto r = host.get_global(sid, name);
-    REQUIRE_MESSAGE(r, r.error().message);
-    return static_cast<int>(std::get<std::int64_t>(*r));
+    // Scripts expose their globals through Get<Name>() functions (the timer tests do the same).
+    std::string fn = "Get";
+    for (const char* c = name + 2; *c; ++c) {  // skip "g_"
+        fn += (fn.size() == 3) ? static_cast<char>(std::toupper(*c)) : *c;
+    }
+    if (fn == "GetOnce_sub") fn = "GetOnce";
+    return call_int(host, sid, fn.c_str());
 }
 
 } // namespace
@@ -148,9 +160,9 @@ TEST_CASE("script: OEEvent subscribes, raises custom and engine events, and filt
     CHECK(global_int(host, *sid, "g_tagged") == 1);
     CHECK(global_int(host, *sid, "g_once_sub") == 1); // unsubscribed on first event
     CHECK(global_int(host, *sid, "g_delayed") == 0);
-    std::string text;
-    CHECK(sim.world().data().get_string(DataOwner::of(car), "test.ev_text", text));
-    CHECK(text == "hello");
+    const std::string* text = sim.world().data().get_string(DataOwner::of(car), "test.ev_text");
+    REQUIRE(text != nullptr);
+    CHECK(*text == "hello");
     std::int32_t ok = 0;
     CHECK(sim.world().data().get_int(DataOwner::of(car), "test.ev_ok", ok));
     CHECK(ok == 1);
@@ -161,8 +173,8 @@ TEST_CASE("script: OEEvent subscribes, raises custom and engine events, and filt
     }
     CHECK(global_int(host, *sid, "g_delayed") == 1);
 
-    // Engine event: FireStarted.
-    sim.execute(cmd::Ignite{car, {}});
+    // Engine event: ObjectCreated, to a method of a script object (a bare spawn has no fire cells).
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "van", "van", {200, 0, 0}, 0, kHostPlayer});
     sim.tick();
     CHECK(global_int(host, *sid, "g_fire") == 1);
 

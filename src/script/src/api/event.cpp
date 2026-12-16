@@ -156,13 +156,13 @@ void RaiseLater(const char* event, float seconds, GameObject* object, int user, 
 GameObject* GetObject() {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = current_event().object;
-    return s && id && s->world().exists(id) ? bridge::borrow_game_object(id) : nullptr;
+    return bridge::borrow_game_object(s && id && s->world().exists(id) ? id : sim::kNoObject);
 }
 
 GameObject* GetOther() {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = current_event().other;
-    return s && id && s->world().exists(id) ? bridge::borrow_game_object(id) : nullptr;
+    return bridge::borrow_game_object(s && id && s->world().exists(id) ? id : sim::kNoObject);
 }
 
 int GetInt() {

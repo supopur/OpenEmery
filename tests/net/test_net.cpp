@@ -380,7 +380,7 @@ TEST_CASE("net: script timers arrive whole, then as their changes") {
 
 TEST_CASE("net: script event subscriptions and recent events replicate") {
     sim::EventBus bus;
-    sim::TagStore tags;
+    const auto tags = [](sim::ObjectId, const std::string&) { return false; };
     const std::uint32_t sub = bus.subscribe({0, 1, "FireStarted", "OnFire", sim::ObjectId{4}, "mod.tag"});
     bus.raise({"FireStarted", sim::ObjectId{4}, {}, 1, 0, 0.0f, "zone", 0});
     bus.dispatch(5, tags, [](const sim::EventSubscription&, const sim::ScriptEvent&) {});

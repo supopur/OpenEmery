@@ -1,4 +1,5 @@
 // Script event bus (oe::sim::EventBus) and Simulation engine events.
+#include "sim_test_maps.hpp"
 #include "oe/model/map.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/events.hpp"
@@ -8,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -114,7 +116,7 @@ TEST_CASE("sim events: overflow defers excess events to next tick") {
 
 TEST_CASE("sim events: subscriptions bound to an object die with it") {
     World world;
-    const ObjectId obj = world.create(ObjectKind::Vehicle, "v", "V1", {0, 0, 0}, 0);
+    const ObjectId obj = world.create(World::ObjectSpec{.kind = ObjectKind::Vehicle, .name = "V1", .prototype = "v"});
     const std::uint32_t bound = world.events().subscribe({0, 1, "FireStarted", "OnFire", obj, {}});
     const std::uint32_t global = world.events().subscribe({0, 1, "FireStarted", "OnAnyFire", {}, {}});
     CHECK(world.events().subscription_count(obj) == 1);
@@ -126,15 +128,14 @@ TEST_CASE("sim events: subscriptions bound to an object die with it") {
 }
 
 TEST_CASE("sim events: engine events for creation, removal, fire, injury, death and virtual areas") {
-    model::Map map;
-    model::MapObject area;
-    area.kind = model::MapObjectKind::VirtualObject;
+    model::Map map = test::flat_map();
+    model::MapEntity area;
+    area.kind = model::MapEntityKind::VirtualObject;
     area.name = "zone_a";
-    area.area = model::MapArea{{{-50, -50, 0}, {50, -50, 0}, {50, 50, 0}, {-50, 50, 0}}, 0.0f};
-    map.objects.push_back(area);
+    area.area = model::MapPolygon{{{-50, -50, 0}, {50, -50, 0}, {50, 50, 0}, {-50, 50, 0}}, {}, {}};
+    map.entities.push_back(area);
 
-    Simulation sim(SimSetup{});
-    sim.load_map(map);
+    Simulation sim(map, SimSetup{});
 
     std::vector<std::string> got;
     sim.set_event_handler([&](const Simulation::EventCall& call) {
@@ -185,4 +186,33 @@ TEST_CASE("sim events: engine events for creation, removal, fire, injury, death 
     sim.execute(cmd::Remove{pid});
     sim.tick();
     CHECK(std::find(got.begin(), got.end(), "ObjectRemoved:" + pstr + ":") != got.end());
+}
+
+TEST_CASE("sim events: a paused tick dispatches events of the commands it applied") {
+    Simulation sim(SimSetup{});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "P1", {0, 0, 0}, 0, kHostPlayer});
+    sim.tick();
+    const ObjectId pid = sim.world().id(0);
+
+    std::vector<std::string> got;
+    sim.set_event_handler([&](const Simulation::EventCall& call) { got.push_back(call.event.name); });
+    for (const char* ev : {"ObjectCreated", "Deselected"}) {
+        sim.execute(cmd::SubscribeEvent{1, ev, "OnEv", {}, {}});
+    }
+    sim.execute(cmd::SetGameSpeed{0});
+    sim.tick();
+    got.clear();
+
+    // Paused: the spawn's event is not lost; deselecting what was never selected raises nothing.
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "P2", {10, 0, 0}, 0, kHostPlayer});
+    sim.execute(cmd::SetSelected{pid, false});
+    sim.tick();
+    CHECK(std::count(got.begin(), got.end(), "ObjectCreated") == 1);
+    CHECK(std::count(got.begin(), got.end(), "Deselected") == 0);
+
+    got.clear();
+    sim.execute(cmd::SetSelected{pid, true});
+    sim.execute(cmd::SetSelected{pid, false});
+    sim.tick();
+    CHECK(std::count(got.begin(), got.end(), "Deselected") == 1);
 }
