@@ -169,7 +169,9 @@ mod's `fp_freeplay.script`, so KH spawns its stations' vehicles, docs/sim.md "Fr
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and
 `--hud-open fire|police|ambulance|technical|messages` for screenshots). `flat` in place of the
 map is an empty flat ground (with `--squad`); `--hose flat|tube|auto`, `--hose-stress <n>` and
-`--hose-demo` (a squad firefighter walks a hose out) are for hoses, docs/presentation.md "Hoses". Without a window,
+`--hose-demo` (a squad firefighter walks a hose out) are for hoses, docs/presentation.md "Hoses".
+`--chase-demo <getaway.e4p>,<police.e4p>` stages a chase near the camera, which follows the getaway car
+until moved (docs/sim.md "Pursuits"). Without a window,
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,
 `oe-sim fire-line [--prototype <e4p>] [--hose agent:L/s:start_s]` runs fire scenarios,
 `oe-sim fire-bench` measures fire tick cost and `oe-sim roads ...` checks the road network.

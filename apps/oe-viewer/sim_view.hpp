@@ -73,6 +73,12 @@ class SimView {
     void spawn_squad(Scene& scene);
     // --hose-demo (with --squad): the first firefighter lays a hose from the engine.
     void demo_hose() { hose_demo_ = true; }
+    // --chase-demo: a getaway car near the camera with three police cars after it; the camera
+    // follows the getaway until it is moved.
+    void demo_chase(std::string getaway, std::string police) {
+        chase_getaway_ = std::move(getaway);
+        chase_police_ = std::move(police);
+    }
     // --log-orders: orders, buttons and hose water marks on stderr (order_log.hpp).
     void log_orders() { order_log_ = std::make_shared<OrderLog>(); }
     // Input, then the placed movers moved to the latest simulation state; traffic
@@ -307,6 +313,9 @@ class SimView {
     std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows
     HoseView hose_view_;
     bool hose_demo_ = false;
+    std::string chase_getaway_, chase_police_;
+    bool chase_camera_ = false;                  // following the getaway car
+    std::optional<std::pair<float, float>> chase_aim_; // where the camera was put last frame
     std::shared_ptr<OrderLog> order_log_; // used on the simulation thread only
     std::unordered_map<std::uint32_t, Vec3> hose_hands_; // this frame's hands, by person id
 

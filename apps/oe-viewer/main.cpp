@@ -91,6 +91,8 @@ options:
                            thing there instead
   --hose flat|tube|auto    fire hoses as a flat strip, a round tube, or (auto) by distance
   --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
+  --chase-demo <getaway.e4p>,<police.e4p>
+                           with --sim: a getaway car and three police cars after it
   --hose-demo              with --squad: a firefighter lays a hose from the engine
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
@@ -652,6 +654,7 @@ struct Options {
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
     bool hose_demo = false;
+    std::string chase_demo; // "getaway.e4p,police.e4p"
     bool log_orders = false;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
@@ -899,6 +902,9 @@ int main(int argc, char** argv) {
                                                : oe::viewer::HoseView::Style::Auto;
         } else if (a == "--hose-demo") {
             opt.hose_demo = true;
+        } else if (a == "--chase-demo") {
+            opt.sim = opt.squad = true;
+            opt.chase_demo = next();
         } else if (a == "--log-orders") {
             opt.log_orders = true;
         } else if (a == "--hose-stress") {
@@ -1047,6 +1053,9 @@ int main(int argc, char** argv) {
         if (opt.squad) {
             if (opt.hose_demo) {
                 sim_view.demo_hose();
+            }
+            if (const auto comma = opt.chase_demo.find(','); comma != std::string::npos) {
+                sim_view.demo_chase(opt.chase_demo.substr(0, comma), opt.chase_demo.substr(comma + 1));
             }
             sim_view.spawn_squad(scene);
         }
