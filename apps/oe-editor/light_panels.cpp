@@ -1131,7 +1131,7 @@ void LightTools::surface_fields(std::size_t i) {
 }
 
 void LightTools::setup_fields() {
-    editor::LightSettings next{setup().sync, setup().blue_switch};
+    editor::LightSettings next{setup().sync, setup().blue_switch, setup().hidden};
     bool changed = ImGui::Checkbox("Synced", &next.sync);
     tip("Patterns run from the world clock: all synced vehicles flash together");
     ImGui::SeparatorText("Blue switch");
@@ -1376,7 +1376,7 @@ void LightTools::group_fields(std::size_t i) {
     const bool blue_changed = ImGui::Checkbox("Blue switch", &blue);
     tip("The blue light switch turns this group on");
     if (blue_changed) {
-        editor::LightSettings next{setup().sync, setup().blue_switch};
+        editor::LightSettings next{setup().sync, setup().blue_switch, setup().hidden};
         set_member(next.blue_switch, g.name, blue);
         edit_->set_settings(std::move(next));
     }
