@@ -1,6 +1,7 @@
 # Run by oe_discover_doctest after the test executable is built (cmake -P).
 # Inputs: TEST_EXECUTABLE, TEST_WORKING_DIR, CTEST_FILE.
 
+cmake_policy(SET CMP0057 NEW) # IN_LIST: cmake -P sets no policies of its own
 if(NOT EXISTS "${TEST_EXECUTABLE}")
   message(FATAL_ERROR "Test executable '${TEST_EXECUTABLE}' does not exist")
 endif()

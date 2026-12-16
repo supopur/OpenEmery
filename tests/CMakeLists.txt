@@ -31,6 +31,8 @@ target_link_libraries(oe_tests PRIVATE oe::vfs oe::codec oe::model doctest::doct
 # which new MSVC versions reject (C5285).
 target_compile_definitions(oe_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
 oe_set_warnings(oe_tests)
+# MSVC: int to float inside std::pair in the tests' data, which Clang lets pass.
+target_compile_options(oe_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/wd4244>)
 # One CTest test per doctest test case, so `ctest -j` uses every core.
 include(${PROJECT_SOURCE_DIR}/cmake/DiscoverDoctest.cmake)
 oe_discover_doctest(oe_tests)
