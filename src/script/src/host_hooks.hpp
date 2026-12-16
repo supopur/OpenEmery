@@ -37,6 +37,8 @@ const char* callback_problem(ScriptId id, std::string_view callback);
 Result<Value> call_function(ScriptId id, std::string_view name, std::span<const Value> args);
 // Calls the callback of a timer that is due.
 void run_timer_callback(const sim::Simulation::TimerCall& call);
+// Calls the callback of a matched event subscription.
+void run_event_callback(const sim::Simulation::EventCall& call);
 // Runs a queued sim::cmd::ExecuteCommand action when reached (api/execute_command.cpp).
 void execute_queued_command(const sim::Simulation::ScriptCommandCall& call);
 // Game::SetCurrentCommand / IsCurrentCommand.

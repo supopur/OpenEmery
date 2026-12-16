@@ -603,6 +603,7 @@ LegacyScriptHost::~LegacyScriptHost()
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr) {
         prev->set_command_handler({});
         prev->set_timer_handler({});
+        prev->set_event_handler({});
     }
     detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
@@ -616,6 +617,7 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr && prev != sim) {
         prev->set_command_handler({});
         prev->set_timer_handler({});
+        prev->set_event_handler({});
     }
     detail::set_bridge_simulation(sim);
     if (sim != nullptr) {
@@ -624,6 +626,8 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
         });
         sim->set_timer_handler(
             [](const sim::Simulation::TimerCall& call) { detail::run_timer_callback(call); });
+        sim->set_event_handler(
+            [](const sim::Simulation::EventCall& call) { detail::run_event_callback(call); });
     }
 }
 

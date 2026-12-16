@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1441;
+const std::size_t kFunctionCount = 1451;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1415,6 +1415,16 @@ const FunctionInfo kFunctions[] = {
     {"OEData", "AddPlayerInt", "int OEData::AddPlayerInt(int, const char*, int)", true},
     {"OEData", "GetPlayerKeys", "int OEData::GetPlayerKeys(int, const char*)", true},
     {"OEData", "GetPlayerKey", "const char* OEData::GetPlayerKey(int, const char*, int)", true},
+    {"OEEvent", "Subscribe", "int OEEvent::Subscribe(const char*, const char*, GameObject*, const char*)", true},
+    {"OEEvent", "Unsubscribe", "void OEEvent::Unsubscribe(int)", true},
+    {"OEEvent", "Raise", "void OEEvent::Raise(const char*, GameObject*, int, const char*, int)", true},
+    {"OEEvent", "RaiseLater", "void OEEvent::RaiseLater(const char*, float, GameObject*, int, const char*, int)", true},
+    {"OEEvent", "GetObject", "GameObject* OEEvent::GetObject()", true},
+    {"OEEvent", "GetOther", "GameObject* OEEvent::GetOther()", true},
+    {"OEEvent", "GetInt", "int OEEvent::GetInt()", true},
+    {"OEEvent", "GetInt2", "int OEEvent::GetInt2()", true},
+    {"OEEvent", "GetFloat", "float OEEvent::GetFloat()", true},
+    {"OEEvent", "GetText", "const char* OEEvent::GetText()", true},
     {"OEFire", "SetFireParam", "bool OEFire::SetFireParam(const char*, float)", true},
     {"OEFire", "GetFireParam", "float OEFire::GetFireParam(const char*)", true},
     {"OEFire", "GetHeatRelease", "float OEFire::GetHeatRelease(Actor*)", true},
@@ -1451,7 +1461,7 @@ const FunctionInfo kFunctions[] = {
     {"OETimer", "SetPaused", "void OETimer::SetPaused(int, bool)", true},
 };
 
-const std::size_t kScopeCount = 45;
+const std::size_t kScopeCount = 46;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1493,6 +1503,7 @@ const ScopeInfo kScopes[] = {
     {"SDialog", "class", ""},
     {"SDialogEvent", "struct", ""},
     {"OEData", "namespace", ""},
+    {"OEEvent", "namespace", ""},
     {"OEFire", "namespace", ""},
     {"OEPolice", "namespace", ""},
     {"OEQuery", "namespace", ""},
@@ -1928,7 +1939,7 @@ const ConstantInfo kConstants[] = {
     {"OEQuery", "HIDDEN"},
 };
 
-std::uint64_t g_call_counts[1441] = {};
+std::uint64_t g_call_counts[1451] = {};
 
 void* neutral_object(std::string_view class_name)
 {

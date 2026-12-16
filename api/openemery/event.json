@@ -1,0 +1,41 @@
+{
+  "note": "OpenEmery extensions to the script API: an event bus for engine and custom script events (docs/modding/openemery-api.md, docs/sim.md \"Events\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEEvent",
+      "functions": [
+        {"name": "Subscribe", "returns": "int", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": "NULL"},
+          {"type": "const char*", "default": "NULL"}
+        ]},
+        {"name": "Unsubscribe", "returns": "void", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "Raise", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": "NULL"},
+          {"type": "int", "default": "0"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "RaiseLater", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null},
+          {"type": "GameObject*", "default": "NULL"},
+          {"type": "int", "default": "0"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "GetObject", "returns": "GameObject*", "params": []},
+        {"name": "GetOther", "returns": "GameObject*", "params": []},
+        {"name": "GetInt", "returns": "int", "params": []},
+        {"name": "GetInt2", "returns": "int", "params": []},
+        {"name": "GetFloat", "returns": "float", "params": []},
+        {"name": "GetText", "returns": "const char*", "params": []}
+      ]
+    }
+  ]
+}

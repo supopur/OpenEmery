@@ -1716,6 +1716,19 @@ int GetPlayerKeys(int, const char* = "");
 const char* GetPlayerKey(int, const char*, int);
 }
 
+namespace OEEvent {
+int Subscribe(const char*, const char*, GameObject* = nullptr, const char* = nullptr);
+void Unsubscribe(int);
+void Raise(const char*, GameObject* = nullptr, int = 0, const char* = "", int = 0);
+void RaiseLater(const char*, float, GameObject* = nullptr, int = 0, const char* = "", int = 0);
+GameObject* GetObject();
+GameObject* GetOther();
+int GetInt();
+int GetInt2();
+float GetFloat();
+const char* GetText();
+}
+
 namespace OEFire {
 bool SetFireParam(const char*, float);
 float GetFireParam(const char*);
