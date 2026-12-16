@@ -140,6 +140,9 @@ struct Hose {
     ObjectId holder;
     ObjectId source;             // the hydrant or the vehicle
     std::int32_t connector = -1; // vehicles: the connector's number; hydrants: -1
+    // Where it lies: ground points between the source and the holder, as the holder walked.
+    // Pulled straighter when the way along them is longer than the hose (HoseRules).
+    std::vector<Vec3> path;
 };
 
 namespace event {
@@ -283,7 +286,9 @@ struct Snapshot {
     struct HoseLine {
         std::uint32_t id = 0;
         ObjectId holder, source;
+        std::int32_t connector = -1; // Hose::connector: -1 from a hydrant
         Vec3 from, to;
+        std::vector<Vec3> path; // Hose::path
     };
     std::vector<HoseLine> hoses;
     FireStats fire_stats;
@@ -585,6 +590,7 @@ class Simulation {
     // After movement: hose holders stop where the hose ends; hoses whose holder or source is
     // gone, inside a vehicle or too far come off.
     void update_hoses();
+    void lay_hose(Hose& hose, Vec3 start, Vec3 holder, float length);
     // Sound and message commands (sounds.cpp); false if the command is another one.
     bool apply_sounds(const CommandMessage& message);
     // Attached sounds follow their objects; ended ones go.

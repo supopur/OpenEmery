@@ -19,6 +19,7 @@ add_library(oe_render
   src/lamps.cpp
   src/hero_lights.cpp
   src/daylight.cpp
+  src/hose.cpp
 )
 add_library(oe::render ALIAS oe_render)
 target_include_directories(oe_render PUBLIC include)

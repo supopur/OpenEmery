@@ -1,3 +1,4 @@
+#include "flat_map.hpp"
 #include "scene.hpp"
 
 #include "map_surfaces.hpp"
@@ -595,11 +596,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
                               const std::string& path, const ViewOptions& view, Scene& scene) {
     loader_ = &loader;
     gpu_ = &gpu;
-    auto data = loader.read(path);
-    if (!data) {
-        return make_error("not found");
-    }
-    auto map = codec::legacy::read_e4m(*data);
+    auto map = read_map(loader, path);
     if (!map) {
         return map.error();
     }
@@ -622,12 +619,16 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         } else {
             loader.warn(map->floor_texture + ": " + eft.error().message);
         }
-    } else {
+    } else if (!map->floor_texture.empty()) {
         loader.warn("floor texture not found: " + map->floor_texture);
     }
     for (std::size_t c = 0; c < chunks->size(); ++c) {
         auto& chunk = (*chunks)[c];
         chunk.materials[0].texture = gpu.checker_texture();
+        if (is_flat_map(path)) { // plain ground, so that what is on it shows
+            chunk.materials[0].texture = render::kNoTexture;
+            chunk.materials[0].color = {0.16f, 0.17f, 0.15f, 1};
+        }
         if (c < chunk_tiles.size() && chunk_tiles[c] >= 0 &&
             static_cast<std::size_t>(chunk_tiles[c]) < tiles.size()) {
             chunk.materials[0].texture = tiles[static_cast<std::size_t>(chunk_tiles[c])];

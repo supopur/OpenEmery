@@ -82,8 +82,12 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   `used_connectors()`, `connector_position()`, `connector_stand_point()`).
 - **Hoses:** `Hose {id, holder, source, connector}`, from a hydrant or a vehicle connector
   to the person holding it; ids count up from 1 (the scripts' `GetFirehoseID`). The
-  snapshot has a `HoseLine` per hose (holder and source positions) for drawing. Hoses are
-  straight lines (no routing around corners).
+  snapshot has a `HoseLine` per hose (holder and source positions, connector and path).
+- **Hose path:** `Hose::path`, a point about every 120 units (and at height changes) where
+  the holder walked; walking back cuts the loop, and a path longer than `hose_length` is
+  pulled towards the straight line. Points keep the level walked on (bridge deck, terrain);
+  nothing is recorded while the holder is hidden (indoors). It is for drawing: the length
+  rules below use the straight distance.
 
 | Action | Command | What it does |
 |---|---|---|

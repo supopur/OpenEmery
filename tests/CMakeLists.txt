@@ -48,6 +48,7 @@ target_sources(oe_tests PRIVATE
   render/test_water.cpp
   render/test_overlays.cpp
   render/test_lamps.cpp
+  render/test_hose.cpp
   render/test_hero_lights.cpp
   render/test_fire.cpp
   render/test_lights.cpp

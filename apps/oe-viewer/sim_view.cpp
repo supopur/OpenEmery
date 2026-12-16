@@ -1,3 +1,4 @@
+#include "flat_map.hpp"
 #include "sim_view.hpp"
 
 #include "oe/codec/legacy/e4m.hpp"
@@ -32,7 +33,6 @@ namespace {
 using namespace oe::render; // vector operators
 
 constexpr std::size_t kRouteSegments = 512; // route line capacity
-constexpr std::size_t kHoseSegments = 128;  // fire hose lines: 4 segments per hose
 constexpr std::size_t kRings = 64;          // selection markers
 constexpr std::size_t kRingSegments = 20;
 constexpr float kLift = 15;                 // overlay lines above the ground
@@ -146,11 +146,8 @@ SimView::~SimView() {
 Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
                             Scene& scene, bool traffic, MapStream& stream) {
     loader_ = &loader;
-    auto data = loader.read(map_path);
-    if (!data) {
-        return make_error("not found");
-    }
-    auto map = codec::legacy::read_e4m(*data);
+    hose_view_.start(loader, renderer, scene);
+    auto map = read_map(loader, map_path);
     if (!map) {
         return map.error();
     }
@@ -517,7 +514,8 @@ void SimView::place_squad(const Scene& scene) {
     };
     std::vector<Unit> list(std::begin(units), std::end(units));
     const bool search = (lights_.forced_groups & kForcedSearch) != 0;
-    runner_->post([this, list, search](sim::Simulation& sim) {
+    const bool hose = hose_demo_;
+    runner_->post([this, list, search, hose](sim::Simulation& sim) {
         std::vector<Spawned> made;
         for (const Unit& u : list) {
             const sim::ObjectId id = sim.world().next_id();
@@ -540,6 +538,26 @@ void SimView::place_squad(const Scene& scene) {
             sim.execute(sim::cmd::SetLight{heli, sim::LightKind::Searchlight, 1});
             sim.execute(sim::cmd::WaterAirAction{heli, sim::WaterAirKind::HeliFollow, crew, 0,
                                                  sim::ActionInsert::NewList});
+        }
+        if (hose) { // --hose-demo: a firefighter lays a hose from the engine, round a corner and back
+            sim::ObjectId engine{}, crew{};
+            for (const auto& m : made) {
+                if (m.label == "squad_tlf") {
+                    engine.value = m.id;
+                } else if (m.label == "squad_ff1") {
+                    crew.value = m.id;
+                }
+            }
+            sim.execute(sim::cmd::SetEquipment{crew, model::kEquipFireHose});
+            sim.execute(sim::cmd::ConnectHose{crew, engine, -1});
+            const Vec3 from = list.front().position;
+            const Vec3 way[] = {{150, 700, 0}, {-550, 800, 0}, {-750, 1350, 0}, {200, 1550, 0}};
+            auto insert = sim::ActionInsert::NewList;
+            for (const Vec3& step : way) {
+                const Vec3 to{from.x + step.x, from.y + step.y, from.z};
+                sim.execute(sim::cmd::MoveTo{crew, to, insert});
+                insert = sim::ActionInsert::Append;
+            }
         }
         std::lock_guard lock(spawned_mutex_);
         spawned_.insert(spawned_.end(), made.begin(), made.end());
@@ -1343,6 +1361,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 const std::optional<Mat4> hand = animate_part(renderer, scene, part, *b, latest, anim_dt_ms);
                 // A model a script put in the hand wins over the equipment's own.
                 const auto& names = latest.animation_names;
+                if (hand && b->equipment != 0) {
+                    hose_hands_[id.value] = render::transform_point(world * part.offset * *hand, {0, 0, 0});
+                }
                 if (hand && b->hand_model && names && b->hand_model < names->size()) {
                     hold(stream, scene, id, (*names)[b->hand_model], world * part.offset * *hand);
                 } else if (hand && b->equipment != 0) {
@@ -1372,8 +1393,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         lights_.add(*object.prototype, object.world, {}, true);
     }
     lights_.end();
+    if (hose_view_.stressed()) {
+        hose_view_.ground([this](float x, float y) { return runner_->ground_height(x, y); });
+    }
+    hose_view_.draw(renderer, scene, stream, latest.hoses, hose_hands_, scene.camera.eye());
     update_route_overlay(renderer, scene, latest);
-    fire_.update(latest, stream, scene);
+    fire_.update(latest, stream, scene, hose_hands_);
+    hose_hands_.clear();
 }
 
 // F1, F2, F3: the lights of the selected vehicles, through the simulation's own command.
@@ -1579,7 +1605,7 @@ void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
 
     // Route and selection markers: one dynamic mesh, rewritten every frame.
     render::RenderMesh dyn;
-    const std::size_t quads = kRouteSegments + kRings * kRingSegments + kHoseSegments;
+    const std::size_t quads = kRouteSegments + kRings * kRingSegments;
     dyn.vertices.assign(quads * 4, render::Vertex{});
     quad_indices(dyn.indices, quads);
     dyn.materials.push_back(m);
@@ -1623,21 +1649,6 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
                   c + Vec3{std::cos(a1), std::sin(a1), 0} * radius, 10, rgba(60, 255, 90));
         }
         v += kRingSegments * 4;
-    }
-    // Fire hoses: from the hydrant or connector to the holder's hands, lying on the
-    // ground in between (a stand-in until hoses get a model of their own).
-    v = route_vertices_.data() + (kRouteSegments + kRings * kRingSegments) * 4;
-    const std::size_t hoses = std::min(snapshot.hoses.size(), kHoseSegments / 4);
-    for (std::size_t h = 0; h < hoses; ++h) {
-        const auto& line = snapshot.hoses[h];
-        const Vec3 a = line.from, b = line.to;
-        const Vec3 ground_a{a.x + (b.x - a.x) * 0.25f, a.y + (b.y - a.y) * 0.25f, std::min(a.z, b.z) + 4};
-        const Vec3 ground_b{a.x + (b.x - a.x) * 0.75f, a.y + (b.y - a.y) * 0.75f, std::min(a.z, b.z) + 4};
-        const std::uint32_t hose = rgba(205, 190, 150);
-        strip(v, a, ground_a, 9, hose);
-        strip(v + 4, ground_a, ground_b, 9, hose);
-        strip(v + 8, ground_b, b, 9, hose);
-        v += 16;
     }
     renderer.update_vertices(route_mesh_, route_vertices_);
 }

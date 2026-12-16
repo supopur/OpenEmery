@@ -23,6 +23,7 @@
 // to stderr.
 
 #include "fire_debug.hpp"
+#include "hose_view.hpp"
 #include "sim_fire.hpp"
 #include "scene.hpp"
 #include "view_lights.hpp"
@@ -69,6 +70,8 @@ class SimView {
     // engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two firefighters and
     // two paramedics (base game prototypes).
     void spawn_squad(Scene& scene);
+    // --hose-demo (with --squad): the first firefighter lays a hose from the engine.
+    void demo_hose() { hose_demo_ = true; }
     // Input, then the placed movers moved to the latest simulation state; traffic
     // the simulation spawned or removed is added to or dropped from the stream.
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene,
@@ -86,6 +89,7 @@ class SimView {
     // --lights: groups shown switched on on every vehicle (ViewLights).
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
     ViewLights& view_lights() { return lights_; }
+    HoseView& hoses() { return hose_view_; }
     const ViewLights& view_lights() const { return lights_; }
   private:
     std::vector<std::uint32_t> hidden_lamps_; // map ids of hidden objects (sorted), this frame
@@ -298,6 +302,9 @@ class SimView {
         bool seen = false; // this frame
     };
     std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows
+    HoseView hose_view_;
+    bool hose_demo_ = false;
+    std::unordered_map<std::uint32_t, Vec3> hose_hands_; // this frame's hands, by person id
 
     struct ClipRef {
         const model::AnimationClip* clip = nullptr;

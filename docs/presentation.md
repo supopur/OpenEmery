@@ -689,6 +689,24 @@ Later: a shadow from the strongest fire light (High); the original's emitter eff
 ([formats/emitters.md](formats/emitters.md)) and smut patches ([formats/smu.md](formats/smu.md))
 for mods that define their own; fire children's positions from prototypes.
 
+## Hoses
+
+Built (D-091; `render/hose.hpp`, `apps/oe-viewer/hose_view`). The simulation records where
+the holder walked ([sim.md](sim.md) "Equipment and hoses"); the viewer draws a centripetal
+Catmull-Rom curve through those points, from the hydrant or vehicle connector to the
+holder's hand.
+
+- **Look:** `mod:Textures/firehose.dds`, one width (9 units), lifted to lie on the ground;
+  the coupling model `Prototypes/Objects/Equipment/firehose_connector01.e4p` at the source.
+- **Levels of detail** by the distance of the nearest path point from the camera: under 2500
+  a tube of 8 sides (up to 128 samples), under 6000 a tube of 4 sides, else a flat strip
+  (80 samples). `--hose flat|tube|auto` forces one.
+- **Cost:** at most about 2000 triangles a hose (8 sides, 128 samples); a mesh is rebuilt
+  only when its path or end moves. Not yet measured: `--benchmark` with `--hose-stress <n>`.
+- **Water:** a hand line's jet starts at the nozzle in the holder's hands.
+- **Missing:** floors inside houses (the simulation has none yet: a holder indoors is hidden
+  and the hose ends at the door).
+
 ## Sound
 
 Built (D-020, `src/audio`):

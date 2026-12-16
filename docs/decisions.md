@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-091 — 2026-12-16 — Hoses: one smooth hose along the walked path, KH's look
+How a hose is drawn ([presentation.md](presentation.md) "Hoses").
+- **One continuous hose (European)**, not the original's chain of segments with couplings in
+  between: a smooth curve through the points the holder walked, pulled straighter when the
+  path is longer than the hose. Couplings only at the source.
+- **One kind of hose** (maintainer): the engine has the base game's rules, no B/C classes.
+  Who may connect what stays with the mods' scripts.
+- **A round tube with levels of detail**, a flat strip far away (maintainer: try 3D). Rejected
+  for now: the original's flat banner only.
+- **The path is simulation state** (`Hose::path`): every player and replay sees the same line,
+  and it keeps the level the holder walked on (not the highest surface).
+- **`flat` instead of a map** gives the viewer an empty ground for trying units and hoses.
+
 ## D-090 — 2026-12-16 — Station vehicles come from the mods' own start scripts
 What made BFERF and KH free play spawn their fleets ([sim.md](sim.md) "Free play start").
 - **The mods' scripts place the vehicles**, not the engine: nothing names a script, command,

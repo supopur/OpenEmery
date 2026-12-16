@@ -13,6 +13,14 @@ namespace {
 // How close (world units) a person must be to what it takes equipment from or connects a
 // hose to, beyond the object's own size.
 constexpr float kHandReach = 250;
+// A hose's way is recorded this far apart, at most so many points; from a vehicle's
+// connector it drops to the ground this far beside the body.
+constexpr float kHosePointSpacing = 120;
+constexpr std::size_t kHosePointLimit = 64;
+// A change of height worth its own point (stairs), and the most a pulled point may follow
+// the ground up or down before it keeps the height it was walked at.
+constexpr float kHoseStepHeight = 25, kHoseGroundFollow = 40;
+constexpr float kHoseDrop = 40;
 
 Vec3 rotate_z(float heading, Vec3 v) {
     const float c = std::cos(heading), s = std::sin(heading);
@@ -187,7 +195,13 @@ bool Simulation::connect_hose(ObjectId person, ObjectId source, std::int32_t con
     if (next_hose_ == 0) {
         next_hose_ = 1;
     }
-    hoses_.push_back(h);
+    // From a connector the hose first drops to the ground beside the vehicle.
+    if (h.connector >= 0) {
+        if (const auto beside = connector_stand_point(source, h.connector, kHoseDrop)) {
+            h.path.push_back(*beside);
+        }
+    }
+    hoses_.push_back(std::move(h));
     return true;
 }
 
@@ -195,11 +209,71 @@ void Simulation::disconnect_hose(ObjectId person) {
     std::erase_if(hoses_, [&](const Hose& h) { return h.holder == person; });
 }
 
+void Simulation::lay_hose(Hose& hose, Vec3 start, Vec3 holder, float length) {
+    std::vector<Vec3>& path = hose.path;
+    // Walked back over it: the loop is taken up.
+    for (std::size_t i = 0; i + 2 < path.size(); ++i) {
+        if (distance_xy(holder, path[i]) < kHosePointSpacing * 0.6f) {
+            path.resize(i);
+            break;
+        }
+    }
+    const Vec3 laid = path.empty() ? start : path.back();
+    if ((distance_xy(holder, laid) >= kHosePointSpacing ||
+         (!path.empty() && std::abs(holder.z - laid.z) >= kHoseStepHeight)) &&
+        path.size() < kHosePointLimit) {
+        path.push_back(holder);
+    }
+    if (path.empty()) {
+        return;
+    }
+    // Longer along the points than the hose: pull every point towards the straight line,
+    // just far enough (bisection).
+    float along = 0;
+    Vec3 last = start;
+    for (const Vec3& p : path) {
+        along += distance_xy(last, p);
+        last = p;
+    }
+    const float total = along + distance_xy(last, holder);
+    if (total <= length) {
+        return;
+    }
+    const auto blended = [&](float t, bool apply) {
+        float walked = 0, result = 0;
+        Vec3 before = start, placed = start;
+        for (Vec3& p : path) {
+            walked += distance_xy(before, p);
+            before = p;
+            const Vec3 chord = start + (holder - start) * (walked / total);
+            Vec3 q = p + (chord - p) * t;
+            q.z = p.z;
+            result += distance_xy(placed, q);
+            placed = q;
+            if (apply) {
+                // It stays on the level it was walked: only a point that lay on the ground
+                // follows the ground, and never up or down a step (a floor, a bridge).
+                const float ground = ground_height(q.x, q.y);
+                const bool on_ground = std::abs(p.z - ground_height(p.x, p.y)) < 5;
+                q.z = on_ground && std::abs(ground - p.z) < kHoseGroundFollow ? ground : p.z;
+                p = q;
+            }
+        }
+        return result + distance_xy(placed, holder);
+    };
+    float low = 0, high = 1;
+    for (int i = 0; i < 8; ++i) {
+        const float middle = (low + high) * 0.5f;
+        (blended(middle, false) > length ? low : high) = middle;
+    }
+    blended(high, true);
+}
+
 void Simulation::update_hoses() {
     const HoseRules& rules = setup_.hoses;
     const float length = std::max(1.0f, rules.hose_length);
     for (std::size_t k = 0; k < hoses_.size();) {
-        const Hose& h = hoses_[k];
+        Hose& h = hoses_[k];
         Mover* p = world_.mover(h.holder);
         const auto start = hose_start(h);
         bool off = !p || !start || p->vehicle || (p->equipment & model::kEquipFireHose) == 0;
@@ -228,20 +302,33 @@ void Simulation::update_hoses() {
         if (off) {
             hoses_.erase(hoses_.begin() + static_cast<std::ptrdiff_t>(k));
         } else {
+            if ((world_.flags(p->slot) & kHidden) == 0) { // inside a house: it lies to the door
+                lay_hose(h, *start, world_.position(p->slot), length);
+            }
             ++k;
         }
     }
 }
 
 void Simulation::write_hoses(std::vector<Snapshot::HoseLine>& out) const {
-    out.clear();
+    // Entries are reused, so their points do not allocate every tick.
+    std::size_t n = 0;
+    out.resize(hoses_.size());
     for (const Hose& h : hoses_) {
         const auto start = hose_start(h);
         const std::uint32_t ps = world_.slot(h.holder);
         if (start && ps != World::kNoSlot) {
-            out.push_back({h.id, h.holder, h.source, *start, world_.position(ps)});
+            Snapshot::HoseLine& line = out[n++];
+            line.id = h.id;
+            line.holder = h.holder;
+            line.source = h.source;
+            line.connector = h.connector;
+            line.from = *start;
+            line.to = (world_.flags(ps) & kHidden) && !h.path.empty() ? h.path.back() : world_.position(ps);
+            line.path = h.path;
         }
     }
+    out.resize(n);
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
 }
 

@@ -14,6 +14,7 @@
 #include "input_script.hpp"
 #include "light_tuning.hpp"
 #include "scene.hpp"
+#include "flat_map.hpp"
 #include "sim_view.hpp"
 #include "view_lights.hpp"
 
@@ -88,6 +89,9 @@ options:
                            every vehicle with blue lights in them, side by side; use
                            with --lights. "<prototype>.e4p@x:y:yaw" places one
                            thing there instead
+  --hose flat|tube|auto    fire hoses as a flat strip, a round tube, or (auto) by distance
+  --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
+  --hose-demo              with --squad: a firefighter lays a hose from the engine
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
                            head, special and both blinkers on); with --benchmark the
                            camera sees all of them, then flies along one row, and the
@@ -644,6 +648,9 @@ struct Options {
     bool light_shadows = true;      // --light-shadows: the better look's hero lights
     oe::viewer::LightExtras extras; // --bloom, --wet, --fog
     std::size_t light_stress = 0;
+    oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
+    std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
+    bool hose_demo = false;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
     bool light_compare = false;
@@ -883,6 +890,15 @@ int main(int argc, char** argv) {
             opt.sim = opt.roads = true;
         } else if (a == "--squad") {
             opt.sim = opt.squad = true;
+        } else if (a == "--hose") {
+            const std::string style = next();
+            opt.hose_style = style == "flat"   ? oe::viewer::HoseView::Style::Flat
+                             : style == "tube" ? oe::viewer::HoseView::Style::Tube
+                                               : oe::viewer::HoseView::Style::Auto;
+        } else if (a == "--hose-demo") {
+            opt.hose_demo = true;
+        } else if (a == "--hose-stress") {
+            opt.hose_stress = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--no-hud") {
             opt.hud = false;
         } else if (a == "--debug-hud") {
@@ -946,7 +962,7 @@ int main(int argc, char** argv) {
         vfs.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
     }
     const std::string path = positional.back();
-    const bool is_map = ends_with_ci(path, ".e4m");
+    const bool is_map = ends_with_ci(path, ".e4m") || oe::viewer::is_flat_map(path);
     if (!opt.check_prototypes && !opt.lineup && !is_map && !ends_with_ci(path, ".v3o") &&
         !ends_with_ci(path, ".e4p")) {
         std::fprintf(stderr, "%s: unsupported file type (expected .v3o, .e4p or .e4m)\n", path.c_str());
@@ -1016,10 +1032,15 @@ int main(int argc, char** argv) {
             sim_view.hide_named(scene); // STOPGAP: see docs/sim.md, "Temporary stopgaps"
         }
         sim_view.show_roads(scene, opt.roads);
+        sim_view.hoses().set_style(opt.hose_style);
+        sim_view.hoses().stress(opt.hose_stress);
         sim_view.force_lights(opt.lights);
         sim_view.enhance_lights(opt.lights_enhanced);
         sim_view.light_shadows(opt.light_shadows);
         if (opt.squad) {
+            if (opt.hose_demo) {
+                sim_view.demo_hose();
+            }
             sim_view.spawn_squad(scene);
         }
         if (opt.sim_speed != 1.0f && sim_view.runner()) {
@@ -1163,14 +1184,16 @@ int main(int argc, char** argv) {
 
     if (!opt.screenshot.empty()) {
         load_all();
-        if (sim_view.running() && opt.sim_seconds > 0) {
-            std::this_thread::sleep_for(std::chrono::duration<double>(opt.sim_seconds));
-        }
         double shot_clock = 20; // the fire effects' clock while the screenshot is prepared
         oe::drivers::InputFrame no_input;
         no_input.mouse_x = opt.pointer_x;
         no_input.mouse_y = opt.pointer_y;
         sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
+        // After the first frame, which places the --squad: they act during this time too.
+        if (sim_view.running() && opt.sim_seconds > 0) {
+            std::this_thread::sleep_for(std::chrono::duration<double>(opt.sim_seconds));
+            sim_view.frame(no_input, stream, scene, gpu, opt.width, opt.height);
+        }
         if (sim_view.running()) { // units the simulation spawned (--squad): let their prototypes load
             bool pressed = opt.command.empty();
             for (int i = 0; i < 100; ++i) {
@@ -1743,6 +1766,9 @@ int main(int argc, char** argv) {
         std::printf("lights on the GPU: %.2f MB\n", gpu.stats().light_bytes / 1e6);
         print_pass("first pass (every view new to the GPU)", records, 0, opt.light_stress > 0);
         print_pass("second pass (steady state)", records, 1, opt.light_stress > 0);
+        if (opt.hose_stress > 0) {
+            std::fprintf(stderr, "%s\n", sim_view.hoses().summary().c_str());
+        }
         if (passes > 2) {
             std::printf("third pass: the sun turns at %.1f degrees per second\n", opt.benchmark_sun_speed);
             print_pass("third pass (sun turning)", records, 2, opt.light_stress > 0);

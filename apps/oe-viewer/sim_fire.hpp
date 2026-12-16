@@ -48,7 +48,9 @@ class SimFire {
 
     // Once per frame: the frame for the effects and the char of burning objects;
     // each event of the fire is given once.
-    void update(const sim::Snapshot& latest, const MapStream& stream, Scene& scene);
+    // `hands`: where hose holders' nozzles are, by person id; their jets start there.
+    void update(const sim::Snapshot& latest, const MapStream& stream, Scene& scene,
+                const std::unordered_map<std::uint32_t, Vec3>& hands);
     const model::FireFrame& frame() const { return frame_; }
     // Counts for the window title: burning places, jets, objects charred.
     std::string status() const;

@@ -479,7 +479,8 @@ void SimFire::add_vents(Scene& scene, float sim_dt) {
     scene.lighting.fire_vent_count = static_cast<std::uint32_t>(shown);
 }
 
-void SimFire::update(const sim::Snapshot& latest, const MapStream& stream, Scene& scene) {
+void SimFire::update(const sim::Snapshot& latest, const MapStream& stream, Scene& scene,
+                     const std::unordered_map<std::uint32_t, Vec3>& hands) {
     const sim::PlaceOf place = [&](sim::ObjectId id) { return place_of(id, stream, scene); };
     // Each event is drawn once, however many ticks came since the last frame; the first frame
     // draws none of those from before it (a map loading).
@@ -497,6 +498,15 @@ void SimFire::update(const sim::Snapshot& latest, const MapStream& stream, Scene
     last_sim_time_ = latest.time;
     anchor(latest, stream, dt, sim_dt, scene);
     fires_ = static_cast<std::uint32_t>(frame_.emitters.size());
+    for (model::AgentStream& s : frame_.streams) {
+        const auto hand = s.monitor ? hands.end() : hands.find(static_cast<std::uint32_t>(s.id));
+        if (hand != hands.end()) {
+            const Vec3 to{s.target.x - hand->second.x, s.target.y - hand->second.y, s.target.z - hand->second.z};
+            const float far = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z);
+            const float out = far > 1 ? 35 / far : 0;
+            s.nozzle = {hand->second.x + to.x * out, hand->second.y + to.y * out, hand->second.z + to.z * out};
+        }
+    }
     jets_ = static_cast<std::uint32_t>(frame_.streams.size());
     charred_ = static_cast<std::uint32_t>(gated_.size());
 
