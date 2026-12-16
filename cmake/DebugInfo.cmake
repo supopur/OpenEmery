@@ -1,0 +1,25 @@
+# OE_DEBUG_INFO=lines: the least debug information a Debug build can carry, for builds that
+# only check that the code compiles and the tests pass (the `check` preset). Applies to
+# everything configured after it, third-party code included.
+#
+# - Clang: -gline-tables-only, GCC: -g1. Backtraces and sanitizer reports keep file and line.
+# - MSVC has no line-only format: no debug information, no PDB and no incremental linking.
+#   Failing tests still report file and line (doctest does that itself). To step through
+#   code in a debugger, use the `dev` preset.
+if(OE_DEBUG_INFO STREQUAL "lines")
+  if(MSVC)
+    set(CMAKE_POLICY_DEFAULT_CMP0141 NEW) # for dependencies with an old minimum version
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "")
+    set(CMAKE_EXE_LINKER_FLAGS_DEBUG "/INCREMENTAL:NO")
+    set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "/INCREMENTAL:NO")
+    set(CMAKE_MODULE_LINKER_FLAGS_DEBUG "/INCREMENTAL:NO")
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set(CMAKE_C_FLAGS_DEBUG "-gline-tables-only")
+    set(CMAKE_CXX_FLAGS_DEBUG "-gline-tables-only")
+  else()
+    set(CMAKE_C_FLAGS_DEBUG "-g1")
+    set(CMAKE_CXX_FLAGS_DEBUG "-g1")
+  endif()
+elseif(NOT OE_DEBUG_INFO STREQUAL "full")
+  message(FATAL_ERROR "OE_DEBUG_INFO must be 'full' or 'lines', not '${OE_DEBUG_INFO}'")
+endif()

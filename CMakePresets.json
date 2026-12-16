@@ -12,6 +12,15 @@
       }
     },
     {
+      "name": "check",
+      "inherits": "dev",
+      "displayName": "Debug, warnings are errors, minimal debug info: for checking changes",
+      "binaryDir": "${sourceDir}/build/check",
+      "cacheVariables": {
+        "OE_DEBUG_INFO": "lines"
+      }
+    },
+    {
       "name": "release",
       "displayName": "Release, Ninja",
       "generator": "Ninja",
@@ -45,6 +54,10 @@
       "configurePreset": "dev"
     },
     {
+      "name": "check",
+      "configurePreset": "check"
+    },
+    {
       "name": "release",
       "configurePreset": "release"
     },
@@ -57,6 +70,16 @@
     {
       "name": "dev",
       "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 0
+      }
+    },
+    {
+      "name": "check",
+      "configurePreset": "check",
       "output": {
         "outputOnFailure": true
       },
