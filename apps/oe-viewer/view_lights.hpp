@@ -64,6 +64,11 @@ class ViewLights {
     const render::LampFrame* lamps(AssetLoader& loader, const MapStream& stream,
                                    render::InstanceSet& instances, bool night, double dt, bool all,
                                    std::span<const std::uint32_t> hidden = {});
+    // As lamps(), for objects that are not a stream's (the editor's): `source` with `revision`
+    // names the list, and the light is baked again when either changes.
+    const render::LampFrame* lamps(AssetLoader& loader, std::span<const MapStream::LitObject> objects,
+                                   const void* source, std::uint64_t revision, render::InstanceSet& instances,
+                                   bool night, double dt, bool all);
     void end();
     // The frame's lights, or null if nothing is lit. Valid until the next begin().
     const render::LightFrame* frame() const;
@@ -87,6 +92,10 @@ class ViewLights {
   private:
     double hero_cpu_ms_ = 0;
     std::optional<std::uint32_t> bake(const Prototype& prototype);
+    void collect_lamps(const Prototype* prototype, const Mat4& world,
+                       std::vector<render::SurfaceLightGpu>& out);
+    void bake_lamps(const std::vector<render::SurfaceLightGpu>& found, render::InstanceSet& instances,
+                    bool fresh);
     const model::Image* image(render::LightTextureKind kind, const std::string& name);
 
     AssetLoader* loader_ = nullptr;
@@ -96,7 +105,8 @@ class ViewLights {
     std::unordered_map<const Prototype*, std::optional<std::uint32_t>> sets_;
     model::Image decoded_; // the texture being baked
     render::LampMap lamp_map_;
-    const MapStream* lamp_stream_ = nullptr; // whose lamps are in it
+    const void* lamp_stream_ = nullptr; // whose lamps are in it (a stream, or another list)
+    std::uint64_t lamp_revision_ = 0;
     const render::LampFrame* lamp_frame_ = nullptr;
     render::HeroLights heroes_;
     render::EmergencyShadows emergency_;

@@ -88,4 +88,31 @@ void Selection::toggle(ElementId id) {
     contains(id) ? remove(id) : add(id);
 }
 
+void Selection::assign(std::vector<ElementId> ids, ElementId primary) {
+    std::erase(ids, ElementId{});
+    const ElementId last = ids.empty() ? ElementId{} : ids.back();
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    ids_ = std::move(ids);
+    primary_ = contains(primary) ? primary : last;
+}
+
+void Selection::add_all(std::span<const ElementId> ids) {
+    if (ids.empty()) {
+        return;
+    }
+    std::vector<ElementId> all(ids_);
+    all.insert(all.end(), ids.begin(), ids.end());
+    assign(std::move(all), ids.back());
+}
+
+void Selection::remove_all(std::span<const ElementId> ids) {
+    std::vector<ElementId> gone(ids.begin(), ids.end());
+    std::sort(gone.begin(), gone.end());
+    std::erase_if(ids_, [&](ElementId id) { return std::binary_search(gone.begin(), gone.end(), id); });
+    if (!contains(primary_)) {
+        primary_ = ids_.empty() ? ElementId{} : ids_.back();
+    }
+}
+
 } // namespace oe::editor

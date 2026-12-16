@@ -1,7 +1,8 @@
 # Plan: the OpenEmery editor (`oe-editor`, milestone M8)
 
 Status: **phase 0 done** (0a the shell, 0b the document core, 0c project and assets, 0d legacy map
-view; [editor.md](editor.md), with what was checked where); the rest is plan. Decided by the
+view) and **phase 1 built** (placing and editing objects on a map, nothing saved yet)
+([editor.md](editor.md), with what was checked where); the rest is plan. Decided by the
 maintainer on 2026-12-16 (section
 "Decisions"); logged as D-097. Facts about the original editor are in
 [legacy/editor-manual.md](legacy/editor-manual.md); numbers marked *target* are goals, not

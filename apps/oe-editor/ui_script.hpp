@@ -7,7 +7,8 @@
 //   click <mark> [fx fy]   press and release at the widget (at that fraction of its size)
 //   double-click <mark>
 //   type <text>            into the focused field
-//   key <enter|escape|backspace|select-all>
+//   key <name>             with ctrl+, shift+ and alt+: enter, escape, a..z, up, space, ...
+//   drag <mark> <dx> <dy>  press at the widget, move by that many pixels, let go
 //   folder <path>          what the next "Browse..." chooses, in place of the system's dialog
 //   wait <mark>            until the widget is there
 //   gone <mark>            until it is not
@@ -15,18 +16,23 @@
 //   log <text>             until a line of the Log panel contains it
 //   selected <text>        until the selected element's name contains it ("none": nothing)
 //   loaded                 until the viewport's content is all there
-//   remember               keeps the selected element's name
+//   remember [any]         keeps the selected element's name, place and the number of objects
 //   same, differs          until the selected element's name is (is not) the remembered one
+//   objects <+n|-n|0>      until the map holds that many more objects than at "remember"
+//   moved, unmoved         until the selected element is elsewhere than (where) it was
+//   edited <yes|no>        until the open map is changed (is as opened)
 //   frames <n>
 //   settled                until the picture is complete (shadows, thumbnails)
 //   screenshot <png>       saves the window as the next frame draws it
 //
 // Empty lines and lines starting with '#' are left out. The editor quits when the script ends.
 
+#include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,6 +44,8 @@ class Log;
 
 // Names the widget just submitted. Does nothing unless a script runs.
 void ui_mark(const std::string& name);
+// Names a point of the window (a handle drawn in the viewport).
+void ui_mark_at(const std::string& name, float x, float y);
 
 class UiScript {
   public:
@@ -60,6 +68,9 @@ class UiScript {
     std::chrono::steady_clock::time_point waiting_since_;
     bool failed_ = false;
     std::string remembered_;
+    std::size_t remembered_count_ = 0;
+    std::optional<Vec3> remembered_at_;
+    std::pair<float, float> drag_from_{};
     std::string screenshot_;
 };
 

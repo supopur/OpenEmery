@@ -132,6 +132,52 @@ def maps(editor, root, flows, game):
                 out is not None)
 
 
+def editing(editor, root, flows, game):
+    open_map = ["log assets:", "key space", "wait palette.query", "type open map base:maps/m01.e4m",
+                "key enter", "loaded", "log map base:Maps/m01.e4m", "frames 5", "settled"]
+
+    # Without the mouse: select, duplicate, move, turn, delete, undo all of it, redo, place.
+    keyboard = open_map + [
+        "edited no", "key period", "remember", "key ctrl+d", "objects +1", "differs", "edited yes",
+        "remember", "key right", "moved", "remember", "key lbracket", "key delete", "objects -1",
+        "key ctrl+z", "objects 0", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no", "key ctrl+y",
+        "edited yes", "key ctrl+z",
+        "key period", "remember", "key ctrl+c", "key ctrl+v", "objects +1", "key ctrl+z", "objects 0",
+        "key space", "wait palette.query", "type place prototypes/objects", "key enter", "frames 5",
+        "key enter", "objects +1", "key escape", "key ctrl+z", "objects 0", "edited no",
+    ]
+    out = run(editor, root, "keyboard", keyboard, game)
+    flows.check("Keyboard only: open a map, select, duplicate, nudge, delete, undo, paste, place",
+                out is not None)
+
+    # A drag of the gizmo is one step.
+    drag = open_map + [
+        "key period", "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 80 0",
+        "moved", "edited yes", "key ctrl+z", "unmoved", "edited no", "key ctrl+y", "moved",
+        "key e", "frames 3", "wait gizmo.z", "key r", "frames 3", "key w", "key h", "selected none",
+        "key alt+h", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no",
+    ]
+    out = run(editor, root, "drag", drag, game)
+    flows.check("Gizmo drag moves and is undone in one step; hide and unhide", out is not None)
+
+    # The browser's Place button, the environment, and leaving an edited map.
+    browser = [
+        "log assets:", "wait assets.place", "key space", "wait palette.query",
+        "type open map base:maps/m01.e4m", "key enter", "loaded", "frames 5", "remember any",
+        "click assets.place", "frames 5", "click viewport 0.5 0.5", "objects +1", "edited yes",
+        "click tool.Environment", "wait environment.Night", "click environment.Night",
+        "click environment.rain", "click viewport 0.1 0.9", "settled",
+        "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m02.e4m", "wait map.keep",
+        "click map.keep", "edited yes",
+        "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m02.e4m", "wait map.drop",
+        "click map.drop", "loaded", "log map base:Maps/m02.e4m", "edited no",
+    ]
+    out = run(editor, root, "browser-place", browser, "--search", "hydrant01", "--kinds", "prototype",
+              "--select-asset", "Prototypes/Objects/Street/hydrant01.e4p", game)
+    flows.check("Place from the asset browser; environment preview; dropping an edited map asks",
+                out is not None)
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
@@ -144,6 +190,7 @@ def main():
         unsaved_changes(editor, root, flows)
         if len(sys.argv) == 3:
             maps(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
     print(f"{flows.failed} flows failed")
     return 1 if flows.failed else 0
 

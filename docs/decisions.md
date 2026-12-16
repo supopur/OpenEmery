@@ -21,6 +21,12 @@ Lights step 8 (spec: presentation.md) as built:
 Rejected: evaluating patterns on the CPU and uploading brightness each frame; a shadow map per
 lamp; converting legacy fake beacons automatically (spec).
 
+## D-102 — 2026-12-16 — Editor gizmos are our own
+Move, rotate and scale handles are `oe::editor` code (`gizmo.hpp`: shapes, picking, what a drag
+means) drawn over the picture by the app. Rejected: ImGuizmo, a dependency that would keep the drag
+logic inside ImGui, where it cannot be unit-tested, and would need adapting to our cameras and Z-up
+units.
+
 ## D-101 — 2026-12-16 — Freeplay director in the simulation, on a portable seeded RNG (S7)
 
 The base game's script-less freeplay events (`EFP*`) are made by `Simulation::update_freeplay`, from

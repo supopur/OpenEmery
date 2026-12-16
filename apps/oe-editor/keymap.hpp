@@ -9,11 +9,60 @@
 
 namespace oe::editor_app {
 
-enum class Action { Save, Undo, Redo, Delete, FrameSelection, FrameAll, ResetLayout, Quit };
+enum class Action {
+    Save,
+    Undo,
+    Redo,
+    Delete,
+    FrameSelection,
+    FrameAll,
+    ResetLayout,
+    Quit,
+    // Of an open map.
+    Cut,
+    Copy,
+    Paste,
+    Duplicate,
+    SelectAll,
+    PreviousObject,
+    NextObject,
+    ToolSelect,
+    ToolMove,
+    ToolRotate,
+    ToolScale,
+    LocalSpace,
+    SnapGrid,
+    ShowGrid,
+    FollowGround,
+    Measure,
+    Place,
+    DropToSurface,
+    Hide,
+    UnhideAll,
+    Lock,
+    Group,
+    Ungroup,
+    AlignMinX,
+    AlignCenterX,
+    AlignMaxX,
+    AlignMinY,
+    AlignCenterY,
+    AlignMaxY,
+    AlignMinZ,
+    AlignCenterZ,
+    AlignMaxZ,
+    DistributeX,
+    DistributeY,
+    DistributeZ,
+    DistributeGapsX,
+    DistributeGapsY,
+    DistributeGapsZ,
+    Palette
+};
 
 struct KeyBinding {
     Action action;
-    ImGuiKeyChord chord; // ImGuiMod_Ctrl is Cmd on macOS
+    ImGuiKeyChord chord; // ImGuiMod_Ctrl is Cmd on macOS; 0: no key, menus and the search only
     const char* label;   // in menus
 };
 
@@ -23,9 +72,48 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::Undo, ImGuiMod_Ctrl | ImGuiKey_Z, "Undo"},
     {Action::Redo, ImGuiMod_Ctrl | ImGuiKey_Y, "Redo"},
     {Action::Redo, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, "Redo"},
+    {Action::Cut, ImGuiMod_Ctrl | ImGuiKey_X, "Cut"},
+    {Action::Copy, ImGuiMod_Ctrl | ImGuiKey_C, "Copy"},
+    {Action::Paste, ImGuiMod_Ctrl | ImGuiKey_V, "Paste"},
+    {Action::Duplicate, ImGuiMod_Ctrl | ImGuiKey_D, "Duplicate"},
     {Action::Delete, ImGuiKey_Delete, "Delete"},
+    {Action::SelectAll, ImGuiMod_Ctrl | ImGuiKey_A, "Select all"},
+    {Action::PreviousObject, ImGuiKey_Comma, "Previous object"},
+    {Action::NextObject, ImGuiKey_Period, "Next object"},
+    {Action::ToolSelect, ImGuiKey_Q, "Select tool"},
+    {Action::ToolMove, ImGuiKey_W, "Move tool"},
+    {Action::ToolRotate, ImGuiKey_E, "Rotate tool"},
+    {Action::ToolScale, ImGuiKey_R, "Scale tool"},
+    {Action::LocalSpace, ImGuiKey_X, "Local or world axes"},
+    {Action::SnapGrid, ImGuiKey_G, "Snap to grid"},
+    {Action::ShowGrid, ImGuiMod_Shift | ImGuiKey_G, "Show grid"},
+    {Action::FollowGround, ImGuiKey_B, "Follow ground"},
+    {Action::Measure, ImGuiKey_M, "Measure"},
+    {Action::Place, ImGuiKey_P, "Place the browser's prototype"},
+    {Action::DropToSurface, ImGuiKey_End, "Drop to surface"},
+    {Action::Hide, ImGuiKey_H, "Hide"},
+    {Action::UnhideAll, ImGuiMod_Alt | ImGuiKey_H, "Unhide all"},
+    {Action::Lock, ImGuiKey_L, "Lock or unlock"},
+    {Action::Group, ImGuiMod_Ctrl | ImGuiKey_G, "Group"},
+    {Action::Ungroup, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G, "Ungroup"},
+    {Action::AlignMinX, 0, "Align west sides (X min)"},
+    {Action::AlignCenterX, 0, "Align middles along X"},
+    {Action::AlignMaxX, 0, "Align east sides (X max)"},
+    {Action::AlignMinY, 0, "Align south sides (Y min)"},
+    {Action::AlignCenterY, 0, "Align middles along Y"},
+    {Action::AlignMaxY, 0, "Align north sides (Y max)"},
+    {Action::AlignMinZ, 0, "Align bottoms (Z min)"},
+    {Action::AlignCenterZ, 0, "Align middles along Z"},
+    {Action::AlignMaxZ, 0, "Align tops (Z max)"},
+    {Action::DistributeX, 0, "Distribute middles along X"},
+    {Action::DistributeY, 0, "Distribute middles along Y"},
+    {Action::DistributeZ, 0, "Distribute middles along Z"},
+    {Action::DistributeGapsX, 0, "Distribute with even gaps along X"},
+    {Action::DistributeGapsY, 0, "Distribute with even gaps along Y"},
+    {Action::DistributeGapsZ, 0, "Distribute with even gaps along Z"},
     {Action::FrameSelection, ImGuiKey_F, "Frame selection"},
     {Action::FrameAll, ImGuiMod_Shift | ImGuiKey_F, "Frame all"},
+    {Action::Palette, ImGuiKey_Space, "Search and run..."},
     {Action::ResetLayout, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, "Reset layout"},
     {Action::Quit, ImGuiMod_Ctrl | ImGuiKey_Q, "Quit"},
 };
@@ -41,6 +129,9 @@ inline const KeyBinding& binding(Action action) {
 
 // "Cmd+Shift+R": what a menu shows beside the action.
 inline std::string key_text(ImGuiKeyChord chord) {
+    if (chord == 0) {
+        return {};
+    }
     std::string out;
     if (chord & ImGuiMod_Ctrl) {
         out += ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd+" : "Ctrl+";

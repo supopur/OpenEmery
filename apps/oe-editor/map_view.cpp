@@ -2,13 +2,19 @@
 
 #include "flat_map.hpp"
 
+#include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/terrain.hpp"
+#include "oe/render/texture_decode.hpp"
 
 #include "imgui.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <thread>
+#include <utility>
 
 namespace oe::editor_app {
 namespace {
@@ -20,6 +26,10 @@ using render::operator*;
 
 // Half the size of what is picked in place of an object that fills no room.
 constexpr float kMarker = 30;
+// Up to this many dragged objects keep their shadows while they move.
+constexpr std::size_t kFewDragged = 500;
+// More selected than this, and the rest get one box around them all instead of one each.
+constexpr std::size_t kBoxes = 400;
 
 unsigned loader_threads() {
     return std::clamp(std::thread::hardware_concurrency(), 2u, 5u) - 1;
@@ -35,14 +45,25 @@ std::array<Vec3, 8> corners(const Aabb& box, const Mat4& world) {
     return out;
 }
 
+Aabb empty_box() {
+    return {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+}
+
+void merge(Aabb& into, Vec3 p) {
+    into.min = {std::min(into.min.x, p.x), std::min(into.min.y, p.y), std::min(into.min.z, p.z)};
+    into.max = {std::max(into.max.x, p.x), std::max(into.max.y, p.y), std::max(into.max.z, p.z)};
+}
+
 Aabb around(const Vec3* points, std::size_t count) {
-    Aabb box{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    Aabb box = empty_box();
     for (std::size_t i = 0; i < count; ++i) {
-        const Vec3& p = points[i];
-        box.min = {std::min(box.min.x, p.x), std::min(box.min.y, p.y), std::min(box.min.z, p.z)};
-        box.max = {std::max(box.max.x, p.x), std::max(box.max.y, p.y), std::max(box.max.z, p.z)};
+        merge(box, points[i]);
     }
     return box;
+}
+
+Aabb marker_box(Vec3 p) {
+    return {{p.x - kMarker, p.y - kMarker, p.z - kMarker}, {p.x + kMarker, p.y + kMarker, p.z + kMarker}};
 }
 
 ImU32 color_of(MapLayer layer) {
@@ -74,8 +95,9 @@ ImU32 color_of(MapLayer layer) {
 
 } // namespace
 
-MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files)
-    : renderer_(renderer), loader_(files, loader_threads()), assets_(renderer, loader_) {
+MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill)
+    : renderer_(renderer), loader_(files, loader_threads()), assets_(renderer, loader_),
+      spill_(std::move(spill)) {
     for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
         shown_[i] = editor::is_object_layer(static_cast<MapLayer>(i));
     }
@@ -109,14 +131,28 @@ Result<void> MapView::open_map(const std::string& path) {
     }
     stream->track_all();
     document_ = std::move(document);
+    editor::CommandStack::Options history;
+    history.spill_file = spill_;
+    history_ = std::make_unique<editor::CommandStack>(*document_, std::move(history));
     stream_ = std::move(stream);
     path_ = path;
+    stale_shapes_.clear();
+    stale_.clear();
     overlay_.assign(document_->elements().size(), {});
+    visuals_.assign(document_->elements().size(), {});
     add_entity_shapes();
+    // What reflective clothing and signs reflect (AlphaReflection).
+    if (const auto t = loader_.texture("mod:Textures/alpha_spec.dds"); t && t->ok()) {
+        const auto image = t->image ? *t->image : render::decode_texture(*t->texture);
+        if (auto handle = renderer_.create_texture(image, false)) {
+            scene_.lighting.reflection_texture = *handle;
+        }
+    }
     return {};
 }
 
-// Everything but the placed objects, which get theirs as their models arrive.
+// Everything but the placed objects, which get theirs as their models arrive. Only the objects
+// can be edited so far, so these stay as they are.
 void MapView::add_entity_shapes() {
     const model::Map& map = document_->map();
     const auto& elements = document_->elements();
@@ -158,7 +194,110 @@ void MapView::add_entity_shapes() {
     }
 }
 
-// Shapes of the objects that have arrived since the last call.
+MapView::Visual& MapView::visual(std::size_t slot) {
+    if (slot >= visuals_.size()) {
+        visuals_.resize(document_->elements().size());
+        overlay_.resize(document_->elements().size());
+    }
+    return visuals_[slot];
+}
+
+bool MapView::visible(const editor::MapElement& e) const {
+    return !e.removed && !e.hidden && shown(e.layer);
+}
+
+bool MapView::static_instance(const Visual& v, const viewer::Scene::Part& part) const {
+    return !v.mover && !(v.prototype && v.prototype->movable) && !(part.model && part.model->skinned);
+}
+
+void MapView::set_local_box(std::size_t slot) {
+    Visual& v = visuals_[slot];
+    v.local = empty_box();
+    if (v.prototype && v.prototype->status == assets::Prototype::Status::Ok) {
+        for (const auto& part : v.prototype->parts) {
+            if (part.model->render.indices.size() < 3) {
+                continue;
+            }
+            for (const Vec3& p : corners(part.model->render.bounds, part.transform)) {
+                merge(v.local, p);
+            }
+        }
+    }
+    v.has_local = v.local.min.x <= v.local.max.x;
+}
+
+// Puts a live object's outline and pick shape where it is now.
+void MapView::add_shapes(std::size_t slot) {
+    const editor::MapElement& e = document_->elements()[slot];
+    const Visual& v = visuals_[slot];
+    Shape& shape = overlay_[slot];
+    shape = {};
+    if (!e.removed && !e.hidden) {
+        if (v.prototype && v.has_local) {
+            shape.box = corners(v.local, v.world);
+        } else if (v.prototype) { // a broken prototype's placeholder
+            shape.box = corners(document_->map().objects[e.index].bounds, Mat4{});
+        } else {
+            // Nothing to see: only the mark that is drawn (the stored bounds of an effect can cover
+            // what stands there).
+            shape.box = corners(marker_box(e.position), Mat4{});
+            shape.line = {e.position};
+        }
+        shape.has_box = true;
+    }
+    if (!defer_shapes_) {
+        add_pick_shapes(slot);
+        return;
+    }
+    if (slot >= stale_.size()) {
+        stale_.resize(visuals_.size());
+    }
+    shapes_wait_ = true;
+    if (!stale_[slot]) {
+        stale_[slot] = 1;
+        stale_shapes_.push_back(static_cast<std::uint32_t>(slot));
+    }
+}
+
+void MapView::add_pick_shapes(std::size_t slot) const {
+    const editor::MapElement& e = document_->elements()[slot];
+    const Visual& v = visuals_[slot];
+    if (slot < stale_.size()) {
+        stale_[slot] = 0;
+    }
+    shapes_.remove(e.id);
+    if (e.removed || e.hidden) {
+        return;
+    }
+    const model::MapObject& stored = document_->map().objects[e.index];
+    if (v.prototype && v.has_local) {
+        for (const auto& part : v.prototype->parts) {
+            if (part.model->render.indices.size() >= 3) {
+                shapes_.add_mesh(e.id, part.model->render, v.world * part.transform);
+            }
+        }
+    } else {
+        shapes_.add_box(e.id, v.prototype ? stored.bounds : marker_box(e.position));
+    }
+}
+
+void MapView::flush_shapes(double budget_ms) const {
+    const auto begin = std::chrono::steady_clock::now();
+    for (std::size_t n = 1; !stale_shapes_.empty(); ++n) {
+        const std::uint32_t slot = stale_shapes_.back();
+        stale_shapes_.pop_back();
+        if (stale_[slot]) {
+            add_pick_shapes(slot);
+        }
+        if (n % 256 == 0 &&
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() >
+                budget_ms) {
+            break;
+        }
+    }
+}
+
+// Instances and shapes of the objects that have arrived since the last call.
 void MapView::add_placed() {
     const auto& placed = stream_->placed_objects();
     for (; placed_seen_ < placed.size(); ++placed_seen_) {
@@ -167,36 +306,29 @@ void MapView::add_placed() {
         if (!e) {
             continue;
         }
-        const auto at = static_cast<std::size_t>(e - document_->elements().data());
-        const model::MapObject& stored = document_->map().objects[object.index];
-        Aabb local{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
-        const auto merge = [&](const Aabb& box) {
-            local.min = {std::min(local.min.x, box.min.x), std::min(local.min.y, box.min.y),
-                         std::min(local.min.z, box.min.z)};
-            local.max = {std::max(local.max.x, box.max.x), std::max(local.max.y, box.max.y),
-                         std::max(local.max.z, box.max.z)};
-        };
-        if (object.prototype && object.prototype->status == assets::Prototype::Status::Ok) {
-            for (const auto& part : object.prototype->parts) {
-                if (part.model->render.indices.size() < 3) {
-                    continue;
-                }
-                shapes_.add_mesh(e->id, part.model->render, object.world * part.transform);
-                const auto moved = corners(part.model->render.bounds, part.transform);
-                merge(around(moved.data(), moved.size()));
+        const std::size_t slot = *document_->slot(e->id);
+        Visual& v = visual(slot);
+        v.parts = object.parts;
+        v.mover = object.mover;
+        v.world = object.world;
+        v.source = document_->map().objects[object.index].prototype;
+        v.path = viewer::asset_key(v.source);
+        if (object.prototype) {
+            auto& known = loaded_prototypes_[v.path];
+            if (!known) {
+                known = loader_.prototype(object.prototype->path); // cached: no loading
             }
+            v.prototype = known;
         }
-        Shape& shape = overlay_[at];
-        if (local.min.x <= local.max.x) {
-            shape.box = corners(local, object.world);
-            shape.has_box = true;
-        } else { // a broken prototype's placeholder
-            shape.box = corners(stored.bounds, Mat4{});
-            shape.has_box = true;
-            shapes_.add_box(e->id, stored.bounds);
+        set_local_box(slot);
+        add_shapes(slot);
+        if (v.prototype && !v.prototype->lights.empty()) {
+            v.lit = true;
+            lit_.push_back(static_cast<std::uint32_t>(slot));
+            ++lamp_revision_;
         }
         if (!shown(e->layer)) {
-            for (const auto& part : object.parts) {
+            for (const auto& part : v.parts) {
                 scene_.instances.set_visible(part.id, false);
             }
         }
@@ -206,31 +338,174 @@ void MapView::add_placed() {
 void MapView::finish(Log& log) {
     complete_ = true;
     stream_->finish(scene_);
+    // Room to grow: a paste must not have to move everything.
+    const std::size_t room = document_->elements().size() + 4096;
+    visuals_.reserve(room);
+    overlay_.reserve(room);
+    shapes_.reserve(2 * room);
+    scene_.instances.reserve(scene_.instances.size() + 8192);
+    map_day_seconds_ = scene_.day_seconds;
     // Objects whose prototype has no model (lights, sounds, markers): picked by where they are.
-    std::vector<bool> drawn(document_->map().objects.size(), false);
-    for (const auto& object : stream_->placed_objects()) {
-        drawn[object.index] = true;
-    }
     std::size_t bare = 0;
-    for (std::size_t i = 0; i < drawn.size(); ++i) {
-        if (drawn[i]) {
+    const auto& elements = document_->elements();
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        if (!editor::is_object_layer(elements[i].layer) || !visual(i).path.empty()) {
             continue;
         }
-        const editor::MapElement* e = document_->object(i);
-        const auto at = static_cast<std::size_t>(e - document_->elements().data());
-        // Only the mark that is drawn: the stored bounds of an effect can cover what stands there.
-        const Vec3 p = e->position;
-        const Aabb box{{p.x - kMarker, p.y - kMarker, p.z - kMarker},
-                       {p.x + kMarker, p.y + kMarker, p.z + kMarker}};
-        shapes_.add_box(e->id, box);
-        overlay_[at].box = corners(box, Mat4{});
-        overlay_[at].has_box = true;
-        overlay_[at].line = {e->position}; // a mark, since there is nothing to see
+        const model::MapObject& stored = document_->map().objects[elements[i].index];
+        Visual& v = visual(i);
+        v.source = stored.prototype;
+        v.path = viewer::asset_key(v.source);
+        v.mover = stored.kind == model::MapObjectKind::Vehicle || stored.kind == model::MapObjectKind::Person;
+        v.world = editor::object_matrix(*document_->placement(elements[i].id));
+        add_shapes(i);
         ++bare;
     }
-    log.add("map " + path_ + ": " + std::to_string(document_->elements().size()) + " things, " +
+    log.add("map " + path_ + ": " + std::to_string(document_->live_count()) + " things, " +
             std::to_string(document_->map().objects.size()) + " objects (" + std::to_string(bare) +
             " without a model)");
+}
+
+void MapView::request(std::size_t slot, const std::string& path) {
+    const std::string key = viewer::asset_key(path);
+    if (const auto known = loaded_prototypes_.find(key); known != loaded_prototypes_.end()) {
+        build(slot, known->second);
+        return;
+    }
+    auto& list = waiting_[key];
+    if (list.empty()) {
+        loader_.request(path);
+    }
+    list.push_back(static_cast<std::uint32_t>(slot));
+}
+
+// Instances of an object that was not on the map when it was opened.
+void MapView::build(std::size_t slot, std::shared_ptr<const viewer::Prototype> prototype) {
+    Visual& v = visual(slot);
+    if (v.prototype || !v.parts.empty() || !prototype || v.path != viewer::asset_key(prototype->path)) {
+        return;
+    }
+    const editor::MapElement& e = document_->elements()[slot];
+    const model::MapObject& stored = document_->map().objects[e.index];
+    using Status = assets::Prototype::Status;
+    if (prototype->status == Status::NoModel) {
+        return; // stays a mark
+    }
+    v.prototype = std::move(prototype);
+    set_local_box(slot);
+    if (const auto p = document_->placement(e.id)) {
+        v.world = editor::object_matrix(*p);
+    }
+    if (v.prototype->status == Status::Ok) {
+        scene_.place(assets_, *v.prototype, v.world, v.mover, &v.parts);
+    } else { // a box where the map says it is
+        const viewer::GpuModel box = assets_.placeholder(stored.bounds);
+        const auto id = scene_.instances.add(box.mesh, box.local, box.bounds, 0,
+                                             v.mover ? render::Mobility::Dynamic : render::Mobility::Static);
+        v.parts.push_back(
+            {id, render::inverse_rigid(render::affine(stored.rotation, stored.position)) * box.local});
+    }
+    for (const auto& part : v.parts) {
+        scene_.instances.set_visible(part.id, visible(e));
+    }
+    add_shapes(slot);
+    if (!v.prototype->lights.empty() && !v.lit) {
+        v.lit = true;
+        lit_.push_back(static_cast<std::uint32_t>(slot));
+    }
+    if (v.lit) {
+        ++lamp_revision_;
+    }
+}
+
+void MapView::refresh(std::size_t slot) {
+    const editor::MapElement& e = document_->elements()[slot];
+    if (!editor::is_object_layer(e.layer)) {
+        return;
+    }
+    Visual& v = visual(slot);
+    const bool was_lit = v.lit;
+    if (e.removed) {
+        for (const auto& part : v.parts) {
+            scene_.instances.set_visible(part.id, false);
+        }
+        shapes_.remove(e.id);
+        overlay_[slot] = {};
+        lamp_revision_ += was_lit;
+        return;
+    }
+    const model::MapObject& stored = document_->map().objects[e.index];
+    const Mat4 world = editor::object_matrix(*document_->placement(e.id));
+    // (The key is made only when the name has changed: a drag comes here for every object.)
+    const bool renamed = v.source != stored.prototype;
+    if (renamed) {
+        v.source = stored.prototype;
+    }
+    if (renamed && v.path != viewer::asset_key(v.source)) {
+        for (const auto& part : v.parts) {
+            scene_.instances.set_visible(part.id, false);
+        }
+        v.parts.clear();
+        v.prototype.reset();
+        v.has_local = false;
+        v.source = stored.prototype;
+        v.path = viewer::asset_key(v.source);
+        v.mover = stored.kind == model::MapObjectKind::Vehicle || stored.kind == model::MapObjectKind::Person;
+        v.world = world;
+        request(slot, stored.prototype);
+    }
+    const bool turned = world.m != v.world.m;
+    v.world = world;
+    for (const auto& part : v.parts) {
+        if (turned) {
+            scene_.instances.set_transform(part.id, world * part.offset);
+        }
+        scene_.instances.set_visible(part.id, visible(e));
+    }
+    if (v.dragged) { // the pick shape follows when it is let go
+        Shape& shape = overlay_[slot];
+        if (shape.has_box) {
+            if (v.prototype && v.has_local) {
+                shape.box = corners(v.local, world);
+            } else {
+                shape.box = corners(v.prototype ? stored.bounds : marker_box(e.position), Mat4{});
+            }
+        }
+        if (!shape.line.empty()) {
+            shape.line = {e.position};
+        }
+        return;
+    }
+    add_shapes(slot);
+    lamp_revision_ += was_lit;
+}
+
+void MapView::sync() {
+    if (!document_ || !loaded()) {
+        return;
+    }
+    document_->take_changes(changes_);
+    defer_shapes_ = changes_.size() > kFewDragged;
+    for (const std::uint32_t slot : changes_) {
+        refresh(slot);
+    }
+    defer_shapes_ = false;
+}
+
+void MapView::take_loaded() {
+    loader_.take_finished(finished_);
+    for (const auto& prototype : finished_) {
+        const std::string key = viewer::asset_key(prototype->path);
+        loaded_prototypes_[key] = prototype;
+        if (const auto it = waiting_.find(key); it != waiting_.end()) {
+            const std::vector<std::uint32_t> slots = std::move(it->second);
+            waiting_.erase(it);
+            for (const std::uint32_t slot : slots) {
+                build(slot, prototype);
+            }
+        }
+    }
+    finished_.clear();
 }
 
 void MapView::pump(double budget_ms, Log& log) {
@@ -239,6 +514,12 @@ void MapView::pump(double budget_ms, Log& log) {
         add_placed();
         if (done) {
             finish(log);
+        }
+    } else if (stream_) {
+        take_loaded();
+        sync();
+        if (!std::exchange(shapes_wait_, false)) {
+            flush_shapes(1.5);
         }
     }
     // What could not be loaded; the first few, so that a broken mod does not fill the log.
@@ -264,17 +545,18 @@ void MapView::set_shown(MapLayer layer, bool shown) {
         return;
     }
     shown_[static_cast<std::size_t>(layer)] = shown;
-    if (!stream_ || !editor::is_object_layer(layer)) {
+    if (!document_ || !editor::is_object_layer(layer)) {
         return;
     }
-    for (const auto& object : stream_->placed_objects()) {
-        const editor::MapElement* e = document_->object(object.index);
-        if (e && e->layer == layer) {
-            for (const auto& part : object.parts) {
-                scene_.instances.set_visible(part.id, shown);
+    const auto& elements = document_->elements();
+    for (std::size_t i = 0; i < std::min(elements.size(), visuals_.size()); ++i) {
+        if (elements[i].layer == layer) {
+            for (const auto& part : visuals_[i].parts) {
+                scene_.instances.set_visible(part.id, visible(elements[i]));
             }
         }
     }
+    ++lamp_revision_;
 }
 
 editor::PickView MapView::view(Vec2 size) const {
@@ -286,22 +568,277 @@ std::vector<editor::PickShapes::Hit> MapView::pick(Vec2 at, Vec2 size) const {
         return {};
     }
     const float reach = ImGui::GetFontSize() * 0.4f;
+    flush_shapes();
     return shapes_.pick(view(size), at, reach, [this](editor::ElementId id) {
         const editor::MapElement* e = document_->find(id);
-        return e && shown(e->layer);
+        return e && visible(*e) && !e->locked;
     });
 }
 
+std::optional<Aabb> MapView::local_box(editor::ElementId id) const {
+    const auto slot = document_ ? document_->slot(id) : std::nullopt;
+    if (!slot || *slot >= visuals_.size() || !visuals_[*slot].has_local) {
+        return std::nullopt;
+    }
+    return visuals_[*slot].local;
+}
+
+std::optional<Aabb> MapView::world_box(editor::ElementId id) const {
+    const editor::MapElement* e = document_ ? document_->find(id) : nullptr;
+    if (!e) {
+        return std::nullopt;
+    }
+    const std::size_t slot = *document_->slot(id);
+    if (slot < overlay_.size()) {
+        const Shape& shape = overlay_[slot];
+        if (shape.has_box) {
+            return around(shape.box.data(), shape.box.size());
+        }
+        if (!shape.line.empty()) {
+            return around(shape.line.data(), shape.line.size());
+        }
+    }
+    return Aabb{e->position, e->position};
+}
+
+std::optional<float> MapView::terrain_height(float x, float y) const {
+    return scene_.terrain ? render::terrain_height(*scene_.terrain, x, y) : std::nullopt;
+}
+
+std::optional<Vec3> MapView::surface_at(Vec2 at, Vec2 size, const Excluded& excluded) const {
+    if (!document_) {
+        return std::nullopt;
+    }
+    const editor::Ray ray = editor::view_ray(view(size), at);
+    flush_shapes();
+    std::optional<Vec3> ground;
+    float ground_distance = 1e30f;
+    if (scene_.terrain) {
+        ground = editor::ray_terrain(*scene_.terrain, ray);
+        if (ground) {
+            ground_distance = render::length(*ground - ray.origin);
+        }
+    }
+    const auto hits = shapes_.pick_ray(
+        ray,
+        [&](editor::ElementId id) {
+            const editor::MapElement* e = document_->find(id);
+            return e && visible(*e) && !excluded.contains(id.value);
+        },
+        true);
+    if (!hits.empty() && hits.front().distance < ground_distance) {
+        return ray.origin + ray.direction * hits.front().distance;
+    }
+    return ground;
+}
+
+std::optional<float> MapView::ground_height(Vec3 from, const Excluded& excluded) const {
+    if (!document_) {
+        return std::nullopt;
+    }
+    // From a little above, so that what it stands on is found, but not the roof over it.
+    const editor::Ray ray{{from.x, from.y, from.z + 2 * editor::kUnitsPerMetre}, {0, 0, -1}};
+    std::optional<float> height = terrain_height(from.x, from.y);
+    flush_shapes();
+    const auto hits = shapes_.pick_ray(
+        ray,
+        [&](editor::ElementId id) {
+            const editor::MapElement* e = document_->find(id);
+            return e && visible(*e) && !excluded.contains(id.value);
+        },
+        true);
+    if (!hits.empty()) {
+        const float z = ray.origin.z - hits.front().distance;
+        height = height ? std::max(*height, z) : z;
+    }
+    return height;
+}
+
+void MapView::begin_drag(std::span<const editor::ElementId> ids) {
+    end_drag();
+    if (!document_) {
+        return;
+    }
+    dragging_ = true;
+    for (const editor::ElementId id : ids) {
+        if (const auto slot = document_->slot(id); slot && *slot < visuals_.size()) {
+            visuals_[*slot].dragged = true;
+            dragged_.push_back(*slot);
+        }
+    }
+    const bool few = dragged_.size() <= kFewDragged;
+    for (const std::uint32_t slot : dragged_) {
+        const Visual& v = visuals_[slot];
+        for (const auto& part : v.parts) {
+            if (!static_instance(v, part)) {
+                continue;
+            }
+            if (few) {
+                scene_.instances.set_mobility(part.id, render::Mobility::Dynamic);
+            } else {
+                scene_.instances.set_casts_shadow(part.id, false);
+            }
+        }
+    }
+}
+
+void MapView::end_drag() {
+    if (!dragging_) {
+        return;
+    }
+    sync();
+    dragging_ = false;
+    defer_shapes_ = dragged_.size() > kFewDragged;
+    for (const std::uint32_t slot : dragged_) {
+        Visual& v = visuals_[slot];
+        v.dragged = false;
+        for (const auto& part : v.parts) {
+            if (!static_instance(v, part)) {
+                continue;
+            }
+            scene_.instances.set_mobility(part.id, render::Mobility::Static);
+            scene_.instances.set_casts_shadow(part.id, !v.prototype || v.prototype->casts_shadow);
+        }
+        if (!document_->elements()[slot].removed) {
+            add_shapes(slot);
+        }
+        lamp_revision_ += v.lit;
+    }
+    defer_shapes_ = false;
+    dragged_.clear();
+}
+
+std::shared_ptr<const viewer::Prototype> MapView::prototype(const std::string& path) {
+    auto& known = loaded_prototypes_[viewer::asset_key(path)];
+    if (!known) {
+        known = loader_.prototype(path);
+    }
+    return known;
+}
+
+std::vector<std::string> MapView::prototype_commands(const std::string& path) const {
+    const auto data = loader_.read(path);
+    if (!data) {
+        return {};
+    }
+    const auto doc = codec::legacy::read_e4p(*data);
+    if (!doc) {
+        return {};
+    }
+    return codec::legacy::unit_prototype(*doc).commands;
+}
+
+bool MapView::show_ghost(const std::string& path) {
+    const std::string key = path.empty() ? std::string() : viewer::asset_key(path);
+    if (key != ghost_) {
+        if (const auto now = ghosts_.find(ghost_); now != ghosts_.end()) {
+            for (const auto& part : now->second) {
+                scene_.instances.set_visible(part.id, false);
+            }
+        }
+        ghost_ = key;
+        if (!key.empty()) {
+            auto [at, fresh] = ghosts_.try_emplace(key);
+            if (fresh) {
+                const auto p = prototype(path);
+                if (p && p->status == assets::Prototype::Status::Ok) {
+                    scene_.place(assets_, *p, Mat4{}, true, &at->second);
+                    for (const auto& part : at->second) {
+                        scene_.instances.set_casts_shadow(part.id, false);
+                    }
+                }
+            }
+            for (const auto& part : at->second) {
+                scene_.instances.set_visible(part.id, true);
+            }
+        }
+    }
+    const auto now = ghosts_.find(ghost_);
+    return now != ghosts_.end() && !now->second.empty();
+}
+
+void MapView::move_ghost(const Mat4& world) {
+    if (const auto now = ghosts_.find(ghost_); now != ghosts_.end()) {
+        for (const auto& part : now->second) {
+            scene_.instances.set_transform(part.id, world * part.offset);
+        }
+    }
+}
+
+render::FrameParams MapView::frame_params(const Environment& environment, float aspect, std::uint32_t height,
+                                          double time, double dt, bool all) {
+    scene_.sun_azimuth = environment.sun_azimuth;
+    scene_.sun_elevation = environment.sun_elevation;
+    if (document_) {
+        scene_.day_seconds = environment.time_of_day.value_or(map_day_seconds_);
+    }
+    scene_.time_s = time;
+    render::FrameParams p = scene_.frame(aspect);
+    if (!document_) {
+        return p;
+    }
+    const float rain = std::clamp(environment.rain, 0.0f, 1.0f);
+    p.wetness = rain;
+    p.fog = std::max(environment.fog, 0.35f * rain); // rain alone brings a little mist
+    if (!environment.lights) {
+        return p;
+    }
+    p.bloom = 1;
+    std::uint16_t groups = 0;
+    bool enhanced = true;
+    std::string forced = environment.headlights ? "head" : "";
+    if (environment.blue_lights) {
+        forced += forced.empty() ? "blue" : ",blue";
+    }
+    if (!forced.empty()) {
+        std::vector<std::string> sidecar_groups; // the editor's preview has no group switches yet
+        viewer::ViewLights::parse(forced, groups, enhanced, sidecar_groups);
+    }
+    lights_.forced_groups = groups;
+    const bool night = scene_.night();
+    lights_.begin(loader_, scene_.camera, aspect, height, time, dt, night);
+    const auto& elements = document_->elements();
+    for (const std::uint32_t slot : lit_) {
+        const Visual& v = visuals_[slot];
+        if (v.prototype && visible(elements[slot])) {
+            lights_.add(*v.prototype, v.world, {}, !v.mover);
+        }
+    }
+    lights_.end();
+    p.object_lights = lights_.frame();
+    // The fixed lamps, listed again when one of them was edited.
+    if (lamp_collected_ != lamp_revision_) {
+        lamp_collected_ = lamp_revision_;
+        lamp_objects_.clear();
+        for (const std::uint32_t slot : lit_) {
+            const Visual& v = visuals_[slot];
+            if (v.prototype && !v.mover && !v.prototype->movable && visible(elements[slot])) {
+                lamp_objects_.push_back({v.prototype.get(), v.world});
+            }
+        }
+    }
+    p.lamps = lights_.lamps(loader_, lamp_objects_, this, lamp_collected_, scene_.instances, night, dt, all);
+    p.hero = lights_.heroes(scene_.instances, {}, scene_.camera.target, dt, all);
+    return p;
+}
+
 MapCheck MapView::check() {
+    flush_shapes();
     MapCheck out;
     if (!document_) {
         return out;
     }
-    out.elements = document_->elements().size();
-    out.objects = document_->map().objects.size();
+    out.elements = document_->live_count();
+    for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
+        const auto layer = static_cast<MapLayer>(i);
+        out.objects += editor::is_object_layer(layer) ? document_->count(layer) : 0;
+    }
     const render::OrbitCamera before = scene_.camera;
     const Vec2 size{1280, 800};
     for (const editor::MapElement& e : document_->elements()) {
+        if (e.removed || e.hidden) {
+            continue;
+        }
         const auto fail = [&](const char* why) {
             out.failures.push_back(std::string(editor::layer_name(e.layer)) + " '" + e.label + "' #" +
                                    std::to_string(e.legacy_id) + " (" + e.source + "): " + why);
@@ -331,17 +868,16 @@ MapCheck MapView::check() {
     return out;
 }
 
-void MapView::frame_element(editor::ElementId id) {
-    const editor::MapElement* e = document_ ? document_->find(id) : nullptr;
-    if (!e) {
-        return;
+void MapView::frame_elements(std::span<const editor::ElementId> ids) {
+    Aabb box = empty_box();
+    for (const editor::ElementId id : ids) {
+        if (const auto b = world_box(id)) {
+            merge(box, b->min);
+            merge(box, b->max);
+        }
     }
-    const Shape& shape = overlay_[static_cast<std::size_t>(e - document_->elements().data())];
-    Aabb box{e->position, e->position};
-    if (shape.has_box) {
-        box = around(shape.box.data(), shape.box.size());
-    } else if (!shape.line.empty()) {
-        box = around(shape.line.data(), shape.line.size());
+    if (box.min.x > box.max.x) {
+        return;
     }
     scene_.camera.target = (box.min + box.max) * 0.5f;
     const float radius = std::max(150.0f, render::length(box.max - box.min) / 2);
@@ -386,42 +922,72 @@ void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {
             draw.AddLine(point(a), point(b), color, width);
         }
     };
+    std::vector<Vec3> edge(2);
+    const auto box = [&](const std::array<Vec3, 8>& corner, ImU32 color, float width) {
+        constexpr int kEdges[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7},
+                                       {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        for (const auto& k : kEdges) {
+            edge[0] = corner[static_cast<std::size_t>(k[0])];
+            edge[1] = corner[static_cast<std::size_t>(k[1])];
+            editor::screen_segments(camera, edge, false, segments);
+            for (const auto& [a, b] : segments) {
+                draw.AddLine(point(a), point(b), color, width);
+            }
+        }
+    };
 
     draw.PushClipRect(ImVec2(from.x, from.y), ImVec2(from.x + size.x, from.y + size.y), true);
     const auto& elements = document_->elements();
-    for (std::size_t i = 0; i < elements.size(); ++i) {
+    for (std::size_t i = 0; i < std::min(elements.size(), overlay_.size()); ++i) {
         const MapLayer layer = elements[i].layer;
         const bool drawn_by_scene = layer == MapLayer::Decals || layer == MapLayer::DetailPolygons;
-        if (shown(layer) && !drawn_by_scene && !overlay_[i].line.empty()) {
+        if (visible(elements[i]) && !drawn_by_scene && !overlay_[i].line.empty()) {
             lines(overlay_[i], color_of(layer), 1.0f);
         }
     }
 
     // The selection, over everything: the box of what stands, the outline of the rest.
-    const ImU32 selected = IM_COL32(255, 210, 40, 255);
-    for (const editor::ElementId id : selection.ids()) {
-        const editor::MapElement* e = document_->find(id);
-        if (!e) {
-            continue;
+    const ImU32 selected = IM_COL32(255, 210, 40, 255), locked = IM_COL32(180, 160, 120, 255);
+    Aabb all = empty_box();
+    std::size_t drawn = 0;
+    const auto one = [&](editor::ElementId id) {
+        const auto slot = document_->slot(id);
+        if (!slot || *slot >= overlay_.size() || elements[*slot].removed || elements[*slot].hidden) {
+            return;
         }
-        const Shape& shape = overlay_[static_cast<std::size_t>(e - elements.data())];
+        const Shape& shape = overlay_[*slot];
         const float width = id == selection.primary() ? 2.5f : 1.5f;
+        const ImU32 color = elements[*slot].locked ? locked : selected;
         if (shape.has_box) {
-            std::vector<Vec3> edge(2);
-            constexpr int kEdges[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7},
-                                           {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-            for (const auto& k : kEdges) {
-                edge[0] = shape.box[static_cast<std::size_t>(k[0])];
-                edge[1] = shape.box[static_cast<std::size_t>(k[1])];
-                editor::screen_segments(camera, edge, false, segments);
-                for (const auto& [a, b] : segments) {
-                    draw.AddLine(point(a), point(b), selected, width);
-                }
-            }
+            box(shape.box, color, width);
         }
         if (!shape.line.empty()) {
-            lines(shape, selected, width + 0.5f);
+            lines(shape, color, width + 0.5f);
         }
+    };
+    const bool many = selection.size() > kBoxes;
+    if (many) {
+        one(selection.primary());
+    }
+    for (const editor::ElementId id : selection.ids()) {
+        if (!many) {
+            one(id);
+            continue;
+        }
+        if (drawn < kBoxes) {
+            ++drawn;
+            if (id != selection.primary()) {
+                one(id);
+            }
+        }
+        if (const auto slot = document_->slot(id);
+            slot && *slot < overlay_.size() && overlay_[*slot].has_box) {
+            merge(all, overlay_[*slot].box[0]);
+            merge(all, overlay_[*slot].box[7]);
+        }
+    }
+    if (many && all.min.x <= all.max.x) {
+        box(corners(all, Mat4{}), selected, 2.0f);
     }
     draw.PopClipRect();
 }

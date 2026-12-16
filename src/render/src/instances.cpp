@@ -80,6 +80,16 @@ InstanceSet::Id InstanceSet::add(std::uint32_t mesh, const Mat4& transform, cons
     return id;
 }
 
+void InstanceSet::reserve(std::size_t count) {
+    mesh_.reserve(count);
+    flags_.reserve(count);
+    gpu_.reserve(count);
+    sphere_.reserve(count);
+    local_sphere_.reserve(count);
+    id_of_slot_.reserve(count);
+    slot_of_id_.reserve(count);
+}
+
 void InstanceSet::note_static_change(std::uint32_t slot) {
     if ((flags_[slot] & (kDynamic | kCastsShadow)) != kCastsShadow || static_changes_overflow_) {
         return;
@@ -184,6 +194,20 @@ void InstanceSet::set_casts_shadow(Id id, bool casts_shadow) {
         flags_[s] |= kCastsShadow; // recorded as a caster, so that its shadow goes away or appears
         note_static_change(s);
         flags_[s] = static_cast<std::uint8_t>(casts_shadow ? flags_[s] : flags_[s] & ~kCastsShadow);
+    }
+}
+
+void InstanceSet::set_mobility(Id id, Mobility mobility) {
+    if (id >= slot_of_id_.size()) {
+        return;
+    }
+    const std::uint32_t s = slot_of_id_[id];
+    const bool dynamic = mobility == Mobility::Dynamic;
+    if (((flags_[s] & kDynamic) != 0) != dynamic) {
+        note_static_change(s); // leaving the cache
+        flags_[s] ^= kDynamic;
+        note_static_change(s); // or entering it
+        sorted_ = false;
     }
 }
 
