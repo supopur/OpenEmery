@@ -3,6 +3,7 @@
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/freeplay.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
@@ -287,18 +288,31 @@ void start_free_play(const vfs::Vfs& vfs, Session& session) {
     session.notes.push_back(line);
 }
 
-// Free play settings of the mod: the money to start with.
-std::int32_t start_budget(const vfs::Vfs& vfs) {
-    if (auto bytes = vfs.read("Specs/fp_params_endless.xml")) {
-        if (auto doc = codec::legacy::read_legacy_xml(*bytes)) {
-            if (const auto* params = doc->root.child("freeplayparameters")) {
-                if (const auto* budget = params->child("StartBudget")) {
-                    return budget->get_int("value").value_or(0);
-                }
-            }
-        }
+// Free play settings of the mod: parameters, event definitions, and starting budget.
+std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, std::string_view map_file,
+                                                          std::vector<std::string>& notes) {
+    const char* path = "Specs/fp_params_endless.xml";
+    if (map_file.starts_with("mp_freeplay")) {
+        path = "Specs/fp_params_endless_mp.xml";
+    } else if (map_file.find("challenge") != std::string_view::npos) {
+        path = "Specs/fp_params_challenge.xml";
+    } else if (map_file.find("_d.") != std::string_view::npos) {
+        path = "Specs/fp_params_endless_d.xml";
     }
-    return 0;
+    auto bytes = vfs.read(path);
+    if (!bytes && std::string_view(path) != "Specs/fp_params_endless.xml") {
+        path = "Specs/fp_params_endless.xml";
+        bytes = vfs.read(path);
+    }
+    if (!bytes) {
+        return std::nullopt;
+    }
+    auto parsed = codec::legacy::read_freeplay_params(*bytes);
+    if (!parsed) {
+        notes.push_back(std::string(path) + ": " + parsed.error().message);
+        return std::nullopt;
+    }
+    return *parsed;
 }
 
 } // namespace
@@ -352,7 +366,8 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     more.push_back(kSquadParamedic);
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
     session->squad = choose_squad(vfs, setup, session->catalog, crew);
-    setup.money = options.money.value_or(start_budget(vfs));
+    setup.freeplay_params = load_freeplay_params(vfs, map_file, session->notes);
+    setup.money = options.money.value_or(setup.freeplay_params ? setup.freeplay_params->start_budget : 0);
     const auto bounds = playable_bounds(*map);
     session->centre = {(bounds[0] + bounds[2]) * 0.5f, (bounds[1] + bounds[3]) * 0.5f, 0};
     session->entry = choose_entry(*map, session->centre, setup);

@@ -294,7 +294,7 @@ const FunctionInfo kFunctions[] = {
     {"Game", "GetTimeActivePlayerSwitchMP", "float Game::GetTimeActivePlayerSwitchMP()", false},
     {"Game", "SetTimeActivePlayerSwitchMP", "void Game::SetTimeActivePlayerSwitchMP(float)", false},
     {"Game", "ShowEvent", "int Game::ShowEvent(const char*, Vector)", true},
-    {"Game", "SetEventFinished", "bool Game::SetEventFinished(int, bool, int)", false},
+    {"Game", "SetEventFinished", "bool Game::SetEventFinished(int, bool, int)", true},
     {"Game", "IsPositionAcceptable", "bool Game::IsPositionAcceptable(Vector)", false},
     {"ActionCallback", "ActionCallback", "ActionCallback::ActionCallback()", false},
     {"GameObject", "GameObject", "GameObject::GameObject()", true},

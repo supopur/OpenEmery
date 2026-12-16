@@ -3,7 +3,7 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-102 — 2026-12-16 — Light sidecars: rules in the bake, angles on the CPU, shadows per vehicle
+## D-104 — 2026-12-16 — Light sidecars: rules in the bake, angles on the CPU, shadows per vehicle
 Lights step 8 (spec: presentation.md) as built:
 - A lamp's groups and patterns are baked into a short list of rules (group bit, wig-wag side,
   steps, 64-bit mask, frequency) that the shaders walk in priority order. The frame sends only a
@@ -16,8 +16,23 @@ Lights step 8 (spec: presentation.md) as built:
   that vehicles without one look exactly as before (the spec's condition).
 - Group names travel with the vehicle's light state as text; the renderer maps them to bits of
   its prototype. An unknown name does nothing.
+- The commands `SetLightGroup`, `SetBeacon` and `SetLightSync` are appended to `Command` and the
+  light state replicates with them (`kProtocolVersion` 8).
 Rejected: evaluating patterns on the CPU and uploading brightness each frame; a shadow map per
 lamp; converting legacy fake beacons automatically (spec).
+
+## D-101 — 2026-12-16 — Freeplay director in the simulation, on a portable seeded RNG (S7)
+
+The base game's script-less freeplay events (`EFP*`) are made by `Simulation::update_freeplay`, from
+`Specs/fp_params_*.xml` read by `codec::legacy::read_freeplay_params` (the only place that knows the XML).
+The director only acts through sim commands (`Ignite`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`,
+and the new `SetEventFrequency`, `ShowFreeplayEvent`, `FinishFreeplayEvent`, appended to `Command`; the
+three are for the game only, a client's copy is rejected). Its state (RNG, active events, score, frequency
+factor) is part of the snapshot, so clients show events without touching the simulation
+(`kProtocolVersion` 7). The director never dispatches player units. The RNG is `std::mt19937` with our own
+mapping to numbers, because `std::uniform_*_distribution` differs between libc++, libstdc++ and MSVC, and a
+seed must give the same game everywhere (tests, replays). Rejected: a script-side director (the base
+game has no scripts for it; the server must run it with or without a script host).
 
 ## D-100 — 2026-12-16 — OEEvent: a queue dispatched at the end of the tick (E6)
 Script events ([sim.md](sim.md) "Events", plan E6 in [script-extensions-plan.md](script-extensions-plan.md)).

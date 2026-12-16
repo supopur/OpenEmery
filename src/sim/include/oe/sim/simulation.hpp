@@ -13,6 +13,7 @@
 #include "oe/model/unit.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
+#include "oe/sim/freeplay.hpp"
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/persons.hpp"
@@ -133,6 +134,8 @@ struct SimSetup {
     BehaviourRules behaviour;
     // True on freeplay maps (legacy Game::IsFreeplay).
     bool freeplay = false;
+    // Loaded Specs/fp_params_*.xml for script-less freeplay events and budget/frequency defaults.
+    std::optional<model::FreeplayParams> freeplay_params;
     // Shots, fists and thrown things (violence.hpp; docs/sim.md, "Violence").
     CombatRules combat;
     // Ladders, baskets, outriggers and buckets (ladder.hpp; placeholders).
@@ -330,6 +333,9 @@ struct Snapshot {
     float watched_heat_dose = 0;
     float watched_smoke_fed = 0;
     std::optional<FireParams> fire_params;
+    float event_frequency_factor = 1.0f;
+    std::int32_t freeplay_score = 0;
+    std::vector<ActiveFreeplayEvent> freeplay_events;
 
     const ObjectState* find(ObjectId id) const; // binary search
 };
@@ -440,6 +446,10 @@ class Simulation {
     // False until a map loader has sent its day cycle (cmd::SetDayCycle).
     bool night() const { return day_cycle_ && day_cycle_->is_night(time_of_day_); }
     bool is_freeplay() const { return setup_.freeplay; }
+    float event_frequency_factor() const { return freeplay_.event_frequency_factor; }
+    std::int32_t freeplay_score() const { return freeplay_.score; }
+    const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
+    std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
     // Camera height limits a script set, if any.
@@ -945,6 +955,11 @@ class Simulation {
     std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
     EventHandler event_handler_;
     std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)
+    FreeplayState freeplay_;
+    bool apply_freeplay(const CommandMessage& msg);
+    float freeplay_chaos_rating(const model::FreeplayRatingWeights& w) const;
+    void update_freeplay();
+    void spawn_freeplay_event(const model::FreeplayEventDef& def, const model::FreeplayParams& params);
 };
 
 } // namespace oe::sim
