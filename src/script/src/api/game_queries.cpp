@@ -14,12 +14,6 @@
 #include <string_view>
 
 namespace oe::legacy_api {
-namespace {
-
-// Stored locally until freeplay event generation uses it (no sim command needed).
-float g_event_frequency_factor = 1.0f;
-
-} // namespace
 
 namespace Game {
 
@@ -146,11 +140,14 @@ bool GetGameString(const char* name, char* buffer, int max_length) {
 }
 
 float GetGlobalEventFrequencyFactor() {
-    return g_event_frequency_factor;
+    const sim::Simulation* s = bridge::simulation();
+    return s ? s->event_frequency_factor() : 1.0f;
 }
 
 void SetGlobalEventFrequencyFactor(float factor) {
-    g_event_frequency_factor = factor;
+    if (bridge::simulation()) {
+        bridge::execute(sim::cmd::SetEventFrequency{factor});
+    }
 }
 
 } // namespace Game

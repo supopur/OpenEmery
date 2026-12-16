@@ -358,6 +358,15 @@ template <class A> void fields(A& a, cmd::UnsubscribeEvent& c) {
 template <class A> void fields(A& a, cmd::RaiseEvent& c) {
     a(c.event, c.object, c.other, c.user, c.extra, c.value, c.text, c.delay_seconds);
 }
+template <class A> void fields(A& a, cmd::SetEventFrequency& c) {
+    a(c.factor);
+}
+template <class A> void fields(A& a, cmd::ShowFreeplayEvent& c) {
+    a(c.key, c.position, c.type, c.worth);
+}
+template <class A> void fields(A& a, cmd::FinishFreeplayEvent& c) {
+    a(c.id, c.success, c.score);
+}
 template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
@@ -1094,6 +1103,15 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::RaiseEvent& c) const {
             return "RaiseEvent " + c.event;
+        }
+        std::string operator()(const cmd::SetEventFrequency& c) const {
+            return "SetEventFrequency " + std::to_string(c.factor);
+        }
+        std::string operator()(const cmd::ShowFreeplayEvent& c) const {
+            return "ShowFreeplayEvent " + c.key;
+        }
+        std::string operator()(const cmd::FinishFreeplayEvent& c) const {
+            return "FinishFreeplayEvent #" + std::to_string(c.id) + (c.success ? " ok" : " fail");
         }
         std::string operator()(const cmd::EquipWeapon& c) const {
             return std::string(c.draw ? "DrawWeapon " : "HolsterWeapon ") + id_text(c.person);

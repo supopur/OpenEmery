@@ -1012,6 +1012,24 @@ struct RaiseEvent {
     float delay_seconds = 0.0f; // > 0 for RaiseLater
 };
 
+// --- Freeplay (freeplay.hpp, docs/sim.md "Freeplay"). ---
+
+struct SetEventFrequency {
+    float factor = 1.0f;
+};
+// Creates an active freeplay event; its id is Simulation::next_freeplay_event_id() before the command.
+struct ShowFreeplayEvent {
+    std::string key;
+    Vec3 position;
+    std::string type;
+    std::int32_t worth = 0;
+};
+struct FinishFreeplayEvent {
+    std::int32_t id = 0;
+    bool success = true;
+    std::int32_t score = 0;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1047,7 +1065,7 @@ using Command = std::variant<
     cmd::SetVehicleRole, cmd::Pursue, cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData,
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
-    cmd::RaiseEvent>;
+    cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent>;
 
 // A command and who gave it.
 struct CommandMessage {

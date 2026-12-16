@@ -109,15 +109,36 @@ bool Game::RemoveFromGroup(GameObject* object, int group) {
     return true;
 }
 
-// The event's text goes to the ticker; the map marker and the event list are not there
-// yet. Returns the message's number as the event id, 0 if nothing was shown.
-int Game::ShowEvent(const char* key, Vector) {
+// Creates a freeplay event entry in the simulation, shows its localized text in the
+// ticker, and returns the new event id (0 if nothing was shown).
+int Game::ShowEvent(const char* key, Vector position) {
     sim::Simulation* s = bridge::simulation();
     if (!s || !key || !*key) {
         return 0;
     }
-    bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::Ticker, sim::kNoObject, localized(key), -1, {1, 1, 1}});
-    return s->messages().empty() ? 0 : static_cast<int>(s->messages().back().seq);
+    const std::int32_t expected_id = s->next_freeplay_event_id();
+    bridge::execute(sim::cmd::ShowFreeplayEvent{localized(key), bridge::vec_from_legacy(position), {}, 0});
+    for (const auto& ev : s->freeplay_events()) {
+        if (ev.id == expected_id) {
+            return static_cast<int>(ev.id);
+        }
+    }
+    return 0;
+}
+
+bool Game::SetEventFinished(int id, bool success, int score) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || id <= 0) {
+        return false;
+    }
+    const auto found = std::find_if(s->freeplay_events().begin(), s->freeplay_events().end(),
+                                    [&](const sim::ActiveFreeplayEvent& e) { return e.id == id; });
+    if (found == s->freeplay_events().end()) {
+        return false;
+    }
+    bridge::execute(sim::cmd::FinishFreeplayEvent{static_cast<std::int32_t>(id), success,
+                                                  static_cast<std::int32_t>(score)});
+    return true;
 }
 
 // The original plays the report's video (a dispatcher reading the call); only its title
