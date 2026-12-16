@@ -42,6 +42,7 @@ class LightTools {
         std::filesystem::path base;                    // the game's Data folder: nothing is written into it
         std::filesystem::path cache_root;              // for recovery outside the project
         std::vector<std::string> writable_legacy_mods; // Preferences::writable_legacy_mods
+        editor::LightClip* clip = nullptr;             // what was copied, kept between vehicles
     };
     // `view` shows the prototype and outlives this.
     static Result<std::unique_ptr<LightTools>> open(MapView& view, const Setup& setup, Log& log);
@@ -71,6 +72,8 @@ class LightTools {
     void light(render::FrameParams& params, float aspect, std::uint32_t height, double time, double dt);
     bool run(Action action);
     std::string hint() const;
+    // What the Edit menu can do now.
+    bool can(Action action) const;
 
   private:
     enum class Kind : std::uint8_t { None, Light, Lamp, Beacon, Pattern, Group, Polygon, Quad };
@@ -91,8 +94,20 @@ class LightTools {
     std::optional<std::size_t> beacon_index(const std::string& id) const;
     std::optional<std::size_t> pattern_index(const std::string& id) const;
     std::optional<std::size_t> group_index(const std::string& name) const;
-    void select(Kind kind, const std::string& name) { picked_ = {kind, name}; }
-    void select_lamp(std::size_t at) { picked_ = {Kind::Lamp, {}, lamps_[at].id, at}; }
+    // Lights, beacons and lamps can be selected several at once; `picked_` is the last of them,
+    // or a pattern, group, polygon or quad.
+    void select(Kind kind, const std::string& name); // that one; a group: also its lights
+    void select_lamp(std::size_t at) { select_one(lamp_pick(at)); }
+    Pick lamp_pick(std::size_t at) const { return {Kind::Lamp, {}, lamps_[at].id, at}; }
+    void select_one(const Pick& pick);
+    // A click: plain, with Ctrl (adds or takes out) or with Shift (from the last one, by the list).
+    void click(const Pick& pick, bool toggle, bool range);
+    void select_all();
+    void clear_selection();
+    void prune_selection(); // of what undo or a removal took away
+    bool selected(const Pick& pick) const;
+    std::vector<std::string> selected_ids() const; // the lights and beacons
+    void select_ids(const std::vector<std::string>& ids);
     // The light whose polygons and quad are shown: the selected one.
     std::optional<std::size_t> shown_light() const;
 
@@ -107,6 +122,10 @@ class LightTools {
     void into_group(const std::string& group, const std::string& light);
     void remove_picked();
     void mirror_picked();
+    void copy_selected(editor::LightClip& clip);
+    void paste(const editor::LightClip& clip, const char* label);
+    // The menu of a row or a dot: what can be done with what is selected.
+    void context_menu();
     void take_over_lamp(std::uint32_t id);
     // The polygon being placed on the model, if it has points enough.
     void finish_polygon();
@@ -116,6 +135,14 @@ class LightTools {
     bool text_field(const char* label, std::string& value);
     // A checkbox per group; true when one was changed.
     bool group_checkboxes(std::vector<std::string>& names);
+    // Colour, range and so on of these lights and beacons, set on all of them at once.
+    void shared_fields(const std::vector<std::string>& ids);
+    // The groups and pattern rows these are in.
+    void membership_fields(const std::vector<std::string>& ids);
+    void selection_fields();
+    // Duplicate, Mirror, Delete; true when one was pressed.
+    bool selection_buttons(const char* mark);
+    void list_rows(); // the outliner's sections
 
     void light_fields(std::size_t i);
     void surface_fields(std::size_t i);
@@ -147,7 +174,14 @@ class LightTools {
     std::unique_ptr<editor::LightEdit> edit_;
 
     Pick picked_;
-    std::uint64_t field_ = 0; // the gesture of the field being edited
+    std::vector<Pick> selection_;
+    Pick anchor_;            // of a Shift click
+    std::vector<Pick> rows_; // the selectable rows, as listed
+    std::array<char, 48> search_{};
+    bool open_menu_ = false, remove_after_ = false; // asked by a row
+    editor::LightClip* clip_ = nullptr;
+    editor::LightClip own_clip_; // without one from the app
+    std::uint64_t field_ = 0;    // the gesture of the field being edited
     std::array<char, 80> text_{};
     unsigned text_id_ = 0;      // the field being typed into
     std::string shown_pattern_; // in the sequencer
@@ -160,6 +194,8 @@ class LightTools {
     std::string points_light_; // on this light
     std::optional<editor::GizmoDrag> drag_;
     Vec3 drag_start_;
+    std::vector<std::pair<std::string, Vec3>> drag_places_; // of several dragged at once
+    std::optional<Vec2> box_;                               // where a selecting drag began
     std::uint64_t drag_gesture_ = 0;
     editor::Handle hover_ = editor::Handle::None;
     bool owns_left_ = false;

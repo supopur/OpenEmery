@@ -1,6 +1,7 @@
 #include "map_tools.hpp"
 
 #include "ui_script.hpp"
+#include "widgets.hpp"
 
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
@@ -487,11 +488,10 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 
 std::string MapTools::hint() const {
     if (placing()) {
-        return "placing " + stem(placing_) +
-               ": click places (Shift: again), R turns, Enter places in the middle, Esc stops";
+        return "Placing " + stem(placing_) + " · R: turn · Esc: stop";
     }
     if (settings_.measuring) {
-        return "measuring: click points, Backspace takes the last back, M ends";
+        return "Measuring · M: end";
     }
     return {};
 }
@@ -500,27 +500,31 @@ std::string MapTools::hint() const {
 
 void MapTools::toolbar() {
     const auto tool = [&](const char* name, Tool t, const char* key) {
+        if (t != Tool::Select) {
+            same_line_if_fits(checkbox_width(name));
+        }
         if (ImGui::RadioButton(name, settings_.tool == t)) {
             settings_.tool = t;
         }
         ui_mark(std::string("tool.") + name);
-        ImGui::SetItemTooltip("%s", key);
-        ImGui::SameLine();
+        tip(key);
     };
     tool("Select", Tool::Select, "Q");
     tool("Move", Tool::Move, "W");
     tool("Rotate", Tool::Rotate, "E");
     tool("Scale", Tool::Scale, "R");
-    const auto toggle = [&](const char* name, bool& value, const char* tip) {
+    // The row wraps in a narrow viewport: every item asks whether it still fits.
+    const auto toggle = [&](const char* name, bool& value, const char* about) {
+        same_line_if_fits(checkbox_width(name));
         ImGui::Checkbox(name, &value);
         ui_mark(std::string("tool.") + name);
-        ImGui::SetItemTooltip("%s", tip);
-        ImGui::SameLine();
+        tip(about);
     };
     toggle("Local", settings_.local, "X: along the object's own axes");
     toggle("Snap", settings_.snap, "G: to the grid and steps; Ctrl while dragging turns it round");
     const auto steps = [&](const char* id, float& value, const std::initializer_list<float> choices,
-                           const char* format, const char* tip) {
+                           const char* format, const char* about) {
+        same_line_if_fits(ImGui::GetFontSize() * 5);
         char label[32];
         std::snprintf(label, sizeof label, format, value);
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5);
@@ -533,17 +537,17 @@ void MapTools::toolbar() {
             }
             ImGui::EndCombo();
         }
-        ImGui::SetItemTooltip("%s", tip);
-        ImGui::SameLine();
+        tip(about);
     };
     steps("##grid", settings_.grid_m, {0.1f, 0.25f, 0.5f, 1, 2, 5, 10}, "%g m", "Grid step");
     steps("##angle", settings_.angle_degrees, {1, 5, 15, 45, 90}, "%g deg", "Angle step");
-    toggle("Follow ground", settings_.follow, "B: moved objects keep their height above the terrain");
+    toggle("Follow", settings_.follow, "B: moved objects keep their height above the terrain");
     toggle("Grid", settings_.grid, "Shift+G: draw the grid on the ground");
     const bool measuring = settings_.measuring;
     if (measuring) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
     }
+    same_line_if_fits(button_width("Measure"));
     if (ImGui::Button("Measure")) {
         run(Action::Measure);
     }
@@ -551,7 +555,8 @@ void MapTools::toolbar() {
         ImGui::PopStyleColor();
     }
     ui_mark("tool.Measure");
-    ImGui::SetItemTooltip("M");
+    tip("M: click points; Backspace takes the last back");
+    ImGui::SameLine();
 }
 
 // --- Commands ----------------------------------------------------------------------------------

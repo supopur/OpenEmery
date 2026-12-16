@@ -5,6 +5,7 @@
 // per line; a command that is not true within a minute (or a widget that is not there) fails the script:
 //
 //   click <mark> [fx fy]   press and release at the widget (at that fraction of its size)
+//   add-click <mark>       with Ctrl (Cmd) held; range-click: Shift; menu-click: right button
 //   double-click <mark>
 //   type <text>            into the focused field
 //   key <name>             with ctrl+, shift+ and alt+: enter, escape, a..z, up, space, ...

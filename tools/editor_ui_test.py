@@ -223,6 +223,19 @@ def lights(editor, root, flows, game):
                 out is not None and all(part in text for part in (
                     "[[lights.move]]", "[[lights.light.polygon]]", "[lights.light.quad]")))
 
+    # Several at once: a range by Shift, deleted and brought back as one step; copy and paste;
+    # one added with Ctrl and removed by its row's button.
+    out = run(editor, root, "lights-several", opening + [
+        "wait row.light.blue_9", "click row.light.blue_10", "range-click row.light.light",
+        "wait selection.remove", "click selection.remove", "gone row.light.blue_10", "gone row.light.light",
+        "key ctrl+z", "wait row.light.light", "click row.light.light", "key ctrl+c", "key ctrl+v",
+        "wait row.light.light_2", "click row.light.light", "add-click row.light.light_2", "wait selection.remove",
+        "click delete.row.light.light_2", "gone row.light.light_2", "wait row.light.light",
+        "click tool.Lights", "wait unsaved.dont_save", "click unsaved.dont_save", "gone unsaved.dont_save",
+    ], game, str(mod), vehicle)
+    flows.check("Lights: select a range, delete and undo it, copy and paste, remove by the row's button",
+                out is not None)
+
     # It comes back; a removal is undone, then dropped on closing.
     out = run(editor, root, "lights-again", opening + [
         "wait row.beacon.beacon", "click row.beacon.beacon", "key delete", "gone row.beacon.beacon",

@@ -161,6 +161,7 @@ class EditorApp {
     editor::ElementId outliner_shows_;   // the selection the list has scrolled to
     std::unique_ptr<MapTools> tools_;    // of view_'s map: declared after it
     std::unique_ptr<LightTools> lights_; // of view_'s prototype: declared after it
+    editor::LightClip light_clip_;       // copied lights, kept between vehicles
     std::function<void()> after_lights_;
     bool ask_lights_ = false, ask_legacy_save_ = false, close_lights_ = false;
     bool files_stale_ = false; // a new file was written into the mod

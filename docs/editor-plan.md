@@ -453,6 +453,17 @@ E4 OEQuery.)
 
 ## 4. UI design
 
+**Rule for every panel and dialog (maintainer, 2026-12-16): it must fit a 13-inch laptop.**
+
+- Labels, buttons and headers are **one to three words**. No sentences or explanations on screen.
+- Every explanation is a **hover tooltip**, or a small "(?)" mark with one.
+- **Compact:** a narrow panel never cuts text off or scrolls sideways; rows wrap, long names end in
+  "..." with the full name in the tooltip. Long lists have collapsing sections and a search box,
+  and controls used often are above them.
+- Whatever can be removed has a visible **remove button** as well as the key and the right-click menu.
+- It works with a **touchpad** and without a forward-Delete key.
+- **Check:** a screenshot at 1470×956 (MacBook Air 13").
+
 ### 4.1 Layout (dockable, saved per user, dark theme)
 
 | Panel | Shows |

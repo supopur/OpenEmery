@@ -57,6 +57,9 @@ enum class Action {
     DistributeGapsX,
     DistributeGapsY,
     DistributeGapsZ,
+    // Of the light editor.
+    Mirror,
+    Deselect,
     Palette
 };
 
@@ -77,6 +80,7 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::Paste, ImGuiMod_Ctrl | ImGuiKey_V, "Paste"},
     {Action::Duplicate, ImGuiMod_Ctrl | ImGuiKey_D, "Duplicate"},
     {Action::Delete, ImGuiKey_Delete, "Delete"},
+    {Action::Delete, ImGuiKey_Backspace, "Delete"}, // a MacBook has no other
     {Action::SelectAll, ImGuiMod_Ctrl | ImGuiKey_A, "Select all"},
     {Action::PreviousObject, ImGuiKey_Comma, "Previous object"},
     {Action::NextObject, ImGuiKey_Period, "Next object"},
@@ -113,7 +117,9 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::DistributeGapsZ, 0, "Distribute with even gaps along Z"},
     {Action::FrameSelection, ImGuiKey_F, "Frame selection"},
     {Action::FrameAll, ImGuiMod_Shift | ImGuiKey_F, "Frame all"},
-    {Action::Palette, ImGuiKey_Space, "Search and run..."},
+    {Action::Mirror, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_D, "Mirror"},
+    {Action::Deselect, ImGuiKey_Escape, "Deselect"},
+    {Action::Palette, ImGuiKey_Space, "Search..."},
     {Action::ResetLayout, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, "Reset layout"},
     {Action::Quit, ImGuiMod_Ctrl | ImGuiKey_Q, "Quit"},
 };

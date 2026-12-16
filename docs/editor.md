@@ -67,6 +67,10 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
     a click goes there. The footer shows the steps' memory use and how many are on disk.
   - **Asset browser:** below. It is in front of the Log in the default layout.
 
+**Small screens.** The editor is used on a 13-inch laptop (checked at 1470×956): labels are one to
+three words, explanations are in tooltips and "(?)" marks, toolbars wrap, names that do not fit end
+in "..." and show in full in the tooltip (rule: [editor-plan.md](editor-plan.md) section 4).
+
 Quitting (menu, Ctrl+Q or the window's close button) with unsaved changes asks to save them, drop
 them or cancel. A layout saved by phase 0a does not know the History panel: it floats until Reset
 layout.
@@ -166,24 +170,32 @@ Environment sets the time of day (night), rain and fog.
 
 | Panel | What it does |
 |---|---|
-| Outliner | add a light or a beacon (then click on the model), beacon presets, **Convert legacy**, **Take over all**; the lights, the legacy lamps not taken over (double-click takes one over), beacons, patterns and groups |
+| Outliner | **Convert** (the legacy lights), **Take over** (all lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (legacy, not taken over; double-click takes one over). **Add** on a section's header (a light or beacon: then click on the model); **x** on a row removes it, a right click gives Duplicate, Mirror, Copy, Paste, Delete |
 | Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch and what keeps lights dark |
 | Sequencer | the step grid of a pattern: steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
-| Viewport | a dot per light (a ring per legacy lamp), a diamond with its beam per beacon; click to select, drag the arrows to move (Ctrl: in steps of 5 units) |
+| Viewport | a dot per light (a ring per legacy lamp), a diamond with its beam per beacon; click to select, drag the arrows to move (Ctrl: in steps of 5 units), right click a dot for its menu |
+
+**Several at once.** Ctrl-click (Cmd on macOS) adds or removes a light or beacon, in the Outliner
+and the viewport; Shift-click takes a range of rows in the Outliner; dragging in the viewport draws
+a box (Ctrl or Shift adds); clicking a group selects its lights and beacons; Ctrl+A selects all,
+Esc none. The arrows move all of them, and Delete, Duplicate, Mirror, Cut and Paste are one undo
+step each. The Inspector then shows the shared fields (colour, range, intensity, shape, cone,
+source, rise, fall, groups, pattern rows): a value they all have, or "mixed"; an edit sets it on
+all of them, as one step. The clipboard also pastes into another vehicle opened later.
 
 **Coronas, lit polygons, radiation.** Selecting a legacy lamp's ring and dragging it moves its
 corona and the light it casts (`[[lights.move]]`); **Put back** undoes that. A taken over lamp's
 ring is hidden: its light's inspector has **Move corona**. A selected light shows its lit polygons
 and its radiation quad: click a corner to move it, the middle dot to move the whole shape.
-**Add polygon** takes clicks on the model (Enter or right click finishes, Esc cancels); **Add quad** puts a square on
+**Add polygon** takes clicks on the model (Enter or right click finishes, Backspace takes the last corner back, Esc cancels); **Add quad** puts a square on
 the ground. A taken over lamp's own shapes are drawn faintly until **Edit them** / **Edit it**
 copies them into the sidecar, where they replace the lamp's (with all removed it has its own
 again). **Delete** removes the selected corner, polygon or quad.
 
 - A new light or beacon goes into a previewed group (`stage3` if there is none yet), so that it
   can be seen.
-- **Delete** removes the selection, **Ctrl+D** mirrors a light or beacon to the other side,
-  undo and redo are the light document's own.
+- **Delete** (or Backspace) removes the selection, **Ctrl+D** duplicates, **Ctrl+Shift+D** mirrors
+  to the other side; the Edit menu has them too. Undo and redo are the light document's own.
 - Renaming carries to everything that refers to the name; removing takes it out.
 - The blue light switch follows the highest stage as stages are added. With no group ticked it
   turns nothing on, and the sidecar says so.
@@ -218,7 +230,7 @@ is typed as a file name; there is no picker.
 
 | Input | Action |
 |---|---|
-| Left drag (also with Alt) | orbit around the target (not from a gizmo handle, and not with Shift) |
+| Left drag (also with Alt) | orbit around the target (not from a gizmo handle, and not with Shift). In the light editor with handles shown, a plain drag draws a selection box: orbit with Alt |
 | Middle drag | pan |
 | Wheel | zoom |
 | Right drag | look around; meanwhile W A S D fly, Q and E down and up, Shift faster |
@@ -236,7 +248,8 @@ without Ctrl do nothing while a text field is being typed into or the right mous
 | Ctrl+S | save |
 | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | undo; redo |
 | Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D | cut, copy, paste, duplicate |
-| Delete | delete the selection |
+| Ctrl+Shift+D | light editor: mirror to the other side |
+| Delete or Backspace | delete the selection (while measuring, Backspace takes a point back) |
 | Ctrl+A; `,` `.` | select all; previous, next object |
 | Q W E R | select, move, rotate, scale tool |
 | X; G; Shift+G; B | local or world axes; snap; grid; follow ground |

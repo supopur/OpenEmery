@@ -8,11 +8,23 @@
 #include "oe/editor/light_document.hpp"
 #include "oe/model/light.hpp"
 
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace oe::editor {
+
+// What was copied: enough to make it again, on this vehicle or another.
+struct LightClip {
+    std::vector<model::SetupLight> lights; // placed, taking over no legacy lamps
+    std::vector<model::Beacon> beacons;
+    std::vector<model::LightGroupDef> groups; // that name any of the lights, naming only those
+    // Patterns with a row of any of them: every row, holding only the copied lights, so that a row
+    // keeps its place.
+    std::vector<model::StepPattern> patterns;
+    bool empty() const { return lights.empty() && beacons.empty(); }
+};
 
 class LightEdit {
   public:
@@ -72,6 +84,23 @@ class LightEdit {
     bool set_group(std::size_t i, model::LightGroupDef group, std::uint64_t gesture = 0);
     bool remove_group(std::size_t i);
 
+    // Several lights and beacons at once, by id; ids of neither are passed over. Each is one step.
+    bool change(std::span<const std::string> ids, const std::function<void(model::SetupLight&)>& light,
+                const std::function<void(model::Beacon&)>& beacon, std::string_view label,
+                std::uint64_t gesture = 0);
+    bool remove(std::span<const std::string> ids);
+    bool set_group_member(std::size_t group, std::span<const std::string> ids, bool member);
+    // A row left without lights goes.
+    bool set_row_member(std::size_t pattern, std::size_t row, std::span<const std::string> ids, bool member);
+    // `legacy`: the prototype's lamps, placed. A light that takes over lamps is copied as a light of
+    // its own that looks like the first of them.
+    LightClip copy(std::span<const std::string> ids, std::span<const model::Light> legacy) const;
+    // Into the same groups and pattern rows, made where missing; a copy does not land on another
+    // light. Returns the new ids.
+    std::vector<std::string> paste(const LightClip& clip, std::string_view label);
+    // Their copies on the other side; returns the new ids.
+    std::vector<std::string> mirror(std::span<const std::string> ids, std::span<const model::Light> legacy);
+
     bool set_settings(LightSettings settings);
     // Replaces the lights, patterns and groups by the legacy ones converted; beacons stay.
     bool convert(std::span<const model::Light> legacy);
@@ -82,7 +111,10 @@ class LightEdit {
     std::string unique_group_name(std::string_view wanted) const;
 
   private:
-    bool push(std::vector<LightChange> changes, std::string label, std::uint64_t gesture = 0);
+    // `keep_unchanged`: entries that stay as they are stay in the step, so that the next frame of a
+    // drag over several entries still merges with it.
+    bool push(std::vector<LightChange> changes, std::string label, std::uint64_t gesture = 0,
+              bool keep_unchanged = false);
     bool light_id_free(std::string_view id, std::size_t light, std::size_t beacon) const;
 
     LightDocument& document_;
@@ -98,6 +130,9 @@ std::uint32_t lamp_instance(std::span<const model::Light> lamps, std::size_t at)
 std::uint32_t lamp_count(std::span<const model::Light> lamps, std::uint32_t id);
 // lamp_position(), or where the sidecar moves that lamp.
 Vec3 lamp_place(const model::LightSetup& setup, std::span<const model::Light> lamps, std::size_t at);
+// Where a light is: its own position, else that of its first legacy lamp.
+std::optional<Vec3> light_place(const model::LightSetup& setup, std::span<const model::Light> lamps,
+                                const model::SetupLight& light);
 
 // The priority a group of this name gets (docs/presentation.md "Step 8 spec").
 int default_group_priority(std::string_view name);

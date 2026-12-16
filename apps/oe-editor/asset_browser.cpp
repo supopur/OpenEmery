@@ -2,6 +2,7 @@
 
 #include "map_tools.hpp" // the drag and drop payload
 #include "ui_script.hpp"
+#include "widgets.hpp"
 
 #include "imgui.h"
 
@@ -41,13 +42,13 @@ void AssetBrowser::set_query(const std::string& query) {
 
 void AssetBrowser::draw(Workspace* workspace) {
     if (!workspace || workspace->roots.empty()) {
-        ImGui::TextDisabled(
-            "Nothing to browse. Start with the game's folder (oe-editor <game dir>), or open a mod.");
+        ImGui::TextDisabled("No files");
+        help("Start with the game's folder (oe-editor <game dir>), or open a mod.");
         return;
     }
     toolbar(*workspace);
     if (!workspace->index) {
-        ImGui::TextDisabled("Looking for files...");
+        ImGui::TextDisabled("Listing...");
         return;
     }
     if (dirty_ || shown_ != workspace->index) {
@@ -71,30 +72,31 @@ void AssetBrowser::draw(Workspace* workspace) {
 
 void AssetBrowser::toolbar(const Workspace& workspace) {
     const float em = ImGui::GetFontSize();
-    ImGui::SetNextItemWidth(14 * em);
+    ImGui::SetNextItemWidth(std::min(14 * em, ImGui::GetContentRegionAvail().x));
     if (ImGui::InputTextWithHint("##search", "Search", query_.data(), query_.size())) {
         dirty_ = true;
     }
     for (const Kind& k : kKinds) {
-        ImGui::SameLine();
+        same_line_if_fits(checkbox_width(k.many));
         dirty_ |= ImGui::CheckboxFlags(k.many, &kinds_, editor::asset_kind_bit(k.kind));
     }
-    ImGui::SameLine();
+    same_line_if_fits(8 * em);
     ImGui::SetNextItemWidth(8 * em);
     int from = static_cast<int>(from_);
-    if (ImGui::Combo("##from", &from, "Mod and base\0Mod only\0Base only\0")) {
+    if (ImGui::Combo("##from", &from, "Mod + base\0Mod only\0Base only\0")) {
         from_ = static_cast<editor::AssetFrom>(from);
         dirty_ = true;
     }
     if (!workspace.index) {
         return;
     }
-    ImGui::SameLine();
+    same_line_if_fits(ImGui::CalcTextSize("00000 of 00000").x);
     ImGui::TextDisabled("%zu of %zu", results_.size(), workspace.index->size());
     ImGui::SetItemTooltip("search: %.1f ms", search_ms_);
     if (!workspace.scan->done()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("reading references %zu/%zu", workspace.scan->read(), workspace.scan->total());
+        same_line_if_fits(ImGui::CalcTextSize("refs 00000/00000").x);
+        ImGui::TextDisabled("refs %zu/%zu", workspace.scan->read(), workspace.scan->total());
+        tip("Reading what every file uses");
     }
 }
 
@@ -171,11 +173,11 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
                                       ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
                     }
                     const std::string name(a.name());
-                    const ImVec2 text(a0.x, a1.y);
-                    const ImVec4 clip(a0.x, a1.y, a1.x, a1.y + ImGui::GetTextLineHeight());
-                    draw->AddText(nullptr, 0, text,
-                                  ImGui::GetColorU32(a.broken ? ImGuiCol_TextDisabled : ImGuiCol_Text),
-                                  name.c_str(), nullptr, 0, &clip);
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Text,
+                        ImGui::GetStyleColorVec4(a.broken ? ImGuiCol_TextDisabled : ImGuiCol_Text));
+                    ellipsis_text(a0.x, a1.y, a1.x, name.c_str());
+                    ImGui::PopStyleColor();
                     ImGui::SetItemTooltip("%s\n%s, %s", a.path.c_str(), kind_name(a.kind),
                                           a.mod ? "mod" : "base game");
                 }
@@ -221,7 +223,7 @@ void AssetBrowser::details(Workspace& workspace) {
     const editor::AssetIndex& index = *shown_;
     const std::size_t at = selected_.empty() ? index.size() : index.find(selected_);
     if (at >= index.size()) {
-        ImGui::TextDisabled("Nothing selected.");
+        ImGui::TextDisabled("No selection");
         return;
     }
     const editor::Asset& a = index.assets()[at];
@@ -232,7 +234,8 @@ void AssetBrowser::details(Workspace& workspace) {
     ImGui::TextDisabled("%s, %s, %llu KB", kind_name(a.kind), a.mod ? "mod" : "base game",
                         static_cast<unsigned long long>((a.size + 1023) / 1024));
     if (a.broken) {
-        ImGui::TextWrapped("This file could not be read for its references: %s", a.problem.c_str());
+        ImGui::TextDisabled("Unreadable");
+        help(a.problem.c_str());
     }
     if (a.kind == model::AssetKind::Map) {
         if (ImGui::Button("Open map")) {
@@ -245,10 +248,10 @@ void AssetBrowser::details(Workspace& workspace) {
             place_ = editor::asset_vfs_path(a);
         }
         ui_mark("assets.place");
-        ImGui::SetItemTooltip("Place it on the open map (P); or drag it into the viewport");
+        tip("Place it on the open map (P); or drag it into the viewport");
     }
     if (!workspace.scan->done()) {
-        ImGui::TextDisabled("Still reading references.");
+        ImGui::TextDisabled("Reading...");
         return;
     }
     links("Used by", index, a.used_by);

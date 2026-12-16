@@ -4,24 +4,29 @@
 #include "light_tools.hpp"
 
 #include "ui_script.hpp"
+#include "widgets.hpp"
 
 #include "oe/render/beacons.hpp"
+#include "oe/vfs/path.hpp"
 
 #include "imgui.h"
+#include "imgui_internal.h" // a checkbox that shows "some"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <numbers>
+#include <utility>
 
 namespace oe::editor_app {
 namespace {
 
 constexpr float kMetre = model::kUnitsPerMetre;
 constexpr float kDegrees = std::numbers::pi_v<float> / 180;
-constexpr const char* kShapes[] = {"Omni (all round)", "Round spot", "Wide flood", "Linear bar head"};
-constexpr const char* kWigWags[] = {"No wig-wag", "Head left", "Head right", "Tail left", "Tail right"};
+constexpr const char* kShapes[] = {"Omni", "Spot", "Wide", "Linear"};
+constexpr const char* kWigWags[] = {"None", "Head left", "Head right", "Tail left", "Tail right"};
 constexpr const char* kStandardGroups[] = {"stage1", "stage2", "stage3", "ta_left", "ta_right", "ta_center"};
 
 bool contains(const std::vector<std::string>& list, const std::string& name) {
@@ -38,7 +43,7 @@ void set_member(std::vector<std::string>& list, const std::string& name, bool me
 
 bool color_field(const char* label, model::Color8& color) {
     float v[3] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f};
-    if (!ImGui::ColorEdit3(label, v)) {
+    if (!ImGui::ColorEdit3(label, v, ImGuiColorEditFlags_NoInputs)) {
         return false;
     }
     const auto byte = [](float x) {
@@ -75,6 +80,49 @@ bool optional_field(const char* label, std::optional<T>& value, T initial, Field
     ImGui::PopID();
     return changed;
 }
+
+// A checkbox that is ticked (all), empty (none) or mixed (some); true when clicked, and then
+// `all` says what the click asks for.
+bool some_checkbox(const char* label, std::size_t ticked, std::size_t of, bool& all) {
+    const bool mixed = ticked != 0 && ticked != of;
+    bool value = of != 0 && ticked == of;
+    if (mixed) {
+        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
+    }
+    const bool clicked = ImGui::Checkbox(label, &value);
+    if (mixed) {
+        ImGui::PopItemFlag();
+    }
+    all = ticked != of;
+    return clicked;
+}
+
+// One field of several lights: each one's value, or none where it is left to the default.
+template <class T> struct Values {
+    std::vector<std::optional<T>> each;
+    std::size_t set() const {
+        return static_cast<std::size_t>(
+            std::count_if(each.begin(), each.end(), [](const auto& v) { return v.has_value(); }));
+    }
+    T first_or(T fallback) const {
+        for (const auto& v : each) {
+            if (v) {
+                return *v;
+            }
+        }
+        return fallback;
+    }
+    bool differ(const std::function<bool(const T&, const T&)>& same) const {
+        std::optional<T> first;
+        for (const auto& v : each) {
+            if (v && first && !same(*first, *v)) {
+                return true;
+            }
+            first = first ? first : v;
+        }
+        return set() != 0 && set() != each.size();
+    }
+};
 
 std::string joined(const std::vector<std::string>& list) {
     std::string out;
@@ -175,154 +223,302 @@ void LightTools::add_pattern() {
 
 // --- The lists ---------------------------------------------------------------------------------
 
-void LightTools::outliner() {
-    ImGui::TextDisabled("%s%s", name_.c_str(), dirty() ? "*" : "");
-    if (!reason_.empty()) {
-        ImGui::TextWrapped("%s", reason_.c_str());
+void LightTools::context_menu() {
+    if (!ImGui::BeginPopup("light_menu")) {
+        return;
     }
-    if (ImGui::Button("Add light")) {
-        placing_ = Placing::Light;
-    }
-    ui_mark("lights.add");
-    ImGui::SameLine();
-    if (ImGui::Button("Add beacon")) {
-        placing_ = Placing::Beacon;
-    }
-    ui_mark("lights.add_beacon");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##preset", beacon_presets()[preset_].name)) {
-        for (std::size_t i = 0; i < beacon_presets().size(); ++i) {
-            if (ImGui::Selectable(beacon_presets()[i].name, i == preset_)) {
-                preset_ = i;
-            }
+    const auto item = [&](const char* label, Action action, const char* mark) {
+        if (ImGui::MenuItem(label, key_text(binding(action).chord).c_str(), false, can(action))) {
+            run(action);
         }
-        ImGui::EndCombo();
+        ui_mark(mark);
+    };
+    const bool lamps_only = picked_.kind == Kind::Lamp && selected_ids().empty();
+    if (lamps_only) {
+        if (!taken(picked_.lamp) && ImGui::MenuItem("Take over")) {
+            take_over_lamp(picked_.lamp);
+        }
+        if (ImGui::MenuItem("Put back")) {
+            edit_->remove_moves(picked_.lamp);
+        }
+    } else {
+        if (picked_.kind != Kind::Pattern && picked_.kind != Kind::Group) {
+            item("Duplicate", Action::Duplicate, "menu.duplicate");
+            item("Mirror", Action::Mirror, "menu.mirror");
+            item("Copy", Action::Copy, "menu.copy");
+            item("Paste", Action::Paste, "menu.paste");
+            ImGui::Separator();
+        }
+        item("Delete", Action::Delete, "menu.delete");
+    }
+    ImGui::EndPopup();
+}
+
+namespace {
+
+// A section of the outliner, its "Add" button on the header line.
+bool section(const char* title, std::size_t count, const char* add_tip, const char* mark, bool open,
+             bool& add) {
+    char text[64];
+    std::snprintf(text, sizeof text, "%s %zu###%s", title, count, title);
+    const bool shown = ImGui::CollapsingHeader(text, ImGuiTreeNodeFlags_AllowOverlap |
+                                                         (open ? ImGuiTreeNodeFlags_DefaultOpen : 0));
+    add = false;
+    if (add_tip) {
+        ImGui::SameLine();
+        const float at = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - button_width("Add");
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), at));
+        ImGui::PushID(title);
+        add = ImGui::SmallButton("Add");
+        ui_mark(mark);
+        tip(add_tip);
+        ImGui::PopID();
+    }
+    return shown;
+}
+
+} // namespace
+
+void LightTools::outliner() {
+    prune_selection();
+    ImGui::TextDisabled("%s%s", name_.c_str(), dirty() ? "*" : "");
+    tip(name_.c_str());
+    if (!reason_.empty()) {
+        ImGui::TextUnformatted("Read only");
+        help(reason_.c_str());
     }
     ImGui::BeginDisabled(lamps_.empty());
-    if (ImGui::Button("Convert legacy")) {
+    if (ImGui::Button("Convert")) {
         if (edit_->convert(lamps_)) {
             groups_on_.clear();
             for (const model::LightGroupDef& g : setup().groups) {
                 groups_on_.push_back(g.name);
             }
-            picked_ = {};
+            clear_selection();
         } else {
             log_.add("the prototype has no blue or special lights to convert");
         }
     }
-    ImGui::SetItemTooltip("Replaces lights, patterns and groups by the flashing lights of the prototype;\n"
-                          "beacons stay");
     ui_mark("lights.convert");
-    ImGui::SameLine();
-    if (ImGui::Button("Take over all")) {
+    tip("Replace lights, patterns and groups by the vehicle's own flashing lamps. Beacons stay.");
+    same_line_if_fits(button_width("Take over"));
+    if (ImGui::Button("Take over")) {
         edit_->take_over(lamps_);
     }
     ui_mark("lights.take_over");
+    tip("Make every legacy lamp a light that can be edited");
     ImGui::EndDisabled();
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##search", "Search", search_.data(), search_.size());
+    ui_mark("lights.search");
 
-    const auto row = [&](Kind kind, const std::string& name, const std::string& text,
-                         const std::string& mark) {
-        if (ImGui::Selectable(text.c_str(), picked_.kind == kind && picked_.name == name)) {
-            select(kind, name);
-            if (kind == Kind::Pattern) {
-                shown_pattern_ = name;
+    ImGui::BeginChild("lists");
+    list_rows();
+    ImGui::EndChild();
+    if (std::exchange(remove_after_, false)) { // after the lists: it changes what they show
+        remove_picked();
+    }
+    if (std::exchange(open_menu_, false)) {
+        ImGui::OpenPopup("light_menu");
+    }
+    context_menu();
+}
+
+void LightTools::list_rows() {
+    const std::string query = vfs::fold_case(search_.data());
+    const auto wanted = [&](const std::string& text) {
+        return query.empty() || vfs::fold_case(text).find(query) != std::string::npos;
+    };
+    rows_.clear();
+    // One row: the name, a menu on the right button and, where it can be removed, an "x".
+    const auto row = [&](const Pick& pick, const std::string& text, const std::string& mark,
+                         const std::string& about, bool removable) {
+        const bool many = pick.kind == Kind::Light || pick.kind == Kind::Beacon || pick.kind == Kind::Lamp;
+        const bool on = many ? selected(pick) : picked_.kind == pick.kind && picked_.name == pick.name;
+        if (many) {
+            rows_.push_back(pick);
+        }
+        ImGui::PushID(mark.c_str());
+        const float width = ImGui::GetContentRegionAvail().x - (removable ? remove_button_width() : 0);
+        if (ImGui::Selectable(text.c_str(), on, ImGuiSelectableFlags_AllowDoubleClick,
+                              ImVec2(std::max(1.0f, width), 0))) {
+            const ImGuiIO& io = ImGui::GetIO();
+            if (many) {
+                click(pick, io.KeyCtrl, io.KeyShift);
+            } else {
+                select(pick.kind, pick.name);
+            }
+            if (pick.kind == Kind::Pattern) {
+                shown_pattern_ = pick.name;
+            }
+            if (pick.kind == Kind::Lamp && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                take_over_lamp(pick.lamp);
             }
         }
         ui_mark(mark);
-    };
-    ImGui::SeparatorText("Lights");
-    for (const model::SetupLight& l : setup().lights) {
-        const model::Color8 c = l.color.value_or(model::Color8{40, 90, 255, 255});
-        ImGui::PushID(l.id.c_str());
-        ImGui::ColorButton("##color", ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1),
-                           ImGuiColorEditFlags_NoTooltip,
-                           ImVec2(ImGui::GetFontSize() * 0.8f, ImGui::GetFontSize() * 0.8f));
-        ImGui::SameLine();
-        std::string text = l.id;
-        for (const std::uint32_t id : l.legacy) {
-            text += "  (lamp " + std::to_string(id) + ")";
+        if (!about.empty()) {
+            tip(about.c_str());
         }
-        row(Kind::Light, l.id, text, "row.light." + l.id);
+        if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+            if (!on) {
+                many ? select_one(pick) : select(pick.kind, pick.name);
+            }
+            // Outside this row's and the list's ids, where context_menu() looks for it.
+            open_menu_ = true;
+        }
+        if (removable && remove_button("Delete")) {
+            many ? select_one(pick) : select(pick.kind, pick.name);
+            remove_after_ = true;
+        }
+        if (removable) {
+            ui_mark("delete." + mark);
+        }
         ImGui::PopID();
+    };
+    bool add = false;
+
+    // Groups first: their switches must not end up below a long list.
+    if (section("Groups", setup().groups.size(), "Add a group", "lights.add_group", true, add)) {
+        for (const model::LightGroupDef& g : setup().groups) {
+            ImGui::PushID(g.name.c_str());
+            bool on = contains(groups_on_, g.name);
+            if (ImGui::Checkbox("##on", &on)) {
+                set_member(groups_on_, g.name, on);
+            }
+            ui_mark("preview." + g.name);
+            tip("Preview");
+            ImGui::SameLine();
+            row({Kind::Group, g.name}, g.name, "row.group." + g.name,
+                "Priority " + std::to_string(g.priority) + ". Click selects its lights.", true);
+            ImGui::PopID();
+        }
     }
+    if (add) {
+        ImGui::OpenPopup("new_group");
+    }
+    if (ImGui::BeginPopup("new_group")) {
+        const auto add_group = [&](const char* name) {
+            if (const auto at = edit_->add_group(name)) {
+                groups_on_.push_back(setup().groups[*at].name);
+                select(Kind::Group, setup().groups[*at].name);
+            }
+        };
+        for (const char* name : kStandardGroups) {
+            if (!group_index(name) && ImGui::Selectable(name)) {
+                add_group(name);
+            }
+            ui_mark(std::string("group.") + name);
+        }
+        if (ImGui::Selectable("group")) {
+            add_group("group");
+        }
+        ImGui::EndPopup();
+    }
+
+    const bool searching = !query.empty();
+    if (searching) {
+        ImGui::SetNextItemOpen(true);
+    }
+    if (section("Lights", setup().lights.size(), "Add a light: then click on the model", "lights.add", true,
+                add)) {
+        for (const model::SetupLight& l : setup().lights) {
+            std::string about;
+            for (const std::uint32_t id : l.legacy) {
+                about += (about.empty() ? "Lamp " : ", ") + std::to_string(id);
+            }
+            if (!wanted(l.id + " " + about)) {
+                continue;
+            }
+            const model::Color8 c = l.color.value_or(model::Color8{40, 90, 255, 255});
+            ImGui::PushID(l.id.c_str());
+            const float side = ImGui::GetFontSize() * 0.8f;
+            ImGui::ColorButton("##color", ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1),
+                               ImGuiColorEditFlags_NoTooltip, ImVec2(side, side));
+            ImGui::SameLine();
+            row({Kind::Light, l.id}, l.id, "row.light." + l.id, about, true);
+            ImGui::PopID();
+        }
+    }
+    if (add) {
+        placing_ = Placing::Light;
+    }
+
+    if (searching) {
+        ImGui::SetNextItemOpen(true);
+    }
+    if (section("Beacons", setup().beacons.size(), "Add a beacon: then click on the model",
+                "lights.add_beacon", true, add)) {
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##preset", beacon_presets()[preset_].name)) {
+            for (std::size_t i = 0; i < beacon_presets().size(); ++i) {
+                if (ImGui::Selectable(beacon_presets()[i].name, i == preset_)) {
+                    preset_ = i;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        tip("What \"Add\" places");
+        for (const model::Beacon& b : setup().beacons) {
+            if (wanted(b.id)) {
+                row({Kind::Beacon, b.id}, b.id, "row.beacon." + b.id, "", true);
+            }
+        }
+    }
+    if (add) {
+        placing_ = Placing::Beacon;
+    }
+
+    if (section("Patterns", setup().patterns.size(), "Add a flash pattern", "lights.add_pattern", true,
+                add)) {
+        for (const model::StepPattern& p : setup().patterns) {
+            row({Kind::Pattern, p.id}, p.id, "row.pattern." + p.id, "Its rows: the Sequencer", true);
+        }
+    }
+    if (add) {
+        add_pattern();
+    }
+
+    std::vector<std::size_t> own; // the lamps no light has taken over, one of each id
     std::vector<std::uint32_t> listed;
     for (std::size_t i = 0; i < lamps_.size(); ++i) {
         const model::Light& lamp = lamps_[i];
-        if (taken(lamp.id) || std::find(listed.begin(), listed.end(), lamp.id) != listed.end()) {
-            continue;
+        if (!taken(lamp.id) && std::find(listed.begin(), listed.end(), lamp.id) == listed.end()) {
+            listed.push_back(lamp.id);
+            own.push_back(i);
         }
-        listed.push_back(lamp.id);
-        char text[64];
-        std::snprintf(text, sizeof text, "lamp %u, %s", lamp.id, lamp_group_name(lamp.group));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        if (ImGui::Selectable(text, picked_.kind == Kind::Lamp && picked_.lamp == lamp.id,
-                              ImGuiSelectableFlags_AllowDoubleClick)) {
-            select_lamp(i);
-            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                take_over_lamp(lamp.id);
+    }
+    if (searching) {
+        ImGui::SetNextItemOpen(true);
+    }
+    if (section("Lamps", own.size(), nullptr, "", setup().lights.empty(), add)) {
+        for (const std::size_t i : own) {
+            const model::Light& lamp = lamps_[i];
+            const std::string text = std::to_string(lamp.id) + "  " + lamp_group_name(lamp.group);
+            if (wanted("lamp " + text)) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                row(lamp_pick(i), text, "row.lamp." + std::to_string(lamp.id),
+                    "The vehicle's own lamp. Double click takes it over.", false);
+                ImGui::PopStyleColor();
             }
         }
-        ImGui::PopStyleColor();
-        ui_mark("row.lamp." + std::to_string(lamp.id));
     }
-
-    ImGui::SeparatorText("Beacons");
-    for (const model::Beacon& b : setup().beacons) {
-        row(Kind::Beacon, b.id, b.id, "row.beacon." + b.id);
-    }
-
-    ImGui::SeparatorText("Patterns");
-    for (const model::StepPattern& p : setup().patterns) {
-        row(Kind::Pattern, p.id, p.id, "row.pattern." + p.id);
-    }
-    if (ImGui::SmallButton("New pattern")) {
-        add_pattern();
-    }
-    ui_mark("lights.add_pattern");
-
-    ImGui::SeparatorText("Groups (checked: previewed)");
-    for (const model::LightGroupDef& g : setup().groups) {
-        ImGui::PushID(g.name.c_str());
-        bool on = contains(groups_on_, g.name);
-        if (ImGui::Checkbox("##on", &on)) {
-            set_member(groups_on_, g.name, on);
-        }
-        ui_mark("preview." + g.name);
-        ImGui::SameLine();
-        row(Kind::Group, g.name, g.name + "  (priority " + std::to_string(g.priority) + ")",
-            "row.group." + g.name);
-        ImGui::PopID();
-    }
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##new_group", "Add group...")) {
-        for (const char* name : kStandardGroups) {
-            if (!group_index(name) && ImGui::Selectable(name)) {
-                if (const auto at = edit_->add_group(name)) {
-                    groups_on_.push_back(setup().groups[*at].name);
-                    select(Kind::Group, setup().groups[*at].name);
-                }
-            }
-        }
-        if (ImGui::Selectable("group")) {
-            if (const auto at = edit_->add_group("group")) {
-                select(Kind::Group, setup().groups[*at].name);
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ui_mark("lights.add_group");
 }
 
 // --- What is selected --------------------------------------------------------------------------
 
 void LightTools::inspector() {
     end_field();
+    prune_selection();
     ImGui::PushID(static_cast<int>(picked_.kind));
     ImGui::PushID(picked_.name.c_str());
-    ImGui::PushItemWidth(-ImGui::GetFontSize() * 6);
+    ImGui::PushItemWidth(-ImGui::GetFontSize() * 5);
     bool shown = false;
-    switch (picked_.kind) {
+    const bool several = selection_.size() > 1 && picked_.kind != Kind::Group;
+    if (several) {
+        selection_fields();
+        shown = true;
+    }
+    switch (several ? Kind::None : picked_.kind) {
     case Kind::Light:
     case Kind::Polygon:
     case Kind::Quad:
@@ -347,6 +543,10 @@ void LightTools::inspector() {
         if (const auto i = group_index(picked_.name)) {
             group_fields(*i);
             shown = true;
+            if (const auto ids = selected_ids(); !ids.empty()) {
+                ImGui::SeparatorText((std::to_string(ids.size()) + " lights in it").c_str());
+                shared_fields(ids);
+            }
         }
         break;
     case Kind::Lamp:
@@ -366,22 +566,328 @@ void LightTools::inspector() {
     ImGui::PopID();
 }
 
+void LightTools::selection_fields() {
+    std::vector<std::uint32_t> lamps;
+    for (const Pick& pick : selection_) {
+        if (pick.kind == Kind::Lamp) {
+            lamps.push_back(pick.lamp);
+        }
+    }
+    const std::vector<std::string> ids = selected_ids();
+    ImGui::Text("%zu selected", selection_.size());
+    help("A change here is made to all of them, as one undo step. \"mixed\": they differ.");
+    if (!ids.empty() && selection_buttons("selection")) {
+        return;
+    }
+    if (!lamps.empty()) {
+        ImGui::TextDisabled("%zu lamps", lamps.size());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Take over")) {
+            std::vector<model::Light> these;
+            for (const model::Light& lamp : lamps_) {
+                if (std::find(lamps.begin(), lamps.end(), lamp.id) != lamps.end()) {
+                    these.push_back(lamp);
+                }
+            }
+            edit_->take_over(these);
+            std::vector<std::string> made = ids;
+            for (const model::SetupLight& l : setup().lights) {
+                if (std::any_of(l.legacy.begin(), l.legacy.end(), [&](std::uint32_t id) {
+                        return std::find(lamps.begin(), lamps.end(), id) != lamps.end();
+                    })) {
+                    made.push_back(l.id);
+                }
+            }
+            select_ids(made);
+            return;
+        }
+        ui_mark("selection.take_over");
+        tip("Make them lights that can be edited");
+    }
+    if (ids.empty()) {
+        return;
+    }
+    ImGui::Separator();
+    shared_fields(ids);
+    membership_fields(ids);
+}
+
+bool LightTools::selection_buttons(const char* mark) {
+    bool pressed = false;
+    const auto button = [&](const char* label, Action action, const char* about, const char* name) {
+        if (std::string_view(name) != "duplicate") {
+            same_line_if_fits(button_width(label));
+        }
+        const bool now = ImGui::Button(label);
+        ui_mark(std::string(mark) + "." + name);
+        tip(about);
+        if (now) {
+            if (picked_.kind == Kind::Polygon || picked_.kind == Kind::Quad) {
+                select(Kind::Light, picked_.name); // the light, not the shape picked on it
+            }
+            placing_ = Placing::None;
+            points_.clear();
+            run(action);
+            pressed = true;
+        }
+    };
+    button("Duplicate", Action::Duplicate, "A copy beside it (Ctrl/Cmd+D)", "duplicate");
+    button("Mirror", Action::Mirror, "A copy on the other side (Ctrl/Cmd+Shift+D)", "mirror");
+    button("Delete", Action::Delete, "Remove (Delete or Backspace)", "remove");
+    return pressed;
+}
+
+void LightTools::shared_fields(const std::vector<std::string>& ids) {
+    std::vector<std::size_t> lights, beacons;
+    for (const std::string& id : ids) {
+        if (const auto i = light_index(id)) {
+            lights.push_back(*i);
+        } else if (const auto b = beacon_index(id)) {
+            beacons.push_back(*b);
+        }
+    }
+    if (lights.empty() && beacons.empty()) {
+        return;
+    }
+    const auto values = [&](auto of_light, auto of_beacon) {
+        using T = std::decay_t<decltype(*of_light(setup().lights[0]))>;
+        Values<T> v;
+        for (const std::size_t i : lights) {
+            v.each.push_back(of_light(setup().lights[i]));
+        }
+        for (const std::size_t b : beacons) {
+            v.each.push_back(of_beacon(setup().beacons[b]));
+        }
+        return v;
+    };
+    const auto apply = [&](const char* label, const std::function<void(model::SetupLight&)>& light,
+                           const std::function<void(model::Beacon&)>& beacon) {
+        edit_->change(ids, light, beacon, label, field_gesture());
+    };
+    // One row of a field: a box that sets it or leaves it to the default, then the value.
+    const auto optional_row = [&](const char* label, auto& v, auto initial, auto same, auto write,
+                                  auto field) {
+        ImGui::PushID(label);
+        const std::size_t set = v.set(), of = v.each.size();
+        bool all = false;
+        // Beacons always have a value: the box is the lights'.
+        if (!lights.empty()) {
+            if (some_checkbox("##set", set, of, all)) {
+                if (all) {
+                    write(std::optional(v.first_or(initial)));
+                } else {
+                    write(decltype(std::optional(initial))());
+                }
+            }
+            tip("Off: the default");
+            ImGui::SameLine();
+        }
+        if (set != 0) {
+            auto value = v.first_or(initial);
+            if (field(label, value, v.differ(same))) {
+                write(std::optional(value));
+            }
+        } else {
+            ImGui::TextDisabled("%s", label);
+        }
+        ImGui::PopID();
+    };
+
+    auto colours = values([](const model::SetupLight& l) { return l.color; },
+                          [](const model::Beacon& b) { return std::optional(b.color); });
+    optional_row(
+        "Colour", colours, model::Color8{40, 90, 255, 255},
+        [](const model::Color8& x, const model::Color8& y) { return x == y; },
+        [&](std::optional<model::Color8> c) {
+            apply(
+                "Set colour", [&](model::SetupLight& l) { l.color = c; },
+                [&](model::Beacon& b) { b.color = c.value_or(b.color); });
+        },
+        [](const char* label, model::Color8& c, bool mixed) {
+            const bool changed = color_field(label, c);
+            if (mixed) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("mixed");
+            }
+            return changed;
+        });
+
+    auto ranges = values([](const model::SetupLight& l) { return l.range; },
+                         [](const model::Beacon& b) { return std::optional(b.range); });
+    const auto same_number = [](float x, float y) { return std::abs(x - y) < 1e-4f; };
+    optional_row(
+        "Range", ranges, 15 * kMetre, same_number,
+        [&](std::optional<float> v) {
+            apply(
+                "Set range", [&](model::SetupLight& l) { l.range = v; },
+                [&](model::Beacon& b) { b.range = v.value_or(b.range); });
+        },
+        [](const char* label, float& v, bool mixed) {
+            float metres = v / kMetre;
+            const bool changed =
+                ImGui::DragFloat(label, &metres, 0.2f, 0.5f, 200, mixed ? "mixed" : "%.1f m");
+            v = metres * kMetre;
+            return changed;
+        });
+
+    auto intensities = values([](const model::SetupLight& l) { return l.intensity; },
+                              [](const model::Beacon& b) { return std::optional(b.intensity); });
+    optional_row(
+        "Intensity", intensities, 1.0f, same_number,
+        [&](std::optional<float> v) {
+            apply(
+                "Set intensity", [&](model::SetupLight& l) { l.intensity = v; },
+                [&](model::Beacon& b) { b.intensity = v.value_or(b.intensity); });
+        },
+        [](const char* label, float& v, bool mixed) {
+            return ImGui::DragFloat(label, &v, 0.02f, 0, 16, mixed ? "mixed" : "%.2f");
+        });
+
+    auto shapes = values([](const model::SetupLight& l) { return l.shape; },
+                         [](const model::Beacon& b) { return std::optional(b.shape); });
+    optional_row(
+        "Shape", shapes, model::LightShape::Round,
+        [](model::LightShape x, model::LightShape y) { return x == y; },
+        [&](std::optional<model::LightShape> v) {
+            apply(
+                "Set shape", [&](model::SetupLight& l) { l.shape = v; },
+                [&](model::Beacon& b) { b.shape = v.value_or(b.shape); });
+        },
+        [](const char* label, model::LightShape& v, bool mixed) {
+            bool changed = false;
+            if (ImGui::BeginCombo(label, mixed ? "mixed" : kShapes[static_cast<std::size_t>(v)])) {
+                for (std::size_t k = 0; k < IM_ARRAYSIZE(kShapes); ++k) {
+                    if (ImGui::Selectable(kShapes[k], !mixed && static_cast<std::size_t>(v) == k)) {
+                        v = static_cast<model::LightShape>(k);
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            return changed;
+        });
+
+    auto cones = values([](const model::SetupLight& l) { return l.cone; },
+                        [](const model::Beacon& b) { return std::optional(b.cone); });
+    optional_row(
+        "Cone", cones, 45.0f, same_number,
+        [&](std::optional<float> v) {
+            apply(
+                "Set cone", [&](model::SetupLight& l) { l.cone = v; },
+                [&](model::Beacon& b) { b.cone = v.value_or(b.cone); });
+        },
+        [](const char* label, float& v, bool mixed) {
+            return ImGui::DragFloat(label, &v, 0.5f, 2, 89, mixed ? "mixed" : "%.0f deg");
+        });
+    tip("Half angle of a spot");
+
+    if (lights.empty()) {
+        return;
+    }
+    // LED or halogen: the lights'.
+    const model::SetupLight& first = setup().lights[lights.front()];
+    bool mixed = false, halogen = false;
+    for (const std::size_t i : lights) {
+        mixed = mixed || setup().lights[i].source != first.source;
+        halogen = halogen || setup().lights[i].source == model::LightSource::Halogen;
+    }
+    constexpr const char* kSources[] = {"LED", "Halogen"};
+    if (ImGui::BeginCombo("Source", mixed ? "mixed" : kSources[static_cast<std::size_t>(first.source)])) {
+        for (std::size_t k = 0; k < 2; ++k) {
+            if (ImGui::Selectable(kSources[k], !mixed && static_cast<std::size_t>(first.source) == k)) {
+                const auto source = static_cast<model::LightSource>(k);
+                edit_->change(ids, [&](model::SetupLight& l) { l.source = source; }, {}, "Set source");
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ui_mark("light.source");
+    if (!halogen) {
+        return;
+    }
+    const auto seconds = [&](const char* label, float model::SetupLight::* member, const char* about) {
+        const model::SetupLight& one = setup().lights[lights.front()];
+        bool differ = false;
+        for (const std::size_t i : lights) {
+            differ = differ || !same_number(setup().lights[i].*member, one.*member);
+        }
+        float v = one.*member;
+        if (ImGui::DragFloat(label, &v, 0.005f, 0, 2, differ ? "mixed" : "%.2f s")) {
+            apply(label, [&](model::SetupLight& l) { l.*member = v; }, {});
+        }
+        tip(about);
+    };
+    seconds("Rise", &model::SetupLight::rise, "How long it takes to light up");
+    seconds("Fall", &model::SetupLight::fall, "How long it takes to go out");
+}
+
+void LightTools::membership_fields(const std::vector<std::string>& ids) {
+    if (!setup().groups.empty()) {
+        ImGui::SeparatorText("Groups");
+    }
+    for (std::size_t g = 0; g < setup().groups.size(); ++g) {
+        const model::LightGroupDef& group = setup().groups[g];
+        const std::string name = group.name;
+        std::size_t in = 0;
+        for (const std::string& id : ids) {
+            const auto b = beacon_index(id);
+            in += contains(group.lights, id) || (b && contains(setup().beacons[*b].groups, name)) ? 1u : 0u;
+        }
+        bool all = false;
+        if (some_checkbox(name.c_str(), in, ids.size(), all)) {
+            edit_->set_group_member(g, ids, all);
+        }
+        ui_mark("member." + name);
+    }
+    std::size_t lights = 0;
+    for (const std::string& id : ids) {
+        lights += light_index(id) ? 1u : 0u;
+    }
+    bool headed = false;
+    for (std::size_t p = 0; lights != 0 && p < setup().patterns.size(); ++p) {
+        for (std::size_t r = 0; r < setup().patterns[p].rows.size(); ++r) {
+            if (!std::exchange(headed, true)) {
+                ImGui::SeparatorText("Pattern rows");
+            }
+            const model::PatternRow& row = setup().patterns[p].rows[r];
+            std::size_t in = 0;
+            for (const std::string& id : ids) {
+                in += contains(row.lights, id) ? 1u : 0u;
+            }
+            const std::string label = setup().patterns[p].id + " " + std::to_string(r + 1);
+            const std::string about = "With " + joined(row.lights);
+            const std::string mark = "row_member." + setup().patterns[p].id + "." + std::to_string(r);
+            bool all = false;
+            if (some_checkbox(label.c_str(), in, lights, all)) {
+                edit_->set_row_member(p, r, ids, all);
+                return; // the row may be gone
+            }
+            ui_mark(mark);
+            tip(about.c_str());
+        }
+    }
+}
+
 void LightTools::lamp_fields() {
     const std::size_t at = picked_.at;
     const model::Light& lamp = lamps_[at];
     const std::uint32_t id = lamp.id, count = editor::lamp_count(lamps_, id);
-    ImGui::Text("Legacy lamp %u, %s", id, lamp_group_name(lamp.group));
+    ImGui::Text("Lamp %u, %s", id, lamp_group_name(lamp.group));
     if (count > 1) {
-        ImGui::TextDisabled("%u of %u of this number", editor::lamp_instance(lamps_, at) + 1, count);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%u/%u", editor::lamp_instance(lamps_, at) + 1, count);
+    }
+    if (!taken(id)) {
+        help("It flashes as the vehicle has it until a light takes it over.");
     }
     Vec3 position = editor::lamp_place(setup(), lamps_, at);
     if (position_field(position)) {
         set_position(position, field_gesture());
     }
     ui_mark("lamp.position");
-    ImGui::SetItemTooltip("Moves the corona and the light it casts; lit polygons stay");
+    tip("Moves the corona and the light it casts; lit polygons stay");
     ImGui::TextDisabled("%zu polygons%s%s", lamp.polygons.size(), lamp.corona ? ", corona" : "",
-                        lamp.glow ? ", radiation quad" : "");
+                        lamp.glow ? ", glow" : "");
     ImGui::BeginDisabled(std::none_of(setup().moves.begin(), setup().moves.end(),
                                       [&](const model::LightMove& m) { return m.legacy == id; }));
     if (ImGui::Button("Put back")) {
@@ -390,7 +896,7 @@ void LightTools::lamp_fields() {
     ui_mark("lamp.put_back");
     ImGui::EndDisabled();
     if (!taken(id)) {
-        ImGui::TextDisabled("It flashes as the prototype has it until a light takes it over.");
+        same_line_if_fits(button_width("Take over"));
         if (ImGui::Button("Take over")) {
             take_over_lamp(id);
         }
@@ -398,9 +904,12 @@ void LightTools::lamp_fields() {
         return;
     }
     for (const model::SetupLight& l : setup().lights) {
-        if (std::find(l.legacy.begin(), l.legacy.end(), id) != l.legacy.end() &&
-            ImGui::Button(("Back to light " + l.id).c_str())) {
-            select(Kind::Light, l.id);
+        if (std::find(l.legacy.begin(), l.legacy.end(), id) != l.legacy.end()) {
+            same_line_if_fits(button_width("Back"));
+            if (ImGui::Button("Back")) {
+                select(Kind::Light, l.id);
+            }
+            tip(("To the light " + l.id).c_str());
             break;
         }
     }
@@ -437,22 +946,24 @@ void LightTools::surface_fields(std::size_t i) {
         }
     }
     bool changed = false;
+    constexpr const char* kReplaces = "Own polygons and glow replace the lamp's; remove all to get it back.";
 
     ImGui::SeparatorText("Lit polygons");
     if (l.polygons.empty() && polygons > 0) {
-        ImGui::TextDisabled("%u of the lamp's own.", polygons);
-        if (ImGui::Button("Edit them")) {
+        ImGui::TextDisabled("%u from lamp", polygons);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Edit##polygons")) {
             edit_->own_surfaces(i, lamps_);
             return;
         }
         ui_mark("light.own_polygons");
+        tip(kReplaces);
     }
     for (std::size_t p = 0; p < l.polygons.size(); ++p) {
         const bool picked = picked_.kind == Kind::Polygon && picked_.at == p;
-        const std::string name = "Polygon " + std::to_string(p + 1) + " (" +
-                                 std::to_string(l.polygons[p].points.size()) + " corners)";
+        const std::string name = "Polygon " + std::to_string(p + 1);
         if (ImGui::Selectable(name.c_str(), picked)) {
-            picked_ = {Kind::Polygon, l.id, 0, p};
+            select_one({Kind::Polygon, l.id, 0, p});
         }
         ui_mark("light.polygon." + std::to_string(p));
         if (!picked) {
@@ -467,7 +978,7 @@ void LightTools::surface_fields(std::size_t i) {
             changed = true;
         }
         changed = texture_field("Texture", polygon.texture) || changed;
-        if (ImGui::Button("Remove polygon")) {
+        if (ImGui::Button("Delete")) {
             remove_picked();
             ImGui::Unindent();
             return;
@@ -479,37 +990,35 @@ void LightTools::surface_fields(std::size_t i) {
         points_.clear();
         points_light_ = l.id;
     }
-    ImGui::SetItemTooltip("Click its corners on the model, Enter or right click to finish");
+    tip("Click its corners on the model, then Enter or right click");
     ui_mark("light.add_polygon");
 
-    ImGui::SeparatorText("Radiation on the ground");
+    ImGui::SeparatorText("Ground glow");
     if (l.glow) {
         const bool picked = picked_.kind == Kind::Quad;
         if (ImGui::Selectable("Quad", picked)) {
-            picked_ = {Kind::Quad, l.id};
+            select_one({Kind::Quad, l.id});
         }
         ui_mark("light.quad");
         ImGui::Indent();
-        changed = color_field("Quad colour", l.glow->color) || changed;
-        changed = texture_field("Quad texture", l.glow->texture) || changed;
-        if (ImGui::Button("Remove quad")) {
+        changed = color_field("Colour", l.glow->color) || changed;
+        changed = texture_field("Texture##quad", l.glow->texture) || changed;
+        if (ImGui::Button("Delete##quad")) {
             l.glow.reset();
             changed = true;
             select(Kind::Light, l.id);
         }
         ImGui::Unindent();
     } else {
-        if (quad) {
-            ImGui::TextDisabled("The lamp's own.");
-        }
-        if (ImGui::Button(quad ? "Edit it" : "Add quad")) {
+        if (ImGui::Button(quad ? "Edit##quad" : "Add glow")) {
             add_quad(i);
             return;
         }
         ui_mark("light.add_quad");
+        tip(quad ? "The lamp has its own glow: edit a copy of it" : "Light on the ground under it");
     }
     if (!l.legacy.empty() && (!l.polygons.empty() || l.glow)) {
-        ImGui::TextDisabled("These replace the lamp's; with all removed it has its own again.");
+        help(kReplaces);
     }
     if (changed) {
         edit_->set_light(i, std::move(l), field_gesture());
@@ -518,19 +1027,19 @@ void LightTools::surface_fields(std::size_t i) {
 
 void LightTools::setup_fields() {
     editor::LightSettings next{setup().sync, setup().blue_switch};
-    bool changed = ImGui::Checkbox("Synced with other vehicles", &next.sync);
-    ImGui::SetItemTooltip("Patterns run from the world clock: all synced vehicles flash together");
-    ImGui::SeparatorText("Blue light switch turns on");
+    bool changed = ImGui::Checkbox("Synced", &next.sync);
+    tip("Patterns run from the world clock: all synced vehicles flash together");
+    ImGui::SeparatorText("Blue switch");
     changed = group_checkboxes(next.blue_switch) || changed;
     if (setup().groups.empty()) {
-        ImGui::TextDisabled("No groups yet.");
+        ImGui::TextDisabled("No groups");
     }
     if (changed) {
         edit_->set_settings(std::move(next));
     }
     const std::vector<std::string> problems = editor::light_problems(setup(), lamps_);
     if (!problems.empty()) {
-        ImGui::SeparatorText("To look at");
+        ImGui::SeparatorText("Problems");
         for (const std::string& p : problems) {
             ImGui::Bullet();
             ImGui::TextWrapped("%s", p.c_str());
@@ -547,20 +1056,24 @@ void LightTools::light_fields(std::size_t i) {
         return;
     }
     ui_mark("light.id");
+    if (selection_buttons("light")) {
+        return;
+    }
     bool changed = false;
     if (!l.legacy.empty()) {
-        std::string lamps = "Takes over lamp";
+        std::string lamps = "Lamp";
         for (const std::uint32_t id : l.legacy) {
             lamps += " " + std::to_string(id);
         }
         ImGui::TextDisabled("%s", lamps.c_str());
+        help("It takes these legacy lamps over: they flash as this light says.");
         changed = optional_field("Position", l.position, light_position(l).value_or(Vec3{}),
                                  [](const char*, Vec3& v) { return position_field(v); });
-        ImGui::SetItemTooltip("Moves where the light comes from; the lamp's corona and polygons stay");
+        tip("Moves where the light comes from; the lamp's corona and polygons stay");
         for (std::size_t at = 0; at < lamps_.size(); ++at) {
             if (std::find(l.legacy.begin(), l.legacy.end(), lamps_[at].id) != l.legacy.end()) {
                 ImGui::PushID(static_cast<int>(at));
-                const std::string label = "Move corona of lamp " + std::to_string(lamps_[at].id);
+                const std::string label = "Move corona " + std::to_string(lamps_[at].id);
                 if (ImGui::Button(label.c_str())) {
                     select_lamp(at);
                 }
@@ -571,30 +1084,6 @@ void LightTools::light_fields(std::size_t i) {
     } else if (l.position) {
         changed = position_field(*l.position);
     }
-    changed = optional_field("Colour", l.color, model::Color8{40, 90, 255, 255},
-                             [](const char* label, model::Color8& c) { return color_field(label, c); }) ||
-              changed;
-    changed = optional_field("Range", l.range, 15 * kMetre,
-                             [](const char* label, float& v) {
-                                 float metres = v / kMetre;
-                                 const bool did = ImGui::DragFloat(label, &metres, 0.2f, 0.5f, 200, "%.1f m");
-                                 v = metres * kMetre;
-                                 return did;
-                             }) ||
-              changed;
-    changed = optional_field("Intensity", l.intensity, 1.0f,
-                             [](const char* label, float& v) {
-                                 return ImGui::DragFloat(label, &v, 0.02f, 0, 16, "%.2f");
-                             }) ||
-              changed;
-    changed = optional_field("Shape", l.shape, model::LightShape::Round,
-                             [](const char* label, model::LightShape& v) {
-                                 int at = static_cast<int>(v);
-                                 const bool did = ImGui::Combo(label, &at, kShapes, IM_ARRAYSIZE(kShapes));
-                                 v = static_cast<model::LightShape>(at);
-                                 return did;
-                             }) ||
-              changed;
     changed = optional_field(
                   "Direction", l.direction, Vec3{1, 0, 0},
                   [](const char* label, Vec3& v) {
@@ -608,78 +1097,35 @@ void LightTools::light_fields(std::size_t i) {
                       return true;
                   }) ||
               changed;
-    changed = optional_field("Cone", l.cone, 45.0f,
-                             [](const char* label, float& v) {
-                                 return ImGui::DragFloat(label, &v, 0.5f, 2, 89, "%.0f deg");
-                             }) ||
-              changed;
-    int source = static_cast<int>(l.source);
-    if (ImGui::Combo("Source", &source, "LED\0Halogen\0")) {
-        l.source = static_cast<model::LightSource>(source);
-        changed = true;
-    }
-    if (l.source == model::LightSource::Halogen) {
-        changed = ImGui::DragFloat("Rise", &l.rise, 0.005f, 0, 2, "%.2f s") || changed;
-        changed = ImGui::DragFloat("Fall", &l.fall, 0.005f, 0, 2, "%.2f s") || changed;
-    }
     changed = optional_field("Flash", l.flash, model::Flash{2, 0, 0, true},
                              [](const char* label, model::Flash& f) {
                                  bool did = ImGui::DragFloat(label, &f.rate_hz, 0.05f, 0, 20, "%.2f Hz");
                                  ImGui::Indent();
                                  did = ImGui::DragFloat("Phase", &f.phase, 0.01f, 0, 1, "%.2f") || did;
                                  did = ImGui::DragFloat("Cut-off", &f.threshold, 0.01f, 0, 1, "%.2f") || did;
-                                 did = ImGui::Checkbox("Full above the cut-off", &f.full) || did;
+                                 did = ImGui::Checkbox("Full on", &f.full) || did;
+                                 tip("Full brightness above the cut-off");
                                  ImGui::Unindent();
                                  return did;
                              }) ||
               changed;
-    ImGui::SetItemTooltip("How it flashes in a group that has no pattern row for it");
+    tip("How it flashes in a group with no pattern row for it");
     changed = optional_field("Corona", l.corona, model::Corona{"", 30},
                              [this](const char*, model::Corona& c) {
-                                 bool did = ImGui::DragFloat("Corona size", &c.size, 0.5f, 0, 500, "%.0f");
+                                 bool did = ImGui::DragFloat("Size", &c.size, 0.5f, 0, 500, "%.0f");
                                  ImGui::Indent();
                                  did = text_field("Texture", c.texture) || did;
                                  ImGui::Unindent();
                                  return did;
                              }) ||
               changed;
-
-    ImGui::SeparatorText("Groups");
-    for (std::size_t g = 0; g < setup().groups.size(); ++g) {
-        model::LightGroupDef group = setup().groups[g];
-        bool member = contains(group.lights, l.id);
-        if (ImGui::Checkbox(group.name.c_str(), &member)) {
-            set_member(group.lights, l.id, member);
-            edit_->set_group(g, std::move(group));
-        }
-        ui_mark("member." + setup().groups[g].name);
-    }
-    for (const model::StepPattern& p : setup().patterns) {
-        for (std::size_t r = 0; r < p.rows.size(); ++r) {
-            if (contains(p.rows[r].lights, l.id)) {
-                ImGui::TextDisabled("Row %zu of pattern %s", r + 1, p.id.c_str());
-            }
-        }
-    }
     if (changed) {
         edit_->set_light(i, std::move(l), field_gesture());
         return;
     }
-    ImGui::Separator();
-    const std::string id = l.id;
-    if (ImGui::Button("Mirror to the other side")) {
-        select(Kind::Light, id); // not the polygon or quad that may be picked
-        mirror_picked();
-        return;
-    }
-    ui_mark("light.mirror");
-    ImGui::SameLine();
-    if (ImGui::Button("Remove")) {
-        select(Kind::Light, id);
-        remove_picked();
-        return;
-    }
-    ui_mark("light.remove");
+    const std::vector<std::string> one{l.id};
+    shared_fields(one);
+    membership_fields(one);
     surface_fields(i);
 }
 
@@ -689,6 +1135,9 @@ void LightTools::beacon_fields(std::size_t i) {
         if (b.id != setup().beacons[i].id && edit_->set_beacon(i, b)) {
             select(Kind::Beacon, b.id);
         }
+        return;
+    }
+    if (selection_buttons("beacon")) {
         return;
     }
     bool changed = position_field(b.position);
@@ -753,7 +1202,7 @@ void LightTools::beacon_fields(std::size_t i) {
             flashing.push_back(lamp.id);
         }
     }
-    if (!flashing.empty() && ImGui::TreeNode("Hides legacy lamps")) {
+    if (!flashing.empty() && ImGui::TreeNode("Hides lamps")) {
         for (const std::uint32_t id : flashing) {
             bool hides = std::find(b.replaces.begin(), b.replaces.end(), id) != b.replaces.end();
             if (ImGui::Checkbox(("lamp " + std::to_string(id)).c_str(), &hides)) {
@@ -771,16 +1220,6 @@ void LightTools::beacon_fields(std::size_t i) {
         edit_->set_beacon(i, std::move(b), field_gesture());
         return;
     }
-    ImGui::Separator();
-    if (ImGui::Button("Mirror to the other side")) {
-        mirror_picked();
-    }
-    ui_mark("beacon.mirror");
-    ImGui::SameLine();
-    if (ImGui::Button("Remove")) {
-        remove_picked();
-    }
-    ui_mark("beacon.remove");
 }
 
 void LightTools::pattern_fields(std::size_t i) {
@@ -792,7 +1231,12 @@ void LightTools::pattern_fields(std::size_t i) {
         }
         return;
     }
-    ImGui::TextDisabled("Its rows are in the Sequencer panel.");
+    if (ImGui::Button("Delete")) {
+        remove_picked();
+        return;
+    }
+    ui_mark("pattern.remove");
+    help("Its rows are in the Sequencer.");
     ImGui::SeparatorText("Groups");
     for (std::size_t g = 0; g < setup().groups.size(); ++g) {
         model::LightGroupDef group = setup().groups[g];
@@ -802,10 +1246,6 @@ void LightTools::pattern_fields(std::size_t i) {
             edit_->set_group(g, std::move(group));
         }
         ui_mark("member." + setup().groups[g].name);
-    }
-    ImGui::Separator();
-    if (ImGui::Button("Remove pattern")) {
-        remove_picked();
     }
 }
 
@@ -819,10 +1259,18 @@ void LightTools::group_fields(std::size_t i) {
         }
         return;
     }
+    if (ImGui::Button("Delete")) {
+        remove_picked();
+        return;
+    }
+    ui_mark("group.remove");
+    tip("Delete the group; its lights stay");
     bool changed = ImGui::DragInt("Priority", &g.priority, 0.1f, -100, 100);
-    ImGui::SetItemTooltip("A light in several groups that are on follows the highest one");
+    tip("A light in several groups that are on follows the highest one");
     bool blue = contains(setup().blue_switch, g.name);
-    if (ImGui::Checkbox("The blue light switch turns it on", &blue)) {
+    const bool blue_changed = ImGui::Checkbox("Blue switch", &blue);
+    tip("The blue light switch turns this group on");
+    if (blue_changed) {
         editor::LightSettings next{setup().sync, setup().blue_switch};
         set_member(next.blue_switch, g.name, blue);
         edit_->set_settings(std::move(next));
@@ -836,23 +1284,22 @@ void LightTools::group_fields(std::size_t i) {
         }
         ui_mark("member." + p.id);
     }
-    ImGui::SeparatorText("Lights without a pattern row");
-    for (const model::SetupLight& l : setup().lights) {
-        bool member = contains(g.lights, l.id);
-        if (ImGui::Checkbox(l.id.c_str(), &member)) {
-            set_member(g.lights, l.id, member);
-            changed = true;
+    const bool steady = ImGui::TreeNode("Steady lights");
+    tip("Lights of the group that no pattern row drives");
+    if (steady) {
+        for (const model::SetupLight& l : setup().lights) {
+            bool member = contains(g.lights, l.id);
+            if (ImGui::Checkbox(l.id.c_str(), &member)) {
+                set_member(g.lights, l.id, member);
+                changed = true;
+            }
         }
+        ImGui::TreePop();
     }
     if (changed) {
         edit_->set_group(i, std::move(g), field_gesture());
         return;
     }
-    ImGui::Separator();
-    if (ImGui::Button("Remove group")) {
-        remove_picked();
-    }
-    ui_mark("group.remove");
 }
 
 // --- The step sequencer ------------------------------------------------------------------------
@@ -860,7 +1307,7 @@ void LightTools::group_fields(std::size_t i) {
 void LightTools::sequencer(double time) {
     end_field();
     if (setup().patterns.empty()) {
-        ImGui::TextDisabled("No pattern.");
+        ImGui::TextDisabled("No pattern");
         ImGui::SameLine();
         if (ImGui::SmallButton("New pattern")) {
             add_pattern();
@@ -882,28 +1329,30 @@ void LightTools::sequencer(double time) {
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine();
+    same_line_if_fits(button_width("New"));
     if (ImGui::Button("New")) {
         add_pattern();
         return;
     }
     ui_mark("sequencer.new");
-    ImGui::SameLine();
+    tip("New pattern");
+    same_line_if_fits(7 * em + ImGui::CalcTextSize("Speed").x);
     model::StepPattern p = setup().patterns[i];
-    ImGui::SetNextItemWidth(7 * em);
-    if (ImGui::DragFloat("steps a minute", &p.bpm, 2, 1, 6000, "%.0f")) {
+    ImGui::SetNextItemWidth(6 * em);
+    if (ImGui::DragFloat("Speed", &p.bpm, 2, 1, 6000, "%.0f")) {
         p.bpm = std::clamp(p.bpm, 1.0f, 60000.0f);
         edit_->set_pattern(i, p, field_gesture());
     }
     ui_mark("sequencer.bpm");
-    ImGui::SameLine();
+    tip("Steps a minute");
+    same_line_if_fits(7 * em + ImGui::CalcTextSize("Steps").x);
     int steps = static_cast<int>(p.steps);
     ImGui::SetNextItemWidth(6 * em);
-    if (ImGui::InputInt("steps", &steps, 1, 4)) {
+    if (ImGui::InputInt("Steps", &steps, 1, 4)) {
         edit_->set_steps(i, static_cast<std::uint32_t>(std::clamp(steps, 1, 64)));
     }
     ui_mark("sequencer.steps");
-    ImGui::SameLine();
+    same_line_if_fits(button_width("Add row"));
     if (ImGui::Button("Add row")) {
         ImGui::OpenPopup("add_row");
     }
@@ -916,12 +1365,12 @@ void LightTools::sequencer(double time) {
             ui_mark("row_for." + l.id);
         }
         if (setup().lights.empty()) {
-            ImGui::TextDisabled("Add or take over a light first.");
+            ImGui::TextDisabled("No lights");
         }
         ImGui::EndPopup();
     }
     for (const bool tail : {false, true}) {
-        ImGui::SameLine();
+        same_line_if_fits(button_width(tail ? "Tail wig-wag" : "Head wig-wag"));
         if (ImGui::Button(tail ? "Tail wig-wag" : "Head wig-wag")) {
             if (!edit_->add_wigwag(i, lamps_, tail)) {
                 log_.add(std::string(tail ? "brake" : "head") +
@@ -929,10 +1378,12 @@ void LightTools::sequencer(double time) {
             }
         }
         ui_mark(tail ? "sequencer.tail" : "sequencer.head");
+        tip(tail ? "Brake lamps of the two sides in turn" : "Head lamps of the two sides in turn");
     }
 
     p = setup().patterns[i];
-    const float label = 14 * em, height = ImGui::GetFrameHeight();
+    const float label = std::min(10 * em, ImGui::GetContentRegionAvail().x * 0.3f);
+    const float height = ImGui::GetFrameHeight();
     const float cell =
         std::max(0.9f * em, std::min(2.2f * em, (ImGui::GetContentRegionAvail().x - label - em) /
                                                     static_cast<float>(p.steps)));
@@ -951,11 +1402,12 @@ void LightTools::sequencer(double time) {
             ImGui::OpenPopup("row");
         }
         ui_mark("sequencer.row." + std::to_string(r));
+        tip(text.c_str());
         if (ImGui::BeginPopup("row")) {
             int wigwag = static_cast<int>(row.wigwag);
             bool changed = ImGui::Combo("Wig-wag", &wigwag, kWigWags, IM_ARRAYSIZE(kWigWags));
             row.wigwag = static_cast<model::WigWag>(wigwag);
-            ImGui::SeparatorText("Lights of the row");
+            ImGui::SeparatorText("Lights");
             for (const model::SetupLight& l : setup().lights) {
                 bool member = contains(row.lights, l.id);
                 if (ImGui::Checkbox(l.id.c_str(), &member)) {
@@ -963,7 +1415,7 @@ void LightTools::sequencer(double time) {
                     changed = true;
                 }
             }
-            if (ImGui::Button("Remove row") || row.lights.empty()) {
+            if (ImGui::Button("Delete row") || row.lights.empty()) {
                 edit_->remove_row(i, r);
                 ImGui::CloseCurrentPopup();
             } else if (changed) {
@@ -1034,8 +1486,7 @@ void LightTools::sequencer(double time) {
     draw.AddRect(ImVec2(x, grid.y), ImVec2(x + cell, grid.y + std::max(height, rows)),
                  IM_COL32(255, 210, 40, 220), 2.0f, 2.0f);
     if (p.rows.empty()) {
-        draw.AddText(ImVec2(grid.x + 4, grid.y + 3), ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                     "No rows yet.");
+        draw.AddText(ImVec2(grid.x + 4, grid.y + 3), ImGui::GetColorU32(ImGuiCol_TextDisabled), "No rows");
     }
     ImGui::EndChild();
 }
@@ -1043,19 +1494,23 @@ void LightTools::sequencer(double time) {
 // --- The preview's switches --------------------------------------------------------------------
 
 void LightTools::toolbar() {
-    const auto box = [](const char* label, bool& value, const char* mark) {
+    // They follow the button before them, on as many lines as the viewport needs.
+    const auto box = [](const char* label, bool& value, const char* mark, const char* about) {
+        same_line_if_fits(checkbox_width(label));
         ImGui::Checkbox(label, &value);
         ui_mark(mark);
-        ImGui::SameLine();
+        tip(about);
     };
-    box("Blue switch", switch_blue_, "preview.blue");
-    box("Head", head_, "preview.head");
-    box("Brake", brake_, "preview.brake");
-    box("Special", special_, "preview.special");
-    box("Left", left_, "preview.left");
-    box("Right", right_, "preview.right");
-    box("Beacons", beacons_on_, "preview.beacons");
-    box("Handles", handles_, "preview.handles");
+    box("Blue", switch_blue_, "preview.blue", "The blue light switch");
+    box("Head", head_, "preview.head", "Headlights");
+    box("Brake", brake_, "preview.brake", "Brake lights");
+    box("Special", special_, "preview.special", "Special lights");
+    box("Left", left_, "preview.left", "Left blinker");
+    box("Right", right_, "preview.right", "Right blinker");
+    box("Beacons", beacons_on_, "preview.beacons", "Rotating beacons");
+    box("Handles", handles_, "preview.handles", "Dots to pick and drag");
+    help("Drag: box select. Ctrl/Cmd or Shift: add. Alt/Option drag: orbit. "
+         "Right drag: look around. Middle drag: pan. Wheel: zoom.");
 }
 
 } // namespace oe::editor_app

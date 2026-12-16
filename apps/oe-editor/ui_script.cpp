@@ -116,7 +116,9 @@ bool UiScript::step(EditorApp& app, const Log& log) {
         }
     };
 
-    if (c.name == "click" || c.name == "double-click") {
+    // "add-click" holds Ctrl (Cmd), "range-click" Shift, "menu-click" is the right button.
+    if (c.name == "click" || c.name == "double-click" || c.name == "add-click" || c.name == "range-click" ||
+        c.name == "menu-click") {
         std::istringstream args(c.rest);
         std::string mark;
         float fx = 0.5f, fy = 0.5f;
@@ -125,6 +127,11 @@ bool UiScript::step(EditorApp& app, const Log& log) {
             fx = fy = 0.5f;
         }
         const bool twice = c.name == "double-click";
+        const int button = c.name == "menu-click" ? ImGuiMouseButton_Right : ImGuiMouseButton_Left;
+        const ImGuiKey held = c.name == "range-click"    ? ImGuiMod_Shift
+                              : c.name != "add-click"    ? ImGuiMod_None
+                              : io.ConfigMacOSXBehaviors ? ImGuiMod_Super
+                                                         : ImGuiMod_Ctrl;
         // Move there, wait for hover, press, release (and again), then let it take effect.
         const int release = twice ? 5 : 3;
         if (phase_ == 0) {
@@ -136,10 +143,15 @@ bool UiScript::step(EditorApp& app, const Log& log) {
                 return !failed_;
             }
             io.AddMousePosEvent(r->min.x + (r->max.x - r->min.x) * fx, r->min.y + (r->max.y - r->min.y) * fy);
+            if (held != ImGuiMod_None) {
+                io.AddKeyEvent(held, true);
+            }
         } else if (phase_ == 2 || (twice && phase_ == 4)) {
-            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            io.AddMouseButtonEvent(button, true);
         } else if (phase_ == 3 || (twice && phase_ == 5)) {
-            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            io.AddMouseButtonEvent(button, false);
+        } else if (phase_ == release + 1 && held != ImGuiMod_None) {
+            io.AddKeyEvent(held, false);
         }
         if (++phase_ > release + 3) {
             done();

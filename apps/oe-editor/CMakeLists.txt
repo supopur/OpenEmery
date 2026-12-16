@@ -1,5 +1,5 @@
 # The editor (docs/editor.md). Its logic is in src/editor; this is the user interface.
 add_executable(oe-editor main.cpp editor_app.cpp asset_browser.cpp thumbnails.cpp workspace.cpp map_view.cpp ui_script.cpp
-  crash_log.cpp map_tools.cpp map_panels.cpp light_tools.cpp light_panels.cpp)
+  crash_log.cpp map_tools.cpp map_panels.cpp light_tools.cpp light_panels.cpp widgets.cpp)
 target_link_libraries(oe-editor PRIVATE oe::editor oe_view oe::drivers oe_imgui)
 oe_set_warnings(oe-editor)
