@@ -182,6 +182,14 @@ class DataStore {
     // What views see: the same pointer while nothing changed.
     const std::shared_ptr<const DataView>& view() const;
 
+    // The key names, which are tags' names too (tags.hpp). Names are never freed.
+    std::uint32_t key_id(std::string_view key) const; // 0: not known
+    std::uint32_t intern_key(std::string_view key);   // the caller checked the limits
+    std::size_t key_count() const { return key_names_.size(); }
+    bool is_private_id(std::uint32_t id) const { return id >= 1 && id <= private_.size() && private_[id - 1]; }
+    // How many keys are server-only; it only grows.
+    std::size_t private_count() const { return private_count_; }
+
   private:
     // A value in place; strings by id (the small-value form of DataValue).
     struct Slot {
@@ -193,8 +201,6 @@ class DataStore {
     static std::uint64_t pack(DataOwner owner) {
         return (std::uint64_t{static_cast<std::uint8_t>(owner.scope)} << 32) | owner.id;
     }
-    std::uint32_t key_id(std::string_view key) const; // 0: not known
-    std::uint32_t intern_key(std::string_view key);   // the caller checked the limits
     const Slot* find(DataOwner owner, std::string_view key) const;
     const Slot* find(DataOwner owner, std::string_view key, DataType type) const;
     DataStatus check_room(DataOwner owner, std::string_view key) const;
@@ -207,6 +213,7 @@ class DataStore {
     std::unordered_map<std::string, std::uint32_t, DataStringHash, std::equal_to<>> key_ids_;
     std::vector<const std::string*> key_names_; // id - 1, the keys of key_ids_
     std::vector<bool> private_;                 // id - 1
+    std::size_t private_count_ = 0;
     DataStrings strings_;
     std::size_t total_ = 0;
     mutable std::shared_ptr<const DataView> view_; // null: stale

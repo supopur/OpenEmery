@@ -190,8 +190,8 @@ same key under two owners is two values.
 with its vehicle) drops every value (`World::remove`). A prototype swap
 (`ChangePrototype`) keeps them, because mods swap prototypes to change looks, not
 identity. A stored object reference keeps the id: ids are never reused, so it reads as
-"none" once the object is gone. Tags, timers and subscriptions (the later steps of
-[script-extensions-plan.md](script-extensions-plan.md)) follow the same rule.
+"none" once the object is gone. Tags follow the same rule, and so will timers and
+subscriptions ([script-extensions-plan.md](script-extensions-plan.md)).
 
 A player's values stay when the player leaves (`Simulation::remove_player`), for a rejoin;
 who gets which number is the server's business ([multiplayer.md](multiplayer.md)
@@ -217,6 +217,24 @@ used again do not.
 marked server-only, rebuilt only in a tick that changed something (that rebuild copies every
 value: measure it before mods keep thousands of fast-changing ones). See
 [multiplayer.md](multiplayer.md) "Replication".
+
+## Tags
+
+`World::tags()` (`oe/sim/tags.hpp`, `namespace OETags`) holds the names mods put on objects:
+per object a small vector of tag ids sorted by id, and per tag a dense set of objects, each
+entry knowing its place in the set, so adding and removing are O(1) and listing a tag's
+objects costs only those (scripts get them sorted by id, so the order does not depend on the
+history). A tag's id is its name's key id in the script data's table, so a name is kept once;
+names are never freed. Scripts write with `AddTag` and `RemoveTag` (the game only, applied at
+once) and read directly.
+
+Tags die with their object and survive `ChangePrototype`, like script data. Limits: 32 per
+object, 100,000 per world, 1 to 128 bytes without commas or blanks at the ends.
+`Snapshot::tags` is a `TagView`: (object, tag) pairs sorted, without the tags whose name is
+server-only, rebuilt only after a change (that rebuild sorts the tagged objects).
+
+Tags come from scripts only for now. Tags in prototype and map data (sidecar files) come
+with the editor's native format (`editor-plan.md`).
 
 ## Casualties
 
@@ -478,7 +496,8 @@ owners are not indexed; queries test them inside the walk. Cells are 1/32 of the
 not objects: a query takes one as its area and never returns one.
 
 `oe/sim/queries.hpp` has the reads over it (radius, count, k nearest, box, line of sight),
-ordered by distance then id. `Simulation` adds those that need more: virtual areas (the same
+ordered by distance then id; a filter may ask for a tag ("Tags"), tested on each candidate
+of the walk. `Simulation` adds those that need more: virtual areas (the same
 test as `IsCollidingWithVirtualObject`), `driving_distance` / `driving_time` and
 `nearest_by_road`. A route query plans what a move order would (`plan_move` on a stand-in
 mover: roads for vehicles, the walk grid for people, straight for aircraft) and keeps the

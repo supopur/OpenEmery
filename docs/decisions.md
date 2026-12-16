@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-098 — 2026-12-16 — OETags: interned tag names, inverted index, `Find` sorted by id (E3)
+Objects carry tags (`OETags`, [sim.md](sim.md) "Tags", plan E3 in [script-extensions-plan.md](script-extensions-plan.md)).
+- **Names are interned and shared with data keys** (`DataStore::key_id` / `intern_key`, now public), so a tag
+  name and a data key of the same text are one id.
+- **Inverted index** tag -> objects, so `Find` costs the size of the answer, not of the world. `Find`
+  returns objects **sorted by id** (deterministic for scripts, replays and network). Hidden objects are
+  included; `OEQuery` has the real tag filter.
+- **Limits:** 32 tags per object, 100,000 tag assignments per world; going over fails the call, never crashes.
+- **`SetPrivate` also hides a tag** from replication, like data keys.
+- **Protocol version 4** (tags are replicated whole, then as changes).
+Rejected: string tags per object (memory, slow compare), a scan of all objects for `Find`.
+
 ## D-097 — 2026-12-16 — The editor: `oe-editor`, native text plus baked binary
 Plan: [editor-plan.md](editor-plan.md) (milestone M8). Decided by the maintainer:
 - **Separate executable `oe-editor`** sharing the engine libraries; Windows, Linux, macOS; built for

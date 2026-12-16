@@ -35,6 +35,9 @@ bool passes(const World& world, std::uint32_t slot, const QueryFilter& filter) {
     if (filter.exclude && world.id(slot) == filter.exclude) {
         return false;
     }
+    if (filter.tag && !world.tags().has(world.id(slot), *filter.tag)) {
+        return false;
+    }
     return !filter.movers_only || world.mover_index(slot) != World::kNoSlot;
 }
 

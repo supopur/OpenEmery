@@ -483,7 +483,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
-        apply_physics(msg) || apply_sounds(msg) || apply_data(msg)) {
+        apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg)) {
         return;
     }
     std::string reason;
@@ -3879,6 +3879,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.sounds.assign(sounds_.begin(), sounds_.end());
     out.wind_speed = fire_.wind_speed();
     out.data = world_.data().view();
+    out.tags = world_.tag_view();
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());

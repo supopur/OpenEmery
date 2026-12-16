@@ -406,6 +406,7 @@ DataStatus DataStore::set_private(std::string_view key) {
     const std::uint32_t id = intern_key(key);
     if (!private_[id - 1]) {
         private_[id - 1] = true;
+        ++private_count_;
         view_.reset();
     }
     return DataStatus::Ok;

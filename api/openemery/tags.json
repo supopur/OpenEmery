@@ -1,0 +1,35 @@
+{
+  "note": "OpenEmery extensions to the script API: tags on game objects (docs/modding/openemery-api.md, docs/sim.md \"Tags\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OETags",
+      "functions": [
+        {"name": "Add", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Remove", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Has", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Find", "returns": "GameObjectList", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "FindFirst", "returns": "GameObject*", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Count", "returns": "int", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "FindAll", "returns": "GameObjectList", "params": [
+          {"type": "const char*", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

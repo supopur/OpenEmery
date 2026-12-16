@@ -25,6 +25,7 @@ add_library(oe_script
   src/api/script_objects.cpp
   src/api/strings.cpp
   src/api/system.cpp
+  src/api/tags.cpp
   src/api/units.cpp
   src/api/unit_kinds.cpp
   src/api/water_air.cpp

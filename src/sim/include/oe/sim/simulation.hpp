@@ -312,6 +312,9 @@ struct Snapshot {
     // What scripts keep on objects (data.hpp), without server-only keys. The same pointer
     // while nothing changes; null before the first snapshot.
     std::shared_ptr<const DataView> data;
+    // Tags of objects (tags.hpp), without server-only ones; their names are data->keys. The
+    // same pointer while nothing changes.
+    std::shared_ptr<const TagView> tags;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -665,6 +668,8 @@ class Simulation {
     void lay_hose(Hose& hose, Vec3 start, Vec3 holder, float length);
     // Script data commands (data.cpp); false if the command is another one.
     bool apply_data(const CommandMessage& message);
+    // Tag commands (tags.cpp); false if the command is another one.
+    bool apply_tags(const CommandMessage& message);
     // Sound and message commands (sounds.cpp); false if the command is another one.
     bool apply_sounds(const CommandMessage& message);
     // Attached sounds follow their objects; ended ones go.

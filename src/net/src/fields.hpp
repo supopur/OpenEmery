@@ -97,6 +97,9 @@ inline void fields(Reader& r, sim::DataValue& v) {
 template <class A> void fields(A& a, sim::DataEntry& e) {
     a(e.owner, e.key, e.value);
 }
+template <class A> void fields(A& a, sim::TagEntry& e) {
+    a(e.object, e.tag);
+}
 
 // --- Events ----------------------------------------------------------------------
 

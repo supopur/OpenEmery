@@ -1745,6 +1745,16 @@ float DrivingTime(GameObject*, const Vector&);
 GameObject* NearestByRoad(const Vector&, int, const char* = nullptr, int = 8, int = -1);
 }
 
+namespace OETags {
+void Add(GameObject*, const char*);
+void Remove(GameObject*, const char*);
+bool Has(GameObject*, const char*);
+GameObjectList Find(const char*);
+GameObject* FindFirst(const char*);
+int Count(const char*);
+GameObjectList FindAll(const char*);
+}
+
 
 } // namespace oe::legacy_api
 

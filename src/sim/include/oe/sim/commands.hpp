@@ -954,6 +954,17 @@ struct SetDataPrivate {
     std::string key;
 };
 
+// --- Tags (tags.hpp, docs/sim.md "Tags"). The game only; a tag is valid_tag(). ---
+
+struct AddTag {
+    ObjectId object;
+    std::string tag;
+};
+struct RemoveTag {
+    ObjectId object;
+    std::string tag;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -999,7 +1010,7 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit,
                              cmd::SetCamera, cmd::ReportCamera, cmd::SetVehicleRole, cmd::Pursue,
                              cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData, cmd::AddData,
-                             cmd::SetDataPrivate>;
+                             cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag>;
 
 // A command and who gave it.
 struct CommandMessage {

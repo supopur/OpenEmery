@@ -79,6 +79,7 @@ target_sources(oe_tests PRIVATE
   script/test_create_objects_bridge.cpp
   script/test_data_bridge.cpp
   script/test_query_bridge.cpp
+  script/test_tags_bridge.cpp
   script/test_unit_bridge.cpp
   script/test_arrest_bridge.cpp
   script/test_arrest_scripts_game_data.cpp
@@ -128,6 +129,7 @@ target_sources(oe_tests PRIVATE
   sim/test_commands.cpp
   sim/test_data.cpp
   sim/test_queries.cpp
+  sim/test_tags.cpp
   sim/test_fire.cpp
   sim/test_fire_game_data.cpp
   sim/test_fire_frame.cpp
