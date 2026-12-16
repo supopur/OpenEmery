@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <numbers>
 #include <thread>
@@ -209,6 +210,8 @@ struct GameServer::Impl {
     std::unique_ptr<OrderLog> order_log;
 
     std::vector<std::unique_ptr<Client>> clients;
+    // The name that last held each player number, to give it back its script data.
+    std::map<std::uint32_t, std::string> seats;
     std::mutex arriving_mutex;
     std::vector<std::unique_ptr<Client>> arriving;
 
@@ -278,6 +281,40 @@ struct GameServer::Impl {
                            [player](const auto& c) { return c->joined && c->player == player; });
     }
 
+    // The number of a joining guest: the one this name left script data behind on, else the
+    // lowest free one that keeps nobody else's data, else (all are kept) the lowest free one,
+    // whose data goes. 0: none is free.
+    sim::PlayerId guest_number(const std::string& name) {
+        const sim::DataStore& data = sim().world().data();
+        const auto kept = [&](sim::PlayerId id) { return data.size(sim::DataOwner::player(id)) > 0; };
+        const auto name_of = [&](sim::PlayerId id) {
+            const auto it = seats.find(id.value);
+            return it == seats.end() ? std::string_view{} : std::string_view{it->second};
+        };
+        constexpr std::uint32_t kFirst = sim::kHostPlayer.value + 1;
+        for (std::uint32_t n = kFirst; n <= sim::kMaxPlayerId; ++n) {
+            const sim::PlayerId id{n};
+            if (!taken(id) && kept(id) && name_of(id) == name) {
+                return id;
+            }
+        }
+        for (std::uint32_t n = kFirst; n <= sim::kMaxPlayerId; ++n) {
+            const sim::PlayerId id{n};
+            // Data nobody has left (written before anyone held the number) is for the newcomer.
+            if (!taken(id) && (!kept(id) || name_of(id).empty())) {
+                return id;
+            }
+        }
+        for (std::uint32_t n = kFirst; n <= sim::kMaxPlayerId; ++n) {
+            const sim::PlayerId id{n};
+            if (!taken(id)) {
+                sim().clear_player_data(id);
+                return id;
+            }
+        }
+        return sim::kNoPlayer;
+    }
+
     void join(Client& c, const net::Hello& hello) {
         if (c.joined) {
             return;
@@ -288,22 +325,22 @@ struct GameServer::Impl {
         }
         const auto players = static_cast<std::uint32_t>(
             std::count_if(clients.begin(), clients.end(), [](const auto& other) { return other->joined; }));
-        // The host is player 1; others get the lowest free number above it.
-        sim::PlayerId id = sim::kHostPlayer;
-        if (!c.host) {
-            id.value = 2;
-            while (id.value <= sim::kMaxPlayerId && taken(id)) {
-                ++id.value;
-            }
+        if (players >= options.max_players) {
+            refuse(c, "the game is full");
+            return;
         }
-        if (players >= options.max_players || id.value > sim::kMaxPlayerId || taken(id)) {
+        // The host is player 1.
+        const std::string name = hello.name.substr(0, 64);
+        const sim::PlayerId id = c.host ? sim::kHostPlayer : guest_number(name);
+        if (id == sim::kNoPlayer || taken(id)) {
             refuse(c, "the game is full");
             return;
         }
         c.joined = true;
         c.needs_full = true;
         c.player = id;
-        c.name = hello.name.substr(0, 64);
+        c.name = name;
+        seats[id.value] = name;
         net::Welcome welcome;
         welcome.player = id;
         welcome.host = c.host;

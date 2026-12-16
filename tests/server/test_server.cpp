@@ -165,6 +165,64 @@ TEST_CASE("server: two clients join and stay in step with it") {
     CHECK(next.client->player() == sim::PlayerId{2});
 }
 
+TEST_CASE("server: global and player data, and a player who leaves and rejoins") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true), guest(*server, "guest", false);
+    step(*server, {&host, &guest});
+    const sim::DataOwner game = sim::DataOwner::global();
+    const sim::DataOwner one = sim::DataOwner::player(sim::kHostPlayer);
+    const sim::DataOwner two = sim::DataOwner::player(sim::PlayerId{2});
+    host.client->game_command(sim::cmd::SetDataPrivate{"t.secret"});
+    host.client->game_command(sim::cmd::SetData{game, "t.secret", sim::data_int(1)});
+    host.client->game_command(sim::cmd::AddData{game, "t.count", 1});
+    host.client->game_command(sim::cmd::AddData{game, "t.count", 1});
+    host.client->game_command(sim::cmd::SetData{one, "t.name", sim::data_string("alpha")});
+    host.client->game_command(sim::cmd::SetData{two, "t.name", sim::data_string("bravo")});
+    host.client->game_command(sim::cmd::SetData{two, "t.secret", sim::data_int(2)});
+    // A player may not write its own values either.
+    guest.client->command(sim::cmd::SetData{two, "t.name", sim::data_string("guest")});
+    step(*server, {&host, &guest}, 2);
+
+    // The one value of an owner that a client sees.
+    const auto only = [](const Player& p, sim::DataOwner owner) {
+        REQUIRE(p.state().data);
+        const auto [first, last] = p.state().data->of(owner);
+        REQUIRE(last - first == 1);
+        return first->value;
+    };
+    for (const Player* p : {&host, &guest}) {
+        CHECK(only(*p, game) == sim::data_int(2));
+        CHECK(only(*p, one) == sim::data_string("alpha"));
+        CHECK(only(*p, two) == sim::data_string("bravo"));
+    }
+    check_replicated(*server, guest);
+
+    // The leaver's values stay, and so its number is not given to somebody else.
+    guest.client.reset();
+    step(*server, {&host});
+    CHECK(server->simulation().world().data().size(two) == 2);
+    Player other(*server, "other", false);
+    step(*server, {&host, &other});
+    CHECK(other.client->player() == sim::PlayerId{3});
+    CHECK(only(other, two) == sim::data_string("bravo"));
+
+    // The same name gets the number, and with it the values, back.
+    Player back(*server, "guest", false);
+    step(*server, {&host, &other, &back});
+    CHECK(back.client->player() == sim::PlayerId{2});
+    CHECK(only(back, two) == sim::data_string("bravo"));
+    CHECK(server->simulation().world().data().size(two) == 2);
+    check_replicated(*server, back);
+
+    // A number that holds nothing is reused as before.
+    other.client.reset();
+    step(*server, {&host, &back});
+    Player next(*server, "next", false);
+    step(*server, {&host, &back, &next});
+    CHECK(next.client->player() == sim::PlayerId{3});
+}
+
 TEST_CASE("server: with the owner policy a player commands only its own units") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Owner);
