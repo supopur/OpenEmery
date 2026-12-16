@@ -5,6 +5,9 @@ The editor of OpenEmery (milestone M8). What it is to become: [editor-plan.md](e
 
 Status: **phase 0a, the shell**: a window with dockable panels, a 3D viewport showing one model,
 a camera, hotkeys, a remembered layout and a crash report. Nothing can be edited or saved yet.
+Built and run on macOS (Metal, 2026-12-16). **Not built yet on Windows or Linux**; the shaders and
+the renderer are the viewer's, and what is new and platform-specific is the display scaling and the
+crash report.
 
 ## Build and run
 
