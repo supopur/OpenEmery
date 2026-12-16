@@ -3,6 +3,36 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-096 — 2026-12-16 — Spatial index and OEQuery (E4)
+Plan: [script-extensions-plan.md](script-extensions-plan.md) E4; how it works: [sim.md](sim.md) "Spatial queries".
+- **Index**: `sim::SpatialIndex`, a sparse uniform grid, one map of cells per group of object kinds
+  (person, vehicle, house, other), so a query for vehicles never walks persons. `World` keeps it at
+  create, remove and `set_position` (O(1)), so it is never stale; it is derived from positions and
+  kinds, never saved, hashed or sent over the network. Cells are 1/32 of the map (256 to 8192
+  units). Rejected: a dense array (maps are large and mostly empty), a quadtree (more cost per move
+  for no gain at these sizes), rebuilding every tick.
+- **Fire grid not merged** (differs from the plan): the fire module's grid holds fire sources, which
+  are points, several per object and some without one, and the order they are visited in is part of
+  fire results, which must stay identical. It shares only the cell arithmetic
+  (`cell_coord`, `cell_key`). Rejected: one index for both, which would change fire behaviour.
+- **Virtual objects are query areas, not results** (differs from the plan): they are polygons of the
+  map, not game objects, so `InVirtualObject` takes a name or an `Actor*` and the index never
+  returns one.
+- **Filters**: `kinds` bit mask (with `OEQuery::HIDDEN` as a bit, hidden objects excluded unless
+  asked), `owner` as a trailing argument, tag argument ignored until E3. Hidden objects and owners
+  are not indexed; the walk tests them. Results are ordered by distance, then id.
+- **Rough line of sight**: houses and objects at least 1.6 m across count as circles, 0.7 of the
+  circle around their bounds, looked at from 1.6 m; terrain is ignored; a thing containing either
+  end does not block. Cheap and deterministic over exact geometry nobody asked for.
+- **Route cache key**: route queries plan what a move order would on a stand-in mover and keep the
+  answer until the next tick, keyed by start, destination and movement class (the plan said road
+  node and destination), so people and aircraft share the mechanism and the sim's state does not
+  change.
+- **No debug HUD panel** (differs from the plan): the index lives in the server's simulation, which
+  the HUD does not reach.
+- Built and fixed after review: `oe::simtool` namespace in `query-bench`, `Simulation::set_spatial_cell_size`
+  for the test knob. Budget numbers: [performance.md](performance.md).
+
 ## D-095 — 2026-12-16 — OEData: global and per-player stores (E2)
 Plan: [script-extensions-plan.md](script-extensions-plan.md) E2; rules: [sim.md](sim.md) "Script data".
 - **Scopes**: besides objects, data lives in one global store and one store per player, written

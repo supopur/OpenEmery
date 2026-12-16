@@ -6,6 +6,24 @@
 #include <cmath>
 
 namespace oe::sim {
+namespace {
+
+SpatialGroup spatial_group(ObjectKind kind) {
+    switch (kind) {
+    case ObjectKind::Person:
+        return SpatialGroup::Person;
+    case ObjectKind::Vehicle:
+        return SpatialGroup::Vehicle;
+    case ObjectKind::House:
+    case ObjectKind::OpenHouse:
+        return SpatialGroup::House;
+    case ObjectKind::Object:
+        break;
+    }
+    return SpatialGroup::Object;
+}
+
+} // namespace
 
 ObjectId World::create(const ObjectSpec& spec) {
     ObjectId id = spec.id ? spec.id : ObjectId{next_id_};
@@ -35,6 +53,7 @@ ObjectId World::create(const ObjectSpec& spec) {
         }
     }
     slots_.emplace(id, s);
+    spatial_.add(s, spatial_group(spec.kind), spec.position, spec.radius_xy);
     return id;
 }
 
@@ -116,6 +135,7 @@ bool World::remove(ObjectId id) {
     ladders_.erase(id);
     water_air_.erase(id);
     data_.erase(DataOwner::of(id));
+    spatial_.remove(s2);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
     if (s2 != last) {

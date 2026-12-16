@@ -278,6 +278,26 @@ The shared part is encoded once per tick however many clients there are; each fu
 adds its own part and a copy of the bytes. 5.5 KB a tick is 110 KB/s for each client, fine on a
 LAN; quantizing positions and headings is the first thing to do for slower links.
 
+### Spatial queries (E4)
+
+**Not measured yet.** Budgets of [script-extensions-plan.md](script-extensions-plan.md); measure
+with a Release build:
+
+```bash
+oe-sim query-bench
+oe-sim query-bench "<game>" "<KH mod>" Maps/freeplay.e4m
+```
+
+| What | Budget | Measured |
+|---|---|---|
+| Radius query, 10,000 objects (synthetic, and KH freeplay) | under 20 µs, no heap allocation in the sim | not measured |
+| Keeping the index when an object moves | O(1), lost in the tick time (`oe-sim bench` before and after) | not measured |
+| Nearest, count, box, line of sight | as the radius query | not measured |
+| Route queries | a route search each, once per tick for the same question | not measured |
+
+The radius budget is for the walk and the sort; a script call also copies the matches into a
+script list.
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):

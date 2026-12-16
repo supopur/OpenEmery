@@ -6,17 +6,18 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
-#include "oe/model/prototype_data.hpp"
+#include "oe/model/daylight.hpp"
 #include "oe/model/map.hpp"
+#include "oe/model/prototype_data.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/unit.hpp"
-#include "oe/model/daylight.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/physics.hpp"
+#include "oe/sim/queries.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/world.hpp"
 
@@ -444,6 +445,8 @@ class Simulation {
     };
     const std::vector<MapPath>& paths() const { return paths_; }
     const World& world() const { return world_; }
+    // For tests and tuning: the spatial index cell size (queries give the same answers at any size).
+    void set_spatial_cell_size(float cell) { world_.set_spatial_cell_size(cell); }
     const RoadGraph& roads() const { return roads_; }
     const NavGrid& grid() const { return grid_; }
     const TickStats& stats() const { return stats_; }
@@ -533,6 +536,21 @@ class Simulation {
     // place units at them.
     std::size_t num_virtual_objects() const { return virtual_areas_.size(); }
     std::string_view virtual_object_name(std::size_t index) const; // "" past the end
+
+    // Spatial queries that need what the simulation holds (queries.hpp has the rest).
+    // Objects touching a virtual object: the one of `index`, or else all of `name`.
+    void query_virtual_objects(std::string_view name, std::optional<std::size_t> index,
+                               const QueryFilter& filter, std::vector<QueryHit>& out) const;
+    // How far a move order to `to` would take the unit, by the streets for a vehicle and
+    // over the walk grid for a person; -1 if it cannot get there or cannot move. Answers
+    // are remembered until the next tick.
+    float driving_distance(ObjectId unit, Vec3 to);
+    // driving_distance at the unit's top speed, in seconds; -1 as above.
+    float driving_time(ObjectId unit, Vec3 to);
+    // Of the `max_candidates` matching units nearest in a straight line, the one with the
+    // shortest way to `to`.
+    static constexpr int kMaxRoadCandidates = 64;
+    ObjectId nearest_by_road(Vec3 to, QueryFilter filter, int max_candidates);
     // The middle of its polygon's area (**likely** the original's position of it).
     Vec3 virtual_object_position(std::size_t index) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
@@ -661,6 +679,23 @@ class Simulation {
         std::vector<Vec3> polygon;
     };
     std::vector<VirtualArea> virtual_areas_;
+    bool is_virtual_object_named(std::size_t index, std::string_view name) const;
+    bool touches_area(std::uint32_t slot, std::size_t index) const;
+    // The route searches of this tick (driving_distance).
+    struct RouteKey {
+        float from_x = 0, from_y = 0, to_x = 0, to_y = 0;
+        MoverClass mover_class = MoverClass::Civilian;
+        bool inside = false;
+        bool operator==(const RouteKey&) const = default;
+    };
+    struct RouteAnswer {
+        RouteKey key;
+        float distance = -1;
+    };
+    std::vector<RouteAnswer> route_cache_;
+    std::uint64_t route_cache_tick_ = 0;
+    Mover route_probe_;
+    std::vector<QueryHit> road_candidates_;
     void write_hoses(std::vector<Snapshot::HoseLine>& out) const;
     std::vector<Hose> hoses_;
     std::vector<AgentJet> jets_; // this tick's

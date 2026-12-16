@@ -73,6 +73,7 @@ static G__linked_taginfo G__LN_oe_SDialogEventId = { "SDialogEventId", 101, -1 }
 static G__linked_taginfo G__LN_oe_Process_ProcessPriority = { "Process::ProcessPriority", 101, -1 };
 static G__linked_taginfo G__LN_oe_OEFire_FireClass = { "OEFire::FireClass", 101, -1 };
 static G__linked_taginfo G__LN_oe_OEFire_Agent = { "OEFire::Agent", 101, -1 };
+static G__linked_taginfo G__LN_oe_OEQuery_Kind = { "OEQuery::Kind", 101, -1 };
 static G__linked_taginfo G__LN_oe_Actor = { "Actor", 99, -1 };
 static G__linked_taginfo G__LN_oe_CommandScript = { "CommandScript", 99, -1 };
 static G__linked_taginfo G__LN_oe_Vector = { "Vector", 99, -1 };
@@ -115,6 +116,7 @@ static G__linked_taginfo G__LN_oe_Process = { "Process", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEData = { "OEData", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEFire = { "OEFire", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEPolice = { "OEPolice", 110, -1 };
+static G__linked_taginfo G__LN_oe_OEQuery = { "OEQuery", 110, -1 };
 
 namespace {
 
@@ -14959,6 +14961,279 @@ int oe_stub_1416(OE_STUB_ARGS)
     return 1;
 }
 
+int oe_stub_1417(OE_STUB_ARGS)
+{
+    ++g_call_counts[1417];
+    switch (libp->paran) {
+    case 5: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InRadius(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (int) G__int(libp->para[4])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 4: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InRadius(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 3: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InRadius(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 2: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InRadius(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1418(OE_STUB_ARGS)
+{
+    ++g_call_counts[1418];
+    switch (libp->paran) {
+    case 6: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::Nearest(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (::oe::legacy_api::GameObject*) G__int(libp->para[4]), (int) G__int(libp->para[5]))));
+        break;
+    }
+    case 5: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::Nearest(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (::oe::legacy_api::GameObject*) G__int(libp->para[4]))));
+        break;
+    }
+    case 4: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::Nearest(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]))));
+        break;
+    }
+    case 3: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::Nearest(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]))));
+        break;
+    }
+    case 2: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::Nearest(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]))));
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1419(OE_STUB_ARGS)
+{
+    ++g_call_counts[1419];
+    switch (libp->paran) {
+    case 5: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InBox(*(::oe::legacy_api::Vector*) libp->para[0].ref, *(::oe::legacy_api::Vector*) libp->para[1].ref, (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (int) G__int(libp->para[4])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 4: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InBox(*(::oe::legacy_api::Vector*) libp->para[0].ref, *(::oe::legacy_api::Vector*) libp->para[1].ref, (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 3: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InBox(*(::oe::legacy_api::Vector*) libp->para[0].ref, *(::oe::legacy_api::Vector*) libp->para[1].ref, (int) G__int(libp->para[2])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 2: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEQuery::InBox(*(::oe::legacy_api::Vector*) libp->para[0].ref, *(::oe::legacy_api::Vector*) libp->para[1].ref));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1420(OE_STUB_ARGS)
+{
+    ++g_call_counts[1420];
+    switch (libp->paran) {
+    case 4: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(const char*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 3: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(const char*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), -1));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 2: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(const char*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]), nullptr, -1));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 1: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(const char*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((const char*) G__int(libp->para[0]), ::oe::legacy_api::OEQuery::ALL, nullptr, -1));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1421(OE_STUB_ARGS)
+{
+    ++g_call_counts[1421];
+    switch (libp->paran) {
+    case 4: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(::oe::legacy_api::Actor*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((::oe::legacy_api::Actor*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3])));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 3: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(::oe::legacy_api::Actor*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((::oe::legacy_api::Actor*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), -1));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 2: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(::oe::legacy_api::Actor*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((::oe::legacy_api::Actor*) G__int(libp->para[0]), (int) G__int(libp->para[1]), nullptr, -1));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    case 1: {
+        {
+            ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(static_cast<::oe::legacy_api::GameObjectList (*)(::oe::legacy_api::Actor*, int, const char*, int)>(&::oe::legacy_api::OEQuery::InVirtualObject)((::oe::legacy_api::Actor*) G__int(libp->para[0]), ::oe::legacy_api::OEQuery::ALL, nullptr, -1));
+            result7->obj.i = (G__long) ((void*) pobj);
+            result7->ref = result7->obj.i;
+            G__store_tempobject(*result7);
+        }
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1422(OE_STUB_ARGS)
+{
+    ++g_call_counts[1422];
+    switch (libp->paran) {
+    case 5: {
+        G__letint(result7, 105, (G__long) (::oe::legacy_api::OEQuery::Count(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (int) G__int(libp->para[4]))));
+        break;
+    }
+    case 4: {
+        G__letint(result7, 105, (G__long) (::oe::legacy_api::OEQuery::Count(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]))));
+        break;
+    }
+    case 3: {
+        G__letint(result7, 105, (G__long) (::oe::legacy_api::OEQuery::Count(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]))));
+        break;
+    }
+    case 2: {
+        G__letint(result7, 105, (G__long) (::oe::legacy_api::OEQuery::Count(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]))));
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1423(OE_STUB_ARGS)
+{
+    ++g_call_counts[1423];
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEQuery::LineOfSight(*(::oe::legacy_api::Vector*) libp->para[0].ref, *(::oe::legacy_api::Vector*) libp->para[1].ref)));
+    return 1;
+}
+
+int oe_stub_1424(OE_STUB_ARGS)
+{
+    ++g_call_counts[1424];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEQuery::DrivingDistance((::oe::legacy_api::GameObject*) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref)));
+    return 1;
+}
+
+int oe_stub_1425(OE_STUB_ARGS)
+{
+    ++g_call_counts[1425];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEQuery::DrivingTime((::oe::legacy_api::GameObject*) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref)));
+    return 1;
+}
+
+int oe_stub_1426(OE_STUB_ARGS)
+{
+    ++g_call_counts[1426];
+    switch (libp->paran) {
+    case 5: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::NearestByRoad(*(::oe::legacy_api::Vector*) libp->para[0].ref, (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]), (int) G__int(libp->para[4]))));
+        break;
+    }
+    case 4: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::NearestByRoad(*(::oe::legacy_api::Vector*) libp->para[0].ref, (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]))));
+        break;
+    }
+    case 3: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::NearestByRoad(*(::oe::legacy_api::Vector*) libp->para[0].ref, (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
+        break;
+    }
+    case 2: {
+        G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::NearestByRoad(*(::oe::legacy_api::Vector*) libp->para[0].ref, (int) G__int(libp->para[1]))));
+        break;
+    }
+    }
+    return 1;
+}
+
 int oe_auto_Actor_ctor(OE_STUB_ARGS)
 {
     ::oe::legacy_api::Actor* p = nullptr;
@@ -16068,6 +16343,18 @@ void setup_memvar_ns_OEFire()
 void setup_memvar_ns_OEPolice()
 {
     G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OEPolice));
+    G__tag_memvar_reset();
+}
+
+void setup_memvar_ns_OEQuery()
+{
+    G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OEQuery));
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "PERSONS=1", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "VEHICLES=2", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "HOUSES=4", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "OBJECTS=8", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "ALL=15", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEQuery_Kind), -1, -2, 1, "HIDDEN=16", 0, (char*) NULL);
     G__tag_memvar_reset();
 }
 
@@ -17792,6 +18079,22 @@ void setup_memfunc_ns_OEPolice()
     G__tag_memfunc_reset();
 }
 
+void setup_memfunc_ns_OEQuery()
+{
+    G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEQuery));
+    G__memfunc_setup("InRadius", 799, oe_stub_1417, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Nearest", 722, oe_stub_1418, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 6, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - U 'GameObject' - 0 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("InBox", 480, oe_stub_1419, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - u 'Vector' - 11 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("InVirtualObject", 1525, oe_stub_1420, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("InVirtualObject", 1525, oe_stub_1421, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 4, 1, 1, 0, "U 'Actor' - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Count", 521, oe_stub_1422, 105, -1, -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("LineOfSight", 1084, oe_stub_1423, 103, -1, -1, 0, 2, 1, 1, 0, "u 'Vector' - 11 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("DrivingDistance", 1534, oe_stub_1424, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("DrivingTime", 1122, oe_stub_1425, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("NearestByRoad", 1299, oe_stub_1426, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - i - - 0 - - C - - 10 'NULL' - i - - 0 '8' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__tag_memfunc_reset();
+}
+
 void setup_global()
 {
     G__resetplocal();
@@ -18254,6 +18557,7 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Process_ProcessPriority), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_FireClass), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_Agent), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEQuery_Kind), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Actor), sizeof(::oe::legacy_api::Actor), -1, 1024, (char*) NULL, setup_memvar_Actor, setup_memfunc_Actor);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_CommandScript), sizeof(::oe::legacy_api::CommandScript), -1, 33792, (char*) NULL, setup_memvar_CommandScript, setup_memfunc_CommandScript);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Vector), sizeof(::oe::legacy_api::Vector), -1, 33536, (char*) NULL, setup_memvar_Vector, setup_memfunc_Vector);
@@ -18296,6 +18600,7 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEData), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEData, setup_memfunc_ns_OEData);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEFire, setup_memfunc_ns_OEFire);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEPolice, setup_memfunc_ns_OEPolice);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEQuery), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEQuery, setup_memfunc_ns_OEQuery);
 }
 
 void setup_typetable()
@@ -18348,6 +18653,7 @@ void reset_tagtable()
     G__LN_oe_Process_ProcessPriority.tagnum = -1;
     G__LN_oe_OEFire_FireClass.tagnum = -1;
     G__LN_oe_OEFire_Agent.tagnum = -1;
+    G__LN_oe_OEQuery_Kind.tagnum = -1;
     G__LN_oe_Actor.tagnum = -1;
     G__LN_oe_CommandScript.tagnum = -1;
     G__LN_oe_Vector.tagnum = -1;
@@ -18390,6 +18696,7 @@ void reset_tagtable()
     G__LN_oe_OEData.tagnum = -1;
     G__LN_oe_OEFire.tagnum = -1;
     G__LN_oe_OEPolice.tagnum = -1;
+    G__LN_oe_OEQuery.tagnum = -1;
 }
 
 class SizeP2MemFunc {

@@ -466,6 +466,33 @@ houses; shapes are boxes (the prototypes' physics geometry, editor manual, is no
 `ReplacePhysicsObject`, `GetPhysicsAngularVelocity`. Sleeping bodies make no contacts, so
 `HasPhysicsCollision` is false for a body at rest.
 
+## Spatial queries
+
+`sim::SpatialIndex` (`oe/sim/spatial_index.hpp`) is a sparse uniform grid over the ground,
+one map of cells for each of persons, vehicles, houses (open ones too) and other objects, so
+a query for vehicles never walks persons. `World` owns it and keeps it at every create,
+remove and `set_position` (O(1) each), so it is never stale. It follows from positions and
+kinds alone: it is not saved, not hashed and never sent over the network. Hidden objects and
+owners are not indexed; queries test them inside the walk. Cells are 1/32 of the map
+(256 to 8192 units), 1024 in a world without a map. Virtual objects are polygons of the map,
+not objects: a query takes one as its area and never returns one.
+
+`oe/sim/queries.hpp` has the reads over it (radius, count, k nearest, box, line of sight),
+ordered by distance then id. `Simulation` adds those that need more: virtual areas (the same
+test as `IsCollidingWithVirtualObject`), `driving_distance` / `driving_time` and
+`nearest_by_road`. A route query plans what a move order would (`plan_move` on a stand-in
+mover: roads for vehicles, the walk grid for people, straight for aircraft) and keeps the
+answer until the next tick, keyed by start, destination and movement class; the sim's state
+does not change. Scripts: `namespace OEQuery` ([modding/openemery-api.md](modding/openemery-api.md)).
+
+Line of sight is coarse: a house, or an object at least 1.6 m across, is a circle of 0.7 of
+the circle around its bounds, as high as the bounds, looked at from 1.6 m. Terrain is not
+looked at. A thing that contains either end does not block.
+
+The fire module keeps its own sorted list of fire sources for spreading (`fire.cpp`): they
+are points, several to an object and some without one, and the order they are visited in is
+part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_key`).
+
 ## Navigation
 
 ### Vehicles: the road graph

@@ -39,10 +39,6 @@ float distance3(Vec3 a, Vec3 b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-std::uint64_t cell_key(std::int32_t cx, std::int32_t cy) {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) | static_cast<std::uint32_t>(cy);
-}
-
 float median_positive(std::vector<float>& vals) {
     if (vals.empty()) {
         return 0.0f;
@@ -1401,10 +1397,7 @@ void FireSystem::remove_dead(const World& world) {
 
 void FireSystem::rebuild_cells(const World& world) {
     const float cell = std::max(64.0f, params_.grid_cell);
-    auto key_of = [&](Vec3 p) {
-        return cell_key(static_cast<std::int32_t>(std::floor(p.x / cell)),
-                        static_cast<std::int32_t>(std::floor(p.y / cell)));
-    };
+    auto key_of = [&](Vec3 p) { return cell_key(cell_coord(p.x, cell), cell_coord(p.y, cell)); };
     if (static_dirty_ || cell != cells_size_) {
         static_cells_.clear();
         for (std::uint32_t i = 0; i < ids_.size(); ++i) {
@@ -1476,10 +1469,8 @@ void FireSystem::spread(const World& world, float dt) {
         const float search = std::max(r_rad_wu, r_smoke_wu);
 
         const Vec3 at = pos_[s];
-        const auto x0 = static_cast<std::int32_t>(std::floor((at.x - search) / cell));
-        const auto x1 = static_cast<std::int32_t>(std::floor((at.x + search) / cell));
-        const auto y0 = static_cast<std::int32_t>(std::floor((at.y - search) / cell));
-        const auto y1 = static_cast<std::int32_t>(std::floor((at.y + search) / cell));
+        const auto x0 = cell_coord(at.x - search, cell), x1 = cell_coord(at.x + search, cell);
+        const auto y0 = cell_coord(at.y - search, cell), y1 = cell_coord(at.y + search, cell);
         const bool s_inside = (flags_[s] & kInside) != 0;
         const float flame_r_m = std::max(0.2f, inner_[s] * mpu);
         const float q_frac = peak_[s] > 0.0f ? std::clamp(q_[s] / peak_[s], 0.0f, 2.0f) : 1.0f;

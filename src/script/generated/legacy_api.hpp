@@ -91,6 +91,9 @@ namespace OEFire {
 enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, FIRECLASS_METAL = 3, FIRECLASS_ELECTRICAL = 4, FIRECLASS_COOKING_OIL = 5 };
 enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT_FOAM_B = 3, AGENT_CO2 = 4, AGENT_POWDER = 5, AGENT_POWDER_D = 6, AGENT_WET_CHEMICAL = 7 };
 }
+namespace OEQuery {
+enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
+}
 
 extern const Vector NULLVECTOR;
 
@@ -1727,6 +1730,19 @@ OEFire::FireClass GetFireClass(Actor*);
 
 namespace OEPolice {
 void Escape(GameObject*, float = 30.0f);
+}
+
+namespace OEQuery {
+GameObjectList InRadius(const Vector&, float, int = ALL, const char* = nullptr, int = -1);
+GameObject* Nearest(const Vector&, float, int = ALL, const char* = nullptr, GameObject* = nullptr, int = -1);
+GameObjectList InBox(const Vector&, const Vector&, int = ALL, const char* = nullptr, int = -1);
+GameObjectList InVirtualObject(const char*, int = ALL, const char* = nullptr, int = -1);
+GameObjectList InVirtualObject(Actor*, int = ALL, const char* = nullptr, int = -1);
+int Count(const Vector&, float, int = ALL, const char* = nullptr, int = -1);
+bool LineOfSight(const Vector&, const Vector&);
+float DrivingDistance(GameObject*, const Vector&);
+float DrivingTime(GameObject*, const Vector&);
+GameObject* NearestByRoad(const Vector&, int, const char* = nullptr, int = 8, int = -1);
 }
 
 

@@ -5,6 +5,7 @@
 //                                        orders every vehicle and person somewhere and measures the ticks
 //   oe-sim fire [options] <game> [mods...] <map>
 //                                        sets fires and reports how they grow and spread (docs/fire.md)
+//   oe-sim query-bench [<game> [mods...] <map>]   spatial and route query costs
 //   oe-sim fire-bench [options] <game> [mods...] <map>
 //                                        many fires at once: the cost of fire per tick
 //   oe-sim fire-line [options] <game> [mods...]
@@ -26,6 +27,7 @@
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
+#include "query_bench.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,17 +54,21 @@ double ms_since(Clock::time_point t) {
 }
 
 void usage() {
-    std::fprintf(stderr,
-                 "usage: oe-sim roads <game> [mods...] <map>\n"
-                 "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] [--no-vehicles] <game> [mods...] <map>\n"
-                 "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
-                 "       oe-sim fire [fire options] <game> [mods...] <map>\n"
-                 "       oe-sim fire-bench [fire options] <game> [mods...] <map>\n"
-                 "       oe-sim fire-line [fire options] [--material M] [--prototype P] [--hose A:L/s:S]\n"
-                 "                        [--count N] [--spacing D] [--inner R] [--outer R] <game> [mods...]\n"
-                 "       oe-sim fire-params [--markdown]\n"
-                 "fire options: --seconds S, --ignite NAME (repeatable), --ignite-count N, --houses, --seed N,\n"
-                 "              --params FILE, --param name=value (repeatable), --wind X,Y,SPEED, --report S, --traffic\n");
+    std::fprintf(
+        stderr,
+        "usage: oe-sim roads <game> [mods...] <map>\n"
+        "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] "
+        "[--no-vehicles] <game> [mods...] <map>\n"
+        "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
+        "       oe-sim query-bench [<game> [mods...] <map>]\n"
+        "       oe-sim fire [fire options] <game> [mods...] <map>\n"
+        "       oe-sim fire-bench [fire options] <game> [mods...] <map>\n"
+        "       oe-sim fire-line [fire options] [--material M] [--prototype P] [--hose A:L/s:S]\n"
+        "                        [--count N] [--spacing D] [--inner R] [--outer R] <game> [mods...]\n"
+        "       oe-sim fire-params [--markdown]\n"
+        "fire options: --seconds S, --ignite NAME (repeatable), --ignite-count N, --houses, --seed N,\n"
+        "              --params FILE, --param name=value (repeatable), --wind X,Y,SPEED, --report S, "
+        "--traffic\n");
 }
 
 struct Loaded {
@@ -721,6 +727,9 @@ int main(int argc, char** argv) {
     if (command == "net-bench" && positional.size() >= 2) {
         return simtool::net_bench({positional.begin(), positional.end() - 1}, positional.back(), bo.ticks);
     }
+    if (command == "query-bench" && positional.size() < 2) {
+        return simtool::query_bench();
+    }
     if (command == "fire-params") {
         return simtool::fire_params(markdown);
     }
@@ -737,13 +746,18 @@ int main(int argc, char** argv) {
         return loaded ? simtool::fire_line(make_setup(*loaded), fo) : 1;
     }
     if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns" &&
-                                  command != "fire" && command != "fire-bench")) {
+                                  command != "fire" && command != "fire-bench" && command != "query-bench")) {
         usage();
         return 2;
     }
     const auto loaded = load(positional);
     if (!loaded) {
         return 1;
+    }
+    if (command == "query-bench") {
+        sim::Simulation s(loaded->map, make_setup(*loaded));
+        simtool::query_bench();
+        return simtool::query_bench(s);
     }
     if (command == "spawns") {
         return spawns(*loaded);

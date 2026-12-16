@@ -5,15 +5,19 @@
 
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 using namespace oe;
 using namespace oe::sim;
@@ -143,4 +147,71 @@ TEST_CASE("sim: the test mods' freeplay maps" * doctest::skip(std::getenv("OE_GA
         }
         drive_everyone(*l, 50);
     }
+}
+
+TEST_CASE("sim queries: on the base game's freeplay map" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto l = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(l);
+    SimSetup setup;
+    setup.terrain_types = l->types ? &*l->types : nullptr;
+    Simulation sim(l->map, setup);
+    const World& w = sim.world();
+    REQUIRE(w.size() > 100);
+    REQUIRE(w.spatial().size() == w.size());
+
+    std::vector<ObjectId> vehicles;
+    for (const auto& m : w.movers()) {
+        if (m.vehicle_like()) {
+            vehicles.push_back(m.id);
+        }
+    }
+    REQUIRE_FALSE(vehicles.empty());
+    const auto& nodes = sim.roads().nodes();
+    REQUIRE_FALSE(nodes.empty());
+    for (std::size_t i = 0; i < vehicles.size(); ++i) {
+        sim.submit(cmd::MoveTo{vehicles[i], nodes[(i * 7919 + 13) % nodes.size()]});
+    }
+    for (int i = 0; i < 100; ++i) {
+        sim.tick();
+    }
+
+    // Around places all over the map, the index and a look at everything agree.
+    std::vector<QueryHit> out;
+    for (std::size_t n = 0; n < 50; ++n) {
+        CAPTURE(n);
+        const Vec3 at = nodes[(n * 997) % nodes.size()];
+        for (const std::uint32_t kinds : {std::uint32_t{kQueryAllKinds}, std::uint32_t{kQueryVehicles}}) {
+            QueryFilter f;
+            f.kinds = kinds;
+            query_radius(w, at, 2000, f, out);
+            std::size_t expected = 0;
+            for (std::uint32_t s = 0; s < w.size(); ++s) {
+                const bool wanted = kinds == kQueryAllKinds || w.kind(s) == ObjectKind::Vehicle;
+                expected +=
+                    wanted && (w.flags(s) & kHidden) == 0 && distance_sq_xy(at, w.position(s)) <= 2000 * 2000;
+            }
+            CHECK(out.size() == expected);
+            CHECK(std::is_sorted(out.begin(), out.end(), [](const QueryHit& a, const QueryHit& b) {
+                return a.distance_sq < b.distance_sq;
+            }));
+        }
+    }
+    // Most vehicles can be driven somewhere, and one of them is the nearest by road.
+    const Vec3 to = nodes[nodes.size() / 2];
+    std::size_t reachable = 0, asked = 0;
+    for (std::size_t i = 0; i < vehicles.size() && i < 16; ++i, ++asked) {
+        reachable += sim.driving_distance(vehicles[i], to) >= 0;
+    }
+    CHECK(reachable * 2 > asked);
+    QueryFilter f;
+    f.kinds = kQueryVehicles;
+    CHECK(sim.nearest_by_road(to, f, 8) != kNoObject);
+    std::size_t clear = 0;
+    for (std::size_t i = 0; i < 100; ++i) {
+        clear += line_of_sight(w, nodes[(i * 31) % nodes.size()], nodes[(i * 31 + 1) % nodes.size()]);
+    }
+    MESSAGE(clear, " of 100 neighbouring road points see each other");
 }

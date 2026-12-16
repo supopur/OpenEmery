@@ -1,0 +1,84 @@
+{
+  "note": "OpenEmery extensions to the script API: spatial and route queries over the simulation's index (docs/modding/openemery-api.md, docs/sim.md \"Spatial queries\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEQuery",
+      "enums": [
+        {
+          "name": "Kind",
+          "values": [
+            ["PERSONS", 1],
+            ["VEHICLES", 2],
+            ["HOUSES", 4],
+            ["OBJECTS", 8],
+            ["ALL", 15],
+            ["HIDDEN", 16]
+          ]
+        }
+      ],
+      "functions": [
+        {"name": "InRadius", "returns": "GameObjectList", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "int", "default": "ALL"},
+          {"type": "const char*", "default": "NULL"},
+          {"type": "int", "default": "-1"}
+        ]},
+        {"name": "Nearest", "returns": "GameObject*", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "int", "default": "ALL"},
+          {"type": "const char*", "default": "NULL"},
+          {"type": "GameObject*", "default": "NULL"},
+          {"type": "int", "default": "-1"}
+        ]},
+        {"name": "InBox", "returns": "GameObjectList", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "int", "default": "ALL"},
+          {"type": "const char*", "default": "NULL"},
+          {"type": "int", "default": "-1"}
+        ]},
+        {"name": "InVirtualObject", "returns": "GameObjectList", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": "ALL"},
+          {"type": "const char*", "default": "NULL"},
+          {"type": "int", "default": "-1"}
+        ]},
+        {"name": "InVirtualObject", "returns": "GameObjectList", "params": [
+          {"type": "Actor*", "default": null},
+          {"type": "int", "default": "ALL"},
+          {"type": "const char*", "default": "NULL"},
+          {"type": "int", "default": "-1"}
+        ]},
+        {"name": "Count", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "int", "default": "ALL"},
+          {"type": "const char*", "default": "NULL"},
+          {"type": "int", "default": "-1"}
+        ]},
+        {"name": "LineOfSight", "returns": "bool", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "DrivingDistance", "returns": "float", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "DrivingTime", "returns": "float", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "NearestByRoad", "returns": "GameObject*", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": "NULL"},
+          {"type": "int", "default": "8"},
+          {"type": "int", "default": "-1"}
+        ]}
+      ]
+    }
+  ]
+}

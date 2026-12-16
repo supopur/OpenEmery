@@ -15,6 +15,7 @@
 #include "oe/sim/data.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
+#include "oe/sim/spatial_index.hpp"
 #include "oe/sim/ladder.hpp"
 
 #include <cstdint>
@@ -305,6 +306,7 @@ class World {
 
     void set_position(std::uint32_t s, Vec3 p) {
         positions_[s] = p;
+        spatial_.move(s, p);
         touch_static(s);
     }
     void set_rotation(std::uint32_t s, const Mat3& r) {
@@ -366,6 +368,10 @@ class World {
     DataStore& data() { return data_; }
     const DataStore& data() const { return data_; }
 
+    // Where the objects are, by slot, always up to date (spatial_index.hpp).
+    const SpatialIndex& spatial() const { return spatial_; }
+    void set_spatial_cell_size(float cell) { spatial_.set_cell_size(cell); }
+
     // Movers, sorted by id.
     std::vector<Mover>& movers() { return movers_; }
     const std::vector<Mover>& movers() const { return movers_; }
@@ -406,6 +412,7 @@ class World {
     std::map<ObjectId, LadderState> ladders_;
     std::map<ObjectId, WaterAirState> water_air_;
     DataStore data_;
+    SpatialIndex spatial_;
     std::uint32_t next_id_ = 1;
 };
 

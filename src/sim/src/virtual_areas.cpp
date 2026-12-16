@@ -119,25 +119,33 @@ bool Simulation::colliding_with_virtual_object(ObjectId id, std::string_view nam
     if (s == World::kNoSlot || (world_.flags(s) & kHidden) != 0) {
         return false;
     }
-    const Vec3 at = world_.position(s);
-    const Mover* m = world_.mover(id);
-    std::array<Vec3, 4> box{};
-    const bool rect = m && m->params.length > 0 && m->params.width > 0;
-    if (rect) {
-        const float fx = std::cos(m->heading) * m->params.length * 0.5f;
-        const float fy = std::sin(m->heading) * m->params.length * 0.5f;
-        const float rx = std::sin(m->heading) * m->params.width * 0.5f;
-        const float ry = -std::cos(m->heading) * m->params.width * 0.5f;
-        box = {Vec3{at.x + fx + rx, at.y + fy + ry, at.z}, Vec3{at.x + fx - rx, at.y + fy - ry, at.z},
-               Vec3{at.x - fx - rx, at.y - fy - ry, at.z}, Vec3{at.x - fx + rx, at.y - fy + ry, at.z}};
-    }
-    for (const VirtualArea& a : virtual_areas_) {
-        if (same_name(a.name, name) &&
-            (rect ? touches(a.polygon, box) : touches(a.polygon, at, world_.radius_xy(s)))) {
+    for (std::size_t i = 0; i < virtual_areas_.size(); ++i) {
+        if (is_virtual_object_named(i, name) && touches_area(s, i)) {
             return true;
         }
     }
     return false;
+}
+
+bool Simulation::is_virtual_object_named(std::size_t index, std::string_view name) const {
+    return index < virtual_areas_.size() && same_name(virtual_areas_[index].name, name);
+}
+
+bool Simulation::touches_area(std::uint32_t slot, std::size_t index) const {
+    const VirtualArea& a = virtual_areas_[index];
+    const Vec3 at = world_.position(slot);
+    const Mover* m = world_.mover(world_.id(slot));
+    if (m && m->params.length > 0 && m->params.width > 0) {
+        const float fx = std::cos(m->heading) * m->params.length * 0.5f;
+        const float fy = std::sin(m->heading) * m->params.length * 0.5f;
+        const float rx = std::sin(m->heading) * m->params.width * 0.5f;
+        const float ry = -std::cos(m->heading) * m->params.width * 0.5f;
+        const std::array<Vec3, 4> box{
+            Vec3{at.x + fx + rx, at.y + fy + ry, at.z}, Vec3{at.x + fx - rx, at.y + fy - ry, at.z},
+            Vec3{at.x - fx - rx, at.y - fy - ry, at.z}, Vec3{at.x - fx + rx, at.y - fy + ry, at.z}};
+        return touches(a.polygon, box);
+    }
+    return touches(a.polygon, at, world_.radius_xy(slot));
 }
 
 } // namespace oe::sim
