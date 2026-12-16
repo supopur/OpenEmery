@@ -117,6 +117,79 @@ std::string tile_path(std::size_t i) {
     return text;
 }
 
+std::string mesh_path(std::uint64_t id) {
+    return "meshes/" + model::id_text(id) + ".mesh";
+}
+
+// A surface's vertices and triangles are too long to be text: "OEMESH01", the counts of
+// vertices, triangles and colours, then eight floats a vertex, four numbers a triangle (three
+// vertices and the material) and one a colour, all little-endian.
+constexpr std::string_view kMeshMagic = "OEMESH01";
+
+void put_u32(Bytes& out, std::uint32_t v) {
+    for (int shift = 0; shift < 32; shift += 8) {
+        out.push_back(static_cast<std::uint8_t>(v >> shift));
+    }
+}
+
+Bytes mesh_data(const Mesh& mesh) {
+    Bytes out(kMeshMagic.begin(), kMeshMagic.end());
+    out.reserve(kMeshMagic.size() + 12 + mesh.vertices.size() * 32 + mesh.triangles.size() * 16 +
+                mesh.vertex_colors.size() * 4);
+    put_u32(out, static_cast<std::uint32_t>(mesh.vertices.size()));
+    put_u32(out, static_cast<std::uint32_t>(mesh.triangles.size()));
+    put_u32(out, static_cast<std::uint32_t>(mesh.vertex_colors.size()));
+    for (const auto& v : mesh.vertices) {
+        for (const float f :
+             {v.position.x, v.position.y, v.position.z, v.normal.x, v.normal.y, v.normal.z, v.uv.x, v.uv.y}) {
+            put_u32(out, std::bit_cast<std::uint32_t>(f));
+        }
+    }
+    for (const auto& t : mesh.triangles) {
+        for (const std::uint32_t n : {t.vertices[0], t.vertices[1], t.vertices[2], t.material}) {
+            put_u32(out, n);
+        }
+    }
+    for (const std::uint32_t c : mesh.vertex_colors) {
+        put_u32(out, c);
+    }
+    return out;
+}
+
+bool read_mesh_data(const Bytes& data, Mesh& mesh) {
+    ByteReader in{ByteView(data)};
+    const auto magic = in.bytes(kMeshMagic.size());
+    if (!magic || !std::equal(kMeshMagic.begin(), kMeshMagic.end(), magic->begin())) {
+        return false;
+    }
+    const auto vertices = in.u32(), triangles = in.u32(), colors = in.u32();
+    if (!vertices || !triangles || !colors ||
+        std::uint64_t{*vertices} * 32 + std::uint64_t{*triangles} * 16 + std::uint64_t{*colors} * 4 !=
+            data.size() - kMeshMagic.size() - 12) {
+        return false;
+    }
+    const auto real = [&] { return std::bit_cast<float>(*in.u32()); }; // the sizes are checked
+    mesh.vertices.resize(*vertices);
+    for (auto& v : mesh.vertices) {
+        v.position = {real(), real(), real()};
+        v.normal = {real(), real(), real()};
+        v.uv = {real(), real()};
+    }
+    mesh.triangles.resize(*triangles);
+    for (auto& t : mesh.triangles) {
+        t.vertices = {*in.u32(), *in.u32(), *in.u32()};
+        t.material = *in.u32();
+        if (t.vertices[0] >= *vertices || t.vertices[1] >= *vertices || t.vertices[2] >= *vertices) {
+            return false;
+        }
+    }
+    mesh.vertex_colors.resize(*colors);
+    for (auto& c : mesh.vertex_colors) {
+        c = *in.u32();
+    }
+    return true;
+}
+
 // --- values ---
 
 // A float as the shortest text that gives it back, not as the double it is nearest to.
@@ -554,29 +627,6 @@ Result<Table> mesh_table(const Mesh& mesh) {
     put(t, "bounds", value_of(mesh.bounds));
     put(t, "sphere",
         numbers({mesh.sphere_center.x, mesh.sphere_center.y, mesh.sphere_center.z, mesh.sphere_radius}));
-    Array vertices, triangles;
-    vertices.reserve(mesh.vertices.size());
-    for (const auto& v : mesh.vertices) {
-        vertices.push_back(numbers(
-            {v.position.x, v.position.y, v.position.z, v.normal.x, v.normal.y, v.normal.z, v.uv.x, v.uv.y}));
-    }
-    put(t, "vertices", Value(std::move(vertices)));
-    triangles.reserve(mesh.triangles.size());
-    for (const auto& tri : mesh.triangles) {
-        triangles.push_back(Value(Array{Value(static_cast<std::int64_t>(tri.vertices[0])),
-                                        Value(static_cast<std::int64_t>(tri.vertices[1])),
-                                        Value(static_cast<std::int64_t>(tri.vertices[2])),
-                                        Value(static_cast<std::int64_t>(tri.material))}));
-    }
-    put(t, "triangles", Value(std::move(triangles)));
-    if (!mesh.vertex_colors.empty()) {
-        Array colors;
-        colors.reserve(mesh.vertex_colors.size());
-        for (const std::uint32_t c : mesh.vertex_colors) {
-            colors.push_back(Value(static_cast<std::int64_t>(c)));
-        }
-        put(t, "colors", Value(std::move(colors)));
-    }
     put_extra(t, "metadata", mesh.metadata);
     if (!mesh.materials.empty()) {
         Array materials;
@@ -592,66 +642,16 @@ Result<Table> mesh_table(const Mesh& mesh) {
     return t;
 }
 
-Mesh mesh_from(const Table& table, Problem& problem, const std::string& where) {
+Mesh mesh_from(const Table& table, const Bytes* data, Problem& problem, const std::string& where) {
     Mesh mesh;
+    if (!data || !read_mesh_data(*data, mesh)) {
+        problem.set(where + ": its .mesh file is not there or damaged");
+    }
     Fields f(table, problem, where + ", mesh");
     mesh.bounds = f.box("bounds").value_or(Aabb{});
     const auto sphere = f.floats<4>("sphere").value_or(std::array<float, 4>{});
     mesh.sphere_center = {sphere[0], sphere[1], sphere[2]};
     mesh.sphere_radius = sphere[3];
-    if (const auto* a = f.typed<Array>("vertices", "a list of vertices")) {
-        mesh.vertices.reserve(a->size());
-        for (const Value& v : *a) {
-            const auto* row = std::get_if<Array>(&v.data);
-            std::array<float, 8> n{};
-            bool ok = row && row->size() == n.size();
-            for (std::size_t i = 0; ok && i < n.size(); ++i) {
-                const auto x = as_float((*row)[i]);
-                ok = x.has_value();
-                n[i] = x.value_or(0);
-            }
-            if (!ok) {
-                f.wrong("vertices", "a list of vertices");
-                break;
-            }
-            mesh.vertices.push_back({{n[0], n[1], n[2]}, {n[3], n[4], n[5]}, {n[6], n[7]}});
-        }
-    }
-    const auto index = [](const Value& v) -> std::optional<std::uint32_t> {
-        const auto* i = std::get_if<std::int64_t>(&v.data);
-        if (!i || *i < 0 || *i > std::numeric_limits<std::uint32_t>::max()) {
-            return std::nullopt;
-        }
-        return static_cast<std::uint32_t>(*i);
-    };
-    if (const auto* a = f.typed<Array>("triangles", "a list of triangles")) {
-        mesh.triangles.reserve(a->size());
-        for (const Value& v : *a) {
-            const auto* row = std::get_if<Array>(&v.data);
-            std::array<std::uint32_t, 4> n{};
-            bool ok = row && row->size() == n.size();
-            for (std::size_t i = 0; ok && i < n.size(); ++i) {
-                const auto x = index((*row)[i]);
-                ok = x.has_value() && (i == 3 || *x < mesh.vertices.size());
-                n[i] = x.value_or(0);
-            }
-            if (!ok) {
-                f.wrong("triangles", "a list of triangles of the vertices");
-                break;
-            }
-            mesh.triangles.push_back({{n[0], n[1], n[2]}, n[3]});
-        }
-    }
-    if (const auto* a = f.typed<Array>("colors", "a list of colours")) {
-        for (const Value& v : *a) {
-            const auto c = index(v);
-            if (!c) {
-                f.wrong("colors", "a list of colours");
-                break;
-            }
-            mesh.vertex_colors.push_back(*c);
-        }
-    }
     mesh.metadata = f.node("metadata");
     for (const Table* t : f.tables("material")) {
         Fields m(*t, problem, where + ", material");
@@ -842,8 +842,8 @@ Result<Table> entity_table(const MapEntity& e, std::uint64_t id) {
     return t;
 }
 
-void read_entity(const Table& table, Problem& problem, const std::string& where, MapEntity& e,
-                 std::uint64_t& id, Table& unknown) {
+void read_entity(const Table& table, const FileSet& files, Problem& problem, const std::string& where,
+                 MapEntity& e, std::uint64_t& id, Table& unknown) {
     const std::string here = where + ", id " + table.get_string("id");
     Fields f(table, problem, here);
     id = f.id("id");
@@ -877,7 +877,8 @@ void read_entity(const Table& table, Problem& problem, const std::string& where,
         c.done();
     }
     if (const auto* t = f.typed<Table>("mesh", "a table")) {
-        e.mesh = mesh_from(*t, problem, here);
+        const auto data = files.find(mesh_path(id));
+        e.mesh = mesh_from(*t, data == files.end() ? nullptr : &data->second, problem, here);
     }
     if (const auto* t = f.typed<Table>("waiting", "a table")) {
         Fields w(*t, problem, here + ", waiting");
@@ -957,6 +958,10 @@ bool is_map_file(std::string_view path) {
         return true;
     }
     if (path.starts_with("floor/tile_") && path.ends_with(".dds")) {
+        return true;
+    }
+    if (path.starts_with("meshes/") && path.ends_with(".mesh") && path.size() == 7 + model::kIdLength + 5 &&
+        model::parse_id_text(path.substr(7, model::kIdLength))) {
         return true;
     }
     for (const auto& f : kEntityFiles) {
@@ -1140,6 +1145,9 @@ Result<FileSet> write_map(const NativeMap& native) {
             return table.error();
         }
         Value value = with_unknown(std::move(*table), native.entity_ids[i]);
+        if (e.mesh) {
+            out[mesh_path(native.entity_ids[i])] = mesh_data(*e.mesh);
+        }
         if (file->path[0]) {
             lists[e.kind].push_back(std::move(value));
             continue;
@@ -1349,7 +1357,7 @@ Result<NativeMap> read_map(const FileSet& files) {
             Entity e;
             e.entity.kind = file.kind;
             Table unknown;
-            read_entity(*table, problem, path, e.entity, e.id, unknown);
+            read_entity(*table, files, problem, path, e.entity, e.id, unknown);
             if (!unknown.entries.empty()) {
                 native.unknown[e.id] = std::move(unknown);
             }

@@ -270,6 +270,13 @@ TEST_CASE("native map: what cannot be read whole is an error that says where") {
     fails("chunks/x000_y-01/chunk.toml", "map_id = 4", "map_id = -4", "map_id");
     fails("chunks/x000_y-01/chunk.toml", "kind = \"vehicle\"", "kind = \"boat\"", "kind");
     fails("network/paths.toml", "[[path]]", "[[path", "network/paths.toml");
+    FileSet cut = good;
+    for (auto& [path, bytes] : cut) {
+        if (path.ends_with(".mesh")) {
+            bytes.pop_back();
+        }
+    }
+    CHECK_FALSE(codec::native::read_map(cut).ok());
     FileSet files = good;
     files.erase("chunks/x000_y000/height.png");
     CHECK_FALSE(codec::native::read_map(files).ok());
