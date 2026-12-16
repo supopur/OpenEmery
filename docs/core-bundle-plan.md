@@ -17,6 +17,26 @@ Sources: [kh-plan.md](kh-plan.md) (especially section 8, the maintainer's answer
 D-089 in [decisions.md](decisions.md) (script sound table). Line counts are from the directory
 listing of KH's `Scripts/Game/Command` (2026-12-16, `wc -l`).
 
+## Maintainer answers (2026-12-16, second round)
+
+These override anything below that disagrees, in particular "Clean-room process" and "Licence".
+
+- **Name:** OpenEmery Core, prefix `OECore`.
+- **Licence:** **MIT-0** (not CC0).
+- **Writing process, simplified to save tokens:** no separate spec writer, reviewer and
+  implementer, and no hidden `reference/`. One writer agent reads the original source,
+  understands what it does, and writes its own fresh code that gives the same behaviour.
+  It does not copy structure or text. A parity test checks the behaviour. Provenance is
+  one line per module (which originals it replaces). The maintainer has permission from the
+  creators of the LA mod and of Fuchsburg (which KH is based on), so legal process and
+  telling the original authors are not needed.
+- **Base-command replacements (module 12):** wanted if worth it; keep it optional and last.
+- **KH switching to new command names:** edit KH's prototypes and maps, with a small
+  refactoring tool that renames command references in bulk (`tools/`, reads and writes the
+  KH folder only when asked, makes a backup).
+- **Water, ladder and boat:** go into the bundle (later phases).
+- **Language:** the bundle starts in English; KH is fully Czech.
+
 ## Decided (maintainer, 2026-12-16)
 
 - **Feasible and wanted.** KH (the maintainer's bleeding-edge mod) is the first user. KH drops
@@ -598,6 +618,9 @@ and its own release cycle. A mod that copies the bundle owns its copy.
 | **Case-insensitive command names** (scripts.md: names match without case) | `OECoreSiren` and `OECORESiren` clash silently | the lint rejects names that differ only in case |
 
 ## Open questions for the maintainer
+
+Answered on 2026-12-16; see "Maintainer answers" at the top.
+
 
 1. **Name.** "OpenEmery Core" with script prefix `OECore`, or something shorter or friendlier for
    a scene that says "LA mod", "BFE"? (Candidates: OpenEmery Core, OE Core, Emery Core Pack.)

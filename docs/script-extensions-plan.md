@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094); E2–E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: **E1 built** (2026-12-16, D-094), **E2 written, not built**; E3–E6 are plan. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -120,6 +120,13 @@ commands encode and decode (the existing command round-trip test).
 object's data, and the budgets hold.
 
 ## E2 — Global and per-player stores
+
+**Status:** written, not built (2026-12-16). Same files as E1; rules: [sim.md](sim.md) "Script
+data", [multiplayer.md](multiplayer.md) "Players". Decided while writing it: every player's
+values go to every client (private keys to none); a leaver's number is kept for their name
+while it holds values; `GetLocalPlayer()` is the host in scripts that answer no player. The
+other functions are `HasGlobalKey`, `RemoveGlobalKey`, `AddGlobalInt`, `GetGlobalKeys` and
+`GetGlobalKey`, and the same for `Player`. The budgets are not measured.
 
 **Replaces:** invisible dummy objects used as global variables, virtual objects as switches,
 `Mission` or `Game` values misused to keep mod state.

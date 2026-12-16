@@ -1,8 +1,9 @@
 #pragma once
-// Script data: a typed key-value store that mods attach to game objects (`namespace OEData`,
-// docs/modding/openemery-api.md; lifetime and limits: docs/sim.md "Script data"). Part of the
-// World: written only by commands (cmd::SetData, RemoveData, AddData, SetDataPrivate), read
-// directly, and replicated to clients as a DataView without the server-only keys.
+// Script data: a typed key-value store that mods keep on game objects, for the whole game or
+// for a player (`namespace OEData`, docs/modding/openemery-api.md; lifetime and limits:
+// docs/sim.md "Script data"). Part of the World: written only by commands (cmd::SetData,
+// RemoveData, AddData, SetDataPrivate), read directly, and replicated to clients as a DataView
+// without the server-only keys.
 
 #include "oe/core/math.hpp"
 #include "oe/sim/ids.hpp"
@@ -22,25 +23,39 @@
 namespace oe::sim {
 
 // Limits. A write beyond one is refused and changes nothing.
-inline constexpr std::size_t kMaxDataKeys = 128;      // keys of one owner
-inline constexpr std::size_t kMaxDataKeyLength = 128; // bytes
-inline constexpr std::size_t kMaxDataKeyNames = 4096; // different key names in a world
-inline constexpr std::size_t kMaxDataString = 4096;   // bytes of a string value (commands' limit)
-inline constexpr std::size_t kMaxDataValues = 100000; // values in a world
+inline constexpr std::size_t kMaxDataKeys = 128;        // keys of one object
+inline constexpr std::size_t kMaxDataGlobalKeys = 4096; // global keys
+inline constexpr std::size_t kMaxDataPlayerKeys = 512;  // keys of one player
+inline constexpr std::size_t kMaxDataKeyLength = 128;   // bytes
+inline constexpr std::size_t kMaxDataKeyNames = 4096;   // different key names in a world
+inline constexpr std::size_t kMaxDataString = 4096;     // bytes of a string value (commands' limit)
+inline constexpr std::size_t kMaxDataValues = 100000;   // values in a world
 
-// What a value belongs to. E2 appends the global and the per-player scopes: only append.
+// What a value belongs to. The order is part of the encoded form: only append.
 enum class DataScope : std::uint8_t {
-    Object = 0, // id: the ObjectId
+    Object = 0,  // id: the ObjectId
+    Global = 1,  // id: 0; one per game
+    Player = 2,  // id: the PlayerId, 1..kMaxPlayerId
+    Profile = 3, // reserved for data kept between games (needs saves): every write is refused
 };
-inline constexpr std::uint8_t kDataScopeCount = 1;
+inline constexpr std::uint8_t kDataScopeCount = 4;
 
 struct DataOwner {
     DataScope scope = DataScope::Object;
     std::uint32_t id = 0;
 
     static DataOwner of(ObjectId object) { return {DataScope::Object, object.value}; }
+    static DataOwner global() { return {DataScope::Global, 0}; }
+    static DataOwner player(PlayerId id) { return {DataScope::Player, id.value}; }
+    // Whether values can be written to it (an object's existence is checked apart).
+    bool valid() const;
     auto operator<=>(const DataOwner&) const = default;
 };
+
+// How many keys an owner of the scope may hold.
+std::size_t max_data_keys(DataScope scope);
+// For logs: "#7", "global", "player 2".
+std::string data_owner_text(DataOwner owner);
 
 // The order is part of the encoded form: only append.
 enum class DataType : std::uint8_t { Int, Float, Bool, String, Vector, Object };
@@ -91,10 +106,11 @@ enum class DataStatus : std::uint8_t {
     BadKey,        // empty or longer than kMaxDataKeyLength
     BadValue,      // a number that is not finite
     TooLong,       // a string longer than kMaxDataString
-    TooManyKeys,   // kMaxDataKeys on the owner
+    TooManyKeys,   // max_data_keys() of the owner
     TooManyNames,  // kMaxDataKeyNames in the world
     TooManyValues, // kMaxDataValues in the world
     WrongType,     // AddData on a value that is not an int
+    BadOwner,      // no such player, or a reserved scope
 };
 const char* data_status_text(DataStatus status);
 

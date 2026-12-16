@@ -264,3 +264,37 @@ TEST_CASE("net: script data arrives whole, then as its changes, without private 
     REQUIRE(read_state(payload(&second, third, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.data->entries.empty());
 }
+
+TEST_CASE("net: global and player data reach every client, private keys none") {
+    sim::DataStore store;
+    const sim::DataOwner game = sim::DataOwner::global();
+    const sim::DataOwner one = sim::DataOwner::player(sim::PlayerId{1});
+    const sim::DataOwner two = sim::DataOwner::player(sim::PlayerId{2});
+    store.set_private("kh.cause");
+    store.set(game, "kh.cause", sim::data_string("arson"));
+    store.set(game, "kh.calls", sim::data_int(3));
+    store.set(one, "kh.desk", sim::data_string("fire"));
+    store.set(two, "kh.desk", sim::data_string("police"));
+    store.set(two, "kh.cause", sim::data_int(1));
+
+    SharedState first = sample();
+    first.snapshot.data = store.view();
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    REQUIRE(client.snapshot.data);
+    CHECK(*client.snapshot.data == *first.snapshot.data);
+    CHECK(client.snapshot.data->entries.size() == 3);
+
+    SharedState second = first;
+    store.add(game, "kh.calls", 1);
+    store.erase(two);
+    second.snapshot.data = store.view();
+    REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
+    CHECK(*client.snapshot.data == *second.snapshot.data);
+    const auto [first_two, last_two] = client.snapshot.data->of(two);
+    CHECK(first_two == last_two);
+    const auto [first_game, last_game] = client.snapshot.data->of(game);
+    REQUIRE(last_game - first_game == 1);
+    CHECK(first_game->value == sim::data_int(4));
+}

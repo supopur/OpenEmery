@@ -259,6 +259,11 @@ TEST_CASE("sim commands: every type of a data value survives encode and decode")
         CHECK(set.key == "a.b");
         CHECK(set.value == v);
     }
+    // Every scope of an owner.
+    for (const DataOwner owner : {DataOwner::global(), DataOwner::player(PlayerId{63})}) {
+        const CommandMessage back = round_trip({kSystemPlayer, cmd::AddData{owner, "a.b", 5}});
+        CHECK(std::get<cmd::AddData>(back.command).owner == owner);
+    }
     // A type or a scope that does not exist is refused.
     oe::Bytes bytes;
     encode({kSystemPlayer, cmd::SetData{DataOwner::of(ObjectId{4}), "a", data_int(1)}}, bytes);

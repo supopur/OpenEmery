@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1382;
+const std::size_t kFunctionCount = 1417;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1380,6 +1380,41 @@ const FunctionInfo kFunctions[] = {
     {"OEData", "GetKeys", "int OEData::GetKeys(GameObject*, const char*)", true},
     {"OEData", "GetKey", "const char* OEData::GetKey(GameObject*, const char*, int)", true},
     {"OEData", "SetPrivate", "void OEData::SetPrivate(const char*)", true},
+    {"OEData", "GetLocalPlayer", "int OEData::GetLocalPlayer()", true},
+    {"OEData", "HasGlobalKey", "bool OEData::HasGlobalKey(const char*)", true},
+    {"OEData", "RemoveGlobalKey", "void OEData::RemoveGlobalKey(const char*)", true},
+    {"OEData", "SetGlobalInt", "void OEData::SetGlobalInt(const char*, int)", true},
+    {"OEData", "GetGlobalInt", "int OEData::GetGlobalInt(const char*, int)", true},
+    {"OEData", "SetGlobalFloat", "void OEData::SetGlobalFloat(const char*, float)", true},
+    {"OEData", "GetGlobalFloat", "float OEData::GetGlobalFloat(const char*, float)", true},
+    {"OEData", "SetGlobalBool", "void OEData::SetGlobalBool(const char*, bool)", true},
+    {"OEData", "GetGlobalBool", "bool OEData::GetGlobalBool(const char*, bool)", true},
+    {"OEData", "SetGlobalString", "void OEData::SetGlobalString(const char*, const char*)", true},
+    {"OEData", "GetGlobalString", "const char* OEData::GetGlobalString(const char*, const char*)", true},
+    {"OEData", "SetGlobalVector", "void OEData::SetGlobalVector(const char*, const Vector&)", true},
+    {"OEData", "GetGlobalVector", "Vector OEData::GetGlobalVector(const char*)", true},
+    {"OEData", "SetGlobalObject", "void OEData::SetGlobalObject(const char*, GameObject*)", true},
+    {"OEData", "GetGlobalObject", "GameObject* OEData::GetGlobalObject(const char*)", true},
+    {"OEData", "AddGlobalInt", "int OEData::AddGlobalInt(const char*, int)", true},
+    {"OEData", "GetGlobalKeys", "int OEData::GetGlobalKeys(const char*)", true},
+    {"OEData", "GetGlobalKey", "const char* OEData::GetGlobalKey(const char*, int)", true},
+    {"OEData", "HasPlayerKey", "bool OEData::HasPlayerKey(int, const char*)", true},
+    {"OEData", "RemovePlayerKey", "void OEData::RemovePlayerKey(int, const char*)", true},
+    {"OEData", "SetPlayerInt", "void OEData::SetPlayerInt(int, const char*, int)", true},
+    {"OEData", "GetPlayerInt", "int OEData::GetPlayerInt(int, const char*, int)", true},
+    {"OEData", "SetPlayerFloat", "void OEData::SetPlayerFloat(int, const char*, float)", true},
+    {"OEData", "GetPlayerFloat", "float OEData::GetPlayerFloat(int, const char*, float)", true},
+    {"OEData", "SetPlayerBool", "void OEData::SetPlayerBool(int, const char*, bool)", true},
+    {"OEData", "GetPlayerBool", "bool OEData::GetPlayerBool(int, const char*, bool)", true},
+    {"OEData", "SetPlayerString", "void OEData::SetPlayerString(int, const char*, const char*)", true},
+    {"OEData", "GetPlayerString", "const char* OEData::GetPlayerString(int, const char*, const char*)", true},
+    {"OEData", "SetPlayerVector", "void OEData::SetPlayerVector(int, const char*, const Vector&)", true},
+    {"OEData", "GetPlayerVector", "Vector OEData::GetPlayerVector(int, const char*)", true},
+    {"OEData", "SetPlayerObject", "void OEData::SetPlayerObject(int, const char*, GameObject*)", true},
+    {"OEData", "GetPlayerObject", "GameObject* OEData::GetPlayerObject(int, const char*)", true},
+    {"OEData", "AddPlayerInt", "int OEData::AddPlayerInt(int, const char*, int)", true},
+    {"OEData", "GetPlayerKeys", "int OEData::GetPlayerKeys(int, const char*)", true},
+    {"OEData", "GetPlayerKey", "const char* OEData::GetPlayerKey(int, const char*, int)", true},
     {"OEFire", "SetFireParam", "bool OEFire::SetFireParam(const char*, float)", true},
     {"OEFire", "GetFireParam", "float OEFire::GetFireParam(const char*)", true},
     {"OEFire", "GetHeatRelease", "float OEFire::GetHeatRelease(Actor*)", true},
@@ -1860,7 +1895,7 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_WET_CHEMICAL"},
 };
 
-std::uint64_t g_call_counts[1382] = {};
+std::uint64_t g_call_counts[1417] = {};
 
 void* neutral_object(std::string_view class_name)
 {

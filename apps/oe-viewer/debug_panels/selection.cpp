@@ -308,22 +308,23 @@ void draw_command_bar(DebugContext& ctx) {
     }
 }
 
-// What scripts keep on the object (OEData), grouped by the part of the key before its first
-// '.'. Server-only keys are not replicated, so they do not show here.
-void draw_script_data(DebugContext& ctx, sim::ObjectId id, const sim::Snapshot* snapshot) {
+// What scripts keep for one owner (OEData), grouped by the part of the key before its first
+// '.'. Server-only keys are not replicated, so they do not show here. False if it has nothing.
+bool draw_script_data(DebugContext& ctx, sim::DataOwner owner, const char* title,
+                      const sim::Snapshot* snapshot) {
     if (!snapshot || !snapshot->data) {
-        return;
+        return false;
     }
     const sim::DataView& data = *snapshot->data;
-    const auto [first, last] = data.of(sim::DataOwner::of(id));
+    const auto [first, last] = data.of(owner);
     if (first == last) {
-        return;
+        return false;
     }
-    char header[64];
-    std::snprintf(header, sizeof(header), "Script data (%zu)###script_data",
-                  static_cast<std::size_t>(last - first));
+    char header[96];
+    std::snprintf(header, sizeof(header), "%s (%zu)###data_%d_%u", title,
+                  static_cast<std::size_t>(last - first), static_cast<int>(owner.scope), owner.id);
     if (!ImGui::TreeNodeEx(header, ImGuiTreeNodeFlags_DefaultOpen)) {
-        return;
+        return true;
     }
     struct Row {
         std::string_view group, name;
@@ -371,6 +372,28 @@ void draw_script_data(DebugContext& ctx, sim::ObjectId id, const sim::Snapshot* 
         }
     }
     ImGui::TreePop();
+    return true;
+}
+
+// Sim/Script data: what scripts keep for the whole game and for each player.
+void draw_script_data_panel(DebugContext& ctx) {
+    GameLink* game = ctx.sim.game();
+    if (!game) {
+        ImGui::TextDisabled("Simulation not running (start with --sim).");
+        return;
+    }
+    const GameLink::View view = game->view();
+    const sim::Snapshot* snapshot = view.latest.get();
+    bool any = draw_script_data(ctx, sim::DataOwner::global(), "Global", snapshot);
+    for (std::uint32_t n = 1; n <= sim::kMaxPlayerId; ++n) {
+        char title[32];
+        std::snprintf(title, sizeof(title), "Player %u%s", n,
+                      game->client().player() == sim::PlayerId{n} ? " (this one)" : "");
+        any = draw_script_data(ctx, sim::DataOwner::player(sim::PlayerId{n}), title, snapshot) || any;
+    }
+    if (!any) {
+        ImGui::TextDisabled("Nothing stored (server-only keys do not show).");
+    }
 }
 
 void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snapshot* snapshot,
@@ -524,7 +547,7 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
         }
     }
 
-    draw_script_data(ctx, id, snapshot);
+    draw_script_data(ctx, sim::DataOwner::of(id), "Script data", snapshot);
 
     if (det && !det->raw_commands.empty()) {
         char cmd_hdr[64];
@@ -653,6 +676,7 @@ void draw_selection_panel(DebugContext& ctx) {
 
 void add_selection_panels(DebugHud& hud) {
     hud.add_panel("Sim/Selection", draw_selection_panel, false);
+    hud.add_panel("Sim/Script data", draw_script_data_panel, false);
 }
 
 } // namespace oe::viewer

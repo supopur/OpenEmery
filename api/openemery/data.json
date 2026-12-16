@@ -1,5 +1,5 @@
 {
-  "note": "OpenEmery extensions to the script API: a typed key-value store per game object (docs/modding/openemery-api.md, docs/sim.md \"Script data\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "note": "OpenEmery extensions to the script API: a typed key-value store per game object, for the whole game and per player (docs/modding/openemery-api.md, docs/sim.md \"Script data\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
   "scopes": [
     {
       "kind": "namespace",
@@ -87,6 +87,150 @@
         ]},
         {"name": "SetPrivate", "returns": "void", "params": [
           {"type": "const char*", "default": null}
+        ]},
+        {"name": "GetLocalPlayer", "returns": "int", "params": []},
+        {"name": "HasGlobalKey", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "RemoveGlobalKey", "returns": "void", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetGlobalInt", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetGlobalInt", "returns": "int", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "SetGlobalFloat", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "GetGlobalFloat", "returns": "float", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetGlobalBool", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "GetGlobalBool", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": "false"}
+        ]},
+        {"name": "SetGlobalString", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "GetGlobalString", "returns": "const char*", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "SetGlobalVector", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "GetGlobalVector", "returns": "Vector", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetGlobalObject", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetGlobalObject", "returns": "GameObject*", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "AddGlobalInt", "returns": "int", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetGlobalKeys", "returns": "int", "params": [
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "GetGlobalKey", "returns": "const char*", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "HasPlayerKey", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "RemovePlayerKey", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetPlayerInt", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetPlayerInt", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "SetPlayerFloat", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "GetPlayerFloat", "returns": "float", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetPlayerBool", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "GetPlayerBool", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": "false"}
+        ]},
+        {"name": "SetPlayerString", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "GetPlayerString", "returns": "const char*", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "SetPlayerVector", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "GetPlayerVector", "returns": "Vector", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetPlayerObject", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetPlayerObject", "returns": "GameObject*", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "AddPlayerInt", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetPlayerKeys", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "GetPlayerKey", "returns": "const char*", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
         ]}
       ]
     }

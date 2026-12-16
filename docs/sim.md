@@ -169,11 +169,21 @@ does nothing. An object starts with its prototype's `<commands>` list
 
 ## Script data
 
-`World::data()` (`oe/sim/data.hpp`) is a typed key-value store per object for mod scripts
+`World::data()` (`oe/sim/data.hpp`) is a typed key-value store for mod scripts
 (`namespace OEData`, [modding/openemery-api.md](modding/openemery-api.md)): int, float,
-bool, string, vector or object reference under a key such as `bferf.fms`. Scripts write it
-with `SetData`, `RemoveData`, `AddData` and `SetDataPrivate` (the game only, applied at
-once) and read it directly. Keys compare byte by byte (case counts).
+bool, string, vector or object reference under a key such as `bferf.fms`. Every value has an
+owner (`DataOwner`):
+
+| Scope | Id | Holds | Gone when |
+|---|---|---|---|
+| `Object` | `ObjectId` | values of one object | the object is deleted |
+| `Global` | 0 | one set for the whole game | the game ends |
+| `Player` | `PlayerId` 1..63 | one set per player | the game ends, or the number goes to somebody else |
+| `Profile` | — | reserved for data kept between games, which needs saves | every write is refused |
+
+Scripts write with `SetData`, `RemoveData`, `AddData` and `SetDataPrivate` (the game only,
+applied at once) and read the store directly. Keys compare byte by byte (case counts). The
+same key under two owners is two values.
 
 **Lifetime rule.** Data bound to an object dies with it: any removal of the object
 (`Remove`, a `DeleteOwner` or `ReturnToBase` action, traffic retiring, a passenger going
@@ -183,19 +193,28 @@ identity. A stored object reference keeps the id: ids are never reused, so it re
 "none" once the object is gone. Tags, timers and subscriptions (the later steps of
 [script-extensions-plan.md](script-extensions-plan.md)) follow the same rule.
 
+A player's values stay when the player leaves (`Simulation::remove_player`), for a rejoin;
+who gets which number is the server's business ([multiplayer.md](multiplayer.md)
+"Players"). A script may write a player's values before anybody has that number.
+
+**Which player a script means.** `OEData::GetLocalPlayer()` is `Simulation::script_player()`,
+the player whose order or command question is being answered, and the host (1) for the
+game's own scripts: timers, missions, and actions that run after the order has returned.
+
 **Limits** (a write beyond one changes nothing; the command is rejected, and the script
-API reports it once in the script's messages): 128 keys per object, keys of 1 to 128
-bytes, 4096 different key names and 100,000 values per world, strings up to 4096 bytes,
-numbers must be finite.
+API reports it once in the script's messages): 128 keys on an object, 4096 global keys, 512
+keys of a player, keys of 1 to 128 bytes, 4096 different key names and 100,000 values per
+world, strings up to 4096 bytes, numbers must be finite.
 
 **Storage.** Per owner a small vector of values sorted by key id; key names are interned
 and kept for the world's life, string values are counted and freed with their last use.
-A read allocates nothing; a write allocates when the key is new to the object or the
-string new to the world. The owner type (`DataOwner`) has room for the global and
-per-player scopes of step E2.
+A read allocates nothing; a write allocates when the key is new to the owner or the
+string new to the world. Because names are never freed, a mod that builds keys from an
+ever-growing number (`mymod.call.1`, `.2`, …) runs out of them; numbered slots that are
+used again do not.
 
-**Replication.** `Snapshot::data` is a `DataView`: the values without the keys marked
-server-only, rebuilt only in a tick that changed something (that rebuild copies every
+**Replication.** `Snapshot::data` is a `DataView`: the values of every owner without the keys
+marked server-only, rebuilt only in a tick that changed something (that rebuild copies every
 value: measure it before mods keep thousands of fast-changing ones). See
 [multiplayer.md](multiplayer.md) "Replication".
 

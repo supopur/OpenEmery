@@ -1031,13 +1031,13 @@ std::string describe(const Command& command) {
             return "ExecuteCommand " + id_text(c.object) + " '" + c.command + "'";
         }
         std::string operator()(const cmd::SetData& c) const {
-            return "SetData #" + std::to_string(c.owner.id) + " " + c.key + " = " + data_text(c.value);
+            return "SetData " + data_owner_text(c.owner) + " " + c.key + " = " + data_text(c.value);
         }
         std::string operator()(const cmd::RemoveData& c) const {
-            return "RemoveData #" + std::to_string(c.owner.id) + " " + c.key;
+            return "RemoveData " + data_owner_text(c.owner) + " " + c.key;
         }
         std::string operator()(const cmd::AddData& c) const {
-            return "AddData #" + std::to_string(c.owner.id) + " " + c.key + " + " + std::to_string(c.delta);
+            return "AddData " + data_owner_text(c.owner) + " " + c.key + " + " + std::to_string(c.delta);
         }
         std::string operator()(const cmd::SetDataPrivate& c) const { return "SetDataPrivate " + c.key; }
         std::string operator()(const cmd::EquipWeapon& c) const {

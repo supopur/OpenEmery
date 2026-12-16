@@ -1,13 +1,14 @@
-// OpenEmery OEData namespace (api/openemery/data.json): a typed key-value store per game
-// object for mod scripts (docs/modding/openemery-api.md, docs/sim.md "Script data").
+// OpenEmery OEData namespace (api/openemery/data.json): a typed key-value store for mod
+// scripts, per game object, for the whole game and per player
+// (docs/modding/openemery-api.md, docs/sim.md "Script data").
 //
 // Reads look at the store (sim::DataStore) directly; writes are commands, applied at once
 // like every script change, so a script reads back what it wrote. A call on a null or
-// deleted object does nothing.
+// deleted object, or for a number that is no player, does nothing.
 //
-// Strings: GetString and GetKey return a copy held in a ring of kKeptStrings buffers, so the
-// pointer stays valid through the next kKeptStrings - 1 calls of these two, whatever the
-// script writes or removes meanwhile. A script that keeps a string longer copies it.
+// Strings: the getters of strings and keys return a copy held in a ring of kKeptStrings
+// buffers, so the pointer stays valid through the next kKeptStrings - 1 such calls, whatever
+// the script writes or removes meanwhile. A script that keeps a string longer copies it.
 #include "api/bridge.hpp"
 
 #include "host_hooks.hpp"
@@ -37,8 +38,8 @@ const char* keep(std::string_view text) {
     return slot.c_str();
 }
 
-// Writes to the running script's messages, once for each `what` and key.
-void report_once(Severity severity, const char* what, std::string_view key) {
+// Writes to the running script's messages, once for each text.
+void report_once(Severity severity, const char* what, std::string_view key, std::string_view where = {}) {
     static const sim::Simulation* reported_for = nullptr;
     static std::unordered_set<std::string> reported;
     if (reported_for != bridge::simulation()) {
@@ -50,13 +51,20 @@ void report_once(Severity severity, const char* what, std::string_view key) {
     }
     std::string text = "OEData: '";
     text += key.substr(0, sim::kMaxDataKeyLength);
-    text += "': ";
+    text += '\'';
+    if (!where.empty()) {
+        text += " (";
+        text += where;
+        text += ')';
+    }
+    text += ": ";
     text += what;
     if (reported.insert(text).second) {
         oe::script::detail::script_output(severity, std::move(text));
     }
 }
 
+// Whose values a call is about; nothing when there is no such owner.
 struct Target {
     const sim::DataStore* data = nullptr;
     sim::DataOwner owner;
@@ -64,7 +72,7 @@ struct Target {
 };
 
 // Nothing for a null or deleted object, a missing key or no simulation.
-Target target_of(const GameObject* object, const char* key) {
+Target on_object(const GameObject* object, const char* key) {
     sim::Simulation* s = bridge::simulation();
     if (!s || !key || !bridge::valid_ptr(object)) {
         return {};
@@ -76,50 +84,63 @@ Target target_of(const GameObject* object, const char* key) {
     return {&s->world().data(), sim::DataOwner::of(id)};
 }
 
+Target on_game(const char* key) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !key) {
+        return {};
+    }
+    return {&s->world().data(), sim::DataOwner::global()};
+}
+
+Target on_player(int player, const char* key) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !key) {
+        return {};
+    }
+    if (player < 1 || player > static_cast<int>(sim::kMaxPlayerId)) {
+        report_once(Severity::Warning, "there is no such player (they are numbered from 1)", key);
+        return {};
+    }
+    return {&s->world().data(), sim::DataOwner::player(sim::PlayerId{static_cast<std::uint32_t>(player)})};
+}
+
+// Says which store a message is about; objects are not told apart, to report a key once.
+std::string where(const Target& t) {
+    return t.owner.scope == sim::DataScope::Object ? std::string{} : sim::data_owner_text(t.owner);
+}
+
 // A read found no value of the wanted type.
 void missed(const Target& t, const char* key) {
     if (t.data->has(t.owner, key)) {
-        report_once(Severity::Warning, "has a value of another type, the default is returned", key);
+        report_once(Severity::Warning, "has a value of another type, the default is returned", key, where(t));
     } else {
-        report_once(Severity::Log, "no such key, the default is returned", key);
+        report_once(Severity::Log, "no such key, the default is returned", key, where(t));
     }
 }
 
-void write(const GameObject* object, const char* key, sim::DataValue value) {
-    const Target t = target_of(object, key);
+bool has_value(const Target& t, const char* key) {
+    return t && t.data->has(t.owner, key);
+}
+
+void remove_value(const Target& t, const char* key) {
+    if (has_value(t, key)) {
+        bridge::execute(sim::cmd::RemoveData{t.owner, key});
+    }
+}
+
+void write(const Target& t, const char* key, sim::DataValue value) {
     if (!t) {
         return;
     }
     if (const sim::DataStatus status = t.data->check_set(t.owner, key, value);
         status != sim::DataStatus::Ok) {
-        report_once(Severity::Warning, sim::data_status_text(status), key);
+        report_once(Severity::Warning, sim::data_status_text(status), key, where(t));
         return;
     }
     bridge::execute(sim::cmd::SetData{t.owner, key, std::move(value)});
 }
 
-} // namespace
-
-namespace OEData {
-
-bool Has(GameObject* o, const char* key) {
-    const Target t = target_of(o, key);
-    return t && t.data->has(t.owner, key);
-}
-
-void Remove(GameObject* o, const char* key) {
-    const Target t = target_of(o, key);
-    if (t && t.data->has(t.owner, key)) {
-        bridge::execute(sim::cmd::RemoveData{t.owner, key});
-    }
-}
-
-void SetInt(GameObject* o, const char* key, int v) {
-    write(o, key, sim::data_int(v));
-}
-
-int GetInt(GameObject* o, const char* key, int def) {
-    const Target t = target_of(o, key);
+int read_int(const Target& t, const char* key, int def) {
     std::int32_t v = 0;
     if (t && t.data->get_int(t.owner, key, v)) {
         return v;
@@ -130,12 +151,7 @@ int GetInt(GameObject* o, const char* key, int def) {
     return def;
 }
 
-void SetFloat(GameObject* o, const char* key, float v) {
-    write(o, key, sim::data_float(v));
-}
-
-float GetFloat(GameObject* o, const char* key, float def) {
-    const Target t = target_of(o, key);
+float read_float(const Target& t, const char* key, float def) {
     float v = 0;
     if (t && t.data->get_float(t.owner, key, v)) {
         return v;
@@ -146,12 +162,7 @@ float GetFloat(GameObject* o, const char* key, float def) {
     return def;
 }
 
-void SetBool(GameObject* o, const char* key, bool v) {
-    write(o, key, sim::data_bool(v));
-}
-
-bool GetBool(GameObject* o, const char* key, bool def) {
-    const Target t = target_of(o, key);
+bool read_bool(const Target& t, const char* key, bool def) {
     bool v = false;
     if (t && t.data->get_bool(t.owner, key, v)) {
         return v;
@@ -162,12 +173,7 @@ bool GetBool(GameObject* o, const char* key, bool def) {
     return def;
 }
 
-void SetString(GameObject* o, const char* key, const char* v) {
-    write(o, key, sim::data_string(v ? v : ""));
-}
-
-const char* GetString(GameObject* o, const char* key, const char* def) {
-    const Target t = target_of(o, key);
+const char* read_string(const Target& t, const char* key, const char* def) {
     if (t) {
         if (const std::string* v = t.data->get_string(t.owner, key)) {
             return keep(*v);
@@ -177,12 +183,7 @@ const char* GetString(GameObject* o, const char* key, const char* def) {
     return keep(def ? def : "");
 }
 
-void SetVector(GameObject* o, const char* key, const Vector& v) {
-    write(o, key, sim::data_vector(bridge::vec_from_legacy(v)));
-}
-
-Vector GetVector(GameObject* o, const char* key) {
-    const Target t = target_of(o, key);
+Vector read_vector(const Target& t, const char* key) {
     oe::Vec3 v;
     if (t && !t.data->get_vector(t.owner, key, v)) {
         missed(t, key);
@@ -191,14 +192,13 @@ Vector GetVector(GameObject* o, const char* key) {
 }
 
 // A null object stores "none", which reads back as null.
-void SetObject(GameObject* o, const char* key, GameObject* v) {
+void write_object(const Target& t, const char* key, const GameObject* v) {
     const sim::ObjectId id = bridge::valid_ptr(v) ? bridge::as_object(*v) : sim::kNoObject;
-    write(o, key, sim::data_object(id));
+    write(t, key, sim::data_object(id));
 }
 
 // Null for none, a missing key or an object that is gone.
-GameObject* GetObject(GameObject* o, const char* key) {
-    const Target t = target_of(o, key);
+GameObject* read_object(const Target& t, const char* key) {
     sim::ObjectId id;
     if (t && !t.data->get_object(t.owner, key, id)) {
         missed(t, key);
@@ -207,13 +207,12 @@ GameObject* GetObject(GameObject* o, const char* key) {
     return s && id && s->world().exists(id) ? bridge::borrow_game_object(id) : nullptr;
 }
 
-int AddInt(GameObject* o, const char* key, int delta) {
-    const Target t = target_of(o, key);
+int add_to(const Target& t, const char* key, int delta) {
     if (!t) {
         return 0;
     }
     if (const sim::DataStatus status = t.data->check_add(t.owner, key); status != sim::DataStatus::Ok) {
-        report_once(Severity::Warning, sim::data_status_text(status), key);
+        report_once(Severity::Warning, sim::data_status_text(status), key, where(t));
         return 0;
     }
     bridge::execute(sim::cmd::AddData{t.owner, key, delta});
@@ -222,24 +221,203 @@ int AddInt(GameObject* o, const char* key, int delta) {
     return v;
 }
 
-int GetKeys(GameObject* o, const char* prefix) {
-    const char* start = prefix ? prefix : "";
-    const Target t = target_of(o, start);
-    return t ? static_cast<int>(t.data->keys(t.owner, start).size()) : 0;
+int count_keys(const Target& t, const char* prefix) {
+    return t ? static_cast<int>(t.data->keys(t.owner, prefix).size()) : 0;
 }
 
-// The index-th key (sorted) of those GetKeys counts; "" past the end.
-const char* GetKey(GameObject* o, const char* prefix, int index) {
-    const char* start = prefix ? prefix : "";
-    const Target t = target_of(o, start);
+// The index-th key (sorted) of those count_keys counts; "" past the end.
+const char* key_at(const Target& t, const char* prefix, int index) {
     if (t && index >= 0) {
-        const auto keys = t.data->keys(t.owner, start);
+        const auto keys = t.data->keys(t.owner, prefix);
         if (static_cast<std::size_t>(index) < keys.size()) {
             return keep(keys[static_cast<std::size_t>(index)]);
         }
     }
     return keep("");
 }
+
+const char* or_empty(const char* prefix) {
+    return prefix ? prefix : "";
+}
+
+} // namespace
+
+namespace OEData {
+
+// --- On an object ---------------------------------------------------------------------
+
+bool Has(GameObject* o, const char* key) {
+    return has_value(on_object(o, key), key);
+}
+void Remove(GameObject* o, const char* key) {
+    remove_value(on_object(o, key), key);
+}
+void SetInt(GameObject* o, const char* key, int v) {
+    write(on_object(o, key), key, sim::data_int(v));
+}
+int GetInt(GameObject* o, const char* key, int def) {
+    return read_int(on_object(o, key), key, def);
+}
+void SetFloat(GameObject* o, const char* key, float v) {
+    write(on_object(o, key), key, sim::data_float(v));
+}
+float GetFloat(GameObject* o, const char* key, float def) {
+    return read_float(on_object(o, key), key, def);
+}
+void SetBool(GameObject* o, const char* key, bool v) {
+    write(on_object(o, key), key, sim::data_bool(v));
+}
+bool GetBool(GameObject* o, const char* key, bool def) {
+    return read_bool(on_object(o, key), key, def);
+}
+void SetString(GameObject* o, const char* key, const char* v) {
+    write(on_object(o, key), key, sim::data_string(v ? v : ""));
+}
+const char* GetString(GameObject* o, const char* key, const char* def) {
+    return read_string(on_object(o, key), key, def);
+}
+void SetVector(GameObject* o, const char* key, const Vector& v) {
+    write(on_object(o, key), key, sim::data_vector(bridge::vec_from_legacy(v)));
+}
+Vector GetVector(GameObject* o, const char* key) {
+    return read_vector(on_object(o, key), key);
+}
+void SetObject(GameObject* o, const char* key, GameObject* v) {
+    write_object(on_object(o, key), key, v);
+}
+GameObject* GetObject(GameObject* o, const char* key) {
+    return read_object(on_object(o, key), key);
+}
+int AddInt(GameObject* o, const char* key, int delta) {
+    return add_to(on_object(o, key), key, delta);
+}
+int GetKeys(GameObject* o, const char* prefix) {
+    return count_keys(on_object(o, or_empty(prefix)), or_empty(prefix));
+}
+const char* GetKey(GameObject* o, const char* prefix, int index) {
+    return key_at(on_object(o, or_empty(prefix)), or_empty(prefix), index);
+}
+
+// --- For the whole game ---------------------------------------------------------------
+
+bool HasGlobalKey(const char* key) {
+    return has_value(on_game(key), key);
+}
+void RemoveGlobalKey(const char* key) {
+    remove_value(on_game(key), key);
+}
+void SetGlobalInt(const char* key, int v) {
+    write(on_game(key), key, sim::data_int(v));
+}
+int GetGlobalInt(const char* key, int def) {
+    return read_int(on_game(key), key, def);
+}
+void SetGlobalFloat(const char* key, float v) {
+    write(on_game(key), key, sim::data_float(v));
+}
+float GetGlobalFloat(const char* key, float def) {
+    return read_float(on_game(key), key, def);
+}
+void SetGlobalBool(const char* key, bool v) {
+    write(on_game(key), key, sim::data_bool(v));
+}
+bool GetGlobalBool(const char* key, bool def) {
+    return read_bool(on_game(key), key, def);
+}
+void SetGlobalString(const char* key, const char* v) {
+    write(on_game(key), key, sim::data_string(v ? v : ""));
+}
+const char* GetGlobalString(const char* key, const char* def) {
+    return read_string(on_game(key), key, def);
+}
+void SetGlobalVector(const char* key, const Vector& v) {
+    write(on_game(key), key, sim::data_vector(bridge::vec_from_legacy(v)));
+}
+Vector GetGlobalVector(const char* key) {
+    return read_vector(on_game(key), key);
+}
+void SetGlobalObject(const char* key, GameObject* v) {
+    write_object(on_game(key), key, v);
+}
+GameObject* GetGlobalObject(const char* key) {
+    return read_object(on_game(key), key);
+}
+int AddGlobalInt(const char* key, int delta) {
+    return add_to(on_game(key), key, delta);
+}
+int GetGlobalKeys(const char* prefix) {
+    return count_keys(on_game(or_empty(prefix)), or_empty(prefix));
+}
+const char* GetGlobalKey(const char* prefix, int index) {
+    return key_at(on_game(or_empty(prefix)), or_empty(prefix), index);
+}
+
+// --- For one player -------------------------------------------------------------------
+
+// The player the running script acts for: whoever's order or question it is answering, and
+// the host for the game's own scripts (timers, missions, actions that run later).
+int GetLocalPlayer() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return 0;
+    }
+    const sim::PlayerId player = s->script_player() != sim::kNoPlayer ? s->script_player() : sim::kHostPlayer;
+    return static_cast<int>(player.value);
+}
+
+bool HasPlayerKey(int player, const char* key) {
+    return has_value(on_player(player, key), key);
+}
+void RemovePlayerKey(int player, const char* key) {
+    remove_value(on_player(player, key), key);
+}
+void SetPlayerInt(int player, const char* key, int v) {
+    write(on_player(player, key), key, sim::data_int(v));
+}
+int GetPlayerInt(int player, const char* key, int def) {
+    return read_int(on_player(player, key), key, def);
+}
+void SetPlayerFloat(int player, const char* key, float v) {
+    write(on_player(player, key), key, sim::data_float(v));
+}
+float GetPlayerFloat(int player, const char* key, float def) {
+    return read_float(on_player(player, key), key, def);
+}
+void SetPlayerBool(int player, const char* key, bool v) {
+    write(on_player(player, key), key, sim::data_bool(v));
+}
+bool GetPlayerBool(int player, const char* key, bool def) {
+    return read_bool(on_player(player, key), key, def);
+}
+void SetPlayerString(int player, const char* key, const char* v) {
+    write(on_player(player, key), key, sim::data_string(v ? v : ""));
+}
+const char* GetPlayerString(int player, const char* key, const char* def) {
+    return read_string(on_player(player, key), key, def);
+}
+void SetPlayerVector(int player, const char* key, const Vector& v) {
+    write(on_player(player, key), key, sim::data_vector(bridge::vec_from_legacy(v)));
+}
+Vector GetPlayerVector(int player, const char* key) {
+    return read_vector(on_player(player, key), key);
+}
+void SetPlayerObject(int player, const char* key, GameObject* v) {
+    write_object(on_player(player, key), key, v);
+}
+GameObject* GetPlayerObject(int player, const char* key) {
+    return read_object(on_player(player, key), key);
+}
+int AddPlayerInt(int player, const char* key, int delta) {
+    return add_to(on_player(player, key), key, delta);
+}
+int GetPlayerKeys(int player, const char* prefix) {
+    return count_keys(on_player(player, or_empty(prefix)), or_empty(prefix));
+}
+const char* GetPlayerKey(int player, const char* prefix, int index) {
+    return key_at(on_player(player, or_empty(prefix)), or_empty(prefix), index);
+}
+
+// --- Every scope ----------------------------------------------------------------------
 
 void SetPrivate(const char* key) {
     sim::Simulation* s = bridge::simulation();
