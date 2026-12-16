@@ -105,6 +105,14 @@ After changing the API model, the extras (`api/legacy/em4-script-api-extra.json`
 script calls (stubs marked), which prototypes list each command and which maps assign commands:
 `python3 -I tools/script_survey.py calls|commands|callbacks|stubs <game Data dir> [mod dir]`,
 `python3 -I tools/script_survey.py mapcmds <map.e4m>...`.
+Rename script commands across a mod (the only research tool that writes into a mod; run it only on
+a mod whose edits are allowed, such as KH, never on the base game or BFERF):
+`python3 -I tools/rename_commands.py <mod dir> --map old=new[,old=new] [--dry-run] [--scripts] [--strings]`.
+It always renames the `<commands>` lists of prototypes (binary and XML) and the commands assigned
+in maps; `--scripts` adds the command-name literals of script calls, `--strings` the `_ac_<n>` /
+`_rc_<n>` lists and `command.xml` button labels. It lists what it left alone, backs up every
+changed file outside the mod and writes nothing if any file cannot be parsed. Script objects are
+not renamed. Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |

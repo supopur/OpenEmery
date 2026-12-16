@@ -239,7 +239,11 @@ def parse_e4m(data: bytes) -> dict:
         uc = r.u32()
         anim = r.lstr8()
         n_cmds = r.u32()
-        cmds = [r.lstr8() for _ in range(n_cmds)]
+        cmds, cmd_spans = [], []  # spans: where each name is stored (rename_commands.py)
+        for _ in range(n_cmds):
+            start = r.p
+            cmds.append(r.lstr8())
+            cmd_spans.append((start, r.p))
         r.i32()
         n_l1 = r.u32()
         r.raw(4 * n_l1)
@@ -304,6 +308,7 @@ def parse_e4m(data: bytes) -> dict:
             "pos": pos,
             "rot": rot,
             "cmds": cmds,
+            "cmd_spans": cmd_spans,
             "flags": flags,
             "bbox": bbox,
             "path": obj_path,
