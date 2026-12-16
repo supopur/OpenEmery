@@ -296,6 +296,87 @@ mod's rules say so.
   the next.
 - **Multiplayer:** timers run on the server only, like all scripts.
 
+## OEEvent: reacting to what happens
+
+Subscribe to engine events (fires, arrivals, injuries, virtual areas, commands) or custom
+events raised by scripts, without polling every second.
+
+| Function | What it does |
+|---|---|
+| `Subscribe(event, callback, filterObject, filterTag)` | registers `callback` for `event` (optionally only when the primary object is `filterObject` or has `filterTag`); returns the subscription id or `0` |
+| `Unsubscribe(subscription)` | stops a subscription |
+| `Raise(event, object, user, text, extra)` | queues a custom event for this tick's dispatch (or next tick if raised inside a handler) |
+| `RaiseLater(event, seconds, object, user, text, extra)` | queues a custom event to dispatch after `seconds` |
+| `GetObject()` | inside a handler: the event's primary object |
+| `GetOther()` | inside a handler: the secondary object (e.g. vehicle in `EnteredVehicle`, attacker in `Damaged`) |
+| `GetInt()` | inside a handler: the `user` int (same as the 3rd callback parameter) |
+| `GetInt2()` | inside a handler: the `extra` int |
+| `GetFloat()` | inside a handler: the float payload (e.g. damage amount) |
+| `GetText()` | inside a handler: the text payload (e.g. virtual object name, command name, custom text) |
+
+**The callback** has the same signature as `OETimer`:
+
+```cpp
+void OnEvent(GameObject *Object, int Subscription, int User)
+```
+
+### Engine events
+
+- `ObjectCreated`, `ObjectRemoved` (`GetObject()`)
+- `FireStarted`, `FireExtinguished` (`GetObject()`, `GetInt()` = fire id)
+- `Arrived` (`GetObject()` finished `Move`, `FollowPath`, or `FlyTo`; `GetInt()` = 1 on success)
+- `EnteredArea`, `LeftArea` (`GetObject()`, `GetText()` = virtual object name)
+- `Damaged` (`GetObject()`, `GetOther()` = attacker if any, `GetFloat()` = amount)
+- `Injured`, `Died` (`GetObject()`, `GetInt()` = injury reason)
+- `EnteredVehicle`, `LeftVehicle` (`GetObject()` = person, `GetOther()` = vehicle)
+- `CommandExecuted` (`GetObject()` = caller, `GetOther()` = target, `GetText()` = command name, `GetInt()` = childID)
+- `LightChanged` (`GetObject()`, `GetInt()` = light kind)
+- `Selected`, `Deselected` (`GetObject()`, `GetInt()` = player id)
+
+### Old way, new way
+
+Polling whether an object started burning with a self-queuing command vs subscribing to `FireStarted`:
+
+```cpp
+// Old: poll in a loop with PushActionWait + PushActionExecuteCommand.
+object CmdWatchFire : CommandScript
+{
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        if (Caller->IsBurning()) {
+            // react to fire
+            return;
+        }
+        Caller->PushActionWait(ACTION_APPEND, 0.5);
+        Caller->PushActionExecuteCommand(ACTION_APPEND, "CmdWatchFire", Caller, 0, false);
+    }
+};
+```
+
+```cpp
+// New: subscribe once; the engine calls OnFire when it ignites.
+void OnFire(GameObject *Obj, int Sub, int User)
+{
+    // react to fire
+    OEEvent::Unsubscribe(Sub);
+}
+
+// At setup:
+OEEvent::Subscribe("FireStarted", "OnFire", MyBuilding);
+```
+
+### Rules
+
+- Events are queued during the tick and dispatched once at the end of the tick, in raise order;
+  matching subscriptions run in subscription id order.
+- Events raised inside a handler dispatch on the next tick, up to depth `8` (beyond that, dropped
+  with a warning).
+- **Deleting `filterObject` removes its subscriptions**; changing its prototype keeps them.
+- A handler that fails 3 times in a row is unsubscribed with a warning.
+- **Limits:** 4096 subscriptions per game, 2048 per script, 1024 events dispatched per tick
+  (excess waits for the next tick).
+- **Multiplayer:** handlers run on the server only.
+
 ## OEQuery: finding objects
 
 "Which vehicles are near this fire", "who is the closest free medic", "what stands in the

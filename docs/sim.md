@@ -270,6 +270,27 @@ one, and the first time that happens the host says so.
 **Views.** Clients run no timers. `Snapshot::timers` (`TimerView`) is for the debug HUD: the
 128 timers with the lowest ids and the total.
 
+## Events
+
+Script event bus (`events.hpp`, `OEEvent` in [modding/openemery-api.md](modding/openemery-api.md)):
+`World::events()` (`EventBus`) holds subscriptions (`SubscribeEvent`, `UnsubscribeEvent`) and
+the event queue (`RaiseEvent` and engine events).
+
+- **Dispatch:** events are queued during the tick and dispatched at one fixed point at the end
+  of `Simulation::tick()` (after all systems and `++tick_`, before `write_snapshot()`), in
+  raise order; matching subscriptions run in subscription id order.
+- **Handler-raised events:** `Raise` inside a handler queues for the next tick with
+  `depth = current_depth + 1` and stops at `kMaxEventDepth` (8) with one warning.
+- **Area events:** `EnteredArea` and `LeftArea` for virtual objects are computed from the
+  spatial index (`SpatialIndex`) only when at least one subscription exists for them.
+- **Lifetime:** a subscription bound to a `filter_object` dies with it (`World::remove`) and
+  survives `ChangePrototype`. Unsubscribing inside a handler takes effect immediately for
+  remaining handlers.
+- **Limits:** 4096 subscriptions per world, 2048 per script, 1024 events dispatched per tick
+  (`kMaxEventsPerTick`; overflow waits for the next tick).
+- **Views:** handlers run on the server only. `Snapshot::script_events` (`EventView`) sends
+  the first 128 subscriptions and last 32 recent events for the debug HUD.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,
