@@ -25,5 +25,7 @@ std::vector<std::string> reference_candidates(std::string_view referrer, std::st
 // The mod's own description of itself in a legacy mod folder (e4mod.info).
 inline constexpr std::string_view kLegacyModInfoFile = "e4mod.info";
 Result<model::ModInfo> read_legacy_mod_info(ByteView data);
+// The program in the game's own folder, by which the folder is known (lower case).
+inline constexpr std::string_view kLegacyGameProgram = "em4.exe";
 
 } // namespace oe::codec::legacy

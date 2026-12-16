@@ -6,6 +6,7 @@
 #include "imgui_internal.h" // the dock builder
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -22,6 +23,7 @@ constexpr const char* kInspector = "Inspector";
 constexpr const char* kAssets = "Asset browser";
 constexpr const char* kLog = "Log";
 constexpr const char* kHistory = "History";
+constexpr const char* kSequencer = "Sequencer";
 
 std::filesystem::path to_path(std::string_view utf8) {
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
@@ -49,6 +51,7 @@ void build_default_layout(ImGuiID dockspace, ImVec2 size) {
     ImGui::DockBuilderDockWindow(kHistory, lower_right);
     ImGui::DockBuilderDockWindow(kAssets, bottom);
     ImGui::DockBuilderDockWindow(kLog, bottom);
+    ImGui::DockBuilderDockWindow(kSequencer, bottom);
     ImGui::DockBuilderDockWindow(kViewport, center);
     ImGui::DockBuilderFinish(dockspace);
 }
@@ -102,6 +105,7 @@ void EditorApp::switch_workspace() {
     name_active_ = false;
     browser_.reset();
     tools_.reset();
+    lights_.reset();
     view_.reset(); // it reads the workspace's files
     renderer_.release_scene();
     workspace_.reset(); // before the next: it lets go of locks and pictures
@@ -151,6 +155,9 @@ void EditorApp::ask_before_map(std::function<void()> then) {
     if (map_edited()) {
         ask_map_ = true;
         after_map_ = std::move(then);
+    } else if (lights_ && lights_->dirty() && !pending_recovery()) {
+        ask_lights_ = true;
+        after_lights_ = std::move(then);
     } else {
         then();
     }
@@ -162,8 +169,12 @@ void EditorApp::load_view() {
     }
     const auto fresh = [&] {
         tools_.reset();
+        lights_.reset();
         view_.reset();
         renderer_.release_scene();
+        if (std::exchange(files_stale_, false)) {
+            workspace_->remount(renderer_);
+        }
         std::filesystem::path spill; // where old undo steps go when memory is full
         if (!setup_.cache_root.empty()) {
             spill = setup_.cache_root / ("undo-" + editor::to_string(editor::make_element_id()) + ".tmp");
@@ -288,6 +299,9 @@ void EditorApp::frame(double time, float dt) {
     // Before anything is shown: another mod, model or map, and pictures that are let go.
     switch_workspace();
     load_view();
+    if (std::exchange(close_lights_, false)) {
+        lights_.reset();
+    }
     in_frame_ = true;
     if (workspace_) {
         if (workspace_->refresh() && workspace_->scan->done() && !workspace_->roots.empty()) {
@@ -316,8 +330,8 @@ void EditorApp::frame(double time, float dt) {
     if (!tools_ && view_ && view_->document() && view_->loaded()) {
         tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
     }
-    const bool asking = ask_unsaved_ || ask_map_ || palette_open_ || dialog_ != Dialog::None ||
-                        (document_ && document_->recovery_available());
+    const bool asking = ask_unsaved_ || ask_map_ || ask_lights_ || ask_legacy_save_ || palette_open_ ||
+                        dialog_ != Dialog::None || pending_recovery() != nullptr;
     const bool typing = ImGui::GetIO().WantTextInput;
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     for (const auto& b : kModernKeys) {
@@ -352,6 +366,7 @@ void EditorApp::frame(double time, float dt) {
     history_panel();
     asset_panel();
     log_panel();
+    sequencer_panel();
     if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets) {
         ImGui::SetWindowFocus(kAssets);
     }
@@ -366,7 +381,14 @@ void EditorApp::frame(double time, float dt) {
     recovery_popup();
     unsaved_popup();
     map_popup();
+    lights_popups();
     palette_popup();
+    if (editor::OpenDocument* file = lights_ ? lights_->file() : nullptr) {
+        file->tick(time);
+        for (const auto& problem : file->take_problems()) {
+            log_.add(problem);
+        }
+    }
     if (document_) {
         document_->tick(time);
         for (const auto& problem : document_->take_problems()) {
@@ -404,7 +426,13 @@ bool EditorApp::view_settled() const {
 void EditorApp::run(Action action) {
     switch (action) {
     case Action::Save:
-        save();
+        if (!lights_) {
+            save();
+        } else if (lights_->adds_to_legacy_mod()) {
+            ask_legacy_save_ = true;
+        } else {
+            save_lights();
+        }
         return;
     case Action::ResetLayout:
         reset_layout_ = true;
@@ -422,6 +450,9 @@ void EditorApp::run(Action action) {
         return;
     default:
         break;
+    }
+    if (lights_ && lights_->run(action)) {
+        return;
     }
     if (tools_ && tools_->run(action)) {
         return;
@@ -559,7 +590,10 @@ void EditorApp::edit_menu() {
         return;
     }
     const bool map = view_ && view_->document();
-    editor::CommandStack* history = map ? view_->history() : editable() ? &document_->history() : nullptr;
+    editor::CommandStack* history = map          ? view_->history()
+                                    : lights_    ? &lights_->history()
+                                    : editable() ? &document_->history()
+                                                 : nullptr;
     const bool undo = history && history->can_undo(), redo = history && history->can_redo();
     const std::string undo_text = undo ? "Undo " + history->label(history->position() - 1) : "Undo";
     const std::string redo_text = redo ? "Redo " + history->label(history->position()) : "Redo";
@@ -571,6 +605,15 @@ void EditorApp::edit_menu() {
         run(Action::Redo);
     }
     ImGui::Separator();
+    if (lights_) {
+        menu_item(Action::Delete);
+        if (ImGui::MenuItem("Mirror to the other side", key_text(binding(Action::Duplicate).chord).c_str())) {
+            run(Action::Duplicate);
+        }
+        ui_mark("action.Mirror");
+        ImGui::EndMenu();
+        return;
+    }
     if (!map) {
         ImGui::BeginDisabled(!history || document_->document().selection().empty());
         menu_item(Action::Delete);
@@ -621,7 +664,7 @@ void EditorApp::menu_bar() {
         ImGui::Separator();
         map_menu();
         ImGui::Separator();
-        ImGui::BeginDisabled(!document_);
+        ImGui::BeginDisabled(lights_ ? !lights_->file() : !document_);
         menu_item(Action::Save);
         ImGui::EndDisabled();
         menu_item(Action::Quit);
@@ -657,6 +700,10 @@ void EditorApp::menu_bar() {
         ImGui::Separator();
         ImGui::TextDisabled("%s%s", view_path_.c_str(), map_edited() ? "* (cannot be saved yet)" : "");
     }
+    if (lights_) {
+        ImGui::Separator();
+        ImGui::TextDisabled("%s%s", lights_->name().c_str(), lights_->dirty() ? "*" : "");
+    }
     if (document_) {
         ImGui::Separator();
         const std::string name = document_->file().filename().string() + (document_->dirty() ? "*" : "");
@@ -672,6 +719,9 @@ void EditorApp::update_title() {
     }
     if (view_ && view_->document()) {
         title += " - " + view_path_ + (map_edited() ? "*" : "");
+    }
+    if (lights_) {
+        title += " - " + lights_->name() + (lights_->dirty() ? "*" : "");
     }
     if (document_) {
         title += " - " + document_->file().filename().string() + (document_->dirty() ? "*" : "");
@@ -726,6 +776,27 @@ void EditorApp::viewport_panel(double time, float dt) {
             }
             ui_mark("tool.Environment");
             environment_popup();
+        } else if (can_edit_lights()) {
+            const bool editing = lights_ != nullptr;
+            if (ImGui::Button(editing ? "Close lights" : "Edit lights")) {
+                if (editing) {
+                    ask_before_map([this] { close_lights_ = true; });
+                } else {
+                    edit_lights();
+                }
+            }
+            ui_mark("tool.Lights");
+            if (lights_) {
+                ImGui::SameLine();
+                if (ImGui::Button("Environment")) {
+                    ImGui::OpenPopup("environment");
+                }
+                ui_mark("tool.Environment");
+                environment_popup();
+                ImGui::SameLine();
+                lights_->toolbar();
+                ImGui::NewLine();
+            }
         }
         const ImVec2 picture_size = ImGui::GetContentRegionAvail();
         const auto picture_width = static_cast<std::uint32_t>(std::max(1.0f, picture_size.x * scale.x));
@@ -740,12 +811,18 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (tools_) {
             tools_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
+        if (lights_) {
+            lights_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
+        }
         control_camera(dt);
 
         const float aspect = static_cast<float>(picture_width) / static_cast<float>(picture_height);
         scene.advance_sun(dt);
         scene.update(renderer_, time * 1000);
-        const auto params = view_->frame_params(environment_, aspect, picture_height, time, dt, false);
+        auto params = view_->frame_params(environment_, aspect, picture_height, time, dt, false);
+        if (lights_) {
+            lights_->light(params, aspect, picture_height, time, dt);
+        }
         const auto* shadows = scene.shadow_frame(aspect, picture_height, dt);
         const auto picture =
             renderer_.draw_to_view(0, params, scene.visible(aspect), picture_width, picture_height, shadows);
@@ -760,6 +837,9 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (tools_) {
             tools_->draw(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
         }
+        if (lights_) {
+            lights_->draw(*draw, {from.x, from.y}, {picture_size.x, picture_size.y}, time);
+        }
         const float pad = ImGui::GetStyle().ItemSpacing.x;
         std::string text = view_path_;
         if (view_path_.empty()) {
@@ -768,7 +848,10 @@ void EditorApp::viewport_panel(double time, float dt) {
             text += "  (loading)";
         }
         draw->AddText(ImVec2(from.x + pad, from.y + pad), IM_COL32(230, 230, 230, 220), text.c_str());
-        if (const std::string hint = tools_ ? tools_->hint() : std::string(); !hint.empty()) {
+        if (const std::string hint = tools_    ? tools_->hint()
+                                     : lights_ ? lights_->hint()
+                                               : std::string();
+            !hint.empty()) {
             draw->AddText(ImVec2(from.x + pad, from.y + pad + ImGui::GetTextLineHeightWithSpacing()),
                           IM_COL32(255, 230, 120, 230), hint.c_str());
         }
@@ -793,6 +876,7 @@ void EditorApp::control_camera(float dt) {
         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
             camera.drag_pan(io.MouseDelta.x, io.MouseDelta.y);
         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !(tools_ && tools_->owns_left()) &&
+                   !(lights_ && lights_->owns_left()) &&
                    io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16) {
             camera.drag_orbit(io.MouseDelta.x, io.MouseDelta.y);
         }
@@ -971,7 +1055,9 @@ void EditorApp::outliner_panel() {
         return;
     }
     if (ImGui::Begin(kOutliner, &preferences_.show_outliner)) {
-        if (editor::MapDocument* map = view_ ? view_->document() : nullptr) {
+        if (lights_) {
+            lights_->outliner();
+        } else if (editor::MapDocument* map = view_ ? view_->document() : nullptr) {
             map_outliner(*map);
         } else if (editor::TestDocument* d = editable()) {
             if (ImGui::Button("Add marker")) {
@@ -1002,6 +1088,11 @@ void EditorApp::inspector_panel() {
         return;
     }
     if (ImGui::Begin(kInspector, &preferences_.show_inspector)) {
+        if (lights_) {
+            lights_->inspector();
+            ImGui::End();
+            return;
+        }
         editor::MapDocument* map = view_ ? view_->document() : nullptr;
         if (map) {
             map_inspector(*map);
@@ -1057,6 +1148,7 @@ void EditorApp::history_panel() {
     if (ImGui::Begin(kHistory, &preferences_.show_history)) {
         const bool map = view_ && view_->document();
         if (editor::CommandStack* shown = map          ? view_->history()
+                                          : lights_    ? &lights_->history()
                                           : editable() ? &document_->history()
                                                        : nullptr) {
             editor::CommandStack& history = *shown;
@@ -1105,30 +1197,38 @@ void EditorApp::history_panel() {
     ImGui::End();
 }
 
+editor::OpenDocument* EditorApp::pending_recovery() {
+    if (lights_ && lights_->file() && lights_->file()->recovery_available()) {
+        return lights_->file();
+    }
+    return document_ && document_->recovery_available() ? document_ : nullptr;
+}
+
 void EditorApp::recovery_popup() {
     constexpr const char* kTitle = "Unsaved changes of an earlier run";
-    if (!document_ || !document_->recovery_available()) {
+    editor::OpenDocument* document = pending_recovery();
+    if (!document) {
         return;
     }
     if (!ImGui::IsPopupOpen(kTitle)) {
         ImGui::OpenPopup(kTitle);
     }
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        const std::size_t changes = document_->recovery_changes();
-        ImGui::Text("%s has %zu change%s that %s never saved.", document_->file().filename().string().c_str(),
+        const std::size_t changes = document->recovery_changes();
+        ImGui::Text("%s has %zu change%s that %s never saved.", document->file().filename().string().c_str(),
                     changes, changes == 1 ? "" : "s", changes == 1 ? "was" : "were");
         ImGui::Spacing();
         const bool recover = ImGui::Button("Recover");
         ui_mark("recovery.recover");
         if (recover) {
-            log_.add(document_->recover());
+            log_.add(document->recover());
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         const bool discard = ImGui::Button("Discard");
         ui_mark("recovery.discard");
         if (discard) {
-            document_->discard_recovery();
+            document->discard_recovery();
             log_.add("unsaved changes discarded (kept as journal.discarded)");
             ImGui::CloseCurrentPopup();
         }
@@ -1171,6 +1271,141 @@ void EditorApp::unsaved_popup() {
         if (done) {
             ask_unsaved_ = false;
             const std::function<void()> then = std::exchange(after_ask_, nullptr);
+            if (go_on && then) {
+                then();
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+bool EditorApp::can_edit_lights() const {
+    if (view_is_map_ || view_path_.size() < 4 || !view_) {
+        return false;
+    }
+    std::string end = view_path_.substr(view_path_.size() - 4);
+    std::transform(end.begin(), end.end(), end.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return end == ".e4p";
+}
+
+void EditorApp::edit_lights() {
+    LightTools::Setup setup;
+    setup.prototype = view_path_;
+    setup.project = workspace_ ? workspace_->project.get() : nullptr;
+    setup.base = setup_.base;
+    setup.cache_root = setup_.cache_root;
+    setup.writable_legacy_mods = preferences_.writable_legacy_mods;
+    auto opened = LightTools::open(*view_, setup, log_);
+    if (!opened) {
+        log_.add("lights: " + opened.error().message);
+        return;
+    }
+    lights_ = std::move(*opened);
+    focus_sequencer_ = 3;
+}
+
+bool EditorApp::save_lights() {
+    if (!lights_) {
+        return false;
+    }
+    const bool fresh = lights_->file() && !std::filesystem::exists(lights_->file()->file());
+    if (auto r = lights_->save(); !r) {
+        log_.add("save: " + r.error().message);
+        return false;
+    }
+    log_.add("saved " + lights_->name());
+    files_stale_ = files_stale_ || fresh;
+    return true;
+}
+
+void EditorApp::sequencer_panel() {
+    if (!lights_) {
+        return;
+    }
+    // Beside the asset browser, also in a layout saved before there was a sequencer.
+    if (const ImGuiWindow* assets = ImGui::FindWindowByName(kAssets); assets && assets->DockId != 0) {
+        ImGui::SetNextWindowDockID(assets->DockId, ImGuiCond_FirstUseEver);
+    }
+    if (ImGui::Begin(kSequencer)) {
+        lights_->sequencer(ImGui::GetTime());
+    }
+    ImGui::End();
+    if (focus_sequencer_ > 0 && --focus_sequencer_ == 0) {
+        ImGui::SetWindowFocus(kSequencer);
+    }
+}
+
+void EditorApp::lights_popups() {
+    constexpr const char* kLegacy = "Add a file to the legacy mod?";
+    constexpr const char* kUnsaved = "Save the lights?";
+    if (ask_legacy_save_ && lights_) {
+        if (!ImGui::IsPopupOpen(kLegacy)) {
+            ImGui::OpenPopup(kLegacy);
+        }
+        if (ImGui::BeginPopupModal(kLegacy, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text("%s is new in this legacy mod folder. Only this file is written.",
+                        lights_->name().c_str());
+            ImGui::Spacing();
+            const bool yes = ImGui::Button("Save");
+            ui_mark("legacy.save");
+            ImGui::SameLine();
+            const bool no = ImGui::Button("Cancel");
+            ui_mark("legacy.cancel");
+            if (yes) {
+                save_lights();
+            }
+            if (yes || no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                ask_legacy_save_ = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+    }
+    if (!ask_lights_ || !lights_) {
+        ask_lights_ = false;
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kUnsaved)) {
+        ImGui::OpenPopup(kUnsaved);
+    }
+    if (ImGui::BeginPopupModal(kUnsaved, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("%s has unsaved changes.", lights_->name().c_str());
+        if (!lights_->read_only_reason().empty()) {
+            ImGui::TextUnformatted(lights_->read_only_reason().c_str());
+        } else if (lights_->adds_to_legacy_mod()) {
+            ImGui::TextUnformatted("Saving adds this file to the legacy mod folder.");
+        }
+        ImGui::Spacing();
+        bool done = false, go_on = false;
+        ImGui::BeginDisabled(!lights_->read_only_reason().empty());
+        if (ImGui::Button("Save")) {
+            go_on = save_lights();
+            done = true;
+        }
+        ui_mark("unsaved.save");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        const bool drop = ImGui::Button("Don't save");
+        ui_mark("unsaved.dont_save");
+        if (drop) {
+            if (editor::OpenDocument* file = lights_->file()) {
+                file->discard_changes();
+            }
+            lights_->history().clear(); // it counts as unchanged now
+            close_lights_ = true;       // what it holds is not what the file has
+            go_on = done = true;
+        }
+        ImGui::SameLine();
+        const bool cancel = ImGui::Button("Cancel");
+        ui_mark("unsaved.cancel");
+        if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            done = true;
+        }
+        if (done) {
+            ask_lights_ = false;
+            const std::function<void()> then = std::exchange(after_lights_, nullptr);
             if (go_on && then) {
                 then();
             }

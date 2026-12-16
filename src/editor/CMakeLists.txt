@@ -8,6 +8,8 @@ add_library(oe_editor
   src/map_edit.cpp
   src/transform.cpp
   src/gizmo.cpp
+  src/light_document.cpp
+  src/light_edit.cpp
   src/pick.cpp
   src/command_stack.cpp
   src/file_io.cpp

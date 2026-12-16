@@ -525,6 +525,14 @@ void EditorApp::environment_popup() {
     ui_mark("environment.rain");
     ImGui::SetItemTooltip("Wet ground and mist; falling drops are not drawn yet");
     ImGui::SliderFloat("Fog", &e.fog, 0, 2);
+    if (!view_->document()) { // a model: its lights are the light editor's
+        if (ImGui::Button("Reset")) {
+            e = {};
+        }
+        ImGui::PopItemWidth();
+        ImGui::EndPopup();
+        return;
+    }
     ImGui::Checkbox("Lights of the map", &e.lights);
     ImGui::BeginDisabled(!e.lights);
     ImGui::Checkbox("Headlights", &e.headlights);

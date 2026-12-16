@@ -1,0 +1,184 @@
+#pragma once
+// The light editor (docs/editor.md "Lights"): of the prototype the viewport shows, its light
+// sidecar (<name>.oelights.toml) as a document with history and recovery, the panels and viewport
+// handles that edit it, and the preview, which draws exactly what the viewer draws from the file.
+//
+// Replaced with the view: destroy it before its MapView.
+
+#include "keymap.hpp"
+#include "log.hpp"
+#include "map_view.hpp"
+#include "view_lights.hpp"
+
+#include "oe/editor/gizmo.hpp"
+#include "oe/editor/light_edit.hpp"
+#include "oe/editor/open_document.hpp"
+#include "oe/editor/project.hpp"
+
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+struct ImDrawList;
+
+namespace oe::editor_app {
+
+// What a new beacon can start as.
+struct BeaconPreset {
+    const char* name;
+    model::Beacon beacon;
+};
+std::span<const BeaconPreset> beacon_presets();
+
+class LightTools {
+  public:
+    struct Setup {
+        std::string prototype;                         // as the view shows it
+        const editor::Project* project = nullptr;      // where the sidecar is saved; null: nowhere
+        std::filesystem::path base;                    // the game's Data folder: nothing is written into it
+        std::filesystem::path cache_root;              // for recovery outside the project
+        std::vector<std::string> writable_legacy_mods; // Preferences::writable_legacy_mods
+    };
+    // `view` shows the prototype and outlives this.
+    static Result<std::unique_ptr<LightTools>> open(MapView& view, const Setup& setup, Log& log);
+
+    editor::CommandStack& history() { return file_ ? file_->history() : *loose_history_; }
+    // With a file behind it: saving, recovery and autosave. Null if it cannot be saved.
+    editor::OpenDocument* file() { return file_.get(); }
+    bool dirty() const { return file_ ? file_->dirty() : loose_history_->dirty(); }
+    std::string name() const { return name_; } // of the sidecar
+    // Why it cannot be saved; "" if it can.
+    const std::string& read_only_reason() const { return reason_; }
+    // Saving would put a new file into a legacy mod folder: ask first.
+    bool adds_to_legacy_mod() const;
+    Result<void> save();
+
+    // The panels, each inside its window.
+    void outliner();
+    void inspector();
+    void sequencer(double time);
+    // The preview's switches, above the picture.
+    void toolbar();
+    // The handles: after the viewport's item, then over the picture.
+    void viewport(Vec2 from, Vec2 size);
+    bool owns_left() const { return owns_left_; }
+    void draw(ImDrawList& draw, Vec2 from, Vec2 size, double time);
+    // The previewed lights, into the frame.
+    void light(render::FrameParams& params, float aspect, std::uint32_t height, double time, double dt);
+    bool run(Action action);
+    std::string hint() const;
+
+  private:
+    enum class Kind : std::uint8_t { None, Light, Lamp, Beacon, Pattern, Group, Polygon, Quad };
+    // What is selected, by name: places in the lists change with undo.
+    struct Pick {
+        Kind kind = Kind::None;
+        std::string name;       // Polygon and Quad: the light's
+        std::uint32_t lamp = 0; // a legacy lamp's id (Kind::Lamp)
+        std::size_t at = 0;     // Lamp: which of lamps_; Polygon: which of the light's
+        int point = -1;         // of a polygon or quad; -1: the whole
+        bool operator==(const Pick&) const = default;
+    };
+
+    LightTools(MapView& view, Log& log) : view_(view), log_(log) {}
+    editor::LightDocument& document() { return *document_; }
+    const model::LightSetup& setup() const { return document_->setup(); }
+    std::optional<std::size_t> light_index(const std::string& id) const;
+    std::optional<std::size_t> beacon_index(const std::string& id) const;
+    std::optional<std::size_t> pattern_index(const std::string& id) const;
+    std::optional<std::size_t> group_index(const std::string& name) const;
+    void select(Kind kind, const std::string& name) { picked_ = {kind, name}; }
+    void select_lamp(std::size_t at) { picked_ = {Kind::Lamp, {}, lamps_[at].id, at}; }
+    // The light whose polygons and quad are shown: the selected one.
+    std::optional<std::size_t> shown_light() const;
+
+    bool taken(std::uint32_t lamp) const;
+    // Where a light is shown: its own position, else its first lamp's.
+    std::optional<Vec3> light_position(const model::SetupLight& light) const;
+    std::optional<Vec3> pivot() const; // of the selected light or beacon
+    void set_position(Vec3 position, std::uint64_t gesture);
+    // New things at a place; a light or beacon goes into a group, so that it can be seen.
+    void add_light_at(Vec3 position);
+    void add_beacon_at(Vec3 position, const model::Beacon& preset);
+    void into_group(const std::string& group, const std::string& light);
+    void remove_picked();
+    void mirror_picked();
+    void take_over_lamp(std::uint32_t id);
+    // The polygon being placed on the model, if it has points enough.
+    void finish_polygon();
+    void add_quad(std::size_t light);
+    void add_pattern();
+    // A text that takes effect when the field is left or Enter pressed; true then.
+    bool text_field(const char* label, std::string& value);
+    // A checkbox per group; true when one was changed.
+    bool group_checkboxes(std::vector<std::string>& names);
+
+    void light_fields(std::size_t i);
+    void surface_fields(std::size_t i);
+    void lamp_fields();
+    void beacon_fields(std::size_t i);
+    void pattern_fields(std::size_t i);
+    void group_fields(std::size_t i);
+    void setup_fields();
+    // The gesture of the change a field makes now: what is done while it is held is one step.
+    std::uint64_t field_gesture();
+    void end_field(); // once a panel: nothing is held any more
+
+    void refresh_preview();
+    std::string free_group_name() const;
+
+    MapView& view_;
+    Log& log_;
+    std::shared_ptr<const viewer::Prototype> prototype_;
+    std::vector<model::Light> lamps_; // the prototype's and its parts', placed
+    std::string name_, reason_;
+    bool legacy_mod_ = false;
+    std::filesystem::path path_; // of the sidecar; empty if it cannot be saved
+
+    // With a file the document and its history are the OpenDocument's.
+    std::unique_ptr<editor::OpenDocument> file_;
+    std::unique_ptr<editor::LightDocument> loose_;
+    std::unique_ptr<editor::CommandStack> loose_history_;
+    editor::LightDocument* document_ = nullptr;
+    std::unique_ptr<editor::LightEdit> edit_;
+
+    Pick picked_;
+    std::uint64_t field_ = 0; // the gesture of the field being edited
+    std::array<char, 80> text_{};
+    unsigned text_id_ = 0;      // the field being typed into
+    std::string shown_pattern_; // in the sequencer
+
+    // The viewport.
+    enum class Placing : std::uint8_t { None, Light, Beacon, Polygon };
+    Placing placing_ = Placing::None;
+    std::size_t preset_ = 0;   // of the next beacon
+    std::vector<Vec3> points_; // of the polygon being placed
+    std::string points_light_; // on this light
+    std::optional<editor::GizmoDrag> drag_;
+    Vec3 drag_start_;
+    std::uint64_t drag_gesture_ = 0;
+    editor::Handle hover_ = editor::Handle::None;
+    bool owns_left_ = false;
+    Vec2 mouse_, size_;
+
+    // The sequencer's painting.
+    bool painting_ = false, paint_on_ = false;
+    std::uint64_t paint_gesture_ = 0;
+
+    // The preview. Two slots: a new one is made beside the drawn one when the setup changes, so
+    // that the renderer never takes a new light library for the old one.
+    // The copies first: the light views know the prototypes by their addresses.
+    std::array<std::shared_ptr<viewer::Prototype>, 2> preview_prototype_;
+    std::array<std::optional<viewer::ViewLights>, 2> preview_;
+    std::size_t slot_ = 0;
+    std::uint64_t preview_revision_ = 0;
+    std::vector<std::string> groups_on_; // previewed
+    bool switch_blue_ = false, head_ = false, brake_ = false, special_ = false;
+    bool left_ = false, right_ = false, beacons_on_ = true, handles_ = true;
+};
+
+} // namespace oe::editor_app

@@ -1,0 +1,410 @@
+// The light editor's document: its commands, undo, the sidecar round trip and where it is saved.
+
+#include "oe/codec/native/lights.hpp"
+#include "oe/editor/light_edit.hpp"
+#include "oe/editor/project.hpp"
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <random>
+
+using namespace oe;
+using editor::LightDocument;
+using editor::LightEdit;
+
+namespace {
+
+model::Light legacy_light(std::uint32_t id, model::LightGroup group, float y, float rate = 2) {
+    model::Light l;
+    l.id = id;
+    l.group = group;
+    l.position = {100, y, 150};
+    l.flash.rate_hz = rate;
+    l.flash.phase = y > 0 ? 0.0f : 0.5f;
+    l.corona = model::Corona{"blue.tga", 30};
+    return l;
+}
+
+std::string text_of(const LightDocument& d) {
+    const Bytes b = d.write();
+    return {b.begin(), b.end()};
+}
+
+struct Fixture {
+    LightDocument d;
+    editor::CommandStack history{d, {}};
+    LightEdit edit{d, history};
+
+    model::SetupLight at(const std::string& id, float y) {
+        model::SetupLight l;
+        l.id = id;
+        l.position = Vec3{100, y, 150};
+        return l;
+    }
+    // Two lamps in a wig-wag of two steps, switched by stage1; a beacon by stage3.
+    void build() {
+        REQUIRE(edit.add_light(at("left", 40)));
+        REQUIRE(edit.add_light(at("right", -40)));
+        REQUIRE(edit.add_pattern(2, 300));
+        REQUIRE(edit.add_row(0, {{"left"}, model::WigWag::None, 1}));
+        REQUIRE(edit.add_row(0, {{"right"}, model::WigWag::None, 2}));
+        REQUIRE(edit.add_group("stage1"));
+        model::LightGroupDef g = d.setup().groups[0];
+        g.patterns = {"pattern"};
+        REQUIRE(edit.set_group(0, g));
+        model::Beacon b;
+        b.id = "roof";
+        b.position = {0, 0, 200};
+        b.groups = {"stage3"};
+        REQUIRE(edit.add_beacon(b));
+    }
+};
+
+// What the reader keeps of the document's text is the document.
+void check_round_trip(const LightDocument& d) {
+    const auto read = codec::native::read_light_setup(text_of(d));
+    REQUIRE(read);
+    CHECK(codec::native::write_light_setup(read->setup) == text_of(d));
+}
+
+} // namespace
+
+TEST_CASE("editor lights: add, group, pattern and beacon, then undo and redo all of it") {
+    Fixture f;
+    const std::string empty = text_of(f.d);
+    f.build();
+    CHECK(f.d.setup().lights.size() == 2);
+    CHECK(f.d.setup().groups.size() == 2); // the beacon's stage3 came with it
+    CHECK(f.d.setup().groups[1].priority == 3);
+    check_round_trip(f.d);
+    const std::string built = text_of(f.d);
+    while (f.history.can_undo()) {
+        REQUIRE(f.history.undo());
+    }
+    CHECK(text_of(f.d) == empty);
+    while (f.history.can_redo()) {
+        REQUIRE(f.history.redo());
+    }
+    CHECK(text_of(f.d) == built);
+    // The same from the written commands, as recovery reads them.
+    LightDocument other;
+    editor::CommandStack history(other, {});
+    Fixture g;
+    std::vector<Bytes> written;
+    g.history.set_listener([&](editor::Change change, std::uint64_t, const Bytes& command) {
+        if (change == editor::Change::Apply) {
+            written.push_back(command);
+        }
+    });
+    g.build();
+    for (const Bytes& bytes : written) {
+        auto command = editor::CommandStack::read_command(bytes, other.commands());
+        REQUIRE(command);
+        history.push(std::move(command));
+        history.seal();
+    }
+    CHECK(text_of(other) == built);
+}
+
+TEST_CASE("editor lights: a rename is carried to everything that names it, a removal takes it out") {
+    Fixture f;
+    f.build();
+    model::SetupLight left = f.d.setup().lights[0];
+    left.id = "front";
+    REQUIRE(f.edit.set_light(0, left));
+    CHECK(f.d.setup().patterns[0].rows[0].lights == std::vector<std::string>{"front"});
+    model::LightGroupDef g = f.d.setup().groups[1];
+    g.name = "alarm";
+    REQUIRE(f.edit.set_group(1, g));
+    CHECK(f.d.setup().beacons[0].groups == std::vector<std::string>{"alarm"});
+    check_round_trip(f.d);
+    // An id that is taken, by a light or a beacon, is refused.
+    left.id = "right";
+    CHECK_FALSE(f.edit.set_light(0, left));
+    left.id = "roof";
+    CHECK_FALSE(f.edit.set_light(0, left));
+
+    REQUIRE(f.edit.remove_light(0));
+    CHECK(f.d.setup().patterns[0].rows.size() == 1); // its row went with it
+    REQUIRE(f.edit.remove_pattern(0));
+    CHECK(f.d.setup().groups[0].patterns.empty());
+    REQUIRE(f.edit.remove_group(1));
+    CHECK(f.d.setup().beacons[0].groups.empty());
+    check_round_trip(f.d);
+}
+
+TEST_CASE("editor lights: cells, step counts, and a drag that is one step") {
+    Fixture f;
+    f.build();
+    REQUIRE(f.edit.set_cell(0, 0, 1, true));
+    CHECK(f.d.setup().patterns[0].rows[0].on == 3);
+    CHECK_FALSE(f.edit.set_cell(0, 0, 1, true)); // already on
+    CHECK_FALSE(f.edit.set_cell(0, 0, 2, true)); // past the end
+    REQUIRE(f.edit.set_steps(0, 64));
+    REQUIRE(f.edit.set_cell(0, 0, 63, true));
+    REQUIRE(f.edit.set_steps(0, 1));
+    CHECK(f.d.setup().patterns[0].rows[0].on == 1);
+    check_round_trip(f.d);
+
+    const std::size_t steps = f.history.position();
+    const auto gesture = f.edit.new_gesture();
+    for (int i = 0; i < 50; ++i) {
+        model::SetupLight l = f.d.setup().lights[0];
+        l.position->x += 1;
+        REQUIRE(f.edit.set_light(0, l, gesture));
+    }
+    CHECK(f.history.position() == steps + 1);
+    REQUIRE(f.history.undo());
+    CHECK(f.d.setup().lights[0].position->x == 100);
+}
+
+TEST_CASE("editor lights: take over legacy lamps, convert, and mirror") {
+    const std::vector<model::Light> legacy = {
+        legacy_light(1, model::LightGroup::Blue, 40), legacy_light(2, model::LightGroup::Blue, -40),
+        legacy_light(3, model::LightGroup::Head, 30, 0), legacy_light(3, model::LightGroup::Head, -30, 0)};
+    Fixture f;
+    CHECK(f.edit.take_over(legacy) == 3); // one entry for the two lamps of id 3
+    CHECK(f.edit.take_over(legacy) == 0);
+    CHECK(f.d.setup().lights[2].id == "head_3");
+    CHECK(editor::light_problems(f.d.setup(), legacy).size() == 3); // none is in a group
+
+    REQUIRE(f.edit.convert(legacy));
+    CHECK(f.d.setup().lights.size() == 2);
+    REQUIRE(f.d.setup().groups.size() == 1);
+    CHECK(f.d.setup().groups[0].name == "stage3");
+    CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage3"});
+    CHECK(editor::light_problems(f.d.setup(), legacy).empty());
+    check_round_trip(f.d);
+    const std::string converted = text_of(f.d);
+    REQUIRE(f.history.undo());
+    CHECK(f.d.setup().lights.size() == 3);
+    REQUIRE(f.history.redo());
+    CHECK(text_of(f.d) == converted);
+
+    const auto copy = f.edit.mirror_light(0, {100, 40, 150});
+    REQUIRE(copy);
+    CHECK(f.d.setup().lights[*copy].position->y == -40);
+    CHECK(f.d.setup().lights[*copy].legacy.empty());
+    check_round_trip(f.d);
+
+    model::Beacon b;
+    b.id = "beacon_left";
+    b.position = {0, 50, 200};
+    b.angle = 30.0f;
+    b.groups = {"stage3"};
+    REQUIRE(f.edit.add_beacon(b));
+    const auto other = f.edit.mirror_beacon(0);
+    REQUIRE(other);
+    CHECK(f.d.setup().beacons[*other].id == "beacon_right");
+    CHECK(f.d.setup().beacons[*other].position.y == -50);
+    CHECK(*f.d.setup().beacons[*other].angle == -30);
+    CHECK(f.d.setup().beacons[*other].rpm == -b.rpm);
+}
+
+TEST_CASE("editor lights: random edits, undone and redone, give back the same text") {
+    std::mt19937 random(7);
+    const auto below = [&](std::size_t n) {
+        return static_cast<std::size_t>(random() % std::max<std::size_t>(n, 1));
+    };
+    Fixture f;
+    f.build();
+    for (int i = 0; i < 400; ++i) {
+        const model::LightSetup& s = f.d.setup();
+        switch (below(12)) {
+        case 0:
+            (void)f.edit.add_light(f.at("lamp", static_cast<float>(below(100))));
+            break;
+        case 1:
+            (void)f.edit.remove_light(below(s.lights.size()));
+            break;
+        case 2:
+            (void)f.edit.add_pattern(static_cast<std::uint32_t>(1 + below(16)));
+            break;
+        case 3:
+            if (!s.lights.empty()) {
+                (void)f.edit.add_row(below(s.patterns.size()),
+                                     {{s.lights[below(s.lights.size())].id}, model::WigWag::None, random()});
+            }
+            break;
+        case 4:
+            (void)f.edit.remove_pattern(below(s.patterns.size()));
+            break;
+        case 5:
+            (void)f.edit.set_cell(below(s.patterns.size()), below(4), static_cast<std::uint32_t>(below(16)),
+                                  below(2) == 0);
+            break;
+        case 6:
+            (void)f.edit.add_group("g");
+            break;
+        case 7:
+            if (!s.groups.empty() && !s.lights.empty()) {
+                const std::size_t at = below(s.groups.size());
+                model::LightGroupDef g = s.groups[at];
+                g.lights.push_back(s.lights[below(s.lights.size())].id);
+                (void)f.edit.set_group(at, g);
+            }
+            break;
+        case 8:
+            (void)f.edit.remove_group(below(s.groups.size()));
+            break;
+        case 9:
+            (void)f.edit.mirror_light(below(s.lights.size()), {0, 10, 0});
+            break;
+        case 10:
+            if (!s.lights.empty()) {
+                const std::size_t at = below(s.lights.size());
+                model::SetupLight l = s.lights[at];
+                l.id = "n" + std::to_string(below(20));
+                (void)f.edit.set_light(at, l);
+            }
+            break;
+        default:
+            (void)f.history.undo();
+            break;
+        }
+    }
+    check_round_trip(f.d);
+    const std::string end = text_of(f.d);
+    const std::size_t at = f.history.position();
+    f.history.jump(0);
+    f.history.jump(at);
+    CHECK(text_of(f.d) == end);
+}
+
+TEST_CASE("editor lights: a wig-wag takes over the lamps of both sides in one step") {
+    const std::vector<model::Light> legacy = {
+        legacy_light(1, model::LightGroup::Head, 30, 0), legacy_light(2, model::LightGroup::Head, -30, 0),
+        legacy_light(5, model::LightGroup::Brake, 30, 0), legacy_light(5, model::LightGroup::Brake, -30, 0)};
+    Fixture f;
+    REQUIRE(f.edit.add_pattern(8, 600));
+    const std::size_t before = f.history.position();
+    REQUIRE(f.edit.add_wigwag(0, legacy, false));
+    CHECK(f.history.position() == before + 1);
+    const model::StepPattern& p = f.d.setup().patterns[0];
+    REQUIRE(p.rows.size() == 2);
+    CHECK(p.rows[0].wigwag == model::WigWag::HeadLeft);
+    CHECK(p.rows[0].lights == std::vector<std::string>{"head_1"});
+    CHECK(p.rows[0].on == 0x0f);
+    CHECK(p.rows[1].on == 0xf0);
+    check_round_trip(f.d);
+    CHECK_FALSE(f.edit.add_wigwag(0, legacy, true)); // one switch for both brake lamps
+    REQUIRE(f.history.undo());
+    CHECK(f.d.setup().lights.empty());
+    CHECK(f.d.setup().patterns[0].rows.empty());
+}
+
+TEST_CASE("editor lights: a damaged command is refused and one that does not fit is left out") {
+    Fixture f;
+    Bytes written;
+    f.history.set_listener([&](editor::Change, std::uint64_t, const Bytes& command) { written = command; });
+    REQUIRE(f.edit.add_light(f.at("a", 1)));
+    for (std::size_t n = 0; n < written.size(); ++n) {
+        LightDocument d;
+        auto cut = editor::CommandStack::read_command(ByteView(written.data(), n), d.commands());
+        CHECK_FALSE(cut);
+    }
+    std::mt19937 random(3);
+    for (int i = 0; i < 2000; ++i) {
+        Bytes damaged = written;
+        damaged[random() % damaged.size()] = static_cast<std::uint8_t>(random());
+        LightDocument d;
+        if (auto command = editor::CommandStack::read_command(damaged, d.commands())) {
+            command->apply(d);
+            command->revert(d);
+        }
+    }
+}
+
+TEST_CASE("editor lights: a sidecar goes beside the prototype, whatever the case of its path") {
+    const auto root = std::filesystem::temp_directory_path() / "oe-editor-test-sidecar";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "Prototypes" / "Cars");
+    std::ofstream(root / "Prototypes" / "Cars" / "Elw.e4p") << "x";
+    CHECK(editor::file_in_folder(root, "mod:prototypes/cars/elw.oelights.toml") ==
+          root / "Prototypes" / "Cars" / "elw.oelights.toml");
+    CHECK(editor::file_in_folder(root, "mod:PROTOTYPES\\cars\\ELW.e4p") ==
+          root / "Prototypes" / "Cars" / "Elw.e4p");
+    CHECK(editor::file_in_folder(root, "Prototypes/New/a.toml") == root / "Prototypes" / "New" / "a.toml");
+    CHECK(editor::file_in_folder(root, "../../x").parent_path() == root);
+    CHECK(editor::file_in_folder(root, "mod:").empty());
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("editor lights: a moved corona is one step per drag and is taken back") {
+    Fixture f;
+    const std::vector<model::Light> lamps{legacy_light(3, model::LightGroup::Blue, 40),
+                                          legacy_light(3, model::LightGroup::Blue, -40)};
+    CHECK(editor::lamp_instance(lamps, 1) == 1);
+    CHECK(editor::lamp_count(lamps, 3) == 2);
+    const std::string empty = text_of(f.d);
+    const auto drag = f.edit.new_gesture();
+    REQUIRE(f.edit.set_move(3, 1, {1, 2, 3}, drag)); // adds the move
+    REQUIRE(f.edit.set_move(3, 1, {4, 5, 6}, drag)); // the same drag moves it on
+    f.history.seal();
+    REQUIRE(f.d.setup().moves.size() == 1);
+    CHECK(editor::lamp_place(f.d.setup(), lamps, 1).x == 4);
+    CHECK(editor::lamp_place(f.d.setup(), lamps, 0).x == 100);
+    check_round_trip(f.d);
+    const std::string moved = text_of(f.d);
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == empty);
+    CHECK_FALSE(f.history.can_undo());
+    REQUIRE(f.history.redo());
+    CHECK(text_of(f.d) == moved);
+    REQUIRE(f.edit.remove_moves(3));
+    CHECK(f.d.setup().moves.empty());
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == moved);
+}
+
+TEST_CASE("editor lights: a taken over lamp's polygons and quad are copied, edited, saved and mirrored") {
+    Fixture f;
+    model::Light lamp = legacy_light(5, model::LightGroup::Blue, 40);
+    model::LitPolygon polygon;
+    polygon.points = {{100, 40, 150}, {100, 50, 150}, {100, 50, 160}};
+    polygon.color = {10, 20, 30, 40};
+    polygon.blend = model::PolygonBlend::Glow;
+    lamp.polygons = {polygon};
+    lamp.glow = model::GroundGlow{{Vec3{0, 10, 0}, {0, 20, 0}, {5, 20, 0}, {5, 10, 0}}, "circle.tga", {}};
+    const std::vector<model::Light> lamps{lamp};
+    REQUIRE(f.edit.take_over(lamps) == 1);
+
+    model::LitPolygon more;
+    more.points = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}};
+    REQUIRE(f.edit.add_polygon(0, more, lamps)); // the lamp's own stay beside it
+    REQUIRE(f.d.setup().lights[0].polygons.size() == 2);
+    CHECK(f.d.setup().lights[0].polygons[0].blend == model::PolygonBlend::Glow);
+    REQUIRE(f.edit.own_surfaces(0, lamps));
+    REQUIRE(f.d.setup().lights[0].glow);
+    CHECK(f.d.setup().lights[0].polygons.size() == 2);
+    check_round_trip(f.d);
+    const std::string edited = text_of(f.d);
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.redo());
+    CHECK(text_of(f.d) == edited);
+
+    REQUIRE(f.edit.mirror_light(0, {100, 40, 150}));
+    const model::SetupLight& copy = f.d.setup().lights[1];
+    CHECK(copy.polygons[0].points[1].y == -50);
+    REQUIRE(copy.glow);
+    CHECK(copy.glow->corners[0].y == -20); // left and right changed places
+    CHECK(copy.glow->corners[1].y == -10);
+    check_round_trip(f.d);
+}
+
+TEST_CASE("editor lights: the blue switch follows the highest stage until it is chosen") {
+    Fixture f;
+    REQUIRE(f.edit.add_group("stage1"));
+    CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage1"});
+    REQUIRE(f.edit.add_group("stage3"));
+    CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage3"});
+    REQUIRE(f.edit.set_settings({false, {}})); // chosen: nothing
+    check_round_trip(f.d);
+    REQUIRE(f.edit.add_group("stage2"));
+    CHECK(f.d.setup().blue_switch.empty());
+    REQUIRE(f.edit.set_settings({false, {"stage3"}}));
+    REQUIRE(f.edit.remove_group(1)); // stage3 goes: the switch moves down
+    CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage2"});
+}

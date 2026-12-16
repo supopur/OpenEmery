@@ -23,6 +23,17 @@ std::string write_mod_toml(const model::ModInfo& info);
 // `schema`: the file's, which may be newer than kModSchema.
 Result<model::ModInfo> read_mod_toml(std::string_view text, std::int64_t* schema = nullptr);
 
+// Where the game path `path` ("mod:Prototypes/a.e4p") is in a mod's folder: the folders and files
+// that are there keep their names whatever case the path is written in; the rest is as written.
+// Empty for a path that names no file.
+std::filesystem::path file_in_folder(const std::filesystem::path& folder, std::string_view path);
+
+// "" when the editor may write into the legacy mod folder `folder`, else one line saying why not.
+// `listed`: the folders the user allows (Preferences::writable_legacy_mods). `base`: the game's data
+// folder as the editor was given it, empty for none. The game's own folder is refused even if listed.
+std::string legacy_write_refusal(const std::filesystem::path& folder, const std::filesystem::path& base,
+                                 const std::vector<std::string>& listed);
+
 class Project {
   public:
     // Makes the folders, mod.toml and .gitignore in `folder`, which must be new or empty.

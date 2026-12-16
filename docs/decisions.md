@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-105 — 2026-12-16 — The light editor may write a sidecar into a listed legacy mod (KH)
+Legacy mod folders are otherwise read only. The maintainer allows one exception, for KH: the light
+editor may write `<prototype>.oelights.toml` there, after asking before it adds a file. It is ours,
+the original game never reads it, and without this a KH vehicle could only get lights after the
+whole mod was made a project. Which legacy mods may be written is a per-user editor setting, empty
+by default, so no mod's name is in the code. The game's own folder is refused even if listed, and
+every other legacy mod (BFERF among them) stays strictly read only. Mod projects are writable as
+before. Rejected: every legacy mod writable after asking; saving only in mod projects (no mod the
+maintainer has is one yet); keeping sidecars outside the mod (the engine would not find them).
+
 ## D-104 — 2026-12-16 — Light sidecars: rules in the bake, angles on the CPU, shadows per vehicle
 Lights step 8 (spec: presentation.md) as built:
 - A lamp's groups and patterns are baked into a short list of rules (group bit, wig-wag side,

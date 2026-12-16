@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Clicks through oe-editor without a person: the mod dialogs, recent mods, recovery of unsaved
-changes, the "Save changes?" question and, with a game folder, opening a map and picking on it.
+changes, the "Save changes?" question and, with a game folder, opening a map, picking and editing on it
+and editing a vehicle's lights.
 
     python3 -I tools/editor_ui_test.py <oe-editor> [<game dir>]
 
@@ -178,6 +179,62 @@ def editing(editor, root, flows, game):
                 out is not None)
 
 
+def lights(editor, root, flows, game):
+    mod = root / "lightsmod"
+    out = run(editor, root, "lights-mod", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder",
+        "click dialog.folder", f"type {mod}", "click dialog.id", "type lightstest",
+        "click dialog.ok", "project lightsmod",
+    ])
+    flows.check("Lights: a mod project to save into", out is not None)
+    vehicle = "Prototypes/Vehicles/Ambulance/nef.e4p"
+    sidecar = mod / "Prototypes" / "Vehicles" / "Ambulance" / "nef.oelights.toml"
+    opening = ["loaded", "wait tool.Lights", "click tool.Lights", "wait lights.convert", "settled"]
+
+    # Convert the vehicle's own lights, add a beacon on the model, paint a step, save.
+    out = run(editor, root, "lights-edit", opening + [
+        "click lights.convert", "frames 5", "click lights.add_beacon", "click viewport 0.5 0.5",
+        "wait row.beacon.beacon", "click lights.add_pattern", "wait sequencer.add_row",
+        "click lights.add", "click viewport 0.5 0.55", "wait row.light.light",
+        "click sequencer.add_row", "wait row_for.light", "click row_for.light", "wait sequencer.grid",
+        "drag sequencer.grid 60 0", "click tool.Environment", "wait environment.Night",
+        "click environment.Night", "click viewport 0.05 0.95", "settled",
+        "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+    ], game, str(mod), vehicle)
+    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
+    flows.check("Lights: convert, add a beacon, a light and a pattern row, save the sidecar",
+                out is not None and all(part in text for part in (
+                    "[[lights.beacon]]", "[[lights.pattern]]", "stage3", 'id = "light"')))
+
+    # A taken over lamp: its corona moved, a polygon and a radiation quad of its own. A tall window,
+    # so that the inspector shows the fields without scrolling.
+    (root / "config" / "preferences.ini").write_text(
+        "window_width = 1600\nwindow_height = 1800\nshow_history = false\n", encoding="utf-8")
+    out = run(editor, root, "lights-shapes", opening + [
+        "wait row.light.blue_9", "click row.light.blue_9", "wait light.add_quad", "click light.add_quad",
+        "wait light.quad", "click row.light.blue_9", "wait light.add_polygon", "click light.add_polygon",
+        "click viewport 0.5 0.5", "click viewport 0.53 0.5", "click viewport 0.52 0.54", "key enter",
+        "wait light.polygon.0", "click row.light.blue_9", "wait light.move_corona.0",
+        "click light.move_corona.0", "wait lamp.position", "drag lamp.9 40 -40", "wait lamp.put_back",
+        "settled", "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+    ], game, str(mod), vehicle)
+    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
+    flows.check("Lights: move a taken over lamp's corona, add a quad and a polygon, save them",
+                out is not None and all(part in text for part in (
+                    "[[lights.move]]", "[[lights.light.polygon]]", "[lights.light.quad]")))
+
+    # It comes back; a removal is undone, then dropped on closing.
+    out = run(editor, root, "lights-again", opening + [
+        "wait row.beacon.beacon", "click row.beacon.beacon", "key delete", "gone row.beacon.beacon",
+        "key ctrl+z", "wait row.beacon.beacon", "key ctrl+y", "gone row.beacon.beacon",
+        "click tool.Lights", "wait unsaved.cancel", "click unsaved.cancel", "gone unsaved.cancel",
+        "click tool.Lights", "wait unsaved.dont_save", "click unsaved.dont_save", "gone unsaved.dont_save",
+        "click tool.Lights", "wait row.beacon.beacon",
+    ], game, str(mod), vehicle)
+    flows.check("Lights: reopened; remove, undo, redo; \"Don't save\" keeps the file",
+                out is not None and sidecar.is_file() and sidecar.read_text(encoding="utf-8") == text)
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
@@ -191,6 +248,7 @@ def main():
         if len(sys.argv) == 3:
             maps(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
     print(f"{flows.failed} flows failed")
     return 1 if flows.failed else 0
 

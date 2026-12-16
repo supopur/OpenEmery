@@ -241,6 +241,7 @@ oe_add_tests(editor
     editor/test_map.cpp
     editor/test_mutation.cpp
     editor/test_edit.cpp
+    editor/test_light_edit.cpp
 )
 
 # doctest_discover only sees one executable, so duplicates between modules are checked here.

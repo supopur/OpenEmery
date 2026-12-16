@@ -16,11 +16,7 @@ Workspace::Workspace(drivers::Renderer& renderer, const WorkspaceSetup& setup,
     if (project) {
         roots.push_back({project->folder(), true});
     }
-    for (const auto& root : roots) {
-        if (auto mount = vfs::DirectoryMount::open(root.folder)) {
-            files.add_mount(root.mod ? "mod" : "base", std::move(*mount));
-        }
-    }
+    mount();
     // Caches: in the project; for a read-only mod or the game alone, under the editor's own folder.
     std::filesystem::path cache;
     if (project) {
@@ -29,8 +25,23 @@ Workspace::Workspace(drivers::Renderer& renderer, const WorkspaceSetup& setup,
         cache = setup.cache_root / "base";
     }
     scan = std::make_unique<editor::AssetScan>(roots, cache.empty() ? cache : cache / "assets.bin");
-    thumbnails = std::make_unique<Thumbnails>(
-        renderer, files, editor::ThumbnailCache(cache.empty() ? cache : cache / "thumbnails"));
+    thumbnail_folder_ = cache.empty() ? cache : cache / "thumbnails";
+    thumbnails = std::make_unique<Thumbnails>(renderer, files, editor::ThumbnailCache(thumbnail_folder_));
+}
+
+void Workspace::mount() {
+    for (const auto& root : roots) {
+        if (auto mounted = vfs::DirectoryMount::open(root.folder)) {
+            files.add_mount(root.mod ? "mod" : "base", std::move(*mounted));
+        }
+    }
+}
+
+void Workspace::remount(drivers::Renderer& renderer) {
+    thumbnails.reset(); // it reads them too
+    files = vfs::Vfs{};
+    mount();
+    thumbnails = std::make_unique<Thumbnails>(renderer, files, editor::ThumbnailCache(thumbnail_folder_));
 }
 
 bool Workspace::refresh() {

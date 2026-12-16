@@ -18,8 +18,11 @@ struct Preferences {
          show_log = true, show_history = true;
     std::string game_dir;                 // the base game's folder, as last given (UTF-8)
     std::vector<std::string> recent_mods; // mod folders, the latest first (UTF-8)
+    // Legacy mod folders the editor may write into (UTF-8). Only the user adds to it, in the file.
+    std::vector<std::string> writable_legacy_mods;
 
     static constexpr std::size_t kRecentMods = 8;
+    static constexpr std::size_t kWritableMods = 64;
     void add_recent_mod(const std::string& folder);
 
     bool operator==(const Preferences&) const = default;

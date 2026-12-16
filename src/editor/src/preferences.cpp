@@ -64,6 +64,9 @@ Preferences parse_preferences(std::string_view text) {
         } else if (key == "recent_mod" && !value.empty() &&
                    out.recent_mods.size() < Preferences::kRecentMods) {
             out.recent_mods.emplace_back(value);
+        } else if (key == "writable_legacy_mod" && !value.empty() &&
+                   out.writable_legacy_mods.size() < Preferences::kWritableMods) {
+            out.writable_legacy_mods.emplace_back(value);
         }
         for (const auto& k : kSizes) {
             std::uint32_t n = 0;
@@ -99,6 +102,9 @@ std::string write_preferences(const Preferences& preferences) {
     line("game_dir", preferences.game_dir);
     for (const auto& mod : preferences.recent_mods) {
         line("recent_mod", mod);
+    }
+    for (const auto& mod : preferences.writable_legacy_mods) {
+        line("writable_legacy_mod", mod);
     }
     return out;
 }

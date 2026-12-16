@@ -71,7 +71,73 @@ std::filesystem::path find_entry(const std::filesystem::path& folder, std::strin
     return {};
 }
 
+bool same_folder(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code error;
+    return std::filesystem::equivalent(a, b, error) && !error;
+}
+
+// The game's install or data folder, or something inside the data folder. Mods/<mod> in the install
+// is a mod.
+bool is_game_folder(const std::filesystem::path& folder, const std::filesystem::path& base) {
+    std::error_code error;
+    const auto real = std::filesystem::weakly_canonical(folder, error);
+    const auto has_program = [](const std::filesystem::path& in) {
+        return !find_entry(in, codec::legacy::kLegacyGameProgram).empty();
+    };
+    const auto named_data = [](const std::filesystem::path& p) {
+        return vfs::fold_case(utf8_name(p)) == "data";
+    };
+    if (has_program(real) || (named_data(real) && has_program(real.parent_path()))) {
+        return true;
+    }
+    if (base.empty()) {
+        return false;
+    }
+    const auto data = std::filesystem::weakly_canonical(base, error);
+    if (named_data(data) && same_folder(real, data.parent_path())) {
+        return true;
+    }
+    for (auto p = real;; p = p.parent_path()) {
+        if (same_folder(p, data)) {
+            return true;
+        }
+        if (p == p.parent_path()) {
+            return false;
+        }
+    }
+}
+
 } // namespace
+
+std::string legacy_write_refusal(const std::filesystem::path& folder, const std::filesystem::path& base,
+                                 const std::vector<std::string>& listed) {
+    if (is_game_folder(folder, base)) {
+        return "Read only: the game's own folder is never written.";
+    }
+    for (const std::string& entry : listed) {
+        const std::filesystem::path allowed{std::u8string(entry.begin(), entry.end())};
+        if (allowed.is_absolute() && same_folder(folder, allowed)) {
+            return {};
+        }
+    }
+    return "Read only: this legacy mod is not listed as writable (writable_legacy_mod in preferences.ini).";
+}
+
+std::filesystem::path file_in_folder(const std::filesystem::path& folder, std::string_view path) {
+    const std::string relative = vfs::parse(path).path; // ".." cannot leave it
+    if (relative.empty()) {
+        return {};
+    }
+    std::filesystem::path at = folder;
+    for (std::size_t start = 0; start <= relative.size();) {
+        const std::size_t end = std::min(relative.find('/', start), relative.size());
+        const std::string name = relative.substr(start, end - start);
+        const std::filesystem::path there = find_entry(at, vfs::fold_case(name));
+        at = there.empty() ? at / std::filesystem::path(std::u8string(name.begin(), name.end())) : there;
+        start = end + 1;
+    }
+    return at;
+}
 
 Result<void> check_mod_info(const model::ModInfo& info) {
     const bool id_ok =
