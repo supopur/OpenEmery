@@ -490,6 +490,9 @@ are not.
 
 #### Shadows: every emergency light, made affordable
 
+Scope (maintainer, 2026-12-16, "whichever is easier"): only vehicles with a lights sidecar get
+emergency-light shadows; vehicles with legacy lights only stay shadowless, as built.
+
 The maintainer wants scenes full of lit units to look like a party, so emergency lights cast
 shadows too (this replaces "flashing lights stay shadowless"). It must stay cheap:
 
