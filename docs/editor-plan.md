@@ -1,6 +1,7 @@
 # Plan: the OpenEmery editor (`oe-editor`, milestone M8)
 
-Status: **phase 0a (the shell) built** ([editor.md](editor.md)); the rest is plan. Decided by the
+Status: **phases 0a (the shell) and 0b (the document core) built** ([editor.md](editor.md)); the
+rest is plan. Decided by the
 maintainer on 2026-12-16 (section
 "Decisions"); logged as D-097. Facts about the original editor are in
 [legacy/editor-manual.md](legacy/editor-manual.md); numbers marked *target* are goals, not
@@ -552,7 +553,7 @@ list; the Play button could move up right after phase 3 if wanted (it only needs
 | # | Phase | Done when | Needs |
 |---|---|---|---|
 | 0a ✅ | **Shell** (done on macOS, Windows and Linux not built yet; [editor.md](editor.md)): `apps/oe-editor`, ImGui docking branch, dark theme, saved layout, render targets as viewports (drivers), fly and orbit camera, hotkey system, preferences, crash log | `oe-editor` opens on all three systems with docking panels and a viewport showing a legacy `.v3o` with a camera; layout survives a restart | D-086 |
-| 0b | **Document core** (`oe::editor`): Document, Command, CommandStack with transactions, merge and spill, Selection, dirty tracking, autosave and recovery skeleton | Unit tests: random command sequences undo to the exact start state; 100k steps under the memory cap; recovery replays a journal; ASan clean | 0a not needed (no UI) |
+| 0b ✅ | **Document core** (done, run on macOS; [editor.md](editor.md)) (`oe::editor`): Document, Command, CommandStack with transactions, merge and spill, Selection, dirty tracking, autosave and recovery skeleton | Unit tests: random command sequences undo to the exact start state; 100k steps under the memory cap; recovery replays a journal; ASan clean | 0a not needed (no UI) |
 | 0c | **Project and assets:** mod project create and open, `mod.toml`, folder layout, asset database with cache, asset browser (search, thumbnails, filters, "where used"), VFS overlay of mod over base | A new mod is created, the browser lists base and mod assets with thumbnails, search of 10k assets under 50 ms, rename updates references | 0a |
 | 0d | **Legacy map view:** import a legacy `.e4m` into an in-memory `MapDocument`; outliner; picking and selection; frame; layer toggles | KH `freeplay` opens, is orbited at the *target* frame time, every object can be picked and listed; no crash on any map of base, BFERF, KH | 0a, 0b, 0c |
 | 1 | **Map placement:** place from the asset browser, gizmos, numeric transforms, surface snapping, grid, rulers, align and distribute, copy, paste, duplicate, delete, groups, lock and hide, inspector with overrides; day, night and weather preview | A scene is built, edited and fully undone and redone in KH `freeplay` with 17.8k instances without frame drops over the *target*; keyboard-only workflow possible | 0d |

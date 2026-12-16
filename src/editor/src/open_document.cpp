@@ -1,0 +1,207 @@
+#include "oe/editor/open_document.hpp"
+
+#include <algorithm>
+#include <system_error>
+
+namespace oe::editor {
+namespace {
+
+constexpr const char* kJournal = "journal.bin";
+constexpr const char* kAutosave = "autosave.bin";
+
+std::string name_of(const std::filesystem::path& file) {
+    const auto name = file.filename().u8string();
+    return std::string(name.begin(), name.end());
+}
+
+} // namespace
+
+Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Document> document,
+                                                         const std::filesystem::path& file, Options options) {
+    std::unique_ptr<OpenDocument> d(new OpenDocument);
+    d->document_ = std::move(document);
+    d->file_ = std::filesystem::absolute(file);
+    d->options_ = options;
+    const std::filesystem::path state = d->file_.parent_path() / ".oe-editor";
+    d->recovery_ = state / "recovery" / d->file_.filename();
+    std::error_code error;
+    std::filesystem::create_directories(d->recovery_, error);
+    if (error) {
+        return make_error("cannot create " + name_of(d->recovery_) + ": " + error.message());
+    }
+    if (!d->lock_.try_lock(d->recovery("lock"))) {
+        return make_error(name_of(file) + " is open in another editor");
+    }
+    if (std::filesystem::exists(d->file_, error)) {
+        auto data = read_file(d->file_);
+        if (!data) {
+            return data.error();
+        }
+        if (auto r = d->document_->read(*data); !r) {
+            return make_error(name_of(file) + ": " + r.error().message);
+        }
+        d->base_ = std::move(*data);
+    } else {
+        d->base_ = d->document_->write();
+    }
+    CommandStack::Options history;
+    history.memory_cap = options.memory_cap;
+    history.spill_file = state / "undo" / d->file_.filename();
+    history.spill_file += ".steps";
+    d->history_ = std::make_unique<CommandStack>(*d->document_, std::move(history));
+
+    if (std::filesystem::exists(d->recovery(kJournal), error)) {
+        auto journal = read_journal(d->recovery(kJournal));
+        if (journal && journal->kind == d->document_->kind()) {
+            if (!journal->records.empty() || journal->unsaved) {
+                d->pending_ = std::move(*journal);
+            }
+        } else {
+            std::filesystem::rename(d->recovery(kJournal), d->recovery("journal.broken"), error);
+            d->problems_.push_back("an unreadable journal was kept as journal.broken");
+        }
+    }
+    if (!d->pending_) {
+        d->start_journal();
+    }
+    OpenDocument* self = d.get(); // the history dies before its owner
+    d->history_->set_listener([self](Change change, std::uint64_t serial, const Bytes& command) {
+        self->changed_since_autosave_ = true;
+        self->report(self->journal_.append({change, serial, command}));
+    });
+    return d;
+}
+
+OpenDocument::~OpenDocument() {
+    if (history_ && !pending_ && !history_->dirty()) {
+        discard_changes();
+    }
+    history_.reset();
+}
+
+void OpenDocument::report(const Result<void>& result) {
+    // A journal that stopped working says so once, not at every change.
+    if (!result && (problems_.empty() || problems_.back() != result.error().message)) {
+        problems_.push_back(result.error().message);
+    }
+}
+
+void OpenDocument::start_journal() {
+    report(journal_.create(recovery(kJournal), document_->kind(), base_));
+    std::error_code ignored;
+    std::filesystem::remove(recovery(kAutosave), ignored);
+    changed_since_autosave_ = false;
+}
+
+std::size_t OpenDocument::recovery_changes() const {
+    if (!pending_)
+        return 0;
+    return static_cast<std::size_t>(std::count_if(pending_->records.begin(), pending_->records.end(),
+                                                  [](const auto& r) { return r.change != Change::Merge; }));
+}
+
+std::string OpenDocument::recover() {
+    if (!pending_) {
+        return "nothing to recover";
+    }
+    const std::size_t changes = recovery_changes();
+    const Journal journal = std::move(*pending_);
+    pending_.reset();
+    std::string note;
+    std::error_code ignored;
+    if (journal.base != base_) {
+        // The file was changed by something else (a git pull). The changes belong on what they
+        // were made on; keep what is there now.
+        std::filesystem::copy_file(file_, recovery("file-before-recovery"),
+                                   std::filesystem::copy_options::overwrite_existing, ignored);
+        if (!document_->read(journal.base)) {
+            pending_ = journal;
+            return "the journal's saved document cannot be read; nothing was changed";
+        }
+        history_->mark_unsaved();
+        note = "the file had changed since; a copy of it is kept as file-before-recovery. ";
+    }
+    std::size_t done = 0;
+    for (const auto& record : journal.records) {
+        auto command = CommandStack::read_command(record.command, document_->commands());
+        if (!command) {
+            break;
+        }
+        history_->replay(record.change, record.serial, std::move(command));
+        ++done;
+    }
+    if (done == journal.records.size()) {
+        report(journal_.reopen(recovery(kJournal), journal.valid_bytes));
+        note += "recovered the unsaved changes (" + std::to_string(changes) + ")";
+        if (journal.torn) {
+            note += "; the last one was being written and is lost";
+        }
+        return note;
+    }
+    // Some change cannot be read (a newer or older editor): the autosave has the whole document.
+    std::filesystem::copy_file(recovery(kJournal), recovery("journal.broken"),
+                               std::filesystem::copy_options::overwrite_existing, ignored);
+    const auto autosave = read_file(recovery(kAutosave));
+    if (autosave && document_->read(*autosave)) {
+        history_->clear(); // its steps do not lead there
+        history_->mark_unsaved();
+        note += "the journal could not be replayed; recovered the last autosave";
+    } else {
+        note += done == 0 ? "nothing could be recovered" : "only the first changes could be recovered";
+    }
+    note += "; the old journal is kept as journal.broken";
+    // A new journal from here, so that nothing appended later hides behind what cannot be read.
+    report(journal_.create(recovery(kJournal), document_->kind(), document_->write(), true));
+    return note;
+}
+
+void OpenDocument::discard_recovery() {
+    if (!pending_) {
+        return;
+    }
+    pending_.reset();
+    std::error_code ignored;
+    std::filesystem::rename(recovery(kJournal), recovery("journal.discarded"), ignored);
+    start_journal();
+}
+
+Result<void> OpenDocument::save() {
+    if (pending_) {
+        return make_error("recover or discard the unsaved changes first");
+    }
+    Bytes data = document_->write();
+    if (auto r = write_file_atomic(file_, data); !r) {
+        return r;
+    }
+    base_ = std::move(data);
+    history_->mark_saved();
+    start_journal();
+    return {};
+}
+
+void OpenDocument::discard_changes() {
+    journal_.close();
+    pending_.reset();
+    std::error_code ignored;
+    std::filesystem::remove(recovery(kJournal), ignored);
+    std::filesystem::remove(recovery(kAutosave), ignored);
+}
+
+void OpenDocument::tick(double now) {
+    if (pending_ || !changed_since_autosave_ || now - last_autosave_ < options_.autosave_seconds) {
+        return;
+    }
+    last_autosave_ = now;
+    changed_since_autosave_ = false;
+    journal_.sync();
+    report(write_file_atomic(recovery(kAutosave), document_->write()));
+}
+
+std::vector<std::string> OpenDocument::take_problems() {
+    if (auto p = history_->take_problem(); !p.empty()) {
+        problems_.push_back(std::move(p));
+    }
+    return std::exchange(problems_, {});
+}
+
+} // namespace oe::editor

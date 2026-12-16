@@ -14,7 +14,7 @@ namespace oe::editor {
 struct Preferences {
     std::uint32_t window_width = 1600, window_height = 900;
     bool show_viewport = true, show_outliner = true, show_inspector = true, show_assets = true,
-         show_log = true;
+         show_log = true, show_history = true;
 
     bool operator==(const Preferences&) const = default;
 };

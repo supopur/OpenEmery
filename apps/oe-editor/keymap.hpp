@@ -9,7 +9,7 @@
 
 namespace oe::editor_app {
 
-enum class Action { FrameSelection, FrameAll, ResetLayout, Quit };
+enum class Action { Save, Undo, Redo, Delete, FrameSelection, FrameAll, ResetLayout, Quit };
 
 struct KeyBinding {
     Action action;
@@ -17,7 +17,13 @@ struct KeyBinding {
     const char* label;   // in menus
 };
 
+// An action may have several lines; menus show the first.
 inline constexpr KeyBinding kModernKeys[] = {
+    {Action::Save, ImGuiMod_Ctrl | ImGuiKey_S, "Save"},
+    {Action::Undo, ImGuiMod_Ctrl | ImGuiKey_Z, "Undo"},
+    {Action::Redo, ImGuiMod_Ctrl | ImGuiKey_Y, "Redo"},
+    {Action::Redo, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, "Redo"},
+    {Action::Delete, ImGuiKey_Delete, "Delete"},
     {Action::FrameSelection, ImGuiKey_F, "Frame selection"},
     {Action::FrameAll, ImGuiMod_Shift | ImGuiKey_F, "Frame all"},
     {Action::ResetLayout, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, "Reset layout"},
