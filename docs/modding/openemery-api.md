@@ -205,6 +205,97 @@ for (int i = 0; i < engines.GetNumObjects(); i++) {
 - **Multiplayer:** every player's game gets the tags. `OEData::SetPrivate("mymod.suspect")`
   keeps the tag of that name, like the key, on the server.
 
+## OETimer: doing something later, or every so often
+
+A timer calls a function of your script after a time, once or again and again. The unit does
+nothing meanwhile: no action, no hidden helper object, no command that runs itself.
+
+| Function | What it does |
+|---|---|
+| `After(seconds, callback, owner, user)` | calls `callback` once, `seconds` from now; returns the timer's number |
+| `Every(seconds, callback, owner, user, first)` | calls it every `seconds`; the first time after `first` seconds (left out: after `seconds`) |
+| `Cancel(timer)` | stops it for good |
+| `CancelAll(owner)` | stops every timer of an object |
+| `IsActive(timer)` | whether it is still going (paused counts) |
+| `Remaining(timer)` | seconds until the next call, `0` if not active |
+| `SetPaused(timer, paused)` | holds it, or lets it go on with the time it had left |
+
+**The callback** is a function of the script that starts the timer, written `"OnTick"`, or a
+method of one of its objects, written `"CmdSiren::OnTick"`. It takes three parameters:
+
+```cpp
+void OnTick(GameObject *Owner, int Timer, int User)
+```
+
+`Owner` is the object the timer was started for (for a timer without one, an object whose
+`IsValid()` is false), `Timer` its number, `User` the number given to `After` or `Every`.
+
+### Old way, new way
+
+A command that repeats by queuing itself:
+
+```cpp
+// Old: one step, wait, run the same command again, for ever.
+object CmdSiren : CommandScript
+{
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        // ... one step ...
+        Caller->PushActionWait(ACTION_APPEND, 1.0);
+        Caller->PushActionExecuteCommand(ACTION_APPEND, "CmdSiren", Caller, 0, false);
+    }
+};
+```
+
+```cpp
+// New: the command starts a timer once, and the step is a method it calls.
+object CmdSiren : CommandScript
+{
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        OETimer::Every(1.0, "CmdSiren::Step", Caller);
+    }
+
+    void Step(GameObject *Owner, int Timer, int User)
+    {
+        // ... one step ...
+        // when it is over:
+        // OETimer::Cancel(Timer);
+    }
+};
+```
+
+**One difference matters.** The old loop sat in the unit's action list, so a new order ended
+it. A timer goes on whatever the unit does: stop it with `Cancel` or `CancelAll` when your
+mod's rules say so.
+
+| In the original | With OETimer |
+|---|---|
+| `PushActionWait(n)`, then the command executes itself | `Every(n, ...)` |
+| `PushActionWait(n)`, then a command that does the next thing | `After(n, ...)` |
+| A hidden object that only waits, or that polls every second | `After` or `Every` without an owner |
+| `childID` or the object's name as the step number | the `User` number, or `OEData` on the owner |
+
+### Rules
+
+- **Time is game time.** A paused game holds every timer; a faster game speed runs them
+  faster. The game counts in ticks of 0.05 s: a time is rounded up to whole ticks, and is at
+  least one tick.
+- Timers due in the same tick run in the order of their due time, then of their numbers. A
+  timer started inside a callback runs in a later tick.
+- `After` and `Every` return `0` when they cannot: no such callback, other parameters, an
+  owner that is no object, a time below 0 or above a million seconds, or a limit. The reason
+  is in the script's messages, once. Start timers from `OnLoad`, commands or callbacks, not
+  from an object's constructor.
+- **Deleting the owner stops its timers**; changing its prototype keeps them.
+- Inside the callback of an `After` timer, `IsActive` is already false.
+- A callback that fails is in the script's messages; an `Every` timer keeps going.
+- An object of a command script is one for all units: keep what differs per unit in `OEData`
+  on the owner, not in members.
+- **Limits:** 2048 timers of a script, 4096 in a game. More than 256 due in one tick wait for
+  the next.
+- **Multiplayer:** timers run on the server only, like all scripts.
+
 ## OEQuery: finding objects
 
 "Which vehicles are near this fire", "who is the closest free medic", "what stands in the

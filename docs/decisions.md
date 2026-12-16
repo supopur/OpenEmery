@@ -3,6 +3,22 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-099 — 2026-12-16 — OETimer: a sorted queue run at the start of a tick (E5)
+Timers that call a script back ([sim.md](sim.md) "Timers", plan E5 in [script-extensions-plan.md](script-extensions-plan.md)).
+- **Queue:** a set sorted by (due tick, id), so cancelling leaves nothing behind and ties run in the
+  order the timers were started. Time is counted in ticks, so pause and game speed apply.
+- **Running:** at the start of a tick's simulation, at most 256 per tick; more wait for the next tick
+  (one warning). A callback that starts a timer waits for a later tick.
+- **Callbacks** are `void F(GameObject*, int timer, int user)` (a function or `Object::Method` of the
+  starting script), checked when the timer is registered; a wrong one gives 0 and one message.
+  A timer cannot be started from a constructor (no script object exists yet to call back).
+- **Replication:** the first 128 timers (lowest ids) go to views for the debug HUD; protocol version 5.
+- **Failures:** a repeating (`Every`) timer whose callback fails 3 calls in a row cancels itself, with one
+  message, so a broken callback does not fill the script's messages for ever. A success resets the count.
+- **Orders:** timers do not stop when a unit gets a new order; only the owner's deletion, `Cancel`,
+  `CancelAll` or the script's unloading stop them.
+Rejected: a per-tick scan of all timers; a priority queue (cancelling leaves dead entries).
+
 ## D-098 — 2026-12-16 — OETags: interned tag names, inverted index, `Find` sorted by id (E3)
 Objects carry tags (`OETags`, [sim.md](sim.md) "Tags", plan E3 in [script-extensions-plan.md](script-extensions-plan.md)).
 - **Names are interned and shared with data keys** (`DataStore::key_id` / `intern_key`, now public), so a tag

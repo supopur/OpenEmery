@@ -3,6 +3,7 @@
 #include "oe/net/protocol.hpp"
 #include "oe/net/replication.hpp"
 #include "oe/net/transport.hpp"
+#include "oe/sim/timers.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/sim/world.hpp"
 
@@ -345,4 +346,33 @@ TEST_CASE("net: tags arrive whole, then as their changes, without private ones")
     const SharedState third = state();
     REQUIRE(read_state(payload(&second, third, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.tags->entries.empty());
+}
+
+TEST_CASE("net: script timers arrive whole, then as their changes") {
+    sim::TimerTable table;
+    const std::uint32_t one = table.add({1, "F", sim::ObjectId{4}, 0, 0, 100, false});
+    table.add({1, "Watch::OnTick", {}, 0, 20, 120, false});
+
+    const auto state = [&] {
+        SharedState s = sample();
+        s.snapshot.timers = table.view(0.05f);
+        return s;
+    };
+    const SharedState first = state();
+    SharedState client;
+    sim::NavigatorState navigator;
+    const Bytes full = payload(nullptr, first, nullptr, {}, {});
+    REQUIRE(read_state(full, true, client, navigator));
+    REQUIRE(client.snapshot.timers);
+    CHECK(*client.snapshot.timers == *first.snapshot.timers);
+
+    REQUIRE(table.set_paused(one, true, 40));
+    table.add({2, "G", {}, 0, 0, 500, false});
+    const SharedState second = state();
+    const Bytes delta = payload(&first, second, nullptr, {}, {});
+    CHECK(delta.size() < full.size());
+    REQUIRE(read_state(delta, false, client, navigator));
+    CHECK(*client.snapshot.timers == *second.snapshot.timers);
+    CHECK(client.snapshot.timers->entries.front().due == 60); // ticks left while paused
+    CHECK(whole(client) == whole(second));
 }

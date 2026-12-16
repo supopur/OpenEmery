@@ -25,6 +25,7 @@ add_library(oe_sim
   src/data.cpp
   src/spatial_index.cpp
   src/tags.cpp
+  src/timers.cpp
   src/queries.cpp
 )
 add_library(oe::sim ALIAS oe_sim)

@@ -28,6 +28,15 @@ const CommandInfo* find_command(std::string_view name);
 bool has_method(ScriptId id, std::string_view object, std::string_view method);
 Result<Value> call_method(ScriptId id, std::string_view object, std::string_view method,
                           std::span<const Value> args);
+// Timers (api/timer.cpp). The script being loaded or called, 0 for none.
+ScriptId current_script();
+bool script_loaded(ScriptId id);
+// Why `callback` ("Function" or "Object::Method" of the script) cannot be a timer's callback,
+// null if it can: it must be there and take (GameObject*, int, int).
+const char* callback_problem(ScriptId id, std::string_view callback);
+Result<Value> call_function(ScriptId id, std::string_view name, std::span<const Value> args);
+// Calls the callback of a timer that is due.
+void run_timer_callback(const sim::Simulation::TimerCall& call);
 // Runs a queued sim::cmd::ExecuteCommand action when reached (api/execute_command.cpp).
 void execute_queued_command(const sim::Simulation::ScriptCommandCall& call);
 // Game::SetCurrentCommand / IsCurrentCommand.
@@ -36,6 +45,8 @@ void set_current_command(std::string_view name);
 
 // Output of System::Print/Log/Error/LogFile, attributed to the running script.
 void script_output(ScriptMessage::Severity severity, std::string text);
+// The same, attributed to the script `id` (no script is running at a tick's start).
+void script_output_for(ScriptId id, ScriptMessage::Severity severity, std::string text);
 
 // Game::GetGameString lookup through the host's owner (nullopt if unset or missing).
 std::optional<std::string> game_string(std::string_view key);

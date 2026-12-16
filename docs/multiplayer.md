@@ -88,6 +88,8 @@ A joining client gets everything (`full`); after that, only changes:
   leave the server,
 - tags of objects ([sim.md](sim.md) "Tags") as (object, tag) pairs; their names are the script
   data's key names, and a private name hides its tag,
+- script timers ([sim.md](sim.md) "Timers") run on the server only; clients get the first 128
+  (owner, callback, due tick, interval, paused) and the total, for the debug HUD,
 - events of the tick,
 - per player: selection, groups, messages, camera jumps, the watched object's route and fires.
 

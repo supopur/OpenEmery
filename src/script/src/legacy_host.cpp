@@ -602,6 +602,7 @@ LegacyScriptHost::~LegacyScriptHost()
 {
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr) {
         prev->set_command_handler({});
+        prev->set_timer_handler({});
     }
     detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
@@ -614,12 +615,15 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
 {
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr && prev != sim) {
         prev->set_command_handler({});
+        prev->set_timer_handler({});
     }
     detail::set_bridge_simulation(sim);
     if (sim != nullptr) {
         sim->set_command_handler([](const sim::Simulation::ScriptCommandCall& call) {
             detail::execute_queued_command(call);
         });
+        sim->set_timer_handler(
+            [](const sim::Simulation::TimerCall& call) { detail::run_timer_callback(call); });
     }
 }
 
@@ -839,6 +843,56 @@ Result<Value> call_method(ScriptId id, std::string_view object, std::string_view
     return g_public_host->call_method(id, object, method, args);
 }
 
+ScriptId current_script()
+{
+    return g_host != nullptr ? g_host->current : 0;
+}
+
+bool script_loaded(ScriptId id)
+{
+    const Script* s = g_host != nullptr ? g_host->find(id) : nullptr;
+    return s != nullptr && s->loaded;
+}
+
+const char* callback_problem(ScriptId id, std::string_view callback)
+{
+    const Script* s = g_host != nullptr ? g_host->find(id) : nullptr;
+    if (s == nullptr || !s->loaded) return "no loaded script is running that could be called back";
+    if (callback.empty()) return "there is no function of that name";
+    std::string scope_name = s->ns;
+    std::string_view function = callback;
+    if (const std::size_t at = callback.rfind("::"); at != std::string_view::npos) {
+        const ScriptObject* o = find_object(*s, callback.substr(0, at));
+        if (o == nullptr || o->address == 0) return "the script has no object of that name";
+        scope_name += "::" + o->class_name;
+        function = callback.substr(at + 2);
+    }
+    G__ClassInfo scope(scope_name.c_str());
+    if (!scope.IsValid()) return "there is no function of that name";
+    G__MethodInfo method(scope);
+    while (method.Next()) {
+        if (function != method.Name()) continue;
+        // The first of the name is the one a call takes.
+        constexpr const char* kWrong = "the callback must take (GameObject*, int, int)";
+        if (method.NArg() != 3) return kWrong;
+        G__MethodArgInfo param(method);
+        for (int i = 0; param.Next(); ++i) {
+            const std::string_view type = param.Type()->Name() != nullptr ? param.Type()->Name() : "";
+            const bool object = type.ends_with('*') && (type.find("GameObject") != std::string_view::npos ||
+                                                        type.find("Actor") != std::string_view::npos);
+            if (i == 0 ? !object : type != "int") return kWrong;
+        }
+        return nullptr;
+    }
+    return "there is no function of that name";
+}
+
+Result<Value> call_function(ScriptId id, std::string_view name, std::span<const Value> args)
+{
+    if (g_public_host == nullptr) return make_error("no legacy script host");
+    return g_public_host->call_function(id, name, args);
+}
+
 const std::string& current_command()
 {
     static const std::string kNone;
@@ -857,10 +911,15 @@ void set_current_command(std::string_view name)
 
 void script_output(ScriptMessage::Severity severity, std::string text)
 {
+    if (g_host != nullptr) script_output_for(g_host->current, severity, std::move(text));
+}
+
+void script_output_for(ScriptId id, ScriptMessage::Severity severity, std::string text)
+{
     if (g_host == nullptr) return;
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-    Script* s = g_host->find(g_host->current);
-    g_host->add_message(g_host->current, ScriptMessage{severity, s != nullptr ? s->path : "", 0, std::move(text)});
+    Script* s = g_host->find(id);
+    g_host->add_message(id, ScriptMessage{severity, s != nullptr ? s->path : "", 0, std::move(text)});
 }
 
 std::optional<std::string> game_string(std::string_view key)

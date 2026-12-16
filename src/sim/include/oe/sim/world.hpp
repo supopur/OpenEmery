@@ -14,10 +14,11 @@
 #include "oe/sim/commands.hpp"
 #include "oe/sim/data.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/ladder.hpp"
 #include "oe/sim/lights.hpp"
 #include "oe/sim/spatial_index.hpp"
 #include "oe/sim/tags.hpp"
-#include "oe/sim/ladder.hpp"
+#include "oe/sim/timers.hpp"
 
 #include <cstdint>
 #include <map>
@@ -378,6 +379,11 @@ class World {
     bool has_tag(ObjectId object, std::string_view tag) const;
     const std::shared_ptr<const TagView>& tag_view() const { return tags_.view(data_); }
 
+    // Script timers (timers.hpp); written only by commands and by the tick that runs them.
+    // Those of an object die with it.
+    TimerTable& timers() { return timers_; }
+    const TimerTable& timers() const { return timers_; }
+
     // Where the objects are, by slot, always up to date (spatial_index.hpp).
     const SpatialIndex& spatial() const { return spatial_; }
     void set_spatial_cell_size(float cell) { spatial_.set_cell_size(cell); }
@@ -423,6 +429,7 @@ class World {
     std::map<ObjectId, WaterAirState> water_air_;
     DataStore data_;
     TagStore tags_;
+    TimerTable timers_;
     SpatialIndex spatial_;
     std::uint32_t next_id_ = 1;
 };

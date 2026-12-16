@@ -315,6 +315,8 @@ struct Snapshot {
     // Tags of objects (tags.hpp), without server-only ones; their names are data->keys. The
     // same pointer while nothing changes.
     std::shared_ptr<const TagView> tags;
+    // The first script timers (timers.hpp), for the debug HUD; clients run none.
+    std::shared_ptr<const TimerView> timers;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -387,6 +389,19 @@ class Simulation {
     };
     using CommandHandler = std::function<void(const ScriptCommandCall&)>;
     void set_command_handler(CommandHandler handler) { command_handler_ = std::move(handler); }
+
+    // A timer that is due (timers.hpp), handed out at the start of a tick's simulation.
+    struct TimerCall {
+        std::uint32_t timer = 0;
+        std::uint32_t script = 0;
+        std::string callback;
+        ObjectId object; // none, or the object the timer belongs to
+        std::int32_t user = 0;
+        // On the tick's first call: how many more are due and wait for the next tick.
+        std::size_t deferred = 0;
+    };
+    using TimerHandler = std::function<void(const TimerCall&)>;
+    void set_timer_handler(TimerHandler handler) { timer_handler_ = std::move(handler); }
 
     std::uint64_t tick_count() const { return tick_; }
 
@@ -670,6 +685,9 @@ class Simulation {
     bool apply_data(const CommandMessage& message);
     // Tag commands (tags.cpp); false if the command is another one.
     bool apply_tags(const CommandMessage& message);
+    // Timer commands and the run of the due timers (timers.cpp).
+    bool apply_timers(const CommandMessage& message);
+    void run_timers();
     // Sound and message commands (sounds.cpp); false if the command is another one.
     bool apply_sounds(const CommandMessage& message);
     // Attached sounds follow their objects; ended ones go.
@@ -900,6 +918,8 @@ class Simulation {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> junction_cells_; // (cell, junction)
     CommandHandler command_handler_;
     std::vector<ScriptCommandCall> pending_script_commands_;
+    TimerHandler timer_handler_;
+    std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
 };
 
 } // namespace oe::sim
