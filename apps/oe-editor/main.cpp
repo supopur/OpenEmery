@@ -1,6 +1,8 @@
 // oe-editor: the editor of OpenEmery (docs/editor.md, plan in docs/editor-plan.md).
 //
 //   oe-editor [options] [<game dir> [mod dir...] [<model or prototype in vfs>]]
+//
+// The last mod dir is the open mod (a project, or a legacy mod folder to look through).
 
 #include "crash_log.hpp"
 #include "editor_app.hpp"
@@ -17,8 +19,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -27,6 +31,7 @@ void usage() {
     std::fputs(R"(usage: oe-editor [options] [<game dir> [mod dir...] [<path in vfs>]]
 
 The game dir is the install folder or its Data folder; mod dirs are mounted over it in order.
+The last mod dir is opened as the mod; without a game dir, the last one given is used.
 A path ending in .v3o or .e4p (for example mod:Models/...) is shown in the viewport.
 
 options:
@@ -37,6 +42,10 @@ options:
   --test-document <file> open (or start) a test document: a list of markers, to try editing, undo
                          and recovery until maps open
   --test-edits           with --test-document: make a few edits at the start
+  --project <dir>        open this mod project or legacy mod folder
+  --search <text>        start the asset browser with this search
+  --kinds <list>         and these kinds: prototype,model,texture,sound,map
+  --select-asset <path>  and this asset selected
   --screenshot <png>     --hidden, and save a picture of the whole window after the frames (default 5),
                          or later, once the viewport's shadows are complete
 )",
@@ -54,6 +63,7 @@ std::string to_utf8(const std::filesystem::path& path) {
 
 struct Options {
     std::string screenshot, config_dir, test_document;
+    std::string project, search, kinds, select_asset;
     bool test_edits = false;
     std::uint32_t width = 0, height = 0;
     int frames = 0; // 0: until closed
@@ -81,6 +91,14 @@ bool parse(int argc, char** argv, Options& opt) {
             opt.test_document = argv[++i];
         } else if (a == "--test-edits") {
             opt.test_edits = true;
+        } else if (a == "--project" && has_value) {
+            opt.project = argv[++i];
+        } else if (a == "--search" && has_value) {
+            opt.search = argv[++i];
+        } else if (a == "--kinds" && has_value) {
+            opt.kinds = argv[++i];
+        } else if (a == "--select-asset" && has_value) {
+            opt.select_asset = argv[++i];
         } else if (a == "--size" && has_value) {
             if (std::sscanf(argv[++i], "%ux%u", &opt.width, &opt.height) != 2 || opt.width < 320 ||
                 opt.height < 240 || opt.width > 16384 || opt.height > 16384) {
@@ -194,22 +212,68 @@ int main(int argc, char** argv) {
         log.add("warning: " + warning);
     }
 
-    std::unique_ptr<editor::OpenDocument> document;
-    if (!opt.test_document.empty()) {
-        auto opened = editor::OpenDocument::open(std::make_unique<editor::TestDocument>(),
-                                                 to_path(opt.test_document), {});
-        if (opened) {
-            document = std::move(*opened);
-        } else {
-            log.add(opened.error().message);
-        }
+    // What the asset browser shows: the game (as given, or as last time), the mods under the open
+    // one, and the open one.
+    editor_app::WorkspaceSetup setup;
+    if (!config.empty()) {
+        setup.cache_root = config / "cache";
+    }
+    std::filesystem::path project_folder =
+        opt.project.empty() ? std::filesystem::path() : to_path(opt.project);
+    for (std::size_t i = 1; i < opt.positional.size(); ++i) {
+        setup.below.push_back(to_path(opt.positional[i]));
+    }
+    if (project_folder.empty() && !setup.below.empty()) {
+        project_folder = setup.below.back();
+        setup.below.pop_back();
+    }
+    editor::Preferences saved = preferences;
+    if (!opt.positional.empty()) {
+        setup.base = to_path(opt.positional.front());
+    } else if (!preferences.game_dir.empty()) {
+        setup.base = to_path(preferences.game_dir);
+    }
+    if (!setup.base.empty() && std::filesystem::is_directory(setup.base / "Data")) {
+        setup.base /= "Data";
+    }
+    if (std::error_code error; !setup.base.empty() && std::filesystem::is_directory(setup.base, error)) {
+        preferences.game_dir = to_utf8(std::filesystem::absolute(setup.base, error));
+    } else {
+        setup.base.clear();
     }
 
-    editor_app::EditorApp app(gpu, scene, preferences, log, model_path, std::move(document));
+    editor_app::EditorApp app(gpu, scene, preferences, log, model_path, setup);
+    if (!project_folder.empty()) {
+        if (const std::string error = app.open_mod(project_folder); !error.empty()) {
+            log.add(to_utf8(project_folder) + ": " + error);
+        }
+    }
+    app.start();
+    if (!opt.search.empty()) {
+        app.assets().set_query(opt.search);
+    }
+    if (!opt.kinds.empty()) {
+        unsigned mask = 0;
+        constexpr const char* kNames[] = {"prototype", "model", "texture", "sound", "map"};
+        for (unsigned k = 0; k < std::size(kNames); ++k) {
+            if (opt.kinds.find(kNames[k]) != std::string::npos) {
+                mask |= 1u << k;
+            }
+        }
+        app.assets().set_kinds(mask);
+    }
+    if (!opt.select_asset.empty()) {
+        app.assets().select(opt.select_asset);
+    }
+    if (!opt.search.empty() || !opt.kinds.empty() || !opt.select_asset.empty()) {
+        app.show_assets();
+    }
+    if (!opt.test_document.empty()) {
+        app.open_test_document(to_path(opt.test_document));
+    }
     if (opt.test_edits) {
         app.make_test_edits();
     }
-    editor::Preferences saved = preferences;
     const auto save_preferences = [&] {
         if (config.empty()) {
             return;
@@ -240,8 +304,12 @@ int main(int argc, char** argv) {
         last_time = time;
         gpu.debug_ui_begin();
         app.frame(time, dt);
-        // A picture also waits (for a while) until the viewport is complete.
-        const bool complete = opt.screenshot.empty() || app.view_settled() || frame >= opt.frames + 400;
+        // A picture also waits (for a while) until the viewport and the asset browser are complete.
+        const bool complete = opt.screenshot.empty() || app.view_settled() ||
+                              std::chrono::steady_clock::now() - start > std::chrono::seconds(180);
+        if (opt.hidden && !opt.screenshot.empty() && !complete) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10)); // the workers have the work
+        }
         const bool last = opt.frames > 0 && frame + 1 >= opt.frames && complete;
         if (opt.hidden) {
             const auto picture = gpu.ui_to_image();

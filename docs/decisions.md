@@ -60,6 +60,14 @@ the renderer's that ImGui shows (`Renderer::draw_to_view`), so SDL stays inside 
 viewports need no new path. Rejected: drawing the scene into the window behind a transparent central dock
 node (one viewport only). The viewer's asset loading and `Scene` are a static library (`oe_view`) the
 editor links, not copied or moved yet (other work changes these files; phase 0c reshapes them).
+**Phase 0c (project and assets):** **toml++ 3.4.0** is in (system copy when present, else the release
+tarball pinned by hash), used to parse only, inside `codec/native`; `oe::codec::native` has its own
+value tree and canonical writer, so toml++ types stay inside one file. The viewer's asset loading
+moved to **`src/assets`** (`oe::assets`); `Scene` stays in `apps/oe-viewer`. What a legacy file refers
+to is read by `codec/legacy` (`asset_refs`), so the asset database knows no legacy format. A legacy
+mod folder opens read only and its caches go under the editor's user folder. The asset index is a
+flat list searched by substring (a few ms for 29,000 assets) with a binary cache; rejected: a
+database library (nothing needs queries yet).
 
 ## D-096 — 2026-12-16 — Spatial index and OEQuery (E4)
 Plan: [script-extensions-plan.md](script-extensions-plan.md) E4; how it works: [sim.md](sim.md) "Spatial queries".

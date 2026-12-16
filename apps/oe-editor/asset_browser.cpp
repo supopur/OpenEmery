@@ -1,0 +1,232 @@
+#include "asset_browser.hpp"
+
+#include "imgui.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+
+namespace oe::editor_app {
+namespace {
+
+std::string_view folder_of(std::string_view path) {
+    const auto slash = path.find_last_of('/');
+    return slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
+}
+
+struct Kind {
+    model::AssetKind kind;
+    const char* one;
+    const char* many;
+};
+constexpr Kind kKinds[] = {{model::AssetKind::Prototype, "Prototype", "Prototypes"},
+                           {model::AssetKind::Model, "Model", "Models"},
+                           {model::AssetKind::Texture, "Texture", "Textures"},
+                           {model::AssetKind::Sound, "Sound", "Sounds"},
+                           {model::AssetKind::Map, "Map", "Maps"}};
+
+const char* kind_name(model::AssetKind kind) {
+    return kKinds[static_cast<std::size_t>(kind)].one;
+}
+
+} // namespace
+
+void AssetBrowser::set_query(const std::string& query) {
+    std::snprintf(query_.data(), query_.size(), "%s", query.c_str());
+    dirty_ = true;
+}
+
+void AssetBrowser::draw(Workspace* workspace) {
+    if (!workspace || workspace->roots.empty()) {
+        ImGui::TextDisabled(
+            "Nothing to browse. Start with the game's folder (oe-editor <game dir>), or open a mod.");
+        return;
+    }
+    toolbar(*workspace);
+    if (!workspace->index) {
+        ImGui::TextDisabled("Looking for files...");
+        return;
+    }
+    if (dirty_ || shown_ != workspace->index) {
+        shown_ = workspace->index;
+        const auto from = std::chrono::steady_clock::now();
+        shown_->search(query_.data(), kinds_, from_, results_);
+        search_ms_ =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+        dirty_ = false;
+    }
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float side =
+        std::clamp(width * 0.3f, 180 * ImGui::GetStyle().FontScaleDpi, 420 * ImGui::GetStyle().FontScaleDpi);
+    grid(*workspace, width - side - ImGui::GetStyle().ItemSpacing.x);
+    ImGui::SameLine();
+    if (ImGui::BeginChild("details", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
+        details(*workspace);
+    }
+    ImGui::EndChild();
+}
+
+void AssetBrowser::toolbar(const Workspace& workspace) {
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextItemWidth(14 * em);
+    if (ImGui::InputTextWithHint("##search", "Search", query_.data(), query_.size())) {
+        dirty_ = true;
+    }
+    for (const Kind& k : kKinds) {
+        ImGui::SameLine();
+        dirty_ |= ImGui::CheckboxFlags(k.many, &kinds_, editor::asset_kind_bit(k.kind));
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(8 * em);
+    int from = static_cast<int>(from_);
+    if (ImGui::Combo("##from", &from, "Mod and base\0Mod only\0Base only\0")) {
+        from_ = static_cast<editor::AssetFrom>(from);
+        dirty_ = true;
+    }
+    if (!workspace.index) {
+        return;
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu of %zu", results_.size(), workspace.index->size());
+    ImGui::SetItemTooltip("search: %.1f ms", search_ms_);
+    if (!workspace.scan->done()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("reading references %zu/%zu", workspace.scan->read(), workspace.scan->total());
+    }
+}
+
+void AssetBrowser::grid(Workspace& workspace, float width) {
+    if (!ImGui::BeginChild("grid", ImVec2(width, 0))) {
+        ImGui::EndChild();
+        return;
+    }
+    const float em = ImGui::GetFontSize();
+    const float picture = 6 * em, pad = 0.4f * em;
+    const ImVec2 cell(picture + 2 * pad, picture + ImGui::GetTextLineHeight() + 2 * pad);
+    const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
+    const int columns =
+        std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + spacing.x) / (cell.x + spacing.x)));
+    const int rows = (static_cast<int>(results_.size()) + columns - 1) / columns;
+    const editor::AssetIndex& index = *shown_;
+
+    ImGuiListClipper clipper;
+    clipper.Begin(rows, cell.y + spacing.y);
+    int target = -1;
+    if (scroll_to_selected_ && workspace.scan->done()) {
+        const std::size_t asset = index.find(selected_);
+        const auto at = std::find(results_.begin(), results_.end(), asset);
+        if (at != results_.end()) {
+            target = static_cast<int>(at - results_.begin()) / columns;
+            clipper.IncludeItemByIndex(target);
+        }
+        scroll_to_selected_ = false;
+    }
+    while (clipper.Step()) {
+        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+            for (int column = 0; column < columns; ++column) {
+                const std::size_t n = static_cast<std::size_t>(row) * static_cast<std::size_t>(columns) +
+                                      static_cast<std::size_t>(column);
+                if (n >= results_.size()) {
+                    break;
+                }
+                const std::uint32_t at = results_[n];
+                const editor::Asset& a = index.assets()[at];
+                if (column > 0) {
+                    ImGui::SameLine();
+                }
+                ImGui::PushID(static_cast<int>(at));
+                const ImVec2 from = ImGui::GetCursorScreenPos();
+                if (ImGui::Selectable("##cell", index.find(selected_) == at, 0, cell)) {
+                    selected_ = a.path;
+                }
+                if (ImGui::IsItemVisible()) {
+                    ImDrawList* draw = ImGui::GetWindowDrawList();
+                    const ImVec2 a0(from.x + pad, from.y + pad), a1(a0.x + picture, a0.y + picture);
+                    if (const std::uint64_t image = workspace.thumbnails->get(index, at)) {
+                        draw->AddImage(ImTextureRef(static_cast<ImTextureID>(image)), a0, a1);
+                    } else {
+                        draw->AddRectFilled(a0, a1, ImGui::GetColorU32(ImGuiCol_FrameBg), pad);
+                        const char* label = kind_name(a.kind);
+                        const ImVec2 size = ImGui::CalcTextSize(label);
+                        draw->AddText(ImVec2(a0.x + (picture - size.x) / 2, a0.y + (picture - size.y) / 2),
+                                      ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
+                    }
+                    const std::string name(a.name());
+                    const ImVec2 text(a0.x, a1.y);
+                    const ImVec4 clip(a0.x, a1.y, a1.x, a1.y + ImGui::GetTextLineHeight());
+                    draw->AddText(nullptr, 0, text,
+                                  ImGui::GetColorU32(a.broken ? ImGuiCol_TextDisabled : ImGuiCol_Text),
+                                  name.c_str(), nullptr, 0, &clip);
+                    ImGui::SetItemTooltip("%s\n%s, %s", a.path.c_str(), kind_name(a.kind),
+                                          a.mod ? "mod" : "base game");
+                }
+                ImGui::PopID();
+            }
+            if (row == target) {
+                ImGui::SetScrollHereY();
+            }
+        }
+    }
+    ImGui::EndChild();
+}
+
+void AssetBrowser::links(const char* title, const editor::AssetIndex& index,
+                         const std::vector<std::uint32_t>& assets) {
+    ImGui::SeparatorText((std::string(title) + " (" + std::to_string(assets.size()) + ")").c_str());
+    ImGui::PushID(title);
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(assets.size()));
+    while (clipper.Step()) {
+        for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+            const editor::Asset& a = index.assets()[assets[static_cast<std::size_t>(i)]];
+            ImGui::PushID(i);
+            if (ImGui::Selectable(std::string(a.name()).c_str())) {
+                selected_ = a.path;
+                scroll_to_selected_ = true;
+            }
+            ImGui::SetItemTooltip("%s", a.path.c_str());
+            // Which of several of one name: its folder, unless it is the selected asset's own.
+            if (const std::string_view in = folder_of(a.path); in != folder_of(selected_)) {
+                const auto below = in.find('/'); // without "Prototypes", "Models" and so on
+                const std::string shown(below == std::string_view::npos ? in : in.substr(below + 1));
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", shown.c_str());
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::PopID();
+}
+
+void AssetBrowser::details(Workspace& workspace) {
+    const editor::AssetIndex& index = *shown_;
+    const std::size_t at = selected_.empty() ? index.size() : index.find(selected_);
+    if (at >= index.size()) {
+        ImGui::TextDisabled("Nothing selected.");
+        return;
+    }
+    const editor::Asset& a = index.assets()[at];
+    ImGui::TextWrapped("%s", std::string(a.name()).c_str());
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", a.path.c_str());
+    ImGui::PopStyleColor();
+    ImGui::TextDisabled("%s, %s, %llu KB", kind_name(a.kind), a.mod ? "mod" : "base game",
+                        static_cast<unsigned long long>((a.size + 1023) / 1024));
+    if (a.broken) {
+        ImGui::TextWrapped("This file could not be read for its references.");
+    }
+    if (!workspace.scan->done()) {
+        ImGui::TextDisabled("Still reading references.");
+        return;
+    }
+    links("Used by", index, a.used_by);
+    links("Uses", index, a.uses);
+    if (!a.missing.empty()) {
+        ImGui::SeparatorText(("Missing (" + std::to_string(a.missing.size()) + ")").c_str());
+        for (const std::uint32_t r : a.missing) {
+            ImGui::TextWrapped("%s", a.references[r].c_str());
+        }
+    }
+}
+
+} // namespace oe::editor_app

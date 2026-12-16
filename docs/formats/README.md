@@ -31,11 +31,20 @@ File counts are from the reference install (`reference/game/911 - First Responde
 | `.lit`, `.v3d` | 1 each | Lightmap / Vision terrain template (`empty.*`, only templates exist) | binary / text | [e4m.md](e4m.md) | mapped from one file each |
 | `Specs/xml.key` | 1 | 4 bytes, likely a checksum; mods installed by ModInstaller have `e4mod.key` | | [specs-xml.md](specs-xml.md) | algorithm unknown |
 | `.e3p` | mods | Emergency 3-era prototype | UTF-16LE XML | [e4p.md](e4p.md) | readable |
-| `e4mod.info` | 1 per mod | Mod manifest: `<mod name author comment major minor>`; major/minor = required game version (BFERF: 1.3) | UTF-16LE XML | — | readable |
+| `e4mod.info` | 1 per mod | Mod manifest: `<mod name author comment major minor>`; major/minor = required game version (BFERF: 1.3), so a legacy mod has no version of its own | UTF-16LE XML | — | readable; C++ read (name, author, comment) for the editor |
 | `e4mod.dds` | 1 per mod | Mod thumbnail | DDS | — | — |
+
+**Bare file names.** Data files often name a texture or sound without a folder. Besides the folder of
+the file that names it, these hold such files: `Textures/Coronas/`, `Textures/Lightmaps/`
+(**confirmed**, [e4p.md](e4p.md)); `Textures/Detailpoly/`, `Textures/Timegradients/`,
+`Textures/Smut/`, `Textures/Dirtspots/`, `Audio/`, `Audio/FX/`, `Audio/Ambient/` (**likely**: every
+file found this way lies there; 2026-12-16). The engine's list for "where used" is in
+`src/codec/src/legacy/asset_refs.cpp`.
 | `.e4s` | mods | Save game (out of scope, see decisions D-008) | ? | — | ignored |
 
 Any file can additionally be wrapped in the [compressed container](container.md).
+
+Our own formats: [native-mod.md](native-mod.md) (`mod.toml`).
 
 ## Research tools
 

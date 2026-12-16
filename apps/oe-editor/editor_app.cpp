@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 namespace oe::editor_app {
 namespace {
@@ -19,6 +20,15 @@ constexpr const char* kAssets = "Asset browser";
 constexpr const char* kLog = "Log";
 constexpr const char* kHistory = "History";
 
+std::filesystem::path to_path(std::string_view utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
+std::string to_utf8(const std::filesystem::path& path) {
+    const std::u8string s = path.u8string();
+    return std::string(s.begin(), s.end());
+}
+
 // The panels of the default layout around the viewport, as parts of the window.
 void build_default_layout(ImGuiID dockspace, ImVec2 size) {
     ImGui::DockBuilderRemoveNode(dockspace);
@@ -27,7 +37,7 @@ void build_default_layout(ImGuiID dockspace, ImVec2 size) {
     ImGuiID center = dockspace;
     const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.17f, nullptr, &center);
     const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.24f, nullptr, &center);
-    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.27f, nullptr, &center);
+    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.42f, nullptr, &center);
     ImGuiID upper_right = right;
     const ImGuiID lower_right =
         ImGui::DockBuilderSplitNode(upper_right, ImGuiDir_Down, 0.5f, nullptr, &upper_right);
@@ -47,9 +57,9 @@ float axis(ImGuiKey positive, ImGuiKey negative) {
 } // namespace
 
 EditorApp::EditorApp(drivers::Renderer& renderer, viewer::Scene& scene, editor::Preferences& preferences,
-                     Log& log, std::string model_path, std::unique_ptr<editor::OpenDocument> document)
+                     Log& log, std::string model_path, WorkspaceSetup setup)
     : renderer_(renderer), scene_(scene), preferences_(preferences), log_(log),
-      model_path_(std::move(model_path)), document_(std::move(document)) {
+      model_path_(std::move(model_path)), setup_(std::move(setup)) {
     ImGuiStyle& style = ImGui::GetStyle();
     const float s = style.FontScaleDpi;
     style.FrameRounding = style.GrabRounding = style.TabRounding = 3 * s;
@@ -57,8 +67,99 @@ EditorApp::EditorApp(drivers::Renderer& renderer, viewer::Scene& scene, editor::
     style.WindowBorderSize = 1;
 }
 
+std::string EditorApp::open_mod(const std::filesystem::path& folder) {
+    auto project = editor::Project::open(folder, setup_.cache_root);
+    if (!project) {
+        return project.error().message;
+    }
+    ask_before([this, opened = std::make_shared<std::unique_ptr<editor::Project>>(std::move(*project))] {
+        next_project_ = std::move(*opened);
+        switch_pending_ = true;
+        preferences_.add_recent_mod(to_utf8(next_project_->folder()));
+        if (!in_frame_) {
+            switch_workspace();
+        }
+    });
+    return {};
+}
+
+void EditorApp::start() {
+    if (!workspace_) {
+        switch_pending_ = true;
+        switch_workspace();
+    }
+}
+
+void EditorApp::switch_workspace() {
+    if (!std::exchange(switch_pending_, false)) {
+        return;
+    }
+    if (document_ != own_document_.get()) {
+        document_ = own_document_.get(); // the project's goes with it
+    }
+    name_active_ = false;
+    browser_.reset();
+    workspace_.reset(); // before the next: it lets go of locks and pictures
+    workspace_ = std::make_unique<Workspace>(renderer_, setup_, std::move(next_project_));
+    if (const editor::Project* p = workspace_->project.get()) {
+        log_.add("opened " + p->info().name + " (" + to_utf8(p->folder()) + ")" +
+                 (p->note().empty() ? "" : ", " + p->note()));
+    }
+}
+
+void EditorApp::open_test_document(const std::filesystem::path& file) {
+    std::error_code error;
+    const std::filesystem::path absolute = std::filesystem::absolute(file, error).lexically_normal();
+    editor::Project* project = workspace_ ? workspace_->project.get() : nullptr;
+    if (project && !project->read_only()) {
+        const std::filesystem::path inside = absolute.lexically_relative(project->folder());
+        if (!inside.empty() && *inside.begin() != "..") {
+            auto opened = project->open_document(std::make_unique<editor::TestDocument>(), inside);
+            if (opened) {
+                document_ = *opened;
+            } else {
+                log_.add(opened.error().message);
+            }
+            return;
+        }
+    }
+    auto opened = editor::OpenDocument::open(std::make_unique<editor::TestDocument>(), absolute, {});
+    if (opened) {
+        own_document_ = std::move(*opened);
+        document_ = own_document_.get();
+    } else {
+        log_.add(opened.error().message);
+    }
+}
+
+void EditorApp::ask_before(std::function<void()> then) {
+    if (document_ && document_->dirty() && !document_->recovery_available()) {
+        ask_unsaved_ = true;
+        after_ask_ = std::move(then);
+    } else {
+        then();
+    }
+}
+
 void EditorApp::frame(double time, float dt) {
-    const bool asking = ask_unsaved_ || (document_ && document_->recovery_available());
+    // Before anything is shown: another mod, and pictures that are let go.
+    switch_workspace();
+    in_frame_ = true;
+    if (workspace_) {
+        if (workspace_->refresh() && workspace_->scan->done() && !workspace_->roots.empty()) {
+            char line[160];
+            std::snprintf(line, sizeof line, "assets: %zu, read in %.1f s (listed in %.1f s)",
+                          workspace_->index->size(), workspace_->scan->total_seconds(),
+                          workspace_->scan->list_seconds());
+            log_.add(line);
+        }
+        workspace_->thumbnails->new_frame();
+    }
+    if (auto chosen = renderer_.take_chosen_folder(); chosen && dialog_ != Dialog::None) {
+        std::snprintf(folder_edit_.data(), folder_edit_.size(), "%s", chosen->c_str());
+    }
+    const bool asking =
+        ask_unsaved_ || dialog_ != Dialog::None || (document_ && document_->recovery_available());
     for (const auto& b : kModernKeys) {
         const bool edit = b.action == Action::Undo || b.action == Action::Redo || b.action == Action::Delete;
         // A text field keeps its own undo and delete.
@@ -77,9 +178,12 @@ void EditorApp::frame(double time, float dt) {
     outliner_panel();
     inspector_panel();
     history_panel();
-    placeholder_panel(kAssets, preferences_.show_assets,
-                      "Not built yet (phase 0c).\nMod and base game assets are browsed here.");
+    asset_panel();
     log_panel();
+    if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets) {
+        ImGui::SetWindowFocus(kAssets);
+    }
+    mod_dialog();
     about_popup();
     recovery_popup();
     unsaved_popup();
@@ -90,6 +194,10 @@ void EditorApp::frame(double time, float dt) {
         }
     }
     update_title();
+    if (workspace_) {
+        workspace_->thumbnails->update(8);
+    }
+    in_frame_ = false;
 
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     if (size.x >= 1 && size.y >= 1) { // not while minimized
@@ -99,6 +207,10 @@ void EditorApp::frame(double time, float dt) {
 }
 
 bool EditorApp::view_settled() const {
+    if (workspace_ && !workspace_->roots.empty() &&
+        (!workspace_->scan->done() || !workspace_->index || !workspace_->thumbnails->idle())) {
+        return false;
+    }
     const render::ShadowStats& shadows = scene_.last_shadow_frame().stats;
     return shadows.missing_tiles == 0 && !shadows.rebaking && !shadows.fading;
 }
@@ -135,11 +247,7 @@ void EditorApp::run(Action action) {
 }
 
 void EditorApp::request_quit() {
-    if (document_ && document_->dirty() && !document_->recovery_available()) {
-        ask_unsaved_ = true;
-    } else {
-        quit_ = true;
-    }
+    ask_before([this] { quit_ = true; });
 }
 
 editor::TestDocument* EditorApp::editable() {
@@ -234,6 +342,8 @@ void EditorApp::menu_bar() {
         return;
     }
     if (ImGui::BeginMenu("File")) {
+        mod_menu();
+        ImGui::Separator();
         ImGui::BeginDisabled(!document_);
         menu_item(Action::Save);
         ImGui::EndDisabled();
@@ -275,6 +385,11 @@ void EditorApp::menu_bar() {
         }
         ImGui::EndMenu();
     }
+    if (const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr) {
+        ImGui::Separator();
+        ImGui::TextDisabled("%s%s%s%s", p->info().name.c_str(), p->info().version.empty() ? "" : " ",
+                            p->info().version.c_str(), p->read_only() ? " (read only)" : "");
+    }
     if (document_) {
         ImGui::Separator();
         const std::string name = document_->file().filename().string() + (document_->dirty() ? "*" : "");
@@ -285,6 +400,9 @@ void EditorApp::menu_bar() {
 
 void EditorApp::update_title() {
     std::string title = "oe-editor";
+    if (const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr) {
+        title += " - " + p->info().name;
+    }
     if (document_) {
         title += " - " + document_->file().filename().string() + (document_->dirty() ? "*" : "");
     }
@@ -305,6 +423,7 @@ void EditorApp::dock_space() {
     if (reset_layout_ || !ImGui::DockBuilderGetNode(id)) {
         build_default_layout(id, window->WorkSize);
         reset_layout_ = false;
+        show_assets(); // of the tabs at the bottom, not the log
     }
     ImGui::DockSpaceOverViewport(id, window);
 }
@@ -376,16 +495,110 @@ void EditorApp::control_camera(float dt) {
     }
 }
 
-void EditorApp::placeholder_panel(const char* name, bool& open, const char* text) {
-    if (!open) {
+void EditorApp::asset_panel() {
+    if (!preferences_.show_assets) {
         return;
     }
-    if (ImGui::Begin(name, &open)) {
-        ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("%s", text);
-        ImGui::PopTextWrapPos();
+    if (ImGui::Begin(kAssets, &preferences_.show_assets)) {
+        browser_.draw(workspace_.get());
     }
     ImGui::End();
+}
+
+void EditorApp::mod_menu() {
+    if (ImGui::MenuItem("New mod...")) {
+        show_dialog(true);
+    }
+    if (ImGui::MenuItem("Open mod...")) {
+        show_dialog(false);
+    }
+    if (ImGui::BeginMenu("Recent mods", !preferences_.recent_mods.empty())) {
+        const std::vector<std::string> recent = preferences_.recent_mods; // opening reorders it
+        for (const auto& folder : recent) {
+            if (ImGui::MenuItem(folder.c_str())) {
+                if (const std::string error = open_mod(to_path(folder)); !error.empty()) {
+                    log_.add(folder + ": " + error);
+                }
+            }
+        }
+        ImGui::EndMenu();
+    }
+    const bool open = workspace_ && workspace_->project;
+    if (ImGui::MenuItem("Close mod", nullptr, false, open)) {
+        ask_before([this] { switch_pending_ = true; });
+    }
+}
+
+void EditorApp::show_dialog(bool create) {
+    dialog_ = create ? Dialog::NewMod : Dialog::OpenMod;
+    dialog_error_.clear();
+    if (!version_edit_[0]) {
+        std::snprintf(version_edit_.data(), version_edit_.size(), "0.1.0");
+    }
+}
+
+std::string EditorApp::create_mod() {
+    model::ModInfo info;
+    info.id = id_edit_.data();
+    info.name = mod_name_edit_[0] ? mod_name_edit_.data() : id_edit_.data();
+    info.version = version_edit_.data();
+    info.author = author_edit_.data();
+    info.info = info_edit_.data();
+    auto project = editor::Project::create(to_path(folder_edit_.data()), info);
+    if (!project) {
+        return project.error().message;
+    }
+    return open_mod((*project)->folder());
+}
+
+void EditorApp::mod_dialog() {
+    if (dialog_ == Dialog::None) {
+        return;
+    }
+    const bool create = dialog_ == Dialog::NewMod;
+    const char* title = create ? "New mod" : "Open mod";
+    if (!ImGui::IsPopupOpen(title)) {
+        ImGui::OpenPopup(title);
+    }
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(36 * em, 0));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize)) {
+        return;
+    }
+    ImGui::TextDisabled("%s",
+                        create ? "A folder that is new or empty:" : "A mod project or a legacy mod folder:");
+    ImGui::SetNextItemWidth(-7 * em);
+    ImGui::InputText("##folder", folder_edit_.data(), folder_edit_.size());
+    ImGui::SameLine();
+    if (ImGui::Button("Browse...")) {
+        renderer_.choose_folder(folder_edit_.data());
+    }
+    if (create) {
+        ImGui::InputText("Id", id_edit_.data(), id_edit_.size());
+        ImGui::SetItemTooltip("Letters, digits and '_'");
+        ImGui::InputText("Name", mod_name_edit_.data(), mod_name_edit_.size());
+        ImGui::InputText("Version", version_edit_.data(), version_edit_.size());
+        ImGui::InputText("Author", author_edit_.data(), author_edit_.size());
+        ImGui::InputText("Description", info_edit_.data(), info_edit_.size());
+    }
+    if (!dialog_error_.empty()) {
+        ImGui::TextWrapped("%s", dialog_error_.c_str());
+    }
+    ImGui::Spacing();
+    bool close = false;
+    if (ImGui::Button(create ? "Create" : "Open")) {
+        dialog_error_ = create ? create_mod() : open_mod(to_path(folder_edit_.data()));
+        close = dialog_error_.empty();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        close = true;
+    }
+    if (close) {
+        dialog_ = Dialog::None;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 void EditorApp::outliner_panel() {
@@ -554,14 +767,15 @@ void EditorApp::unsaved_popup() {
         ImGui::Text("%s has unsaved changes.", document_->file().filename().string().c_str());
         ImGui::Spacing();
         bool done = false;
+        bool go_on = false;
         if (ImGui::Button("Save")) {
-            quit_ = save();
+            go_on = save();
             done = true;
         }
         ImGui::SameLine();
         if (ImGui::Button("Don't save")) {
             document_->discard_changes();
-            quit_ = done = true;
+            go_on = done = true;
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
@@ -569,6 +783,10 @@ void EditorApp::unsaved_popup() {
         }
         if (done) {
             ask_unsaved_ = false;
+            const std::function<void()> then = std::exchange(after_ask_, nullptr);
+            if (go_on && then) {
+                then();
+            }
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();

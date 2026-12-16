@@ -1,18 +1,19 @@
 // oe-tool: command-line access to the engine's file layers, for development and
 // compatibility testing. See `oe-tool help`.
 
+#include "assets.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/smu.hpp"
 #include "oe/codec/legacy/tex.hpp"
 #include "oe/codec/legacy/v3o.hpp"
-#include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/legacy/vsf.hpp"
+#include "oe/codec/legacy/xml.hpp"
 #include "oe/vfs/path.hpp"
-#include "scripts.hpp"
 #include "oe/vfs/vfs.hpp"
+#include "scripts.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -151,7 +152,8 @@ void check_map(const std::string& rel, const oe::Bytes& data, FormatCheck& c) {
     if (written && *written == data) {
         ++c.round_trip_ok;
     } else {
-        c.failures.push_back(rel + ": round trip differs" + (written ? "" : " (" + written.error().message + ")"));
+        c.failures.push_back(rel + ": round trip differs" +
+                             (written ? "" : " (" + written.error().message + ")"));
     }
 }
 
@@ -259,6 +261,8 @@ Usage:
   oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
   oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
                                                         functions against the stub API, report per corpus
+  oe-tool assets [--cache <file>] [--missing] <game dir> [<mod dir>]...
+                                                        build the editor's asset database and report it
 
 <path> may use '\' or '/', any letter case, and the "mod:" prefix.
 <dir> for the base game is its Data folder; for a mod, the mod's root folder.
@@ -375,7 +379,8 @@ int cmd_corpus(const Options& opt) {
             bytes += data->size();
             for (std::size_t k = 0; k < checkers.size(); ++k) {
                 const auto& exts = checkers[k].extensions;
-                if (std::any_of(exts.begin(), exts.end(), [&](std::string_view e) { return ends_with_folded(rel, e); })) {
+                if (std::any_of(exts.begin(), exts.end(),
+                                [&](std::string_view e) { return ends_with_folded(rel, e); })) {
                     checkers[k].check(rel, *data, checks[k]);
                     break;
                 }
@@ -411,8 +416,8 @@ int cmd_corpus(const Options& opt) {
         for (std::size_t i = 0; i < failures.size() && i < 20; ++i) {
             std::printf("  %s\n", failures[i].c_str());
         }
-        const bool format_failures =
-            std::any_of(checks.begin(), checks.end(), [](const FormatCheck& c) { return !c.failures.empty(); });
+        const bool format_failures = std::any_of(checks.begin(), checks.end(),
+                                                 [](const FormatCheck& c) { return !c.failures.empty(); });
         if (!failures.empty() || format_failures) {
             exit_code = 1;
         }
@@ -428,6 +433,9 @@ int main(int argc, char** argv) {
         return argc < 2 ? 2 : 0;
     }
     const std::string_view cmd = argv[1];
+    if (cmd == "assets") { // its own options
+        return cmd_assets(std::vector<std::string>(argv + 2, argv + argc));
+    }
     Options opt;
     if (!parse_options(argc, argv, 2, opt)) {
         return 2;

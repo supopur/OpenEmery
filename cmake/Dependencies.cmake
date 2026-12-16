@@ -23,6 +23,18 @@ if(NOT pugixml_FOUND)
   FetchContent_MakeAvailable(pugixml)
 endif()
 
+# toml++ (MIT, header-only): parses the editor's native text files (D-097). Writing is our own
+# canonical writer (codec/native), so that saved files are stable.
+find_package(tomlplusplus 3.4 CONFIG QUIET)
+if(NOT tomlplusplus_FOUND)
+  message(STATUS "toml++ not found on the system, fetching v3.4.0")
+  FetchContent_Declare(tomlplusplus
+    URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0.tar.gz
+    URL_HASH SHA256=8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155
+    SYSTEM)
+  FetchContent_MakeAvailable(tomlplusplus)
+endif()
+
 # doctest: unit tests.
 if(OE_BUILD_TESTS)
   FetchContent_Declare(doctest GIT_REPOSITORY https://github.com/doctest/doctest.git GIT_TAG v2.4.12 GIT_SHALLOW TRUE SYSTEM)

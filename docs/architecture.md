@@ -61,7 +61,7 @@ model, many representations at the edges.
 | `vfs` | Virtual filesystem: mounts, mod overlays, path normalization |
 | `model` | Format-free data types + schema/reflection |
 | `codec` | Legacy and native serializers, codec registry |
-| `assets` | Asset IDs → VFS → codec → model; caching, hot reload, dependency tracking |
+| `assets` | Asset IDs → VFS → codec → model; caching, hot reload, dependency tracking. Built so far (`src/assets`): loading models, prototypes and textures on worker threads and uploading them; the upload makes it use `render` and `drivers` |
 | `sim` | Game world (flat arrays, stable ids), commands, navigation, fixed-tick update; runs headless ([sim.md](sim.md)) |
 | `script` | Script hosts: `legacy` (CINT + EM4 API) and later `modern` |
 | `net` | Client/server transport, replication, sessions |

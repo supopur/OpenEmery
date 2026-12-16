@@ -119,3 +119,22 @@ TEST_CASE("PNG written and read back") {
     CHECK(*back == img);
     CHECK_FALSE(oe::codec::image::read_image(Bytes{1, 2, 3, 4}).ok());
 }
+
+TEST_CASE("DDS: a level of a compressed texture decodes to pixels") {
+    Bytes d = header(8, 8, 2, 0x4, "DXT1");
+    // Every block: both colours, red and blue; the pixels of the first row blue, the rest red.
+    const std::uint8_t block[8] = {0x00, 0xf8, 0x1f, 0x00, 0x55, 0x00, 0x00, 0x00};
+    for (int i = 0; i < 4 + 1; ++i) {
+        d.insert(d.end(), block, block + 8);
+    }
+    const auto t = oe::codec::image::read_dds(d);
+    REQUIRE(t.ok());
+    const auto full = oe::codec::image::decode_level(*t, 8);
+    REQUIRE(full.ok());
+    CHECK(full->width == 8);
+    CHECK(full->rgba[2] == 255);         // first row: blue
+    CHECK(full->rgba[8 * 4 + 0] == 255); // second row: red
+    const auto small = oe::codec::image::decode_level(*t, 3);
+    REQUIRE(small.ok());
+    CHECK(small->width == 4); // the smallest level still at least 3
+}

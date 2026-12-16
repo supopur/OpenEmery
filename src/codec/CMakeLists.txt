@@ -36,3 +36,11 @@ target_sources(oe_codec PRIVATE
   src/audio/vorbis.cpp
   src/audio/stb_vorbis_impl.cpp
 )
+
+# codec/native: the editor's native text files (TOML, D-097). legacy/asset_refs: what a legacy file
+# refers to, for the editor's asset database.
+target_sources(oe_codec PRIVATE
+  src/native/toml.cpp
+  src/legacy/asset_refs.cpp
+)
+target_link_libraries(oe_codec PRIVATE $<BUILD_INTERFACE:tomlplusplus::tomlplusplus>)
