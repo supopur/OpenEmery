@@ -15,6 +15,7 @@
 // overriding earlier ones; <map> is a virtual path such as Maps/freeplay.e4m.
 
 #include "fire_tools.hpp"
+#include "net_bench.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
@@ -54,6 +55,7 @@ void usage() {
     std::fprintf(stderr,
                  "usage: oe-sim roads <game> [mods...] <map>\n"
                  "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] [--no-vehicles] <game> [mods...] <map>\n"
+                 "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
                  "       oe-sim fire [fire options] <game> [mods...] <map>\n"
                  "       oe-sim fire-bench [fire options] <game> [mods...] <map>\n"
                  "       oe-sim fire-line [fire options] [--material M] [--prototype P] [--hose A:L/s:S]\n"
@@ -715,6 +717,9 @@ int main(int argc, char** argv) {
         } else {
             positional.push_back(a);
         }
+    }
+    if (command == "net-bench" && positional.size() >= 2) {
+        return simtool::net_bench({positional.begin(), positional.end() - 1}, positional.back(), bo.ticks);
     }
     if (command == "fire-params") {
         return simtool::fire_params(markdown);

@@ -1,3 +1,3 @@
-add_executable(oe-sim main.cpp fire_tools.cpp)
-target_link_libraries(oe-sim PRIVATE oe::vfs oe::codec oe::sim)
+add_executable(oe-sim main.cpp fire_tools.cpp net_bench.cpp)
+target_link_libraries(oe-sim PRIVATE oe::vfs oe::codec oe::sim oe::net oe::server)
 oe_set_warnings(oe-sim)
