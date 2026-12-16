@@ -146,6 +146,12 @@ MoverParams Simulation::default_params(ObjectKind kind) {
 Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.money) {
     dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
     fire_.build(world_, std::move(setup_.fire));
+    if (setup_.freeplay_params) {
+        freeplay_.init(*setup_.freeplay_params, setup_.seed);
+        if (setup_.freeplay) {
+            time_of_day_ = setup_.freeplay_params->start_time_seconds;
+        }
+    }
 }
 
 MapGeometry MapGeometry::build(const model::Map& map, const model::TerrainTypes* terrain_types, float cell) {
@@ -484,7 +490,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg)) {
+        apply_events(msg) || apply_freeplay(msg)) {
         return;
     }
     std::string reason;
@@ -3728,6 +3734,7 @@ void Simulation::tick() {
     ++tick_;
     update_sounds(); // after everything moved
     update_area_events();
+    update_freeplay();
     queue_sim_events();
     dispatch_events();
     stats_.total_ms = ms_since(t0);
@@ -3837,6 +3844,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.time = time();
     out.time_of_day = time_of_day_;
     out.night = night();
+    out.event_frequency_factor = freeplay_.event_frequency_factor;
+    out.freeplay_score = freeplay_.score;
+    out.freeplay_events = freeplay_.active_events;
     const auto& movers = world_.movers();
     out.objects.resize(movers.size());
     for (std::size_t i = 0; i < movers.size(); ++i) {
