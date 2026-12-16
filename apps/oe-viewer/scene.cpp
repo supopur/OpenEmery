@@ -605,7 +605,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
 
 Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                               const model::Map& source, const std::string& path, const ViewOptions& view,
-                              Scene& scene) {
+                              Scene& scene, const model::TerrainTexture* floor) {
     loader_ = &loader;
     gpu_ = &gpu;
     const model::Map* map = &source;
@@ -617,14 +617,19 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     }
     std::vector<std::uint32_t> tiles;
     std::vector<std::int32_t> chunk_tiles;
-    if (auto eft_data = loader.read(map->floor_texture)) {
+    const auto use = [&](const model::TerrainTexture& texture) {
+        for (const auto& tile : texture.tiles) {
+            // Decoded so that the GPU can build mipmaps (the file has none).
+            auto handle = renderer.create_texture(render::decode_texture(tile));
+            tiles.push_back(handle ? *handle : gpu.checker_texture());
+        }
+        chunk_tiles.assign(texture.chunk_tiles.begin(), texture.chunk_tiles.end());
+    };
+    if (floor) {
+        use(*floor);
+    } else if (auto eft_data = loader.read(map->floor_texture)) {
         if (auto eft = codec::legacy::read_eft(*eft_data)) {
-            for (const auto& tile : eft->tiles) {
-                // Decoded so that the GPU can build mipmaps (the file has none).
-                auto handle = renderer.create_texture(render::decode_texture(tile));
-                tiles.push_back(handle ? *handle : gpu.checker_texture());
-            }
-            chunk_tiles.assign(eft->chunk_tiles.begin(), eft->chunk_tiles.end());
+            use(*eft);
         } else {
             loader.warn(map->floor_texture + ": " + eft.error().message);
         }
@@ -634,7 +639,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     for (std::size_t c = 0; c < chunks->size(); ++c) {
         auto& chunk = (*chunks)[c];
         chunk.materials[0].texture = gpu.checker_texture();
-        if (is_flat_map(path)) { // plain ground, so that what is on it shows
+        // Plain ground where there are no floor tiles, so that what is on it shows.
+        if (is_flat_map(path) || (!floor && map->floor_texture.empty())) {
             chunk.materials[0].texture = render::kNoTexture;
             chunk.materials[0].color = {0.16f, 0.17f, 0.15f, 1};
         }

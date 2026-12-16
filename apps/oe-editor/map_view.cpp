@@ -2,8 +2,10 @@
 
 #include "flat_map.hpp"
 
+#include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "oe/editor/map_files.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/texture_decode.hpp"
@@ -141,16 +143,96 @@ Result<void> MapView::open_map(const std::string& path) {
     }
     auto document = std::make_unique<editor::MapDocument>();
     document->set_map(std::move(*map));
+    document_ = document.get();
+    own_document_ = std::move(document);
+    editor::CommandStack::Options history;
+    history.spill_file = spill_;
+    own_history_ = std::make_unique<editor::CommandStack>(*own_document_, std::move(history));
+    history_ = own_history_.get();
+    return show_map(path);
+}
+
+Result<void> MapView::open_native(const std::string& path, const std::filesystem::path& folder,
+                                  std::optional<editor::OpenDocument::Options> options) {
+    auto document = std::make_unique<editor::MapDocument>();
+    editor::MapDocument* map = document.get();
+    if (options) {
+        options->store = editor::map_folder_store(folder);
+        auto opened = editor::OpenDocument::open(std::move(document), folder / codec::native::kMapFile,
+                                                 std::move(*options));
+        if (!opened) {
+            return opened.error();
+        }
+        file_ = std::move(*opened);
+        path_ = path;
+        return file_->recovery_available() ? Result<void>() : resume();
+    } else {
+        const auto files = editor::read_map_folder(folder);
+        if (!files) {
+            return files.error();
+        }
+        if (auto r = map->read(editor::pack_map_files(*files)); !r) {
+            return r.error();
+        }
+        own_document_ = std::move(document);
+        editor::CommandStack::Options history;
+        history.spill_file = spill_;
+        own_history_ = std::make_unique<editor::CommandStack>(*own_document_, std::move(history));
+        history_ = own_history_.get();
+    }
+    document_ = map;
+    return show_map(path);
+}
+
+Result<void> MapView::resume() {
+    if (!waiting()) {
+        return {};
+    }
+    document_ = static_cast<editor::MapDocument*>(&file_->document());
+    history_ = &file_->history();
+    return show_map(path_);
+}
+
+Result<void> MapView::save_as(const std::string& path, const std::filesystem::path& folder,
+                              editor::OpenDocument::Options options) {
+    if (file_ || !own_document_ || !document_) {
+        return make_error("this map is saved already");
+    }
+    if (!document_->floor() && !document_->map().floor_texture.empty()) {
+        if (const auto data = loader_.read(document_->map().floor_texture)) {
+            auto floor = codec::legacy::read_eft(*data);
+            if (!floor) {
+                return make_error(document_->map().floor_texture + ": " + floor.error().message);
+            }
+            document_->set_floor(std::move(*floor));
+        }
+    }
+    // It must be writable whole before anything is made.
+    if (const auto files = codec::native::write_map(document_->native()); !files) {
+        return files.error();
+    }
+    options.store = editor::map_folder_store(folder);
+    auto adopted = editor::OpenDocument::adopt(own_document_, own_history_, folder / codec::native::kMapFile,
+                                               std::move(options));
+    if (!adopted) {
+        return adopted.error();
+    }
+    file_ = std::move(*adopted);
+    path_ = path;
+    return {};
+}
+
+Result<void> MapView::show_map(const std::string& path) {
     auto stream = std::make_unique<viewer::MapStream>();
     const viewer::ViewOptions options;
-    if (auto r = stream->start(loader_, assets_, renderer_, document->map(), path, options, scene_); !r) {
+    const model::TerrainTexture* floor = document_->floor() ? &*document_->floor() : nullptr;
+    if (auto r = stream->start(loader_, assets_, renderer_, document_->map(), path, options, scene_, floor);
+        !r) {
+        document_ = nullptr; // nothing of it is shown or edited
+        history_ = nullptr;
         return r.error();
     }
     stream->track_all();
-    document_ = std::move(document);
-    editor::CommandStack::Options history;
-    history.spill_file = spill_;
-    history_ = std::make_unique<editor::CommandStack>(*document_, std::move(history));
     stream_ = std::move(stream);
     path_ = path;
     stale_shapes_.clear();

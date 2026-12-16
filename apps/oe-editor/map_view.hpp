@@ -11,6 +11,7 @@
 #include "view_lights.hpp"
 
 #include "oe/editor/map_edit.hpp"
+#include "oe/editor/open_document.hpp"
 #include "oe/editor/pick.hpp"
 #include "oe/editor/transform.hpp"
 
@@ -54,6 +55,22 @@ class MapView {
 
     Result<void> show_model(const std::string& path);
     Result<void> open_map(const std::string& path);
+    // A native map in the folder `folder` of the mod. With `options` it is opened as a document
+    // that can be saved and recovered; without, it is only looked at and edited in memory. With
+    // unsaved changes of an earlier run it waits: nothing is shown until resume().
+    Result<void> open_native(const std::string& path, const std::filesystem::path& folder,
+                             std::optional<editor::OpenDocument::Options> options);
+    // A native map waits for an answer about the unsaved changes of an earlier run.
+    bool waiting() const { return file_ && !document_; }
+    // The open native map's file, else null.
+    editor::OpenDocument* file() { return file_.get(); }
+    const editor::OpenDocument* file() const { return file_.get(); }
+    // After the unsaved changes have been recovered or discarded: shows the map.
+    Result<void> resume();
+    // Saves a map that has no file yet (an imported one) as a native map in `folder`. From then on
+    // it is that file's, with its history.
+    Result<void> save_as(const std::string& path, const std::filesystem::path& folder,
+                         editor::OpenDocument::Options options);
     // Places what has loaded, for at most `budget_ms`, and follows the document's changes.
     void pump(double budget_ms, Log& log);
     // Whether everything asked for is in the scene. Editing waits for it.
@@ -62,9 +79,10 @@ class MapView {
     viewer::Scene& scene() { return scene_; }
     const std::string& path() const { return path_; }
     // The open map and its history, else null.
-    editor::MapDocument* document() { return document_.get(); }
-    const editor::MapDocument* document() const { return document_.get(); }
-    editor::CommandStack* history() { return history_.get(); }
+    editor::MapDocument* document() { return document_; }
+    const editor::MapDocument* document() const { return document_; }
+    editor::CommandStack* history() { return history_; }
+    const editor::CommandStack* history() const { return history_; }
 
     // Brings instances, pick shapes and outlines up to date with the document. pump() does it;
     // call it to see an edit in the same frame.
@@ -158,8 +176,13 @@ class MapView {
     viewer::Scene scene_;
     viewer::ViewLights lights_;
     std::unique_ptr<viewer::MapStream> stream_;
-    std::unique_ptr<editor::MapDocument> document_;
-    std::unique_ptr<editor::CommandStack> history_;
+    // The map's document and history: its own for an imported map, the file's for a native one.
+    Result<void> show_map(const std::string& path);
+    std::unique_ptr<editor::Document> own_document_;
+    std::unique_ptr<editor::CommandStack> own_history_;
+    std::unique_ptr<editor::OpenDocument> file_;
+    editor::MapDocument* document_ = nullptr;
+    editor::CommandStack* history_ = nullptr;
     std::filesystem::path spill_;
     std::string path_;
     editor::PickShapes model_shapes_; // of a shown model

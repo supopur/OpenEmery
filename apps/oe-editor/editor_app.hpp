@@ -4,7 +4,7 @@
 // The open mod (Workspace: project, asset database, thumbnails), what the viewport shows (MapView:
 // a model, or a map, its document and history, with MapTools to edit it) and the test document are
 // held here: panels read them and change a document only through editor commands pushed on its
-// history. A map cannot be saved yet, so dropping an edited one asks first. The lights of a shown
+// history. Dropping an edited map asks first. The lights of a shown
 // prototype are edited by LightTools, which has a document and history of its own.
 
 #include "asset_browser.hpp"
@@ -59,7 +59,7 @@ class EditorApp {
     // Selects the first element of the open map that the search finds and frames it.
     bool select_element(const std::string& words);
     // Whether the model or map asked for is all there.
-    bool view_loaded() const { return !show_pending_ && (!view_ || view_->loaded()); }
+    bool view_loaded() const { return !show_pending_ && (!view_ || view_->loaded() || view_->waiting()); }
     MapView* view() { return view_.get(); }
     const std::string& view_path() const { return view_path_; }
     // For ui_script.hpp: what is open and selected, and what "Browse..." chooses in place of the
@@ -71,9 +71,9 @@ class EditorApp {
     std::vector<std::string> map_paths() const;
     bool assets_listed() const;
 
-    // Opens a mod project or a legacy mod folder, now or, during a frame, at the next one.
-    // The error, or "".
-    std::string open_mod(const std::filesystem::path& folder);
+    // Opens a mod project or a legacy mod folder, now or, during a frame, at the next one; then the
+    // map `map` if one is given. The error, or "".
+    std::string open_mod(const std::filesystem::path& folder, std::string map = {});
     // Once, after the first open_mod() if there is one: browses the game alone otherwise.
     void start();
     // A test document: under the project if it is inside it.
@@ -136,6 +136,19 @@ class EditorApp {
     void add_marker();
     void delete_selected();
     bool save();
+    // The open map: whether it can be saved here ("" if it can), and saving it. An imported map
+    // becomes a native one, Maps/<its name>/, in the open mod.
+    std::string map_save_refusal() const;
+    bool save_map();
+    void map_save_popup();
+    // "" if the open mod can take native maps.
+    std::string map_write_refusal() const;
+    // Where the native map `path` is on the disk (its folder); empty if nowhere.
+    std::filesystem::path native_map_folder(const std::string& path) const;
+    // How the map in `folder` of the open mod is opened to be saved.
+    editor::OpenDocument::Options map_options(const std::filesystem::path& folder) const;
+    // "Maps/<name>" for the imported map that is open.
+    std::string imported_map_folder() const;
     void log_panel();
     // Whether the shown thing is a prototype that lights can be edited of.
     bool can_edit_lights() const;
@@ -181,6 +194,7 @@ class EditorApp {
     Environment environment_;
     std::function<void()> after_map_;
     bool ask_map_ = false;
+    bool ask_new_map_ = false; // saving would make a folder in a legacy mod
     // The quick search.
     bool palette_open_ = false;
     std::array<char, 128> palette_query_{};

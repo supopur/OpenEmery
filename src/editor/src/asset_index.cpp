@@ -2,6 +2,7 @@
 
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/editor/file_io.hpp"
+#include "oe/editor/map_files.hpp"
 #include "oe/editor/serialize.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -10,6 +11,8 @@
 #include <chrono>
 #include <exception>
 #include <numeric>
+#include <optional>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -201,6 +204,47 @@ Result<AssetIndex> AssetIndex::load(const std::filesystem::path& file, bool link
     return index;
 }
 
+namespace {
+
+// The size and time of all of a native map's files, so that a change to any is noticed.
+Asset native_map_asset(const std::filesystem::path& folder, std::string path, bool mod) {
+    Asset a;
+    a.path = std::move(path);
+    a.kind = model::AssetKind::Map;
+    a.mod = mod;
+    std::error_code error;
+    using Iterator = std::filesystem::recursive_directory_iterator;
+    for (Iterator it(folder, error); !error && it != Iterator(); it.increment(error)) {
+        std::error_code ignored;
+        if (it->is_regular_file(ignored)) {
+            a.size += it->file_size(ignored);
+            a.modified =
+                std::max(a.modified,
+                         static_cast<std::int64_t>(it->last_write_time(ignored).time_since_epoch().count()));
+        }
+    }
+    return a;
+}
+
+Result<std::vector<std::string>> native_map_references(const std::filesystem::path& folder) {
+    const auto files = read_map_folder(folder, false);
+    if (!files) {
+        return files.error();
+    }
+    auto native = codec::native::read_map(*files);
+    if (!native) {
+        return native.error();
+    }
+    std::set<std::string> found;
+    codec::native::change_references(native->map, [&](const std::string& reference) {
+        found.insert(reference);
+        return std::optional<std::string>();
+    });
+    return std::vector<std::string>(found.begin(), found.end());
+}
+
+} // namespace
+
 AssetIndex list_assets(const std::vector<AssetRoot>& roots) {
     AssetIndex index;
     for (const auto& root : roots) {
@@ -217,6 +261,14 @@ AssetIndex list_assets(const std::vector<AssetRoot>& roots) {
             }
             const std::u8string relative8 = it->path().lexically_relative(root.folder).generic_u8string();
             const std::string relative(relative8.begin(), relative8.end());
+            // A native map is one asset: its folder's files (floor tiles and all) are not listed.
+            std::error_code missing;
+            if (it->is_directory(error) && vfs::fold_case(relative).starts_with("maps/") &&
+                std::filesystem::is_regular_file(it->path() / "map.toml", missing)) {
+                index.add(native_map_asset(it->path(), relative + "/map.toml", root.mod));
+                it.disable_recursion_pending();
+                continue;
+            }
             const auto kind = codec::legacy::asset_kind(relative);
             std::error_code ignored;
             if (!kind || !it->is_regular_file(ignored)) {
@@ -264,9 +316,20 @@ void read_asset_references(AssetIndex& index, const std::vector<AssetRoot>& root
                 } else {
                     // The device picks the root: a mod file's name alone would do the same, but a
                     // base file must not be read from the mod by mistake.
-                    const auto data = files.read((a.mod ? "mod:" : "base:") + a.path);
-                    auto refs = data ? codec::legacy::asset_references(a.kind, *data)
-                                     : Result<std::vector<std::string>>(data.error());
+                    Result<std::vector<std::string>> refs = make_error("not found");
+                    if (a.kind == model::AssetKind::Map && is_native_map(a.path)) {
+                        for (const AssetRoot& root : roots) {
+                            std::error_code error;
+                            const auto file = root.folder / std::u8string(a.path.begin(), a.path.end());
+                            if (root.mod == a.mod && std::filesystem::exists(file, error)) {
+                                refs = native_map_references(file.parent_path());
+                            }
+                        }
+                    } else {
+                        const auto data = files.read((a.mod ? "mod:" : "base:") + a.path);
+                        refs = data ? codec::legacy::asset_references(a.kind, *data)
+                                    : Result<std::vector<std::string>>(data.error());
+                    }
                     if (refs) {
                         found[i].references = std::move(*refs);
                     } else {

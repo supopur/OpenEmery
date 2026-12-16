@@ -10,12 +10,19 @@
 
 #include <filesystem>
 #include <memory>
+#include <string_view>
 
 namespace oe::editor {
 
-// The map's files in `folder`; other files there are not looked at. Finishes a save that was cut
-// short first. An empty set if there is no map.toml.
-Result<codec::native::FileSet> read_map_folder(const std::filesystem::path& folder);
+// Whether a path names a native map: its map.toml.
+bool is_native_map(std::string_view path);
+
+// A new empty map: flat ground of the usual size, 32768 units each way, at noon.
+codec::native::NativeMap flat_native_map();
+
+// The map's files in `folder`; other files there are not looked at. An empty set if there is no
+// map.toml. `finish`: first finishes a save that was cut short (only for who may write there).
+Result<codec::native::FileSet> read_map_folder(const std::filesystem::path& folder, bool finish = true);
 
 // Makes the folder's map files those of `files`: writes the ones that differ and removes the map
 // files that are not among them. Returns how many were written or removed.

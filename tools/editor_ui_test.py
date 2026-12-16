@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Clicks through oe-editor without a person: the mod dialogs, recent mods, recovery of unsaved
-changes, the "Save changes?" question and, with a game folder, opening a map, picking and editing on it
-and editing a vehicle's lights.
+changes, the "Save changes?" question and, with a game folder, opening a map, picking and editing on it,
+saving and recovering it, and editing a vehicle's lights.
 
     python3 -I tools/editor_ui_test.py <oe-editor> [<game dir>]
 
@@ -43,9 +43,11 @@ def mods(editor, root, flows):
         "click menu.file", "click menu.new_mod", "wait dialog.folder",
         "click dialog.folder", f"type {new}", "click dialog.id", "type uitest",
         "click dialog.name", "type UI test", "click dialog.ok", "project newmod", "gone dialog.ok",
+        "log map Maps/first/map.toml", "loaded", "edited no",
     ])
-    flows.check("New mod...: the dialog makes a project and opens it",
-                out is not None and (new / "mod.toml").is_file())
+    flows.check("New mod...: the dialog makes a project with an empty first map and opens it",
+                out is not None and (new / "mod.toml").is_file()
+                and (new / "Maps" / "first" / "map.toml").is_file())
 
     out = run(editor, root, "recent-mods", [
         "project none", "click menu.file", "click menu.recent", "click menu.recent.0",
@@ -243,6 +245,63 @@ def editing(editor, root, flows, game):
                 out is not None)
 
 
+def saving(editor, root, flows, game):
+    mod = root / "mapmod"
+    native = mod / "Maps" / "m01" / "map.toml"
+    out = run(editor, root, "map-mod", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder",
+        "click dialog.folder", f"type {mod}", "click dialog.id", "type maptest",
+        "click dialog.ok", "project mapmod", "log map Maps/first/map.toml",
+    ])
+    flows.check("Maps: a mod project to save into", out is not None)
+
+    def files():
+        return {p.relative_to(mod): p.read_bytes() for p in (mod / "Maps" / "m01").rglob("*") if p.is_file()}
+
+    # An original map saved into the mod keeps its history: undo dirties it, redo cleans it.
+    out = run(editor, root, "map-import", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m01.e4m",
+        "loaded", "log map base:Maps/m01.e4m", "key rbracket", "remember", "key ctrl+d", "objects +1", "edited yes",
+        "click menu.file", "click action.Save", "log saved as Maps/m01/map.toml", "edited no",
+        "key ctrl+z", "edited yes", "key ctrl+y", "edited no",
+    ], game, str(mod))
+    flows.check("Maps: Save puts an original map into the mod as a native map",
+                out is not None and native.is_file() and (native.parent / "floor" / "floor.toml").is_file())
+    saved = files()
+
+    reopen = ["log assets:", "click menu.file", "click menu.open_map", "click menu.map.Maps/m01/map.toml",
+              "log map Maps/m01/map.toml"]
+    out = run(editor, root, "map-unsaved", reopen + [
+        "loaded", "edited no", "key rbracket", "remember", "key ctrl+d", "objects +1", "frames 5",
+    ], game, str(mod))
+    flows.check("Maps: the saved map opens again; a run that ends leaves its files alone",
+                out is not None and files() == saved)
+
+    out = run(editor, root, "map-recover", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.Maps/m01/map.toml",
+        "wait recovery.recover", "click recovery.recover", "gone recovery.recover", "loaded", "edited yes",
+        "click menu.file", "click action.Save", "log saved Maps/m01/map.toml", "edited no",
+    ], game, str(mod))
+    changed = [name for name, data in files().items() if saved.get(name) != data]
+    flows.check("Maps: unsaved changes are offered again and Save writes them",
+                out is not None and 1 <= len(changed) <= 2)
+    saved = files()
+
+    out = run(editor, root, "map-switch", reopen + [
+        "loaded", "key rbracket", "remember", "key ctrl+d", "edited yes",
+        "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m02.e4m",
+        "wait map.save", "click map.save", "log map base:Maps/m02.e4m", "loaded", "edited no",
+    ], game, str(mod))
+    flows.check("Maps: leaving an edited map asks, and Save saves it", out is not None and files() != saved)
+
+    out = run(editor, root, "map-again", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m01.e4m",
+        "loaded", "log map base:Maps/m01.e4m", "key rbracket", "remember", "key ctrl+d",
+        "click menu.file", "click action.Save", "log save: Maps/m01/ is there already", "edited yes",
+    ], game, str(mod))
+    flows.check("Maps: saving the original again does not overwrite the saved one", out is not None)
+
+
 def lights(editor, root, flows, game):
     mod = root / "lightsmod"
     out = run(editor, root, "lights-mod", [
@@ -349,6 +408,7 @@ def main():
         if len(sys.argv) == 3:
             maps(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            saving(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
     print(f"{flows.failed} flows failed")
     return 1 if flows.failed else 0

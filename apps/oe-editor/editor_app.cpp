@@ -3,6 +3,9 @@
 #include "ui_script.hpp"
 #include "widgets.hpp"
 
+#include "oe/editor/map_files.hpp"
+#include "oe/vfs/path.hpp"
+
 #include "imgui.h"
 #include "imgui_internal.h" // the dock builder
 
@@ -12,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_set>
 #include <utility>
 
 namespace oe::editor_app {
@@ -79,12 +83,17 @@ EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferenc
     style.IndentSpacing = 14 * s;
 }
 
-std::string EditorApp::open_mod(const std::filesystem::path& folder) {
+std::string EditorApp::open_mod(const std::filesystem::path& folder, std::string map) {
     auto project = editor::Project::open(folder, setup_.cache_root);
     if (!project) {
         return project.error().message;
     }
-    ask_before([this, opened = std::make_shared<std::unique_ptr<editor::Project>>(std::move(*project))] {
+    ask_before([this, opened = std::make_shared<std::unique_ptr<editor::Project>>(std::move(*project)),
+                map = std::move(map)] {
+        if (!map.empty()) {
+            view_path_ = map;
+            view_is_map_ = true;
+        }
         next_project_ = std::move(*opened);
         switch_pending_ = true;
         preferences_.add_recent_mod(to_utf8(next_project_->folder()));
@@ -201,7 +210,22 @@ void EditorApp::load_view() {
     if (view_path_.empty()) {
         return;
     }
-    const auto r = view_is_map_ ? view_->open_map(view_path_) : view_->show_model(view_path_);
+    Result<void> r;
+    if (view_is_map_ && editor::is_native_map(view_path_)) {
+        const std::filesystem::path folder = native_map_folder(view_path_);
+        if (folder.empty()) {
+            r = make_error("not found");
+        } else {
+            std::optional<editor::OpenDocument::Options> options;
+            const editor::Project* p = workspace_->project.get();
+            if (p && map_write_refusal().empty() && *folder.lexically_relative(p->folder()).begin() != "..") {
+                options = map_options(folder);
+            }
+            r = view_->open_native(view_path_, folder, std::move(options));
+        }
+    } else {
+        r = view_is_map_ ? view_->open_map(view_path_) : view_->show_model(view_path_);
+    }
     if (!r) {
         log_.add(view_path_ + ": " + r.error().message);
         view_path_.clear();
@@ -213,6 +237,151 @@ void EditorApp::load_view() {
     }
     for (const auto& note : view_->scene().notes) {
         log_.add(note);
+    }
+}
+
+std::filesystem::path EditorApp::native_map_folder(const std::string& path) const {
+    const bool base = path.starts_with("base:");
+    const std::size_t colon = path.find(':');
+    const std::string relative = colon == std::string::npos ? path : path.substr(colon + 1);
+    std::vector<std::filesystem::path> roots; // the one on top first
+    if (!base) {
+        if (const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr) {
+            roots.push_back(p->folder());
+        }
+        roots.insert(roots.end(), setup_.below.rbegin(), setup_.below.rend());
+    }
+    roots.push_back(setup_.base);
+    for (const auto& root : roots) {
+        if (root.empty()) {
+            continue;
+        }
+        const std::filesystem::path file = editor::file_in_folder(root, relative);
+        std::error_code error;
+        // A save that was cut short may have left only its list and the new files.
+        if (!file.empty() && (std::filesystem::exists(file, error) ||
+                              std::filesystem::exists(file.parent_path() / ".oesave", error))) {
+            return file.parent_path();
+        }
+    }
+    return {};
+}
+
+std::string EditorApp::map_write_refusal() const {
+    const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr;
+    if (!p) {
+        return "Open a mod to save maps: nothing is written into the game's folder.";
+    }
+    if (p->read_only() && !p->legacy()) {
+        return p->note();
+    }
+    if (p->legacy()) {
+        const std::string refusal =
+            editor::legacy_write_refusal(p->folder(), setup_.base, preferences_.writable_legacy_mods);
+        if (!refusal.empty()) {
+            return refusal;
+        }
+        if (p->state_folder().empty() && setup_.cache_root.empty()) {
+            return "There is no cache folder to keep recovery data in.";
+        }
+    }
+    return {};
+}
+
+editor::OpenDocument::Options EditorApp::map_options(const std::filesystem::path& folder) const {
+    const editor::Project& p = *workspace_->project;
+    editor::OpenDocument::Options options;
+    options.state_folder = p.state_folder().empty() ? setup_.cache_root / "maps" : p.state_folder();
+    options.state_name = folder.lexically_relative(p.folder());
+    return options;
+}
+
+std::string EditorApp::imported_map_folder() const {
+    const std::size_t colon = view_path_.find(':');
+    std::string name = colon == std::string::npos ? view_path_ : view_path_.substr(colon + 1);
+    if (name.ends_with(".e4m") || name.ends_with(".E4M")) {
+        name.resize(name.size() - 4);
+    }
+    return name.find('/') == std::string::npos ? "Maps/" + name : name;
+}
+
+std::string EditorApp::map_save_refusal() const {
+    if (!view_ || !view_->document() || view_->file()) {
+        return {};
+    }
+    if (std::string refusal = map_write_refusal(); !refusal.empty()) {
+        return refusal;
+    }
+    if (editor::is_native_map(view_path_)) {
+        return "This map belongs to another mod or the game: it cannot be saved from here.";
+    }
+    const std::filesystem::path file =
+        editor::file_in_folder(workspace_->project->folder(), imported_map_folder() + "/map.toml");
+    std::error_code error;
+    if (file.empty()) {
+        return "The map has no name to save it under.";
+    }
+    if (std::filesystem::exists(file.parent_path(), error) &&
+        !std::filesystem::is_empty(file.parent_path(), error)) {
+        return imported_map_folder() + "/ is there already: open " + imported_map_folder() + "/map.toml.";
+    }
+    return {};
+}
+
+bool EditorApp::save_map() {
+    if (!view_ || !view_->document() || !view_->loaded()) {
+        return false;
+    }
+    if (editor::OpenDocument* file = view_->file()) {
+        if (auto r = file->save(); !r) {
+            log_.add("save: " + r.error().message);
+            return false;
+        }
+        log_.add("saved " + view_path_);
+        return true;
+    }
+    if (const std::string refusal = map_save_refusal(); !refusal.empty()) {
+        log_.add("save: " + refusal);
+        return false;
+    }
+    const std::string relative = imported_map_folder() + "/map.toml";
+    const std::filesystem::path folder =
+        editor::file_in_folder(workspace_->project->folder(), relative).parent_path();
+    if (auto r = view_->save_as(relative, folder, map_options(folder)); !r) {
+        log_.add("save: " + r.error().message);
+        return false;
+    }
+    view_path_ = relative;
+    files_stale_ = true; // the asset list is read again with the next view
+    log_.add("saved as " + view_path_);
+    return true;
+}
+
+void EditorApp::map_save_popup() {
+    constexpr const char* kTitle = "New mod folder?";
+    if (!ask_new_map_) {
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("%s/", imported_map_folder().c_str());
+        help("New in this legacy mod folder, in OpenEmery's own format. The original game does not read it.");
+        ImGui::Spacing();
+        const bool yes = ImGui::Button("Save");
+        ui_mark("legacy.save");
+        ImGui::SameLine();
+        const bool no = ImGui::Button("Cancel");
+        ui_mark("legacy.cancel");
+        if (yes) {
+            save_map();
+        }
+        if (yes || no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ask_new_map_ = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 }
 
@@ -239,9 +408,28 @@ std::vector<std::string> EditorApp::map_paths() const {
     if (!assets_listed()) {
         return out;
     }
+    // Native maps of the mod are read from the folder itself, so that one just saved is there.
+    std::unordered_set<std::string> seen;
+    if (const editor::Project* p = workspace_->project.get()) {
+        std::error_code error;
+        using Iterator = std::filesystem::recursive_directory_iterator;
+        const std::filesystem::path maps = editor::file_in_folder(p->folder(), "Maps");
+        for (Iterator it(maps, error); !error && it != Iterator(); it.increment(error)) {
+            std::error_code ignored;
+            if (it->is_directory(ignored) &&
+                std::filesystem::is_regular_file(it->path() / "map.toml", ignored)) {
+                out.push_back(to_utf8(it->path().lexically_relative(p->folder()) / "map.toml"));
+                std::replace(out.back().begin(), out.back().end(), '\\', '/');
+                seen.insert(vfs::fold_case(out.back()));
+                it.disable_recursion_pending();
+            }
+        }
+        std::sort(out.begin(), out.end());
+    }
     for (const bool mod : {true, false}) { // the mod's own first
         for (const editor::Asset& a : workspace_->index->assets()) {
-            if (a.kind == model::AssetKind::Map && a.mod == mod) {
+            if (a.kind == model::AssetKind::Map && a.mod == mod &&
+                !seen.contains(vfs::fold_case(editor::asset_vfs_path(a)))) {
                 out.push_back(editor::asset_vfs_path(a));
             }
         }
@@ -341,8 +529,8 @@ void EditorApp::frame(double time, float dt) {
     if (!tools_ && view_ && view_->document() && view_->loaded()) {
         tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
     }
-    const bool asking = ask_unsaved_ || ask_map_ || ask_lights_ || ask_legacy_save_ || palette_open_ ||
-                        dialog_ != Dialog::None || pending_recovery() != nullptr;
+    const bool asking = ask_unsaved_ || ask_map_ || ask_new_map_ || ask_lights_ || ask_legacy_save_ ||
+                        palette_open_ || dialog_ != Dialog::None || pending_recovery() != nullptr;
     const bool typing = ImGui::GetIO().WantTextInput;
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     // A running G, R or S has the keyboard.
@@ -409,9 +597,16 @@ void EditorApp::frame(double time, float dt) {
     recovery_popup();
     unsaved_popup();
     map_popup();
+    map_save_popup();
     lights_popups();
     palette_popup();
     if (editor::OpenDocument* file = lights_ ? lights_->file() : nullptr) {
+        file->tick(time);
+        for (const auto& problem : file->take_problems()) {
+            log_.add(problem);
+        }
+    }
+    if (editor::OpenDocument* file = view_ ? view_->file() : nullptr) {
         file->tick(time);
         for (const auto& problem : file->take_problems()) {
             log_.add(problem);
@@ -455,7 +650,14 @@ bool EditorApp::view_settled() const {
 void EditorApp::run(Action action) {
     switch (action) {
     case Action::Save:
-        if (!lights_) {
+        if (!lights_ && view_ && view_->document()) {
+            const editor::Project* p = workspace_->project.get();
+            if (!view_->file() && p && p->legacy() && map_save_refusal().empty()) {
+                ask_new_map_ = true;
+            } else {
+                save_map();
+            }
+        } else if (!lights_) {
             save();
         } else if (lights_->adds_to_legacy_mod()) {
             ask_legacy_save_ = true;
@@ -773,7 +975,8 @@ void EditorApp::menu_bar() {
         ImGui::Separator();
         map_menu();
         ImGui::Separator();
-        ImGui::BeginDisabled(lights_ ? !lights_->file() : !document_);
+        const bool map = view_ && view_->document();
+        ImGui::BeginDisabled(lights_ ? !lights_->file() : !map && !document_);
         menu_item(Action::Save);
         ImGui::EndDisabled();
         menu_item(Action::Quit);
@@ -836,7 +1039,7 @@ void EditorApp::menu_bar() {
         ImGui::Separator();
         ImGui::TextDisabled("%s%s", view_path_.substr(view_path_.find_last_of("/:") + 1).c_str(),
                             map_edited() ? "*" : "");
-        tip(map_edited() ? "Edited. Maps cannot be saved yet." : view_path_.c_str());
+        tip(map_edited() ? "Unsaved changes" : view_path_.c_str());
     }
     if (lights_) {
         ImGui::Separator();
@@ -1171,7 +1374,13 @@ std::string EditorApp::create_mod() {
     if (!project) {
         return project.error().message;
     }
-    return open_mod((*project)->folder());
+    const auto first = codec::native::write_map(editor::flat_native_map());
+    const auto saved = first ? editor::save_map_folder((*project)->folder() / "Maps" / "first", *first)
+                             : Result<std::size_t>(first.error());
+    if (!saved) {
+        return "the first map: " + saved.error().message;
+    }
+    return open_mod((*project)->folder(), "Maps/first/map.toml");
 }
 
 void EditorApp::mod_dialog() {
@@ -1390,6 +1599,9 @@ editor::OpenDocument* EditorApp::pending_recovery() {
     if (lights_ && lights_->file() && lights_->file()->recovery_available()) {
         return lights_->file();
     }
+    if (view_ && view_->waiting()) {
+        return view_->file();
+    }
     return document_ && document_->recovery_available() ? document_ : nullptr;
 }
 
@@ -1404,7 +1616,10 @@ void EditorApp::recovery_popup() {
     }
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const std::size_t changes = document->recovery_changes();
-        ImGui::Text("%s: %zu unsaved", document->file().filename().string().c_str(), changes);
+        const std::filesystem::path shown = document->file().filename() == "map.toml"
+                                                ? document->file().parent_path().filename()
+                                                : document->file().filename();
+        ImGui::Text("%s: %zu unsaved", to_utf8(shown).c_str(), changes);
         help("Changes of an earlier run that were never saved");
         ImGui::Spacing();
         const bool recover = ImGui::Button("Recover");
@@ -1420,6 +1635,13 @@ void EditorApp::recovery_popup() {
             document->discard_recovery();
             log_.add("unsaved changes discarded (kept as journal.discarded)");
             ImGui::CloseCurrentPopup();
+        }
+        if ((recover || discard) && view_ && view_->file() == document) {
+            if (auto r = view_->resume(); !r) {
+                log_.add(view_path_ + ": " + r.error().message);
+                view_path_.clear();
+                show_pending_ = true;
+            }
         }
         ImGui::EndPopup();
     }
@@ -1607,9 +1829,8 @@ void EditorApp::lights_popups() {
     }
 }
 
-// A map cannot be written yet: dropping an edited one loses the edits.
 void EditorApp::map_popup() {
-    constexpr const char* kTitle = "Drop changes?";
+    constexpr const char* kTitle = "Save map?";
     if (!ask_map_) {
         return;
     }
@@ -1618,18 +1839,44 @@ void EditorApp::map_popup() {
     }
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted(view_path_.c_str());
-        help("Maps cannot be saved yet, so the changes would be lost.");
+        const std::string refusal = map_save_refusal();
+        if (!refusal.empty()) {
+            ImGui::TextDisabled("Cannot be saved");
+            help(refusal.c_str());
+        } else if (view_ && !view_->file()) {
+            ImGui::TextDisabled("Saves as %s/", imported_map_folder().c_str());
+            help("A new native map in the open mod.");
+        }
         ImGui::Spacing();
-        const bool drop = ImGui::Button("Drop");
-        ui_mark("map.drop");
+        bool done = false, go_on = false;
+        ImGui::BeginDisabled(!refusal.empty());
+        const bool keep = ImGui::Button("Save");
+        ui_mark("map.save");
+        ImGui::EndDisabled();
+        if (keep) {
+            go_on = save_map();
+            done = true;
+        }
         ImGui::SameLine();
-        const bool keep = ImGui::Button("Cancel");
+        const bool drop = ImGui::Button("Don't save");
+        ui_mark("map.drop");
+        if (drop) {
+            if (editor::OpenDocument* file = view_->file()) {
+                file->discard_changes();
+            }
+            view_->history()->clear(); // it counts as unchanged now
+            go_on = done = true;
+        }
+        ImGui::SameLine();
+        const bool cancel = ImGui::Button("Cancel");
         ui_mark("map.keep");
-        if (drop || keep || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            done = true;
+        }
+        if (done) {
             ask_map_ = false;
             const std::function<void()> then = std::exchange(after_map_, nullptr);
-            if (drop && then) {
-                view_->history()->clear(); // it counts as unchanged now
+            if (go_on && then) {
                 then();
             }
             ImGui::CloseCurrentPopup();

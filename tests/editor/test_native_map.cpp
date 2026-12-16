@@ -1,10 +1,13 @@
 // A map document saved as a native map's folder: what is written, and what comes back after a save,
 // a reopen or a crash.
 
+#include "oe/editor/asset_index.hpp"
 #include "oe/editor/map_document.hpp"
 #include "oe/editor/map_edit.hpp"
 #include "oe/editor/map_files.hpp"
+#include "oe/editor/selection.hpp"
 
+#include <atomic>
 #include <doctest/doctest.h>
 
 #include <filesystem>
@@ -211,4 +214,31 @@ TEST_CASE("editor native map: ids of new things come after all there are, and ar
     CHECK(a > d.object(5)->id);
     CHECK(b > a);
     CHECK(editor::make_element_id() < editor::make_element_id());
+}
+
+TEST_CASE("editor native map in the asset index") {
+    const fs::path mod = fs::temp_directory_path() / "oe-native-map-index";
+    fs::remove_all(mod);
+    codec::native::NativeMap map = editor::flat_native_map();
+    model::MapObject tree;
+    tree.id = 1;
+    tree.prototype = "mod:Prototypes/Objects/tree.e4p";
+    map.map.objects.push_back(tree);
+    map.objects.push_back({editor::make_element_id().value});
+    const auto files = codec::native::write_map(map);
+    REQUIRE(files.ok());
+    REQUIRE(editor::save_map_folder(mod / "Maps" / "first", *files).ok());
+    CHECK(editor::is_native_map("mod:Maps/first/map.toml"));
+    CHECK_FALSE(editor::is_native_map("mod:Maps/first.e4m"));
+
+    editor::AssetIndex index = editor::list_assets({{mod, true}});
+    REQUIRE(index.size() == 1);
+    CHECK(index.assets()[0].path == "Maps/first/map.toml");
+    CHECK(index.assets()[0].kind == model::AssetKind::Map);
+    std::atomic<std::size_t> done{0};
+    const std::atomic<bool> stop{false};
+    editor::read_asset_references(index, {{mod, true}}, nullptr, 1, done, stop);
+    CHECK_FALSE(index.assets()[0].broken);
+    CHECK(index.assets()[0].references == std::vector<std::string>{tree.prototype});
+    fs::remove_all(mod);
 }
