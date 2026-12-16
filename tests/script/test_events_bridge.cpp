@@ -1,5 +1,7 @@
 // OpenEmery's OEEvent (event bus) from a script against a bound oe::sim::Simulation.
 // Calls every function of api/openemery/event.json.
+#include "../sim/sim_test_maps.hpp"
+
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -219,5 +221,165 @@ int Setup() { return OEEvent::Subscribe("mod.broken", "OnBroken"); }
     CHECK(std::count_if(messages.begin(), messages.end(), [](const ScriptMessage& m) {
               return m.text.find("subscription removed") != std::string::npos;
           }) == 1);
+    host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: FireStarted and FireExtinguished reach a script handler") {
+    model::FireMaterial crate_mat;
+    crate_mat.name = "WoodCrate";
+    crate_mat.ignition_heat = 2000.0f;
+    crate_mat.heat_output = 1000.0f;
+    crate_mat.burn_time = 60.0f;
+    crate_mat.growth_time = 10.0f;
+    crate_mat.cooling = 20.0f;
+
+    const model::FireMaterials materials{{crate_mat}};
+    model::FirePrototype crate_proto;
+    crate_proto.children.push_back(
+        {"FireObject", 1, {0, 0, 0}, 60.0f, 600.0f, "WoodCrate", false, false, std::nullopt});
+
+    SimSetup setup;
+    setup.fire.materials = &materials;
+    setup.fire.prototypes["crate.e4p"] = crate_proto;
+
+    Simulation sim(setup);
+    const ObjectId crate_id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate_1", {0, 0, 0}, 0, kHostPlayer});
+    sim.tick();
+
+    const char* source = R"(
+int g_started = 0;
+int g_extinguished = 0;
+int g_started_id = 0;
+int g_ext_id = 0;
+int g_fire_id = 0;
+
+void OnFireStarted(GameObject *Obj, int Sub, int User)
+{
+    if (Obj->IsValid()) {
+        g_started++;
+        g_started_id = Obj->GetID();
+        g_fire_id = OEEvent::GetInt();
+    }
+}
+
+void OnFireExtinguished(GameObject *Obj, int Sub, int User)
+{
+    if (Obj->IsValid()) {
+        g_extinguished++;
+        g_ext_id = Obj->GetID();
+    }
+}
+
+int Setup()
+{
+    int s1 = OEEvent::Subscribe("FireStarted", "OnFireStarted");
+    int s2 = OEEvent::Subscribe("FireExtinguished", "OnFireExtinguished");
+    return (s1 > 0 && s2 > 0) ? 1 : 0;
+}
+
+int GetStarted() { return g_started; }
+int GetExtinguished() { return g_extinguished; }
+int GetStartedId() { return g_started_id; }
+int GetExtId() { return g_ext_id; }
+int GetFireId() { return g_fire_id; }
+)";
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+
+    auto sid = host.load_source("events_fire.script", source);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(host, *sid, "Setup") == 1);
+
+    sim.execute(cmd::Ignite{crate_id, {}});
+    for (int i = 0; i < 5 && global_int(host, *sid, "g_started") == 0; ++i) {
+        sim.tick();
+    }
+    CHECK(global_int(host, *sid, "g_started") == 1);
+    CHECK(call_int(host, *sid, "GetStartedId") == static_cast<int>(crate_id.value));
+    CHECK(call_int(host, *sid, "GetFireId") > 0);
+    CHECK(global_int(host, *sid, "g_extinguished") == 0);
+
+    sim.execute(cmd::StopBurning{crate_id, {}});
+    sim.tick();
+    CHECK(global_int(host, *sid, "g_extinguished") == 1);
+    CHECK(call_int(host, *sid, "GetExtId") == static_cast<int>(crate_id.value));
+
+    host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: EnteredArea and LeftArea reach a script handler") {
+    model::Map map = test::flat_map();
+    model::MapEntity area;
+    area.kind = model::MapEntityKind::VirtualObject;
+    area.name = "zone_a";
+    area.area = model::MapPolygon{{{-50, -50, 0}, {50, -50, 0}, {50, 50, 0}, {-50, 50, 0}}, {}, {}};
+    map.entities.push_back(area);
+
+    Simulation sim(map, SimSetup{});
+
+    const char* source = R"(
+int g_entered = 0;
+int g_left = 0;
+int g_entered_id = 0;
+int g_left_id = 0;
+
+void OnEntered(GameObject *Obj, int Sub, int User)
+{
+    if (Obj->IsValid() && StrCompare(OEEvent::GetText(), "zone_a") == 0) {
+        g_entered++;
+        g_entered_id = Obj->GetID();
+    }
+}
+
+void OnLeft(GameObject *Obj, int Sub, int User)
+{
+    if (Obj->IsValid() && StrCompare(OEEvent::GetText(), "zone_a") == 0) {
+        g_left++;
+        g_left_id = Obj->GetID();
+    }
+}
+
+int Setup()
+{
+    int s1 = OEEvent::Subscribe("EnteredArea", "OnEntered");
+    int s2 = OEEvent::Subscribe("LeftArea", "OnLeft");
+    return (s1 > 0 && s2 > 0) ? 1 : 0;
+}
+
+int GetEntered() { return g_entered; }
+int GetLeft() { return g_left; }
+int GetEnteredId() { return g_entered_id; }
+int GetLeftId() { return g_left_id; }
+)";
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+
+    auto sid = host.load_source("events_area.script", source);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(host, *sid, "Setup") == 1);
+
+    const ObjectId pid = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "P1", {0, 0, 0}, 0, kHostPlayer});
+    sim.tick();
+
+    CHECK(global_int(host, *sid, "g_entered") == 1);
+    CHECK(call_int(host, *sid, "GetEnteredId") == static_cast<int>(pid.value));
+    CHECK(global_int(host, *sid, "g_left") == 0);
+
+    sim.execute(cmd::SetPosition{pid, {200, 0, 0}});
+    sim.tick();
+
+    CHECK(global_int(host, *sid, "g_left") == 1);
+    CHECK(call_int(host, *sid, "GetLeftId") == static_cast<int>(pid.value));
+
     host.set_simulation(nullptr);
 }
