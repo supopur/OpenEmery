@@ -318,7 +318,8 @@ map), with a second texture for the lamp height and the direction it comes from.
   shadows from a small atlas (4 × 512²), chosen by size on screen with some hysteresis.
   Vehicle prototypes have no searchlight lamp in their data, so that step defines where it
   sits.
-- **Flashing lights stay shadowless.**
+- **Emergency lights:** shadows too, baked while the vehicle stands still (step 8, "Shadows: every
+  emergency light, made affordable").
 
 Built (D-087, `render/hero_lights`): searchlights first, then the fixed lamps within 4,000 units
 of what the camera looks at, nearest first, faded over 0.4 s; 4 tiles of 512 texels, drawn
@@ -383,48 +384,113 @@ and fog are switched on in the viewer: `--wet <0..1>`, `--fog <amount>` (1: a li
 | Light LOD by screen size | vehicles under about 24 px on screen keep 2 merged surface lights, under about 8 px none; hero shadows only when large |
 | Amortised far work | chunk re-bakes under a per-frame budget; far slices of the fog volume every other frame, reprojected; farther hero shadow maps every second or third frame |
 
-### Patterns, sync and rotating beacons (extension)
+### Step 8 spec: rotating lights, light shapes, step patterns and groups
 
-A file next to the prototype, `<name>.oelights.toml` (native format, D-006); the original
-game never reads it, and the `.e4p` stays untouched.
+Maintainer decisions of 2026-12-16 (answers to the step 8 questions). They replace the earlier
+draft of this section. Numbers the maintainer gave in chat (ranges, vehicle counts, LOD distances)
+are rough direction, not targets: pick real defaults by measurement and by comparing with the
+original, keep them tunable and say where each came from.
 
-```toml
-flash_in_phase = true           # all vehicles with the same pattern flash together
+**Where the data lives.** A file next to the prototype, `<name>.oelights.toml`, read with toml++
+(already a dependency, D-097); the original game never reads it and the `.e4p` stays untouched.
+Without it a vehicle keeps its legacy lights exactly. Its tables are the same ones the native
+prototype format (`.oeproto.toml`, editor phase 5) will hold under `[lights]`, so the editor
+writes them later without a second format. Schema version and upgrade rules as in
+docs/editor-plan.md.
 
-[[pattern]]                     # "stage 1", "stage 3", "traffic advisor", ...
-name = "stage 1"
-default = true                  # what the blue light switch turns on
-step_ms = 40
-[[pattern.track]]
-lights = [26, 27]               # legacy light ids
-steps = "x.x............."      # up to 64 steps
-[[pattern.track]]
-lights = [30, 31]
-steps = "........x.x....."
+#### Lights
 
-[[beacon]]
-group = "blue"
-position = [-17.0, 0.0, 72.0]   # prototype units
-color = "#2050ff"
-rpm = 120
-beams = 2                       # evenly spaced
-beam_width = 35.0               # degrees
-range = 600.0                   # units
-replaces = [26, 27, 30, 31]     # legacy light ids hidden while this beacon is shown
-```
+Every light (legacy or new) can light its surroundings in the enhanced look.
 
-- Several patterns can be on at once; a light is lit if any active track lights it, and a
-  light named by an active pattern ignores its legacy flash. Without a sidecar a vehicle has
-  only its legacy flash.
-- Without `flash_in_phase` each vehicle starts its pattern when switched on. With it they
-  all use one clock.
-- Cost: a table of step bit masks per prototype and up to 4 active patterns per vehicle,
-  evaluated in the same shaders.
-- The corona of a beacon brightens as a beam sweeps past the eye; the beam lights the
-  surroundings as a rotating spot in the cluster lists, in both looks. A setting turns rotating
-  beacons off, which shows the replaced legacy lights again. Old faked multi-corona beacons
-  are never converted.
-- Choosing patterns needs buttons in the interface and script functions (`OE` namespace).
+- **Range and intensity per light.** Defaults chosen so a scene of parked units visibly lights
+  the street around it; rotating lights reach further than flashing heads. Calibrated by
+  screenshots, not taken from chat numbers.
+- **Emission shape: presets only** (no IES/LDT import, no curve editor). At least: `round`
+  (spot with a cone angle and soft edge), `wide` (polar, LEDIL-style wide flood), `linear`
+  (a light bar head: wide sideways, narrow up and down) and `omni`. Each preset is a small fixed
+  lookup the shader samples; a preset costs the same as a plain spot.
+- **LED or halogen per light.** `led` (default) switches 0/1 at once. `halogen` has rise and fall
+  times; the pattern stays the same and the light smooths it. Legacy lights keep their sine
+  flash curve.
+- **One colour per light.** A multi-colour head is several lights at the same place.
+- **LOD.** Lights off screen and far away cost nothing: no pattern evaluation work beyond a
+  bit test, no beam, no shadow; far lights become a corona only, then nothing.
+
+#### Rotating lights (beacons)
+
+- Settings: position, colour, speed (rpm), beams (count, evenly spaced), cone angle, range,
+  intensity, emission shape, group.
+- **Sweep (SLR mode).** Instead of a full turn a beacon may sweep back and forth between a min
+  and a max angle (relative to the vehicle), or be frozen at one angle (takedown). The
+  prototype sets the defaults; scripts can change sweep limits and speed, freeze it, or set the
+  angle directly (relative to the vehicle).
+- **Look.** When a beam points at the camera the corona flares strongly; when it points away
+  the head still glows softly. The beam is faintly visible in clear night air and strongly in
+  fog, rain and snow (the step-7 fog volume, no extra pass). Reference: the maintainer's red
+  beacon in snow screenshots.
+- **Cost.** Off screen: no rotation work at all (the angle is computed from the clock when it
+  is next seen). Far away: a cheap fake (corona brightness from the angle only, no beam, no
+  light on surfaces).
+- Legacy multi-corona fake beacons are never converted automatically; a beacon may list legacy
+  light ids it `replaces`, hidden while the beacon shows (a setting turns beacons off and
+  shows them again).
+
+#### Patterns: legacy or step sequencer
+
+A modder picks per light: the legacy flash (frequency, offset, cut-off) or the step sequencer.
+
+- **Step sequencer.** A pattern has a speed in steps per minute ("BPM", 600 = 10 steps a
+  second), a step count, and per light (or per group of lights) a row of on/off steps. Separate
+  rows for headlight left/right and taillight left/right give wig-wags. While the vehicle
+  brakes or blinks, that side's brake light or blinker wins and the wig-wag pauses there.
+- **Sync.** Optional per vehicle. A synced vehicle runs its pattern from one world clock, so all
+  synced vehicles on the map with the same pattern flash together (like Whelen's GPS sync).
+  Unsynced vehicles start at a random phase. In multiplayer the clock is game time, so every
+  client sees the same phase.
+- **Convert.** One action turns a legacy vehicle's flashing lights into groups and a step
+  pattern that look the same, as a starting point (a tool function now; the editor button in
+  editor phase 8).
+
+#### Groups
+
+Only emergency lights and traffic advisors are in groups; headlights, brake lights and blinkers
+are not.
+
+- A prototype names its groups and which lights and patterns each switches. Standard names that
+  scripts and the HUD may rely on: `stage1`, `stage2`, `stage3`, `ta_left`, `ta_right`,
+  `ta_center`. Modders add any other names (park, takedown, cruise, ...).
+- Several groups can be on at once. Each group has a priority; a light that belongs to more
+  than one active group follows the highest one (so a traffic advisor can take the rear bar
+  while stage 3 keeps the rest flashing).
+- Which key or button switches which group is up to the scripts; the engine only provides the
+  functions. Vehicles without a sidecar keep the legacy blue-light switch.
+- Script API, a new `api/openemery/lights.json` (`namespace OELights`): switch a group on or off
+  and query it, set a beacon's sweep limits, speed, frozen angle or direct angle, set sync.
+  Changes go through sim commands and are replicated like other light state (D-093).
+
+#### Shadows: every emergency light, made affordable
+
+The maintainer wants scenes full of lit units to look like a party, so emergency lights cast
+shadows too (this replaces "flashing lights stay shadowless"). It must stay cheap:
+
+- **Bake when parked.** Most vehicles at a scene stand still. When a vehicle has not moved for a
+  moment, each of its lights renders its shadow (and its light contribution where useful) once
+  into a cache; from then on the pattern only changes the brightness. A rotating beacon bakes
+  one all-round shadow and only the beam direction changes. A cache entry is redone only when
+  the vehicle or something near it moves.
+- **Moving vehicles** use the hero-light slots (step 6), nearest and brightest first.
+- **Culling and importance.** Lights off screen or blocked are skipped; a weak light near many
+  strong ones adds nothing visible and is dropped (no light on surfaces, corona only). Far
+  lights fall back to a fake glow on the ground.
+- A quality setting caps the cache memory and the number of shadowed lights. Budgets are
+  measured with `--light-stress`, not guessed.
+
+#### Not in step 8
+
+The visual sequencer and lights editor (preview, step grid, head/tail rows) come with editor
+phase 8. Step 8 gives the engine, the file, the script API, the conversion function and a small
+preview in the debug HUD Lights panel (switch groups, see the step position, freeze or aim a
+beacon).
 
 ### GPU budget (estimate, not measured)
 
@@ -515,9 +581,12 @@ Each is its own session, in this order.
 6. **Hero shadows.** The shadow atlas, choosing the lights, the searchlight's lamp.
 7. **Extras.** Bloom, then wet-road reflections, then light in fog and rain, each with its
    setting and budget.
-8. **Extensions.** The sidecar format (a TOML parser is a new dependency: its own decision),
-   patterns and their switching, flashing in step, interior lights, rotating beacons, a short
-   page for modders.
+8. **Extensions** (spec: "Step 8 spec" above). The sidecar file, lights with range and preset
+   shapes, LED/halogen, rotating beacons with sweep and freeze, step patterns with head/tail
+   wig-wags and sync, groups with priorities, `OELights`, legacy conversion, shadows baked while
+   parked, a debug-HUD preview, a short page for modders. Done when a KH vehicle with a sidecar
+   runs stage 1-3 and a traffic advisor with a rotating beacon at night in fog, a scene of many
+   lit units holds its measured budget, and vehicles without a sidecar look exactly as before.
 
 ## Later: the visual target
 
