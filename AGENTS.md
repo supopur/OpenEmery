@@ -149,7 +149,7 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset check   
 ```
 
 **Use the `check` preset.** It is `dev` (Debug, warnings are errors) with minimal debug info
-(`OE_DEBUG_INFO=lines`), in `build/check`: under half the size on Windows
+(`OE_DEBUG_INFO=lines`), in `build/check`: a much smaller folder
 ([docs/performance.md](docs/performance.md) "Build and test time"). Use `dev` (`build/dev`) only
 to step through code in a debugger. The other commands in this file say `build/dev`; with
 `check` the same programs are in `build/check`.
@@ -173,6 +173,8 @@ Mac has little disk and 16 GB of memory.
     `codec` and `image`, `src/codec/audio` by `audio` too. If you changed a public header or
     behaviour others rely on, add the modules that use it (`sim` is used by `script`, `net`
     and `server`; `render` by `ui` and `editor`).
+  - **Game data makes some modules slow** (`sim` takes 37 s with `OE_GAME_DIR`, 2 s without):
+    set it when the change needs those tests.
   - **Build before you run:** `ctest` runs what was last built. A module that was never built
     fails as `oe_tests_<module>_NOT_BUILT`.
   - **No tests for it** (`apps/`, `src/drivers`, `src/assets`): build the program alone,

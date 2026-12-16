@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-103 — 2026-12-16 — One test program per module; a `check` preset with minimal debug info
+Each `tests/<module>/` builds `oe_tests_<module>` (shared doctest main, CTest label `<module>`),
+so a change relinks and runs only its module's tests. `oe_tests` still builds them all, and a
+CTest test checks that names are unique across programs. New preset `check`
+(`OE_DEBUG_INFO=lines`): Debug with warnings as errors, line tables only on Clang and GCC, no
+debug information on MSVC, third-party code included. Agents and CI use it; `dev` keeps full
+debug info. Numbers: [performance.md](performance.md) "Build and test time". Reason: the
+maintainer's Mac has 16 GB of memory and little disk (rule "Build and test economy" in
+AGENTS.md). Rejected: less debug info in `dev` itself (stepping through code must keep
+working); unity builds (one changed file would recompile a whole batch); no incremental linking
+(saves 1.4 GB on Windows but costs about 4 s on every rebuild).
+
 ## D-102 — 2026-12-16 — Editor gizmos are our own
 Move, rotate and scale handles are `oe::editor` code (`gizmo.hpp`: shapes, picking, what a drag
 means) drawn over the picture by the app. Rejected: ImGuizmo, a dependency that would keep the drag

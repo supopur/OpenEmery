@@ -341,8 +341,9 @@ scripts interpreted by CINT; skinning probably on the CPU.
 
 ### Build and test time
 
-The tests are one doctest executable, but `cmake/DiscoverDoctest.cmake` registers every
-test case as its own CTest test, and the test presets run with `"jobs": 0` (CTest picks the
+Each test folder is one doctest program (`oe_tests_<module>`, D-103),
+`cmake/DiscoverDoctest.cmake` registers every test case as its own CTest test with the module as
+its label, and the test presets run with `"jobs": 0` (CTest picks the
 core count, so this works on the 10-core Mac, the Windows MSVC machine and Linux alike).
 Compiling goes through Ninja, which is parallel by default. Use `ctest --preset dev -j N`
 to override.
@@ -360,6 +361,30 @@ run to about 25 s. Without game data the game-data tests show as Skipped, not Pa
 Tests must not depend on each other or on running alone (temp folders get random names,
 each process has its own script host); mark a group that cannot run in parallel with
 `RESOURCE_LOCK` or `RUN_SERIAL`, not by serializing everything.
+
+#### One test program per module and the `check` preset (2026-12-16, D-103)
+
+Windows machine (16 logical cores, MSVC 14.44, `-j 8`, no ccache, clean build folder, all
+targets including the viewer and editor). "Before" is one `oe_tests` program in the `dev` preset.
+
+| | Before (`dev`) | `dev` | `check` |
+|---|---|---|---|
+| clean build | 260 s | 246 s | 248 s |
+| build folder | 15.05 GB | 16.07 GB | 9.30 GB |
+| rebuild after one `src/sim` `.cpp` | 8.9 s | 8.9 s | 8.0 s |
+| then the tests to run, no game data | all: 6.7 s | sim: 2.0 s | sim: 2.0 s |
+| all tests with game data | 68 s | 69 s | 68 s |
+
+A fresh folder that builds only `oe_tests_sim` (`check`): **67 s, 2.81 GB**; its 180 tests
+take 2 s without game data and 37 s with it.
+
+- `check` is smaller because it has no debug information (MSVC has no line-only format). The
+  object files stay at 6.7 GB without it: most of that is the mangled names of the
+  `sim::Command` variant, 1.5 KB each (see the next section). `commands.cpp.obj` is 85 MB,
+  `test_commands.cpp.obj` 137 MB. Keeping the variant out of most files would shrink this.
+- Incremental linking stays on in `check`: without it the folder is 7.86 GB, but the sim test
+  program takes about 4 s longer to link and list after each change.
+- `dev` grew by 1 GB: 13 test programs each have their own PDB and `.ilk`.
 
 #### The script library (`oe_script`) in Debug (2026-12-15)
 
