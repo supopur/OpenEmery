@@ -193,13 +193,19 @@ script flags like this (**likely**; the exact selection rule is **unknown**, see
   vehicle's default, but GoHome raises itself to 105 when an ambulance carries a patient, so
   right-clicking a loaded ambulance sends it to hospital. DrawWeapon and HolsterWeapon (700)
   are a policeman's default.
-- **Right-click on another target.** Commands with `SetSelfClickActivation(true)` compete by
-  priority: EnterCar 200 (a person on a vehicle), Heal 300 (doctor on a casualty), Lift 400
-  (paramedics on a casualty), AskPerson 600, Repair 600, Throw 600, ScoutHouse 600, Negotiate
-  700, Use 700, UseRoadBlock 700. Scripts step aside on purpose: FlyTo returns false over an
-  injured person so that LiftWithRope wins; EnterHouse returns false for a locked house when
-  the unit holds an axe so that UseAxe wins; the priority key (`Input::PriorityKeyPressed`)
-  lifts EnterCar to 2000.
+- **Right-click on anything else, the ground included.** Every command the unit could give
+  with that click competes by priority, read after its `CheckTarget`: MoveTo 200 (KH),
+  EnterCar 200, AttachFireHose 220, PickUp 250, Heal 300, Lift 400, AskPerson 600 (base; KH
+  lowers it to −600), Repair 600, Throw 600, ScoutHouse 600, Negotiate 700, Use 700. A tie goes
+  to `SetSelfClickActivation(true)`, then to the order of the unit's list. It is not limited to
+  the self-click commands: AttachFireHose (220) has no such flag, yet a hose holder's click on
+  the splitter must connect and not enter it (maintainer, 2026-12-16). Out of the running: a
+  command whose preconditions, `CheckPossible`, `CheckGroupVisibility` or connected-hose need
+  fail, self-executing ones, ones without `PushActions`, and ones that declare no priority,
+  target types or self-click, unless it is the unit's first command (its way of moving:
+  `FlyTo`). Scripts step aside on purpose: FlyTo returns false over an injured person so that
+  LiftWithRope wins; EnterHouse returns false for a locked house when the unit holds an axe so
+  that UseAxe wins; the priority key (`Input::PriorityKeyPressed`) lifts EnterCar to 2000.
 - **Right-click on the map.** The active command runs, by default `MoveTo` (base: no priority
   set, **likely** 0, the fallback; BFERF's `move.script` sets 200). MoveTo accepts floor, objects, virtual objects, houses and open
   houses and hands the decision to `Commands::CheckMoveConditions`, whose `MoveResult` says
@@ -244,10 +250,9 @@ unknown, this is our reading of the data; each such point is in the
 - **Running.** `CheckTarget` and `PushActions` back to back with the same arguments, unit after
   unit. Afterwards the unit is deselected unless `SetDeselectCaller(false)`, and the current
   command is dropped unless `SetKeepAsCurrentCommand(true)`.
-- **Default.** With no current command: on the unit itself, the `SetDoubleClickable` commands;
-  elsewhere, the `SetSelfClickActivation` commands; the highest priority read after its
-  `CheckTarget` wins (a tie goes to the earlier command). When none accepts, the unit's first
-  command if its `CheckTarget` accepts (MoveTo for people, FlyTo for helicopters). Checked
+- **Default.** With no current command: on the unit itself, the `SetDoubleClickable`
+  commands; elsewhere, everything the unit could give with that click, ranked by priority as
+  in [default actions](#default-actions). Checked
   against the base game's own scripts: a doctor's right click on the ground walks (MoveTo), on
   an RTW gets in (EnterCar, 200), a double click on an RTW with someone inside lets them out
   (EmptyCar). `paramedic_single` does not get into an RTW: EnterCar wants `Heal` or a

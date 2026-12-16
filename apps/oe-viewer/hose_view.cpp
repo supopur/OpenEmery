@@ -98,13 +98,19 @@ void HoseView::one(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
         control_.push_back(p + Vec3{0, 0, lift});
     }
     const auto hand = hands.find(line.holder.value);
-    const Vec3 end = hand != hands.end() ? hand->second : line.to + Vec3{0, 0, 40};
-    // Comes up to the hands from the ground a step behind the holder.
+    // Without a holder to draw (a splitter's stand-in) it lies flat into what stands there.
+    const Vec3 end = !line.in_hand          ? line.to + Vec3{0, 0, lift}
+                     : hand != hands.end() ? hand->second
+                                           : line.to + Vec3{0, 0, 40};
     const Vec3 last = line.path.empty() ? line.from : line.path.back();
     const Vec3 back{last.x - line.to.x, last.y - line.to.y, 0};
     const float away = length(back);
-    if (away > 70) {
-        control_.push_back(line.to + back * (45 / away) + Vec3{0, 0, lift});
+    // Rises to the hands gradually, from the ground a couple of steps behind the holder.
+    if (line.in_hand && away > 70) {
+        const float far = std::min(110.0f, away * 0.8f);
+        control_.push_back(line.to + back * (far / away) + Vec3{0, 0, lift});
+        const float rise = std::max(0.0f, end.z - line.to.z - lift);
+        control_.push_back(line.to + back * (38 / away) + Vec3{0, 0, lift + rise * 0.45f});
     }
     control_.push_back(end);
 
@@ -162,6 +168,22 @@ void HoseView::one(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
         turn.m[0][0] = std::cos(yaw), turn.m[0][1] = -std::sin(yaw);
         turn.m[1][0] = std::sin(yaw), turn.m[1][1] = std::cos(yaw);
         scene.instances.set_transform(shown.coupling->id, render::affine(turn, from) * shown.coupling->offset);
+    }
+    // And one at the far end, so the hose ends in a fitting and not in an open pipe.
+    if (!shown.nozzle) {
+        shown.nozzle = stream.take_attachment(kCoupling, scene);
+    }
+    if (shown.nozzle && samples_.size() > 1) {
+        const Vec3 tip = samples_.back();
+        const Vec3 way = tip - samples_[samples_.size() - 2];
+        const float flat = std::hypot(way.x, way.y), whole = std::max(length(way), 0.001f);
+        const float c = flat > 0.001f ? way.x / flat : 1.0f, s_ = flat > 0.001f ? way.y / flat : 0.0f;
+        const float up = way.z / whole, along = flat / whole;
+        Mat3 turn; // x along the hose, y sideways, z = x cross y
+        turn.m[0][0] = c * along, turn.m[0][1] = -s_, turn.m[0][2] = -c * up;
+        turn.m[1][0] = s_ * along, turn.m[1][1] = c, turn.m[1][2] = -s_ * up;
+        turn.m[2][0] = up, turn.m[2][1] = 0, turn.m[2][2] = along;
+        scene.instances.set_transform(shown.nozzle->id, render::affine(turn, tip) * shown.nozzle->offset);
     }
 }
 
@@ -221,8 +243,10 @@ void HoseView::draw(drivers::Renderer& renderer, Scene& scene, MapStream& stream
             scene.instances.set_transform(shown.slot.instance, kAway);
             free_[shown.lod].push_back(shown.slot);
         }
-        if (shown.coupling) {
-            stream.give_back_attachment(kCoupling, *shown.coupling, scene);
+        for (const auto& fitting : {shown.coupling, shown.nozzle}) {
+            if (fitting) {
+                stream.give_back_attachment(kCoupling, *fitting, scene);
+            }
         }
         it = shown_.erase(it);
     }

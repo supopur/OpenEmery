@@ -49,7 +49,7 @@ private:
         std::size_t lod = kLods; // none yet
         Slot slot;
         std::uint64_t signature = 0;
-        std::optional<Scene::Part> coupling;
+        std::optional<Scene::Part> coupling, nozzle; // at the source and at the far end
         bool seen = false;
     };
 

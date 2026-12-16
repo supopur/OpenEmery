@@ -247,3 +247,43 @@ TEST_CASE("KH: a crew member gets the commands of the role their prototype chang
     REQUIRE(sim.persons().find(man));
     CHECK(sim.persons().find(man)->role == PersonRole::Squad);
 }
+
+TEST_CASE("KH: the default order on ground, vehicle and splitter is what the scripts rank highest" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    game.run(90);
+    Simulation& sim = *game.sim;
+    const ObjectId engine = game.with_command("FOXHabeStandrohr").at("01_42_01");
+    const char* ffm = "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p";
+    const ObjectId man = game.spawn(ObjectKind::Person, ffm, "attack", engine, 400, -300);
+    const ObjectId other = game.spawn(ObjectKind::Person, ffm, "other", engine, 500, -300);
+    const auto preferred = [&](ObjectId unit, ObjectId target) {
+        const Vec3 at = target ? game.position(target) : game.position(unit) + Vec3{300, 0, 0};
+        return default_command(*game.host, sim, unit, target, at);
+    };
+    CHECK(preferred(man, kNoObject) == "MoveTo"); // its first command is an equipment menu
+    CHECK(preferred(man, engine) == "EnterCar");
+
+    // The splitter taken from the engine, put down away from it: the hose ends at it.
+    REQUIRE(game.order("FOXGetVerteiler", man, engine));
+    REQUIRE(run_command(*game.host, sim, "MoveTo", man, kNoObject, game.position(man) + Vec3{700, 400, 0}).ran);
+    game.run(20);
+    REQUIRE(game.order("PlaceVerteiler", man, man));
+    game.run(2);
+    const auto splitters = game.with_command("Verteiler");
+    REQUIRE_FALSE(splitters.empty());
+    const ObjectId splitter = splitters.begin()->second;
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.hoses.size() == 1);
+    const Vec3 gap = snap.hoses[0].to - game.position(splitter);
+    CHECK(std::hypot(gap.x, gap.y) < 60.0f);
+    CHECK_FALSE(snap.hoses[0].in_hand); // lies into the splitter, no hand to reach up to
+
+    // With a hose in hand, a click on the splitter or the engine connects it.
+    REQUIRE(game.order("GetFirehose", other, engine));
+    CHECK(preferred(other, splitter) == "AttachFireHose");
+    CHECK(preferred(other, engine) == "AttachFireHose");
+    CHECK(preferred(other, kNoObject) == "MoveTo");
+}

@@ -302,7 +302,9 @@ void Simulation::update_hoses() {
         if (off) {
             hoses_.erase(hoses_.begin() + static_cast<std::ptrdiff_t>(k));
         } else {
-            if ((world_.flags(p->slot) & kHidden) == 0) { // inside a house: it lies to the door
+            // Indoors or in a vehicle it lies to the door. A holder a script merely hid (KH's
+            // stand-in at a splitter) is still where the hose goes.
+            if ((world_.flags(p->slot) & (kInHouse | kInVehicle)) == 0) {
                 lay_hose(h, *start, world_.position(p->slot), length);
             }
             ++k;
@@ -324,8 +326,10 @@ void Simulation::write_hoses(std::vector<Snapshot::HoseLine>& out) const {
             line.source = h.source;
             line.connector = h.connector;
             line.from = *start;
-            line.to = (world_.flags(ps) & kHidden) && !h.path.empty() ? h.path.back() : world_.position(ps);
+            line.to = (world_.flags(ps) & (kInHouse | kInVehicle)) && !h.path.empty() ? h.path.back()
+                                                                                     : world_.position(ps);
             line.path = h.path;
+            line.in_hand = (world_.flags(ps) & (kHidden | kInHouse | kInVehicle)) == 0;
         }
     }
     out.resize(n);

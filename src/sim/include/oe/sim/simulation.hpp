@@ -289,6 +289,9 @@ struct Snapshot {
         std::int32_t connector = -1; // Hose::connector: -1 from a hydrant
         Vec3 from, to;
         std::vector<Vec3> path; // Hose::path
+        // False while the holder is hidden (a script's stand-in at a splitter) or inside:
+        // the end lies at `to` instead of reaching a hand.
+        bool in_hand = true;
     };
     std::vector<HoseLine> hoses;
     FireStats fire_stats;

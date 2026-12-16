@@ -707,6 +707,11 @@ holder's hand.
 - **Missing:** floors inside houses (the simulation has none yet: a holder indoors is hidden
   and the hose ends at the door).
 
+**Ends.** A coupling sits at both ends. A hose in hand rises to it over the last steps; one
+whose holder a script hid (KH's stand-in at a splitter) or who is indoors lies flat on the
+ground to the holder's place (`Snapshot::HoseLine::in_hand`).
+
+
 ## Sound
 
 Built (D-020, `src/audio`):

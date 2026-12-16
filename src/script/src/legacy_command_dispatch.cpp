@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace oe::script {
 
@@ -100,6 +101,19 @@ bool possible(LegacyScriptHost& host, const sim::World& w, const CommandInfo& c,
         return truthy(call(host, c, "CheckPossible", unit));
     }
     return true;
+}
+
+// SetNeedsConnectedHose: 1 = a hose holder only while it is connected, 2 = not while connected.
+bool hose_allows(const sim::Simulation& sim, const CommandInfo& c, sim::ObjectId unit) {
+    const std::int32_t need = c.settings.needs_connected_hose.value_or(0);
+    if (need == 0) {
+        return true;
+    }
+    const bool connected = sim.hose_of(unit) != nullptr;
+    if (need == 2) {
+        return !connected;
+    }
+    return connected || (sim.equipment(unit) & model::kEquipFireHose) == 0;
 }
 
 bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId unit, sim::ObjectId target) {
@@ -289,30 +303,47 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
             names.push_back(oc.name);
         }
     }
+    // As the scripts rank them: of everything the unit could do with this click, the highest
+    // priority (MoveTo 200, EnterCar 200, AttachFireHose 220, AskPerson -600). On itself only
+    // the double-clickable ones. A tie goes to SetSelfClickActivation, then to the list order.
     std::string best;
     std::int32_t best_priority = 0;
-    std::string first; // the unit's first command: its move command
+    bool best_self_click = false;
+    bool first = true; // the unit's first command is its way of moving (FlyTo declares nothing)
     for (const std::string& name : names) {
         const CommandInfo* c = host.find_command(name);
         if (!c) {
             continue;
         }
-        if (first.empty() && !on_self) {
-            first = c->name;
+        const CommandSettings& st = c->settings;
+        const bool self_click = st.self_click_activation.value_or(false);
+        const bool moving = std::exchange(first, false);
+        if (on_self) {
+            if (!st.double_clickable.value_or(false)) {
+                continue;
+            }
+        } else if ((st.restrictions.value_or(0) & kRestrictSelfExecute) != 0) {
+            continue;
         }
-        const bool candidate = on_self ? c->settings.double_clickable.value_or(false)
-                                       : c->settings.self_click_activation.value_or(false);
-        if (!candidate) {
+        if (!host.has_method(c->script, c->name, "PushActions")) {
+            continue; // flag and helper commands: nothing to carry out
+        }
+        if (!hose_allows(sim, *c, unit) || !possible(host, w, *c, unit) ||
+            (host.has_method(c->script, c->name, "CheckGroupVisibility") &&
+             !truthy(call(host, *c, "CheckGroupVisibility", unit)))) {
             continue;
         }
         const TargetCheck t = check_target(host, sim, c->name, unit, target, position);
-        if (t.valid && (best.empty() || t.priority > best_priority)) {
+        // Saying nothing about clicks (no priority, targets or self-click) is no candidate.
+        if (!on_self && !moving && !self_click && !st.valid_targets && t.priority == 0) {
+            continue;
+        }
+        if (t.valid && (best.empty() || t.priority > best_priority ||
+                        (t.priority == best_priority && self_click && !best_self_click))) {
             best = c->name;
             best_priority = t.priority;
+            best_self_click = self_click;
         }
-    }
-    if (best.empty() && !first.empty() && check_target(host, sim, first, unit, target, position).valid) {
-        best = first;
     }
     return best;
 }
