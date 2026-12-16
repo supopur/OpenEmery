@@ -273,3 +273,49 @@ TEST_CASE("server: a free play game keeps two clients in step" *
         check_replicated(server, guest);
     }
 }
+
+TEST_CASE("server: a mod's siren command reaches every client as a looping sound" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    const std::filesystem::path mod = game.parent_path().parent_path() / "mods" / "Kralovske Hradiste mod";
+    if (std::filesystem::is_directory(game / "Data")) {
+        game /= "Data";
+    }
+    if (!std::filesystem::exists(mod)) {
+        MESSAGE("skipped, mod not found: ", mod.string());
+        return;
+    }
+    vfs::Vfs vfs;
+    for (const auto& [name, folder] : {std::pair{"base", game}, std::pair{"mod1", mod}}) {
+        auto mount = vfs::DirectoryMount::open(folder);
+        REQUIRE(mount);
+        vfs.add_mount(name, std::move(*mount));
+    }
+    server::ServerOptions options;
+    options.map = "flat";
+    options.log = [](const std::string&) {};
+    auto created = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(created);
+    server::GameServer& server = **created;
+    Player host(server, "host", true), guest(server, "guest", false);
+    step(server, {&host, &guest});
+    host.client->game_command(sim::cmd::Spawn{sim::ObjectKind::Vehicle,
+                                              "mod:Prototypes/Vehicles/__ Polizei/DP_50_01.e4p", "P_1",
+                                              {0, 0, 0}, 0, sim::kHostPlayer});
+    step(server, {&host, &guest});
+    REQUIRE(host.state().objects.size() == 1);
+    const sim::ObjectId car = host.state().objects.front().id;
+    host.client->game_command(sim::cmd::AssignCommand{car, "VCmdSiren"});
+    host.client->game_command(sim::cmd::SetLight{car, sim::LightKind::Blue, 1});
+    // The player orders it on the vehicle itself, as its button does.
+    host.client->send(net::Order{{car}, "VCmdSiren", {}, true, 0});
+    step(server, {&host, &guest}, 4);
+    const auto looping = [](const Player& p) {
+        return std::any_of(p.state().sounds.begin(), p.state().sounds.end(),
+                           [](const sim::ScriptSound& s) { return s.loop; });
+    };
+    CHECK(looping(host));
+    CHECK(looping(guest));
+    CHECK_FALSE(guest.state().lights.empty());
+    check_replicated(server, guest);
+}
