@@ -243,6 +243,28 @@ for, each feature off in turn, medians), two runs, 2026-12-15. All on: 13.9 ms.
   (a list holds 64), no overflow; 28 MB of GPU memory for all lights.
 - Choosing hero lights took 0.35 ms of CPU (budget 0.1 ms), in a Debug build.
 
+### Light sidecars and emergency shadows (step 8, D-104)
+
+The `--light-stress 150` scene above on the GTX 1070 at 2560x1440, offscreen with `--light-compare`
+(Release, 2026-12-16), second pass. "150 sidecars" gives each of those vehicles a converted
+sidecar, one rotating beacon and `stage3`. GPU time of the lights over no lights, for the path /
+whole grid / close up; one run each.
+
+| | `main` before step 8 | step 8, no sidecars | step 8, 150 sidecars | Budget |
+|---|---|---|---|---|
+| Legacy look | 0.19 / 0.17 / 0.20 ms | 0.19 / 0.18 / 0.21 ms | 0.22 / 0.23 / 0.22 ms | 1.0 ms |
+| Enhanced look | 0.87 / 0.82 / 0.88 ms | 0.88 / 0.84 / 0.90 ms | 1.83 / 1.75 / 1.95 ms | 2.5 ms |
+| of it, light shadows | about 0.2 ms | about 0.2 ms | about 0.9 ms | 0.5 ms (hero shadows) |
+| CPU for the lights | 0.18 ms | 0.20 ms | **0.83 ms** | 0.2 ms |
+
+- Within budget on the GPU as a whole; **over on the CPU and on shadows** with many sidecar
+  vehicles. Not optimised yet.
+- `--fog 0.6` added no measurable GPU time. No new heap allocations per frame.
+- Frames without any lights drawn were 0.1 to 0.16 ms slower than `main`'s (one run each, so it
+  may be noise). Upload per frame was not measured.
+- On this machine lit surfaces render black at night, on `main` too: the passes ran and were
+  timed, but their picture could not be checked there.
+
 ### Audio mixer
 
 `oe-sound bench` (Release): looping positional voices spread over 20,000 × 20,000
