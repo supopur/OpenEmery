@@ -1,4 +1,5 @@
 #include "hud_view.hpp"
+#include "system_font.hpp"
 
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/ui.hpp"
@@ -68,9 +69,32 @@ class HudResources final : public ui::UiResources {
         std::unique_ptr<render::UiFont> out;
         const auto def = loader_.read(path + ".def");
         auto font = def ? codec::legacy::read_def(*def) : Result<model::BitmapFont>(make_error("not found"));
+        std::optional<model::BitmapFont> system;
+        if (font) {
+            if (const auto pixels = load_rgba(path + ".dds")) {
+                system = system_font(*font, *pixels);
+            }
+            if (system && std::getenv("OE_VIEWER_VERBOSE")) {
+                std::uint32_t h = 0, w = 0;
+                if (const model::Glyph* g = system->find(U'H')) {
+                    h = g->height, w = g->width;
+                }
+                std::fprintf(stderr, "font %s: H cell %u x %u, original %u x %u\n", path.c_str(), w / 2, h / 2,
+                             font->find(U'H')->width, font->find(U'H')->height);
+            }
+        }
         if (!font) {
             loader_.warn("hud: font " + path + ": " + font.error().message);
-        } else if (const ui::UiImage* atlas = load_image(path + ".dds")) {
+        } else if (system && system->atlas) {
+            if (auto tex = renderer_.create_texture(*system->atlas, false)) {
+                const std::uint32_t w = system->atlas->width, h = system->atlas->height;
+                system->atlas.reset(); // the GPU has the pixels now
+                out = std::make_unique<render::UiFont>(std::move(*system), *tex, w, h,
+                                                       static_cast<float>(kSystemFontDensity));
+            } else {
+                loader_.warn("hud: font " + path + ": " + tex.error().message);
+            }
+        } else if (const ui::UiImage* atlas = load_image(path + ".dds")) { // no system font
             out = std::make_unique<render::UiFont>(std::move(*font), atlas->texture,
                                                    static_cast<std::uint32_t>(atlas->width),
                                                    static_cast<std::uint32_t>(atlas->height));

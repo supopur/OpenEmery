@@ -61,19 +61,23 @@ struct UiDrawList {
 class UiFont {
   public:
     UiFont() = default;
-    UiFont(model::BitmapFont font, std::uint32_t texture, std::uint32_t atlas_width, std::uint32_t atlas_height);
+    // `density`: atlas pixels per font pixel; glyph sizes are divided by it when drawn.
+    UiFont(model::BitmapFont font, std::uint32_t texture, std::uint32_t atlas_width, std::uint32_t atlas_height,
+           float density = 1);
 
     const model::Glyph* glyph(char32_t c) const;
     float line_height() const { return line_height_; }
     std::uint32_t texture() const { return texture_; }
     float atlas_width() const { return atlas_w_; }
     float atlas_height() const { return atlas_h_; }
+    float density() const { return density_; }
 
   private:
     model::BitmapFont font_;
     std::uint32_t texture_ = 0;
     float atlas_w_ = 1, atlas_h_ = 1;
     float line_height_ = 0;
+    float density_ = 1;
     std::array<std::int32_t, 256> latin_{}; // glyph index + 1; 0: none
 };
 

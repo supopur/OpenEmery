@@ -26,6 +26,7 @@ oe_set_warnings(oe_codec)
 target_sources(oe_codec PRIVATE
   src/image/dds.cpp
   src/image/image.cpp
+  src/image/truetype.cpp
 )
 target_link_libraries(oe_codec PRIVATE oe::stb)
 

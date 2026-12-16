@@ -57,6 +57,8 @@ const char* action_type_name(sim::Action::Type t) {
     switch (t) {
     case sim::Action::Type::Move: return "Move";
     case sim::Action::Type::FollowPath: return "FollowPath";
+    case sim::Action::Type::Pursue: return "Pursue";
+    case sim::Action::Type::Evade: return "Evade";
     case sim::Action::Type::Wait: return "Wait";
     case sim::Action::Type::TurnTo: return "TurnTo";
     case sim::Action::Type::EnterVehicle: return "EnterVehicle";

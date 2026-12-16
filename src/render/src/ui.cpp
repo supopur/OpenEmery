@@ -39,9 +39,9 @@ void UiDrawList::quad(const UiRect& rect, const UiRect& uv, std::uint32_t textur
 }
 
 UiFont::UiFont(model::BitmapFont font, std::uint32_t texture, std::uint32_t atlas_width,
-               std::uint32_t atlas_height)
+               std::uint32_t atlas_height, float density)
     : font_(std::move(font)), texture_(texture), atlas_w_(static_cast<float>(std::max(atlas_width, 1u))),
-      atlas_h_(static_cast<float>(std::max(atlas_height, 1u))) {
+      atlas_h_(static_cast<float>(std::max(atlas_height, 1u))), density_(std::max(density, 0.01f)) {
     for (std::size_t i = 0; i < font_.glyphs.size(); ++i) {
         const auto& g = font_.glyphs[i];
         line_height_ = std::max(line_height_, static_cast<float>(g.y_offset + static_cast<std::int32_t>(g.height)));
@@ -49,6 +49,7 @@ UiFont::UiFont(model::BitmapFont font, std::uint32_t texture, std::uint32_t atla
             latin_[g.codepoint] = static_cast<std::int32_t>(i) + 1;
         }
     }
+    line_height_ /= density_;
 }
 
 const model::Glyph* UiFont::glyph(char32_t c) const {
@@ -85,7 +86,7 @@ float advance(const UiTextStyle& style, char32_t c) {
     if (!g) {
         g = style.font->glyph(U'?');
     }
-    return g ? (static_cast<float>(g->width) + style.char_spacing) * style.scale : 0.0f;
+    return g ? (static_cast<float>(g->width) / style.font->density() + style.char_spacing) * style.scale : 0.0f;
 }
 
 float width_of(std::string_view s, const UiTextStyle& style) {
@@ -181,9 +182,9 @@ float draw_text(UiDrawList& list, std::string_view utf8, const UiRect& box, cons
             if (!g) {
                 continue;
             }
-            const float gw = static_cast<float>(g->width) * style.scale;
-            const float gh = static_cast<float>(g->height) * style.scale;
-            const float gy = y + static_cast<float>(g->y_offset) * style.scale;
+            const float gw = static_cast<float>(g->width) / font.density() * style.scale;
+            const float gh = static_cast<float>(g->height) / font.density() * style.scale;
+            const float gy = y + static_cast<float>(g->y_offset) / font.density() * style.scale;
             if (c != U' ' && g->width > 0) {
                 const UiRect uv{static_cast<float>(g->x) / font.atlas_width(), static_cast<float>(g->y) / font.atlas_height(),
                                 static_cast<float>(g->x + g->width) / font.atlas_width(),

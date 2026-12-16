@@ -38,6 +38,7 @@ oe_discover_doctest(oe_tests)
 # Image codecs and GPU-independent rendering.
 target_sources(oe_tests PRIVATE
   image/test_dds.cpp
+  image/test_truetype.cpp
   image/test_dds_game_data.cpp
   render/test_render_math.cpp
   render/test_animation.cpp

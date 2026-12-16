@@ -956,3 +956,11 @@ Rejected: Rust (FFI friction with a C++ script API), raw Vulkan from day one
 Format-independent model types; codecs convert files; drivers wrap platforms.
 Requested by the user because file formats, encodings and protocols will keep
 coming up and must not leak into game logic. See [architecture.md](architecture.md).
+
+## D-092 — 2026-12-16 — Interface text in the system's fonts
+The games' bitmap fonts lack most accented letters (KH's Czech showed as "?"), so `oe-viewer`
+draws the interface with the installed Arial, Arial Black or Tahoma (Liberation Sans or DejaVu on
+Linux), which those bitmaps are renderings of. Each face is sized from the bitmap font it replaces
+(capital height, baseline, cell padding), so layouts stay; rasterized at twice the size with
+stb_truetype. Without any of these fonts the bitmap font is drawn. Requested by the maintainer.
+Rejected: composing missing letters from the bitmap glyphs; shipping a font file.
