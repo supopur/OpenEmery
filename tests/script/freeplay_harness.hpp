@@ -88,10 +88,10 @@ struct FreePlay {
         };
         // The fire points of the map's buildings, as the viewer loads them.
         if (auto xml = read("base:Specs/materials.xml")) {
-            if (auto m = codec::legacy::read_fire_materials(*xml)) base_materials = std::move(m->materials);
+            if (auto parsed_xml = codec::legacy::read_fire_materials(*xml)) base_materials = std::move(parsed_xml->materials);
         }
         if (auto xml = read("Specs/materials.xml")) {
-            if (auto m = codec::legacy::read_fire_materials(*xml)) materials = std::move(m->materials);
+            if (auto parsed_xml = codec::legacy::read_fire_materials(*xml)) materials = std::move(parsed_xml->materials);
         }
         setup.fire.materials = materials ? &*materials : nullptr;
         setup.fire.base_materials = base_materials ? &*base_materials : nullptr;
