@@ -965,52 +965,64 @@ struct RemoveTag {
     std::string tag;
 };
 
+// --- Timers (timers.hpp, docs/sim.md "Timers"). The game only. ---
+
+// The new timer's id is TimerTable::next_id() from before the command.
+struct StartTimer {
+    std::uint32_t script = 0; // the script host's number of the calling script
+    std::string callback;
+    ObjectId object; // none, or the object it dies with
+    std::int32_t user = 0;
+    float seconds = 0; // to the run, and between runs when it repeats
+    float first = -1;  // repeating: to the first run; negative: `seconds`
+    bool repeat = false;
+};
+struct CancelTimer {
+    std::uint32_t timer = 0;
+};
+struct CancelObjectTimers {
+    ObjectId object;
+};
+struct SetTimerPaused {
+    std::uint32_t timer = 0;
+    bool paused = true;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
 inline constexpr std::int32_t kGroupCount = 9;
 
 // The order of the alternatives is part of the encoded form: only append.
-using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnTo, cmd::EnterVehicle,
-                             cmd::LeaveVehicle, cmd::ClearActions, cmd::SetPosition, cmd::SetHeading,
-                             cmd::SetMaxSpeed, cmd::SetHidden, cmd::SetCommandable, cmd::SetOwner, cmd::Spawn,
-                             cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup, cmd::Ignite,
-                             cmd::StopBurning, cmd::ExtinguishAll, cmd::Extinguish, cmd::Explode, cmd::ExplodeAt,
-                             cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction,
-                             cmd::ReceivePersonEnergy, cmd::AssignCommand, cmd::RemoveCommand,
-                             cmd::EnableCommand, cmd::DisableAllCommands,
-                             cmd::FlyTo, cmd::EnterHouse, cmd::LeaveHouse,
-                             cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim, cmd::PlaceInRightHand,
-                             cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup,
-                             cmd::GetEquipment, cmd::RemoveEquipment, cmd::SetEquipment, cmd::UseEquipment,
-                             cmd::CheckFreeConnector, cmd::ConnectHose, cmd::DisconnectHose, cmd::MoveWithHose,
-                             cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags,
-                             cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue,
-                             cmd::Contaminate, cmd::Heal, cmd::Lift, cmd::UnloadPerson, cmd::SetUserData,
-                             cmd::AddPassenger, cmd::SetSelected, cmd::SetSelectable,
-                             cmd::SetObjectsSelectable, cmd::SetFirePosition, cmd::SetTimeOfDay,
-                             cmd::ChangePrototype, cmd::ChangeModel, cmd::SetMaxPassengers,
-                             cmd::SetMaxTransports, cmd::RemovePassenger, cmd::AddTransport,
-                             cmd::RemoveTransport, cmd::SetEnclosedPerson,
-                             cmd::RemoveEnclosedPerson, cmd::ExecuteCommand, cmd::SetHouseState, cmd::ShowCeiling,
-                             cmd::Arrest, cmd::Release,
-                             cmd::SetPersonResistance, cmd::AttachObject, cmd::CallDog, cmd::DogSearch,
-                             cmd::SetCarried,
-                             cmd::SetPersonBehaviour, cmd::StopMovement,
-                             cmd::PushOrder,
+using Command = std::variant<
+    cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnTo, cmd::EnterVehicle, cmd::LeaveVehicle,
+    cmd::ClearActions, cmd::SetPosition, cmd::SetHeading, cmd::SetMaxSpeed, cmd::SetHidden,
+    cmd::SetCommandable, cmd::SetOwner, cmd::Spawn, cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup,
+    cmd::Ignite, cmd::StopBurning, cmd::ExtinguishAll, cmd::Extinguish, cmd::Explode, cmd::ExplodeAt,
+    cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction, cmd::ReceivePersonEnergy,
+    cmd::AssignCommand, cmd::RemoveCommand, cmd::EnableCommand, cmd::DisableAllCommands, cmd::FlyTo,
+    cmd::EnterHouse, cmd::LeaveHouse, cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim,
+    cmd::PlaceInRightHand, cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup, cmd::GetEquipment,
+    cmd::RemoveEquipment, cmd::SetEquipment, cmd::UseEquipment, cmd::CheckFreeConnector, cmd::ConnectHose,
+    cmd::DisconnectHose, cmd::MoveWithHose, cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags,
+    cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::SetPersonValue, cmd::Contaminate, cmd::Heal,
+    cmd::Lift, cmd::UnloadPerson, cmd::SetUserData, cmd::AddPassenger, cmd::SetSelected, cmd::SetSelectable,
+    cmd::SetObjectsSelectable, cmd::SetFirePosition, cmd::SetTimeOfDay, cmd::ChangePrototype,
+    cmd::ChangeModel, cmd::SetMaxPassengers, cmd::SetMaxTransports, cmd::RemovePassenger, cmd::AddTransport,
+    cmd::RemoveTransport, cmd::SetEnclosedPerson, cmd::RemoveEnclosedPerson, cmd::ExecuteCommand,
+    cmd::SetHouseState, cmd::ShowCeiling, cmd::Arrest, cmd::Release, cmd::SetPersonResistance,
+    cmd::AttachObject, cmd::CallDog, cmd::DogSearch, cmd::SetCarried, cmd::SetPersonBehaviour,
+    cmd::StopMovement, cmd::PushOrder,
 
-                             cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction,
-                             cmd::SetCombat, cmd::SetLight, cmd::LightOnAction,
-                             cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation,
-                             cmd::SetTrainWaggon,
-                             cmd::PushLadder, cmd::WaterAirAction, cmd::SetWaterAir,
-                             cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled,
-                             cmd::SetDayCycle, cmd::SetTrafficEnabled,
-                             cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
-                             cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit,
-                             cmd::SetCamera, cmd::ReportCamera, cmd::SetVehicleRole, cmd::Pursue,
-                             cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData, cmd::AddData,
-                             cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag>;
+    cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction, cmd::SetCombat,
+    cmd::SetLight, cmd::LightOnAction, cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation,
+    cmd::SetTrainWaggon, cmd::PushLadder, cmd::WaterAirAction, cmd::SetWaterAir, cmd::SetPhysics,
+    cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled, cmd::SetDayCycle, cmd::SetTrafficEnabled,
+    cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound, cmd::SetSoundVolume, cmd::ShowMessage,
+    cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit, cmd::SetCamera, cmd::ReportCamera,
+    cmd::SetVehicleRole, cmd::Pursue, cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData,
+    cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
+    cmd::CancelObjectTimers, cmd::SetTimerPaused>;
 
 // A command and who gave it.
 struct CommandMessage {

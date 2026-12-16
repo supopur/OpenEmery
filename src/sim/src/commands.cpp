@@ -337,6 +337,18 @@ template <class A> void fields(A& a, cmd::AddTag& c) {
 template <class A> void fields(A& a, cmd::RemoveTag& c) {
     a(c.object, c.tag);
 }
+template <class A> void fields(A& a, cmd::StartTimer& c) {
+    a(c.script, c.callback, c.object, c.user, c.seconds, c.first, c.repeat);
+}
+template <class A> void fields(A& a, cmd::CancelTimer& c) {
+    a(c.timer);
+}
+template <class A> void fields(A& a, cmd::CancelObjectTimers& c) {
+    a(c.object);
+}
+template <class A> void fields(A& a, cmd::SetTimerPaused& c) {
+    a(c.timer, c.paused);
+}
 template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
@@ -1051,6 +1063,19 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::RemoveTag& c) const {
             return "RemoveTag " + id_text(c.object) + " " + c.tag;
+        }
+        std::string operator()(const cmd::StartTimer& c) const {
+            return std::string(c.repeat ? "StartTimer every " : "StartTimer after ") +
+                   std::to_string(c.seconds) + " s " + c.callback;
+        }
+        std::string operator()(const cmd::CancelTimer& c) const {
+            return "CancelTimer " + std::to_string(c.timer);
+        }
+        std::string operator()(const cmd::CancelObjectTimers& c) const {
+            return "CancelObjectTimers " + id_text(c.object);
+        }
+        std::string operator()(const cmd::SetTimerPaused& c) const {
+            return (c.paused ? "PauseTimer " : "ResumeTimer ") + std::to_string(c.timer);
         }
         std::string operator()(const cmd::EquipWeapon& c) const {
             return std::string(c.draw ? "DrawWeapon " : "HolsterWeapon ") + id_text(c.person);

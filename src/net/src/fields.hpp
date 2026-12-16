@@ -100,6 +100,9 @@ template <class A> void fields(A& a, sim::DataEntry& e) {
 template <class A> void fields(A& a, sim::TagEntry& e) {
     a(e.object, e.tag);
 }
+template <class A> void fields(A& a, sim::TimerEntry& e) {
+    a(e.id, e.object, e.due, e.interval, e.paused, e.callback);
+}
 
 // --- Events ----------------------------------------------------------------------
 

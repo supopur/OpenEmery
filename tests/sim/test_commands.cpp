@@ -35,7 +35,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetHidden{ObjectId{17}, true},
         cmd::SetCommandable{ObjectId{18}, false},
         cmd::SetOwner{ObjectId{19}, PlayerId{3}},
-        cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/Vehicles/rtw.e4p", "RTW 1", {1, 2, 3}, 0.5f, PlayerId{2}},
+        cmd::Spawn{
+            ObjectKind::Vehicle, "mod:Prototypes/Vehicles/rtw.e4p", "RTW 1", {1, 2, 3}, 0.5f, PlayerId{2}},
         cmd::Remove{ObjectId{20}},
         cmd::SetResponse{ObjectId{21}, Response::LightsAndSiren},
         cmd::Flee{ObjectId{22}, {10, 20, 0}, 500, ActionInsert::Insert},
@@ -49,8 +50,14 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetFireValue{ObjectId{28}, FireId{9}, FireValue::Class, 2},
         cmd::SetWind{{0, 1, 0}, 6.5f},
         cmd::SetFireParam{"agent.water_jet.solid", 0.9f},
-        cmd::ExtinguishAction{ObjectId{29}, ObjectId{30}, FireId{}, {5, 6, 7}, Agent::Powder, ExtinguishMode::Cannon,
-                              25, ActionInsert::NewList},
+        cmd::ExtinguishAction{ObjectId{29},
+                              ObjectId{30},
+                              FireId{},
+                              {5, 6, 7},
+                              Agent::Powder,
+                              ExtinguishMode::Cannon,
+                              25,
+                              ActionInsert::NewList},
         cmd::ReceivePersonEnergy{ObjectId{31}, false, 50.0f},
         cmd::AssignCommand{ObjectId{32}, "DummyHasWarningLights"},
         cmd::RemoveCommand{ObjectId{33}, "VcmdAlarm"},
@@ -105,7 +112,14 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetEnclosedPerson{ObjectId{370}, ObjectId{371}},
         cmd::RemoveEnclosedPerson{ObjectId{372}},
 
-        cmd::ExecuteCommand{ObjectId{3}, "Extinguish", ObjectId{4}, FireId{5}, {1.5f, 2.5f, 3.5f}, true, 7, false,
+        cmd::ExecuteCommand{ObjectId{3},
+                            "Extinguish",
+                            ObjectId{4},
+                            FireId{5},
+                            {1.5f, 2.5f, 3.5f},
+                            true,
+                            7,
+                            false,
                             ActionInsert::Insert},
 
         cmd::SetHouseState{ObjectId{300}, 2, true, false},
@@ -119,7 +133,15 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetCarried{ObjectId{386}, ObjectId{387}, true},
         cmd::SetPersonBehaviour{ObjectId{302}, cmd::BehaviourSetting::EscapePath, 2.5f, true, "Escape_1"},
         cmd::StopMovement{ObjectId{303}},
-        cmd::PushOrder{ObjectId{310}, OrderKind::Tag, ObjectId{311}, {1, 2, 3}, 4.5f, 2, true, false, "stopped",
+        cmd::PushOrder{ObjectId{310},
+                       OrderKind::Tag,
+                       ObjectId{311},
+                       {1, 2, 3},
+                       4.5f,
+                       2,
+                       true,
+                       false,
+                       "stopped",
                        ActionInsert::Append},
 
         cmd::EquipWeapon{ObjectId{400}, false, ActionInsert::Append},
@@ -137,8 +159,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::PlayDoorAnimation{ObjectId{412}, "type:2", false, 0.75f, ObjectId{413}},
         cmd::SetTrainWaggon{ObjectId{409}, ObjectId{410}, true},
 
-        cmd::PushLadder{ObjectId{410}, LadderOp::Install, ObjectId{411}, {1, 2, 3}, 4, true, ActionInsert::Append},
-        cmd::WaterAirAction{ObjectId{410}, WaterAirKind::LiftWithRope, ObjectId{411}, 5.5f, ActionInsert::Append},
+        cmd::PushLadder{
+            ObjectId{410}, LadderOp::Install, ObjectId{411}, {1, 2, 3}, 4, true, ActionInsert::Append},
+        cmd::WaterAirAction{ObjectId{410}, WaterAirKind::LiftWithRope, ObjectId{411}, 5.5f,
+                            ActionInsert::Append},
         cmd::SetWaterAir{ObjectId{412}, WaterAirValue::Floatage, 0.75f},
 
         cmd::SetPhysics{ObjectId{500}, PhysicsValue::Velocity, 1.5f, {1, 2, 3}},
@@ -166,6 +190,10 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetDataPrivate{"kh.cause"},
         cmd::AddTag{ObjectId{372}, "kh.medic"},
         cmd::RemoveTag{ObjectId{373}, "kh.medic"},
+        cmd::StartTimer{3, "Watch::OnTick", ObjectId{374}, -7, 2.5f, -1, true},
+        cmd::CancelTimer{12},
+        cmd::CancelObjectTimers{ObjectId{375}},
+        cmd::SetTimerPaused{13, false},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {
