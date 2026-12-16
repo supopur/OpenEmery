@@ -88,6 +88,27 @@ void GameObject::PushActionAskPerson(ActionInsertMode mode, Actor* target) {
     }
 }
 
+// A vehicle chases the target (sim "Pursuits"). **likely**: a person walks after it until within
+// the first distance (at least a body's reach); the second distance is not used.
+void GameObject::PushActionMoveFollow(ActionInsertMode mode, Actor* target, float distance, float) {
+    const sim::ObjectId t = target_id(target);
+    if (!t || !std::isfinite(distance)) {
+        return;
+    }
+    if (const sim::Mover* m = mover_of(*this); m && m->vehicle_like()) {
+        bridge::execute(sim::cmd::Pursue{bridge::as_object(*this), t, bridge::insert_mode(mode)});
+    } else {
+        push_order(*this, mode, OrderKind::Follow, t, {}, distance);
+    }
+}
+
+// What the original shows about the house is **unknown**: the scout takes a while over it.
+void GameObject::PushActionScoutHouse(ActionInsertMode mode, Actor*) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::execute(sim::cmd::Wait{id, 5.0f, bridge::insert_mode(mode)});
+    }
+}
+
 // Civilians within `radius` of the point run away from it.
 void GameObject::PushActionSendPeople(ActionInsertMode mode, float radius, const Vector& point) {
     if (std::isfinite(radius) && radius >= 0) {
@@ -151,6 +172,12 @@ bool GameObject::IsCarryingObjects() const {
 bool Vehicle::WasStoppedByRoadblock() const {
     const sim::Mover* m = mover_of(*this);
     return m && m->stopped_by_roadblock;
+}
+
+void Vehicle::SetVehicleRole(VehicleType type) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::execute(sim::cmd::SetVehicleRole{id, static_cast<std::int32_t>(type)});
+    }
 }
 
 void Person::SetDisableGangsterSymbol(bool disable) {

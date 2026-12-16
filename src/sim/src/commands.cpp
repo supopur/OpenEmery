@@ -292,6 +292,15 @@ template <class A> void fields(A& a, cmd::SetMaxPassengers& c) {
 template <class A> void fields(A& a, cmd::SetMaxTransports& c) {
     a(c.vehicle, c.max, c.force);
 }
+template <class A> void fields(A& a, cmd::SetVehicleRole& c) {
+    a(c.vehicle, c.type);
+}
+template <class A> void fields(A& a, cmd::Pursue& c) {
+    a(c.object, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::SetObjectPath& c) {
+    a(c.object, c.path);
+}
 template <class A> void fields(A& a, cmd::RemovePassenger& c) {
     a(c.vehicle, c.person);
 }
@@ -912,6 +921,15 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetMaxPassengers& c) const {
             return "SetMaxPassengers " + id_text(c.vehicle) + " " + std::to_string(c.max);
+        }
+        std::string operator()(const cmd::SetVehicleRole& c) const {
+            return "SetVehicleRole " + id_text(c.vehicle) + " " + std::to_string(c.type);
+        }
+        std::string operator()(const cmd::Pursue& c) const {
+            return "Pursue " + id_text(c.object) + " " + id_text(c.target);
+        }
+        std::string operator()(const cmd::SetObjectPath& c) const {
+            return "SetObjectPath " + id_text(c.object) + " " + c.path;
         }
         std::string operator()(const cmd::SetMaxTransports& c) const {
             return "SetMaxTransports " + id_text(c.vehicle) + " " + std::to_string(c.max);

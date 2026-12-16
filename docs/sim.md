@@ -274,11 +274,39 @@ All numbers are **likely**; the original's are unknown.
 - **Negotiate** 8 s, **AskPerson** 3 s: timed. **SendPeople**: civilians within the radius get a Flee.
 - **Evacuate** (house, or none for everyone within 800) and **EvacuatePerson** (within 600): a unit with transport
   places takes civilians aboard (`put_in_transport`); squad members and animals stay.
+- **Follow** (`PushActionMoveFollow` on a person): walks after the target until within the distance (at least
+  150), running up to 1.6x when far behind.
+- `PushActionScoutHouse` waits 5 s (what the original reveals is **unknown**); `PushActionDisappear` waits and
+  removes; `Vehicle::SetVehicleRole` sets the type the unit reports (`cmd::SetVehicleRole`).
 - **Tag**: `event::ActionTag{object, tag}`; no mission `OnActionTag` hook exists yet, the event is all there is.
 - **PickUp** (within 600) / **Drop**: `Mover::carried_objects`; objects are hidden and ride at the carrier's
   position; a drop puts them 80 units in front. Persons carried stay `PersonState::carrying`.
 - `PersonValue::GangsterSymbolDisabled` backs Person::Set/GetDisableGangsterSymbol.
 - `ActionFinished::order` is 1 + the OrderKind for Order actions.
+## Pursuits
+
+`PushActionMoveFollow` on a vehicle is `cmd::Pursue` (`src/sim/src/pursuit.cpp`). This is OpenEmery's own
+design; the original's chasing was script-driven and every number here is a choice.
+
+- **Pursuer**: drives the trail its quarry left (the newest point of it within 350), else the road graph to
+  where the quarry is. Top speed 1.15x, 1.3x over 600 behind, 1.45x over 1500; lights and siren on; no
+  waiting at junctions; goes round slower traffic. In a chase nobody slows for corners and the turning
+  radius is 0.4x, with the tail drawn sliding out (`Mover::slide`). Several pursuers queue behind each
+  other at the leader's speed. The action ends when the quarry stands and the pursuer is within 600 (or
+  queued within 1500).
+- **Traffic** (nobody's cars, not responding, not chased) pulls over and slows for a siren behind it.
+- **Getaway car** (nobody's, vehicle type 28 `VT_GANGSTER_GETAWAY`): runs at 1.2x. When its own actions
+  (a script's escape path) are done it picks, junction by junction, the way that leads away from the
+  pursuers. It squeezes past a pursuer that pins it. **It lasts at least 2 minutes**: until then it turns
+  round at dead ends. After that it is done for when it reaches a dead end, is boxed in (standing with a
+  pursuer within 700), crashed (hardly moving for 6 s), or pursuers stayed within 600 long enough (25
+  pursuer-seconds). 6 s later everyone inside gets out and flees on foot.
+- Scripts give escape paths with `SetObjectPath` / `GetObjectPath` / `RemoveObjectPath` and drive them with
+  `PushActionUsePath`.
+- **KH**: its `FOXChase` command was changed (maintainer's mod) to use `PushActionMoveFollow` instead of
+  repeated moves to where the car was; a missing `&&` in its `CheckTarget` was added. BFERF and the base
+  game have no ground chase; the base game's `Follow` is the helicopter's (`PushActionHeliFollow`).
+
 ## Towing
 
 Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCrane`, `PutInBase`

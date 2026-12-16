@@ -756,6 +756,16 @@ class Simulation {
     void detach_load(Mover& carrier, ObjectId load, Vec3 spot);
     bool is_transporter(ObjectId id) const;
     void order_step(Mover& m, Action& a);
+    // Pursuits (pursuit.cpp).
+    void update_pursuits();
+    void pursue_step(Mover& m, Action& a);
+    void evade_step(Mover& m, Action& a);
+    void plan_chase(Mover& m, Action& a, Vec3 to);
+    void plan_evasion(Mover& m);
+    void stop_getaway(Mover& m);
+    void bail_out(Mover& m);
+    std::unordered_map<std::uint32_t, std::vector<Vec3>> trails_; // by quarry id
+    std::vector<ObjectId> hunters_;                               // the vehicles pursuing this tick
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     double time_of_day_ = 0; // seconds since midnight [0, 86400); advances 1:1 with sim time (**likely**)

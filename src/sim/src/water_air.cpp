@@ -139,6 +139,9 @@ std::int32_t Simulation::vehicle_type(ObjectId object) const {
     if (s == World::kNoSlot || world_.kind(s) != ObjectKind::Vehicle) {
         return 0;
     }
+    if (const Mover* m = world_.mover(object); m && m->role >= 0) {
+        return m->role;
+    }
     const model::UnitPrototype* u = unit(object);
     return u ? u->type : 0;
 }

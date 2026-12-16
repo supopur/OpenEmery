@@ -189,11 +189,7 @@ void GameObject::SetParticleEffectDirection(const float, const float, const floa
 void GameObject::SetParticleEffectSpeed(const float) {}
 void GameObject::SetParticleEffectSize(const float) {}
 bool GameObject::HasParticleEffectEnded() { return false; }
-void GameObject::SetObjectPath(const char*, float, bool) {}
-void GameObject::SetObjectPath(Path*, float, bool) {}
-void GameObject::RemoveObjectPath() {}
 bool GameObject::IsForwardOnPath() const { return false; }
-Path GameObject::GetObjectPath() const { return {}; }
 bool GameObject::IsPathPaused() const { return false; }
 void GameObject::SetPausePath(bool) {}
 void GameObject::SetCurrentPathSpeed(float, float) {}
@@ -239,12 +235,9 @@ bool GameObject::HasBlockedPerson() { return false; }
 bool GameObject::IsInSight() { return false; }
 void GameObject::SetContaminationArea(ContaminationType, float) {}
 void GameObject::RemoveContaminationArea() {}
-void GameObject::PushActionNOP(ActionInsertMode) {}
-void GameObject::PushActionMoveFollow(ActionInsertMode, Actor*, float, float) {}
 void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionPlanate(ActionInsertMode, Actor*) {}
 void GameObject::PushActionAim(ActionInsertMode, Actor*, float) {}
-void GameObject::PushActionUsePath(ActionInsertMode, Path*, bool, float, bool) {}
 void GameObject::PushActionFlyTo(ActionInsertMode, Path*, int, int) {}
 void GameObject::PushActionRepair(ActionInsertMode, Actor*) {}
 void GameObject::PushActionEmitParticles(ActionInsertMode, const char*, float) {}
@@ -260,8 +253,6 @@ void GameObject::PushActionCrossBridge(ActionInsertMode, int) {}
 void GameObject::PushActionExamineVehicle(ActionInsertMode, Actor*) {}
 void GameObject::PushActionJump(ActionInsertMode, const Vector&, bool) {}
 void GameObject::PushActionWolfpackWait(ActionInsertMode, Actor*, int) {}
-void GameObject::PushActionDisappear(ActionInsertMode, float, float, bool) {}
-void GameObject::PushActionScoutHouse(ActionInsertMode, Actor*) {}
 void GameObject::PushActionScoutArea(ActionInsertMode) {}
 void GameObject::PushActionUnloadTransEvac(ActionInsertMode) {}
 void GameObject::PushActionEquipmentToObject(ActionInsertMode, GameObject*) {}
@@ -273,7 +264,6 @@ void GameObject::PauseParticleEffect() {}
 void GameObject::ResumeParticleEffect() {}
 void GameObject::PauseParticleEffectChild(const char*) {}
 void GameObject::SetEffect(const char*, const char*) {}
-void GameObject::PushActionUsePath(ActionInsertMode, const char*, float, bool) {}
 void GameObject::PushActionCheckVictim(ActionInsertMode, Person*, float) {}
 int Input::GetMouseX() { return 0; }
 int Input::GetMouseY() { return 0; }
@@ -476,7 +466,6 @@ void SpawnPoint::SetEnabled(bool) {}
 bool Vehicle::IsParking() const { return false; }
 bool Vehicle::IsDecontaminating() const { return false; }
 void Vehicle::SetParking(bool) {}
-void Vehicle::SetVehicleRole(VehicleType) {}
 float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { return false; }

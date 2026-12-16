@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace oe::sim {
@@ -82,6 +83,10 @@ class RoadGraph {
     std::size_t joins() const { return joins_; }         // street ends joined to another street
     // Connected parts of the road (not waterway) network.
     std::size_t components() const;
+    // The edges meeting at a node.
+    std::span<const std::uint32_t> edges_at(std::uint32_t node) const {
+        return {adjacent_.data() + first_[node], adjacent_.data() + first_[node + 1]};
+    }
 
     // The nearest point of the roads (or waterways) within `max_distance`, or nullopt.
     std::optional<Place> nearest(Vec3 p, bool water, float max_distance) const;

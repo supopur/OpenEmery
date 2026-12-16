@@ -101,3 +101,51 @@ TEST_CASE("BFERF: police arrest, transport and crowd orders" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     police_flow("BFERF v1.0.2", "mod:Prototypes/Persons/__ Bieberfelde/POLm.e4p", "Arrest");
 }
+
+// The getaway chase with KH's own FOXChase command (which drives it through PushActionMoveFollow).
+TEST_CASE("KH: a police car chases a getaway car until it is done for and its people run" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    Simulation& sim = *game.sim;
+    game.run(90);
+    const ObjectId car = police_car(game);
+    REQUIRE(car != kNoObject);
+    CHECK(run_command(*game.host, sim, "VCmdAlarm", car, car, game.position(car)).ran);
+    game.run(30);
+    REQUIRE_FALSE(mover(sim, car).passengers.empty());
+
+    // A car with two gangsters, as the mod's call manager makes it.
+    const ObjectId audi = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Missionspec/AudiF.e4p",
+                                     "getaway", car, 1500, 0);
+    std::vector<ObjectId> gangsters;
+    for (int i = 0; i < 2; ++i) {
+        gangsters.push_back(game.spawn(ObjectKind::Person, kCivilian, "getaway", car, 1500, 300 + 150 * i));
+        sim.execute(cmd::AddPassenger{audi, gangsters.back()});
+    }
+    sim.execute(cmd::SetOwner{audi, kNoPlayer}); // a civilian car, as in play
+    sim.execute(cmd::SetVehicleRole{audi, 28}); // VT_GANGSTER_GETAWAY
+    game.run(1);
+
+    CHECK(run_command(*game.host, sim, "FOXChase", car, audi, game.position(audi)).ran);
+    float farthest = 0, apart = 0;
+    const Vec3 start = game.position(audi);
+    int seconds = 0, standing = 0, longest_stop = 0;
+    for (; seconds < 600 && !mover(sim, audi).gave_up; ++seconds) {
+        game.run(1);
+        const Vec3 a = game.position(audi), c = game.position(car);
+        farthest = std::max(farthest, std::hypot(a.x - start.x, a.y - start.y));
+        apart = std::hypot(a.x - c.x, a.y - c.y);
+        standing = std::abs(mover(sim, audi).speed) < 50 ? standing + 1 : 0;
+        longest_stop = std::max(longest_stop, standing);
+    }
+    MESSAGE("done for after " << seconds << " s, " << apart << " apart, " << farthest << " from the start");
+    CHECK(farthest > 2000);
+    CHECK(seconds >= 119);
+    CHECK(longest_stop < 10); // it does not get wedged on the way
+    CHECK(mover(sim, audi).gave_up);
+    game.run(60);
+    CHECK(mover(sim, audi).passengers.empty());
+    CHECK(mover(sim, audi).transports.empty());
+    game.report();
+}

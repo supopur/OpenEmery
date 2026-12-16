@@ -101,6 +101,8 @@ struct Action {
         Ladder, // ladder, basket, cannon, install, bucket; `mode` is the LadderOp
         WaterAir, // `mode` is the WaterAirKind; other: the target; value: seconds left (Dive, hoisting)
         ShowHide, // value: 1 hide, 0 show
+        Pursue, // other: the vehicle or person chased; target: where it was; value: seconds it has stood
+        Evade,  // a chased getaway car running from its pursuers
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -191,6 +193,18 @@ struct Mover {
     std::uint32_t max_passengers = 0;
     std::vector<ObjectId> transports; // vehicles: people carried in transport places (patients, prisoners)
     std::uint32_t max_transports = 0;
+    std::int32_t role = -1; // vehicles: the type a script gave it; -1: the prototype's
+    // Pursuits (pursuit.cpp): set every tick for pursuers and the getaway cars they chase.
+    bool chasing = false;
+    float boost = 1;        // top speed factor while chasing
+    float pressure = 0;     // getaway cars: how worn down the driver is
+    bool gave_up = false;   // cornered or crashed: it stands, and its people run
+    bool dead_end = false;  // the way it is fleeing ends in one
+    float chase_time = 0;   // seconds it has been chased
+    float stall_time = 0;   // seconds it has hardly moved while chased
+    float bail_time = 0;    // seconds until the people in a car that is done for get out
+    float slide = 0;        // tail-out angle of a fast turn (drawn only; steering ignores it)
+    std::int32_t object_path = -1; // the map path a script gave it (SetObjectPath)
     ObjectId house;                   // people: the building they are in
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     bool airborne = false;            // flying units: off the ground

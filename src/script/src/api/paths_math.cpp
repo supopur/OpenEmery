@@ -386,4 +386,59 @@ int ScriptSerializer::Read(OpenHouseList&) { return 1; }
 int ScriptSerializer::Read(PathList&) { return 1; }
 int ScriptSerializer::Read(Vector&) { return 1; }
 
+// --- The map path a script gives an object ------------------------------------------
+
+namespace {
+
+void set_object_path(const GameObject& object, const char* name) {
+    if (const sim::ObjectId id = bridge::as_object(object)) {
+        bridge::execute(sim::cmd::SetObjectPath{id, name ? name : ""});
+    }
+}
+
+// Drives the named path; a speed above zero becomes the object's top speed.
+void use_path(const GameObject& object, ActionInsertMode mode, const char* name, float speed) {
+    const sim::ObjectId id = bridge::as_object(object);
+    if (!id || !name) {
+        return;
+    }
+    if (std::isfinite(speed) && speed > 0) {
+        bridge::execute(sim::cmd::SetMaxSpeed{id, speed * bridge::kUnitsPerScriptSpeed});
+    }
+    bridge::execute(sim::cmd::FollowPath{id, name, bridge::insert_mode(mode)});
+}
+
+} // namespace
+
+// likely: the speed and direction arguments are not kept; PushActionUsePath takes its own.
+void GameObject::SetObjectPath(const char* name, float, bool) {
+    set_object_path(*this, name);
+}
+
+void GameObject::SetObjectPath(Path* path, float, bool) {
+    const auto* p = path ? resolve_path(*path) : nullptr;
+    set_object_path(*this, p ? p->name.c_str() : "");
+}
+
+void GameObject::RemoveObjectPath() {
+    set_object_path(*this, "");
+}
+
+Path GameObject::GetObjectPath() const {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    const sim::Mover* m = s && id ? s->world().mover(id) : nullptr;
+    return *borrow_path(m && m->object_path >= 0 ? static_cast<std::uint32_t>(m->object_path) + 1 : 0);
+}
+
+void GameObject::PushActionUsePath(ActionInsertMode mode, Path* path, bool, float speed, bool) {
+    if (const auto* p = path ? resolve_path(*path) : nullptr) {
+        use_path(*this, mode, p->name.c_str(), speed);
+    }
+}
+
+void GameObject::PushActionUsePath(ActionInsertMode mode, const char* name, float speed, bool) {
+    use_path(*this, mode, name, speed);
+}
+
 } // namespace oe::legacy_api

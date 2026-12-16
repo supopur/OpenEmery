@@ -570,7 +570,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 const bool needs_target = c.kind == OrderKind::Negotiate || c.kind == OrderKind::AskPerson ||
                                           c.kind == OrderKind::EvacuatePerson || c.kind == OrderKind::PickUp ||
                                           c.kind == OrderKind::Pull || c.kind == OrderKind::LoadUp ||
-                                          c.kind == OrderKind::LiftWithCrane;
+                                          c.kind == OrderKind::LiftWithCrane || c.kind == OrderKind::Follow;
                 if (check_mover(c.object)) {
                     if (c.target && !check(c.target)) {
                         // rejected by check
@@ -683,6 +683,20 @@ void Simulation::apply(const CommandMessage& msg) {
                         a.path = static_cast<std::uint32_t>(it - paths_.begin());
                         push_action(c.object, a, c.insert);
                     }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Pursue>) {
+                if (check_mover(c.object) && check(c.target)) {
+                    Action a = action(Action::Type::Pursue);
+                    a.other = c.target;
+                    a.target = world_.position(world_.slot(c.target));
+                    push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetObjectPath>) {
+                if (system_only() && check(c.object)) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    const auto path = find_path_index(c.path);
+                    world_.ensure_mover(c.object, default_params(world_.kind(s))).object_path =
+                        path ? static_cast<std::int32_t>(*path) : -1;
                 }
             } else if constexpr (std::is_same_v<T, cmd::Wait>) {
                 // Any object can wait and run commands: scripts drive loops on hidden
@@ -928,6 +942,12 @@ void Simulation::apply(const CommandMessage& msg) {
                     Mover& v = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
                     v.max_transports =
                         c.force ? c.max : std::max<std::uint32_t>(c.max, static_cast<std::uint32_t>(v.transports.size()));
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetVehicleRole>) {
+                if (system_only() && check(c.vehicle) &&
+                    world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
+                    const std::uint32_t vs = world_.slot(c.vehicle);
+                    world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs))).role = c.type;
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetEnclosedPerson>) {
                 if (system_only() && check(c.vehicle) && check(c.person) &&
@@ -1539,6 +1559,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         case Action::Type::Fly:
         case Action::Type::FollowPath:
         case Action::Type::ReturnToBase:
+        case Action::Type::Pursue:
             return false;
         default:
             break;
@@ -1551,6 +1572,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         case Action::Type::Fly:
         case Action::Type::FollowPath:
         case Action::Type::ReturnToBase:
+        case Action::Type::Pursue:
             if (std::any_of(hoses_.begin(), hoses_.end(), [&](const Hose& h) { return h.source == m.id; })) {
                 return false;
             }
@@ -1605,6 +1627,11 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return true;
     case Action::Type::Order:
         return start_order(m, a);
+    case Action::Type::Pursue:
+        return !inside && m.vehicle_like() && m.params.mover_class != MoverClass::Airplane &&
+               world_.slot(a.other) != World::kNoSlot && a.other != m.id;
+    case Action::Type::Evade:
+        return !inside && m.vehicle_like();
     case Action::Type::Ladder:
         return start_ladder(m, a);
     case Action::Type::EquipWeapon:
@@ -2225,10 +2252,16 @@ bool Simulation::drive(Mover& m) {
     Vec3 pos = world_.position(m.slot);
     const float dt = dt_;
     const MoverParams& p = m.params;
+    // Chasing and being chased: faster, harder on the pedals, no waiting at junctions.
+    const bool chasing = m.chasing;
+    const float top = p.max_speed * (chasing ? m.boost : 1.0f);
+    const float accel = p.acceleration * (chasing ? 1.6f : 1.0f);
+    const float decel = p.deceleration * (chasing ? 1.4f : 1.0f);
+    const float turn_radius = p.turn_radius * (chasing ? 0.4f : 1.0f);
 
     // Lane: right-hand lane normally, the middle when responding with siren,
     // the oncoming lane while overtaking.
-    float lane = m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
+    float lane = chasing || m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
     if (m.overtake_time > 0) {
         lane = -0.5f;
         m.overtake_time = std::max(0.0f, m.overtake_time - dt);
@@ -2273,19 +2306,21 @@ bool Simulation::drive(Mover& m) {
     // Remaining length and the speed the corners ahead allow.
     float remaining = distance_xy(pos, r[seg + 1].position);
     float corner_limit = 1e30f;
-    const float brake = p.max_speed * p.max_speed / (2 * p.deceleration) + 200;
-    for (std::size_t k = seg + 1; k + 1 < r.size(); ++k) {
+    const float brake = top * top / (2 * decel) + 200;
+    for (std::size_t k = seg + 1; k + 1 < r.size() && !chasing; ++k) {
         if (remaining < brake) {
             const Vec3 a = r[k - 1].position, b = r[k].position, c = r[k + 1].position;
             const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
-            const float v = p.max_speed * std::clamp(1 - turn / 2.0f, 0.2f, 1.0f);
-            corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * p.deceleration * remaining));
+            const float v = top * std::clamp(1 - turn / 2.0f, 0.2f, 1.0f);
+            corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * decel * remaining));
         }
         remaining += distance_xy(r[k].position, r[k + 1].position);
     }
 
     // Steer towards a point ahead on the route (pure pursuit).
-    float look = std::clamp(std::abs(m.speed) * 0.7f, 150.0f, 600.0f);
+    // (a chase looks less far ahead, so it turns at the corner rather than cutting it)
+    float look = chasing ? std::clamp(std::abs(m.speed) * 0.25f, 150.0f, 300.0f)
+                         : std::clamp(std::abs(m.speed) * 0.7f, 150.0f, 600.0f);
     Vec3 aim = end;
     {
         std::size_t k = seg;
@@ -2302,7 +2337,8 @@ bool Simulation::drive(Mover& m) {
     }
     const float to_end = distance_xy(pos, end);
     // Responding: close to the destination the siren goes off and it slows down.
-    const bool approaching = m.response != Response::None && to_end < kResponseRules.siren_off_distance;
+    const bool approaching =
+        !chasing && m.response != Response::None && to_end < kResponseRules.siren_off_distance;
     if (approaching && m.response == Response::LightsAndSiren) {
         m.response = Response::Lights;
     }
@@ -2310,8 +2346,8 @@ bool Simulation::drive(Mover& m) {
 
     // Points inside either turning circle cannot be reached driving forwards.
     auto inside_turn = [&](Vec3 q) {
-        const Vec3 left{-std::sin(m.heading) * p.turn_radius, std::cos(m.heading) * p.turn_radius, 0};
-        const float r2 = p.turn_radius * p.turn_radius * 0.95f;
+        const Vec3 left{-std::sin(m.heading) * turn_radius, std::cos(m.heading) * turn_radius, 0};
+        const float r2 = turn_radius * turn_radius * 0.95f;
         return distance_sq_xy(q, pos + left) < r2 || distance_sq_xy(q, pos - left) < r2;
     };
     if (to_end < 1.5f * p.turn_radius && inside_turn(end) && std::abs(m.speed) < 60) {
@@ -2343,19 +2379,21 @@ bool Simulation::drive(Mover& m) {
             m.reverse_time = 0;
         }
     } else {
-        const float max_yaw = std::max(m.speed, 100.0f) / p.turn_radius;
+        const float max_yaw = std::max(m.speed, 100.0f) / turn_radius;
         new_heading = wrap_angle(m.heading + std::clamp(err, -max_yaw * dt, max_yaw * dt));
 
         // Speed: top speed, less for sharp steering, corners, the end, and vehicles ahead.
-        float target = p.max_speed * std::clamp(1 - std::abs(err) / 1.6f, 0.15f, 1.0f);
-        if (std::abs(err) > 1.2f) {
+        float target = chasing ? top : top * std::clamp(1 - std::abs(err) / 1.6f, 0.15f, 1.0f);
+        if (std::abs(err) > (chasing ? 2.2f : 1.2f)) {
             target = std::min(target, 50.0f); // nearly behind: slow, so it turns on the spot or backs up
         }
         target = std::min(target, corner_limit);
         if (approaching) {
             target = std::min(target, p.max_speed * kResponseRules.approach_speed);
         }
-        target = std::min(target, std::sqrt(2 * p.deceleration * std::max(0.0f, to_end - 20)));
+        if (!chasing || m.dead_end) { // a chase has no end to brake for, unless the road has one
+            target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, to_end - 20)));
+        }
         const Gap gap = gap_ahead(m);
         if (m.ghost_time <= 0 && gap.distance < 300) {
             m.blocker = gap.id;
@@ -2376,6 +2414,28 @@ bool Simulation::drive(Mover& m) {
                 nudging = true;
             }
         }
+        // Traffic pulls over to let a siren behind it through.
+        bool making_way = false;
+        if (!chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer &&
+            !trails_.contains(m.id.value)) {
+            const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
+            for_each_vehicle_near(pos, [&](const Mover& o) {
+                if (o.id == m.id || std::abs(o.speed) < 50 ||
+                    (o.response != Response::LightsAndSiren && !o.chasing)) {
+                    return;
+                }
+                const Vec3 rel = world_.position(o.slot) - pos;
+                const float ahead = rel.x * forward.x + rel.y * forward.y;
+                const float side = rel.x * forward.y - rel.y * forward.x;
+                making_way = making_way || (ahead < 0 && ahead > -900 && std::abs(side) < 250 &&
+                                            std::cos(o.heading - m.heading) > 0.5f);
+            });
+        }
+        if (making_way) {
+            m.lane_target = r[seg].half_width * 0.35f;
+            m.lane_hold = 1.5f;
+            target = std::min(target, 60.0f);
+        }
         m.lane_hold = std::max(0.0f, m.lane_hold - dt);
         if (m.lane_hold <= 0) {
             m.lane_target = 0;
@@ -2387,7 +2447,19 @@ bool Simulation::drive(Mover& m) {
         // with the lower id edges on; the collision check still keeps them apart.
         const bool crossing = std::abs(wrap_angle(gap.heading - m.heading)) > 0.7f;
         const bool priority = standing && !gap.parked && crossing && m.blocked_time > 2 && m.id < gap.id;
-        const float gap_limit = std::sqrt(2 * p.deceleration * std::max(0.0f, gap.distance - 60));
+        float gap_limit = std::sqrt(2 * decel * std::max(0.0f, gap.distance - 60));
+        if (chasing) {
+            // The one ahead is moving: follow at its speed, close behind.
+            const float lead = std::max(0.0f, gap.speed * std::cos(gap.heading - m.heading));
+            const float spare = gap.distance - 100; // closer than this: drop back
+            gap_limit = spare >= 0 ? std::sqrt(lead * lead + 2 * decel * spare)
+                                   : std::max(0.0f, lead + spare * 3);
+            // Go round slower traffic in the way (not the others in the chase).
+            const Mover* ahead = gap.distance < 500 && lead < top * 0.5f ? world_.mover(gap.id) : nullptr;
+            if (ahead && !ahead->chasing && !ahead->gave_up && m.overtake_time <= 0 && r[seg].half_width > 0) {
+                m.overtake_time = 1.5f;
+            }
+        }
         if (gap_limit < target && !priority) {
             target = gap_limit;
         }
@@ -2402,11 +2474,11 @@ bool Simulation::drive(Mover& m) {
         if (priority || passing || (nudging && gap.distance > 20)) {
             target = std::max(target, 60.0f); // creep on; the collision check has the last word
         }
-        if (m.ghost_time <= 0) {
+        if (m.ghost_time <= 0 && !chasing) {
             target = std::min(target, junction_limit(m, pos, gap.distance));
         }
-        m.speed = m.speed < target ? std::min(target, m.speed + p.acceleration * dt)
-                                   : std::max(target, m.speed - p.deceleration * dt);
+        m.speed = m.speed < target ? std::min(target, m.speed + accel * dt)
+                                   : std::max(target, m.speed - decel * dt);
     }
 
     // Last resort against gridlock (two vehicles in each other's way that backing up
@@ -2429,10 +2501,16 @@ bool Simulation::drive(Mover& m) {
                 m.ghost_time = dt;
             }
         }
-    } else if (m.jam_time > kJamTime && m.blocker) {
+    } else if (m.blocker && m.jam_time > 1) {
+        // A car being chased squeezes past a pursuer that pins it, soon; others wait longer,
+        // go round what is parked, and the pursuers of one car queue behind each other.
         const Mover* b = world_.mover(m.blocker);
-        if (!b || b->actions.empty()) {
-            m.jam_time = 0; // parked: going round it is the way
+        const bool escaping = chasing && b && b->chasing && trails_.contains(m.id.value);
+        if (!escaping && m.jam_time <= kJamTime) {
+            // not long enough yet
+        } else if (!escaping && (!b || b->actions.empty() ||
+                                 (chasing && (b->chasing || trails_.contains(b->id.value))))) {
+            m.jam_time = 0;
         } else {
             m.ghost_time = kGhostTime;
             m.ghost_total = 0;
@@ -2462,13 +2540,17 @@ bool Simulation::drive(Mover& m) {
     } else {
         m.blocked_time = 0;
     }
+    // A fast turn throws the tail out.
+    const float yaw_rate = wrap_angle(new_heading - m.heading) / dt;
+    const float slide = chasing && m.speed > 300 ? std::clamp(yaw_rate * 0.15f, -0.35f, 0.35f) : 0.0f;
+    m.slide += (slide - m.slide) * std::min(1.0f, 8 * dt);
     m.heading = new_heading;
     pos = next;
     const float t_new = std::clamp(project_t(seg), 0.0f, 1.0f);
     pos.z = r[seg].ground ? ground_height(pos.x, pos.y)
                           : r[seg].position.z + (r[seg + 1].position.z - r[seg].position.z) * t_new;
     place(m, pos);
-    world_.set_rotation(m.slot, rotation_z(m.heading));
+    world_.set_rotation(m.slot, rotation_z(m.heading + m.slide));
     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
 
     // Arrived, or circling the end: park.
@@ -2812,6 +2894,12 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Order:
         order_step(m, a);
+        break;
+    case Action::Type::Pursue:
+        pursue_step(m, a);
+        break;
+    case Action::Type::Evade:
+        evade_step(m, a);
         break;
     case Action::Type::Ladder:
         ladder_step(m, a);
@@ -3375,6 +3463,7 @@ void Simulation::tick() {
     const auto t1 = Clock::now();
     build_vehicle_index();
     auto_combat();
+    update_pursuits();
     auto& movers = world_.movers();
     for (auto& m : movers) {
         if (!m.actions.empty() || m.speed != 0) {

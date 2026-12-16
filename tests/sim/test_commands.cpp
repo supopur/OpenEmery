@@ -156,6 +156,9 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetCameraLimit{true, 2500},
         cmd::SetCamera{{1, 2, 3}},
         cmd::ReportCamera{{4, 5, 6}, {0, 1, 0}},
+        cmd::SetVehicleRole{ObjectId{364}, 19},
+        cmd::Pursue{ObjectId{365}, ObjectId{366}, ActionInsert::Append},
+        cmd::SetObjectPath{ObjectId{367}, "carescapepath01"},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

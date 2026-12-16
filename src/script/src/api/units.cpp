@@ -225,6 +225,8 @@ const char* action_class(const sim::Action& action) {
     case T::EnterVehicle: return "EActionEnterCar";
     case T::LeaveVehicle: return "EActionLeaveCar";
     case T::Flee: return "EActionFlee";
+    case T::Pursue: return "EActionMove";
+    case T::Evade: return "EActionUsePath";
     case T::Extinguish: return "EActionExtinguish";
     case T::Fly: return "EActionFlyTo";
     case T::EnterHouse: return "EActionEnterHouse";
@@ -382,6 +384,30 @@ void GameObject::PushActionReturnToBase(ActionInsertMode mode) {
 void GameObject::PushActionDeleteOwner(ActionInsertMode mode) {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
         push(sim::cmd::DeleteOwner{id, bridge::insert_mode(mode)});
+    }
+}
+
+// **likely**: the flags after the first time (fade, how) are not used.
+void GameObject::PushActionDisappear(ActionInsertMode mode, float seconds, float, bool) {
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (!id || !std::isfinite(seconds)) {
+        return;
+    }
+    const sim::cmd::Wait wait{id, std::max(0.0f, seconds), bridge::insert_mode(mode)};
+    // Insert modes put the newest action first, so there the wait goes in last.
+    if (mode == ACTION_APPEND || mode == ACTION_NEWLIST) {
+        push(wait);
+        push(sim::cmd::DeleteOwner{id, bridge::insert_mode(ACTION_APPEND)});
+    } else {
+        push(sim::cmd::DeleteOwner{id, bridge::insert_mode(mode)});
+        push(wait);
+    }
+}
+
+// An action that does nothing: with ACTION_NEWLIST it stops what the object was doing.
+void GameObject::PushActionNOP(ActionInsertMode mode) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        push(sim::cmd::Wait{id, 0.0f, bridge::insert_mode(mode)});
     }
 }
 

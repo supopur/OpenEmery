@@ -10,6 +10,8 @@ namespace oe::sim {
 
 namespace {
 
+constexpr float kFollowReach = 150;    // a follower counts as there from this far (bodies keep apart)
+constexpr float kFollowReplan = 200;   // the followed one moved this far: plan again
 constexpr float kRedirectRadius = 500; // vehicles stopped around a policeman directing traffic
 constexpr float kHaltHold = 0.5f;      // seconds a unit stays held; renewed every tick
 constexpr float kNegotiateTime = 8;    // seconds of talking
@@ -66,6 +68,15 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return m.vehicle_like() && !m.vehicle && m.max_transports > 0 && persons_.find(a.other);
     case OrderKind::Tag:
         return true;
+    case OrderKind::Follow: {
+        const std::uint32_t ts = world_.slot(a.other);
+        if (inside || m.vehicle_like() || ts == World::kNoSlot || a.other == m.id) {
+            return false;
+        }
+        a.target = world_.position(ts);
+        a.value = std::max(a.value, kFollowReach);
+        return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_move(m, a.target);
+    }
     case OrderKind::PickUp: {
         const std::uint32_t ts = world_.slot(a.other);
         return !inside && ts != World::kNoSlot && a.other != m.id && !(world_.flags(ts) & kHidden) &&
@@ -328,6 +339,31 @@ void Simulation::order_step(Mover& m, Action& a) {
             put_in_transport(m, id);
         }
         finish_action(m, all);
+        break;
+    }
+    case OrderKind::Follow: {
+        const std::uint32_t ts = world_.slot(a.other);
+        const Mover* t = world_.mover(a.other);
+        if (ts == World::kNoSlot || (world_.flags(ts) & kHidden) || (t && (t->vehicle || t->house))) {
+            m.route.clear();
+            m.next = 0;
+            finish_action(m, false);
+            break;
+        }
+        const Vec3 there = world_.position(ts);
+        if (distance_xy(pos, there) <= a.value) {
+            m.route.clear();
+            m.next = 0;
+            finish_action(m, true);
+            break;
+        }
+        const bool walked = m.next >= m.route.size() || walk(m, distance_xy(pos, there) > 600 ? 1.6f : distance_xy(pos, there) > 300 ? 1.3f : 1.0f);
+        if (walked || distance_xy(there, a.target) > kFollowReplan) {
+            a.target = there;
+            if (!plan_move(m, there)) {
+                finish_action(m, false);
+            }
+        }
         break;
     }
     case OrderKind::Tag:

@@ -50,8 +50,9 @@ enum class OrderKind : std::uint8_t {
     LiftWithCrane,  // a crane vehicle lifts an object or vehicle
     DropWithCrane,  // a crane vehicle sets what it lifted down at a point
     PutInBase,      // delivers the held (arrested) person, or a vehicle's arrested passengers, to the base
+    Follow,         // a person goes after a moving one; done once it is within `value`
 };
-inline constexpr std::uint8_t kOrderKindCount = 18;
+inline constexpr std::uint8_t kOrderKindCount = 19;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {
@@ -83,6 +84,17 @@ struct FollowPath {
     ObjectId object;
     std::string path;
     ActionInsert insert = ActionInsert::NewList;
+};
+// A vehicle chases a moving vehicle or person until that stands and it is close (pursuit.cpp).
+struct Pursue {
+    ObjectId object;
+    ObjectId target;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// The map path a script gives an object (GameObject::SetObjectPath); empty: none.
+struct SetObjectPath {
+    ObjectId object;
+    std::string path;
 };
 struct Wait {
     ObjectId object;
@@ -599,6 +611,11 @@ struct SetMaxPassengers {
     std::uint32_t max = 0;
     bool force = false;
 };
+// The role a script gives a vehicle (legacy Vehicle::SetVehicleRole): its type from then on.
+struct SetVehicleRole {
+    ObjectId vehicle;
+    std::int32_t type = 0;
+};
 struct SetMaxTransports {
     ObjectId vehicle;
     std::uint32_t max = 0;
@@ -948,7 +965,8 @@ using Command = std::variant<cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnT
                              cmd::SetDayCycle, cmd::SetTrafficEnabled,
                              cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
                              cmd::SetSoundVolume, cmd::ShowMessage, cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit,
-                             cmd::SetCamera, cmd::ReportCamera>;
+                             cmd::SetCamera, cmd::ReportCamera, cmd::SetVehicleRole, cmd::Pursue,
+                             cmd::SetObjectPath>;
 
 // A command and who gave it.
 struct CommandMessage {
