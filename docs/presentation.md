@@ -485,6 +485,29 @@ shadows too (this replaces "flashing lights stay shadowless"). It must stay chea
 - A quality setting caps the cache memory and the number of shadowed lights. Budgets are
   measured with `--light-stress`, not guessed.
 
+#### Emissive surfaces from glTF models
+
+Lit polygons stay supported (drawn and creatable), but they are hard to make. A modder can
+instead use real model geometry as the glowing part of a light (maintainer, 2026-12-16):
+
+- **Source:** either a separate small light-head glTF attached to the vehicle at a point
+  (reusable across vehicles), or meshes/materials inside the vehicle's own glTF. glTF only;
+  legacy `.v3o` models keep coronas and polygons.
+- **Marking:** picked in the editor (prototype editor, editor phase 8); stored in the sidecar
+  as a list of surfaces, each naming its mesh or material and the light it follows.
+- **Look:** the surface's own texture becomes the glow, tinted by the linked light's colour and
+  scaled by an intensity; a glTF emissive texture is used instead when the material has one.
+  The surface is **hidden while its light is off**.
+- **Behaviour:** a surface only follows a linked light's on/off (and halogen fade); it is not a
+  light of its own in patterns or groups.
+- **Only glow:** it adds glow and bloom, no light on the surroundings; the linked light does
+  that.
+- **With legacy lights:** a vehicle's lit polygon for that light is hidden, its corona still
+  flashes on top.
+
+This needs glTF models in the engine (editor phase 5); step 8 only reserves the sidecar fields
+and draws surfaces once glTF meshes exist.
+
 #### Not in step 8
 
 The visual sequencer and lights editor (preview, step grid, head/tail rows) come with editor
