@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include "oe/core/text.hpp"
 #include <cstring>
 #include <string>
 #include <numbers>
@@ -387,10 +388,66 @@ void SimView::start_free_play(const vfs::Vfs& vfs, Scene& scene) {
         return;
     }
     free_play_started_ = true;
+    load_callouts(vfs);
+    if (!callouts_.empty()) {
+        scene.notes.push_back(std::to_string(callouts_.size()) + " callouts in the debug HUD (F12, Sim/Callouts)");
+    }
     char line[80];
     std::snprintf(line, sizeof line, "free play script: OnLoad ran in %.0f ms",
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     scene.notes.push_back(line);
+}
+
+// KH's call manager (and mods built on it) declares each callout as
+// `AddCallToList(id, service, ...); // name`, and starts one with its FOXCMInsertCall command.
+void SimView::load_callouts(const vfs::Vfs& vfs) {
+    const auto bytes = vfs.read("Scripts/Game/Command/FOXCallManager.script");
+    if (!bytes || !scripts_ || !scripts_->find_command("FOXCMInsertCall")) {
+        return;
+    }
+    const std::string text = oe::text::decode_legacy_text(*bytes);
+    for (std::size_t start = 0; start < text.size();) {
+        std::size_t end = text.find('\n', start);
+        end = end == std::string::npos ? text.size() : end;
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        const std::size_t call = line.find("AddCallToList(");
+        if (call == std::string::npos || call > line.find("//")) {
+            continue;
+        }
+        Callout out;
+        if (std::sscanf(line.c_str() + call, "AddCallToList( %d , %d", &out.id, &out.service) != 2) {
+            continue; // (the function's own declaration)
+        }
+        if (const std::size_t comment = line.find("//", call); comment != std::string::npos) {
+            out.name = line.substr(comment + 2);
+            out.name.erase(0, out.name.find_first_not_of(" \t"));
+            out.name.erase(out.name.find_last_not_of(" \t\r") + 1);
+        }
+        callouts_.push_back(std::move(out));
+    }
+}
+
+void SimView::start_callout(int id) {
+    if (!runner_) {
+        return;
+    }
+    // The command takes the call and a number that picks its place: id + 1000 * number. It is
+    // queued as the mod's scripts queue it (PushActionExecuteCommand) on any idle vehicle.
+    const int child = id + 1000 * (1 + std::rand() % 100000);
+    runner_->post([child](sim::Simulation& sim) {
+        for (const sim::Mover& m : sim.world().movers()) {
+            if (m.vehicle_like() && m.actions.empty() && sim.world().exists(m.id)) {
+                sim::cmd::ExecuteCommand run;
+                run.object = run.target = m.id;
+                run.command = "FOXCMInsertCall";
+                run.child_id = child;
+                run.check_target = false;
+                sim.execute(run);
+                return;
+            }
+        }
+    });
 }
 
 // STOPGAP: see docs/sim.md, "Temporary stopgaps". Remove with the script host.

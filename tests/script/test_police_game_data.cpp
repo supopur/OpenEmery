@@ -120,7 +120,7 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
                                      "getaway", car, 1500, 0);
     std::vector<ObjectId> gangsters;
     for (int i = 0; i < 2; ++i) {
-        gangsters.push_back(game.spawn(ObjectKind::Person, kCivilian, "getaway", car, 1500, 300 + 150 * i));
+        gangsters.push_back(game.spawn(ObjectKind::Person, kCivilian, "getaway", car, 1500, 300.0f + 150.0f * static_cast<float>(i)));
         sim.execute(cmd::AddPassenger{audi, gangsters.back()});
     }
     sim.execute(cmd::SetOwner{audi, kNoPlayer}); // a civilian car, as in play
@@ -147,5 +147,41 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
     game.run(60);
     CHECK(mover(sim, audi).passengers.empty());
     CHECK(mover(sim, audi).transports.empty());
+    game.report();
+}
+
+// The debug HUD's callout spawner runs KH's own insert command: id + 1000 * place number.
+TEST_CASE("KH: the insert command starts the chosen callout" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    Simulation& sim = *game.sim;
+    game.run(90);
+    const ObjectId car = police_car(game);
+    REQUIRE(car != kNoObject);
+    const auto waiting = [&] {
+        Snapshot snap;
+        sim.write_snapshot(snap);
+        return std::count_if(snap.spawned.begin(), snap.spawned.end(),
+                             [](const auto& s) { return s.name == "FOXCM WAIT OBJECT"; });
+    };
+    const auto before = waiting();
+    // Vehicle fire, car crash, stolen car: at least one of each pair of tries finds a place.
+    int started = 0;
+    for (const int id : {2, 101, 721}) {
+        const auto had = waiting();
+        for (int place = 1; place <= 6 && waiting() == had; ++place) {
+            cmd::ExecuteCommand run;
+            run.object = run.target = car;
+            run.command = "FOXCMInsertCall";
+            run.child_id = id + 1000 * place;
+            run.check_target = false;
+            sim.execute(run);
+            game.run(3);
+        }
+        started += waiting() > had ? 1 : 0;
+        MESSAGE("call " << id << std::string(waiting() > had ? " started" : " did not start"));
+    }
+    CHECK(started >= 2);
+    CHECK(waiting() > before);
     game.report();
 }

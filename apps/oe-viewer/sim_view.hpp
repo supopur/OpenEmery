@@ -67,10 +67,19 @@ class SimView {
     // scripts hide their callout assets (named objects) at the start; until scripts
     // run, this stands in for that.
     void hide_named(Scene& scene);
+    void load_callouts(const vfs::Vfs& vfs);
     // --squad: a test squad of the player's on the roads nearest to the camera: a fire
     // engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two firefighters and
     // two paramedics (base game prototypes).
     void spawn_squad(Scene& scene);
+    // The mod's callouts (KH's call manager lists them in its script); empty without one.
+    struct Callout {
+        int id = 0;
+        int service = 0; // 0 fire and technical, 1 rescue, 2 police
+        std::string name;
+    };
+    const std::vector<Callout>& callouts() const { return callouts_; }
+    void start_callout(int id); // through the mod's own FOXCMInsertCall command
     // --hose-demo (with --squad): the first firefighter lays a hose from the engine.
     void demo_hose() { hose_demo_ = true; }
     // --log-orders: orders, buttons and hose water marks on stderr (order_log.hpp).
@@ -349,6 +358,7 @@ class SimView {
     std::vector<std::uint32_t> named_ids_; // sorted: map ids of named objects
     bool hide_named_ = false;
     bool free_play_started_ = false; // the mod's fp_freeplay.script ran
+    std::vector<Callout> callouts_;
     // Units made while the game runs that the stream has, by id, with their prototype.
     std::map<std::uint32_t, std::string> shown_spawned_;
     std::vector<std::uint32_t> spawned_now_; // scratch, sorted
