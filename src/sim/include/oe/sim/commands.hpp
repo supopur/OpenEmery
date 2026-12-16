@@ -988,6 +988,30 @@ struct SetTimerPaused {
     bool paused = true;
 };
 
+// --- Events (events.hpp, docs/sim.md "Events"). The game only. ---
+
+// The new subscription's id is EventBus::next_id() from before the command.
+struct SubscribeEvent {
+    std::uint32_t script = 0; // the script host's number of the calling script
+    std::string event;
+    std::string callback;
+    ObjectId filter_object; // none, or only events on this object (dies with it)
+    std::string filter_tag; // empty, or only events whose object has this tag
+};
+struct UnsubscribeEvent {
+    std::uint32_t subscription = 0;
+};
+struct RaiseEvent {
+    std::string event;
+    ObjectId object;
+    ObjectId other;
+    std::int32_t user = 0;
+    std::int32_t extra = 0;
+    float value = 0.0f;
+    std::string text;
+    float delay_seconds = 0.0f; // > 0 for RaiseLater
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1022,7 +1046,8 @@ using Command = std::variant<
     cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit, cmd::SetCamera, cmd::ReportCamera,
     cmd::SetVehicleRole, cmd::Pursue, cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData,
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
-    cmd::CancelObjectTimers, cmd::SetTimerPaused>;
+    cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
+    cmd::RaiseEvent>;
 
 // A command and who gave it.
 struct CommandMessage {

@@ -137,6 +137,7 @@ bool World::remove(ObjectId id) {
     data_.erase(DataOwner::of(id));
     tags_.erase(id);
     timers_.cancel_object(id);
+    events_.unsubscribe_object(id);
     spatial_.remove(s2);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);

@@ -349,6 +349,15 @@ template <class A> void fields(A& a, cmd::CancelObjectTimers& c) {
 template <class A> void fields(A& a, cmd::SetTimerPaused& c) {
     a(c.timer, c.paused);
 }
+template <class A> void fields(A& a, cmd::SubscribeEvent& c) {
+    a(c.script, c.event, c.callback, c.filter_object, c.filter_tag);
+}
+template <class A> void fields(A& a, cmd::UnsubscribeEvent& c) {
+    a(c.subscription);
+}
+template <class A> void fields(A& a, cmd::RaiseEvent& c) {
+    a(c.event, c.object, c.other, c.user, c.extra, c.value, c.text, c.delay_seconds);
+}
 template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
@@ -1076,6 +1085,15 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetTimerPaused& c) const {
             return (c.paused ? "PauseTimer " : "ResumeTimer ") + std::to_string(c.timer);
+        }
+        std::string operator()(const cmd::SubscribeEvent& c) const {
+            return "SubscribeEvent " + c.event + " -> " + c.callback;
+        }
+        std::string operator()(const cmd::UnsubscribeEvent& c) const {
+            return "UnsubscribeEvent " + std::to_string(c.subscription);
+        }
+        std::string operator()(const cmd::RaiseEvent& c) const {
+            return "RaiseEvent " + c.event;
         }
         std::string operator()(const cmd::EquipWeapon& c) const {
             return std::string(c.draw ? "DrawWeapon " : "HolsterWeapon ") + id_text(c.person);

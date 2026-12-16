@@ -427,6 +427,47 @@ void draw_timers(const sim::Snapshot* snapshot, sim::ObjectId object) {
     }
 }
 
+// Script event subscriptions and recent events (OEEvent): those of one object, or all
+// with `object` 0.
+void draw_script_events(const sim::Snapshot* snapshot, sim::ObjectId object) {
+    if (!snapshot || !snapshot->script_events) {
+        return;
+    }
+    const sim::EventView& evs = *snapshot->script_events;
+    for (const sim::EventSubEntry& s : evs.subscriptions) {
+        if (object && s.filter_object != object) {
+            continue;
+        }
+        char filter[64] = "";
+        if (!object && s.filter_object) {
+            std::snprintf(filter, sizeof(filter), " on #%u", s.filter_object.value);
+        } else if (!s.filter_tag.empty()) {
+            std::snprintf(filter, sizeof(filter), " [%s]", s.filter_tag.c_str());
+        }
+        ImGui::Text("Sub %u %s -> %s%s", s.id, s.event.c_str(), s.callback.c_str(), filter);
+    }
+    if (!object && evs.total_subscriptions > evs.subscriptions.size()) {
+        ImGui::TextDisabled("and %zu more", evs.total_subscriptions - evs.subscriptions.size());
+    }
+    if (!object && !evs.recent.empty()) {
+        ImGui::SeparatorText("Recent events");
+        for (auto it = evs.recent.rbegin(); it != evs.recent.rend(); ++it) {
+            const sim::RecentEventEntry& r = *it;
+            char obj[24] = "";
+            if (r.object) {
+                std::snprintf(obj, sizeof(obj), " #%u", r.object.value);
+            }
+            if (!r.text.empty()) {
+                ImGui::Text("[t%llu] %s%s (%d) \"%s\"", static_cast<unsigned long long>(r.tick),
+                            r.event.c_str(), obj, r.user, r.text.c_str());
+            } else {
+                ImGui::Text("[t%llu] %s%s (%d)", static_cast<unsigned long long>(r.tick),
+                            r.event.c_str(), obj, r.user);
+            }
+        }
+    }
+}
+
 // Sim/Script data: what scripts keep for the whole game and for each player.
 void draw_script_data_panel(DebugContext& ctx) {
     GameLink* game = ctx.sim.game();
@@ -449,6 +490,11 @@ void draw_script_data_panel(DebugContext& ctx) {
     if (snapshot && snapshot->timers && snapshot->timers->total > 0) {
         ImGui::SeparatorText("Timers");
         draw_timers(snapshot, sim::kNoObject);
+    }
+    if (snapshot && snapshot->script_events &&
+        (snapshot->script_events->total_subscriptions > 0 || !snapshot->script_events->recent.empty())) {
+        ImGui::SeparatorText("Events");
+        draw_script_events(snapshot, sim::kNoObject);
     }
 }
 
@@ -605,6 +651,7 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
 
     draw_tags(snapshot, id);
     draw_timers(snapshot, id);
+    draw_script_events(snapshot, id);
     draw_script_data(ctx, sim::DataOwner::of(id), "Script data", snapshot);
 
     if (det && !det->raw_commands.empty()) {
