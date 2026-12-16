@@ -3,6 +3,31 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-106 — 2026-12-17 — Native maps (editor phase 2)
+Format: [formats/native-map.md](formats/native-map.md). Decided while the maintainer was asleep;
+**to confirm with the maintainer**:
+- **Floor tiles stay as the legacy 512 px BC1 tiles** (`floor/tile_NNN.dds` and a grid), not a
+  `color.png` per chunk as the plan sketched: the conversion is exact and costs nothing. Painted
+  layers (phase 9) replace them.
+- **Our PNGs are uncompressed** (deflate "stored" blocks), so that a picture is the same bytes on
+  every system without a zlib dependency. A compressor of our own settings can come later.
+- **Surface meshes are binary files** (`meshes/<id>.mesh`): KH `freeplay`'s detail polygons were
+  142 MB as text.
+- **Reading is strict:** any bad value refuses the whole map with the file's name; a newer schema
+  is refused too (not opened read only). Unknown keys are kept and written back.
+- **Ids:** an imported map's elements are 1, 2, 3, ... (the same on every import); new ones are
+  time-ordered. The order of the ids is the order of the map's lists.
+- **Chunk folders are named from the world's origin**, so that resizing a map moves nothing.
+- **Saving an original map** (Ctrl+S) makes `Maps/<its name>/` in the open mod and never overwrites
+  a folder that is there. In a legacy mod listed as writable (D-105) it asks first; the original
+  game does not read the folder.
+- **Rename** (asset browser) works in mod projects only, not in legacy mods, whose own maps and
+  prototypes would lose the file. It rewrites the mod's native maps; files of the original formats
+  that name it are counted and left.
+- Duplicate leaves the copy of the active object active.
+- No schema 2 exists, so the upgrade test runs a made-up chain of steps.
+Rejected: one big map file (merge conflicts, slow saves); YAML or JSON (TOML is already in use).
+
 ## D-105 — 2026-12-16 — The light editor may write a sidecar into a listed legacy mod (KH)
 Legacy mod folders are otherwise read only. The maintainer allows one exception, for KH: the light
 editor may write `<prototype>.oelights.toml` there, after asking before it adds a file. It is ours,

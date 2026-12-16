@@ -7,8 +7,8 @@ Status: **phase 0 is done** (window with dockable panels, camera, hotkeys, crash
 with undo, save and recovery, mod projects, asset browser, view of legacy maps) and **phase 1 is built:
 placing and editing objects on a map**. A map's placed objects can be selected, placed, moved,
 turned, scaled, aligned, copied, grouped, hidden, locked, deleted and given values of their own, with
-full undo; **nothing of a map is saved yet** (that is phase 2), and streets, areas, paths and points
-are still read only. **Phase 8a is built: the light editor** of a vehicle's light sidecar
+full undo, and **phase 2 is built: maps are saved as [native maps](formats/native-map.md)**, with
+autosave and recovery. Streets, areas, paths and points are still read only. **Phase 8a is built: the light editor** of a vehicle's light sidecar
 ([Lights](#lights)). Run on macOS (Metal) and Windows (Vulkan, MSVC), 2026-12-16.
 [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
@@ -78,12 +78,33 @@ layout.
 
 **File > Open map** lists every map of the mod (first) and the game; a double-click on a map in the
 asset browser or its **Open map** button does the same. A legacy map is read into memory
-(`editor::MapDocument`): it has no file of its own and **nothing is written**, so a read-only legacy
-mod opens like any other. Its objects can be edited; opening another map or mod, closing it or
-quitting then asks first, because the changes would be lost. It is loaded from the open mod's files: opening another
+(`editor::MapDocument`): it has no file of its own, and opening it writes nothing. It is loaded from
+the open mod's files: opening another
 mod loads the same map path again from those (or says it is not there). A map of the game is read as
 `base:Maps/...`, so that a mod's file of the same name does not take its place; what the map refers
 to is still looked up in the mod first, as the game does.
+
+**Saving** (Ctrl+S, File > Save). A map is saved as a [native map](formats/native-map.md), a folder
+`Maps/<name>/` whose `map.toml` is what the lists show (by the folder's name).
+
+- A native map is saved in place; a save writes only the files that changed (a moved object: one
+  chunk).
+- A legacy map is saved **into the open mod** as `Maps/<its name>/`, and the view is that map from
+  then on, with its history. A folder that is there is never overwritten (open its `map.toml`
+  instead). Without a mod nothing can be saved. A legacy mod must be listed as writable (see
+  "Lights"), and the editor asks before it makes the folder.
+- A native map of a mod below the open one, or of the game, can be edited but not saved.
+- Opening another map or mod, closing or quitting with unsaved changes asks to **Save**, not to,
+  or cancel.
+- A native map that is open has the journal, autosave and lock of any document ("Documents, undo
+  and recovery"): after a crash it offers to recover before it shows the map. A legacy map has none
+  until it is saved.
+- **New mod** makes and opens `Maps/first/`, a flat empty map of the usual size (32768 units each
+  way, noon).
+
+`oe-tool map-import` converts a legacy map on the command line. KH `freeplay` (9305 objects, 1463
+other things; Release, M4, 2026-12-17): 1597 files, 103 MB, written in 0.4 s, read in 0.3 s. The
+game does not load native maps yet (phase 3).
 
 - **Outliner:** everything on the map in groups: Objects, Houses, Open houses, Vehicles, Persons,
   Streets, Paths, Triggers, Virtual objects, Spawn points, Waiting points, Stopping points, Fire
@@ -148,8 +169,8 @@ holds the tools and their settings.
   rain (wet ground and mist; falling drops are not drawn), fog, the map's lamps and windows,
   headlights and blue lights of the vehicles. A preview only.
 
-The scale of an object is kept by the editor; the original's map format has none, so it will only
-survive in the native format (phase 2).
+The scale of an object is kept by the editor and saved in a native map; the original's map format
+has none.
 
 Limits: the Outliner groups by kind (not by map group or chunk); the selection is shown as boxes drawn
 over everything (the first 400, then one box around all); changing a prototype of placed objects,
@@ -161,7 +182,7 @@ what the map attached to it along.
 A prototype shown in the viewport has an **Edit lights** button. To show one on its own:
 double-click it in the asset browser or press **Edit** there; for an object on the map, **Edit** in
 the Inspector or **Edit prototype** in its right-click menu. **File > Open map** goes back (the map
-is loaded again, and changes to it, which cannot be saved yet, are dropped after asking). The light editor works on its sidecar, `<name>.oelights.toml`, and nothing else: the
+is loaded again, after asking about unsaved changes). The light editor works on its sidecar, `<name>.oelights.toml`, and nothing else: the
 format is in [modding/vehicle-lights.md](modding/vehicle-lights.md), the behaviour in
 [presentation.md](presentation.md) "Lights". A prototype without a sidecar is unchanged until
 one is saved.
@@ -354,6 +375,10 @@ It lists the prototypes, models, textures, sounds and maps of the game and the m
   few per frame. Sounds and maps have none yet.
 - **Details** of the selected asset: path, origin, size, **Used by** (prototypes, maps and models that
   refer to it), **Uses**, and references that were not found. A click in a list selects that asset.
+- **Rename** (a mod project's own prototype, model, texture or sound): the file gets a new name in
+  its folder, a prototype's light file with it, and the mod's native maps are rewritten to match.
+  Files of the original formats that name it are counted in the dialog and not changed. What is open
+  must be saved first. A native map is one asset; its files are not listed.
 
 The index (`AssetIndex`, `AssetScan`) lists the folders first, so names appear in under a second,
 then reads the prototypes, models and maps for their references on several threads. It is cached by
@@ -453,6 +478,8 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `map_document.hpp` | `MapDocument`: a map's elements, groups, search and properties; objects change only through commands |
 | `map_commands.hpp` | the commands of a map (add, remove, place, flags, group, values) and their byte form |
 | `map_edit.hpp` | `MapEdit`: what the user does, as steps (gestures, clipboard, align, groups) |
+| `map_files.hpp` | a native map's folder: all-or-nothing save, read, the flat first map; the format is `codec/native/map.hpp` |
+| `rename_asset.hpp` | renaming a mod's file and the references in its native maps |
 | `light_document.hpp`, `light_edit.hpp` | `LightDocument` (a light sidecar, its one command and byte form) and `LightEdit`: the light editor's operations |
 | `transform.hpp` | rotation, scale, snapping, align and distribute math |
 | `gizmo.hpp` | the gizmos' handles, picking them and what a drag means |
@@ -476,6 +503,8 @@ old and new values, writes itself and is registered in `commands()`.
 | Logic (`src/editor`) | unit tests (`ctest --preset check -L editor`) on macOS and Windows; under AddressSanitizer and UndefinedBehaviorSanitizer on macOS, with seeded damaged TOML, asset caches, mod descriptions and maps |
 | Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
 | Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
+| Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); not yet run on Windows or Linux |
+| Saving, recovery, New mod's map, rename in the interface | the UI test, on macOS (2026-12-17) |
 | Views, G R S, touchpad scroll and pinch, Mac keys, the light editor's edits, opening a prototype from a map | the same UI test, on macOS (2026-12-16); scroll and pinch are sent by the script, not by a real touchpad, and it has not run on Windows since these were added |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
