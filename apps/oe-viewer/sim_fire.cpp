@@ -479,7 +479,7 @@ void SimFire::add_vents(Scene& scene, float sim_dt) {
     scene.lighting.fire_vent_count = static_cast<std::uint32_t>(shown);
 }
 
-void SimFire::update(const sim::Snapshot& latest, const MapStream& stream, Scene& scene,
+void SimFire::update(const sim::Snapshot& latest, MapStream& stream, Scene& scene,
                      const std::unordered_map<std::uint32_t, Vec3>& hands) {
     const sim::PlaceOf place = [&](sim::ObjectId id) { return place_of(id, stream, scene); };
     // Each event is drawn once, however many ticks came since the last frame; the first frame
@@ -497,6 +497,16 @@ void SimFire::update(const sim::Snapshot& latest, const MapStream& stream, Scene
     const float sim_dt = last_sim_time_ < 0 ? 0.0f : static_cast<float>(std::clamp(latest.time - last_sim_time_, 0.0, 1.0));
     last_sim_time_ = latest.time;
     anchor(latest, stream, dt, sim_dt, scene);
+    // Trees, houses and wrecks change to their burnt models as the fire eats them.
+    for (const sim::BurnAmount& b : latest.burn_amounts) {
+        if (const MapStream::PlacedObject* o = placed(b.object, stream)) {
+            stream.show_burnt(*o,
+                              b.status == sim::BurnStatus::FullBurned   ? 2
+                              : b.status == sim::BurnStatus::HalfBurned ? 1
+                                                                        : 0,
+                              scene);
+        }
+    }
     fires_ = static_cast<std::uint32_t>(frame_.emitters.size());
     for (model::AgentStream& s : frame_.streams) {
         const auto hand = s.monitor ? hands.end() : hands.find(static_cast<std::uint32_t>(s.id));

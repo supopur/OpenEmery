@@ -448,7 +448,8 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
         if (auto m = model(model_name, proto->get_int("AlphaReflection").value_or(0) != 0)) {
-            out.parts.push_back({std::move(m), parent});
+            out.parts.push_back({std::move(m), parent, proto->get_string("HalfBurnedModelName").value_or(""),
+                                 proto->get_string("FullBurnedModelName").value_or("")});
         } else if (depth == 0) {
             return false; // the prototype's own model is missing: draw a placeholder
         }

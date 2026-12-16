@@ -59,6 +59,8 @@ struct CpuModel {
 struct PrototypePart {
     std::shared_ptr<const CpuModel> model;
     Mat4 transform;
+    // Its models once fire has damaged it (paths); "" if the prototype names none.
+    std::string half_burnt{}, full_burnt{};
 };
 
 // The lights of the prototype or of one attached to it, placed like a part.

@@ -924,6 +924,39 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     spawn_entry_[id] = tracked_.size() - 1;
 }
 
+void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene& scene) {
+    PlacedObject& o = tracked_[static_cast<std::size_t>(&object - tracked_.data())];
+    if (!o.prototype || o.parts.size() != o.prototype->parts.size()) {
+        return; // a placeholder
+    }
+    for (std::size_t i = 0; i < o.parts.size(); ++i) {
+        const PrototypePart& part = o.prototype->parts[i];
+        for (const std::string* path : {&part.half_burnt, &part.full_burnt}) {
+            if (!path->empty() && burnt_requested_.insert(*path).second) {
+                loader_->request(*path);
+            }
+        }
+        if (stage == o.burnt) {
+            continue;
+        }
+        const std::string& path = stage >= 2 && !part.full_burnt.empty() ? part.full_burnt : part.half_burnt;
+        const CpuModel* model = part.model.get();
+        if (stage > 0 && !path.empty()) {
+            const auto burnt = loader_->prototype(path); // cached; the model lives as long as the loader
+            if (burnt && burnt->status == Prototype::Status::Ok && !burnt->parts.empty()) {
+                model = burnt->parts.front().model.get();
+            }
+        }
+        const GpuModel& g = gpu_->model(*model);
+        if (!g.placeholder) {
+            scene.instances.set_mesh(o.parts[i].id, g.mesh);
+            scene.instances.set_bone_base(o.parts[i].id, g.bone_base);
+            o.parts[i].model = model;
+        }
+    }
+    o.burnt = stage;
+}
+
 void MapStream::despawn(std::uint32_t id, Scene& scene) {
     const auto key = spawn_key_.find(id);
     if (key == spawn_key_.end()) {
@@ -931,6 +964,7 @@ void MapStream::despawn(std::uint32_t id, Scene& scene) {
     }
     if (const auto e = spawn_entry_.find(id); e != spawn_entry_.end()) {
         PlacedObject& o = tracked_[e->second];
+        show_burnt(o, 0, scene); // the parts are reused for an intact one
         const Mat4 hidden = render::translation({0, 0, -1e7f}); // far below the map: culled
         for (const auto& part : o.parts) {
             scene.instances.set_transform(part.id, hidden);

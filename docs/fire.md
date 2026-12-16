@@ -146,8 +146,12 @@ A standing object's fuel is its category's load × the material's `burntime` rat
 (the model's bounding radius / the typical one)^1.5, within 0.5–4. Typical radii (the median of KH's
 freeplay map): tree 300, bush 140, standard and plastic 100, room and building 600. Vehicles, spills and
 people are not scaled. Trees (2.5 GJ) and bushes (0.6 GJ) hold more than real ones: with real loads at
-`fire_burnout_time_scale` 3 a tree was out within a minute. Burnt-out trees and houses keep their
-unburnt model: the burnt models are not swapped in yet.
+`fire_burnout_time_scale` 3 a tree was out within a minute.
+
+`oe-viewer` swaps in a prototype's `HalfBurnedModelName` and `FullBurnedModelName` models when the burn
+status reaches HalfBurned and FullBurned (`MapStream::show_burnt`). A part that names none (attached
+children often) keeps its model. The burnt models are read on a loader thread as soon as the object
+takes damage.
 
 ### Growth, radiation spread, smoke & burnout
 

@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace oe::viewer {
@@ -179,8 +180,12 @@ class MapStream {
         Mat4 world;               // where the map put it
         std::vector<Scene::Part> parts;
         const Prototype* prototype = nullptr; // kept alive by the loader
+        std::uint8_t burnt = 0;               // the models shown: 0 its own, 1 half burnt, 2 burnt out
     };
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
+    // Shows one of placed_objects() with the models fire left of it (0, 1 or 2 as above). Called
+    // with 0 while it only burns, this reads the burnt ones ahead on a loader thread.
+    void show_burnt(const PlacedObject& object, std::uint8_t stage, Scene& scene);
     // The placed map object (not a vehicle or person) whose shape the ray hits first: its
     // MapObject::id, and in `distance` how far along the ray; 0 if none. Flat things
     // (roads, pavements) are left to the ground. `direction` has length 1.
@@ -239,6 +244,7 @@ class MapStream {
     std::unordered_map<std::string, std::vector<Scene::Part>> attachment_pool_;           // key -> hidden, reusable
     AssetLoader* loader_ = nullptr;
     GpuAssets* gpu_ = nullptr;
+    std::unordered_set<std::string> burnt_requested_; // burnt model paths asked of the loader
     bool started_ = false;
     std::vector<Object> objects_;
     std::unordered_map<std::string, std::vector<std::uint32_t>> waiting_; // prototype key -> objects
