@@ -11,6 +11,8 @@ changed, and new callouts and commands added, using the OpenEmery APIs (`OEData`
 **BFERF stays the legacy mod** and must run unchanged (goal 1 of AGENTS.md). KH builds on BFERF's
 scripts, so every KH change must be made in KH's own files and never in BFERF's.
 
+The reusable, clean-room script bundle that KH is meant to adopt module by module: [core-bundle-plan.md](core-bundle-plan.md).
+
 Sources: [legacy/mod-hacks.md](legacy/mod-hacks.md) (the survey, KH column), KH's `Scripts/` read
 directly, [legacy/scripts.md](legacy/scripts.md) "KH against BFERF",
 [legacy/scripts-bferf.md](legacy/scripts-bferf.md), [script-roadmap.md](script-roadmap.md),

@@ -72,6 +72,7 @@ original game.
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and current status |
 | [docs/compatibility.md](docs/compatibility.md) | Game versions, target mods, compatibility rules |
 | [docs/kh-plan.md](docs/kh-plan.md) | KH (Kralovske Hradiste) as the bleeding-edge mod: subsystems, bugs, speed, step-by-step migration onto the `OE*` script APIs, shared code, process; BFERF stays unchanged |
+| [docs/core-bundle-plan.md](docs/core-bundle-plan.md) | OpenEmery Core: plan for a separate, CC0 clean-room script bundle (own repo) that mods copy instead of the VCmd/FOX/BFE frameworks: modules, phases, clean-room process, licence |
 | [docs/legacy/engine.md](docs/legacy/engine.md) | Facts about the original engine (Vision 4.7, CINT, filesystem, script dialect) |
 | [docs/legacy/editor-manual.md](docs/legacy/editor-manual.md) | Facts from the official editor manual: material fields, person traits, paths, spawns, waiting/stopping points, map properties, mission conditions |
 | [docs/legacy/vehicle-lights.md](docs/legacy/vehicle-lights.md) | Lights of vehicles, lamps, houses and objects: coronas, lit polygons, radiation, types, night, flash curve, reflective materials; reference vehicles and open questions. Design: presentation.md "Lights" (D-083) |

@@ -288,6 +288,8 @@ Kralovske Hradiste is the mod that adopts these features first (maintainer, 2026
 unchanged. Which hacks of KH each feature replaces, in what order and with what risk:
 [kh-plan.md](kh-plan.md).
 
+The bundle of commands and utilities built on these features (separate repo, CC0, clean-room): [core-bundle-plan.md](core-bundle-plan.md).
+
 ## Documentation for modders
 
 When E1 is built, start `docs/modding/openemery-api.md`: one page for modders (not engine
