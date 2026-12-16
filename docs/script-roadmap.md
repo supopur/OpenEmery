@@ -30,6 +30,9 @@ docs/sim.md "Pursuits") took them to **192 / 199 / 197**.
 
 Of 1,361 bound functions 186 were real then; the ~620 stubs no script calls come last.
 
+OpenEmery extensions for modders (data on objects, stores, tags, spatial queries, timers,
+events): [script-extensions-plan.md](script-extensions-plan.md).
+
 ## Stages
 
 Each stage ends with a number in the table above going down and something that runs.
