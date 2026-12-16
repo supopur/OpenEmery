@@ -3,6 +3,22 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-102 — 2026-12-16 — Light sidecars: rules in the bake, angles on the CPU, shadows per vehicle
+Lights step 8 (spec: presentation.md) as built:
+- A lamp's groups and patterns are baked into a short list of rules (group bit, wig-wag side,
+  steps, 64-bit mask, frequency) that the shaders walk in priority order. The frame sends only a
+  group mask and a time offset per vehicle, so switching and flashing cost no CPU and no upload.
+- Pattern phase and beacon angle are pure functions of game time (plus a per-object offset for
+  unsynced vehicles), so every client of a server agrees and nothing is sent while they turn.
+- Emergency shadows are one set of four maps per vehicle, from a point above its emergency
+  lamps, not one per lamp: the lamps sit close together and the parked bake then serves every
+  pattern step and beacon angle. They are on by default only for vehicles with a sidecar, so
+  that vehicles without one look exactly as before (the spec's condition).
+- Group names travel with the vehicle's light state as text; the renderer maps them to bits of
+  its prototype. An unknown name does nothing.
+Rejected: evaluating patterns on the CPU and uploading brightness each frame; a shadow map per
+lamp; converting legacy fake beacons automatically (spec).
+
 ## D-100 — 2026-12-16 — OEEvent: a queue dispatched at the end of the tick (E6)
 Script events ([sim.md](sim.md) "Events", plan E6 in [script-extensions-plan.md](script-extensions-plan.md)).
 - **Queue and dispatch:** events (engine and script-raised) go into a queue and are dispatched once, at
