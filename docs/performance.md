@@ -386,6 +386,8 @@ take 2 s without game data and 37 s with it.
 - Incremental linking stays on in `check`: without it the folder is 7.86 GB, but the sim test
   program takes about 4 s longer to link and list after each change.
 - `dev` grew by 1 GB: 13 test programs each have their own PDB and `.ilk`.
+- Mac (Clang, `check`, `-j4`): 19 GB, of which 13.6 GB object files, so the same symbol names
+  dominate; the full build took 360 s. (`dev` was about 27 GB before the split.)
 
 #### Full parallelism and `/Z7` on Windows (2026-12-16, D-103)
 
