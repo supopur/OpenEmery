@@ -3,6 +3,7 @@
 #include "oe/net/client.hpp"
 #include "oe/net/protocol.hpp"
 #include "oe/net/replication.hpp"
+#include "oe/net/target_requests.hpp"
 #include "oe/net/transport.hpp"
 #include "oe/sim/timers.hpp"
 #include "oe/sim/events.hpp"
@@ -98,6 +99,7 @@ TEST_CASE("net: client messages survive encoding") {
         CallUnit{"RTW", 2, true},
         Control{ControlKind::TimeScale, 4.0},
         NavigatorReport{true, false, "HLF"},
+        RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
     };
     for (const ClientMessage& message : messages) {
         const Bytes bytes = encode(message);
@@ -118,6 +120,109 @@ TEST_CASE("net: client messages survive encoding") {
     const Order* o = std::get_if<Order>(&*order);
     REQUIRE(o);
     CHECK(o->click.behind == std::vector<sim::ObjectId>{sim::ObjectId{8}, sim::ObjectId{3}});
+}
+
+TEST_CASE("net: the target highlight's request and answer round-trip, and the client keeps the answer") {
+    // The request, as the server reads it.
+    const RequestTargets request{42, {sim::ObjectId{3}, sim::ObjectId{8}}, "Heal", {1, 2, 3}, 5000, kRightCtrl};
+    const auto read = decode_client(encode(ClientMessage{request}));
+    REQUIRE(read);
+    const auto* back = std::get_if<RequestTargets>(&*read);
+    REQUIRE(back);
+    CHECK(back->serial == 42);
+    CHECK(back->units == request.units);
+    CHECK(back->command == "Heal");
+    CHECK(back->centre.x == 1);
+    CHECK(back->centre.z == 3);
+    CHECK(back->radius == 5000);
+    CHECK(back->keys == kRightCtrl);
+    // A radius that is no number is refused.
+    RequestTargets bad = request;
+    bad.radius = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(decode_client(encode(ClientMessage{bad})));
+
+    // The answer, through a client: it keeps the latest and counts the answers.
+    const Targets answer{42, "Heal", {sim::ObjectId{12}, sim::ObjectId{5}, sim::ObjectId{40}}};
+    const Bytes bytes = encode(ServerMessage{answer});
+    const auto decoded = decode_server(bytes);
+    REQUIRE(decoded);
+    CHECK(encode(*decoded) == bytes);
+    for (std::size_t n = 0; n < bytes.size(); ++n) {
+        CHECK_FALSE(decode_server(ByteView(bytes).first(n)));
+    }
+    auto [mine, theirs] = make_local_connection();
+    GameClient client(std::move(mine), "test");
+    CHECK(client.targets_serial() == 0);
+    theirs->send(bytes);
+    REQUIRE(client.update());
+    CHECK(client.targets_serial() == 1);
+    CHECK(client.targets().serial == 42);
+    CHECK(client.targets().command == "Heal");
+    CHECK(client.targets().objects == answer.objects); // nearest first, as sent
+    theirs->send(encode(ServerMessage{Targets{43, "Heal", {}}}));
+    REQUIRE(client.update());
+    CHECK(client.targets_serial() == 2);
+    CHECK(client.targets().objects.empty());
+}
+
+TEST_CASE("net: target requests go out only while needed, and at most a few times a second") {
+    using Pacer = TargetRequestPacer;
+    Pacer pacer;
+    const sim::ObjectId one[] = {sim::ObjectId{1}};
+    const sim::ObjectId two[] = {sim::ObjectId{1}, sim::ObjectId{2}};
+    const Vec3 here{0, 0, 0};
+    // The first asks at once.
+    const auto first = pacer.due(10.0, "Heal", one, here, 4000);
+    REQUIRE(first);
+    CHECK(pacer.pending());
+    // While it is out, the same question waits, however long the frames go on (up to the timeout).
+    CHECK_FALSE(pacer.due(10.6, "Heal", one, here, 4000));
+    CHECK_FALSE(pacer.due(11.9, "Heal", one, {9000, 0, 0}, 4000));
+    // An answer to another request is not the latest.
+    CHECK_FALSE(pacer.answered(*first + 1));
+    CHECK(pacer.answered(*first));
+    CHECK_FALSE(pacer.pending());
+    // A still view: again only after the refresh time.
+    const double t = 12.0;
+    CHECK(pacer.due(t, "Heal", one, here, 4000));
+    pacer.answered(pacer.serial());
+    CHECK_FALSE(pacer.due(t + Pacer::kRefreshSeconds - 0.01, "Heal", one, here, 4000));
+    CHECK(pacer.due(t + Pacer::kRefreshSeconds + 0.01, "Heal", one, here, 4000));
+    pacer.answered(pacer.serial());
+    // A view moved by a good part of the radius: sooner, but never before the least interval.
+    const double u = t + 2.0;
+    CHECK(pacer.due(u, "Heal", one, here, 4000));
+    pacer.answered(pacer.serial());
+    const Vec3 moved{4000 * Pacer::kMoveShare + 100, 0, 0};
+    CHECK_FALSE(pacer.due(u + Pacer::kMinSeconds - 0.01, "Heal", one, moved, 4000));
+    CHECK(pacer.due(u + Pacer::kMinSeconds + 0.01, "Heal", one, moved, 4000));
+    pacer.answered(pacer.serial());
+    // A small move waits for the refresh.
+    const double v = u + 2.0;
+    CHECK(pacer.due(v, "Heal", one, moved, 4000));
+    pacer.answered(pacer.serial());
+    CHECK_FALSE(pacer.due(v + 0.3, "Heal", one, {moved.x + 200, 0, 0}, 4000));
+    // Another command or selection asks at once, even with a request out; the older answer is dropped.
+    const double w = v + 5.0;
+    const auto heal = pacer.due(w, "Heal", one, moved, 4000);
+    REQUIRE(heal);
+    const auto lift = pacer.due(w + 0.01, "Lift", one, moved, 4000);
+    REQUIRE(lift);
+    const auto both = pacer.due(w + 0.02, "Lift", two, moved, 4000);
+    REQUIRE(both);
+    CHECK_FALSE(pacer.answered(*heal));
+    CHECK_FALSE(pacer.answered(*lift));
+    CHECK(pacer.answered(*both));
+    // A lost answer is given up on after the timeout.
+    const double x = w + 10.0;
+    REQUIRE(pacer.due(x, "Lift", two, moved, 4000));
+    CHECK_FALSE(pacer.due(x + Pacer::kTimeoutSeconds - 0.01, "Lift", two, moved, 4000));
+    CHECK(pacer.due(x + Pacer::kTimeoutSeconds + 0.01, "Lift", two, moved, 4000));
+    // Target mode over: answers on their way are dropped, and the next pick asks at once.
+    const std::uint32_t out = pacer.serial();
+    pacer.reset();
+    CHECK_FALSE(pacer.answered(out));
+    CHECK(pacer.due(x + 2.1, "Lift", two, moved, 4000));
 }
 
 TEST_CASE("net: a server refuses what a client should not send") {

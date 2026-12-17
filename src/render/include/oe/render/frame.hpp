@@ -23,6 +23,7 @@ struct ParticleFrame; // oe/render/fire.hpp
 struct UiDrawList;    // oe/render/ui.hpp
 struct LightFrame;    // oe/render/lights.hpp
 struct PrecipFrame;   // oe/render/precipitation.hpp
+struct TargetHighlightFrame; // oe/render/target_highlight.hpp
 
 struct Light {
     enum class Type : std::uint8_t { Directional, Point, Spot };
@@ -124,6 +125,9 @@ struct FrameParams {
     // Wet ground, puddles, snow and slush from the sim's grids (render/ground_weather.hpp). Its
     // default is dry and clear; `wetness` above is the wet value when it has no grid.
     GroundWeatherFrame ground;
+    // The target highlight (render::TargetHighlight, D-131): the picked command's targets, tinted
+    // last in the scene pass; null or empty draws none. Must stay alive until the draw call returns.
+    const TargetHighlightFrame* targets = nullptr;
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.

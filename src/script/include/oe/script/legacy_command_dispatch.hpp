@@ -68,6 +68,16 @@ struct TargetCheck {
 TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                          sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child = 0);
 
+// The target highlight (D-131): the objects `command` could be used on by any of `units`, among
+// the `max_candidates` objects nearest `centre` within `radius` (on the ground; hidden objects and
+// the units themselves left out), nearest first. A candidate is valid when check_target() accepts
+// it for some unit and the command keeps highlighting on (SetHighlightingEnabled). Costs one
+// CheckTarget call per candidate and unit at most; candidates of a type the command does not
+// take (SetValidTargets) and units without the command cost no script call.
+std::vector<sim::ObjectId> valid_targets(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                                         std::span<const sim::ObjectId> units, Vec3 centre, float radius,
+                                         std::size_t max_candidates);
+
 // What happened when a command ran for one unit.
 struct CommandRun {
     bool ran = false;          // CheckTarget accepted and PushActions was called

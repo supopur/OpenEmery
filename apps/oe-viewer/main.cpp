@@ -2040,6 +2040,7 @@ int main(int argc, char** argv) {
             gpu.drawable_size(w, h);
         }
         const float aspect = static_cast<float>(w) / static_cast<float>(h);
+        sim_view.set_target_highlight(graphics.target_highlight.on);
         sim_view.frame(in, stream, scene, gpu, w, h);
         if (!benchmark && !sim_fire) {
             fire.control(in, scene, w, h);
@@ -2106,6 +2107,8 @@ int main(int argc, char** argv) {
         set_extras(params);
         set_precipitation(params, light_clock + 5.0, h);
         storm_view.apply(params, graphics.storm);
+        // The picked command's targets pulse blue (D-131); null while no command waits for a target.
+        params.targets = opt.sim ? sim_view.target_frame(scene, aspect, graphics.target_highlight.strength) : nullptr;
         if (measuring && params.hero) {
             current.hero_ms = ms_since(hero_start);
             current.heroes = params.hero->count;

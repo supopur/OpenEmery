@@ -1,0 +1,27 @@
+// The target highlight (D-131): commands whose CheckTarget picks some of the objects around.
+
+// Takes persons marked "Hurt" (a flag command), and only persons.
+object Treat : CommandScript
+{
+	Treat()
+	{
+		SetValidTargets(ACTOR_PERSON);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		GameObject obj(Target);
+		return obj.HasCommand("Hurt");
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+// Would take anything, but turns highlighting off (as ground commands do).
+object Walk : CommandScript
+{
+	Walk()
+	{
+		SetHighlightingEnabled(false);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};

@@ -2,6 +2,7 @@
 
 #include "host_hooks.hpp"
 #include "oe/script/legacy_dispatch.hpp"
+#include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -295,6 +296,51 @@ TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::stri
     out.cursor = lower(st.cursor && !st.cursor->empty() ? *st.cursor : c->name);
     out.priority = st.priority.value_or(0);
     out.highlight = st.highlighting_enabled.value_or(true);
+    return out;
+}
+
+std::vector<sim::ObjectId> valid_targets(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                                         std::span<const sim::ObjectId> units, Vec3 centre, float radius,
+                                         std::size_t max_candidates) {
+    std::vector<sim::ObjectId> out;
+    if (units.empty() || max_candidates == 0 || !(radius > 0)) {
+        return out;
+    }
+    // Only units that have the command can accept anything (no script call for the others).
+    std::vector<sim::ObjectId> callers;
+    for (const sim::ObjectId unit : units) {
+        if (usable(host, sim.world(), unit, command)) {
+            callers.push_back(unit);
+        }
+    }
+    if (callers.empty()) {
+        return out;
+    }
+    std::vector<sim::QueryHit> hits;
+    sim::query_nearest(sim.world(), centre, radius, sim::QueryFilter{}, max_candidates + units.size(), hits);
+    std::size_t looked = 0;
+    for (const sim::QueryHit& hit : hits) {
+        if (std::find(units.begin(), units.end(), hit.id) != units.end()) {
+            continue; // the callers: the selection shows them already
+        }
+        if (looked++ == max_candidates) {
+            break;
+        }
+        for (const sim::ObjectId unit : callers) {
+            const sim::World& w = sim.world(); // scripts may add or remove objects
+            const std::uint32_t s = w.slot(hit.id);
+            if (s == sim::World::kNoSlot || !w.exists(unit)) {
+                break;
+            }
+            const TargetCheck t = check_target(host, sim, command, unit, hit.id, w.position(s));
+            if (t.valid) {
+                if (t.highlight) {
+                    out.push_back(hit.id);
+                }
+                break;
+            }
+        }
+    }
     return out;
 }
 

@@ -3,6 +3,31 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
+The maintainer asked for it: while the player has picked a command that wants a target, everything it could be
+used on pulses blue. The original shows only the cursor over one object at a time; this is our addition, for the
+base game's commands and so for every mod, since the scripts decide.
+- **The server decides** (D-093): `RequestTargets` (protocol 17) carries the selection, the command and where the
+  view looks; the server runs the command's `CheckTarget` (after `SetValidTargets`, as a click does) for the 256
+  objects nearest the view's centre within the radius (at most 12000 units) and the first 4 selected units, and
+  answers with `Targets`. The client never guesses from types: only the script knows that Treat wants a hurt
+  person. Commands that turn highlighting off (`SetHighlightingEnabled(false)`, ground commands) show none; the
+  callers themselves are left out (the selection marks them).
+- **Cost is bounded by asking little:** only while a command is picked; at once on a new command or selection,
+  again when the view moved by a quarter of its radius (at most four times a second) and otherwise twice a
+  second; one request out at a time. Expected, not measured: well under 1 ms of server time a request for a
+  command that takes persons, at most about 30 ms for a command every object accepts (256 × 4 script calls).
+- **Drawing:** the targets' instances once more, last in the scene pass, with the scene's own vertex shaders (the
+  same depth) and a small fragment shader that blends towards blue, stronger at the silhouette, 1.5 pulses a
+  second, divided by the exposure so it reads by day and at night. Its own pipeline and shader file: no change to
+  `mesh_fragment.glsl` (other work touches it), no full-screen pass, nothing drawn while no command is picked.
+- **Switch:** `render::GraphicsSettings::target_highlight` (`on`, `strength`), on at every tier. It sits with the
+  graphics settings because they are the user's saved client settings; there is no separate interface file.
+Rejected: a per-instance flag in the mesh shader (`GpuInstance` is full at 64 bytes, and the shader is shared
+with other work); a stencil outline (a second pass over the screen, and outlines of houses are noisy); asking the
+server every frame or for the whole map (hundreds of script calls a frame); evaluating `CheckTarget` on the
+client (CINT allows one host per process, and the scripts' state is the server's).
+
 ## D-130 — 2026-12-17 — Sun shadows: a cheaper dynamic layer (lower resolution, occupancy grid, size cuts, staggered levels at Low)
 Measured on the MacBook Air (`--measure-graphics`, KH freeplay, Ultra, 1280×720, rain): sun shadows at High
 cost about 2.1 ms of a 14.7 ms frame, with 450 to 570 shadow draws, nearly all of them the dynamic layer

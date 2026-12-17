@@ -59,6 +59,10 @@ void quad_indices(std::vector<std::uint32_t>& indices, std::size_t quads) {
 
 const Mat4 kHidden = render::translation({0, 0, -1e7f}); // far below the map: culled
 
+double clock_seconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 std::string lower_ascii(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
@@ -202,6 +206,15 @@ void SimView::take_in() {
         pointer_answered_ = client.pointer_serial();
         pointer_pending_ = false;
         pointer_ = {client.pointer().cursor, client.pointer().valid};
+    }
+    if (client.targets_serial() != targets_answered_) {
+        targets_answered_ = client.targets_serial();
+        const net::Targets& t = client.targets();
+        // Only the answer to the latest request, and only while its command is still picked.
+        if (target_pacer_.answered(t.serial) && !current_.empty() && sim::same_command_name(t.command, current_)) {
+            targets_ = t.objects;
+            std::sort(targets_.begin(), targets_.end());
+        }
     }
     log_net_stats();
 }
@@ -522,6 +535,8 @@ void SimView::press_command(const sim::CommandButton& button) {
     }
     current_ = button.name;
     current_left_click_ = button.left_click;
+    clear_targets(); // those of another command
+    target_since_ = clock_seconds();
     link_->client().send(net::PickCommand{button.name});
 }
 
@@ -531,7 +546,70 @@ void SimView::drop_current_command() {
     }
     current_.clear();
     current_left_click_ = false;
+    clear_targets();
     link_->client().send(net::PickCommand{});
+}
+
+void SimView::clear_targets() {
+    targets_.clear();
+    target_parts_.clear();
+    target_pacer_.reset();
+}
+
+void SimView::request_targets(const Scene& scene, std::uint32_t width, std::uint32_t height, double now) {
+    if (!highlight_on_ || current_.empty() || selected_.empty()) {
+        if (!targets_.empty() || target_pacer_.pending()) {
+            clear_targets();
+        }
+        return;
+    }
+    // Where the view looks: around the camera's pivot, as far as the corners of the screen reach on
+    // the pivot's level (a corner above the horizon: as far as a request may reach).
+    const Vec3 centre = scene.camera.pivot;
+    float radius = 0;
+    const float corners[4][2] = {{0, 0},
+                                 {static_cast<float>(width), 0},
+                                 {0, static_cast<float>(height)},
+                                 {static_cast<float>(width), static_cast<float>(height)}};
+    for (const auto& corner : corners) {
+        const Ray r = ray_at(scene, corner[0], corner[1], width, height);
+        if (r.direction.z > -1e-3f) {
+            radius = net::kMaxTargetRadius;
+            break;
+        }
+        const float t = (centre.z - r.origin.z) / r.direction.z;
+        const float dx = r.origin.x + r.direction.x * t - centre.x;
+        const float dy = r.origin.y + r.direction.y * t - centre.y;
+        radius = std::max(radius, std::sqrt(dx * dx + dy * dy));
+    }
+    radius = std::clamp(radius, 1000.0f, net::kMaxTargetRadius);
+    if (const auto serial = target_pacer_.due(now, current_, selected_, centre, radius)) {
+        link_->client().send(net::RequestTargets{*serial, selected_, current_, centre, radius, keys_});
+    }
+}
+
+void SimView::gather_target_parts(const MapStream& stream) {
+    target_parts_.clear();
+    if (!highlight_on_ || targets_.empty()) {
+        return;
+    }
+    // A few hundred targets at most against the placed objects: one pass, no allocation once grown.
+    for (const auto& o : stream.placed_objects()) {
+        if (o.map_id != 0 && std::binary_search(targets_.begin(), targets_.end(), sim::ObjectId{o.map_id})) {
+            for (const auto& part : o.parts) {
+                target_parts_.push_back(part.id);
+            }
+        }
+    }
+}
+
+const render::TargetHighlightFrame* SimView::target_frame(const Scene& scene, float aspect, float strength) {
+    if (!highlight_on_ || current_.empty() || target_parts_.empty()) {
+        return nullptr;
+    }
+    const Mat4 view_projection = scene.camera.projection(aspect) * scene.camera.view();
+    return target_highlight_.build(scene.instances, target_parts_, render::frustum_from(view_projection),
+                                   clock_seconds() - target_since_, strength);
 }
 
 void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor,
@@ -743,6 +821,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         drop_current_command();
     }
     request_bar(now);
+    request_targets(scene, width, height, now);
     if (pointer_over_world_ && (hovered || ground)) {
         request_pointer(hovered, point, now, floor, aim.behind);
     }
@@ -943,6 +1022,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene, hose_hands_);
     hose_hands_.clear();
+    gather_target_parts(stream);
 }
 
 // F1, F2, F3: the lights of the selected vehicles, through the simulation's own command.

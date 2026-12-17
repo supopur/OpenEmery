@@ -34,6 +34,7 @@ add_library(oe_render
   src/precipitation.cpp
   src/snowflake_atlas.cpp
   src/storm.cpp
+  src/target_highlight.cpp
 )
 add_library(oe::render ALIAS oe_render)
 target_include_directories(oe_render PUBLIC include)
