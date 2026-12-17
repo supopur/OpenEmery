@@ -252,6 +252,11 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.ground_weather.wet_quality = 1;
         g.ground_weather.slush = false;
         g.reflections.quality = ReflectionSettings::Quality::Off;
+        g.combat.muzzle_lights = false;
+        g.combat.max_pools = 12;
+        g.combat.max_drops = 64;
+        g.combat.max_holes = 32;
+        g.combat.budget = 2048;
         break;
     case GraphicsTier::Medium:
         g.anti_aliasing = {2, AntiAliasingSettings::Smaa::Low};
@@ -266,6 +271,10 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.precipitation.far_layers = 4;
         g.reflections.quality = ReflectionSettings::Quality::Low;
         g.reflections.car_paint = false;
+        g.combat.max_pools = 20;
+        g.combat.max_drops = 128;
+        g.combat.max_holes = 64;
+        g.combat.budget = 4096;
         break;
     case GraphicsTier::High:
         break; // the defaults of the structs
@@ -279,6 +288,10 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.precipitation.max_particles = 65536;
         g.precipitation.far_layers = 6;
         g.reflections.quality = ReflectionSettings::Quality::High;
+        g.combat.max_pools = 64;
+        g.combat.max_drops = 512;
+        g.combat.max_holes = 192;
+        g.combat.budget = 12288;
         break;
     }
     return g;

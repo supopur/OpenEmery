@@ -122,6 +122,7 @@ oe_add_tests(render
     render/test_hose.cpp
     render/test_hero_lights.cpp
     render/test_fire.cpp
+    render/test_combat.cpp
     render/test_lights.cpp
     render/test_light_setup_render.cpp
     render/test_daylight.cpp
@@ -147,6 +148,7 @@ oe_add_tests(audio
     audio/test_script_sounds.cpp
     audio/test_music.cpp
     audio/test_thunder.cpp
+    audio/test_combat_sounds.cpp
 )
 
 oe_add_tests(script

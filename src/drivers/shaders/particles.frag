@@ -30,7 +30,7 @@ layout(set = 3, binding = 0) uniform ParticleScreen {
     vec4 eye;    // xyz
 };
 
-const float kFlame = 0.0, kSmoke = 1.0, kHaze = 5.0, kScorch = 6.0, kSpray = 7.0;
+const float kFlame = 0.0, kSmoke = 1.0, kHaze = 5.0, kScorch = 6.0, kSpray = 7.0, kMark = 9.0;
 
 void main() {
     float scene = texture(scene_distance, gl_FragCoord.xy * screen.xy).r;
@@ -47,6 +47,29 @@ void main() {
         float a = soot * in_color.a * (1.0 - smoothstep(0.3, 0.8, abs(local.z)));
         // in_color is premultiplied by the mark's opacity: unpremultiply, then apply a.
         out_color = vec4(in_color.rgb * (a / max(in_color.a, 1e-4)), a);
+        out_haze = vec2(0.0);
+        return;
+    }
+    if (kind == kMark) {
+        // Combat marks (render::CombatEffects): the surface point in the mark's frame, the normal
+        // in_aux.xyz, rotated by in_aux.w; nothing farther than in_aux2.x from its plane.
+        vec3 ray = normalize(in_world - eye.xyz);
+        vec3 p = eye.xyz + ray * scene - in_decal.xyz;
+        vec3 n = in_aux.xyz;
+        vec3 t = abs(n.z) > 0.7 ? vec3(1.0, 0.0, 0.0) : vec3(-n.y, n.x, 0.0);
+        t = normalize(t - n * dot(t, n));
+        vec3 b = cross(n, t);
+        float depth = abs(dot(p, n));
+        vec2 uv = vec2(dot(p, t), dot(p, b)) / in_decal.w;
+        float ca = cos(in_aux.w), sa = sin(in_aux.w);
+        uv = vec2(ca * uv.x - sa * uv.y, sa * uv.x + ca * uv.y);
+        if (max(abs(uv.x), abs(uv.y)) > 1.0 || depth > in_aux2.x) {
+            discard;
+        }
+        vec4 tex = texture(particle_textures, vec3(uv * 0.5 + 0.5, in_info.x));
+        float a = tex.a * in_color.a * (1.0 - smoothstep(0.6, 1.0, depth / in_aux2.x));
+        // in_color is premultiplied by the mark's opacity: unpremultiply, shade by the texture's grey.
+        out_color = vec4(in_color.rgb * (tex.r * a / max(in_color.a, 1e-4)), a);
         out_haze = vec2(0.0);
         return;
     }

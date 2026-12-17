@@ -43,15 +43,15 @@ layout(location = 0) out vec2 out_uv;
 layout(location = 1) out vec4 out_color;     // premultiplied rgb, a; Flame: core rgb, absorption; Smoke: albedo, a
 layout(location = 2) flat out vec4 out_info; // x: texture layer; y: kind; z: soft range; w: haze
 layout(location = 3) out vec3 out_world;
-layout(location = 4) flat out vec4 out_decal; // Scorch: centre, radius; Flame: tip rgb, life_fade; Smoke: sun_local
-layout(location = 5) flat out vec4 out_aux;   // Flame: base rgb, age t; Smoke: sun_color
-layout(location = 6) flat out vec4 out_aux2;  // Smoke: ambient + fire light
+layout(location = 4) flat out vec4 out_decal; // Scorch, Mark: centre, radius; Flame: tip rgb, life_fade; Smoke: sun_local
+layout(location = 5) flat out vec4 out_aux;   // Flame: base rgb, age t; Smoke: sun_color; Mark: normal, rotation
+layout(location = 6) flat out vec4 out_aux2;  // Smoke: ambient + fire light; Mark: x depth (world units)
 
 const uint kBlock = 16u;
 const uint kFlagBurst = 1u;
 const uint kFlagTexB = 2u;
 const float kFlame = 0.0, kSmoke = 1.0, kEmber = 2.0, kSpark = 3.0, kGlow = 4.0, kHaze = 5.0, kScorch = 6.0,
-            kSpray = 7.0, kDebris = 8.0;
+            kSpray = 7.0, kDebris = 8.0, kMark = 9.0;
 // Texture layers (render::ParticleTexture).
 const float kTexFlameA = 0.0, kTexSmokeA = 2.0, kTexDot = 4.0, kTexHaze = 5.0, kTexScorch = 6.0, kTexStreak = 7.0;
 
@@ -239,6 +239,21 @@ void main() {
         layer = stretch > 0.0 ? kTexStreak : kTexSmokeA;
         opacity *= smoothstep(0.0, 0.08, t);
         rgb = rgb * (ambient.rgb * 1.2 + sun_color.rgb * 0.65);
+    } else if (kind == kMark) {
+        // A combat mark (render::CombatEffects): projected along its normal (velocity) onto what the
+        // scene shows within `depth` (shape.y) of it; layer extra.x, rotation extra.y. The quad covers
+        // its volume seen from any side, so it never moves.
+        pos = e.origin.xyz;
+        vec3 n = dot(e.velocity.xyz, e.velocity.xyz) > 1e-6 ? normalize(e.velocity.xyz) : vec3(0.0, 0.0, 1.0);
+        layer = e.extra.x;
+        size = max(e.shape.x, e.shape.y) * 1.5;
+        float facing = 0.25 + 0.75 * max(dot(-sun_dir.xyz, n), 0.0);
+        rgb = e.color0.rgb * (ambient.rgb * 1.2 + sun_color.rgb * facing);
+        opacity = e.color0.a;
+        angle = 0.0;
+        out_decal = vec4(e.origin.xyz, e.shape.x);
+        out_aux = vec4(n, e.extra.y);
+        out_aux2 = vec4(max(e.shape.y, 1.0), 0.0, 0.0, 0.0);
     } else if (kind == kDebris) {
         layer = kTexDot;
         rgb = rgb * (ambient.rgb + sun_color.rgb * 0.5);
@@ -246,13 +261,13 @@ void main() {
         soft = 2.0;
     }
 
-    if (kind != kFlame) {
+    if (kind != kFlame && kind != kMark) {
         opacity *= intensity_fade;
         rgb *= intensity_fade;
     }
 
     // Sizes are diameters; the quad's corners are at +-1 half sizes.
-    if (kind != kScorch) {
+    if (kind != kScorch && kind != kMark) {
         size *= 0.5;
     }
     vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
