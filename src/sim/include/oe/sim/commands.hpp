@@ -10,6 +10,7 @@
 // actions (move, wait, turn, enter or leave a vehicle, follow a path), and a
 // command adds an action to that queue in one of the legacy insert modes.
 
+#include "oe/model/script_ui.hpp"
 #include "oe/core/bytes.hpp"
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
@@ -1053,6 +1054,45 @@ struct FinishFreeplayEvent {
     std::int32_t score = 0;
 };
 
+// --- Script interface (script_ui.hpp, docs/sim.md "Script interface"). The game only,
+// except UiInput, which only players send. ---
+
+// The new element's id is ScriptUiTable::next_id() from before the command.
+struct CreateWidget {
+    std::uint32_t script = 0; // the script host's number of the calling script
+    std::uint32_t parent = 0; // 0: a panel
+    std::string callback;     // empty: none
+    std::int32_t user = 0;
+    PlayerId player; // panels: who sees it (none: everybody)
+    ObjectId owner;  // panels: none, or the object it dies with
+    model::Widget widget; // id, parent, rows of items and `selected` are not used
+};
+struct SetWidget {
+    std::uint32_t widget = 0;
+    model::WidgetProperty property = model::WidgetProperty::Text;
+    std::int32_t number = 0;
+    float value = 0.0f;
+    std::string text;
+};
+struct SetWidgetItem {
+    std::uint32_t widget = 0;
+    model::WidgetItemOp op = model::WidgetItemOp::Add;
+    std::int32_t index = 0;
+    std::string text;
+    std::string tooltip;
+    std::int32_t user = 0;
+};
+// An element and everything in it, or (script not 0) everything that script made.
+struct DestroyWidget {
+    std::uint32_t widget = 0;
+    std::uint32_t script = 0;
+};
+struct UiInput {
+    std::uint32_t widget = 0;
+    model::UiInputKind kind = model::UiInputKind::Click;
+    std::int32_t value = 0;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1089,7 +1129,8 @@ using Command = std::variant<
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
     cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
-    cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync>;
+    cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync, cmd::CreateWidget, cmd::SetWidget,
+    cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput>;
 
 // A command and who gave it.
 struct CommandMessage {

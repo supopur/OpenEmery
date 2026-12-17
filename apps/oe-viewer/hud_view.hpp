@@ -23,6 +23,7 @@
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/ui/hud.hpp"
+#include "oe/ui/script_ui.hpp"
 
 #include <array>
 #include <memory>
@@ -72,6 +73,8 @@ class HudView {
 
     std::unique_ptr<HudResources> resources_;
     std::unique_ptr<ui::Hud> hud_;
+    std::unique_ptr<ui::ScriptUi> script_ui_; // the elements scripts made (OEUI)
+    std::vector<ui::ScriptUiEvent> script_ui_events_;
     std::unique_ptr<model::UnitCatalog> catalog_;
     render::UiDrawList list_;
     ui::HudData data_;

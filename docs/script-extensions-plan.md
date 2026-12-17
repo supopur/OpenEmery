@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, planned 2026-12-17; see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -15,6 +15,9 @@ read "Common rules" first.
 | E4 | Spatial queries | `OEQuery` | spatial index (built here, shared with E3) |
 | E5 | Real timers | `OETimer` | callback mechanism (built here) |
 | E6 | Event bus | `OEEvent` | E5's callbacks |
+| E7 | Script-made HUD | `OEUI` | E5's callbacks, E6 |
+| E8 | Mod settings | `OEConfig` | E6, E7 |
+| E9 | Freeplay callouts | `OECallout` | E6, S7's freeplay director |
 
 Order: E1 → E2 → E4 → E3 → E5 → E6. Data first, because almost every other feature stores
 something; the spatial index before tags, because tag queries reuse it; timers before events,
@@ -317,6 +320,71 @@ the player; custom events raised by a client script go through a command with th
 **Done when:** an incident script reacts to `FireExtinguished` and `Arrived` without polling,
 two mods exchange a custom event, the debug HUD lists recent events, and the dispatch cost
 for 1,000 events per tick holds its budget.
+
+## E7 — Script-made HUD (`OEUI`)
+
+**Status:** built (2026-12-17). Decisions: D-106. Modders' page:
+[modding/openemery-api.md](modding/openemery-api.md) "OEUI"; engine: [sim.md](sim.md)
+"Script interface"; example mod: `tests/mods/oeui-example`.
+
+**Replaces:** hidden commands and dummy objects used as buttons, hint windows used as
+status displays, and command icons that only exist to be clicked (KH's station menus,
+BFERF's selection buttons).
+
+**Model.** Elements form trees under panels. Kinds: panel (a window, optional title), row,
+column, label, button (text or command icon), list (selectable rows), progress bar, image,
+checkbox. Every element has a tooltip. A panel is anchored to a screen edge, a corner or the
+centre, with an offset from there toward the middle; a panel, row and column lay their
+children out in creation order. Sizes are layout pixels of the original's 1024 × 768 screen,
+automatic from the content unless a script sets them.
+
+**State** lives in the sim (`sim::ScriptUiTable` in the `World`) and changes only through
+commands. A panel belongs to one player or to everybody (player 0); a panel may be bound to a
+game object and dies with it. The server replicates to each client only what that player
+sees, in the player part of the state. Elements of a panel for everybody are shared: one
+player's tick of a checkbox shows for all.
+
+**API** (ids are positive ints; 0 and -1 mean failure; every function ignores bad ids):
+```cpp
+namespace OEUI {
+    enum Anchor { TOP_LEFT, TOP, TOP_RIGHT, LEFT, CENTER, RIGHT, BOTTOM_LEFT, BOTTOM, BOTTOM_RIGHT };
+    int Panel(int anchor, const char* title = "", int player = 0, GameObject* owner = nullptr);
+    int Row(int parent);       int Column(int parent);
+    int Label(int parent, const char* text, const char* tooltip = "");
+    int Button(int parent, const char* text, const char* callback = "", const char* tooltip = "", int user = 0);
+    int IconButton(int parent, const char* icon, const char* callback = "", const char* tooltip = "", int user = 0);
+    int List(int parent, const char* callback = "", int rows = 6, int user = 0);
+    int ProgressBar(int parent, float value = 0.0f, const char* tooltip = "");
+    int Image(int parent, const char* path, const char* tooltip = "");
+    int CheckBox(int parent, const char* text, bool checked = false, const char* callback = "", const char* tooltip = "", int user = 0);
+    // SetText, SetTooltip, SetIcon, SetValue, SetChecked, SetEnabled, SetVisible, SetOffset, SetSize
+    // AddItem, SetItem, RemoveItem, ClearItems, ItemCount, Select, GetSelected, GetItemUser, GetItemText
+    // Exists, GetText, IsChecked, GetValue, Destroy, DestroyAll (the calling script's), GetPlayer
+}
+```
+
+**Callbacks** are E5's: `void F(GameObject* owner, int element, int user)` of the script that
+made the element. While it runs, the player is the one who clicked
+(`OEUI::GetPlayer()`, `OEData::GetLocalPlayer()`). The same click also raises the engine
+events `UIClicked` (buttons) and `UIChanged` (list selection, checkbox) with the element id as
+`GetInt()`, the row or 0/1 as `GetInt2()` and the element's text as `GetText()`.
+
+**Input path.** A click or toggle is a `cmd::UiInput` from the player; the sim checks that the
+player sees the element and that it is visible and enabled, updates it (selection, tick) and
+queues the callback, which runs right after the tick's commands (also while paused).
+
+**Client.** `ui::ScriptUi` in `src/ui` lays out and draws with the HUD's own fonts, command
+icons and checkbox pictures on dark panels like the HUD's; it takes the mouse over its panels
+and shows tooltips. Text that names a string-table entry shows that entry, so mods can
+translate.
+
+**Limits:** 256 elements and 32 panels per player (and as many for "everybody"), 4096 in a
+world, 8 levels, 128 rows in a list, 256 bytes of text, 512 of tooltip; one past a limit is
+refused and logged once.
+
+**Done when:** a sample script uses every element, a click reaches it from a client of the
+in-process server, two clients see only their own and the shared panels, the layout and
+picking have tests, and `oe-viewer --sim` shows the example.
 
 ## First user: KH
 

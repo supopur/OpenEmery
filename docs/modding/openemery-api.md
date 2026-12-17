@@ -445,3 +445,91 @@ GameObject* best = OEQuery::NearestByRoad(victim->GetPosition(), OEQuery::VEHICL
 | Counting what is near with the same loop | `Count` |
 | A dummy virtual object and `CollectObstaclesOnVirtualObject` | `InVirtualObject` (still of a virtual object), or `InBox` without one |
 | Straight-line distance as a guess at who arrives first | `DrivingTime`, `NearestByRoad` |
+
+## OEUI: script-made HUD
+
+Scripts make their own panels, buttons, lists and bars, drawn in the HUD's look. They replace
+hidden commands, dummy objects used as buttons and hint windows used as status displays.
+A working example with every element: `tests/mods/oeui-example` in the source.
+
+```cpp
+int panel = OEUI::Panel(OEUI::TOP_LEFT, "Station");
+OEUI::Label(panel, "Crews ready", "Crews waiting at the station");
+OEUI::Button(panel, "Send", "OnSend", "Send an engine");
+
+// The callback: the panel's object (or NULL), the clicked element and its `user` number.
+void OnSend(GameObject* owner, int element, int user)
+{
+    OEUI::SetText(element, "Sent");
+    OEUI::SetEnabled(element, false);
+}
+```
+
+**Keep labels to one to three words** and put the explanation into the tooltip.
+
+### Making elements
+
+Every function returns the element's number, or `0` if it could not be made (a warning in the
+log says why). Numbers are never reused within a game.
+
+| Function | What it makes |
+|---|---|
+| `Panel(anchor, title = "", player = 0, owner = NULL)` | a window; everything else goes into one |
+| `Row(parent)`, `Column(parent)` | a box whose children stand side by side, or below each other |
+| `Label(parent, text, tooltip = "")` | a line of text |
+| `Button(parent, text, callback = "", tooltip = "", user = 0)` | a button with text |
+| `IconButton(parent, icon, callback = "", tooltip = "", user = 0)` | a button with a command icon, by the icon's name (`"extinguish"`) |
+| `List(parent, callback = "", rows = 6, user = 0)` | selectable rows; more than `rows` scroll |
+| `ProgressBar(parent, value = 0.0f, tooltip = "")` | a bar, 0 to 1 |
+| `Image(parent, path, tooltip = "")` | a picture of the game or the mod |
+| `CheckBox(parent, text, checked = false, callback = "", tooltip = "", user = 0)` | a tick box |
+
+- **anchor**: `OEUI::TOP_LEFT`, `TOP`, `TOP_RIGHT`, `LEFT`, `CENTER`, `RIGHT`, `BOTTOM_LEFT`,
+  `BOTTOM`, `BOTTOM_RIGHT`. Panels on the same anchor without an offset stand below each other.
+- **player**: who sees the panel, `0` for everybody. A panel for everybody is one panel: a tick
+  or a picked row shows for all.
+- **owner**: a game object. The panel is removed with it, and the callbacks get it.
+- **Text** that is the name of a string-table entry shows that entry, so a mod can translate.
+
+### Changing and reading
+
+| Function | What it does |
+|---|---|
+| `SetText`, `SetTooltip`, `SetIcon(element, text)` | text of a label, button, tick box or panel title |
+| `SetValue(element, value)`, `GetValue(element)` | a progress bar |
+| `SetChecked(element, on)`, `IsChecked(element)` | a tick box |
+| `SetEnabled(element, on)`, `SetVisible(element, on)` | grey it out or hide it, with everything in it |
+| `SetOffset(element, x, y)` | moves a panel from its anchor toward the middle of the screen |
+| `SetSize(element, width, height)` | a fixed size; `0` takes it from the content |
+| `AddItem(list, text, user = 0, tooltip = "")` | appends a row, returns its index or `-1` |
+| `SetItem(list, index, text)`, `RemoveItem(list, index)`, `ClearItems(list)`, `ItemCount(list)` | the rows |
+| `Select(list, index)`, `GetSelected(list)` | the picked row, `-1` for none |
+| `GetItemText(list, index)`, `GetItemUser(list, index)` | what a row holds |
+| `Exists(element)`, `GetText(element)` | |
+| `Destroy(element)` | removes it and everything in it |
+| `DestroyAll()` | removes every element this script made |
+| `GetPlayer()` | in a callback or `UIClicked` / `UIChanged` handler: who clicked |
+
+Lengths are pixels of the original's 1024 x 768 screen; they grow with the window like the HUD.
+A function given a number that does not exist (any more) does nothing.
+
+### Clicks
+
+A callback is `void F(GameObject* owner, int element, int user)` in the script that made the
+element, by name (`"OnSend"` or `"MyObject::OnSend"`). Buttons call it when pressed, tick
+boxes when ticked, lists when a row is picked. `user` is the element's own number; a list's row
+is `OEUI::GetSelected(element)` and its number `OEUI::GetItemUser(element, row)`.
+
+The same click also raises an `OEEvent`: `UIClicked` (buttons) or `UIChanged` (lists and tick
+boxes), with `GetObject()` = the panel's owner, `GetInt()` = the element, `GetInt2()` = the
+row or `0`/`1`, `GetText()` = the element's or row's text.
+
+Clicks work while the game is paused.
+
+### Rules
+
+- **Limits:** 256 elements and 32 panels of one player (and as many for "everybody"), 4096 in a
+  game, 8 levels deep, 128 rows in a list, 256 bytes of text, 512 of tooltip.
+- **There is no close button** unless the script adds one.
+- **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
+  everybody's, and can press only those. A panel of a player who left stays for their return.

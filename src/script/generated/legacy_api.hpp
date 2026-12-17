@@ -94,6 +94,9 @@ enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT
 namespace OEQuery {
 enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
 }
+namespace OEUI {
+enum Anchor { TOP_LEFT = 0, TOP = 1, TOP_RIGHT = 2, LEFT = 3, CENTER = 4, RIGHT = 5, BOTTOM_LEFT = 6, BOTTOM = 7, BOTTOM_RIGHT = 8 };
+}
 
 extern const Vector NULLVECTOR;
 
@@ -1788,6 +1791,44 @@ void CancelAll(GameObject*);
 bool IsActive(int);
 float Remaining(int);
 void SetPaused(int, bool);
+}
+
+namespace OEUI {
+int Panel(int, const char* = "", int = 0, GameObject* = nullptr);
+int Row(int);
+int Column(int);
+int Label(int, const char*, const char* = "");
+int Button(int, const char*, const char* = "", const char* = "", int = 0);
+int IconButton(int, const char*, const char* = "", const char* = "", int = 0);
+int List(int, const char* = "", int = 6, int = 0);
+int ProgressBar(int, float = 0.0f, const char* = "");
+int Image(int, const char*, const char* = "");
+int CheckBox(int, const char*, bool = false, const char* = "", const char* = "", int = 0);
+void SetText(int, const char*);
+void SetTooltip(int, const char*);
+void SetIcon(int, const char*);
+void SetValue(int, float);
+void SetChecked(int, bool);
+void SetEnabled(int, bool);
+void SetVisible(int, bool);
+void SetOffset(int, int, int);
+void SetSize(int, int, int);
+int AddItem(int, const char*, int = 0, const char* = "");
+void SetItem(int, int, const char*);
+void RemoveItem(int, int);
+void ClearItems(int);
+int ItemCount(int);
+void Select(int, int);
+int GetSelected(int);
+int GetItemUser(int, int);
+const char* GetItemText(int, int);
+bool Exists(int);
+const char* GetText(int);
+bool IsChecked(int);
+float GetValue(int);
+void Destroy(int);
+void DestroyAll();
+int GetPlayer();
 }
 
 

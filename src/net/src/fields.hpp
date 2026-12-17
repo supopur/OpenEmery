@@ -51,6 +51,22 @@ template <class A> model::FireCategory enum_max(A&, model::FireCategory) {
     return static_cast<model::FireCategory>(model::kFireCategoryCount - 1);
 }
 
+// --- Script interface ----------------------------------------------------------------
+
+template <class A> model::WidgetKind enum_max(A&, model::WidgetKind) {
+    return static_cast<model::WidgetKind>(model::kWidgetKindCount - 1);
+}
+template <class A> model::UiAnchor enum_max(A&, model::UiAnchor) {
+    return static_cast<model::UiAnchor>(model::kUiAnchorCount - 1);
+}
+template <class A> void fields(A& a, model::WidgetItem& i) {
+    a(i.text, i.tooltip, i.user);
+}
+template <class A> void fields(A& a, model::Widget& w) {
+    a(w.id, w.parent, w.kind, w.anchor, w.x, w.y, w.width, w.height, w.rows, w.visible, w.enabled,
+      w.checked, w.value, w.selected, w.text, w.tooltip, w.icon, w.items);
+}
+
 // --- Script data -------------------------------------------------------------------
 
 template <class A> sim::DataScope enum_max(A&, sim::DataScope) {

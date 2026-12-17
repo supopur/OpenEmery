@@ -325,6 +325,9 @@ struct Snapshot {
     std::shared_ptr<const TimerView> timers;
     // Script event subscriptions and recent events (events.hpp), for the debug HUD; clients run none.
     std::shared_ptr<const EventView> script_events;
+    // The interface elements scripts made that the player of this snapshot sees
+    // (script_ui.hpp). The same pointer while nothing changes; null before the first snapshot.
+    std::shared_ptr<const model::ScriptUiView> script_ui;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -427,6 +430,11 @@ class Simulation {
     using EventHandler = std::function<void(const EventCall&)>;
     void set_event_handler(EventHandler handler) { event_handler_ = std::move(handler); }
 
+    // A player's click on an element a script made (script_ui.hpp), handed out after the
+    // tick's commands, also while paused, when the element has a callback.
+    using UiHandler = std::function<void(const WidgetInput&)>;
+    void set_ui_handler(UiHandler handler) { ui_handler_ = std::move(handler); }
+
     std::uint64_t tick_count() const { return tick_; }
 
     // Road junctions (three streets or more meet): one vehicle at a time drives
@@ -473,7 +481,10 @@ class Simulation {
     // a rejoin (docs/multiplayer.md "Players").
     void remove_player(PlayerId player);
     // Drops a player's script data: its number is given to somebody else.
-    void clear_player_data(PlayerId player) { world_.data().erase(DataOwner::player(player)); }
+    void clear_player_data(PlayerId player) {
+        world_.data().erase(DataOwner::player(player));
+        world_.script_ui().destroy_player(player);
+    }
     // Whether the control policy lets `player` command the object; why not in `reason`.
     // Orders through command scripts are checked with this alone (the scripts decide what a
     // unit can do); a raw command of a player also needs the object to be commandable.
@@ -718,6 +729,9 @@ class Simulation {
     void run_timers();
     // Event bus commands and end-of-tick dispatch (events.cpp).
     bool apply_events(const CommandMessage& message);
+    // Commands of the interface scripts make (script_ui.cpp).
+    bool apply_script_ui(const CommandMessage& message);
+    void run_ui_inputs();
     void update_area_events();
     void queue_sim_events();
     void dispatch_events();
@@ -954,6 +968,8 @@ class Simulation {
     TimerHandler timer_handler_;
     std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
     EventHandler event_handler_;
+    UiHandler ui_handler_;
+    std::vector<WidgetInput> pending_ui_; // clicks applied this tick
     std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)
     FreeplayState freeplay_;
     bool apply_freeplay(const CommandMessage& msg);

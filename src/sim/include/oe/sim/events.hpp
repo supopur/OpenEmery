@@ -64,6 +64,7 @@ struct ScriptEvent {
     float value = 0.0f;
     std::string text;
     std::uint16_t depth = 0;
+    PlayerId player{}; // whose click this is about; handlers run as that player (none: the game)
 };
 
 // One subscription as a view sees it.

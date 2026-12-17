@@ -228,6 +228,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
 
     minimap_ = "mod:" + map_stem(map_path) + ".dds";
     hud_ = std::make_unique<ui::Hud>(std::move(dialogs), *resources_, catalog_.get());
+    script_ui_ = std::make_unique<ui::ScriptUi>(*resources_);
     for (const auto& w : warnings) {
         loader.warn("hud: " + w);
     }
@@ -521,6 +522,21 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     in.ctrl = input.is_held(drivers::Key::Ctrl);
     left_was_down_ = input.left_button;
     right_was_down_ = input.right_button;
+    // The panels scripts made are over the HUD: they take the pointer first.
+    script_ui_events_.clear();
+    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, input.wheel, static_cast<float>(width),
+                       static_cast<float>(height), hud_->scale(), script_ui_events_);
+    if (game) {
+        for (const ui::ScriptUiEvent& e : script_ui_events_) {
+            game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});
+        }
+    }
+    const bool over_panel = script_ui_->captures_mouse();
+    if (over_panel) {
+        in.mouse_x = in.mouse_y = -1;
+        in.left_down = in.left_pressed = in.left_released = false;
+        in.right_down = in.right_pressed = in.right_released = false;
+    }
     const ui::HudEvents ev =
         hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
 
@@ -589,17 +605,19 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                          hud_->open_service() == model::Service::Fire, selected_vehicle_);
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
-        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse());
+        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse() || over_panel);
     }
-    sim.set_pointer_over_world(!hud_->captures_mouse());
+    const bool captured = hud_->captures_mouse() || over_panel;
+    sim.set_pointer_over_world(!captured);
 
     list_.clear();
     hud_->draw(list_, time);
+    script_ui_->draw(list_);
     last_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
     // The world gets the mouse only where the HUD is not.
     drivers::InputFrame world = input;
-    if (hud_->captures_mouse()) {
+    if (captured) {
         world.left_clicked = world.right_clicked = world.left_double_clicked = false;
         world.left_pressed = world.right_pressed = false;
         world.left_button = world.right_button = world.middle_button = false;

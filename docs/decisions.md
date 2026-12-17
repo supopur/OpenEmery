@@ -3,6 +3,25 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-106 — 2026-12-17 — OEUI: script-made HUD as sim state (E7)
+Scripts make panels, buttons, lists, bars, pictures and tick boxes. The elements are sim state
+changed by commands; each client is sent its own and everybody's and draws them with `src/ui`;
+a click is a `UiInput` command of the player, answered by a callback and an `OEEvent`.
+Rejected: ImGui (not the HUD's look, and the debug HUD's library); elements made on the client
+by client scripts (there are none, scripts run on the server, D-093); sending draw lists from
+the server (no local layout or hover, and far more traffic).
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- Callbacks have the timer's signature `(owner, element, user)`; a list's row is read with
+  `GetSelected`, not passed.
+- A panel for everybody has one state: one player's tick or picked row shows for all.
+- A leaving player's panels are kept (like their script data) and dropped with their number.
+- Clicks and callbacks work while the game is paused.
+- No built-in close button or dragging; a script adds a button.
+- Limits: 256 elements and 32 panels of a player, 4096 in a game, 8 levels, 128 rows.
+- A button's icon is a command icon by name; texts that name a string-table entry are translated.
+- `sim::ScriptEvent` carries the player, so event handlers know who clicked (protocol 9).
+
 ## D-105 — 2026-12-16 — The light editor may write a sidecar into a listed legacy mod (KH)
 Legacy mod folders are otherwise read only. The maintainer allows one exception, for KH: the light
 editor may write `<prototype>.oelights.toml` there, after asking before it adds a file. It is ours,

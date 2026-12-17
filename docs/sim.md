@@ -291,6 +291,32 @@ the event queue (`RaiseEvent` and engine events).
 - **Views:** handlers run on the server only. `Snapshot::script_events` (`EventView`) sends
   the first 128 subscriptions and last 32 recent events for the debug HUD.
 
+## Script interface
+
+Panels, buttons, lists and bars that scripts make (`namespace OEUI`,
+[modding/openemery-api.md](modding/openemery-api.md)). `ScriptUiTable` (`oe/sim/script_ui.hpp`)
+in the `World` holds them as trees; an element is a `model::Widget` (format-free, no layout)
+plus its owner player, owner object, calling script, callback and `user` number.
+
+- **Writes** are commands: `CreateWidget`, `SetWidget` (one property), `SetWidgetItem` (rows),
+  `DestroyWidget` (a tree, or everything of a script), all only for the game. The new id is
+  `next_id()` from before the command. A player sends only `UiInput`.
+- **`UiInput`** is applied if the player sees the element and it and everything around it is
+  visible and enabled; it ticks the box or picks the row and queues a `WidgetInput`. After the
+  tick's commands, **also while paused**, `run_ui_inputs` raises `UIClicked` / `UIChanged`
+  (with the clicking player) and calls the host's `UiHandler`, which runs the callback with
+  `script_player()` set to that player. A script that is no longer loaded has its elements
+  removed then.
+- **Lifetime:** a panel bound to an object goes with it (`World::remove`); a player's panels
+  are kept when they leave and dropped when the number is given away (`clear_player_data`).
+- **Views:** `view(player)` is the player's and everybody's elements, sorted by id (parents
+  first), the same object until something changes. It is `Snapshot::script_ui`, replicated in
+  the player part of `State`.
+- **Drawing** is the client's: `ui::ScriptUi` ([`src/ui`](../src/ui/include/oe/ui/script_ui.hpp))
+  lays the trees out in the 1024 x 768 layout, draws them with the HUD's fonts, command icons
+  and tick box pictures, takes the mouse over its panels and returns the clicks, which the
+  viewer sends as `UiInput`.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,

@@ -575,7 +575,7 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_freeplay(msg)) {
+        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg)) {
         return;
     }
     std::string reason;
@@ -3714,6 +3714,7 @@ void Simulation::tick() {
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
+    run_ui_inputs(); // clicks on script-made elements, paused or not
     if (game_speed_ <= 0) { // paused: commands apply, time stands still
         // Events of commands applied now are still dispatched now, not lost to the next clear.
         queue_sim_events();
@@ -4073,6 +4074,7 @@ void Simulation::write_player(PlayerId player, ObjectId watched, Snapshot& out) 
             out.messages.push_back(m);
         }
     }
+    out.script_ui = world_.script_ui().view(player);
     out.watched = watched;
     out.watched_route.clear();
     if (const Mover* m = world_.mover(watched)) {

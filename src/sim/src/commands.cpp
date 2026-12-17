@@ -358,6 +358,23 @@ template <class A> void fields(A& a, cmd::UnsubscribeEvent& c) {
 template <class A> void fields(A& a, cmd::RaiseEvent& c) {
     a(c.event, c.object, c.other, c.user, c.extra, c.value, c.text, c.delay_seconds);
 }
+template <class A> void fields(A& a, cmd::CreateWidget& c) {
+    model::Widget& w = c.widget;
+    a(c.script, c.parent, c.callback, c.user, c.player, c.owner, w.kind, w.anchor, w.x, w.y, w.width,
+      w.height, w.rows, w.checked, w.value, w.text, w.tooltip, w.icon);
+}
+template <class A> void fields(A& a, cmd::SetWidget& c) {
+    a(c.widget, c.property, c.number, c.value, c.text);
+}
+template <class A> void fields(A& a, cmd::SetWidgetItem& c) {
+    a(c.widget, c.op, c.index, c.text, c.tooltip, c.user);
+}
+template <class A> void fields(A& a, cmd::DestroyWidget& c) {
+    a(c.widget, c.script);
+}
+template <class A> void fields(A& a, cmd::UiInput& c) {
+    a(c.widget, c.kind, c.value);
+}
 template <class A> void fields(A& a, cmd::SetEventFrequency& c) {
     a(c.factor);
 }
@@ -456,6 +473,21 @@ template <class A> void fields(A& a, cmd::ExplosionForce& c) {
     a(c.object, c.radius, c.speed);
 }
 
+constexpr std::uint8_t max_enum(model::WidgetKind) {
+    return model::kWidgetKindCount - 1;
+}
+constexpr std::uint8_t max_enum(model::UiAnchor) {
+    return model::kUiAnchorCount - 1;
+}
+constexpr std::uint8_t max_enum(model::WidgetProperty) {
+    return model::kWidgetPropertyCount - 1;
+}
+constexpr std::uint8_t max_enum(model::WidgetItemOp) {
+    return model::kWidgetItemOpCount - 1;
+}
+constexpr std::uint8_t max_enum(model::UiInputKind) {
+    return model::kUiInputKindCount - 1;
+}
 constexpr std::uint8_t max_enum(DataScope) {
     return kDataScopeCount - 1;
 }
@@ -1115,6 +1147,25 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::RaiseEvent& c) const {
             return "RaiseEvent " + c.event;
+        }
+        std::string operator()(const cmd::CreateWidget& c) const {
+            return "CreateWidget kind " + std::to_string(static_cast<int>(c.widget.kind)) + " in " +
+                   std::to_string(c.parent) + " '" + c.widget.text + "'";
+        }
+        std::string operator()(const cmd::SetWidget& c) const {
+            return "SetWidget " + std::to_string(c.widget) + " property " +
+                   std::to_string(static_cast<int>(c.property));
+        }
+        std::string operator()(const cmd::SetWidgetItem& c) const {
+            return "SetWidgetItem " + std::to_string(c.widget) + " op " + std::to_string(static_cast<int>(c.op));
+        }
+        std::string operator()(const cmd::DestroyWidget& c) const {
+            return c.script != 0 ? "DestroyWidgets of script " + std::to_string(c.script)
+                                 : "DestroyWidget " + std::to_string(c.widget);
+        }
+        std::string operator()(const cmd::UiInput& c) const {
+            return "UiInput " + std::to_string(c.widget) + " kind " + std::to_string(static_cast<int>(c.kind)) +
+                   " = " + std::to_string(c.value);
         }
         std::string operator()(const cmd::SetEventFrequency& c) const {
             return "SetEventFrequency " + std::to_string(c.factor);

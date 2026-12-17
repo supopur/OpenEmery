@@ -53,6 +53,10 @@ void check_replicated(server::GameServer& server, const Player& player) {
     CHECK(player.state().groups == own.groups);
     CHECK(player.state().messages == own.messages);
     CHECK(player.state().camera_jump == own.camera_jump);
+    REQUIRE(static_cast<bool>(player.state().script_ui) == static_cast<bool>(own.script_ui));
+    if (own.script_ui) {
+        CHECK(*player.state().script_ui == *own.script_ui);
+    }
 }
 
 bool selected(const Player& p, sim::ObjectId id) {
@@ -221,6 +225,67 @@ TEST_CASE("server: global and player data, and a player who leaves and rejoins")
     Player next(*server, "next", false);
     step(*server, {&host, &back, &next});
     CHECK(next.client->player() == sim::PlayerId{3});
+}
+
+TEST_CASE("server: each client gets its own and everybody's script interface") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true), guest(*server, "guest", false);
+    step(*server, {&host, &guest});
+    const auto make = [&](std::uint32_t parent, model::WidgetKind kind, const char* text, sim::PlayerId who) {
+        const std::uint32_t id = server->simulation().world().script_ui().next_id();
+        model::Widget w;
+        w.kind = kind;
+        w.text = text;
+        host.client->game_command(sim::cmd::CreateWidget{0, parent, "", 0, who, {}, std::move(w)});
+        step(*server, {&host, &guest});
+        return id;
+    };
+    const auto shared = make(0, model::WidgetKind::Panel, "All", {});
+    const auto box = make(shared, model::WidgetKind::Checkbox, "Sirens", {});
+    const auto mine = make(0, model::WidgetKind::Panel, "Guest", sim::PlayerId{2});
+    const auto button = make(mine, model::WidgetKind::Button, "Go", sim::PlayerId{2});
+
+    const auto ids = [](const Player& p) {
+        std::vector<std::uint32_t> out;
+        if (p.state().script_ui) {
+            for (const model::Widget& w : p.state().script_ui->widgets) {
+                out.push_back(w.id);
+            }
+        }
+        return out;
+    };
+    CHECK(ids(host) == std::vector<std::uint32_t>{shared, box});
+    CHECK(ids(guest) == std::vector<std::uint32_t>{shared, box, mine, button});
+    check_replicated(*server, host);
+    check_replicated(*server, guest);
+
+    // A tick on the shared panel is seen by both; the host cannot press what only the guest sees.
+    guest.client->command(sim::cmd::UiInput{box, model::UiInputKind::Toggle, 1});
+    host.client->command(sim::cmd::UiInput{button, model::UiInputKind::Click, 0});
+    step(*server, {&host, &guest});
+    REQUIRE(host.state().script_ui);
+    CHECK(host.state().script_ui->widgets.at(1).checked);
+    CHECK(guest.state().script_ui->widgets.at(1).checked);
+
+    // A player may not change or make elements itself.
+    guest.client->command(sim::cmd::SetWidget{shared, model::WidgetProperty::Text, 0, 0, "mine"});
+    guest.client->command(sim::cmd::DestroyWidget{shared, 0});
+    step(*server, {&host, &guest});
+    CHECK(host.state().script_ui->widgets.at(0).text == "All");
+
+    // One who joins later gets everybody's, with the state they are in.
+    Player late(*server, "late", false);
+    step(*server, {&host, &guest, &late});
+    CHECK(ids(late) == std::vector<std::uint32_t>{shared, box});
+    CHECK(late.state().script_ui->widgets.at(1).checked);
+    check_replicated(*server, late);
+
+    host.client->game_command(sim::cmd::DestroyWidget{shared, 0});
+    step(*server, {&host, &guest, &late});
+    CHECK(ids(host).empty());
+    CHECK(ids(guest) == std::vector<std::uint32_t>{mine, button});
+    check_replicated(*server, guest);
 }
 
 TEST_CASE("server: with the owner policy a player commands only its own units") {

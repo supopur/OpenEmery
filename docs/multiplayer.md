@@ -93,7 +93,9 @@ A joining client gets everything (`full`); after that, only changes:
 - script events ([sim.md](sim.md) "Events") run on the server only; clients get the first 128
   subscriptions and last 32 recent events (`EventView`, protocol version 6), for the debug HUD,
 - events of the tick,
-- per player: selection, groups, messages, camera jumps, the watched object's route and fires.
+- per player: selection, groups, messages, camera jumps, the watched object's route and fires,
+  and the script interface ([sim.md](sim.md) "Script interface", protocol version 9): the
+  player's own panels and everybody's, by element. A click comes back as `cmd::UiInput`.
 
 The client keeps the last two states and interpolates between them by the time they arrived, as
 the viewer did before. A client with more than 600 unread messages stops getting deltas and gets a

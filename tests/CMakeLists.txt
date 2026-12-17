@@ -139,6 +139,7 @@ oe_add_tests(script
     script/test_tags_bridge.cpp
     script/test_timers_bridge.cpp
     script/test_events_bridge.cpp
+    script/test_ui_bridge.cpp
     script/test_unit_bridge.cpp
     script/test_arrest_bridge.cpp
     script/test_arrest_scripts_game_data.cpp
@@ -178,12 +179,14 @@ oe_add_tests(script
 # The generated legacy API declarations (enum values as the scripts see them).
 target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
 # Test scripts in the original dialect.
-target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts")
+target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts"
+                                                   OE_TEST_MODS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/mods")
 
 oe_add_tests(sim
   LIBS oe::sim oe::codec oe::vfs
   SOURCES
     sim/test_commands.cpp
+    sim/test_script_ui.cpp
     sim/test_data.cpp
     sim/test_queries.cpp
     sim/test_tags.cpp
@@ -215,6 +218,7 @@ oe_add_tests(ui
   LIBS oe::ui oe::codec oe::vfs
   SOURCES
     ui/test_panel.cpp
+    ui/test_script_ui.cpp
     ui/test_ticker.cpp
     ui/test_hud_game_data.cpp
 )

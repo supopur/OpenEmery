@@ -203,6 +203,14 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetLightGroup{ObjectId{379}, "stage3", true},
         cmd::SetBeacon{ObjectId{380}, "roof", BeaconOp::Sweep, -45, 45},
         cmd::SetLightSync{ObjectId{381}, false},
+        cmd::CreateWidget{2, 1, "OnUi", 7, PlayerId{3}, ObjectId{382},
+                          oe::model::Widget{0, 0, oe::model::WidgetKind::Checkbox,
+                                            oe::model::UiAnchor::BottomRight, 1, -2, 3, 4, 5, true, true,
+                                            true, 0.5f, -1, "Sirens", "All of them", "icon", {}}},
+        cmd::SetWidget{9, oe::model::WidgetProperty::Height, -1, 0.25f, "x"},
+        cmd::SetWidgetItem{9, oe::model::WidgetItemOp::Remove, 2, "a", "b", -3},
+        cmd::DestroyWidget{9, 0},
+        cmd::UiInput{9, oe::model::UiInputKind::Select, 3},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

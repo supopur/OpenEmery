@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1460;
+const std::size_t kFunctionCount = 1495;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1468,9 +1468,44 @@ const FunctionInfo kFunctions[] = {
     {"OETimer", "IsActive", "bool OETimer::IsActive(int)", true},
     {"OETimer", "Remaining", "float OETimer::Remaining(int)", true},
     {"OETimer", "SetPaused", "void OETimer::SetPaused(int, bool)", true},
+    {"OEUI", "Panel", "int OEUI::Panel(int, const char*, int, GameObject*)", true},
+    {"OEUI", "Row", "int OEUI::Row(int)", true},
+    {"OEUI", "Column", "int OEUI::Column(int)", true},
+    {"OEUI", "Label", "int OEUI::Label(int, const char*, const char*)", true},
+    {"OEUI", "Button", "int OEUI::Button(int, const char*, const char*, const char*, int)", true},
+    {"OEUI", "IconButton", "int OEUI::IconButton(int, const char*, const char*, const char*, int)", true},
+    {"OEUI", "List", "int OEUI::List(int, const char*, int, int)", true},
+    {"OEUI", "ProgressBar", "int OEUI::ProgressBar(int, float, const char*)", true},
+    {"OEUI", "Image", "int OEUI::Image(int, const char*, const char*)", true},
+    {"OEUI", "CheckBox", "int OEUI::CheckBox(int, const char*, bool, const char*, const char*, int)", true},
+    {"OEUI", "SetText", "void OEUI::SetText(int, const char*)", true},
+    {"OEUI", "SetTooltip", "void OEUI::SetTooltip(int, const char*)", true},
+    {"OEUI", "SetIcon", "void OEUI::SetIcon(int, const char*)", true},
+    {"OEUI", "SetValue", "void OEUI::SetValue(int, float)", true},
+    {"OEUI", "SetChecked", "void OEUI::SetChecked(int, bool)", true},
+    {"OEUI", "SetEnabled", "void OEUI::SetEnabled(int, bool)", true},
+    {"OEUI", "SetVisible", "void OEUI::SetVisible(int, bool)", true},
+    {"OEUI", "SetOffset", "void OEUI::SetOffset(int, int, int)", true},
+    {"OEUI", "SetSize", "void OEUI::SetSize(int, int, int)", true},
+    {"OEUI", "AddItem", "int OEUI::AddItem(int, const char*, int, const char*)", true},
+    {"OEUI", "SetItem", "void OEUI::SetItem(int, int, const char*)", true},
+    {"OEUI", "RemoveItem", "void OEUI::RemoveItem(int, int)", true},
+    {"OEUI", "ClearItems", "void OEUI::ClearItems(int)", true},
+    {"OEUI", "ItemCount", "int OEUI::ItemCount(int)", true},
+    {"OEUI", "Select", "void OEUI::Select(int, int)", true},
+    {"OEUI", "GetSelected", "int OEUI::GetSelected(int)", true},
+    {"OEUI", "GetItemUser", "int OEUI::GetItemUser(int, int)", true},
+    {"OEUI", "GetItemText", "const char* OEUI::GetItemText(int, int)", true},
+    {"OEUI", "Exists", "bool OEUI::Exists(int)", true},
+    {"OEUI", "GetText", "const char* OEUI::GetText(int)", true},
+    {"OEUI", "IsChecked", "bool OEUI::IsChecked(int)", true},
+    {"OEUI", "GetValue", "float OEUI::GetValue(int)", true},
+    {"OEUI", "Destroy", "void OEUI::Destroy(int)", true},
+    {"OEUI", "DestroyAll", "void OEUI::DestroyAll()", true},
+    {"OEUI", "GetPlayer", "int OEUI::GetPlayer()", true},
 };
 
-const std::size_t kScopeCount = 47;
+const std::size_t kScopeCount = 48;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1519,9 +1554,10 @@ const ScopeInfo kScopes[] = {
     {"OEQuery", "namespace", ""},
     {"OETags", "namespace", ""},
     {"OETimer", "namespace", ""},
+    {"OEUI", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 424;
+const std::size_t kConstantCount = 433;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -1947,9 +1983,18 @@ const ConstantInfo kConstants[] = {
     {"OEQuery", "OBJECTS"},
     {"OEQuery", "ALL"},
     {"OEQuery", "HIDDEN"},
+    {"OEUI", "TOP_LEFT"},
+    {"OEUI", "TOP"},
+    {"OEUI", "TOP_RIGHT"},
+    {"OEUI", "LEFT"},
+    {"OEUI", "CENTER"},
+    {"OEUI", "RIGHT"},
+    {"OEUI", "BOTTOM_LEFT"},
+    {"OEUI", "BOTTOM"},
+    {"OEUI", "BOTTOM_RIGHT"},
 };
 
-std::uint64_t g_call_counts[1460] = {};
+std::uint64_t g_call_counts[1495] = {};
 
 void* neutral_object(std::string_view class_name)
 {

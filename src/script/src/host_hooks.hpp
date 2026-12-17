@@ -39,6 +39,8 @@ Result<Value> call_function(ScriptId id, std::string_view name, std::span<const 
 void run_timer_callback(const sim::Simulation::TimerCall& call);
 // Calls the callback of a matched event subscription.
 void run_event_callback(const sim::Simulation::EventCall& call);
+// Calls the callback of a clicked interface element (api/ui.cpp).
+void run_ui_callback(const sim::WidgetInput& input);
 // Runs a queued sim::cmd::ExecuteCommand action when reached (api/execute_command.cpp).
 void execute_queued_command(const sim::Simulation::ScriptCommandCall& call);
 // Game::SetCurrentCommand / IsCurrentCommand.

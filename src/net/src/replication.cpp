@@ -297,6 +297,37 @@ void read_script_events(Reader& r, std::shared_ptr<const sim::EventView>& events
     }
 }
 
+// --- Script interface ----------------------------------------------------------------
+
+std::uint32_t widget_key(const model::Widget& w) {
+    return w.id;
+}
+
+// The elements the player sees, by id (they change seldom; the server keeps the same view
+// object while they do not).
+void write_script_ui(Writer& w, const model::ScriptUiView* base, const model::ScriptUiView* next) {
+    static const model::ScriptUiView kNone;
+    const model::ScriptUiView& was = base ? *base : kNone;
+    const model::ScriptUiView& now = next ? *next : kNone;
+    write_keyed(w, &was.widgets, now.widgets, widget_key,
+                [](const model::Widget& a, const model::Widget& b) { return a == b; });
+}
+
+void read_script_ui(Reader& r, std::shared_ptr<const model::ScriptUiView>& ui) {
+    auto made = std::make_shared<model::ScriptUiView>(ui ? *ui : model::ScriptUiView{});
+    read_keyed(r, made->widgets, widget_key, [](const auto&) {});
+    // Parents come before their children (their ids are smaller); nothing else is drawn.
+    for (std::size_t i = 0; i < made->widgets.size() && r.ok(); ++i) {
+        const model::Widget& w = made->widgets[i];
+        if (w.id == 0 || w.parent >= w.id) {
+            r.fail("interface elements out of order");
+        }
+    }
+    if (r.ok()) {
+        ui = std::move(made);
+    }
+}
+
 // --- Movers ------------------------------------------------------------------------
 
 enum : std::uint16_t {
@@ -457,7 +488,8 @@ enum : std::uint16_t {
     kDoses = 1u << 7,
     kNavigator = 1u << 8,
     kFireParams = 1u << 9, // present in this snapshot
-    kKnownPlayerFields = (1u << 10) - 1,
+    kScriptUi = 1u << 10,
+    kKnownPlayerFields = (1u << 11) - 1,
 };
 
 } // namespace
@@ -569,6 +601,9 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
                 : 0;
     mask |= !base_navigator || !(*base_navigator == navigator) ? kNavigator : 0;
     mask |= next.fire_params ? kFireParams : 0;
+    const bool ui_changed = !base || (base->script_ui != next.script_ui &&
+                                      !(base->script_ui && next.script_ui && *base->script_ui == *next.script_ui));
+    mask |= ui_changed ? kScriptUi : 0;
     w.varint(mask);
     if (mask & kGroups)
         w(next.groups);
@@ -590,6 +625,8 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
         w(navigator);
     if (mask & kFireParams)
         w(next.fire_params->write_text());
+    if (mask & kScriptUi)
+        write_script_ui(w, base ? base->script_ui.get() : nullptr, next.script_ui.get());
 }
 
 Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::NavigatorState& navigator,
@@ -684,6 +721,8 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
             s.fire_params = params;
         }
     }
+    if (mask & kScriptUi)
+        read_script_ui(r, s.script_ui);
     if (!r.ok()) {
         return make_error(std::string("state: ") + r.error());
     }
