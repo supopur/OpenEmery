@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <string>
 
 namespace {
 
@@ -63,6 +64,31 @@ float area_xy(const model::Mesh& m) {
         sum += std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2.0;
     }
     return static_cast<float>(sum);
+}
+
+// Which members of two entities differ, for a failure message (doctest cannot print the entities).
+std::string differing(const model::MapEntity& a, const model::MapEntity& b) {
+    std::string out;
+    const auto note = [&](bool same, const char* name) {
+        if (!same) {
+            out += std::string(out.empty() ? "" : ", ") + name;
+        }
+    };
+    note(a.kind == b.kind, "kind");
+    note(a.id == b.id, "id");
+    note(a.name == b.name, "name");
+    note(a.bounds == b.bounds, "bounds");
+    note(a.area == b.area, "area");
+    note(a.points == b.points, "points");
+    note(a.widths == b.widths, "widths");
+    note(a.path_mode == b.path_mode, "path_mode");
+    note(a.reference == b.reference, "reference");
+    note(a.spawns == b.spawns, "spawns");
+    note(a.spawn == b.spawn, "spawn");
+    note(a.mesh == b.mesh, "mesh");
+    note(a.waiting == b.waiting, "waiting");
+    note(a.extra == b.extra, "extra");
+    return out.empty() ? "nothing" : out;
 }
 
 struct Fixture {
@@ -325,6 +351,7 @@ TEST_CASE("entity edit: the commands are written and read back, meshes and all")
     ByteReader in(out.data());
     const auto back = editor::read_entity_state(in);
     REQUIRE(back);
+    CHECK_MESSAGE(back->entity == state.entity, "differs in: " << differing(back->entity, state.entity));
     CHECK(*back == state);
     CHECK(in.at_end());
 
@@ -340,7 +367,7 @@ TEST_CASE("entity edit: the commands are written and read back, meshes and all")
     REQUIRE(loaded);
     loaded->apply(f.d);
     REQUIRE(f.d.map_entity(ElementId{99}));
-    CHECK(*f.d.map_entity(ElementId{99}) == e);
+    CHECK_MESSAGE(*f.d.map_entity(ElementId{99}) == e, "differs in: " << differing(*f.d.map_entity(ElementId{99}), e));
     model::MapEntity changed = e;
     changed.name = "Renamed";
     const auto set = editor::set_entities({{ElementId{99}, e, changed}}, "Set", 5);
@@ -447,6 +474,7 @@ TEST_CASE("entity edit: a waiting point keeps its 77 bytes in step with its fiel
     }
     e.extra.set("data", hex);
     CHECK(editor::set_field(e, *editor::find_field(K::WaitingPoint, "radius"), "4"));
+    editor::finish_entity(e, terrain); // the editor does this after every field it sets
     CHECK(bytes_of(e, "data")[70] == 0x5a);
     CHECK(float_at(bytes_of(e, "data"), 52) == doctest::Approx(4 * editor::kUnitsPerMetre));
 }
@@ -823,7 +851,7 @@ TEST_CASE("entity edit: every area, line and point of a mod's freeplay map survi
             ByteReader in(out.data());
             const auto back = editor::read_entity_state(in);
             REQUIRE(back);
-            CHECK_MESSAGE(back->entity == *entity, e.label);
+            CHECK_MESSAGE(back->entity == *entity, e.label << " differs in: " << differing(back->entity, *entity));
         }
         CHECK(counted == map->entities.size());
         // The map through the document, a native save and a read: the same map, the same entities.

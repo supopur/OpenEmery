@@ -334,8 +334,12 @@ bool read_mesh(ByteReader& in, model::Mesh& m) {
     }
     m.vertices.resize(*vertices);
     for (model::MeshVertex& v : m.vertices) {
+        // The order of write_mesh: position, normal, then the texture coordinates.
+        if (!read_vec(in, v.position) || !read_vec(in, v.normal)) {
+            return false;
+        }
         const auto u = in.f32(), w = in.f32();
-        if (!read_vec(in, v.position) || !read_vec(in, v.normal) || !u || !w) {
+        if (!u || !w) {
             return false;
         }
         v.uv = {*u, *w};
