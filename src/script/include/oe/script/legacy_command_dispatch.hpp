@@ -33,9 +33,11 @@ inline constexpr std::int32_t kGroupEquipment = 100;            // CGROUP_GETEQU
 
 using sim::CommandButton; // one button of the command bar
 
-// The command bar for these units: the commands every one of them shows, in the order
-// of the first unit's list (its prototype's `<commands>`, then commands assigned
-// later). For one unit and one command: the caller types the command allows
+// The command bar for these units: the commands every one of them shows, in the first
+// unit's order: by group number (SetGroupID; ungrouped commands are CGROUP_DEFAULT, 0, and
+// come first), and within a group in list order (its prototype's `<commands>`, then commands
+// assigned later). The original likely sorts so (the maintainer, 2026-12-17). For one unit
+// and one command: the caller types the command allows
 // (SetPossibleCallers), then CheckPossible; of a command group (SetGroupID) one
 // member per unit shows: the first in list order whose CheckGroupVisibility passes,
 // else the group leader. Commands without a script (flags) never show.

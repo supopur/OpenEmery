@@ -226,7 +226,14 @@ unknown, this is our reading of the data; each such point is in the
   hold (`SetPossibleEquipment`: the simulation keeps no equipment yet, so every person holds
   none and those commands stay hidden), and those whose `CheckPossible` returns false. A
   command the world has disabled shows its disabled picture. Grouped commands: the first member
-  of the group, in list order, whose `CheckGroupVisibility` passes, else the first member. With
+  of the group, in list order, whose `CheckGroupVisibility` passes, else the first member.
+  **Order:** by group number, ascending, and within a group in list order (a stable sort).
+  Ungrouped commands are group 0 (`CGROUP_DEFAULT` = 0 in the API) and so come first, in list
+  order. That the original sorts by group is **likely** (the maintainer's memory, 2026-12-17,
+  not confirmed); putting ungrouped commands first is our reading: it follows from
+  `CGROUP_DEFAULT` = 0, and it keeps KH's ungrouped tab buttons (`FOXEG1`–`3`) and a unit's
+  `MoveTo` in front, where they would otherwise move whenever a tab shows a different number
+  of items. A command removed and assigned again comes back to its group's place. With
   several units: the commands all of them have, in the first unit's order. Group 100
   (`CGROUP_GETEQUIPMENT`: GetExtinguisher, GetAxe, GetShears…) goes to the navigator's
   equipment row (`buttonEqu0`–`9`, **likely**), the rest to the 5 × 4 grid. The button shows
@@ -254,8 +261,11 @@ unknown, this is our reading of the data; each such point is in the
   0.3 s, that moved every later button one cell to the left and back (the "jumping buttons",
   fixed 2026-12-17 by the settled bar above). Items of persons without `FOXEG1` (`FFI.e4p`,
   the instructor) ignore the tabs and always show. Whether the original lays the items out in
-  list order or by their group numbers is **unknown** (the numbers look chosen for an order,
-  [questions](#questions-for-the-maintainer)); OpenEmery keeps the list order.
+  list order or by their group numbers was open; the maintainer recalls the bar sorted by
+  group (**likely**), so OpenEmery shows tab 1 as KH numbers it: `GetExtinguisher` 30101,
+  `GetFirehose`, `FOXGetBSchlauch`, `FOXGetVerteiler`, `ChangePA`, `FOXGetStandrohr`,
+  `FOXGetSchaumrohr`, `FOXGetZumischer`, `FOXGetSchaumKanister`, `FOXGetSaug`, `FOXTSGet` 30111,
+  after the tab buttons and the ungrouped commands.
 - **KH's alarm desks** (`FOXSpawn.script`, `FOXAlarmMenuFIRE*.script`). At the shift start KH
   makes one hidden desk vehicle per unit group (`Feuerwehr_BF01_B.e4p`, named `FOXAZ`, keys 1–5)
   and gives it one self-executing button per station vehicle, `FOXA_<vehicle>` (plus `MIT4MLF`,
@@ -267,8 +277,11 @@ unknown, this is our reading of the data; each such point is in the
   texts only after loading, `GetGameString` returned the key's first two characters, every
   vehicle of a station got the same group, and the desk showed one button per station, 5 for
   group 1). `FOXA_1` … hold a station's first place (`CheckPossible` false). The places are
-  numbered in board order, which is more evidence that the original lays out the bar by group
-  number ([questions](#questions-for-the-maintainer)).
+  numbered in board order; sorted by group, desk 1 reads `MIT4MLF` (300), `MIT4HLF` (400),
+  `wachampel` (401), then station 10 (`10_10_01`, `10_40_01`, `10_46_01`, `10_33_01`,
+  `10_65_01`: places 1–5) and station 1 (`01_42_01`, `01_33_01`, `01_74_01`, `01_11_01`,
+  `01_58_01`, `01_56_01`, `01_19_01`). `FOXA_01_79_01` is assigned but no script declares it, so
+  it is a flag and has no button.
 - **Picking.** A click on a button makes it the current command and asks the script host to
   `set_current_command` (scripts' `IsCurrentCommand`); its cursor is
   `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command that refuses itself is
@@ -738,21 +751,13 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 - The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
   works; reproduce it as it is.
 - Command bar (2026-12-15, OpenEmery's reading, see "As OpenEmery runs them"): is the bar in
-  the prototype's command order? Do the "get equipment" commands (group 100) appear in the
+  the prototype's command order (answered below: by group, likely)? Do the "get equipment" commands (group 100) appear in the
   row of small buttons below the grid? When neither member of a grouped pair passes
   `CheckGroupVisibility`, which one shows? Does a command whose `CheckPossible` fails vanish or
   show greyed out?
-- Command bar order (2026-12-17): in KH, with a firefighter's tab 1 open, are the items in the
-  prototype's order (`GetExtinguisher`, `GetFirehose`, `ChangePA`, `FOXTSGet`, `FOXGetSaug`,
-  `FOXGetStandrohr`, `FOXGetBSchlauch`, …) or in the order of their group numbers
-  (`GetExtinguisher` 30101, `GetFirehose` 30102, `FOXGetBSchlauch` 30103, `FOXGetVerteiler`
-  30104, `ChangePA` 30105, …)? The same for KH's alarm desks (group key 1): are the vehicles
-  in the order of their places (`10_10_01`, `10_40_01`, `10_46_01`, `10_33_01`, `10_65_01`, then
-  station 1 from `01_42_01`), or scattered? KH numbers both by group, which only matters if the
-  original **sorts the bar by group number** (ungrouped commands first?). If it does, a base
-  game firefighter's bar would also follow its groups (`CGROUP_*`) rather than its prototype
-  list. Does the bar ever have more than 20 buttons, and what happens then (OpenEmery drops the
-  rest)?
+- Command bar order: answered 2026-12-17, the original "probably" sorts the bar by group number
+  (built so, **likely**). Still open: do ungrouped commands come first (as built) or last? Does the
+  bar ever have more than 20 buttons, and what happens then (OpenEmery drops the rest)?
 - The person KH selects at the shift start is `FOXA_Start` (`STA.e4p`, "Berufsfeuerwehr
   Start"): its prototype has no commands, the map gives it none and no script assigns any, so
   its bar is empty in OpenEmery. Which "start" button does the original show there?

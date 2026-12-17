@@ -126,7 +126,8 @@ bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId uni
     return !valid || *valid == 0 || type == 0 || (*valid & type) != 0;
 }
 
-// One unit's buttons, in its list order.
+// One unit's buttons, by group number (ungrouped commands are CGROUP_DEFAULT, 0), and in list
+// order within a group.
 std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit) {
     const sim::World& w = sim.world();
     std::vector<CommandButton> out;
@@ -156,6 +157,7 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
         list.push_back({c, enabled, visible, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
     }
     std::vector<std::int32_t> groups_done;
+    std::vector<std::int32_t> out_groups; // the group of each button in `out`
     for (std::size_t i = 0; i < list.size(); ++i) {
         const Shown& e = list[i];
         const CommandInfo* chosen = e.visible ? e.info : nullptr;
@@ -200,8 +202,24 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
         b.equipment = st.group_id.value_or(0) == kGroupEquipment;
         b.left_click = st.activation_by_left_click.value_or(false);
         out.push_back(std::move(b));
+        out_groups.push_back(e.group);
     }
-    return out;
+    // The original lays the bar out by group number (likely, the maintainer's memory): KH numbers
+    // its equipment tabs' items (30101, 30102, ...) and its alarm desks' vehicles by group in
+    // board order. Ungrouped commands are group 0 and come first, which keeps KH's tab buttons
+    // and a unit's MoveTo in front (docs/legacy/scripts.md "As OpenEmery runs them").
+    std::vector<std::size_t> order(out.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [&](std::size_t a, std::size_t b) { return out_groups[a] < out_groups[b]; });
+    std::vector<CommandButton> sorted;
+    sorted.reserve(out.size());
+    for (const std::size_t i : order) {
+        sorted.push_back(std::move(out[i]));
+    }
+    return sorted;
 }
 
 bool same(std::string_view a, std::string_view b) { return same_command_name(a, b); }

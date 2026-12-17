@@ -1,0 +1,121 @@
+// The command bar's order (legacy_command_dispatch.hpp): by group number, ungrouped
+// commands (CGROUP_DEFAULT, 0) first, list order within a group. Each grouped command here
+// is the only member of its group.
+
+object Free1 : CommandScript
+{
+	Free1()
+	{
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Free2 : CommandScript
+{
+	Free2()
+	{
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Group10 : CommandScript
+{
+	Group10()
+	{
+		SetGroupID(10);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Group20 : CommandScript
+{
+	Group20()
+	{
+		SetGroupID(20);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Group30 : CommandScript
+{
+	Group30()
+	{
+		SetGroupID(30);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Gear1 : CommandScript
+{
+	Gear1()
+	{
+		SetGroupID(CGROUP_GETEQUIPMENT);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Gear2 : CommandScript
+{
+	Gear2()
+	{
+		SetGroupID(CGROUP_GETEQUIPMENT);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Tab301 : CommandScript
+{
+	Tab301()
+	{
+		SetGroupID(30101);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
