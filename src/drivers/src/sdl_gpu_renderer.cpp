@@ -97,10 +97,11 @@ struct LightingUniforms {
     float ground_grid[4];   // xy: origin of the weather grid, zw: 1 / its size
     float ground_params[4]; // x: wetness everywhere (< 0: the grid), y: snow cover, z: rain
     std::uint32_t ground_flags[4]; // x: wet quality, y: puddles, z: snow, w: slush
+    float ground_water[4];  // xy: origin of the water mask, zw: 1 / its size (zw 0: none)
     render::HeroLightGpu hero[render::kMaxHeroLights];
 };
 static_assert(sizeof(LightingUniforms) == 96 + 48 * render::kMaxLights + 16 + 16 +
-                                              16 * render::kDaylightColumns + 48 + 48 + 32 + 16 + 48 +
+                                              16 * render::kDaylightColumns + 48 + 48 + 32 + 16 + 64 +
                                               112 * render::kMaxHeroLights);
 static_assert(sizeof(LightingUniforms) <= kMaxUniformBlock);
 struct FireShapeUniforms {
@@ -447,7 +448,7 @@ class SdlGpuRenderer final : public Renderer {
         std::uint32_t width = 0, height = 0;
         std::vector<std::uint8_t> held_r, held_g;
     };
-    GroundTexture ground_grid_, slush_;
+    GroundTexture ground_grid_, slush_, water_mask_; // water_mask_: r 255 on water
     bool ground_any_wet_ = false, ground_any_snow_ = false, slush_any_ = false;
     void upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
                                std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
@@ -597,7 +598,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             }
         }
         for (auto* t : {wave_map_, terrain_heights_, particle_textures_, ui_picture_, ground_grid_.texture,
-                        slush_.texture}) {
+                        slush_.texture, water_mask_.texture}) {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
@@ -2343,6 +2344,12 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
         const float wet_all = gw.wet_all >= 0 ? gw.wet_all : grid ? -1.0f : frame.wetness;
         const float snow_all = gw.snow_all >= 0 ? gw.snow_all : grid && gw.snow ? -1.0f : 0.0f;
+        if (gw.water && gw.water_width > 0 && gw.water_height > 0 && gw.water_size_x > 0 && gw.water_size_y > 0) {
+            lu.ground_water[0] = gw.water_origin_x;
+            lu.ground_water[1] = gw.water_origin_y;
+            lu.ground_water[2] = 1.0f / gw.water_size_x;
+            lu.ground_water[3] = 1.0f / gw.water_size_y;
+        }
         lu.ground_params[0] = wet_all;
         lu.ground_params[1] = snow_all;
         lu.ground_params[2] = gw.rain;
@@ -2645,6 +2652,10 @@ void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::Grou
     if (!slush) {
         slush_any_ = false;
     }
+    const bool water = ground.water && ground.water_width > 0 && ground.water_height > 0;
+    bool water_any = false;
+    upload_ground_texture(cmd, water_mask_, water ? ground.water_width : 0, water ? ground.water_height : 0,
+                          water ? ground.water : nullptr, nullptr, water_any, unused);
     if (!grid) {
         ground_any_wet_ = ground_any_snow_ = false;
     }
@@ -2672,10 +2683,11 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
     const SDL_GPUTextureSamplerBinding atlases[2] = {{hero_atlas_, shadow_clamp_},
                                                      {vehicle_atlas_, shadow_clamp_}};
     SDL_BindGPUFragmentSamplers(pass, 7, atlases, 2);
-    if (ground_grid_.texture && slush_.texture) {
-        const SDL_GPUTextureSamplerBinding ground[2] = {{ground_grid_.texture, clamp_linear_},
-                                                        {slush_.texture, clamp_linear_}};
-        SDL_BindGPUFragmentSamplers(pass, 9, ground, 2);
+    if (ground_grid_.texture && slush_.texture && water_mask_.texture) {
+        const SDL_GPUTextureSamplerBinding ground[3] = {{ground_grid_.texture, clamp_linear_},
+                                                        {slush_.texture, clamp_linear_},
+                                                        {water_mask_.texture, clamp_linear_}};
+        SDL_BindGPUFragmentSamplers(pass, 9, ground, 3);
     }
     gpu_lights_.bind_clusters(pass);
 }

@@ -13,6 +13,7 @@
 #include "oe/render/animation.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/frame.hpp"
+#include "oe/render/water_mask.hpp"
 #include "oe/render/instances.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/water.hpp"
@@ -50,6 +51,7 @@ class Scene {
     std::vector<std::string> notes; // printed after loading
     render::InstanceSet instances;
     std::optional<model::Heightfield> terrain; // maps: the ground's heights
+    std::optional<render::WaterMask> water_mask; // maps with water: no snow or wet ground on it
     Aabb shadow_bounds{{-1, -1, -1}, {1, 1, 1}}; // what can cast or receive shadows
 
     // Sun and shadows.

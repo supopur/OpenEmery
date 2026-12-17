@@ -1,5 +1,6 @@
 // The slush map: tracks fill where vehicles drive and fade (oe/render/slush_map.hpp).
 #include "oe/render/slush_map.hpp"
+#include "oe/render/water_mask.hpp"
 
 #include <doctest/doctest.h>
 
@@ -56,4 +57,30 @@ TEST_CASE("slush: tracks fade back to nothing over minutes, the bytes follow and
     CHECK(map.at(500, 500) == 0.0f);
     CHECK_FALSE(map.any());
     CHECK(map.take_changed());
+}
+
+TEST_CASE("water mask: the area grid's water, over the terrain's rectangle") {
+    oe::model::Map map;
+    map.terrain.width = 65;
+    map.terrain.height = 65;
+    map.terrain.spacing = 64;
+    map.terrain.origin = {-2048, -2048};
+    CHECK_FALSE(build_water_mask(map)); // no area grid
+    map.cell_grid.assign(256 * 256, 254);
+    CHECK_FALSE(build_water_mask(map)); // no water in it
+    for (std::size_t r = 100; r < 110; ++r) {
+        for (std::size_t c = 0; c < 256; ++c) {
+            map.cell_grid[r * 256 + c] = 253; // a river across the map
+        }
+    }
+    map.cell_grid[5] = 255; // outside the play area is not water
+    const auto mask = build_water_mask(map);
+    REQUIRE(mask);
+    CHECK(mask->width == 256);
+    CHECK(mask->height == 256);
+    CHECK(mask->origin_x == doctest::Approx(-2048.0f));
+    CHECK(mask->size_x == doctest::Approx(4096.0f));
+    CHECK(mask->bytes[105 * 256 + 7] == 255);
+    CHECK(mask->bytes[50 * 256 + 7] == 0);
+    CHECK(mask->bytes[5] == 0);
 }

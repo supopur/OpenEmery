@@ -3,11 +3,11 @@
 // mesh_overlay.frag defines BLEND (output alpha for blending).
 
 // The lamp map's two textures, the hero lights' shadow atlas and the vehicles' follow the other
-// samplers (0..4), the ground weather's two textures follow them, the light grid's storage buffers
+// samplers (0..4), the ground weather's three textures follow them, the light grid's storage buffers
 // follow all of them.
 #define LAMP_MAP 5
 #define GROUND_MAP 9
-#define CLUSTER_STORAGE 11
+#define CLUSTER_STORAGE 12
 #include "common.glsl"
 #include "lighting.glsl"
 
@@ -129,6 +129,9 @@ void main() {
     surface_shine = material_params.z > 0.5 ? texel.a : 0.0;
     // Weather on the surface (lighting.glsl "Ground weather"): the instance's snow, and fire melts it.
     surface_snow = in_burn.z;
+#ifdef ALPHA_TEST
+    surface_puddles = 0.0; // foliage: wet, but no puddle on a canopy
+#endif
     surface_hot = max(in_burn.x, in_burn.y);
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);

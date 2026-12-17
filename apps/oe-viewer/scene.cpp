@@ -7,6 +7,7 @@
 #include "oe/render/daylight.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
+#include "oe/render/water_mask.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -134,6 +135,8 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         const Vec3 extent = g.bounds.max - g.bounds.min;
         if (mobility == render::Mobility::Dynamic || extent.x * extent.y < kSnowFootprint) {
             instances.set_snow(id, 0.0f);
+        } else {
+            instances.set_snow(id, render::kSnowOnScenery); // buildings: snow and wet, no puddles
         }
         if (parts) {
             parts->push_back({id, offset, part.model.get()});
@@ -676,6 +679,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     }
 
     scene.terrain = map->terrain;
+    scene.water_mask = render::build_water_mask(*map);
     if (view.daylight && !map->time_gradient.empty()) {
         load_daylight(loader, map->time_gradient, scene);
         scene.day_forced = view.time_of_day.has_value();
