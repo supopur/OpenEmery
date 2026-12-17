@@ -496,7 +496,12 @@ TEST_CASE("emergency shadows: a vehicle never shadows its own lamps, what stands
     instances.for_each(filter, [&](std::uint32_t, const GpuInstance&, const Vec4& sphere) { taken.push_back(sphere.w); });
     std::sort(taken.begin(), taken.end());
     // The neighbour (60), the person (25) and the terrain (5000); the body and both ends are its own.
-    CHECK(taken == std::vector<float>{25, 60, 5000});
+    // An instance's sphere encloses its box, so its radius is the half-size times sqrt(3).
+    REQUIRE(taken.size() == 3);
+    const float k = std::sqrt(3.0f);
+    CHECK(taken[0] == doctest::Approx(25 * k));
+    CHECK(taken[1] == doctest::Approx(60 * k));
+    CHECK(taken[2] == doctest::Approx(5000 * k));
 
     // A box nobody knows (a model without bounds) skips nothing.
     CHECK_FALSE(vehicle_body(object.rows, Aabb{{1, 1, 1}, {-1, -1, -1}}).has_value());
