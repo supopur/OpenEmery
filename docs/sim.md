@@ -477,7 +477,9 @@ built, at `Spawn` and for traffic people:
   (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does. A paramedic team
   carrying someone becomes its `<prototype>injured.e4p` (the team with the casualty on its
   stretcher; `begin_stretcher`, `update_stretchers`) through `ChangePrototype`, so scripts read
-  that name as in the original, and its own prototype again once it carries nobody; the
+  that name as in the original, and its own prototype again once it carries nobody, with the
+  commands it had before lifting (also those a script assigned; **unknown** whether the original
+  keeps them; BFERF's teams list theirs in the prototype, so either reading works there); the
   carried person then has `kPoseStretcher` ([legacy/animations.md](legacy/animations.md#paramedic-team)).
 - **Arrest** (`Arrest`, `Release`): see "Arrests and fights". The officer walks up, takes hold
   for the length of the `arrest` clip and then leads the suspect: `PersonState::leading` /

@@ -54,7 +54,8 @@ Measured 2026-12-17 (`tools/vmo_survey.py`, `tools/e4p_tree.py`):
   `paramedicput`, `paramedictreat*`) and `paramedicinjured.e4p` ("Paramedic with Injured",
   `paramedic_injured.V3O`; clips `idle`, `walk`, `paramedicrun2`, `paramedicget`,
   `paramedicput`). The same pattern for the upgrades (`paramedic_upgradedinjured.e4p`,
-  `paramedic_upgraded2injured.e4p`) and in KH (`DRKNS_Minjured.e4p`, ...).
+  `paramedic_upgraded2injured.e4p`), in BFERF (`BFSTinjured.e4p`, `RDSTinjured.e4p`,
+  `Bestatterinjured.e4p` for the hearse crew, ...) and in KH (`DRKNS_Minjured.e4p`, ...).
 - **The engine swaps them (likely).** No base or BFERF script names an `injured` prototype,
   but KH's `VCmdHospital` compares a carrying team's `GetPrototypeFileName()` with these names,
   so a team carrying a casualty *is* the `<name>injured.e4p` prototype to scripts.

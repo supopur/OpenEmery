@@ -1095,7 +1095,11 @@ class Simulation {
     std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
     // Paramedic teams carrying on their stretcher, with the prototype they had before
     // (begin_stretcher); ordered, so every machine changes them back in the same order.
-    std::map<ObjectId, std::string> stretcher_teams_;
+    struct StretcherTeam {
+        std::string prototype;               // its own, to change back to
+        std::vector<ObjectCommand> commands; // with those scripts gave it, given back
+    };
+    std::map<ObjectId, StretcherTeam> stretcher_teams_;
     std::vector<std::string> animations_{std::string{}};
     mutable std::shared_ptr<const std::vector<std::string>> animation_names_; // snapshots' copy of animations_
     void finish_action(Mover& m, bool success);

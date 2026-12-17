@@ -3799,12 +3799,13 @@ void Simulation::begin_stretcher(ObjectId team) {
     if (!setup_.units.contains(lower_ascii(loaded))) {
         return;
     }
+    StretcherTeam before{original, world_.commands(s)};
     apply(CommandMessage{kSystemPlayer, cmd::ChangePrototype{team, std::move(loaded)}});
-    stretcher_teams_.emplace(team, original);
+    stretcher_teams_.emplace(team, std::move(before));
 }
 
 // A team that carries nobody any more (put down, loaded into a vehicle, its casualty gone)
-// becomes its own prototype again.
+// becomes its own prototype again, with the commands it had before.
 void Simulation::update_stretchers() {
     for (auto it = stretcher_teams_.begin(); it != stretcher_teams_.end();) {
         const PersonState* p = persons_.find(it->first);
@@ -3814,9 +3815,11 @@ void Simulation::update_stretchers() {
         }
         if (!p->carrying) {
             const ObjectId team = it->first;
-            std::string original = std::move(it->second);
+            StretcherTeam before = std::move(it->second);
             it = stretcher_teams_.erase(it);
-            apply(CommandMessage{kSystemPlayer, cmd::ChangePrototype{team, std::move(original)}});
+            apply(CommandMessage{kSystemPlayer, cmd::ChangePrototype{team, std::move(before.prototype)}});
+            // The commands it had before lifting, also those a script assigned or disabled.
+            world_.commands(world_.slot(team)) = std::move(before.commands);
             continue;
         }
         ++it;

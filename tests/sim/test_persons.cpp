@@ -341,6 +341,8 @@ TEST_CASE("persons: a paramedic team carries on its stretcher as its injured pro
     const ObjectId team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {0, 0, 0}, PlayerId{1});
     const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
     const auto prototype = [&] { return sim.world().prototype(sim.world().slot(team)); };
+    // A command a script gave the team survives carrying.
+    sim.execute(cmd::AssignCommand{team, "PcmdStretcherVehicle"});
     sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
     sim.execute(cmd::Lift{team, pat, ActionInsert::NewList});
     run(sim, 6);
@@ -355,6 +357,7 @@ TEST_CASE("persons: a paramedic team carries on its stretcher as its injured pro
     sim.execute(cmd::UnloadPerson{team});
     sim.tick();
     CHECK(prototype() == "paramedic.e4p");
+    CHECK(sim.world().commands(sim.world().slot(team)).back().name == "PcmdStretcherVehicle");
     sim.write_snapshot(snap);
     CHECK((snap.find(pat)->pose.bits & kPoseStretcher) == 0);
 
