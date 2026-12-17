@@ -121,8 +121,10 @@ void InstanceSet::set_transform(Id id, const Mat4& transform) {
     }
     const std::uint32_t s = slot_of_id_[id];
     const std::uint32_t bone_base = gpu_[s].bone_base;
+    const float snow = gpu_[s].snow;
     note_static_change(s); // the old place
     gpu_[s] = make_gpu_instance(transform, bone_base);
+    gpu_[s].snow = snow;
     sphere_[s] = world_sphere(transform, local_sphere_[s]);
     note_static_change(s); // the new place
 }
@@ -174,6 +176,12 @@ void InstanceSet::set_burn(Id id, float burn, float heat) {
         GpuInstance& g = gpu_[slot_of_id_[id]];
         g.burn = std::clamp(burn, 0.0f, 1.0f);
         g.heat = std::clamp(heat, 0.0f, 1.0f);
+    }
+}
+
+void InstanceSet::set_snow(Id id, float snow) {
+    if (id < slot_of_id_.size()) {
+        gpu_[slot_of_id_[id]].snow = snow < 0.0f ? kSnowFromGround : std::min(snow, 1.0f);
     }
 }
 

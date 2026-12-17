@@ -110,6 +110,8 @@ options:
   --bloom <amount>         the better look's glow around lamps, coronas and fire (default 1, 0 off)
   --wet <0..1>             the better look in rain: lamps streak on wet ground (with --sim, without
                            this the wetness comes from the simulation's weather around the camera)
+  --snow-cover <0..1>      snow on up-facing ground, roads and building roofs over the whole map
+                           (with --sim, without this the cover comes from the simulation's weather)
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
   --night-windows on|off   the better look's lit house windows at night (default on); the windows are
                            found in the buildings' textures and follow one schedule: most lit in the
@@ -672,6 +674,7 @@ struct Options {
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     bool wet_given = false;         // --wet: this wetness, not the simulation's
+    float snow_cover = -1;          // --snow-cover: this snow everywhere, not the simulation's (< 0: not given)
     std::size_t light_stress = 0;
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
@@ -798,6 +801,14 @@ int main(int argc, char** argv) {
                 (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
             }
             opt.wet_given |= a == "--wet";
+        } else if (a == "--snow-cover") {
+            const std::string v = next();
+            float amount = 0;
+            if (std::sscanf(v.c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= 1)) {
+                std::fprintf(stderr, "--snow-cover takes a number from 0 to 1\n");
+                return 2;
+            }
+            opt.snow_cover = amount;
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -1267,6 +1278,7 @@ int main(int argc, char** argv) {
     };
     // The better look's lights with real shadows. Call after lamp_frame().
     bool bloom_variant = true, wet_variant = true, fog_variant = true; // --light-compare: without
+    std::shared_ptr<const oe::sim::WeatherGrids> ground_grids; // the frame's weather grids, kept alive
     // The better look's extras of one frame.
     auto set_extras = [&](oe::render::FrameParams& p) {
         const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
@@ -1284,7 +1296,54 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        p.wetness = on && wet_variant && l.wet_roads ? std::min(wet, 1.0f) : 0.0f;
+        p.wetness = on && wet_variant ? std::min(wet, 1.0f) : 0.0f;
+        // What weather does to surfaces (docs/presentation.md "Weather"): the simulation's grids on a
+        // small texture (the pointers stay valid: `ground_grids` holds them), or --wet and
+        // --snow-cover everywhere.
+        {
+            const oe::render::GroundWeatherSettings& gw = graphics.ground_weather;
+            oe::render::GroundWeatherFrame& g = p.ground;
+            g = {};
+            g.wet_quality = on && wet_variant ? (l.wet_roads ? gw.wet_quality : std::min<std::uint8_t>(gw.wet_quality, 1)) : 0;
+            g.puddles = gw.puddles;
+            g.snow_cover = gw.snow_cover;
+            g.slush = gw.slush;
+            sim_view.set_ground_weather(gw.vehicle_snow, gw.slush);
+            ground_grids.reset();
+            if (opt.sim) {
+                if (const oe::viewer::GameLink* game = sim_view.game()) {
+                    const auto latest = game->view().latest;
+                    if (latest) {
+                        g.rain = latest->weather_now.rain;
+                        const auto& grids = latest->weather_grids;
+                        const std::size_t cells = grids ? std::size_t{grids->width} * grids->height : 0;
+                        if (cells > 0 && grids->wet.size() == cells) {
+                            ground_grids = grids;
+                            g.width = grids->width;
+                            g.height = grids->height;
+                            g.cell = grids->cell;
+                            g.origin_x = grids->origin_x;
+                            g.origin_y = grids->origin_y;
+                            g.wet = grids->wet.data();
+                            g.snow = grids->snow.size() == cells ? grids->snow.data() : nullptr;
+                            const oe::render::SlushMap& slush = sim_view.slush();
+                            if (!slush.empty() && slush.width() == 2 * grids->width &&
+                                slush.height() == 2 * grids->height) {
+                                g.slush_width = slush.width();
+                                g.slush_height = slush.height();
+                                g.slush = slush.data();
+                            }
+                        }
+                    }
+                }
+            }
+            if (opt.wet_given) {
+                g.wet_all = std::min(opt.extras.wet, 1.0f);
+            }
+            if (opt.snow_cover >= 0) {
+                g.snow_all = opt.snow_cover;
+            }
+        }
         // Rain alone brings a little mist.
         p.fog = on && fog_variant && l.fog_light ? std::max(opt.extras.fog, 0.35f * std::min(wet, 1.0f))
                                                  : 0.0f;

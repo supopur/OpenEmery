@@ -360,6 +360,9 @@ struct Snapshot {
     // to, and the wetness and snow of the ground (the same pointer while nothing changed).
     WeatherValues weather_now, weather_target;
     std::shared_ptr<const WeatherGrids> weather_grids;
+    // Snow on the roofs of vehicles that stood still while it snowed (weather.hpp), sorted by id;
+    // only vehicles with some. The view whitens their up-facing surfaces.
+    std::vector<VehicleSnow> vehicle_snow;
     model::ScriptCamera script_camera;
     model::ScriptAudio script_audio;
     std::vector<MissionObjective> mission_objectives;
@@ -1117,6 +1120,11 @@ class Simulation {
     bool apply_weather(const CommandMessage& msg);
     // Every tick: the values blend, the ground gets wet or dries, firefighting water lands.
     void update_weather();
+    // Snow on vehicle roofs: grows while a vehicle stands still in snow, melts when it drives or burns.
+    void update_vehicle_snow(float dt);
+    void write_vehicle_snow(Snapshot& out) const;
+    std::unordered_map<std::uint32_t, VehicleSnowState> vehicle_snow_; // by object id
+    float vehicle_snow_clock_ = 0;
     // The weather's wind is the fire model's wind: pass it on when it changed.
     void sync_wind();
     void init_weather(float min_x, float min_y, float max_x, float max_y, const WeatherValues& start);

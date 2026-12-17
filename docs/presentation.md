@@ -817,6 +817,51 @@ Each is its own session, in this order.
    runs stage 1-3 and a traffic advisor with a rotating beacon at night in fog, a scene of many
    lit units holds its measured budget, and vehicles without a sidecar look exactly as before.
 
+## Weather on surfaces
+
+Stages 3 and 4 of [graphics-plan.md](graphics-plan.md), the ground session (D-120). What falls
+(particles) and the storm are other sections; this is what rain and snow do to **surfaces**. All in
+`lighting.glsl` ("Ground weather"), applied to every mesh the scene shaders light (terrain, roads,
+buildings, vehicles); water is its own shader and gets none.
+
+**Where it comes from.** The sim's wetness and snow grids ([sim.md](sim.md) "Weather", one byte per
+8 m cell, renewed every 2 s) go to one small RGBA8 texture (`r` wetness, `g` snow) that the
+renderer renews only when a byte differs from what it holds (`SdlGpuRenderer::upload_ground`; a
+compare of 2 x 4,356 bytes a frame, an upload every ~2 s at most). The shader samples it bilinearly
+by world position, so wet and dry areas show. `render::GroundWeatherFrame` (`FrameParams::ground`)
+carries the grid, the settings and the constants that replace it: `--wet` and `--snow-cover`
+(`wet_all`, `snow_all`), and `FrameParams::wetness` for a view with no grid (the editor). With no
+wet and no snow anywhere the shader returns after reading a few uniforms (the renderer sets the
+flags from the grid's contents).
+
+**Per instance.** `GpuInstance::snow` (render/instances.hpp, the old reserved word of the 64-byte
+instance; vertex attribute 7 is now `vec3 burn, heat, snow`): below 0 (the default) the instance is
+ground, road or building and takes the grid's snow where it stands; 0..1 is its own snow on its
+up-facing surfaces (a vehicle's roof, the simulation's value); 0 none. The viewer's `Scene::place`
+gives 0 to people, vehicles (until the simulation view sets theirs) and **static parts with a
+footprint under 4 x 4 m** (props, trees, lamps): the prototypes have no type to tell a building from
+a prop, so size stands in (decision of this session: the maintainer may replace it with a per-prototype
+flag). Roads, pavements and terrain take the grid's snow. Burnt or burning instances (`burn` or
+`heat` above 0) keep no snow.
+
+| Effect | Rule (`GroundWeatherSettings`) |
+|---|---|
+| **Wet ground** | `wet_quality` 0 off, 1 darker albedo (35%) and a sky mirror that grows towards grazing angles (Fresnel), 2 also the lamps' streaks (the cluster loop's images, as before) and rain ripples. Only on flat surfaces (normal.z above 0.9), patchy while it dries (a noise threshold on the grid's value), none under snow |
+| **Puddles** (`puddles`) | Standing water in low flat spots on the ground (not on props or vehicles): a world-space noise stands for the lows, the wetness above 0.45 fills it (full at 1: about a quarter of the ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.5 m cells, a drop per cell per cycle, `ripple_slope`). No height lookup yet: SSR (stage 5) replaces the sky reflection |
+| **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from two octaves of noise: patches at low cover, everywhere at 1 |
+| **Slush** (`slush`) | `render::SlushMap` (render/slush_map.hpp): a client-only map over the grid's rectangle, 4 m texels (two to a grid cell), filled where vehicles drive in snow (a full texel in 1.5 s at speed, gone in 240 s) from the snapshot's positions; renewed as a texture twice a second while it changes. The shader turns snow dark grey there (not on vehicle roofs). Built by `SimView`, never replicated |
+| **Vehicle roof snow** (`vehicle_snow`) | The simulation's per-vehicle value ([sim.md](sim.md) "Snow on vehicles"), replicated; `SimView` writes it to `set_snow` of the vehicle's instances each frame |
+
+`--snow-cover <0..1>` shows snow over the whole map without a simulation, `--wet <0..1>` the wet
+ground; precipitation flags belong to the particle session. Costs: dry or clear, a few uniform reads
+per pixel; wet or snowy, two texture reads and up to six `value_noise3` calls (not measured:
+**the coordinator should measure** at Low and Ultra with `--wet 1` and `--snow-cover 1`; Low turns
+puddles and slush off).
+
+Not done: wetness and snow ignore terrain height (puddles are noise, not the real lows), snow on
+flat roofs follows the grid cell under the building, not a roof's own history, and a vehicle's snow
+edge is a world-space noise, so it swims while the vehicle drives (it is melting then).
+
 ## Later: the visual target
 
 - Lighting: physically based shading approximated from legacy materials, sun and

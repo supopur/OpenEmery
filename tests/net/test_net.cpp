@@ -499,6 +499,36 @@ TEST_CASE("net: the weather and the ground's wetness arrive whole, then as small
     CHECK(*client.snapshot.weather_grids == *small);
 }
 
+TEST_CASE("net: snow on vehicle roofs arrives whole, then only what changed") {
+    const auto state = [](std::vector<sim::VehicleSnow> roofs) {
+        SharedState s = sample();
+        s.snapshot.vehicle_snow = std::move(roofs);
+        return s;
+    };
+    const SharedState first = state({{sim::ObjectId{3}, 40}, {sim::ObjectId{9}, 255}});
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    CHECK(client.snapshot.vehicle_snow == first.snapshot.vehicle_snow);
+
+    // One roof grew, one melted away, a new one appeared.
+    const SharedState second = state({{sim::ObjectId{3}, 90}, {sim::ObjectId{12}, 7}});
+    const Bytes delta = payload(&first, second, nullptr, {}, {});
+    REQUIRE(read_state(delta, false, client, navigator));
+    CHECK(client.snapshot.vehicle_snow == second.snapshot.vehicle_snow);
+    CHECK(whole(client) == whole(second));
+
+    // Nothing changed.
+    const SharedState same = second;
+    REQUIRE(read_state(payload(&second, same, nullptr, {}, {}), false, client, navigator));
+    CHECK(client.snapshot.vehicle_snow == second.snapshot.vehicle_snow);
+
+    // Every roof melted.
+    const SharedState bare = state({});
+    REQUIRE(read_state(payload(&second, bare, nullptr, {}, {}), false, client, navigator));
+    CHECK(client.snapshot.vehicle_snow.empty());
+}
+
 TEST_CASE("net: a damaged weather grid is refused without harm") {
     SharedState s = sample();
     auto g = std::make_shared<sim::WeatherGrids>();

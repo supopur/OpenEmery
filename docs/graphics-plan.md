@@ -116,6 +116,13 @@ the night windows run.
   - Lightning does nothing in the sim.
 - **Settings:** particle count, splashes on/off, puddles on/off, wet-road quality, lightning flashes on/off (for players who are sensitive to flashes).
 
+**Surfaces part of stages 3 and 4, ground session (written 2026-12-17, nothing built or run yet):**
+wet ground from the sim's grids sampled per pixel (`GroundWeatherFrame`, a small RGBA8 texture
+renewed when a byte changes), puddles, rain ripples, the snow overlay with a noise edge, slush from a
+client-side traffic map, and per-vehicle roof snow (sim value, replicated, protocol 15). Details,
+rules and what is not done: docs/presentation.md "Weather on surfaces", docs/sim.md "Snow on vehicles".
+Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
+
 ### Stage 4: snow (medium, ~1200 lines)
 - **Falling snow:** GPU particles that drift with the wind and glitter in lights.
 - **Snow cover, the fake overlay:**

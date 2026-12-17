@@ -4055,6 +4055,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.weather_now = weather_.now();
     out.weather_target = weather_.target();
     out.weather_grids = weather_.view();
+    write_vehicle_snow(out);
     out.mission_objectives = mission_.objectives;
     out.mission_countdown = mission_.countdown;
     out.mission = mission_.status;

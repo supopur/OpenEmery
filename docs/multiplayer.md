@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 14 now (the weather and the ground's wetness, below): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
+`kProtocolVersion` must change with any change of the encoded form. It is 15 now (snow on vehicle roofs, after the weather and the ground's wetness at 14): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
 
 | Client → server | Meaning | Who |
 |---|---|---|
@@ -103,6 +103,10 @@ A joining client gets everything (`full`); after that, only changes:
   map is a few runs, a splash of hose water a few more (a grid of another shape, a new map, goes
   from zeros). The server only reads the weather through commands (`cmd::SetWeatherTarget`, game
   only), the client never writes it,
+- snow on vehicle roofs ([sim.md](sim.md) "Snow on vehicles", protocol 15): the vehicles that carry
+  some, with the amount in 255 steps (`Snapshot::vehicle_snow`, a keyed list, so a change is one
+  entry). The slush map (where traffic drove in snow) is **not** replicated: it is looks only and
+  each client makes its own from the vehicle positions it already has,
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,

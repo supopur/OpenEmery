@@ -298,6 +298,9 @@ template <class A> void fields(A& a, sim::ObjectLights& l) {
 template <class A> void fields(A& a, sim::SearchlightState& s) {
     a(s.id, s.target);
 }
+template <class A> void fields(A& a, sim::VehicleSnow& v) {
+    a(v.id, v.amount);
+}
 template <class A> void fields(A& a, sim::FireEmitter& e) {
     a(e.fire, e.object, e.position, e.size, e.intensity, e.smoke, e.heat_release, e.fire_class, e.category,
       e.inside);
