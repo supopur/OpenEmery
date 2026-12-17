@@ -235,6 +235,9 @@ struct GpuMesh {
     bool dynamic = false;
     // All submeshes opaque and contiguous: shadow passes draw the mesh in one call.
     bool shadow_whole = false;
+    // The submeshes are contiguous in the index buffer, alpha-tested or not: with alpha tests ignored
+    // (the dynamic layer at Low) the mesh is one draw.
+    bool shadow_contiguous = false;
     std::uint32_t shadow_first = 0, shadow_count = 0; // indices, relative to first_index
     std::vector<render::Submesh> submeshes;
     std::vector<render::Material> materials;
@@ -259,7 +262,7 @@ enum ShadowFormat { kShadowCache, kShadowDynamic, kShadowFormatCount };
 struct ShadowTextures {
     SDL_GPUTexture* cache[2] = {};
     SDL_GPUTexture* dynamic = nullptr;
-    std::uint32_t resolution = 0, levels = 0;
+    std::uint32_t resolution = 0, dynamic_resolution = 0, levels = 0;
 };
 
 class SdlGpuRenderer final : public Renderer {
@@ -382,7 +385,7 @@ class SdlGpuRenderer final : public Renderer {
 
     // Shadows.
     Result<void> ensure_shadow_textures(SDL_GPUCommandBuffer* cmd, std::uint32_t resolution,
-                                        std::uint32_t levels);
+                                        std::uint32_t dynamic_resolution, std::uint32_t levels);
     void release_shadow_textures();
     void clear_depth_layers(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture, std::uint32_t layers);
     void record_shadows(SDL_GPUCommandBuffer* cmd, const render::ShadowFrame& shadows);
@@ -392,7 +395,8 @@ class SdlGpuRenderer final : public Renderer {
     void bind_shadow_maps(SDL_GPURenderPass* pass, const render::ShadowFrame* shadows);
     Result<void> set_terrain_heights(const render::HeightTexture& heights) override;
     void draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const render::DrawList& list,
-                      std::uint32_t base, const Mat4& view_projection, ShadowFormat format);
+                      std::uint32_t base, const Mat4& view_projection, ShadowFormat format,
+                      bool alpha_test = true);
     Result<void> record_tonemap(SDL_GPUCommandBuffer* cmd, const Target& target, SDL_GPUTexture* output,
                                 SDL_GPUTextureFormat format, std::uint32_t width, std::uint32_t height,
                                 const render::FrameParams& frame);
@@ -1895,6 +1899,7 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh
             const bool alpha =
                 sm.material < g.materials.size() && g.materials[sm.material].alpha == render::AlphaMode::Test;
             const bool contiguous = sm.first_index == g.shadow_first + g.shadow_count;
+            g.shadow_contiguous = (i == 0 ? true : g.shadow_contiguous) && contiguous;
             g.shadow_whole = g.shadow_whole && !alpha && contiguous;
             g.shadow_count += sm.index_count;
         }
@@ -2161,7 +2166,10 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         shadows = nullptr;
     }
     if (shadows) {
-        if (auto r = ensure_shadow_textures(cmd, shadows->resolution, shadows->levels); !r) {
+        const std::uint32_t dynamic_resolution =
+            shadows->dynamic_resolution ? shadows->dynamic_resolution : shadows->resolution;
+        if (auto r = ensure_shadow_textures(cmd, shadows->resolution, dynamic_resolution, shadows->levels);
+            !r) {
             return r;
         }
     }
@@ -2814,8 +2822,9 @@ void SdlGpuRenderer::clear_depth_layers(SDL_GPUCommandBuffer* cmd, SDL_GPUTextur
 }
 
 Result<void> SdlGpuRenderer::ensure_shadow_textures(SDL_GPUCommandBuffer* cmd, std::uint32_t resolution,
-                                                    std::uint32_t levels) {
-    if (shadow_.cache[0] && shadow_.resolution == resolution && shadow_.levels == levels) {
+                                                    std::uint32_t dynamic_resolution, std::uint32_t levels) {
+    if (shadow_.cache[0] && shadow_.resolution == resolution &&
+        shadow_.dynamic_resolution == dynamic_resolution && shadow_.levels == levels) {
         return {};
     }
     release_shadow_textures();
@@ -2832,6 +2841,7 @@ Result<void> SdlGpuRenderer::ensure_shadow_textures(SDL_GPUCommandBuffer* cmd, s
     shadow_.cache[0] = SDL_CreateGPUTexture(device_, &ci);
     shadow_.cache[1] = SDL_CreateGPUTexture(device_, &ci);
     ci.format = kShadowDynamicFormat;
+    ci.width = ci.height = dynamic_resolution; // the moving casters' layer is cheaper at a lower size
     shadow_.dynamic = SDL_CreateGPUTexture(device_, &ci);
     if (!shadow_.cache[0] || !shadow_.cache[1] || !shadow_.dynamic) {
         const std::string error = sdl_error("creating the shadow maps");
@@ -2844,13 +2854,14 @@ Result<void> SdlGpuRenderer::ensure_shadow_textures(SDL_GPUCommandBuffer* cmd, s
         clear_depth_layers(cmd, t, levels);
     }
     shadow_.resolution = resolution;
+    shadow_.dynamic_resolution = dynamic_resolution;
     shadow_.levels = levels;
     return {};
 }
 
 void SdlGpuRenderer::draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                                   const render::DrawList& list, std::uint32_t base,
-                                  const Mat4& view_projection, ShadowFormat format) {
+                                  const Mat4& view_projection, ShadowFormat format, bool alpha_test) {
     for (auto& b : caster_buckets_) {
         b.clear();
     }
@@ -2860,7 +2871,7 @@ void SdlGpuRenderer::draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer*
         }
         const GpuMesh& m = meshes_[range.mesh];
         const int skin = m.skinned ? 1 : 0;
-        if (m.shadow_whole) {
+        if (m.shadow_whole || (!alpha_test && m.shadow_contiguous)) {
             caster_buckets_[kStaticOpaque + skin].push_back(
                 {range.mesh, kWholeMesh, base + range.first, range.count});
             stats_.shadow_triangles += std::uint64_t{m.shadow_count / 3} * range.count;
@@ -2868,8 +2879,8 @@ void SdlGpuRenderer::draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer*
         }
         for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
             const auto& sm = m.submeshes[s];
-            const bool alpha =
-                sm.material < m.materials.size() && m.materials[sm.material].alpha == render::AlphaMode::Test;
+            const bool alpha = alpha_test && sm.material < m.materials.size() &&
+                               m.materials[sm.material].alpha == render::AlphaMode::Test;
             caster_buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + skin].push_back(
                 {range.mesh, s, base + range.first, range.count});
             stats_.shadow_triangles += std::uint64_t{sm.index_count / 3} * range.count;
@@ -3054,7 +3065,9 @@ void SdlGpuRenderer::record_shadows(SDL_GPUCommandBuffer* cmd, const render::Sha
         d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         // The dynamic layer is redrawn every frame: a fresh texture if the GPU still reads the last one.
-        d.cycle = !cache && first_dynamic;
+        // Not when some level is shown unchanged from an earlier frame (dynamic_interval): a fresh texture
+        // would have lost it.
+        d.cycle = !cache && first_dynamic && !shadows.dynamic_retained;
         first_dynamic = first_dynamic && cache;
         SDL_GPURenderPass* pass =
             head.level < shadow_.levels ? SDL_BeginGPURenderPass(cmd, nullptr, 0, &d) : nullptr;
@@ -3088,7 +3101,7 @@ void SdlGpuRenderer::record_shadows(SDL_GPUCommandBuffer* cmd, const render::Sha
                                      1};
             SDL_SetGPUViewport(pass, &vp);
             draw_casters(pass, cmd, r.list, shadow_bases_[k], gpu_matrix(r.view_projection),
-                         cache ? kShadowCache : kShadowDynamic);
+                         cache ? kShadowCache : kShadowDynamic, cache || shadows.dynamic_alpha_test);
         }
         SDL_EndGPURenderPass(pass);
         i = end;

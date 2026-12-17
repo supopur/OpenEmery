@@ -82,7 +82,8 @@ pre-pass and a screen-space shadow mask; see [performance.md](performance.md).
 | Cache tiles rendered per frame at most | 12 | 16 |
 | Sun step | 1° | 0.5° |
 | Filter | 2×2 bilinear taps (4 PCF samples each) | 3×3 bilinear taps, tent weights |
-| Video memory | 40 MB cache + 10 MB dynamic | 192 MB cache + 48 MB dynamic |
+| Video memory | 40 MB cache + 2.5 MB dynamic | 192 MB cache + 12 MB dynamic |
+| Dynamic layer | 512², 4 taps, every 2nd frame (levels staggered), no casters under 1.5 m or 2.5 px, alpha tests ignored | 1024², 4 taps, every frame, no casters under 1.2 px |
 
 - Light space: an orthonormal basis with `forward` along the sun's rays. Levels
   are squares in the light's x/y plane centered near the camera's focus point.
@@ -107,14 +108,42 @@ pre-pass and a screen-space shadow mask; see [performance.md](performance.md).
 
 ### Dynamic layer
 
-- Same windows and texel sizes as the cache, but a separate D16 texture drawn every
-  frame, with its depth range fitted to the moving casters of each level.
+- Same windows as the cache, but a separate D16 texture, **at a lower resolution than the cache**
+  (High 1024² against 2048², Low 512² against 1024²: the shader reads it with the window's 0..1
+  coordinates, so the size is free), drawn every frame (every 2nd at Low), with its depth range fitted
+  to the moving casters of each level.
 - A moving caster is drawn into a level only if its shadow can be seen there:
   - its bounding sphere, swept along the light down to the ground, must touch
     the view frustum;
   - it is drawn from the level the shader uses at its nearest distance to the
     camera up to the first level whose window fully contains it.
 - Casters smaller than the level's texel are skipped, as in the cache.
+- **Cost, and the cuts of D-126.** The layer is the part of the shadows that is paid every frame, and
+  on a tile GPU a pass stores its whole texture however little it drew (6 levels of 2048² D16 are 48 MB a
+  frame; at 1024² 12 MB). So, in order of expected saving:
+  1. *Lower resolution* (`dynamic_resolution`): a quarter of the fill, store and cache traffic.
+     Its texels are twice as wide, so the layer is filtered with 4 taps (`dynamic_filter_taps`)
+     and the depth bias grows by the ratio of the texel sizes (`shadow_params4.w`).
+  2. *Occupancy grid.* For every level the CPU sets one bit per cell of a 16 × 16 grid over the
+     window where a moving caster's shadow disc (the bounding sphere's radius, which light-space x and y
+     keep along the light) can be, padded by 4 texels. The shader reads the dynamic layer, and runs its
+     filter, only in set cells: vehicles and people cover a few per cent of a window, so most pixels
+     skip all of the dynamic taps. 256 bytes of uniforms.
+  3. *Smaller casters are skipped* (`dynamic_min_pixels`, `dynamic_min_radius`): a caster whose
+     bounding radius is under a number of screen pixels at its nearest point, or (Low) under a size in
+     world units (1.5 m: people and small props get no shadow at Low), is not drawn and does not
+     count in the cells. Fewer draws, fewer triangles, and no level kept alive for a speck.
+  4. *Staggered updates* (`dynamic_interval`, Low only): a level is redrawn every N frames, level k on the
+     frames where `(frame + k) % N == 0`, and shown as it was in between (the depth fit and the grid
+     are kept with it, and the texture is not cycled: `ShadowFrame::dynamic_retained`). A level is
+     always redrawn at once when its window moved, the sun changed or it was not drawn before, so
+     nothing is ever missing; a fast mover's shadow trails it by one frame on the other frames, which
+     is why High keeps the interval at 1.
+  5. *Alpha tests ignored* (`dynamic_alpha_test = false`, Low): the alpha-tested parts of moving casters
+     cast as solid, so a mesh with such parts is one draw instead of one per submesh, and the pass
+     keeps hidden-surface removal.
+- The cuts are one place, `ShadowConfig::for_quality`; `OE_SHADOW_TUNE` (below) overrides each of them
+  for one run, to measure them one at a time.
 
 ### Shader
 
@@ -126,6 +155,8 @@ pre-pass and a screen-space shadow mask; see [performance.md](performance.md).
 - Within 5% of a level's edge the result blends into the next level; the last level fades
   out to "lit" at its outer edge.
 - During a cross-fade the old set is sampled too and mixed by time.
+- When every tile of a level's window is ready (nearly always) the four per-pixel tile lookups of the
+  filter are one comparison of two 32-bit masks.
 - The 3×3 filter first reads its four corner taps, which cover the whole 4×4 texel
   footprint; if they agree (fully lit or fully shadowed) the other five are skipped.
   The dynamic layer is not read where the cache is already fully dark.
@@ -136,6 +167,14 @@ pre-pass and a screen-space shadow mask; see [performance.md](performance.md).
 - Movability: models from `prototypes/vehicles/` and `prototypes/persons/`, and
   every skinned model, are dynamic; the rest is static. (The game layer will mark
   objects that start moving later; the instance set supports changing it.)
+
+### Tuning
+
+`OE_SHADOW_TUNE` (an environment variable read by `ShadowConfig::for_quality`, so at start and when the
+quality changes) overrides the quality's fields: `OE_SHADOW_TUNE="dyn_res=2048,dyn_taps=9,
+dyn_interval=1,dyn_min_radius=0,dyn_min_px=0,dyn_alpha=1"` gives the old behaviour of the dynamic
+layer at any quality; `budget=<tiles>` is the cache's tile budget, `taps=4|9` the cache filter and
+`tpp=<n>` the finest texels per pixel. Without it nothing is read. It is a measuring aid, not a setting.
 
 ### Viewer controls
 

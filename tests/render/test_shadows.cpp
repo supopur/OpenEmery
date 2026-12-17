@@ -418,3 +418,146 @@ TEST_CASE("dynamic casters are drawn only into the levels where their shadow is 
     CHECK(levels_of(2).empty());
     CHECK(levels_of(3).empty());
 }
+
+namespace {
+
+std::vector<std::uint32_t> dynamic_levels_drawn(const render::ShadowFrame& frame) {
+    std::vector<std::uint32_t> out;
+    for (std::size_t i = 0; i < frame.render_count; ++i) {
+        if (frame.renders[i].target == render::ShadowRender::Target::Dynamic) {
+            out.push_back(frame.renders[i].level);
+        }
+    }
+    return out;
+}
+
+bool occupied(const render::ShadowFrame& frame, std::uint32_t level, std::uint32_t cx, std::uint32_t cy) {
+    const std::uint32_t bit = cy * render::kOccupancyCells + cx;
+    return ((frame.uniforms.occupancy[level][bit >> 5] >> (bit & 31)) & 1u) != 0;
+}
+
+} // namespace
+
+TEST_CASE("the dynamic layer has its own size and marks the cells where a shadow can be") {
+    render::InstanceSet instances;
+    render::SunShadows shadows;
+    auto config = small_config(); // level 0: a window of 400 units from -200 to 200
+    config.dynamic_resolution = 32;
+    config.dynamic_filter_taps = 4;
+    shadows.configure(config);
+    shadows.set_world_bounds({{-5000, -5000, -10}, {5000, 5000, 100}});
+    render::ShadowFrame frame;
+    instances.add(1, render::translation({0, 0, 0}), kUnit, 0, render::Mobility::Dynamic);
+    shadows.prepare(view_at({0, 0, 0}), instances, frame);
+
+    CHECK(frame.dynamic_resolution == 32);
+    CHECK(frame.uniforms.params4[1] == doctest::Approx(32));
+    CHECK(frame.uniforms.params4[2] == doctest::Approx(4));
+    CHECK(frame.uniforms.params4[3] == doctest::Approx(2)); // cache texels per dynamic texel
+    bool seen = false;
+    for (std::size_t i = 0; i < frame.render_count; ++i) {
+        const auto& r = frame.renders[i];
+        if (r.target == render::ShadowRender::Target::Dynamic) {
+            CHECK(r.width == 32);
+            CHECK(r.height == 32);
+            seen = true;
+        } else {
+            CHECK(r.width % 16 == 0); // cache tiles keep the cache's size (64 / 4 tiles)
+        }
+    }
+    CHECK(seen);
+    // The caster is in the middle of level 0's window: cell (8, 8) of 16 x 16. A corner is empty.
+    CHECK(occupied(frame, 0, 8, 8));
+    CHECK_FALSE(occupied(frame, 0, 0, 0));
+    CHECK_FALSE(occupied(frame, 0, 15, 15));
+    CHECK_FALSE(occupied(frame, 0, 8, 14));
+    // A level without casters has no cells.
+    for (std::uint32_t w = 0; w < render::kOccupancyWords; ++w) {
+        CHECK(frame.uniforms.occupancy[2][w] == 0);
+    }
+}
+
+TEST_CASE("moving casters that are too small are skipped") {
+    render::InstanceSet instances;
+    render::SunShadows shadows;
+    auto config = small_config();
+    config.dynamic_min_radius = 5;
+    shadows.configure(config);
+    shadows.set_world_bounds({{-5000, -5000, -10}, {5000, 5000, 100}});
+    render::ShadowFrame frame;
+    instances.add(1, render::translation({0, 0, 0}), kUnit, 0, render::Mobility::Dynamic); // radius 1.7
+    instances.add(2, render::translation({0, 0, 0}), Aabb{{-10, -10, -10}, {10, 10, 10}}, 0,
+                  render::Mobility::Dynamic); // radius 17
+    auto drawn = [&](std::uint32_t mesh) {
+        std::uint32_t n = 0;
+        for (std::size_t i = 0; i < frame.render_count; ++i) {
+            for (const auto& r : frame.renders[i].list.ranges) {
+                n += r.mesh == mesh && frame.renders[i].target == render::ShadowRender::Target::Dynamic;
+            }
+        }
+        return n;
+    };
+    shadows.prepare(view_at({0, 0, 0}), instances, frame);
+    CHECK(drawn(1) == 0);
+    CHECK(drawn(2) > 0);
+
+    // By size on the screen: a pixel of 10 units at 100 units' distance (pixel angle 0.1).
+    config = small_config();
+    config.dynamic_min_pixels = 1;
+    shadows.configure(config);
+    shadows.set_world_bounds({{-5000, -5000, -10}, {5000, 5000, 100}});
+    auto v = view_at({0, 0, 0});
+    v.pixel_angle = 0.1f;
+    shadows.prepare(v, instances, frame);
+    CHECK(drawn(1) == 0); // 1.7 units: well under a pixel
+    CHECK(drawn(2) > 0);  // 17 units: a few pixels
+}
+
+TEST_CASE("with a dynamic interval a level is redrawn every few frames and shown unchanged in between") {
+    render::InstanceSet instances;
+    render::SunShadows shadows;
+    auto config = small_config(); // windows of 400, 800, 1600 units around the focus
+    config.dynamic_interval = 2;
+    shadows.configure(config);
+    shadows.set_world_bounds({{-5000, -5000, -10}, {5000, 5000, 100}});
+    render::ShadowFrame frame;
+    // At the edge of level 0, so that it is drawn into levels 0 and 1.
+    instances.add(2, render::translation({190, 0, 0}), kUnit, 0, render::Mobility::Dynamic);
+
+    // Nothing was drawn before: both levels are drawn, nothing is kept.
+    shadows.prepare(view_at({0, 0, 0}), instances, frame);
+    CHECK(dynamic_levels_drawn(frame) == std::vector<std::uint32_t>{0, 1});
+    CHECK_FALSE(frame.dynamic_retained);
+    CHECK(frame.uniforms.dynamic[0][2] == doctest::Approx(1));
+    CHECK(frame.uniforms.dynamic[1][2] == doctest::Approx(1));
+
+    // The next frame draws one of them and shows the other as it was.
+    shadows.prepare(view_at({0, 0, 0}), instances, frame);
+    const auto second = dynamic_levels_drawn(frame);
+    REQUIRE(second.size() == 1);
+    const std::uint32_t kept = second[0] == 0 ? 1 : 0;
+    CHECK(frame.dynamic_retained);
+    CHECK(frame.stats.dynamic_skipped >= 1);
+    CHECK(frame.uniforms.dynamic[kept][2] == doctest::Approx(1));
+    CHECK(frame.uniforms.dynamic[kept][0] > 0);
+    CHECK(occupied(frame, kept, 15, 8)); // the cells of the caster are kept too
+    const float scale = frame.uniforms.dynamic[kept][0];
+    const float offset = frame.uniforms.dynamic[kept][1];
+
+    // The frame after, the other one is drawn and the first is kept with the same uniforms.
+    shadows.prepare(view_at({0, 0, 0}), instances, frame);
+    const auto third = dynamic_levels_drawn(frame);
+    REQUIRE(third.size() == 1);
+    CHECK(third[0] == kept);
+    CHECK(frame.uniforms.dynamic[second[0]][2] == doctest::Approx(1));
+
+    shadows.prepare(view_at({0, 0, 0}), instances, frame);
+    REQUIRE(dynamic_levels_drawn(frame).size() == 1);
+    CHECK(dynamic_levels_drawn(frame)[0] == second[0]);
+    CHECK(frame.uniforms.dynamic[kept][0] == scale); // as drawn in the second frame
+    CHECK(frame.uniforms.dynamic[kept][1] == offset);
+
+    // Windows that moved are drawn at once, whatever the interval (the caster is only in level 1 now).
+    shadows.prepare(view_at({400, 0, 0}), instances, frame);
+    CHECK(dynamic_levels_drawn(frame) == std::vector<std::uint32_t>{1});
+}
