@@ -158,7 +158,8 @@ template <class C> void push(C c) {
 
 void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target) {
     if (const sim::ObjectId id = bridge::as_object(self)) {
-        push(sim::cmd::MoveTo{id, target, bridge::insert_mode(mode)});
+        // A player's order moving its own unit keeps what the unit is doing (sustained.cpp).
+        push(sim::cmd::MoveTo{id, target, bridge::insert_mode(mode), id == bridge::order_unit()});
     }
 }
 

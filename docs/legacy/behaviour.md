@@ -194,11 +194,17 @@ Answered by the maintainer (2026-12-15); the numbers are **likely** (not measure
 
 - While an arrested person is led away, the officer **holds** the suspect: the suspect
   copies the officer's position and rotation at a fixed offset (maybe with an animation).
-  OpenEmery: 40 units ahead and 45 to the left of the officer, same rotation, ground
-  height from the terrain; the suspect cannot take orders while held.
+  OpenEmery: between the officer's hands, 38 units straight ahead (measured on the
+  `arrest` clip, [animations.md](animations.md); it was 40 ahead and 45 left before), same
+  rotation, ground height from the terrain; the suspect cannot take orders while held.
+- The arrest is a timed action (maintainer, 2026-12-17): the officer walks up, faces the
+  suspect, plays `arrest` (about one second) and then holds and leads it. OpenEmery takes hold
+  for that second ([sim.md](../sim.md) "Arrests and fights").
 - The base `Arrest` script moves the officer to the suspect (`TARGET_FOLLOW`) and then
-  pushes `PushActionArrest` (with `fight` set for gangsters, ignored for now: the arrest
-  just happens, the fist fight is not built). `ReleaseArrested` pushes `PushActionRelease`.
+  pushes `PushActionArrest` (with `fight` set for gangsters). In the original the arrest
+  always succeeds; what `fight` does there is **unknown** (likely nothing visible). OpenEmery
+  keeps the flag but lets only scripts make a suspect resist (`OEPolice`).
+  `ReleaseArrested` pushes `PushActionRelease`.
   `PutInCar` walks to the van's rear door and `PushActionPutInCar`: the suspect goes into a
   transport place, the hold ends, and the person stays arrested.
 - The hold also ends when the officer is injured, gets into a vehicle or is removed.

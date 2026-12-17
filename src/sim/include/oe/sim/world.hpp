@@ -130,7 +130,9 @@ struct Action {
                           // Fly: heading after landing (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
     std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only;
-                                      // Arrest: mode 1 only links (not arrested)
+                                      // Arrest: mode 1 only links (not arrested), agent 1 the
+                                      // legacy `fight` flag; FistFight: mode 1 to the end, 2 until
+                                      // the target gives up or goes down
                                       // Order: mode is the OrderKind, agent the HaltType (Halt)
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
@@ -145,8 +147,13 @@ struct Action {
     // ThrowKind, power and radius as cmd::ThrowAction; EquipWeapon: mode 1 draws, 0 holsters.
     float timer = 0;           // seconds of aiming, winding up or waiting left
     float power = 0, radius = 0;
-    std::uint8_t phase = 0;    // 0: not begun; 1: going on
+    std::uint8_t phase = 0;    // 0: not begun; 1: going on. Arrest: 0 walking up, 1 taking hold,
+                               // 2 shoved off; FistFight: 2 in reach (striking)
     std::int32_t rounds = 0;   // FistFight: hits left (to the end: unused); Ladder: the install point
+                               // FistFight: `value` is the seconds the target has been out of reach;
+                               // a kept Shoot (Mover::sustained): `value` the seconds out of sight;
+                               // Arrest: `timer` the seconds of taking hold (or staggering) left,
+                               // `rounds` how often the suspect resisted this arrest
                                // (Ladder: other is the target, target the point, agent 1 raises a bucket,
                                // value the seconds left)
 };
@@ -183,6 +190,10 @@ struct Mover {
     Response response = Response::None;
 
     std::vector<Action> actions; // front: the current action
+    // An action kept going while the person walks (docs/sim.md "Move keeps the action"): a
+    // Shoot, Extinguish or Cool the player's Move did not cancel. It goes on beside the queue's
+    // walk and comes back to the front when the queue is empty (sustained.cpp).
+    std::optional<Action> sustained;
     std::vector<Waypoint> route;
     std::uint32_t next = 0;  // route point being driven or walked to
     LodTier lod = LodTier::Full; // level of detail (lod.hpp), by distance to the players

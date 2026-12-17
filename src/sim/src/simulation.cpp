@@ -109,8 +109,7 @@ constexpr float kClimbRate = 300;        // flying units: height change per seco
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
 constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
 constexpr float kPersonReach = 150;      // treating or lifting a person: from at most this far
-constexpr float kHoldForward = 40;     // an arrested person walks this far ahead of the officer (**likely**)
-constexpr float kHoldSide = 45;        // and this far to the left
+constexpr float kKeptActionWalk = 0.6f;  // share of its speed a person walks at while it keeps an action
 constexpr float kDogSearchRange = 4000; // a searching dog finds casualties this near (likely)
 constexpr float kPutDown = 60;           // a carried person is put down this far in front
 
@@ -507,6 +506,9 @@ void Simulation::push_action(ObjectId id, const Action& action, ActionInsert ins
     if (!m) {
         return;
     }
+    if (m->sustained && !walking_action(action.type)) {
+        end_sustained(*m, false); // another order than walking: the kept action ends
+    }
     auto& q = m->actions;
     auto reset_front = [&] {
         m->route.clear();
@@ -663,7 +665,7 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 } // namespace
 
 void Simulation::apply(const CommandMessage& msg) {
-    if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
+    if (apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
         apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) ||
         apply_presentation(msg) || apply_mission(msg)) {
@@ -711,6 +713,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check_mover(c.object)) {
                     Action a = action(Action::Type::Move);
                     a.target = c.target;
+                    prepare_move(*world_.mover(c.object), c.keep_action, c.insert);
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
@@ -761,6 +764,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         Action a = action(Action::Type::Arrest);
                         a.other = c.target;
                         a.mode = c.link_only ? 1 : 0;
+                        a.agent = c.fight ? 1 : 0;
                         push_action(c.object, a, c.insert);
                     }
                 }
@@ -917,6 +921,9 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::StopMovement>) {
                 if (check_mover(c.object)) {
                     Mover* m = world_.mover(c.object);
+                    if (m->sustained) {
+                        end_sustained(*m, false); // Stop ends a kept action too
+                    }
                     m->actions.clear();
                     m->route.clear();
                     m->next = 0;
@@ -1045,6 +1052,9 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::ClearActions>) {
                 if (check_mover(c.object)) {
                     Mover* m = world_.mover(c.object);
+                    if (m->sustained) {
+                        end_sustained(*m, false);
+                    }
                     m->actions.clear();
                     m->route.clear();
                     m->next = 0;
@@ -1652,6 +1662,8 @@ void Simulation::finish_action(Mover& m, bool success) {
     m.next = 0;
     if (!m.actions.empty()) {
         m.actions.front().started = false;
+    } else if (m.sustained) {
+        resume_sustained(m); // the walk is over: what it kept goes on from here
     }
 }
 
@@ -2042,7 +2054,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
             return false;
         }
         if (a.type == Action::Type::Arrest && (t->dead || (tm && tm->vehicle_like()) || me->leading || me->led_by ||
-                                               me->carrying || me->carried_by)) {
+                                               me->carrying || me->carried_by ||
+                                               (t->arrest_by && t->arrest_by != m.id))) {
             return false;
         }
         if (a.type == Action::Type::Lift && (me->carrying || me->carried_by || !(t->injured || t->drowning()))) {
@@ -2053,8 +2066,9 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         // Out of reach: walk up to the person first (the scripts usually did).
         const Vec3 tp = world_.position(ts);
-        if (distance_xy(pos, tp) > kPersonReach) {
-            const Vec3 spot = approach_point(a.other, pos, kPersonReach * 0.5f);
+        const float reach = a.type == Action::Type::Arrest ? setup_.arrest.reach : kPersonReach;
+        if (distance_xy(pos, tp) > reach) {
+            const Vec3 spot = approach_point(a.other, pos, reach * 0.5f);
             return plan_walk(m, pos, spot) || plan_walk(m, pos, tp);
         }
         return true;
@@ -3111,6 +3125,9 @@ void Simulation::update(Mover& m) {
         m.idle_time = 0;
         return;
     }
+    if (m.actions.empty() && m.sustained) {
+        resume_sustained(m); // nothing to walk to (any more): the kept action takes the front
+    }
     if (m.actions.empty()) {
         if (m.speed != 0) {
             m.speed = 0;
@@ -3130,10 +3147,14 @@ void Simulation::update(Mover& m) {
     if (!m.vehicle_like() && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
         a.type != Action::Type::ShowHide) {
-        if (const PersonState* p = persons_.find(m.id); p && (p->injured || p->carried_by || p->led_by)) {
-            finish_action(m, false); // lying injured, carried or held: no walking, no work
+        if (const PersonState* p = persons_.find(m.id);
+            p && (p->injured || p->carried_by || p->led_by || p->arrest_by || p->gave_up > 0)) {
+            finish_action(m, false); // lying injured, carried, held or given up: no walking, no work
             return;
         }
+    }
+    if (m.sustained) {
+        sustained_step(m); // beside the walk (the queue holds only walking while one is kept)
     }
     if (!a.started) {
         a.started = true;
@@ -3166,7 +3187,9 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Move:
     case Action::Type::MoveWithHose:
-        if (m.params.mover_class == MoverClass::Airplane ? fly(m, a) : m.vehicle_like() ? drive(m) : walk(m, 1)) {
+        if (m.params.mover_class == MoverClass::Airplane ? fly(m, a)
+            : m.vehicle_like()                          ? drive(m)
+                                                        : walk(m, m.sustained ? kKeptActionWalk : 1.0f)) {
             finish_action(m, true);
         }
         break;
@@ -3462,6 +3485,10 @@ void Simulation::take_person_events() {
         // Who goes down stops what it was doing and lets go of whom it carried.
         if (const auto* inj = std::get_if<event::PersonInjured>(&e)) {
             if (Mover* m = world_.mover(inj->object)) {
+                arrest_interrupted(*m);
+                if (m->sustained) {
+                    end_sustained(*m, false);
+                }
                 if (!m->vehicle) {
                     m->actions.clear();
                     m->route.clear();
@@ -3519,71 +3546,6 @@ void Simulation::drop_carried(Mover& carrier) {
     world_.set_position(ps, spot);
     world_.set_rotation(ps, rotation_z(carrier.heading));
     world_.set_flags(ps, world_.flags(ps) & ~kCarried);
-}
-
-Vec3 Simulation::hold_point(const Mover& officer) const {
-    const Vec3 at = world_.position(officer.slot);
-    const float c = std::cos(officer.heading), s = std::sin(officer.heading);
-    return {at.x + c * kHoldForward - s * kHoldSide, at.y + s * kHoldForward + c * kHoldSide, at.z};
-}
-
-void Simulation::release_led(Mover& officer, bool free_person) {
-    PersonState* me = persons_.find(officer.id);
-    if (!me || !me->leading) {
-        return;
-    }
-    const ObjectId pid = me->leading;
-    me->leading = kNoObject;
-    if (officer.linked == pid) {
-        officer.linked = kNoObject;
-    }
-    if (PersonState* p = persons_.find(pid)) {
-        p->led_by = kNoObject;
-        if (free_person) {
-            p->arrested = false;
-        }
-    }
-}
-
-void Simulation::arrest_step(Mover& m, Action& a) {
-    if (m.next < m.route.size()) {
-        if (!walk(m, 1)) {
-            return;
-        }
-        m.route.clear();
-        m.next = 0;
-    }
-    PersonState* me = persons_.find(m.id);
-    PersonState* t = persons_.find(a.other);
-    Mover* tm = world_.mover(a.other);
-    const std::uint32_t ts = world_.slot(a.other);
-    if (!me || !t || !tm || ts == World::kNoSlot || me->leading || t->led_by || t->carried_by || tm->vehicle ||
-        t->dead) {
-        finish_action(m, false);
-        return;
-    }
-    if (distance_xy(world_.position(m.slot), world_.position(ts)) > kPersonReach * 1.5f) {
-        if (++a.tries > 3) {
-            finish_action(m, false);
-        } else {
-            a.started = false; // the target walked off: follow
-        }
-        return;
-    }
-    me->leading = a.other;
-    t->led_by = m.id;
-    t->arrested = a.mode == 0;
-    m.linked = a.other;
-    m.speed = 0;
-    tm->actions.clear();
-    tm->route.clear();
-    tm->next = 0;
-    tm->speed = 0;
-    tm->house = m.house;
-    world_.set_position(ts, hold_point(m));
-    world_.set_rotation(ts, world_.rotation(m.slot));
-    tm->heading = m.heading;
-    finish_action(m, true);
 }
 
 void Simulation::put_in_transport(Mover& v, ObjectId person) {
@@ -3964,7 +3926,7 @@ void Simulation::tick() {
     update_pursuits();
     auto& movers = world_.movers();
     for (auto& m : movers) {
-        if (!m.actions.empty() || m.speed != 0) {
+        if (!m.actions.empty() || m.speed != 0 || m.sustained) {
             ++stats_.moving;
             step_mover(m);
         }
@@ -3980,30 +3942,9 @@ void Simulation::tick() {
             world_.set_rotation(ps, world_.rotation(cs));
         }
     }
-    // Held people (arrested, linked) walk beside their officer; one that cannot (the officer is
-    // hurt, inside a vehicle or gone) is let go.
-    for (const PersonState& p : persons_.all()) {
-        if (!p.led_by) {
-            continue;
-        }
-        Mover* om = world_.mover(p.led_by);
-        const PersonState* op = persons_.find(p.led_by);
-        if (!om || !op || op->injured || om->vehicle) {
-            if (om) {
-                release_led(*om, false);
-            }
-            continue;
-        }
-        if (const std::uint32_t ps = world_.slot(p.id); ps != World::kNoSlot) {
-            Vec3 at = hold_point(*om);
-            at.z = ground_height(at.x, at.y);
-            world_.set_position(ps, at);
-            world_.set_rotation(ps, world_.rotation(om->slot));
-            if (Mover* pm = world_.mover(p.id)) {
-                pm->heading = om->heading;
-            }
-        }
-    }
+    // Held people stand in front of their officer, those taken hold of stand still, those who
+    // gave up count down (struggle.cpp).
+    update_struggles();
     // Attached objects go with their person (the equipment location); gone people drop them.
     for (auto it = attached_.begin(); it != attached_.end();) {
         const std::uint32_t os = world_.slot(it->first), ps = world_.slot(it->second);
@@ -4245,6 +4186,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.animation = m.animation;
         s.hand_model = m.hand_model;
         s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);
+        s.sustained = m.sustained ? static_cast<std::uint8_t>(static_cast<int>(m.sustained->type) + 1) : 0;
         s.health = 1;
         if (const PersonState* p = persons_.find(m.id)) {
             s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
@@ -4266,6 +4208,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
             }
         }
     }
+    write_struggles(out); // arrests and fist fights, for drawing
     if (!animation_names_ || animation_names_->size() != animations_.size()) {
         animation_names_ = std::make_shared<const std::vector<std::string>>(animations_);
     }

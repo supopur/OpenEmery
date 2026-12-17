@@ -429,6 +429,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                     if (check_mover(c.object)) {
                         Action a = action(Action::Type::MoveWithHose);
                         a.target = c.target;
+                        prepare_move(*world_.mover(c.object), c.keep_action, c.insert);
                         push_action(c.object, a, c.insert);
                     }
                 } else if constexpr (std::is_same_v<T, cmd::CoolAction>) {

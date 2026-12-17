@@ -117,6 +117,7 @@ template <class A> void fields(A& a, sim::PersonState& p) {
       p.flee_on_path, p.never_resort, p.resorting, p.civils_fleeing, p.civils_flee_range);
     a(p.flee_from, p.flee_range, p.flee_tries, p.flee_retry, p.escape_path, p.standard_path, p.vest,
       p.vest_from_resistance);
+    a(p.arrest_by, p.resist_chance, p.resist_modes, p.next_outcome, p.gave_up, p.beaten_by);
 }
 template <class A> void fields(A& a, ObjectDetails& d) {
     a(d.id, d.exists, d.kind, d.name, d.prototype, d.position, d.rotation, d.flags, d.owner, d.user_data,

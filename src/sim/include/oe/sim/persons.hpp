@@ -120,6 +120,13 @@ struct PersonState {
     ObjectId led_by;               // the officer holding it (arrest or link); it copies the officer
     ObjectId leading;              // whom it holds
     bool arrested = false;         // arrested and not released yet (also while sitting in a car)
+    // Arrests and fights (arrest.hpp; docs/sim.md "Arrests and fights").
+    ObjectId arrest_by;            // the officer taking hold of it now (the arrest clip): it stands still
+    float resist_chance = 0;       // how likely it resists an arrest (OEPolice); 0: never
+    std::uint8_t resist_modes = 0; // ArrestResist bits it picks from; 0: all
+    std::uint8_t next_outcome = 0; // ArrestOutcome forced on its next arrest; 0: roll
+    float gave_up = 0;             // seconds it still stands with its hands up (lost a fight)
+    ObjectId beaten_by;            // who it gave up to
     float fire_condition = 1;      // last life share the fire system reported (fire damage)
 
     // Behaviour (docs/sim.md, "Behaviour and fleeing"; scripts set it).

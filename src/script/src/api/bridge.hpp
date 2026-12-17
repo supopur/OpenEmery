@@ -100,6 +100,9 @@ Vehicle* borrow_vehicle(sim::ObjectId id);
 
 // What the command being dispatched clicked (oe/script/legacy_dispatch.hpp).
 oe::Vec3 command_pos();
+// The unit a player's order is running for (oe::script::set_order_unit), none otherwise. Its own
+// MoveTo / MoveWithHose then carry keep_action (docs/sim.md "Move keeps the action").
+sim::ObjectId order_unit();
 bool priority_key();
 // Input::LShiftPressed/RShiftPressed/LCtrlPressed/RCtrlPressed: set by the window thread,
 // read by scripts on the simulation thread.

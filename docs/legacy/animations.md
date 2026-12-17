@@ -37,6 +37,17 @@ scripts of the base game and BFERF, person and equipment prototypes).
 
 There is no stretcher clip; how two persons carry one is **unknown**.
 
+**Arrest and fight clips** (lengths measured with `tools/vmo_survey.py`, **confirmed**; which
+fits which phase **likely**): `arrest` 0.999 s (the officer takes hold), `arrestidle` 6.7 s (the
+officer holding), `hostage_down` 3.33 s (hands up / going down, BFERF's and KH's `ergeben`),
+`kneeldown` 2.33 s, `fistfight`, `fistfight01`, `fistfight02`, `fistfightpol` (police),
+`streetfight01`, `streetfight02` 4.0 s each, `fistfightend01`, `fistfightend02` 2.17 s. In
+`arrest` and `arrestidle` the officer's hands reach about 31 ahead (right at shoulder height,
+left at the hips; person skeleton, measured; `arrest`'s legs walk like `walk`, so it is likely the
+officer walking while holding, `arrestidle` standing while holding): the suspect stands 38
+straight ahead, its back (about 7 behind its middle) in the officer's hands. The simulation's phases
+that pick these clips: [sim.md](../sim.md) "Arrests and fights" (`ObjectState::struggle`).
+
 ## Equipment in the hand
 
 - **Right hand (confirmed for scripts, likely for the engine).** Equipment models are

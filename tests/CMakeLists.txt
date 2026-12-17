@@ -240,6 +240,8 @@ oe_add_tests(sim
     sim/test_persons.cpp
     sim/test_behaviour.cpp
     sim/test_violence.cpp
+    sim/test_arrest.cpp
+    sim/test_keep_action.cpp
     sim/test_ladder.cpp
     sim/test_water_air.cpp
     sim/test_lights.cpp

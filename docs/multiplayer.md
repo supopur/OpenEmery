@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 20 now (the shot's hit zone and pierced cover in `ShotFired`, a person's `bleeding` and vest, at 20; `RequestTargets` and `Targets`, the target highlight, at 19; a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
+`kProtocolVersion` must change with any change of the encoded form. It is 20 now (the police work, at 20: the shot's hit zone and pierced cover in `ShotFired`, a person's `bleeding` and vest; the arrest and fight phases, `ObjectState::struggle` and `partner`, and the kept action, `ObjectState::sustained`, in the mover fields, `cmd::SetArrestValue`, `keep_action` on `MoveTo` / `MoveWithHose` and `fight` on `Arrest`; `RequestTargets` and `Targets`, the target highlight, at 19; a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
 
 | Client → server | Meaning | Who |
 |---|---|---|
