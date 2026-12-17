@@ -15,6 +15,7 @@ add_library(oe_codec
   src/legacy/fire.cpp
   src/legacy/units.cpp
   src/legacy/lights.cpp
+  src/legacy/prototype_source.cpp
   src/legacy/ui.cpp
   src/legacy/freeplay.cpp
   src/legacy/campaign.cpp
@@ -45,6 +46,7 @@ target_sources(oe_codec PRIVATE
 target_sources(oe_codec PRIVATE
   src/native/toml.cpp
   src/native/lights.cpp
+  src/native/prototype.cpp
   src/native/map.cpp
   src/native/mod_config.cpp
   src/legacy/asset_refs.cpp

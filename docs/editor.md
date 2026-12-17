@@ -8,8 +8,9 @@ with undo, save and recovery, mod projects, asset browser, view of legacy maps) 
 placing and editing objects on a map**. A map's placed objects can be selected, placed, moved,
 turned, scaled, aligned, copied, grouped, hidden, locked, deleted and given values of their own, with
 full undo, and **phase 2 is built: maps are saved as [native maps](formats/native-map.md)**, with
-autosave and recovery. Streets, areas, paths and points are still read only. **Phase 8a is built: the light editor** of a vehicle's light sidecar
-([Lights](#lights)). Run on macOS (Metal) and Windows (Vulkan, MSVC), 2026-12-16.
+autosave and recovery. Streets, areas, paths and points are still read only. **Phase 8a is built: the light editor**
+([Lights](#lights)), and **phase 5 is built in part: native prototypes** (D-115): opening a legacy prototype converts it whole
+to [`.oeproto.toml`](formats/native-prototype.md), and everything in it can be edited. Run on macOS (Metal) and Windows (Vulkan, MSVC), 2026-12-16.
 [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
 ## Build and run
@@ -91,8 +92,8 @@ to is still looked up in the mod first, as the game does.
   chunk).
 - A legacy map is saved **into the open mod** as `Maps/<its name>/`, and the view is that map from
   then on, with its history. A folder that is there is never overwritten (open its `map.toml`
-  instead). Without a mod nothing can be saved. A legacy mod must be listed as writable (see
-  "Lights"), and the editor asks before it makes the folder.
+  instead). Without a mod nothing can be saved. In a legacy mod the editor asks before it makes
+  the folder.
 - A native map of a mod below the open one, or of the game, can be edited but not saved.
 - Opening another map or mod, closing or quitting with unsaved changes asks to **Save**, not to,
   or cancel.
@@ -182,85 +183,85 @@ what the map attached to it along.
 A prototype shown in the viewport has an **Edit lights** button. To show one on its own:
 double-click it in the asset browser or press **Edit** there; for an object on the map, **Edit** in
 the Inspector or **Edit prototype** in its right-click menu. **File > Open map** goes back (the map
-is loaded again, after asking about unsaved changes). The light editor works on its sidecar, `<name>.oelights.toml`, and nothing else: the
-format is in [modding/vehicle-lights.md](modding/vehicle-lights.md), the behaviour in
-[presentation.md](presentation.md) "Lights". A prototype without a sidecar is unchanged until
-one is saved.
+is loaded again, after asking about unsaved changes).
 
-**The preview** is the viewer's own light code (`ViewLights`) fed with the text that saving
-would write, so it shows what `oe-viewer` shows from the file. Patterns always run. Above the
+**Opening a prototype converts it** (D-115). A legacy `.e4p` becomes a *native prototype*
+([formats/native-prototype.md](formats/native-prototype.md)) in memory at once: every property of
+the file, and every lamp of its `<lights>` with its corona, lit polygons, radiation quad, switch
+group, schedule and flash, as editable **lamps**. Nothing is "legacy" afterwards: a lamp is moved,
+duplicated, deleted or edited like a light, and there is no Convert, Take over or Hidden step. The
+game's own `.oelights.toml` of an older light editor is read and applied (its `hide` and `move`
+entries change the lamps). A prototype that already has a native file opens from that. A variant
+(`extends`) opens complete and shows which values are its own.
+
+**Saving** (Ctrl+S) writes `<name>.oeproto.toml` next to the `.e4p`, inside the open mod's folder,
+also for a prototype that comes from the game or a mod below. The `.e4p` is never deleted. The game,
+the viewer and the server then read the native file instead of the `.e4p`. In a **legacy mod
+folder** the editor asks once, when the file is new ("converts it"); nothing else is written there.
+Without a mod open nothing can be saved. A prototype that is converted but not changed is not
+written until Save is pressed.
+
+**The preview** is the viewer's own light code (`ViewLights`) fed with the lamps and the setup
+saving would write, so it shows what `oe-viewer` shows from the file. Patterns always run. Above the
 picture: the legacy switches (blue, head, brake, special, blinkers), beacons on or off,
 handles on or off; in the Outliner a checkbox per group switches it in the preview.
 Environment sets the time of day (night), rain and fog.
 
 | Panel | What it does |
 |---|---|
-| Outliner | **Convert** (the legacy lights), **Take over** (all lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (legacy, not taken over; double-click takes one over). **Add** on a section's header (a light or beacon: then click on the model); **x** on a row removes it, a right click gives Duplicate, Mirror, Copy, Paste, Delete |
-| Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch and what keeps lights dark |
+| Outliner | **Patterns** (makes patterns from the blue and special lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (the prototype's lamps no light has taken over; double-click: use it in patterns). **Add** on a section's header (a light or beacon: then click on the model); **x** on a row removes it, a right click gives Duplicate, Mirror, Copy, Paste, Delete |
+| Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups), lamp (switch group, schedule, position, flash, corona size, Delete, Duplicate, Use in patterns), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch, what keeps lights dark, and the prototype's **Properties** as a tree (every property of the `.e4p`, editable; a variant marks each value `own` or `base`, with **Reset**) |
 | Sequencer | the step grid of a pattern: steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
-| Viewport | a dot per light (a ring per legacy lamp), a diamond with its beam per beacon; click to select, drag the arrows or press G to move (Ctrl: in steps of 5 units), right click a dot for its menu |
+| Viewport | a dot per lamp and light, a diamond with its beam per beacon; click to select, drag the arrows or press G to move (Ctrl: in steps of 5 units), right click a dot for its menu |
 
-**The vehicle's own lamps** cannot be removed from the prototype, so **Delete** (or Backspace) on
-them *hides* them: the sidecar lists their ids (`hide`) and they draw nothing. Hidden ones are in
-the collapsed **Hidden** section with **Show** (one) and **Show all**; **Hide all** hides every lamp no
-light has taken over. Deleting a light that took a lamp over removes the light, and the lamp is as
-the vehicle has it again; its **Hide** button removes the light *and* hides the lamp. Convert and
-Take over leave hidden lamps alone.
+**Lamps are the prototype's own.** Delete (or Backspace) on a lamp removes it from the prototype;
+moving one moves its corona, lit polygons and glow together. Lamps with one number share a switch; a
+duplicate gets a number no lamp has. **Use in patterns** makes a light that stands for the lamp (it looks the same)
+so that groups and patterns can switch it; deleting that light does not bring the lamp back, and
+deleting the lamp removes the light that stood for it. The lamps of doors, wheels and other
+attached prototypes stay with their own prototypes: they are drawn, but edited by opening those.
 
-**Several at once.** Ctrl-click (Cmd on macOS) adds or removes a light or beacon, in the Outliner
-and the viewport; Shift-click takes a range of rows in the Outliner; dragging in the viewport draws
-a box (Ctrl or Shift adds); clicking a group selects its lights and beacons; Ctrl+A selects all,
-Alt+A or Esc none. The arrows, G, R and S move, turn and scale all of them about their middle, and Delete, Duplicate, Mirror, Cut and Paste are one undo
-step each. The Inspector then shows the shared fields (colour, range, intensity, shape, cone,
-source, rise, fall, groups, pattern rows): a value they all have, or "mixed"; an edit sets it on
-all of them, as one step. The clipboard also pastes into another vehicle opened later.
+**Several at once.** Ctrl-click (Cmd on macOS) adds or removes a light, beacon or lamp, in the
+Outliner and the viewport; Shift-click takes a range of rows in the Outliner; dragging in the
+viewport draws a box (Ctrl or Shift adds); clicking a group selects its lights and beacons; Ctrl+A
+selects all, Alt+A or Esc none. The arrows, G, R and S move, turn and scale all of them about their
+middle, and Delete, Duplicate, Mirror, Cut and Paste are one undo step each. The Inspector then shows
+the shared fields (colour, range, intensity, shape, cone, source, rise, fall, groups, pattern rows):
+a value they all have, or "mixed"; an edit sets it on all of them, as one step. The clipboard also
+pastes into another vehicle opened later.
 
-**Coronas, lit polygons, radiation.** Selecting a legacy lamp's ring and dragging it moves its
-corona and the light it casts (`[[lights.move]]`); **Put back** undoes that. A taken over lamp's
-ring is hidden: its light's inspector has **Move corona**. A selected light shows its lit polygons
-and its radiation quad: click a corner to move it, the middle dot to move the whole shape.
-**Add polygon** takes clicks on the model (Enter or right click finishes, Backspace takes the last corner back, Esc cancels); **Add quad** puts a square on
-the ground. A taken over lamp's own shapes are drawn faintly until **Edit them** / **Edit it**
-copies them into the sidecar, where they replace the lamp's (with all removed it has its own
-again). **Delete** removes the selected corner, polygon or quad.
+**Coronas, lit polygons, radiation.** A lamp's corona, polygons and glow move with the lamp. A
+selected light shows its lit polygons and its radiation quad: click a corner to move it, the middle
+dot to move the whole shape. **Add polygon** takes clicks on the model (Enter or right click
+finishes, Backspace takes the last corner back, Esc cancels); **Add quad** puts a square on the
+ground. **Delete** removes the selected corner, polygon or quad.
 
 - A new light or beacon goes into a previewed group (`stage3` if there is none yet), so that it
   can be seen.
 - **X**, Delete or Backspace removes the selection, **Shift+D** duplicates and grabs, **Ctrl+D**
-  duplicates beside, **Ctrl+Shift+D** mirrors to the other side, **H** hides the vehicle's own lamps
-  and the lights that took them over, **Alt+H** shows them again; the Edit menu has them too. Undo
-  and redo are the light document's own.
+  duplicates beside, **Ctrl+Shift+D** mirrors to the other side; the Edit menu has them too. Undo
+  and redo are the prototype document's own.
 - **G, R, S** work as on a map (below). Turning turns where a light points, and about the vertical
-  also a beacon's angles; a legacy lamp can only be grabbed until a light has taken it over.
+  also a beacon's angles; a lamp can only be grabbed until it is used in patterns.
 - Renaming carries to everything that refers to the name; removing takes it out.
 - The blue light switch follows the highest stage as stages are added. With no group ticked it
-  turns nothing on, and the sidecar says so.
+  turns nothing on, and the file says so.
 - A wig-wag needs head (brake) lamps with their own light id on each side: lamps of one id
   share a switch.
 
-**Saving** (Ctrl+S) writes the sidecar at the prototype's path inside the open mod's folder, also
-for a prototype that comes from the game or a mod below (it then overrides there). A sidecar that
-is already there is read first; one of a mod below is where the edits start. Nothing is ever
-written into the game's folder, and without a mod open nothing can be saved.
+**Properties and variants.** The tree under "Properties" is the `.e4p`'s own (Doors, Seats, Fire,
+Child nodes ...), a value per row (number, decimal or text), each change one undo step. For a
+prototype that has `extends` the file keeps only what differs from its base; the label says whether
+a value is `own` or comes from the `base` (and changes with it), and **Reset** gives the base's value
+back. Variants are written by hand in the file for now: there is no "Create variant" button yet.
 
-A **legacy mod folder** is read only (Save is disabled and the Outliner says why) unless the user
-lists it as writable (D-105). To list one, close the editor and add a line with the mod's full path
-to `preferences.ini` (below), one line per mod:
-
-```
-writable_legacy_mod = /path/to/mods/KH
-```
-
-The list is empty by default; the maintainer puts KH there and nothing else. The game's own folder
-is refused even if listed. In a listed mod the editor asks before it adds a sidecar, and sidecars
-are the only files it writes there.
-
-Recovery, autosave and "Save the lights?" work as for other documents; the recovery data of a
-legacy mod is under the editor's cache. A newly written file is seen by maps after the
-view changes (the editor then lists the mod's files again).
+Recovery, autosave and "Save lights?" work as for other documents; the recovery data of a
+legacy mod is under the editor's cache, never in the mod's folder. A newly written file is seen by
+maps after the view changes (the editor then lists the mod's files again).
 
 Not there yet: **emissive surfaces** of glTF models (phase 8b). The texture of a polygon or quad
-is typed as a file name; there is no picker.
+is typed as a file name; there is no picker. Lamps of attached prototypes and fields outside the
+lights and the property tree (a `.v3o`) are not editable here.
 
 ## Viewport: navigation, views, transforms
 
@@ -375,8 +376,9 @@ A mod is a folder; the editor's `Project` is that folder with its open documents
 - **New mod** asks for an empty or new folder, id, name, version, author and description, and makes
   the folders and `mod.toml` ([formats/native-mod.md](formats/native-mod.md)).
 - **Open mod** takes a native mod (it has `mod.toml`) or a **legacy mod folder** such as KH or BFERF
-  (it has `e4mod.info` or the usual folders). A legacy mod is **read only**: browsing only, and
-  nothing is written into it (except light sidecars into a mod listed as writable, see "Lights"). A mod written by a newer editor is read only too.
+  (it has `e4mod.info` or the usual folders). A legacy mod can be written into (D-115): what the
+  editor saves there is in our formats beside the original files, which are never deleted or
+  changed, and it asks before it writes a new file. A mod written by a newer editor is read only.
 - **Recent mods** keeps the last 8.
 - Opening another mod asks about unsaved changes first, then replaces the whole workspace (file
   system, index, thumbnails).
@@ -409,7 +411,7 @@ Files changed while the mod is open are seen when it is opened again.
 
 Where the caches are:
 
-| What | Native mod | Legacy mod (read only) | Base game alone |
+| What | Native mod | Legacy mod | Base game alone |
 |---|---|---|---|
 | `assets.bin`, `thumbnails/*.png` (128 px) | `<mod>/.oe-editor/cache/` | `<user folder>/cache/<hash of the path>/cache/` | `<user folder>/cache/base/` |
 
@@ -454,7 +456,7 @@ on Linux `~/.local/share/OpenEmery/oe-editor/`):
 | File | Content |
 |---|---|
 | `layout.ini` | Dear ImGui's window positions and docking; written every few seconds and at exit |
-| `preferences.ini` | window size, which panels are shown, the game folder, recent mods and the legacy mods that may be written (`writable_legacy_mod`, see "Lights"); `key = value` lines |
+| `preferences.ini` | window size, which panels are shown, the game folder, recent mods; `key = value` lines (a `writable_legacy_mod` line of an older editor is ignored) |
 | `cache/` | asset index and thumbnails of the base game and of legacy mods |
 | `crash.log` | after a crash: what happened, the last log lines and, on macOS and Linux, the call stack |
 
@@ -471,7 +473,7 @@ docking.
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
-| `apps/oe-editor/light_tools.{hpp,cpp}`, `light_panels.cpp` | the light editor: the sidecar's document, preview and handles; its lists, fields, sequencer and switches |
+| `apps/oe-editor/light_tools.{hpp,cpp}`, `light_panels.cpp` | the prototype and light editor: the document, preview and handles; its lists, fields, property tree, sequencer and switches |
 | `apps/oe-editor/ui_script.{hpp,cpp}` | `--ui-script`; `tools/editor_ui_test.py` uses it |
 | `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
 | `apps/oe-editor/asset_browser.{hpp,cpp}` | the asset browser panel |
@@ -483,6 +485,8 @@ docking.
 | `apps/oe-viewer/` (CMake target `oe_view`) | the `Scene` and the lights (`ViewLights`), shared with the viewer |
 | `src/codec/src/legacy/asset_refs.cpp` | what a legacy file refers to, and `e4mod.info` |
 | `src/codec/src/native/toml.cpp` | TOML read (toml++) and the canonical writer |
+| `src/codec/src/native/prototype.cpp` | native prototypes: the file, `extends` resolve and diff ([formats/native-prototype.md](formats/native-prototype.md)) |
+| `src/codec/src/legacy/prototype_source.cpp` | where the engine reads a prototype from (the native file first), and the conversion of an `.e4p` |
 
 In `src/editor` (headers in `include/oe/editor/`):
 
@@ -502,7 +506,7 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `map_edit.hpp` | `MapEdit`: what the user does, as steps (gestures, clipboard, align, groups) |
 | `map_files.hpp` | a native map's folder: all-or-nothing save, read, the flat first map; the format is `codec/native/map.hpp` |
 | `rename_asset.hpp` | renaming a mod's file and the references in its native maps |
-| `light_document.hpp`, `light_edit.hpp` | `LightDocument` (a light sidecar, its one command and byte form) and `LightEdit`: the light editor's operations |
+| `prototype_document.hpp`, `light_edit.hpp` | `PrototypeDocument` (a native prototype: tree, lamps and light setup, its one command and byte form, a variant's base) and `LightEdit`: the editor's operations on lamps, lights and properties |
 | `transform.hpp` | rotation, scale, snapping, align and distribute math |
 | `gizmo.hpp` | the gizmos' handles, picking them and what a drag means |
 | `pick.hpp` | `PickShapes`: what is under the pointer |

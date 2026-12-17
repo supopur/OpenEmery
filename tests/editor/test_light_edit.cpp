@@ -1,6 +1,8 @@
-// The light editor's document: its commands, undo, the sidecar round trip and where it is saved.
+// The prototype document of the light editor: its commands, undo, the file round trip, lamps and
+// properties as editable parts, variants, and where it is saved.
 
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/prototype.hpp"
 #include "oe/editor/light_edit.hpp"
 #include "oe/editor/project.hpp"
 
@@ -11,7 +13,7 @@
 #include <random>
 
 using namespace oe;
-using editor::LightDocument;
+using editor::PrototypeDocument;
 using editor::LightEdit;
 
 namespace {
@@ -27,13 +29,13 @@ model::Light legacy_light(std::uint32_t id, model::LightGroup group, float y, fl
     return l;
 }
 
-std::string text_of(const LightDocument& d) {
+std::string text_of(const PrototypeDocument& d) {
     const Bytes b = d.write();
     return {b.begin(), b.end()};
 }
 
 struct Fixture {
-    LightDocument d;
+    PrototypeDocument d;
     editor::CommandStack history{d, {}};
     LightEdit edit{d, history};
 
@@ -63,10 +65,10 @@ struct Fixture {
 };
 
 // What the reader keeps of the document's text is the document.
-void check_round_trip(const LightDocument& d) {
-    const auto read = codec::native::read_light_setup(text_of(d));
+void check_round_trip(const PrototypeDocument& d) {
+    const auto read = codec::native::read_prototype(text_of(d));
     REQUIRE(read);
-    CHECK(codec::native::write_light_setup(read->setup) == text_of(d));
+    CHECK(codec::native::write_prototype(*read) == text_of(d));
 }
 
 } // namespace
@@ -89,7 +91,7 @@ TEST_CASE("editor lights: add, group, pattern and beacon, then undo and redo all
     }
     CHECK(text_of(f.d) == built);
     // The same from the written commands, as recovery reads them.
-    LightDocument other;
+    PrototypeDocument other;
     editor::CommandStack history(other, {});
     Fixture g;
     std::vector<Bytes> written;
@@ -301,7 +303,7 @@ TEST_CASE("editor lights: a damaged command is refused and one that does not fit
     f.history.set_listener([&](editor::Change, std::uint64_t, const Bytes& command) { written = command; });
     REQUIRE(f.edit.add_light(f.at("a", 1)));
     for (std::size_t n = 0; n < written.size(); ++n) {
-        LightDocument d;
+        PrototypeDocument d;
         auto cut = editor::CommandStack::read_command(ByteView(written.data(), n), d.commands());
         CHECK_FALSE(cut);
     }
@@ -309,7 +311,7 @@ TEST_CASE("editor lights: a damaged command is refused and one that does not fit
     for (int i = 0; i < 2000; ++i) {
         Bytes damaged = written;
         damaged[random() % damaged.size()] = static_cast<std::uint8_t>(random());
-        LightDocument d;
+        PrototypeDocument d;
         if (auto command = editor::CommandStack::read_command(damaged, d.commands())) {
             command->apply(d);
             command->revert(d);
@@ -524,4 +526,157 @@ TEST_CASE("editor lights: legacy lamps hide and show in one step; taking over an
     REQUIRE(f.history.redo());
     REQUIRE(f.edit.hide_lamps(two, false));
     CHECK(f.d.setup().hidden.empty());
+}
+
+namespace {
+
+// A prototype as a conversion makes it: a tree with a few properties, and three lamps.
+model::PrototypeDefinition sample_prototype() {
+    model::PrototypeDefinition def;
+    model::PropertyNode proto;
+    proto.name = "Prototype";
+    proto.set("Name", std::string("Test car"));
+    proto.set("Mass", 1200);
+    proto.set("MaxSpeed", 55.5f);
+    model::PropertyNode doors;
+    doors.name = "Doors";
+    doors.set("Count", 2);
+    proto.children.push_back(doors);
+    def.tree.root.children.push_back(proto);
+    def.lamps = {legacy_light(3, model::LightGroup::Blue, 40), legacy_light(4, model::LightGroup::Blue, -40),
+                 legacy_light(5, model::LightGroup::Head, 0)};
+    model::LitPolygon polygon;
+    polygon.points = {{99, 40, 150}, {101, 40, 150}, {100, 42, 150}};
+    def.lamps[0].polygons.push_back(polygon);
+    return def;
+}
+
+} // namespace
+
+TEST_CASE("editor prototype: a converted lamp is deleted, moved and duplicated, each one step") {
+    Fixture f;
+    f.d.assign(sample_prototype());
+    const std::string start = text_of(f.d);
+    check_round_trip(f.d);
+
+    const std::size_t first = 0;
+    const std::size_t moved[] = {0, 1};
+    REQUIRE(f.edit.change_lamps(moved, [](model::Light& l) { l.position.y += 10; }, "Move lamps"));
+    CHECK(f.d.lamps()[0].position.y == doctest::Approx(50));
+    CHECK(f.d.lamps()[1].position.y == doctest::Approx(-30));
+    check_round_trip(f.d);
+
+    REQUIRE(f.edit.remove_lamps(std::span(&first, 1)));
+    CHECK(f.d.lamps().size() == 2);
+    CHECK(f.d.lamps()[0].id == 4);
+    check_round_trip(f.d);
+
+    const std::size_t head = 1;
+    const auto copies = f.edit.duplicate_lamps(std::span(&head, 1));
+    REQUIRE(copies.size() == 1);
+    CHECK(f.d.lamps().size() == 3);
+    CHECK(f.d.lamps()[copies[0]].id != f.d.lamps()[head].id);
+    check_round_trip(f.d);
+
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == start);
+    REQUIRE(f.history.redo());
+    REQUIRE(f.history.redo());
+    REQUIRE(f.history.redo());
+    CHECK(f.d.lamps().size() == 3);
+}
+
+TEST_CASE("editor prototype: a light that stands for a lamp goes with it") {
+    Fixture f;
+    f.d.assign(sample_prototype());
+    REQUIRE(f.edit.take_over(f.d.lamps()) > 0);
+    const std::size_t lights = f.d.setup().lights.size();
+    REQUIRE(lights > 0);
+    const std::string taken = text_of(f.d);
+    std::vector<std::size_t> all;
+    for (std::size_t i = 0; i < f.d.lamps().size(); ++i) {
+        all.push_back(i);
+    }
+    REQUIRE(f.edit.remove_lamps(all));
+    CHECK(f.d.lamps().empty());
+    CHECK(f.d.setup().lights.empty());
+    REQUIRE(f.history.undo()); // one step
+    CHECK(text_of(f.d) == taken);
+}
+
+TEST_CASE("editor prototype: properties change by type, one step each, and are saved") {
+    Fixture f;
+    f.d.assign(sample_prototype());
+    const std::string start = text_of(f.d);
+    // Prototype/Mass is the second property of the first node.
+    REQUIRE(f.edit.set_property({0}, 1, 1500));
+    CHECK(*f.d.definition().tree.root.children[0].get_int("Mass") == 1500);
+    CHECK_FALSE(f.edit.set_property({0}, 1, std::string("heavy"))); // the type stays
+    CHECK_FALSE(f.edit.set_property({0}, 99, 1));
+    CHECK_FALSE(f.edit.set_property({7}, 0, 1));
+    REQUIRE(f.edit.set_property({0, 0}, 0, 4)); // Doors/Count
+    REQUIRE(f.edit.add_property({0}, "Colour", std::string("red")));
+    REQUIRE(f.edit.remove_property({0}, 0)); // Name
+    check_round_trip(f.d);
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == start);
+}
+
+TEST_CASE("editor prototype: a variant is saved as what differs and follows its base") {
+    namespace native = codec::native;
+    model::PrototypeDefinition base = sample_prototype();
+    base.origin = "legacy:base.e4p";
+    const native::Table base_table = native::prototype_table(base);
+
+    // A variant of it: the same prototype with another mass and one lamp fewer.
+    model::PrototypeDefinition variant = base;
+    variant.extends = "mod:Prototypes/base.oeproto.toml";
+    PrototypeDocument::BaseLoader loader = [&](const std::string&) -> Result<native::Table> {
+        return base_table;
+    };
+    PrototypeDocument d(loader);
+    editor::CommandStack history(d, {});
+    LightEdit edit(d, history);
+    d.assign(variant, base_table);
+    CHECK(d.own_properties().empty()); // nothing differs yet
+    REQUIRE(edit.set_property({0}, 1, 1500));
+    CHECK(d.own_properties() == std::vector<std::string>{"Prototype@0/Mass"});
+    const std::size_t third = 2;
+    REQUIRE(edit.remove_lamps(std::span(&third, 1)));
+
+    const std::string saved = text_of(d);
+    CHECK(saved.find("extends") != std::string::npos);
+    CHECK(saved.find("Test car") == std::string::npos); // inherited values are not repeated
+    CHECK(saved.find("1500") != std::string::npos);
+
+    // Reading it back gives the same complete prototype.
+    PrototypeDocument again(loader);
+    REQUIRE(again.read(ByteView(reinterpret_cast<const std::uint8_t*>(saved.data()), saved.size())));
+    CHECK(again.definition().tree == d.definition().tree);
+    CHECK(again.lamps() == d.lamps());
+    CHECK(text_of(again) == saved);
+
+    // The base changes; the variant keeps its own mass and follows the rest.
+    model::PrototypeDefinition changed = base;
+    changed.tree.root.children[0].set("MaxSpeed", 70.0f);
+    changed.tree.root.children[0].set("Mass", 900);
+    const native::Table changed_table = native::prototype_table(changed);
+    PrototypeDocument follow([&](const std::string&) -> Result<native::Table> { return changed_table; });
+    REQUIRE(follow.read(ByteView(reinterpret_cast<const std::uint8_t*>(saved.data()), saved.size())));
+    CHECK(*follow.definition().tree.root.children[0].get_float("MaxSpeed") == doctest::Approx(70));
+    CHECK(*follow.definition().tree.root.children[0].get_int("Mass") == 1500);
+    CHECK(follow.lamps().size() == 2);
+}
+
+TEST_CASE("editor prototype: a variant without its base is an error, not an empty prototype") {
+    model::PrototypeDefinition variant = sample_prototype();
+    variant.extends = "mod:x.oeproto.toml";
+    const std::string text = codec::native::write_prototype(variant);
+    PrototypeDocument none;
+    CHECK_FALSE(none.read(ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())));
 }

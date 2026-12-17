@@ -2,7 +2,7 @@
 
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/native/map.hpp"
-#include "oe/editor/light_document.hpp"
+#include "oe/editor/prototype_document.hpp"
 #include "oe/editor/map_files.hpp"
 #include "oe/editor/project.hpp"
 #include "oe/vfs/path.hpp"
@@ -10,6 +10,7 @@
 #include <optional>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace oe::editor {
 namespace {
@@ -104,15 +105,20 @@ Result<Renamed> rename_asset(const fs::path& mod_folder, const AssetIndex& index
     if (!case_only && fs::exists(file_in_folder(mod_folder, new_path), error)) {
         return make_error(new_path + " is there already");
     }
-    // A prototype's light file is found by its name.
-    fs::path light_from, light_to;
+    // A prototype's other files are found by its name: the old light file and the native prototype.
+    std::vector<std::pair<fs::path, fs::path>> companions;
     if (a.kind == model::AssetKind::Prototype) {
-        light_from = file_in_folder(mod_folder, light_sidecar_path(a.path));
-        if (!light_from.empty() && fs::is_regular_file(light_from, error)) {
-            light_to = file_in_folder(mod_folder, light_sidecar_path(new_path));
-            if (!case_only && fs::exists(light_to, error)) {
-                return make_error(light_sidecar_path(new_path) + " is there already");
+        for (const auto& companion_name : {&light_sidecar_path, &prototype_file_path}) {
+            const std::string old_name = companion_name(a.path), new_name = companion_name(new_path);
+            const fs::path companion_from = file_in_folder(mod_folder, old_name);
+            if (old_name == a.path || companion_from.empty() || !fs::is_regular_file(companion_from, error)) {
+                continue;
             }
+            const fs::path companion_to = file_in_folder(mod_folder, new_name);
+            if (!case_only && fs::exists(companion_to, error)) {
+                return make_error(new_name + " is there already");
+            }
+            companions.emplace_back(companion_from, companion_to);
         }
     }
 
@@ -153,10 +159,10 @@ Result<Renamed> rename_asset(const fs::path& mod_folder, const AssetIndex& index
     if (error) {
         return make_error("cannot rename " + a.path + ": " + error.message());
     }
-    if (!light_to.empty()) {
-        fs::rename(light_from, light_to, error);
+    for (const auto& [companion_from, companion_to] : companions) {
+        fs::rename(companion_from, companion_to, error);
         if (error) {
-            return make_error("cannot rename the light file: " + error.message());
+            return make_error("cannot rename " + utf8_text(companion_from.filename()) + ": " + error.message());
         }
     }
     for (const auto& [folder, files] : changed) {

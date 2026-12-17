@@ -2,6 +2,7 @@
 
 #include "ui_script.hpp"
 
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/native/lights.hpp"
 #include "oe/render/beacons.hpp"
 #include "oe/render/math.hpp"
@@ -27,14 +28,6 @@ ImU32 color_of(const std::optional<model::Color8>& c, int alpha = 255) {
     return IM_COL32(v.r, v.g, v.b, alpha);
 }
 
-bool inside(const std::filesystem::path& file, const std::filesystem::path& folder) {
-    std::error_code error;
-    const auto a = std::filesystem::weakly_canonical(file, error);
-    const auto b = std::filesystem::weakly_canonical(folder, error);
-    const auto relative = a.lexically_relative(b);
-    return !relative.empty() && *relative.begin() != "..";
-}
-
 } // namespace
 
 Result<std::unique_ptr<LightTools>> LightTools::open(MapView& view, const Setup& setup, Log& log) {
@@ -45,55 +38,41 @@ Result<std::unique_ptr<LightTools>> LightTools::open(MapView& view, const Setup&
     std::unique_ptr<LightTools> t(new LightTools(view, log));
     t->clip_ = setup.clip ? setup.clip : &t->own_clip_;
     t->prototype_ = prototype;
-    for (const auto& set : prototype->lights) {
-        for (model::Light lamp : set.lights) {
-            lamp.position = render::transform_point(set.transform, lamp.position);
-            for (model::LitPolygon& polygon : lamp.polygons) {
-                for (Vec3& v : polygon.points) {
-                    v = render::transform_point(set.transform, v);
-                }
-            }
-            if (lamp.glow) {
-                for (Vec3& v : lamp.glow->corners) {
-                    v = render::transform_point(set.transform, v);
-                }
-            }
-            t->lamps_.push_back(std::move(lamp));
-        }
-    }
 
-    const std::string sidecar = editor::light_sidecar_path(setup.prototype);
-    t->name_ = sidecar.substr(sidecar.find_last_of("/\\:") + 1);
+    // The prototype as our own: a legacy one is converted whole, every lamp a light of its own.
+    const codec::legacy::FileReader reader = [&view](const std::string& path) {
+        return view.loader().read(path);
+    };
+    auto converted = codec::legacy::open_prototype(reader, setup.prototype);
+    if (!converted) {
+        return converted.error();
+    }
+    const std::string target = editor::prototype_file_path(setup.prototype);
+    t->name_ = target.substr(target.find_last_of("/\\:") + 1);
     const editor::Project* project = setup.project;
     if (!project) {
-        t->reason_ = "Open a mod to save lights: nothing is written into the game's folder.";
-    } else if (project->read_only() && !project->legacy()) {
+        t->reason_ = "Open a mod to save: nothing is written into the game's folder.";
+    } else if (project->read_only()) {
         t->reason_ = project->note();
-    } else if (const std::string refusal = project->legacy()
-                                               ? editor::legacy_write_refusal(project->folder(), setup.base,
-                                                                              setup.writable_legacy_mods)
-                                               : std::string();
-               !refusal.empty()) {
-        t->reason_ = refusal;
     } else {
-        t->path_ = editor::file_in_folder(project->folder(), sidecar);
+        t->path_ = editor::file_in_folder(project->folder(), target);
         t->legacy_mod_ = project->legacy();
-        if (t->path_.empty() || (!setup.base.empty() && inside(t->path_, setup.base))) {
-            t->path_.clear();
-            t->reason_ = "Nothing is written into the game's folder.";
+        if (t->path_.empty()) {
+            t->reason_ = "The prototype is not inside the mod's folder.";
         }
     }
 
-    auto document = std::make_unique<editor::LightDocument>();
+    editor::PrototypeDocument::BaseLoader base = [reader](const std::string& extends) {
+        return codec::legacy::prototype_table_of(reader, extends);
+    };
+    auto document = std::make_unique<editor::PrototypeDocument>(base);
     std::error_code error;
     const bool in_folder = !t->path_.empty() && std::filesystem::exists(t->path_, error);
-    // A sidecar of the game's side (a mod below this one) is where the edits start.
-    if (!in_folder && view.loader().vfs().exists(sidecar)) {
-        if (const auto data = view.loader().read(sidecar)) {
-            if (const auto r = document->read(*data); !r) {
-                log.add(sidecar + ": " + r.error().message);
-            }
-        }
+    if (!in_folder) {
+        document->assign(std::move(converted->definition), std::move(converted->base));
+    }
+    for (const std::string& warning : converted->warnings) {
+        log.add(t->name_ + ": " + warning);
     }
 
     editor::OpenDocument::Options options;
@@ -115,7 +94,7 @@ Result<std::unique_ptr<LightTools>> LightTools::open(MapView& view, const Setup&
             return opened.error();
         }
         t->file_ = std::move(*opened);
-        t->document_ = static_cast<editor::LightDocument*>(&t->file_->document());
+        t->document_ = static_cast<editor::PrototypeDocument*>(&t->file_->document());
     } else {
         t->loose_ = std::move(document);
         t->loose_history_ =
@@ -192,7 +171,7 @@ bool LightTools::taken(std::uint32_t lamp) const {
 }
 
 std::optional<Vec3> LightTools::light_position(const model::SetupLight& light) const {
-    return editor::light_place(setup(), lamps_, light);
+    return editor::light_place(setup(), lamps(), light);
 }
 
 std::optional<std::size_t> LightTools::shown_light() const {
@@ -210,35 +189,14 @@ bool LightTools::selected(const Pick& pick) const {
     return std::find(selection_.begin(), selection_.end(), pick) != selection_.end();
 }
 
-bool LightTools::hidden(std::uint32_t lamp) const {
-    return std::find(setup().hidden.begin(), setup().hidden.end(), lamp) != setup().hidden.end();
-}
-
-std::vector<std::uint32_t> LightTools::selected_lamps() const {
-    std::vector<std::uint32_t> ids;
+std::vector<std::size_t> LightTools::selected_lamps() const {
+    std::vector<std::size_t> places;
     for (const Pick& p : selection_) {
-        if (p.kind == Kind::Lamp && !taken(p.lamp) && !hidden(p.lamp)) {
-            ids.push_back(p.lamp);
+        if (p.kind == Kind::Lamp && p.at < lamps().size() && !taken(p.lamp)) {
+            places.push_back(p.at);
         }
     }
-    return ids;
-}
-
-void LightTools::hide_originals(const std::vector<std::string>& ids) {
-    std::vector<std::uint32_t> lamps = selected_lamps();
-    std::vector<std::string> taking;
-    for (const std::string& id : ids) {
-        if (const auto i = light_index(id); i && !setup().lights[*i].legacy.empty()) {
-            taking.push_back(id);
-            lamps.insert(lamps.end(), setup().lights[*i].legacy.begin(), setup().lights[*i].legacy.end());
-        }
-    }
-    history().seal();
-    history().begin("Hide lamps");
-    edit_->remove(taking);
-    edit_->hide_lamps(lamps, true);
-    history().end();
-    clear_selection();
+    return places;
 }
 
 void LightTools::select_one(const Pick& pick) {
@@ -327,10 +285,8 @@ void LightTools::select_all() {
     }
     // Nothing of its own yet: the prototype's lamps.
     selection_.clear();
-    std::vector<std::uint32_t> listed;
-    for (std::size_t i = 0; i < lamps_.size(); ++i) {
-        if (!hidden(lamps_[i].id) && std::find(listed.begin(), listed.end(), lamps_[i].id) == listed.end()) {
-            listed.push_back(lamps_[i].id);
+    for (std::size_t i = 0; i < lamps().size(); ++i) {
+        if (!taken(lamps()[i].id)) {
             selection_.push_back(lamp_pick(i));
         }
     }
@@ -361,7 +317,7 @@ void LightTools::prune_selection() {
     std::erase_if(selection_, [&](const Pick& p) {
         return (p.kind == Kind::Light && !light_index(p.name)) ||
                (p.kind == Kind::Beacon && !beacon_index(p.name)) ||
-               (p.kind == Kind::Lamp && p.at >= lamps_.size());
+               (p.kind == Kind::Lamp && p.at >= lamps().size());
     });
     const bool gone = (picked_.kind == Kind::Light && !light_index(picked_.name)) ||
                       (picked_.kind == Kind::Beacon && !beacon_index(picked_.name)) ||
@@ -384,7 +340,7 @@ std::vector<std::string> LightTools::selected_ids() const {
 }
 
 void LightTools::copy_selected(editor::LightClip& clip) {
-    editor::LightClip copied = edit_->copy(selected_ids(), lamps_);
+    editor::LightClip copied = edit_->copy(selected_ids(), lamps());
     if (!copied.empty()) {
         clip = std::move(copied);
     }
@@ -457,8 +413,8 @@ std::optional<Vec3> LightTools::pivot() const {
         if (const auto i = beacon_index(picked_.name)) {
             return setup().beacons[*i].position;
         }
-    } else if (picked_.kind == Kind::Lamp && picked_.at < lamps_.size()) {
-        return editor::lamp_place(setup(), lamps_, picked_.at);
+    } else if (picked_.kind == Kind::Lamp && picked_.at < lamps().size()) {
+        return editor::lamp_place(setup(), lamps(), picked_.at);
     } else if (const auto i = shown_light(); i && picked_.kind == Kind::Polygon) {
         if (picked_.at < setup().lights[*i].polygons.size()) {
             return of_shape(setup().lights[*i].polygons[picked_.at].points);
@@ -502,12 +458,25 @@ void LightTools::set_position(Vec3 position, std::uint64_t gesture) {
             beacon.position = position;
             edit_->set_beacon(*i, std::move(beacon), gesture);
         }
-    } else if (picked_.kind == Kind::Lamp && picked_.at < lamps_.size()) {
-        const std::uint32_t id = lamps_[picked_.at].id;
-        const auto index = editor::lamp_count(lamps_, id) > 1
-                               ? std::optional(editor::lamp_instance(lamps_, picked_.at))
-                               : std::nullopt;
-        edit_->set_move(id, index, position, gesture);
+    } else if (picked_.kind == Kind::Lamp && picked_.at < lamps().size()) {
+        const std::size_t at = picked_.at;
+        const Vec3 by = position - editor::lamp_place(setup(), lamps(), at);
+        edit_->change_lamps(
+            std::span(&at, 1),
+            [&](model::Light& lamp) {
+                lamp.position = lamp.position + by;
+                for (model::LitPolygon& polygon : lamp.polygons) {
+                    for (Vec3& v : polygon.points) {
+                        v = v + by;
+                    }
+                }
+                if (lamp.glow) {
+                    for (Vec3& v : lamp.glow->corners) {
+                        v = v + by;
+                    }
+                }
+            },
+            "Move lamp", gesture);
     } else if (const auto i = shown_light()) {
         model::SetupLight light = setup().lights[*i];
         if (picked_.kind == Kind::Light) {
@@ -538,10 +507,10 @@ void LightTools::start_modal(editor::ModalKind kind, bool duplicate) {
     }
     const auto at = pivot();
     const bool shape = picked_.kind == Kind::Polygon || picked_.kind == Kind::Quad;
-    const bool lamp = selected_ids().empty() && picked_.kind == Kind::Lamp && picked_.at < lamps_.size();
+    const bool lamp = selected_ids().empty() && picked_.kind == Kind::Lamp && picked_.at < lamps().size();
     if (!at || (lamp && kind != editor::ModalKind::Grab)) {
         if (at) {
-            log_.add("take the lamp over to turn or scale it");
+            log_.add("a lamp can be moved; use it in patterns to turn or scale it");
         }
         if (duplicate) {
             history().end();
@@ -689,7 +658,7 @@ void LightTools::finish_polygon() {
         model::LitPolygon polygon;
         polygon.points = points_;
         polygon.color = setup().lights[*i].color.value_or(model::Color8{40, 90, 255, 255});
-        if (edit_->add_polygon(*i, std::move(polygon), lamps_)) {
+        if (edit_->add_polygon(*i, std::move(polygon), lamps())) {
             select_one({Kind::Polygon, points_light_, 0, setup().lights[*i].polygons.size() - 1});
         } else {
             log_.add("a light holds no more than 16 polygons");
@@ -702,7 +671,7 @@ void LightTools::finish_polygon() {
 }
 
 void LightTools::add_quad(std::size_t i) {
-    edit_->own_surfaces(i, lamps_);
+    edit_->own_surfaces(i, lamps());
     model::SetupLight light = setup().lights[i];
     if (!light.glow) {
         // A square on the ground under the light, out to its side of the vehicle.
@@ -815,16 +784,16 @@ void LightTools::remove_picked() {
         }
         return;
     default: {
-        // Lights and beacons are removed; the vehicle's own lamps cannot be, so they are hidden.
+        // Lights, beacons and lamps: one step.
         const std::vector<std::string> ids = selected_ids();
-        const std::vector<std::uint32_t> lamps = selected_lamps();
+        const std::vector<std::size_t> lamps = selected_lamps();
         if (ids.empty() && lamps.empty()) {
             return;
         }
         history().seal();
-        history().begin(ids.empty() ? "Hide lamps" : "Delete lights");
+        history().begin(lamps.empty() ? "Delete lights" : "Delete lamps");
         edit_->remove(ids);
-        edit_->hide_lamps(lamps, true);
+        edit_->remove_lamps(lamps);
         history().end();
         break;
     }
@@ -833,7 +802,7 @@ void LightTools::remove_picked() {
 }
 
 void LightTools::mirror_picked() {
-    const std::vector<std::string> made = edit_->mirror(selected_ids(), lamps_);
+    const std::vector<std::string> made = edit_->mirror(selected_ids(), lamps());
     if (!made.empty()) {
         select_ids(made);
     }
@@ -841,7 +810,7 @@ void LightTools::mirror_picked() {
 
 void LightTools::take_over_lamp(std::uint32_t id) {
     std::vector<model::Light> one;
-    for (const model::Light& lamp : lamps_) {
+    for (const model::Light& lamp : lamps()) {
         if (lamp.id == id) {
             one.push_back(lamp);
         }
@@ -867,6 +836,17 @@ void LightTools::refresh_preview() {
     auto parsed = codec::native::read_light_setup(codec::native::write_light_setup(setup()));
     auto copy = std::make_shared<viewer::Prototype>(*prototype_);
     copy->light_setup.reset();
+    // The document's lamps are the prototype's own; those of its parts stay as they are.
+    bool replaced = false;
+    for (assets::PrototypeLights& set : copy->lights) {
+        if (set.own) {
+            set.lights = lamps();
+            replaced = true;
+        }
+    }
+    if (!replaced && !lamps().empty()) {
+        copy->lights.insert(copy->lights.begin(), assets::PrototypeLights{lamps(), Mat4{}, true});
+    }
     if (parsed) {
         copy->light_setup = std::make_shared<const model::LightSetup>(std::move(parsed->setup));
     }
@@ -1025,9 +1005,9 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     }
     // Every dot that can be picked, with where it is.
     const auto dots = [&](const auto& each) {
-        for (std::size_t i = 0; i < lamps_.size(); ++i) {
-            if (!taken(lamps_[i].id) && !hidden(lamps_[i].id)) {
-                each(editor::lamp_place(setup(), lamps_, i), lamp_pick(i));
+        for (std::size_t i = 0; i < lamps().size(); ++i) {
+            if (!taken(lamps()[i].id) ) {
+                each(editor::lamp_place(setup(), lamps(), i), lamp_pick(i));
             }
         }
         for (const model::SetupLight& l : setup().lights) {
@@ -1169,7 +1149,7 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
         if (const auto i = shown_light()) {
             const model::SetupLight& l = setup().lights[*i];
             constexpr ImU32 kFaint = IM_COL32(200, 200, 200, 90), kShape = IM_COL32(240, 240, 240, 210);
-            for (const model::Light& lamp : lamps_) {
+            for (const model::Light& lamp : lamps()) {
                 if (std::find(l.legacy.begin(), l.legacy.end(), lamp.id) == l.legacy.end()) {
                     continue;
                 }
@@ -1203,14 +1183,14 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
             }
             dot(points_[i], kSelected, true);
         }
-        for (std::size_t i = 0; i < lamps_.size(); ++i) {
+        for (std::size_t i = 0; i < lamps().size(); ++i) {
             const bool picked = selected(lamp_pick(i));
-            const auto p = editor::project(view, editor::lamp_place(setup(), lamps_, i));
+            const auto p = editor::project(view, editor::lamp_place(setup(), lamps(), i));
             // A lamp a light has taken over is shown only while it is the one being moved.
-            if (p && (picked || (!taken(lamps_[i].id) && !hidden(lamps_[i].id)))) {
+            if (p && (picked || (!taken(lamps()[i].id) ))) {
                 draw.AddCircle(point(*p), r, picked ? kSelected : IM_COL32(200, 200, 200, 170), 0,
                                picked ? 2.5f : 1.0f);
-                ui_mark_at("lamp." + std::to_string(lamps_[i].id), from.x + p->x, from.y + p->y);
+                ui_mark_at("lamp." + std::to_string(lamps()[i].id), from.x + p->x, from.y + p->y);
             }
         }
         for (const model::SetupLight& l : setup().lights) {
@@ -1329,9 +1309,8 @@ bool LightTools::can(Action action) const {
     case Action::ModalScale:
         return pivot().has_value();
     case Action::Hide:
-        return !selected_lamps().empty() || !selected_ids().empty();
     case Action::UnhideAll:
-        return !setup().hidden.empty();
+        return false;
     case Action::Paste:
         return !clip_->empty();
     default:
@@ -1357,23 +1336,9 @@ bool LightTools::run(Action action) {
     case Action::DuplicateGrab:
         start_modal(editor::ModalKind::Grab, true);
         return true;
-    case Action::Hide: {
-        const bool originals = std::any_of(selection_.begin(), selection_.end(), [&](const Pick& p) {
-            const auto i = p.kind == Kind::Light ? light_index(p.name) : std::nullopt;
-            return i && !setup().lights[*i].legacy.empty();
-        });
-        if (originals || !selected_lamps().empty()) {
-            hide_originals(selected_ids());
-        } else {
-            log_.add("only the vehicle's own lamps can be hidden");
-        }
-        return true;
-    }
+    case Action::Hide:
     case Action::UnhideAll:
-        if (const auto hidden_lamps = setup().hidden; !hidden_lamps.empty()) {
-            edit_->hide_lamps(hidden_lamps, false);
-        }
-        return true;
+        return false;
     case Action::Undo:
         history().undo();
         prune_selection();

@@ -1,6 +1,7 @@
-#include "oe/editor/light_document.hpp"
+#include "oe/editor/prototype_document.hpp"
 
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/prototype.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -40,6 +41,25 @@ void write(ByteWriter& out, model::Color8 c) {
     out.u8(c.g);
     out.u8(c.b);
     out.u8(c.a);
+}
+void write(ByteWriter& out, model::LightGroup v) {
+    out.u8(static_cast<std::uint8_t>(v));
+}
+void write(ByteWriter& out, model::LightSchedule v) {
+    out.u8(static_cast<std::uint8_t>(v));
+}
+void write(ByteWriter& out, std::uint8_t v) {
+    out.u8(v);
+}
+void write(ByteWriter& out, const model::PropertyValue& v) {
+    out.u8(static_cast<std::uint8_t>(v.index()));
+    if (const auto* i = std::get_if<std::int32_t>(&v)) {
+        out.u32(static_cast<std::uint32_t>(*i));
+    } else if (const auto* f = std::get_if<float>(&v)) {
+        out.f32(*f);
+    } else {
+        out.text(std::get<std::string>(v));
+    }
 }
 void write(ByteWriter& out, model::LightShape v) {
     out.u8(static_cast<std::uint8_t>(v));
@@ -167,6 +187,41 @@ template <class E> bool read_enum(ByteReader& in, E& v, E last) {
     v = static_cast<E>(*x);
     return true;
 }
+bool read(ByteReader& in, model::LightGroup& v) {
+    return read_enum(in, v, model::LightGroup::BlinkerRight);
+}
+bool read(ByteReader& in, model::LightSchedule& v) {
+    return read_enum(in, v, model::LightSchedule::RandomNight);
+}
+bool read(ByteReader& in, std::uint8_t& v) {
+    const auto x = in.u8();
+    if (x) {
+        v = *x;
+    }
+    return x.has_value();
+}
+bool read(ByteReader& in, model::PropertyValue& v) {
+    const auto kind = in.u8();
+    if (!kind) {
+        return false;
+    }
+    if (*kind == 0) {
+        const auto x = in.u32();
+        v = static_cast<std::int32_t>(x.value_or(0));
+        return x.has_value();
+    }
+    if (*kind == 1) {
+        const auto x = in.f32();
+        v = x.value_or(0.0f);
+        return x.has_value();
+    }
+    if (*kind == 2) {
+        auto x = read_text(in);
+        v = x ? std::move(*x) : std::string();
+        return x.has_value();
+    }
+    return false;
+}
 bool read(ByteReader& in, model::LightShape& v) {
     return read_enum(in, v, model::LightShape::Linear);
 }
@@ -245,6 +300,11 @@ template <class T, class Fn> bool fields(T&& v, Fn&& f) {
         return f(v.light) && f(v.mesh) && f(v.material) && f(v.model) && f(v.position) && f(v.intensity);
     } else if constexpr (std::is_same_v<Item, model::LightMove>) {
         return f(v.legacy) && f(v.index) && f(v.position);
+    } else if constexpr (std::is_same_v<Item, model::Light>) {
+        return f(v.id) && f(v.group) && f(v.schedule) && f(v.states) && f(v.position) && f(v.flash) &&
+               f(v.corona) && f(v.polygons) && f(v.glow);
+    } else if constexpr (std::is_same_v<Item, PropertyItem>) {
+        return f(v.path) && f(v.key) && f(v.value);
     } else {
         static_assert(std::is_same_v<Item, LightSettings>);
         return f(v.sync) && f(v.blue_switch) && f(v.hidden);
@@ -296,7 +356,7 @@ void write_optional_item(ByteWriter& out, const std::optional<LightItem>& item) 
 
 // --- The command -------------------------------------------------------------------------------
 
-class LightCommand final : public CommandOf<LightDocument> {
+class LightCommand final : public CommandOf<PrototypeDocument> {
   public:
     LightCommand(std::vector<LightChange> changes, std::string label, std::uint64_t gesture)
         : changes_(std::move(changes)), label_(std::move(label)), gesture_(gesture) {}
@@ -361,12 +421,12 @@ class LightCommand final : public CommandOf<LightDocument> {
     }
 
   protected:
-    void apply_to(LightDocument& document) override {
+    void apply_to(PrototypeDocument& document) override {
         for (const LightChange& c : changes_) {
             document.apply(c, true);
         }
     }
-    void revert_in(LightDocument& document) override {
+    void revert_in(PrototypeDocument& document) override {
         for (auto c = changes_.rbegin(); c != changes_.rend(); ++c) {
             document.apply(*c, false);
         }
@@ -398,10 +458,50 @@ void change_list(std::vector<T>& list, const std::optional<LightItem>& from,
     }
 }
 
+model::PropertyNode* node_at(model::PropertyDocument& tree, const std::vector<std::uint32_t>& path) {
+    model::PropertyNode* n = &tree.root;
+    for (const std::uint32_t i : path) {
+        if (i >= n->children.size()) {
+            return nullptr;
+        }
+        n = &n->children[i];
+    }
+    return n;
+}
+
+// A property added (no `from`), removed (no `to`) or given another value.
+void change_property(PrototypeDocument&, model::PropertyDocument& tree, const std::optional<LightItem>& from,
+                     const std::optional<LightItem>& to, std::uint32_t index) {
+    const PropertyItem* before = from ? std::get_if<PropertyItem>(&*from) : nullptr;
+    const PropertyItem* after = to ? std::get_if<PropertyItem>(&*to) : nullptr;
+    const PropertyItem* any = after ? after : before;
+    if (!any || (from && !before) || (to && !after)) {
+        return;
+    }
+    model::PropertyNode* node = node_at(tree, any->path);
+    if (!node) {
+        return;
+    }
+    if (!before) {
+        node->properties.insert(node->properties.begin() + std::min<std::size_t>(index, node->properties.size()),
+                                model::Property{after->key, after->value});
+    } else if (index < node->properties.size() && node->properties[index].key == before->key) {
+        if (after) {
+            node->properties[index].value = after->value;
+        } else {
+            node->properties.erase(node->properties.begin() + index);
+        }
+    }
+}
+
 } // namespace
 
 std::string light_sidecar_path(std::string_view prototype) {
     return codec::native::light_setup_path(prototype);
+}
+
+std::string prototype_file_path(std::string_view prototype) {
+    return codec::native::native_prototype_path(prototype);
 }
 
 bool same_light_item(const LightItem& a, const LightItem& b) {
@@ -416,25 +516,69 @@ std::unique_ptr<Command> light_command(std::vector<LightChange> changes, std::st
     return std::make_unique<LightCommand>(std::move(changes), std::move(label), gesture);
 }
 
-Bytes LightDocument::write() const {
-    const std::string text = codec::native::write_light_setup(setup_);
+Bytes PrototypeDocument::write() const {
+    namespace native = codec::native;
+    const native::Table whole = native::prototype_table(definition_);
+    const std::string text = base_ ? native::write_prototype_table(native::diff_prototype(*base_, whole))
+                                   : native::write_prototype_table(whole);
     return Bytes(text.begin(), text.end());
 }
 
-Result<void> LightDocument::read(ByteView data) {
-    auto file = codec::native::read_light_setup(
-        std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
-    if (!file) {
-        return file.error();
+void PrototypeDocument::assign(model::PrototypeDefinition definition, std::optional<codec::native::Table> base) {
+    definition_ = std::move(definition);
+    base_ = std::move(base);
+    selection().clear();
+    ++revision_;
+}
+
+Result<void> PrototypeDocument::read(ByteView data) {
+    namespace native = codec::native;
+    auto own = native::parse_prototype(std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
+    if (!own) {
+        return own.error();
     }
-    setup_ = std::move(file->setup);
-    warnings_ = std::move(file->warnings);
+    std::optional<native::Table> base;
+    std::vector<std::string> warnings;
+    native::Table complete;
+    if (const std::string extends = native::prototype_extends(*own); !extends.empty()) {
+        if (!loader_) {
+            return make_error("the prototype extends " + extends + " and there is no way to read it here");
+        }
+        auto loaded = loader_(extends);
+        if (!loaded) {
+            return make_error("base " + extends + ": " + loaded.error().message);
+        }
+        auto resolved = native::resolve_prototype(*loaded, *own);
+        if (!resolved) {
+            return resolved.error();
+        }
+        complete = std::move(*resolved);
+        base = std::move(*loaded);
+    } else {
+        complete = std::move(*own);
+    }
+    auto definition = native::prototype_from_table(complete, &warnings);
+    if (!definition) {
+        return definition.error();
+    }
+    definition_ = std::move(*definition);
+    base_ = std::move(base);
+    warnings_ = std::move(warnings);
     selection().clear();
     ++revision_;
     return {};
 }
 
-const CommandRegistry& LightDocument::commands() const {
+const std::vector<std::string>& PrototypeDocument::own_properties() const {
+    if (own_revision_ != revision_) {
+        own_revision_ = revision_;
+        namespace native = codec::native;
+        own_ = native::own_property_paths(base_ ? *base_ : native::Table{}, native::prototype_table(definition_));
+    }
+    return own_;
+}
+
+const CommandRegistry& PrototypeDocument::commands() const {
     static const CommandRegistry registry = [] {
         CommandRegistry r;
         r.add("lights.edit", &LightCommand::read);
@@ -443,7 +587,7 @@ const CommandRegistry& LightDocument::commands() const {
     return registry;
 }
 
-void LightDocument::apply(const LightChange& change, bool forward) {
+void PrototypeDocument::apply(const LightChange& change, bool forward) {
     const std::optional<LightItem>& from = forward ? change.before : change.after;
     const std::optional<LightItem>& to = forward ? change.after : change.before;
     const LightItem* kind = from ? &*from : to ? &*to : nullptr;
@@ -453,29 +597,35 @@ void LightDocument::apply(const LightChange& change, bool forward) {
     ++revision_;
     switch (kind->index()) {
     case 0:
-        change_list(setup_.lights, from, to, change.index);
+        change_list(definition_.setup.lights, from, to, change.index);
         break;
     case 1:
-        change_list(setup_.beacons, from, to, change.index);
+        change_list(definition_.setup.beacons, from, to, change.index);
         break;
     case 2:
-        change_list(setup_.patterns, from, to, change.index);
+        change_list(definition_.setup.patterns, from, to, change.index);
         break;
     case 3:
-        change_list(setup_.groups, from, to, change.index);
+        change_list(definition_.setup.groups, from, to, change.index);
         break;
     case 4:
-        change_list(setup_.surfaces, from, to, change.index);
+        change_list(definition_.setup.surfaces, from, to, change.index);
         break;
     case 5:
         if (const auto* s = to ? std::get_if<LightSettings>(&*to) : nullptr) {
-            setup_.sync = s->sync;
-            setup_.blue_switch = s->blue_switch;
-            setup_.hidden = s->hidden;
+            definition_.setup.sync = s->sync;
+            definition_.setup.blue_switch = s->blue_switch;
+            definition_.setup.hidden = s->hidden;
         }
         break;
+    case 6:
+        change_list(definition_.setup.moves, from, to, change.index);
+        break;
+    case 7:
+        change_list(definition_.lamps, from, to, change.index);
+        break;
     default:
-        change_list(setup_.moves, from, to, change.index);
+        change_property(*this, definition_.tree, from, to, change.index);
         break;
     }
 }

@@ -65,6 +65,7 @@ struct LitPolygon {
     Color8 color;
     std::string texture; // file name in Textures/Lightmaps/ when the polygon is textured, else ""
     PolygonBlend blend = PolygonBlend::Brighten;
+    bool operator==(const LitPolygon&) const = default;
 };
 
 // The textured quad that brightens what is seen under it ("radiation"): d (1 + s).
@@ -72,6 +73,7 @@ struct GroundGlow {
     std::array<Vec3, 4> corners; // flat; texture corners: top left, top right, bottom right, bottom left
     std::string texture;         // file name in Textures/Lightmaps/
     Color8 color;
+    bool operator==(const GroundGlow&) const = default;
 };
 
 struct Light {
@@ -84,6 +86,7 @@ struct Light {
     std::optional<Corona> corona;
     std::vector<LitPolygon> polygons;
     std::optional<GroundGlow> glow;
+    bool operator==(const Light&) const = default;
 };
 
 } // namespace oe::model

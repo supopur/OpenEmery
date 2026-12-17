@@ -2,6 +2,7 @@
 
 #include "flat_map.hpp"
 
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
@@ -823,11 +824,8 @@ std::shared_ptr<const viewer::Prototype> MapView::prototype(const std::string& p
 }
 
 std::vector<std::string> MapView::prototype_commands(const std::string& path) const {
-    const auto data = loader_.read(path);
-    if (!data) {
-        return {};
-    }
-    const auto doc = codec::legacy::read_e4p(*data);
+    const auto doc = codec::legacy::read_prototype_tree(
+        [this](const std::string& p) { return loader_.read(p); }, path);
     if (!doc) {
         return {};
     }

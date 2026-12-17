@@ -75,7 +75,7 @@ TEST_CASE("editor project: broken and newer mod files, and folders that are no m
     CHECK((*newer)->info().id == "x");
 }
 
-TEST_CASE("editor project: a legacy mod folder is read only and nothing is written into it") {
+TEST_CASE("editor project: a legacy mod folder can be written, its recovery data stays outside it") {
     TempDir dir;
     const auto mod = dir.path / "Old Mod";
     std::filesystem::create_directories(mod / "prototypes");
@@ -84,11 +84,12 @@ TEST_CASE("editor project: a legacy mod folder is read only and nothing is writt
     auto p = Project::open(mod, dir.path / "cache");
     REQUIRE_MESSAGE(p.ok(), (p.ok() ? std::string() : p.error().message));
     CHECK((*p)->legacy());
-    CHECK((*p)->read_only());
+    CHECK_FALSE((*p)->read_only());
     CHECK((*p)->info().name == "Old");
     CHECK((*p)->info().version.empty()); // major and minor are the game version it needs
     CHECK((*p)->state_folder().parent_path() == dir.path / "cache");
-    CHECK_FALSE((*p)->open_document(std::make_unique<TestDocument>(), "x.oetest").ok());
+    auto d = (*p)->open_document(std::make_unique<TestDocument>(), "x.oetest");
+    CHECK_MESSAGE(d.ok(), (d.ok() ? std::string() : d.error().message));
     CHECK_FALSE(std::filesystem::exists(mod / ".oe-editor"));
 }
 
@@ -122,33 +123,4 @@ TEST_CASE("editor project: documents recover from under the project") {
     (*d)->recover();
     CHECK((*d)->document().write() == left);
     CHECK((*d)->save().ok());
-}
-
-TEST_CASE("editor project: only a listed legacy mod may be written, and the game's folder never") {
-    TempDir dir;
-    const auto game = dir.path / "game";
-    const auto data = game / "Data";
-    const auto kh = game / "Mods" / "kh";
-    const auto other = game / "Mods" / "bferf";
-    for (const auto& folder : {data / "Prototypes", kh, other}) {
-        std::filesystem::create_directories(folder);
-    }
-    std::ofstream(game / "Em4.exe") << "x";
-    const auto utf8 = [](const std::filesystem::path& p) {
-        const std::u8string s = p.u8string();
-        return std::string(s.begin(), s.end());
-    };
-    const std::vector<std::string> listed{utf8(kh), utf8(game), utf8(data), utf8(data / "Prototypes")};
-
-    CHECK(legacy_write_refusal(kh, data, listed).empty());
-    CHECK(legacy_write_refusal(kh, {}, listed).empty());
-    CHECK(legacy_write_refusal(other, data, listed).find("not listed") != std::string::npos);
-    CHECK_FALSE(legacy_write_refusal(kh, data, {}).empty());
-
-    // The game is refused though listed, also when the editor was not told where it is.
-    for (const auto& folder : {game, data}) {
-        CHECK(legacy_write_refusal(folder, data, listed).find("game's own") != std::string::npos);
-        CHECK(legacy_write_refusal(folder, {}, listed).find("game's own") != std::string::npos);
-    }
-    CHECK(legacy_write_refusal(data / "Prototypes", data, listed).find("game's own") != std::string::npos);
 }

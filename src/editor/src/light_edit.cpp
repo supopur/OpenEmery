@@ -273,6 +273,144 @@ std::string LightEdit::unique_group_name(std::string_view wanted) const {
     });
 }
 
+// --- Lamps and properties ------------------------------------------------------------------------
+
+bool LightEdit::change_lamps(std::span<const std::size_t> indices,
+                             const std::function<void(model::Light&)>& edit, std::string_view label,
+                             std::uint64_t gesture) {
+    std::vector<LightChange> changes;
+    const auto& lamps = document_.lamps();
+    for (const std::size_t i : indices) {
+        if (i >= lamps.size()) {
+            continue;
+        }
+        model::Light next = lamps[i];
+        edit(next);
+        changes.push_back(changed(lamps[i], std::move(next), i));
+    }
+    return push(std::move(changes), std::string(label), gesture, gesture != 0);
+}
+
+bool LightEdit::remove_lamps(std::span<const std::size_t> indices) {
+    const auto& lamps = document_.lamps();
+    std::vector<std::size_t> gone(indices.begin(), indices.end());
+    std::sort(gone.begin(), gone.end());
+    gone.erase(std::unique(gone.begin(), gone.end()), gone.end());
+    std::erase_if(gone, [&](std::size_t i) { return i >= lamps.size(); });
+    if (gone.empty()) {
+        return false;
+    }
+    // Ids that no lamp has any more.
+    std::vector<std::uint32_t> lost;
+    for (const std::size_t i : gone) {
+        const std::uint32_t id = lamps[i].id;
+        std::size_t left = 0;
+        for (std::size_t k = 0; k < lamps.size(); ++k) {
+            left += lamps[k].id == id && !std::binary_search(gone.begin(), gone.end(), k);
+        }
+        const bool stays = left > 0;
+        if (!stays && std::find(lost.begin(), lost.end(), id) == lost.end()) {
+            lost.push_back(id);
+        }
+    }
+    history_.seal();
+    history_.begin(gone.size() == 1 ? "Delete lamp" : "Delete " + std::to_string(gone.size()) + " lamps");
+    std::vector<LightChange> changes;
+    for (auto it = gone.rbegin(); it != gone.rend(); ++it) {
+        changes.push_back(removed(lamps[*it], *it));
+    }
+    push(std::move(changes), "Delete lamps");
+    std::vector<std::string> orphans;
+    const model::LightSetup& s = setup();
+    for (std::size_t i = 0; i < s.lights.size(); ++i) {
+        model::SetupLight light = s.lights[i];
+        const std::size_t before = light.legacy.size();
+        std::erase_if(light.legacy, [&](std::uint32_t id) {
+            return std::find(lost.begin(), lost.end(), id) != lost.end();
+        });
+        if (light.legacy.size() == before) {
+            continue;
+        }
+        if (light.legacy.empty() && !light.position) {
+            orphans.push_back(light.id);
+        } else {
+            push({changed(s.lights[i], std::move(light), i)}, "Delete lamps");
+        }
+    }
+    if (!orphans.empty()) {
+        remove(orphans);
+    }
+    history_.end();
+    return true;
+}
+
+std::vector<std::size_t> LightEdit::duplicate_lamps(std::span<const std::size_t> indices) {
+    const auto& lamps = document_.lamps();
+    std::uint32_t next = 0;
+    for (const model::Light& l : lamps) {
+        next = std::max(next, l.id + 1);
+    }
+    std::vector<LightChange> changes;
+    std::vector<std::size_t> made;
+    std::size_t at = lamps.size();
+    for (const std::size_t i : indices) {
+        if (i < lamps.size() && at < 4096) {
+            model::Light copy = lamps[i];
+            copy.id = next++;
+            changes.push_back(added(std::move(copy), at));
+            made.push_back(at++);
+        }
+    }
+    if (!push(std::move(changes), made.size() == 1 ? "Duplicate lamp" : "Duplicate lamps")) {
+        made.clear();
+    }
+    return made;
+}
+
+namespace {
+
+const model::PropertyNode* tree_node(const model::PropertyDocument& tree, const std::vector<std::uint32_t>& path) {
+    const model::PropertyNode* n = &tree.root;
+    for (const std::uint32_t i : path) {
+        if (i >= n->children.size()) {
+            return nullptr;
+        }
+        n = &n->children[i];
+    }
+    return n;
+}
+
+} // namespace
+
+bool LightEdit::set_property(const std::vector<std::uint32_t>& path, std::size_t index,
+                             model::PropertyValue value, std::uint64_t gesture) {
+    const model::PropertyNode* node = tree_node(document_.definition().tree, path);
+    if (!node || index >= node->properties.size() || node->properties[index].value.index() != value.index()) {
+        return false;
+    }
+    const model::Property& old = node->properties[index];
+    return push({changed(PropertyItem{path, old.key, old.value}, PropertyItem{path, old.key, std::move(value)}, index)},
+                "Change " + old.key, gesture, gesture != 0);
+}
+
+bool LightEdit::add_property(const std::vector<std::uint32_t>& path, std::string key, model::PropertyValue value) {
+    const model::PropertyNode* node = tree_node(document_.definition().tree, path);
+    if (!node || key.empty() || node->find(key)) {
+        return false;
+    }
+    const std::size_t at = node->properties.size();
+    return push({added(PropertyItem{path, key, std::move(value)}, at)}, "Add " + key);
+}
+
+bool LightEdit::remove_property(const std::vector<std::uint32_t>& path, std::size_t index) {
+    const model::PropertyNode* node = tree_node(document_.definition().tree, path);
+    if (!node || index >= node->properties.size()) {
+        return false;
+    }
+    const model::Property& old = node->properties[index];
+    return push({removed(PropertyItem{path, old.key, old.value}, index)}, "Remove " + old.key);
+}
+
 // --- Lights ------------------------------------------------------------------------------------
 
 bool LightEdit::set_light(std::size_t i, model::SetupLight light, std::uint64_t gesture) {

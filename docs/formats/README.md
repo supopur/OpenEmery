@@ -10,6 +10,7 @@ File counts are from the reference install (`reference/game/911 - First Responde
 | `.v3o` | 3670 | 3D model (Vision text model inside a compressed container) | [container](container.md) + text | [v3o.md](v3o.md) | geometry, skinning and muscle animation confirmed; some `SRF` fields unknown; C++ read (9,702/9,704) |
 | `.pscript` | 21 | Mission script as the engine preprocessed it (BFERF also ships `.script` files in this layout) | [container](container.md) + 3 length-prefixed strings | [pscript.md](pscript.md) | layout confirmed (21/21); first 4 bytes and hash unknown; C++ read |
 | `.e4p` | 4295 | Prototype: object, vehicle, person definition | binary property tree, or UTF-16 XML | [e4p.md](e4p.md) | grammar confirmed; model and attached child prototypes placed in the viewer |
+| `.oeproto.toml` | ours | Native prototype: the property tree of an `.e4p`, its lamps and light setup, `extends` for variants; when it exists beside an `.e4p` the engine uses it | TOML | [native-prototype.md](native-prototype.md) | C++ read and write; legacy conversion round-trips base game and KH |
 | `.e4m` | 26 | Map: 513×513 heightmap, `.eft` floor reference, prototype precache, placed actors in typed sections | binary, magic `EM3M` (inherited from Emergency 3) | [e4m.md](e4m.md) | parses 33/33; layout mapped, some record parts unknown; C++ read + byte-exact write (33/33); object rotation convention confirmed |
 | `.eft` | 25 | Map floor texture: up to 16×16 tiles of 512×512 DXT1 | binary | [e4m.md](e4m.md) | confirmed (30/30); C++ read + byte-exact write (30/30); chunk order confirmed |
 | `.vmo` | 170 | Skeletal animation: clips of per-bone 4×4 matrices; bones match `.v3o` `K` records | binary, magic `VMOTC`/`VMOTA` | [vmo.md](vmo.md) | layout confirmed; C++ read + byte-exact write (416/416) |
@@ -45,7 +46,7 @@ file found this way lies there; 2026-12-16). The engine's list for "where used" 
 Any file can additionally be wrapped in the [compressed container](container.md).
 
 Our own formats: [native-mod.md](native-mod.md) (`mod.toml`), [native-map.md](native-map.md)
-(`Maps/<name>/`).
+(`Maps/<name>/`), [native-prototype.md](native-prototype.md) (`<name>.oeproto.toml`).
 
 ## Research tools
 

@@ -1,5 +1,6 @@
 #include "session.hpp"
 
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/campaign.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
@@ -412,10 +413,14 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         if (setup.fire.prototypes.contains(path)) {
             continue;
         }
-        if (auto bytes = vfs.read(path)) {
-            if (auto doc = codec::legacy::read_e4p(*bytes)) {
-                setup.fire.prototypes.emplace(path, codec::legacy::fire_prototype(*doc));
-            }
+        const auto doc = codec::legacy::read_prototype_tree(
+            [&vfs](const std::string& p) -> std::optional<Bytes> {
+                auto data = vfs.read(p);
+                return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
+            },
+            path);
+        if (doc) {
+            setup.fire.prototypes.emplace(path, codec::legacy::fire_prototype(*doc));
         }
     }
     // Units that scripts make from prototypes named at run time (the mods' station

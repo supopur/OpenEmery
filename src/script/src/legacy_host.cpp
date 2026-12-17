@@ -8,6 +8,7 @@
 #include "oe/script/legacy_preprocess.hpp"
 #include "oe/sim/world.hpp"
 #include "oe/codec/audio/sound.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/vfs/path.hpp"
@@ -1004,10 +1005,14 @@ std::string prototype_name(std::string_view path)
     if (g_host == nullptr || path.empty()) return {};
     const auto [it, added] = g_host->prototype_names.try_emplace(vfs::fold_case(vfs::normalize(path)));
     if (added) {
-        if (const Result<Bytes> data = g_host->vfs.read(path)) {
-            if (const auto doc = codec::legacy::read_e4p(*data)) {
-                it->second = codec::legacy::prototype_name(*doc);
-            }
+        const auto doc = codec::legacy::read_prototype_tree(
+            [](const std::string& p) -> std::optional<Bytes> {
+                Result<Bytes> data = g_host->vfs.read(p);
+                return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
+            },
+            std::string(path));
+        if (doc) {
+            it->second = codec::legacy::prototype_name(*doc);
         }
     }
     return it->second;

@@ -1,6 +1,7 @@
 #include "oe/codec/legacy/units.hpp"
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/xml.hpp"
 
@@ -354,11 +355,7 @@ void apply_seats(model::UnitPrototype& u, const std::unordered_map<std::string, 
 model::PrototypeData prototype_data(const FileReader& read, const std::string& path,
                                     const std::unordered_map<std::string, std::pair<int, int>>& seats) {
     model::PrototypeData out;
-    const auto data = read(path);
-    if (!data) {
-        return out;
-    }
-    const auto doc = read_e4p(*data);
+    const auto doc = read_prototype_tree(read, path);
     if (!doc) {
         return out;
     }
@@ -385,11 +382,7 @@ unit_prototypes(const FileReader& read, const model::Map& map,
         if (!tried.emplace(key, true).second) {
             return;
         }
-        const auto data = read(path);
-        if (!data) {
-            return;
-        }
-        const auto doc = read_e4p(*data);
+        const auto doc = read_prototype_tree(read, path);
         if (!doc) {
             return;
         }

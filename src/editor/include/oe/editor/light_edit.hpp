@@ -1,11 +1,11 @@
 #pragma once
-// What the light editor does, as commands on a LightDocument. Names stay whole: a rename is
+// What the light editor does, as commands on a PrototypeDocument. Names stay whole: a rename is
 // carried to everything that refers to it, and what is removed is taken out of the lists that
 // name it, so that the sidecar reader (which drops names that lead nowhere) keeps all that is saved.
 //
 // Every change returns false (or no index) if it cannot be made or would change nothing.
 
-#include "oe/editor/light_document.hpp"
+#include "oe/editor/prototype_document.hpp"
 #include "oe/model/light.hpp"
 
 #include <functional>
@@ -29,12 +29,29 @@ struct LightClip {
 class LightEdit {
   public:
     // The references must outlive it.
-    LightEdit(LightDocument& document, CommandStack& history) : document_(document), history_(history) {}
+    LightEdit(PrototypeDocument& document, CommandStack& history) : document_(document), history_(history) {}
 
     const model::LightSetup& setup() const { return document_.setup(); }
 
     // Changes made with one gesture number are one step: a drag, a slider, painting cells.
     std::uint64_t new_gesture() { return ++gestures_; }
+
+    // The prototype's lamps. They are the prototype's own, so taking one out really removes it.
+    // `edit` is called on a copy of each; the step is one gesture (a drag) when `gesture` is given.
+    bool change_lamps(std::span<const std::size_t> indices, const std::function<void(model::Light&)>& edit,
+                      std::string_view label, std::uint64_t gesture = 0);
+    // One step: the lamps go, lights that took them over lose them (and go if nothing is left of
+    // them), and so do the rows that name those lights.
+    bool remove_lamps(std::span<const std::size_t> indices);
+    // Copies of lamps, each given an id no lamp has; returns the places of the copies.
+    std::vector<std::size_t> duplicate_lamps(std::span<const std::size_t> indices);
+
+    // A property of the tree: `path` is the node's child indexes, `index` the property's place in
+    // it. A value of another type than the one there is refused.
+    bool set_property(const std::vector<std::uint32_t>& path, std::size_t index, model::PropertyValue value,
+                      std::uint64_t gesture = 0);
+    bool add_property(const std::vector<std::uint32_t>& path, std::string key, model::PropertyValue value);
+    bool remove_property(const std::vector<std::uint32_t>& path, std::size_t index);
 
     bool set_light(std::size_t i, model::SetupLight light, std::uint64_t gesture = 0);
     // Gives a light that takes over lamps their lit polygons and radiation quad as its own, which
@@ -119,7 +136,7 @@ class LightEdit {
               bool keep_unchanged = false);
     bool light_id_free(std::string_view id, std::size_t light, std::size_t beacon) const;
 
-    LightDocument& document_;
+    PrototypeDocument& document_;
     CommandStack& history_;
     std::uint64_t gestures_ = 0;
 };
