@@ -97,6 +97,7 @@ one line in `main.cpp`).
 | Sim | Script data: the global values and each player's (`OEData`; server-only keys do not show) | E2 | written, not built |
 | Sim | Selection: the selected object's tags (`OETags`) above its script data | E3 | written, not built |
 | Sim | Script timers (`OETimer`): all in Script data, the object's own in Selection; callback, time left, interval, paused (the first 128) | E5 | written, not built |
+| Sim | Weather: sliders for rain, snow, storm and wind, a blend time, presets (clear, rain, storm, snow), the values now and the ground's wetness and snow under the camera; every change is a `cmd::SetWeatherTarget`; needs `--sim` | weather | written, not built |
 | Sim | Callouts: start any of the mod's callouts (KH's call manager, through its `FOXCMInsertCall`) | callouts | done |
 | Fire | Fire: overlay, ignite, explosion, balance values; without `--sim` also hoses, clear and `--fire-test` scenes | hud-fire | done |
 | Lights | Lights: groups of the selection (searchlight too), forced groups (search too), night, look, flash speed, counts | hud-lights | done |

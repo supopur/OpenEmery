@@ -147,6 +147,8 @@ Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.mone
     dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
     base_dt_ = dt_;
     fire_.build(world_, std::move(setup_.fire));
+    // Flat ground without a map: the area a standard map has (docs/formats/e4m.md).
+    init_weather(-16384.0f, -16384.0f, 16384.0f, 16384.0f, {});
     if (setup_.freeplay_params) {
         freeplay_.init(*setup_.freeplay_params, setup_.seed);
         if (setup_.freeplay) {
@@ -195,6 +197,17 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     grid_ = std::move(geometry.grid);
     roads_ = std::move(geometry.roads);
     build_junctions();
+    if (terrain_.width >= 2 && terrain_.height >= 2 && terrain_.spacing > 0) {
+        // A legacy map has the default environment, so it starts clear.
+        const model::MapEnvironment& env = map.environment;
+        WeatherValues start;
+        start.rain = env.rain;
+        start.snow = env.snow;
+        start.storm = env.storm_intensity;
+        init_weather(terrain_.origin.x, terrain_.origin.y,
+                     terrain_.origin.x + static_cast<float>(terrain_.width - 1) * terrain_.spacing,
+                     terrain_.origin.y + static_cast<float>(terrain_.height - 1) * terrain_.spacing, start);
+    }
     if (!grid_.empty()) { // about 32 cells of the spatial index across the map
         const auto across = static_cast<float>(std::max(grid_.width(), grid_.height())) * grid_.cell_size();
         world_.set_spatial_cell_size(across / 32);
@@ -583,7 +596,7 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) ||
+        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) ||
         apply_presentation(msg) || apply_mission(msg)) {
         return;
     }
@@ -1307,7 +1320,15 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetWind>) {
                 if (system_only()) {
-                    fire_.set_wind(c.direction, c.speed);
+                    // The weather's wind is the fire's: one wind, set at once.
+                    const float len = std::sqrt(c.direction.x * c.direction.x + c.direction.y * c.direction.y);
+                    const float speed = std::isfinite(c.speed) ? std::max(0.0f, c.speed) : 0.0f;
+                    if (len > 1e-6f && std::isfinite(len)) {
+                        weather_.set_wind_now(c.direction.x / len * speed, c.direction.y / len * speed);
+                    } else {
+                        weather_.set_wind_now(speed, 0.0f);
+                    }
+                    sync_wind();
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetFireParam>) {
                 if (system_only() && !fire_.set_param(c.name, c.value)) {
@@ -3210,6 +3231,9 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
     if (mode == ExtinguishMode::Air) {
         const float drop = a.value > 0.0f ? a.value : fire_.params().air_drop_litres;
         fire_.extinguish_area(a.target, fire_.params().air_radius, agent, drop, fire_events_);
+        if (fire_.params().agents_enabled < 0.5f || fire_.params().agents[static_cast<std::size_t>(agent)].cools >= 0.5f) {
+            weather_.wet_area(a.target.x, a.target.y, fire_.params().air_radius, drop); // a load of water
+        }
         finish_action(m, true);
         return;
     }
@@ -3876,6 +3900,7 @@ void Simulation::tick() {
         }
     }
     stats_.movement_ms = ms_since(t1);
+    update_weather(); // this tick's jets are known, the fire model reads the weather next
     const auto t2 = Clock::now();
     fire_.update(world_, dt_, fire_events_);
     take_fire_events();
@@ -4027,6 +4052,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.freeplay_over = freeplay_.over;
     out.script_audio = script_audio_;
     out.weather = freeplay_.weather;
+    out.weather_now = weather_.now();
+    out.weather_target = weather_.target();
+    out.weather_grids = weather_.view();
     out.mission_objectives = mission_.objectives;
     out.mission_countdown = mission_.countdown;
     out.mission = mission_.status;

@@ -1,0 +1,41 @@
+{
+  "note": "OpenEmery extensions to the script API: rain, snow, storm and wind of the weather, and the wetness and snow of the ground (docs/modding/openemery-api.md, docs/sim.md \"Weather\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEWeather",
+      "functions": [
+        {"name": "SetRain", "returns": "void", "params": [
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetSnow", "returns": "void", "params": [
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetStorm", "returns": "void", "params": [
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetWind", "returns": "void", "params": [
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "GetRain", "returns": "float", "params": []},
+        {"name": "GetSnow", "returns": "float", "params": []},
+        {"name": "GetStorm", "returns": "float", "params": []},
+        {"name": "GetWindSpeed", "returns": "float", "params": []},
+        {"name": "GetWindDirection", "returns": "float", "params": []},
+        {"name": "GetWetness", "returns": "float", "params": [
+          {"type": "float", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "GetSnowCover", "returns": "float", "params": [
+          {"type": "float", "default": null},
+          {"type": "float", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

@@ -684,3 +684,19 @@ The logic session tunes the placeholders until these come out.
 - **Building collapse:** what it does to units inside and to fire children (logic and
   scripts).
 - **Smoke inside buildings:** one zone per building or per fire child.
+
+## Rain
+
+What the game does with rain is in [fire.md](fire.md) "Rain": outdoor fires (vehicles, trees, roofs
+and walls of a building, things in the open) spread and grow slower, rooms and persons are
+unaffected. **The three numbers are balance choices, not measured values**, and no source here
+fixes them. The direction is the one fire science gives: wet fuel needs more heat to ignite (more of
+the absorbed energy goes into drying it) and burns and spreads slower, until moisture alone stops
+spread (the "moisture of extinction" of Rothermel's surface fire model, USDA Forest Service
+INT-115, 1972); a fire in a building's rooms is shielded from rain. Starting values were picked
+(by calculation and a unit test, not by a measured run) so that a house 6 m away that ignites
+downwind in a 5 m/s wind (`oe-sim fire-line --spacing 375`) does not in heavy rain, and a fire in a
+downpour on wet ground grows at about 40 % of its dry speed. To
+calibrate: run `oe-sim fire-line --rain <0..1>` with the cases of "Balancing" and compare time to
+peak and whether the neighbour ignites; tell the maintainer what looks wrong.
+

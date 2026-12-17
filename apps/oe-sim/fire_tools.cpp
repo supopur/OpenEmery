@@ -15,6 +15,13 @@
 namespace oe::simtool {
 namespace {
 
+// Rain from the start (--rain), which wets outdoor fires at once (docs/fire.md "Rain").
+sim::cmd::SetWeatherTarget rain_command(float rain) {
+    sim::WeatherValues values;
+    values.rain = rain;
+    return sim::cmd::SetWeatherTarget{sim::kWeatherRain, values, 0.0f};
+}
+
 using sim::ObjectId;
 
 struct Tally {
@@ -206,6 +213,7 @@ int fire_run(const model::Map& map, sim::SimSetup setup, const FireOptions& o) {
         return 1;
     }
     s.execute(sim::cmd::SetWind{{o.wind_x, o.wind_y, 0}, o.wind_speed});
+    s.execute(rain_command(o.rain));
     for (const ObjectId id : start) {
         const std::uint32_t slot = s.world().slot(id);
         const Vec3 p = s.world().position(slot);
@@ -302,6 +310,7 @@ int fire_bench(const model::Map& map, sim::SimSetup setup, const FireOptions& o)
         s.submit({sim::PlayerId{1}, sim::cmd::ReportCamera{{cx, cy - 4000, 5000}, {0, 0.6f, -0.8f}}});
     }
     s.execute(sim::cmd::SetWind{{o.wind_x, o.wind_y, 0}, o.wind_speed});
+    s.execute(rain_command(o.rain));
     for (const ObjectId id : start) {
         s.execute(sim::cmd::Ignite{id, {}, 0});
     }
@@ -395,6 +404,7 @@ int fire_line(sim::SimSetup setup, const FireOptions& o) {
                                   sim::kNoPlayer});
     }
     s.execute(sim::cmd::SetWind{{o.wind_x, o.wind_y, 0}, o.wind_speed});
+    s.execute(rain_command(o.rain));
     s.execute(sim::cmd::Ignite{ids.front(), {}, 0});
 
     struct ObjLog {

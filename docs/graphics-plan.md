@@ -58,7 +58,7 @@ Split in two sessions that run side by side; they touch different files.
 - `render::GraphicsSettings` and the tiers (section 2), in the header already on main; `for_tier`, parsing and the TOML save in the client's preference folder. The viewer and the editor read it; a debug HUD panel (View/Graphics) shows every field and a tier picker.
 - `oe-viewer --graphics low|medium|high|ultra`; the existing flags (`--msaa`, `--bloom`, `--fog`, `--light-shadows`, `--emergency-shadows`, `--beacons`, shadows, water, fire) become overrides of its fields.
 
-**Stage 0b, weather:**
+**Stage 0b, weather (done 2026-12-17, written and not built yet; the command is `cmd::SetWeatherTarget` because `cmd::SetWeather` is the free play climate's; [sim.md](sim.md) "Weather"):**
 - **Weather state:**
   - `sim` gets `Weather` (rain, snow and storm intensities, wind; target values and how fast they change); a `cmd::SetWeather` command; replication to clients (docs/multiplayer.md).
   - The map's `MapEnvironment` sets the start values.

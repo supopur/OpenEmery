@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 13 now: the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
+`kProtocolVersion` must change with any change of the encoded form. It is 14 now (the weather and the ground's wetness, below): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
 
 | Client → server | Meaning | Who |
 |---|---|---|
@@ -96,6 +96,13 @@ A joining client gets everything (`full`); after that, only changes:
   subscriptions and last 32 recent events (`EventView`, protocol version 6), for the debug HUD,
 - the campaign mission's status (result, cut-scene, black bars, texts), objectives and
   countdown ([sim.md](sim.md) "Missions and triggers", protocol version 9),
+- the weather ([sim.md](sim.md) "Weather", protocol 14): the values now and their targets (whole when
+  one changed, so a blend sends 40 bytes a tick), and the ground's wetness and snow grids, one byte
+  per cell, renewed by the server every 2 s when a byte changed. A grid goes as the difference from
+  the one the client has, cell by cell, as runs of equal differences: rain building up all over the
+  map is a few runs, a splash of hose water a few more (a grid of another shape, a new map, goes
+  from zeros). The server only reads the weather through commands (`cmd::SetWeatherTarget`, game
+  only), the client never writes it,
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,

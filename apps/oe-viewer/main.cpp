@@ -107,7 +107,8 @@ options:
                            difference in GPU time, which other load cannot hide
   --light-shadows on|off   the better look's real shadows of searchlights and near lamps
   --bloom <amount>         the better look's glow around lamps, coronas and fire (default 1, 0 off)
-  --wet <0..1>             the better look in rain: lamps streak on wet ground
+  --wet <0..1>             the better look in rain: lamps streak on wet ground (with --sim, without
+                           this the wetness comes from the simulation's weather around the camera)
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
   --lights <list>          show these lights switched on: blue, head, brake, special, search,
                            left,
@@ -660,6 +661,7 @@ struct Options {
     bool lights_off = false;        // --lights off
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
+    bool wet_given = false;         // --wet: this wetness, not the simulation's
     std::size_t light_stress = 0;
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
@@ -763,6 +765,7 @@ int main(int argc, char** argv) {
             } else {
                 (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
             }
+            opt.wet_given |= a == "--wet";
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -1230,11 +1233,22 @@ int main(int argc, char** argv) {
         const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
         const oe::render::LightSettings& l = graphics.lights;
         p.bloom = on && bloom_variant ? l.bloom : 0.0f;
-        p.wetness = on && wet_variant && l.wet_roads ? std::min(opt.extras.wet, 1.0f) : 0.0f;
+        // The weather of the simulation (stage 0b): the wetness of the ground under the camera, which
+        // builds up in the rain and dries after it. --wet sets it by hand instead.
+        float wet = opt.extras.wet;
+        if (opt.sim && !opt.wet_given) {
+            wet = 0.0f;
+            if (const oe::viewer::GameLink* game = sim_view.game()) {
+                const auto latest = game->view().latest;
+                if (latest && latest->weather_grids) {
+                    wet = latest->weather_grids->wetness_at(scene.camera.pivot.x, scene.camera.pivot.y);
+                }
+            }
+        }
+        p.wetness = on && wet_variant && l.wet_roads ? std::min(wet, 1.0f) : 0.0f;
         // Rain alone brings a little mist.
-        p.fog = on && fog_variant && l.fog_light
-                    ? std::max(opt.extras.fog, 0.35f * std::min(opt.extras.wet, 1.0f))
-                    : 0.0f;
+        p.fog = on && fog_variant && l.fog_light ? std::max(opt.extras.fog, 0.35f * std::min(wet, 1.0f))
+                                                 : 0.0f;
         p.bloom_levels = l.bloom_levels;
         p.fog_divide = l.fog_divide;
     };
@@ -1522,6 +1536,7 @@ int main(int argc, char** argv) {
         oe::viewer::add_audio_panels(debug_hud);
         oe::viewer::add_fire_panels(debug_hud);
         oe::viewer::add_sim_panels(debug_hud);
+        oe::viewer::add_weather_panels(debug_hud);
         oe::viewer::add_callout_panels(debug_hud);
         oe::viewer::add_graphics_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);

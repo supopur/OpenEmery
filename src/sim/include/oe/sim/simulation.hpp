@@ -24,6 +24,7 @@
 #include "oe/sim/physics.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/road_graph.hpp"
+#include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
 #include <array>
@@ -138,6 +139,8 @@ struct SimSetup {
     BehaviourRules behaviour;
     // Level of detail by distance to the players' cameras and units (lod.hpp; docs/sim.md "Simulation LOD").
     LodSettings lod;
+    // The ground's wetness and snow: cell size, rates, firefighting water (weather.hpp, docs/sim.md "Weather").
+    WeatherParams weather;
     // True on freeplay maps (legacy Game::IsFreeplay).
     bool freeplay = false;
     std::vector<model::MapCameraView> cameras; // the map's named cameras
@@ -353,6 +356,10 @@ struct Snapshot {
     std::vector<ActiveFreeplayEvent> freeplay_events;
     bool freeplay_over = false;
     WeatherState weather;
+    // The weather that rains and blows (weather.hpp): the values now and what they are changing
+    // to, and the wetness and snow of the ground (the same pointer while nothing changed).
+    WeatherValues weather_now, weather_target;
+    std::shared_ptr<const WeatherGrids> weather_grids;
     model::ScriptCamera script_camera;
     model::ScriptAudio script_audio;
     std::vector<MissionObjective> mission_objectives;
@@ -518,6 +525,8 @@ class Simulation {
         return v.move_done != v.camera.move;
     }
     const WeatherState& weather() const { return freeplay_.weather; }
+    // The weather of rain, snow, storm and wind and the ground it wets (not the free play climate above).
+    const Weather& current_weather() const { return weather_; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
 
     // --- Missions & triggers (mission.hpp, docs/sim.md "Missions") ---
@@ -1103,6 +1112,14 @@ class Simulation {
     std::vector<WidgetInput> pending_ui_; // clicks applied this tick
     std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)
     FreeplayState freeplay_;
+    Weather weather_;
+    // cmd::SetWeatherTarget (simulation_weather.cpp).
+    bool apply_weather(const CommandMessage& msg);
+    // Every tick: the values blend, the ground gets wet or dries, firefighting water lands.
+    void update_weather();
+    // The weather's wind is the fire model's wind: pass it on when it changed.
+    void sync_wind();
+    void init_weather(float min_x, float min_y, float max_x, float max_y, const WeatherValues& start);
     bool apply_freeplay(const CommandMessage& msg);
     float freeplay_chaos_rating(const model::FreeplayRatingWeights& w) const;
     void update_freeplay();

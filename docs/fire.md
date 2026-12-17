@@ -171,6 +171,22 @@ takes damage.
   `max(wind_min_factor, 1 + wind_spread * wind_kmh * cos(theta))` (`SetWind` speed is in `m/s`,
   converted via `* 3.6`). Above `critical_flux`, `ignition_dose` accumulates `(q - q_crit) *
   fire_growth_time_scale * dt`; below `critical_flux`, it decays with half-life `60 / cooling_ratio` s.
+- **Rain (D-120, [graphics-plan.md](graphics-plan.md)):** rain slows fires **outdoors only** (maintainer,
+  2026-12-17). Outdoors is every fire that is not `inside` and not a person's: vehicles, trees, other
+  things in the open and a building's exterior child, its roof and walls (a burning building's roof
+  counts as outdoor). A building's room fires (`inside`) and fires on persons are not slowed.
+  Lightning does nothing in the sim. For a fire at `p` the wetness is
+  `w = direct + (1 - direct) * ground(p)` with `direct = rain_direct_share * rain` (things in the
+  open are wet by the rain at once) and `ground(p)` the weather's wetness grid under the point
+  ([sim.md](sim.md) "Weather"; it builds over minutes and dries slowly, so a fire in a wet street
+  after the rain is still slowed). Then, per spread pass, the flux an outdoor *target* receives is
+  multiplied by `1 - rain_spread_slow * w` (less ignition dose, so less spread), and per tick an
+  outdoor burning fire's t² growth by `1 - rain_growth_slow * w`. Defaults `0.7`, `0.6`, `0.8`: in a
+  downpour on wet ground a fire grows at 40 % of its dry speed and the flux it gives a neighbour
+  drops by 70 %. These are **balance values, not measurements**
+  ([fire-research.md](fire-research.md) "Rain"); calibrate with `oe-sim fire-line --rain 1`.
+  Nothing else in the sim changes with weather. A dry day costs nothing: the code is skipped
+  while no rain falls and no cell is wet.
 - **Persons (SFPE heat dose & ISO 13571 FED):** External flux `> 1.5 kW/m²` (or burning clothes
   at `60 kW/m²`) accumulates `(q - 1.5)^(4/3) * dt` against `max(290, heatres)` (`Endangered` at 30%,
   `Injured{Heat}` at 100%). Smoke rate `soot_g_s = soot_yield * Q_kW / 20`, diluted outdoors/indoors
@@ -300,6 +316,9 @@ it the same way (**likely**). Before this, a firefighter could not put out a bur
 | `wind_spread` | 0.03 | 1/(km/h) | Wind spread factor: 1 + wind_spread * wind_kmh * cos(theta). |
 | `wind_min_factor` | 0.2 | share | Upwind minimum radiation multiplier. |
 | `spread_interval` | 0.25 | s | Seconds between full spread passes. |
+| `rain_spread_slow` | 0.7 | share | Heat flux an outdoor target loses when fully wet by rain: flux * (1 - rain_spread_slow * wetness). |
+| `rain_growth_slow` | 0.6 | share | t^2 growth an outdoor fire loses when fully wet by rain: growth * (1 - rain_growth_slow * wetness). |
+| `rain_direct_share` | 0.8 | share | Share of the rain intensity that wets things in the open at once, before the ground is wet. |
 | `grid_cell` | 2048 | world units | Spatial hash grid cell size for neighbour lookup. |
 | `heat_of_combustion` | 20 | kJ/g | Effective Delta H for soot rate: soot (g/s) = soot_yield * Q_kW / Delta H. |
 | `smoke_extinction_per_soot` | 8.7 | m^2/g | Smoke extinction coefficient K = 8.7 * soot_density. |

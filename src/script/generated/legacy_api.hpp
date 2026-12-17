@@ -1891,6 +1891,20 @@ void DestroyAll();
 int GetPlayer();
 }
 
+namespace OEWeather {
+void SetRain(float, float = 0.0f);
+void SetSnow(float, float = 0.0f);
+void SetStorm(float, float = 0.0f);
+void SetWind(float, float, float = 0.0f);
+float GetRain();
+float GetSnow();
+float GetStorm();
+float GetWindSpeed();
+float GetWindDirection();
+float GetWetness(float, float);
+float GetSnowCover(float, float);
+}
+
 
 } // namespace oe::legacy_api
 

@@ -31,7 +31,7 @@ add_library(oe_sim
   src/freeplay.cpp
   src/mission.cpp
   src/script_ui.cpp
-  src/callouts.cpp src/mod_config.cpp
+  src/callouts.cpp src/mod_config.cpp src/weather.cpp src/simulation_weather.cpp
   src/queries.cpp
   src/lod.cpp
   src/simulation_lod.cpp
