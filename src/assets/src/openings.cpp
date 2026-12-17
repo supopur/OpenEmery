@@ -1,4 +1,4 @@
-#include "fire_openings.hpp"
+#include "oe/assets/openings.hpp"
 
 #include "oe/render/math.hpp"
 #include "oe/render/texture_decode.hpp"
@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace oe::viewer {
+namespace oe::assets {
 
 using render::cross;
 using render::dot;
@@ -289,4 +289,38 @@ void OpeningFinder::merge(std::vector<Opening>& openings) {
     openings.swap(kept);
 }
 
-} // namespace oe::viewer
+ObjectOpenings find_object_openings(OpeningFinder& finder, std::span<const OpeningPart> parts, std::size_t limit) {
+    ObjectOpenings out;
+    std::size_t with_model = 0;
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for (const OpeningPart& part : parts) {
+        if (!part.model || part.model->render.vertices.empty()) {
+            continue;
+        }
+        ++with_model;
+        for (const auto& v : part.model->render.vertices) {
+            const Vec3 p = render::transform_point(part.offset, v.position);
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+        finder.add_part(*part.model, part.offset, out.list);
+    }
+    if (with_model == 0) {
+        out.list.clear();
+        return out;
+    }
+    OpeningFinder::merge(out.list);
+    // Nothing under the ground.
+    out.list.erase(std::remove_if(out.list.begin(), out.list.end(),
+                                  [&](const Opening& o) { return o.center.z < lo.z + 10; }),
+                   out.list.end());
+    if (out.list.size() > limit) {
+        out.list.resize(limit);
+    }
+    out.lo = lo;
+    out.hi = hi;
+    out.ready = true;
+    return out;
+}
+
+} // namespace oe::assets

@@ -1,12 +1,12 @@
 find_package(Threads REQUIRED)
 
 # Showing game assets (scene.hpp), shared with oe-editor; loading them is in src/assets.
-add_library(oe_view STATIC scene.cpp map_surfaces.cpp view_lights.cpp) # map_surfaces: water, decals (D-030, D-031)
+add_library(oe_view STATIC scene.cpp map_surfaces.cpp view_lights.cpp night_windows.cpp) # map_surfaces: water, decals (D-030, D-031); night_windows: lit house windows
 target_include_directories(oe_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oe_view PUBLIC oe::assets oe::server Threads::Threads)
 oe_set_warnings(oe_view)
 
-add_executable(oe-viewer main.cpp fire_debug.cpp sim_view.cpp sim_fire.cpp fire_openings.cpp hud_view.cpp
+add_executable(oe-viewer main.cpp fire_debug.cpp sim_view.cpp sim_fire.cpp hud_view.cpp
   system_font.cpp input_script.cpp hose_view.cpp)
 target_link_libraries(oe-viewer PRIVATE oe_view oe::sim oe::net oe::ui)
 oe_set_warnings(oe-viewer)

@@ -59,6 +59,7 @@ struct NightWindowSettings {
     bool on = true;
     float density = 0.7f;       // share of windows that may ever light up, 0..1
     bool ground_light = true;   // their light on the ground through the lamp map
+    float brightness = 1.0f;    // of the glow, 0..2 (1 as designed; above 1 bleeds more into the bloom)
 };
 
 struct GraphicsSettings {

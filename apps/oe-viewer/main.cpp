@@ -13,6 +13,7 @@
 #include "hud_view.hpp"
 #include "input_script.hpp"
 #include "light_tuning.hpp"
+#include "night_windows.hpp"
 #include "scene.hpp"
 #include "flat_map.hpp"
 #include "sim_view.hpp"
@@ -20,6 +21,7 @@
 
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
+#include "oe/render/graphics_settings.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
@@ -107,6 +109,12 @@ options:
   --bloom <amount>         the better look's glow around lamps, coronas and fire (default 1, 0 off)
   --wet <0..1>             the better look in rain: lamps streak on wet ground
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
+  --night-windows on|off   the better look's lit house windows at night (default on); the windows are
+                           found in the buildings' textures and follow one schedule: most lit in the
+                           evening, going dark through the night (use with --time-of-day 20:00, 23:00, 03:00)
+  --window-density <0..1>  the share of windows that may ever light up (default 0.7)
+  --window-brightness <0..2>  how bright the lit windows glow (default 1)
+  --window-light on|off    the lit windows' light on the ground through the lamp map (default on)
   --lights <list>          show these lights switched on: blue, head, brake, special, search,
                            left,
                            right, hazard, green, yellow, red (comma separated); in a model or
@@ -656,6 +664,7 @@ struct Options {
     bool lights_enhanced = true;    // --lights legacy: the original's look
     bool light_shadows = true;      // --light-shadows: the better look's hero lights
     oe::viewer::LightExtras extras; // --bloom, --wet, --fog
+    oe::render::NightWindowSettings night_windows; // --night-windows, --window-density, ...
     std::size_t light_stress = 0;
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
@@ -742,6 +751,22 @@ int main(int argc, char** argv) {
                 return 2;
             }
             opt.light_shadows = v == "on";
+        } else if (a == "--night-windows" || a == "--window-light") {
+            const std::string v = next();
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "%s takes on or off\n", a.c_str());
+                return 2;
+            }
+            (a == "--night-windows" ? opt.night_windows.on : opt.night_windows.ground_light) = v == "on";
+        } else if (a == "--window-density" || a == "--window-brightness") {
+            const std::string v = next();
+            float amount = 0;
+            const float most = a == "--window-density" ? 1.0f : 2.0f;
+            if (std::sscanf(v.c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= most)) {
+                std::fprintf(stderr, "%s takes a number from 0 to %g\n", a.c_str(), static_cast<double>(most));
+                return 2;
+            }
+            (a == "--window-density" ? opt.night_windows.density : opt.night_windows.brightness) = amount;
         } else if (a == "--bloom" || a == "--wet" || a == "--fog") {
             const std::string v = next();
             float amount = 0;
@@ -1202,6 +1227,18 @@ int main(int argc, char** argv) {
         }
         return model_lights.heroes(scene.instances, {}, scene.camera.pivot, frame_seconds, all);
     };
+    // The better look's lit house windows: found once the map is placed, scheduled by the time of day.
+    // Call before the frame is culled and the lamp map prepared. `budget_ms` 0: all at once.
+    oe::viewer::NightWindows night_windows;
+    auto update_night_windows = [&](double budget_ms) {
+        if (!is_map || opt.lights_off || model_lights.parts == 0) {
+            return;
+        }
+        oe::viewer::ViewLights& lit = opt.sim ? sim_view.view_lights() : model_lights;
+        night_windows.update(loader, gpu, scene, stream, path, opt.night_windows,
+                             opt.sim ? &sim_view.burnt_objects() : nullptr, lit.enhanced ? &lit : nullptr,
+                             budget_ms);
+    };
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
     const bool sim_fire = opt.sim && is_map;
@@ -1296,6 +1333,7 @@ int main(int argc, char** argv) {
             }
         }
         hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0);
+        update_night_windows(0);
         scene.update(gpu, opt.view.time_ms);
         const float aspect = static_cast<float>(opt.width) / static_cast<float>(opt.height);
         // Fire: let the stand-in logic run a while (fires develop, char), then draw at
@@ -1642,6 +1680,7 @@ int main(int argc, char** argv) {
         }
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
+        update_night_windows(benchmark ? 0 : 4);
         scene.update(gpu, time_ms);
         const double fire_clock = std::chrono::duration<double>(now - start_time).count() + 20;
         if (sim_fire) {

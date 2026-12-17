@@ -8,7 +8,7 @@
 // one per room), each 600 units wide, inside the building. Drawn as they are they would be giant
 // flames hanging in the air. So the viewer draws what such a room fire looks like from outside
 // (docs/presentation.md "Fire", docs/fire-visual-plan.md):
-//   - the openings of the building (windows found in its textures, fire_openings.hpp) near a
+//   - the openings of the building (windows found in its textures, assets/openings.hpp) near a
 //     burning room glow from the fire inside, pour smoke, and once the room is well alight send
 //     flames out that bend up the facade; the room's fire spreads to openings farther away as it
 //     grows, and soot stains the facade above every opening that flamed;
@@ -52,6 +52,9 @@ class SimFire {
     void update(const sim::Snapshot& latest, MapStream& stream, Scene& scene,
                 const std::unordered_map<std::uint32_t, Vec3>& hands);
     const model::FireFrame& frame() const { return frame_; }
+    // The map ids of the objects fire has touched (they show char). Their windows follow the fire
+    // (the glow of FireVent), not the night schedule (render/night_windows.hpp).
+    const std::unordered_set<std::uint32_t>& burnt_objects() const { return gated_; }
     // Counts for the window title: burning places, jets, objects charred.
     std::string status() const;
 

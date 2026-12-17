@@ -73,7 +73,14 @@ Split in two sessions that run side by side; they touch different files.
 - **Settings:** off / low / high (thresholds and search steps).
 - **Check:** fences, trees, cables and hoses in a still screenshot; cost per frame in performance.md.
 
-### Stage 2: lit windows at night (medium, ~900 lines)
+### Stage 2: lit windows at night (medium, ~900 lines) — built, not yet measured or looked at
+Done: docs/presentation.md "House windows at night". The finder moved to `src/assets/openings.{hpp,cpp}`
+(fire and windows share `find_object_openings`), the schedule and the window set are
+`src/render/night_windows.{hpp,cpp}` with tests in `tests/render/test_night_windows.cpp`, the viewer's
+side is `apps/oe-viewer/night_windows.{hpp,cpp}`. Flags: `--night-windows`, `--window-density`,
+`--window-brightness`, `--window-light`. Left: night screenshots at 20:00, 23:00 and 03:00, the cost, the
+debug HUD controls, the editor viewport. The original's "random at night" window lights are dark while
+the night windows run.
 - **Which windows:** reuse the facade-opening finder behind `FireVent` (render/src/fire.cpp and its caller) to list every building's windows once per map load, cached. Doors stay dark.
 - **One schedule for every building** (maintainer: the engine does not care whether it is a home, office or shop).
 - **Schedule:** per window, a seeded random "on from" / "off at" time:

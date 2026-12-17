@@ -1215,6 +1215,7 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     frame_.shadow_candidates.clear();
     frame_.beams = false;
     frame_.beacons_on = true;
+    frame_.windows_replaced = false;
     casters_ = ShadowCasters::Sidecar;
     extra_.clear();
     surface_counts_.clear();
@@ -1223,8 +1224,8 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     pending_.clear();
 }
 
-void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world,
-                               std::vector<SurfaceLightGpu>& out) const {
+void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world, std::vector<SurfaceLightGpu>& out,
+                               bool windows) const {
     if (set >= sets_.size()) {
         return;
     }
@@ -1234,6 +1235,9 @@ void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world,
         SurfaceLightGpu l = surfaces_[range.static_first + i];
         const std::uint32_t schedule = (records_[l.record].flags >> 8) & 3u;
         if (schedule == 2) { // at random: as light_level() in light_common.glsl
+            if (!windows) {
+                continue;
+            }
             std::uint32_t h = seed ^ ((l.record - range.first_record) * 2654435761u);
             h = (h ^ (h >> 16)) * 2146121773u;
             if (((h >> 15) & 1u) != 0u) {

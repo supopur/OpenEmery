@@ -597,7 +597,7 @@ LightViewUniforms GpuLights::view_uniforms() const {
     set3(u.cam_up, camera_.up);
     u.clock[0] = frame_->time;
     u.clock[1] = frame_->frame_time;
-    u.clock[2] = frame_->night ? 1.0f : 0.0f;
+    u.clock[2] = frame_->night ? (frame_->windows_replaced ? 2.0f : 1.0f) : 0.0f; // 2: no random windows
     u.clock[3] = frame_->flash_speed;
     u.pull[0] = kPolygonPull;
     u.pull[1] = kPolygonPullUnits;

@@ -54,7 +54,7 @@ layout(set = LIGHT_VIEW_SET, binding = 0) uniform LightView {
     vec4 eye;       // xyz
     vec4 cam_right; // xyz
     vec4 cam_up;    // xyz
-    vec4 clock;     // x: time (s, modulo 1024); y: seconds per frame; z: night; w: flash speed
+    vec4 clock;     // x: time (s, modulo 1024); y: seconds per frame; z: night (2: and no random windows); w: flash speed
     vec4 pull;      // x: fraction of the distance, y: least (units): polygons towards the camera;
                     // z: beacons are on
     vec4 fog_range; // x: start, y: end (as lighting.glsl)
@@ -152,6 +152,9 @@ float light_level(LightRecord r, LightObject o, uint record) {
             return 0.0;
         }
         if (schedule == 2u) { // at random: half of them, always the same ones
+            if (clock.z > 1.5) { // the night windows light the city by their own schedule
+                return 0.0;
+            }
             uint h = o.info.z ^ ((record - o.info.y) * 2654435761u);
             h = (h ^ (h >> 16)) * 2146121773u;
             if (((h >> 15) & 1u) != 0u) {

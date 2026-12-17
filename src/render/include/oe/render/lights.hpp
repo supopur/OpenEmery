@@ -198,7 +198,10 @@ class LightLibrary {
     const std::vector<LightRuleGpu>& rules() const { return rules_; }
     // Appends the fixed lamps of set `set` placed at `world` that shine at night, in world space
     // (position, range, colour times intensity).
-    void night_lamps(std::uint32_t set, const Mat4& world, std::vector<SurfaceLightGpu>& out) const;
+    // `windows`: with the lamps "at random at night" (the original's lit windows); false leaves them
+    // out, for when the night windows light the city.
+    void night_lamps(std::uint32_t set, const Mat4& world, std::vector<SurfaceLightGpu>& out,
+                     bool windows = true) const;
     // Layers of the two texture arrays, resized to the array's size.
     const std::vector<model::Image>& corona_images() const { return corona_images_; }
     const std::vector<model::Image>& lightmap_images() const { return lightmap_images_; }
@@ -282,6 +285,9 @@ struct LightFrame {
     float time = 0;     // seconds, modulo kLightTimeWrap
     float frame_time = 0; // seconds between frames: a flash never falls between two
     bool night = false;
+    // The "random at night" lights (windows) are dark: the night windows (render/night_windows.hpp)
+    // light the city by their own schedule instead.
+    bool windows_replaced = false;
     std::uint8_t parts = kLightAllParts;
     // The better look: the surface lights of the objects, kSurfaceBlock per entry (first_record
     // indexes LightLibrary::surfaces()). Their radiation quads are not drawn then.
@@ -317,6 +323,9 @@ class LightFrameBuilder {
     void set_shadow_casters(ShadowCasters casters) { casters_ = casters; }
     // False: beacons are off and the legacy lights they replace show again. Between begin and end.
     void set_beacons(bool on) { frame_.beacons_on = on; }
+    // True: the "random at night" lights are dark (see LightFrame::windows_replaced). Between begin
+    // and end.
+    void set_windows_replaced(bool on) { frame_.windows_replaced = on; }
     // The shadow slot of an object of the frame (see LightObjectGpu::shadow), after end().
     void set_shadow(std::uint32_t object, Vec3 origin, std::uint32_t slot);
     double time() const { return time_; } // the frame's, as given to begin()
