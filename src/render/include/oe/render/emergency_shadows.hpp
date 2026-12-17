@@ -56,7 +56,7 @@ class EmergencyShadows {
         std::uint64_t signature = 0;  // of what stands around
         double seen_at = 0;
     };
-    void add_faces(InstanceSet& instances, std::uint32_t slot, Vec3 origin);
+    void add_faces(InstanceSet& instances, std::uint32_t slot, Vec3 origin, const CullFilter& filter);
 
     std::array<Slot, kEmergencySlots> slots_{};
     std::unordered_map<std::uint32_t, Track> tracks_;
@@ -65,6 +65,12 @@ class EmergencyShadows {
     std::uint32_t turn_ = 0; // which standing maps are checked this frame
     std::uint32_t moving_ = 0;
 };
+
+// What belongs to the vehicle itself, for the casters of its lamps' maps: its model's box
+// (object space) grown a little, in the vehicle's space (`rows`: object to world, the first three
+// rows of its matrix). A vehicle never shadows its own lamps (they sit outside and shine outward),
+// but things beside it do. Nullopt if the box is empty or the matrix cannot be inverted.
+std::optional<CullFilter::Body> vehicle_body(const float (&rows)[3][4], const Aabb& body);
 
 // The view of face 0 .. 3 (+x, -x, +y, -y) from `origin`, depth 0 .. 1, as lighting.glsl reads it.
 Mat4 emergency_face(Vec3 origin, std::uint32_t face);

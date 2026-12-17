@@ -557,6 +557,33 @@ Tested in `tests/render/test_light_setup_render.cpp` (origin with a far lamp, `s
 faces' directions, one tile per vehicle). A proper per-lamp map (a lamp's own origin) is the
 later answer if a lamp must stand far from the rest and still cast.
 
+**A vehicle never shadows its own lamps (second fix, same day).** The first fix was not enough: a
+light at -138, inside the reach, still had a car-shaped shadow stretching back from the bumper.
+Path check: a sidecar "light" entry of a vehicle goes through the emergency map described above,
+in the viewer and in the editor alike (`ViewLights::vehicle_shadows`, called from `light_tools.cpp`
+for the editor's viewport); the hero lights (`render/hero_lights`) serve only searchlights and the
+fixed lamps of the lamp map, never a vehicle's own lamps, so a spot-frustum direction (yaw 180) is
+not involved. The cause is the old way of leaving the vehicle out of its own map,
+`CullFilter::under`: skip instances whose middle is within 0.6 radius of the point above the lamps.
+That works for a body that is one instance, not for a vehicle of parts (cab, rear box, doors): a
+part whose middle is a metre or two from the point stays in the map, and from a point above the
+roof its far end hides the ground behind the bumper, ground that the lamp at the bumper sees
+perfectly well. Any lamp near an end of the vehicle shows it, whatever the reach.
+
+Decision: option "no self-shadow", made geometric. Lamps sit on the outside of a vehicle and shine
+outward, so a vehicle occluding its own lamp is rare and its absence is barely seen; a map cast
+from one shared point cannot say it right anyway (it shadows what the roof point cannot see, not
+what the lamp cannot see). The maps' casters now skip what belongs to the vehicle: every instance
+no bigger than 1.25 times the model's half-diagonal whose middle is inside the model's box (grown
+10 units) in the vehicle's own space (`CullFilter::Body`, `vehicle_body`, the box comes from
+`LightSetRange::body` and travels in `ShadowCandidate::body`). Other vehicles, people, buildings
+and trees still cast; terrain (far bigger) too. Rejected: depth comparison against the lamp in the
+shared map (a shadow-compare sampler cannot give the occluder's depth, and a second lookup per
+lamp and pixel is expensive), real spot maps per lamp (a tile and a pass each; hero lights are
+that, and four tiles are for searchlights). The lamp's own shadow from other vehicles remains an
+approximation from the shared point; a per-lamp map is the later answer if that shows.
+`CullFilter::under` and `stands_under` are no longer used by the shadows.
+
 #### Emissive surfaces from glTF models
 
 Lit polygons stay supported (drawn and creatable), but they are hard to make. A modder can

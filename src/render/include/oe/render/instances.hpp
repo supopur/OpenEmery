@@ -64,11 +64,34 @@ struct CullFilter {
     // Skips the vehicle that stands under this point (a lamp of its own, whose shadow map would
     // else be its roof): instances of a vehicle's size whose middle is near it, below it.
     std::optional<Vec3> under = std::nullopt;
+    // Skips everything that belongs to one vehicle (its own lamps' shadows never show itself:
+    // lamps sit on the outside and shine outward, docs/presentation.md "Lights"): instances of
+    // at most `max_radius` whose middle lies inside `box`, which is in the vehicle's own space;
+    // `to_local` takes world space to it. Parts of a vehicle (the rear box, a door) are skipped
+    // wherever the lamp's point is; a neighbouring vehicle or a person is not.
+    struct Body {
+        Mat4 to_local;
+        Aabb box;
+        float max_radius = 0;
+    };
+    std::optional<Body> body = std::nullopt;
 };
 
 inline bool stands_under(const Vec4& sphere, const Vec3& point) {
     const float dx = sphere.x - point.x, dy = sphere.y - point.y, near = sphere.w * 0.6f;
     return sphere.w < 450 && sphere.z < point.z && dx * dx + dy * dy < near * near;
+}
+
+inline bool inside_body(const Vec4& sphere, const CullFilter::Body& body) {
+    if (sphere.w > body.max_radius) {
+        return false;
+    }
+    const auto& m = body.to_local.m;
+    const float x = m[0][0] * sphere.x + m[0][1] * sphere.y + m[0][2] * sphere.z + m[0][3];
+    const float y = m[1][0] * sphere.x + m[1][1] * sphere.y + m[1][2] * sphere.z + m[1][3];
+    const float z = m[2][0] * sphere.x + m[2][1] * sphere.y + m[2][2] * sphere.z + m[2][3];
+    return x >= body.box.min.x && x <= body.box.max.x && y >= body.box.min.y && y <= body.box.max.y &&
+           z >= body.box.min.z && z <= body.box.max.z;
 }
 
 // Range of a value along an axis, e.g. the depth of culled instances along a light direction.
@@ -165,7 +188,8 @@ template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&&
     const std::size_t end = filter.dynamics ? mesh_.size() : first_dynamic_;
     for (std::size_t s = begin; s < end; ++s) {
         if (sphere_[s].w < filter.min_radius || (filter.shadow_casters && (flags_[s] & 2) == 0) ||
-            (flags_[s] & 4) != 0 || (filter.under && stands_under(sphere_[s], *filter.under))) {
+            (flags_[s] & 4) != 0 || (filter.under && stands_under(sphere_[s], *filter.under)) ||
+            (filter.body && inside_body(sphere_[s], *filter.body))) {
             continue;
         }
         fn(mesh_[s], gpu_[s], sphere_[s]);

@@ -615,6 +615,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                           [](const Source& s) { return s.corona_layer != kNoLightTexture; });
 
     LightSetRange set;
+    set.body = bounds;
     set.first_record = static_cast<std::uint32_t>(records_.size());
     set.record_count = static_cast<std::uint32_t>(sources.size());
     Aabb reach{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
@@ -1330,6 +1331,7 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
     if (casts && s.has_emergency && emergency_lit && surfaces > 0) {
         extra.caster = true;
         extra.origin = transform_point(world, s.shadow_origin);
+        extra.body = s.body;
     }
     if (s.sidecar()) {
         o.mask = mask;
@@ -1444,7 +1446,8 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
         ++frame_.draws.back().count;
         const LightSetRange& s = frame_.library->set(p.set);
         if (extra_[p.object].caster && enhanced) {
-            frame_.shadow_candidates.push_back({index, extra_[p.object].id, extra_[p.object].origin});
+            frame_.shadow_candidates.push_back(
+                {index, extra_[p.object].id, extra_[p.object].origin, extra_[p.object].body});
         }
         frame_.coronas += s.corona_count;
         frame_.polygon_vertices += s.brighten_count + s.darken_count;
