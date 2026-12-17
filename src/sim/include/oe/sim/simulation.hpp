@@ -1179,6 +1179,8 @@ class Simulation {
         std::string prototype;
     };
     void build_spawners(const model::Map& map);
+    void hide_event_layouts(); // free play: the car accident scenes
+
     void set_path_lanes(std::vector<Waypoint>& route) const;
     void run_spawners();
     void retire_traffic();

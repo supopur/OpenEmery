@@ -520,11 +520,16 @@ Where called units arrive and leave. `n_ep` records of 44 bytes
 | 40 | `u32` | 0 | **confirmed** |
 
 Base `freeplay` holds 27 records: an entry at the west edge, (−16140, −2640) facing +x,
-distance 6,700, and clusters near the fire station. BFERF `freeplay` holds 11 in pairs at
-the map's edges (entry 1,193 or 1,202 units, the paired exit 0); one record holds a
-distance of 1.9e31, which the reader drops (any value that is not finite or ≥ 1e7). Which
-entry the original uses for a call is **unknown**; OpenEmery takes the entry farthest
-from the map's centre and the exit nearest to it as the base.
+distance 6,700, and clusters of 1,400 near the fire station. BFERF `freeplay` holds 11 at the
+map's edges, but only three carry a real distance: two entries at the west edge,
+(−15707, 1492) facing +x, 1,193 and 1,202 units, and the exit beside them, 0. The other
+eight hold garbage there (1.8e-40, 5.2e-31, 1.9e-19, ...; one 1.9e31, which the reader drops
+with any value that is not finite or ≥ 1e7). KH's map has the same records moved (its
+entries at the north edge). Base EP 22 holds 1.2e-23 beside the 6,700 entry. Real distances
+are whole numbers (**likely**). Which entry the original uses for a call is **unknown**;
+OpenEmery takes the entry farthest from the map's centre among those driving at least one
+unit in (until 2026-12-17 any distance above 0 counted, which sent BFERF's units to a far
+corner off the playable area) and the exit (distance ≤ 0) nearest to it as the base.
 
 - **Lossless.** Values whose meaning is unknown go into the records' `extra`
   nodes, under the field names of this document (`aver`, `gover`, `u_placed`,

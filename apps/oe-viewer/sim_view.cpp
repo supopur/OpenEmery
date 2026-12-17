@@ -721,7 +721,19 @@ bool SimView::call_unit(const std::string& id, model::Service service, std::int3
         return false; // the button refuses at once; the server checks again
     }
     last_called_ = id;
-    link_->client().send(net::CallUnit{id, static_cast<std::uint8_t>(service), free});
+    link_->client().send(net::CallUnit{id, static_cast<std::uint8_t>(service), free, false, {}});
+    return true;
+}
+
+bool SimView::call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count) {
+    if (!link_ || id.empty()) {
+        return false;
+    }
+    if (const auto view = link_->view(); view.latest && view.latest->money < price) {
+        return false;
+    }
+    drop_current_command(); // the next click is the target, not an order
+    pending_call_ = PendingCall{id, service, price, std::max(1, count)};
     return true;
 }
 
@@ -822,7 +834,19 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     hovered_ = pointer_over_world_ ? hovered : sim::ObjectId{};
     const std::optional<Vec3> ground = ground_hit(ray);
     const Vec3 point = aim.point;
-    if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
+    if (pending_call_ && (in.left_clicked || in.right_clicked || in.was_pressed(drivers::Key::Escape))) {
+        // The purchase panel's "send to target": this click is where the units go.
+        if (in.left_clicked && (hovered || ground)) {
+            const Vec3 target = ground && !hovered ? *ground : point;
+            last_called_ = pending_call_->id;
+            for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
+                link_->client().send(net::CallUnit{pending_call_->id,
+                                                   static_cast<std::uint8_t>(pending_call_->service), false, true,
+                                                   target});
+            }
+        }
+        pending_call_.reset();
+    } else if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
         // Like a left click and then a right click on the unit: its default action on itself.
         selected_ = {hovered};
         order(selected_, "", hovered, point, true);

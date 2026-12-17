@@ -214,7 +214,7 @@ options:
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
                            messages, or callouts (the messages panel on its calls tab) at the start
-                           (repeatable)
+                           (repeatable); fire:<unit id> also opens that unit's purchase panel
   --command <name>         with --select and --screenshot: press this command button of the
                            selection's command bar first
   --pointer <x>,<y>        with --screenshot: the mouse pointer there (pixels), for its cursor
@@ -1957,9 +1957,9 @@ int main(int argc, char** argv) {
                 pending_command.clear();
             }
         }
-        // Escape quits, unless it drops a picked command.
+        // Escape quits, unless it drops a picked command or a "send to target" waiting for its click.
         if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty() &&
-                       !hud.fullscreen_open())) {
+                       !sim_view.picking_call_target() && !hud.fullscreen_open())) {
             break;
         }
         if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look

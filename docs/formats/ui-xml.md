@@ -44,6 +44,7 @@ Confidence: **confirmed** (checked against many files and the original's look),
 | `statictext`, `texttemplate` | Text | a text |
 | `em3blinktext` | BlinkText | a text that can blink (`blinkcolor`) |
 | `button`, `togglebutton` | Button, ToggleButton | clicked / switched |
+| `em3simplebutton` | Button | a picture the game sets (the purchase panel's crew and equipment icons; only `VehicleInfo.xml` uses it) |
 | `em3scrolltext` (`textwindow`, `texttemplate`, `slider`) | ScrollText | scrolling text |
 | `em3vehiclelist` (`prev`, `next`, `element`) | ItemList | the vehicle list: `element` is the row template |
 | `modelpreview` | ModelPreview | a 3D model |
@@ -95,6 +96,7 @@ Where the game puts each dialog is decided by the program, not the files (most s
 | `Game/radar/radar.xml` (250 × 205) | top right | likely |
 | `Game/BaseWindow/basewindow.xml` (610 × 512, `x="164"`) | top, left of the minimap (164 + 610 = 1024 − 250) | likely |
 | `Game/VehicleBrowser/VehicleBrowser.xml` (165 × 600) | left, above the navigator, while a service tab is on | likely |
+| `Game/VehicleBrowser/VehicleInfo.xml` (box `box_p` at `x="160"`, 318 × 475) | right of the vehicle list (where the list's 165 pixels end), its top at the list's top, while a unit picked in the list is shown | x confirmed by the file; the top is OpenEmery's choice (**unknown**) |
 
 - **Scale:** the 1024 × 768 layout scaled evenly by `min(width / 1024, height / 768)`.
   OpenEmery's choice; the original's behaviour at other resolutions is **unknown**.
@@ -138,6 +140,24 @@ Where the game puts each dialog is decided by the program, not the files (most s
 - **Vehicle list:** one row per unit of the open service from `Units/`
   ([units.md](units.md)); row texts `textPrice`, `textCount`, `textRemainingTime`; the
   button `btnSelect` takes the unit's `browser_on/ov/cl/dis.dds`. **likely**
+- **Purchase panel (`VehicleInfo.xml`):** a click on a unit of the list opens it (the
+  maintainer: the original shows the unit's information, price and two send buttons there).
+  Ids: `btnIcon` (150 × 125; OpenEmery shows the unit's `big.dds` there),
+  `v_bitmap_p` (`modelpreview`, the 3D model over it), `v_name_p` (name), `textPrice`,
+  `textVehicleCounter` (how many are in play, "active"), `bntActCrewp0`–`5` (the crew it comes
+  with; OpenEmery: the crew units' `icon_on.dds`), `bntPotCrewp0`–`5` (personnel it may take
+  besides), `bntEquipp0`–`5` (equipment), `textCount` with `btnCountUp`/`btnCountDown` (how many
+  to send), `btnOk` (send: tooltip `ID_TOOLTIP_SEND`, `send_*.dds`) and `btnTargetOk` (send to a
+  target: `ID_TOOLTIP_SEND_TARGET`, `sendto_*.dds`; BFERF replaces these pictures with fully
+  transparent ones, hiding the button), `btnCancel` (close), `btnInfo` (opens
+  `AddInfo.xml`), `btnFreeplayBuy`/`btnFreeplaySell` with `boxFreeplay`
+  (`textRemainingParkingSpace`, `budget_p_FP`, `textRemainingBudget_FP`) for free play and
+  `boxMission` (`budget_p`, `textRemainingBudget`, blinking red) for missions, `textHelp`,
+  `overlay` (`disable_overlay.dds`) and `bmpPauseOverlay` (the whole screen, black at half
+  alpha). **confirmed** ids and pictures, **likely** roles. Not shown by OpenEmery yet: the 3D
+  preview, `btnInfo`, the free play's parking spaces and buy/sell buttons (it shows
+  `boxMission`'s budget lines in every game), the equipment, `overlay` and `bmpPauseOverlay`
+  (whether the original pauses while the panel is open is **unknown**).
 - **Free play values:** start money (`StartBudget`) and the clock's start (`starttime`,
   e.g. `7:30`) from `Specs/fp_params_endless.xml`; `timeofday` shows `h:mm`. **likely**
 

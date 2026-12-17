@@ -306,6 +306,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     dialogs.radar = dialog("mod:UI/Game/radar/radar.xml");
     dialogs.basewindow = dialog("mod:UI/Game/BaseWindow/basewindow.xml");
     dialogs.vehicle_browser = dialog("mod:UI/Game/VehicleBrowser/VehicleBrowser.xml");
+    dialogs.vehicle_info = dialog("mod:UI/Game/VehicleBrowser/VehicleInfo.xml");
     dialogs.help_text = dialog("mod:UI/Game/HelpTextWindow/HelpTextWindow.xml");
     if (!dialogs.navigator && !dialogs.infobar && !dialogs.radar) {
         scene.notes.push_back("hud: no interface files; HUD off");
@@ -482,10 +483,13 @@ bool HudView::open(const std::string& what) {
                                                                          {"police", model::Service::Police},
                                                                          {"ambulance", model::Service::Ambulance},
                                                                          {"technical", model::Service::Technical}};
+    // "fire:RW": the list and the purchase panel of one of its units.
+    const std::size_t colon = what.find(':');
+    const std::string list = what.substr(0, colon);
     for (const auto& [name, service] : kServices) {
-        if (what == name) {
+        if (list == name) {
             hud_->open_service(service);
-            return true;
+            return colon == std::string::npos || hud_->open_info(what.substr(colon + 1));
         }
     }
     if (what == "messages") {
@@ -623,6 +627,16 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     }
 
     commands(sim);
+    // The purchase panel: how many of its unit (by prototype) are in play.
+    data.info_active = -1;
+    if (const std::string& shown = hud_->info_unit(); !shown.empty() && view.latest) {
+        if (const model::UnitEntry* u = catalog_->find(shown)) {
+            const std::string key = model::unit_prototype_key(u->prototype);
+            data.info_active = static_cast<int>(
+                std::count_if(view.latest->spawned.begin(), view.latest->spawned.end(),
+                              [&key](const auto& s) { return model::unit_prototype_key(s.prototype) == key; }));
+        }
+    }
     // Pointer, in the window's pixels.
     ui::HudInput in;
     in.mouse_x = input.mouse_x;
@@ -790,7 +804,17 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     if (!ev.call_unit.empty()) {
         for (const auto& u : catalog_->units) {
             if (u.service == hud_->open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
-                if (!sim.call_unit(u.id, u.service, u.price)) {
+                // The purchase panel's send buttons: `call_count` of them, from the entry or to
+                // the point clicked next.
+                bool bought = false;
+                if (ev.call_to_target) {
+                    bought = sim.call_unit_to_target(u.id, u.service, u.price, ev.call_count);
+                } else {
+                    for (int n = 0; n < std::max(1, ev.call_count); ++n) {
+                        bought = sim.call_unit(u.id, u.service, u.price) || bought;
+                    }
+                }
+                if (!bought) {
                     money_blink_until_ = time + 2; // not enough money
                 }
                 if (u.service == model::Service::Fire) {

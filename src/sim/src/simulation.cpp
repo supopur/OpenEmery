@@ -301,6 +301,22 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
     }
+    if (setup_.freeplay) {
+        hide_event_layouts();
+    }
+}
+
+// Free play maps hold the scenes of the engine's car accidents ready-made: wrecks `ccar_<n>`,
+// debris, oil and props `ccard_<n>`, people `ccarp_<n>` (BFERF also `ccars_<n>`), many injured.
+// The original hides them when a free play game starts (Em4.exe names the prefixes; BFERF's
+// tutorial, not a free play map, hides "ccar" itself). docs/sim.md "Free play start".
+void Simulation::hide_event_layouts() {
+    for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        const std::string& name = world_.name(s);
+        if (name.size() >= 4 && equal_ci(name.substr(0, 4), "ccar")) {
+            world_.set_flags(s, world_.flags(s) | kHidden);
+        }
+    }
 }
 
 MoverParams Simulation::vehicle_params(const std::string& prototype) const {
