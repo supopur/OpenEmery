@@ -8,6 +8,7 @@
 #include "oe/sim/timers.hpp"
 #include "oe/sim/events.hpp"
 #include "oe/sim/vec.hpp"
+#include "oe/sim/violence.hpp"
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
@@ -651,6 +652,53 @@ TEST_CASE("net: snow on vehicle roofs arrives whole, then only what changed") {
     const SharedState bare = state({});
     REQUIRE(read_state(payload(&second, bare, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.vehicle_snow.empty());
+}
+
+TEST_CASE("net: shots, fist hits and blood reach the client, each shot once") {
+    const auto shot = [](std::uint64_t seq, std::uint32_t hit, std::uint8_t zone) {
+        sim::event::ShotFired s;
+        s.shooter = sim::ObjectId{9};
+        s.target = sim::ObjectId{3};
+        s.hit = sim::ObjectId{hit};
+        s.origin = {1, 2, 150};
+        s.impact = {400, 2, 120};
+        s.travel = 0.02f;
+        s.hit_zone = zone;
+        return sim::NumberedEvent{seq, s};
+    };
+    SharedState first = sample();
+    first.snapshot.recent_combat_events = {shot(5, 3, 2), shot(6, 0, 0)};
+    first.snapshot.recent_combat_events.push_back(
+        {7, sim::event::FistHit{sim::ObjectId{9}, sim::ObjectId{3}}});
+    first.snapshot.blood = {{sim::ObjectId{3}, 2.5f, false}, {sim::ObjectId{1000}, 0, true}};
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    REQUIRE(client.snapshot.recent_combat_events.size() == 3);
+    const auto* got = std::get_if<sim::event::ShotFired>(&client.snapshot.recent_combat_events[0].event);
+    REQUIRE(got);
+    CHECK(got->hit == sim::ObjectId{3});
+    CHECK(got->hit_zone == 2);
+    CHECK(got->travel == doctest::Approx(0.02f));
+    CHECK(client.snapshot.blood == first.snapshot.blood);
+
+    // The next tick: one more shot (a vest stopped it), the oldest dropped, the bleeding slower.
+    SharedState second = first;
+    second.snapshot.recent_combat_events.erase(second.snapshot.recent_combat_events.begin());
+    const auto stopped_zone = static_cast<std::uint8_t>(2 | sim::kHitZoneStopped);
+    second.snapshot.recent_combat_events.push_back(shot(8, 3, stopped_zone));
+    second.snapshot.blood[0].bleeding = 1.0f;
+    const Bytes delta = payload(&first, second, nullptr, {}, {});
+    REQUIRE(read_state(delta, false, client, navigator));
+    CHECK(whole(client) == whole(second));
+    REQUIRE(client.snapshot.recent_combat_events.size() == 3);
+    CHECK(client.snapshot.recent_combat_events.back().seq == 8);
+    const auto* stopped = std::get_if<sim::event::ShotFired>(&client.snapshot.recent_combat_events.back().event);
+    REQUIRE(stopped);
+    CHECK((stopped->hit_zone & sim::kHitZoneStopped) != 0);
+    CHECK(client.snapshot.blood[0].bleeding == doctest::Approx(1.0f));
+    // Nothing new: the lists cost a byte each.
+    CHECK(payload(&second, second, nullptr, {}, {}).size() < delta.size());
 }
 
 TEST_CASE("net: a damaged weather grid is refused without harm") {

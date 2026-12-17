@@ -437,6 +437,63 @@ std::vector<model::Image> build_particle_textures(std::uint32_t size) {
                     grey = 1;
                     break;
                 }
+                case ParticleTexture::Pool: {
+                    // A puddle of blood: a lobed outline with a crisp edge (it lies thick), a little
+                    // darker towards the middle where it is deepest; grey is the shade, alpha the cover.
+                    const float a = std::atan2(v, u);
+                    const float lobes = 0.10f * std::sin(a * 3 + 0.7f) + 0.07f * std::sin(a * 5 + 2.1f) +
+                                        0.05f * std::sin(a * 8 + 4.0f);
+                    const float n = fbm((u + 1) * 2.5f, (v + 1) * 2.5f, 5, 131u, 4);
+                    const float edge = r / (0.78f + lobes + (n - 0.5f) * 0.25f);
+                    alpha = smoothstep(1.0f, 0.93f, edge);
+                    grey = 0.72f + 0.28f * smoothstep(0.2f, 1.0f, edge) - 0.08f * n;
+                    break;
+                }
+                case ParticleTexture::Drops: {
+                    // A few drops of blood: one larger round drop and smaller ones scattered around it.
+                    float cover = 0;
+                    for (std::uint32_t d = 0; d < 7; ++d) {
+                        const float cx = d == 0 ? 0 : (hash01(d * 7u + 3u) * 2 - 1) * 0.65f;
+                        const float cy = d == 0 ? 0 : (hash01(d * 7u + 5u) * 2 - 1) * 0.65f;
+                        const float rad = d == 0 ? 0.32f : 0.06f + 0.12f * hash01(d * 7u + 1u);
+                        const float dist = std::sqrt((u - cx) * (u - cx) + (v - cy) * (v - cy));
+                        cover = std::max(cover, smoothstep(rad, rad * 0.8f, dist));
+                    }
+                    alpha = cover * smoothstep(1.0f, 0.9f, r);
+                    grey = 0.85f;
+                    break;
+                }
+                case ParticleTexture::Hole: {
+                    // A bullet hole: a black core, a ring of chipped surface (lighter), cracks out of it.
+                    const float a = std::atan2(v, u);
+                    const float n = fbm((u + 1) * 4, (v + 1) * 4, 8, 151u, 3);
+                    const float core = smoothstep(0.17f, 0.12f, r + (n - 0.5f) * 0.05f);
+                    const float chip = smoothstep(0.55f, 0.25f, r + (n - 0.5f) * 0.3f);
+                    const float cracks = std::pow(std::abs(std::sin(a * 3.5f + n * 3)), 24.0f) *
+                                         smoothstep(0.9f, 0.3f, r);
+                    alpha = std::max(core, std::max(chip * 0.45f, cracks * 0.6f));
+                    grey = core > 0.5f ? 0.05f : 0.35f + 0.4f * chip;
+                    break;
+                }
+                case ParticleTexture::Crack: {
+                    // Cracked glass round a hole: radial cracks and a few rings, white (the light it
+                    // scatters), with a small dark hole in the middle.
+                    const float a = std::atan2(v, u);
+                    const float n = fbm((u + 1) * 3, (v + 1) * 3, 6, 171u, 3);
+                    float radial = 0;
+                    for (std::uint32_t k = 0; k < 9; ++k) {
+                        const float at = hash01(k * 13u + 7u) * 6.2831853f;
+                        const float da = std::remainder(a - at - (n - 0.5f) * r * 0.8f, 6.2831853f);
+                        radial = std::max(radial, smoothstep(0.035f, 0.0f, std::abs(da) * r) *
+                                                      smoothstep(0.75f + 0.25f * hash01(k + 91u), 0.1f, r));
+                    }
+                    const float rings = smoothstep(0.02f, 0.0f, std::abs(r - 0.28f - (n - 0.5f) * 0.1f)) +
+                                        0.6f * smoothstep(0.02f, 0.0f, std::abs(r - 0.52f - (n - 0.5f) * 0.15f));
+                    const float hole = smoothstep(0.06f, 0.04f, r);
+                    alpha = std::clamp(std::max(radial, rings * 0.8f) + hole, 0.0f, 1.0f) * smoothstep(1.0f, 0.85f, r);
+                    grey = hole > 0.5f ? 0.05f : 1.0f;
+                    break;
+                }
                 }
                 std::uint8_t* p = &img.rgba[(std::size_t{y} * size + x) * 4];
                 if (color_channels) {

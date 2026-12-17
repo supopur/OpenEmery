@@ -302,6 +302,14 @@ struct SearchlightState {
     bool operator==(const SearchlightState&) const = default;
 };
 
+// A person who bleeds or lies in a puddle of blood (Snapshot::blood), for drawing.
+struct BloodState {
+    ObjectId id;
+    float bleeding = 0;  // PersonState::bleeding: health per second, 0 none
+    bool puddle = false; // PersonState::blood_puddle (scripts and map traits set it)
+    bool operator==(const BloodState&) const = default;
+};
+
 // What the renderer (and later the network) reads: the movers' states, sorted by
 // id, and the tick's events.
 struct Snapshot {
@@ -356,6 +364,13 @@ struct Snapshot {
     // view that draws less often than the simulation ticks would miss most of them, so it keeps
     // the `seq` of the last one it drew.
     std::vector<NumberedEvent> recent_fire_events;
+    // The last shots, fist hits, injuries and deaths (ShotFired, FistHit, PersonInjured,
+    // PersonDied), numbered like recent_fire_events, for blood, hit effects, muzzle flashes and
+    // their sounds (docs/presentation.md "Combat"): a view keeps the `seq` of the last one it
+    // showed, so it shows every shot once however often it draws.
+    std::vector<NumberedEvent> recent_combat_events;
+    // Persons with bleeding > 0 or a blood puddle, sorted by id: pools and trails of blood.
+    std::vector<BloodState> blood;
     // Agent coming out of hoses, extinguishers and cannons in this tick, for drawing and sound.
     std::vector<AgentJet> agent_jets;
     // Connected hoses, from the hydrant or connector to the holder, sorted by id.
@@ -890,7 +905,8 @@ class Simulation {
     // Fires one shot from `origin` at `aim` (the target's place) and applies its hit.
     void fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 aim, const ShotStats& stats);
     // A bullet with `power` left hits a person in `zone`: damage, vest and bleeding.
-    void shot_wound(ObjectId person, HitZone zone, float power, const ShotStats& stats);
+    // Wounds a person hit by a shot; true when a vest stopped the round (no bleeding).
+    bool shot_wound(ObjectId person, HitZone zone, float power, const ShotStats& stats);
     // A bullet hits (or goes through) a thing and leaves `power` in it.
     void shot_damage(ObjectId object, float power);
     // A Shoot is done: the target person is down, or the target vehicle destroyed.
@@ -998,12 +1014,14 @@ class Simulation {
     std::vector<AgentJet> jets_; // this tick's
     std::vector<NumberedEvent> recent_fire_events_;
     std::uint64_t event_seq_ = 0;
-    // Remembers this tick's events that Snapshot::recent_fire_events carries, drops old ones.
+    // Remembers this tick's events that Snapshot::recent_fire_events and recent_combat_events
+    // carry, drops old ones.
     void remember_fire_events();
     // Counts this tick's shots, fist hits and throws on the movers (Mover::pose_*, PoseState).
     void count_pose_events();
     void write_pose(const Mover& m, ObjectState& s) const;
     void write_person_pose(const PersonState& p, PoseState& pose) const;
+    std::vector<NumberedEvent> recent_combat_events_;
     std::uint32_t next_hose_ = 1;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at

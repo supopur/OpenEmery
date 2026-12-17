@@ -48,7 +48,8 @@ SDL_GPU stage has 4 uniform slots; `water.frag` uses all four) or becomes a stor
 Built (docs/graphics-plan.md stage 0a, D-120): `render::GraphicsSettings`
 (`src/render/include/oe/render/graphics_settings.hpp`) is the one struct that holds every graphics
 switch: MSAA samples and SMAA, sun shadows, light shadows and emergency-lamp shadows, beacons,
-bloom, fog light, wet roads, water, fire quality and budgets, lit night windows, and the target
+bloom, fog light, wet roads, water, fire quality and budgets, lit night windows, combat effects ("Combat": blood, bullet holes, muzzle lights and their
+counts), and the target
 highlight (D-131, an interface aid kept here so it is saved with the rest). One sub-struct per
 effect; a stage adds its fields to its own sub-struct **and one line to `visit_graphics_fields`**
 in the header, which saving, "Custom", clamping and the debug HUD's panel all read.
@@ -1383,6 +1384,78 @@ holder's hand.
 whose holder a script hid (KH's stand-in at a splitter) or who is indoors lies flat on the
 ground to the holder's place (`Snapshot::HoseLine::in_hand`).
 
+
+## Combat
+
+Built (D-NEXT-present; `render/combat.hpp`, `audio/combat.hpp`, `apps/oe-viewer/combat_view.*`).
+Looks and sound only, on the client (D-093): the simulation decides who is hit
+([sim.md](sim.md) "Violence"); the client sees it through two replicated lists (protocol 20,
+[multiplayer.md](multiplayer.md) "Replication"): `Snapshot::recent_combat_events`, the last 128
+`ShotFired`, `FistHit`, `PersonInjured` and `PersonDied` events numbered like the fire's, so a view
+shows each once however many ticks passed between frames; and `Snapshot::blood`, every person that
+bleeds (`PersonState::bleeding`, per second) or has `blood_puddle`, keyed by id.
+`ShotFired::hit_zone` says where a person was hit (0 none or an object, 1 head, 2 torso, 3 arms,
+4 legs) with the bit `kHitZoneStopped` (0x80) when a vest stopped it.
+
+- **Blood pools.** A ground mark under a person who has `blood_puddle`, who lies and bleeds, or who
+  was hurt or killed by a shot (or within 30 s of one). One pool per person (keyed by id), radius by
+  the wound (head and torso larger) or `30 + 4 × bleeding` (30 to 70 units). It grows over
+  `pool_seconds` (40 s), starts glossy dark red and darkens to brown as it dries over `dry_seconds`
+  (240 s). At most `max_pools`; the oldest fades out over 3 s when a new one needs its slot.
+- **Blood trail.** A walking bleeder leaves a small mark of a few drops every `60 / density` units
+  walked (or every `3 / density` s standing), `density = clamp(bleeding / 5, 0.2, 3)`. At most
+  `max_drops`, oldest out; not drawn beyond `drop_distance` (6000, about 120 m).
+- **Hits.** At the time the bullet arrives (`ShotFired::travel`): on a person a spurt and a mist of
+  blood at the zone's height (head 82, torso 62, arms 58, legs 30 units) and drops on the ground
+  behind; a hit a vest stopped shows a grey puff of fabric and no blood. On a vehicle bright sparks
+  (vehicles count as metal: the simulation has no damage to glass yet, so cracked glass shows only
+  where a caller says `HitSurface::Glass`, as `--combat-demo` does). On a house or object dust, chips
+  and a few sparks, and a bullet hole; on the ground a kick of dust and a small hole. Holes and cracks
+  keep up to `max_holes`, oldest out.
+- **Muzzle.** At the shooter's right hand (the same hand points the hoses use; the origin of the
+  shot otherwise): a flash sprite, a few sparks and a wisp of powder smoke, and a short orange light
+  (60 ms) in the frame's light list, at most 2 at once (the brightest, nearest). A rifle (or a
+  getaway car's) also draws a faint tracer that runs from the muzzle to the impact in the shot's
+  travel time.
+- **How it draws.** No new pass, pipeline or buffer: every effect is emitters of the fire's stateless
+  particle system (D-070), uploaded with the fire's in the same draw. Lasting marks are one emitter
+  each of a new kind, `ParticleKind::Mark`: the particle pass projects a texture (four new layers of
+  the particle texture array: pool, drops, bullet hole, cracked glass) along the mark's normal onto
+  whatever the scene's distance target shows there (terrain, road, a wall, a car), within a depth
+  (8 units on the ground, 60 on objects). Marks come first in the frame, then the fire, then the short
+  effects. Shaders: `particles.vert`, `particles.frag`.
+- **Cost (expected, not measured).** A mark is one emitter (176 bytes) and one block of 16 vertex
+  shader instances of which one draws; at High at most 32 + 256 + 96 marks, about 70 KB of upload in
+  a long fight, nothing when there is none. Short effects share a budget of 6144 particles a frame
+  (High; the farthest bursts are dropped first, `CombatStats::budget_limited`); a burst ends
+  2.5 s after its impact. A mark covers a few hundred pixels and its fragment work is a depth read and one texture tap.
+  CPU: one pass over the marks and bursts a frame, no allocation once the arrays have grown. Measure
+  with `--combat-demo` and `--benchmark`.
+- **Settings** (`GraphicsSettings::combat`, group "combat"): `blood`, `decals` (holes and cracks),
+  `muzzle_lights`, `tracers`, `max_pools`, `max_drops`, `max_holes`, `budget`. Low: no muzzle lights,
+  12 / 64 / 32 marks, budget 2048; Medium 20 / 128 / 64, 4096; High 32 / 256 / 96, 6144; Ultra
+  64 / 512 / 192, 12288.
+- **Sound** (`audio::CombatSounds`). A shot is heard from the muzzle, an impact from where it hit, as
+  positional voices with their own distance curves (shots 300 to 45000 units, impacts 150 to 3000).
+  Beyond 5000 units (100 m) the shot plays a low-passed copy (cut at 1.4 kHz), late by the distance
+  over the speed of sound (343 m/s). Where houses stand close (`enclosure`, the houses in the 3 × 3
+  cells of 40 m around the shooter, divided by 8) two quieter, later, duller copies follow from
+  either side as an echo. Fist fights play a hit at most every 1.2 s per fighter. Impacts: flesh,
+  vest, metal, glass, hard, ground. At most 48 sounds wait for their time.
+- **Which files.** The first that exists, per sound: a mod's file at the engine's path
+  `OpenEmery/Sounds/Combat/<name>_01` … `_03` (`.ogg` or `.wav`); the original's file (pistol
+  `Audio/FX/equipment/Shot01.wav`, rifle `Shot02.wav` (likely: the base game never plays it from a
+  script), glass `Audio/FX/destruction/Glasbreak01.wav`, fists `Audio/FX/misc/fistfight01.wav` and
+  `02.wav`; BFERF and KH replace `Shot01.wav` with their own); the engine data folder
+  ([data/engine/README.md](../data/engine/README.md)); else a short synthesized stand-in, and the log
+  says once how many are stand-ins. Names: `pistol`, `rifle`, `impact_flesh`, `impact_vest`,
+  `impact_metal`, `impact_glass`, `impact_hard`, `impact_ground`, `fist`.
+- **Viewer.** `--combat-demo` (with `--sim`): three pools of different ages, a trail, and a shot every
+  0.2 s at a head, a torso, a vest, a car, a window, a wall and the ground in turn, rifle every third,
+  around the camera; with `--audio` it is heard. The debug status line shows the marks and particles.
+- **Not done.** No glass damage on vehicles or houses from the simulation (cracks need that signal);
+  bullet holes are not attached to moving vehicles (they stay where the car was); no blood on
+  clothes or skin; no ricochets; impacts on water; tuned looks (from the first screenshots).
 
 ## Weather
 

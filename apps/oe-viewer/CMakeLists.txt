@@ -23,6 +23,9 @@ target_compile_definitions(oe-viewer PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURC
 # Fire effects driven by hand (--fire, --fire-demo; D-070).
 target_sources(oe-viewer PRIVATE fire_demo.cpp)
 
+# Combat with --sim: blood, hit effects, muzzle flashes, their sounds (docs/presentation.md "Combat").
+target_sources(oe-viewer PRIVATE combat_view.cpp)
+
 # Developer debug HUD (Dear ImGui, D-086).
 file(GLOB OE_DEBUG_PANELS CONFIGURE_DEPENDS "debug_panels/*.cpp")
 target_sources(oe-viewer PRIVATE debug_hud.cpp ${OE_DEBUG_PANELS})

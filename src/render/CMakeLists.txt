@@ -15,6 +15,7 @@ add_library(oe_render
   src/water.cpp
   src/overlays.cpp
   src/fire.cpp
+  src/combat.cpp
   src/ui.cpp
   src/lights.cpp
   src/beacons.cpp

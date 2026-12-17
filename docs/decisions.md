@@ -103,6 +103,30 @@ The maintainer: fighting, arresting, leading and shooting did not animate. What 
   is another session's. Rejected: drawing it at the simulation's place (40 ahead, 45 to the side: beside the
   officer, the reported bug).
 - **Rifle aiming kneels**, because the original's only rifle aim and shot clips are kneeling.
+## D-NEXT-present — 2026-12-17 — Combat looks and sound: marks and bursts on the fire's particle system, events and blood replicated, the original's shot sounds first
+The police work needs shooting to be seen and heard. Everything is on the client (D-093), from what the server
+replicates:
+- **Replication (protocol 20).** `Snapshot::recent_combat_events`: the last 128 `ShotFired`, `FistHit`,
+  `PersonInjured` and `PersonDied` events, numbered with the fire events' counter, as a keyed list, so a view shows
+  each once whatever its frame rate. `Snapshot::blood`: `{id, bleeding, puddle}` of every person that bleeds or has a
+  puddle, keyed by id (the puddle flag was only in `Details` of a selected object before). `ShotFired::hit_zone`
+  (0 none, 1 head, 2 torso, 3 arms, 4 legs; bit 0x80 `kHitZoneStopped`: a vest stopped it) and
+  `PersonState::bleeding` are the shared contract with the simulation's damage work, which fills them.
+- **Drawing.** No decal pass: a new particle kind, `Mark`, projects a texture layer along a normal onto what the
+  scene's distance target shows, as the fire's scorch marks already did. Pools, drops, bullet holes and cracked
+  glass are one emitter each in fixed, bounded arrays (oldest fades out); spurts, sparks, dust, flashes, smoke and
+  tracers are short stateless bursts under a particle budget. All of it goes into the fire's one particle draw.
+  Counts and switches are `GraphicsSettings::combat`, per tier.
+- **Sound.** Positional voices; far shots low-passed and late by the speed of sound; an echo of two later, duller
+  copies where houses stand close (counted from the replicated object table, no geometry). Files: a mod's file at
+  the engine path `OpenEmery/Sounds/Combat/`, then the original's (`Shot01.wav`, `Shot02.wav`,
+  `Glasbreak01.wav`, `fistfight01/02.wav`), then the engine data folder, then a synthesized stand-in. The original's
+  come before the engine's so a mod that replaced `Shot01.wav` (BFERF, KH) sounds as it did; no CC0 recordings are
+  added yet (the maintainer approves each, D-123).
+Rejected: a deferred decal pass or decal meshes (a new pass, pipeline and buffers for a few hundred small marks);
+sending blood marks from the server (looks only, each client places its own); per-frame `Snapshot::events` for shots
+(only one tick's events: a client running slower than the server would miss shots); a reverb send on the mixer for
+echoes (the mixer has none; two voices are cheaper and enough for gunshots).
 
 ## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
 The maintainer asked for it: while the player has picked a command that wants a target, everything it could be

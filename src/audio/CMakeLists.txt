@@ -11,6 +11,7 @@ add_library(oe_audio
   src/fire.cpp
   src/script_sounds.cpp
   src/thunder.cpp
+  src/combat.cpp
 )
 add_library(oe::audio ALIAS oe_audio)
 target_include_directories(oe_audio PUBLIC include)

@@ -764,7 +764,7 @@ order) shoots back at the shooter.
 
 **Not yet:** houses and objects do not break from shots, flash grenade effect, the stone as an
 object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires (it only
-switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds; combat
+switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation; combat
 stats and the vest are not read from prototype files other than `OEVest`.
 
 ## Arrests and fights
@@ -919,6 +919,12 @@ its effects (actions, shots, roles, aim targets).
 - **Not yet:** taking cover behind objects (SMART and the shooter only keep distance or run),
   shooting from vehicles by behaviour, gangsters in houses (they do not look out), barricading
   doors, the original's exact ranges, a gangster symbol tied to the behaviour.
+
+**What the client sees** (docs/presentation.md "Combat"): `ShotFired::hit_zone` is 0 (none or an
+object) or the `HitZone`, with the bit `kHitZoneStopped` (0x80) when a vest stopped the round (no
+bleeding, no blood shown); `pierced` / `pierce_point` the first cover it went through. Shots, fist
+hits and throws reach the client as `Snapshot::recent_combat_events`, bleeding persons as
+`Snapshot::blood`.
 
 ## Physics
 

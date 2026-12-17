@@ -595,6 +595,7 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     shot.target = target;
     shot.origin = {origin.x, origin.y, z0};
     HitZone zone = HitZone::None;
+    bool vest_stopped = false; // a vest took the round: no wound to show
     float power = st.power;
     float hit_t = 0;
     float slope = 0;
@@ -603,7 +604,7 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
         hit_t = dist;
         if (tp) {
             zone = HitZone::Torso;
-            shot_wound(target, zone, power, st);
+            vest_stopped = shot_wound(target, zone, power, st);
         } else {
             shot_damage(target, power);
         }
@@ -718,7 +719,7 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
                     }
                     shot.hit = id;
                     hit_t = cand.t;
-                    shot_wound(id, zone, power, st);
+                    vest_stopped = shot_wound(id, zone, power, st);
                     stopped = true;
                     break;
                 }
@@ -760,7 +761,8 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
             }
         }
     }
-    shot.hit_zone = static_cast<std::uint8_t>(zone);
+    shot.hit_zone = static_cast<std::uint8_t>(static_cast<unsigned>(zone) |
+                                              (vest_stopped ? kHitZoneStopped : 0u));
     shot.impact = {origin.x + dir.x * hit_t, origin.y + dir.y * hit_t, z0 + slope * hit_t};
     shot.travel = r.instant_hits || r.bullet_speed <= 0 ? 0.0f : hit_t / r.bullet_speed;
     events_.push_back(shot);
@@ -785,12 +787,13 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     }
 }
 
-void Simulation::shot_wound(ObjectId person, HitZone zone, float power, const ShotStats& st) {
+bool Simulation::shot_wound(ObjectId person, HitZone zone, float power, const ShotStats& st) {
     const CombatRules& r = setup_.combat;
     const PersonState* p = persons_.find(person);
     if (!p || !std::isfinite(power) || power <= 0) {
-        return;
+        return false;
     }
+    bool vest_stopped = false;
     const auto z = static_cast<std::size_t>(zone);
     float damage = power * r.zone_damage[z];
     // A round weakened by cover bleeds less.
@@ -798,9 +801,11 @@ void Simulation::shot_wound(ObjectId person, HitZone zone, float power, const Sh
     if (zone == HitZone::Torso && p->vest > 0) {
         const float stop = std::clamp(p->vest * (1 - st.vest_piercing), 0.0f, 1.0f);
         damage *= 1 - stop;
-        bleed = stop >= r.vest_stop ? 0.0f : bleed * (1 - stop);
+        vest_stopped = stop >= r.vest_stop;
+        bleed = vest_stopped ? 0.0f : bleed * (1 - stop);
     }
     persons_.wound(person, damage, bleed, person_events_);
+    return vest_stopped;
 }
 
 void Simulation::shot_damage(ObjectId object, float power) {

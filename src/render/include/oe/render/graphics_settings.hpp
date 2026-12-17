@@ -8,6 +8,7 @@
 // saving and the debug HUD panel; every later stage owns its own sub-struct and adds its fields
 // and tier values there. Add fields, do not rename them: saved files use the field names.
 
+#include "oe/render/combat.hpp"
 #include "oe/render/fire.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/smaa.hpp"
@@ -133,6 +134,7 @@ struct GraphicsSettings {
     StormSettings storm;
     ReflectionSettings reflections;
     TargetHighlightSettings target_highlight;
+    CombatSettings combat; // render/combat.hpp: blood, bullet holes, muzzle flashes and their counts
     // Later stages add: bounce light (6).
 
     // Every field as the tier says (docs/graphics-plan.md section 2). Low keeps today's cost on
@@ -271,6 +273,20 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
            s.target_highlight.on);
     v.real({"target_highlight", "strength", "Highlight strength", "Of the blue tint; 1 as designed."},
            s.target_highlight.strength, 0.0f, 2.0f);
+
+    v.flag({"combat", "blood", "Blood", "Blood pools, trails and spurts of hit persons."}, s.combat.blood);
+    v.flag({"combat", "decals", "Bullet holes", "Holes and cracked glass where shots hit."}, s.combat.decals);
+    v.flag({"combat", "muzzle_lights", "Muzzle light", "A short light at every shot."},
+           s.combat.muzzle_lights);
+    v.flag({"combat", "tracers", "Tracers", "A faint streak along a rifle's shot."}, s.combat.tracers);
+    v.whole({"combat", "max_pools", "Blood pools", "Pools kept; the oldest fade out."}, s.combat.max_pools, 0u,
+            256u);
+    v.whole({"combat", "max_drops", "Blood drops", "Drops of blood trails kept; the oldest fade out."},
+            s.combat.max_drops, 0u, 2048u);
+    v.whole({"combat", "max_holes", "Holes kept", "Bullet holes and cracked glass kept; the oldest fade out."},
+            s.combat.max_holes, 0u, 1024u);
+    v.whole({"combat", "budget", "Particles", "Particles per frame for flashes, spurts, sparks and dust."},
+            s.combat.budget, 512u, 65536u);
 }
 
 // The settings file (docs/presentation.md "Graphics settings"): TOML, schema 1, kind "graphics",

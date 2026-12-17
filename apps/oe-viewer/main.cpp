@@ -101,6 +101,8 @@ options:
   --hose flat|tube|auto    fire hoses as a flat strip, a round tube, or (auto) by distance
   --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
   --hose-demo              with --squad: a firefighter lays a hose from the engine
+  --combat-demo            with --sim: shots, blood pools, drops and bullet holes around the
+                           camera, looks and sound only (docs/presentation.md "Combat")
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
   --challenge              with --sim on a freeplay map: the challenge mode (too much chaos ends it)
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
@@ -730,6 +732,7 @@ struct Options {
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
     bool hose_demo = false;
+    bool combat_demo = false;
     bool log_orders = false;
     bool challenge = false;
     bool light_worst = false;
@@ -1104,6 +1107,8 @@ int main(int argc, char** argv) {
                                                : oe::viewer::HoseView::Style::Auto;
         } else if (a == "--hose-demo") {
             opt.hose_demo = true;
+        } else if (a == "--combat-demo") {
+            opt.combat_demo = true;
         } else if (a == "--log-orders") {
             opt.log_orders = true;
         } else if (a == "--challenge") {
@@ -1311,6 +1316,9 @@ int main(int argc, char** argv) {
         }
         if (opt.fire_demo > 0) { // the simulation's own fire: the houses nearest to the camera
             sim_view.ignite_near(scene.camera.pivot, opt.fire_demo);
+        }
+        if (opt.combat_demo) {
+            sim_view.combat().start_demo(scene.camera.pivot);
         }
         if (!opt.select.empty() && !opt.select.starts_with("group:") && !sim_view.select_by_name(opt.select) &&
             !opt.squad) {
@@ -1575,6 +1583,7 @@ int main(int argc, char** argv) {
         }
         scene.water = graphics.water.quality;
         fire.apply_settings(graphics.fire);
+        sim_view.combat().set_settings(graphics.combat);
         using Casters = oe::render::LightFrameBuilder::ShadowCasters;
         using Emergency = oe::render::ShadowSettings::Emergency;
         const Casters casters = graphics.shadows.emergency == Emergency::Off   ? Casters::None
@@ -1689,6 +1698,7 @@ int main(int argc, char** argv) {
         auto frame_params = [&] {
             auto p = scene.frame(aspect);
             fire.apply(p);
+            sim_view.combat().apply(p);
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
             p.lamps = lamp_frame(0, true);
             p.hero = hero_frame(0, true);
@@ -2026,6 +2036,7 @@ int main(int argc, char** argv) {
         if (audio) {
             if (const auto* game = sim_view.game()) {
                 audio->script_sounds(game->view(), game->paused());
+                audio->combat(sim_view.combat().cues()); // the last frame's shots and blows
             }
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
                           static_cast<float>(dt));
@@ -2069,6 +2080,7 @@ int main(int argc, char** argv) {
         }
         auto params = scene.frame(aspect);
         fire.apply(params);
+        sim_view.combat().apply(params); // blood, hits, muzzle flashes over the fire's particles
         params.ui = hud.loaded() && game_hud ? &hud.draw_list() : nullptr;
         // In a benchmark the flash clock follows the frame number, so that runs compare.
         const double light_clock = benchmark ? static_cast<double>(records.size()) / 60.0 : time_ms / 1000.0;

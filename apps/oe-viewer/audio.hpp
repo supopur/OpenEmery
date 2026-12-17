@@ -3,6 +3,7 @@
 // game's ambient areas, around the camera, and the fires (audio::FireSounds).
 
 #include "oe/audio/ambience.hpp"
+#include "oe/audio/combat.hpp"
 #include "oe/audio/engine.hpp"
 #include "oe/audio/fire.hpp"
 #include "oe/audio/library.hpp"
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -41,6 +43,12 @@ public:
     // thunder recordings are still loading.
     virtual void thunder(Vec3 position, float distance, float loudness, std::uint32_t seed, float delay) = 0;
     virtual const audio::ThunderSounds* thunder_sounds() const = 0;
+
+    // With --sim, once per frame before update(): the shots, impacts and fist fights of this frame
+    // (CombatView::cues), heard after their sound has travelled (audio::CombatSounds). Dropped while
+    // the combat sounds are still loading.
+    virtual void combat(std::span<const audio::CombatCue> cues) = 0;
+    virtual const audio::CombatSounds* combat_sounds() const = 0;
 
     // With --sim, once per frame before update(): plays the sounds the scripts started, as
     // of `view`, following their objects. `paused`: the simulation stands still.

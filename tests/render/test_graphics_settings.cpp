@@ -81,6 +81,10 @@ TEST_CASE("graphics tiers: Low costs no more than High, Ultra no less") {
     CHECK(ultra.lights.fog_divide <= high.lights.fog_divide);
     CHECK(ultra.fire.budget_high >= high.fire.budget_high);
     CHECK(ultra.night_windows.density >= high.night_windows.density);
+    CHECK(low.combat.max_drops <= high.combat.max_drops);
+    CHECK(low.combat.budget <= high.combat.budget);
+    CHECK(ultra.combat.max_pools >= high.combat.max_pools);
+    CHECK(low.combat.blood); // blood is content, not cost: on at every tier
 }
 
 TEST_CASE("graphics settings are Custom when a field differs from the tier") {

@@ -17,6 +17,7 @@
 #include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/drivers/audio_device.hpp"
 #include "oe/audio/thunder.hpp"
+#include "oe/audio/combat.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
@@ -143,6 +144,14 @@ public:
                 thunder_set_ = std::move(thunder);
                 thunder_ready_ = true;
             }
+            {
+                // Shots, impacts, fist fights: the game's and mods' files first, then the engine's,
+                // then stand-ins (docs/presentation.md "Combat").
+                auto combat = audio::load_combat_sounds(vfs_, library_, engine_vfs_.get(), engine_library_.get());
+                std::lock_guard lock(mutex_);
+                combat_set_ = std::move(combat);
+                combat_ready_ = true;
+            }
             auto bytes = vfs.read(map_path);
             if (!bytes) {
                 return;
@@ -246,6 +255,10 @@ public:
                 thunder_ = std::make_unique<audio::ThunderSounds>(engine_, std::move(thunder_set_));
                 thunder_ready_ = false;
             }
+            if (combat_ready_) {
+                combat_ = std::make_unique<audio::CombatSounds>(engine_, std::move(combat_set_));
+                combat_ready_ = false;
+            }
             if (ready_) {
                 for (auto& a : pending_) {
                     field_.add(std::move(a));
@@ -282,6 +295,9 @@ public:
         if (thunder_) {
             thunder_->update(dt);
         }
+        if (combat_) {
+            combat_->update(dt);
+        }
         engine_.update();
         music_->update(script_audio_, dt);
     }
@@ -292,6 +308,13 @@ public:
         }
     }
     const audio::ThunderSounds* thunder_sounds() const override { return thunder_.get(); }
+
+    void combat(std::span<const audio::CombatCue> cues) override {
+        if (combat_ && !cues.empty()) {
+            combat_->play(cues, last_listener_);
+        }
+    }
+    const audio::CombatSounds* combat_sounds() const override { return combat_.get(); }
 
     std::string device_name() const override { return device_ ? device_->name() : "none"; }
     std::uint32_t device_sample_rate() const override { return device_ ? device_->device_sample_rate() : 0; }
@@ -377,6 +400,9 @@ private:
     audio::ThunderSoundSet thunder_set_;
     bool thunder_ready_ = false;
     std::unique_ptr<audio::ThunderSounds> thunder_;
+    audio::CombatSoundSet combat_set_;
+    bool combat_ready_ = false;
+    std::unique_ptr<audio::CombatSounds> combat_; // declared after engine_: destroyed before it
     model::FireFrame no_fire_;
     std::uint64_t fire_ns_ = 0, fire_updates_ = 0;
     audio::Listener last_listener_;

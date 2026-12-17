@@ -118,11 +118,16 @@ enum class ParticleKind : std::uint8_t {
             // (black) or foam (its colour, lit)
     Spray,  // water, foam or powder: stretched, blended, falls
     Debris, // dark chunks, blended, fall
+    Mark,   // a mark projected along a normal (render/combat.hpp): blood pools and drops, bullet
+            // holes, cracked glass; its texture layer, rotation and depth come with the emitter
 };
 
-// Layers of the particle texture array (build_particle_textures).
-enum class ParticleTexture : std::uint8_t { FlameA, FlameB, SmokeA, SmokeB, Dot, Haze, Scorch, Streak };
-inline constexpr std::uint32_t kParticleTextureLayers = 8;
+// Layers of the particle texture array (build_particle_textures). The last four are marks of
+// combat (render/combat.hpp): a puddle of blood, a few drops, a bullet hole, cracked glass.
+enum class ParticleTexture : std::uint8_t {
+    FlameA, FlameB, SmokeA, SmokeB, Dot, Haze, Scorch, Streak, Pool, Drops, Hole, Crack
+};
+inline constexpr std::uint32_t kParticleTextureLayers = 12;
 
 // One emitter as the GPU reads it (std430, eleven vec4). See particles.vert.
 struct ParticleEmitterGpu {
