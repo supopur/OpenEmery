@@ -245,7 +245,7 @@ template <class A> void fields(A& a, sim::event::ActionTag& e) {
     a(e.object, e.tag);
 }
 template <class A> void fields(A& a, sim::event::ShotFired& e) {
-    a(e.shooter, e.target, e.hit, e.origin, e.impact, e.travel);
+    a(e.shooter, e.target, e.hit, e.origin, e.impact, e.travel, e.hit_zone, e.pierced, e.pierce_point);
 }
 template <class A> void fields(A& a, sim::event::ThingThrown& e) {
     a(e.thrower, e.kind, e.point);

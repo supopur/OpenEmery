@@ -110,11 +110,13 @@ template <class A> void fields(A& a, sim::Action& x) {
 template <class A> void fields(A& a, sim::PersonState& p) {
     a(p.id, p.health, p.max_health, p.life, p.max_life, p.injured_drain, p.contamination_drain,
       p.medical_gain, p.resistance, p.reason, p.role, p.contamination, p.injured, p.dead, p.classified,
-      p.gangster_symbol_disabled, p.stable, p.keep_alive, p.paramedic_team, p.rescue_dog, p.blood_puddle);
+      p.gangster_symbol_disabled, p.stable, p.keep_alive, p.paramedic_team, p.rescue_dog, p.blood_puddle,
+      p.bleeding);
     a(p.upgrade_level, p.auto_heal_distance, p.healer, p.treated_tick, p.carried_by, p.carrying, p.led_by,
       p.leading, p.arrested, p.fire_condition, p.squad_type, p.behaviour, p.fleeing, p.flee_panic,
       p.flee_on_path, p.never_resort, p.resorting, p.civils_fleeing, p.civils_flee_range);
-    a(p.flee_from, p.flee_range, p.flee_tries, p.flee_retry, p.escape_path, p.standard_path);
+    a(p.flee_from, p.flee_range, p.flee_tries, p.flee_retry, p.escape_path, p.standard_path, p.vest,
+      p.vest_from_resistance);
 }
 template <class A> void fields(A& a, ObjectDetails& d) {
     a(d.id, d.exists, d.kind, d.name, d.prototype, d.position, d.rotation, d.flags, d.owner, d.user_data,

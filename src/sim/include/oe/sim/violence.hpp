@@ -2,44 +2,122 @@
 // Violence: shots, fists, thrown things, aiming (docs/sim.md, "Violence").
 //
 // The original's shots are instant and always hit. OpenEmery offers that as a legacy option
-// (CombatRules::instant_hits); its default is a ballistic model: a shot is a fast ray resolved
-// in the tick it is fired, objects block it, and the shooter misses by an aim spread. Accuracy,
-// power, range and rate are per-unit stats (model::CombatStats, an OpenEmery extension that
-// mods can define; scripts override them per object). Everything here is state of the world;
-// it changes through commands (cmd::SetCombat and the shooting actions).
+// (CombatRules::legacy()); its default is a ballistic model: a shooter engages what it can see,
+// a shot is a ray resolved in the tick it is fired, houses and big objects stop it, vehicles and
+// small objects let it through weakened, the shooter misses by an aim spread that grows with
+// distance per weapon, and a person is hit in a zone (head, torso, arms, legs) that sets the
+// damage and the bleeding. Accuracy, power, range and rate are per-unit stats
+// (model::CombatStats, an OpenEmery extension that mods can define; scripts override them per
+// object). Everything here is state of the world; it changes through commands (cmd::SetCombat
+// and the shooting actions).
 
 #include "oe/core/math.hpp"
 #include "oe/sim/ids.hpp"
 
+#include <array>
 #include <cstdint>
 #include <variant>
 
 namespace oe::sim {
 
-// Rules of violence for the whole game (SimSetup::combat). Distances are world units
-// (1 unit = 1 cm), times seconds.
+// Where a shot hit a person (event::ShotFired::hit_zone). The numbers are a contract with the
+// client (animation, blood): 0 none or not a person, 1 head, 2 torso, 3 arms, 4 legs.
+enum class HitZone : std::uint8_t { None = 0, Head = 1, Torso = 2, Arms = 3, Legs = 4 };
+inline constexpr std::uint8_t kHitZoneCount = 5;
+
+// What a shooter fires (Simulation::ShotStats::weapon): a person's pistol or rifle, a getaway
+// car's rifle fired out of the window, and the gangsters' pistols (untrained shooters).
+enum class WeaponKind : std::uint8_t { Pistol = 0, Rifle = 1, CarRifle = 2, Gangster = 3 };
+inline constexpr std::uint8_t kWeaponKindCount = 4;
+
+// How a weapon shoots with distance (CombatRules::weapons). The values are OpenEmery's choices,
+// inspired by real weapons (docs/sim.md "Violence"); 62.5 world units are about a metre.
+struct WeaponProfile {
+    // Within this distance the aim spread is what the accuracy gives; beyond it the spread grows
+    // by `falloff` times itself for every further effective range: at twice the effective range a
+    // falloff of 1 doubles the spread.
+    float effective_range = 1500;
+    float falloff = 1;
+    // Defaults where neither a script nor the prototype set a value: times the rules' power,
+    // added to the rules' accuracy.
+    float power_factor = 1;
+    float accuracy_bonus = 0;
+    // Share of a ballistic vest's protection the round defeats (soft vests stop pistol rounds,
+    // not rifle rounds).
+    float vest_piercing = 0;
+};
+
+// Rules of violence for the whole game (SimSetup::combat). Distances are world units (about
+// 62.5 to the metre; a person is 111 tall), times seconds.
 struct CombatRules {
     // true: the original's shots (instant, always hit the target, nothing blocks them).
     bool instant_hits = false;
     // An armed person that is shot at (hit or missed) with no order to do (an empty action queue)
     // shoots back at the shooter. An OpenEmery improvement; the original does not.
     bool return_fire = true;
-    float bullet_speed = 40000; // only the travel time reported in the shot event
+    // A Shoot action fires at its interval until the target is down (a person) or `object_burst`
+    // shots were fired (a vehicle or object). false: one shot per action (the legacy rules).
+    bool continuous_fire = true;
+    std::int32_t object_burst = 3;
+    float bullet_speed = 40000; // world units per second: the shot lands after distance / speed
     // Defaults of a unit's stats (model::CombatStats overrides, scripts override those).
+    // `range` is the legacy rules' range; the ballistic rules engage anything the shooter can see
+    // within `sight_range` (a script's SetShootRange, or the prototype's range, is an upper bound).
     float range = 2500;
+    float sight_range = 20000;
     float power = 100;
     float interval = 1.5f;
     float accuracy = 0.8f;
     // Aim spread: the largest angle (radians) a shot misses by at accuracy 0; it shrinks
-    // linearly to 0 at accuracy 1. The error is triangular: small errors are likelier.
+    // linearly to 0 at accuracy 1. The error is triangular: small errors are likelier. It is
+    // drawn twice, sideways and up or down.
     float max_spread = 0.2f;
-    float body_radius = 30;  // a person's hit circle
-    float block_radius = 40; // objects, houses and vehicles with at least this radius stop shots
+    float body_radius = 30;  // a person's hit circle (arms included)
+    float block_radius = 40; // smaller objects let shots pass untouched
     float aim_time = 0.6f;   // seconds to take aim before the first shot (none while aiming)
-    // A rifle reaches, and hurts, this many times more than the defaults, and is a bit more accurate.
+    // The legacy rules' rifle reaches this many times farther than `range`.
     float rifle_range_factor = 2.0f;
-    float rifle_power_factor = 2.0f;
-    float rifle_accuracy_bonus = 0.15f;
+    std::array<WeaponProfile, kWeaponKindCount> weapons{{
+        {1500, 1.0f, 1.0f, 0.0f, 0.0f},    // pistol: aimed fire to about 25 m
+        {12000, 0.5f, 2.0f, 0.15f, 0.7f},  // rifle: to about 200 m, defeats soft vests
+        {2000, 1.5f, 2.0f, -0.2f, 0.7f},   // getaway car's rifle, fired from a moving car
+        {1000, 1.5f, 1.0f, -0.1f, 0.0f},   // gangster's pistol: untrained
+    }};
+    // The body (person model units, standing). The shooter's muzzle and the point it aims at
+    // (the middle of the chest) are heights above the ground; a lying person is aimed at low and
+    // is hit in the torso.
+    float person_height = 111;
+    float head_height = 94; // hits above it are head hits
+    float legs_height = 52; // hits below it are leg hits
+    float arm_band = 0.6f;  // torso-high hits farther out than this share of body_radius hit an arm
+    float muzzle_height = 85;
+    float car_muzzle_height = 90;
+    float aim_height = 72;
+    float lying_height = 25;
+    // Damage of a hit is the shot's power times its zone's factor; a hit starts bleeding of its
+    // zone's health per second (index: HitZone).
+    std::array<float, kHitZoneCount> zone_damage{{1.0f, 4.0f, 1.5f, 0.6f, 0.8f}};
+    std::array<float, kHitZoneCount> zone_bleeding{{0.0f, 15.0f, 6.0f, 2.0f, 3.0f}};
+    float max_bleeding = 40;        // health per second, at most
+    float bleed_life_factor = 0.5f; // the injured lose this share of their bleeding as life, on top
+    // Shot resistance of the prototype or a script (legacy Person::SetResistance): a hit does
+    // resistance_scale / (resistance_scale + resistance) of its damage and bleeding.
+    float resistance_scale = 100;
+    // Ballistic vests protect the torso. A squad police prototype (SquadType 2) with at least
+    // `vest_resistance` Shot resistance wears one of `vest_protection`. A torso hit whose vest
+    // protection (less the round's vest_piercing) is at least `vest_stop` is stopped: only that
+    // share of blunt damage is left and it does not bleed.
+    float vest_protection = 0.85f;
+    float vest_resistance = 100;
+    float vest_stop = 0.5f;
+    // Cover. Houses, and objects at least `big_object_radius` wide (footprint radius), stop a
+    // shot. Vehicles and smaller objects are thin: the shot goes through with this share of its
+    // power and damages them; a shot below `min_power_share` of its power stops.
+    float big_object_radius = 300;
+    float vehicle_pass = 0.5f;
+    float object_pass = 0.6f;
+    float min_power_share = 0.2f;
+    float vehicle_damage = 0.02f; // vehicle energy (100 at most) a unit of power takes
     // Fists.
     float fist_power = 40;
     float fist_interval = 0.8f;
@@ -52,14 +130,19 @@ struct CombatRules {
     float stone_radius = 40;
     float molotov_radius = 250; // when the script gives none
     float flash_radius = 500;
-    // Units that shoot by themselves look for targets this often (seconds).
+    // Units that shoot by themselves look for targets this often (seconds); what a unit can
+    // see is kept as long.
     float scan_interval = 0.25f;
 
-    // The original's behaviour: instant hits that always hit, no return fire.
+    // The original's behaviour: instant hits that always hit, one shot per Shoot action, no return
+    // fire, no hit zones, no bleeding.
     static CombatRules legacy() {
         CombatRules r;
         r.instant_hits = true;
         r.return_fire = false;
+        r.continuous_fire = false;
+        r.zone_damage = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+        r.zone_bleeding = {};
         return r;
     }
 };
@@ -96,14 +179,22 @@ struct CombatState {
     bool auto_shoot = false;           // a getaway car with a rifle fires by itself (SetAutoShoot)
     bool has_rifle = false;            // vehicles
     bool aiming = false;               // a sniper has taken aim (Person::IsAiming)
+    // Power of the shots that hit an object without energy (houses and objects; vehicles lose
+    // fire energy instead). Only kept: nothing breaks yet.
+    float shot_damage = 0;
 };
 
 namespace event {
-// A shot was fired. `hit` is the object the shot stopped at (none: it went on to its range's end).
+// A shot was fired. `hit` is the object the shot stopped at (none: it went on to its range's
+// end, or into the ground). `pierced` is the first thin cover (vehicle, small object) it went
+// through on the way, at `pierce_point`.
 struct ShotFired {
     ObjectId shooter, target, hit;
     Vec3 origin, impact;
     float travel = 0; // seconds the bullet took
+    std::uint8_t hit_zone = 0; // HitZone of a person hit; 0 otherwise
+    ObjectId pierced;
+    Vec3 pierce_point;
 };
 // A thrown thing landed.
 struct ThingThrown {

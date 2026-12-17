@@ -236,7 +236,16 @@ has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototyp
   folders of the base squad prototypes). `Gender` (0 male, 1 female, **likely**) and
   `AnimalRole` (13 on the rescue dog, **unknown** otherwise).
 - `<Resistance>` with eight `<Type index="…" value="…">` children: resistance per legacy
-  injury reason (**likely**; mostly 0).
+  injury reason (**likely**; mostly 0). Survey of the non-zero values (2026-12-17,
+  `tools/e4p_tree.py`): the base game has none on Shot (index 2); fire 3000 on firefighters,
+  6000 with the breathing mask, contamination 100000 on the ABC unit. BFERF: Shot 9999 only on
+  `Technik/Dach.e4p` (with energy, drowning and contamination 9999); fire 3000 on many. KH:
+  Shot 100 on `BPOLh.e4p` (police, SquadType 2), 10000 on every reason 2-7 on `FFTS.e4p`.
+  Scripts set 999999 on every reason as "invulnerable" while a hose is attached (BFERF and KH
+  `attachfirehose.script`) and back to 0. How the original turns a value into less damage is
+  **unknown**; OpenEmery's formula is in [sim.md](../sim.md#violence).
+- `OEVest` (float, 0..1) on `<Prototype>`: an **OpenEmery extension**, the person's ballistic
+  vest (docs/sim.md "Violence"); clamped to 0..1, absent = none.
 - No key says "paramedic team" or "rescue dog". OpenEmery takes a prototype with the
   animation `paramedicget` as a paramedic team (the two-person stretcher team) and one
   with `findperson` as a rescue dog (**likely**: true for `paramedic.e4p` and

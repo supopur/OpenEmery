@@ -261,6 +261,17 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   (`EnableAutoTarget`, `SetAutoShoot`). OpenEmery keeps that opt-in (both default off) and adds
   its own improvement, `CombatRules::return_fire`: a unit that is shot at shoots back if it has a
   weapon and no order (off in the legacy preset).
+- **Resistance (scripts and prototypes, 2026-12-17):** base missions 3 and 5 hurt people with
+  `INJUREREASON_SHOT`; no base person prototype has Shot resistance; mods use 100 (KH federal
+  police), 9999 and the scripts' 999999 ("invulnerable" while holding a hose). What the original
+  does with a value between is **unknown**; OpenEmery does `100 / (100 + value)` of the damage
+  and counts squad police with 100 or more as wearing a vest (D-NEXT-ballistics).
+- **OpenEmery choices, not the original (D-NEXT-ballistics):** one `Shoot` order fires until the
+  target is down (the legacy preset fires once per action; base mission 3 pushes a new
+  `PushActionShoot` whenever the old one ended, which works with both), shots hit zones and make
+  people bleed, vehicles and small objects are thin cover, range is line of sight. Ask the
+  maintainer: does one Shoot order in the original fire once or keep firing; do units shoot
+  through cars; is the blood puddle the engine's or only the scripts'?
 
 ## Civilians
 

@@ -114,7 +114,7 @@ float f32_at(const Bytes& b, std::size_t at, float fallback) {
     return std::isfinite(v) ? v : fallback;
 }
 
-// Person data of a prototype: <Prototype Role SquadType Gender AnimalRole>,
+// Person data of a prototype: <Prototype Role SquadType Gender AnimalRole OEVest>,
 // <Resistance><Type index value/></Resistance> and the animations that mark the
 // paramedic team and the rescue dog (docs/formats/e4p.md, "Person data").
 model::PersonPrototype person_prototype(const model::PropertyNode& proto) {
@@ -123,6 +123,10 @@ model::PersonPrototype person_prototype(const model::PropertyNode& proto) {
     p.squad_type = proto.get_int("SquadType").value_or(0);
     p.gender = proto.get_int("Gender").value_or(0);
     p.animal_role = proto.get_int("AnimalRole").value_or(0);
+    // OpenEmery extension: a ballistic vest (share of a torso hit's damage it stops).
+    if (const auto vest = proto.get_float("OEVest"); vest && std::isfinite(*vest)) {
+        p.vest = std::clamp(*vest, 0.0f, 1.0f);
+    }
     if (const model::PropertyNode* res = find_child_ci(proto, "Resistance")) {
         for (const auto& t : res->children) {
             const int index = t.get_int("index").value_or(-1);

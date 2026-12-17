@@ -912,6 +912,10 @@ GameObject::GetObjectPath() const
 GameObject::PushActionUsePath(ActionInsertMode,Path*,bool,float,bool)
 GameObject::PushActionUsePath(ActionInsertMode,const char*,float,bool)
 OEPolice::Escape(GameObject*,float)
+OEPolice::SetVest(Person*,float)
+OEPolice::GetVest(Person*)
+OEPolice::SetBleeding(Person*,float)
+OEPolice::GetBleeding(Person*)
 
 # OEData: values scripts keep on objects, for the game and per player (api/data.cpp, api/openemery/data.json)
 OEData::Has(GameObject*,const char*)

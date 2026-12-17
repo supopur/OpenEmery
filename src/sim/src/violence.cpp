@@ -1,7 +1,9 @@
 // Violence: shots, fists, thrown things, aiming (docs/sim.md, "Violence"; rules in
-// violence.hpp). A shot is a ray resolved in the tick it is fired: cheap, and fast enough
-// that the bullet's travel time is only reported. Hits hurt persons through PersonSystem::hurt
-// (the same as cmd::HurtPerson); a molotov ignites through the fire system.
+// violence.hpp). A shooter engages what it can see; a shot is a ray resolved in the tick it is
+// fired, walked through the spatial index in short pieces: fast enough that the bullet's travel
+// time is only reported. Hits wound persons through PersonSystem::wound (zone damage, vests,
+// bleeding; the same health as cmd::HurtPerson), take vehicles' energy through the fire system;
+// a molotov ignites through the fire system.
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -13,17 +15,29 @@ namespace oe::sim {
 namespace {
 
 constexpr std::int32_t kPersonTypePsychologist = 9; // legacy PT_PSYCHOLOGIST
+// Action::mode of a Shoot: 0 an order (it goes after the target until it can shoot), this one
+// fire at a target in sight only (auto target, return fire).
+constexpr std::uint8_t kShootOpportunity = 1;
+constexpr float kCoverCore = 0.7f;   // of the circle around the bounds: about the inside of a square (as line_of_sight)
+constexpr float kFlatObject = 15;    // objects lower than this (decals, ground pieces) stop nothing
+constexpr float kVehicleHeight = 95; // a vehicle whose bounds say nothing of its height
+constexpr float kShotPiece = 2000;   // length of one piece of a shot's ray walked at a time
+constexpr float kStrayReach = 3000;  // a shot that misses goes on for the distance again, at least this
+constexpr float kTerrainSample = 600; // sight lines look at the terrain this often (about 10 m)
+constexpr int kMaxTerrainSamples = 16;
+constexpr std::size_t kSightChecks = 6;     // nearest enemies a scan looks at
 
 bool is_weapon(std::uint32_t equipment) {
     return equipment == model::kEquipPistol || equipment == model::kEquipRifle;
 }
 
 // Enters a circle (centre c, radius r) on the ground at distance t along the ray from o
-// (unit direction d): false if it misses, or starts inside it.
-bool ray_circle(Vec3 o, Vec3 d, Vec3 c, float r, float& t) {
+// (unit direction d): false if it misses, or starts inside it. `lateral` is how far the ray
+// passes from the centre.
+bool ray_circle(Vec3 o, Vec3 d, Vec3 c, float r, float& t, float& lateral) {
     const float ox = c.x - o.x, oy = c.y - o.y;
     const float tca = ox * d.x + oy * d.y;
-    const float d2 = ox * ox + oy * oy - tca * tca;
+    const float d2 = std::max(0.0f, ox * ox + oy * oy - tca * tca);
     if (d2 > r * r) {
         return false;
     }
@@ -32,7 +46,56 @@ bool ray_circle(Vec3 o, Vec3 d, Vec3 c, float r, float& t) {
         return false; // behind the shooter, or the shooter is inside
     }
     t = t0;
+    lateral = std::sqrt(d2);
     return true;
+}
+
+// Enters a rectangle on the ground (centre c, unit axis (ax, ay) along its length, half length
+// hl, half width hw) at distance t along the ray: false if it misses, or starts inside it.
+bool ray_box(Vec3 o, Vec3 d, Vec3 c, float ax, float ay, float hl, float hw, float& t) {
+    const float rx = o.x - c.x, ry = o.y - c.y;
+    const float lo[2] = {rx * ax + ry * ay, -rx * ay + ry * ax};
+    const float ld[2] = {d.x * ax + d.y * ay, -d.x * ay + d.y * ax};
+    const float half[2] = {hl, hw};
+    float t0 = -1e30f, t1 = 1e30f;
+    for (int i = 0; i < 2; ++i) {
+        if (std::abs(ld[i]) < 1e-6f) {
+            if (std::abs(lo[i]) > half[i]) {
+                return false;
+            }
+            continue;
+        }
+        float a = (-half[i] - lo[i]) / ld[i], b = (half[i] - lo[i]) / ld[i];
+        if (a > b) {
+            std::swap(a, b);
+        }
+        t0 = std::max(t0, a);
+        t1 = std::min(t1, b);
+    }
+    if (t0 > t1 || t0 < 0) {
+        return false;
+    }
+    t = t0;
+    return true;
+}
+
+// Height of an object above its position, from its bounds: the sphere around them is wider than
+// the footprint's circle by half the height. 0: flat, or no bounds (a vehicle made without a
+// model has both radii from its length and width).
+float object_height(const World& w, std::uint32_t s) {
+    const float r = w.radius(s), rxy = w.radius_xy(s);
+    return r > rxy ? 2 * std::sqrt(r * r - rxy * rxy) : 0.0f;
+}
+
+// Where a body is hit, from the height above its feet and the distance from its middle.
+HitZone body_zone(const CombatRules& r, float height, float lateral) {
+    if (height >= r.head_height) {
+        return HitZone::Head;
+    }
+    if (height < r.legs_height) {
+        return HitZone::Legs;
+    }
+    return lateral > r.arm_band * r.body_radius ? HitZone::Arms : HitZone::Torso;
 }
 
 } // namespace
@@ -45,18 +108,91 @@ Simulation::ShotStats Simulation::shot_stats(ObjectId shooter) const {
     const model::UnitPrototype* u = unit(shooter);
     const model::CombatStats* p = u ? &u->combat : nullptr;
     const Mover* m = world_.mover(shooter);
-    const bool rifle = (m && m->equipment == model::kEquipRifle) || cs.has_rifle;
+    const PersonState* me = persons_.find(shooter);
+    WeaponKind weapon = WeaponKind::Pistol;
+    if (!me && (cs.has_rifle || (m && m->vehicle_like()))) {
+        weapon = WeaponKind::CarRifle; // vehicles fire only rifles out of the window
+    } else if (m && m->equipment == model::kEquipRifle) {
+        weapon = WeaponKind::Rifle;
+    } else if (me && me->role == PersonRole::Gangster) {
+        weapon = WeaponKind::Gangster;
+    }
+    const bool rifle = weapon == WeaponKind::Rifle || weapon == WeaponKind::CarRifle;
+    const WeaponProfile& wp = r.weapons[static_cast<std::size_t>(weapon)];
     auto pick = [](float own, float proto, float fallback) {
         return own > 0 ? own : proto > 0 ? proto : fallback;
     };
     ShotStats s;
-    s.range = pick(cs.range, p ? p->range : 0, r.range * (rifle ? r.rifle_range_factor : 1.0f));
-    s.power = pick(cs.power, p ? p->power : 0, r.power * (rifle ? r.rifle_power_factor : 1.0f));
+    const float range = r.instant_hits ? r.range * (rifle ? r.rifle_range_factor : 1.0f) : r.sight_range;
+    s.range = pick(cs.range, p ? p->range : 0, range);
+    s.power = pick(cs.power, p ? p->power : 0, r.power * wp.power_factor);
     s.interval = pick(cs.interval, p ? p->interval : 0, r.interval);
-    s.accuracy = cs.accuracy >= 0 ? cs.accuracy
-                 : (p && p->accuracy >= 0) ? p->accuracy
-                                           : std::min(1.0f, r.accuracy + (rifle ? r.rifle_accuracy_bonus : 0.0f));
+    s.accuracy = cs.accuracy >= 0                ? cs.accuracy
+                 : (p && p->accuracy >= 0)       ? p->accuracy
+                                                 : std::clamp(r.accuracy + wp.accuracy_bonus, 0.0f, 1.0f);
+    s.weapon = weapon;
+    s.effective_range = wp.effective_range;
+    s.falloff = wp.falloff;
+    s.vest_piercing = std::clamp(wp.vest_piercing, 0.0f, 1.0f);
     return s;
+}
+
+float Simulation::aim_spread(const ShotStats& st, float distance) const {
+    float spread = (1 - std::clamp(st.accuracy, 0.0f, 1.0f)) * setup_.combat.max_spread;
+    if (st.effective_range > 0 && distance > st.effective_range) {
+        spread *= 1 + std::max(0.0f, st.falloff) * (distance - st.effective_range) / st.effective_range;
+    }
+    return std::min(spread, 1.2f); // never wider than about 70 degrees
+}
+
+std::uint64_t Simulation::scan_ticks() const {
+    return std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::lround(setup_.combat.scan_interval / dt_)));
+}
+
+bool Simulation::can_see(ObjectId from, ObjectId to) const {
+    const std::uint32_t a = world_.slot(from), b = world_.slot(to);
+    if (a == World::kNoSlot || b == World::kNoSlot) {
+        return false;
+    }
+    if (from == to) {
+        return true;
+    }
+    const std::uint64_t epoch = tick_ / scan_ticks();
+    if (epoch != sight_epoch_) {
+        sight_cache_.clear();
+        sight_epoch_ = epoch;
+    }
+    const std::uint64_t key = (std::uint64_t{from.value} << 32) | to.value;
+    if (const auto it = sight_cache_.find(key); it != sight_cache_.end()) {
+        return it->second;
+    }
+    const Vec3 pa = world_.position(a), pb = world_.position(b);
+    bool visible = line_of_sight(world_, pa, pb);
+    if (visible) {
+        // A hill between the two eyes hides the target.
+        const float eye = setup_.combat.muzzle_height;
+        const int n = std::min(kMaxTerrainSamples, static_cast<int>(distance_xy(pa, pb) / kTerrainSample));
+        for (int i = 1; i <= n && visible; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(n + 1);
+            const float line = pa.z + (pb.z - pa.z) * t + eye;
+            visible = ground_height(pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t) <= line;
+        }
+    }
+    sight_cache_.emplace(key, visible);
+    return visible;
+}
+
+bool Simulation::sees_target(ObjectId shooter, ObjectId target) const {
+    return setup_.combat.instant_hits || can_see(shooter, target);
+}
+
+bool Simulation::target_down(ObjectId target) const {
+    if (const PersonState* p = persons_.find(target)) {
+        return p->injured;
+    }
+    const std::uint32_t s = world_.slot(target);
+    return s != World::kNoSlot && world_.kind(s) == ObjectKind::Vehicle && fire_.max_energy(target) > 0 &&
+           fire_.energy(target) <= 0;
 }
 
 ObjectId Simulation::aim_target(ObjectId shooter) const {
@@ -236,10 +372,7 @@ bool Simulation::start_violence(Mover& m, Action& a) {
     case Action::Type::AimEnd: return true;
     case Action::Type::Shoot: {
         const std::uint32_t ts = world_.slot(a.other);
-        if (ts == World::kNoSlot || a.other == m.id) {
-            return false;
-        }
-        if (const PersonState* t = persons_.find(a.other); t && t->injured) {
+        if (ts == World::kNoSlot || a.other == m.id || target_down(a.other)) {
             return false;
         }
         arm(m);
@@ -247,14 +380,20 @@ bool Simulation::start_violence(Mover& m, Action& a) {
         a.timer = aiming ? 0.0f : r.aim_time;
         const Vec3 tp = world_.position(ts);
         const ShotStats st = shot_stats(m.id);
-        if (distance_xy(pos, tp) > st.range) {
-            if (aiming) {
-                return false; // a rifleman holds its place
-            }
-            const Vec3 spot = approach_point(a.other, pos, st.range * 0.8f);
-            return plan_walk(m, pos, spot) || plan_walk(m, pos, tp);
+        const float d = distance_xy(pos, tp);
+        if (d <= st.range && sees_target(m.id, a.other)) {
+            return true;
         }
-        return true;
+        if (aiming || a.mode == kShootOpportunity) {
+            return false; // a rifleman holds its place; a unit firing by itself does not give chase
+        }
+        // Out of range: into it. Out of sight: closer, around what is in the way.
+        float gap = std::min(st.range * 0.8f, std::max(st.effective_range, 4 * r.body_radius));
+        if (d <= st.range) {
+            gap = std::min(gap, d * 0.5f);
+        }
+        const Vec3 spot = approach_point(a.other, pos, gap);
+        return plan_walk(m, pos, spot) || plan_walk(m, pos, tp);
     }
     case Action::Type::FistFight: {
         const std::uint32_t ts = world_.slot(a.other);
@@ -326,34 +465,38 @@ void Simulation::violence_step(Mover& m, Action& a) {
 }
 
 void Simulation::shoot_step(Mover& m, Action& a) {
-    if (m.next < m.route.size()) { // still walking into range
-        if (!walk(m, 1)) {
-            return;
-        }
-        m.route.clear();
-        m.next = 0;
-    }
+    const CombatRules& r = setup_.combat;
     const std::uint32_t ts = world_.slot(a.other);
     if (ts == World::kNoSlot) {
         finish_action(m, false);
         return;
     }
-    if (const PersonState* t = persons_.find(a.other); t && t->injured) {
+    if (target_down(a.other)) {
         finish_action(m, true); // it is down: done
         return;
     }
-    const Vec3 pos = world_.position(m.slot), tp = world_.position(ts);
     const ShotStats st = shot_stats(m.id);
-    CombatState& cs = world_.edit_combat(m.id);
-    if (distance_xy(pos, tp) > st.range * 1.05f) {
-        if (cs.aiming || ++a.tries > 3) {
+    const Vec3 tp = world_.position(ts);
+    auto in_range = [&] { return distance_xy(world_.position(m.slot), tp) <= st.range * 1.05f; };
+    if (m.next < m.route.size()) { // walking into range or sight: stops as soon as it sees the target
+        const bool look = tick_ % scan_ticks() == 0 && in_range() && sees_target(m.id, a.other);
+        if (!look && !walk(m, 1)) {
+            return;
+        }
+        m.route.clear();
+        m.next = 0;
+    }
+    const Vec3 pos = world_.position(m.slot);
+    if (!in_range() || !sees_target(m.id, a.other)) {
+        if (world_.combat(m.id).aiming || a.mode == kShootOpportunity || ++a.tries > 3) {
             finish_action(m, false);
         } else {
-            a.started = false; // walk into range again
+            a.started = false; // walk into range or sight again
         }
         return;
     }
     face(m, tp);
+    CombatState& cs = world_.edit_combat(m.id);
     cs.aim_target = a.other;
     cs.aim_until = tick_ + 2;
     if (a.timer > 0) {
@@ -364,7 +507,13 @@ void Simulation::shoot_step(Mover& m, Action& a) {
         return; // the rate of fire
     }
     fire_shot(m.id, pos, a.other, tp, st);
-    finish_action(m, true);
+    ++a.rounds;
+    // The legacy rules fire once per action; otherwise a person is shot at until it is down, a
+    // vehicle or object gets a burst.
+    if (!r.continuous_fire || target_down(a.other) ||
+        (!persons_.find(a.other) && a.rounds >= std::max<std::int32_t>(1, r.object_burst))) {
+        finish_action(m, true);
+    }
 }
 
 void Simulation::fist_step(Mover& m, Action& a) {
@@ -475,57 +624,186 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     to.z = 0;
     const float dist = length_xy(to);
     Vec3 dir = dist > 1e-3f ? to * (1 / dist) : Vec3{1, 0, 0};
-    ObjectId hit;
-    float hit_t = std::max(st.range, dist + 1);
+    const PersonState* tp = persons_.find(target);
+    const bool from_person = persons_.find(shooter) != nullptr;
+    const float z0 = origin.z + (from_person ? r.muzzle_height : r.car_muzzle_height);
+
+    event::ShotFired shot;
+    shot.shooter = shooter;
+    shot.target = target;
+    shot.origin = {origin.x, origin.y, z0};
+    HitZone zone = HitZone::None;
+    float power = st.power;
+    float hit_t = 0;
+    float slope = 0;
     if (r.instant_hits) {
-        hit = target;
+        shot.hit = target;
         hit_t = dist;
+        if (tp) {
+            zone = HitZone::Torso;
+            shot_wound(target, zone, power, st);
+        } else {
+            shot_damage(target, power);
+        }
+        slope = dist > 1 ? (aim.z + (tp ? r.aim_height : 0.0f) - z0) / dist : 0.0f;
     } else {
-        const float spread = (1 - std::clamp(st.accuracy, 0.0f, 1.0f)) * r.max_spread;
-        const float err = (random01() - random01()) * spread;
-        const float c = std::cos(err), s = std::sin(err);
-        dir = {dir.x * c - dir.y * s, dir.x * s + dir.y * c, 0};
-        for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
-            const ObjectId id = world_.id(slot);
-            if (id == shooter || (world_.flags(slot) & (kHidden | kInVehicle | kInHouse))) {
-                continue;
+        const float spread = aim_spread(st, dist);
+        const float err_side = (random01() - random01()) * spread;
+        const float err_up = (random01() - random01()) * spread;
+        const float c = std::cos(err_side), sn = std::sin(err_side);
+        dir = {dir.x * c - dir.y * sn, dir.x * sn + dir.y * c, 0};
+        // Aimed at the chest of a person standing, low at one lying, the middle of a thing.
+        const std::uint32_t tslot = world_.slot(target);
+        float aim_up = r.aim_height;
+        if (tp && tp->injured) {
+            aim_up = r.lying_height * 0.5f;
+        } else if (!tp && tslot != World::kNoSlot) {
+            const float h = object_height(world_, tslot);
+            aim_up = std::clamp((h > 0 ? h : kVehicleHeight) * 0.5f, 20.0f, r.aim_height);
+        }
+        slope = (dist > 1 ? (aim.z + aim_up - z0) / dist : 0.0f) + std::tan(err_up);
+        // The ground runs straight from the shooter's feet to the target's; a shot going down
+        // ends in it.
+        const float ground_slope = dist > 1 ? (aim.z - origin.z) / dist : 0.0f;
+        float max_t = std::min(std::max(st.range, dist + 1), dist + std::max(dist, kStrayReach));
+        const float sink = slope - ground_slope;
+        if (sink < 0) {
+            max_t = std::min(max_t, (z0 - origin.z) / -sink);
+        }
+        hit_t = max_t;
+        auto z_at = [&](float t) { return z0 + slope * t; };
+        bool stopped = false;
+        // Walks the ray a piece at a time: what it meets, nearest first.
+        for (float t0 = 0; t0 < max_t && !stopped; t0 += kShotPiece) {
+            const float t1 = std::min(max_t, t0 + kShotPiece);
+            const Vec3 a{origin.x + dir.x * t0, origin.y + dir.y * t0, 0};
+            const Vec3 b{origin.x + dir.x * t1, origin.y + dir.y * t1, 0};
+            shot_scratch_.clear();
+            for (const SpatialGroup group :
+                 {SpatialGroup::Person, SpatialGroup::Vehicle, SpatialGroup::House, SpatialGroup::Object}) {
+                const float reach = std::max(world_.spatial().max_reach(group), r.body_radius);
+                world_.spatial().for_box(
+                    group, std::min(a.x, b.x) - reach, std::min(a.y, b.y) - reach, std::max(a.x, b.x) + reach,
+                    std::max(a.y, b.y) + reach, [&](const SpatialIndex::Entry& e) {
+                        const std::uint32_t slot = e.slot;
+                        const ObjectId id = world_.id(slot);
+                        if (id == shooter || (world_.flags(slot) & (kHidden | kInVehicle | kInHouse))) {
+                            return;
+                        }
+                        const Vec3 at = world_.position(slot);
+                        const float rxy = world_.radius_xy(slot);
+                        float t = 0, lateral = 0;
+                        bool met = false;
+                        switch (group) {
+                        case SpatialGroup::Person:
+                            met = ray_circle(origin, dir, at, r.body_radius, t, lateral);
+                            break;
+                        case SpatialGroup::Vehicle: {
+                            const Mover* vm = world_.mover(id);
+                            if (vm && vm->params.length > 0 && vm->params.width > 0) {
+                                met = ray_box(origin, dir, at, std::cos(vm->heading), std::sin(vm->heading),
+                                              vm->params.length * 0.5f, vm->params.width * 0.5f, t);
+                            } else {
+                                met = ray_circle(origin, dir, at, std::max(rxy * kCoverCore, r.body_radius), t,
+                                                 lateral);
+                            }
+                            break;
+                        }
+                        case SpatialGroup::House:
+                        case SpatialGroup::Object: {
+                            if (group == SpatialGroup::Object && rxy < r.block_radius && id != target) {
+                                return; // too small to matter
+                            }
+                            const float core = id == target ? std::max(rxy * kCoverCore, r.body_radius)
+                                                            : rxy * kCoverCore;
+                            if (id != target && distance_sq_xy(aim, at) < core * core) {
+                                return; // the target stands in its circle: it is beside it, not behind
+                            }
+                            met = ray_circle(origin, dir, at, core, t, lateral);
+                            break;
+                        }
+                        }
+                        if (met && t >= t0 && t < t1 && t < max_t) {
+                            shot_scratch_.push_back({t, lateral, slot});
+                        }
+                    });
             }
-            float radius;
-            if (world_.kind(slot) == ObjectKind::Person) {
-                radius = r.body_radius;
-            } else {
-                radius = world_.radius_xy(slot) > 0 ? world_.radius_xy(slot) : world_.radius(slot);
-                if (id == target) {
-                    radius = std::max(radius, r.body_radius);
-                } else if (radius < r.block_radius) {
-                    continue; // too small to stop a bullet
+            std::sort(shot_scratch_.begin(), shot_scratch_.end(), [&](const ShotCandidate& x, const ShotCandidate& y) {
+                return x.t < y.t || (x.t == y.t && world_.id(x.slot) < world_.id(y.slot));
+            });
+            for (const ShotCandidate& cand : shot_scratch_) {
+                const std::uint32_t slot = cand.slot;
+                const ObjectId id = world_.id(slot);
+                const Vec3 at = world_.position(slot);
+                const float z = z_at(cand.t);
+                const ObjectKind kind = world_.kind(slot);
+                if (kind == ObjectKind::Person) {
+                    const PersonState* p = persons_.find(id);
+                    if (!p) {
+                        continue;
+                    }
+                    const float up = z - at.z;
+                    if (p->injured || p->carried_by) {
+                        if (id != target || up < 0 || up > r.lying_height) {
+                            continue; // lying down: the bullet passes over
+                        }
+                        zone = HitZone::Torso;
+                    } else {
+                        if (up < 0 || up > r.person_height) {
+                            continue; // over its head (or into the ground at its feet)
+                        }
+                        zone = body_zone(r, up, cand.lateral);
+                    }
+                    shot.hit = id;
+                    hit_t = cand.t;
+                    shot_wound(id, zone, power, st);
+                    stopped = true;
+                    break;
                 }
-            }
-            float t = 0;
-            if (!ray_circle(origin, dir, world_.position(slot), radius, t) || t >= hit_t) {
-                continue;
-            }
-            if (world_.kind(slot) == ObjectKind::Person && id != target) {
-                const PersonState* p = persons_.find(id);
-                if (!p || p->injured || p->carried_by) {
-                    continue; // lying down: the bullet passes over
+                // A thing: over it, the shot goes on.
+                const float h = object_height(world_, slot);
+                const bool vehicle = kind == ObjectKind::Vehicle;
+                const bool house = kind == ObjectKind::House || kind == ObjectKind::OpenHouse;
+                float top = h;
+                if (vehicle) {
+                    top = h > 1 ? h : kVehicleHeight;
+                } else if (id == target) {
+                    top = std::max(h, r.person_height); // what is aimed at can be hit
+                } else if (h < kFlatObject) {
+                    continue; // flat (a square, a kerb, a decal): on the ground
                 }
+                if (z >= at.z + top) {
+                    continue;
+                }
+                const bool thin = !house && id != target &&
+                                  (vehicle || world_.radius_xy(slot) < r.big_object_radius);
+                if (thin) {
+                    const float pass = vehicle ? r.vehicle_pass : r.object_pass;
+                    shot_damage(id, power * (1 - pass));
+                    power *= pass;
+                    if (!shot.pierced) {
+                        shot.pierced = id;
+                        shot.pierce_point = {origin.x + dir.x * cand.t, origin.y + dir.y * cand.t, z};
+                    }
+                    if (power >= st.power * r.min_power_share) {
+                        continue; // through it
+                    }
+                } else {
+                    shot_damage(id, power);
+                }
+                shot.hit = id;
+                hit_t = cand.t;
+                stopped = true;
+                break;
             }
-            hit = id;
-            hit_t = t;
         }
     }
-    if (hit) {
-        if (const PersonState* p = persons_.find(hit); p && !p->injured) {
-            persons_.hurt(hit, InjuryReason::Shot, st.power, person_events_);
-        }
-    }
-    Vec3 impact = origin + dir * hit_t;
-    impact.z = aim.z;
-    events_.push_back(event::ShotFired{shooter, target, hit, origin, impact,
-                                       r.instant_hits || r.bullet_speed <= 0 ? 0.0f : hit_t / r.bullet_speed});
+    shot.hit_zone = static_cast<std::uint8_t>(zone);
+    shot.impact = {origin.x + dir.x * hit_t, origin.y + dir.y * hit_t, z0 + slope * hit_t};
+    shot.travel = r.instant_hits || r.bullet_speed <= 0 ? 0.0f : hit_t / r.bullet_speed;
+    events_.push_back(shot);
     if (r.return_fire) {
-        for (const ObjectId victim : {target, hit}) {
+        for (const ObjectId victim : {target, shot.hit}) {
             if (!victim || victim == shooter) {
                 continue;
             }
@@ -538,10 +816,41 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
                 Action a;
                 a.type = Action::Type::Shoot;
                 a.other = shooter;
+                a.mode = kShootOpportunity;
                 push_action(victim, a, ActionInsert::Append);
             }
         }
     }
+}
+
+void Simulation::shot_wound(ObjectId person, HitZone zone, float power, const ShotStats& st) {
+    const CombatRules& r = setup_.combat;
+    const PersonState* p = persons_.find(person);
+    if (!p || !std::isfinite(power) || power <= 0) {
+        return;
+    }
+    const auto z = static_cast<std::size_t>(zone);
+    float damage = power * r.zone_damage[z];
+    // A round weakened by cover bleeds less.
+    float bleed = r.zone_bleeding[z] * (st.power > 0 ? std::min(1.0f, power / st.power) : 1.0f);
+    if (zone == HitZone::Torso && p->vest > 0) {
+        const float stop = std::clamp(p->vest * (1 - st.vest_piercing), 0.0f, 1.0f);
+        damage *= 1 - stop;
+        bleed = stop >= r.vest_stop ? 0.0f : bleed * (1 - stop);
+    }
+    persons_.wound(person, damage, bleed, person_events_);
+}
+
+void Simulation::shot_damage(ObjectId object, float power) {
+    if (!std::isfinite(power) || power <= 0 || persons_.find(object)) {
+        return;
+    }
+    const std::uint32_t s = world_.slot(object);
+    if (s != World::kNoSlot && world_.kind(s) == ObjectKind::Vehicle &&
+        fire_.damage_energy(object, power * setup_.combat.vehicle_damage, fire_events_)) {
+        return;
+    }
+    world_.edit_combat(object).shot_damage += power;
 }
 
 // --- Units that fire by themselves -----------------------------------------------------
@@ -566,15 +875,16 @@ ObjectId Simulation::find_hostile(ObjectId shooter, const Mover& m, const ShotSt
         return p;
     };
     if (cs.primary_target) {
-        if (const Mover* o = world_.mover(cs.primary_target); o && candidate(*o)) {
+        if (const Mover* o = world_.mover(cs.primary_target); o && candidate(*o) && sees_target(shooter, o->id)) {
             return cs.primary_target;
         }
     }
     if (!hostile_known) {
         return kNoObject;
     }
-    ObjectId best;
-    float best_d = 1e30f;
+    // The nearest few enemies, nearest first (ties by id); the first one in sight is the target.
+    std::array<std::pair<float, ObjectId>, kSightChecks> closest{};
+    std::size_t n = 0;
     for (const Mover& o : world_.movers()) {
         const PersonState* p = candidate(o);
         if (!p || p->role != enemy) {
@@ -586,18 +896,29 @@ ObjectId Simulation::find_hostile(ObjectId shooter, const Mover& m, const ShotSt
                 continue;
             }
         }
-        const float d = distance_sq_xy(pos, world_.position(o.slot));
-        if (d < best_d) {
-            best_d = d;
-            best = o.id;
+        const std::pair<float, ObjectId> item{distance_sq_xy(pos, world_.position(o.slot)), o.id};
+        auto nearer = [](const std::pair<float, ObjectId>& x, const std::pair<float, ObjectId>& y) {
+            return x.first < y.first || (x.first == y.first && x.second < y.second);
+        };
+        if (n == closest.size() && !nearer(item, closest[n - 1])) {
+            continue;
+        }
+        std::size_t i = n < closest.size() ? n++ : n - 1;
+        for (; i > 0 && nearer(item, closest[i - 1]); --i) {
+            closest[i] = closest[i - 1];
+        }
+        closest[i] = item;
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (sees_target(shooter, closest[i].second)) {
+            return closest[i].second;
         }
     }
-    return best;
+    return kNoObject;
 }
 
 void Simulation::auto_combat() {
-    const CombatRules& r = setup_.combat;
-    const auto every = std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::lround(r.scan_interval / dt_)));
+    const auto every = scan_ticks();
     if (tick_ % every != 0) {
         return;
     }
@@ -625,6 +946,7 @@ void Simulation::auto_combat() {
         Action a;
         a.type = Action::Type::Shoot;
         a.other = target;
+        a.mode = kShootOpportunity;
         push_action(m.id, a, ActionInsert::Append);
     }
     // Getaway cars with a rifle shoot out of the window by themselves.

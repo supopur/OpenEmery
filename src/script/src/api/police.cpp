@@ -5,6 +5,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <tuple>
 
@@ -211,6 +212,37 @@ void Escape(GameObject* car, float seconds) {
     if (const sim::ObjectId id = bridge::as_object(*car)) {
         bridge::execute(sim::cmd::Escape{id, seconds, sim::ActionInsert::Append});
     }
+}
+
+// A ballistic vest: the share (0..1) of a torso hit's damage it stops; 0 takes it off
+// (docs/sim.md "Violence").
+void SetVest(Person* person, float protection) {
+    if (!bridge::valid_ptr(person) || !std::isfinite(protection)) {
+        return;
+    }
+    if (const sim::ObjectId id = bridge::as_object(*person); id && person_of(*person)) {
+        bridge::execute(sim::cmd::SetPersonValue{id, sim::PersonValue::Vest, std::clamp(protection, 0.0f, 1.0f)});
+    }
+}
+
+float GetVest(Person* person) {
+    const sim::PersonState* p = bridge::valid_ptr(person) ? person_of(*person) : nullptr;
+    return p ? p->vest : 0.0f;
+}
+
+// Health per second the person loses to a gunshot wound (life while injured); 0 stops it.
+void SetBleeding(Person* person, float per_second) {
+    if (!bridge::valid_ptr(person) || !std::isfinite(per_second)) {
+        return;
+    }
+    if (const sim::ObjectId id = bridge::as_object(*person); id && person_of(*person)) {
+        bridge::execute(sim::cmd::SetPersonValue{id, sim::PersonValue::Bleeding, std::max(0.0f, per_second)});
+    }
+}
+
+float GetBleeding(Person* person) {
+    const sim::PersonState* p = bridge::valid_ptr(person) ? person_of(*person) : nullptr;
+    return p ? p->bleeding : 0.0f;
 }
 
 } // namespace oe::legacy_api::OEPolice

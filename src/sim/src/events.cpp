@@ -414,6 +414,9 @@ void Simulation::queue_sim_events() {
                     bus.raise({"Damaged", ev.object, {}, static_cast<std::int32_t>(ev.cause), 0, 0.0f, {},
                                0});
                 } else if constexpr (std::is_same_v<T, event::ShotFired>) {
+                    if (ev.pierced && ev.pierced != ev.hit) {
+                        bus.raise({"Damaged", ev.pierced, ev.shooter, 0, 0, 0.0f, {}, 0});
+                    }
                     if (ev.hit) {
                         bus.raise({"Damaged", ev.hit, ev.shooter, 0, 0, 0.0f, {}, 0});
                     }

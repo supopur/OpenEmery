@@ -656,6 +656,9 @@ void Simulation::mission_events() {
                     c.object = ev.object;
                     queue_mission_call(std::move(c));
                 } else if constexpr (std::is_same_v<T, event::ShotFired>) {
+                    if (ev.pierced && ev.pierced != ev.hit) {
+                        call(MissionCall::Kind::Hit, ev.pierced, ev.shooter, ev.pierce_point);
+                    }
                     if (ev.hit) {
                         call(MissionCall::Kind::Hit, ev.hit, ev.shooter, ev.impact);
                     }

@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1554;
+const std::size_t kFunctionCount = 1558;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1488,6 +1488,10 @@ const FunctionInfo kFunctions[] = {
     {"OELights", "ResetBeacon", "void OELights::ResetBeacon(GameObject*, const char*)", true},
     {"OELights", "SetSync", "void OELights::SetSync(GameObject*, bool)", true},
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
+    {"OEPolice", "SetVest", "void OEPolice::SetVest(Person*, float)", true},
+    {"OEPolice", "GetVest", "float OEPolice::GetVest(Person*)", true},
+    {"OEPolice", "SetBleeding", "void OEPolice::SetBleeding(Person*, float)", true},
+    {"OEPolice", "GetBleeding", "float OEPolice::GetBleeding(Person*)", true},
     {"OEQuery", "InRadius", "GameObjectList OEQuery::InRadius(const Vector&, float, int, const char*, int)", true},
     {"OEQuery", "Nearest", "GameObject* OEQuery::Nearest(const Vector&, float, int, const char*, GameObject*, int)", true},
     {"OEQuery", "InBox", "GameObjectList OEQuery::InBox(const Vector&, const Vector&, int, const char*, int)", true},
@@ -2064,7 +2068,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1554] = {};
+std::uint64_t g_call_counts[1558] = {};
 
 void* neutral_object(std::string_view class_name)
 {

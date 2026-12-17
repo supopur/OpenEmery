@@ -147,6 +147,16 @@ Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.mone
     dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
     base_dt_ = dt_;
     fire_.build(world_, std::move(setup_.fire));
+    {
+        const CombatRules& c = setup_.combat;
+        WoundRules w;
+        w.resistance_scale = c.resistance_scale;
+        w.bleed_life_factor = c.bleed_life_factor;
+        w.max_bleeding = c.max_bleeding;
+        w.vest_protection = c.vest_protection;
+        w.vest_resistance = c.vest_resistance;
+        persons_.set_rules(w);
+    }
     // Flat ground without a map: the area a standard map has (docs/formats/e4m.md).
     init_weather(-16384.0f, -16384.0f, 16384.0f, 16384.0f, {});
     if (setup_.freeplay_params) {
@@ -1980,7 +1990,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (a.type == Action::Type::Lift && (me->carrying || me->carried_by || !(t->injured || t->drowning()))) {
             return false;
         }
-        if (a.type == Action::Type::Heal && (t->dead || !(t->injured || t->wounded_squad()))) {
+        if (a.type == Action::Type::Heal && (t->dead || !(t->injured || t->wounded_squad() || t->bleeding > 0))) {
             return false;
         }
         // Out of reach: walk up to the person first (the scripts usually did).
@@ -3566,8 +3576,8 @@ void Simulation::heal_step(Mover& m, Action& a) {
         return;
     }
     const bool keep_alive = a.mode != 0;
-    if ((!t->injured && !t->wounded_squad()) || (t->injured && t->stable && !keep_alive)) {
-        finish_action(m, true); // done: back to full life (or health)
+    if ((!t->injured && !t->wounded_squad() && t->bleeding <= 0) || (t->injured && t->stable && !keep_alive)) {
+        finish_action(m, true); // done: back to full life (or health), the bleeding stopped
         return;
     }
     const Vec3 pos = world_.position(m.slot), tp = world_.position(ts);

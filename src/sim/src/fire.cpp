@@ -1006,6 +1006,23 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
     }
 }
 
+bool FireSystem::damage_energy(ObjectId object_id, float amount, std::vector<FireEvent>& events) {
+    ObjectFire* o = object(object_id);
+    if (!o || o->max_energy <= 0.0f) {
+        return false;
+    }
+    if (!std::isfinite(amount) || amount <= 0.0f || o->ignore_energy > 0 || o->destroyed) {
+        return true;
+    }
+    o->energy = std::max(0.0f, o->energy - amount);
+    if (o->energy <= 0.0f && o->kind == ObjectKind::Vehicle) {
+        o->destroyed = true;
+        events.push_back(event::Destroyed{o->id});
+    }
+    touch(*o);
+    return true;
+}
+
 bool FireSystem::set_position(FireId id, Vec3 position) {
     const std::uint32_t i = index_of(id);
     if (i == kNone) {
