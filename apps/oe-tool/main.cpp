@@ -3,6 +3,7 @@
 
 #include "assets.hpp"
 #include "oe/codec/gltf/gltf.hpp"
+#include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
@@ -14,6 +15,8 @@
 #include "oe/codec/legacy/vsf.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/floor_import.hpp"
+#include "oe/codec/native/map.hpp"
 #include "oe/editor/map_document.hpp"
 #include "oe/editor/map_files.hpp"
 #include "oe/model/light_convert.hpp"
@@ -22,14 +25,18 @@
 #include "scripts.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -275,6 +282,12 @@ Usage:
                                                         save a legacy map as a native map folder
                                                         (docs/formats/native-map.md) and check that it
                                                         reads back the same
+  oe-tool floor-import [--mip-filter linear|srgb] [--no-mips] [--fast] [--threads <n>] --out <folder> <image>
+                                                        cut a ground picture (PNG, JPEG, TGA, BMP; square, north up,
+                                                        a multiple of 16 pixels) into the 16 x 16 tiles of a native
+                                                        floor, BC1 with mip levels (D-125). A legacy map uses it
+                                                        when <folder> is named like its .eft with .floor for the
+                                                        extension (Maps/map.eft -> Maps/map.floor)
   oe-tool glb-export --base <dir> [--mod <dir>]... --out <file.glb> <model.v3o>
                                                         write a legacy model as a binary glTF (static models;
                                                         textures stay files, named in the glTF)
@@ -294,6 +307,10 @@ struct Options {
     std::vector<std::string> mods;
     std::vector<std::string> positional;
     std::string out;
+    std::string mip_filter;  // floor-import: "linear" (default) or "srgb"
+    bool no_mips = false;    // floor-import
+    bool fast = false;       // floor-import: one refinement step a block
+    unsigned threads = 0;    // floor-import: 0 is one for each core
 };
 
 bool parse_options(int argc, char** argv, int first, Options& opt) {
@@ -303,6 +320,14 @@ bool parse_options(int argc, char** argv, int first, Options& opt) {
             (a == "--base" ? opt.base : opt.mods.emplace_back()) = argv[++i];
         } else if (a == "--out" && i + 1 < argc) {
             opt.out = argv[++i];
+        } else if (a == "--mip-filter" && i + 1 < argc) {
+            opt.mip_filter = argv[++i];
+        } else if (a == "--threads" && i + 1 < argc) {
+            opt.threads = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10));
+        } else if (a == "--no-mips") {
+            opt.no_mips = true;
+        } else if (a == "--fast") {
+            opt.fast = true;
         } else if (a.starts_with("--")) {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return false;
@@ -426,6 +451,91 @@ int cmd_lights_convert(const Options& opt) {
     return 0;
 }
 
+int cmd_floor_import(const Options& opt) {
+    if (opt.positional.size() != 1 || opt.out.empty() ||
+        (!opt.mip_filter.empty() && opt.mip_filter != "linear" && opt.mip_filter != "srgb")) {
+        std::fprintf(stderr, "floor-import needs one picture and --out <folder> (--mip-filter linear|srgb)\n");
+        return 2;
+    }
+    const auto fail = [](const std::string& why) {
+        std::fprintf(stderr, "%s\n", why.c_str());
+        return 1;
+    };
+    const auto u8path = [](const std::string& text) {
+        return std::filesystem::path(std::u8string(text.begin(), text.end()));
+    };
+    const auto start = std::chrono::steady_clock::now();
+    oe::model::Image picture;
+    {
+        // The file is let go as soon as it is decoded: the picture is the one big thing in memory.
+        std::ifstream in(u8path(opt.positional[0]), std::ios::binary);
+        if (!in) {
+            return fail(opt.positional[0] + ": cannot be opened");
+        }
+        const oe::Bytes file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto decoded = oe::codec::image::read_image(file);
+        if (!decoded) {
+            return fail(opt.positional[0] + ": " + decoded.error().message);
+        }
+        picture = std::move(*decoded);
+    }
+    std::fprintf(stderr, "%s: %u x %u, decoded in %.1f s\n", opt.positional[0].c_str(), picture.width,
+                 picture.height, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+
+    const std::filesystem::path folder = u8path(opt.out);
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    if (ec) {
+        return fail(opt.out + ": " + ec.message());
+    }
+    oe::codec::native::FloorImportOptions options;
+    options.threads = opt.threads;
+    options.encode.mips = !opt.no_mips;
+    options.encode.high_quality = !opt.fast;
+    options.encode.filter = opt.mip_filter == "srgb" ? oe::codec::image::MipFilter::Srgb
+                                                     : oe::codec::image::MipFilter::LinearLight;
+    std::atomic<std::size_t> done{0};
+    std::atomic<std::uint64_t> bytes{0};
+    const auto sink = [&](const std::string& name, oe::Bytes data) -> oe::Result<void> {
+        std::ofstream file(folder / u8path(name), std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        file.close();
+        if (!file) {
+            return oe::make_error(name + ": cannot be written");
+        }
+        bytes += data.size();
+        if (name != "floor.toml") {
+            const std::size_t n = ++done;
+            if (n % 16 == 0) {
+                std::fprintf(stderr, "  %zu of 256 tiles\n", n);
+            }
+        }
+        return {};
+    };
+    auto imported = oe::codec::native::import_floor(picture, options, sink);
+    if (!imported) {
+        return fail(imported.error().message);
+    }
+    picture = {}; // before reading back
+    // What was written must read as a floor again.
+    const auto back = oe::codec::native::read_floor([&](const std::string& name) -> std::optional<oe::Bytes> {
+        std::ifstream in(folder / u8path(name), std::ios::binary);
+        if (!in) {
+            return std::nullopt;
+        }
+        return oe::Bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    });
+    if (!back) {
+        return fail("the floor written does not read back: " + back.error().message);
+    }
+    std::printf("%s: %zu tiles, %u x %u pixels each, %u mip levels, %.1f MB on disk, %.1f s\n", opt.out.c_str(),
+                back->tiles.size(), back->tiles.empty() ? 0u : back->tiles[0].width,
+                back->tiles.empty() ? 0u : back->tiles[0].height,
+                back->tiles.empty() ? 0u : back->tiles[0].mip_levels, static_cast<double>(bytes.load()) / 1e6,
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    return 0;
+}
+
 int cmd_map_import(const Options& opt) {
     if (opt.positional.size() != 1 || opt.out.empty()) {
         std::fprintf(stderr, "map-import needs one map and --out <folder>\n");
@@ -454,7 +564,21 @@ int cmd_map_import(const Options& opt) {
     if (auto r = document.read(*data); !r) {
         return fail(r.error().message);
     }
-    if (const auto floor = vfs.read(document.map().floor_texture)) {
+    const auto read_file = [&](const std::string& path) -> std::optional<oe::Bytes> {
+        auto bytes = vfs.read(path);
+        if (!bytes) {
+            return std::nullopt;
+        }
+        return std::move(*bytes);
+    };
+    // The native floor beside the .eft if there is one (D-125), else the .eft.
+    auto beside = oe::codec::native::read_floor_beside(document.map().floor_texture, read_file);
+    if (!beside) {
+        return fail(beside.error().message);
+    }
+    if (*beside) {
+        document.set_floor(std::move(**beside));
+    } else if (const auto floor = vfs.read(document.map().floor_texture)) {
         auto eft = oe::codec::legacy::read_eft(*floor);
         if (!eft) {
             return fail(document.map().floor_texture + ": " + eft.error().message);
@@ -669,6 +793,9 @@ int main(int argc, char** argv) {
     }
     if (cmd == "map-import") {
         return cmd_map_import(opt);
+    }
+    if (cmd == "floor-import") {
+        return cmd_floor_import(opt);
     }
     if (cmd == "glb-export") {
         return cmd_glb_export(opt);

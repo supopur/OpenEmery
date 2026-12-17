@@ -303,7 +303,9 @@ visually: a top-down render of base `m05` matches the map's minimap `Maps/m05.dd
 (same layout, not mirrored or rotated), roads and crossings continue across chunk
 borders, and buildings stand on their footprints in `m05` and KH `freeplay`. Chunks
 outside the playable area share tiles (the table repeats indices). Tiles have no mip
-levels; the viewer decodes them and lets the GPU build mipmaps.
+levels; the viewer decodes them and lets the GPU build mipmaps. A sharper floor does not
+belong in an `.eft` (fixed at 512 pixels): a native floor folder beside it replaces it, see
+[native-map.md](native-map.md) "Floor".
 
 `Maps/<map>.dds` beside each map is its 256 × 256 minimap (**likely**: it shows the
 playable area of the map from above, +Y up). The in-game minimap stretches it over the

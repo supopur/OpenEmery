@@ -112,9 +112,7 @@ std::optional<std::pair<Chunk, std::string_view>> chunk_path(std::string_view pa
 }
 
 std::string tile_path(std::size_t i) {
-    char text[32];
-    std::snprintf(text, sizeof text, "floor/tile_%03zu.dds", i);
-    return text;
+    return "floor/" + floor_tile_name(i);
 }
 
 std::string mesh_path(std::uint64_t id) {
@@ -911,13 +909,9 @@ void add_file(FileSet& out, const NativeMap& map, const std::string& path, Table
 }
 
 // Parses a file, checks its kind and brings it to the current schema.
-std::optional<Table> open_file(const FileSet& files, const std::string& path, const std::string& kind,
-                               Problem& problem) {
-    const auto at = files.find(path);
-    if (at == files.end()) {
-        return std::nullopt;
-    }
-    auto parsed = parse_toml(as_text(at->second));
+std::optional<Table> open_bytes(const Bytes& bytes, const std::string& path, const std::string& kind,
+                                Problem& problem) {
+    auto parsed = parse_toml(as_text(bytes));
     if (!parsed) {
         problem.set(path + ": " + parsed.error().message);
         return std::nullopt;
@@ -931,6 +925,72 @@ std::optional<Table> open_file(const FileSet& files, const std::string& path, co
         return std::nullopt;
     }
     return std::move(*parsed);
+}
+
+std::optional<Table> open_file(const FileSet& files, const std::string& path, const std::string& kind,
+                               Problem& problem) {
+    const auto at = files.find(path);
+    if (at == files.end()) {
+        return std::nullopt;
+    }
+    return open_bytes(at->second, path, kind, problem);
+}
+
+// floor.toml: the tile grid, which tile each chunk shows (docs/formats/native-map.md).
+Result<Table> floor_table(const model::TerrainTexture& floor) {
+    if (floor.tiles.size() > kMaxFloorTiles) {
+        return make_error("too many floor tiles");
+    }
+    Table table = file_table("map.floor");
+    put(table, "tiles_x", Value(static_cast<std::int64_t>(floor.tiles_x)));
+    put(table, "tiles_y", Value(static_cast<std::int64_t>(floor.tiles_y)));
+    put(table, "tiles", Value(static_cast<std::int64_t>(floor.tiles.size())));
+    Array grid;
+    for (std::size_t y = 0; y < 16; ++y) {
+        Array row;
+        for (std::size_t x = 0; x < 16; ++x) {
+            row.push_back(Value(static_cast<std::int64_t>(floor.chunk_tiles[y * 16 + x])));
+        }
+        grid.push_back(Value(std::move(row)));
+    }
+    put(table, "chunk_tiles", Value(std::move(grid)));
+    return table;
+}
+
+// The floor's fields and its tiles, `read_tile(i)` giving tile i or an error that names its file.
+model::TerrainTexture parse_floor(Fields& f, Problem& problem,
+                                  const std::function<Result<model::Texture>(std::size_t)>& read_tile) {
+    f.take("schema");
+    f.take("kind");
+    model::TerrainTexture floor;
+    floor.tiles_x = f.u32("tiles_x");
+    floor.tiles_y = f.u32("tiles_y");
+    const auto count = static_cast<std::size_t>(f.integer("tiles", 0, kMaxFloorTiles));
+    if (const auto* grid = f.typed<Array>("chunk_tiles", "16 rows of 16 numbers")) {
+        bool ok = grid->size() == 16;
+        for (std::size_t y = 0; ok && y < 16; ++y) {
+            const auto* row = std::get_if<Array>(&(*grid)[y].data);
+            ok = row && row->size() == 16;
+            for (std::size_t x = 0; ok && x < 16; ++x) {
+                const auto* v = std::get_if<std::int64_t>(&(*row)[x].data);
+                ok = v && *v >= std::numeric_limits<std::int32_t>::min() &&
+                     *v <= std::numeric_limits<std::int32_t>::max();
+                floor.chunk_tiles[y * 16 + x] = ok ? static_cast<std::int32_t>(*v) : 0;
+            }
+        }
+        if (!ok) {
+            f.wrong("chunk_tiles", "16 rows of 16 numbers");
+        }
+    }
+    for (std::size_t i = 0; i < count && problem.ok(); ++i) {
+        auto tile = read_tile(i);
+        if (!tile) {
+            problem.set(tile.error().message);
+            break;
+        }
+        floor.tiles.push_back(std::move(*tile));
+    }
+    return floor;
 }
 
 // The terrain's samples along one axis that each chunk owns: the first and how many.
@@ -1259,23 +1319,11 @@ Result<FileSet> write_map(const NativeMap& native) {
 
     if (native.floor) {
         const model::TerrainTexture& floor = *native.floor;
-        if (floor.tiles.size() > kMaxFloorTiles) {
-            return make_error("too many floor tiles");
+        auto table = floor_table(floor);
+        if (!table) {
+            return table.error();
         }
-        Table table = file_table("map.floor");
-        put(table, "tiles_x", Value(static_cast<std::int64_t>(floor.tiles_x)));
-        put(table, "tiles_y", Value(static_cast<std::int64_t>(floor.tiles_y)));
-        put(table, "tiles", Value(static_cast<std::int64_t>(floor.tiles.size())));
-        Array grid;
-        for (std::size_t y = 0; y < 16; ++y) {
-            Array row;
-            for (std::size_t x = 0; x < 16; ++x) {
-                row.push_back(Value(static_cast<std::int64_t>(floor.chunk_tiles[y * 16 + x])));
-            }
-            grid.push_back(Value(std::move(row)));
-        }
-        put(table, "chunk_tiles", Value(std::move(grid)));
-        add_file(out, native, "floor/floor.toml", std::move(table));
+        add_file(out, native, "floor/floor.toml", std::move(*table));
         for (std::size_t i = 0; i < floor.tiles.size(); ++i) {
             auto dds = image::write_dds_bc1(floor.tiles[i]);
             if (!dds) {
@@ -1508,38 +1556,17 @@ Result<NativeMap> read_map(const FileSet& files) {
 
     if (const auto table = open_file(files, "floor/floor.toml", "map.floor", problem)) {
         Fields f(*table, problem, "floor/floor.toml");
-        f.take("schema");
-        f.take("kind");
-        model::TerrainTexture floor;
-        floor.tiles_x = f.u32("tiles_x");
-        floor.tiles_y = f.u32("tiles_y");
-        const auto count = static_cast<std::size_t>(f.integer("tiles", 0, kMaxFloorTiles));
-        if (const auto* grid = f.typed<Array>("chunk_tiles", "16 rows of 16 numbers")) {
-            bool ok = grid->size() == 16;
-            for (std::size_t y = 0; ok && y < 16; ++y) {
-                const auto* row = std::get_if<Array>(&(*grid)[y].data);
-                ok = row && row->size() == 16;
-                for (std::size_t x = 0; ok && x < 16; ++x) {
-                    const auto* v = std::get_if<std::int64_t>(&(*row)[x].data);
-                    ok = v && *v >= std::numeric_limits<std::int32_t>::min() &&
-                         *v <= std::numeric_limits<std::int32_t>::max();
-                    floor.chunk_tiles[y * 16 + x] = ok ? static_cast<std::int32_t>(*v) : 0;
-                }
-            }
-            if (!ok) {
-                f.wrong("chunk_tiles", "16 rows of 16 numbers");
-            }
-        }
-        for (std::size_t i = 0; i < count && problem.ok(); ++i) {
+        auto floor = parse_floor(f, problem, [&](std::size_t i) -> Result<model::Texture> {
             const auto at = files.find(tile_path(i));
-            auto tile = at == files.end() ? Result<model::Texture>(make_error("not there"))
-                                          : image::read_dds(at->second);
-            if (!tile) {
-                problem.set(tile_path(i) + ": " + tile.error().message);
-                break;
+            if (at == files.end()) {
+                return make_error(tile_path(i) + ": not there");
             }
-            floor.tiles.push_back(std::move(*tile));
-        }
+            auto tile = image::read_dds(at->second);
+            if (!tile) {
+                return make_error(tile_path(i) + ": " + tile.error().message);
+            }
+            return tile;
+        });
         keep_file("floor/floor.toml", f);
         native.floor = std::move(floor);
     }
@@ -1566,6 +1593,99 @@ Result<NativeMap> read_map(const FileSet& files) {
         native.entity_ids.push_back(e.id);
     }
     return native;
+}
+
+std::string floor_tile_name(std::size_t i) {
+    char text[32];
+    std::snprintf(text, sizeof text, "tile_%03zu.dds", i);
+    return text;
+}
+
+std::string native_floor_folder(std::string_view eft_path) {
+    std::string stem(eft_path);
+    const auto slash = stem.find_last_of("/\\");
+    const auto dot = stem.find_last_of('.');
+    if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
+        stem.erase(dot);
+    }
+    return stem + ".floor/";
+}
+
+Result<Bytes> write_floor_toml(const model::TerrainTexture& floor) {
+    auto table = floor_table(floor);
+    if (!table) {
+        return table.error();
+    }
+    return as_bytes(write_toml_rows(*table));
+}
+
+Result<FileSet> write_floor(const model::TerrainTexture& floor) {
+    auto head = write_floor_toml(floor);
+    if (!head) {
+        return head.error();
+    }
+    FileSet out;
+    out["floor.toml"] = std::move(*head);
+    for (std::size_t i = 0; i < floor.tiles.size(); ++i) {
+        auto dds = image::write_dds_bc1(floor.tiles[i]);
+        if (!dds) {
+            return make_error("floor tile " + std::to_string(i) + ": " + dds.error().message);
+        }
+        out[floor_tile_name(i)] = std::move(*dds);
+    }
+    return out;
+}
+
+Result<model::TerrainTexture> read_floor(const std::function<std::optional<Bytes>(const std::string&)>& read) {
+    Problem problem;
+    const auto head = read("floor.toml");
+    if (!head) {
+        return make_error("floor.toml: not there");
+    }
+    const auto table = open_bytes(*head, "floor.toml", "map.floor", problem);
+    if (!table) {
+        return make_error(problem.ok() ? "floor.toml: not readable" : problem.text);
+    }
+    Fields f(*table, problem, "floor.toml");
+    auto floor = parse_floor(f, problem, [&](std::size_t i) -> Result<model::Texture> {
+        const std::string name = floor_tile_name(i);
+        const auto data = read(name);
+        if (!data) {
+            return make_error(name + ": not there");
+        }
+        auto tile = image::read_dds(*data);
+        if (!tile) {
+            return make_error(name + ": " + tile.error().message);
+        }
+        return tile;
+    });
+    if (!problem.ok()) {
+        return make_error(problem.text);
+    }
+    return floor;
+}
+
+Result<std::optional<model::TerrainTexture>>
+read_floor_beside(std::string_view eft_path, const std::function<std::optional<Bytes>(const std::string&)>& read) {
+    if (eft_path.empty()) {
+        return std::optional<model::TerrainTexture>{};
+    }
+    const std::string folder = native_floor_folder(eft_path);
+    const auto in_folder = [&](const std::string& name) { return read(folder + name); };
+    const auto head = in_folder("floor.toml");
+    if (!head) {
+        return std::optional<model::TerrainTexture>{};
+    }
+    auto floor = read_floor([&](const std::string& name) -> std::optional<Bytes> {
+        if (name == "floor.toml") {
+            return head; // read already
+        }
+        return in_folder(name);
+    });
+    if (!floor) {
+        return make_error(folder + floor.error().message);
+    }
+    return std::optional<model::TerrainTexture>(std::move(*floor));
 }
 
 } // namespace oe::codec::native

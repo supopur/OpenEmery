@@ -28,6 +28,7 @@ oe_set_warnings(oe_codec)
 
 # codec/image: common image formats (DDS, PNG, JPEG, TGA, BMP), not specific to the original game.
 target_sources(oe_codec PRIVATE
+  src/image/bc1.cpp
   src/image/dds.cpp
   src/image/image.cpp
   src/image/truetype.cpp
@@ -48,10 +49,12 @@ target_sources(oe_codec PRIVATE
   src/native/lights.cpp
   src/native/prototype.cpp
   src/native/map.cpp
+  src/native/floor_import.cpp
   src/native/mod_config.cpp
   src/legacy/asset_refs.cpp
 )
-target_link_libraries(oe_codec PRIVATE $<BUILD_INTERFACE:tomlplusplus::tomlplusplus>)
+find_package(Threads REQUIRED)
+target_link_libraries(oe_codec PRIVATE $<BUILD_INTERFACE:tomlplusplus::tomlplusplus> Threads::Threads)
 
 # codec/gltf: glTF 2.0 / GLB models <-> model::Mesh (cgltf wrapped, D-118), not legacy.
 target_sources(oe_codec PRIVATE

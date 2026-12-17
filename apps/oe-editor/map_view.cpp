@@ -209,12 +209,12 @@ Result<void> MapView::save_as(const std::string& path, const std::filesystem::pa
         return make_error("this map is saved already");
     }
     if (!document_->floor() && !document_->map().floor_texture.empty()) {
-        if (const auto data = loader_.read(document_->map().floor_texture)) {
-            auto floor = codec::legacy::read_eft(*data);
-            if (!floor) {
-                return make_error(document_->map().floor_texture + ": " + floor.error().message);
-            }
+        // The native floor beside the .eft if there is one (D-125), else the .eft.
+        if (auto floor = loader_.floor_texture(document_->map().floor_texture)) {
             document_->set_floor(std::move(*floor));
+        } else if (loader_.read(document_->map().floor_texture)) {
+            // Found but not readable: saving without it would lose the floor.
+            return make_error(document_->map().floor_texture + ": cannot be read (see the warnings)");
         }
     }
     // It must be writable whole before anything is made.
