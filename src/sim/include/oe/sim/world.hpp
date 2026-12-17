@@ -51,6 +51,10 @@ enum ObjectFlag : std::uint32_t {
     kCarried = 1u << 10,  // in snapshots: a person carried by another (PersonState::carried_by)
     kSelected = 1u << 11,
     kNotSelectable = 1u << 12,
+    // In snapshots: one of the players' units (commandable, owned by a player, a squad person or
+    // a squad vehicle), what a left click or a selection rectangle may pick
+    // (Simulation::is_player_unit).
+    kPlayerUnit = 1u << 13,
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)

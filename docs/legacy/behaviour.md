@@ -46,6 +46,14 @@ rules below (default actions, the active command, right-click on the map), is in
   standing people, only the standing ones are selected.
 - **Downed people** (own units or civilians) can be selected with a left click, to see their
   health in the interface.
+- **Only the players' units are selectable** (maintainer, 2026-12-17): not parked or passing
+  cars, placed objects (a standpipe), civilians, gangsters or animals. OpenEmery's rule
+  (`Simulation::is_player_unit`, `selectable_by`): commandable, owned by a player, a squad person
+  (`PersonRole::Squad`) or a squad vehicle (VehicleType 1-24, 100-102, 200, 300, 400, 500), that the
+  control policy lets the player command; plus downed persons. The server checks every
+  `SetSelected` from a player; snapshots mark player units with `kPlayerUnit` so a click on
+  anything else counts as a click on the ground. Scripts may still select anything not made
+  unselectable.
 - **Right click on a selected unit** runs its default action, defined in its script (e.g.
   everyone out of a vehicle, draw or holster a weapon).
 - **Double click on a unit** runs its default action, like a left click followed by a

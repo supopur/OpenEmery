@@ -156,6 +156,8 @@ class SimView {
     };
     // Prototype and name of a vehicle or person the map placed or traffic spawned.
     const UnitInfo* unit(sim::ObjectId id) const;
+    // Whether a left click may select the object: a player unit or a downed person.
+    bool selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const;
     // Selects the first vehicle or person with this name (ASCII case ignored).
     bool select_by_name(const std::string& name);
     // The first vehicle or person with this name (ASCII case ignored), or none.

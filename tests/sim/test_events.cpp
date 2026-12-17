@@ -216,3 +216,54 @@ TEST_CASE("sim events: a paused tick dispatches events of the commands it applie
     sim.tick();
     CHECK(std::count(got.begin(), got.end(), "Deselected") == 1);
 }
+
+TEST_CASE("sim selection: a player selects only player units and downed persons") {
+    Simulation sim(SimSetup{});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "ff", "own", {0, 0, 0}, 0, kHostPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "civ", "civilian", {200, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "parked", {400, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Object, "standpipe", "standpipe", {700, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "pol", "crew", {900, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "civ", "hurt", {1100, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "scripted", {1300, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    const auto named = [&](const char* name) {
+        for (std::uint32_t s = 0; s < sim.world().size(); ++s) {
+            if (sim.world().name(s) == name) {
+                return sim.world().id(s);
+            }
+        }
+        return ObjectId{};
+    };
+    sim.execute(cmd::SetPersonValue{named("crew"), PersonValue::Role, 2.0f}); // a squad person
+    sim.execute(cmd::InjurePerson{named("hurt"), InjuryReason::Shot});
+    sim.execute(cmd::SetCommandable{named("scripted"), true});
+    sim.tick();
+
+    const auto select = [&](const char* name) {
+        const ObjectId id = named(name);
+        REQUIRE(id);
+        sim.execute(CommandMessage{kHostPlayer, cmd::SetSelected{id, true}});
+        return sim.is_selected(id, kHostPlayer);
+    };
+    CHECK(select("own"));
+    CHECK(select("crew"));
+    CHECK(select("scripted"));
+    CHECK(select("hurt")); // downed: to see its health
+    CHECK_FALSE(select("civilian"));
+    CHECK_FALSE(select("parked"));
+    CHECK_FALSE(select("standpipe"));
+
+    // The snapshot tells the client which are player units.
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    const auto flagged = [&](const char* name) {
+        const ObjectState* o = snap.find(named(name));
+        return o && (o->flags & kPlayerUnit) != 0;
+    };
+    CHECK(flagged("own"));
+    CHECK(flagged("crew"));
+    CHECK_FALSE(flagged("civilian"));
+    CHECK_FALSE(flagged("parked"));
+    CHECK(sim.selectable_by(kSystemPlayer, named("parked"))); // the game's scripts may
+}

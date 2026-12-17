@@ -590,6 +590,14 @@ class Simulation {
     // Orders through command scripts are checked with this alone (the scripts decide what a
     // unit can do); a raw command of a player also needs the object to be commandable.
     bool may_command(PlayerId player, ObjectId object, std::string* reason = nullptr) const;
+    // One of the players' units: commandable, owned by a player, a squad person or a squad
+    // vehicle (VehicleType 1-24, 100-102, 200, 300, 400, 500). Parked cars, traffic,
+    // civilians, gangsters, animals and placed objects (a standpipe) are not.
+    bool is_player_unit(ObjectId object) const;
+    // Whether `player` may select the object: not hidden or made unselectable, and a player
+    // unit it may command, or a downed person (to see its health, docs/legacy/behaviour.md).
+    // The game itself (kSystemPlayer) may select anything selectable.
+    bool selectable_by(PlayerId player, ObjectId object) const;
     // Fills the parts of a snapshot that differ from player to player: groups, selection,
     // the camera a script set, the watched object's route and fires, and the messages
     // for this player.
@@ -1105,6 +1113,9 @@ class Simulation {
     std::int32_t money_ = 0;
     std::optional<float> camera_min_z_, camera_max_z_;
     bool objects_selectable_ = true;
+    // Prototype path (as the world stores it) -> its unit type, for is_player_unit without
+    // lowering the path every snapshot.
+    mutable std::unordered_map<std::string, std::int32_t> unit_type_cache_;
     std::map<std::uint32_t, std::array<std::vector<ObjectId>, kGroupCount>> groups_; // by player
     TickStats stats_;
     LodMap lod_map_;

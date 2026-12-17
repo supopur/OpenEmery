@@ -413,8 +413,22 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
     return aim;
 }
 
+bool SimView::selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const {
+    // Only the players' units (the server decides, sim::kPlayerUnit), and downed persons to
+    // see their health: not parked cars, standpipes or civilians (maintainer, 2026-12-17).
+    const sim::ObjectState* o = id ? snapshot.find(id) : nullptr;
+    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0) {
+        return false;
+    }
+    return (o->flags & sim::kPlayerUnit) != 0 ||
+           (!is_vehicle(id) && (o->flags & (sim::kInjured | sim::kDead)) != 0);
+}
+
 void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
-    const sim::ObjectId best = object_at(ray, snapshot);
+    sim::ObjectId best = object_at(ray, snapshot);
+    if (!selectable(best, snapshot)) {
+        best = {}; // a click on what cannot be selected is a click on the ground
+    }
     const auto it = std::find(selected_.begin(), selected_.end(), best);
     if (!best) {
         if (!add) {
@@ -805,7 +819,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     hovered_ = pointer_over_world_ ? hovered : sim::ObjectId{};
     const std::optional<Vec3> ground = ground_hit(ray);
     const Vec3 point = aim.point;
-    if (in.left_double_clicked && unit_hovered) {
+    if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
         // Like a left click and then a right click on the unit: its default action on itself.
         selected_ = {hovered};
         order(selected_, "", hovered, point, true);

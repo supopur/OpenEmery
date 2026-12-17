@@ -418,6 +418,62 @@ bool Simulation::may_command(PlayerId player, ObjectId object, std::string* reas
     return why.empty();
 }
 
+namespace {
+
+// Squad vehicle types of the legacy VehicleType (likely; the same set as the script API's
+// is_squad_vehicle): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
+bool squad_vehicle_type(std::int32_t t) {
+    return (t >= 1 && t <= 24) || t == 100 || t == 101 || t == 102 || t == 200 || t == 300 || t == 400 ||
+           t == 500;
+}
+
+} // namespace
+
+bool Simulation::is_player_unit(ObjectId object) const {
+    const std::uint32_t s = world_.slot(object);
+    if (s == World::kNoSlot) {
+        return false;
+    }
+    if ((world_.flags(s) & kCommandable) != 0 || world_.owner(s) != kNoPlayer) {
+        return true;
+    }
+    switch (world_.kind(s)) {
+    case ObjectKind::Person: {
+        const PersonState* p = persons_.find(object);
+        return p && p->role == PersonRole::Squad;
+    }
+    case ObjectKind::Vehicle: {
+        if (const Mover* m = world_.mover(object); m && m->role >= 0) {
+            return squad_vehicle_type(m->role);
+        }
+        const std::string& prototype = world_.prototype(s);
+        auto it = unit_type_cache_.find(prototype);
+        if (it == unit_type_cache_.end()) {
+            const model::UnitPrototype* u = unit(object);
+            it = unit_type_cache_.emplace(prototype, u ? u->type : 0).first;
+        }
+        return squad_vehicle_type(it->second);
+    }
+    default:
+        return false;
+    }
+}
+
+bool Simulation::selectable_by(PlayerId player, ObjectId object) const {
+    const std::uint32_t s = world_.slot(object);
+    if (s == World::kNoSlot || (world_.flags(s) & (kHidden | kNotSelectable)) != 0) {
+        return false;
+    }
+    if (player == kSystemPlayer) {
+        return true; // scripts select what they like
+    }
+    if (is_player_unit(object)) {
+        return may_command(player, object);
+    }
+    const PersonState* p = persons_.find(object);
+    return p && (p->injured || p->dead); // a downed person: to see its health
+}
+
 // --- Commands -------------------------------------------------------------------
 
 bool Simulation::allowed(PlayerId issuer, ObjectId object, std::string& reason) const {
@@ -1062,12 +1118,14 @@ void Simulation::apply(const CommandMessage& msg) {
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetSelected>) {
-                // Selecting is not commanding: any player may select what it sees.
+                // A player selects only player units it may command, and downed persons
+                // (maintainer, 2026-12-17: not parked cars, standpipes or civilians).
                 const std::uint32_t slot = world_.slot(c.object);
                 if (slot == World::kNoSlot) {
                     reject("no such object");
                 } else if (c.selected) {
-                    if ((world_.flags(slot) & (kHidden | kNotSelectable)) == 0) {
+                    if (selectable_by(msg.issuer == kSystemPlayer ? kSystemPlayer : player_of(msg.issuer),
+                                      c.object)) {
                         const PlayerId p = player_of(msg.issuer);
                         set_selected(slot, p, true);
                         world_.events().raise(
@@ -4167,7 +4225,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
         const Mover& m = movers[i];
         ObjectState& s = out.objects[i];
         s.id = m.id;
-        s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy));
+        s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy)) |
+                  (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
         s.position = world_.position(m.slot);
         s.heading = m.heading;
         s.speed = m.speed;
