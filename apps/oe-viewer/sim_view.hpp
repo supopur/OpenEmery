@@ -34,6 +34,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/target_requests.hpp"
+#include "oe/render/person_pose.hpp"
 #include "oe/render/script_camera.hpp"
 #include "oe/render/slush_map.hpp"
 #include "oe/render/target_highlight.hpp"
@@ -321,7 +322,10 @@ class SimView {
         std::uint32_t palette = 0;
         const ClipRef* clip = nullptr;
         double time_ms = 0;
+        render::ScriptedClip scripted; // the last SwitchAnim: one-shot clips play once
     };
+    // Person clips by folded name: true loops, false plays once (Specs/animationinfo.xml).
+    std::unordered_map<std::string, bool> clip_loops_;
     std::unordered_map<const CpuModel*, ModelClips> model_clips_;
     std::unordered_map<render::InstanceSet::Id, PartAnim> part_anims_;
     std::vector<Mat4> anim_local_, anim_world_;

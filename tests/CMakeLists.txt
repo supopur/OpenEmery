@@ -90,6 +90,7 @@ oe_add_tests(codec
     codec/test_campaign.cpp
     codec/test_soundtracks.cpp
     codec/test_terrain_types.cpp
+    codec/test_animation_info.cpp
     codec/test_ui.cpp
     codec/test_toml.cpp
     codec/test_mod_config.cpp

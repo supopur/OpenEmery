@@ -65,7 +65,16 @@ each skinned person its own bone palette and draws the equipment prototype at th
 `hand_r` (the nozzle while its hose is connected). Snapshots carry what this needs
 (`ObjectState::equipment`, `animation`, `action`, `Snapshot::animation_names`).
 
+A clip a script switches to (`PushActionSwitchAnim`) plays as `Data/Specs/animationinfo.xml`
+says: a looping one (`mode="1"`, `idleequipped2`) until something replaces it, a one-shot one
+(`mode="0"`, `putobj03_b`, `kneeldown`) once, and then the person's own clips again
+(`render::ScriptedClip`; clips the file does not list loop). The action itself ends at once,
+which is why scripts wait after it (KH's `FOXUseStandrohr`: `putobj03_b`, then a 1 s wait).
+Before 2026-12-17 every switched clip looped and stayed: a firefighter who had set a standpipe
+kept bending over the hydrant. That the original plays a one-shot clip once and then returns
+to the person's own clips is **likely** (from `mode` and the scripts' waits), not confirmed.
+
 Not yet: `PushActionInterruptAnim` and `SetAnimation` (scripts), female clips, idle
-variants, one-shot clips (`getinjuredup` loops), the
+variants, one-shot clips the person's own pose picks (`getinjuredup` loops), the
 paramedic-team carrying model, the cost of animating every person every frame
 (not yet measured in a Release build).

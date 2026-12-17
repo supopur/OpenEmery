@@ -833,7 +833,11 @@ command that refuses `hydrant02`). Fixed 2026-12-17 in the default action (above
 what takes it comes before walking). A test that picks `FOXUseStandrohr` by name, as the first
 check did, cannot see this. Second, where a bush's leaves hang over the hydrant the ray met the
 bush first, `FOXUseStandrohr` refused the bush and the server made the click the ground. The
-server now also tries the objects behind the first hit ([sim.md](../sim.md) "Viewer"). The black square on closed hydrants was their open lid, a child
+server now also tries the objects behind the first hit ([sim.md](../sim.md) "Viewer"). After
+the standpipe was set the firefighter kept bending over the hydrant: the script's last
+`PushActionSwitchAnim("putobj03_b")` is a one-shot clip, which OpenEmery looped forever; it now
+plays once ([animations.md](animations.md)). The chain itself ends (child 3 makes him
+commandable again). The black square on closed hydrants was their open lid, a child
 the map leaves off ([e4m.md](../formats/e4m.md#object-children)). Left in KH:
 `FOXUseStandrohr` stays on the person's bar after the standpipe is set (seen in OpenEmery;
 whether the original removes it is **unknown**).

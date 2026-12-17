@@ -65,3 +65,21 @@ TEST_CASE("person pose: equipment in the hand and clip rates") {
     CHECK(person_clip_rate("walk", 0) == doctest::Approx(0.4f));
     CHECK(person_clip_rate("idle", 500) == 1);
 }
+
+TEST_CASE("person pose: a scripted one-shot clip plays once, a looping one until replaced") {
+    ScriptedClip s;
+    // KH's standpipe: putobj03_b (one-shot, 1 s) then nothing switches it back.
+    CHECK(s.update("putobj03_b", false, 1000, 16) == "putobj03_b"); // just switched: from the start
+    CHECK(s.update("putobj03_b", false, 1000, 500) == "putobj03_b");
+    CHECK(s.update("putobj03_b", false, 1000, 499) == "putobj03_b");
+    CHECK(s.update("putobj03_b", false, 1000, 1).empty()); // played once: idle again
+    CHECK(s.update("putobj03_b", false, 1000, 5000).empty()); // and stays so
+    // A new switch plays again.
+    CHECK(s.update("putobj03", false, 1000, 16) == "putobj03");
+    // Looping, or of unknown length: until something replaces it.
+    CHECK(s.update("idleequipped2", true, 1000, 16) == "idleequipped2");
+    CHECK(s.update("idleequipped2", true, 1000, 60000) == "idleequipped2");
+    CHECK(s.update("kneeldown", false, 0, 16) == "kneeldown");
+    CHECK(s.update("kneeldown", false, 0, 60000) == "kneeldown");
+    CHECK(s.update("", true, 0, 16).empty());
+}

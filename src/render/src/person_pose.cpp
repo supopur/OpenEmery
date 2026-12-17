@@ -107,6 +107,22 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
     return {};
 }
 
+std::string_view ScriptedClip::update(std::string_view scripted, bool loops, double duration_ms, double dt_ms) {
+    if (scripted != name_) {
+        name_.assign(scripted);
+        played_ms_ = 0;
+        return name_;
+    }
+    if (name_.empty()) {
+        return {};
+    }
+    played_ms_ += std::max(0.0, dt_ms);
+    if (!loops && duration_ms > 0 && played_ms_ >= duration_ms) {
+        return {}; // played once: the person's own clips again
+    }
+    return name_;
+}
+
 float person_clip_rate(std::string_view clip, float speed) {
     const float s = speed < 0 ? -speed : speed;
     if (clip.starts_with("walk")) {

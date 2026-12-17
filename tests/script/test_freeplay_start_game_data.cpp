@@ -336,7 +336,16 @@ TEST_CASE("KH: the default order on ground, vehicle and splitter is what the scr
     REQUIRE(has_command(sim, piper, "FOXUseStandrohr"));
     CHECK(preferred(piper, hydrant) == "FOXUseStandrohr");
     CHECK(preferred(piper, kNoObject) == "MoveTo");
+    const auto commandable = [&] { return (sim.world().flags(sim.world().slot(piper)) & kCommandable) != 0; };
     REQUIRE(game.order("FOXUseStandrohr", piper, hydrant));
     game.run(5);
     CHECK(has_command(sim, hydrant, "Stand"));
+    // The chain ends (child 3 makes him commandable again) and he stands idle: nothing left to
+    // do, no equipment. His last SwitchAnim ("putobj03_b") is a one-shot clip that the viewer
+    // plays once (render::ScriptedClip), not a pose he keeps.
+    const Mover* m = sim.world().mover(piper);
+    REQUIRE(m);
+    CHECK(m->actions.empty());
+    CHECK(commandable()); // SetCommandable(false) while placing, true again at the end
+    CHECK(sim.equipment(piper) == 0);
 }

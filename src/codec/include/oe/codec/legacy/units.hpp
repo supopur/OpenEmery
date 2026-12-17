@@ -43,6 +43,11 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
 // keyed by the prototype path in ASCII lower case. Fails if there is no <vehiclespecs>.
 Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(ByteView data);
 
+// Whether each person clip of Specs/animationinfo.xml loops (mode 1) or plays once (mode 0),
+// keyed by the clip name in ASCII lower case (docs/formats/vmo.md). An entry without a mode
+// loops. Fails if there is no <animationinfo>.
+Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data);
+
 // The unit part of every prototype the map places or spawns, of the catalogue's
 // vehicles and of the `more` prototypes (units that can be called, crews), and of placed
 // objects and houses that have flags, connectors or doors, or are hydrants, keyed by the

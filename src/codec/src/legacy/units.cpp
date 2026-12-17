@@ -334,6 +334,31 @@ Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(
     return out;
 }
 
+Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data) {
+    auto doc = read_legacy_xml(data);
+    if (!doc) {
+        return doc.error();
+    }
+    const model::PropertyNode* root = find_child_ci(doc->root, "animationinfo");
+    if (!root) {
+        return make_error("no <animationinfo> element");
+    }
+    std::unordered_map<std::string, bool> out;
+    for (const auto& set : root->children) { // <adultset>
+        for (const auto& a : set.children) {
+            if (!equal_ci(a.name, "animation")) {
+                continue;
+            }
+            const auto name = a.get_string("name");
+            if (!name || name->empty()) {
+                continue;
+            }
+            out.insert_or_assign(lower(*name), a.get_int("mode").value_or(1) != 0);
+        }
+    }
+    return out;
+}
+
 namespace {
 
 // Seats and transport places the prototype leaves open, from the vehicle catalogue.

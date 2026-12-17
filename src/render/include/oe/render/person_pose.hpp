@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace oe::render {
@@ -35,6 +36,24 @@ struct PersonPoseInput {
 // The clip to play, best first: play the first one the model has. `out` holds up to
 // four names; the result is a part of it.
 std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::span<std::string_view, 4> out);
+
+// A clip a script switched a person to (SwitchAnim), as the original plays it: a looping one
+// until something replaces it, a one-shot one (Specs/animationinfo.xml mode 0: KH's
+// "putobj03_b" setting a standpipe) once, and then the person's own clips again. The
+// simulation keeps the last switch; this follows it per drawn person.
+class ScriptedClip {
+public:
+    // `scripted`: the last SwitchAnim ("" none); `loops` and `duration_ms` describe that clip
+    // (a duration of 0: unknown, played as a loop); `dt_ms`: since the last call. Returns what
+    // to pass as PersonPoseInput::scripted: the clip, or "" once a one-shot clip has played.
+    std::string_view update(std::string_view scripted, bool loops, double duration_ms, double dt_ms);
+    // How far into the clip it is, in milliseconds.
+    double played_ms() const { return played_ms_; }
+
+private:
+    std::string name_;
+    double played_ms_ = 0;
+};
 
 // How fast to play a walk or run clip at `speed`, so the feet roughly keep up.
 float person_clip_rate(std::string_view clip, float speed);

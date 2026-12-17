@@ -3,6 +3,7 @@
 
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/person_pose.hpp"
@@ -90,6 +91,12 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
                             Scene& scene, bool traffic, MapStream& stream) {
     loader_ = &loader;
     hose_view_.start(loader, renderer, scene);
+    // Which person clips play once (a script's SwitchAnim to one of them ends after one play).
+    if (auto xml = loader.read("Specs/animationinfo.xml")) {
+        if (auto loops = codec::legacy::read_clip_loops(*xml)) {
+            clip_loops_ = std::move(*loops);
+        }
+    }
     // The view's own copy of the map: the ground for picking, roads for the overlay.
     auto map = read_map(loader, map_path);
     if (!map) {
@@ -1156,7 +1163,15 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
                   : is(T::EnterVehicle) || is(T::PutInVehicle) ? render::PersonActivity::EnterVehicle
                                                                : render::PersonActivity::None;
     if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
-        in.scripted = (*snapshot.animation_names)[state.animation];
+        // A one-shot clip plays once, then the person's own clips again.
+        const std::string& name = (*snapshot.animation_names)[state.animation];
+        const std::string key = vfs::fold_case(name);
+        const auto found = mc.by_name.find(key);
+        const auto mode = clip_loops_.find(key);
+        in.scripted = pa.scripted.update(name, mode == clip_loops_.end() || mode->second,
+                                         found != mc.by_name.end() ? found->second.duration_ms : 0, dt_ms);
+    } else {
+        pa.scripted.update({}, true, 0, dt_ms);
     }
     std::array<std::string_view, 4> names;
     const ClipRef* clip = nullptr;
