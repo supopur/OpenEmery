@@ -61,6 +61,7 @@ class MapEdit {
     // --- Objects -----------------------------------------------------------------------------------
     // Adds a new object; its id and map id are given here. The id, or none.
     ElementId place(ObjectState object, const std::string& label);
+    // Removes the selected objects that are not locked, and the selected entities.
     bool remove_selected();
     // The selection as text for the clipboard ("" if nothing to copy).
     std::string copy() const;
@@ -83,6 +84,20 @@ class MapEdit {
     // Per-instance values of one or several objects: `change` alters each record.
     bool set_objects(const std::vector<ElementId>& ids, const std::function<void(model::MapObject&)>& change,
                      const std::string& label, std::uint64_t gesture = 0);
+
+    // --- Entities: areas, lines and points ------------------------------------------------------
+    // A new element of `kind` through `points` (on the ground if `on_ground`), named and numbered;
+    // it is selected. Its id, or none.
+    ElementId create_entity(model::MapEntityKind kind, std::vector<Vec3> points, bool on_ground,
+                            const std::string& label);
+    // The selected entities.
+    std::vector<ElementId> selected_entities() const;
+    // `change` alters each record; what is derived from it is brought up to date (finish_entity).
+    // One step; with the same non-zero `gesture` as the step before, the same step.
+    bool edit_entities(const std::vector<ElementId>& ids, const std::function<void(model::MapEntity&)>& change,
+                       const std::string& label, std::uint64_t gesture = 0);
+    // Moves whole entities (their points and the rest follow).
+    bool move_entities(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture = 0);
 
   private:
     std::vector<ElementId> selected_objects() const; // locked ones too

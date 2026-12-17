@@ -254,6 +254,303 @@ bool read_placement(ByteReader& in, Placement& p) {
            read_box(in, p.bounds);
 }
 
+// --- Entities ---------------------------------------------------------------------------------
+
+void write_points(ByteWriter& out, const std::vector<Vec3>& points) {
+    out.u32(static_cast<std::uint32_t>(points.size()));
+    for (const Vec3& p : points) {
+        write_vec(out, p);
+    }
+}
+
+bool read_points(ByteReader& in, std::vector<Vec3>& points) {
+    const auto n = read_count(in, 12);
+    if (!n) {
+        return false;
+    }
+    points.resize(*n);
+    for (Vec3& p : points) {
+        if (!read_vec(in, p)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void write_mesh(ByteWriter& out, const model::Mesh& m) {
+    out.u32(static_cast<std::uint32_t>(m.materials.size()));
+    for (const model::MeshMaterial& material : m.materials) {
+        out.text(material.name);
+        out.text(material.texture);
+        write_node(out, material.extra);
+    }
+    out.u32(static_cast<std::uint32_t>(m.vertices.size()));
+    for (const model::MeshVertex& v : m.vertices) {
+        write_vec(out, v.position);
+        write_vec(out, v.normal);
+        out.f32(v.uv.x);
+        out.f32(v.uv.y);
+    }
+    out.u32(static_cast<std::uint32_t>(m.triangles.size()));
+    for (const model::MeshTriangle& t : m.triangles) {
+        for (const std::uint32_t v : t.vertices) {
+            out.u32(v);
+        }
+        out.u32(t.material);
+    }
+    out.u32(static_cast<std::uint32_t>(m.vertex_colors.size()));
+    for (const std::uint32_t c : m.vertex_colors) {
+        out.u32(c);
+    }
+    write_box(out, m.bounds);
+    write_vec(out, m.sphere_center);
+    out.f32(m.sphere_radius);
+    write_node(out, m.metadata);
+}
+
+// Bones and morphs are not kept: a map's own meshes (decals, detail polygons) have none.
+bool read_mesh(ByteReader& in, model::Mesh& m) {
+    const auto materials = read_count(in, 12);
+    if (!materials) {
+        return false;
+    }
+    m.materials.resize(*materials);
+    for (model::MeshMaterial& material : m.materials) {
+        auto name = read_text(in);
+        auto texture = name ? read_text(in) : std::nullopt;
+        if (!texture) {
+            return false;
+        }
+        material.name = std::move(*name);
+        material.texture = std::move(*texture);
+        if (!read_node(in, material.extra, 0)) {
+            return false;
+        }
+    }
+    const auto vertices = read_count(in, 32);
+    if (!vertices) {
+        return false;
+    }
+    m.vertices.resize(*vertices);
+    for (model::MeshVertex& v : m.vertices) {
+        const auto u = in.f32(), w = in.f32();
+        if (!read_vec(in, v.position) || !read_vec(in, v.normal) || !u || !w) {
+            return false;
+        }
+        v.uv = {*u, *w};
+    }
+    const auto triangles = read_count(in, 16);
+    if (!triangles) {
+        return false;
+    }
+    m.triangles.resize(*triangles);
+    for (model::MeshTriangle& t : m.triangles) {
+        for (std::uint32_t& v : t.vertices) {
+            const auto read = in.u32();
+            if (!read || *read >= m.vertices.size()) {
+                return false;
+            }
+            v = *read;
+        }
+        const auto material = in.u32();
+        if (!material || *material >= std::max<std::size_t>(1, m.materials.size())) {
+            return false;
+        }
+        t.material = *material;
+    }
+    const auto colors = read_count(in, 4);
+    if (!colors) {
+        return false;
+    }
+    m.vertex_colors.resize(*colors);
+    for (std::uint32_t& c : m.vertex_colors) {
+        const auto read = in.u32();
+        if (!read) {
+            return false;
+        }
+        c = *read;
+    }
+    const auto radius = read_box(in, m.bounds) && read_vec(in, m.sphere_center) ? in.f32() : std::nullopt;
+    if (!radius) {
+        return false;
+    }
+    m.sphere_radius = *radius;
+    return read_node(in, m.metadata, 0);
+}
+
+void write_entity(ByteWriter& out, const model::MapEntity& e) {
+    out.u8(static_cast<std::uint8_t>(e.kind));
+    out.u32(e.id);
+    out.text(e.name);
+    out.u8(e.bounds ? 1 : 0);
+    if (e.bounds) {
+        write_box(out, *e.bounds);
+    }
+    out.u8(e.area ? 1 : 0);
+    if (e.area) {
+        write_points(out, e.area->points);
+        out.u8(e.area->bounds ? 1 : 0);
+        if (e.area->bounds) {
+            write_box(out, *e.area->bounds);
+        }
+        write_node(out, e.area->extra);
+    }
+    write_points(out, e.points);
+    out.u32(static_cast<std::uint32_t>(e.widths.size()));
+    for (const float w : e.widths) {
+        out.f32(w);
+    }
+    out.u32(e.path_mode);
+    out.text(e.reference);
+    out.u32(static_cast<std::uint32_t>(e.spawns.size()));
+    for (const model::MapSpawnChoice& c : e.spawns) {
+        out.text(c.prototype);
+        out.f32(c.weight);
+    }
+    out.u32(e.spawn.kind);
+    out.f32(e.spawn.interval);
+    out.f32(e.spawn.limit);
+    out.f32(e.spawn.speed);
+    out.u8(e.spawn.active);
+    out.u8(e.mesh ? 1 : 0);
+    if (e.mesh) {
+        write_mesh(out, *e.mesh);
+    }
+    out.u8(e.waiting ? 1 : 0);
+    if (e.waiting) {
+        write_vec(out, e.waiting->direction);
+        write_vec(out, e.waiting->centre);
+        out.f32(e.waiting->radius);
+        out.u8(e.waiting->type);
+    }
+    write_node(out, e.extra);
+}
+
+bool read_entity(ByteReader& in, model::MapEntity& e) {
+    const auto kind = in.u8();
+    const auto id = in.u32();
+    auto name = id ? read_text(in) : std::nullopt;
+    if (!kind || *kind > static_cast<std::uint8_t>(model::MapEntityKind::Decal) || !name) {
+        return false;
+    }
+    e.kind = static_cast<model::MapEntityKind>(*kind);
+    e.id = *id;
+    e.name = std::move(*name);
+    auto flag = in.u8();
+    if (!flag) {
+        return false;
+    }
+    if (*flag) {
+        Aabb box;
+        if (!read_box(in, box)) {
+            return false;
+        }
+        e.bounds = box;
+    }
+    if (!(flag = in.u8())) {
+        return false;
+    }
+    if (*flag) {
+        model::MapPolygon polygon;
+        if (!read_points(in, polygon.points) || !(flag = in.u8())) {
+            return false;
+        }
+        if (*flag) {
+            Aabb box;
+            if (!read_box(in, box)) {
+                return false;
+            }
+            polygon.bounds = box;
+        }
+        if (!read_node(in, polygon.extra, 0)) {
+            return false;
+        }
+        e.area = std::move(polygon);
+    }
+    if (!read_points(in, e.points)) {
+        return false;
+    }
+    const auto widths = read_count(in, 4);
+    if (!widths) {
+        return false;
+    }
+    e.widths.resize(*widths);
+    for (float& w : e.widths) {
+        const auto v = in.f32();
+        if (!v) {
+            return false;
+        }
+        w = *v;
+    }
+    const auto mode = in.u32();
+    auto reference = mode ? read_text(in) : std::nullopt;
+    const auto choices = reference ? read_count(in, 8) : std::nullopt;
+    if (!reference || !choices) {
+        return false;
+    }
+    e.path_mode = *mode;
+    e.reference = std::move(*reference);
+    e.spawns.resize(*choices);
+    for (model::MapSpawnChoice& c : e.spawns) {
+        auto prototype = read_text(in);
+        const auto weight = prototype ? in.f32() : std::nullopt;
+        if (!weight) {
+            return false;
+        }
+        c.prototype = std::move(*prototype);
+        c.weight = *weight;
+    }
+    const auto spawn_kind = in.u32();
+    const auto interval = in.f32(), limit = in.f32(), speed = in.f32();
+    const auto active = in.u8();
+    if (!spawn_kind || !interval || !limit || !speed || !active) {
+        return false;
+    }
+    e.spawn = {*spawn_kind, *interval, *limit, *speed, *active};
+    if (!(flag = in.u8())) {
+        return false;
+    }
+    if (*flag) {
+        model::Mesh mesh;
+        if (!read_mesh(in, mesh)) {
+            return false;
+        }
+        e.mesh = std::move(mesh);
+    }
+    if (!(flag = in.u8())) {
+        return false;
+    }
+    if (*flag) {
+        model::MapWaitingPoint w;
+        const auto radius = read_vec(in, w.direction) && read_vec(in, w.centre) ? in.f32() : std::nullopt;
+        const auto type = radius ? in.u8() : std::nullopt;
+        if (!type) {
+            return false;
+        }
+        w.radius = *radius;
+        w.type = *type;
+        e.waiting = w;
+    }
+    return read_node(in, e.extra, 0);
+}
+
+std::size_t entity_bytes(const model::MapEntity& e) {
+    std::size_t n = sizeof(e) + e.name.capacity() + e.reference.capacity() + e.points.capacity() * 12 +
+                    e.widths.capacity() * 4 + node_bytes(e.extra) - sizeof(e.extra);
+    if (e.area) {
+        n += e.area->points.capacity() * 12 + node_bytes(e.area->extra);
+    }
+    for (const model::MapSpawnChoice& c : e.spawns) {
+        n += sizeof(c) + c.prototype.capacity();
+    }
+    if (e.mesh) {
+        n += e.mesh->vertices.capacity() * sizeof(model::MeshVertex) +
+             e.mesh->triangles.capacity() * sizeof(model::MeshTriangle) + e.mesh->vertex_colors.capacity() * 4 +
+             e.mesh->materials.capacity() * sizeof(model::MeshMaterial);
+    }
+    return n;
+}
+
 // --- Commands ----------------------------------------------------------------------------------
 
 // The whole list of placed objects is one part: a map has no files yet, and a name for every object
@@ -497,6 +794,82 @@ class SetObjects final : public ChangeCommand<ObjectChange> {
     }
 };
 
+class AddEntities final : public MapCommand {
+  public:
+    AddEntities(std::vector<EntityState> entities, std::string label)
+        : MapCommand(std::move(label)), entities_(std::move(entities)) {}
+
+    std::string_view type() const override { return "map.add_entities"; }
+    std::size_t bytes() const override {
+        std::size_t n = sizeof(*this);
+        for (const EntityState& s : entities_) {
+            n += sizeof(s) + entity_bytes(s.entity) - sizeof(s.entity);
+        }
+        return n;
+    }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        out.u32(static_cast<std::uint32_t>(entities_.size()));
+        for (const EntityState& s : entities_) {
+            write_entity_state(out, s);
+        }
+    }
+
+  private:
+    void apply_to(MapDocument& d) override {
+        std::vector<ElementId> ids;
+        for (const EntityState& s : entities_) {
+            d.put_entity(s);
+            ids.push_back(s.id);
+        }
+        d.selection().assign(std::move(ids));
+    }
+    void revert_in(MapDocument& d) override {
+        std::vector<ElementId> ids;
+        for (const EntityState& s : entities_) {
+            d.set_removed(s.id, true);
+            ids.push_back(s.id);
+        }
+        d.selection().remove_all(ids);
+    }
+    std::vector<EntityState> entities_;
+};
+
+class SetEntities final : public ChangeCommand<EntityChange> {
+  public:
+    using ChangeCommand::ChangeCommand;
+    std::string_view type() const override { return "map.set_entities"; }
+    std::size_t bytes() const override {
+        std::size_t n = sizeof(*this) + changes_.capacity() * sizeof(EntityChange);
+        for (const EntityChange& c : changes_) {
+            n += entity_bytes(c.before) + entity_bytes(c.after) - 2 * sizeof(model::MapEntity);
+        }
+        return n;
+    }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        out.u64(gesture_);
+        out.u32(static_cast<std::uint32_t>(changes_.size()));
+        for (const EntityChange& c : changes_) {
+            out.u64(c.id.value);
+            write_entity(out, c.before);
+            write_entity(out, c.after);
+        }
+    }
+
+  private:
+    void apply_to(MapDocument& d) override {
+        for (const EntityChange& c : changes_) {
+            d.put_entity({c.id, c.after});
+        }
+    }
+    void revert_in(MapDocument& d) override {
+        for (const EntityChange& c : changes_) {
+            d.put_entity({c.id, c.before});
+        }
+    }
+};
+
 // --- Loaders -----------------------------------------------------------------------------------
 
 std::unique_ptr<Command> load_add(ByteReader& in) {
@@ -604,6 +977,41 @@ std::unique_ptr<Command> load_objects(ByteReader& in) {
     return set_objects(std::move(changes), std::move(*label), *gesture);
 }
 
+std::unique_ptr<Command> load_add_entities(ByteReader& in) {
+    auto label = read_text(in);
+    const auto n = label ? read_count(in, 32) : std::nullopt;
+    if (!n) {
+        return nullptr;
+    }
+    std::vector<EntityState> entities;
+    for (std::uint32_t i = 0; i < *n; ++i) {
+        auto s = read_entity_state(in);
+        if (!s) {
+            return nullptr;
+        }
+        entities.push_back(std::move(*s));
+    }
+    return add_entities(std::move(entities), std::move(*label));
+}
+
+std::unique_ptr<Command> load_set_entities(ByteReader& in) {
+    auto label = read_text(in);
+    const auto gesture = in.u64();
+    const auto n = label && gesture ? read_count(in, 32) : std::nullopt;
+    if (!n) {
+        return nullptr;
+    }
+    std::vector<EntityChange> changes(*n);
+    for (EntityChange& c : changes) {
+        const auto id = in.u64();
+        if (!id || !read_entity(in, c.before) || !read_entity(in, c.after)) {
+            return nullptr;
+        }
+        c.id = {*id};
+    }
+    return set_entities(std::move(changes), std::move(*label), *gesture);
+}
+
 } // namespace
 
 void write_object_state(ByteWriter& out, const ObjectState& state) {
@@ -630,6 +1038,30 @@ std::optional<ObjectState> read_object_state(ByteReader& in) {
     s.hidden = (*bits & 1) != 0;
     s.locked = (*bits & 2) != 0;
     return s;
+}
+
+void write_entity_state(ByteWriter& out, const EntityState& state) {
+    out.u64(state.id.value);
+    write_entity(out, state.entity);
+}
+
+std::optional<EntityState> read_entity_state(ByteReader& in) {
+    EntityState s;
+    const auto id = in.u64();
+    if (!id || !*id || !read_entity(in, s.entity)) {
+        return std::nullopt;
+    }
+    s.id = {*id};
+    return s;
+}
+
+std::unique_ptr<Command> add_entities(std::vector<EntityState> entities, std::string label) {
+    return std::make_unique<AddEntities>(std::move(entities), std::move(label));
+}
+
+std::unique_ptr<Command> set_entities(std::vector<EntityChange> changes, std::string label,
+                                      std::uint64_t gesture) {
+    return std::make_unique<SetEntities>(std::move(changes), std::move(label), gesture);
 }
 
 std::unique_ptr<Command> add_objects(std::vector<ObjectState> objects, std::string label) {
@@ -667,6 +1099,8 @@ const CommandRegistry& map_commands() {
         r.add("map.flags", load_flags);
         r.add("map.group", load_groups);
         r.add("map.set", load_objects);
+        r.add("map.add_entities", load_add_entities);
+        r.add("map.set_entities", load_set_entities);
         return r;
     }();
     return registry;

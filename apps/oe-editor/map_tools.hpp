@@ -3,6 +3,7 @@
 // grid, and what the keyboard does to the selection. Every change goes through editor::MapEdit, so
 // each is a step of the map's history.
 
+#include "area_tool.hpp"
 #include "keymap.hpp"
 #include "log.hpp"
 #include "map_view.hpp"
@@ -49,7 +50,9 @@ class MapTools {
     // The left button is busy with a tool: the camera leaves it alone.
     bool owns_left() const { return owns_left_; }
     // A G, R or S transform is running: the keys and buttons are its own.
-    bool modal() const { return modal_.has_value(); }
+    bool modal() const { return modal_.has_value() || area_.grabbing(); }
+    // The tool that draws areas, lines and points, and edits their points.
+    AreaTool& areas() { return area_; }
     // Gizmo, grid, ruler and marks, over the picture.
     void draw(ImDrawList& draw, Vec2 from, Vec2 size);
     // What the tools are waiting for, for the viewport's corner; "" when nothing.
@@ -100,6 +103,7 @@ class MapTools {
     ToolSettings& settings_;
     Log& log_;
     editor::MapEdit edit_;
+    AreaTool area_;
 
     Vec2 size_{1280, 800}, mouse_{}; // of the last viewport(), from its top left
     bool hovered_ = false;

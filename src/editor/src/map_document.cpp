@@ -84,6 +84,14 @@ std::string stem(std::string_view path) {
     return std::string(path);
 }
 
+// What an entity refers to: its target, material or sound, or the texture of its mesh.
+std::string source_of(const model::MapEntity& e) {
+    if (e.reference.empty() && e.mesh && !e.mesh->materials.empty()) {
+        return e.mesh->materials[0].texture;
+    }
+    return e.reference;
+}
+
 bool named(const std::string& name) {
     return !name.empty() && vfs::fold_case(name) != "unnamed";
 }
@@ -235,7 +243,7 @@ codec::native::NativeMap MapDocument::native() const {
             if (!e.removed) {
                 objects.push_back(slot);
             }
-        } else if (e.layer != MapLayer::EntryPoints && e.layer != MapLayer::Regions) {
+        } else if (e.layer != MapLayer::EntryPoints && e.layer != MapLayer::Regions && !e.removed) {
             entities.push_back(slot);
         }
     }
@@ -317,10 +325,7 @@ void MapDocument::build(const std::vector<codec::native::NativeObject>& objects,
     }
     for (std::size_t i = 0; i < map_.entities.size(); ++i) {
         const model::MapEntity& e = map_.entities[i];
-        std::string source = e.reference;
-        if (source.empty() && e.mesh && !e.mesh->materials.empty()) {
-            source = e.mesh->materials[0].texture;
-        }
+        std::string source = source_of(e);
         add({ElementId{entities[i]}, layer_of(e.kind), static_cast<std::uint32_t>(i), e.id,
              label_of(e.name, source, e.id), source, position_of(e), e.bounds});
     }
@@ -449,6 +454,19 @@ MapElement* MapDocument::placed(ElementId id) {
     return !e.removed && is_object_layer(e.layer) ? &e : nullptr;
 }
 
+const model::MapEntity* MapDocument::map_entity(ElementId id) const {
+    const MapElement* e = find(id);
+    return e && !is_object_layer(e->layer) && e->layer < MapLayer::EntryPoints ? &map_.entities[e->index] : nullptr;
+}
+
+std::optional<EntityState> MapDocument::entity_state(ElementId id) const {
+    const model::MapEntity* e = map_entity(id);
+    if (!e) {
+        return std::nullopt;
+    }
+    return EntityState{id, *e};
+}
+
 const model::MapObject* MapDocument::map_object(ElementId id) const {
     const MapElement* e = find(id);
     return e && is_object_layer(e->layer) ? &map_.objects[e->index] : nullptr;
@@ -551,6 +569,61 @@ void MapDocument::put(const ObjectState& state) {
     touch(slot);
 }
 
+void MapDocument::put_entity(const EntityState& state) {
+    ++list_revision_;
+    if (!state.id) {
+        return;
+    }
+    const model::MapEntity& entity = state.entity;
+    const auto known = by_id_.find(state.id.value);
+    std::uint32_t slot;
+    bool ordered = false; // already at its place in order_
+    if (known == by_id_.end()) {
+        slot = static_cast<std::uint32_t>(elements_.size());
+        MapElement e;
+        e.id = state.id;
+        e.layer = layer_of(entity.kind);
+        e.index = static_cast<std::uint32_t>(map_.entities.size());
+        e.removed = true; // counted below
+        map_.entities.push_back(entity);
+        by_id_.emplace(state.id.value, slot);
+        elements_.push_back(std::move(e));
+        haystack_.emplace_back();
+        folded_.emplace_back();
+        is_changed_.push_back(0);
+    } else {
+        slot = known->second;
+        const MapElement& old = elements_[slot];
+        if (old.layer >= MapLayer::EntryPoints || is_object_layer(old.layer) || old.layer != layer_of(entity.kind)) {
+            return; // a damaged journal: the id is not an entity of this kind
+        }
+        map_.entities[old.index] = entity;
+        ordered = true;
+    }
+    const std::string source = source_of(entity);
+    std::string label = label_of(entity.name, source, entity.id);
+    if (ordered && elements_[slot].label != label) {
+        std::erase(order_, slot);
+        ordered = false;
+    }
+    MapElement& e = elements_[slot];
+    if (e.removed) {
+        ++counts_[static_cast<std::size_t>(e.layer)];
+    }
+    e.removed = false;
+    e.legacy_id = entity.id;
+    e.label = std::move(label);
+    e.source = source;
+    e.position = position_of(entity);
+    e.bounds = entity.bounds;
+    next_map_id_ = std::max(next_map_id_, entity.id + 1);
+    index_element(slot);
+    if (!ordered) {
+        insert_in_order(slot);
+    }
+    touch(slot);
+}
+
 void MapDocument::set_removed(ElementId id, bool removed) {
     ++list_revision_;
     const auto at = by_id_.find(id.value);
@@ -558,11 +631,13 @@ void MapDocument::set_removed(ElementId id, bool removed) {
         return;
     }
     MapElement& e = elements_[at->second];
-    if (!is_object_layer(e.layer) || e.removed == removed) {
-        return;
+    if (e.layer >= MapLayer::EntryPoints || e.removed == removed) {
+        return; // the header's parts are not removed one by one
     }
     e.removed = removed;
-    count_name(map_.objects[e.index].name, removed ? -1 : 1);
+    if (is_object_layer(e.layer)) {
+        count_name(map_.objects[e.index].name, removed ? -1 : 1);
+    }
     auto& count = counts_[static_cast<std::size_t>(e.layer)];
     removed ? --count : ++count;
     touch(at->second);

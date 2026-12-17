@@ -3,10 +3,12 @@
 
 #include "editor_app.hpp"
 
+#include "area_tool.hpp"
 #include "ui_script.hpp"
 #include "widgets.hpp"
 
 #include "oe/codec/legacy/units.hpp"
+#include "oe/editor/entity_edit.hpp"
 #include "oe/vfs/path.hpp"
 
 #include "imgui.h"
@@ -162,6 +164,20 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
                 ImGui::SameLine();
                 ImGui::AlignTextToFramePadding();
                 ImGui::Text("%s (%zu)", editor::layer_name(r.layer), document.count(r.layer));
+                if (!editor::is_object_layer(r.layer) && r.layer < editor::MapLayer::EntryPoints) {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Select")) { // the whole section, to move, delete or change at once
+                        std::vector<ElementId> all;
+                        for (const editor::MapElement& e : document.elements()) {
+                            if (e.layer == r.layer && !e.removed) {
+                                all.push_back(e.id);
+                            }
+                        }
+                        document.selection().assign(std::move(all));
+                    }
+                    ui_mark(std::string("outliner.select.") + editor::layer_name(r.layer));
+                    tip("Select all of them: G moves, X deletes, the fields change them all");
+                }
             } else {
                 const editor::MapElement& e = document.elements()[static_cast<std::size_t>(r.element)];
                 const bool object = editor::is_object_layer(e.layer);
@@ -244,6 +260,13 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
     }
     if (editor::is_object_layer(element->layer) && tools_) {
         object_fields(document, primary, several);
+        view_->sync();
+        element = document.find(primary);
+        if (!element) {
+            return;
+        }
+    } else if (tools_ && document.map_entity(primary)) {
+        entity_fields(document, primary, several);
         view_->sync();
         element = document.find(primary);
         if (!element) {
@@ -504,6 +527,179 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
 }
 
 // Day, night and weather in the viewport: a preview, nothing of it is part of the map.
+// The fields of an area, line or point, from the table of its kind. With several of one kind
+// selected a change goes to all of them.
+void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, bool several) {
+    editor::MapEdit& edit = tools_->edit();
+    AreaTool& areas = tools_->areas();
+    const model::MapEntity& entity = *document.map_entity(primary);
+    const editor::EntityKindInfo* info = editor::entity_info(entity.kind);
+    if (!info) {
+        return;
+    }
+    std::vector<ElementId> ids;
+    for (const ElementId id : edit.selected_entities()) {
+        if (document.map_entity(id)->kind == entity.kind) {
+            ids.push_back(id);
+        }
+    }
+    ImGui::TextDisabled("%s", info->name);
+    tip(info->tip);
+    if (const std::string problem = editor::entity_problem(entity); !problem.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.3f, 1.0f));
+        ImGui::TextWrapped("%s", problem.c_str());
+        ImGui::PopStyleColor();
+    }
+    const auto began = [&] {
+        if (ImGui::IsItemActivated()) {
+            field_gesture_ = edit.new_gesture();
+        }
+    };
+    const auto ended = [&] {
+        if (ImGui::IsItemDeactivated()) {
+            edit.history().seal();
+        }
+    };
+
+    ImGui::SeparatorText("Fields");
+    if (ImGui::BeginTable("entity_fields", 2, ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+        for (const editor::EntityField& f : editor::entity_fields(entity.kind)) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(f.label);
+            tip(f.tip);
+            ImGui::TableNextColumn();
+            ImGui::PushID(f.id);
+            ImGui::SetNextItemWidth(-1);
+            const std::string label = std::string("Set ") + f.label;
+            const std::string mark = std::string("inspector.field.") + f.id;
+            switch (f.type) {
+            case editor::FieldType::Text: {
+                const ImGuiID item = ImGui::GetID("##text");
+                if (ImGui::GetActiveID() != item) {
+                    std::snprintf(entity_text_.data(), entity_text_.size(), "%s", f.text(entity).c_str());
+                }
+                ImGui::InputText("##text", entity_text_.data(), entity_text_.size());
+                ui_mark(mark);
+                if (ImGui::IsItemDeactivatedAfterEdit()) {
+                    const std::string value = entity_text_.data();
+                    edit.edit_entities(ids, [&](model::MapEntity& e) { f.set_text(e, value); }, label);
+                }
+                break;
+            }
+            case editor::FieldType::Number:
+            case editor::FieldType::Count: {
+                double value = f.number(entity);
+                const bool whole = f.type == editor::FieldType::Count;
+                const bool changed = ImGui::DragScalar("##n", ImGuiDataType_Double, &value,
+                                                       whole ? 1.0f : 0.05f, &f.min, &f.max,
+                                                       whole ? "%.0f" : "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ui_mark(mark);
+                began();
+                if (changed) {
+                    edit.edit_entities(ids, [&](model::MapEntity& e) { f.set_number(e, value); }, label,
+                                       field_gesture_);
+                }
+                ended();
+                break;
+            }
+            case editor::FieldType::Flag: {
+                bool value = f.number(entity) != 0;
+                if (ImGui::Checkbox("##f", &value)) {
+                    edit.edit_entities(ids, [&](model::MapEntity& e) { f.set_number(e, value ? 1 : 0); }, label);
+                }
+                ui_mark(mark);
+                break;
+            }
+            case editor::FieldType::Choice: {
+                const auto current = static_cast<std::size_t>(std::max(0.0, f.number(entity)));
+                const char* shown = current < f.choices.size() ? f.choices[current].c_str() : "?";
+                if (ImGui::BeginCombo("##c", shown)) {
+                    for (std::size_t i = 0; i < f.choices.size(); ++i) {
+                        if (ImGui::Selectable(f.choices[i].c_str(), i == current)) {
+                            edit.edit_entities(ids, [&](model::MapEntity& e) { f.set_number(e, static_cast<double>(i)); },
+                                               label);
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                ui_mark(mark);
+                break;
+            }
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+
+    // --- Where it is ---------------------------------------------------------------------------
+    ImGui::SeparatorText(info->shape == editor::EntityShape::Point ? "Position" : "Points");
+    const auto metres = [](Vec3 v) { return std::array<float, 3>{v.x / editor::kUnitsPerMetre, v.y / editor::kUnitsPerMetre, v.z / editor::kUnitsPerMetre}; };
+    if (info->shape == editor::EntityShape::Point && !several) {
+        std::array<float, 3> at = metres(editor::entity_place(entity));
+        const bool changed = ImGui::DragFloat3("Position", at.data(), 0.05f, 0, 0, "%.2f m");
+        ui_mark("inspector.entity.position");
+        tip("In metres. G moves it with the pointer.");
+        began();
+        if (changed) {
+            const Vec3 place{at[0] * editor::kUnitsPerMetre, at[1] * editor::kUnitsPerMetre,
+                             at[2] * editor::kUnitsPerMetre};
+            edit.edit_entities({primary}, [&](model::MapEntity& e) { editor::set_entity_place(e, place); },
+                               "Move", field_gesture_);
+        }
+        ended();
+        return;
+    }
+    if (info->shape == editor::EntityShape::Point) {
+        ImGui::TextDisabled("G moves them with the pointer");
+        return;
+    }
+    const std::size_t count = editor::entity_points(entity).size();
+    ImGui::TextDisabled("%zu points", count);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("All")) {
+        areas.select_all_vertices();
+    }
+    ui_mark("inspector.points.all");
+    tip("Select every point, to move or delete them together");
+    if (info->shape == editor::EntityShape::Line) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reverse")) {
+            areas.reverse_primary();
+        }
+        ui_mark("inspector.points.reverse");
+        tip("Turn the order of the points round (the direction of a path)");
+    }
+    if (areas.has_vertices() && areas.vertices().size() == 1 && !several) {
+        const std::size_t index = areas.vertices().front();
+        const std::vector<Vec3>& points = editor::entity_points(entity);
+        if (index < points.size()) {
+            std::array<float, 3> at = metres(points[index]);
+            const bool changed = ImGui::DragFloat3("Point", at.data(), 0.05f, 0, 0, "%.2f m");
+            ui_mark("inspector.point");
+            tip("The selected point, in metres");
+            began();
+            if (changed) {
+                const Vec3 place{at[0] * editor::kUnitsPerMetre, at[1] * editor::kUnitsPerMetre,
+                                 at[2] * editor::kUnitsPerMetre};
+                edit.edit_entities({primary}, [&](model::MapEntity& e) {
+                    if (index < editor::entity_points(e).size()) {
+                        editor::entity_points(e)[index] = place;
+                    }
+                }, "Move point", field_gesture_);
+            }
+            ended();
+        }
+    } else {
+        ImGui::TextDisabled("Click a point to select it");
+        help("Shift+click an edge adds a point. G moves the selected points, or the whole shape if none "
+             "is selected; X or Backspace deletes them.");
+    }
+}
+
 void EditorApp::environment_popup() {
     if (!ImGui::BeginPopup("environment")) {
         return;

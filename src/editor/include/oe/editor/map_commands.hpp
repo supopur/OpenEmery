@@ -47,6 +47,16 @@ struct ObjectChange {
 std::unique_ptr<Command> set_objects(std::vector<ObjectChange> changes, std::string label,
                                      std::uint64_t gesture = 0);
 
+// Adds entities (areas, lines, points) and selects them. Removing them is remove_objects().
+std::unique_ptr<Command> add_entities(std::vector<EntityState> entities, std::string label);
+// Whole records of entities, before and after (fields, points, name).
+struct EntityChange {
+    ElementId id;
+    model::MapEntity before, after;
+};
+std::unique_ptr<Command> set_entities(std::vector<EntityChange> changes, std::string label,
+                                      std::uint64_t gesture = 0);
+
 // The loaders of the commands above.
 const CommandRegistry& map_commands();
 
@@ -54,5 +64,7 @@ const CommandRegistry& map_commands();
 // bytes that are not a whole, sane record.
 void write_object_state(ByteWriter& out, const ObjectState& state);
 std::optional<ObjectState> read_object_state(ByteReader& in);
+void write_entity_state(ByteWriter& out, const EntityState& state);
+std::optional<EntityState> read_entity_state(ByteReader& in);
 
 } // namespace oe::editor

@@ -1,5 +1,7 @@
 #include "oe/editor/map_edit.hpp"
 
+#include "oe/editor/entity_edit.hpp"
+
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -386,6 +388,9 @@ ElementId MapEdit::place(ObjectState object, const std::string& label) {
 
 bool MapEdit::remove_selected() {
     std::vector<ElementId> ids = movable();
+    for (const ElementId id : selected_entities()) {
+        ids.push_back(id);
+    }
     if (ids.empty()) {
         return false;
     }
@@ -668,6 +673,67 @@ bool MapEdit::set_objects(const std::vector<ElementId>& ids,
         history_.seal();
     }
     return true;
+}
+
+// --- Entities ----------------------------------------------------------------------------------
+
+std::vector<ElementId> MapEdit::selected_entities() const {
+    std::vector<ElementId> out;
+    for (const ElementId id : document_.selection().ids()) {
+        if (document_.map_entity(id)) {
+            out.push_back(id);
+        }
+    }
+    return out;
+}
+
+ElementId MapEdit::create_entity(model::MapEntityKind kind, std::vector<Vec3> points, bool on_ground,
+                                 const std::string& label) {
+    const model::Heightfield& terrain = document_.map().terrain;
+    if (on_ground) {
+        snap_to_terrain(points, terrain);
+    }
+    EntityState state;
+    state.id = document_.new_element_id();
+    state.entity = new_entity(kind, std::move(points), document_.new_map_id(), terrain);
+    const ElementId id = state.id;
+    history_.seal();
+    history_.push(add_entities({std::move(state)}, label));
+    history_.seal();
+    return id;
+}
+
+bool MapEdit::edit_entities(const std::vector<ElementId>& ids,
+                            const std::function<void(model::MapEntity&)>& change, const std::string& label,
+                            std::uint64_t gesture) {
+    std::vector<EntityChange> changes;
+    bool differs = false;
+    for (const ElementId id : ids) {
+        const model::MapEntity* e = document_.map_entity(id);
+        if (!e) {
+            continue;
+        }
+        EntityChange c{id, *e, *e};
+        change(c.after);
+        finish_entity(c.after, document_.map().terrain);
+        differs = differs || !(c.after == c.before);
+        changes.push_back(std::move(c));
+    }
+    if (!differs) {
+        return false;
+    }
+    if (gesture == 0) {
+        history_.seal();
+    }
+    history_.push(set_entities(std::move(changes), label, gesture));
+    if (gesture == 0) {
+        history_.seal();
+    }
+    return true;
+}
+
+bool MapEdit::move_entities(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture) {
+    return edit_entities(ids, [&](model::MapEntity& e) { translate_entity(e, by); }, "Move", gesture);
 }
 
 } // namespace oe::editor

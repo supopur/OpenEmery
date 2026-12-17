@@ -110,6 +110,8 @@ class MapView {
     std::optional<Aabb> local_box(editor::ElementId id) const;
     // The box of an element in the world, for framing and rulers.
     std::optional<Aabb> world_box(editor::ElementId id) const;
+    // Where the pointer meets the terrain, whatever stands on it: for drawing areas on the ground.
+    std::optional<Vec3> terrain_at(Vec2 at, Vec2 size) const;
     // What the pointer is on: the terrain or the nearest surface of a shown object.
     std::optional<Vec3> surface_at(Vec2 at, Vec2 size, const Excluded& excluded) const;
     // The height of what is under a point (from a little above it): terrain or an object.
@@ -141,6 +143,7 @@ class MapView {
   private:
     struct Shape {
         std::vector<Vec3> line; // an outline or line, or one point
+        std::vector<Vec3> top;  // the same points raised by the height of a trigger or virtual object
         bool closed = false;
         std::array<Vec3, 8> box{}; // the corners of what a placed object fills
         bool has_box = false;
@@ -157,6 +160,8 @@ class MapView {
     };
     Visual& visual(std::size_t slot);
     void add_entity_shapes();
+    void add_entity_shape(std::size_t slot);
+    void refresh_entity(std::size_t slot);
     void add_placed();
     void finish(Log& log);
     void take_loaded();

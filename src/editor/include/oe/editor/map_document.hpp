@@ -3,8 +3,9 @@
 // viewport and the inspector share.
 //
 // A legacy map is imported into memory; it is saved as a native map (a folder of text files,
-// oe/codec/native/map.hpp). Placed objects can be edited, through the commands of map_commands.hpp
-// only; the other elements (streets, areas, points) are read only until phase 4.
+// oe/codec/native/map.hpp). Placed objects and the map's other entities (areas, points, lines) can
+// be edited, through the commands of map_commands.hpp only; entry points and regions are read only
+// until their step of phase 4.
 //
 // An element keeps its place in elements() (its slot) for as long as the document lives: what is
 // removed is only marked, so that undo brings back the very same element.
@@ -79,6 +80,13 @@ struct ObjectState {
     bool operator==(const ObjectState&) const = default;
 };
 
+// Everything of one entity (a trigger, a street, a decal...): what is added, copied and pasted.
+struct EntityState {
+    ElementId id;
+    model::MapEntity entity;
+    bool operator==(const EntityState&) const = default;
+};
+
 struct MapElement {
     ElementId id;
     MapLayer layer = MapLayer::Objects;
@@ -145,11 +153,17 @@ class MapDocument final : public Document {
     std::optional<Placement> placement(ElementId id) const;
     // The object's record, or null.
     const model::MapObject* map_object(ElementId id) const;
+    // An entity that is there (an area, line or point); none for anything else.
+    std::optional<EntityState> entity_state(ElementId id) const;
+    const model::MapEntity* map_entity(ElementId id) const;
 
     // Changes, for the commands of map_commands.hpp: anything else edits through a CommandStack.
     // put() adds an object, or sets everything of the one that has its id. The selection is the
     // caller's: a command deselects what it removes.
     void put(const ObjectState& state);
+    // Adds an entity, or sets everything of the one that has its id (its kind stays).
+    void put_entity(const EntityState& state);
+    // Marks an object or entity removed, or brings it back.
     void set_removed(ElementId id, bool removed);
     void set_placement(ElementId id, const Placement& placement);
     void set_flags(ElementId id, bool hidden, bool locked);

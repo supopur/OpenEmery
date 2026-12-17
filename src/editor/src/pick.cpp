@@ -221,6 +221,10 @@ void PickShapes::remove(ElementId id) {
     by_id_.erase(id.value);
 }
 
+void PickShapes::remove_lines(ElementId id) {
+    std::erase_if(lines_, [&](const Line& l) { return l.id == id; });
+}
+
 void PickShapes::add_line(ElementId id, std::vector<Vec3> points, bool closed) {
     if (!points.empty()) {
         lines_.push_back({id, std::move(points), closed, false});

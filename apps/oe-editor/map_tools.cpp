@@ -66,11 +66,38 @@ void add_line(ImDrawList& draw, Vec2 from, const editor::PickView& view, const s
     }
 }
 
+// The actions that start drawing a kind of element. Kinds not listed in kDrawable are not offered
+// yet: their step of phase 4 has not been built.
+struct DrawAction {
+    Action action;
+    model::MapEntityKind kind;
+};
+constexpr DrawAction kDrawActions[] = {
+    {Action::DrawTrigger, model::MapEntityKind::Trigger},
+    {Action::DrawVirtualObject, model::MapEntityKind::VirtualObject},
+    {Action::DrawLiquid, model::MapEntityKind::Liquid},
+    {Action::DrawSound, model::MapEntityKind::Sound},
+    {Action::DrawDetail, model::MapEntityKind::DetailPolygon},
+    {Action::DrawStopping, model::MapEntityKind::StoppingPoint},
+    {Action::DrawPath, model::MapEntityKind::Path},
+    {Action::DrawStreet, model::MapEntityKind::Street},
+    {Action::DrawSpawn, model::MapEntityKind::SpawnPoint},
+    {Action::DrawWaiting, model::MapEntityKind::WaitingPoint},
+    {Action::DrawFire, model::MapEntityKind::FireObject},
+    {Action::DrawDecal, model::MapEntityKind::Decal},
+    {Action::DrawBridge, model::MapEntityKind::Volume},
+};
+
+bool drawable(model::MapEntityKind kind) {
+    return kind == model::MapEntityKind::Trigger || kind == model::MapEntityKind::VirtualObject;
+}
+
 } // namespace
 
 MapTools::MapTools(MapView& view, ToolSettings& settings, Log& log)
     : view_(view), settings_(settings), log_(log),
-      edit_(*view.document(), *view.history(), [&view](ElementId id) { return view.local_box(id); }) {
+      edit_(*view.document(), *view.history(), [&view](ElementId id) { return view.local_box(id); }),
+      area_(view, edit_, settings) {
     edit_.follow = [this](float x, float y) {
         return settings_.follow ? view_.terrain_height(x, y) : std::nullopt;
     };
@@ -180,6 +207,10 @@ void MapTools::click(Vec2 at, Vec2 size) {
     editor::Selection& selection = view_.document()->selection();
     const ImGuiIO& io = ImGui::GetIO();
     const bool toggle = io.KeyCtrl;
+    // A point of the selected area or line, or (with Shift) a new one on its edge.
+    if (area_.pick_vertex(at, size, toggle, io.KeyShift)) {
+        return;
+    }
     const auto hits = view_.pick(at, size);
     if (hits.empty()) {
         if (!toggle) {
@@ -519,6 +550,21 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
         return;
     }
 
+    if (area_.drawing()) {
+        area_.draw_frame(mouse_, size, hovered_, clicked, right_clicked, io.KeyCtrl, io.KeyShift);
+        if (io.MouseDown[ImGuiMouseButton_Left]) {
+            owns_left_ = true; // the click that adds a point selects nothing
+        }
+        return;
+    }
+    if (area_.grabbing()) {
+        area_.grab_frame(mouse_, size, clicked, right_clicked, io.KeyCtrl);
+        if (io.MouseDown[ImGuiMouseButton_Left]) {
+            owns_left_ = true;
+        }
+        return;
+    }
+
     // A prototype dragged here from the asset browser.
     bool over = false;
     if (ImGui::BeginDragDropTarget()) {
@@ -619,6 +665,9 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 }
 
 std::string MapTools::hint() const {
+    if (area_.busy()) {
+        return area_.hint();
+    }
     if (modal_) {
         return modal_->status(motion_) + " · Enter: confirm · Esc: cancel";
     }
@@ -691,6 +740,26 @@ void MapTools::toolbar() {
     }
     ui_mark("tool.Measure");
     tip("M: click points; Backspace takes the last back");
+    same_line_if_fits(button_width("Add"));
+    if (ImGui::Button("Add")) {
+        ImGui::OpenPopup("add_area");
+    }
+    ui_mark("tool.Add");
+    tip("Draw a trigger, virtual object, path... Click points; Enter closes the shape");
+    if (ImGui::BeginPopup("add_area")) {
+        for (const DrawAction& a : kDrawActions) {
+            const editor::EntityKindInfo* info = editor::entity_info(a.kind);
+            if (!info || !drawable(a.kind)) {
+                continue;
+            }
+            if (ImGui::MenuItem(info->name, key_text(binding(a.action).chord).c_str())) {
+                run(a.action);
+            }
+            ui_mark(std::string("tool.add.") + info->name);
+            tip(info->tip);
+        }
+        ImGui::EndPopup();
+    }
     ImGui::SameLine();
 }
 
@@ -701,22 +770,42 @@ bool MapTools::run(Action action) {
     if (drag_) {
         return true; // nothing else happens in the middle of a drag
     }
-    if (modal_) {
+    if (modal_ || area_.grabbing()) {
         return true;
+    }
+    for (const DrawAction& a : kDrawActions) {
+        if (a.action == action) {
+            if (drawable(a.kind)) {
+                cancel();
+                settings_.measuring = false;
+                area_.begin_draw(a.kind);
+            }
+            return true;
+        }
     }
     const auto align = [&](int axis, editor::Align how) { edit_.align(axis, how); };
     switch (action) {
     case Action::ModalGrab:
-        start_modal(editor::ModalKind::Grab, false);
+        if (area_.can_grab()) { // points of an area or line, or whole areas and points
+            area_.begin_grab(hovered_ ? mouse_ : Vec2{size_.x / 2, size_.y / 2}, size_);
+        } else if (!area_.drawing()) {
+            start_modal(editor::ModalKind::Grab, false);
+        }
         break;
     case Action::ModalRotate:
-        start_modal(editor::ModalKind::Rotate, false);
+        if (!area_.drawing()) {
+            start_modal(editor::ModalKind::Rotate, false);
+        }
         break;
     case Action::ModalScale:
-        start_modal(editor::ModalKind::Scale, false);
+        if (!area_.drawing()) {
+            start_modal(editor::ModalKind::Scale, false);
+        }
         break;
     case Action::DuplicateGrab:
-        start_modal(editor::ModalKind::Grab, true);
+        if (!area_.drawing()) {
+            start_modal(editor::ModalKind::Grab, true);
+        }
         break;
     case Action::Undo:
         edit_.history().undo();
@@ -725,7 +814,11 @@ bool MapTools::run(Action action) {
         edit_.history().redo();
         break;
     case Action::Delete:
-        edit_.remove_selected();
+        if (area_.drawing()) {
+            area_.take_back();
+        } else if (!area_.delete_vertices()) {
+            edit_.remove_selected();
+        }
         break;
     case Action::Copy:
     case Action::Cut:
@@ -885,6 +978,15 @@ void MapTools::nudge(Vec3 by, bool fresh) {
 void MapTools::keys(float dt) {
     const ImGuiIO& io = ImGui::GetIO();
     if (modal_) {
+        return;
+    }
+    if (area_.busy()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            area_.cancel();
+        } else if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                   ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
+            area_.drawing() ? area_.finish_drawing() : area_.end_grab(true);
+        }
         return;
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
@@ -1141,6 +1243,7 @@ void MapTools::draw(ImDrawList& draw, Vec2 from, Vec2 size) {
             ui_mark_at(name, from.x + p->x, from.y + p->y);
         }
     }
+    area_.draw(draw, from, size);
     if (box_) {
         const ImVec2 a(from.x + box_->x, from.y + box_->y), b(from.x + mouse_.x, from.y + mouse_.y);
         draw.AddRectFilled(a, b, IM_COL32(255, 210, 40, 30));

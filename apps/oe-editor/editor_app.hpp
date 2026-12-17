@@ -118,6 +118,8 @@ class EditorApp {
     void map_outliner(editor::MapDocument& document);
     void map_inspector(editor::MapDocument& document);
     void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
+    // The fields of an area, line or point (editor/entity_edit.hpp), one table for every kind.
+    void entity_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     void apply_text();             // what has been typed into an inspector field
     void control_camera(float dt); // of the viewport item just submitted
     void fly(float dt);
@@ -221,6 +223,7 @@ class EditorApp {
     // The inspector's fields while they are edited.
     std::uint64_t field_gesture_ = 0;
     std::array<char, 128> text_edit_{};
+    std::array<char, 512> entity_text_{}; // a text field of an area being typed into
     editor::ElementId text_target_;
     int text_field_ = 0; // 0: none is being typed into
     std::array<char, 64> command_edit_{};

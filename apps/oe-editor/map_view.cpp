@@ -251,47 +251,70 @@ Result<void> MapView::show_map(const std::string& path) {
     return {};
 }
 
-// Everything but the placed objects, which get theirs as their models arrive. Only the objects
-// can be edited so far, so these stay as they are.
+// Everything but the placed objects, which get theirs as their models arrive.
 void MapView::add_entity_shapes() {
+    for (std::size_t i = 0; i < document_->elements().size(); ++i) {
+        add_entity_shape(i);
+    }
+}
+
+// The outline, pick shape and prism of one entity, header element or the like, as the document has
+// it now.
+void MapView::add_entity_shape(std::size_t i) {
     const model::Map& map = document_->map();
-    const auto& elements = document_->elements();
-    for (std::size_t i = 0; i < elements.size(); ++i) {
-        const editor::MapElement& e = elements[i];
-        if (editor::is_object_layer(e.layer)) {
-            continue;
+    const editor::MapElement& e = document_->elements()[i];
+    if (editor::is_object_layer(e.layer) || e.removed) {
+        return;
+    }
+    Shape& shape = overlay_[i];
+    const bool header = e.layer == MapLayer::EntryPoints || e.layer == MapLayer::Regions;
+    const model::MapEntity* entity = header ? nullptr : &map.entities[e.index];
+    using K = model::MapEntityKind;
+    if (entity && entity->mesh && (entity->kind == K::Decal || entity->kind == K::DetailPolygon)) {
+        // A decal's vertices are offsets from where it was placed.
+        Vec3 at{};
+        if (entity->kind == K::Decal && !entity->points.empty()) {
+            at = entity->points[0];
         }
-        Shape& shape = overlay_[i];
-        const bool header = e.layer == MapLayer::EntryPoints || e.layer == MapLayer::Regions;
-        const model::MapEntity* entity = header ? nullptr : &map.entities[e.index];
-        using K = model::MapEntityKind;
-        if (entity && entity->mesh && (entity->kind == K::Decal || entity->kind == K::DetailPolygon)) {
-            // A decal's vertices are offsets from where it was placed.
-            Vec3 at{};
-            if (entity->kind == K::Decal && !entity->points.empty()) {
-                at = entity->points[0];
-            }
-            auto& mesh = surface_meshes_.emplace_back(render::build_render_mesh(*entity->mesh));
-            if (!mesh.indices.empty()) {
-                shapes_.add_mesh(e.id, mesh, render::translation(at));
-                shape.box = corners(mesh.bounds, render::translation(at));
-                shape.has_box = true;
-                continue;
-            }
-        }
-        if (entity && entity->area && entity->area->points.size() > 2) {
-            shape.line = entity->area->points;
-            shape.closed = true;
-            shapes_.add_area(e.id, shape.line);
-        } else if (entity && entity->points.size() > 1) {
-            shape.line = entity->points;
-            shape.closed = entity->kind == K::Path && entity->path_mode == 2;
-            shapes_.add_line(e.id, shape.line, shape.closed);
-        } else {
-            shape.line = {e.position};
-            shapes_.add_line(e.id, shape.line, false);
+        auto& mesh = surface_meshes_.emplace_back(render::build_render_mesh(*entity->mesh));
+        if (!mesh.indices.empty()) {
+            shapes_.add_mesh(e.id, mesh, render::translation(at));
+            shape.box = corners(mesh.bounds, render::translation(at));
+            shape.has_box = true;
+            return;
         }
     }
+    if (entity && entity->area && entity->area->points.size() > 2) {
+        shape.line = entity->area->points;
+        shape.closed = true;
+        shapes_.add_area(e.id, shape.line);
+        if (entity->kind == K::Trigger || entity->kind == K::VirtualObject) {
+            const float height = entity->extra.get_float("height").value_or(0);
+            if (height > 0) {
+                shape.top = shape.line;
+                for (Vec3& p : shape.top) {
+                    p.z += height;
+                }
+            }
+        }
+    } else if (entity && entity->points.size() > 1) {
+        shape.line = entity->points;
+        shape.closed = entity->kind == K::Path && entity->path_mode == 2;
+        shapes_.add_line(e.id, shape.line, shape.closed);
+    } else {
+        shape.line = {e.position};
+        shapes_.add_line(e.id, shape.line, false);
+    }
+}
+
+// An entity was added, changed or removed: its shapes are made again.
+void MapView::refresh_entity(std::size_t slot) {
+    visual(slot); // room for a new one
+    const editor::MapElement& e = document_->elements()[slot];
+    shapes_.remove(e.id);
+    shapes_.remove_lines(e.id);
+    overlay_[slot] = {};
+    add_entity_shape(slot);
 }
 
 MapView::Visual& MapView::visual(std::size_t slot) {
@@ -521,6 +544,9 @@ void MapView::build(std::size_t slot, std::shared_ptr<const viewer::Prototype> p
 void MapView::refresh(std::size_t slot) {
     const editor::MapElement& e = document_->elements()[slot];
     if (!editor::is_object_layer(e.layer)) {
+        if (e.layer < MapLayer::EntryPoints) {
+            refresh_entity(slot);
+        }
         return;
     }
     Visual& v = visual(slot);
@@ -703,6 +729,21 @@ std::optional<Aabb> MapView::world_box(editor::ElementId id) const {
 
 std::optional<float> MapView::terrain_height(float x, float y) const {
     return scene_.terrain ? render::terrain_height(*scene_.terrain, x, y) : std::nullopt;
+}
+
+std::optional<Vec3> MapView::terrain_at(Vec2 at, Vec2 size) const {
+    if (!document_ || !scene_.terrain) {
+        return std::nullopt;
+    }
+    editor::Ray ray = editor::view_ray(view(size), at);
+    if (scene_.camera.orthographic) { // as surface_at()
+        using render::operator+;
+        using render::operator*;
+        const float skip =
+            std::max(0.0f, render::length(render::operator-(scene_.camera.pivot, ray.origin)) - 1e5f);
+        ray.origin = ray.origin + ray.direction * skip;
+    }
+    return editor::ray_terrain(*scene_.terrain, ray);
 }
 
 std::optional<Vec3> MapView::surface_at(Vec2 at, Vec2 size, const Excluded& excluded) const {
@@ -1051,6 +1092,22 @@ void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {
         }
     };
 
+    // The upper outline of an area with a height, and its corners joined.
+    const auto prism = [&](const Shape& shape, ImU32 color, float width) {
+        Shape top;
+        top.line = shape.top;
+        top.closed = true;
+        lines(top, color, width);
+        for (std::size_t i = 0; i < shape.line.size() && i < shape.top.size(); ++i) {
+            edge[0] = shape.line[i];
+            edge[1] = shape.top[i];
+            editor::screen_segments(camera, edge, false, segments);
+            for (const auto& [a, b] : segments) {
+                draw.AddLine(point(a), point(b), color, width);
+            }
+        }
+    };
+
     draw.PushClipRect(ImVec2(from.x, from.y), ImVec2(from.x + size.x, from.y + size.y), true);
     const auto& elements = document_->elements();
     for (std::size_t i = 0; i < std::min(elements.size(), overlay_.size()); ++i) {
@@ -1058,6 +1115,9 @@ void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {
         const bool drawn_by_scene = layer == MapLayer::Decals || layer == MapLayer::DetailPolygons;
         if (visible(elements[i]) && !drawn_by_scene && !overlay_[i].line.empty()) {
             lines(overlay_[i], color_of(layer), 1.0f);
+            if (!overlay_[i].top.empty()) {
+                prism(overlay_[i], color_of(layer), 1.0f);
+            }
         }
     }
 
@@ -1078,6 +1138,9 @@ void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {
         }
         if (!shape.line.empty()) {
             lines(shape, color, width + 0.5f);
+            if (!shape.top.empty()) {
+                prism(shape, color, width);
+            }
         }
     };
     const bool many = selection.size() > kBoxes;

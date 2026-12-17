@@ -6,6 +6,7 @@ add_library(oe_editor
   src/map_document.cpp
   src/map_commands.cpp
   src/map_edit.cpp
+  src/entity_edit.cpp
   src/map_files.cpp
   src/rename_asset.cpp
   src/transform.cpp

@@ -1,0 +1,469 @@
+// Editing a map's areas, lines and points (docs/editor-plan.md, phase 4): the kinds and their
+// fields, polygon operations, the commands and what a saved native map keeps.
+
+#include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/native/map.hpp"
+#include "oe/editor/entity_edit.hpp"
+#include "oe/editor/map_commands.hpp"
+#include "oe/editor/map_document.hpp"
+#include "oe/editor/map_edit.hpp"
+#include "oe/editor/map_files.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+namespace {
+
+using namespace oe;
+using editor::ElementId;
+using editor::EntityShape;
+using editor::MapDocument;
+using editor::MapEdit;
+using K = model::MapEntityKind;
+
+// 65 x 65 samples, 64 apart; the ground rises 10 units per sample to the east.
+model::Heightfield slope() {
+    model::Heightfield t;
+    t.width = t.height = 65;
+    t.spacing = 64;
+    t.origin = {-2048, -2048};
+    t.heights.resize(65 * 65);
+    for (std::uint32_t row = 0; row < 65; ++row) {
+        for (std::uint32_t column = 0; column < 65; ++column) {
+            t.heights[row * 65 + column] = static_cast<float>(column) * 10;
+        }
+    }
+    return t;
+}
+
+model::Map empty_map() {
+    model::Map map;
+    map.terrain = slope();
+    return map;
+}
+
+std::vector<Vec3> square(float half = 200, float z = 0, Vec3 at = {}) {
+    return {{at.x - half, at.y - half, z}, {at.x + half, at.y - half, z}, {at.x + half, at.y + half, z},
+            {at.x - half, at.y + half, z}};
+}
+
+float area_xy(const model::Mesh& m) {
+    double sum = 0;
+    for (const auto& t : m.triangles) {
+        const Vec3 &a = m.vertices[t.vertices[0]].position, &b = m.vertices[t.vertices[1]].position,
+                   &c = m.vertices[t.vertices[2]].position;
+        sum += std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2.0;
+    }
+    return static_cast<float>(sum);
+}
+
+struct Fixture {
+    MapDocument d;
+    editor::CommandStack history;
+    MapEdit edit;
+    explicit Fixture(model::Map map = empty_map())
+        : history((d.set_map(std::move(map)), d), {}), edit(d, history) {}
+};
+
+} // namespace
+
+TEST_CASE("entity edit: every kind is known, with the shape it is drawn in") {
+    CHECK(editor::entity_kinds().size() == 13);
+    for (const editor::EntityKindInfo& k : editor::entity_kinds()) {
+        CHECK(editor::entity_info(k.kind) == &k);
+        CHECK(std::string(k.name).size() > 0);
+        CHECK(k.min_points >= 1);
+        CHECK(editor::has_area(k.kind) == (k.shape == EntityShape::Polygon));
+        // Every kind has a name field, and field ids are unique within a kind.
+        const auto& fields = editor::entity_fields(k.kind);
+        REQUIRE(!fields.empty());
+        CHECK(std::string(fields[0].id) == "name");
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            for (std::size_t j = i + 1; j < fields.size(); ++j) {
+                CHECK(std::string(fields[i].id) != fields[j].id);
+            }
+            CHECK(editor::find_field(k.kind, fields[i].id) == &fields[i]);
+        }
+    }
+}
+
+TEST_CASE("entity edit: a new trigger and a new virtual object start the way the game reads them") {
+    const model::Heightfield terrain = slope();
+    const model::MapEntity t = editor::new_entity(K::Trigger, square(), 7, terrain);
+    CHECK(t.kind == K::Trigger);
+    CHECK(t.id == 7);
+    CHECK(t.name == "Trigger 7");
+    REQUIRE(t.area);
+    CHECK(t.area->points.size() == 4);
+    REQUIRE(t.bounds);
+    CHECK(t.bounds->min.x == -200);
+    CHECK(t.bounds->max.x == 200);
+    CHECK(t.bounds->max.z == doctest::Approx(5 * editor::kUnitsPerMetre)); // the height lifts the top
+    CHECK(*t.extra.get_float("height") == doctest::Approx(250));
+    CHECK(t.extra.get_int("flags").has_value());
+    CHECK(t.points.empty()); // an area keeps its corners in `area`
+
+    const model::MapEntity v = editor::new_entity(K::VirtualObject, square(), 8, terrain);
+    CHECK(v.reference.empty());
+    CHECK(!editor::entity_problem(v).empty()); // no terrain type yet
+    model::MapEntity typed = v;
+    typed.reference = "Deep Water";
+    CHECK(editor::entity_problem(typed).empty());
+
+    // Finishing twice changes nothing more.
+    model::MapEntity again = t;
+    editor::finish_entity(again, terrain);
+    CHECK(again == t);
+}
+
+TEST_CASE("entity edit: fields read and write what the game reads, in metres where it is a length") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity t = editor::new_entity(K::Trigger, square(), 1, terrain);
+    const auto* height = editor::find_field(K::Trigger, "height");
+    REQUIRE(height);
+    CHECK(height->number(t) == doctest::Approx(5));
+    CHECK(editor::set_field(t, *height, "8"));
+    CHECK(*t.extra.get_float("height") == doctest::Approx(8 * editor::kUnitsPerMetre));
+    CHECK(editor::set_field(t, *height, "100000")); // clamped to the field's range
+    CHECK(height->number(t) == doctest::Approx(height->max));
+    CHECK_FALSE(editor::set_field(t, *height, "tall"));
+    CHECK_FALSE(editor::set_field(t, *height, "3 m"));
+    CHECK(height->number(t) == doctest::Approx(height->max)); // a bad text changes nothing
+
+    const auto* target = editor::find_field(K::Trigger, "target");
+    REQUIRE(target);
+    CHECK(editor::set_field(t, *target, "fire_engine_1"));
+    CHECK(t.reference == "fire_engine_1");
+    CHECK(target->text(t) == "fire_engine_1");
+
+    // Every field of every kind: what it gets, it gives back.
+    for (const editor::EntityKindInfo& k : editor::entity_kinds()) {
+        model::MapEntity e = editor::new_entity(k.kind, square(), 9, terrain);
+        for (const editor::EntityField& f : editor::entity_fields(k.kind)) {
+            if (f.type == editor::FieldType::Text) {
+                REQUIRE(f.text);
+                CHECK(editor::set_field(e, f, "x y"));
+                CHECK(f.text(e) == "x y");
+            } else {
+                REQUIRE(f.number);
+                CHECK(editor::set_field(e, f, std::to_string(f.min)));
+                CHECK(f.number(e) == doctest::Approx(f.min).epsilon(0.001));
+            }
+        }
+    }
+}
+
+TEST_CASE("entity edit: points are inserted, moved and removed; a shape keeps its least") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity t = editor::new_entity(K::Trigger, square(), 1, terrain);
+    REQUIRE(editor::insert_point(t, 1, {0, -200, 0}));
+    CHECK(t.area->points.size() == 5);
+    CHECK(t.area->points[1].x == 0);
+    CHECK_FALSE(editor::insert_point(t, 99, {}));
+
+    const std::size_t two[] = {0, 2};
+    editor::move_points(t, two, {10, 20, 30});
+    CHECK(t.area->points[0].x == -190);
+    CHECK(t.area->points[0].z == 30);
+    CHECK(t.area->points[1].x == 0); // not moved
+
+    CHECK(editor::remove_points(t, {4, 4, 7}) == 1); // repeats and what is not there are ignored
+    CHECK(t.area->points.size() == 4);
+    CHECK(editor::remove_points(t, {0}) == 1);
+    CHECK(t.area->points.size() == 3);
+    CHECK(editor::remove_points(t, {0, 1}) == 0); // three corners are the least of an area
+    CHECK(t.area->points.size() == 3);
+
+    // A street has a width for every point, and keeps it so.
+    model::MapEntity s = editor::new_entity(K::Street, {{0, 0, 0}, {100, 0, 0}, {200, 0, 0}}, 2, terrain);
+    s.widths = {10, 20, 30};
+    REQUIRE(editor::insert_point(s, 1, {50, 0, 0}));
+    REQUIRE(s.widths.size() == 4);
+    CHECK(s.widths[0] == 10);
+    CHECK(s.widths[1] == 10); // the new one has its neighbour's
+    CHECK(s.widths[3] == 30);
+    CHECK(editor::remove_points(s, {0}) == 1);
+    CHECK(s.widths.size() == s.points.size());
+    editor::reverse_points(s);
+    CHECK(s.points.front().x == 200);
+    CHECK(s.widths.front() == 30);
+}
+
+TEST_CASE("entity edit: points snap to the terrain, off the terrain they stay") {
+    const model::Heightfield terrain = slope();
+    // The ground rises 10 per 64 units: x = -2048 + 10 * 64 = -1408 stands on sample column 10.
+    std::vector<Vec3> p = {{-1408, 0, 777}, {99999, 0, 5}};
+    editor::snap_to_terrain(p, terrain);
+    CHECK(p[0].z == doctest::Approx(100));
+    CHECK(p[1].z == 5); // off the map
+    editor::snap_to_terrain(p, terrain, 20);
+    CHECK(p[0].z == doctest::Approx(120));
+    CHECK(editor::ground_z(terrain, -1408, 0, -1) == doctest::Approx(100));
+    CHECK(editor::ground_z(terrain, 99999, 0, -1) == -1);
+}
+
+TEST_CASE("entity edit: outlines are tested, cut into triangles and laid on the ground") {
+    CHECK_FALSE(editor::self_intersects(square()));
+    std::vector<Vec3> bow = {{0, 0, 0}, {100, 100, 0}, {100, 0, 0}, {0, 100, 0}};
+    CHECK(editor::self_intersects(bow));
+    CHECK(editor::inside_polygon(square(), 0, 0));
+    CHECK_FALSE(editor::inside_polygon(square(), 500, 0));
+    const auto edge = editor::nearest_edge(square(), true, {0, -500, 0});
+    REQUIRE(edge);
+    CHECK(edge->after == 0); // the south edge, between the first and second corner
+    CHECK(edge->point.y == doctest::Approx(-200));
+    CHECK(edge->distance == doctest::Approx(300));
+    CHECK_FALSE(editor::nearest_edge({{0, 0, 0}}, true, {}));
+
+    const model::Heightfield terrain = slope();
+    // An L: concave, so a fan would fail. Its area is 3 squares of 100 x 100.
+    std::vector<Vec3> ell = {{0, 0, 0}, {200, 0, 0}, {200, 100, 0}, {100, 100, 0}, {100, 200, 0}, {0, 200, 0}};
+    const model::Mesh m = editor::polygon_surface(ell, terrain, 1e9f, 1);
+    CHECK(m.triangles.size() == 4);
+    CHECK(area_xy(m) == doctest::Approx(30000).epsilon(0.001));
+    CHECK(m.vertex_colors.size() == m.vertices.size());
+    // The same one, either way round.
+    std::reverse(ell.begin(), ell.end());
+    CHECK(area_xy(editor::polygon_surface(ell, terrain, 1e9f, 1)) == doctest::Approx(30000).epsilon(0.001));
+    // Cut finer, it follows the ground: every vertex stands on it.
+    const model::Mesh fine = editor::polygon_surface(square(300, 0, {-1408, 0, 0}), terrain, 64, 1);
+    CHECK(fine.triangles.size() > 2);
+    CHECK(area_xy(fine) == doctest::Approx(600.0f * 600.0f).epsilon(0.001));
+    for (const auto& v : fine.vertices) {
+        CHECK(v.position.z == doctest::Approx(editor::ground_z(terrain, v.position.x, v.position.y, 0)));
+    }
+    CHECK(editor::polygon_surface({{0, 0, 0}, {1, 0, 0}}, terrain, 64, 1).triangles.empty());
+}
+
+TEST_CASE("entity edit: creating, editing and removing entities are undoable steps") {
+    Fixture f;
+    const ElementId id = f.edit.create_entity(K::Trigger, square(), true, "Add trigger");
+    REQUIRE(id);
+    REQUIRE(f.d.map_entity(id));
+    CHECK(f.d.count(editor::MapLayer::Triggers) == 1);
+    CHECK(f.d.selection().contains(id));
+    // On the ground: the east side stands higher on this slope.
+    const model::MapEntity& made = *f.d.map_entity(id);
+    CHECK(made.area->points[1].z > made.area->points[0].z);
+    CHECK(made.id >= 1); // a map id of its own
+
+    CHECK(f.edit.edit_entities({id}, [](model::MapEntity& e) { e.reference = "fire_engine_1"; }, "Set target"));
+    CHECK(f.d.map_entity(id)->reference == "fire_engine_1");
+    CHECK(f.d.find(id)->source == "fire_engine_1");
+    // No change, no step.
+    const std::size_t steps = f.history.size();
+    CHECK_FALSE(f.edit.edit_entities({id}, [](model::MapEntity&) {}, "Nothing"));
+    CHECK(f.history.size() == steps);
+
+    // A gesture of many moves is one step.
+    const std::uint64_t gesture = f.edit.new_gesture();
+    CHECK(f.edit.move_entities({id}, {10, 0, 0}, gesture));
+    const std::size_t after_first = f.history.size();
+    CHECK(f.edit.move_entities({id}, {10, 0, 0}, gesture));
+    CHECK(f.history.size() == after_first);
+    CHECK(f.d.map_entity(id)->bounds->min.x == doctest::Approx(-180));
+    REQUIRE(f.history.undo());
+    CHECK(f.d.map_entity(id)->bounds->min.x == doctest::Approx(-200));
+    REQUIRE(f.history.redo());
+    CHECK(f.d.map_entity(id)->bounds->min.x == doctest::Approx(-180));
+
+    f.d.selection().set(id);
+    CHECK(f.edit.remove_selected());
+    CHECK(f.d.find(id) == nullptr);
+    CHECK(f.d.count(editor::MapLayer::Triggers) == 0);
+    CHECK(f.d.native().map.entities.empty()); // a removed element is not saved
+    REQUIRE(f.history.undo());
+    CHECK(f.d.find(id) != nullptr);
+    CHECK(f.d.native().map.entities.size() == 1);
+    REQUIRE(f.history.undo()); // the moves
+    REQUIRE(f.history.undo()); // the target
+    REQUIRE(f.history.undo()); // the creation
+    CHECK(f.d.find(id) == nullptr);
+    CHECK(f.d.native().map.entities.empty());
+    REQUIRE(f.history.redo());
+    CHECK(f.d.find(id) != nullptr);
+}
+
+TEST_CASE("entity edit: an entity is found by name and target in the outliner's search") {
+    Fixture f;
+    const ElementId id = f.edit.create_entity(K::Trigger, square(), true, "Add trigger");
+    f.edit.edit_entities({id}, [](model::MapEntity& e) {
+        e.name = "Gate alarm";
+        e.reference = "ladder_truck";
+    }, "Set");
+    std::vector<std::uint32_t> found;
+    f.d.search("gate alarm", found);
+    CHECK(found.size() == 1);
+    f.d.search("ladder", found);
+    CHECK(found.size() == 1);
+    f.d.search("nothing like it", found);
+    CHECK(found.empty());
+}
+
+TEST_CASE("entity edit: the commands are written and read back, meshes and all") {
+    model::MapEntity e = editor::new_entity(K::Trigger, square(), 3, slope());
+    e.mesh.emplace(editor::polygon_surface(square(), slope(), 128, 2));
+    e.mesh->materials[0].texture = "mod:Textures/Detailpoly/mud.dds";
+    e.mesh->materials[0].extra.set("k", std::int32_t{4});
+    e.spawns = {{"mod:Prototypes/Vehicles/car.e4p", 0.5f}};
+    e.waiting = model::MapWaitingPoint{{1, 0, 0}, {5, 6, 7}, 300, 6};
+    e.widths = {1, 2};
+    e.extra.set("text", std::string("hello"));
+
+    editor::EntityState state{ElementId{99}, e};
+    editor::ByteWriter out;
+    editor::write_entity_state(out, state);
+    editor::ByteReader in(out.data());
+    const auto back = editor::read_entity_state(in);
+    REQUIRE(back);
+    CHECK(*back == state);
+    CHECK(in.at_end());
+
+    // As commands, through the registry a journal uses.
+    Fixture f;
+    const auto add = editor::add_entities({state}, "Add");
+    editor::ByteWriter written;
+    add->write(written);
+    const auto* loader = editor::map_commands().find(std::string(add->type()));
+    REQUIRE(loader);
+    editor::ByteReader reader(written.data());
+    const auto loaded = (*loader)(reader);
+    REQUIRE(loaded);
+    loaded->apply(f.d);
+    REQUIRE(f.d.map_entity(ElementId{99}));
+    CHECK(*f.d.map_entity(ElementId{99}) == e);
+    model::MapEntity changed = e;
+    changed.name = "Renamed";
+    const auto set = editor::set_entities({{ElementId{99}, e, changed}}, "Set", 5);
+    editor::ByteWriter written_set;
+    set->write(written_set);
+    const auto* set_loader = editor::map_commands().find(std::string(set->type()));
+    REQUIRE(set_loader);
+    editor::ByteReader set_reader(written_set.data());
+    const auto set_loaded = (*set_loader)(set_reader);
+    REQUIRE(set_loaded);
+    set_loaded->apply(f.d);
+    CHECK(f.d.map_entity(ElementId{99})->name == "Renamed");
+    set_loaded->revert(f.d);
+    CHECK(f.d.map_entity(ElementId{99})->name == e.name);
+    loaded->revert(f.d);
+    CHECK(f.d.find(ElementId{99}) == nullptr);
+
+    // Cut short, it is not an entity.
+    for (std::size_t n = 0; n + 1 < out.data().size(); n += 7) {
+        editor::ByteReader cut(ByteView(out.data().data(), n));
+        CHECK_FALSE(editor::read_entity_state(cut).has_value());
+    }
+}
+
+TEST_CASE("entity edit: made entities are the same after a native save and read") {
+    Fixture f;
+    const ElementId a = f.edit.create_entity(K::Trigger, square(), true, "Add");
+    f.edit.edit_entities({a}, [](model::MapEntity& e) {
+        e.name = "Gate alarm";
+        e.reference = "ladder_truck";
+        e.extra.set("height", 400.0f);
+    }, "Set");
+    const ElementId b = f.edit.create_entity(K::VirtualObject, square(100, 0, {500, 500, 0}), true, "Add");
+    f.edit.edit_entities({b}, [](model::MapEntity& e) { e.reference = "Deep Water"; }, "Set");
+
+    const auto files = codec::native::write_map(f.d.native());
+    REQUIRE_MESSAGE(files.ok(), files.error().message);
+    const auto read = codec::native::read_map(*files);
+    REQUIRE_MESSAGE(read.ok(), read.error().message);
+    CHECK(read->map.entities == f.d.native().map.entities);
+    REQUIRE(read->map.entities.size() == 2);
+    CHECK(read->map.entities[0].name == "Gate alarm");
+    CHECK(*read->map.entities[0].extra.get_float("height") == doctest::Approx(400));
+    CHECK(read->map.entities[1].reference == "Deep Water");
+
+    MapDocument reopened;
+    REQUIRE(reopened.read(editor::pack_map_files(*files)).ok());
+    CHECK(reopened.map().entities == f.d.native().map.entities);
+    CHECK(reopened.count(editor::MapLayer::Triggers) == 1);
+    CHECK(reopened.count(editor::MapLayer::VirtualObjects) == 1);
+}
+
+namespace {
+
+std::optional<model::Map> read_mod_map(const char* mod, const char* name) {
+    const char* game = std::getenv("OE_GAME_DIR");
+    if (!game) {
+        return std::nullopt;
+    }
+    const std::filesystem::path mods = std::getenv("OE_MODS_DIR")
+                                           ? std::filesystem::path(std::getenv("OE_MODS_DIR"))
+                                           : std::filesystem::path(game).parent_path().parent_path() / "mods";
+    std::ifstream in(mods / mod / "Maps" / name, std::ios::binary);
+    const Bytes data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    if (data.empty()) {
+        return std::nullopt;
+    }
+    auto map = codec::legacy::read_e4m(data);
+    return map.ok() ? std::optional<model::Map>(std::move(*map)) : std::nullopt;
+}
+
+} // namespace
+
+TEST_CASE("entity edit: every area, line and point of a mod's freeplay map survives the editor's own forms" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    for (const char* mod : {"Kralovske Hradiste mod", "BFERF v1.0.2"}) {
+        auto map = read_mod_map(mod, "freeplay.e4m");
+        if (!map) {
+            continue; // the mod is not there
+        }
+        MESSAGE(mod << ": " << map->entities.size() << " entities");
+        MapDocument d;
+        d.set_map(*map);
+        // Each entity as an undo step's bytes: the same record comes back.
+        std::size_t meshes = 0, counted = 0;
+        for (const editor::MapElement& e : d.elements()) {
+            const model::MapEntity* entity = d.map_entity(e.id);
+            if (!entity) {
+                continue;
+            }
+            ++counted;
+            meshes += entity->mesh ? 1 : 0;
+            editor::ByteWriter out;
+            editor::write_entity_state(out, *d.entity_state(e.id));
+            editor::ByteReader in(out.data());
+            const auto back = editor::read_entity_state(in);
+            REQUIRE(back);
+            CHECK_MESSAGE(back->entity == *entity, e.label);
+        }
+        CHECK(counted == map->entities.size());
+        // The map through the document, a native save and a read: the same map, the same entities.
+        const auto files = codec::native::write_map(d.native());
+        REQUIRE_MESSAGE(files.ok(), files.error().message);
+        const auto read = codec::native::read_map(*files);
+        REQUIRE_MESSAGE(read.ok(), read.error().message);
+        // The legacy writer makes the file anew from the model: the same bytes from both.
+        const auto from_native = codec::legacy::write_e4m(read->map);
+        const auto from_legacy = codec::legacy::write_e4m(*map);
+        REQUIRE(from_native.ok());
+        REQUIRE(from_legacy.ok());
+        CHECK(*from_native == *from_legacy);
+        CHECK(meshes > 0);
+        // Removing and bringing back every entity leaves the same map.
+        std::vector<ElementId> all;
+        for (const editor::MapElement& e : d.elements()) {
+            if (d.map_entity(e.id)) {
+                all.push_back(e.id);
+            }
+        }
+        for (const ElementId id : all) {
+            d.set_removed(id, true);
+        }
+        CHECK(d.native().map.entities.empty());
+        for (const ElementId id : all) {
+            d.set_removed(id, false);
+        }
+        CHECK(d.native().map == *map);
+    }
+}
