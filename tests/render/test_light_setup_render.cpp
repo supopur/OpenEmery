@@ -348,3 +348,117 @@ TEST_CASE("emergency shadows: the faces' view and moving against standing vehicl
     CHECK(frame_at(3, 90).count == 4); // standing again: baked where it is now
     CHECK(frame_at(3.1, 90).count == 0);
 }
+
+TEST_CASE("emergency shadows: every face looks the way it is named, covers what is ahead, not behind") {
+    const Vec3 origin{-40, 25, 160};
+    const Vec3 ahead[4] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    for (std::uint32_t face = 0; face < 4; ++face) {
+        const Mat4 m = emergency_face(origin, face);
+        const auto clip = [&](Vec3 p) {
+            float c[4] = {};
+            for (std::size_t r = 0; r < 4; ++r) {
+                c[r] = m.m[r][0] * p.x + m.m[r][1] * p.y + m.m[r][2] * p.z + m.m[r][3];
+            }
+            return std::array<float, 4>{c[0], c[1], c[2], c[3]};
+        };
+        const Vec3 f = ahead[face];
+        // 400 units straight ahead, level with the point: in the middle across, inside depth.
+        const auto in_front = clip({origin.x + 400 * f.x, origin.y + 400 * f.y, origin.z});
+        CHECK(in_front[3] == doctest::Approx(400));
+        CHECK(in_front[0] / in_front[3] == doctest::Approx(0).epsilon(0.001));
+        CHECK(in_front[2] / in_front[3] > 0);
+        CHECK(in_front[2] / in_front[3] < 1);
+        // The same distance behind: never inside the face (w < 0), so a texel of it is not read.
+        const auto behind = clip({origin.x - 400 * f.x, origin.y - 400 * f.y, origin.z});
+        CHECK(behind[3] < 0);
+        // The ground 65 units below and 300 ahead is inside the face's vertical range.
+        const auto ground = clip({origin.x + 300 * f.x, origin.y + 300 * f.y, origin.z - 65});
+        CHECK(ground[1] / ground[3] > -1);
+        CHECK(ground[1] / ground[3] < 1);
+    }
+}
+
+TEST_CASE("emergency shadows: a lamp far from the vehicle does not move the shadow's origin") {
+    // Two beacons on the roof and a test light behind the car, as in the editor.
+    const Vec3 roof[] = {{20, 20, 145}, {20, -20, 145}};
+    const Vec3 behind_edge{-134, 0, 120};
+    const Vec4 sphere{0, 0, 75, 200}; // the model's bounding sphere: middle, radius 200
+
+    const auto only_roof = emergency_shadow_origin(roof);
+    REQUIRE(only_roof);
+    CHECK(only_roof->x == doctest::Approx(20));
+    CHECK(only_roof->z == doctest::Approx(155));
+    CHECK(stands_under(sphere, *only_roof));
+
+    // At the car's rear edge the lamp is still one of the vehicle's, and the origin stays under
+    // the car (which is then not its own caster).
+    const Vec3 edge[] = {roof[0], roof[1], behind_edge};
+    const auto with_edge = emergency_shadow_origin(edge);
+    REQUIRE(with_edge);
+    CHECK(lamp_in_shadow_reach(behind_edge, *with_edge));
+    CHECK(stands_under(sphere, *with_edge));
+
+    // Far behind: left out of the mean (it dragged the origin out of the car, so the car cast a
+    // shadow of itself over the lit ground) and given no shadow.
+    for (const Vec3 far : {Vec3{-287, 0, 120}, Vec3{-450, 0, 120}}) {
+        const Vec3 lamps[] = {roof[0], roof[1], far};
+        const auto origin = emergency_shadow_origin(lamps);
+        REQUIRE(origin);
+        CHECK(origin->x == doctest::Approx(only_roof->x));
+        CHECK(origin->y == doctest::Approx(only_roof->y));
+        CHECK(origin->z == doctest::Approx(only_roof->z));
+        CHECK(stands_under(sphere, *origin));
+        CHECK_FALSE(lamp_in_shadow_reach(far, *origin));
+    }
+    // The old mean over all three is not under the car: this was the bug.
+    CHECK_FALSE(stands_under(sphere, {(20 + 20 - 450) / 3.0f, 0, 155}));
+
+    CHECK(!emergency_shadow_origin({}).has_value());
+}
+
+TEST_CASE("emergency shadows: a lamp far from the vehicle leaves the baked origin and tiles alone") {
+    const std::vector<model::Light> part{blue_lamp(1, {-100, 0, 150}), blue_lamp(2, {0, 0, 150}),
+                                         blue_lamp(3, {100, 0, 150}), blue_lamp(4, {-450, 0, 150})};
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    LightLibrary lib;
+    const auto set = lib.add(placed, kBox, textures);
+    REQUIRE(set);
+    CHECK(lib.set(*set).has_emergency);
+    CHECK(std::abs(lib.set(*set).shadow_origin.x) < 30); // the old mean was at -112
+    CHECK(lib.set(*set).shadow_origin.z > 150);
+
+    // Two vehicles: each its own map, four distinct tiles inside the atlas.
+    InstanceSet instances;
+    LightFrameBuilder builder;
+    EmergencyShadows shadows;
+    LightSwitches a, b;
+    a.groups = b.groups = kBlue;
+    a.object = 5;
+    b.object = 6;
+    builder.begin(lib, nullptr, 1, 1.0 / 60, true);
+    builder.set_shadow_casters(LightFrameBuilder::ShadowCasters::All);
+    builder.add(*set, translation({0, 0, 0}), a);
+    builder.add(*set, translation({600, 0, 0}), b);
+    builder.end(kLightAllParts, true);
+    const EmergencyShadowFrame& frame = shadows.prepare(instances, builder, {0, 0, 0}, 1);
+    REQUIRE(frame.count == 8);
+    for (const ShadowCandidate& c : builder.frame().shadow_candidates) {
+        // Each vehicle's origin is above its own lamps, not dragged towards the far one.
+        const float at = c.id == 5 ? 0.0f : 600.0f; // the vehicles stand at x = 0 and 600
+        CHECK(std::abs(c.origin.x - at) < 30);
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> tiles;
+    for (std::uint32_t i = 0; i < frame.count; ++i) {
+        const ShadowRender& r = frame.renders[i];
+        CHECK(r.x + r.width <= kEmergencyAtlas);
+        CHECK(r.y + r.height <= kEmergencyAtlas);
+        tiles.push_back({r.x, r.y});
+    }
+    std::sort(tiles.begin(), tiles.end());
+    CHECK(std::adjacent_find(tiles.begin(), tiles.end()) == tiles.end());
+    const auto& objects = builder.frame().objects;
+    REQUIRE(objects.size() == 2);
+    CHECK(objects[0].shadow[3] != objects[1].shadow[3]);
+    CHECK(objects[0].shadow[3] > 0);
+    CHECK(objects[1].shadow[3] > 0);
+}

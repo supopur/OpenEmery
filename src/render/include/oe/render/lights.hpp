@@ -49,6 +49,12 @@ inline constexpr float kCoronaLodNone = 1.5f;
 // vehicles; the neighbourhood is three by three cells of this size).
 inline constexpr float kImportanceShare = 1.0f / 48, kImportanceCell = 10 * kUnitsPerMetre;
 
+// A vehicle's emergency lamps share one shadow map, cast from one point above them
+// (render/emergency_shadows.hpp). The map is right only for a lamp near that point: farther
+// than this across (units, not above) a lamp gets no shadow, so it counts as lit everywhere.
+// Keep in step with cluster_expand.comp.
+inline constexpr float kShadowReach = 3 * kUnitsPerMetre;
+
 // Bits of LightRecordGpu::flags.
 inline constexpr std::uint32_t kRecordFull = 1;     // full brightness above the threshold
 inline constexpr std::uint32_t kRecordOwned = 2;    // dark unless a sidecar rule lights it
@@ -137,6 +143,18 @@ struct LightSetRange {
     bool has_emergency = false;
     bool sidecar() const { return has_setup; }
 };
+
+// Where the shadow map of a vehicle's emergency lamps is cast from (object space): above the
+// mean of the lamps (the highest one plus 10 units). A lamp farther than kShadowReach from that
+// point is not one of them; the farthest are dropped one by one until the rest are in reach.
+// Nullopt if there is no lamp. Pure: the tests check it.
+std::optional<Vec3> emergency_shadow_origin(std::span<const Vec3> lamps);
+
+// True if a lamp at `lamp` is covered by the map cast from `origin` (same rule as the shader).
+inline bool lamp_in_shadow_reach(Vec3 lamp, Vec3 origin) {
+    const float dx = lamp.x - origin.x, dy = lamp.y - origin.y;
+    return dx * dx + dy * dy <= kShadowReach * kShadowReach;
+}
 
 // What lights a surface light, for the CPU: the importance cull and the shadows.
 struct SurfaceNeed {
