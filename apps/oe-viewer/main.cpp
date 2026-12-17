@@ -1438,6 +1438,7 @@ int main(int argc, char** argv) {
     // Falling rain and snow (docs/presentation.md "Weather"): how much falls and the wind come from the
     // simulation's weather, or from --rain, --snow and --wind. Empty (no draw) when nothing falls.
     oe::render::PrecipFrame precip_frame;
+    oe::render::PrecipState precip_state; // how far the wind has moved the particles: follows the clock only
     auto set_precipitation = [&](oe::render::FrameParams& p, double clock, std::uint32_t screen_height) {
         oe::render::PrecipitationInput in;
         in.rain = std::max(opt.rain, 0.0f);
@@ -1472,7 +1473,7 @@ int main(int argc, char** argv) {
             in.lamps = shown.lamp_map().lamps();
             in.lamp_strength = p.lamps ? p.lamps->strength : (scene.night() ? 1.0f : 0.0f);
         }
-        precip_frame = oe::render::build_precip_frame(graphics.precipitation, in, p);
+        precip_frame = oe::render::build_precip_frame(graphics.precipitation, in, p, precip_state);
         p.precipitation = precip_frame.active() ? &precip_frame : nullptr;
     };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {

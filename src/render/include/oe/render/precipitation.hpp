@@ -3,10 +3,16 @@
 // stages 3 and 4).
 //
 // Like the fire particles, drops and flakes are stateless: the vertex shader computes each one
-// from its index and the time (shaders/precip.vert), so nothing is spawned, stored or read back.
-// The particles live in a box that follows the camera's focus; the box is a periodic lattice in
-// world space (a drop that leaves one side comes back on the other), so a drop never slides with
-// the camera, only the lattice cell around the camera is drawn.
+// from its cell, its index and the time (shaders/precip.vert), so nothing is spawned, stored or
+// read back.
+//
+// **World-stable.** The world is tiled in square cells of a constant size (16 m). A cell
+// gives its particles from a hash of (cell x, cell y, index): a particle's place never depends on
+// the camera. Panning, turning and zooming only change which cells around the focus are drawn
+// and how far out they fade, never where a particle is. Only time and the wind move them: every
+// particle moves with the wind's displacement and wraps inside its own cell (in z, between the
+// cell's bottom and top). The displacement is accumulated frame by frame (PrecipState), so a
+// changing wind bends the motion instead of jumping the whole field.
 //
 // build_precip_frame() is the whole CPU side: it turns the weather (intensities and wind), the
 // graphics settings and the frame's lights into one PrecipFrame of numbers for the shaders. A
@@ -41,7 +47,7 @@ static_assert(sizeof(PrecipLight) == 32);
 struct PrecipitationInput {
     float rain = 0, snow = 0;     // 0..1, from the sim's weather (or --rain, --snow)
     float wind_x = 0, wind_y = 0; // m/s on the ground, towards (sim::WeatherValues)
-    double time = 0;              // seconds (any clock that runs on)
+    double time = 0;              // seconds: the game's or the frame clock, never the camera's
     Vec3 focus;                   // the ground point the camera looks at
     // Fixed lamps (render::LampMap) that may glow in the drops, and how much of them shows now
     // (0 by day). Lights of the frame (fires, spots) are taken from the frame itself.
@@ -50,29 +56,48 @@ struct PrecipitationInput {
     std::uint32_t screen_height = 720; // pixels of the picture, for the size of a pixel in the world
 };
 
+// What carries over from frame to frame: how far the wind has moved the particles.
+struct PrecipState {
+    bool started = false;
+    double last_time = 0;
+    double rain[3] = {}, snow[3] = {}; // displacement, wrapped into one cell (x, y) and its height (z)
+};
+
 // Everything the renderer uploads for the shaders.
 struct PrecipFrame {
-    // Instances to draw (one drop or flake or splash each); `*_count` is the same, fractional: an
-    // instance i shows with min(1, count - i), so a changing intensity fades particles in and out.
+    // Instances to draw (one drop or flake or splash each): the cells of the grid times the
+    // particles of a cell. `*_count` is the particles of a whole disc of cells, fractional: a
+    // particle shows with min(1, per_cell_count - index in its cell), so a changing intensity
+    // fades particles in and out.
     std::uint32_t rain_instances = 0, snow_instances = 0, splash_instances = 0;
     float rain_count = 0, snow_count = 0, splash_count = 0;
+    float rain_per_cell = 0, snow_per_cell = 0; // the same, per cell, fractional
+    std::uint32_t rain_per_cell_slots = 0, snow_per_cell_slots = 0; // instances per cell (rounded up)
 
-    // The box: its lowest corner and its size; `half_extent` is half its side on the ground.
-    Vec3 box_origin, box_size;
+    // The grid: `grid_side` x `grid_side` cells of `cell_size` units, the first one at cell
+    // (grid_x, grid_y), that is, from world (grid_x * cell_size, grid_y * cell_size). The cells'
+    // particles live between `box_bottom` and `box_bottom + box_height`.
+    std::int32_t grid_x = 0, grid_y = 0;
+    std::uint32_t grid_side = 0;
+    float cell_size = 0, box_bottom = 0, box_height = 0;
     Vec3 focus;
-    float half_extent = 0;
-    // Where the lattice has moved to by now: velocity * time, kept small (fmod in double).
+    // Particles fade out from `fade_start` to `fade_end` units (on the ground) from the focus.
+    float fade_start = 0, fade_end = 0;
+    // How far the wind has moved the particles in a cell (see PrecipState).
     Vec3 rain_phase, snow_phase;
     Vec3 rain_velocity, snow_velocity; // units per second, falling and wind-driven
     float streak_seconds = 0.05f;     // a rain streak is its velocity times this long
-    float rain_width = 0.9f;          // half width of a streak at full size (units)
-    float snow_size = 2.5f;           // radius of a flake (units)
+    float rain_width = 0.9f;          // half width of a streak (units)
+    float snow_size = 0.5f;           // radius of a flake (units): 1 to 2 cm across, a pixel or two on screen
     float splash_size = 14;           // radius of a splash at its biggest (units)
-    float splash_seconds = 0.4f;      // life of a splash
+    float splash_seconds = 0.4f;      // life of a splash; divides 600
     float time = 0;                   // seconds, wrapped (precip.vert uses whole-number frequencies of 600 s)
     float rain_alpha = 0.32f;         // opacity of a streak
     float snow_alpha = 0.9f;
     float splash_alpha = 0.55f;
+    // Nearer than `near_start` units to the eye a particle is gone, fully there from `near_end`
+    // (no huge discs or streaks in front of the lens).
+    float near_start = 3.0f * 65.0f, near_end = 5.0f * 65.0f;
 
     // Light for the drops, from the frame at the moment of building it.
     Vec3 sun_direction{-0.4f, -0.3f, -0.85f};
@@ -89,18 +114,23 @@ struct PrecipFrame {
     bool active() const { return rain_instances > 0 || snow_instances > 0; }
 };
 
-// Box and speeds, in metres (what the code uses; written here so the docs have one place).
-inline constexpr float kRainFallSpeed = 9.0f;      // m/s
-inline constexpr float kSnowFallSpeed = 1.2f;      // m/s
-inline constexpr float kRainWindShare = 0.6f;      // of the wind speed; the angle is capped below
+// The grid and the speeds (metres; written here so the docs have one place).
+inline constexpr float kPrecipCellMetres = 16.0f;   // a cell's side
+inline constexpr std::int32_t kPrecipCellRadius = 3; // cells drawn each side of the focus' cell
+inline constexpr float kPrecipHeightMetres = 36.0f; // from the bottom of the box
+inline constexpr float kPrecipBelowMetres = 4.0f;   // the box reaches this far under the ground
+inline constexpr float kRainFallSpeed = 9.0f;       // m/s
+inline constexpr float kSnowFallSpeed = 1.2f;       // m/s
+inline constexpr float kRainWindShare = 0.6f;       // of the wind speed; the angle is capped below
 inline constexpr float kSnowWindShare = 0.85f;
-inline constexpr float kSplashShare = 0.2f;        // splashes per drop, at most
-inline constexpr float kMaxRainSlant = 0.8f;       // horizontal speed / fall speed
-inline constexpr float kMaxSnowDrift = 6.0f;       // m/s
+inline constexpr float kSplashShare = 0.2f;         // splashes per drop, at most
+inline constexpr float kMaxRainSlant = 0.8f;        // horizontal speed / fall speed
+inline constexpr float kMaxSnowDrift = 6.0f;        // m/s
 
-// Builds the frame. `frame` supplies the eye, the projection, the sun and the lights. Returns an
-// empty frame when the settings are off or nothing falls.
+// Builds the frame. `frame` supplies the eye, the projection, the sun and the lights; `state`
+// is kept by the caller between frames (it moves with the clock, never with the camera). Returns
+// an empty frame when the settings are off or nothing falls.
 PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const PrecipitationInput& input,
-                               const FrameParams& frame);
+                               const FrameParams& frame, PrecipState& state);
 
 } // namespace oe::render

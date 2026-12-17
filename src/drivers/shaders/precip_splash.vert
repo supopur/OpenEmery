@@ -99,8 +99,8 @@ void main() {
         hide();
         return;
     }
-    float edge = max(abs(p0.x - focus.x), abs(p0.y - focus.y)) / focus.w;
-    float fade = share * (1.0 - smoothstep(0.7, 1.0, edge));
+    float edge = distance(p0.xy, focus.xy) / focus.w;
+    float fade = share * (1.0 - smoothstep(0.65, 1.0, edge)) * smoothstep(pixel.z, pixel.w, d0);
     if (fade <= 0.002) {
         hide();
         return;

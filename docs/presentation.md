@@ -948,27 +948,39 @@ m/s, the clock, the focus, the lamps), `GraphicsSettings::precipitation` and the
 and before the fog and bloom passes, so bloom and SMAA see the rain. Without a GPU pipeline (it could not be
 made) frames are drawn without it, with a line in the log.
 
-**Stateless particles.** As the fire particles (D-070): nothing is spawned, stored or read back; the vertex
-shader computes each particle from its index and the time, the CPU uploads one uniform block per draw
-(about 0.5 KB, far under the 4096-byte limit).
-- **Box.** A box around the camera's *focus* (the point it looks at, `scene.camera.pivot`), not the eye, so a
-  high strategy camera still sees rain on the ground. Half side 22 to 60 m and height 10 to 35 m, growing
-  with the distance, in steps of 4 m (a new size re-places every drop once, which a random field hides; a
-  smooth size would drag the field along while zooming). The box reaches 4 m under the focus.
-- **Periodic lattice.** A drop's place is `random * box + velocity * time`, wrapped into the box in world
-  space: it leaves one side, enters the other, and never slides with the camera. The CPU passes
-  `fmod(velocity * time, box)` in double, so the numbers stay small however long the run. Near the box's
-  sides and top the particles fade out, so nothing pops.
-- **Count.** `rain * density * max_particles` drops (and the same for snow, separately; both may fall at
-  once, two draws). The count is fractional: particle `i` shows with `min(1, count - i)`, so a changing
-  intensity fades particles in and out. Below 0.004 intensity nothing is drawn.
+**Stateless, world-stable particles.** As the fire particles (D-070): nothing is spawned, stored or read
+back; the vertex shader computes each particle, the CPU uploads one uniform block per draw (about 0.6 KB,
+far under the 4096-byte limit).
+- **Cells.** The world is tiled in cells of a constant 16 m. A cell's particles come from a hash of
+  (cell x, cell y, index in the cell), so **a particle's place never depends on the camera**: panning,
+  turning and zooming change only which cells are drawn (a 7 x 7 grid around the focus, the point the
+  camera looks at, `scene.camera.pivot`, so a high strategy camera still sees rain on the ground) and how
+  far out they fade (from 31 m to 48 m from the focus). The grid's instances are `cells x slots per cell`;
+  the corners are faded out, so `max_particles` is the number in view (the disc of cells) and the
+  instanced total is about 1.7 times that, most of the extra ones ending in the vertex shader at once.
+- **Motion.** Fall and wind move every particle by one displacement (`PrecipState`, kept by the viewer and
+  added up frame by frame from the weather's clock, so a gust bends the paths instead of jumping the
+  field); a particle wraps inside its own cell, in x and y at the cell's sides and in z between the
+  cell's bottom (4 m under the ground at the focus, in steps of 16 m of height) and 36 m above it. Only
+  time and wind move a particle. The clock is the game clock (`time_ms`, stopped by a pause, the frame
+  number in a benchmark), never the camera's.
+- **Count.** `rain * density * max_particles` drops in view (and the same for snow, separately; both may
+  fall at once, two draws), spread over the disc of cells: `count / (pi * 3^2)` per cell. The per-cell
+  count is fractional: particle `j` of a cell shows with `min(1, per_cell - j)`, so a changing intensity
+  fades particles in and out. Below 0.004 intensity nothing is drawn.
+- **Near the eye.** Nothing nearer than 3 m is drawn, fully there from 5 m (no huge discs or streaks in
+  front of the lens). Colour is capped at 0.6 of the bloom threshold (`0.6 / exposure`), for rain and snow
+  alike: particles are never lights. Only a glint passes it.
 - **Rain.** A quad stretched along the drop's velocity (9 m/s, tilted by the wind: 0.6 of the wind speed,
-  the angle capped at 0.8 of the fall speed), `0.05 s` long and at least 5 pixels; half a width of 1.4 cm,
-  never less than 0.6 pixel (a thinner streak is widened and made fainter). A round head, a fading tail.
-  Opacity 0.32, mostly added light.
-- **Snow.** Camera-facing discs (1.2 m/s, carried by 0.85 of the wind, at most 6 m/s), a gentle sway, and a
-  glitter: a flake now and then flashes in the sun and in lamp light. Sway and glitter use whole-number
-  turns per 600 s of the wrapped clock (`PrecipFrame::time`), so the wrap does not jump.
+  the angle capped at 0.8 of the fall speed), `0.05 s` long, at least 5 pixels and at most 8 % of the
+  distance; half a width of 1.4 cm, never less than 0.6 pixel (a thinner streak is widened and made
+  fainter). A round head, a fading tail. Opacity 0.32, mostly added light. Lamp light at a gain of 0.5.
+- **Snow.** Camera-facing discs, 1 to 2 cm across, **clamped on screen to 1.4 to 4 pixels across** (smaller
+  ones are fainter instead). 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
+  is a white diffuse thing, not a light: colour = 0.8 x (ambient + sun while up x 0.75 + lamp light x 0.4
+  at the flake), capped as above, so at night flakes are dim grey-blue except by a lamp. One flake in
+  thirty has a rare, short glint (up to 1.5, for a fraction of a second every few seconds). Sway and glint
+  use whole-number turns per 600 s of the wrapped clock (`PrecipFrame::time`).
 - **Ground and roofs.** There is no depth buffer in the pass. `precip.frag` compares the pixel's distance
   with the scene's distance from the eye (the same target the fire particles use), so a drop below a roof
   or the ground is hidden and one that reaches a surface fades in 0.5 m: it "stops" on whatever the
@@ -978,7 +990,7 @@ shader computes each particle from its index and the time, the CPU uploads one u
   two neighbours (a vertex texture fetch), rebuilds the world point from the camera's rays, and lays a
   small horizontal quad on it when the surface faces up (normal z at least 0.8, no edges or steep slopes):
   ground and roofs alike. A ring that widens with a bright dot at the start, 0.2 m at most (at least 1.2
-  pixels). Pixels in the sky, and pixels outside the box's faded edge, hide the instance.
+  pixels). Pixels in the sky, and pixels outside the faded edge of the grid, hide the instance. A splash lives 0.4 s at the pixel it picked, so a fast pan slides it a little (drops do not move with the camera, splashes only for that long).
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
   the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
   lights (fires) and the fixed lamps of the lamp map (`LampMap::lamps()`, scaled by the lamps' strength:
@@ -1005,7 +1017,7 @@ one reads the scene distance. Nothing is drawn, uploaded or allocated while noth
 
 **Not done / known limits.** Splashes use the camera's view, so something hidden has none and a wall's foot
 may get a ring that reaches slightly past the wall; rain does not fall *under* a roof from a side view
-only because of the scene-distance test; a hill higher than the box's top hides the rain behind it
+only because of the scene-distance test; a hill higher than the cells' top (36 m) hides the rain behind it
 correctly but a valley deeper than 4 m under the focus shows a gap; no rain sound, no rain on the camera;
 the glow does not use shadows (a lamp lights drops through walls); no per-map `MapEnvironment` values yet
 (the viewer takes the sim's weather).

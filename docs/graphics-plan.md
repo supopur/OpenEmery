@@ -110,6 +110,9 @@ the night windows run.
   nearest lamps and fires make streaks glow. Left for the coordinator: build, shader compile, night and day
   screenshots, the cost (performance.md "Rain and snow"). Not done: rain sound, the drops lit by the cluster
   grid or shadowed, a map's own `MapEnvironment` rain.
+  **Fix 2026-12-17 (maintainer's play):** drops moved with the camera and snow flakes glowed as huge orbs. Now
+  world-stable cells (16 m, hashed per cell, only time and wind move them), flakes 1 to 2 cm and at most 4 px
+  on screen, a near fade within 3 m, colour capped under the bloom threshold and a rare glint.
 - **Falling rain:**
   - GPU particles in a box around the camera: streaks, lit by the cluster lights and lamps at night.
   - Splashes on the ground and roofs, from a depth lookup.

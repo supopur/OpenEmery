@@ -10,18 +10,19 @@ namespace oe::drivers {
 
 namespace {
 
-// As precip.vert reads it (a uniform block: 4096 bytes at most; this is 512).
+// As precip.vert reads it (a uniform block: 4096 bytes at most; this is 560).
 struct PrecipCameraUniforms {
     Mat4 view_projection;
     float eye[4];        // w: time
     float right[4];
     float up[4];
-    float box_origin[4]; // w: kind
-    float box_size[4];   // w: half extent
-    float focus[4];      // w: count
+    float cell[4];       // x: cell size, y: box height, z: box bottom, w: kind
+    float grid[4];       // x, y: first cell, z: cells per side, w: particles per cell (slots)
+    float focus[4];      // w: particles per cell
     float phase[4];      // w: pixel size per unit of distance
     float velocity[4];   // w: pixel size constant
-    float look[4];       // x: streak seconds, y: half width or radius, z: opacity
+    float look[4];       // x: streak seconds, y: half width or radius, z: opacity, w: colour cap
+    float limits[4];     // x, y: fade start and end from the focus; z, w: near start and end from the eye
     float sun_dir[4];
     float sun_color[4];
     float ambient[4];    // w: light count
@@ -161,7 +162,9 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
     const Vec3 up{frame.view.m[1][0], frame.view.m[1][1], frame.view.m[1][2]};
     const Vec3 forward{-frame.view.m[2][0], -frame.view.m[2][1], -frame.view.m[2][2]};
 
-    // Rain and snow: the same shader, a different kind and numbers.
+    // Rain and snow: the same shader, a different kind and numbers. A particle's colour stays
+    // under the bloom's threshold (1 of the exposed picture): by day and night they are never lights.
+    const float colour_cap = 0.6f / std::max(frame.exposure, 0.05f);
     SDL_BindGPUGraphicsPipeline(pass, streaks_);
     PrecipScreenUniforms su{};
     su.screen[0] = 1.0f / static_cast<float>(width);
@@ -179,14 +182,26 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         put3(cu.eye, frame.eye, precip.time);
         put3(cu.right, right);
         put3(cu.up, up);
-        put3(cu.box_origin, precip.box_origin, snow ? 1.0f : 0.0f);
-        put3(cu.box_size, precip.box_size, precip.half_extent);
-        put3(cu.focus, precip.focus, snow ? precip.snow_count : precip.rain_count);
+        const std::uint32_t slots = snow ? precip.snow_per_cell_slots : precip.rain_per_cell_slots;
+        cu.cell[0] = precip.cell_size;
+        cu.cell[1] = precip.box_height;
+        cu.cell[2] = precip.box_bottom;
+        cu.cell[3] = snow ? 1.0f : 0.0f;
+        cu.grid[0] = static_cast<float>(precip.grid_x);
+        cu.grid[1] = static_cast<float>(precip.grid_y);
+        cu.grid[2] = static_cast<float>(precip.grid_side);
+        cu.grid[3] = static_cast<float>(slots);
+        put3(cu.focus, precip.focus, snow ? precip.snow_per_cell : precip.rain_per_cell);
         put3(cu.phase, snow ? precip.snow_phase : precip.rain_phase, precip.pixel_per_depth);
         put3(cu.velocity, snow ? precip.snow_velocity : precip.rain_velocity, precip.pixel_constant);
         cu.look[0] = precip.streak_seconds;
         cu.look[1] = snow ? precip.snow_size : precip.rain_width;
         cu.look[2] = snow ? precip.snow_alpha : precip.rain_alpha;
+        cu.look[3] = colour_cap;
+        cu.limits[0] = precip.fade_start;
+        cu.limits[1] = precip.fade_end;
+        cu.limits[2] = precip.near_start;
+        cu.limits[3] = precip.near_end;
         put3(cu.sun_dir, precip.sun_direction);
         put3(cu.sun_color, precip.sun_color);
         put3(cu.ambient, precip.ambient, static_cast<float>(precip.light_count));
@@ -210,12 +225,14 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         cu.screen[1] = static_cast<float>(height);
         cu.screen[2] = precip.splash_seconds;
         cu.screen[3] = precip.splash_size;
-        put3(cu.focus, precip.focus, precip.half_extent);
+        put3(cu.focus, precip.focus, precip.fade_end);
         put3(cu.sun_dir, precip.sun_direction);
         put3(cu.sun_color, precip.sun_color);
         put3(cu.ambient, precip.ambient, static_cast<float>(precip.light_count));
         cu.pixel[0] = precip.pixel_per_depth;
         cu.pixel[1] = precip.splash_alpha;
+        cu.pixel[2] = precip.near_start;
+        cu.pixel[3] = precip.near_end;
         put_lights(precip, cu.light_pos, cu.light_color);
         SDL_PushGPUVertexUniformData(cmd, 0, &cu, sizeof(cu));
         SDL_BindGPUVertexSamplers(pass, 0, &scene, 1);

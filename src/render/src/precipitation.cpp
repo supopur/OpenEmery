@@ -13,18 +13,17 @@ namespace {
 constexpr float kM = kUnitsPerMetre;
 constexpr float kMinIntensity = 0.004f;  // below this nothing is drawn
 constexpr double kTimeWrap = 600.0;      // seconds; precip.vert's frequencies are whole turns of it
-constexpr float kBottomBelowFocus = 4.0f; // m: the box reaches this far under the focus (hills, steps)
 
 float finite(float v) {
     return std::isfinite(v) ? v : 0.0f;
 }
 
-// The part of velocity * time the lattice has moved: small numbers whatever the run time.
-float phase(float velocity, float size, double time) {
-    if (size <= 0) {
-        return 0;
+// Adds `velocity * dt` to a displacement and keeps it inside one cell (x, y) and its height (z).
+void advance(double (&displacement)[3], Vec3 velocity, double dt, const double (&size)[3]) {
+    const double v[3] = {velocity.x, velocity.y, velocity.z};
+    for (int i = 0; i < 3; ++i) {
+        displacement[i] = std::fmod(displacement[i] + v[i] * dt, size[i]);
     }
-    return static_cast<float>(std::fmod(static_cast<double>(velocity) * time, static_cast<double>(size)));
 }
 
 // Horizontal velocity (units/s) of what the wind drives: `share` of it, at most `cap` m/s.
@@ -71,7 +70,7 @@ struct Nearest {
 } // namespace
 
 PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const PrecipitationInput& input,
-                               const FrameParams& frame) {
+                               const FrameParams& frame, PrecipState& state) {
     PrecipFrame out;
     if (!settings.on || settings.max_particles == 0 || settings.density <= 0) {
         return out;
@@ -101,19 +100,32 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
         out.pixel_per_depth = 2.0f * std::fabs(tan_y) / height;
     }
 
-    // The box: wider and taller the farther the camera is, so that a distant view is still
-    // covered, but bounded so that the particles stay dense enough.
+    // The grid of cells around the focus. Which cells are drawn follows the focus; what a cell
+    // holds never does (precip.vert hashes the cell's own numbers).
     const Vec3 focus = input.focus;
-    const float distance = std::max(length(frame.eye - focus), 1.0f);
-    // Sizes move in steps of 4 m: a new size moves every drop once (the field is random, so a step
-    // is not seen), and a smooth change would drag the whole field along while the camera zooms.
-    const float step = 4.0f * kM;
-    const float half = std::round(std::clamp(distance * 0.6f, 22.0f * kM, 60.0f * kM) / step) * step;
-    const float top = std::round(std::clamp(distance * 0.45f, 10.0f * kM, 35.0f * kM) / step) * step;
     out.focus = focus;
-    out.half_extent = half;
-    out.box_size = {2 * half, 2 * half, top + kBottomBelowFocus * kM};
-    out.box_origin = {focus.x - half, focus.y - half, focus.z - kBottomBelowFocus * kM};
+    out.cell_size = kPrecipCellMetres * kM;
+    out.box_height = kPrecipHeightMetres * kM;
+    // The bottom is a multiple of a cell's side below the ground at the focus, less 4 m: it only
+    // changes when the focus crosses 8 m of height, never with the camera's distance or angle.
+    out.box_bottom = std::floor(focus.z / out.cell_size + 0.5f) * out.cell_size - kPrecipBelowMetres * kM;
+    const std::int32_t cx = static_cast<std::int32_t>(std::floor(focus.x / out.cell_size));
+    const std::int32_t cy = static_cast<std::int32_t>(std::floor(focus.y / out.cell_size));
+    out.grid_x = cx - kPrecipCellRadius;
+    out.grid_y = cy - kPrecipCellRadius;
+    out.grid_side = 2 * kPrecipCellRadius + 1;
+    out.fade_end = static_cast<float>(kPrecipCellRadius) * out.cell_size;
+    out.fade_start = 0.65f * out.fade_end;
+    // `max_particles` is the number in view: the disc of cells that is not faded out holds this
+    // many, so a cell holds the budget over the disc's area in cells.
+    constexpr float kDiscCells = 3.14159265f * kPrecipCellRadius * kPrecipCellRadius;
+    out.rain_per_cell = rain_count / kDiscCells;
+    out.snow_per_cell = snow_count / kDiscCells;
+    out.rain_per_cell_slots = static_cast<std::uint32_t>(std::ceil(out.rain_per_cell));
+    out.snow_per_cell_slots = static_cast<std::uint32_t>(std::ceil(out.snow_per_cell));
+    const std::uint32_t cells = out.grid_side * out.grid_side;
+    out.rain_instances = out.rain_per_cell_slots * cells;
+    out.snow_instances = out.snow_per_cell_slots * cells;
 
     // Motion: rain falls fast and slants with the wind; snow falls slowly and is carried by it.
     const double time = std::isfinite(input.time) ? input.time : 0.0;
@@ -123,12 +135,27 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     out.rain_velocity = {vx, vy, -kRainFallSpeed * kM};
     drift(wind_x, wind_y, kSnowWindShare, kMaxSnowDrift, vx, vy);
     out.snow_velocity = {vx, vy, -kSnowFallSpeed * kM};
-    auto lattice_phase = [&](Vec3 velocity) {
-        return Vec3{phase(velocity.x, out.box_size.x, time), phase(velocity.y, out.box_size.y, time),
-                    phase(velocity.z, out.box_size.z, time)};
-    };
-    out.rain_phase = lattice_phase(out.rain_velocity);
-    out.snow_phase = lattice_phase(out.snow_velocity);
+    // The particles' displacement follows the clock and the wind: added up frame by frame, so a
+    // wind that changes bends their paths. The first frame starts from velocity * time, so that a
+    // picture at a given time has a given look. A clock that runs back adds nothing.
+    const double size[3] = {out.cell_size, out.cell_size, out.box_height};
+    if (!state.started) {
+        for (double* d : {state.rain, state.snow}) {
+            d[0] = d[1] = d[2] = 0;
+        }
+        advance(state.rain, out.rain_velocity, time, size);
+        advance(state.snow, out.snow_velocity, time, size);
+        state.started = true;
+    } else {
+        const double dt = std::clamp(time - state.last_time, 0.0, 1.0);
+        advance(state.rain, out.rain_velocity, dt, size);
+        advance(state.snow, out.snow_velocity, dt, size);
+    }
+    state.last_time = time;
+    out.rain_phase = {static_cast<float>(state.rain[0]), static_cast<float>(state.rain[1]),
+                      static_cast<float>(state.rain[2])};
+    out.snow_phase = {static_cast<float>(state.snow[0]), static_cast<float>(state.snow[1]),
+                      static_cast<float>(state.snow[2])};
     out.time = static_cast<float>(std::fmod(time, kTimeWrap));
     if (out.time < 0) {
         out.time += static_cast<float>(kTimeWrap);
@@ -136,8 +163,6 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
 
     out.rain_count = rain_count;
     out.snow_count = snow_count;
-    out.rain_instances = static_cast<std::uint32_t>(std::ceil(rain_count));
-    out.snow_instances = static_cast<std::uint32_t>(std::ceil(snow_count));
     if (settings.splashes && out.rain_instances > 0 && !out.orthographic) {
         out.splash_count =
             std::min(rain_count * kSplashShare, static_cast<float>(settings.max_particles) * 0.25f);
@@ -155,7 +180,7 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
         }
     }
     Nearest nearest;
-    const float reach = half * 1.2f;
+    const float reach = out.fade_end * 1.2f;
     for (std::uint32_t i = 0; i < frame.light_count && i < kMaxLights; ++i) {
         const Light& l = frame.lights[i];
         if (l.type == Light::Type::Directional) {
