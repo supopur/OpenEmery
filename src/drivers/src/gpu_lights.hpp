@@ -59,9 +59,9 @@ struct LightCamera {
 
 class GpuLights {
   public:
-    // The formats of the scene pass (colour, distance, depth).
+    // The formats of the scene pass (colour, distance, depth, reflection data).
     struct Formats {
-        SDL_GPUTextureFormat hdr, distance, depth;
+        SDL_GPUTextureFormat hdr, distance, depth, reflect;
         SDL_GPUSampleCount samples;
     };
 

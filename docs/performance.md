@@ -269,12 +269,12 @@ today's 4x MSAA when it replaces it, on the MacBook Air.
 
 **Not measured yet**: written without a build; the coordinator measures it (`oe-viewer --benchmark 20`
 on the KH freeplay map in rain, `--wet 1`, Release, `--ssr off|low|medium|high`, with `--gpu-wait` for the
-GPU time; before phase 2 add `--ssr-depth-only`) and fills in this table. Budget: Ultra (High) may
+GPU time) and fills in this table. Budget: Ultra (High) may
 spend about 4 ms of the tiers' extra on all its effects together; Medium tier's Low should stay near
 0.5 ms on the MacBook Air at 1080p. Memory: the pyramid (R16F, about 2.7 bytes per trace texel),
 the trace and two resolve textures (RGBA16F, 24 bytes per trace texel), `FrameStats::ssr_bytes`;
 about 15 MB at half-size 1080p. Not counted here: the `reflect` target (RGBA8, resolved and, with MSAA,
-multisampled), which costs the scene pass bandwidth whether or not the quality is Off (phase 2).
+multisampled), which costs the scene pass bandwidth whether or not the quality is Off (4 bytes per sample).
 
 | Setup | GPU ms per frame | Memory | Notes |
 |---|---|---|---|

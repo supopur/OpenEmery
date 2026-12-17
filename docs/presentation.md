@@ -969,26 +969,32 @@ Thickness 40 units plus 2 % of the depth, hits fade over the outer 12 % of the f
 the ray, reflected light is clamped to 24 (a lamp or flame does not leave a firefly). All values are
 shader uniforms, so changing the setting needs no new pipeline.
 
-**What the pass reads from the scene pass: the `reflect` target (phase 2 writes it).** RGBA8, resolved like
-the HDR colour: `rg` the world normal (octahedral, `shaders/ssr_normal.glsl`), `b` the reflectance at normal
-incidence F0 (0 does not reflect), `a` the roughness; cleared to 0. Without it the pass does not run, except
-with `--ssr-depth-only` (the debug mode: normals from the distance, every up-facing surface wet by
-`FrameParams::wetness`; use `--wet 1`). Reasons and the alternatives: D-125.
+**What the pass reads from the scene pass: the `reflect` target (phase 2, written, not compiled).** RGBA8,
+the scene pass's third colour target (multisampled and resolved like the HDR colour): `rg` the world normal
+(octahedral, `shaders/ssr_normal.glsl`), `b` the reflectance at normal incidence F0 (0 does not reflect),
+`a` the roughness; cleared to 0. It is always allocated and written (4 bytes per sample of the scene
+pass, also at Off: a shader that writes a target the pipeline does not have is not portable across
+Vulkan, D3D12 and Metal); the surfaces write F0 0 when `FrameParams::ssr` is off. With `--ssr-depth-only`
+(debug) the pass ignores it: normals from the distance, every up-facing surface wet by
+`FrameParams::wetness` (use `--wet 1`). Reasons and the alternatives: D-125.
 
-**Phase 2 (after the ground session is merged; mesh and lighting shaders):**
-- the `reflect` target: created with the other targets (RGBA8, multisampled and resolved with MSAA), a third
-  colour attachment of the scene pass, a third `SDL_GPUColorTargetDescription` of every scene-pass pipeline
-  (written by opaque, alpha-tested and water; write mask 0 for the pre-pass, overlays, details and the lit
-  polygons of `gpu_lights`); also the pass's input `target.reflect`;
-- `mesh_fragment.glsl` writes `vec4(encode_reflect_normal(n), f0, roughness)` with `f0` and roughness from
-  the surface: wet ground from the ground session's wetness (a scalar and the puddle mask) on up-facing
-  surfaces, a puddle with higher F0 and roughness near 0; glossy car paint from the material
-  (`material_params.z`, the legacy "reflective" flag, on vehicle meshes); glass from the transparent-glass
-  materials and the lit-window quads; each only when its bit of `SsrParams::surfaces` is set;
-- `water.frag` writes the water's own normal and F0 (about 0.08) and **its own distance**, so that a
-  reflection starts at the water and not at the bed;
-- the frame's `SsrParams::surfaces` goes into the lighting uniform (a free `vec4` or a field in an existing
-  one; the block must stay under 4096 bytes, see "Uniform blocks").
+**Phase 2: who writes what** (`lighting.glsl`, `mesh_fragment.glsl`, `water.frag`; the lighting block has
+`reflect_flags.x`, the `SsrSurface` bits that are on, so a switched-off kind writes F0 0):
+
+| Surface | F0 | Roughness | Normal | Where it comes from |
+|---|---|---|---|---|
+| Wet ground (bit 1) | `shine * mix(0.05, 0.14, puddle)` | `mix(0.55, 0.04, puddle)` | the ground weather's `mirror_normal` (puddle ripples) | `evaluate_lighting`, from the weather grid's wetness and the puddle mask of `ground_weather`; wet grass has a low `shine`, dry ground none |
+| Water (bit 2) | 0.05 at the shore fading to 0 | 0.05 | the wave normal | `water.frag`; it also writes its own **distance**, so a reflection starts at the water |
+| Glass (bit 4) | 0.06 | 0.04 | the surface normal | a guess: very dark (luma under 0.03 to 0.07) and not facing up (windows, windscreens) |
+| Car paint (bit 8) | 0.05 | 0.3 | the surface normal | a guess: any other surface of an instance that has its own snow (vehicles; props and people share it) |
+
+Not written (F0 0): foliage (alpha-tested), overlays and details, unlit materials, burning surfaces. The data
+carries no glass or paint flag, so those two are guessed (a black tyre can read as glass, a person as paint);
+a `Material` flag set by the loader would be exact (open).
+
+**Pipelines:** every scene-pass pipeline has the third target: written by the opaque, alpha-tested and
+post-pre-pass shading pipelines and by water (replacing, not blending, with the distance target too); masked
+(write mask 0) in the depth pre-pass, overlays, details and the lit polygons of `gpu_lights`.
 
 **Limits:** orthographic cameras (the editor's side views) get nothing; things off the screen reflect as the
 sky colour; roughness only weakens the reflection and softens it with the resolve's blur (no cone tracing);

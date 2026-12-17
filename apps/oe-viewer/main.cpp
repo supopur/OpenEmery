@@ -152,10 +152,9 @@ options:
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
   --ssr off|low|medium|high  screen-space reflections on wet ground, water, glass and car paint
-                           (default: the tier's; the tiers are off, low, medium, high). Needs the
-                           scene pass to write the reflection target (stage 5 phase 2) or --ssr-depth-only
-  --ssr-depth-only         reflections without that target, for looking at the trace: normals from
-                           the depth, every up-facing surface wet by the frame's wetness (try --wet 1)
+                           (default: the tier's: off, low, medium, high)
+  --ssr-depth-only         debug: ignore the reflection target; normals from the depth, every up-facing
+                           surface wet by the frame's wetness (try --wet 1)
   --threads <n>            loader threads (default: cores - 1)
   --check-prototypes       load and upload every .e4p of the game and mods (no path
                            argument), report what fails, and exit (stability check)

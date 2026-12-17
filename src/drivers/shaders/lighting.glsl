@@ -47,6 +47,8 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 ground_params;   // x: wetness everywhere (< 0: read the grid), y: snow cover everywhere (< 0: the grid), z: rain now
     uvec4 ground_flags;   // x: wet quality 0..2, y: puddles, z: snow on the ground, w: slush
     vec4 ground_water;    // xy: world origin of the water mask, zw: 1 / its size (zw 0: no mask)
+    uvec4 reflect_flags;  // x: SsrSurface bits (render/ssr.hpp) that write a reflectance: 1 wet ground,
+                          //    2 water, 4 glass, 8 car paint; 0: none (reflections off)
     HeroLight hero[4];
 };
 
@@ -70,6 +72,13 @@ float surface_snow = -1.0;
 // 0 on alpha-tested surfaces (foliage): they may be wet but hold no puddle.
 float surface_puddles = 1.0;
 float surface_hot = 0.0;
+
+// What the reflection pass needs to know about this surface (docs/presentation.md "Reflections"),
+// set by evaluate_lighting for wet ground and read by the mesh shaders: the reflectance at normal
+// incidence (0: does not reflect), the roughness, and the normal the ground mirrors in (ripples).
+float surface_reflectance = 0.0;
+float surface_roughness = 1.0;
+vec3 surface_mirror = vec3(0.0, 0.0, 1.0);
 
 // How much of light `index` reaches the surface (1 = all): sun shadows for the
 // shadowed light; later shadow maps of local lights.
@@ -521,6 +530,13 @@ vec3 evaluate_lighting(Surface s) {
     vec3 mirror_normal;
     float shine;
     ground_weather(s, wet, puddle, shine, mirror_normal);
+    if ((reflect_flags.x & 1u) != 0u && shine > 0.0) {
+        // Wet asphalt reflects weakly and roughly, a puddle strongly and sharply; wet grass hardly at
+        // all (shine is low there). Dry ground reflects nothing.
+        surface_reflectance = shine * mix(0.05, 0.14, puddle);
+        surface_roughness = mix(0.55, 0.04, puddle);
+        surface_mirror = mirror_normal;
+    }
     float streaks = ground_flags.x >= 2u ? wet : 0.0; // the lamps' images in wet ground
     vec3 streak = vec3(0.0);
     vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);

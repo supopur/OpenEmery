@@ -167,10 +167,10 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
   not compiled:** `render/ssr.hpp` (quality to steps, resolution, distance, thickness; tests in
   `tests/render/test_ssr.cpp`), the passes (`gpu_ssr.cpp`, `shaders/ssr_*.frag`), the hook after the
   particles in `record_scene`, `oe-viewer --ssr off|low|medium|high` and `--ssr-depth-only` (a debug mode
-  that needs no reflection target: try `--wet 1`). **Phase 2, after the ground session is merged:** the
+  that needs no reflection target: try `--wet 1`). **Phase 2 written (not compiled; main merged in):** the
   `reflect` target in the scene pass and the mesh shaders' side (`lighting.glsl`, `mesh_fragment.glsl`,
   `water.frag`: wet ground and puddles from the ground session's wetness and puddle mask, water, glass,
-  glossy car paint). Until phase 2 the pass only runs in `--ssr-depth-only`.
+  glossy car paint; glass and paint are guessed from colour and snow, see presentation.md "Reflections").
 
 ### Stage 6: bounce light from probes (medium to large, ~2000 lines)
 - **The probe grid:**

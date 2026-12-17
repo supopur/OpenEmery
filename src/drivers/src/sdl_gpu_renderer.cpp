@@ -99,10 +99,11 @@ struct LightingUniforms {
     float ground_params[4]; // x: wetness everywhere (< 0: the grid), y: snow cover, z: rain
     std::uint32_t ground_flags[4]; // x: wet quality, y: puddles, z: snow, w: slush
     float ground_water[4];  // xy: origin of the water mask, zw: 1 / its size (zw 0: none)
+    std::uint32_t reflect_flags[4]; // x: SsrSurface bits the shaders write a reflectance for (0: none)
     render::HeroLightGpu hero[render::kMaxHeroLights];
 };
 static_assert(sizeof(LightingUniforms) == 96 + 48 * render::kMaxLights + 16 + 16 +
-                                              16 * render::kDaylightColumns + 48 + 48 + 32 + 16 + 64 +
+                                              16 * render::kDaylightColumns + 48 + 48 + 32 + 16 + 64 + 16 +
                                               112 * render::kMaxHeroLights);
 static_assert(sizeof(LightingUniforms) <= kMaxUniformBlock);
 struct FireShapeUniforms {
@@ -146,6 +147,9 @@ constexpr SDL_GPUTextureFormat kHdrFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_F
 constexpr SDL_GPUTextureFormat kImageFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 // The scene's distance from the eye (soft particles, scorch marks), and heat haze offsets.
 constexpr SDL_GPUTextureFormat kHazeFormat = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
+// Normal, reflectance and roughness of the shaded surfaces: the third target of the scene pass,
+// read by the reflection pass (shaders/ssr_normal.glsl, docs/presentation.md "Reflections").
+constexpr SDL_GPUTextureFormat kReflectFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 constexpr float kFarDistance = 65000; // what the distance target holds where nothing was drawn
 constexpr std::uint32_t kParticleTextureSize = 256;
 constexpr float kHazePixels = 6; // the strongest heat haze offset, in pixels at 1080p
@@ -204,9 +208,9 @@ struct Target {
     SDL_GPUTexture* dist_ms = nullptr; // multisampled distance from the eye, or null without MSAA
     SDL_GPUTexture* dist = nullptr;    // resolved (or only) distance from the eye
     SDL_GPUTexture* haze = nullptr;    // heat haze offsets (particles)
-    // Normal, reflectance and roughness of the shaded surfaces (shaders/ssr_normal.glsl), resolved. Null
-    // until the scene pass writes it (docs/presentation.md "Reflections": phase 2 of stage 5); the
-    // reflection pass then only runs in its depth-only debug mode.
+    // Normal, reflectance and roughness of the shaded surfaces (shaders/ssr_normal.glsl), written by the
+    // scene pass (cleared to 0: nothing reflects), and its multisampled twin.
+    SDL_GPUTexture* reflect_ms = nullptr;
     SDL_GPUTexture* reflect = nullptr;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -702,7 +706,8 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     for (auto s : {wanted, SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_2, SDL_GPU_SAMPLECOUNT_1}) {
         if (s <= wanted && SDL_GPUTextureSupportsSampleCount(device_, kHdrFormat, s) &&
             SDL_GPUTextureSupportsSampleCount(device_, depth_format_, s) &&
-            SDL_GPUTextureSupportsSampleCount(device_, dist_format_, s)) {
+            SDL_GPUTextureSupportsSampleCount(device_, dist_format_, s) &&
+            SDL_GPUTextureSupportsSampleCount(device_, kReflectFormat, s)) {
             samples_ = s;
             break;
         }
@@ -725,7 +730,7 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (auto r = create_particle_resources(); !r) {
         return r;
     }
-    if (auto r = gpu_lights_.create(device_, {kHdrFormat, dist_format_, depth_format_, samples_}); !r) {
+    if (auto r = gpu_lights_.create(device_, {kHdrFormat, dist_format_, depth_format_, kReflectFormat, samples_}); !r) {
         return r;
     }
     if (auto r = gpu_lamps_.create(device_, kShadowDynamicFormat); !r) {
@@ -999,7 +1004,13 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     SDL_GPUColorTargetDescription dist_masked = dist_write;
     dist_masked.blend_state.enable_color_write_mask = true;
     dist_masked.blend_state.color_write_mask = 0;
-    SDL_GPUColorTargetDescription targets[2] = {color, dist_write};
+    // The third target: the reflection data, written where a surface is shaded and masked elsewhere.
+    SDL_GPUColorTargetDescription reflect_write{};
+    reflect_write.format = kReflectFormat;
+    SDL_GPUColorTargetDescription reflect_masked = reflect_write;
+    reflect_masked.blend_state.enable_color_write_mask = true;
+    reflect_masked.blend_state.color_write_mask = 0;
+    SDL_GPUColorTargetDescription targets[3] = {color, dist_write, reflect_write};
     SDL_GPUGraphicsPipelineCreateInfo pi{};
     pi.vertex_input_state.vertex_buffer_descriptions = buffers;
     pi.vertex_input_state.num_vertex_buffers = 2;
@@ -1013,7 +1024,7 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     pi.depth_stencil_state.enable_depth_test = true;
     pi.depth_stencil_state.enable_depth_write = true;
     pi.target_info.color_target_descriptions = targets;
-    pi.target_info.num_color_targets = 2;
+    pi.target_info.num_color_targets = 3;
     pi.target_info.depth_stencil_format = depth_format_;
     pi.target_info.has_depth_stencil_target = true;
     for (int b = 0; b < kBucketCount; ++b) {
@@ -1049,13 +1060,13 @@ Result<void> SdlGpuRenderer::create_pipelines() {
         SDL_GPUColorTargetDescription no_color = color;
         no_color.blend_state.enable_color_write_mask = true;
         no_color.blend_state.color_write_mask = 0;
-        const SDL_GPUColorTargetDescription prepass_targets[2] = {no_color, dist_write};
+        const SDL_GPUColorTargetDescription prepass_targets[3] = {no_color, dist_write, reflect_masked};
         pi.target_info.color_target_descriptions = prepass_targets;
         pi.fragment_shader = depth_fs;
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
         pi.depth_stencil_state.enable_depth_write = true;
         prepass_pipelines_[k] = SDL_CreateGPUGraphicsPipeline(device_, &pi);
-        const SDL_GPUColorTargetDescription shade_targets[2] = {color, dist_masked};
+        const SDL_GPUColorTargetDescription shade_targets[3] = {color, dist_masked, reflect_write};
         pi.target_info.color_target_descriptions = shade_targets;
         pi.fragment_shader = opaque_fs;
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_EQUAL;
@@ -1079,7 +1090,7 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     blended.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     blended.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     blended.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-    SDL_GPUColorTargetDescription overlay_targets[2] = {blended, dist_masked};
+    SDL_GPUColorTargetDescription overlay_targets[3] = {blended, dist_masked, reflect_masked};
     pi.target_info.color_target_descriptions = overlay_targets;
     pi.vertex_shader = overlay_vs;
     pi.fragment_shader = overlay_fs;
@@ -1093,6 +1104,9 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     SDL_GPUColorTargetDescription premultiplied = blended;
     premultiplied.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     overlay_targets[0] = premultiplied;
+    // Water is the surface at its pixels: it writes its own distance and reflection data (replacing, not blended).
+    overlay_targets[1] = dist_write;
+    overlay_targets[2] = reflect_write;
     pi.vertex_shader = mesh_vs;
     pi.fragment_shader = water_fs;
     water_pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
@@ -1324,7 +1338,7 @@ void SdlGpuRenderer::record_ui(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cm
 }
 
 void SdlGpuRenderer::release_target(Target& t) {
-    for (auto* tex : {t.hdr_ms, t.hdr, t.depth, t.ldr, t.dist_ms, t.dist, t.haze}) {
+    for (auto* tex : {t.hdr_ms, t.hdr, t.depth, t.ldr, t.dist_ms, t.dist, t.haze, t.reflect_ms, t.reflect}) {
         if (tex) {
             SDL_ReleaseGPUTexture(device_, tex);
         }
@@ -1357,6 +1371,8 @@ Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::
     t.dist = SDL_CreateGPUTexture(device_, &ci);
     ci.format = kHazeFormat;
     t.haze = SDL_CreateGPUTexture(device_, &ci);
+    ci.format = kReflectFormat;
+    t.reflect = SDL_CreateGPUTexture(device_, &ci);
     if (samples_ != SDL_GPU_SAMPLECOUNT_1) {
         ci.format = kHdrFormat;
         ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
@@ -1364,13 +1380,16 @@ Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::
         t.hdr_ms = SDL_CreateGPUTexture(device_, &ci);
         ci.format = dist_format_;
         t.dist_ms = SDL_CreateGPUTexture(device_, &ci);
+        ci.format = kReflectFormat;
+        t.reflect_ms = SDL_CreateGPUTexture(device_, &ci);
     }
     ci.format = depth_format_;
     ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     ci.sample_count = samples_;
     t.depth = SDL_CreateGPUTexture(device_, &ci);
-    if (!t.hdr || !t.depth || !t.dist || !t.haze ||
-        (samples_ != SDL_GPU_SAMPLECOUNT_1 && (!t.hdr_ms || !t.dist_ms)) || (offscreen && !t.ldr)) {
+    if (!t.hdr || !t.depth || !t.dist || !t.haze || !t.reflect ||
+        (samples_ != SDL_GPU_SAMPLECOUNT_1 && (!t.hdr_ms || !t.dist_ms || !t.reflect_ms)) ||
+        (offscreen && !t.ldr)) {
         release_target(t);
         return make_error(sdl_error("creating the render target"));
     }
@@ -2267,7 +2286,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         color.texture = target.hdr;
         color.store_op = SDL_GPU_STOREOP_STORE;
     }
-    SDL_GPUColorTargetInfo colors[2] = {color, {}};
+    SDL_GPUColorTargetInfo colors[3] = {color, {}, {}};
     colors[1].clear_color = {kFarDistance, 0, 0, 0};
     colors[1].load_op = SDL_GPU_LOADOP_CLEAR;
     if (target.dist_ms) {
@@ -2278,6 +2297,16 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         colors[1].texture = target.dist;
         colors[1].store_op = SDL_GPU_STOREOP_STORE;
     }
+    colors[2].clear_color = {0, 0, 0, 0}; // nothing reflects until a shader says so
+    colors[2].load_op = SDL_GPU_LOADOP_CLEAR;
+    if (target.reflect_ms) {
+        colors[2].texture = target.reflect_ms;
+        colors[2].store_op = SDL_GPU_STOREOP_RESOLVE;
+        colors[2].resolve_texture = target.reflect;
+    } else {
+        colors[2].texture = target.reflect;
+        colors[2].store_op = SDL_GPU_STOREOP_STORE;
+    }
     SDL_GPUDepthStencilTargetInfo depth{};
     depth.texture = target.depth;
     depth.clear_depth = 0; // reversed depth: 0 is infinitely far
@@ -2285,7 +2314,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, colors, 2, &depth);
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, colors, 3, &depth);
     if (!pass) {
         return make_error(sdl_error("SDL_BeginGPURenderPass"));
     }
@@ -2318,6 +2347,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
     reflection_texture_ = frame.reflection_texture;
+    lu.reflect_flags[0] = frame.ssr.enabled ? frame.ssr.surfaces : 0u; // which surfaces write a reflectance
     if (const render::HeroFrame* h = frame.hero) {
         lu.hero_count[0] = static_cast<float>(h->count);
         std::copy(h->lights.begin(), h->lights.begin() + h->count, lu.hero);

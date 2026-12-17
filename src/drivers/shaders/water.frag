@@ -16,6 +16,7 @@
 
 #include "common.glsl"
 #include "lighting.glsl"
+#include "ssr_normal.glsl"
 
 layout(location = 0) in vec3 in_world;
 layout(location = 1) in vec3 in_normal;
@@ -23,6 +24,11 @@ layout(location = 2) in vec2 in_uv;
 layout(location = 3) in vec4 in_color; // linear
 
 layout(location = 0) out vec4 out_color;
+// The water is the surface at its pixels: it writes its own distance from the eye (so that a reflection
+// starts at the water, not at the bed) and its reflection data (ssr_normal.glsl), replacing what is
+// there (the pipeline does not blend these two targets).
+layout(location = 1) out float out_distance;
+layout(location = 2) out vec4 out_reflect;
 
 layout(set = 2, binding = 0) uniform sampler2D albedo_map;      // the liquid's texture, sRGB
 layout(set = 2, binding = 4) uniform sampler2D wave_map;        // rgb: wave normal; a: wave height
@@ -127,4 +133,7 @@ void main() {
     float f = clamp((distance(eye.xyz, in_world) - fog_range.x) / span, 0.0, 1.0);
     rgb = mix(rgb, fog_color.rgb * alpha, f);
     out_color = vec4(rgb, alpha);
+    out_distance = distance(eye.xyz, in_world);
+    float reflectance = (reflect_flags.x & 2u) != 0u ? 0.05 * edge * material_color.a : 0.0;
+    out_reflect = vec4(encode_reflect_normal(waves), reflectance, 0.05);
 }

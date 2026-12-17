@@ -10,6 +10,7 @@
 #define CLUSTER_STORAGE 12
 #include "common.glsl"
 #include "lighting.glsl"
+#include "ssr_normal.glsl"
 
 layout(location = 0) in vec3 in_world;
 layout(location = 1) in vec3 in_normal;
@@ -21,6 +22,9 @@ layout(location = 0) out vec4 out_color;
 // The distance from the eye, for soft particles and projected scorch marks
 // (particles.frag). Written by the depth pre-pass and the surfaces it does not cover.
 layout(location = 1) out float out_distance;
+// What the reflection pass needs (ssr_normal.glsl): the normal, the reflectance at normal incidence
+// and the roughness. Written by the shading pass; masked in the pre-pass, overlays and details.
+layout(location = 2) out vec4 out_reflect;
 
 // Albedo texture, sampled as sRGB (decoded to linear by the GPU).
 layout(set = 2, binding = 0) uniform sampler2D albedo_map;
@@ -152,4 +156,33 @@ void main() {
     out_color = vec4(apply_fog(rgb, in_world), 1.0);
 #endif
     out_distance = distance(eye.xyz, in_world);
+
+    // Reflections (docs/presentation.md "Reflections"). Wet ground and puddles come from the lighting
+    // (lighting.glsl, the weather grid's wetness and the puddle mask). Nothing in the data says which
+    // materials are glass or paint, so they are guessed: glass is very dark and not facing up (windows,
+    // windscreens), paint is any other surface of a vehicle or prop (an instance with its own snow, which
+    // people share). Foliage, unlit and burning surfaces do not reflect.
+    vec3 reflect_normal = n;
+    float reflectance = 0.0;
+    float roughness = 1.0;
+#if !defined(ALPHA_TEST) && !defined(BLEND)
+    if (material_params.y < 0.5 && reflect_flags.x != 0u) {
+        reflectance = surface_reflectance;
+        roughness = surface_roughness;
+        if (reflectance > 0.0) {
+            reflect_normal = surface_mirror;
+        } else if (in_burn.x < 0.05) {
+            float paint_luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float glass = (1.0 - smoothstep(0.03, 0.07, paint_luma)) * (1.0 - smoothstep(0.85, 0.95, n.z));
+            if ((reflect_flags.x & 4u) != 0u && glass > 0.5) {
+                reflectance = 0.06;
+                roughness = 0.04;
+            } else if ((reflect_flags.x & 8u) != 0u && surface_snow >= 0.0) {
+                reflectance = 0.05;
+                roughness = 0.3;
+            }
+        }
+    }
+#endif
+    out_reflect = vec4(encode_reflect_normal(reflect_normal), reflectance, roughness);
 }

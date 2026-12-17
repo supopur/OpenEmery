@@ -20,7 +20,14 @@ forward and multisampled, so the decisions are about what the pass can read:
   pass uses `DONT_CARE`). The first pyramid level turns distance into depth along the camera's
   forward axis and takes the minimum of the block it covers. A distance resolve averages the samples
   of an edge pixel; that only matters at silhouettes, and the fog already lives with it. Water must
-  write its own distance (phase 2) so that a reflection starts at the water, not at the bed under it.
+  write its own distance (`water.frag` does, replacing the distance target) so that a reflection starts at
+  the water, not at the bed under it.
+- **The `reflect` target always exists, also at Off.** A pipeline whose fragment shader writes a target it
+  does not have is a portability risk (D3D12 and Metal validate it; Vulkan does not), and shader variants
+  per quality would double the pipelines. The cost is 4 bytes per sample of the scene pass; the surfaces
+  write F0 0 while the pass is off. **Glass and car paint are guessed in the shader** (very dark and not
+  facing up; any other vehicle-or-prop surface), because the loaded materials carry no such flag; a
+  loader-set `Material` flag would be exact and is the open follow-up.
 - **Hi-Z as one texture per level (R16F, up to five), not one mip chain.** Rendering into one mip
   while sampling the one above it of the same texture is a hazard SDL_GPU does not promise to handle,
   and `tools/compile_shaders.py` does not do compute shaders with textures. The trace binds the five
