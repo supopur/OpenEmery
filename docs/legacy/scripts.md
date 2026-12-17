@@ -758,15 +758,40 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 - Command bar order: answered 2026-12-17, the original "probably" sorts the bar by group number
   (built so, **likely**). Still open: do ungrouped commands come first (as built) or last? Does the
   bar ever have more than 20 buttons, and what happens then (OpenEmery drops the rest)?
-- The person KH selects at the shift start is `FOXA_Start` (`STA.e4p`, "Berufsfeuerwehr
-  Start"): its prototype has no commands, the map gives it none and no script assigns any, so
-  its bar is empty in OpenEmery. Which "start" button does the original show there?
+- The shift-start person: answered 2026-12-17, see "KH's shift start" below.
 - Which unit does the infobar's second box show (EKG and life bar): the casualty under the
   pointer, the one the selected paramedic treats, or the selected casualty? We show the person
   under the pointer (and a damaged vehicle with the repair picture) until we know.
 - Where does a bought unit come in: which entry point of the map, and does it drive to a
   particular place or stop after the entry's distance? Does buying need the unit to fit a
   station or a limit?
+
+## KH's shift start (2026-12-17)
+
+- **confirmed (KH's scripts):** the person KH selects when the shift starts is `FOXA_Start`
+  (`STA.e4p`, "Berufsfeuerwehr Start"; the free-play map has 9 of them and `SpawnAll` takes the
+  first). Its prototype lists no commands, the map gives none, and no KH script assigns any, so its
+  bar is empty, in the original too as far as the scripts go.
+- **confirmed (KH's scripts):** the shift is started by `VcmdConfirm` ("Potvrdit výběr", confirm
+  selection; `FOXSpawn.script`), the power-symbol button (`standbyon`, the only power picture in
+  KH; `VCmdInit` uses it too, for a vehicle's own set-up). It sits on the dispatch desks
+  `Feuerwehr_DISPO`, `Rettung_DISPO` and `Pol_DISPO` (a radio-antenna model), whose other buttons
+  `FOXA_101` to `FOXA_127` pick the crew types (at most 20 crew). Confirming creates the alarm desk
+  (`FOXAZ`, `Feuerwehr_BF01_B.e4p`), gives it the stations' vehicles of those types, puts it on
+  group keys 1-5 and reloads the board.
+- **confirmed (KH's scripts):** in single-player `SpawnAll` (`VCmdStart.script`) created the five
+  desks itself once every vehicle had spawned and pressed their crew buttons and `VcmdConfirm`.
+  In multiplayer no desk is created: the players buy them (maintainer).
+- **The maintainer's design (2026-12-17):** the shift manager has the power button and pressing
+  it starts the shift and the personnel logic. KH (the bleeding-edge mod, docs/kh-plan.md) now
+  does that: `SpawnAll` gives `FOXA_Start` the new command `FOXA_StartShift` (power picture,
+  self-executing, single-player only) instead of creating the desks; pressing it creates and
+  confirms the five desks as before and removes the button. Multiplayer is unchanged. The engine
+  needed no change. Backup of the old file: `.claude/kh-backups/2026-12-17-startshift/` in the main
+  checkout.
+- `estart` is not this button: it is the debug "Start/Stop událostí" (start or stop events) of
+  KH's debug vehicle `10_00_00` (with `estop`, `eboost`; its `_ac` list in
+  `Strings/Command_childs.xml`).
 
 ## Ladder basket, install, cannon and bucket (S5, `api/ladder_basket.cpp`)
 

@@ -295,6 +295,12 @@ branch; the commit is on the checked-out `optimizace`, which tracks `origin/opti
 - Left: `mSirTest`, `KH_DEBUG` for the dump and the per-second log, German hints to game strings,
   the `% count` guard, `KH_VERSION`.
 
+**Shift start button (2026-12-17, not committed to KH's repository).** `VCmdStart.script`: the
+single-player shift no longer starts by itself; `SpawnAll` gives the shift manager `FOXA_Start` the
+power button `FOXA_StartShift`, which creates and confirms the five dispatch desks (maintainer's
+design; docs/legacy/scripts.md "KH's shift start"). Backup: `.claude/kh-backups/2026-12-17-startshift/`
+in the main OpenEmery checkout. Left: a tooltip text for `FOXA_StartShift` in `Strings/command.xml`.
+
 **Command rename tool** (for the move to `OECore` names, core-bundle-plan.md):
 `python3 -I tools/rename_commands.py <KH dir> --map old=new[,...] --scripts --strings --dry-run`;
 drop `--dry-run` to write. It has not been used to write to KH.
