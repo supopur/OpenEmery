@@ -162,7 +162,7 @@ the night windows run.
 - **Stages 3 and 4 share the particle system;** 4 builds on 3. **Run instead as three side-by-side sessions (2026-12-17)**, split by files, with their settings sub-structs (`PrecipitationSettings`, `GroundWeatherSettings`, `StormSettings`) already on main:
   - *precipitation*: falling rain and snow, splashes, wind tilt; new particle shaders only;
   - *ground*: wet ground and puddles, the snow overlay, slush, snow on vehicle roofs (a replicated per-vehicle sim value); owns `lighting.glsl`;
-  - *storm*: lightning flash, sky darkening, thunder sound (`src/audio`); no shader changes beyond frame parameters.
+  - *storm*: lightning flash, sky darkening, thunder sound (`src/audio`); no shader changes beyond frame parameters. **Status (2026-12-17): written, not built or tested** (render/storm, audio/thunder, viewer `--storm`; presentation.md "Weather"). The engine data folder `data/engine` exists (D-123) but holds **no recordings yet**: thunder is silent until the maintainer approves CC0 files (candidates in the session report).
 - **Stages 5 and 6 come last;** 5 uses the wetness of stage 3.
 - **Shaders:** every stage changes `lighting.glsl` or adds passes. Never run two shader-changing sessions at once on the same files. The coordinator regenerates `shaders.generated.hpp` after each merge; sessions do not commit it.
 

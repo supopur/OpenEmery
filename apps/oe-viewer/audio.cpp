@@ -16,6 +16,8 @@
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/drivers/audio_device.hpp"
+#include "oe/audio/thunder.hpp"
+#include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,7 +33,14 @@ namespace {
 
 class Impl final : public ViewerAudio {
 public:
-    explicit Impl(const vfs::Vfs& vfs) : library_(vfs), field_(engine_) {
+    Impl(const vfs::Vfs& vfs, const std::filesystem::path& engine_data) : vfs_(vfs), library_(vfs), field_(engine_) {
+        if (!engine_data.empty()) {
+            if (auto mount = vfs::DirectoryMount::open(engine_data)) {
+                engine_vfs_ = std::make_unique<vfs::Vfs>();
+                engine_vfs_->add_mount("engine", std::move(*mount));
+                engine_library_ = std::make_unique<audio::SoundLibrary>(*engine_vfs_);
+            }
+        }
         std::vector<model::Soundtrack> soundtracks;
         if (const auto bytes = vfs.read("Audio/Soundtracks/soundtracks.xml")) {
             if (auto read = codec::legacy::read_soundtracks(*bytes)) {
@@ -126,6 +135,13 @@ public:
                 std::lock_guard lock(mutex_);
                 fire_set_ = std::move(fire);
                 fire_ready_ = true;
+            }
+            {
+                // Thunder: the game's and mods' own files first, then the engine's (D-123).
+                auto thunder = audio::load_thunder_sounds(vfs_, library_, engine_vfs_.get(), engine_library_.get());
+                std::lock_guard lock(mutex_);
+                thunder_set_ = std::move(thunder);
+                thunder_ready_ = true;
             }
             auto bytes = vfs.read(map_path);
             if (!bytes) {
@@ -226,6 +242,10 @@ public:
                 fire_ = std::make_unique<audio::FireSounds>(engine_, std::move(fire_set_));
                 fire_ready_ = false;
             }
+            if (thunder_ready_) {
+                thunder_ = std::make_unique<audio::ThunderSounds>(engine_, std::move(thunder_set_));
+                thunder_ready_ = false;
+            }
             if (ready_) {
                 for (auto& a : pending_) {
                     field_.add(std::move(a));
@@ -259,9 +279,19 @@ public:
                 std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
             ++fire_updates_;
         }
+        if (thunder_) {
+            thunder_->update(dt);
+        }
         engine_.update();
         music_->update(script_audio_, dt);
     }
+
+    void thunder(Vec3 position, float distance, float loudness, std::uint32_t seed, float delay) override {
+        if (thunder_) {
+            thunder_->strike(position, distance, loudness, seed, delay);
+        }
+    }
+    const audio::ThunderSounds* thunder_sounds() const override { return thunder_.get(); }
 
     std::string device_name() const override { return device_ ? device_->name() : "none"; }
     std::uint32_t device_sample_rate() const override { return device_ ? device_->device_sample_rate() : 0; }
@@ -326,8 +356,11 @@ public:
     const audio::SoundLibrary& library() const override { return library_; }
 
 private:
+    const vfs::Vfs& vfs_;
+    std::unique_ptr<vfs::Vfs> engine_vfs_;                     // the engine's data folder, if there is one
     audio::Engine engine_;
     audio::SoundLibrary library_;
+    std::unique_ptr<audio::SoundLibrary> engine_library_;      // over engine_vfs_
     audio::AmbientField field_;
     audio::ScriptSoundPlayer scripted_{engine_, library_}; // after both: destroyed before them
     std::vector<audio::ScriptSoundState> sound_states_;    // reused every frame
@@ -341,6 +374,9 @@ private:
     audio::FireSoundSet fire_set_;
     bool fire_ready_ = false;
     std::unique_ptr<audio::FireSounds> fire_; // declared after engine_: destroyed before it
+    audio::ThunderSoundSet thunder_set_;
+    bool thunder_ready_ = false;
+    std::unique_ptr<audio::ThunderSounds> thunder_;
     model::FireFrame no_fire_;
     std::uint64_t fire_ns_ = 0, fire_updates_ = 0;
     audio::Listener last_listener_;
@@ -354,8 +390,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<ViewerAudio> ViewerAudio::start(const vfs::Vfs& vfs, const std::string& map_path) {
-    auto audio = std::make_unique<Impl>(vfs);
+std::unique_ptr<ViewerAudio> ViewerAudio::start(const vfs::Vfs& vfs, const std::string& map_path,
+                                                const std::filesystem::path& engine_data) {
+    auto audio = std::make_unique<Impl>(vfs, engine_data);
     if (!audio->open()) {
         return nullptr;
     }

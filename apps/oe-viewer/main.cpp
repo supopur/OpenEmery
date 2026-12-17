@@ -17,6 +17,7 @@
 #include "scene.hpp"
 #include "flat_map.hpp"
 #include "sim_view.hpp"
+#include "storm_view.hpp"
 #include "view_lights.hpp"
 
 #include "oe/codec/image/image.hpp"
@@ -35,6 +36,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include <fstream>
 #include <functional>
 #include <new>
@@ -110,6 +113,9 @@ options:
   --bloom <amount>         the better look's glow around lamps, coronas and fire (default 1, 0 off)
   --wet <0..1>             the better look in rain: lamps streak on wet ground (with --sim, without
                            this the wetness comes from the simulation's weather around the camera)
+  --storm <0..1>           a thunderstorm of this intensity without the simulation (with --sim the
+                           simulation's storm is used): darker sky, lightning flashes (graphics
+                           storm.flashes), thunder with --audio; --storm-flash holds one flash
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
   --night-windows on|off   the better look's lit house windows at night (default on); the windows are
                            found in the buildings' textures and follow one schedule: most lit in the
@@ -233,6 +239,24 @@ bool parse_floats(const std::string& s, std::vector<float>& out) {
 
 std::filesystem::path to_path(const std::string& utf8) {
     return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
+
+// The engine's own data folder (data/engine of the source tree: D-123), found at the place the viewer
+// was built from; OE_ENGINE_DATA names another one. It holds what the base game lacks, such as the
+// thunder recordings. Empty if there is none.
+std::filesystem::path engine_data_dir() {
+    std::string where;
+    if (const char* env = std::getenv("OE_ENGINE_DATA"); env && *env) {
+        where = env;
+    }
+#ifdef OE_ENGINE_DATA_DIR
+    if (where.empty()) {
+        where = OE_ENGINE_DATA_DIR;
+    }
+#endif
+    std::error_code ec;
+    const std::filesystem::path dir = to_path(where);
+    return !where.empty() && std::filesystem::is_directory(dir, ec) ? dir : std::filesystem::path{};
 }
 
 bool ends_with_ci(const std::string& s, const std::string& suffix) {
@@ -672,6 +696,8 @@ struct Options {
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     bool wet_given = false;         // --wet: this wetness, not the simulation's
+    std::optional<float> storm;     // --storm: this storm intensity, not the simulation's
+    bool storm_flash = false;       // --storm-flash: a flash that stays on, for screenshots
     std::size_t light_stress = 0;
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
@@ -798,6 +824,19 @@ int main(int argc, char** argv) {
                 (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
             }
             opt.wet_given |= a == "--wet";
+        } else if (a == "--storm") {
+            const std::string v = next();
+            float amount = 0;
+            if (std::sscanf(v.c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= 1)) {
+                std::fprintf(stderr, "--storm takes a number from 0 to 1\n");
+                return 2;
+            }
+            opt.storm = amount;
+        } else if (a == "--storm-flash") {
+            opt.storm_flash = true;
+            if (!opt.storm) {
+                opt.storm = 1.0f;
+            }
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -1318,6 +1357,23 @@ int main(int argc, char** argv) {
     const bool sim_fire = opt.sim && is_map;
     fire.configure(graphics.fire.quality, is_map && !sim_fire ? opt.fire_demo : 0,
                    is_map && !sim_fire ? opt.fire_test : oe::viewer::FireTestConfig{});
+    // The thunderstorm (graphics plan stage 3): the sim's storm intensity or --storm, lightning, the
+    // storm sky; thunder goes to the audio. Client-only, never read by the simulation (D-093).
+    oe::viewer::StormView storm_view;
+    storm_view.configure(path, opt.storm, opt.storm_flash);
+    auto storm_update = [&](double fallback_clock, oe::viewer::ViewerAudio* sound) {
+        if (!is_map) {
+            return;
+        }
+        std::shared_ptr<const oe::sim::Snapshot> latest; // keeps the state alive for the call
+        if (opt.sim) {
+            if (const oe::viewer::GameLink* game = sim_view.game()) {
+                latest = game->view().latest;
+            }
+        }
+        storm_view.update(latest ? latest->time : fallback_clock, latest ? &latest->weather_now : nullptr,
+                          scene.camera.pivot, sound);
+    };
     // Pushes the graphics settings into what draws: the scene, the lights and the fire effects. It
     // runs before the first frame and at the start of every one (a few compares), so a flag, the
     // debug HUD's panel and the saved file all take this one path.
@@ -1445,6 +1501,8 @@ int main(int argc, char** argv) {
             p.lamps = lamp_frame(0, true);
             p.hero = hero_frame(0, true);
             set_extras(p);
+            storm_update(0, nullptr);
+            storm_view.apply(p, graphics.storm);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             if (p.object_lights) {
                 oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
@@ -1534,7 +1592,8 @@ int main(int argc, char** argv) {
         load_all();
     }
     // Declared after the renderer, so it closes first (the renderer's SDL_Quit ends all of SDL).
-    const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path) : nullptr;
+    const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path, engine_data_dir())
+                                                  : nullptr;
 
     // Frame loop. With --benchmark: warm-up frames, then the camera path flown
     // twice: the first pass meets every view for the first time (textures and
@@ -1767,6 +1826,8 @@ int main(int argc, char** argv) {
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
                           static_cast<float>(dt));
         }
+        // After the camera moved and before the frame is built. A pause stops the clock, so no new bolts.
+        storm_update(time_ms / 1000.0, audio.get());
         if (!paused) {
             time_ms += dt * 1000.0;
         }
@@ -1839,6 +1900,7 @@ int main(int argc, char** argv) {
         const auto hero_start = Clock::now();
         params.hero = hero_frame(dt, false);
         set_extras(params);
+        storm_view.apply(params, graphics.storm);
         if (measuring && params.hero) {
             current.hero_ms = ms_since(hero_start);
             current.heroes = params.hero->count;

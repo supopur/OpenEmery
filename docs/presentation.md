@@ -1054,6 +1054,43 @@ whose holder a script hid (KH's stand-in at a splitter) or who is indoors lies f
 ground to the holder's place (`Snapshot::HoseLine::in_hand`).
 
 
+## Weather
+
+### Thunderstorm (graphics plan stage 3, the storm session; looks and sound only)
+
+Lightning does nothing in the simulation and is not replicated (D-093): every client runs its own
+schedule from the same seed, and the sim's storm intensity (`sim::WeatherValues::storm`, 0..1) is
+the only input. Where it lives: `src/render/storm.hpp` (`Lightning`, `apply_flash`,
+`apply_storm_sky`), `src/audio/thunder.hpp` (`ThunderSounds`), glue in `apps/oe-viewer/storm_view.*`.
+- **Schedule.** Time is cut into 0.5 s slots; each slot rolls once, from a hash of the seed (the map's
+  path) and the slot number, whether a bolt strikes in it. The chance follows the storm: none up to
+  0.2, then 1.5 bolts a minute rising linearly to 14 at 1 (`LightningSettings`, all tunable). The
+  clock is the sim's time (so clients agree on when), or the viewer's without a sim. A bolt lands 250 m
+  to 4 km from where the camera looks, area-uniform (most are far), and has 1 to 3 pulses within
+  about 0.3 s, each a 10 ms rise and a 35 ms exponential fall. Frame rate does not change which
+  bolts happen; a clock that jumps skips the missed slots instead of replaying them. Positions are
+  relative to the camera when the bolt is rolled, so players looking at different places see different
+  bolts at the same moment: "well enough", not exact.
+- **Flash.** For the frames of a pulse the frame gets a bluish-white **directional light** (appended to
+  the light list, without shadows, 50 degrees up, from the bolt's side), plus the same light added to the
+  ambient terms, the time-of-day light and the sky (which is also the fog colour). A far bolt flashes at
+  0.3 of a near one. No shader change: it is all `FrameParams` (`FlashLook`: colour, key 4.0, ambient 0.9,
+  sky 0.55, **first guesses to tune in screenshots**). Settings: `storm.flashes` off draws none (thunder
+  still plays), `storm.flash_strength` scales it; both are in the Graphics panel.
+- **Storm sky.** `storm_darkness = max(storm, 0.6 rain)`; at 1 the sun is 15% as strong, the time-of-day
+  light loses 60% of its sun-side contrast and 45% of its level, ambient and sky turn grey and 30 to
+  35% darker, and fog starts at 40% and ends at 45% of its distances (only where the map has fog).
+- **Viewer.** `--storm <0..1>` shows a storm without `--sim` (rain 0.8 of it), `--storm-flash` holds one
+  flash for screenshots; with `--sim` the simulation's weather is used. Flashes need no `--audio`;
+  thunder does.
+- **Not done.** No rain particles or wet look of its own (precipitation and ground sessions); no
+  lightning bolt drawn in the sky; the flash does not light the ground's puddles specially.
+
+### Engine data folder
+
+Sounds the base game lacks are shipped in `data/engine/` ([data/engine/README.md](../data/engine/README.md),
+D-123), looked up after the game's own folders so a mod replaces them by a file at the same path.
+
 ## Sound
 
 Built (D-020, `src/audio`):
@@ -1074,6 +1111,17 @@ Built (D-020, `src/audio`):
   messages"), and it starts, moves and stops voices to match, with Doppler from the
   interpolated movement and silence while paused. How far they carry (full volume to 400
   units, silent at 6,000) is a guess.
+
+- **Thunder** (`audio/thunder.hpp`, D-123): a bolt of the client's lightning schedule
+  ([Weather](#weather)) calls `ThunderSounds::strike()`; the sound reaches the listener after
+  distance / speed of sound (343 m/s, 50 units per metre) plus the bolt's own delay, as a positional voice
+  at the bolt on the Ambience bus (full volume to 400 m, rolloff 0.35, silent from 8 km). Under 1.5 km it
+  plays one of the three `thunder_near_*` recordings (sharp, a little spread), beyond that one of the
+  `thunder_far_*` (pitch 0.92, volume 0.9, spread 0.7: a rumble from all around); a missing kind falls
+  back to the other. The files are looked up at `OpenEmery/Sounds/Weather/thunder_{near,far}_0{1,2,3}.ogg`
+  in the game's VFS first (a mod puts its own there, `.wav` too), then in the engine data folder. With
+  none, thunder is silent and one log line says so. At most 16 thunders wait at once. There is no low-pass
+  filter in the mixer, so "far" is a different recording plus lower pitch, not a filtered near one.
 
 Later:
 

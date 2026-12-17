@@ -10,6 +10,7 @@ add_library(oe_audio
   src/ambience.cpp
   src/fire.cpp
   src/script_sounds.cpp
+  src/thunder.cpp
 )
 add_library(oe::audio ALIAS oe_audio)
 target_include_directories(oe_audio PUBLIC include)
