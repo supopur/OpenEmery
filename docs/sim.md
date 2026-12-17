@@ -613,7 +613,10 @@ path as `cmd::HurtPerson`.
   past the target) takes it: a person (hit circle `body_radius`; lying persons are passed over),
   or an object, house or vehicle whose footprint radius is at least `block_radius` (the target is
   always hit-able; a shooter standing inside a big object's circle shoots out of it). A `ShotFired` event reports origin,
-  impact, what was hit and the travel time. One pass over the objects per shot.
+  impact, what was hit and the travel time, and `hit_zone` (0 none or an object, 1 head, 2 torso, 3 arms, 4 legs, with
+  the bit `kHitZoneStopped` 0x80 when a vest stopped it; filled by the damage code). `PersonState::bleeding` (per
+  second) is how fast a person bleeds. The client sees shots through `Snapshot::recent_combat_events` and bleeding
+  through `Snapshot::blood` (docs/presentation.md "Combat"). One pass over the objects per shot.
 - **Actions:** `Shoot` (walks into range unless a rifleman is aiming, takes aim
   `aim_time` unless aiming, fires once; the next shot waits for the interval), `FistFight`
   (walks up, hits every `fist_interval` for `fist_rounds` rounds, or until the target is
@@ -633,7 +636,7 @@ path as `cmd::HurtPerson`.
   or missed) with an empty action queue (no order) shoots back at the shooter.
 - **Not yet:** damage to objects and vehicles (shots stop at them), flash grenade effect, the
   stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
-  (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.
+  (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation. (Looks and sounds are the client's: docs/presentation.md "Combat".)
 
 ## Physics
 

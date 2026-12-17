@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 19 now (`RequestTargets` and `Targets`, the target highlight, at 19; a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
+`kProtocolVersion` must change with any change of the encoded form. It is 20 now (combat events and blood, `Snapshot::recent_combat_events` and `Snapshot::blood`, and `ShotFired::hit_zone`, at 20; `RequestTargets` and `Targets`, the target highlight, at 19; a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
 
 | Client → server | Meaning | Who |
 |---|---|---|
@@ -143,6 +143,10 @@ A joining client gets everything (`full`); after that, only changes:
   some, with the amount in 255 steps (`Snapshot::vehicle_snow`, a keyed list, so a change is one
   entry). The slush map (where traffic drove in snow) is **not** replicated: it is looks only and
   each client makes its own from the vehicle positions it already has,
+- combat (protocol 20, [presentation.md](presentation.md) "Combat"): the last 128 shots, fist hits, injuries and
+  deaths, numbered (`Snapshot::recent_combat_events`, keyed by number, so each event goes once and a view shows it
+  once), and every person that bleeds or has a puddle of blood (`Snapshot::blood`, `{id, bleeding, puddle}`, keyed
+  by id); `PersonState::bleeding` also travels with the persons. Blood pools, holes and sounds are each client's own,
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,

@@ -16,6 +16,19 @@ names another one. Design: [docs/presentation.md](../../docs/presentation.md) "E
 | `OpenEmery/Sounds/Weather/thunder_near_01.ogg` … `_03.ogg` | Thunder of a bolt closer than about 1.5 km: a sharp crack and a roll. Mono or stereo, Ogg Vorbis, 5 to 12 s |
 | `OpenEmery/Sounds/Weather/thunder_far_01.ogg` … `_03.ogg` | Thunder of a far bolt: a long low rumble without a crack, 8 to 20 s |
 
-Any of them may be missing (the engine uses the other kind). With none at all, thunder is silent and
-the log says so once. No recordings are in the repository yet: the maintainer approves each one before
+| `OpenEmery/Sounds/Combat/pistol_01.ogg` … `_03.ogg` | A pistol shot heard close: a sharp crack, dry, under 1 s. Mono |
+| `OpenEmery/Sounds/Combat/rifle_01.ogg` … `_03.ogg` | A rifle shot heard close: louder and longer than the pistol, under 1.5 s. Mono |
+| `OpenEmery/Sounds/Combat/impact_flesh_01.ogg` … `_03.ogg` | A bullet hitting a body: a short dull thud |
+| `OpenEmery/Sounds/Combat/impact_vest_01.ogg` … `_03.ogg` | A bullet stopped by a vest: a muffled thump |
+| `OpenEmery/Sounds/Combat/impact_metal_01.ogg` … `_03.ogg` | A bullet hitting a car body: a metallic clank with a ring |
+| `OpenEmery/Sounds/Combat/impact_glass_01.ogg` … `_03.ogg` | A bullet through a window: a crack and falling splinters |
+| `OpenEmery/Sounds/Combat/impact_hard_01.ogg` … `_03.ogg` | A bullet hitting concrete or stone: a sharp chip, a little ricochet |
+| `OpenEmery/Sounds/Combat/impact_ground_01.ogg` … `_03.ogg` | A bullet into soil or asphalt: a short dull puff |
+| `OpenEmery/Sounds/Combat/fist_01.ogg` … `_03.ogg` | A punch landing |
+
+`.wav` works in place of `.ogg` for the combat sounds. Any of them may be missing. Thunder: the engine uses the
+other kind, and with none at all thunder is silent and the log says so once. Combat: the original game's own file is
+used first where it has one (pistol and rifle shots, glass, fists: docs/presentation.md "Combat"; a mod's file at
+the path above beats it), else the file here, else a synthesized stand-in, and the log says once how many are
+stand-ins. The far, low-passed version of a shot and its echo are made from these; no separate files. No recordings are in the repository yet: the maintainer approves each one before
 it is added.
