@@ -233,11 +233,11 @@ TEST_CASE("KH: the stolen car call is at the scene and can be chased") {
     const Vec3 parked = sim.world().position(sim.world().slot(audi));
     game.run(8);
     CHECK(distance(audi, parked) > 1500);
-
     sim.execute(cmd::SetPosition{car, scene});
     sim.execute(cmd::EnterVehicle{officer, car});
     game.run(8);
-    CHECK(game.order("FOXChase", car, audi));
+    // Not waiting for the order's actions (`game.order` does): the chase itself is what is measured.
+    CHECK(run_command(*game.host, sim, "FOXChase", car, audi, sim.world().position(sim.world().slot(audi))).ran);
     float farthest = 0;
     for (int second = 0; second < 200 && !mover(sim, audi).passengers.empty(); second += 5) {
         game.run(5);

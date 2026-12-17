@@ -262,8 +262,13 @@ unknown, this is our reading of the data; each such point is in the
 
 #### Commands that run other commands
 
-- `Game::ExecuteCommand(name, Caller[, Target])` runs a command at once (75 calls in BFERF's
-  freeplay). It **likely** skips `CheckPossible` and runs `PushActions`.
+- `Game::ExecuteCommand(name, Caller[, Target[, childID]])` runs a command at once (75 calls in
+  BFERF's freeplay). It **likely** skips `CheckPossible` and runs `PushActions`. The SDK lists only
+  the two- and three-argument forms; KH also calls a **four-argument form**
+  (`Game::ExecuteCommand("ZZ_Schnitt", Owner, Owner, 200)`, `Wasserlogik.script`). The fourth
+  argument is **likely** the `childID` given to `PushActions`, as in `PushActionExecuteCommand`
+  (KH's `ZZ_Schnitt` takes step numbers such as 2, 3, 101 there). Without it `childID` is 0. The
+  overload is in `api/legacy/em4-script-api-extra.json`, since the SDK model lacks it.
 - `GameObject::PushActionExecuteCommand(mode, name, Target = NULL, childID = 0, bool
   CheckTarget = true)` queues a command as an action of the unit. When the action is reached
   the command runs, after its `CheckTarget` unless the last argument is false (**likely**, from
@@ -273,7 +278,8 @@ unknown, this is our reading of the data; each such point is in the
   timers (`PushActionWait(n)` then execute itself; some loops run every tick).
 
   **Implemented (S2):** `Game::ExecuteCommand` finds the command like `find_command` (case ignored,
-  unknown names do nothing) and calls `PushActions` at once. `PushActionExecuteCommand` queues a
+  unknown names do nothing) and calls `PushActions` at once with `childID` 0, or the fourth argument.
+  `PushActionExecuteCommand` queues a
   sim action (`ExecuteCommand`, also with a `Vector` target); when reached, the sim hands it to the
   script host at the end of the tick's movement phase (**likely**: the original runs it when the
   action starts), which runs `CheckTarget` (unless disabled) then `PushActions` with the caller,

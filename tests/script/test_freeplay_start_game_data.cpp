@@ -126,7 +126,10 @@ TEST_CASE("KH: a hydrant supplies the engine, its pump feeds the hose and the fi
     sim.execute(cmd::AssignCommand{pump, "PcmdPumpSwitch"});
     CHECK(game.order("PcmdPumpSwitch", pump, engine));
     game.run(5);
-    CHECK(has_command(sim, engine, "ZZ_pumpon"));
+    // KH keeps "the pump runs" as data on the engine (it was the command ZZ_pumpon before 80fdbff).
+    bool pump_on = false;
+    CHECK(sim.world().data().get_bool(DataOwner::of(engine), "kh.water.pump_on", pump_on));
+    CHECK(pump_on);
 
     const ObjectId car = game.spawn(ObjectKind::Vehicle, sim.world().prototype(sim.world().slot(engine)),
                                     "burning", engine, 900, -900);

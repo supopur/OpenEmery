@@ -1,4 +1,4 @@
-// Running command scripts from scripts: Game::ExecuteCommand (at once) and
+// Running command scripts from scripts: Game::ExecuteCommand (at once, with an optional child id) and
 // GameObject::PushActionExecuteCommand (queued as an action on the unit).
 // docs/legacy/scripts.md, "Commands that run other commands".
 #include "api/bridge.hpp"
@@ -43,6 +43,10 @@ bool ExecuteCommand(const char* command, GameObject* caller) {
 }
 
 bool ExecuteCommand(const char* command, GameObject* caller, Actor* target) {
+    return ExecuteCommand(command, caller, target, 0);
+}
+
+bool ExecuteCommand(const char* command, GameObject* caller, Actor* target, int child_id) {
     if (!bridge::simulation() || !command || *command == '\0' || !bridge::valid_ptr(caller)) {
         return false;
     }
@@ -64,7 +68,7 @@ bool ExecuteCommand(const char* command, GameObject* caller, Actor* target) {
     }
     // **likely**: Game::ExecuteCommand skips CheckPossible and CheckTarget and runs PushActions.
     if (script::detail::has_method(c->script, c->name, "PushActions")) {
-        const script::Value args[] = {script::game_object_ref(caller_id), target_ref(tid, fid), std::int64_t{0}};
+        const script::Value args[] = {script::game_object_ref(caller_id), target_ref(tid, fid), std::int64_t{child_id}};
         const auto res = script::detail::call_method(c->script, c->name, "PushActions", args);
         return static_cast<bool>(res);
     }

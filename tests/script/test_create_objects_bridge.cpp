@@ -7,6 +7,8 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <cstdio>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -115,4 +117,53 @@ TEST_CASE("script: CreateObject, CreatePerson, CreateVehicle, RemoveGameObject, 
     REQUIRE(std::holds_alternative<std::int64_t>(*res));
     CHECK(std::get<std::int64_t>(*res) == ((1 << 11) - 1));
     CHECK(sim.world().size() == 0);
+}
+
+// A member function keeps its class scope after a loop that makes objects (KH's FOXCMHelper::SpawnCall).
+// SKIPPED, not fixed: the repro crashes (heap corruption: SIGABRT / EXC_BAD_ACCESS inside malloc, under
+// `Person p = Game::CreatePerson(..)` in the third call, `Run(516)`), which is **likely** the same
+// fault as KH's "Function ShowEvent is not defined in current scope" after the bird loop. Remove the
+// skip when it is fixed in third_party/cint (an ASan run of this test finds the first bad write).
+TEST_CASE("script: a member function still finds its class after a loop that creates persons" *
+          doctest::skip(true)) {
+    Simulation sim(SimSetup{});
+    vfs::Vfs empty_vfs;
+    std::vector<std::string> log;
+    LegacyScriptHost::Options options;
+    options.on_message = [&](const ScriptMessage& m) { log.push_back(m.text); };
+    auto host_res = LegacyScriptHost::create(empty_vfs, options);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+
+    std::string source;
+    {
+        const std::string path = std::string(OE_TEST_SCRIPT_DIR) + "/loop_scope.script";
+        if (FILE* f = std::fopen(path.c_str(), "rb")) {
+            char buf[4096];
+            std::size_t n;
+            while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) source.append(buf, n);
+            std::fclose(f);
+        }
+    }
+    REQUIRE_FALSE(source.empty());
+    const auto sid = host.load_source("Scripts/Game/Command/loop_scope.script", source);
+    REQUIRE(sid);
+
+    const auto run = [&](int id) {
+        const Value args[] = {std::int64_t{id}};
+        const auto r = host.call_function(*sid, "Run", args);
+        REQUIRE(r);
+        REQUIRE(std::holds_alternative<std::int64_t>(*r));
+        return std::get<std::int64_t>(*r);
+    };
+    // Show(10) + this->Show(1, 1): 10 + 2 = 12; the branch adds 1, 100 or nothing.
+    for (int round = 0; round < 3; ++round) {
+        CHECK(run(1) == 13);
+        CHECK(run(515) == 112);
+        CHECK(run(516) == 12);
+        CHECK(run(99) == 12);
+    }
+    for (const std::string& line : log) MESSAGE(line);
+    CHECK(log.empty());
 }

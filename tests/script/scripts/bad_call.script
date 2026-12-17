@@ -1,0 +1,29 @@
+// Calls the mod data can get wrong: an overload the API does not have, and a missing function.
+// The interpreter reports an error for the call; the engine must go on (never crash on mod data).
+
+object BadCall : MissionScript
+{
+	BadCall() {}
+
+	int Overload(int n)
+	{
+		int total = 0;
+		for (int i = 0; i < n; i++)
+		{
+			bool ok = Game::ExecuteCommand("nothing", NULL, NULL, 1, 2, 3);
+			total += i;
+		}
+		return total;
+	}
+
+	int Missing(int n)
+	{
+		int total = 0;
+		for (int i = 0; i < n; i++)
+		{
+			Game::NoSuchFunction(i);
+			total += i;
+		}
+		return total;
+	}
+};

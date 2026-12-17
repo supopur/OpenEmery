@@ -2245,6 +2245,15 @@ int G__getstream(const char* source, int* isrc, char* string, const char* endmar
       ignoreflag = false;
       c = source[(*isrc)++];
 
+      // OpenEmery: a scope operator "::" is no end mark, so "a ? Ns::F(x) : b" splits at its own ':'
+      // (upstream stopped at the first ':' and failed with "Symbol Ns is not defined").
+      if (c == ':' && source[*isrc] == ':' && nest <= 0 && !single_quote && !double_quote) {
+         string[i++] = ':';
+         string[i++] = ':';
+         ++(*isrc);
+         continue;
+      }
+
       if (nest <= 0 && !single_quote && !double_quote) {
          l = 0;
          int prev;
