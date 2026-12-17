@@ -49,7 +49,21 @@ struct ShadowConfig {
     std::uint32_t filter_taps = 9;  // 4 (2x2 bilinear taps) or 9 (3x3 bilinear taps, tent weights)
     float texels_per_pixel = 4;     // finest texel density used: levels finer than this are skipped
 
+    // The dynamic layer (moving casters) is the cheap part to cut: it is drawn every frame and its
+    // passes store whole textures (docs/shadows.md "Cost of the dynamic layer"). The defaults here
+    // are the old behaviour; for_quality() sets the tiers' values.
+    std::uint32_t dynamic_resolution = 0;    // texels per side of the dynamic layer (0: `resolution`)
+    std::uint32_t dynamic_filter_taps = 0;   // 4 or 9 taps on the dynamic layer (0: `filter_taps`)
+    std::uint32_t dynamic_interval = 1;      // a level is redrawn every this many frames, levels staggered
+    float dynamic_min_radius = 0;            // moving casters with a smaller bounding radius (units) are skipped
+    float dynamic_min_pixels = 0;            // ... and those whose radius is under this many screen pixels
+    bool dynamic_alpha_test = true;          // false: alpha-tested parts of moving casters cast as solid
+
+    // `OE_SHADOW_TUNE` ("dyn_res=1024,dyn_taps=4,dyn_interval=2,dyn_min_radius=60,dyn_min_px=2,
+    // dyn_alpha=0,budget=8") overrides these fields of for_quality(), to measure each one alone.
     static ShadowConfig for_quality(ShadowQuality quality);
+    std::uint32_t dynamic_res() const { return dynamic_resolution ? dynamic_resolution : resolution; }
+    std::uint32_t dynamic_taps() const { return dynamic_filter_taps ? dynamic_filter_taps : filter_taps; }
     float extent(std::uint32_t level) const { return level0_extent * static_cast<float>(1u << level); }
     float texel(std::uint32_t level) const { return extent(level) / static_cast<float>(resolution); }
     float tile_size(std::uint32_t level) const { return extent(level) / static_cast<float>(tiles); }
@@ -73,6 +87,12 @@ struct ShadowSetUniform {
     float window[kMaxShadowLevels][4] = {};        // x, y: light-space min corner; z: 1 / extent; w: texel
     std::uint32_t tiles[kMaxShadowLevels][4] = {}; // x, y: valid tiles (bit ty * tiles + tx); z, w: recent
 };
+// The dynamic layer's occupancy grid: cells per side. A level's window is cut into
+// kOccupancyCells squares; a bit is set where a moving caster's shadow can be, so the shader reads the
+// dynamic layer only there.
+inline constexpr std::uint32_t kOccupancyCells = 16;
+inline constexpr std::uint32_t kOccupancyWords = kOccupancyCells * kOccupancyCells / 32;
+
 struct ShadowUniforms {
     float params[4] =
         {}; // x: levels (0: off), y: first level in use, z: weight of the old set, w: debug view
@@ -80,13 +100,17 @@ struct ShadowUniforms {
                            // side, w: light index
     float params3[4] = {}; // x: filter taps, y: normal offset (texels), z: blend band (fraction of the
                            // window), w: depth bias (texels)
-    float params4[4] = {}; // x: texels per pixel at the finest level used
+    float params4[4] = {}; // x: texels per pixel at the finest level used, y: texels per side of the dynamic
+                           // layer, z: its filter taps, w: 1 if the dynamic layer is coarser than the cache
     float dynamic[kMaxShadowLevels][4] =
         {};                   // x: depth scale, y: depth offset, z: 1 if the level has dynamic casters
     ShadowSetUniform sets[2]; // [0]: current; [1]: previous, during a cross-fade
+    // Per level, bit (cell y * kOccupancyCells + cell x) of the dynamic layer's window where a moving
+    // caster's shadow can be (word w, bit b: cell w * 32 + b).
+    std::uint32_t occupancy[kMaxShadowLevels][kOccupancyWords] = {};
 };
 static_assert(sizeof(ShadowSetUniform) == 320);
-static_assert(sizeof(ShadowUniforms) == 64 + 128 + 640);
+static_assert(sizeof(ShadowUniforms) == 64 + 128 + 640 + 256);
 
 // One rectangle of one level to render this frame.
 struct ShadowRender {
@@ -105,7 +129,8 @@ struct ShadowRender {
 struct ShadowStats {
     std::uint32_t cache_tiles = 0;   // cache tiles rendered this frame
     std::uint32_t cache_renders = 0; // rectangles they were merged into
-    std::uint32_t dynamic_levels = 0;
+    std::uint32_t dynamic_levels = 0;   // levels of the dynamic layer redrawn this frame
+    std::uint32_t dynamic_skipped = 0;  // levels shown from an earlier frame (dynamic_interval)
     std::uint32_t cache_casters = 0, dynamic_casters = 0; // instances drawn
     std::uint32_t missing_tiles = 0; // tiles of levels in use that are not ready yet (current set)
     bool rebaking = false;           // a new sun direction is being baked
@@ -115,7 +140,12 @@ struct ShadowStats {
 // What the renderer does for shadows in one frame.
 struct ShadowFrame {
     ShadowQuality quality = ShadowQuality::Off; // Off: nothing is drawn or sampled
-    std::uint32_t resolution = 0, levels = 0;   // size of the textures
+    std::uint32_t resolution = 0, levels = 0;   // size of the cache textures
+    std::uint32_t dynamic_resolution = 0;       // size of the dynamic layer's texture
+    bool dynamic_alpha_test = true;             // false: draw alpha-tested parts of moving casters as solid
+    // Some level of the dynamic layer is shown without being redrawn this frame: the renderer must
+    // keep the texture's other layers (no cycling).
+    bool dynamic_retained = false;
     std::uint32_t current_set = 0;              // cache texture of uniforms.sets[0]
     std::uint32_t old_set = 1;                  // cache texture of uniforms.sets[1]
     ShadowUniforms uniforms;
@@ -219,6 +249,15 @@ class SunShadows {
     std::vector<Vec4> changes_;
     std::array<AxisRange, kMaxShadowLevels> dynamic_range_;
     std::array<std::size_t, kMaxShadowLevels> dynamic_render_{};
+    // What the dynamic layer's levels hold, for the levels that are not redrawn every frame.
+    struct DynamicLevel {
+        bool valid = false;
+        Window window;
+        Vec3 sun;
+        float scale = 0, offset = 0, flag = 0; // uniforms.dynamic[level]
+        std::array<std::uint32_t, kOccupancyWords> occupancy{};
+    };
+    std::array<DynamicLevel, kMaxShadowLevels> dynamic_state_;
 };
 
 } // namespace oe::render

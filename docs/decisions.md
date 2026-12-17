@@ -3,6 +3,34 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-127 — 2026-12-17 — Sun shadows: a cheaper dynamic layer (lower resolution, occupancy grid, size cuts, staggered levels at Low)
+Measured on the MacBook Air (`--measure-graphics`, KH freeplay, Ultra, 1280×720, rain): sun shadows at High
+cost about 2.1 ms of a 14.7 ms frame, with 450 to 570 shadow draws, nearly all of them the dynamic layer
+(the static cache is idle in a steady view). D-016's design stays (cache plus dynamic layer, same windows);
+what changed is how much the dynamic layer is paid for:
+- **The dynamic layer has its own resolution**: High 1024² (the cache 2048²), Low 512² (1024²). The shader
+  reads it by the window's 0..1 coordinates, so no sampling code depended on the size; the layer is
+  filtered with 4 taps and its depth bias is scaled by the texel ratio. On a tile GPU each pass stores
+  its whole texture, so this is a quarter of the store traffic and fill.
+- **An occupancy grid** (16 × 16 bits per level, 256 bytes of uniforms) lets the shader skip the dynamic
+  layer where no moving caster's shadow can be. The CPU fills it from the casters' bounding spheres
+  (their light-space disc is exact along the light).
+- **Small moving casters are skipped**: under 1.2 px (High) or 2.5 px and 1.5 m (Low). People get no
+  shadow at Low.
+- **Low redraws a level every 2nd frame** (levels staggered, state kept in `SunShadows`, no texture
+  cycling when a level is kept). High keeps every frame: a car's shadow trailing it by a frame
+  at 60 fps is 13 px at the game's zoom and would flicker.
+- **Low ignores alpha tests of moving casters** (one draw per mesh), High does not. The static cache keeps
+  alpha tests at every quality (a tree's shadow must look like a tree).
+- Small things: `ceil_log2` by `frexp` in the CPU's level search, and one mask comparison replacing four
+  tile lookups in the shader when the whole window is ready.
+- `OE_SHADOW_TUNE` overrides these fields for one run, so each can be measured alone. The numbers are
+  expected savings until measured; they are written in [shadows.md](shadows.md) and [performance.md](performance.md).
+Rejected: a 16-bit cache (halves the cache's traffic, but acne at coarse levels and the whole-map depth range
+could not be judged without looking); a screen-space shadow mask (the real fix for sampling cost, but it
+belongs to `lighting.glsl` and the frame's pass order, not to this change); skipping a level whose casters did
+not move (animation does not change an instance's transform, so a hash would miss people).
+
 ## D-126 — 2026-12-17 — Cheaper reflections: no pyramid, a short jittered march, quarter-size trace, the weight at full size
 `--measure-graphics` (KH freeplay, Ultra, 1280 x 720, rain, wet) put the first version of D-125 at 2.35
 to 2.8 ms of a 17.5 ms frame (bloom: 0.7 to 1.0 ms), and the maintainer said to optimise hard, with
