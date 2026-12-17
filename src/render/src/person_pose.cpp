@@ -3,65 +3,141 @@
 #include "oe/model/unit.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace oe::render {
+namespace {
 
-std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::span<std::string_view, 4> out) {
+bool moving(float speed) {
+    return speed > 1 || speed < -1;
+}
+
+bool has(std::uint32_t equipment, std::uint32_t bit) {
+    return (equipment & bit) != 0;
+}
+
+// One-shot priorities: a higher one replaces a lower one that is playing.
+constexpr int kPriorityHit = 1;
+constexpr int kPriorityShot = 2;
+constexpr int kPriorityThrow = 3;
+constexpr int kPriorityKneel = 4;
+constexpr int kPriorityFall = 5;
+
+} // namespace
+
+bool person_kneels(const PersonPoseInput& in) {
+    if (!has(in.equipment, model::kEquipRifle) || moving(in.speed) || in.injured || in.dead || in.carried ||
+        in.led) {
+        return false;
+    }
+    return in.kneel || in.aim || in.activity == PersonActivity::Shoot;
+}
+
+std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::span<std::string_view> out) {
     std::size_t n = 0;
     auto add = [&](std::string_view name) {
         if (n < out.size() && !name.empty()) {
             out[n++] = name;
         }
     };
-    const bool moving = in.speed > 1 || in.speed < -1;
+    const bool move = moving(in.speed);
     const bool run = in.speed > kPersonRunSpeed;
     const bool equipped = in.equipment != model::kEquipNone;
+    const bool pistol = has(in.equipment, model::kEquipPistol);
+    const bool rifle = has(in.equipment, model::kEquipRifle);
     if (in.dead) {
         add("unconscious01");
     } else if (in.carried) {
-        add(moving ? "walkinjured02" : "idleinjured02");
+        add(move ? "walkinjured02" : "idleinjured02");
     } else if (in.injured) {
         add("layingwounded01");
         add("unconscious01");
     } else if (in.carrying) {
-        add(moving ? "walkinjured" : "idleinjured");
-    } else if (moving) {
-        if (equipped) {
+        add(move ? "walkinjured" : "idleinjured");
+    } else if (in.led) {
+        // No clip has the hands behind the back: a held person walks or stands as itself (likely).
+        if (move) {
+            add(run ? "run" : "walk");
+            add("walk");
+        } else {
+            add("idle");
+        }
+    } else if (move) {
+        if (in.leading) {
+            add("arrest"); // the walk gait with both hands on the person ahead
+        } else if (pistol) {
+            add(run ? "rungun" : "walkgun");
+        } else if (rifle) {
+            add(run ? "runrifle" : "walkrifle");
+        } else if (equipped) {
             add(run ? "runequipped" : "walkequipped");
         }
         add(run ? "run" : "walk");
         add("walk");
     } else {
+        const bool kneeling = person_kneels(in);
         switch (in.activity) {
         case PersonActivity::Extinguish:
         case PersonActivity::Cool:
-            if (in.equipment & model::kEquipFireHose) {
+            if (has(in.equipment, model::kEquipFireHose)) {
                 add("usehose");
-            } else if (in.equipment & model::kEquipFireExtinguisher) {
+            } else if (has(in.equipment, model::kEquipFireExtinguisher)) {
                 add("useextinguis");
             }
             break;
         case PersonActivity::UseEquipment:
-            if (in.equipment & model::kEquipFireAxe) {
+            if (has(in.equipment, model::kEquipFireAxe)) {
                 add("useaxe");
-            } else if (in.equipment & model::kEquipChainsaw) {
+            } else if (has(in.equipment, model::kEquipChainsaw)) {
                 add("usesaw");
-            } else if (in.equipment & model::kEquipShears) {
+            } else if (has(in.equipment, model::kEquipShears)) {
                 add("usescissors");
             }
             break;
-        case PersonActivity::Heal:
-            add("treatinjured1");
+        case PersonActivity::Heal: add("treatinjured1"); break;
+        case PersonActivity::Lift: add("getinjuredup"); break;
+        case PersonActivity::EnterVehicle: add("carenter"); break;
+        case PersonActivity::Shoot: add(rifle ? "targetrifle" : "pistoltarget"); break;
+        case PersonActivity::FistFight: {
+            static constexpr std::array<std::string_view, 3> kFights = {"fistfight", "fistfight01",
+                                                                         "fistfight02"};
+            add(in.police ? "fistfightpol" : kFights[in.variant % kFights.size()]);
+            add("fistfight");
             break;
-        case PersonActivity::Lift:
-            add("getinjuredup");
+        }
+        case PersonActivity::Arrest:
+            // Takes hold: fistfightend01 ends with both hands on the person ahead (the arrestidle
+            // grip); it plays once and holds (mode 0).
+            add("fistfightend01");
+            add("arrestidle");
             break;
-        case PersonActivity::EnterVehicle:
-            add("carenter");
+        case PersonActivity::Throw: add("throwgrenade01"); break;
+        case PersonActivity::HaltPersons: add("stopperson"); break;
+        case PersonActivity::HaltVehicles: add("stopvehicle"); break;
+        case PersonActivity::SendVehicle: add("sendvehicle"); break;
+        case PersonActivity::SendPeople: add("sendperson"); break;
+        case PersonActivity::Negotiate:
+            if (has(in.equipment, model::kEquipMegaphone)) {
+                add("talkmegaphone");
+            }
+            add("talkto");
             break;
-        case PersonActivity::None:
-            add(in.scripted);
-            break;
+        case PersonActivity::Talk: add("talkto"); break;
+        case PersonActivity::None: add(in.scripted); break;
+        }
+        if (in.leading) {
+            add("arrestidle");
+        } else if (in.hostage) {
+            add("hostage_kneel");
+        } else if (in.panic) {
+            add("panic");
+        } else if (rifle) {
+            add(kneeling ? (in.aim ? "targetrifle" : "kneelrifleidle") : "idlerifle");
+        } else if (pistol) {
+            add(in.aim ? "pistoltarget" : "idlegun");
+        } else if (has(in.equipment, model::kEquipStarterFlag)) {
+            add("waveflag");
         }
         if (equipped) {
             add("idleequipped");
@@ -69,6 +145,48 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         add("idle");
     }
     return out.first(n);
+}
+
+std::string_view person_upper_clip(const PersonPoseInput& in) {
+    if (!in.aim || !moving(in.speed) || in.injured || in.dead || in.carried || in.carrying || in.led ||
+        in.leading) {
+        return {};
+    }
+    return has(in.equipment, model::kEquipRifle) ? "targetrifle" : "pistoltarget";
+}
+
+std::span<const double> fist_strikes_ms(std::string_view clip) {
+    // The times the hand furthest ahead peaks (adult_anim.vmo, likely).
+    static constexpr std::array<double, 3> kFistfight = {666, 1666, 2333};
+    static constexpr std::array<double, 3> kFistfight01 = {833, 1999, 3333};
+    static constexpr std::array<double, 3> kFistfight02 = {433, 1166, 2499};
+    static constexpr std::array<double, 3> kFistfightPol = {1666, 2166, 3499};
+    static constexpr std::array<double, 2> kStreetfight01 = {1333, 2999};
+    static constexpr std::array<double, 3> kStreetfight02 = {666, 1333, 2166};
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    const auto is = [&](std::string_view name) {
+        const auto same = [&](char a, char b) { return lower(a) == b; };
+        return clip.size() == name.size() && std::equal(clip.begin(), clip.end(), name.begin(), same);
+    };
+    if (is("fistfight")) {
+        return kFistfight;
+    }
+    if (is("fistfight01")) {
+        return kFistfight01;
+    }
+    if (is("fistfight02")) {
+        return kFistfight02;
+    }
+    if (is("fistfightpol")) {
+        return kFistfightPol;
+    }
+    if (is("streetfight01")) {
+        return kStreetfight01;
+    }
+    if (is("streetfight02")) {
+        return kStreetfight02;
+    }
+    return {};
 }
 
 std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connected) {
@@ -107,9 +225,11 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
     return {};
 }
 
-std::string_view ScriptedClip::update(std::string_view scripted, bool loops, double duration_ms, double dt_ms) {
-    if (scripted != name_) {
+std::string_view ScriptedClip::update(std::string_view scripted, bool loops, double duration_ms, double dt_ms,
+                                      std::uint8_t serial) {
+    if (scripted != name_ || serial != serial_) {
         name_.assign(scripted);
+        serial_ = serial;
         played_ms_ = 0;
         return name_;
     }
@@ -125,13 +245,180 @@ std::string_view ScriptedClip::update(std::string_view scripted, bool loops, dou
 
 float person_clip_rate(std::string_view clip, float speed) {
     const float s = speed < 0 ? -speed : speed;
-    if (clip.starts_with("walk")) {
+    if (clip.starts_with("walk") || clip == "arrest") { // arrest: the walk gait, holding someone
         return std::clamp(s / 110.0f, 0.4f, 2.5f);
     }
     if (clip.starts_with("run")) {
         return std::clamp(s / 300.0f, 0.5f, 2.5f);
     }
     return 1;
+}
+
+// --- PersonAnimator --------------------------------------------------------------------
+
+std::string_view PersonAnimator::pick(std::span<const std::string_view> names,
+                                      const ClipSource& clips) const {
+    for (const std::string_view n : names) {
+        if (clips.clip_length(n) >= 0) {
+            return n;
+        }
+    }
+    return {};
+}
+
+void PersonAnimator::start(std::string_view name, int priority, bool upper, const ClipSource& clips) {
+    const double length = clips.clip_length(name);
+    if (length < 0) {
+        return; // the model has no such clip
+    }
+    if (!shot_.name.empty() && shot_.priority > priority) {
+        return; // something more important is playing
+    }
+    if (!upper) {
+        // Fade in from what shows now: the one-shot that is cut short, or the base clip.
+        if (!shot_.name.empty() && !shot_.upper) {
+            fade_name_.assign(shot_.name);
+            fade_ms_ = shot_.time_ms;
+        } else {
+            fade_name_ = body_;
+            fade_ms_ = body_ms_;
+        }
+        fade_left_ = fade_name_.empty() ? 0 : kFadeMs;
+    }
+    shot_ = {name, 0, length, priority, upper};
+}
+
+PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters counters, double dt_ms,
+                                   const ClipSource& clips) {
+    const double dt = std::max(0.0, dt_ms);
+    const bool move = moving(in.speed);
+    const bool down = (in.injured || in.dead) && !in.carried;
+    const bool kneeling = person_kneels(in);
+    const bool rifle = has(in.equipment, model::kEquipRifle);
+    if (!started_) {
+        started_ = true;
+        counters_ = counters;
+        down_ = down;
+        kneeling_ = kneeling;
+    }
+
+    // The one-shot clip that plays goes on, or ends with a fade back to the base clip.
+    if (!shot_.name.empty()) {
+        shot_.time_ms += dt;
+        const bool cut = !shot_.upper && move && shot_.priority < kPriorityFall; // walking off
+        if (shot_.time_ms >= shot_.length_ms || cut) {
+            if (!shot_.upper) {
+                fade_name_.assign(shot_.name);
+                fade_ms_ = std::min(shot_.time_ms, shot_.length_ms);
+                fade_left_ = kFadeMs;
+            }
+            shot_ = {};
+        }
+    }
+    // What happened since the last frame.
+    if (down && !down_) {
+        start(in.variant % 2 == 0 ? "becomeunconsc" : "becomeunconsc2", kPriorityFall, false, clips);
+    }
+    if (!down) {
+        if (!shot_.name.empty() && shot_.priority == kPriorityFall) {
+            shot_ = {}; // got up again (healed, carried away)
+        }
+        if (rifle && !move && kneeling != kneeling_) {
+            start(kneeling ? "kneelrifle" : "standrifle", kPriorityKneel, false, clips);
+        }
+        if (counters.throws != counters_.throws) {
+            start("throwgrenade02", kPriorityThrow, false, clips);
+        }
+        if (counters.shots != counters_.shots) {
+            start(rifle ? "shootrifle" : "pistolshoot", kPriorityShot, move, clips);
+        }
+        if (counters.hits != counters_.hits && in.activity != PersonActivity::FistFight) {
+            start("becomeshot", kPriorityHit, move, clips);
+        }
+    }
+
+    // The base clip.
+    std::array<std::string_view, kPersonClipChoices> names;
+    const std::string_view base = pick(person_clips(in, names), clips);
+    if (base != body_) {
+        if (!body_.empty() && (shot_.name.empty() || shot_.upper)) {
+            fade_name_ = body_;
+            fade_ms_ = body_ms_;
+            fade_left_ = kFadeMs;
+        }
+        body_.assign(base);
+        body_ms_ = 0;
+    } else if (!body_.empty()) {
+        double rate = person_clip_rate(body_, in.speed);
+        const double length = clips.clip_length(body_);
+        if (body_ == "throwgrenade01" && length > 0) {
+            rate = length / kThrowWindupMs; // the release comes when the thing lands
+        }
+        body_ms_ += dt * rate;
+        if (length > 0) {
+            body_ms_ = clips.clip_loops(body_) ? std::fmod(body_ms_, length) : std::min(body_ms_, length);
+        }
+    }
+    // A blow: the fight clip goes to its next strike, so the fist lands with the hit.
+    if (counters.blows != counters_.blows) {
+        const auto strikes = fist_strikes_ms(body_);
+        if (!strikes.empty()) {
+            constexpr double kLead = 60; // the fist is almost there when the hit counts
+            double next = strikes.front();
+            for (const double s : strikes) {
+                if (s - kLead >= body_ms_ - 150) {
+                    next = s;
+                    break;
+                }
+            }
+            const double to = std::max(0.0, next - kLead);
+            if (std::abs(to - body_ms_) > 30) {
+                if (shot_.name.empty() || shot_.upper) {
+                    fade_name_ = body_;
+                    fade_ms_ = body_ms_;
+                    fade_left_ = kFadeMs * 0.6;
+                }
+                body_ms_ = to;
+            }
+        }
+    }
+    counters_ = counters;
+    down_ = down;
+    kneeling_ = kneeling;
+
+    // The upper body over moving legs.
+    const std::string_view upper = shot_.upper ? std::string_view{} : person_upper_clip(in);
+    if (upper != upper_) {
+        upper_.assign(upper);
+        upper_ms_ = 0;
+    } else if (!upper_.empty()) {
+        upper_ms_ += dt;
+        const double length = clips.clip_length(upper_);
+        if (length > 0) {
+            upper_ms_ = std::fmod(upper_ms_, length);
+        }
+    }
+
+    PersonFrame f;
+    if (!shot_.name.empty() && !shot_.upper) {
+        f.body = {shot_.name, shot_.time_ms};
+    } else {
+        f.body = {body_, body_ms_};
+    }
+    if (fade_left_ > 0 && !fade_name_.empty()) {
+        f.fade_from = {fade_name_, fade_ms_};
+        f.fade = static_cast<float>(1.0 - fade_left_ / kFadeMs);
+        fade_left_ -= dt;
+    } else {
+        fade_left_ = 0;
+    }
+    if (!shot_.name.empty() && shot_.upper) {
+        f.upper = {shot_.name, shot_.time_ms};
+    } else if (!upper_.empty()) {
+        f.upper = {upper_, upper_ms_};
+    }
+    f.aim_upper = in.aim && !down && !in.led;
+    return f;
 }
 
 } // namespace oe::render

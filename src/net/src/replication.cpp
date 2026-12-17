@@ -434,7 +434,8 @@ enum : std::uint16_t {
     kAction = 1u << 9,
     kRotation = 1u << 10,
     kRotationFromHeading = 1u << 11, // upright: nothing to send but the heading
-    kKnownFields = (1u << 12) - 1,
+    kPose = 1u << 12,
+    kKnownFields = (1u << 13) - 1,
 };
 
 // An object nothing is known about yet.
@@ -456,6 +457,7 @@ std::uint16_t changes(const ObjectState& was, const ObjectState& now) {
     mask |= was.animation != now.animation ? kAnimation : 0;
     mask |= was.hand_model != now.hand_model ? kHandModel : 0;
     mask |= was.action != now.action ? kAction : 0;
+    mask |= !(was.pose == now.pose) ? kPose : 0;
     if (!(was.rotation == now.rotation)) {
         const bool upright = (now.flags & sim::kUpright) != 0 && now.rotation == sim::rotation_z(now.heading);
         mask |= upright ? kRotationFromHeading : kRotation;
@@ -486,6 +488,8 @@ template <class A> void movers_fields(A& a, std::uint16_t mask, ObjectState& s) 
         a(s.action);
     if (mask & kRotation)
         a(s.rotation);
+    if (mask & kPose)
+        a(s.pose);
 }
 
 void write_movers(Writer& w, const std::vector<ObjectState>* base, const std::vector<ObjectState>& next) {

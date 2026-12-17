@@ -327,6 +327,35 @@ TEST_CASE("unit actions: animations by name") {
     CHECK(sim.animation_name(999).empty());
 }
 
+TEST_CASE("unit actions: an InterruptAnim with a time shows its clip that long, then the old one") {
+    Simulation sim(SimSetup{});
+    const ObjectId p = spawn(sim, ObjectKind::Person, "", "p", {0, 0, 0});
+    sim.execute(cmd::SwitchAnim{p, "idleequipped2"});
+    sim.tick();
+    const std::uint32_t before = sim.world().mover(p)->animation;
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(p));
+    const std::uint8_t serial = snap.find(p)->pose.anim_serial;
+    // Mission 16 (M16UseShears) cuts with the shears for 7 s: PushActionInterruptAnim(..., "usescissors", 7.0f, true).
+    sim.execute(cmd::SwitchAnim{p, "usescissors", ActionInsert::Append, 1.0f});
+    sim.tick();
+    sim.write_snapshot(snap);
+    CHECK(sim.animation_name(snap.find(p)->animation) == "usescissors");
+    CHECK(snap.find(p)->pose.anim_serial != serial); // the view starts the clip from its beginning
+    CHECK(sim.world().mover(p)->animation == before); // the person's own clip is kept
+    REQUIRE(run_until_idle(sim, p, 3));
+    sim.write_snapshot(snap);
+    CHECK(snap.find(p)->animation == before);
+    // Cut short by a new order: the old clip at once.
+    sim.execute(cmd::SwitchAnim{p, "usescissors", ActionInsert::Append, 60.0f});
+    sim.tick();
+    sim.execute(cmd::MoveTo{p, {500, 0, 0}});
+    sim.tick();
+    sim.write_snapshot(snap);
+    CHECK(snap.find(p)->animation == before);
+}
+
 TEST_CASE("unit actions: AddPassenger seats a person at once, until the vehicle is full") {
     Simulation sim(unit_setup());
     const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "rtw", {0, 0, 0}, PlayerId{1});

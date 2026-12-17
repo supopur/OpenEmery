@@ -269,6 +269,40 @@ TEST_CASE("violence: a fist fight goes on until the opponent is down") {
     CHECK(distance_xy(pos(sim, a), pos(sim, b)) < s.combat.fist_reach);
 }
 
+TEST_CASE("violence: snapshots count shots, blows and hits for the persons' clips") {
+    SimSetup s = setup();
+    s.combat.instant_hits = true;
+    s.combat.return_fire = false;
+    s.combat.aim_time = 0.5f;
+    Simulation sim(s);
+    const ObjectId a = person(sim, "cop.e4p", {0, 0, 0});
+    const ObjectId b = person(sim, "gangster.e4p", {600, 0, 0});
+    make_sturdy(sim, b);
+    sim.execute(cmd::Shoot{a, b});
+    sim.tick();
+    sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(a));
+    CHECK((snap.find(a)->pose.bits & kPoseAimAt) != 0); // taking aim at its target
+    CHECK(snap.find(a)->pose.other == b);
+    CHECK(snap.find(a)->pose.shots == 0);
+    CHECK((snap.find(b)->pose.bits & kPoseGangster) != 0);
+    const auto shots = run(sim, 1);
+    REQUIRE(shots.size() == 1);
+    sim.write_snapshot(snap);
+    CHECK(snap.find(a)->pose.shots == 1);
+    CHECK(snap.find(b)->pose.hits == 1);
+
+    const ObjectId c = person(sim, "gangster.e4p", {600, 80, 0});
+    make_sturdy(sim, c);
+    sim.execute(cmd::FistFight{b, c, false});
+    run(sim, 10);
+    sim.write_snapshot(snap);
+    CHECK(snap.find(b)->pose.blows == s.combat.fist_rounds);
+    CHECK(snap.find(c)->pose.hits == s.combat.fist_rounds);
+}
+
 TEST_CASE("violence: a short fist fight stops after a few rounds") {
     SimSetup s = setup();
     Simulation sim(s);

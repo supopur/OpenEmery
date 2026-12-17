@@ -3,6 +3,25 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-NEXT-anims — 2026-12-17 — Combat and police animation: event counters in the snapshot, upper-body layering, the led person drawn in the officer's hands
+The maintainer: fighting, arresting, leading and shooting did not animate. What the viewer needs is in
+`ObjectState::pose` (protocol 20); the clip choice stays on the client (`render::PersonAnimator`).
+- **Counters, not events, for one-shot clips.** Shots fired, blows struck, hits taken, things thrown and
+  animation switches are per-person counters (one byte each, wrapping) in the snapshot. A client that skips a
+  snapshot still sees every change, a new client plays nothing old, and nothing extra goes over the wire while
+  nobody fights (the pose is one more delta field). Rejected: replicating `ShotFired`/`FistHit` events (clients
+  join late and states are played out a few ticks behind, D-125); timing from the action alone (the sim's shot
+  is not at the action's start).
+- **Upper-body layering by rotation of `spine_2`.** While moving and aiming, the legs come from the walk clip
+  and the `spine_2` subtree from the aim or shot clip, its root turned to the target. Cheap: one extra clip
+  sample and a few matrix products per layered person, on kept scratch arrays. Rejected: per-bone weights and
+  additive clips (the original has no additive clips; full blending costs more and the masks need authoring).
+- **The led person is drawn in the officer's hands** (38 ahead, from the `arrest` clip's grip) by the viewer,
+  from the officer's interpolated transform; the simulation's place is unchanged here because the arrest logic
+  is another session's. Rejected: drawing it at the simulation's place (40 ahead, 45 to the side: beside the
+  officer, the reported bug).
+- **Rifle aiming kneels**, because the original's only rifle aim and shot clips are kneeling.
+
 ## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
 The maintainer asked for it: while the player has picked a command that wants a target, everything it could be
 used on pulses blue. The original shows only the cursor over one object at a time; this is our addition, for the

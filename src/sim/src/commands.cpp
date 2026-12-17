@@ -144,7 +144,7 @@ template <class A> void fields(A& a, cmd::ReportCamera& c) {
     a(c.eye, c.forward);
 }
 template <class A> void fields(A& a, cmd::SwitchAnim& c) {
-    a(c.object, c.animation, c.insert);
+    a(c.object, c.animation, c.insert, c.duration);
 }
 template <class A> void fields(A& a, cmd::PlaceInRightHand& c) {
     a(c.person, c.model);
@@ -1120,7 +1120,8 @@ std::string describe(const Command& command) {
             return "PlaceInRightHand " + id_text(c.person) + " '" + c.model + "'";
         }
         std::string operator()(const cmd::SwitchAnim& c) const {
-            return "SwitchAnim " + id_text(c.object) + " '" + c.animation + "'";
+            return "SwitchAnim " + id_text(c.object) + " '" + c.animation + "'" +
+                   (c.duration >= 0 ? " interrupt " + std::to_string(c.duration) : std::string{});
         }
         std::string operator()(const cmd::SetGameSpeed& c) const {
             return "SetGameSpeed " + std::to_string(c.speed);

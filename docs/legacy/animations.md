@@ -34,6 +34,14 @@ scripts of the base game and BFERF, person and equipment prototypes).
 | lying injured / dead | `layingwounded01`…`03`, `layingcont` (contaminated); `unconscious01`…`03` |
 | getting into a car | `carenter` |
 | water | `swim`, `swimidle`, `swimperson`, `diverswim` |
+| pistol drawn | `idlegun`, `walkgun`, `rungun`; aiming `pistoltarget`, a shot `pistolshoot` (one-shot, 499 ms) |
+| rifle | `idlerifle`, `walkrifle`, `runrifle`; kneeling down `kneelrifle`, up `standrifle`, kneeling `kneelrifleidle`; aiming `targetrifle`, a shot `shootrifle` (666 ms). `targetrifle` and `shootrifle` are **kneeling** poses (pelvis at 24 of 111) |
+| hit by a shot | `becomeshot` (one-shot, 666 ms) |
+| going down | `becomeunconsc`, `becomeunconsc2` (one-shot, 2333 ms, ending on the ground) |
+| fist fight | gangsters `fistfight`, `fistfight01`, `fistfight02`; police `fistfightpol` (all loop, 3999 ms); end `fistfightend01`, `fistfightend02` (2166 ms); also `streetfight01`, `streetfight02` |
+| arrest | officer walking with the person `arrest`, standing with it `arrestidle` (see "Arrest") |
+| police and crowd | `stopperson`, `stopvehicle`, `sendperson`, `sendvehicle`, `talkmegaphone`, `talkto`, `demonstrate`, `waveflag`, `panic`, `hostage_kneel`, `hostage_down`, `getblended` (flash grenade, confirmed in scripts) |
+| throwing | `throwgrenade01` (wind-up and throw, 1933 ms), `throwgrenade02` (the throw alone, 1700 ms) |
 
 There is no stretcher clip; how two persons carry one is **unknown**.
 
@@ -74,7 +82,96 @@ Before 2026-12-17 every switched clip looped and stayed: a firefighter who had s
 kept bending over the hydrant. That the original plays a one-shot clip once and then returns
 to the person's own clips is **likely** (from `mode` and the scripts' waits), not confirmed.
 
-Not yet: `PushActionInterruptAnim` and `SetAnimation` (scripts), female clips, idle
-variants, one-shot clips the person's own pose picks (`getinjuredup` loops), the
-paramedic-team carrying model, the cost of animating every person every frame
-(not yet measured in a Release build).
+## Police and combat (research of 2026-12-17)
+
+From the clips' bone poses in `adult_anim.vmo` (`hand_r` and `pelvis` per frame) and
+`Data/Specs/animationinfo.xml` (`mode` 1 loops, 0 plays once). All **likely** unless marked.
+
+- **Weapons in the hand.** The pistol and rifle models (`Models/Objects/Equipment/`) have the
+  barrel along +x and the grip at the origin (pistol x -4…16, rifle x -22…51); the aiming
+  clips point `hand_r`'s +x at the target. So they hang from `hand_r` like other equipment,
+  with no extra offset.
+- **Rifle shooting kneels.** `targetrifle`, `shootrifle` and `kneelrifleidle` have the
+  pelvis at 24 (standing: about 57). A rifleman going to aim plays `kneelrifle`, and
+  `standrifle` when he gets up. There is no standing rifle aim clip.
+- **Fist strikes.** The times the leading fist is furthest ahead (ms): `fistfight` 666, 1666,
+  2333; `fistfight01` 833, 1999, 3333; `fistfight02` 433, 1166, 2499; `fistfightpol` 1666, 2166,
+  3499; `streetfight01` 1333, 2999; `streetfight02` 666, 1333, 2166
+  (`render::fist_strikes_ms`).
+- **Arrest.** No clip puts hands behind a back. `arrest` has the feet of `walk` (999 ms, the
+  same keys) with the right hand forward at shoulder height (31 ahead of the pelvis) and the
+  left hand forward at the waist: the officer walks **holding the person ahead of him**.
+  `arrestidle` is the same grip standing. `fistfightend01` ends in that grip (the winner grabs
+  the loser). `fistfightend02` moves its person forward and turns him 180° (the loser being
+  grabbed). The led person walks with its own `walk`, so for the hands to rest on its back it
+  must be about **38 straight ahead** of the officer (`render::kLeadForward`), not to the side.
+  How the original places them is **not confirmed** (no measurement of the game itself).
+
+## As built: police and combat (2026-12-17)
+
+**What the simulation sends.** `ObjectState::pose` (`sim::PoseState`, protocol 20) holds what
+the snapshot alone cannot say: the other person (target, opponent, the officer leading, the
+person led), bits (led, leading, aiming, kneeling, hostage, panicking, police, gangster), the
+front action's `mode`, `agent` and `phase`, and counters of shots fired, blows struck, hits
+taken and things thrown. The counters only grow (wrapping at 256), so a client that misses a
+snapshot still plays every shot, and a new client does not replay old ones. The animation
+serial grows with each `SwitchAnim` or `SetAnimation`, so the same clip asked for twice
+plays twice.
+
+**How the viewer picks clips** (`render::person_clips`, the first the model has wins):
+
+| Person | Clip |
+|---|---|
+| pistol drawn | `idlegun`, aiming `pistoltarget`; walking `walkgun`, running `rungun` |
+| rifle | `idlerifle`; aiming or shooting kneels: `kneelrifle`, then `targetrifle` / `kneelrifleidle`, `standrifle` back up; walking `walkrifle`, `runrifle` |
+| shooting | `pistolshoot` / `shootrifle` once per shot the simulation fires (the shot counter) |
+| hit, not in a fist fight | `becomeshot` once (the hit counter) |
+| goes down | `becomeunconsc` or `becomeunconsc2` (by the person's id), then the lying clips |
+| fist fight | police `fistfightpol`, others one of `fistfight`, `fistfight01`, `fistfight02` by id |
+| arresting (the action) | `fistfightend01`, then `arrestidle` |
+| leading someone | moving `arrest`, standing `arrestidle` |
+| led | its own `walk` / `run` / `idle`, drawn 38 ahead of the officer |
+| throwing | `throwgrenade01` while walking up to throw, `throwgrenade02` once when the thing flies |
+| halting persons / vehicles, redirecting | `stopperson` / `stopvehicle`; `sendvehicle`, `sendperson` |
+| negotiating, asking | `talkmegaphone` with a megaphone, else `talkto` |
+| hostage, panicking | `hostage_kneel`; `panic` (civilian behaviours 2 and 6, or fleeing) |
+| a flag starter | `waveflag` |
+
+**One-shot clips** (`render::PersonAnimator`) play once over the base clip and fade back
+(150 ms cross-fade on every clip change). When two arrive together the stronger one plays:
+falling over kneeling over throwing over shooting over being hit. Walking off cuts a
+whole-body one-shot, except the fall. `throwgrenade01` is stretched to 800 ms so the arm comes
+forward when the thing leaves the hand. A blow moves the fight clip to its next strike (60 ms
+before it), so the fist lands as the simulation counts the hit; both fighters face each other
+because the simulation turns them.
+
+**Shooting while moving: upper-body layering.** The upper body is the `spine_2` subtree
+(both arms, neck, head: 14 of the 20 bones; `render::upper_body_mask`). While a moving person
+aims or shoots, the legs and hips come from `walkgun`/`walkrifle`/`run…`, and the upper body
+from `pistoltarget`/`targetrifle` or the shot clip (`render::layer_upper_body`): `spine_2`
+keeps the orientation it has in the upper clip, turned about z by the angle to the target
+(at most ±1.6 rad; the rest is the hips', since the person turns to its target), and the
+position it has in the walk. Standing persons are turned the same way when the simulation's
+facing lags the aim. Cost per layered person per frame: one more clip sample, two 3-bone
+chains and 14 copies, on scratch arrays the view keeps (no allocation); a cross-fade is one
+more sample and 20 rigid blends. Not measured.
+
+**Arrest drawing.** The simulation holds the led person at its own place (`hold_point`, 40
+ahead and 45 to the left in `src/sim/src/simulation.cpp` as of 2026-12-17), which put it beside
+the officer, out of his hands. The viewer draws a led person (`kPoseLed`) at the officer's
+interpolated transform plus 38 ahead, at its own height, blending there over 0.4 s from where
+it was drawn (`SimView::place_held`). Only the picture moves; picking and the simulation use the
+simulation's place. Better: the simulation places it 38 ahead (session `pol-arrest`).
+
+**Scripts.** `PushActionInterruptAnim(mode, clip, time, bool)` with a time over 0 shows the clip
+that many seconds while the action is at the front, then the clip before (the base game's `M16UseShears`:
+`usescissors` for 7 s); with no time it is a `PushActionSwitchAnim`. The last parameter is
+**unknown** and ignored. `SetAnimation` switches at once. `IsCurrentAnimation` sees both.
+
+Not yet: `fistfightend02` (the simulation snaps the held person into place, so the turn would
+jump), `streetfight01`/`02` and the `mg_*` clips (no situation picks them), `demonstrate` and
+`hostage_down` without a script asking, `getblended` without a script asking (no flash-grenade
+effect sends one), a standing rifle aim (no clip), female clips, idle variants, one-shot clips
+the person's own pose picks (`getinjuredup` loops), the paramedic-team carrying model, the cost
+of animating every person every frame (not yet measured in a Release build). Nothing here has
+been looked at in the viewer yet.

@@ -121,7 +121,7 @@ struct Action {
                           // UseEquipment: the target; CheckFreeConnector: the vehicle;
                           // Heal, Lift, Arrest: the person; Order: its target
     ObjectId subject;     // PutInVehicle: the person put in (none: Mover::linked)
-    float value = 0;      // Wait, UseEquipment: seconds left; Flee: radius;
+    float value = 0;      // Wait, UseEquipment, SwitchAnim mode 1 (InterruptAnim): seconds left; Flee: radius;
                           // Extinguish, Cool: agent units per second;
                           // Fly: heading after landing (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
@@ -225,6 +225,9 @@ struct Mover {
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
+    // For drawing (PoseState): counters of shots fired, fist hits dealt, hits taken, things thrown
+    // and clips scripts started. They wrap.
+    std::uint8_t pose_shots = 0, pose_blows = 0, pose_hits = 0, pose_throws = 0, anim_serial = 0;
     std::uint32_t hand_model = 0;     // PlaceInRightHand model (Simulation::animation_name); 0: none
     std::uint32_t equipment = 0;      // people: what they hold (model::Equipment, one item)
     float base_heading = 0;           // turntable ladders: where the ladder base points (TurnBase)

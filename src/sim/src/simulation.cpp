@@ -1503,6 +1503,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     Action a = action(Action::Type::SwitchAnim);
                     a.path = animation_index(c.animation);
+                    if (std::isfinite(c.duration) && c.duration > 0) { // InterruptAnim with a time
+                        a.mode = 1;
+                        a.value = c.duration;
+                    }
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetObjectAnimation>) {
@@ -1522,6 +1526,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         st.playing = true;
                         if (m) {
                             m->animation = animation_index(st.animation);
+                            ++m->anim_serial;
                         }
                     }
                 }
@@ -3162,7 +3167,19 @@ void Simulation::update(Mover& m) {
         finish_action(m, true);
         break;
     case Action::Type::SwitchAnim:
+        if (a.mode == 1) { // InterruptAnim: shown while it is at the front (write_snapshot)
+            if (a.phase == 0) {
+                a.phase = 1;
+                ++m.anim_serial;
+            }
+            a.value -= dt_;
+            if (a.value <= 0) {
+                finish_action(m, true);
+            }
+            break;
+        }
         m.animation = a.path;
+        ++m.anim_serial;
         finish_action(m, true);
         break;
     case Action::Type::ShowHide: {
@@ -3832,6 +3849,93 @@ void Simulation::retire_traffic() {
     }
 }
 
+void Simulation::count_pose_events() {
+    for (const Event& e : events_) {
+        if (const auto* shot = std::get_if<event::ShotFired>(&e)) {
+            if (Mover* m = world_.mover(shot->shooter)) {
+                ++m->pose_shots;
+            }
+            if (Mover* m = shot->hit ? world_.mover(shot->hit) : nullptr) {
+                ++m->pose_hits;
+            }
+        } else if (const auto* fist = std::get_if<event::FistHit>(&e)) {
+            if (Mover* m = world_.mover(fist->attacker)) {
+                ++m->pose_blows;
+            }
+            if (Mover* m = world_.mover(fist->victim)) {
+                ++m->pose_hits;
+            }
+        } else if (const auto* thrown = std::get_if<event::ThingThrown>(&e)) {
+            if (Mover* m = world_.mover(thrown->thrower)) {
+                ++m->pose_throws;
+            }
+        }
+    }
+}
+
+// What a mover's pose needs (PoseState) from its front action, its aim and its counters.
+namespace {
+void set_bit(PoseState& pose, PoseBit bit) {
+    pose.bits = static_cast<std::uint8_t>(pose.bits | bit);
+}
+} // namespace
+
+void Simulation::write_pose(const Mover& m, ObjectState& s) const {
+    PoseState& pose = s.pose;
+    pose = {};
+    pose.shots = m.pose_shots;
+    pose.blows = m.pose_blows;
+    pose.hits = m.pose_hits;
+    pose.throws = m.pose_throws;
+    pose.anim_serial = m.anim_serial;
+    if (!m.actions.empty()) {
+        const Action& a = m.actions.front();
+        pose.other = a.other;
+        pose.mode = a.mode;
+        pose.agent = a.agent;
+        pose.phase = a.phase;
+        if (a.type == Action::Type::Shoot) {
+            set_bit(pose, kPoseAimAt);
+        } else if (a.type == Action::Type::SwitchAnim && a.mode == 1) {
+            s.animation = a.path; // InterruptAnim: shown while it is at the front
+        }
+    }
+    const CombatState& cs = world_.combat(m.id);
+    if (!(pose.bits & kPoseAimAt) && cs.aim_target && cs.aim_until >= tick_) {
+        // Between shots, or shooting while it does something else: still pointing the weapon.
+        set_bit(pose, kPoseAimAt);
+        pose.other = cs.aim_target;
+    }
+    if (cs.aiming) {
+        set_bit(pose, kPoseKneel);
+    }
+}
+
+void Simulation::write_person_pose(const PersonState& p, PoseState& pose) const {
+    if (p.led_by) {
+        set_bit(pose, kPoseLed);
+        pose.other = p.led_by; // it does nothing else while held
+    }
+    if (p.leading) {
+        set_bit(pose, kPoseLeading);
+        if (!pose.other) {
+            pose.other = p.leading;
+        }
+    }
+    if (p.role == PersonRole::Civilian) {
+        if (p.behaviour == 2) { // BEHAVIOUR_CIVILIAN_HOSTAGE
+            set_bit(pose, kPoseHostage);
+        }
+        if (p.behaviour == 6 || p.fleeing) { // BEHAVIOUR_CIVILIAN_PANIC
+            set_bit(pose, kPosePanic);
+        }
+    } else if (p.role == PersonRole::Gangster) {
+        set_bit(pose, kPoseGangster);
+    } else if (p.role == PersonRole::Squad && p.squad_type == 2) {
+        set_bit(pose, kPosePolice);
+    }
+}
+
 void Simulation::remember_fire_events() {
     for (const Event& e : events_) {
         const bool show = std::holds_alternative<event::Exploded>(e) || std::holds_alternative<event::Collapsed>(e) ||
@@ -3853,7 +3957,10 @@ void Simulation::remember_fire_events() {
 void Simulation::tick() {
     struct Remember { // the tick's events are final when it returns, paused or not
         Simulation& sim;
-        ~Remember() { sim.remember_fire_events(); }
+        ~Remember() {
+            sim.count_pose_events();
+            sim.remember_fire_events();
+        }
     } remember{*this};
     const auto t0 = Clock::now();
     stats_ = {};
@@ -4176,6 +4283,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.animation = m.animation;
         s.hand_model = m.hand_model;
         s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);
+        write_pose(m, s);
         s.health = 1;
         if (const PersonState* p = persons_.find(m.id)) {
             s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
@@ -4183,6 +4291,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
             s.flags |= p->carried_by ? kCarried : 0u;
             s.patient = p->carrying;
+            write_person_pose(*p, s.pose);
         } else if (const float max_energy = fire_.max_energy(m.id); max_energy > 0) {
             s.health = std::clamp(fire_.energy(m.id) / max_energy, 0.0f, 1.0f);
         }

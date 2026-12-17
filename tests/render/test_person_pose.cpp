@@ -4,6 +4,8 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <map>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -13,10 +15,43 @@ using namespace oe::render;
 namespace {
 
 std::vector<std::string_view> clips(const PersonPoseInput& in) {
-    std::array<std::string_view, 4> out;
+    std::array<std::string_view, kPersonClipChoices> out;
     const auto s = person_clips(in, out);
     return {s.begin(), s.end()};
 }
+
+// Clip lengths of adult_anim.vmo (ms) and whether they loop (Specs/animationinfo.xml).
+class FakeClips final : public ClipSource {
+public:
+    FakeClips() {
+        const std::pair<const char*, std::pair<double, bool>> all[] = {
+            {"idle", {6699, true}}, {"walk", {999, true}}, {"run", {799, true}},
+            {"idlegun", {6699, true}}, {"walkgun", {999, true}}, {"rungun", {799, true}},
+            {"pistoltarget", {3999, true}}, {"pistolshoot", {499, false}}, {"idlerifle", {6699, true}},
+            {"walkrifle", {999, true}}, {"targetrifle", {2666, true}}, {"shootrifle", {666, false}},
+            {"kneelrifle", {1199, false}}, {"kneelrifleidle", {2666, true}}, {"standrifle", {1999, false}},
+            {"becomeshot", {666, false}}, {"becomeunconsc", {2333, false}}, {"becomeunconsc2", {2333, false}},
+            {"layingwounded01", {3333, true}}, {"unconscious01", {33, true}}, {"fistfight", {3999, true}},
+            {"fistfightpol", {3999, true}}, {"fistfightend01", {2166, false}}, {"arrest", {999, true}},
+            {"arrestidle", {6699, true}}, {"throwgrenade01", {1933, false}},
+            {"throwgrenade02", {1700, false}},
+        };
+        for (const auto& [name, v] : all) {
+            clips_[name] = v;
+        }
+    }
+    double clip_length(std::string_view name) const override {
+        const auto it = clips_.find(std::string(name));
+        return it == clips_.end() ? -1 : it->second.first;
+    }
+    bool clip_loops(std::string_view name) const override {
+        const auto it = clips_.find(std::string(name));
+        return it == clips_.end() || it->second.second;
+    }
+
+private:
+    std::map<std::string, std::pair<double, bool>> clips_;
+};
 
 } // namespace
 
@@ -82,4 +117,203 @@ TEST_CASE("person pose: a scripted one-shot clip plays once, a looping one until
     CHECK(s.update("kneeldown", false, 0, 16) == "kneeldown");
     CHECK(s.update("kneeldown", false, 0, 60000) == "kneeldown");
     CHECK(s.update("", true, 0, 16).empty());
+}
+
+TEST_CASE("person pose: weapons, aiming and kneeling riflemen") {
+    PersonPoseInput in;
+    in.equipment = model::kEquipPistol;
+    CHECK(clips(in).front() == "idlegun");
+    in.aim = true;
+    CHECK(clips(in).front() == "pistoltarget");
+    in.activity = PersonActivity::Shoot;
+    CHECK(clips(in).front() == "pistoltarget");
+    CHECK(person_upper_clip(in).empty()); // standing: the whole body aims
+    in.speed = 110;
+    CHECK(clips(in).front() == "walkgun");
+    CHECK(person_upper_clip(in) == "pistoltarget"); // shooting while moving: layered
+    in.speed = 300;
+    CHECK(clips(in).front() == "rungun");
+    CHECK(clips(in).back() == "walk"); // models without the gun clips still move
+
+    PersonPoseInput rifle;
+    rifle.equipment = model::kEquipRifle;
+    CHECK(clips(rifle).front() == "idlerifle");
+    CHECK_FALSE(person_kneels(rifle));
+    rifle.kneel = true; // took aim (PrepareAim)
+    CHECK(person_kneels(rifle));
+    CHECK(clips(rifle).front() == "kneelrifleidle");
+    rifle.activity = PersonActivity::Shoot;
+    CHECK(clips(rifle).front() == "targetrifle");
+    rifle.kneel = false; // a rifle shoots kneeling
+    CHECK(person_kneels(rifle));
+    rifle.speed = 110;
+    CHECK_FALSE(person_kneels(rifle));
+    CHECK(clips(rifle).front() == "walkrifle");
+    rifle.aim = true;
+    CHECK(person_upper_clip(rifle) == "targetrifle");
+}
+
+TEST_CASE("person pose: police orders, arrests, fights and crowds") {
+    const auto first = [](PersonActivity a, std::uint32_t equipment = 0) {
+        PersonPoseInput in;
+        in.activity = a;
+        in.equipment = equipment;
+        return clips(in).front();
+    };
+    CHECK(first(PersonActivity::HaltPersons) == "stopperson");
+    CHECK(first(PersonActivity::HaltVehicles) == "stopvehicle");
+    CHECK(first(PersonActivity::SendVehicle) == "sendvehicle");
+    CHECK(first(PersonActivity::SendPeople) == "sendperson");
+    CHECK(first(PersonActivity::Talk) == "talkto");
+    CHECK(first(PersonActivity::Negotiate) == "talkto");
+    CHECK(first(PersonActivity::Negotiate, model::kEquipMegaphone) == "talkmegaphone");
+    CHECK(first(PersonActivity::Throw) == "throwgrenade01");
+    CHECK(first(PersonActivity::Arrest) == "fistfightend01"); // takes hold
+
+    PersonPoseInput fighter;
+    fighter.activity = PersonActivity::FistFight;
+    fighter.variant = 1;
+    CHECK(clips(fighter).front() == "fistfight01");
+    fighter.variant = 2;
+    CHECK(clips(fighter).front() == "fistfight02");
+    fighter.police = true;
+    CHECK(clips(fighter).front() == "fistfightpol");
+
+    // The officer holds the arrested person in front: arrestidle standing, arrest (a walk) moving.
+    PersonPoseInput officer;
+    officer.leading = true;
+    CHECK(clips(officer).front() == "arrestidle");
+    officer.speed = 110;
+    CHECK(clips(officer).front() == "arrest");
+    CHECK(person_clip_rate("arrest", 110) == doctest::Approx(1));
+    // The held person walks and stands as itself, also with a weapon taken off it or not.
+    PersonPoseInput held;
+    held.led = true;
+    held.equipment = model::kEquipPistol;
+    CHECK(clips(held).front() == "idle");
+    held.speed = 110;
+    CHECK(clips(held).front() == "walk");
+
+    PersonPoseInput civil;
+    civil.hostage = true;
+    CHECK(clips(civil).front() == "hostage_kneel");
+    civil.scripted = "hostage_down"; // scripts move hostages
+    CHECK(clips(civil).front() == "hostage_down");
+    PersonPoseInput scared;
+    scared.panic = true;
+    CHECK(clips(scared).front() == "panic");
+    scared.speed = 300; // fleeing runs
+    CHECK(clips(scared).front() == "run");
+}
+
+TEST_CASE("person pose: fist strikes are known for the fight clips") {
+    CHECK(fist_strikes_ms("fistfight").size() == 3);
+    CHECK(fist_strikes_ms("FistFightPol").size() == 3);
+    CHECK(fist_strikes_ms("walk").empty());
+}
+
+TEST_CASE("person animator: a shot, a hit, going down") {
+    const FakeClips lib;
+    PersonAnimator a;
+    PersonPoseInput in;
+    in.equipment = model::kEquipPistol;
+    in.aim = true;
+    in.activity = PersonActivity::Shoot;
+    PoseCounters c{5, 0, 2, 0}; // what happened before it was first drawn plays nothing
+    PersonFrame f = a.update(in, c, 16, lib);
+    CHECK(f.body.name == "pistoltarget");
+    CHECK(f.fade_from.name.empty());
+    CHECK(f.aim_upper);
+
+    c.shots = 6; // a shot: pistolshoot once, from its start
+    f = a.update(in, c, 16, lib);
+    CHECK(f.body.name == "pistolshoot");
+    CHECK(f.body.time_ms == doctest::Approx(0));
+    CHECK(f.fade_from.name == "pistoltarget");
+    CHECK(f.fade < 0.01f);
+    f = a.update(in, c, 300, lib);
+    CHECK(f.body.name == "pistolshoot");
+    f = a.update(in, c, 300, lib); // 600 ms: played once, aiming again, faded in
+    CHECK(f.body.name == "pistoltarget");
+    CHECK(f.fade_from.name == "pistolshoot");
+    f = a.update(in, c, 200, lib);
+    CHECK(f.fade_from.name.empty());
+
+    // Shooting while walking: the legs walk, the upper body shoots.
+    in.speed = 110;
+    c.shots = 7;
+    f = a.update(in, c, 16, lib);
+    CHECK(f.body.name == "walkgun");
+    CHECK(f.upper.name == "pistolshoot");
+    f = a.update(in, c, 600, lib);
+    CHECK(f.upper.name == "pistoltarget");
+
+    // A hit standing: becomeshot; going down: the fall, then lying.
+    in.speed = 0;
+    in.aim = false;
+    in.activity = PersonActivity::None;
+    c.hits = 3;
+    f = a.update(in, c, 16, lib);
+    CHECK(f.body.name == "becomeshot");
+    in.injured = true;
+    c.hits = 4;
+    f = a.update(in, c, 16, lib);
+    CHECK(f.body.name == "becomeunconsc"); // the variant of person 0 is even (odd: becomeunconsc2)
+    f = a.update(in, c, 2400, lib);
+    CHECK(f.body.name == "layingwounded01");
+}
+
+TEST_CASE("person animator: kneeling, throwing and fists in time with the blows") {
+    const FakeClips lib;
+    PersonAnimator a;
+    PersonPoseInput in;
+    in.equipment = model::kEquipRifle;
+    PersonFrame f = a.update(in, {}, 16, lib);
+    CHECK(f.body.name == "idlerifle");
+    in.kneel = true;
+    f = a.update(in, {}, 16, lib);
+    CHECK(f.body.name == "kneelrifle"); // kneels down once
+    f = a.update(in, {}, 1300, lib);
+    CHECK(f.body.name == "kneelrifleidle");
+    in.kneel = false;
+    f = a.update(in, {}, 16, lib);
+    CHECK(f.body.name == "standrifle");
+
+    PersonAnimator t;
+    PersonPoseInput thrower;
+    thrower.activity = PersonActivity::Throw;
+    PoseCounters c;
+    f = t.update(thrower, c, 16, lib);
+    CHECK(f.body.name == "throwgrenade01");
+    f = t.update(thrower, c, kThrowWindupMs / 2, lib); // the wind-up lasts the sim's throw time
+    CHECK(f.body.time_ms == doctest::Approx(1933.0 / 2).epsilon(0.05));
+    c.throws = 1;
+    thrower.activity = PersonActivity::None;
+    f = t.update(thrower, c, 16, lib);
+    CHECK(f.body.name == "throwgrenade02");
+
+    PersonAnimator fist;
+    PersonPoseInput fighter;
+    fighter.activity = PersonActivity::FistFight;
+    c = {};
+    f = fist.update(fighter, c, 16, lib);
+    CHECK(f.body.name == "fistfight");
+    c.blows = 1; // the first blow: the clip goes to its first strike
+    f = fist.update(fighter, c, 16, lib);
+    CHECK(f.body.time_ms == doctest::Approx(666 - 60));
+    f = fist.update(fighter, c, 800, lib);
+    c.blows = 2; // the next: the next strike
+    f = fist.update(fighter, c, 16, lib);
+    CHECK(f.body.time_ms == doctest::Approx(1666 - 60));
+    c.hits = 1; // hits taken while fighting do not flinch
+    f = fist.update(fighter, c, 16, lib);
+    CHECK(f.body.name == "fistfight");
+}
+
+TEST_CASE("person pose: a script setting the same clip again restarts it") {
+    ScriptedClip s;
+    CHECK(s.update("getblended", false, 5333, 16, 1) == "getblended");
+    CHECK(s.update("getblended", false, 5333, 6000, 1).empty()); // played once
+    CHECK(s.update("getblended", false, 5333, 16, 2) == "getblended"); // set again
+    CHECK(s.played_ms() == 0);
 }

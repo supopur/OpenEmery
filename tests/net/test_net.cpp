@@ -291,6 +291,10 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     SharedState second = first;
     second.snapshot.tick = 8;
     second.snapshot.objects[0] = mover(3, 11);                          // moved
+    second.snapshot.objects[0].pose.other = sim::ObjectId{1000};        // shoots at it
+    second.snapshot.objects[0].pose.bits = sim::kPoseAimAt | sim::kPosePolice;
+    second.snapshot.objects[0].pose.shots = 255;
+    second.snapshot.objects[0].pose.anim_serial = 3;
     second.snapshot.objects.erase(second.snapshot.objects.begin() + 1); // gone
     second.snapshot.objects.push_back(mover(1001, 40));                 // new
     second.snapshot.events.clear();
@@ -313,6 +317,8 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     CHECK(whole(client) == whole(second));
     CHECK(*client.objects == *second.objects);
     CHECK(client.snapshot.lights == second.snapshot.lights);
+    REQUIRE(!client.snapshot.objects.empty());
+    CHECK(client.snapshot.objects[0].pose == second.snapshot.objects[0].pose); // ObjectState::pose
     CHECK(client.snapshot.selected == player.selected); // unchanged, not sent again
     CHECK(changed == std::vector<sim::ObjectId>{sim::ObjectId{12}});
 

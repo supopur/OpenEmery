@@ -253,6 +253,9 @@ template <class A> void fields(A& a, sim::event::ThingThrown& e) {
 template <class A> void fields(A& a, sim::event::FistHit& e) {
     a(e.attacker, e.victim);
 }
+template <class A> void fields(A& a, sim::PoseState& p) {
+    a(p.other, p.bits, p.mode, p.agent, p.phase, p.shots, p.blows, p.hits, p.throws, p.anim_serial);
+}
 template <class A> void fields(A& a, sim::event::PhysicsEvent& e) {
     a(e.object);
 }

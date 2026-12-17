@@ -127,6 +127,99 @@ std::vector<Mat4> bone_world_transforms(const std::vector<model::MeshBone>& bone
     return world;
 }
 
+int find_bone(const std::vector<model::MeshBone>& bones, std::string_view name) {
+    for (std::size_t b = 0; b < bones.size(); ++b) {
+        const std::string& n = bones[b].name;
+        const auto same = [](char x, char y) {
+            return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+        };
+        if (n.size() == name.size() && std::equal(n.begin(), n.end(), name.begin(), same)) {
+            return static_cast<int>(b);
+        }
+    }
+    return -1;
+}
+
+std::vector<std::uint8_t> upper_body_mask(const std::vector<model::MeshBone>& bones) {
+    std::vector<std::uint8_t> mask(bones.size(), 0);
+    const int root = find_bone(bones, "spine_2");
+    if (root < 0) {
+        return mask;
+    }
+    // A bone is in the upper body if spine_2 is among its ancestors (or it is spine_2).
+    for (std::size_t b = 0; b < bones.size(); ++b) {
+        std::int32_t at = static_cast<std::int32_t>(b);
+        for (std::size_t guard = 0; at >= 0 && guard <= bones.size(); ++guard) {
+            if (at == root) {
+                mask[b] = 1;
+                break;
+            }
+            const std::int32_t p = bones[static_cast<std::size_t>(at)].parent;
+            at = p >= 0 && static_cast<std::size_t>(p) < bones.size() ? p : -1;
+        }
+    }
+    return mask;
+}
+
+namespace {
+
+// Model-space transform of bone b from parent-relative ones (walks up the parents; no allocation).
+Mat4 chain_world(const std::vector<model::MeshBone>& bones, std::span<const Mat4> local, std::size_t b) {
+    Mat4 w = local[b];
+    std::int32_t p = bones[b].parent;
+    for (std::size_t guard = 0; p >= 0 && static_cast<std::size_t>(p) < local.size() && guard < bones.size();
+         ++guard) { // the guard stops a parent cycle in broken data
+        w = local[static_cast<std::size_t>(p)] * w;
+        p = bones[static_cast<std::size_t>(p)].parent;
+    }
+    return w;
+}
+
+} // namespace
+
+void layer_upper_body(const std::vector<model::MeshBone>& bones, std::span<const std::uint8_t> mask,
+                      std::span<const Mat4> upper, float yaw, std::span<Mat4> base) {
+    const std::size_t n = std::min({bones.size(), mask.size(), upper.size(), base.size()});
+    if (n != bones.size()) {
+        return; // not one entry per bone: leave the base pose
+    }
+    const bool same = upper.data() == base.data();
+    const Mat4 turn = matrix_from(axis_angle({0, 0, 1}, yaw), {0, 0, 0});
+    for (std::size_t b = 0; b < n; ++b) {
+        if (!mask[b]) {
+            continue;
+        }
+        const std::int32_t p = bones[b].parent;
+        const bool root = p < 0 || static_cast<std::size_t>(p) >= n || !mask[static_cast<std::size_t>(p)];
+        if (!root) {
+            if (!same) {
+                base[b] = upper[b];
+            }
+            continue;
+        }
+        // The joint stays where the base pose has it; the orientation comes from the upper pose.
+        const bool has_parent = p >= 0 && static_cast<std::size_t>(p) < n;
+        const Mat4 parent_world = has_parent ? chain_world(bones, base, static_cast<std::size_t>(p)) : Mat4{};
+        const Mat4 joint = parent_world * base[b];
+        Mat4 world = turn * chain_world(bones, upper, b);
+        for (int r = 0; r < 3; ++r) {
+            world.m[static_cast<std::size_t>(r)][3] = joint.m[static_cast<std::size_t>(r)][3];
+        }
+        base[b] = inverse_rigid(parent_world) * world;
+    }
+}
+
+void blend_poses(std::span<const Mat4> from, float t, std::span<Mat4> to) {
+    const std::size_t n = std::min(from.size(), to.size());
+    const float w = std::clamp(t, 0.0f, 1.0f);
+    if (w >= 1) {
+        return;
+    }
+    for (std::size_t b = 0; b < n; ++b) {
+        to[b] = interpolate_rigid(from[b], to[b], w);
+    }
+}
+
 void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector<Vertex>& vertices) {
     const std::size_t n = std::min(mesh.skin.size(), vertices.size());
     for (std::size_t i = 0; i < n; ++i) {
