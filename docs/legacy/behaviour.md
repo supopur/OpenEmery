@@ -249,6 +249,12 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
 - **Onlookers** gather at incidents in the original. That logic is wanted, but the
   original's version was basic: it made circles of people who died because they stood in a
   dangerous place. OpenEmery keeps onlookers and places them sensibly (enhanced).
+- **People sent to one place stand apart** (maintainer, 2026-12-17): KH's demonstration
+  (`FOXDemo.script`) sends 12 to 34 people one by one with `PushActionMove` to random points
+  within ±200 units of one spot, and in the original they stand side by side, never inside each
+  other. Whether the original moves the end of the walk to a free spot or keeps people apart
+  while they walk is **unknown**; OpenEmery picks a free spot when the walk starts (docs/sim.md
+  "People: the nav grid").
 
 ### Fleeing (OpenEmery choice)
 
@@ -350,5 +356,8 @@ The official editor manual answers several map and data questions:
 - The base game's Evacuate command looks unusable (its two checks want a person and a
   vehicle). The maintainer does not know whether it works in the original; BFERF has its
   own Evacuate command, **likely** its own script. Reproduce the script as it is.
+- How the original keeps people apart: does a person's walk end on the nearest free spot (as
+  OpenEmery does), do people push each other aside while standing, or do they walk around each
+  other? And how far apart do people stand in a crowd (OpenEmery: 45 units)?
 - Version: the US *911: First Responders* and Emergency 4 Deluxe behave the same for our
   purposes.

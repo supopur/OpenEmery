@@ -1883,7 +1883,17 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (m.params.mover_class == MoverClass::Airplane) {
             return !inside; // flies there (update)
         }
-        return !inside && plan_move(m, a.target);
+        if (inside) {
+            return false;
+        }
+        if (!m.vehicle_like() && !m.house) {
+            // People sent to one point (a script's crowd, a click on someone) stand side by side.
+            if (const auto spot = free_stand_spot(m, a.target); spot && plan_move(m, *spot)) {
+                a.target = *spot;
+                return true;
+            }
+        }
+        return plan_move(m, a.target);
     case Action::Type::Fly:
         return !inside && m.params.mover_class == MoverClass::Airplane;
     case Action::Type::EnterHouse: {
@@ -2130,6 +2140,72 @@ bool Simulation::plan_move(Mover& m, Vec3 target) {
         return true;
     }
     return m.vehicle_like() ? plan_vehicle(m, pos, target) : plan_walk(m, pos, target);
+}
+
+std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target) {
+    constexpr int kRings = 6; // up to 270 units out: room for 127 people
+    const float reach = static_cast<float>(kRings + 1) * kPersonSpacing;
+    // Where the other people near the target are: the end of their walk, or where they stand.
+    // People walking somewhere else (a path, fleeing, following) are only passing by.
+    stand_spots_.clear();
+    for (const Mover& o : world_.movers()) {
+        if (o.id == m.id || o.id == m.linked || o.vehicle_like() || o.vehicle || o.house || o.loaded_on ||
+            world_.kind(o.slot) != ObjectKind::Person ||
+            (world_.flags(o.slot) & (kHidden | kInVehicle | kInHouse)) != 0) {
+            continue;
+        }
+        if (const PersonState* p = persons_.find(o.id); p && (p->carried_by || p->led_by)) {
+            continue; // goes where the one carrying or leading it goes
+        }
+        Vec3 at;
+        const Action* front = o.actions.empty() ? nullptr : &o.actions.front();
+        if (front && front->started && o.route.size() >= 2 &&
+            (front->type == Action::Type::Move || front->type == Action::Type::MoveWithHose)) {
+            at = o.route.back().position;
+        } else if (o.speed == 0) {
+            at = world_.position(o.slot);
+        } else {
+            continue;
+        }
+        if (distance_sq_xy(at, target) <= reach * reach) {
+            stand_spots_.push_back(at);
+        }
+    }
+    const float gap_sq = kPersonSpacing * kPersonSpacing;
+    const auto free = [&](Vec3 spot) {
+        return std::none_of(stand_spots_.begin(), stand_spots_.end(),
+                            [&](Vec3 q) { return distance_sq_xy(q, spot) < gap_sq; });
+    };
+    if (free(target)) {
+        return std::nullopt;
+    }
+    // Rings around the target, kPersonSpacing apart; on the nearest ring with room, the spot
+    // nearest the walker, so people coming from one side fill that side first.
+    const Vec3 from = world_.position(m.slot);
+    const MoverClass cls = m.params.mover_class;
+    for (int ring = 1; ring <= kRings; ++ring) {
+        const int count = 6 * ring;
+        const float radius = kPersonSpacing * static_cast<float>(ring);
+        const float turn = ring % 2 == 1 ? 0.5f : 0.0f; // odd rings half a step round: no spokes
+        std::optional<Vec3> best;
+        float best_d = 0;
+        for (int k = 0; k < count; ++k) {
+            const float angle = 2 * kPi * (static_cast<float>(k) + turn) / static_cast<float>(count);
+            const Vec3 spot{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
+            if ((!grid_.empty() && !grid_.passable(cls, spot.x, spot.y)) || !free(spot)) {
+                continue;
+            }
+            const float d = distance_sq_xy(from, spot);
+            if (!best || d < best_d) {
+                best = spot;
+                best_d = d;
+            }
+        }
+        if (best) {
+            return best;
+        }
+    }
+    return std::nullopt;
 }
 
 bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {

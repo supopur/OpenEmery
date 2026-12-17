@@ -5,8 +5,12 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <string>
 #include <thread>
+#include <vector>
 
 using namespace oe;
 using namespace oe::sim;
@@ -270,6 +274,58 @@ TEST_CASE("simulation: a group sent to one point spreads out") {
     }
     CHECK(closest > 60);
     CHECK(farthest < 300);
+}
+
+// KH's demonstration (FOXDemo.script) sends each person to a point of its own with
+// PushActionMove; many points are the same or close. People stand side by side, not inside
+// each other.
+TEST_CASE("simulation: people sent one by one to the same point stand apart") {
+    Simulation sim(SimSetup{});
+    constexpr int kCount = 12;
+    std::vector<ObjectId> crowd;
+    for (int i = 0; i < kCount; ++i) {
+        const float angle = 0.5f * static_cast<float>(i);
+        sim.submit(cmd::Spawn{ObjectKind::Person, "", "c" + std::to_string(i),
+                              {800 * std::cos(angle), 800 * std::sin(angle), 0}, 0, kNoPlayer});
+    }
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "alone", {3000, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    for (int i = 0; i < kCount; ++i) {
+        crowd.push_back(sim.world().find_by_name("c" + std::to_string(i)));
+    }
+    const ObjectId alone = sim.world().find_by_name("alone");
+    const Vec3 point{100, 50, 0};
+    for (const ObjectId id : crowd) {
+        sim.submit(cmd::MoveTo{id, point});
+    }
+    sim.submit(cmd::MoveTo{alone, {3500, 0, 0}});
+    for (int i = 0; i < 20 * 30; ++i) {
+        sim.tick();
+    }
+    float closest = 1e9f, farthest = 0;
+    for (std::size_t i = 0; i < crowd.size(); ++i) {
+        CHECK(sim.world().mover(crowd[i])->actions.empty());
+        farthest = std::max(farthest, distance_xy(position_of(sim, crowd[i]), point));
+        for (std::size_t j = i + 1; j < crowd.size(); ++j) {
+            closest = std::min(closest, distance_xy(position_of(sim, crowd[i]), position_of(sim, crowd[j])));
+        }
+    }
+    CHECK(closest > 40);
+    CHECK(farthest < 150);
+    // Somebody already stands on the point: the first one there keeps it.
+    CHECK(std::any_of(crowd.begin(), crowd.end(),
+                      [&](ObjectId id) { return distance_xy(position_of(sim, id), point) < 1; }));
+    // Nobody in the way: exactly where it was sent.
+    CHECK(distance_xy(position_of(sim, alone), {3500, 0, 0}) < 1);
+
+    // One more sent onto a person who stands there stops beside them.
+    const ObjectId standing = crowd.front();
+    sim.submit(cmd::MoveTo{alone, position_of(sim, standing)});
+    REQUIRE(run_until_idle(sim, alone, 60));
+    for (const ObjectId id : crowd) {
+        CHECK(distance_xy(position_of(sim, alone), position_of(sim, id)) > 40);
+    }
+    CHECK(distance_xy(position_of(sim, alone), position_of(sim, standing)) < 150);
 }
 
 TEST_CASE("simulation: placed objects follow their map path") {

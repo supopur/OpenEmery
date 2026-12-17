@@ -942,6 +942,10 @@ class Simulation {
     mutable std::shared_ptr<const std::vector<std::string>> animation_names_; // snapshots' copy of animations_
     void finish_action(Mover& m, bool success);
     bool plan_move(Mover& m, Vec3 target);
+    // A person walking to a point where another person stands, or is already walking to, stands
+    // beside them: the nearest free spot around the point. None when the point is free or there
+    // is no room near it (docs/sim.md, "People: the nav grid").
+    std::optional<Vec3> free_stand_spot(const Mover& m, Vec3 target);
     bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
     void plan_path(Mover& m, const MapPath& path);
@@ -1092,6 +1096,7 @@ class Simulation {
     GridSearchScratch grid_scratch_;
     std::vector<RoutePoint> route_points_;
     std::vector<Vec3> walk_points_;
+    std::vector<Vec3> stand_spots_; // free_stand_spot: where people near the target stand or go
 
     // Vehicles by area, rebuilt every tick (cell, mover index), for following distance.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> vehicle_cells_;

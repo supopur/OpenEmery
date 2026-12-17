@@ -759,7 +759,15 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Heights: on a street cell the street's surface (bridges), else the terrain.
 - `MoveGroup` gives each object its own spot on rings around the target (persons
   90 units apart), nearest object to the nearest spot, so a group spreads out
-  instead of queueing for one point. Persons do not avoid each other yet.
+  instead of queueing for one point.
+- A person whose walk (`Move`, `MoveWithHose`: script moves and orders alike) starts towards a
+  point where another person stands, or where another person's walk ends, goes to the nearest
+  free spot instead: rings 45 units apart around the point (up to six, the first free passable
+  spot of the nearest ring, nearest the walker). So people a script sends one by one to one
+  place (KH's demonstration, `FOXDemo.script`) stand side by side, as in the original
+  ([legacy/behaviour.md](legacy/behaviour.md) "Civilians"). People passing by, carried, led, in
+  a vehicle or a house do not count. A point with nobody near is kept exactly. Persons do not
+  avoid each other while walking yet.
 
 ### Map paths
 
