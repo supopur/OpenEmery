@@ -220,7 +220,8 @@ on the `PATH` is used automatically (`OE_USE_CCACHE`): ccache 4.14 is installed 
 finds it on the `PATH`. **With `check`, every build folder shares the cache** (a second folder
 hits 100%); `dev` only hits when the same folder is rebuilt, because its debug info holds paths.
 A folder configured before the install needs `cmake --preset check` again. `ccache -s` shows the
-totals.
+totals. Windows Defender skips `%USERPROFILE%\oe` and `%LOCALAPPDATA%\ccache`
+(exclusions added 2026-12-17), so keep build folders under `oe\`.
 
 Over SSH from your worktree (`WIN=<user>@<address>`: ask the maintainer; `<folder>`: your own,
 under `%USERPROFILE%\oe`; the shell there is `cmd`):
