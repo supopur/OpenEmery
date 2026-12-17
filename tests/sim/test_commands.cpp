@@ -70,6 +70,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::ReturnToBase{ObjectId{138}, ActionInsert::NewList},
         cmd::DeleteOwner{ObjectId{139}, ActionInsert::Append},
         cmd::SwitchAnim{ObjectId{140}, "kneeldown", ActionInsert::Insert},
+        cmd::SwitchAnim{ObjectId{140}, "usescissors", ActionInsert::Append, 7.0f}, // InterruptAnim
         cmd::PlaceInRightHand{ObjectId{141}, "Equipment/Besen.v3o"},
         cmd::SetGameSpeed{2.0f},
         cmd::SetMoney{75000},

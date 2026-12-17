@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace oe::render {
@@ -41,6 +42,28 @@ std::vector<std::uint32_t> bone_order(const std::vector<model::MeshBone>& bones)
 // `world` must have one entry per bone.
 void pose_bones(const std::vector<model::MeshBone>& bones, std::span<const std::uint32_t> order,
                 std::span<const Mat4> local, std::span<Mat4> world, std::vector<std::uint8_t>& done);
+
+// Index of the bone of this name (ASCII case ignored), or -1.
+int find_bone(const std::vector<model::MeshBone>& bones, std::string_view name);
+
+// The upper body of a person skeleton, one entry per bone (1: upper body): `spine_2` and every bone
+// under it (neck, head, clavicles, arms, hands). In the shared person skeleton the thighs hang under
+// `spine_1`, so the pelvis, spine_1 and the legs stay with the base clip. All 0 without a spine_2.
+// Computed once per skeleton.
+std::vector<std::uint8_t> upper_body_mask(const std::vector<model::MeshBone>& bones);
+
+// Layers an upper-body pose over a base pose (parent-relative transforms of one skeleton, one entry
+// per bone; docs/legacy/animations.md "Layering"). The bones of `mask` take `upper`'s transforms,
+// except the roots of the mask (spine_2): their orientation in model space is `upper`'s, turned by
+// `yaw` radians about +Z (to point at a target), and their place is where `base` puts them. So a
+// torso aiming in a kneeling clip sits upright on a walking pelvis. `upper` may be `base` itself
+// (only the turn). Writes into `base`; allocates nothing. Cost: a few 4x4 products per mask root.
+void layer_upper_body(const std::vector<model::MeshBone>& bones, std::span<const std::uint8_t> mask,
+                      std::span<const Mat4> upper, float yaw, std::span<Mat4> base);
+
+// Cross-fades two poses bone by bone (rotation by slerp, translation by lerp): `to` becomes
+// from * (1 - t) + to * t. For a short blend when a person's clip changes.
+void blend_poses(std::span<const Mat4> from, float t, std::span<Mat4> to);
 
 // Writes posed positions and normals of a skinned mesh into `vertices` (one per
 // mesh vertex). Vertices without influences are left unchanged.

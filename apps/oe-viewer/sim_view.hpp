@@ -294,9 +294,24 @@ class SimView {
     // Person animation (render/person_pose.hpp): a skinned part gets its own bone palette
     // and plays the clip that fits what the person does.
     // Returns the model-space transform of the right hand (bone hand_r) as posed, if any.
+    struct PersonContext {
+        float speed = 0;   // to walk at: its own, or for a held person its officer's
+        float aim_yaw = 0; // radians the upper body turns to face its target (0: none known)
+    };
     std::optional<Mat4> animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
                                      const sim::ObjectState& state, const sim::Snapshot& snapshot,
-                                     double dt_ms);
+                                     double dt_ms, const PersonContext& context);
+    // A held (arrested or linked) person is drawn straight ahead of its officer, from the officer's
+    // drawn place, and moves there over render::kLeadBlendSeconds when taken hold of (D-NEXT-anims).
+    // Returns the transform to draw it with; `speed` becomes the officer's while held.
+    Mat4 place_held(sim::ObjectId id, const sim::ObjectState& state, const sim::Snapshot& latest,
+                    const sim::Snapshot& previous, float alpha, const Mat4& own, float dt, float& speed);
+    struct LeadState {
+        Mat4 drawn;            // the transform drawn last frame
+        float held_for = -1;   // seconds held (-1: not held)
+        bool seen = false;     // this frame
+    };
+    std::unordered_map<std::uint32_t, LeadState> lead_; // persons by id
     // Held equipment drawn at the hand (render::equipment_prototype); `hand` in world space.
     void hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
               const Mat4& hand);
@@ -318,19 +333,20 @@ class SimView {
     struct ModelClips {
         std::unordered_map<std::string, ClipRef> by_name; // folded name; most specific set wins
         std::vector<Mat4> bind_local;
+        std::vector<std::uint8_t> upper_mask; // render::upper_body_mask
         int hand_r = -1; // bone index
     };
     struct PartAnim {
         std::uint32_t palette = 0;
-        const ClipRef* clip = nullptr;
-        double time_ms = 0;
-        render::ScriptedClip scripted; // the last SwitchAnim: one-shot clips play once
+        render::ScriptedClip scripted;   // the last SwitchAnim: one-shot clips play once
+        render::PersonAnimator animator; // base clip, one-shots, fades
     };
+    struct ClipLookup; // render::ClipSource over a ModelClips
     // Person clips by folded name: true loops, false plays once (Specs/animationinfo.xml).
     std::unordered_map<std::string, bool> clip_loops_;
     std::unordered_map<const CpuModel*, ModelClips> model_clips_;
     std::unordered_map<render::InstanceSet::Id, PartAnim> part_anims_;
-    std::vector<Mat4> anim_local_, anim_world_;
+    std::vector<Mat4> anim_local_, anim_world_, anim_fade_, anim_upper_; // scratch, one per bone
     std::vector<std::uint8_t> anim_scratch_;
     double last_frame_s_ = -1;
     bool vehicle_snow_on_ = true, slush_on_ = true;

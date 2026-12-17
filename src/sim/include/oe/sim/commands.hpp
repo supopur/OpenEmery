@@ -402,11 +402,16 @@ struct ShowHide {
     bool hidden = false;
     ActionInsert insert = ActionInsert::Append;
 };
-// Plays an animation by name (Mover::animation); done at once for now.
+// Plays an animation by name (Mover::animation); done at once. A `duration` above 0 is the legacy
+// PushActionInterruptAnim with a time: the clip shows while the action is at the front, for that
+// many seconds, and the person's own clip comes back afterwards, also when the action is cut short
+// (Mover::animation is not changed). Without a time it is a plain SwitchAnim (a one-shot clip plays
+// once in the view, render::ScriptedClip).
 struct SwitchAnim {
     ObjectId object;
     std::string animation;
     ActionInsert insert = ActionInsert::Append;
+    float duration = -1; // < 0: a plain SwitchAnim
 };
 // Shows a model in a person's right hand (Person::PlaceObjectInRightHand), on top of
 // what its equipment shows; an empty model takes it away. The path is as scripts give it

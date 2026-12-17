@@ -216,6 +216,34 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
 // The player a single-player game is: the first one that joins a server.
 inline constexpr PlayerId kHostPlayer{1};
 
+// What a person's pose needs beyond its action (render/person_pose.hpp, docs/legacy/animations.md).
+enum PoseBit : std::uint8_t {
+    kPoseLed = 1u << 0,     // held by an officer (arrested or linked); `other` is the officer
+    kPoseLeading = 1u << 1, // holds a person (`other` unless the front action names someone)
+    kPoseAimAt = 1u << 2,   // the upper body points the weapon at `other` (shooting, or aiming by itself)
+    kPoseKneel = 1u << 3,   // a rifleman that has taken aim (PrepareAim, CombatState::aiming)
+    kPoseHostage = 1u << 4, // a civilian with the hostage behaviour
+    kPosePanic = 1u << 5,   // a civilian with the panic behaviour, or fleeing in panic
+    kPosePolice = 1u << 6,  // a police squad member (its own fist fight clip)
+    kPoseGangster = 1u << 7,
+};
+// Counters only grow (they wrap at 256): a view plays one clip per new shot, blow, hit or throw
+// even when it skips snapshots, and restarts a script's clip when the same one is set again.
+struct PoseState {
+    ObjectId other;          // whom the front action is aimed at (Shoot, FistFight, Arrest, Order, Heal…),
+                             // else whom it aims at by itself, else whom it leads or who leads it
+    std::uint8_t bits = 0;   // PoseBit
+    std::uint8_t mode = 0;   // the front action's mode (Order: OrderKind, Throw: ThrowKind)
+    std::uint8_t agent = 0;  // the front action's agent (Halt: HaltType)
+    std::uint8_t phase = 0;  // the front action's phase (Action::phase)
+    std::uint8_t shots = 0;  // shots it fired
+    std::uint8_t blows = 0;  // fist hits it dealt
+    std::uint8_t hits = 0;   // shots and fist hits it took
+    std::uint8_t throws = 0; // things it threw (counted when they land, the end of the wind-up)
+    std::uint8_t anim_serial = 0; // a script started a clip (SwitchAnim, SetAnimation, InterruptAnim)
+    bool operator==(const PoseState&) const = default;
+};
+
 // State of one moving object at the end of a tick.
 struct ObjectState {
     ObjectId id;
@@ -245,6 +273,7 @@ struct ObjectState {
     ObjectId partner;
     // An action kept going while the person walks (Mover::sustained): Action::Type + 1, 0 none.
     std::uint8_t sustained = 0;
+    PoseState pose; // persons: what the pose needs beyond `action`
 };
 
 // An event with a number that only grows (Snapshot::recent_fire_events).
@@ -971,6 +1000,10 @@ class Simulation {
     std::uint64_t event_seq_ = 0;
     // Remembers this tick's events that Snapshot::recent_fire_events carries, drops old ones.
     void remember_fire_events();
+    // Counts this tick's shots, fist hits and throws on the movers (Mover::pose_*, PoseState).
+    void count_pose_events();
+    void write_pose(const Mover& m, ObjectState& s) const;
+    void write_person_pose(const PersonState& p, PoseState& pose) const;
     std::uint32_t next_hose_ = 1;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at

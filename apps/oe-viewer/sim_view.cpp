@@ -958,7 +958,24 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (a && !(a->flags & sim::kHidden)) {
             sim::interpolate(*a, *b, view.alpha, position, rotation);
         }
-        const Mat4 world = render::affine(rotation, position);
+        Mat4 world = render::affine(rotation, position);
+        PersonContext person;
+        person.speed = b->speed;
+        if (!is_vehicle(id)) {
+            world = place_held(id, *b, latest, previous, view.alpha, world, frame_dt, person.speed);
+            // Aiming: the upper body turns toward the target (the sim turns the whole body when it stands).
+            if ((b->pose.bits & sim::kPoseAimAt) && b->pose.other) {
+                if (const sim::ObjectState* t = latest.find(b->pose.other)) {
+                    const float dx = t->position.x - world.m[0][3], dy = t->position.y - world.m[1][3];
+                    if (dx * dx + dy * dy > 1) {
+                        const float facing = std::atan2(world.m[1][0], world.m[0][0]);
+                        float yaw = std::atan2(dy, dx) - facing;
+                        yaw = std::remainder(yaw, 2 * std::numbers::pi_v<float>);
+                        person.aim_yaw = std::clamp(yaw, -1.6f, 1.6f); // the hips do the rest
+                    }
+                }
+            }
+        }
         if (is_vehicle(id)) {
             // Snow on the roof (the simulation's value, replicated); tracks where it drives in snow.
             float roof = 0.0f;
@@ -998,7 +1015,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         for (const auto& part : placed[i].parts) {
             scene.instances.set_transform(part.id, world * part.offset);
             if (part.model && part.model->skinned) {
-                const std::optional<Mat4> hand = animate_part(renderer, scene, part, *b, latest, anim_dt_ms);
+                const std::optional<Mat4> hand =
+                    animate_part(renderer, scene, part, *b, latest, anim_dt_ms, person);
                 // A model a script put in the hand wins over the equipment's own.
                 const auto& names = latest.animation_names;
                 if (hand && b->equipment != 0) {
@@ -1019,6 +1037,14 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     if (!slush_.empty()) {
         slush_.fade(slush_on_ && snow_lies ? frame_dt : frame_dt * 20.0f); // gone quickly with no snow
+    }
+    for (auto it = lead_.begin(); it != lead_.end();) { // persons no longer drawn
+        if (!it->second.seen) {
+            it = lead_.erase(it);
+        } else {
+            it->second.seen = false;
+            ++it;
+        }
     }
     // Hands that no longer hold anything (or are gone): their equipment hidden for reuse.
     for (auto it = held_.begin(); it != held_.end();) {
@@ -1109,9 +1135,84 @@ void SimView::hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::s
     scene.instances.set_transform(h.part.id, hand * h.part.offset);
 }
 
+// The clips of a model by name for render::PersonAnimator; folds the name into a kept buffer, so a
+// lookup allocates nothing once the buffer has grown.
+struct SimView::ClipLookup final : render::ClipSource {
+    ClipLookup(const ModelClips& clips, const std::unordered_map<std::string, bool>& loops)
+        : clips_(clips), loops_(loops) {}
+    const ClipRef* find(std::string_view name) const {
+        if (name.empty()) {
+            return nullptr;
+        }
+        fold(name);
+        const auto it = clips_.by_name.find(key_);
+        return it != clips_.by_name.end() ? &it->second : nullptr;
+    }
+    double clip_length(std::string_view name) const override {
+        const ClipRef* c = find(name);
+        return c ? c->duration_ms : -1.0;
+    }
+    bool clip_loops(std::string_view name) const override {
+        fold(name);
+        const auto it = loops_.find(key_);
+        return it == loops_.end() || it->second;
+    }
+
+private:
+    void fold(std::string_view name) const {
+        key_.assign(name);
+        for (char& c : key_) {
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+    }
+    const ModelClips& clips_;
+    const std::unordered_map<std::string, bool>& loops_;
+    inline static thread_local std::string key_; // kept between frames: no allocation once grown
+};
+
+namespace {
+
+// What the front action makes a person do, for its clip.
+render::PersonActivity person_activity(const sim::ObjectState& state) {
+    using T = sim::Action::Type;
+    using A = render::PersonActivity;
+    if (state.action == 0) {
+        return A::None;
+    }
+    switch (static_cast<T>(state.action - 1)) {
+    case T::Extinguish: return A::Extinguish;
+    case T::Cool: return A::Cool;
+    case T::UseEquipment: return A::UseEquipment;
+    case T::Heal: return A::Heal;
+    case T::Lift: return A::Lift;
+    case T::EnterVehicle:
+    case T::PutInVehicle: return A::EnterVehicle;
+    case T::Shoot: return A::Shoot;
+    case T::FistFight: return A::FistFight;
+    case T::Arrest: return A::Arrest;
+    case T::Throw: return A::Throw;
+    case T::Order:
+        switch (static_cast<sim::OrderKind>(state.pose.mode)) {
+        case sim::OrderKind::Halt: // agent: the HaltType; 1 is HALT_VEHICLES
+            return state.pose.agent == 1 ? A::HaltVehicles : A::HaltPersons;
+        case sim::OrderKind::Redirect: return A::HaltVehicles;
+        case sim::OrderKind::RedirectCar: return A::SendVehicle;
+        case sim::OrderKind::SendPeople: return A::SendPeople;
+        case sim::OrderKind::Negotiate: return A::Negotiate;
+        case sim::OrderKind::AskPerson: return A::Talk;
+        default: return A::None;
+        }
+    default: return A::None;
+    }
+}
+
+} // namespace
+
 std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
                                           const sim::ObjectState& state, const sim::Snapshot& snapshot,
-                                          double dt_ms) {
+                                          double dt_ms, const PersonContext& context) {
     const CpuModel& model = *part.model;
     const std::size_t bones = model.mesh.bones.size();
     if (bones == 0 || model.animation_sets.empty() || model.bone_order.size() != bones) {
@@ -1121,10 +1222,10 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     auto [mc_it, new_model] = model_clips_.try_emplace(&model);
     ModelClips& mc = mc_it->second;
     if (new_model) {
-        for (std::size_t b = 0; b < bones; ++b) {
-            if (vfs::fold_case(model.mesh.bones[b].name) == "hand_r") {
-                mc.hand_r = static_cast<int>(b);
-            }
+        mc.hand_r = render::find_bone(model.mesh.bones, "hand_r");
+        mc.upper_mask = render::upper_body_mask(model.mesh.bones);
+        if (std::find(mc.upper_mask.begin(), mc.upper_mask.end(), 1) == mc.upper_mask.end()) {
+            mc.upper_mask.clear(); // no spine_2: no layering
         }
         for (const auto* set : model.animation_sets) {
             for (const auto& c : set->clips) {
@@ -1157,7 +1258,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     }
     // What the person does.
     render::PersonPoseInput in;
-    in.speed = state.speed;
+    in.speed = context.speed;
     in.equipment = state.equipment;
     in.injured = (state.flags & sim::kInjured) != 0;
     in.dead = (state.flags & sim::kDead) != 0;
@@ -1166,16 +1267,16 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
         const sim::ObjectState* p = snapshot.find(state.patient);
         in.carrying = p && (p->flags & sim::kCarried) != 0;
     }
-    using T = sim::Action::Type;
-    const int action = static_cast<int>(state.action) - 1;
-    const auto is = [&](T t) { return action == static_cast<int>(t); };
-    in.activity = is(T::Extinguish)                            ? render::PersonActivity::Extinguish
-                  : is(T::Cool)                                ? render::PersonActivity::Cool
-                  : is(T::UseEquipment)                        ? render::PersonActivity::UseEquipment
-                  : is(T::Heal)                                ? render::PersonActivity::Heal
-                  : is(T::Lift)                                ? render::PersonActivity::Lift
-                  : is(T::EnterVehicle) || is(T::PutInVehicle) ? render::PersonActivity::EnterVehicle
-                                                               : render::PersonActivity::None;
+    const sim::PoseState& pose = state.pose;
+    in.led = (pose.bits & sim::kPoseLed) != 0;
+    in.leading = (pose.bits & sim::kPoseLeading) != 0;
+    in.aim = (pose.bits & sim::kPoseAimAt) != 0;
+    in.kneel = (pose.bits & sim::kPoseKneel) != 0;
+    in.hostage = (pose.bits & sim::kPoseHostage) != 0;
+    in.panic = (pose.bits & sim::kPosePanic) != 0;
+    in.police = (pose.bits & sim::kPosePolice) != 0;
+    in.variant = state.id.value;
+    in.activity = person_activity(state);
     if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
         // A one-shot clip plays once, then the person's own clips again.
         const std::string& name = (*snapshot.animation_names)[state.animation];
@@ -1183,41 +1284,73 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
         const auto found = mc.by_name.find(key);
         const auto mode = clip_loops_.find(key);
         in.scripted = pa.scripted.update(name, mode == clip_loops_.end() || mode->second,
-                                         found != mc.by_name.end() ? found->second.duration_ms : 0, dt_ms);
+                                         found != mc.by_name.end() ? found->second.duration_ms : 0, dt_ms,
+                                         pose.anim_serial);
     } else {
-        pa.scripted.update({}, true, 0, dt_ms);
+        pa.scripted.update({}, true, 0, dt_ms, pose.anim_serial);
     }
-    std::array<std::string_view, 4> names;
-    const ClipRef* clip = nullptr;
-    std::string folded;
-    for (const std::string_view n : render::person_clips(in, names)) {
-        folded = vfs::fold_case(n);
-        if (const auto it = mc.by_name.find(folded); it != mc.by_name.end()) {
-            clip = &it->second;
-            break;
-        }
-    }
-    if (!clip) {
+    const ClipLookup lookup(mc, clip_loops_);
+    const render::PersonFrame f = pa.animator.update(
+        in, render::PoseCounters{pose.shots, pose.blows, pose.hits, pose.throws}, dt_ms, lookup);
+    const ClipRef* body = lookup.find(f.body.name);
+    if (!body) {
         return std::nullopt;
     }
-    if (clip != pa.clip) {
-        pa.clip = clip;
-        pa.time_ms = 0;
-    } else {
-        pa.time_ms += dt_ms * render::person_clip_rate(folded, state.speed);
-        if (clip->duration_ms > 0) {
-            pa.time_ms = std::fmod(pa.time_ms, clip->duration_ms);
-        }
-    }
+    // The body clip, faded in over the last one; the upper body layered over it, turned to the target.
     anim_local_ = mc.bind_local;
     anim_world_.resize(bones);
-    render::sample_clip(*clip->clip, clip->tracks, pa.time_ms, anim_local_);
+    render::sample_clip(*body->clip, body->tracks, f.body.time_ms, anim_local_);
+    if (const ClipRef* from = f.fade < 1 ? lookup.find(f.fade_from.name) : nullptr) {
+        anim_fade_ = mc.bind_local;
+        render::sample_clip(*from->clip, from->tracks, f.fade_from.time_ms, anim_fade_);
+        render::blend_poses(anim_fade_, f.fade, anim_local_);
+    }
+    const float yaw = f.aim_upper ? context.aim_yaw : 0.0f;
+    if (const ClipRef* upper = lookup.find(f.upper.name); upper && !mc.upper_mask.empty()) {
+        anim_upper_ = mc.bind_local;
+        render::sample_clip(*upper->clip, upper->tracks, f.upper.time_ms, anim_upper_);
+        render::layer_upper_body(model.mesh.bones, mc.upper_mask, anim_upper_, yaw, anim_local_);
+    } else if (yaw != 0 && !mc.upper_mask.empty()) {
+        render::layer_upper_body(model.mesh.bones, mc.upper_mask, anim_local_, yaw, anim_local_);
+    }
     render::pose_bones(model.mesh.bones, model.bone_order, anim_local_, anim_world_, anim_scratch_);
     renderer.update_bones(pa.palette, anim_world_);
     if (mc.hand_r < 0) {
         return std::nullopt;
     }
     return anim_world_[static_cast<std::size_t>(mc.hand_r)];
+}
+
+Mat4 SimView::place_held(sim::ObjectId id, const sim::ObjectState& state, const sim::Snapshot& latest,
+                         const sim::Snapshot& previous, float alpha, const Mat4& own, float dt,
+                         float& speed) {
+    auto [it, fresh] = lead_.try_emplace(id.value);
+    LeadState& l = it->second;
+    l.seen = true;
+    if (fresh) {
+        l.drawn = own;
+    }
+    Mat4 out = own;
+    const sim::ObjectState* officer =
+        (state.pose.bits & sim::kPoseLed) && state.pose.other ? latest.find(state.pose.other) : nullptr;
+    if (officer && !(officer->flags & sim::kHidden)) {
+        Vec3 p = officer->position;
+        Mat3 r = officer->rotation;
+        const sim::ObjectState* was = previous.find(state.pose.other);
+        if (was && !(was->flags & sim::kHidden)) {
+            sim::interpolate(*was, *officer, alpha, p, r);
+        }
+        Mat4 target = render::affine(r, p) * render::translation({render::kLeadForward, 0, 0});
+        target.m[2][3] = own.m[2][3]; // the ground under the held person, as the simulation has it
+        speed = officer->speed;
+        l.held_for = l.held_for < 0 ? 0 : l.held_for + dt;
+        const float t = std::clamp(l.held_for / render::kLeadBlendSeconds, 0.0f, 1.0f);
+        out = t < 1 ? render::interpolate_rigid(l.drawn, target, t) : target;
+    } else {
+        l.held_for = -1;
+    }
+    l.drawn = out;
+    return out;
 }
 
 void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {

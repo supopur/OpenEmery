@@ -131,19 +131,32 @@ bool GameObject::IsCurrentAnimation(const char* name) {
         return bridge::equal_ci(set, name);
     }
     const sim::Mover* m = b.sim->world().mover(b.id);
-    return m && m->animation != 0 && bridge::equal_ci(b.sim->animation_name(m->animation), name);
+    if (!m) {
+        return false;
+    }
+    // An InterruptAnim with a time shows while it is at the front.
+    if (!m->actions.empty() && m->actions.front().type == sim::Action::Type::SwitchAnim &&
+        m->actions.front().mode == 1) {
+        return bridge::equal_ci(b.sim->animation_name(m->actions.front().path), name);
+    }
+    return m->animation != 0 && bridge::equal_ci(b.sim->animation_name(m->animation), name);
 }
 
-// **likely**: like SwitchAnim, an animation that goes in front of what the object is doing;
-// the length and loop arguments are ignored.
+// **likely**: an action that shows the clip; without a time like SwitchAnim (done at once, a one-shot
+// clip plays once). With a time (Mission 16: "usescissors", 7 s) the action lasts that long and the
+// person's own clip comes back afterwards (cmd::SwitchAnim::duration). The last flag (BFERF passes
+// true) is ignored: its meaning is unknown, maybe "loop".
 void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name) {
     if (const Bound b = bind(*this); b && name) {
         bridge::execute(sim::cmd::SwitchAnim{b.id, name, bridge::insert_mode(mode)});
     }
 }
 
-void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name, float, bool) {
-    PushActionInterruptAnim(mode, name);
+void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name, float time, bool) {
+    if (const Bound b = bind(*this); b && name) {
+        const float duration = std::isfinite(time) && time > 0 ? time : -1.0f;
+        bridge::execute(sim::cmd::SwitchAnim{b.id, name, bridge::insert_mode(mode), duration});
+    }
 }
 
 // --- GameObject: children ---------------------------------------------------------

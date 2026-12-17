@@ -359,6 +359,13 @@ TEST_CASE("persons: an arrested person follows the officer, rides in the car and
     CHECK(person(sim, crook).led_by == cop);
     CHECK(person(sim, crook).arrested);
     CHECK(sim.world().mover(cop)->linked == crook);
+    Snapshot snap; // what the view draws the held person and the officer's grip from
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(crook));
+    CHECK((snap.find(crook)->pose.bits & kPoseLed) != 0);
+    CHECK(snap.find(crook)->pose.other == cop);
+    CHECK((snap.find(cop)->pose.bits & kPoseLeading) != 0);
+    CHECK(snap.find(cop)->pose.other == crook);
 
     // Walking away: the suspect keeps a fixed offset and the officer's rotation.
     sim.execute(cmd::MoveTo{cop, {0, -600, 0}});
