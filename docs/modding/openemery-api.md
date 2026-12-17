@@ -125,8 +125,9 @@ OEData::AddGlobalInt("mymod.calls", 1);
 ### Rules
 
 - **A missing key or a value of another type** gives the default. `GetInt` of a value set with
-  `SetFloat` is "another type". The first time this happens for a key, the script's messages
-  say so.
+  `SetFloat` is "another type". The first time a key holds another type, the script's messages
+  say so; a key that is not there is silent (a first read is normal), unless the game runs with
+  `OE_VIEWER_VERBOSE` set.
 - **A null or deleted object**, or a player number outside 1 to 63, is ignored: writes do
   nothing, reads give the default.
 - **Deleting an object drops its values.** Changing its prototype keeps them.

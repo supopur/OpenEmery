@@ -715,6 +715,12 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - Every panel collapses with its tab. The layout scales evenly with the window; clicks on
   the HUD never reach the world.
 
+**Not built:** the supervisor window at the right, which plays the caller's video
+(`Lang/de/Melder/*.mpg`, `Mission::PlayComment` with a `mod:` path; the report's sound is in the
+video) and the intro videos of missions (`Specs/campaign.xml`, `.mpg`, MPEG-1 **likely**). Scripts'
+calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D-002 names
+`pl_mpeg` as the decoder to use; adding it is a decision to log first.
+
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
 screenshots), `--hud-open fire|police|ambulance|technical|messages`. Tooltips are known
 (`Hud::tooltip`) but not drawn yet. Cost: about 0.1 ms CPU per frame, 62 draws
