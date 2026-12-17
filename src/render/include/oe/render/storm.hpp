@@ -105,12 +105,25 @@ class Lightning {
 float pulse_shape(float seconds, const LightningSettings& settings) noexcept;
 
 // Looks of the flash, in the units of FrameParams (linear). Constants to tune in screenshots.
+//
+// A flash is a short, cold light from one side, not a change of weather: at night a strong key light
+// (surfaces that face the bolt get bright, the rest stays dark) and almost no ambient light, so the
+// contrast is high and colours stay dim; by day the sun and sky already light everything, so the
+// flash is a modest brightening. Every value has a night and a day end; `day_low`..`day_high` is
+// how bright the scene's own light is (luminance of the brightest time-of-day column, or of the sun)
+// at which the look has moved from the night end to the day end.
 struct FlashLook {
-    Vec3 colour{0.80f, 0.88f, 1.0f}; // bluish white
-    float key = 4.0f;                // intensity of the directional light at amount 1
-    float elevation_degrees = 50.0f; // the light comes from this high up, from the bolt's side
-    float ambient = 0.9f;            // added to the ambient light and the time-of-day light
-    float sky = 0.55f;               // added to the background (and the fog colour, which it is)
+    Vec3 colour{0.78f, 0.86f, 1.0f};     // cold blue-white light
+    Vec3 sky_colour{0.65f, 0.55f, 0.95f}; // the sky behind: pale violet-white
+    float key_night = 7.0f;               // intensity of the directional light at amount 1
+    float key_day = 1.2f;
+    float elevation_degrees = 35.0f; // the light comes from this high up, from the bolt's side
+    float ambient_night = 0.06f;     // added to the ambient light and the time-of-day light
+    float ambient_day = 0.15f;
+    float sky_night = 0.22f; // added to the background (and the distance fog's colour, which it is)
+    float sky_day = 0.10f;
+    float day_low = 0.08f;
+    float day_high = 0.6f;
 };
 
 // Adds the flash to `frame`: a directional light in the light list (the last free slot; the last

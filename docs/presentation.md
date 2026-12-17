@@ -1194,15 +1194,20 @@ the only input. Where it lives: `src/render/storm.hpp` (`Lightning`, `apply_flas
   bolts happen; a clock that jumps skips the missed slots instead of replaying them. Positions are
   relative to the camera when the bolt is rolled, so players looking at different places see different
   bolts at the same moment: "well enough", not exact.
-- **Flash.** For the frames of a pulse the frame gets a bluish-white **directional light** (appended to
-  the light list, without shadows, 50 degrees up, from the bolt's side), plus the same light added to the
-  ambient terms, the time-of-day light and the sky (which is also the fog colour). A far bolt flashes at
-  0.3 of a near one. No shader change: it is all `FrameParams` (`FlashLook`: colour, key 4.0, ambient 0.9,
-  sky 0.55, **first guesses to tune in screenshots**). Settings: `storm.flashes` off draws none (thunder
-  still plays), `storm.flash_strength` scales it; both are in the Graphics panel.
+- **Flash.** For the frames of a pulse the frame gets a cold blue-white **directional light** (appended to
+  the light list, without shadows, 35 degrees up, **from the bolt's side**: surfaces facing it light up, the
+  rest stays dark), a little of it in the ambient terms and the time-of-day light, and a pale violet
+  on the sky (also the distance fog's colour). It is a flash, not an overcast day, so it depends on
+  how bright the scene already is (`day` 0..1, a smoothstep of the luminance of the brightest
+  time-of-day column, 0.08 to 0.6): key light **7.0 at night, 1.2 by day**; ambient **+0.06 at night,
+  +0.15 by day** (ground ambient 0.4 of it); sky **+0.22 at night, +0.10 by day** in
+  (0.65, 0.55, 0.95). A far bolt flashes at 0.3 of a near one. No shader change: it is all
+  `FrameParams` (`FlashLook`, **tuned from the first screenshot; tune again**). Settings: `storm.flashes`
+  off draws none (thunder still plays), `storm.flash_strength` scales it; both are in the Graphics panel.
 - **Storm sky.** `storm_darkness = max(storm, 0.6 rain)`; at 1 the sun is 15% as strong, the time-of-day
-  light loses 60% of its sun-side contrast and 45% of its level, ambient and sky turn grey and 30 to
-  35% darker, and fog starts at 40% and ends at 45% of its distances (only where the map has fog).
+  light loses 60% of its sun-side contrast and 45% of its level, ambient light turns grey and 30%
+  darker, the sky (and the fog colour) 55% darker and greyer, and fog starts at 60% and ends at 70% of its
+  distances (only where the map has fog).
 - **Viewer.** `--storm <0..1>` shows a storm without `--sim` (rain 0.8 of it), `--storm-flash` holds one
   flash for screenshots; with `--sim` the simulation's weather is used. Flashes need no `--audio`;
   thunder does.

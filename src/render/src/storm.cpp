@@ -151,31 +151,44 @@ void apply_flash(FrameParams& frame, const Flash& flash, const StormSettings& se
     if (!settings.flashes || !(a > 1e-3f)) {
         return;
     }
+    // How much daylight the scene has: 0 at night, 1 by day (smoothstep of the brightest light).
+    float level = 0;
+    if (frame.daylight_on) {
+        for (const Vec3& c : frame.daylight) {
+            level = std::max(level, 0.3f * c.x + 0.59f * c.y + 0.11f * c.z);
+        }
+    } else if (frame.light_count > 0) {
+        const Vec3& c = frame.lights[0].color;
+        level = 0.3f * c.x + 0.59f * c.y + 0.11f * c.z;
+    }
+    const float t = saturate((level - look.day_low) / std::max(look.day_high - look.day_low, 1e-3f));
+    const float day = t * t * (3.0f - 2.0f * t);
+    const float key_level = lerp(look.key_night, look.key_day, day);
     const float up = std::sin(look.elevation_degrees * kPi / 180.0f);
     const float side = std::cos(look.elevation_degrees * kPi / 180.0f);
     // The direction the light travels: away from the bolt's side, down.
     Light light;
     light.type = Light::Type::Directional;
     light.direction = {-flash.to_strike.x * side, -flash.to_strike.y * side, -up};
-    const float k = look.key * a;
+    const float k = key_level * a;
     light.color = {look.colour.x * k, look.colour.y * k, look.colour.z * k};
     const std::uint32_t slot = std::min(frame.light_count, kMaxLights - 1);
     frame.lights[slot] = light;
     frame.light_count = std::max(frame.light_count, slot + 1);
 
     // The sky and everything that lights without the list: the time-of-day light, the ambient terms.
-    const float amb = look.ambient * a;
+    const float amb = lerp(look.ambient_night, look.ambient_day, day) * a;
     const auto add = [](Vec3& v, Vec3 colour, float amount) {
         v.x += colour.x * amount;
         v.y += colour.y * amount;
         v.z += colour.z * amount;
     };
     add(frame.sky_ambient, look.colour, amb);
-    add(frame.ground_ambient, look.colour, amb * 0.5f);
+    add(frame.ground_ambient, look.colour, amb * 0.4f);
     for (Vec3& column : frame.daylight) {
         add(column, look.colour, amb);
     }
-    add(frame.background, look.colour, look.sky * a);
+    add(frame.background, look.sky_colour, lerp(look.sky_night, look.sky_day, day) * a);
 }
 
 float storm_darkness(float storm, float rain) noexcept {
@@ -216,10 +229,10 @@ void apply_storm_sky(FrameParams& frame, float storm, float rain) {
     frame.sky_ambient = grey(frame.sky_ambient, 0.5f, 1.0f - 0.3f * d);
     frame.ground_ambient = grey(frame.ground_ambient, 0.5f, 1.0f - 0.3f * d);
     // The sky is also the fog's colour: a darker, greyer horizon.
-    frame.background = grey(frame.background, 0.85f, 1.0f - 0.35f * d);
+    frame.background = grey(frame.background, 0.7f, 1.0f - 0.55f * d);
     if (frame.fog_end < 1e20f) {
-        frame.fog_end *= lerp(1.0f, 0.45f, d);
-        frame.fog_start *= lerp(1.0f, 0.4f, d);
+        frame.fog_end *= lerp(1.0f, 0.7f, d);
+        frame.fog_start *= lerp(1.0f, 0.6f, d);
     }
 }
 

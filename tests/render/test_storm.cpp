@@ -196,7 +196,7 @@ TEST_CASE("storm flash: a bluish directional light and a brighter sky, switchabl
     const Light& l = lit.lights[calm.light_count];
     CHECK(l.type == Light::Type::Directional);
     CHECK(l.color.z > l.color.x); // bluish white
-    CHECK(l.color.x > 1.0f);      // far brighter than the sun
+    CHECK(l.color.x > 0.5f);      // by day (the default frame is lit by a sun): a modest light
     CHECK(l.direction.x < 0);     // it travels away from the bolt's side
     CHECK(l.direction.z < 0);     // and down
     CHECK(lit.background.z > calm.background.z);
@@ -227,6 +227,41 @@ TEST_CASE("storm flash: a bluish directional light and a brighter sky, switchabl
     FrameParams same = calm;
     apply_flash(same, Flash{}, settings);
     CHECK(same.light_count == calm.light_count);
+}
+
+TEST_CASE("storm flash at night: a strong key light, hardly any ambient light, a violet sky") {
+    StormSettings settings;
+    Flash flash;
+    flash.amount = 1.0f;
+    flash.to_strike = {0, 1, 0};
+
+    FrameParams day; // the default sun
+    FrameParams night;
+    night.daylight_on = true;
+    for (Vec3& c : night.daylight) {
+        c = {0.03f, 0.035f, 0.05f};
+    }
+    night.sky_ambient = night.ground_ambient = {0.03f, 0.035f, 0.05f};
+    night.background = {0.02f, 0.03f, 0.06f};
+    night.lights[0].color = {0.02f, 0.02f, 0.03f};
+
+    FrameParams lit_day = day, lit_night = night;
+    apply_flash(lit_day, flash, settings);
+    apply_flash(lit_night, flash, settings);
+    const Light& by_day = lit_day.lights[day.light_count];
+    const Light& by_night = lit_night.lights[night.light_count];
+    CHECK(by_night.color.z > 4.0f * by_day.color.z);
+    // It comes from the bolt's side and from above: it travels away from +Y and down.
+    CHECK(by_night.direction.y < -0.5f);
+    CHECK(by_night.direction.z < -0.4f);
+    // The ambient light by night gains less than by day (a flat look comes from ambient light).
+    CHECK(lit_night.sky_ambient.z - night.sky_ambient.z < lit_day.sky_ambient.z - day.sky_ambient.z);
+    CHECK(lit_night.sky_ambient.z - night.sky_ambient.z < 0.1f);
+    // The sky behind goes pale violet: blue and red above green, and no flat grey.
+    const Vec3 sky = lit_night.background;
+    CHECK(sky.z > sky.y);
+    CHECK(sky.x > sky.y);
+    CHECK(sky.z < 0.4f); // not a bright fog
 }
 
 TEST_CASE("storm sky: darker and greyer with the storm, fog comes closer, calm changes nothing") {
