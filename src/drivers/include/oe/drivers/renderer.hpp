@@ -90,6 +90,7 @@ enum class Key : std::uint8_t {
     F2,
     F3,
     F4,
+    F10,
     F12,
     Grave,  // ` / ~ (debug HUD toggle)
     LShift, // the left Shift key alone (Shift is either)

@@ -59,6 +59,19 @@ template <class A> model::WidgetKind enum_max(A&, model::WidgetKind) {
 template <class A> model::UiAnchor enum_max(A&, model::UiAnchor) {
     return static_cast<model::UiAnchor>(model::kUiAnchorCount - 1);
 }
+template <class A> model::ConfigType enum_max(A&, model::ConfigType) {
+    return static_cast<model::ConfigType>(model::kConfigTypeCount - 1);
+}
+template <class A> void fields(A& a, model::ConfigValue& v) {
+    a(v.integer, v.number, v.text);
+}
+template <class A> void fields(A& a, model::ConfigSetting& s) {
+    a(s.key, s.label, s.tooltip, s.mod, s.title, s.type, s.value, s.def, s.min_int, s.max_int, s.step_int,
+      s.min_float, s.max_float, s.step_float, s.choices);
+}
+template <class A> void fields(A& a, model::ConfigList& c) {
+    a(c.settings);
+}
 template <class A> void fields(A& a, model::WidgetItem& i) {
     a(i.text, i.tooltip, i.user);
 }

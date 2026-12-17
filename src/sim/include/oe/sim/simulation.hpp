@@ -328,6 +328,8 @@ struct Snapshot {
     // The interface elements scripts made that the player of this snapshot sees
     // (script_ui.hpp). The same pointer while nothing changes; null before the first snapshot.
     std::shared_ptr<const model::ScriptUiView> script_ui;
+    // Mod settings and their values, the same for every player.
+    std::shared_ptr<const model::ConfigList> config;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -434,6 +436,12 @@ class Simulation {
     // tick's commands, also while paused, when the element has a callback.
     using UiHandler = std::function<void(const WidgetInput&)>;
     void set_ui_handler(UiHandler handler) { ui_handler_ = std::move(handler); }
+
+    // The settings the mounted mods declare, with the host's saved values: loaded content, set
+    // once before any script runs. They do not change while the game runs.
+    void declare_config(std::vector<model::ConfigSetting> settings) {
+        world_.config().declare(std::move(settings));
+    }
 
     std::uint64_t tick_count() const { return tick_; }
 

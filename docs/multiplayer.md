@@ -83,6 +83,8 @@ A joining client gets everything (`full`); after that, only changes:
 - the object table (every object's fixed data; rebuilt when `World::static_revision()` changes),
 - moving objects field by field (position, heading, flags, health, …),
 - keyed lists (lights, fire emitters, hoses, sounds, …) by entry, small lists whole when changed,
+- mod settings with the host's values ([sim.md](sim.md) "Mod settings", protocol version 10);
+  they are locked once the game runs, so they go with the first state,
 - script data ([sim.md](sim.md) "Script data") by owner and key, with its key names: values
   on objects, global values and **every player's values**; keys a script marked private never
   leave the server,

@@ -533,3 +533,73 @@ Clicks work while the game is paused.
 - **There is no close button** unless the script adds one.
 - **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
   everybody's, and can press only those. A panel of a player who left stays for their return.
+
+## OEConfig: mod settings
+
+A mod declares settings, the player changes them on an options page, scripts read them. A
+working example: `tests/mods/oeconfig-example` in the source.
+
+Put `oeconfig.toml` into the mod's root folder:
+
+```toml
+id = "mymod"          # optional: names the player's saved file (default: the folder's name)
+title = "My mod"      # optional: the heading on the options page
+
+[[setting]]
+key = "mymod.calls"
+type = "bool"
+default = true
+label = "Calls"
+tooltip = "New emergency calls appear"
+
+[[setting]]
+key = "mymod.units"
+type = "int"          # or "float"
+default = 4
+min = 1
+max = 12
+step = 1              # what "-" and "+" add; default 1 (float: a tenth of min..max)
+label = "Units"
+
+[[setting]]
+key = "mymod.level"
+type = "choice"
+choices = ["Easy", "Normal", "Hard"]
+default = "Normal"
+label = "Level"
+
+[[setting]]
+key = "mymod.station"
+type = "string"
+default = "Station 1"
+label = "Station"
+```
+
+- **key**: letters, digits, `_`, `-` and `.`, at most 64. All mods share the keys, so begin
+  them with your mod's name. If two mounted mods declare one key, the lower one wins.
+- **label**: one to three words. Put the explanation into `tooltip`.
+- **What the player changes** is saved in their own preferences folder, per mod, never in your
+  mod. Only values that differ from the default are saved.
+- **A bad file or value** never stops the game: the file or setting is skipped, or the default
+  used, and the log says why.
+- `oeconfig.toml` and the saved values are read when a game starts.
+
+Reading them:
+
+| Function | What it gives |
+|---|---|
+| `Has(key)` | whether some mod declares the key |
+| `GetBool(key, def = false)` | a bool; a number counts as true if not 0 |
+| `GetInt(key, def = 0)` | an int; a choice's index (first is 0); a float cut to a whole number |
+| `GetFloat(key, def = 0.0f)` | a float or int |
+| `GetString(key, def = "")` | a string; a choice's text |
+
+`def` is returned for a key nobody declares, or of another kind.
+
+**The options menu** is the original game's, with a "Mods" tab listing your settings. Players
+change values there before a game starts; while a map is loaded they are locked, so a script
+can read them once, at the start. In `oe-viewer`, `--options` opens it before the map and F10
+shows it (locked) during the game. Strings are shown but cannot be typed yet. Scripts cannot
+change settings.
+
+**Multiplayer:** the host's values count and everyone gets them.

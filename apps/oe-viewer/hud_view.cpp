@@ -1,9 +1,12 @@
 #include "hud_view.hpp"
 #include "system_font.hpp"
 
+#include "oe/server/mod_config.hpp"
+
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/image/image.hpp"
 #include "oe/render/texture_decode.hpp"
 
 #include <algorithm>
@@ -11,6 +14,7 @@
 #include <initializer_list>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <unordered_map>
 
 namespace oe::viewer {
@@ -161,6 +165,105 @@ ui::RadarSymbol symbol_for(model::Service s, bool vehicle) {
 
 } // namespace
 
+namespace {
+
+// The original's options menu, or nothing with a note.
+std::unique_ptr<ui::OptionsMenu> load_options_menu(AssetLoader& loader, ui::UiResources& resources) {
+    static constexpr const char* kPath = "mod:UI/Game/MainMenu/Options/optionsmenu.xml";
+    const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
+    const auto bytes = loader.read(kPath);
+    if (!bytes) {
+        loader.warn(std::string("options: ") + kPath + " not found");
+        return nullptr;
+    }
+    auto dialog = codec::legacy::read_ui_dialog(*bytes, read);
+    if (!dialog) {
+        loader.warn(std::string("options: ") + kPath + ": " + dialog.error().message);
+        return nullptr;
+    }
+    auto menu = std::make_unique<ui::OptionsMenu>(std::move(*dialog), resources);
+    if (!menu->valid()) {
+        loader.warn(std::string("options: ") + kPath + " lacks the pieces the menu is built from");
+        return nullptr;
+    }
+    return menu;
+}
+
+} // namespace
+
+bool run_options_screen(AssetLoader& loader, drivers::Renderer& renderer, const std::string& screenshot,
+                        std::uint32_t width, std::uint32_t height, float pointer_x, float pointer_y) {
+    HudResources resources(loader, renderer);
+    const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
+    std::vector<std::string> warnings;
+    resources.table() = codec::legacy::load_string_tables(read, "us", &warnings);
+    const std::unique_ptr<ui::OptionsMenu> menu = load_options_menu(loader, resources);
+    if (!menu) {
+        return true; // nothing to show: go on to the game
+    }
+    const auto log = [](const std::string& text) { std::fprintf(stderr, "options: %s\n", text.c_str()); };
+    const std::filesystem::path folder = mod_settings_folder();
+    menu->set_settings(server::load_mod_config(loader.vfs(), folder, log), false);
+
+    render::UiDrawList ui_list;
+    render::FrameParams frame;
+    const render::DrawList nothing;
+    ui::HudInput in;
+    bool was_down = false;
+    const auto draw_menu = [&](float w, float h) {
+        ui_list.clear();
+        menu->draw(ui_list, w, h, 0);
+        frame.ui = &ui_list;
+    };
+    if (!screenshot.empty()) {
+        in.mouse_x = pointer_x;
+        in.mouse_y = pointer_y;
+        menu->update(in, static_cast<float>(width), static_cast<float>(height));
+        draw_menu(static_cast<float>(width), static_cast<float>(height));
+        const auto image = renderer.draw_to_image(frame, nothing, width, height);
+        if (!image) {
+            std::fprintf(stderr, "options: %s\n", image.error().message.c_str());
+            return false;
+        }
+        const auto png = codec::image::write_png(*image);
+        std::ofstream out(std::filesystem::path(std::u8string(screenshot.begin(), screenshot.end())),
+                          std::ios::binary);
+        if (png) {
+            out.write(reinterpret_cast<const char*>(png->data()), static_cast<std::streamsize>(png->size()));
+        }
+        std::fprintf(stderr, png && out ? "wrote %s\n" : "cannot write %s\n", screenshot.c_str());
+        return true;
+    }
+    for (;;) {
+        drivers::InputFrame input;
+        renderer.poll_input(input);
+        if (input.quit) {
+            return false;
+        }
+        std::uint32_t w = 0, h = 0;
+        renderer.drawable_size(w, h);
+        in.mouse_x = input.mouse_x;
+        in.mouse_y = input.mouse_y;
+        in.left_down = input.left_button;
+        in.left_pressed = input.left_pressed || (input.left_button && !was_down);
+        in.left_released = !input.left_button && (was_down || input.left_pressed);
+        was_down = input.left_button;
+        const ui::OptionsMenu::Result result = menu->update(in, static_cast<float>(w), static_cast<float>(h));
+        if (result == ui::OptionsMenu::Result::Ok) {
+            server::save_mod_config(folder, menu->settings(), log);
+            return true;
+        }
+        if (result == ui::OptionsMenu::Result::Cancel || input.was_pressed(drivers::Key::Escape)) {
+            return true;
+        }
+        draw_menu(static_cast<float>(w), static_cast<float>(h));
+        if (const auto drawn = renderer.draw(frame, nothing); !drawn) {
+            std::fprintf(stderr, "options: %s\n", drawn.error().message.c_str());
+            return false;
+        }
+    }
+}
+
 HudView::HudView() = default;
 HudView::~HudView() = default;
 
@@ -229,6 +332,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     minimap_ = "mod:" + map_stem(map_path) + ".dds";
     hud_ = std::make_unique<ui::Hud>(std::move(dialogs), *resources_, catalog_.get());
     script_ui_ = std::make_unique<ui::ScriptUi>(*resources_);
+    options_ = load_options_menu(loader, *resources_);
     for (const auto& w : warnings) {
         loader.warn("hud: " + w);
     }
@@ -522,20 +626,41 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     in.ctrl = input.is_held(drivers::Key::Ctrl);
     left_was_down_ = input.left_button;
     right_was_down_ = input.right_button;
-    // The panels scripts made are over the HUD: they take the pointer first.
+    const auto leave_mouse = [&in] {
+        in.mouse_x = in.mouse_y = -1;
+        in.left_down = in.left_pressed = in.left_released = false;
+        in.right_down = in.right_pressed = in.right_released = false;
+    };
+    // The options menu covers everything. The game's settings are locked: it only shows them.
+    if (options_ && input.was_pressed(drivers::Key::F10)) {
+        options_open_ = !options_open_;
+        options_shown_ = nullptr;
+    }
+    const bool over_options = options_open_;
+    if (over_options) {
+        const auto config = view.latest ? view.latest->config : nullptr;
+        if (!options_shown_ || options_shown_ != config) {
+            options_shown_ = config ? config : std::make_shared<const model::ConfigList>();
+            options_->set_settings(options_shown_->settings, true);
+        }
+        if (options_->update(in, static_cast<float>(width), static_cast<float>(height)) !=
+            ui::OptionsMenu::Result::None) {
+            options_open_ = false;
+        }
+        leave_mouse();
+    }
+    // The panels scripts made are over the HUD: they take the pointer next.
     script_ui_events_.clear();
-    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, input.wheel, static_cast<float>(width),
-                       static_cast<float>(height), hud_->scale(), script_ui_events_);
+    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, over_options ? 0.0f : input.wheel,
+                       static_cast<float>(width), static_cast<float>(height), hud_->scale(), script_ui_events_);
     if (game) {
         for (const ui::ScriptUiEvent& e : script_ui_events_) {
             game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});
         }
     }
-    const bool over_panel = script_ui_->captures_mouse();
+    const bool over_panel = over_options || script_ui_->captures_mouse();
     if (over_panel) {
-        in.mouse_x = in.mouse_y = -1;
-        in.left_down = in.left_pressed = in.left_released = false;
-        in.right_down = in.right_pressed = in.right_released = false;
+        leave_mouse();
     }
     const ui::HudEvents ev =
         hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
@@ -613,6 +738,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     list_.clear();
     hud_->draw(list_, time);
     script_ui_->draw(list_);
+    if (options_open_) {
+        options_->draw(list_, static_cast<float>(width), static_cast<float>(height), time);
+    }
     last_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
     // The world gets the mouse only where the HUD is not.

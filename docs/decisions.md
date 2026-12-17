@@ -3,6 +3,25 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-107 — 2026-12-17 — OEConfig: mod settings in TOML, the host's values, locked while playing (E8)
+A mod declares settings in `oeconfig.toml` at its root; the server reads every mounted folder's
+with the host's saved values, keeps them as sim state and replicates them; the options menu is
+the original game's with a "Mods" tab, loaded from the player's files.
+Rejected: values saved in the mod folder (mods are read only and shared); client-side settings
+(scripts run on the server, and all players must see one game); an ImGui page.
+
+**Decided by the maintainer:** settings change only before a game starts (locked once a map is
+loaded, so no live change event); they are changed on an in-game options page per mod, saved per
+user; the host's values count in multiplayer; the page is built from the original options menu's
+layout and pictures.
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- Keys are one namespace for all mods (mods prefix them); the lowest layer's declaration wins.
+- The mod's id (file name of the saved values) is `id` in the file, else the folder's name.
+- The original tabs (Game, Graphics, Sound, Multiplayer) are hidden until they do something.
+- String settings are shown but cannot be typed (no text field yet).
+- `oe-viewer --options` opens the menu before the map; F10 shows it locked in the game.
+
 ## D-106 — 2026-12-17 — OEUI: script-made HUD as sim state (E7)
 Scripts make panels, buttons, lists, bars, pictures and tick boxes. The elements are sim state
 changed by commands; each client is sent its own and everybody's and draws them with `src/ui`;

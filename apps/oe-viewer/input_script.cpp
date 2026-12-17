@@ -12,6 +12,9 @@ drivers::Key key_named(const std::string& name) {
     if (name.size() == 2 && (name[0] | 0x20) == 'f' && name[1] >= '1' && name[1] <= '3') {
         return static_cast<Key>(static_cast<int>(Key::F1) + (name[1] - '1'));
     }
+    if (name == "F10" || name == "f10") {
+        return Key::F10;
+    }
     if (name.size() != 1) {
         return Key::Count;
     }

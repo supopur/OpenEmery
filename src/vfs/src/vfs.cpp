@@ -109,6 +109,16 @@ void DirectoryMount::for_each(const std::function<void(const std::string&)>& fn)
     }
 }
 
+std::string DirectoryMount::folder_name() const {
+    // "mods/x/" and "mods/x" both give "x".
+    std::filesystem::path p = root_.lexically_normal();
+    if (!p.has_filename()) {
+        p = p.parent_path();
+    }
+    const std::u8string name = p.filename().u8string();
+    return std::string(reinterpret_cast<const char*>(name.data()), name.size());
+}
+
 void Vfs::add_mount(std::string name, std::unique_ptr<Mount> mount) {
     mounts_.push_back(Entry{std::move(name), std::move(mount)});
 }
@@ -172,6 +182,27 @@ Result<Bytes> Vfs::read(std::string_view virtual_path, ReadInfo* info) const {
     }
     ri->was_container = true;
     return unwrap_container(*raw, &ri->container);
+}
+
+std::vector<LayerFile> Vfs::read_layers(std::string_view path) const {
+    std::vector<LayerFile> out;
+    bool base_only = false;
+    const auto key = resolve_key(path, &base_only);
+    if (!key) {
+        return out;
+    }
+    for (const Entry& e : mounts_) {
+        if (!e.mount->find(*key)) {
+            continue;
+        }
+        Result<Bytes> data = e.mount->read_raw(*key);
+        if (data && is_container(*data)) {
+            ContainerInfo info;
+            data = unwrap_container(*data, &info);
+        }
+        out.push_back({e.name, e.mount->folder_name(), std::move(data)});
+    }
+    return out;
 }
 
 std::vector<std::string> Vfs::list() const {

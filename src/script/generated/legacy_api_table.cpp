@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1495;
+const std::size_t kFunctionCount = 1500;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1362,6 +1362,11 @@ const FunctionInfo kFunctions[] = {
     {"SDialog", "GetEvent", "bool SDialog::GetEvent(SDialogEvent&)", false},
     {"SDialog", "GetControl", "void* SDialog::GetControl(const char*)", false},
     {"SDialog", "GetCaption", "const char* SDialog::GetCaption(const char*)", false},
+    {"OEConfig", "Has", "bool OEConfig::Has(const char*)", true},
+    {"OEConfig", "GetBool", "bool OEConfig::GetBool(const char*, bool)", true},
+    {"OEConfig", "GetInt", "int OEConfig::GetInt(const char*, int)", true},
+    {"OEConfig", "GetFloat", "float OEConfig::GetFloat(const char*, float)", true},
+    {"OEConfig", "GetString", "const char* OEConfig::GetString(const char*, const char*)", true},
     {"OEData", "Has", "bool OEData::Has(GameObject*, const char*)", true},
     {"OEData", "Remove", "void OEData::Remove(GameObject*, const char*)", true},
     {"OEData", "SetInt", "void OEData::SetInt(GameObject*, const char*, int)", true},
@@ -1505,7 +1510,7 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "GetPlayer", "int OEUI::GetPlayer()", true},
 };
 
-const std::size_t kScopeCount = 48;
+const std::size_t kScopeCount = 49;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1546,6 +1551,7 @@ const ScopeInfo kScopes[] = {
     {"EditorScript", "class", ""},
     {"SDialog", "class", ""},
     {"SDialogEvent", "struct", ""},
+    {"OEConfig", "namespace", ""},
     {"OEData", "namespace", ""},
     {"OEEvent", "namespace", ""},
     {"OEFire", "namespace", ""},
@@ -1994,7 +2000,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "BOTTOM_RIGHT"},
 };
 
-std::uint64_t g_call_counts[1495] = {};
+std::uint64_t g_call_counts[1500] = {};
 
 void* neutral_object(std::string_view class_name)
 {

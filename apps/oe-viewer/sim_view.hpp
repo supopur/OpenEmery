@@ -39,12 +39,16 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
 namespace oe::viewer {
+
+// Where this user's mod settings are saved (OEConfig); empty if there is no such folder.
+std::filesystem::path mod_settings_folder();
 
 class SimView {
   public:

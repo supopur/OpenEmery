@@ -12,6 +12,7 @@
 #include "oe/vfs/vfs.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -37,6 +38,8 @@ struct ServerOptions {
     std::function<std::string(sim::PlayerId, const sim::World&, std::uint32_t slot)> control;
     // Messages of scripts and of the server; default: stderr.
     std::function<void(const std::string&)> log;
+    // Where the host's mod settings (oeconfig.toml) are saved, as <mod>.toml; empty: not saved.
+    std::filesystem::path config_dir;
 };
 
 class GameServer {

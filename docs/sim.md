@@ -317,6 +317,23 @@ plus its owner player, owner object, calling script, callback and `user` number.
   and tick box pictures, takes the mouse over its panels and returns the clicks, which the
   viewer sends as `UiInput`.
 
+## Mod settings
+
+`oeconfig.toml` of mods (`namespace OEConfig`, [modding/openemery-api.md](modding/openemery-api.md)).
+
+- **Load:** before any script, the server reads the file of **every** mounted folder
+  (`Vfs::read_layers`, not the topmost copy) with `codec::native::read_mod_config`, applies the
+  values saved in `ServerOptions::config_dir` (`<mod>.toml`; the viewer: `<preferences>/mods/`)
+  and declares them (`Simulation::declare_config`, loaded content like the map). The loading and
+  saving are public: `oe/server/mod_config.hpp`.
+- **Locked while a game runs:** nothing changes a value after that; there is no command for it.
+- **State:** `ConfigTable` (`oe/sim/mod_config.hpp`) in the `World`; `Snapshot::config`, the
+  whole list, in the shared part of `State`, so clients see the host's values.
+- **Options menu:** `ui::OptionsMenu` (`oe/ui/options_menu.hpp`) adds a "Mods" tab to the
+  original's `UI/Game/MainMenu/Options/optionsmenu.xml` (read from the player's game), built from
+  its own pieces, one mod per page of six settings. `oe-viewer --options` shows it before the map
+  loads (OK saves); F10 shows it locked in the game. The main menu will reuse it.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,

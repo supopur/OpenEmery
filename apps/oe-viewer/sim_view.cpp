@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -65,6 +66,14 @@ std::string lower_ascii(std::string s) {
 
 } // namespace
 
+std::filesystem::path mod_settings_folder() {
+    const auto folder = drivers::preferences_folder("mods");
+    if (!folder) {
+        return {};
+    }
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(folder->data()), folder->size()));
+}
+
 SimView::~SimView() {
     link_.reset(); // leave before the server stops
     if (server_) {
@@ -108,6 +117,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     if (scene.time_gradient) {
         options.day_cycle = scene.day_cycle;
     }
+    options.config_dir = mod_settings_folder();
     auto server = server::GameServer::create(loader.vfs(), std::move(options));
     if (!server) {
         return server.error();

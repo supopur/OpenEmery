@@ -23,6 +23,7 @@
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/ui/hud.hpp"
+#include "oe/ui/options_menu.hpp"
 #include "oe/ui/script_ui.hpp"
 
 #include <array>
@@ -35,6 +36,12 @@
 namespace oe::viewer {
 
 class HudResources;
+
+// The options menu (the original's, with the mods' settings) before a map loads: editable, and
+// OK saves the player's values. With a screenshot path it draws one frame into that file
+// instead, with the pointer at (pointer_x, pointer_y). False if the window was closed.
+bool run_options_screen(AssetLoader& loader, drivers::Renderer& renderer, const std::string& screenshot,
+                        std::uint32_t width, std::uint32_t height, float pointer_x, float pointer_y);
 
 class HudView {
   public:
@@ -75,6 +82,10 @@ class HudView {
     std::unique_ptr<ui::Hud> hud_;
     std::unique_ptr<ui::ScriptUi> script_ui_; // the elements scripts made (OEUI)
     std::vector<ui::ScriptUiEvent> script_ui_events_;
+    // The options menu over the game (F10): locked while a map is loaded.
+    std::unique_ptr<ui::OptionsMenu> options_;
+    bool options_open_ = false;
+    std::shared_ptr<const model::ConfigList> options_shown_;
     std::unique_ptr<model::UnitCatalog> catalog_;
     render::UiDrawList list_;
     ui::HudData data_;

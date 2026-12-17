@@ -12,6 +12,7 @@
 #include "oe/core/text.hpp"
 #include "oe/script/legacy_interface.hpp"
 #include "oe/server/map_source.hpp"
+#include "oe/server/mod_config.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -403,6 +404,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     };
     session->simulation = std::make_unique<sim::Simulation>(*map, setup);
     sim::Simulation& sim = *session->simulation;
+    sim.declare_config(load_mod_config(vfs, options.config_dir, [&](const std::string& text) {
+        session->notes.push_back(text);
+        options.log("server: " + text);
+    }));
 
     std::size_t vehicles = 0;
     for (const auto& m : sim.world().movers()) {

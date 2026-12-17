@@ -43,6 +43,7 @@ target_sources(oe_codec PRIVATE
 target_sources(oe_codec PRIVATE
   src/native/toml.cpp
   src/native/lights.cpp
+  src/native/mod_config.cpp
   src/legacy/asset_refs.cpp
 )
 target_link_libraries(oe_codec PRIVATE $<BUILD_INTERFACE:tomlplusplus::tomlplusplus>)

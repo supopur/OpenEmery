@@ -386,6 +386,75 @@ refused and logged once.
 in-process server, two clients see only their own and the shared panels, the layout and
 picking have tests, and `oe-viewer --sim` shows the example.
 
+## E8 — Mod settings (`OEConfig`)
+
+**Status:** built (2026-12-17). Decisions: D-107. Modders' page:
+[modding/openemery-api.md](modding/openemery-api.md) "OEConfig"; engine: [sim.md](sim.md)
+"Mod settings"; example mod: `tests/mods/oeconfig-example`.
+
+**Replaces:** editing constants in scripts, command buttons that only toggle a setting, and
+per-mod config tricks kept in dummy objects.
+
+**Declaring.** A mod puts `oeconfig.toml` in its root:
+```toml
+id = "mymod"              # optional: names the saved file; default: the folder's name
+title = "My mod"          # optional: heading on the options page
+
+[[setting]]
+key = "mymod.calls"       # letters, digits, "_", "-", "."
+type = "bool"             # bool, int, float, choice, string
+default = true
+label = "Calls"           # 1-3 words
+tooltip = "New emergency calls appear"
+
+[[setting]]
+key = "mymod.level"
+type = "choice"
+choices = ["Easy", "Normal", "Hard"]
+default = "Normal"
+label = "Level"
+# int and float also take min, max and step
+```
+Every mounted folder may have one; keys are one namespace, so mods prefix them, and the first
+declaration of a key (the lowest layer) wins.
+
+**Values.** The server reads the declarations and the host's saved values when it starts, before
+any script, and keeps them as sim state (`sim::ConfigTable`), replicated to every client. They
+are **locked once a map is loaded** (maintainer): no script, command or player changes them
+during a game, and there is no change event. Saved values that differ from the default go to
+`<preferences>/mods/<id>.toml`, never into the mod.
+
+**API:**
+```cpp
+namespace OEConfig {
+    bool Has(const char* key);
+    bool GetBool(const char* key, bool def = false);
+    int GetInt(const char* key, int def = 0);          // a choice: its index
+    float GetFloat(const char* key, float def = 0.0f);
+    const char* GetString(const char* key, const char* def = ""); // a choice: its text
+}
+```
+
+**Options menu** (maintainer): the original game's options menu
+(`Data/UI/Game/MainMenu/Options/optionsmenu.xml`, loaded from the player's game, never copied)
+with a "Mods" tab built from its own pieces: one mod per page, a row per setting with the left
+and right arrows of its "Tooltips" row, the help line for tooltips, OK and Cancel. The original
+tabs are hidden until OpenEmery has their settings. There is no game main menu yet, so
+`oe-viewer` shows it (`--options` before the map, F10 locked during the game); **the real main
+menu will reuse it** (`ui::OptionsMenu`, `server::load_mod_config` / `save_mod_config`).
+Strings are shown only (no text field yet).
+
+**Bad input.** A file that is not TOML is skipped; a bad setting is left out; a bad or
+out-of-range saved value falls back to the default (numbers are clamped to the range). Each
+logs one warning.
+
+**Limits:** 512 settings, 32 choices, 64 bytes for keys and labels, 512 for tooltips, 256 for
+string values.
+
+**Done when:** a sample mod declares every type, scripts and every client see the saved values,
+the menu changes and saves them before a game and only shows them during one, and bad files are
+tested.
+
 ## First user: KH
 
 Kralovske Hradiste is the mod that adopts these features first (maintainer, 2026-12-16); BFERF stays

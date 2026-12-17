@@ -87,7 +87,7 @@ original game.
 | `api/legacy/em4-script-api.json` | Machine-readable model of the legacy script API (source of truth for future binding code generation) |
 | `api/legacy/script-api-usage.json` | Machine-readable usage counts per corpus |
 | `api/legacy/em4-enum-values.json` | Enumerator values read from Em4.exe where the SDK model is wrong (bit flags); applied by the generators |
-| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"), `query.json` (`namespace OEQuery`, docs/sim.md "Spatial queries"), `tags.json` (`namespace OETags`, docs/sim.md "Tags"), `timers.json` (`namespace OETimer`, docs/sim.md "Timers"), `event.json` (`namespace OEEvent`, docs/sim.md "Events"), `lights.json` (`namespace OELights`, docs/modding/vehicle-lights.md), `ui.json` (`namespace OEUI`, docs/sim.md "Script interface"). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
+| `api/openemery/*.json` | OpenEmery extensions to the script API, merged by `tools/gen_legacy_bindings.py`: `fire.json` (`namespace OEFire`), `police.json` (`namespace OEPolice`, docs/sim.md "Pursuits"), `data.json` (`namespace OEData`, docs/sim.md "Script data"), `query.json` (`namespace OEQuery`, docs/sim.md "Spatial queries"), `tags.json` (`namespace OETags`, docs/sim.md "Tags"), `timers.json` (`namespace OETimer`, docs/sim.md "Timers"), `event.json` (`namespace OEEvent`, docs/sim.md "Events"), `lights.json` (`namespace OELights`, docs/modding/vehicle-lights.md), `ui.json` (`namespace OEUI`, docs/sim.md "Script interface"), `config.json` (`namespace OEConfig`, docs/sim.md "Mod settings"). What modders read: [docs/modding/openemery-api.md](docs/modding/openemery-api.md) |
 
 To regenerate the API files after adding mods or SDK sources:
 ```
@@ -121,7 +121,7 @@ not renamed. Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/model/` | Format-free data types (`PropertyTree`, `fire_data.hpp`, `unit.hpp`: doors, seats, vehicle type; `person.hpp`: person prototype and map traits) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
-| `src/codec/native/` | Our own text formats: TOML read and the canonical writer (D-097) |
+| `src/codec/native/` | Our own text formats: TOML read and the canonical writer (D-097), light sidecars, mods' `oeconfig.toml` |
 | `src/assets/` | `AssetLoader` and `GpuAssets`: models, prototypes and textures from the VFS to the GPU; used by the viewer and the editor |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075) |
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |

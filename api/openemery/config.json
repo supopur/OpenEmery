@@ -1,0 +1,30 @@
+{
+  "note": "OpenEmery extensions to the script API: settings mods declare in oeconfig.toml (docs/modding/openemery-api.md, docs/sim.md \"Mod settings\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEConfig",
+      "functions": [
+        {"name": "Has", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "GetBool", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": "false"}
+        ]},
+        {"name": "GetInt", "returns": "int", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "GetFloat", "returns": "float", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "GetString", "returns": "const char*", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]}
+      ]
+    }
+  ]
+}

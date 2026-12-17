@@ -1663,6 +1663,14 @@ void Kill();
 void Boost(int, Process::ProcessPriority);
 }
 
+namespace OEConfig {
+bool Has(const char*);
+bool GetBool(const char*, bool = false);
+int GetInt(const char*, int = 0);
+float GetFloat(const char*, float = 0.0f);
+const char* GetString(const char*, const char* = "");
+}
+
 namespace OEData {
 bool Has(GameObject*, const char*);
 void Remove(GameObject*, const char*);

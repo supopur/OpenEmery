@@ -1,6 +1,7 @@
 // The game server with clients over local connections (docs/multiplayer.md).
 
 #include "oe/net/client.hpp"
+#include "oe/server/mod_config.hpp"
 #include "oe/server/server.hpp"
 
 #include <doctest/doctest.h>
@@ -9,6 +10,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 using namespace oe;
@@ -286,6 +288,73 @@ TEST_CASE("server: each client gets its own and everybody's script interface") {
     CHECK(ids(host).empty());
     CHECK(ids(guest) == std::vector<std::uint32_t>{mine, button});
     check_replicated(*server, guest);
+}
+
+TEST_CASE("server: every client gets the host's saved mod settings") {
+    namespace fs = std::filesystem;
+    const fs::path temp = fs::temp_directory_path() / "oe_server_config_test";
+    fs::remove_all(temp);
+    fs::create_directories(temp / "mymod");
+    fs::create_directories(temp / "saved");
+    {
+        std::ofstream out(temp / "mymod" / "oeconfig.toml", std::ios::binary);
+        out << "[[setting]]\nkey = \"m.count\"\ntype = \"int\"\ndefault = 4\nmax = 9\n";
+    }
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(temp / "mymod");
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    std::string log;
+    const auto make = [&] {
+        server::ServerOptions options;
+        options.map = "flat";
+        options.scripts = false;
+        options.log = [&log](const std::string& text) { log += text + "\n"; };
+        options.config_dir = temp / "saved";
+        auto server = server::GameServer::create(vfs, std::move(options));
+        REQUIRE(server);
+        return std::move(*server);
+    };
+    const auto count = [](const Player& p) {
+        REQUIRE(p.state().config);
+        REQUIRE(p.state().config->settings.size() == 1);
+        return p.state().config->settings[0].value.integer;
+    };
+    {
+        auto server = make();
+        Player host(*server, "host", true), guest(*server, "guest", false);
+        step(*server, {&host, &guest});
+        CHECK(count(host) == 4);
+        CHECK(count(guest) == 4);
+        CHECK_FALSE(fs::exists(temp / "saved" / "mymod.toml"));
+        check_replicated(*server, guest);
+    }
+    {
+        // What the options page saves before the next game.
+        auto settings = server::load_mod_config(vfs, temp / "saved", [](const std::string&) {});
+        REQUIRE(settings.size() == 1);
+        settings[0].value.integer = 7;
+        server::save_mod_config(temp / "saved", settings, [](const std::string&) {});
+        CHECK(fs::exists(temp / "saved" / "mymod.toml"));
+        auto server = make();
+        Player host(*server, "host", true), guest(*server, "guest", false);
+        step(*server, {&host, &guest});
+        CHECK(count(host) == 7);
+        CHECK(count(guest) == 7);
+    }
+    {
+        std::ofstream out(temp / "saved" / "mymod.toml", std::ios::binary | std::ios::trunc);
+        out << "[values]\n\"m.count\" = \"many\"\n";
+    }
+    log.clear();
+    {
+        auto server = make();
+        Player host(*server, "host", true);
+        step(*server, {&host});
+        CHECK(count(host) == 4);
+        CHECK(log.find("does not fit") != std::string::npos);
+    }
+    fs::remove_all(temp);
 }
 
 TEST_CASE("server: with the owner policy a player commands only its own units") {

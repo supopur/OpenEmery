@@ -4034,6 +4034,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.tags = world_.tag_view();
     out.timers = world_.timers().view(dt_);
     out.script_events = world_.events().view();
+    out.config = world_.config().view();
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());

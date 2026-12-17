@@ -580,6 +580,10 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_if_changed(w, was ? &was->agent_jets : nullptr, s.agent_jets);
     write_keyed(w, was ? &was->freeplay_events : nullptr, s.freeplay_events,
                 [](const auto& v) { return v.id; }, equal);
+    // Mod settings: whole when one changed (they change seldom).
+    static const model::ConfigList kNoSettings;
+    const model::ConfigList& config = s.config ? *s.config : kNoSettings;
+    write_if_changed(w, was ? (was->config ? was->config.get() : &kNoSettings) : nullptr, config);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -689,6 +693,18 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.recent_fire_events, [](const auto& v) { return v.seq; }, ignore);
     read_if_changed(r, s.agent_jets);
     read_keyed(r, s.freeplay_events, [](const auto& v) { return v.id; }, ignore);
+    model::ConfigList config = s.config ? *s.config : model::ConfigList{};
+    bool config_changed = false;
+    r(config_changed);
+    if (config_changed && r.ok()) {
+        r(config);
+        if (r.ok() && config.settings.size() > model::kMaxConfigSettings) {
+            r.fail("too many settings");
+        }
+        s.config = std::make_shared<const model::ConfigList>(std::move(config));
+    } else if (!s.config) {
+        s.config = std::make_shared<const model::ConfigList>(std::move(config));
+    }
 
     const auto mask = static_cast<std::uint16_t>(r.varint());
     if ((mask & ~kKnownPlayerFields) != 0) {
