@@ -11,17 +11,52 @@ constexpr float kNear = 40, kFar = 2000;
 constexpr float kLow = -2.1445069f, kHigh = 0.3639702f; // tan of -65 and 20 degrees
 constexpr float kAround = 1500;                         // what moves this near changes a standing map
 constexpr double kStill = 0.5;                          // seconds without moving: standing
+constexpr float kBodySlack = 10;     // units around the model's box that still belong to the vehicle
+constexpr float kBodyGrowth = 1.25f; // a part's sphere may be this much larger than the model's
 constexpr std::uint32_t kChecks = 8;                    // standing maps compared with their surroundings
 
-CullFilter casters(const Vec3& origin) {
+CullFilter casters(const ShadowCandidate& c, const LightObjectGpu& object) {
     CullFilter filter;
     filter.shadow_casters = true;
     filter.min_radius = 20;
-    filter.under = origin;
+    filter.body = vehicle_body(object.rows, c.body);
     return filter;
 }
 
 } // namespace
+
+std::optional<CullFilter::Body> vehicle_body(const float (&rows)[3][4], const Aabb& body) {
+    if (body.min.x > body.max.x || body.min.y > body.max.y || body.min.z > body.max.z) {
+        return std::nullopt; // no model bounds: nothing is known to be its own
+    }
+    // Inverse of the upper 3 x 3 (any affine map: a rotation, a scale), by cofactors.
+    const auto& a = rows;
+    const float c00 = a[1][1] * a[2][2] - a[1][2] * a[2][1];
+    const float c01 = a[1][2] * a[2][0] - a[1][0] * a[2][2];
+    const float c02 = a[1][0] * a[2][1] - a[1][1] * a[2][0];
+    const float det = a[0][0] * c00 + a[0][1] * c01 + a[0][2] * c02;
+    if (std::abs(det) < 1e-12f) {
+        return std::nullopt;
+    }
+    const float r = 1.0f / det;
+    float inv[3][3] = {{c00 * r, (a[0][2] * a[2][1] - a[0][1] * a[2][2]) * r, (a[0][1] * a[1][2] - a[0][2] * a[1][1]) * r},
+                       {c01 * r, (a[0][0] * a[2][2] - a[0][2] * a[2][0]) * r, (a[0][2] * a[1][0] - a[0][0] * a[1][2]) * r},
+                       {c02 * r, (a[0][1] * a[2][0] - a[0][0] * a[2][1]) * r, (a[0][0] * a[1][1] - a[0][1] * a[1][0]) * r}};
+    CullFilter::Body result;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            result.to_local.m[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = inv[i][j];
+        }
+        result.to_local.m[static_cast<std::size_t>(i)][3] =
+            -(inv[i][0] * a[0][3] + inv[i][1] * a[1][3] + inv[i][2] * a[2][3]);
+    }
+    // A little roomy: a part sticking out of the model's box (a mirror, a ladder) is its own too.
+    result.box = {{body.min.x - kBodySlack, body.min.y - kBodySlack, body.min.z - kBodySlack},
+                  {body.max.x + kBodySlack, body.max.y + kBodySlack, body.max.z + kBodySlack}};
+    const Vec3 d{body.max.x - body.min.x, body.max.y - body.min.y, body.max.z - body.min.z};
+    result.max_radius = kBodyGrowth * 0.5f * std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    return result;
+}
 
 Mat4 emergency_face(Vec3 origin, std::uint32_t face) {
     const Vec3 forward[4] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
@@ -45,7 +80,8 @@ void EmergencyShadows::clear() {
     frame_.count = 0;
 }
 
-void EmergencyShadows::add_faces(InstanceSet& instances, std::uint32_t slot, Vec3 origin) {
+void EmergencyShadows::add_faces(InstanceSet& instances, std::uint32_t slot, Vec3 origin,
+                                 const CullFilter& filter) {
     for (std::uint32_t face = 0; face < 4; ++face) {
         if (frame_.renders.size() <= frame_.count) {
             frame_.renders.emplace_back();
@@ -55,7 +91,7 @@ void EmergencyShadows::add_faces(InstanceSet& instances, std::uint32_t slot, Vec
         r.y = (slot / 8) * kEmergencyTile + (face / 2) * kEmergencyFace;
         r.width = r.height = kEmergencyFace;
         r.view_projection = emergency_face(origin, face);
-        instances.cull(frustum_from(r.view_projection), r.list, casters(origin));
+        instances.cull(frustum_from(r.view_projection), r.list, filter);
     }
 }
 
@@ -106,7 +142,7 @@ const EmergencyShadowFrame& EmergencyShadows::prepare(InstanceSet& instances, Li
                 own->drawn = false; // it left
             }
             if (moving_ < std::min(moving_limit, kEmergencyMoving)) {
-                add_faces(instances, moving_, c.origin);
+                add_faces(instances, moving_, c.origin, casters(c, object));
                 lights.set_shadow(c.object, c.origin, moving_);
                 ++moving_;
                 ++frame_.lit;
@@ -139,7 +175,7 @@ const EmergencyShadowFrame& EmergencyShadows::prepare(InstanceSet& instances, Li
         const bool check = all || !own->drawn || (turn_ + index) % (kEmergencySlots / kChecks) == 0;
         if (check) {
             signature = 1;
-            CullFilter filter = casters(c.origin);
+            CullFilter filter = casters(c, object);
             filter.statics = false;
             instances.for_each(filter, [&](std::uint32_t mesh, const GpuInstance& g, const Vec4& sphere) {
                 if (std::abs(sphere.x - c.origin.x) > kAround || std::abs(sphere.y - c.origin.y) > kAround) {
@@ -155,7 +191,7 @@ const EmergencyShadowFrame& EmergencyShadows::prepare(InstanceSet& instances, Li
                            std::hypot(c.origin.x - own->origin.x, c.origin.y - own->origin.y) > 8;
         if (stale && budget >= 4) {
             budget -= 4;
-            add_faces(instances, index, c.origin);
+            add_faces(instances, index, c.origin, casters(c, object));
             own->origin = c.origin;
             own->signature = signature;
             own->drawn = true;

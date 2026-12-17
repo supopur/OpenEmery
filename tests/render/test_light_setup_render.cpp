@@ -462,3 +462,42 @@ TEST_CASE("emergency shadows: a lamp far from the vehicle leaves the baked origi
     CHECK(objects[0].shadow[3] > 0);
     CHECK(objects[1].shadow[3] > 0);
 }
+
+TEST_CASE("emergency shadows: a vehicle never shadows its own lamps, what stands beside it does") {
+    // A vehicle at (1000, 500) turned 90 degrees: its model's box is 300 long (x) and 130 wide.
+    const Aabb model{{-160, -65, 0}, {140, 65, 150}};
+    Mat3 turn;
+    turn.m = {{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}}; // model x runs along world y
+    const Mat4 placed = affine(turn, {1000, 500, 0});
+    InstanceSet instances;
+    const auto add = [&](Vec3 at, float radius) {
+        return instances.add(0, translation(at), {{-radius, -radius, -radius}, {radius, radius, radius}}, 0,
+                             Mobility::Dynamic);
+    };
+    add({1000, 500, 70}, 60);          // its body
+    add({1000, 500 - 130, 60}, 40);    // the rear end (model x = -130), far from the point above its middle
+    add({1000, 500 + 120, 60}, 40);    // the nose
+    add({1000 + 200, 500, 60}, 60);    // another vehicle beside it
+    add({1000 + 90, 500 - 100, 30}, 25); // a person 90 across (the box is 65 + 10), near the rear
+    add({1000, 500, -5}, 5000);        // terrain under everything
+
+    LightObjectGpu object;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            object.rows[r][c] = placed.m[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)];
+        }
+    }
+    CullFilter filter;
+    filter.shadow_casters = true;
+    filter.min_radius = 20;
+    filter.body = vehicle_body(object.rows, model);
+    REQUIRE(filter.body);
+    std::vector<float> taken; // the radii of what is let through
+    instances.for_each(filter, [&](std::uint32_t, const GpuInstance&, const Vec4& sphere) { taken.push_back(sphere.w); });
+    std::sort(taken.begin(), taken.end());
+    // The neighbour (60), the person (25) and the terrain (5000); the body and both ends are its own.
+    CHECK(taken == std::vector<float>{25, 60, 5000});
+
+    // A box nobody knows (a model without bounds) skips nothing.
+    CHECK_FALSE(vehicle_body(object.rows, Aabb{{1, 1, 1}, {-1, -1, -1}}).has_value());
+}

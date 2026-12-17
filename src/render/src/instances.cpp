@@ -287,7 +287,8 @@ void InstanceSet::cull(const Frustum& frustum, DrawList& out, const CullFilter& 
     for (std::size_t s = begin; s < end; ++s) {
         const Vec4& sp = sphere_[s];
         if (sp.w < filter.min_radius || (filter.shadow_casters && (flags_[s] & kCastsShadow) == 0) ||
-            (flags_[s] & kHidden) != 0 || (filter.under && stands_under(sp, *filter.under))) {
+            (flags_[s] & kHidden) != 0 || (filter.under && stands_under(sp, *filter.under)) ||
+            (filter.body && inside_body(sp, *filter.body))) {
             continue;
         }
         if (sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {
