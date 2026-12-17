@@ -247,6 +247,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.precipitation.density = 0.9f;
         g.precipitation.max_particles = 24576; // a third of Ultra's flakes
         g.precipitation.splashes = false;
+        g.precipitation.far_layers = 3;
         g.ground_weather.puddles = false;
         g.ground_weather.wet_quality = 1;
         g.ground_weather.slush = false;
@@ -262,6 +263,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.night_windows.ground_light = false;
         g.precipitation.density = 0.9f;
         g.precipitation.max_particles = 40960;
+        g.precipitation.far_layers = 4;
         g.reflections.quality = ReflectionSettings::Quality::Low;
         g.reflections.car_paint = false;
         break;
@@ -275,6 +277,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.fire.lights_high = 16;
         g.night_windows.density = 0.9f;
         g.precipitation.max_particles = 65536;
+        g.precipitation.far_layers = 6;
         g.reflections.quality = ReflectionSettings::Quality::High;
         break;
     }

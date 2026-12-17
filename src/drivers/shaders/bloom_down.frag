@@ -18,12 +18,34 @@ vec3 tap(float x, float y) {
 }
 
 void main() {
+    bool first = bloom_params.z > 0.0;
+    if (first) {
+        // The first level reads the full-size frame: four bilinear taps (a 4 x 4 texel footprint),
+        // each weighted against very bright texels, instead of thirteen. This level is most of the
+        // bloom's cost (docs/performance.md); the smaller levels keep the 13 taps below.
+        vec3 t[4] = vec3[](tap(-1.0, -1.0), tap(1.0, -1.0), tap(-1.0, 1.0), tap(1.0, 1.0));
+        vec3 acc = vec3(0.0);
+        float wsum = 0.0;
+        for (int n = 0; n < 4; ++n) {
+            vec3 c = t[n] * bloom_params.z;
+            float w = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
+            acc += c * w;
+            wsum += w;
+        }
+        vec3 sum = acc / wsum;
+        float brightness = max(sum.r, max(sum.g, sum.b));
+        float knee = 0.5 * bloom_params.w;
+        float soft = clamp(brightness - bloom_params.w + knee, 0.0, 2.0 * knee);
+        soft = soft * soft / (4.0 * knee + 1e-4);
+        sum *= max(soft, brightness - bloom_params.w) / max(brightness, 1e-4);
+        out_color = vec4(sum, 1.0);
+        return;
+    }
     vec3 a = tap(-2.0, -2.0), b = tap(0.0, -2.0), c = tap(2.0, -2.0);
     vec3 d = tap(-2.0, 0.0), e = tap(0.0, 0.0), f = tap(2.0, 0.0);
     vec3 g = tap(-2.0, 2.0), h = tap(0.0, 2.0), i = tap(2.0, 2.0);
     vec3 j = tap(-1.0, -1.0), k = tap(1.0, -1.0), l = tap(-1.0, 1.0), m = tap(1.0, 1.0);
     vec3 boxes[5] = vec3[](j + k + l + m, a + b + d + e, b + c + e + f, d + e + g + h, e + f + h + i);
-    bool first = bloom_params.z > 0.0;
     vec3 sum = vec3(0.0);
     float weights = 0.0;
     for (int n = 0; n < 5; ++n) {

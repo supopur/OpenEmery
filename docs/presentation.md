@@ -850,21 +850,48 @@ where terrain and roads (the default `kSnowFromGround`, -1) take puddles on thei
 | Effect | Rule (`GroundWeatherSettings`) |
 |---|---|
 | **Wet ground** | `wet_quality` 0 off, 1 darker albedo (30%) and a subtle sky mirror that grows towards grazing angles (Fresnel; a quarter as strong on coloured ground such as grass, which only darkens), 2 also the lamps' streaks (the cluster loop's images, as before) and rain ripples. Only on flat surfaces (normal.z above 0.9), patchy while it dries (a noise threshold on the grid's value), none under snow |
-| **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.5 m cells, a drop per cell per cycle, `ripple_slope`). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
-| **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from two octaves of noise: patches at low cover, everywhere at 1 |
+| **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.6-0.85 m cells from the flipbook, a drop per cell per cycle, `ripple_slope`). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
+| **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from the weather noise (two octaves baked into one channel): patches at low cover, everywhere at 1 |
 | **Water** | The map's water (`render::WaterMask`, built from the area grid's value 253 when the map loads, 256 x 256 bytes over the terrain) gets no snow, wetness or slush: the terrain under a river is seen through the semi-transparent water and would turn it white. A third small texture, sampled at the same place as the grid. Known gap: a bridge over water gets none either (no heights to tell a deck from the bed). A map with no area grid shows snow on its water |
 | **Slush** (`slush`) | `render::SlushMap` (render/slush_map.hpp): a client-only map over the grid's rectangle, 4 m texels (two to a grid cell), filled where vehicles drive in snow (a full texel in 1.5 s at speed, gone in 240 s) from the snapshot's positions; renewed as a texture twice a second while it changes. The shader turns snow dark grey there (not on vehicle roofs). Built by `SimView`, never replicated |
 | **Vehicle roof snow** (`vehicle_snow`) | The simulation's per-vehicle value ([sim.md](sim.md) "Snow on vehicles"), replicated; `SimView` writes it to `set_snow` of the vehicle's instances each frame |
 
 `--snow-cover <0..1>` shows snow over the whole map without a simulation, `--wet <0..1>` the wet
-ground; precipitation flags belong to the particle session. Costs: dry or clear, a few uniform reads
-per pixel; wet or snowy, two texture reads and up to six `value_noise3` calls (not measured:
-**the coordinator should measure** at Low and Ultra with `--wet 1` and `--snow-cover 1`; Low turns
-puddles and slush off).
+ground; precipitation flags belong to the particle session.
+
+**Cost** (`--measure-graphics`, 2026-12-17: KH freeplay, Ultra, 1280x720, rain 1, wet 1, whole frame
+17.5 ms: `wet_quality` 0 saved 2.5 ms by day, 2.35 ms at night; puddles 0.15-0.3 ms, snow up to 0.4
+ms). The pixel shader had five `value_noise3` calls (8 integer hashes each) and the procedural
+ripples (8 hashes, `sin`, `exp`). It now does, in this order, and leaves as soon as it can:
+
+1. Surfaces facing away from the sky (normal.z under 0.9 for wet, 0.55 or 0.78 for snow: walls,
+   steep roofs, people's sides) leave before any fetch.
+2. One fetch of the grid (none with `--wet`/`--snow-cover` constants); the water mask is read only
+   where there is wetness or snow, the slush map only where snow is drawn on the ground. Bare, dry
+   ground ends here.
+3. **One** fetch of the weather noise (`render/weather_textures.hpp`): a 256 x 256 RGBA8 tiling
+   texture made on the CPU at start-up, 2560 world units a tile, one scale per channel: patchy
+   drying (r), puddle shape (g), snow edge (b), width of the lamps' images (a). Each channel is
+   value noise with a mean of 0.5 like the one it replaces. It uses world xy, not 3D.
+4. Ripples (puddle pixels only, `wet_quality` 2, rain falling): two fetches of a 512 x 512 flipbook of
+   16 frames (4 x 4 cells of 40 units; a cell holds one drop at its own phase; the slope in rg, a
+   chance threshold in b), two layers of different scale and speed. No hashes, `sin` or `exp` in the
+   shader.
+5. The Fresnel term is multiplications, not `pow`.
+
+Expected: about 1.5-2 ms back at Ultra in the setup above (measured by the coordinator, not by the
+author). Not done: one fetch for grid, slush and water together (they have different resolutions and
+extents; merging means re-rasterising on the CPU whenever the slush changes).
 
 Not done: wetness and snow ignore terrain height (puddles are noise, not the real lows), snow on
 flat roofs follows the grid cell under the building, not a roof's own history, and a vehicle's snow
 edge is a world-space noise, so it swims while the vehicle drives (it is melting then).
+
+- **A grey sky in the rain** (2026-12-17). `FrameParams::overcast` (0 clear, 1 grey; rain alone 0.84,
+  set by `apply_storm_sky`) takes the blue out of the sky mirrored in wet ground and puddles
+  (`sky_radiance`, the `w` of the lighting block's `fog_color`) and out of the sky a missed SSR ray
+  sees. Without it, puddles under rain mirrored a clear blue noon sky. `--rain` without `--sim` now
+  darkens the sky as the sim's rain does (it used to make only the particles).
 
 ## Later: the visual target
 
@@ -932,6 +959,82 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
 - **Source:** our port of the reference (MIT), tables from its published bytes: D-122,
   `third_party/smaa/README.md`.
 
+## Reflections
+
+Screen-space reflections (graphics plan stage 5, [graphics-plan.md](graphics-plan.md), D-128) on
+wet ground and puddles, water, glass (building and vehicle windows) and glossy car paint. The settings are
+`render::ReflectionSettings` (quality Off / Low / Medium / High and one flag per surface kind), mapped to
+the pass's values by `render::ssr_params` (`render/ssr.hpp`); `oe-viewer --ssr off|low|medium|high` changes
+the quality. Tiers: Low off, Medium Low without car paint, High Medium, Ultra High.
+
+**The passes** (between the scene and the fog and bloom: `gpu_ssr.cpp`, `shaders/ssr_*.frag`;
+`SdlGpuRenderer::record_scene` calls it after the particles). Full-screen fragment passes, made cheap in
+D-129 (the first version, a Hi-Z pyramid of five passes and a 48-step walk through it, cost 2.35 to 2.8 ms
+at 720p in `--measure-graphics`):
+1. **Trace** (`ssr_trace.frag`), at a fraction of the frame (`divide`): for one pixel of each block, if its
+   reflectance and roughness say it reflects (the first fetch ends the pixel otherwise), the reflected ray
+   is marched in screen space straight through the scene's distance target: a few long steps (at least 3
+   frame pixels, at most `max_steps`), the ray's depth compared with the surface's, a start moved by an
+   interleaved gradient noise so the steps' banding becomes grain, and at the first step just behind a
+   surface (by less than its thickness: the quality's, 3 % of the depth, and the step's length) a 3-step
+   binary search for the crossing. Output: the lit scene's colour at the hit, fading into the sky colour
+   near the frame's edge and the ray's end; the sky colour on a miss **and where nothing reflects**, so
+   the composite's smooth upsampling never mixes in black. No weight: that is the composite's.
+2. **Resolve** (`ssr_resolve.frag`), **High only**: the trace takes one of the block's four pixels per
+   frame; this blurs it a little and mixes it with **the history of this buffer only** (last frame's
+   result, moved by last frame's camera, rejected off screen, after fast motion and outside the colour
+   range of its neighbours). The shown picture has no history (no TAA, D-120).
+3. **Composite** (`ssr_composite.frag`), at full size: takes the surface's own normal, reflectance and
+   roughness (so edges stay sharp: only the colour comes from the small, bilinearly upsampled result),
+   weighs the reflection with Schlick's Fresnel times `strength`, and blends `scene * (1 - w) + reflection
+   * w` onto the HDR scene (source factor 1, destination 1 - alpha). Pixels that do not reflect or are
+   sky are left alone, so nothing turns black and the analytic reflections in the lit colour stay in the
+   part that is left.
+
+| Quality | Trace size | Samples | Longest ray | History | Passes |
+|---|---|---|---|---|---|
+| Low | frame / 4 | 10 | 3000 units (48 m) | none | trace, composite |
+| Medium | frame / 4 | 16 | 5000 units (80 m) | none | trace, composite |
+| High | frame / 2 | 24 | 8000 units (128 m) | 0.8, jittered pixel | trace, resolve, composite |
+
+Thickness 50 units plus 3 % of the depth plus the step; hits fade over the outer 12 % of the frame and the
+last 30 % of the ray; reflected light is clamped to 24 (a lamp or flame does not leave a firefly). All values
+are shader uniforms, so changing the setting needs no new pipeline. Thin things (a lamp post, a wire) can be
+missed between two steps; that is the price (D-129).
+
+**What the pass reads from the scene pass: the `reflect` target (phase 2, written, not compiled).** RGBA8,
+the scene pass's third colour target (multisampled and resolved like the HDR colour): `rg` the world normal
+(octahedral, `shaders/ssr_normal.glsl`), `b` the reflectance at normal incidence F0 (0 does not reflect),
+`a` the roughness; cleared to 0. It is always allocated and written (4 bytes per sample of the scene
+pass, also at Off: a shader that writes a target the pipeline does not have is not portable across
+Vulkan, D3D12 and Metal); the surfaces write F0 0 when `FrameParams::ssr` is off. With `--ssr-depth-only`
+(debug) the pass ignores it: normals from the distance, every up-facing surface wet by
+`FrameParams::wetness` (use `--wet 1`). Reasons and the alternatives: D-128.
+
+**Phase 2: who writes what** (`lighting.glsl`, `mesh_fragment.glsl`, `water.frag`; the lighting block has
+`reflect_flags.x`, the `SsrSurface` bits that are on, so a switched-off kind writes F0 0):
+
+| Surface | F0 | Roughness | Normal | Where it comes from |
+|---|---|---|---|---|
+| Wet ground (bit 1) | `shine * mix(0.05, 0.14, puddle)` | `mix(0.55, 0.04, puddle)` | the ground weather's `mirror_normal` (puddle ripples) | `evaluate_lighting`, from the weather grid's wetness and the puddle mask of `ground_weather`; wet grass has a low `shine`, dry ground none |
+| Water (bit 2) | 0.05 at the shore fading to 0 | 0.05 | the wave normal | `water.frag`; it also writes its own **distance**, so a reflection starts at the water |
+| Glass (bit 4) | 0.06 | 0.04 | the surface normal | a guess: very dark (luma under 0.03 to 0.07) and not facing up (windows, windscreens) |
+| Car paint (bit 8) | 0.05 | 0.3 | the surface normal | a guess: any other surface of an instance that has its own snow (vehicles; props and people share it) |
+
+Not written (F0 0): foliage (alpha-tested), overlays and details, unlit materials, burning surfaces. The data
+carries no glass or paint flag, so those two are guessed (a black tyre can read as glass, a person as paint);
+a `Material` flag set by the loader would be exact (open).
+
+**Pipelines:** every scene-pass pipeline has the third target: written by the opaque, alpha-tested and
+post-pre-pass shading pipelines and by water (replacing, not blending, with the distance target too); masked
+(write mask 0) in the depth pre-pass, overlays, details and the lit polygons of `gpu_lights`.
+
+**Limits:** orthographic cameras (the editor's side views) get nothing; things off the screen reflect as the
+sky colour; roughness only weakens the reflection and softens it with the resolve's blur (no cone tracing);
+particles are in the scene the trace sees and lie over the reflection they are in; several targets drawn
+in one frame (the editor's viewports) share one history, which the motion test rejects.
+
+**Cost: to be measured** (docs/performance.md "Screen-space reflections").
 ## Weather
 
 Graphics plan stages 3 and 4 ([graphics-plan.md](graphics-plan.md), D-120). This section is the
@@ -969,7 +1072,8 @@ about 3.2 KB, under the 4096-byte limit).
 - **Motion.** Fall and wind move every particle by one displacement (`PrecipState`, kept by the viewer and
   added up frame by frame from the weather's clock, so a gust bends the paths instead of jumping the
   field); a particle wraps inside its own cell, in x and y at the cell's sides and in z between the
-  cell's bottom (6 m under the focus' height rounded to 8 m) and 24 m above it. Only
+  cell's bottom (6 m under the focus' height rounded to 8 m) and 24 m above it. The height is taken
+  modulo 24 m from the world's zero, not from the bottom, so a step of the bottom moves no particle. Only
   time and wind move a particle. The clock is the game clock (`time_ms`, stopped by a pause, the frame
   number in a benchmark), never the camera's.
 - **Count.** `snow * density * max_particles / 65536` flakes a cubic metre (rain: a quarter of that, drops are
@@ -989,8 +1093,11 @@ about 3.2 KB, under the 4096-byte limit).
   procedural six-fold flakes of 32 x 32 pixels, R8, 64 KB, written by `tools/gen_snowflakes.py`): a cell
   picked from its hash, a random turn about the view axis, a slow spin, and a slow tumble (the quad
   squeezed along one axis by `|cos|` of a turning angle, at least 0.3). A smaller flake stays a soft dot.
-  The colour is the same diffuse, capped one either way; in practice shapes show from 1.5 m out to about
-  7 to 10 m (5 to 15 pixels across on 1280 x 720), beyond that a flake is a soft dot of 1.4 to 4 pixels. 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
+  The colour is the same diffuse, capped one either way; a flake drawn 6 pixels across or more takes a
+  shape (at most 20 pixels), smaller ones are a soft dot of 1.4 to 6 pixels. The atlas has four mip levels
+  (32 down to 4 pixels a cell, box filtered, made when it is uploaded) and a little contrast in the
+  fragment shader, so the arms survive at 6 to 20 pixels instead of filtering into a round blob
+  (maintainer, 2026-12-17: "the snow is still just a white circle"). 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
   is a white diffuse thing, not a light: colour = 0.8 x (ambient + sun while up x 0.75 + lamp light x 0.4
   at the flake), capped as above, so at night flakes are dim grey-blue except by a lamp. One flake in
   thirty has a rare, short glint (up to 1.5, for a fraction of a second every few seconds). Sway and glint
@@ -1000,12 +1107,32 @@ about 3.2 KB, under the 4096-byte limit).
   is behind a surface: it fades out over 0.5 m as it reaches one, and "stops" on whatever the camera sees,
   with no terrain or roof heights. The fragment shader reads no scene distance. (A streak is tested at its
   head.)
-- **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). Each of
-  `0.2 * rain_count` instances picks a random pixel every 0.4 s, reads the scene's distance there and at
-  two neighbours (a vertex texture fetch), rebuilds the world point from the camera's rays, and lays a
-  small horizontal quad on it when the surface faces up (normal z at least 0.8, no edges or steep slopes):
-  ground and roofs alike. A ring that widens with a bright dot at the start, 0.2 m at most (at least 1.2
-  pixels). Pixels in the sky, and pixels outside the faded edge of the grid, hide the instance. A splash lives 0.4 s at the pixel it picked, so a fast pan slides it a little (drops do not move with the camera, splashes only for that long).
+- **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). **World-stable
+  and faint** (maintainer, 2026-12-17: the first version's big rings looked bad, slid with the camera and
+  were far too many; then the faint version was too few to see). A world grid of 3 m cells, 17 each side
+  of the focus' cell (51 m), 8 slots a cell (2312 instances); a slot shows a splash in a 0.3 s cycle with
+  a chance of 0.8 x rain x density, at a
+  point of its cell picked from a hash of (cell, slot, cycle). The camera decides nothing about where a
+  splash is. Its height: walking a vertical line through the point from 30 m above the focus to 30 m
+  under it, 2 m a step, until the point goes behind what the camera sees, then seven halvings; the point
+  must then lie on the seen surface (within 3 % of its distance), and that surface must face up (normal z
+  at least 0.8, from two neighbouring pixels). So ground, roofs and car roofs get splashes, and a point
+  hidden behind a wall gets none. A small speck with a hint of a ring, 11 cm at most (at least 1.2
+  pixels), see-through: it only adds light (alpha 0, nothing of the ground is covered), at 0.5 fading
+  with its age, lit 1.5 times as bright as the ground it lands on (spray catches the light), so it
+  reads as a faint translucent fleck on roofs, roads and water. Puddles get their own ripples from the
+  ground shading (`lighting.glsl`), not from here.
+- **Far rain and snow** (`precip_far.frag` + `precip_far_composite.frag`, `far_layers`, Low 3 / Medium 4
+  / High 5 / Ultra 6, `--far-layers`). The near particles fill a box of about 100 m around the focus;
+  from a high camera that box is a patch of rain in a dry city (maintainer, 2026-12-17). The far pass
+  draws rain over the whole view without a particle: per pixel and per depth band (30 m from the eye,
+  each 1.5 times farther), the ray's point at that distance picks two world cells (1, 2, 4 or 8 m, with
+  stacks of 3 to 24 m, so the near particles' wrapped phase moves them too), each with one drop or none
+  from a hash; the pixel is lit where the ray passes within a fraction of a pixel of that drop's streak,
+  in front of the scene. World-fixed like the near drops; a drop fades out as the band's point leaves its
+  cell, so nothing pops. Drawn at **half the width and height** into its own target and laid over the
+  picture with one bilinear read: measured 3.0 ms at full size, 0.47 ms at half size (KH freeplay, Ultra,
+  1280 x 720, MacBook Air, `--measure-graphics`).
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
   the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
   lights (fires) and the fixed lamps of the lamp map (`LampMap::lamps()`, scaled by the lamps' strength:
@@ -1033,12 +1160,13 @@ uniform block of about 3.2 KB per kind (the 8 lights, the cell list): no allocat
 **Expected, not measured** (MacBook Air, 1080p): snow or rain 1 at High about 15 to 20 k particles after
 culling (60 to 80 k vertices, each with an eight-light loop, a texture read and a six-step search) and a
 few pixels each: 0.1 to 0.3 ms; Ultra up to twice that; Low (12 k budget, no splashes) under 0.1 ms; the
-splashes 8 k quads of three texture reads each, under 0.1 ms. Before the culling it was about twice the
+splashes 2312 quads, each a vertical search of up to 31 + 8 scene-distance reads (in the vertex shader,
+four times), under 0.1 ms. Before the culling it was about twice the
 vertices. To be measured: docs/performance.md "Rain and snow". Nothing is drawn, uploaded or allocated
 while nothing falls or nothing is in view.
 
 **Not done / known limits.** Splashes use the camera's view, so something hidden has none and a wall's foot
-may get a ring that reaches slightly past the wall; rain does not fall *under* a roof from a side view
+may get a speck that reaches slightly past the wall; rain does not fall *under* a roof from a side view
 only because of the scene-distance test; a hill higher than the cells' top (36 m) hides the rain behind it
 correctly but a valley deeper than 4 m under the focus shows a gap; no rain sound, no rain on the camera;
 the glow does not use shadows (a lamp lights drops through walls); no per-map `MapEnvironment` values yet

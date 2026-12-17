@@ -101,7 +101,9 @@ void main() {
     vec3 r0 = vec3(rnd(h, 1u), rnd(h, 2u), rnd(h, 3u));
     vec3 pos = vec3(vec2(c2) * cell.x + vec2(wrap(r0.x * cell.x + phase.x, cell.x),
                                               wrap(r0.y * cell.x + phase.y, cell.x)),
-                    cell.z + wrap(r0.z * cell.y + phase.z, cell.y));
+                    // Height modulo the box, counted from the world's zero, not from the box bottom
+                    // (which follows the focus' height in steps): a step of the box moves no particle.
+                    cell.z + wrap(r0.z * cell.y + phase.z - cell.z, cell.y));
     float away = distance(pos.xy, focus.xy);
     float vz = (pos.z - cell.z) / cell.y;
     float fade = share * (1.0 - smoothstep(limits.x, limits.y, away)) * (1.0 - smoothstep(0.82, 0.92, vz));
@@ -142,10 +144,11 @@ void main() {
     // A flake is a 2.5 to 6 cm aggregate; on screen at least 1.4 pixels and at most 12. A particle thinner
     // than a pixel is widened and made fainter (it keeps its energy, roughly).
     float base = look.y * (snow ? (0.6 + 0.8 * rnd(h, 10u)) : 1.0);
-    float width = snow ? clamp(base, pixel * 0.7, pixel * 6.0) : max(base, pixel * 0.6);
+    float width = snow ? clamp(base, pixel * 0.7, pixel * 10.0) : max(base, pixel * 0.6);
     float opacity = look.z * fade * thin_boost * pow(clamp(base / width, 0.0, 1.0), snow ? 0.35 : 0.6);
     // Shape only when the flake really covers enough pixels (its true size, before the clamp up).
-    bool shaped = snow && base * 2.0 >= pixel * focus.w;
+    // From about 6 pixels across a flake shows its arms (the atlas has mip levels, so they hold up).
+    bool shaped = snow && width * 2.0 >= pixel * focus.w;
 
     vec2 corners[4] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, 1));
     vec2 c = corners[corner];

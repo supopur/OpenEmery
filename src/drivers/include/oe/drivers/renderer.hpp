@@ -172,6 +172,7 @@ struct FrameStats {
     std::uint32_t light_bytes = 0;    // GPU memory of the lights' buffers and textures
     std::uint32_t lamp_map_bytes = 0, bloom_bytes = 0, fog_bytes = 0; // parts of light_bytes
     std::uint32_t smaa_bytes = 0; // GPU memory of SMAA's textures (0 while it is off)
+    std::uint32_t ssr_bytes = 0;  // GPU memory of the reflection pass's textures (0 while it is off)
     std::uint32_t instances = 0;                                      // visible instances
     std::uint64_t triangles = 0;
     std::uint32_t ui_draws = 0; // interface draws (render::UiDrawList batches)

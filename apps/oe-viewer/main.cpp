@@ -10,6 +10,7 @@
 #include "debug_hud.hpp"
 #include "debug_panels/panels.hpp"
 #include "fire_demo.hpp"
+#include "graphics_probe.hpp"
 #include "hud_view.hpp"
 #include "input_script.hpp"
 #include "light_tuning.hpp"
@@ -31,6 +32,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -126,6 +128,8 @@ options:
   --wind <m/s>,<deg>       wind that slants rain and carries snow: speed in m/s and the direction it blows
                            towards, degrees counter-clockwise from +X (as --rain)
   --splashes on|off        rain splashes on the ground and roofs (default on; Low tier: off)
+  --far-layers <0..8>      depth bands of distant rain and snow over the whole view (Low 3, Medium 4,
+                           High 5, Ultra 6; 0 off)
   --night-windows on|off   the better look's lit house windows at night (default on); the windows are
                            found in the buildings' textures and follow one schedule: most lit in the
                            evening, going dark through the night (use with --time-of-day 20:00, 23:00, 03:00)
@@ -151,6 +155,10 @@ options:
   --smaa off|low|high      SMAA 1x edge smoothing on the finished picture, after multisampling and
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
+  --ssr off|low|medium|high  screen-space reflections on wet ground, water, glass and car paint
+                           (default: the tier's: off, low, medium, high)
+  --ssr-depth-only         debug: ignore the reflection target; normals from the depth, every up-facing
+                           surface wet by the frame's wetness (try --wet 1)
   --threads <n>            loader threads (default: cores - 1)
   --check-prototypes       load and upload every .e4p of the game and mods (no path
                            argument), report what fails, and exit (stability check)
@@ -195,6 +203,9 @@ options:
   --debug-panel <title>    ... and with this panel of it open, e.g. Lights
   --measure-lights         in a window: what each light feature costs the GPU (the Lights
                            panel's "Measure"), printed once the map has loaded
+  --measure-graphics [n]   what each graphics effect costs the GPU: frames with one effect off in
+                           turn, each waited for, n of each (default 40); prints a table and quits.
+                           Use a fixed --camera, the --graphics tier and the weather to measure
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
                            messages, or callouts (the list) at the start (repeatable)
@@ -686,6 +697,7 @@ struct Options {
     bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
     std::string debug_panel;     // --debug-panel: a panel of it open from the start
     bool measure_lights = false; // --measure-lights
+    int measure_graphics = 0;    // --measure-graphics: frames of each variant, 0 off
     float sim_seconds = 0;       // with --screenshot: let the simulation run this long first
     float sim_speed = 1;         // with --sim: the simulation runs this many times faster than real time
     bool roads = false;          // show the road network overlay
@@ -702,6 +714,7 @@ struct Options {
     std::vector<std::string> light_groups; // --lights: groups of light sidecars
     bool lineup = false;            // --lineup: the path is prototype folders
     bool lights_off = false;        // --lights off
+    bool ssr_depth_only = false;    // --ssr-depth-only: reflections without the reflection target
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     bool wet_given = false;         // --wet: this wetness, not the simulation's
@@ -870,6 +883,15 @@ int main(int argc, char** argv) {
             }
             opt.graphics_overrides.push_back(
                 [on = v == "on"](oe::render::GraphicsSettings& g) { g.precipitation.splashes = on; });
+        } else if (a == "--far-layers") {
+            const int n = std::atoi(next().c_str());
+            if (n < 0 || n > 8) {
+                std::fprintf(stderr, "--far-layers takes 0 to 8\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([n](oe::render::GraphicsSettings& g) {
+                g.precipitation.far_layers = static_cast<std::uint32_t>(n);
+            });
         } else if (a == "--storm") {
             const std::string v = next();
             float amount = 0;
@@ -931,6 +953,15 @@ int main(int argc, char** argv) {
                 return 2;
             }
             opt.graphics_overrides.push_back([q](oe::render::GraphicsSettings& g) { g.anti_aliasing.smaa = *q; });
+        } else if (a == "--ssr") {
+            const auto q = oe::render::parse_ssr_quality(next());
+            if (!q) {
+                std::fprintf(stderr, "--ssr takes off, low, medium or high\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([q](oe::render::GraphicsSettings& g) { g.reflections.quality = *q; });
+        } else if (a == "--ssr-depth-only") {
+            opt.ssr_depth_only = true;
         } else if (a == "--offscreen") {
             opt.offscreen = true;
         } else if (a == "--gpu-wait") {
@@ -1083,6 +1114,11 @@ int main(int argc, char** argv) {
             opt.debug_hud = true;
         } else if (a == "--measure-lights") {
             opt.measure_lights = true;
+        } else if (a == "--measure-graphics") {
+            opt.measure_graphics = 40;
+            if (i + 1 < argc && std::isdigit(static_cast<unsigned char>(argv[i + 1][0]))) {
+                opt.measure_graphics = std::max(5, std::atoi(next().c_str()));
+            }
         } else if (a == "--debug-panel") {
             opt.debug_hud = true;
             opt.debug_panel = next();
@@ -1434,6 +1470,8 @@ int main(int argc, char** argv) {
         p.bloom_levels = l.bloom_levels;
         p.fog_divide = l.fog_divide;
         p.smaa = oe::render::smaa_params(graphics.anti_aliasing.smaa);
+        p.ssr = oe::render::ssr_params(graphics.reflections);
+        p.ssr.depth_only = opt.ssr_depth_only;
     };
     // Falling rain and snow (docs/presentation.md "Weather"): how much falls and the wind come from the
     // simulation's weather, or from --rain, --snow and --wind. Empty (no draw) when nothing falls.
@@ -1516,8 +1554,15 @@ int main(int argc, char** argv) {
                 latest = game->view().latest;
             }
         }
-        storm_view.update(latest ? latest->time : fallback_clock, latest ? &latest->weather_now : nullptr,
-                          scene.camera.pivot, sound);
+        // --rain and --storm without --sim (or over it) darken the sky as the sim's weather would.
+        oe::sim::WeatherValues forced_weather{};
+        const oe::sim::WeatherValues* weather = latest ? &latest->weather_now : nullptr;
+        if (opt.rain >= 0) {
+            forced_weather = weather ? *weather : oe::sim::WeatherValues{};
+            forced_weather.rain = opt.rain;
+            weather = &forced_weather;
+        }
+        storm_view.update(latest ? latest->time : fallback_clock, weather, scene.camera.pivot, sound);
     };
     // Pushes the graphics settings into what draws: the scene, the lights and the fire effects. It
     // runs before the first frame and at the start of every one (a few compares), so a flag, the
@@ -1786,6 +1831,9 @@ int main(int argc, char** argv) {
     oe::viewer::DebugHud debug_hud;
     oe::viewer::LightProbe probe;                     // the debug HUD's "measure"
     int measure_wait = opt.measure_lights ? 240 : -1; // frames after loading, then start
+    oe::viewer::GraphicsProbe graphics_probe;          // --measure-graphics
+    int graphics_probe_wait = opt.measure_graphics > 0 ? 120 : -1;
+    oe::render::GraphicsSettings graphics_saved;
     if (config.debug_ui) {
         oe::viewer::add_frame_panels(debug_hud);
         oe::viewer::add_lights_panels(debug_hud);
@@ -1804,6 +1852,13 @@ int main(int argc, char** argv) {
         }
     }
     for (;;) {
+        if (load_reported && graphics_probe_wait >= 0 && graphics_probe_wait-- == 0) {
+            graphics_probe.start(opt.measure_graphics);
+        }
+        if (graphics_probe.running()) { // this frame with one effect off; put back after drawing
+            graphics_saved = graphics;
+            graphics_probe.apply(graphics);
+        }
         apply_graphics();
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
@@ -2040,7 +2095,7 @@ int main(int argc, char** argv) {
             wet_variant = v != P::NoWet;
             fog_variant = v != P::NoFog;
         }
-        gpu.set_wait_for_gpu(config.wait_for_gpu || probing);
+        gpu.set_wait_for_gpu(config.wait_for_gpu || probing || graphics_probe.running());
         const auto light_start = Clock::now();
         const std::uint64_t light_allocations = t_allocations;
         params.lamps = lamp_frame(dt, false);
@@ -2095,6 +2150,14 @@ int main(int argc, char** argv) {
         if (!drawn) {
             std::fprintf(stderr, "drawing failed: %s\n", drawn.error().message.c_str());
             return 1;
+        }
+        if (graphics_probe.running()) {
+            graphics_probe.add(gpu.stats().gpu_wait_ms);
+            graphics = graphics_saved;
+            if (graphics_probe.done()) {
+                graphics_probe.report(stdout);
+                return 0;
+            }
         }
         if (probing) {
             probe.add(gpu.stats().gpu_wait_ms);

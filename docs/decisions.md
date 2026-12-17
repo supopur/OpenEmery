@@ -3,6 +3,116 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-130 — 2026-12-17 — Sun shadows: a cheaper dynamic layer (lower resolution, occupancy grid, size cuts, staggered levels at Low)
+Measured on the MacBook Air (`--measure-graphics`, KH freeplay, Ultra, 1280×720, rain): sun shadows at High
+cost about 2.1 ms of a 14.7 ms frame, with 450 to 570 shadow draws, nearly all of them the dynamic layer
+(the static cache is idle in a steady view). D-016's design stays (cache plus dynamic layer, same windows);
+what changed is how much the dynamic layer is paid for:
+- **The dynamic layer has its own resolution**: High 1024² (the cache 2048²), Low 512² (1024²). The shader
+  reads it by the window's 0..1 coordinates, so no sampling code depended on the size; the layer is
+  filtered with 4 taps and its depth bias is scaled by the texel ratio. On a tile GPU each pass stores
+  its whole texture, so this is a quarter of the store traffic and fill.
+- **An occupancy grid** (16 × 16 bits per level, 256 bytes of uniforms) lets the shader skip the dynamic
+  layer where no moving caster's shadow can be. The CPU fills it from the casters' bounding spheres
+  (their light-space disc is exact along the light).
+- **Small moving casters are skipped**: under 1.2 px (High) or 2.5 px and 1.5 m (Low). People get no
+  shadow at Low.
+- **Low redraws a level every 2nd frame** (levels staggered, state kept in `SunShadows`, no texture
+  cycling when a level is kept). High keeps every frame: a car's shadow trailing it by a frame
+  at 60 fps is 13 px at the game's zoom and would flicker.
+- **Low ignores alpha tests of moving casters** (one draw per mesh), High does not. The static cache keeps
+  alpha tests at every quality (a tree's shadow must look like a tree).
+- Small things: `ceil_log2` by `frexp` in the CPU's level search, and one mask comparison replacing four
+  tile lookups in the shader when the whole window is ready.
+- `OE_SHADOW_TUNE` overrides these fields for one run, so each can be measured alone. The numbers are
+  expected savings until measured; they are written in [shadows.md](shadows.md) and [performance.md](performance.md).
+Rejected: a 16-bit cache (halves the cache's traffic, but acne at coarse levels and the whole-map depth range
+could not be judged without looking); a screen-space shadow mask (the real fix for sampling cost, but it
+belongs to `lighting.glsl` and the frame's pass order, not to this change); skipping a level whose casters did
+not move (animation does not change an instance's transform, so a hash would miss people).
+
+## D-129 — 2026-12-17 — Cheaper reflections: no pyramid, a short jittered march, quarter-size trace, the weight at full size
+`--measure-graphics` (KH freeplay, Ultra, 1280 x 720, rain, wet) put the first version of D-128 at 2.35
+to 2.8 ms of a 17.5 ms frame (bloom: 0.7 to 1.0 ms), and the maintainer said to optimise hard, with
+dirty hacks allowed. Changes, all in `ssr_*`, `gpu_ssr.*` and `render/ssr.*`:
+- **The Hi-Z pyramid and its five passes are gone.** The trace samples the resolved distance target
+  directly (nearest), comparing the ray's depth with `distance / ray length` (the length is a square
+  root of two squares, the view axes being orthogonal). The march is 10 to 24 steps of at least three
+  frame pixels, started at a per-pixel gradient noise, with a 3-step binary refine at the first
+  crossing and a thickness that grows with the depth and the step. It misses thin things and can hit
+  the back of a thick one; the first version missed nothing it could see, and cost five times more.
+- **Quarter-size trace at Low and Medium** (frame / 4: 320 x 180 at 720p), half size on High.
+- **The Fresnel weight moved to the composite**, computed at full size from the surface's own target
+  values; the trace returns only colour. That keeps edges sharp at a quarter-size trace (the colour
+  bleeding across an edge is a reflection colour, not a surface) and removes the weight from the
+  history. Where nothing reflects the trace writes the sky colour, never black, so upsampling cannot
+  darken a neighbour.
+- **The history (jittered pixel, blur, reprojection) is High only**; Low and Medium take the block's
+  middle pixel and have no resolve pass: two passes in all (the trace and the composite).
+- **An early out:** a pixel's first fetch is its reflectance; nothing else is fetched where it is 0.
+- **Not done:** a tile list or stencil of reflecting pixels (on a wet map most of the ground reflects, so
+  it would skip little), reusing last frame's colour for the hit (a history of the shown picture, D-120).
+Kept from D-128: the `reflect` target, the surfaces that write it, the composite's blend, the sky on a
+miss, the debug mode.
+
+## D-128 — 2026-12-17 — Screen-space reflections: a reflection target written by the scene pass, a Hi-Z of the resolved distance, a history for the reflection buffer only (graphics plan stage 5)
+Reflections ([presentation.md](presentation.md) "Reflections") are screen-space reflections on wet
+ground and puddles, water, glass and car paint, between the scene pass and the bloom. The renderer is
+forward and multisampled, so the decisions are about what the pass can read:
+- **Per-pixel inputs: a third colour target in the scene pass, `reflect` (RGBA8, MSAA-resolved like the
+  HDR colour and the distance target).** `rg`: the shading normal, octahedral, in the world; `b`: the
+  reflectance at normal incidence F0 (0 = does not reflect; the pass adds the Fresnel term); `a`:
+  roughness. The mesh shaders (opaque, alpha-tested, water) write it where they shade; the depth
+  pre-pass, overlays and details mask it (write mask 0, as they do for the distance target); it is
+  cleared to 0, so anything that does not write it does not reflect. The scene pass already has a
+  second target (`dist`, the distance from the eye, R16F, written the same way), so this is one more
+  of the same kind, not a new mechanism. The per-surface settings (wet ground, water, glass, car
+  paint) are applied where it is written, so the pass itself does not know surface kinds.
+- **Depth: the resolved `dist` target, not the multisampled depth buffer** (which is not stored: the
+  pass uses `DONT_CARE`). The first pyramid level turns distance into depth along the camera's
+  forward axis and takes the minimum of the block it covers. A distance resolve averages the samples
+  of an edge pixel; that only matters at silhouettes, and the fog already lives with it. Water must
+  write its own distance (`water.frag` does, replacing the distance target) so that a reflection starts at
+  the water, not at the bed under it.
+- **The `reflect` target always exists, also at Off.** A pipeline whose fragment shader writes a target it
+  does not have is a portability risk (D3D12 and Metal validate it; Vulkan does not), and shader variants
+  per quality would double the pipelines. The cost is 4 bytes per sample of the scene pass; the surfaces
+  write F0 0 while the pass is off. **Glass and car paint are guessed in the shader** (very dark and not
+  facing up; any other vehicle-or-prop surface), because the loaded materials carry no such flag; a
+  loader-set `Material` flag would be exact and is the open follow-up.
+- **Hi-Z as one texture per level (R16F, up to five), not one mip chain.** Rendering into one mip
+  while sampling the one above it of the same texture is a hazard SDL_GPU does not promise to handle,
+  and `tools/compile_shaders.py` does not do compute shaders with textures. The trace binds the five
+  levels as five samplers and picks one with a `switch`. The pass is fragment-only, so it needs
+  nothing the other post passes do not.
+- **Trace at half the frame, one pixel of each 2 x 2 block per frame** (a quarter of the frame on
+  Low, the same rule with 4 x 4). The jitter picks a different pixel each frame, so the history
+  fills the block in four frames. The ray is walked in screen space as a line in (uv, 1 / depth),
+  cell by cell through the pyramid, with a thickness of a few units plus a share of the depth.
+- **A miss is the sky colour (the frame's clear colour), never black**, and the reflection is mixed
+  in as `scene * (1 - w) + reflection * w` with `w` the Fresnel weight: the analytic reflections the
+  mesh shaders already put in the lit colour (lamp streaks, the shine of reflective materials) are
+  what is left of `scene * (1 - w)`, so the fallback to "today's" look is built in. Hits fade
+  towards the frame's edges and the end of the ray into the sky colour.
+- **History for the reflection buffer only (no TAA, D-120).** The resolve blurs the new trace a
+  little and mixes it with last frame's resolved buffer, found by projecting the pixel's world
+  position with last frame's camera; it rejects off-screen history, history of surfaces that moved
+  more than a few texels, and history outside the colour range of the 3 x 3 around. The shown
+  picture, tone mapping and SMAA never see an earlier frame.
+- **Where the pass sits:** after the particles (so a fire is in the scene it reflects), before the
+  fog and the bloom (so a bright reflection blooms). It reflects what is in the frame, particles
+  included; the particles then lie over the reflection they themselves are in. Not exact, cheap.
+- **Not supported:** orthographic cameras (the editor's side views: the pass does nothing), reflecting
+  things off screen (sky colour instead), rough reflections of a cone (roughness only weakens the weight
+  and, with the blur, softens it).
+- **Debug mode, `--ssr-depth-only`:** without the target, normals are rebuilt from the distance and
+  every up-facing surface counts as wet ground by the frame's wetness, to look at the trace before the
+  mesh shaders write the target. Off by default.
+Rejected: SSR in the mesh shaders against last frame's colour (a history of the shown picture, which
+D-120 rules out, and it traces per fragment); a G-buffer pre-pass with normals (a third geometry
+pass for one effect); reconstructing normals from depth only (cannot tell a puddle from dry road or
+water from ground, and costs four fetches per pixel); a compute Hi-Z into mips (above); a cube-map
+probe for the fallback (bounce light, stage 6); TAA-style jitter of the whole image (D-120).
 ## D-127 — 2026-12-17 — Sharper map floors: BC1 encoder (stb_dxt), `oe-tool floor-import`, a native floor folder beside a legacy `.eft`
 The maintainer made a 16384 × 16384 ground picture for KH's `freeplay` map (the area of `Maps/map.eft`,
 which holds 8192 × 8192 as 16 × 16 BC1 tiles of 512 pixels). The viewer decoded every tile to RGBA so

@@ -1,10 +1,15 @@
 # Graphics plan: edges, weather, night city, reflections, bounce light
 
-Status: written 2026-12-17 from the maintainer's answers (D-120). **Stages 0a, 0b, 1 and 2 are merged
-into main (2026-12-17)**: they build with the `check` preset and the KH freeplay screenshots (Low and
-Ultra, day and night, windows at 20:00, 23:00, 03:00) look right. Not yet done for them: the full
-module test run (stopped at 197 of 612 tests at the maintainer's request, none failed), the Release
-benchmark (Low against the old cost) and a Windows run. Stages 3 and 4 run as three sessions: **falling rain and snow with splashes are written** (precipitation session, 2026-12-17, not built or run, see the stage notes); wet ground, snow overlay and the storm are with the other two. Stages 5 and 6 are not started. The shared settings header
+Status: written 2026-12-17 from the maintainer's answers (D-120). **Stages 0a, 0b, 1, 2, 3, 4 and 5
+are merged into main (2026-12-17)**, with an optimisation pass over all of them (far rain at half size,
+cheaper bloom, SSR without a pyramid D-129, cheaper wet ground, cheaper sun shadows D-130). They build
+with the `check` preset; the module tests pass (707 run; three KH call tests fail because the KH mod's
+call manager was being changed by another session at the time). KH freeplay at Ultra, 1280 x 720, in
+rain, by day: 17.5 ms of GPU time before the optimisation pass, 13.4 ms after (`--measure-graphics`).
+Not yet done: the Release benchmark (Low against the cost before the plan; the wait-for-GPU probe cannot
+compare tiers on the MacBook Air, whose GPU lowers its clock under a light load), a Windows run, and
+thunder recordings (stage 3 plays none until the maintainer approves the CC0 downloads). Stage 6 is not
+started. The shared settings header
 `src/render/include/oe/render/graphics_settings.hpp` is on main as the stages' common interface.
 The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
 the coordinator builds, compiles shaders (`tools/compile_shaders.py`) and tests (AGENTS.md).
@@ -163,6 +168,14 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
 - **Frame-to-frame reuse:** a short history for the reflection buffer only, with reprojection and rejection, so the final image is never blurred (section 1).
 - **Settings:** off / low / medium / high (resolution, steps), plus per surface type on/off.
 - **Stop rule:** if the stage passes about 2000 lines, the session stops and reports instead of growing it.
+- **Status (2026-12-17), in two phases (D-128, docs/presentation.md "Reflections").** **Phase 1 written,
+  not compiled:** `render/ssr.hpp` (quality to steps, resolution, distance, thickness; tests in
+  `tests/render/test_ssr.cpp`), the passes (`gpu_ssr.cpp`, `shaders/ssr_*.frag`), the hook after the
+  particles in `record_scene`, `oe-viewer --ssr off|low|medium|high` and `--ssr-depth-only` (a debug mode
+  that needs no reflection target: try `--wet 1`). **Phase 2 written (not compiled; main merged in):** the
+  `reflect` target in the scene pass and the mesh shaders' side (`lighting.glsl`, `mesh_fragment.glsl`,
+  `water.frag`: wet ground and puddles from the ground session's wetness and puddle mask, water, glass,
+  glossy car paint; glass and paint are guessed from colour and snow, see presentation.md "Reflections").
 
 ### Stage 6: bounce light from probes (medium to large, ~2000 lines)
 - **The probe grid:**

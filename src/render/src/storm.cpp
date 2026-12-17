@@ -226,6 +226,7 @@ void apply_storm_sky(FrameParams& frame, float storm, float rain) {
                      dim);
         }
     }
+    frame.overcast = std::max(frame.overcast, std::min(1.0f, 1.4f * d)); // rain alone: 0.84
     frame.sky_ambient = grey(frame.sky_ambient, 0.5f, 1.0f - 0.3f * d);
     frame.ground_ambient = grey(frame.ground_ambient, 0.5f, 1.0f - 0.3f * d);
     // The sky is also the fog's colour: a darker, greyer horizon.

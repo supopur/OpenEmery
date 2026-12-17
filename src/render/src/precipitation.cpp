@@ -99,6 +99,13 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     } else {
         out.pixel_per_depth = 2.0f * std::fabs(tan_y) / height;
     }
+    // Far bands: perspective views only (an axis view of the editor has no depth to fill).
+    if (!out.orthographic) {
+        out.far_layers = std::min(settings.far_layers, 8u);
+        const float share = std::min(settings.density, 1.0f);
+        out.rain_level = rain_count > 0 ? rain * share : 0.0f;
+        out.snow_level = snow_count > 0 ? snow * share : 0.0f;
+    }
 
     // The grid of cells around the focus. Which cells are drawn follows the focus; what a cell
     // holds never does (precip.vert hashes the cell's own numbers).
@@ -227,9 +234,9 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     out.rain_instances = rain_first;
     out.snow_instances = snow_first;
     if (settings.splashes && out.rain_instances > 0 && !out.orthographic) {
-        out.splash_count =
-            std::min(rain_count * kSplashShare, static_cast<float>(settings.max_particles) * 0.25f);
-        out.splash_instances = static_cast<std::uint32_t>(std::ceil(out.splash_count));
+        out.splash_cell = kSplashCellMetres * kM;
+        out.splash_chance = kSplashChance * rain * std::min(settings.density, 1.0f);
+        out.splash_instances = kSplashCellsPerSide * kSplashCellsPerSide * kSplashSlots;
     }
 
     // Light: the sun and the sky as the frame has them (as FireEffects::set_sky), then the nearest
