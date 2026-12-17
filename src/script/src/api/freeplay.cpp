@@ -149,7 +149,7 @@ bool Game::SetEventFinished(int id, bool success, int score) {
 
 // The original plays the report's video (a dispatcher reading the call) when the key is a path
 // (`mod:Lang/de/Melder/EVENT_FEU1`); only its title is shown, in the ticker (docs/presentation.md
-// "Gaps": no video playback). The title is the path's own entry in the text tables.
+// "Not built": no video playback). The title is the path's own entry in the text tables.
 void Mission::PlayComment(const char* key) {
     if (bridge::simulation() && key && *key) {
         show_text(sim::MessageKind::Ticker, key);
