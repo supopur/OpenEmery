@@ -102,7 +102,8 @@ options:
   --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
   --hose-demo              with --squad: a firefighter lays a hose from the engine
   --fight-demo             a test squad and beside it police against a gunman, a fist fight
-                           and an arrest (labels demo_cop1..3, demo_sek, demo_gunman, ...)
+                           and an arrest (labels demo_cop1..3, demo_sek, demo_gunman, ...);
+  --fight-cop <prototype>  the officers of --fight-demo (a mod's, e.g. mod:Prototypes/...)
   --combat-demo            with --sim: shots, blood pools, drops and bullet holes around the
                            camera, looks and sound only (docs/presentation.md "Combat")
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
@@ -735,6 +736,7 @@ struct Options {
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
     bool hose_demo = false;
     bool fight_demo = false; // --fight-demo
+    std::string fight_cop;   // --fight-cop
     bool combat_demo = false;
     bool log_orders = false;
     bool challenge = false;
@@ -1112,6 +1114,8 @@ int main(int argc, char** argv) {
             opt.hose_demo = true;
         } else if (a == "--fight-demo") {
             opt.sim = opt.squad = opt.fight_demo = true;
+        } else if (a == "--fight-cop") {
+            opt.fight_cop = next();
         } else if (a == "--combat-demo") {
             opt.combat_demo = true;
         } else if (a == "--log-orders") {
@@ -1315,7 +1319,7 @@ int main(int argc, char** argv) {
                 sim_view.demo_hose();
             }
             if (opt.fight_demo) {
-                sim_view.demo_fight();
+                sim_view.demo_fight(opt.fight_cop);
             }
             sim_view.spawn_squad();
         }

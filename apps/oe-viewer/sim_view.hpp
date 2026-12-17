@@ -83,7 +83,10 @@ class SimView {
     void start_callout(int id); // through the mod's own FOXCMInsertCall command
     // --hose-demo (with --squad): the first firefighter lays a hose from the engine.
     void demo_hose() { hose_demo_ = true; }
-    void demo_fight() { fight_demo_ = true; } // --fight-demo
+    void demo_fight(std::string cop) { // --fight-demo [--fight-cop <prototype>]
+        fight_demo_ = true;
+        fight_cop_ = std::move(cop);
+    }
     // --log-orders (before start()): orders, buttons and hose water marks on stderr.
     void log_orders() { log_orders_ = true; }
     // --challenge (before start()): free play as a challenge.
@@ -336,6 +339,7 @@ class SimView {
     HoseView hose_view_;
     bool hose_demo_ = false;
     bool fight_demo_ = false;
+    std::string fight_cop_;
     std::unordered_map<std::uint32_t, Vec3> hose_hands_; // this frame's hands, by person id
 
     struct ClipRef {

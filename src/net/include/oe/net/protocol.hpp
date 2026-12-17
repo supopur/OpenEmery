@@ -95,6 +95,7 @@ struct SpawnSquad {
     bool searchlight = false; // the helicopter lights its firefighters
     bool hose_demo = false;   // a firefighter lays a hose from the engine
     bool fight_demo = false;  // police against a gunman, a fist fight and an arrest
+    std::string fight_cop;    // the officers' prototype (empty: the base game's policeman)
 };
 // Starts one of the mod's callouts (Welcome::callouts); the host only.
 struct StartCallout {

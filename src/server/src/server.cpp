@@ -796,7 +796,7 @@ struct GameServer::Impl {
             }
         }
         if (m.fight_demo) {
-            fight_demo(units[0].position, c.player, made);
+            fight_demo(units[0].position, c.player, m.fight_cop, made);
         }
         c.connection->send(net::encode(made));
     }
@@ -804,7 +804,7 @@ struct GameServer::Impl {
     // --fight-demo: beside the engine, two officers (one with a rifle) against a gunman who opens
     // fire, an officer in a fist fight with a rowdy, and an officer arresting a gangster. The
     // base game's police and civilians, so every mod has them.
-    void fight_demo(Vec3 at, sim::PlayerId player, net::SquadSpawned& made) {
+    void fight_demo(Vec3 at, sim::PlayerId player, const std::string& cop, net::SquadSpawned& made) {
         sim::Simulation& s = sim();
         const auto spawn = [&](const char* prototype, const char* label, float x, float y, sim::PlayerId owner) {
             const sim::ObjectId id = s.world().next_id();
@@ -817,7 +817,7 @@ struct GameServer::Impl {
             }
             return sim::ObjectId{};
         };
-        constexpr const char* kCop = "mod:Prototypes/Persons/Police/policeman_m.e4p";
+        const char* kCop = cop.empty() ? "mod:Prototypes/Persons/Police/policeman_m.e4p" : cop.c_str();
         constexpr const char* kSek = "mod:Prototypes/Persons/Police/shooter.e4p";
         constexpr const char* kCivil = "mod:Prototypes/Persons/Civil/civilman01.e4p";
         constexpr const char* kCivilRed = "mod:Prototypes/Persons/Civil/civilman01_red.e4p";

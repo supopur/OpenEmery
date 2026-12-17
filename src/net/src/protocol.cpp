@@ -52,7 +52,7 @@ template <class A> void fields(A& a, Watch& m) {
 }
 template <class A> void fields(A&, RequestFireParams&) {}
 template <class A> void fields(A& a, SpawnSquad& m) {
-    a(m.centre, m.searchlight, m.hose_demo, m.fight_demo);
+    a(m.centre, m.searchlight, m.hose_demo, m.fight_demo, m.fight_cop);
 }
 template <class A> void fields(A& a, StartCallout& m) {
     a(m.id);
