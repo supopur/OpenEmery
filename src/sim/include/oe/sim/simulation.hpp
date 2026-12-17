@@ -640,6 +640,16 @@ class Simulation {
     // The point `gap` units outside the object's footprint on the side facing `from`,
     // on the ground (vehicles: their length and width; other objects: a small circle).
     Vec3 approach_point(ObjectId object, Vec3 from, float gap) const;
+    // Parking (parking.cpp; docs/sim.md "Gliding and parking"). Whether `who` may stand at
+    // `pos` facing `heading`: its footprint (a vehicle's length and width, else a square
+    // around its radius) is on ground of the walk grid it may drive or walk on, and overlaps
+    // no building of the map and no other vehicle that collides (UnitPrototype::collision;
+    // hidden ones, those inside or on another vehicle and the unit's own waggons do not count).
+    // People standing about do not count: they step aside.
+    bool place_free(ObjectId who, Vec3 pos, float heading) const;
+    // The nearest such place within `max_radius` of `pos` (on the ground), facing `heading`;
+    // `pos` itself if it is free; nullopt if there is none or no such unit.
+    std::optional<Vec3> nearest_free_place(ObjectId who, Vec3 pos, float heading, float max_radius) const;
     // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
     const std::string& animation_name(std::uint32_t index) const;
     // Flying height above the ground.
@@ -962,6 +972,18 @@ class Simulation {
     void write_lights(Snapshot& out) const;
     bool walk(Mover& m, float speed_factor);
     void place(Mover& m, Vec3 position);
+    // MoveToPoint (parking.cpp): glide towards the target's place and rotation.
+    void glide_step(Mover& m, Action& a);
+    // A rectangle on the ground: what parking keeps clear of (parking.cpp).
+    struct Footprint {
+        float x = 0, y = 0;             // centre
+        float half_length = 0, half_width = 0;
+        float heading = 0;              // of the length
+        ObjectId id;
+    };
+    std::vector<Footprint> building_footprints_; // the map's houses, from their bounds
+    void add_building_footprint(ObjectId id, const Aabb& bounds, float heading);
+    Footprint footprint_of(const Mover* m, std::uint32_t slot, Vec3 pos, float heading) const;
     struct Gap {
         float distance = 1e30f; // free length ahead to the nearest vehicle in the way
         float heading = 0, speed = 0; // of that vehicle

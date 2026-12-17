@@ -255,6 +255,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::CompleteObjective{8, false},
         cmd::SetMenuPause{true},
         cmd::SetWeatherTarget{kWeatherRain | kWeatherWind, WeatherValues{0.5f, 0.25f, 1.0f, -3.0f, 4.0f}, 12.5f},
+        cmd::MoveToPoint{ObjectId{508}, ObjectId{509}, 18.75f, ActionInsert::Insert},
     };
     REQUIRE(all.size() == Command::kCount);
     for (const auto& c : all) {

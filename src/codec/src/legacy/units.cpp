@@ -247,6 +247,7 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
         }
     }
     out.hydrant = is_hydrant_name(proto->get_string("Name").value_or(""));
+    out.collision = proto->get_int("Collision").value_or(1) != 0;
     // Hose connectors: attached children named connector0, connector1, … (the GTF's
     // superstructures), in any child list.
     for (const char* list : {"Superstructures", "Children", "Doors", "Wheels"}) {

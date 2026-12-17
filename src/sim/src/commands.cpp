@@ -24,6 +24,9 @@ template <class A> void fields(A& a, cmd::Wait& c) {
 template <class A> void fields(A& a, cmd::TurnTo& c) {
     a(c.object, c.target, c.insert);
 }
+template <class A> void fields(A& a, cmd::MoveToPoint& c) {
+    a(c.object, c.target, c.speed, c.insert);
+}
 template <class A> void fields(A& a, cmd::EnterVehicle& c) {
     a(c.person, c.vehicle, c.insert);
 }
@@ -1002,6 +1005,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::Wait& c) const {
             return "Wait " + id_text(c.object) + " " + std::to_string(c.seconds) + " s";
+        }
+        std::string operator()(const cmd::MoveToPoint& c) const {
+            return "MoveToPoint " + id_text(c.object) + " to " + id_text(c.target) + " at " + std::to_string(c.speed);
         }
         std::string operator()(const cmd::TurnTo& c) const {
             return "TurnTo " + id_text(c.object) + " " + vec_text(c.target);

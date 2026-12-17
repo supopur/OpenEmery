@@ -256,6 +256,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             spec.id = kNoObject;
             id = world_.create(spec);
         }
+        if (id && (spec.kind == ObjectKind::House || spec.kind == ObjectKind::OpenHouse)) {
+            add_building_footprint(id, o.bounds, heading_of(o.rotation));
+        }
         if (!is_mover) {
             continue;
         }
@@ -931,6 +934,15 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check_mover(c.object)) {
                     Action a = action(Action::Type::TurnTo);
                     a.target = c.target;
+                    push_action(c.object, a, c.insert);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::MoveToPoint>) {
+                // Scripts only: it goes through buildings (docs/sim.md "Gliding and parking").
+                if (system_only() && check(c.object)) {
+                    world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
+                    Action a = action(Action::Type::MoveToPoint);
+                    a.other = c.target;
+                    a.value = std::isfinite(c.speed) ? std::max(0.0f, c.speed) : 0.0f;
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
@@ -1636,16 +1648,21 @@ void Simulation::adopt_prototype(ObjectId id, const std::string& prototype) {
     if (it->second.person) {
         persons_.change_prototype(id, *it->second.person);
     }
+    if (Mover* m = world_.mover(id)) {
+        m->collides = it->second.collision;
+    }
 }
 
 void Simulation::init_unit(Mover& m, const std::string& prototype) {
     m.max_passengers = 4;
     m.max_transports = 0;
+    m.collides = true;
     const auto it = setup_.units.find(lower_ascii(prototype));
     if (it == setup_.units.end()) {
         return;
     }
     const model::UnitPrototype& u = it->second;
+    m.collides = u.collision;
     if (u.passengers >= 0) {
         m.max_passengers = static_cast<std::uint32_t>(u.passengers);
     }
@@ -1850,6 +1867,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         case Action::Type::FollowPath:
         case Action::Type::ReturnToBase:
         case Action::Type::Pursue:
+        case Action::Type::MoveToPoint:
             return false;
         default:
             break;
@@ -1863,6 +1881,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         case Action::Type::FollowPath:
         case Action::Type::ReturnToBase:
         case Action::Type::Pursue:
+        case Action::Type::MoveToPoint:
             if (std::any_of(hoses_.begin(), hoses_.end(), [&](const Hose& h) { return h.source == m.id; })) {
                 return false;
             }
@@ -2085,6 +2104,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::Wait:
     case Action::Type::TurnTo:
         return true;
+    case Action::Type::MoveToPoint: // to a place that is there, not its own
+        return a.other != m.id && world_.slot(a.other) != World::kNoSlot;
     case Action::Type::Extinguish:
     case Action::Type::Cool: {
         const bool basket = in_basket(m); // a person at a ladder's cannon works from the basket
@@ -2481,7 +2502,9 @@ void Simulation::build_vehicle_index() {
     for (std::uint32_t i = 0; i < movers.size(); ++i) {
         const Mover& v = movers[i];
         // A coarse vehicle (LOD) is never within a cell of an exact one, and flows past the others.
-        if (!v.vehicle_like() || (world_.flags(v.slot) & kHidden) || (lod_active_ && v.lod == LodTier::Coarse)) {
+        // One that collides with nothing (a marker) is driven through.
+        if (!v.vehicle_like() || !v.collides || (world_.flags(v.slot) & kHidden) ||
+            (lod_active_ && v.lod == LodTier::Coarse)) {
             continue;
         }
         const Vec3 p = world_.position(v.slot);
@@ -3282,6 +3305,9 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Ladder:
         ladder_step(m, a);
+        break;
+    case Action::Type::MoveToPoint:
+        glide_step(m, a);
         break;
     case Action::Type::ExecuteCommand:
         pending_script_commands_.push_back(

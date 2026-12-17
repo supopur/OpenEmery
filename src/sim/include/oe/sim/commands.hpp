@@ -156,6 +156,15 @@ struct TurnTo {
     Vec3 target;
     ActionInsert insert = ActionInsert::NewList;
 };
+// Glide in a straight line to the place and rotation of `target`, through anything in the
+// way, at `speed` world units per second (GameObject::PushActionMoveToPoint; docs/sim.md
+// "Gliding and parking"). 0: at once. Ground vehicles turn no faster than half a turn a second.
+struct MoveToPoint {
+    ObjectId object;
+    ObjectId target;
+    float speed = 0;
+    ActionInsert insert = ActionInsert::NewList;
+};
 // The person walks to the vehicle and gets in.
 struct EnterVehicle {
     ObjectId person;
@@ -1395,7 +1404,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume,
     cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
-    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget>;
+    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

@@ -146,6 +146,10 @@ Two `int` (0/1) attributes on every `<Prototype>`, the editor's "Reflection" and
   <Children>  <animations>  <defanim name='none'>  <commands>  <lights>
 ```
 
+`Collision` (0/1) is 1 on the KH fire-brigade vehicles and doors looked at
+(`Prototypes/Vehicles/__ Feuerwehr/`); KH's parking marker `pos_maker.e4p` in that folder has 0. OpenEmery reads it as "others keep clear of it"
+(`UnitPrototype::collision`, **likely**): vehicles drive through a 0 and parking ignores it.
+
 Vehicles add `<Children><Child Filename=… PosX PosY PosZ Rotation Instantiate BurnStatus>`
 for attached sub-prototypes (rotors, particle effects) and `<PhysicsObject>`
 with `RigidBody`/`Geom` (mass, density, friction, box size, collision mode).

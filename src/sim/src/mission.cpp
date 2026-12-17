@@ -80,6 +80,7 @@ std::string_view action_class_name(const Action& action) {
     case T::FollowPath: return "EActionUsePath";
     case T::Wait: return "EActionWait";
     case T::TurnTo: return "EActionTurnTo";
+    case T::MoveToPoint: return "EActionMoveToPoint"; // as the base game's mission 11 tests it
     case T::EnterVehicle: return "EActionEnterCar";
     case T::LeaveVehicle: return "EActionLeaveCar";
     case T::Flee: return "EActionFlee";

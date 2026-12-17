@@ -240,6 +240,19 @@ void GameObject::PushActionTurnTo(ActionInsertMode mode, const Vector& target, f
     }
 }
 
+// Glides straight into the place and rotation of `target` at `speed` m/s (as SetSpeed takes
+// it: the base game's missions move planes at 50 and 100, falling waggons at 2 to 10),
+// through anything in the way. The last float (3.5 and 7 in the base game's mission 14, KH
+// once thought of passing distance / speed) is unknown: ignored.
+void GameObject::PushActionMoveToPoint(ActionInsertMode mode, GameObject* target, float speed, float) {
+    const sim::ObjectId id = bridge::as_object(*this);
+    const sim::ObjectId to = bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::ObjectId{};
+    if (id && to && std::isfinite(speed)) {
+        push(sim::cmd::MoveToPoint{id, to, std::max(0.0f, speed) * bridge::kUnitsPerScriptSpeed,
+                                   bridge::insert_mode(mode)});
+    }
+}
+
 void GameObject::PushActionWait(ActionInsertMode mode, float seconds) {
     if (const sim::ObjectId id = bridge::as_object(*this); id && std::isfinite(seconds)) {
         push(sim::cmd::Wait{id, std::max(0.0f, seconds), bridge::insert_mode(mode)});

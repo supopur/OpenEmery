@@ -379,6 +379,9 @@ void extract_object_info(const sim::Simulation& s, GameObject* obj, sim::ObjectI
 }
 
 // **likely**: searches around pos within radius for a passable point free of overlapping objects.
+// A vehicle keeps its rotation and its footprint is checked against the ground it may drive on,
+// the map's buildings and other vehicles (Simulation::nearest_free_place; KH's parking command
+// turns the vehicle to its marker, then asks this, then puts it there).
 bool FindFreePosition(GameObject* obj, Vector& pos, float radius) {
     sim::Simulation* s = bridge::simulation();
     if (!s || !std::isfinite(pos.x) || !std::isfinite(pos.y) || !(radius >= 0.0f) ||
@@ -390,6 +393,13 @@ bool FindFreePosition(GameObject* obj, Vector& pos, float radius) {
     float obj_r;
     extract_object_info(*s, obj, obj_id, mc, obj_r);
     const Vec3 center = bridge::vec_from_legacy(pos);
+    if (const sim::Mover* m = obj_id ? s->world().mover(obj_id) : nullptr; m && m->vehicle_like()) {
+        const auto found = s->nearest_free_place(obj_id, center, m->heading, radius);
+        if (found) {
+            pos = bridge::vec_to_legacy(*found);
+        }
+        return found.has_value();
+    }
     const auto found = search_free_ring(*s, obj_id, mc, center, radius, obj_r, true);
     if (!found) {
         return false;
