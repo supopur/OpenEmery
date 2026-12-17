@@ -107,6 +107,11 @@ public:
     // limit of two minutes (none if the host's limit is 0).
     Result<void> start_mission(std::string_view path);
 
+    // A campaign mission (docs/sim.md "Missions"): loads the script, makes the simulation's
+    // mission active and calls Start() on its MissionScript objects, with the same time
+    // limit. The simulation then calls the script's callbacks. Needs set_simulation.
+    Result<void> start_campaign_mission(std::string_view path);
+
     // Methods of a script object (CheckPossible, PushActions, OnTimer...).
     bool has_method(ScriptId id, std::string_view object, std::string_view method) const;
     Result<Value> call_method(ScriptId id, std::string_view object, std::string_view method,

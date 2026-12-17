@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace oe::audio {
@@ -25,6 +26,7 @@ struct AmbientArea {
     float height = 0;          // ground height of the area
     std::shared_ptr<const model::SoundClip> clip;
     float volume = 1;
+    std::string file; // the sound's file name, for scripts that name it
 };
 
 struct AmbienceSettings {
@@ -48,6 +50,10 @@ public:
     // with fewer than 3 points are ignored.
     void add(AmbientArea area);
     void clear(float fade_seconds = 0.5f);
+
+    // The volume (0 to 1) of the areas with this name, or with this file (`by_file`;
+    // folders do not count), case ignored. It also holds for areas added later.
+    void set_volume(std::string_view name, bool by_file, float volume);
 
     // Call once per frame with the listener (also passed to Engine::set_listener).
     void update(const Listener& listener);
@@ -80,6 +86,12 @@ private:
 
     Engine& engine_;
     AmbienceSettings settings_;
+    struct Volume {
+        std::string name;
+        bool by_file = false;
+        float volume = 1;
+    };
+    std::vector<Volume> volumes_; // as set_volume asked
     std::vector<Item> items_;
     std::size_t inside_ = 0;
     std::uint32_t seed_ = 0x9E3779B9u;

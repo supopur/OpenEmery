@@ -4,6 +4,7 @@
 
 #include "scripts.hpp"
 
+#include "missions.hpp"
 #include "oe/script/legacy_api_table.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/vfs/path.hpp"
@@ -283,6 +284,8 @@ int cmd_scripts(const std::vector<std::string>& positional)
 
         Report r;
         run_corpus(**host, list_scripts(c.dir), r, std::getenv("OE_SCRIPTS_VERBOSE") != nullptr);
+        // One legacy host at a time: the missions make their own.
+        host->reset();
 
         const std::u8string dir = c.dir.u8string();
         std::printf("== %s (%s)\n", c.name.c_str(), std::string(dir.begin(), dir.end()).c_str());
@@ -313,6 +316,8 @@ int cmd_scripts(const std::vector<std::string>& positional)
                 all_unresolved[name].insert(scripts.begin(), scripts.end());
             }
         }
+        // Only the base game has a campaign of its own; a mod without one shares it.
+        if (c.is_base && run_campaign_missions(vfs) != 0) exit_code = 1;
         std::printf("\n");
         if (r.loaded != r.scripts) exit_code = 1;
     }

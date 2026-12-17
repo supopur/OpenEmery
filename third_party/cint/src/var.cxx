@@ -2189,6 +2189,16 @@ void G__letstruct(G__value* result, int linear_index, G__var_array* var, int ig1
                   }
                   else {
                      G__asm_inst[G__asm_cp-5] = G__LD_MSTR;
+                     // OpenEmery: after building a temporary, the bytecode reads a data
+                     // member of the object at a wrong address ("operator= called on a
+                     // null object"). Such a statement is left out of bytecode
+                     // (README.md, changes).
+                     if (G__p_tempbuf && G__p_tempbuf->obj.type && result->obj.i == G__p_tempbuf->obj.obj.i) {
+                        G__abortbytecode();
+                        if (G__asm_wholefunction) {
+                           G__genericerror(0);
+                        }
+                     }
                   }
 #ifdef G__ASM_DBG
                   if (G__asm_dbg) {

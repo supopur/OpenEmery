@@ -52,8 +52,9 @@ enum class OrderKind : std::uint8_t {
     DropWithCrane,  // a crane vehicle sets what it lifted down at a point
     PutInBase,      // delivers the held (arrested) person, or a vehicle's arrested passengers, to the base
     Follow,         // a person goes after a moving one; done once it is within `value`
+    Use,            // a person walks to an object and uses it (a switch: legacy EActionUse)
 };
-inline constexpr std::uint8_t kOrderKindCount = 19;
+inline constexpr std::uint8_t kOrderKindCount = 20;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {
@@ -1053,6 +1054,163 @@ struct FinishFreeplayEvent {
     std::int32_t score = 0;
 };
 
+// --- Missions & triggers (mission.hpp, docs/sim.md "Missions"). The game only. ---
+
+struct AddMissionObjective {
+    std::string key;
+    std::string comment;
+    std::string hint;
+    bool play_comment = false;
+};
+struct RemoveMissionObjective {
+    std::string key;
+};
+struct RemoveAllMissionObjectives {};
+struct SetMissionObjectiveState {
+    std::string key;
+    bool accomplished = false;
+    bool failed = false;
+};
+struct StartMissionTimer {
+    std::string name;
+    float seconds = 0.0f;
+    bool repeat = false;
+    bool start_paused = false;
+};
+struct StopMissionTimer {
+    std::string name;
+};
+struct SetMissionTimerPaused {
+    std::string name;
+    bool paused = true;
+};
+struct StartMissionCountdown {
+    std::int32_t seconds = 0;
+};
+struct StopMissionCountdown {};
+struct SetMissionCountdownColor {
+    Vec3 color{1.0f, 1.0f, 1.0f};
+};
+struct IncMissionCounter {
+    std::string name;
+    std::int32_t delta = 1;
+};
+struct SetMissionCounter {
+    std::string name;
+    std::int32_t value = 0;
+};
+struct SetTriggerActive {
+    std::string name;
+    bool active = true;
+};
+struct SetMissionCommentPlaying {
+    std::uint32_t ticks = 0;
+};
+// A mission script starts (or stops) running: the state of the last one is cleared.
+struct SetMissionActive {
+    bool active = true;
+};
+struct ResetMissionCounters {};
+struct PauseMissionCountdown {
+    bool paused = true;
+};
+// Adds `seconds` (may be negative) to the time a mission timer has left.
+struct ModifyMissionTimer {
+    std::string name;
+    float seconds = 0.0f;
+};
+struct SetMissionCutscene {
+    bool running = true;
+    PlayerId player = kNoPlayer; // whose camera is in the cut-scene (like the camera commands)
+};
+struct SetMissionBlackBars {
+    bool shown = true;
+};
+// GetMissionState() answered: the mission is over. `result` is a MissionResult.
+struct EndMission {
+    std::uint8_t result = 1;
+    std::string fail_reason;
+    std::string comment;
+    float rating = 0.0f;
+};
+struct SetMissionUpdateOnPause {
+    bool enabled = true;
+};
+// A unit a player called has entered the map (OnSquadArrived, OnSquadVehicleArrived).
+struct AnnounceSquadArrival {
+    ObjectId object;
+};
+// The free play weather changes to this state of the mode's <climate> (docs/sim.md
+// "Freeplay"). The game only.
+struct SetWeather {
+    std::string state;
+};
+// A challenge is lost: no more events. The game only.
+struct EndFreeplay {};
+// What scripts ask of the players' cameras and speakers (docs/sim.md "Script camera and
+// sound"). All of them are for the game only. The camera commands act on one player,
+// `player`: none means the one a script answers, else the host (the mission's player).
+// The views move to this pose over `seconds`; with `restore`, back to where they were when
+// the cut-scene began. A zero `forward` keeps each view's own. With `report` the mission's
+// OnCameraTransitionFinished runs when the time has passed.
+struct CameraMove {
+    Vec3 eye;
+    Vec3 forward;
+    float seconds = 0;
+    bool restore = false;
+    bool report = false;
+    PlayerId player = kNoPlayer;
+};
+// The views stay with an object, turn to one, or (both none) are the player's again.
+struct CameraFollow {
+    ObjectId follow;
+    ObjectId look_at;
+    Vec3 offset;
+    PlayerId player = kNoPlayer;
+};
+// The views turn around the point they look at: radians per second (positive
+// counter-clockwise) and radians in all.
+struct CameraSpin {
+    float rate = 0;
+    float angle = 0;
+    PlayerId player = kNoPlayer;
+};
+struct CameraShake {
+    float strength = 0;
+    float seconds = 0;
+    PlayerId player = kNoPlayer;
+};
+struct CameraShakeEnabled {
+    bool enabled = true;
+    PlayerId player = kNoPlayer;
+};
+// model::kCameraLock... bits the players lose or get back.
+struct CameraLock {
+    std::uint8_t locks = 0;
+    bool locked = true;
+    PlayerId player = kNoPlayer;
+};
+// The camera's pitch in degrees; negative: no limit.
+struct SetCameraPitchLimit {
+    bool upper = false;
+    float degrees = -1;
+    PlayerId player = kNoPlayer;
+};
+// Starts a soundtrack of the mod at an intensity; an empty name stops the music.
+struct PlayMusic {
+    std::string soundtrack;
+    float level = 0;
+};
+struct SetMusicLevel {
+    float level = 0;
+};
+// A map's ambient sound, by the area's name or by its file.
+struct SetAmbientVolume {
+    std::string name;
+    float volume = 1;
+    bool by_file = false;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1089,7 +1247,16 @@ using Command = std::variant<
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
     cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
-    cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync>;
+    cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync, cmd::AddMissionObjective,
+    cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,
+    cmd::SetMissionObjectiveState, cmd::StartMissionTimer, cmd::StopMissionTimer,
+    cmd::SetMissionTimerPaused, cmd::StartMissionCountdown, cmd::StopMissionCountdown,
+    cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter,
+    cmd::SetTriggerActive, cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
+    cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene, cmd::SetMissionBlackBars,
+    cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival, cmd::SetWeather, cmd::EndFreeplay, cmd::CameraMove,
+    cmd::CameraFollow, cmd::CameraSpin, cmd::CameraShake, cmd::CameraShakeEnabled, cmd::CameraLock,
+    cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume>;
 
 // A command and who gave it.
 struct CommandMessage {

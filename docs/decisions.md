@@ -3,6 +3,53 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-111 — 2026-12-17 — Script camera targets one player; the end of a mission is a ticker line (S6, S3)
+
+The maintainer's answers ([behaviour.md](legacy/behaviour.md) "Script camera", "Missions"):
+- A script camera move affects only the player it targets, by default the player who caused it or the
+  mission's player; a script can name one. So the camera commands of D-110 get a target player
+  (`PlayerId`, none = the one the script answers, else the host) and each player's `ScriptCamera` lives in
+  their `PlayerView` and travels in the per-player part of the snapshot (player mask bit `kScriptCamera`),
+  not the shared one. A script names the target with `OECamera::SetTargetPlayer` (`api/openemery/camera.json`).
+  Music and ambient volumes stay shared. Built.
+- The mission end needs no result screen: the ticker message and a sound are enough, which is what
+  `EndMission` does; the files are `failed.wav` and `points.wav` of `Audio/FX/misc` (the engine names them;
+  which one plays when is **likely**).
+- Player camera input is locked while a script has the camera (cut-scene, move, locks): **likely**, the
+  maintainer does not know.
+
+## D-110 — 2026-12-17 — Script camera and sound are state that views carry out (S6)
+
+`Camera::`, `Audio::PlaySoundtrack/SetMusicLevel` and the ambient volume functions change nothing in the world, but
+scripts read some of it back (`IsCameraTransitioning`, `GetMusicLevel`) and a mission is told when a camera move
+ends. So the simulation keeps *what was asked* (`model::ScriptCamera`, `model::ScriptAudio`, set by game-only
+commands, replicated in the snapshot, protocol 11) and times the moves; **each view carries it out with its own
+camera and mixer** (`render::ScriptCameraDriver`, `audio::MusicPlayer`, `AmbientField::set_volume`), starting a
+move from where its own camera is. Rejected: the server moving the camera (a cut-scene would also move a second
+player's camera, and the original's own free-roam view is per player); a client-side timer for
+`OnCameraTransitionFinished` (clients would disagree and a replay would not reproduce it). Videos and the
+interface hiding of a cut-scene are not done.
+
+## D-109 — 2026-12-17 — Free play time zones, weather, clean-up and challenge end (S7)
+
+All four are run by the director in the simulation, on its seeded RNG.
+- **Weather** is replicated state (`Snapshot::weather`), changed by `cmd::SetWeather`, so a client or a later
+  `Weather::` script API has one source. Drawing it is left to presentation.
+- **Challenge** is an option of the server, not a property of the map: the base game plays it on the same
+  `freeplay.e4m` as the endless mode, with another parameter file.
+- **Clean-up** only removes what belongs to no player and only what it can name today (burnt-out vehicles,
+  dead people). Rejected: deleting burnt houses or props, which the other `<cleanup>` entries seem to restore.
+
+## D-108 — 2026-12-17 — Campaign missions: the simulation calls, the script host answers (S3)
+
+Mission state (objectives, timers, countdown, counters, result, triggers) lives in the
+simulation and changes only through commands, so it replicates and replays. The script's
+callbacks are one handler taking a `sim::MissionCall` value and returning an int, so the
+simulation knows nothing about scripts and `OnPreAction` can veto. Which mission runs on a
+map is read from `Specs/campaign.xml` by the server. Command vetoes (`OnCheckCommand`) are
+asked in the server's command dispatch, not in the simulation. Rejected: one handler per
+callback (some thirty setters); running missions in the client.
+
 ## D-107 — 2026-12-17 — The viewport camera behaves like Blender's
 The maintainer found the editor's camera unusable (in a front view it could not be moved up or
 down: panning always moved over the ground). `render::OrbitCamera` is replaced, not patched, by
@@ -42,7 +89,6 @@ Format: [formats/native-map.md](formats/native-map.md). Decided while the mainta
 - Duplicate leaves the copy of the active object active.
 - No schema 2 exists, so the upgrade test runs a made-up chain of steps.
 Rejected: one big map file (merge conflicts, slow saves); YAML or JSON (TOML is already in use).
-
 ## D-105 — 2026-12-16 — The light editor may write a sidecar into a listed legacy mod (KH)
 Legacy mod folders are otherwise read only. The maintainer allows one exception, for KH: the light
 editor may write `<prototype>.oelights.toml` there, after asking before it adds a file. It is ours,

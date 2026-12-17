@@ -15,6 +15,7 @@ add_library(oe_script
   src/api/execute_command.cpp
   src/api/fire.cpp
   src/api/freeplay.cpp
+  src/api/mission.cpp
   src/api/game_queries.cpp
   src/api/interface.cpp
   src/api/ladder_basket.cpp
@@ -42,6 +43,7 @@ add_library(oe_script
   src/api/range_queries.cpp
   src/api/behaviour.cpp
   src/api/audio.cpp
+  src/api/camera.cpp
   src/api/messages.cpp
   src/api/placement.cpp
   src/api/violence.cpp

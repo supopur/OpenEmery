@@ -1297,4 +1297,24 @@ std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map) {
     return out;
 }
 
+std::vector<model::MapCameraView> map_cameras(const model::Map& map) {
+    std::vector<model::MapCameraView> out;
+    for (const auto& node : map.extra.children) {
+        if (node.name != "camera") {
+            continue;
+        }
+        const auto name = node.get_string("name");
+        const auto bytes = from_hex(node.get_string("data").value_or(""));
+        float f[6]; // position, yaw, pitch, roll
+        if (!name || !bytes || bytes->size() != sizeof f) {
+            continue;
+        }
+        std::memcpy(f, bytes->data(), sizeof f);
+        if (std::all_of(std::begin(f), std::end(f), [](float v) { return std::isfinite(v) && std::fabs(v) < 1e7f; })) {
+            out.push_back({*name, {f[0], f[1], f[2]}, f[3], f[4], f[5]});
+        }
+    }
+    return out;
+}
+
 } // namespace oe::codec::legacy

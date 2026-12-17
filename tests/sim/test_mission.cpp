@@ -1,0 +1,349 @@
+// Mission state (objectives, timers, countdown, counters), map triggers and the calls of
+// the mission handler in oe::sim.
+#include "sim_test_maps.hpp"
+#include "oe/model/map.hpp"
+#include "oe/sim/commands.hpp"
+#include "oe/sim/simulation.hpp"
+
+#include <doctest/doctest.h>
+
+#include <string>
+#include <vector>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+model::Map trigger_map() {
+    model::Map map = test::flat_map();
+    model::MapEntity trig;
+    trig.kind = model::MapEntityKind::Trigger;
+    trig.name = "alarm_zone";
+    trig.area = model::MapPolygon{{{-50, -50, 0}, {50, -50, 0}, {50, 50, 0}, {-50, 50, 0}}, {}, {}};
+    map.entities.push_back(trig);
+    return map;
+}
+
+// Keeps every call but the ones made each tick.
+struct Calls {
+    std::vector<MissionCall> calls;
+    int skip_actions = 0; // answer to PreAction
+
+    void attach(Simulation& sim) {
+        sim.set_mission_handler([this](const MissionCall& c) {
+            if (c.kind != MissionCall::Kind::Update && c.kind != MissionCall::Kind::State) {
+                calls.push_back(c);
+            }
+            return c.kind == MissionCall::Kind::PreAction ? skip_actions : 0;
+        });
+        sim.execute(cmd::SetMissionActive{true});
+    }
+    std::vector<MissionCall> of(MissionCall::Kind kind) const {
+        std::vector<MissionCall> out;
+        for (const MissionCall& c : calls) {
+            if (c.kind == kind) out.push_back(c);
+        }
+        return out;
+    }
+};
+
+void ticks(Simulation& sim, int n) {
+    for (int i = 0; i < n; ++i) sim.tick();
+}
+
+} // namespace
+
+TEST_CASE("sim mission: objectives, timers and the countdown") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    CHECK_FALSE(sim.mission_had_objective());
+
+    sim.execute(cmd::AddMissionObjective{"OBJ_A", "comment_a", "hint_a", true});
+    sim.execute(cmd::AddMissionObjective{"OBJ_B", "", "", false});
+    CHECK(sim.mission_had_objective());
+    CHECK(sim.has_mission_objective("OBJ_A"));
+    CHECK_FALSE(sim.all_mission_objectives_accomplished());
+    sim.execute(cmd::SetMissionObjectiveState{"OBJ_A", true, false});
+    sim.execute(cmd::SetMissionObjectiveState{"OBJ_B", true, false});
+    CHECK(sim.all_mission_objectives_accomplished());
+
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.mission_objectives.size() == 2);
+    CHECK(snap.mission.active);
+
+    sim.execute(cmd::RemoveMissionObjective{"OBJ_A"});
+    CHECK_FALSE(sim.has_mission_objective("OBJ_A"));
+    sim.execute(cmd::RemoveAllMissionObjectives{});
+    CHECK(sim.mission_objectives().empty());
+
+    // Timers (single and interval, pause, resume, change)
+    const float dt = sim.dt();
+    sim.execute(cmd::StartMissionTimer{"single", 2 * dt, false, false});
+    sim.execute(cmd::StartMissionTimer{"repeat", 2 * dt, true, false});
+    sim.execute(cmd::SetMissionTimerPaused{"repeat", true});
+    ticks(sim, 3);
+    auto fired = calls.of(MissionCall::Kind::Timer);
+    REQUIRE(fired.size() == 1);
+    CHECK(fired[0].name == "single");
+    CHECK_FALSE(sim.is_mission_timer_started("single"));
+    CHECK(sim.is_mission_timer_started("repeat"));
+
+    calls.calls.clear();
+    sim.execute(cmd::SetMissionTimerPaused{"repeat", false});
+    ticks(sim, 5);
+    CHECK(calls.of(MissionCall::Kind::Timer).size() >= 2);
+    sim.execute(cmd::ModifyMissionTimer{"repeat", 100.0f});
+    CHECK(sim.mission_timer_left("repeat") > 99.0f);
+    sim.execute(cmd::StopMissionTimer{"repeat"});
+    CHECK_FALSE(sim.is_mission_timer_started("repeat"));
+
+    // Countdown
+    calls.calls.clear();
+    sim.execute(cmd::SetMissionCountdownColor{{1.0f, 0.0f, 0.0f}});
+    sim.execute(cmd::StartMissionCountdown{1});
+    sim.execute(cmd::PauseMissionCountdown{true});
+    const int second = static_cast<int>(1.0f / dt);
+    ticks(sim, second + 2);
+    CHECK(sim.mission_countdown().active);
+    sim.execute(cmd::PauseMissionCountdown{false});
+    ticks(sim, second + 2);
+    CHECK_FALSE(sim.mission_countdown().active);
+    CHECK(sim.mission_countdown().color.x == doctest::Approx(1.0f));
+    CHECK(calls.of(MissionCall::Kind::CountDownEnded).size() == 1);
+
+    // Ending: once, and nothing runs after it.
+    sim.execute(cmd::StartMissionTimer{"late", dt, false, false});
+    sim.execute(cmd::EndMission{static_cast<std::uint8_t>(MissionResult::Succeeded), "", "well done", 2.0f});
+    CHECK(sim.mission_status().result == MissionResult::Succeeded);
+    // The original only writes a line into the ticker and plays a sound.
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds()[0].path == "mod:Audio/FX/misc/points.wav");
+    CHECK_FALSE(sim.sounds()[0].positional);
+    CHECK_FALSE(sim.is_mission_timer_started("late"));
+    sim.execute(cmd::EndMission{static_cast<std::uint8_t>(MissionResult::Failed), "r", "", 0.0f});
+    CHECK(sim.mission_status().result == MissionResult::Succeeded);
+}
+
+TEST_CASE("sim mission: counters, injuries and triggers") {
+    Simulation sim(trigger_map(), SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    const ObjectId person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "P1", {200, 0, 0}, 0, kHostPlayer});
+    sim.execute(cmd::InjurePerson{person, InjuryReason::Unknown});
+    sim.tick();
+    CHECK(calls.of(MissionCall::Kind::PersonInjured).size() == 1);
+    CHECK(sim.mission_counter("injured persons") == 1);
+    sim.execute(cmd::IncMissionCounter{"Injured Persons", 2});
+    CHECK(sim.mission_counter("Injured Persons") == 3);
+    sim.execute(cmd::SetMissionCounter{"Injured Persons", 10});
+    CHECK(sim.mission_counter("Injured Persons") == 10);
+    sim.execute(cmd::ResetMissionCounters{});
+    CHECK(sim.mission_counter("Injured Persons") == 1);
+
+    // Added to what is counted from the world: gone at the next tick. Others stay.
+    sim.execute(cmd::IncMissionCounter{"Injured Persons", 2});
+    sim.execute(cmd::IncMissionCounter{"Civil deaths", 2});
+    sim.execute(cmd::IncMissionCounter{"rescued cats", 2});
+    sim.tick();
+    CHECK(sim.mission_counter("Injured Persons") == 1);
+    CHECK(sim.mission_counter("Civil deaths") == 2);
+    CHECK(sim.mission_counter("Rescued cats") == 2);
+
+    calls.calls.clear();
+    CHECK(sim.has_trigger("alarm_zone"));
+    CHECK(sim.is_in_trigger("alarm_zone", {0, 0, 0}));
+    CHECK_FALSE(sim.is_in_trigger("alarm_zone", {200, 0, 0}));
+    sim.execute(cmd::SetPosition{person, {0, 0, 0}});
+    ticks(sim, 3);
+    const auto entered = calls.of(MissionCall::Kind::Trigger);
+    REQUIRE(entered.size() == 1); // on entering only
+    CHECK(entered[0].name == "alarm_zone");
+    CHECK(entered[0].object == person);
+    CHECK(sim.is_triggering(person, "alarm_zone"));
+    CHECK(sim.trigger_objects("alarm_zone", 0xFFu).size() == 1);
+
+    sim.execute(cmd::SetTriggerActive{"alarm_zone", false});
+    sim.tick();
+    CHECK_FALSE(sim.is_in_trigger("alarm_zone", {0, 0, 0}));
+}
+
+TEST_CASE("sim mission: actions can be skipped and are reported when done") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    const ObjectId person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "P1", {0, 0, 0}, 0, kHostPlayer});
+
+    calls.skip_actions = 1;
+    sim.execute(cmd::MoveTo{person, {300, 0, 0}});
+    ticks(sim, 40);
+    CHECK(calls.of(MissionCall::Kind::PreAction).size() == 1);
+    CHECK(calls.of(MissionCall::Kind::PostAction).empty());
+    CHECK(sim.world().position(sim.world().slot(person)).x == doctest::Approx(0.0f));
+
+    calls.calls.clear();
+    calls.skip_actions = 0;
+    sim.execute(cmd::MoveTo{person, {100, 0, 0}});
+    ticks(sim, 200);
+    const auto before = calls.of(MissionCall::Kind::PreAction);
+    const auto after = calls.of(MissionCall::Kind::PostAction);
+    REQUIRE(before.size() == 1);
+    REQUIRE(after.size() == 1);
+    CHECK(after[0].name == "EActionMove");
+    CHECK(after[0].object == person);
+}
+
+TEST_CASE("sim mission: nothing is called without an active mission") {
+    Simulation sim(trigger_map(), SimSetup{});
+    int count = 0;
+    sim.set_mission_handler([&](const MissionCall&) { return ++count, 0; });
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "P1", {0, 0, 0}, 0, kHostPlayer});
+    ticks(sim, 5);
+    CHECK(count == 0);
+}
+
+TEST_CASE("sim camera: a script's move is timed, reported to the mission and read back") {
+    SimSetup setup;
+    setup.cameras.push_back({"cs1", {100, 200, 900}, 90.0f, 45.0f, 0.0f});
+    Simulation sim(test::flat_map(), setup);
+    Calls calls;
+    calls.attach(sim);
+    CHECK(sim.map_camera("CS1") != nullptr);
+    CHECK(sim.map_camera("nope") == nullptr);
+
+    const Vec3 forward = model::camera_forward(90.0f, 45.0f);
+    sim.execute(cmd::CameraMove{{100, 200, 900}, forward, 2.0f, false, true});
+    CHECK(sim.camera_moving());
+    CHECK(sim.script_camera().move == 1);
+    while (sim.time() < 1.0) {
+        sim.tick();
+    }
+    CHECK(sim.camera_moving());
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).empty());
+    while (sim.time() < 2.1) {
+        sim.tick();
+    }
+    CHECK(!sim.camera_moving());
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).size() == 1);
+    CHECK(sim.camera_eye().z == doctest::Approx(900.0f)); // scripts read back where they sent it
+    while (sim.time() < 4.0) {
+        sim.tick();
+    }
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).size() == 1);
+
+    // A move that is not asked to report stays silent.
+    sim.execute(cmd::CameraMove{{0, 0, 500}, forward, 0.0f, false, false});
+    sim.tick();
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).size() == 1);
+}
+
+TEST_CASE("sim camera: follow, turn and locks are the game's, and a cut-scene's end lets go") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    const ObjectId unit = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "Unit1", {200, 0, 0}, 0, kHostPlayer});
+
+    // A player's copy is refused.
+    sim.execute(CommandMessage{kHostPlayer, cmd::CameraLock{model::kCameraLockAll, true}});
+    CHECK(sim.script_camera().locks == 0);
+
+    sim.execute(cmd::CameraLock{model::kCameraLockMove | model::kCameraLockZoom, true});
+    sim.execute(cmd::CameraLock{model::kCameraLockMove, false});
+    CHECK(sim.script_camera().locks == model::kCameraLockZoom);
+
+    sim.execute(cmd::SetMissionCutscene{true});
+    sim.execute(cmd::CameraFollow{unit, kNoObject, {}});
+    sim.execute(cmd::CameraSpin{0.5f, 3.0f});
+    CHECK(sim.script_camera().follow == unit.value);
+    CHECK(sim.script_camera().spin_angle == doctest::Approx(3.0f));
+    sim.execute(cmd::SetMissionCutscene{false});
+    CHECK(sim.script_camera().follow == 0);
+    CHECK(sim.script_camera().spin_rate == 0);
+
+    // What is gone is not followed.
+    sim.execute(cmd::CameraFollow{unit, unit, {}});
+    sim.execute(cmd::Remove{unit});
+    sim.tick();
+    CHECK(sim.script_camera().follow == 0);
+    CHECK(sim.script_camera().look_at == 0);
+}
+
+TEST_CASE("sim sound: music and ambient volumes are kept for the views") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::PlayMusic{"7", 0.2f});
+    sim.execute(cmd::SetMusicLevel{0.6f});
+    CHECK(sim.script_audio().soundtrack == "7");
+    CHECK(sim.script_audio().soundtrack_started == 1);
+    CHECK(sim.script_audio().music_level == doctest::Approx(0.6f));
+    sim.execute(cmd::SetMusicLevel{5.0f});
+    CHECK(sim.script_audio().music_level == doctest::Approx(1.0f));
+
+    sim.execute(cmd::SetAmbientVolume{"River01", 0.0f, false});
+    sim.execute(cmd::SetAmbientVolume{"river01", 0.5f, false});
+    sim.execute(cmd::SetAmbientVolume{"river01", 0.25f, true});
+    REQUIRE(sim.script_audio().ambient.size() == 2);
+    CHECK(sim.script_audio().ambient[0].volume == doctest::Approx(0.5f));
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    CHECK(snapshot.script_audio.ambient.size() == 2);
+}
+
+TEST_CASE("sim mission: a failed mission plays the failure sound and a line in the ticker") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::EndMission{static_cast<std::uint8_t>(MissionResult::Failed), "r", "too bad", 0.0f});
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds()[0].path == "mod:Audio/FX/misc/failed.wav");
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    sim.write_player(kHostPlayer, kNoObject, snap);
+    REQUIRE(!snap.messages.empty());
+    CHECK(snap.messages.back().text == "too bad");
+}
+
+TEST_CASE("sim camera: a script's camera call moves only the player it targets") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    const PlayerId second{2};
+    const Vec3 forward = model::camera_forward(0.0f, 30.0f);
+
+    // Without a target the mission's player (the host) is meant.
+    sim.execute(cmd::CameraMove{{10, 20, 300}, forward, 0.0f, false, false});
+    // A named player's camera is theirs alone.
+    sim.execute(cmd::CameraMove{{50, 60, 700}, forward, 0.0f, false, false, second});
+    sim.execute(cmd::CameraLock{model::kCameraLockZoom, true, second});
+    sim.tick();
+
+    Snapshot host, other;
+    sim.write_snapshot(host);
+    other = host;
+    sim.write_player(kHostPlayer, kNoObject, host);
+    sim.write_player(second, kNoObject, other);
+    CHECK(host.script_camera.eye.z == doctest::Approx(300.0f));
+    CHECK(other.script_camera.eye.z == doctest::Approx(700.0f));
+    CHECK(host.script_camera.locks == 0);
+    CHECK(other.script_camera.locks == model::kCameraLockZoom);
+
+    // A script that names a player reads that player's camera; the cut-scene is theirs, too.
+    sim.set_camera_target(second);
+    CHECK(sim.script_camera().eye.z == doctest::Approx(700.0f));
+    sim.execute(cmd::SetMissionCutscene{true, second});
+    sim.write_player(second, kNoObject, other);
+    sim.write_player(kHostPlayer, kNoObject, host);
+    CHECK(other.script_camera.cutscene);
+    CHECK_FALSE(host.script_camera.cutscene);
+    sim.execute(cmd::SetMissionCutscene{false});
+    sim.write_player(second, kNoObject, other);
+    CHECK_FALSE(other.script_camera.cutscene);
+    sim.set_camera_target(kNoPlayer);
+    CHECK(sim.script_camera().eye.z == doctest::Approx(300.0f));
+
+    // A player nobody is refused.
+    sim.execute(cmd::CameraMove{{0, 0, 1}, forward, 0.0f, false, false, PlayerId{999}});
+    sim.write_player(kHostPlayer, kNoObject, host);
+    CHECK(host.script_camera.eye.z == doctest::Approx(300.0f));
+}

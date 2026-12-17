@@ -1,6 +1,7 @@
-// Script sounds (Audio::PlaySample…, GameObject::AttachSound). They are state of the
-// simulation (oe/sim/sounds.hpp, docs/sim.md "Script sounds and messages"): every change is
-// a command, and a view plays what it finds there.
+// Script sounds (Audio::PlaySample…, GameObject::AttachSound), music and the volume of a
+// map's ambient sounds. They are state of the simulation (oe/sim/sounds.hpp, docs/sim.md
+// "Script sounds and messages" and "Script camera and sound"): every change is a command,
+// and a view plays what it finds there.
 #include "api/bridge.hpp"
 
 #include "host_hooks.hpp"
@@ -43,6 +44,12 @@ void attach_sound(const Actor& a, int id, bool attach) {
     }
 }
 
+void set_ambient(const char* name, float volume, bool by_file) {
+    if (bridge::simulation() && name && *name && std::isfinite(volume)) {
+        bridge::execute(sim::cmd::SetAmbientVolume{name, volume, by_file});
+    }
+}
+
 } // namespace
 
 int Audio::PlaySample(const char* file) { return play(file, {}, false, false); }
@@ -76,6 +83,39 @@ void Audio::SetVolume(int id, float volume) {
         bridge::execute(sim::cmd::SetSoundVolume{static_cast<std::uint32_t>(id), volume});
     }
 }
+
+// The second argument is **likely** the intensity to start at (every call passes 0).
+void Audio::PlaySoundtrack(const char* name, float level) {
+    if (bridge::simulation() && name) {
+        bridge::execute(sim::cmd::PlayMusic{name, level});
+    }
+}
+
+void Audio::StopSoundtrack() {
+    if (bridge::simulation()) {
+        bridge::execute(sim::cmd::PlayMusic{{}, 0.0f});
+    }
+}
+
+void Audio::SetMusicLevel(float level) {
+    if (bridge::simulation() && std::isfinite(level)) {
+        bridge::execute(sim::cmd::SetMusicLevel{level});
+    }
+}
+
+float Audio::GetMusicLevel() {
+    const sim::Simulation* s = bridge::simulation();
+    return s ? s->script_audio().music_level : 0.0f;
+}
+
+void Game::SetAmbientSoundVolumeByName(const char* name, float volume) {
+    set_ambient(name, volume, false);
+}
+
+void Game::SetAmbientSoundVolumeBySound(const char* file, float volume) { set_ambient(file, volume, true); }
+
+// **likely**: the area falls silent.
+void Game::StopAmbientSound(const char* name) { set_ambient(name, 0.0f, false); }
 
 void GameObject::AttachSound(int id) { attach_sound(*this, id, true); }
 void GameObject::UnattachSound(int id) { attach_sound(*this, id, false); }

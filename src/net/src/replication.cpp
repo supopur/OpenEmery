@@ -457,7 +457,8 @@ enum : std::uint16_t {
     kDoses = 1u << 7,
     kNavigator = 1u << 8,
     kFireParams = 1u << 9, // present in this snapshot
-    kKnownPlayerFields = (1u << 10) - 1,
+    kScriptCamera = 1u << 10, // what scripts asked of this player's camera
+    kKnownPlayerFields = (1u << 11) - 1,
 };
 
 } // namespace
@@ -507,7 +508,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     const Snapshot* was = base ? &base->snapshot : nullptr;
     w(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score);
+      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
 
     const bool objects_changed = !base || base->objects != next.objects;
     w(objects_changed);
@@ -548,6 +549,11 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_if_changed(w, was ? &was->agent_jets : nullptr, s.agent_jets);
     write_keyed(w, was ? &was->freeplay_events : nullptr, s.freeplay_events,
                 [](const auto& v) { return v.id; }, equal);
+    write_if_changed(w, was ? &was->mission_objectives : nullptr, s.mission_objectives);
+    w(s.mission_countdown);
+    write_if_changed(w, was ? &was->mission : nullptr, s.mission);
+    write_if_changed(w, was ? &was->weather : nullptr, s.weather);
+    write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -569,6 +575,7 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
                 : 0;
     mask |= !base_navigator || !(*base_navigator == navigator) ? kNavigator : 0;
     mask |= next.fire_params ? kFireParams : 0;
+    mask |= !base || !(base->script_camera == next.script_camera) ? kScriptCamera : 0;
     w.varint(mask);
     if (mask & kGroups)
         w(next.groups);
@@ -590,6 +597,8 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
         w(navigator);
     if (mask & kFireParams)
         w(next.fire_params->write_text());
+    if (mask & kScriptCamera)
+        w(next.script_camera);
 }
 
 Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::NavigatorState& navigator,
@@ -616,7 +625,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
 
     r(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score);
+      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
 
     bool objects_changed = false;
     r(objects_changed);
@@ -652,6 +661,11 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.recent_fire_events, [](const auto& v) { return v.seq; }, ignore);
     read_if_changed(r, s.agent_jets);
     read_keyed(r, s.freeplay_events, [](const auto& v) { return v.id; }, ignore);
+    read_if_changed(r, s.mission_objectives);
+    r(s.mission_countdown);
+    read_if_changed(r, s.mission);
+    read_if_changed(r, s.weather);
+    read_if_changed(r, s.script_audio);
 
     const auto mask = static_cast<std::uint16_t>(r.varint());
     if ((mask & ~kKnownPlayerFields) != 0) {
@@ -675,6 +689,8 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         r(s.watched_heat_dose, s.watched_smoke_fed);
     if (mask & kNavigator)
         r(navigator);
+    if (mask & kScriptCamera)
+        r(s.script_camera);
     s.fire_params.reset();
     if (mask & kFireParams) {
         std::string text;

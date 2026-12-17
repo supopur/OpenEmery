@@ -638,12 +638,18 @@ struct GameServer::Impl {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return;
         }
+        std::vector<sim::ObjectId> arrived{id};
         for (const std::string& person : crew) { // seated inside (unnamed: likely)
             const sim::ObjectId p = s.world().next_id();
             s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, person, "", start, 0, c.player});
             if (s.world().exists(p)) {
                 s.execute(sim::cmd::AddPassenger{id, p});
+                arrived.push_back(p);
             }
+        }
+        // A mission script hears of the vehicle and its crew (OnSquad..Arrived).
+        for (const sim::ObjectId unit : arrived) {
+            s.execute(sim::cmd::AnnounceSquadArrival{unit});
         }
         if (distance > 0) { // drive (walk) in from the entry
             Vec3 goal = start + direction * distance;

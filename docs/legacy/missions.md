@@ -2,7 +2,8 @@
 
 Research for **Stage S3** of [script-roadmap.md](../script-roadmap.md).
 Source (read-only): `reference/game/911 - First Responders/Data/Scripts/Game/Mission/` (`1.script` through `20.script` and `tutorial.script`; `empty.script` and `animals.script` also exist in the folder but are not campaign missions).
-Implementation status checked against `src/script/legacy_api_implemented.txt`.
+Implementation status checked against `src/script/legacy_api_implemented.txt` **before S3 was built**
+(the status columns below are out of date; [../sim.md](../sim.md) "Missions and triggers" says what exists).
 
 Confidence markers:
 - **confirmed** — directly observed in the 21 mission scripts or `src/script/legacy_api_implemented.txt`.
@@ -58,7 +59,7 @@ Confidence markers:
 - `IsTutorial()` (`1/21`, `tutorial.script`): marks tutorial mission (**confirmed**).
 - `GetFailReason()`, `GetFailComment()`, `GetSuccessComment()` (used in missions 11–20 + tutorial): return end-screen keys (**confirmed**).
 
-### `On*` callbacks (none wired in OpenEmery yet — **confirmed**)
+### `On*` callbacks (which of them OpenEmery calls: [../sim.md](../sim.md) "Missions and triggers")
 
 | Callback | Missions | Triggered when (**confirmed** / **likely**) |
 |---|---:|---|

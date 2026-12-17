@@ -104,6 +104,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     options.traffic = traffic;
     options.hide_named = traffic; // STOPGAP: see docs/sim.md, "Temporary stopgaps"
     options.log_orders = log_orders_;
+    options.challenge = challenge_;
     options.time_of_day = static_cast<float>(scene.day_seconds);
     if (scene.time_gradient) {
         options.day_cycle = scene.day_cycle;
@@ -368,8 +369,16 @@ void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
     link_->watch(selected_.empty() ? sim::kNoObject : selected_.front());
 }
 
-void SimView::sync_camera(const sim::Snapshot& latest, Scene& scene) {
+void SimView::sync_camera(const sim::Snapshot& latest, double time,
+                         const std::function<std::optional<Vec3>(std::uint32_t)>& where, Scene& scene) {
     auto& camera = scene.camera;
+    // What a script asked for, over what the player did this frame.
+    render::ScriptCameraScene shot;
+    shot.time = time;
+    shot.cutscene = latest.script_camera.cutscene; // this player's: the mission's can name another
+    shot.object_position = where;
+    shot.ground_height = [this](float x, float y) { return link_->ground_height(x, y); };
+    camera_driver_.apply(camera, latest.script_camera, shot);
     const Vec3 forward = camera.forward();
     if (latest.camera_jump != camera_jumps_) {
         camera_jumps_ = latest.camera_jump;
@@ -385,6 +394,7 @@ void SimView::sync_camera(const sim::Snapshot& latest, Scene& scene) {
         }
         camera.distance = distance;
         camera.pivot = eye + forward * distance;
+        camera_driver_.place(camera);
     }
     const Vec3 eye = camera.eye();
     if (eye.x != told_eye_.x || eye.y != told_eye_.y || eye.z != told_eye_.z ||
@@ -698,7 +708,23 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                              *link_);
     fire_debug_.update(renderer, scene, latest);
     sync_spawned(latest, stream, scene);
-    sync_camera(latest, scene);
+    sync_camera(
+        latest, previous.time + (latest.time - previous.time) * view.alpha,
+        [&](std::uint32_t id) -> std::optional<Vec3> {
+            const sim::ObjectState* b = latest.find(sim::ObjectId{id});
+            if (!b) {
+                return std::nullopt;
+            }
+            const sim::ObjectState* a = previous.find(sim::ObjectId{id});
+            if (!a) {
+                return b->position;
+            }
+            const float t = static_cast<float>(view.alpha);
+            return Vec3{a->position.x + (b->position.x - a->position.x) * t,
+                        a->position.y + (b->position.y - a->position.y) * t,
+                        a->position.z + (b->position.z - a->position.z) * t};
+        },
+        scene);
     // The camera height a script allows (the eye's height over the point it looks at).
     if (const float rise = std::sin(scene.camera.pitch()); rise > 0.05f) {
         if (latest.camera_max_z) {

@@ -143,6 +143,10 @@ struct Action {
                                // value the seconds left)
 };
 
+// The engine's action class of an action, as scripts spell it ("EActionEnterCar"):
+// GameObject::IsCurrentAction and the missions' OnPreAction / OnPostAction / OnAbortAction.
+std::string_view action_class_name(const Action& action);
+
 // A point of a mover's route.
 struct Waypoint {
     Vec3 position;

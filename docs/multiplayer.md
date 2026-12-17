@@ -92,6 +92,10 @@ A joining client gets everything (`full`); after that, only changes:
   (owner, callback, due tick, interval, paused) and the total, for the debug HUD,
 - script events ([sim.md](sim.md) "Events") run on the server only; clients get the first 128
   subscriptions and last 32 recent events (`EventView`, protocol version 6), for the debug HUD,
+- the campaign mission's status (result, cut-scene, black bars, texts), objectives and
+  countdown ([sim.md](sim.md) "Missions and triggers", protocol version 9),
+- the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
+- what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,
 - per player: selection, groups, messages, camera jumps, the watched object's route and fires.
 

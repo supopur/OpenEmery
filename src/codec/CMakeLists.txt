@@ -17,6 +17,8 @@ add_library(oe_codec
   src/legacy/lights.cpp
   src/legacy/ui.cpp
   src/legacy/freeplay.cpp
+  src/legacy/campaign.cpp
+  src/legacy/soundtracks.cpp
 )
 add_library(oe::codec ALIAS oe_codec)
 target_include_directories(oe_codec PUBLIC include)

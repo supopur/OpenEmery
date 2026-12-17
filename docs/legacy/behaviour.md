@@ -263,6 +263,26 @@ range flee from it) are **likely**, not confirmed.
 - Rotation: the original's limits annoyed the maintainer. OpenEmery allows free rotation,
   limited only so the camera never looks into the sky or under the map.
 
+### Script camera (2026-12-17)
+
+- **In multiplayer** a script's camera move affects only the player it targets; the others keep their
+  own cameras (**confirmed**, maintainer). The target is, by default, the player who caused it or the
+  mission's player; the script can name one (OpenEmery: `OECamera::SetTargetPlayer`;
+  [sim.md](../sim.md) "Script camera and sound", D-111).
+- **Player input while a script has the camera:** the maintainer does not know. OpenEmery locks the
+  camera input of the targeted player during a cut-scene and during a move, and until the script
+  lets go (**likely**; to confirm).
+
+## Missions (2026-12-17)
+
+- **End of a mission:** on success or failure the original only shows a message in the sliding text
+  bar (the HUD message ticker) and plays a sound. There is no statistics screen (**confirmed**,
+  maintainer).
+- **Money:** every mission has a budget. Ordering units during a mission costs money from it, and
+  running out of money blocks ordering (**confirmed**, maintainer). The campaign budget comes from
+  `Specs/campaign.xml` (the server starts with it); what an order costs is the unit's price in the
+  vehicle list ([sim.md](../sim.md) "Missions and triggers").
+
 ## Minimap
 
 - Shows dots for units, coloured by service (fire, police, EMS), fires (as a heat map),

@@ -120,6 +120,11 @@ headers needs the same macros: they are PUBLIC on the target.
     destroyed the temporary after the statement even when the right side had been skipped
     (a crash in KH's demonstration callouts). Test:
     `tests/script/test_police_game_data.cpp`, "KH: callouts from the debug panel spawn".
+21. **A temporary assigned to a data member in a loop** (`src/var.cxx`, `G__letvariable`):
+    `mPerson = Person(obj);` in loop bytecode resolved the member of `this` wrongly after
+    building the temporary ("Person::operator= called on a null object": base missions 6, 8
+    and the tutorial stopped in `Start`). Such a statement is left out of bytecode. Test:
+    `tests/script/test_legacy_host.cpp`.
 8. **String literals** (`src/Api.cxx`, `G__saveconststring`): a hash set of C strings
    instead of building two `std::string`s and searching a `std::set` each time a
    literal is evaluated.

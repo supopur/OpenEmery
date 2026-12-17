@@ -1,0 +1,126 @@
+#pragma once
+// Campaign mission state: objectives, named timers, countdown, world counters, cut-scene
+// flags, the result and map triggers (docs/sim.md "Missions"). All state lives in
+// Simulation and changes only through sim commands. Callbacks to the MissionScript are
+// queued during a tick and handed out at fixed points of it.
+
+#include "oe/sim/ids.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace oe::sim {
+
+struct MissionObjective {
+    std::string key;
+    std::string comment;
+    std::string hint;
+    bool accomplished = false;
+    bool failed = false;
+    bool operator==(const MissionObjective&) const = default;
+};
+
+struct MissionTimer {
+    std::string name;
+    float duration_seconds = 0.0f;
+    std::uint64_t due_tick = 0;
+    std::uint32_t interval_ticks = 0; // 0 = single-shot
+    std::uint64_t paused_remaining_ticks = 0;
+    bool paused = false;
+};
+
+struct MissionCountdown {
+    bool active = false;
+    bool paused = false;
+    std::int32_t remaining_seconds = 0;
+    std::uint32_t tick_accum = 0;
+    Vec3 color{1.0f, 1.0f, 1.0f};
+    bool operator==(const MissionCountdown&) const = default;
+};
+
+// Legacy MissionState: what the script's GetMissionState() returns.
+enum class MissionResult : std::uint8_t { Running = 0, Succeeded = 1, Failed = 2 };
+inline constexpr std::uint8_t kMissionResultCount = 3;
+
+// What a view shows of the mission besides objectives and countdown.
+struct MissionStatus {
+    bool active = false; // a mission script runs
+    MissionResult result = MissionResult::Running;
+    bool cutscene = false;   // Mission::StartCutScene: the interface hides, input is not taken
+    bool black_bars = false; // Mission::ShowBlackBars
+    std::string fail_reason; // keys of the script (fail.xml, supervisor comments)
+    std::string comment;
+    float rating = 0;
+    bool operator==(const MissionStatus&) const = default;
+};
+
+// The groups Mission::GetCounter counts casualties in.
+enum class CasualtyGroup : std::uint8_t { Civilians, Squads, Gangsters, Animals };
+inline constexpr std::size_t kCasualtyGroupCount = 4;
+
+struct MissionState {
+    MissionStatus status;
+    std::vector<MissionObjective> objectives;
+    bool had_objective = false; // one was ever added (IsDefaultLogicPositive)
+    std::vector<MissionTimer> timers;
+    MissionCountdown countdown;
+    // Mission::IncCounter and SetCounter, by folded counter name: added to the live count.
+    std::map<std::string, std::int32_t> counter_offsets;
+    // Running totals since the mission started ("Person injuries", "Civil deaths").
+    std::array<std::int32_t, kCasualtyGroupCount> injuries{};
+    std::array<std::int32_t, kCasualtyGroupCount> deaths{};
+    std::uint32_t comment_ticks = 0;
+    std::uint64_t started_tick = 0;
+    bool update_on_pause = false; // Game::EnableUpdateMissionOnPause
+    std::set<ObjectId> burning;   // objects OnStartBurning was raised for
+};
+
+// A call of the MissionScript the simulation asks for. Objects and names mean what the
+// callback of the kind takes (docs/legacy/scripts.md "Mission callbacks").
+struct MissionCall {
+    enum class Kind : std::uint8_t {
+        Update,         // every tick
+        State,          // poll GetMissionState (a few times a second)
+        Timer,          // name, value (the timer's seconds)
+        CountDownEnded,
+        Trigger,        // name, object
+        StartBurning,   // object
+        StopBurning,    // object
+        FullBurned,     // object
+        Explode,        // object
+        PersonInjured,  // object
+        PersonKilled,   // object
+        ActionTag,      // name (the tag), object
+        Hit,            // object (the victim), other (the attacker), position
+        Collision,      // object, other
+        PhysicsEvent,   // object
+        PreAction,      // name (EAction...), object (the owner), params; may answer "skip"
+        PostAction,     // the same
+        AbortAction,    // the same
+        PathFinished,   // name (the path), object
+        SquadArrived,   // object (a person a player called)
+        SquadVehicleArrived,
+        MissionLeft,    // object: it leaves the map (it is removed right after)
+        CameraTransitionFinished,
+    };
+    Kind kind = Kind::Update;
+    std::string name;
+    float value = 0.0f;
+    ObjectId object;
+    ObjectId other;
+    Vec3 position;
+    // ActionCallback::Parameters of the action calls: [0] and [3] the target object's id
+    // (0: none), [1] the person put somewhere, [2] the equipment.
+    std::array<std::int32_t, 5> params{};
+};
+
+// What a handler answers. PreAction: 1 skips the action (ACTION_SKIP).
+using MissionHandler = std::function<int(const MissionCall&)>;
+
+} // namespace oe::sim

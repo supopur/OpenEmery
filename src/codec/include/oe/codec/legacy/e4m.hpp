@@ -8,6 +8,7 @@
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
 #include "oe/model/map.hpp"
+#include "oe/model/script_view.hpp"
 
 #include <vector>
 
@@ -25,6 +26,10 @@ Result<Bytes> write_e4m(const model::Map& map);
 // The map's entry points, decoded from the 44-byte records the map keeps in
 // `extra` ("entry_points"). Records that are not finite numbers are left out.
 std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map);
+
+// The map's named cameras (docs/formats/e4m.md, "Named cameras"), from the records the map
+// keeps in `extra`. Records that are not finite numbers are left out.
+std::vector<model::MapCameraView> map_cameras(const model::Map& map);
 
 Result<model::TerrainTexture> read_eft(ByteView data);
 

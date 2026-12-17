@@ -53,6 +53,10 @@ struct FreePlay {
 
     // False if the mod is not there.
     bool start(const char* mod_folder) {
+        if (std::getenv("OE_GAME_DIR") == nullptr) {
+            MESSAGE("skipped, OE_GAME_DIR is not set");
+            return false;
+        }
         std::filesystem::path game = std::getenv("OE_GAME_DIR");
         if (std::filesystem::is_directory(game / "Data")) game /= "Data";
         const std::filesystem::path mod =

@@ -191,11 +191,6 @@ bool ExistsFreeRescueDog() {
     return s && s->exists_free_rescue_dog();
 }
 
-// Triggers are not modelled yet.
-bool IsCivilianInTrigger(const char*, unsigned int, bool) {
-    return false;
-}
-
 // **likely**: "normal" objects leave out hidden ones and buildings.
 bool ExistsNormalObjectWithFlagSet(int flag) {
     return count_with_flag(flag, true) > 0;

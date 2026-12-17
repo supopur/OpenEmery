@@ -1,5 +1,6 @@
 #include "session.hpp"
 
+#include "oe/codec/legacy/campaign.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
@@ -288,14 +289,30 @@ void start_free_play(const vfs::Vfs& vfs, Session& session) {
     session.notes.push_back(line);
 }
 
+// The campaign's mission for the map, if it has one.
+std::optional<model::CampaignMission> campaign_mission(const vfs::Vfs& vfs, const std::string& map,
+                                                       std::vector<std::string>& notes) {
+    const auto bytes = vfs.read("Specs/campaign.xml");
+    if (!bytes) {
+        return std::nullopt;
+    }
+    const auto campaign = codec::legacy::read_campaign(*bytes);
+    if (!campaign) {
+        notes.push_back("Specs/campaign.xml: " + campaign.error().message);
+        return std::nullopt;
+    }
+    const model::CampaignMission* mission = campaign->find_by_map(map);
+    return mission ? std::optional<model::CampaignMission>(*mission) : std::nullopt;
+}
+
 // Free play settings of the mod: parameters, event definitions, and starting budget.
 std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, std::string_view map_file,
-                                                          std::vector<std::string>& notes) {
+                                                          bool challenge, std::vector<std::string>& notes) {
     const char* path = "Specs/fp_params_endless.xml";
-    if (map_file.starts_with("mp_freeplay")) {
+    if (challenge) {
+        path = map_file.starts_with("mp_") ? "Specs/fp_params_challenge_mp.xml" : "Specs/fp_params_challenge.xml";
+    } else if (map_file.starts_with("mp_freeplay")) {
         path = "Specs/fp_params_endless_mp.xml";
-    } else if (map_file.find("challenge") != std::string_view::npos) {
-        path = "Specs/fp_params_challenge.xml";
     } else if (map_file.find("_d.") != std::string_view::npos) {
         path = "Specs/fp_params_endless_d.xml";
     }
@@ -342,8 +359,12 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const auto slash = options.map.find_last_of("/\\:");
     const std::string map_file =
         lower_ascii(slash == std::string::npos ? options.map : options.map.substr(slash + 1));
-    setup.freeplay = map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
+    setup.cameras = codec::legacy::map_cameras(*map);
+    setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
+    setup.freeplay =
+        setup.challenge || map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
+    setup.person_traits = codec::legacy::person_traits; // people a map places injured start so
     // Unit data (doors, seats, flying): the prototypes, with seats from Specs/vehicles.xml.
     std::unordered_map<std::string, std::pair<int, int>> seats;
     if (auto xml = vfs.read("Specs/vehicles.xml")) {
@@ -366,8 +387,13 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     more.push_back(kSquadParamedic);
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
     session->squad = choose_squad(vfs, setup, session->catalog, crew);
-    setup.freeplay_params = load_freeplay_params(vfs, map_file, session->notes);
-    setup.money = options.money.value_or(setup.freeplay_params ? setup.freeplay_params->start_budget : 0);
+    setup.freeplay_params = load_freeplay_params(vfs, map_file, setup.challenge, session->notes);
+    const std::optional<model::CampaignMission> mission =
+        options.campaign && options.scripts ? campaign_mission(vfs, options.map, session->notes)
+                                            : std::nullopt;
+    setup.money = options.money.value_or(mission                  ? mission->budget
+                                         : setup.freeplay_params ? setup.freeplay_params->start_budget
+                                                                 : 0);
     const auto bounds = playable_bounds(*map);
     session->centre = {(bounds[0] + bounds[2]) * 0.5f, (bounds[1] + bounds[3]) * 0.5f, 0};
     session->entry = choose_entry(*map, session->centre, setup);
@@ -433,11 +459,19 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         if (map_file.starts_with("freeplay")) {
             start_free_play(vfs, *session);
         }
+        if (mission) {
+            if (const auto started = session->scripts->start_campaign_mission(mission->script); !started) {
+                session->notes.push_back("mission script: " + started.error().message);
+            } else {
+                session->mission = true;
+                session->notes.push_back("mission " + mission->name + ": " + mission->script);
+            }
+        }
     }
     // STOPGAP: see docs/sim.md, "Temporary stopgaps". Hides every named vehicle, person
     // and object: the mods' free play scripts hide their callout assets (named objects) at
     // the start; where none runs, this stands in for it.
-    if (options.hide_named && !session->free_play) {
+    if (options.hide_named && !session->free_play && !session->mission) {
         std::size_t hidden = 0;
         for (const auto& o : map->objects) {
             const std::string name = lower_ascii(o.name);

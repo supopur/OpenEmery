@@ -1,0 +1,31 @@
+{
+  "note": "OpenEmery extensions to the script API: whose camera the Camera:: calls of a script act on (docs/modding/openemery-api.md, docs/sim.md \"Script camera and sound\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OECamera",
+      "functions": [
+        {
+          "name": "SetTargetPlayer",
+          "returns": "void",
+          "params": [
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "GetTargetPlayer",
+          "returns": "int",
+          "params": []
+        },
+        {
+          "name": "ClearTargetPlayer",
+          "returns": "void",
+          "params": []
+        }
+      ]
+    }
+  ]
+}

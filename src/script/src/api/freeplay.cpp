@@ -147,6 +147,7 @@ void Mission::PlayComment(const char* key) {
     if (bridge::simulation() && key && *key) {
         bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::Ticker, sim::kNoObject, localized(key), -1,
                                               {1, 1, 1}});
+        bridge::execute(sim::cmd::SetMissionCommentPlaying{40});
     }
 }
 

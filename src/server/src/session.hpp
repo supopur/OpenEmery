@@ -47,6 +47,7 @@ struct Session {
     std::vector<net::Callout> callouts;
     std::vector<std::string> notes;
     bool free_play = false; // the mod's free play script runs
+    bool mission = false;   // a campaign mission script runs
 };
 
 // ASCII lower case.

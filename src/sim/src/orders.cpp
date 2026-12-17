@@ -68,6 +68,15 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return m.vehicle_like() && !m.vehicle && m.max_transports > 0 && persons_.find(a.other);
     case OrderKind::Tag:
         return true;
+    case OrderKind::Use: {
+        const std::uint32_t ts = world_.slot(a.other);
+        if (inside || m.vehicle_like() || ts == World::kNoSlot || a.other == m.id) {
+            return false;
+        }
+        a.target = world_.position(ts);
+        a.value = kPickUpReach + world_.radius_xy(ts);
+        return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_walk(m, world_.position(m.slot), a.target);
+    }
     case OrderKind::Follow: {
         const std::uint32_t ts = world_.slot(a.other);
         if (inside || m.vehicle_like() || ts == World::kNoSlot || a.other == m.id) {
@@ -363,6 +372,20 @@ void Simulation::order_step(Mover& m, Action& a) {
             if (!plan_move(m, there)) {
                 finish_action(m, false);
             }
+        }
+        break;
+    }
+    case OrderKind::Use: {
+        const std::uint32_t ts = world_.slot(a.other);
+        if (ts == World::kNoSlot) {
+            finish_action(m, false);
+            break;
+        }
+        if (distance_xy(pos, world_.position(ts)) <= a.value || m.next >= m.route.size() || walk(m, 1)) {
+            // Where the walk grid ends short of the object (a switch on a wall) it is used from there.
+            m.route.clear();
+            m.next = 0;
+            finish_action(m, true);
         }
         break;
     }

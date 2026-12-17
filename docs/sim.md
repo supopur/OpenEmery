@@ -410,7 +410,7 @@ All numbers are **likely**; the original's are unknown.
   150), running up to 1.6x when far behind.
 - `PushActionScoutHouse` waits 5 s (what the original reveals is **unknown**); `PushActionDisappear` waits and
   removes; `Vehicle::SetVehicleRole` sets the type the unit reports (`cmd::SetVehicleRole`).
-- **Tag**: `event::ActionTag{object, tag}`; no mission `OnActionTag` hook exists yet, the event is all there is.
+- **Tag**: `event::ActionTag{object, tag}`; a campaign mission hears it as `OnActionTag` ("Missions and triggers").
 - **PickUp** (within 600) / **Drop**: `Mover::carried_objects`; objects are hidden and ride at the carrier's
   position; a drop puts them 80 units in front. Persons carried stay `PersonState::carrying`.
 - `PersonValue::GangsterSymbolDisabled` backs Person::Set/GetDisableGangsterSymbol.
@@ -724,6 +724,67 @@ on the line, and the speed goes by time, not frames; 75 layout units a second, t
 original's is **unknown**), and hints show in `HelpTextWindow.xml` over the navigator
 (5 s without a duration of their own, **unknown**).
 
+## Script camera and sound
+
+State of the simulation that every view carries out itself (D-110): `model::ScriptCamera` and
+`model::ScriptAudio` (`oe/model/script_view.hpp`) in `Snapshot::script_camera` and `script_audio`.
+The camera is **per player** (D-111): each player's `PlayerView` holds its `ScriptCamera`, the snapshot carries
+it in the per-player part (`write_player`, field `kScriptCamera` of the player mask), and a script's camera
+call moves only the player it targets. Music and ambient volumes are shared. Both are changed by game-only commands (`CameraMove`, `CameraFollow`, `CameraSpin`, `CameraShake`,
+`CameraShakeEnabled`, `CameraLock`, `SetCameraPitchLimit`, `PlayMusic`, `SetMusicLevel`,
+`SetAmbientVolume`; `src/presentation.cpp`). Each camera command and `SetMissionCutscene` has a `player`
+field: none means `Simulation::camera_player()`, the player a script named (below), else the one it answers
+(`script_player`), else the host (the mission's player); an invalid player is refused.
+
+- **Moves:** `Camera::StartTransition(name, seconds)`, `StartTransition(pos, yaw, pitch, roll, seconds)`,
+  `Move(name, seconds)` become a `CameraMove`; `SetCameraToLocation`, `SetRotation`, `LookAt` and
+  `LookAtPoint` are moves without the report. A named camera comes from the map (`SimSetup::cameras`,
+  `codec::legacy::map_cameras`, docs/formats/e4m.md "Named cameras"); the angles are degrees and the
+  yaw counts counter-clockwise from +X (**likely**). An unknown name still makes a move (to where the camera
+  is), so a mission waiting for it goes on. When a reporting move's time has passed (the simulation's clock,
+  so pause and game speed apply) `OnCameraTransitionFinished` is queued once; `IsCameraTransitioning` is true
+  until then. Without a view, the simulation takes the pose as the camera's, so `Camera::Get` and
+  `GetRotation` answer; a view's own `ReportCamera` replaces it.
+- **Follow, look, turn:** `FollowTarget(object, offset, flag)` keeps the view on an object (zero offset: at
+  the distance it has), `LookAtTarget` turns it to one, `Rotate(yaw, pitch, roll, speed)` turns around the
+  point looked at by `yaw` degrees at `speed` degrees a second, counter-clockwise for a positive angle (**likely**;
+  pitch, roll and the flag arguments are not applied; the base mission 8 and 11 cut-scenes call
+  `Rotate(-10000, 0, 0, -10)`). A new move, `Camera::Set` or the end of a cut-scene lets go of all three.
+- **Locks:** `LockCameraMovement/Rotation/Zoom` and `Disable/EnableCameraXYMovement/ZMovement/Rotation`
+  (the same bits, **likely**) stop the player's input on the view; the view also takes no input during a
+  cut-scene or a move. `Set/GetMin/MaxCamPitch` limit the pitch in degrees.
+- **Shake:** `StartCamShake(strength, seconds)` (**likely** this order; one strength unit is 10 world units
+  of sway, **unknown**) and `SetShakingEnabled`.
+- **Cut-scene end:** `Mission::EndCutScene(true, seconds)` moves each view back to where it was when
+  `StartCutScene` began (the view keeps that; **likely**); no `OnCameraTransitionFinished` for it.
+- **The view:** `render::ScriptCameraDriver` (`src/render`, tests without a window) applies it after the
+  player's input each frame: a move starts from the view's own camera and eases (smoothstep) to the pose; a
+  view that joins late does not replay a move that is over.
+- **Music:** `Audio::PlaySoundtrack(name, level)` (the second argument is the start intensity, **likely**),
+  `StopSoundtrack`, `SetMusicLevel`, `GetMusicLevel`. `audio::MusicPlayer` (`src/audio`) plays the soundtrack
+  of `Audio/Soundtracks/soundtracks.xml` (`codec::legacy::read_soundtracks`): the piece whose level matches;
+  on a level change a `<transition target mode>` of the playing piece switches at once (`start`) or
+  cross-fades from the same position (`fade_sync`, 1.5 s, **unknown**); without one the new level waits for
+  the piece to end; an ended piece goes to its `next` (an id, `prev`, `2loop` as piece 2, `stop`).
+- **Ambient volume:** `Game::SetAmbientSoundVolumeByName(area, v)` / `BySound(file, v)` / `StopAmbientSound`
+  set `ScriptAudio::ambient`; `AmbientField::set_volume` applies them (also to areas that load later).
+- **Not done:** `Camera::StartTransition` with six floats, `Move(pos, look, seconds)`, `ZoomIn/Out(To)`,
+  `Restrict`, `EnableEntryPoint`, `Synchronize*`; `Audio::PlaySample3DAndReplace`, `PlayVideo`,
+  `PlayTextureVideo`; `Game::SetMapBoundsBlockCamera`; hiding the interface and drawing black bars in a
+  cut-scene; the soundtrack of free play without a script; `oe-viewer` plays music only with `--audio`.
+
+**Multiplayer (maintainer, 2026-12-17; D-111):** a script's camera move affects only the player it targets;
+the others keep their cameras. A script names one with `OECamera::SetTargetPlayer(player)` (a player number,
+`ClearTargetPlayer()` goes back to the default, `GetTargetPlayer()` reads it; the choice is the host's, not
+replicated). `Camera::Get*`, `IsCameraTransitioning` and the other queries read the target's camera.
+`StartCutScene` marks the target's camera as in a cut-scene (`ScriptCamera::cutscene`: the view takes no
+input and remembers its camera); `EndCutScene` and the end of the mission let every such camera go.
+The base game's missions never name a player, so in single-player everything is the host's.
+
+**Mission end:** `EndMission` writes the comment into the ticker (red for a failure) and plays
+`Audio/FX/misc/failed.wav` or `points.wav` (a non-positional `PlaySound`; which file the original plays is
+**likely**, the engine names both). The original shows no statistics screen (maintainer, 2026-12-17).
+
 ## Virtual objects
 
 A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtualObject` and
@@ -926,8 +987,9 @@ it stands in for exists; search the code for `STOPGAP`.
   `oe-viewer --sim --traffic`). The mods' freeplay scripts hide their callout assets
   (objects named with prefixes such as `FCM_`, `POS_`, `gsg`, oil-spill dummies, bombs).
   On a free play map they now do ("Free play start"), and the stopgap does nothing; on
-  other maps traffic mode still hides every object whose name is not `Unnamed`. **Remove**
-  once the campaign's mission scripts run.
+  other maps traffic mode still hides every object whose name is not `Unnamed`; on a
+  campaign map the mission script runs and nothing is hidden. **Remove** once it is checked
+  that the missions hide what they need.
 
 
 ## Plan: a navigation mesh
@@ -998,7 +1060,76 @@ Facts to get from the maintainer or the original game (not to guess):
 
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
-- **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot` (`kProtocolVersion = 7`).
+- **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10).
 - **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, healed, or arrested. Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. Crime events only set a civilian fleeing (no command makes a civilian a gangster yet). Player-owned units are never dispatched by the director.
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
-- **Not done yet:** `<timezones>` multipliers, `<cleanup>` sweeper, `<climate>` weather Markov transitions, Challenge-mode abort (`ChallengeAbortRatingDifference`), and dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake` or `EFPDemonstration` crowds).
+- **Time of day (`<timezones>`, **likely**):** each block holds from its `starttime` until the next one; before the first of the day the day's last holds. A block's factor multiplies the event's `AverageFrequency` (pickpocketing, runningamok, murderer, shoplifting, bomber, rowdy, hostagetaking, arsonist, rabiddog, demonstration, bankrobbery; other events are not scaled), and `vehicletraffic` / `persontraffic` divide the wait between NPC spawns (0 stops them). The map's spawn limit stays.
+- **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). State only: nothing draws or plays it yet (no `sound`, `sound2`), and the sim's own wind and fire do not follow it.
+- **Clean-up (`<cleanup>`, **likely**):** once a second, burnt-out vehicles (fire energy 0) and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
+- **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
+- **Not done yet:** dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake` or `EFPDemonstration` crowds), drawing the weather, `EditorScript::` (M8).
+
+## Missions and triggers
+
+Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mission.hpp`,
+`src/sim/src/mission.cpp`; script side: `src/script/src/api/mission.cpp`.
+
+**Start.** On a map that `Specs/campaign.xml` lists (`codec::legacy::read_campaign`,
+`model::Campaign`), the server starts with the mission's budget and calls
+`LegacyScriptHost::start_campaign_mission`: it loads the script, makes the mission active
+(`cmd::SetMissionActive`) and calls `Start()` on its `MissionScript` object
+(`ServerOptions::campaign`, on by default). `oe-tool scripts <game dir>` starts every
+mission of the campaign this way and runs it for 60 game seconds.
+
+**State** (all changed through commands; the mission's commands are for the game only, a
+client's copy is rejected): result and cut-scene flags (`MissionStatus`), objectives, the
+countdown, named timers, counters. Status, objectives and countdown are replicated
+(protocol version 9). `cmd::EndMission` ends a mission once; after it nothing is called.
+
+**Calls into the script.** The simulation asks its mission handler
+(`Simulation::set_mission_handler`, `sim::MissionCall`); only while a mission is active and
+running:
+
+| Callback | When | |
+|---|---|---|
+| `Update` | every tick | |
+| `GetMissionState` | 4 times a second; a result ends the mission with `GetFailReason`/`GetFailComment` or `GetSuccessComment`, and `GetRating` | rate **likely** |
+| `OnTimer(name, seconds)` | a named timer is due | |
+| `OnCountDownEnded` | the countdown reaches 0 | |
+| `OnTrigger(name, actor)` | a person or vehicle enters an active trigger, also one that is inside at the start | **likely** |
+| `OnStartBurning`, `OnStopBurning`, `OnObjectFullburned`, `OnExplode`, `OnCollision`, `OnPhysicsEvent`, `OnHit`, `OnActionTag`, `OnPersonInjured`, `OnPersonKilled` | from the tick's events | |
+| `OnPreAction(name, data)` | before an action starts; `ACTION_SKIP` drops it | |
+| `OnPostAction` / `OnAbortAction` | the action succeeded / failed or was replaced by a new list | **likely** |
+| `OnPathFinished(path, object)` | a followed path ends; `PATH_DELETE` removes the object | |
+| `OnSquadArrived(person)`, `OnSquadVehicleArrived(vehicle)` | a unit bought through the server, with its crew (`cmd::AnnounceSquadArrival`) | **likely**: once per crew member too |
+| `OnMissionLeft(object)` | a unit leaves the map (before it is removed) | |
+| `OnCheckCommand(cmd, caller, target)` | a command is checked or run; `false` refuses it | **likely**: asked on hover too |
+| `OnPreCommand` / `OnPostCommand` | around a command a player runs | |
+
+`data.Parameters[0]` and `[3]` of an action hold the target's id, `[1]` the linked object's,
+`[2]` the equipment (**likely**). A move is reported as `EActionMove` and again as
+`EActionFindPath`, which mission scripts test (**likely**).
+
+**Win and lose rules.** `IsDefaultLogicPositive` is true once the mission has had an
+objective and no cut-scene runs, `IsDefaultLogicNegative` is false. What the original
+checks is **unknown**; the base missions add their objectives in `Start` or later.
+
+**Counters** (`Mission::GetCounter`, names without case) are read from the world
+(`Burning Houses`, `Burning Objects`, `Burnt *`, `Injured *`, `Dead *`,
+`Contaminated Persons`, `Drowning`; `*` = civil, squad, gangster, animal or persons), plus
+what `IncCounter`/`SetCounter` changed. What they add to such a count of what is there now
+lasts until the next tick (**likely**: base missions 8, 14 and 20 add the people still
+waiting for rescue to `Injured Persons` before each check). `... injuries` and `... deaths`
+are running totals; they and the scripts' own counters keep what was added.
+
+**Map triggers** are the map's `Trigger` polygons, seen from above. Scripts ask
+`IsInTrigger`, `CollectObstaclesOnTrigger`, `IsSquadInTrigger`, `IsCivilianInTrigger`,
+`Activate`/`DeactivateTrigger`; the virtual-object forms ask the same of a virtual
+object's area. `PushActionUse` walks a person to an object and does nothing more.
+
+**Not done:** waiting points (`ActivateWaitingPoint`), `CreateAreaLightsAroundTrigger`,
+`GetDefaultCommentForEfficiency` (returns ""), drawing of objectives, countdown,
+cut-scenes and black bars in the viewer, and the callbacks `OnHalt`,
+`OnCheckMoveCollision`, `OnCheckSendToTarget`, `OnRedirectVehicle`, `OnUnitSelected`,
+`OnVehicleBrowserOpened`/`Clicked`, `OnJumpToEntryPoint`, `OnHeliHasReachedFollowTarget`,
+`UpdateCutScene`, `SerializeTo`/`From`.
