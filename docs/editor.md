@@ -243,9 +243,7 @@ camera cannot be deleted.
   **Use this picture** keeps it. **Import** takes a picture of your own: exactly 256 × 256 is kept as
   it is, any other size is fitted like a render. The picture is saved as `minimap.png` in the map's
   folder, one step of the history; the DXT1 file the game reads (`Maps/<map>.dds`, no mipmaps) is
-  written by the bake (phase 3), the encoder is `editor::picture_dds`. The frame the render uses keeps
-  a margin round the map (**likely** more than the original's), so redo it by hand if the border
-  matters.
+  written by the bake (phase 3), the encoder is `editor::picture_dds`. The render fills the picture with the terrain, edge to edge.
 
 Limits: an edited liquid, decal or detail polygon is drawn in the viewport as an outline until the map
 is saved and opened again (the scene's surface is not redrawn yet); a map made in the editor is saved

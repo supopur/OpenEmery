@@ -1026,6 +1026,9 @@ Result<model::Image> MapView::render_overview(std::uint32_t longest) {
     scene_.camera.set_orthographic(true);
     scene_.camera.look_along(0, 1.5707963f); // straight down, +Y up the picture
     scene_.camera.frame(box, aspect);
+    // frame() leaves a margin; the picture shows the terrain edge to edge. The view's half height is
+    // distance * tan(fov / 2) in an orthographic view too, and the picture has the map's proportions.
+    scene_.camera.distance = std::max(1.0f, 0.5f * (y1 - t.origin.y) / std::tan(scene_.camera.fov / 2));
     Environment noon;
     noon.time_of_day = 12 * 3600.0;
     noon.lights = false;
