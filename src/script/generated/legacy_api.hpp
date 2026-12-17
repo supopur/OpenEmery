@@ -95,6 +95,7 @@ enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, F
 enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT_FOAM_B = 3, AGENT_CO2 = 4, AGENT_POWDER = 5, AGENT_POWDER_D = 6, AGENT_WET_CHEMICAL = 7 };
 }
 namespace OEPolice {
+enum LongGun { LONGGUN_RIFLE = 0, LONGGUN_SMG = 1 };
 enum ArrestResist { RESIST_SHOVE = 1, RESIST_FIGHT = 2, RESIST_FLEE = 4, RESIST_ANY = 7 };
 enum ArrestOutcome { ARREST_ROLL = 0, ARREST_COMPLY = 1, ARREST_SHOVE = 2, ARREST_FIGHT = 3, ARREST_FLEE = 4 };
 enum ArrestFail { ARRESTFAIL_INVALID = 1, ARRESTFAIL_ESCAPED = 2, ARRESTFAIL_OFFICERDOWN = 3, ARRESTFAIL_SHOVED = 4 };
@@ -1823,6 +1824,8 @@ namespace OEPolice {
 void Escape(GameObject*, float = 30.0f);
 void SetVest(Person*, float);
 float GetVest(Person*);
+void SetLongGun(Person*, int);
+int GetLongGun(Person*);
 void SetBleeding(Person*, float);
 float GetBleeding(Person*);
 void SetArrestResistance(GameObject*, float, int = RESIST_ANY);

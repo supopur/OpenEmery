@@ -862,6 +862,7 @@ OECallout it replaces their own menus of calls.
 |---|---|
 | `Escape(car, seconds = 30)` | the car flees from the police for that long (docs/sim.md "Pursuits") |
 | `SetVest(person, protection)`, `GetVest(person)` | a ballistic vest, 0 (none) to 1 |
+| `SetLongGun(person, kind)`, `GetLongGun(person)` | what the person's `EQUIP_RIFLE` is: `OEPolice::LONGGUN_RIFLE` (assault rifle, default) or `LONGGUN_SMG` (submachine gun: shorter reach, weaker, its own sound); same model |
 | `SetBleeding(person, rate)`, `GetBleeding(person)` | how fast a wound bleeds, in health per second (0: not bleeding) |
 
 **Vests** protect the chest and belly only; head, arms and legs are hit as without one. A

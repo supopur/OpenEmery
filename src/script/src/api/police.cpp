@@ -230,6 +230,22 @@ float GetVest(Person* person) {
     return p ? p->vest : 0.0f;
 }
 
+// Which long gun the person's EQUIP_RIFLE is: OEPolice::LONGGUN_RIFLE (an assault rifle, the
+// default) or LONGGUN_SMG (a submachine gun). It changes how the shots carry and sound, not the model.
+void SetLongGun(Person* person, int kind) {
+    if (!bridge::valid_ptr(person)) {
+        return;
+    }
+    if (const sim::ObjectId id = bridge::as_object(*person); id && person_of(*person)) {
+        bridge::execute(sim::cmd::SetPersonValue{id, sim::PersonValue::LongGun, kind == 1 ? 1.0f : 0.0f});
+    }
+}
+
+int GetLongGun(Person* person) {
+    const sim::PersonState* p = bridge::valid_ptr(person) ? person_of(*person) : nullptr;
+    return p && p->long_gun == sim::LongGun::Smg ? 1 : 0;
+}
+
 // Health per second the person loses to a gunshot wound (life while injured); 0 stops it.
 void SetBleeding(Person* person, float per_second) {
     if (!bridge::valid_ptr(person) || !std::isfinite(per_second)) {

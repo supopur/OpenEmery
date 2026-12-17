@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1595;
+const std::size_t kFunctionCount = 1597;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1490,6 +1490,8 @@ const FunctionInfo kFunctions[] = {
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
     {"OEPolice", "SetVest", "void OEPolice::SetVest(Person*, float)", true},
     {"OEPolice", "GetVest", "float OEPolice::GetVest(Person*)", true},
+    {"OEPolice", "SetLongGun", "void OEPolice::SetLongGun(Person*, int)", true},
+    {"OEPolice", "GetLongGun", "int OEPolice::GetLongGun(Person*)", true},
     {"OEPolice", "SetBleeding", "void OEPolice::SetBleeding(Person*, float)", true},
     {"OEPolice", "GetBleeding", "float OEPolice::GetBleeding(Person*)", true},
     {"OEPolice", "SetArrestResistance", "void OEPolice::SetArrestResistance(GameObject*, float, int)", true},
@@ -1661,7 +1663,7 @@ const ScopeInfo kScopes[] = {
     {"OEWeather", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 468;
+const std::size_t kConstantCount = 470;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -2085,6 +2087,8 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_POWDER"},
     {"OEFire", "AGENT_POWDER_D"},
     {"OEFire", "AGENT_WET_CHEMICAL"},
+    {"OEPolice", "LONGGUN_RIFLE"},
+    {"OEPolice", "LONGGUN_SMG"},
     {"OEPolice", "RESIST_SHOVE"},
     {"OEPolice", "RESIST_FIGHT"},
     {"OEPolice", "RESIST_FLEE"},
@@ -2133,7 +2137,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1595] = {};
+std::uint64_t g_call_counts[1597] = {};
 
 void* neutral_object(std::string_view class_name)
 {

@@ -3081,6 +3081,9 @@ bool Simulation::walk(Mover& m, float factor) {
     Vec3 pos = world_.position(m.slot);
     const MoverParams& p = m.params;
     const float dt = dt_;
+    if (factor >= 1.0f && factor < setup_.behaviour.run_factor && runs_now(m)) {
+        factor = setup_.behaviour.run_factor; // in danger, hurt or just fought: run
+    }
     m.speed = std::min(p.max_speed * factor, m.speed + p.acceleration * dt);
     float step = m.speed * dt;
     // Walk through as many route points as this step reaches.

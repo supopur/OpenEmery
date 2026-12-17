@@ -59,6 +59,11 @@ SimSetup setup() {
     s.combat.aim_time = 0; // tests that look at aiming set it
     // The shots themselves: bystanders do not run from them here (test_gangsters.cpp does that).
     s.gangsters.shot_panic_range = 0;
+    // One round per interval, no reloads: tests that count shots (the firing pattern has its own).
+    for (WeaponProfile& w : s.combat.weapons) {
+        w.burst = 1;
+        w.magazine = 0;
+    }
     return s;
 }
 
@@ -937,4 +942,123 @@ TEST_CASE("ballistics: the legacy rules know no zones, bleeding or cover") {
     CHECK_FALSE(shots[0].pierced);
     CHECK(health(sim, b) == doctest::Approx(1000 - s.combat.power));
     CHECK(state(sim, b).bleeding == 0);
+}
+
+TEST_CASE("violence: a long gun can be a submachine gun, and the shot says so") {
+    Simulation sim(setup());
+    const ObjectId a = person(sim, "", {0, 0, 0});
+    const ObjectId b = person(sim, "", {1000, 0, 0});
+    sim.execute(cmd::SetEquipment{a, model::kEquipRifle});
+    sim.tick();
+    CHECK(sim.shot_stats(a).weapon == WeaponKind::Rifle);
+    sim.execute(cmd::SetPersonValue{a, PersonValue::LongGun, 1.0f});
+    sim.tick();
+    const auto smg = sim.shot_stats(a);
+    CHECK(smg.weapon == WeaponKind::Smg);
+    CHECK(smg.effective_range < CombatRules{}.weapons[1].effective_range);
+    sim.execute(cmd::Shoot{a, b, ActionInsert::NewList});
+    const auto shots = run(sim, 2);
+    REQUIRE_FALSE(shots.empty());
+    CHECK(shots.front().weapon == static_cast<std::uint8_t>(WeaponKind::Smg));
+    // A pistol stays a pistol.
+    sim.execute(cmd::SetEquipment{a, model::kEquipPistol});
+    sim.tick();
+    CHECK(sim.shot_stats(a).weapon == WeaponKind::Pistol);
+}
+
+TEST_CASE("violence: guns fire in bursts, pause and reload") {
+    SimSetup s = setup();
+    s.combat.weapons = CombatRules{}.weapons; // the real firing pattern
+    s.combat.weapons[0].burst = 2;            // pistol: double taps
+    s.combat.weapons[0].magazine = 4;
+    s.combat.weapons[0].reload = 3;
+    s.combat.interval = 1;
+    Simulation sim(s);
+    const ObjectId a = person(sim, "", {0, 0, 0});
+    const ObjectId b = person(sim, "", {800, 0, 0});
+    sim.execute(cmd::SetEquipment{a, model::kEquipPistol});
+    set_combat(sim, a, CombatValue::Power, 0.01f); // b stays up
+    sim.execute(cmd::Shoot{a, b, ActionInsert::NewList});
+    std::vector<float> times;
+    const auto ticks = static_cast<int>(std::lround(6.0f / sim.dt()));
+    for (int i = 0; i < ticks; ++i) {
+        sim.tick();
+        for (const auto& e : sim.events()) {
+            if (std::holds_alternative<event::ShotFired>(e)) {
+                times.push_back(static_cast<float>(i) * sim.dt());
+            }
+        }
+    }
+    REQUIRE(times.size() >= 5);
+    CHECK(times[1] - times[0] < 0.5f);  // a double tap
+    CHECK(times[2] - times[1] >= 0.7f); // the pause (0.8 to 1.2 times the interval)
+    CHECK(times[3] - times[2] < 0.5f);
+    CHECK(times[4] - times[3] >= 2.9f); // the magazine is empty: a reload
+}
+
+TEST_CASE("behaviour: people run after a fight, near shots and when badly hurt; idle police take on a shooter") {
+    SimSetup s = setup();
+    s.gangsters.shot_panic_range = 0;
+    Simulation sim(s);
+    const ObjectId walker = person(sim, "", {0, 3000, 0});
+    const auto top_speed = [&](ObjectId id, Vec3 to) {
+        sim.execute(cmd::MoveTo{id, to});
+        float top = 0;
+        for (int i = 0; i < 40; ++i) {
+            sim.tick();
+            top = std::max(top, sim.world().mover(id)->speed);
+        }
+        return top;
+    };
+    const float walking = top_speed(walker, {2000, 3000, 0});
+    CHECK(walking > 0);
+    // A shot nearby: it runs for a while.
+    const ObjectId g = person(sim, "gangster.e4p", {1500, 3300, 0});
+    const ObjectId target = person(sim, "", {1600, 3600, 0});
+    make_sturdy(sim, target);
+    sim.execute(cmd::EquipWeapon{g, true});
+    run(sim, 0.2f);
+    sim.execute(cmd::Shoot{g, target, ActionInsert::NewList});
+    run(sim, 0.5f);
+    CHECK(top_speed(walker, {0, 3000, 0}) > walking * 1.5f);
+
+    // Badly hurt: runs.
+    Simulation sim2(s);
+    const ObjectId hurt = person(sim2, "", {0, 0, 0});
+    sim2.tick();
+    const auto top2 = [&](Vec3 to) {
+        sim2.execute(cmd::MoveTo{hurt, to});
+        float top = 0;
+        for (int i = 0; i < 40; ++i) {
+            sim2.tick();
+            top = std::max(top, sim2.world().mover(hurt)->speed);
+        }
+        return top;
+    };
+    const float calm = top2({2000, 0, 0});
+    sim2.execute(cmd::SetPersonValue{hurt, PersonValue::Health, 100.0f});
+    CHECK(top2({0, 0, 0}) > calm * 1.5f);
+}
+
+TEST_CASE("behaviour: an idle police officer draws and takes on a gangster who shoots") {
+    SimSetup s = setup();
+    Simulation sim(s);
+    const ObjectId g = person(sim, "gangster.e4p", {0, 0, 0});
+    const ObjectId victim = person(sim, "", {600, 0, 0});
+    const ObjectId cop = person(sim, "cop.e4p", {0, 1500, 0});
+    const ObjectId idle_civ = person(sim, "", {0, -1500, 0});
+    make_sturdy(sim, victim);
+    make_sturdy(sim, g);
+    sim.execute(cmd::AssignCommand{cop, "DrawWeapon"});
+    sim.execute(cmd::EquipWeapon{g, true});
+    run(sim, 0.2f);
+    sim.execute(cmd::Shoot{g, victim, ActionInsert::NewList});
+    bool cop_shot = false, civ_shot = false;
+    for (const auto& sh : run(sim, 4)) {
+        cop_shot = cop_shot || (sh.shooter == cop && sh.target == g);
+        civ_shot = civ_shot || sh.shooter == idle_civ;
+    }
+    CHECK(cop_shot);
+    CHECK_FALSE(civ_shot);
+    CHECK(sim.equipment(cop) == model::kEquipPistol);
 }

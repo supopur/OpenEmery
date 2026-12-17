@@ -279,7 +279,74 @@ void Simulation::calm_down(PersonState& p, Mover& m) {
     }
 }
 
+bool Simulation::runs_now(const Mover& m) const {
+    const BehaviourRules& r = setup_.behaviour;
+    if (!r.alert_running || m.sustained) { // shooting or spraying while it walks: no running
+        return false;
+    }
+    const PersonState* p = persons_.find(m.id);
+    if (!p || p->dead || p->injured || p->carried_by || p->carrying || p->led_by || p->arrested) {
+        return false;
+    }
+    return p->alert_until > tick_ || (p->max_health > 0 && p->health < p->max_health * r.low_health);
+}
+
+void Simulation::update_alerts() {
+    const BehaviourRules& r = setup_.behaviour;
+    if (!r.alert_running && r.police_respond_range <= 0) {
+        return;
+    }
+    const auto until = [&](float seconds) { return tick_ + static_cast<std::uint64_t>(std::ceil(seconds / dt_)); };
+    const auto alert = [&](ObjectId id, std::uint64_t t) {
+        if (PersonState* q = id ? persons_.find(id) : nullptr) {
+            q->alert_until = std::max(q->alert_until, t);
+        }
+    };
+    static thread_local std::vector<QueryHit> found;
+    QueryFilter persons_only;
+    persons_only.kinds = kQueryPersons;
+    const auto alert_around = [&](Vec3 at, float range, std::uint64_t t) {
+        query_radius(world_, at, range, persons_only, found);
+        for (const QueryHit& hit : found) {
+            alert(hit.id, t);
+        }
+    };
+    for (const Event& e : events_) {
+        if (const auto* shot = std::get_if<event::ShotFired>(&e)) {
+            const std::uint64_t fought = until(r.fight_memory);
+            alert(shot->shooter, fought);
+            alert(shot->target, fought);
+            alert(shot->hit, fought);
+            if (r.alert_running && r.shot_alert_range > 0) {
+                alert_around(shot->origin, r.shot_alert_range, until(r.shot_alert_time));
+                alert_around(shot->impact, r.shot_alert_range * 0.5f, until(r.shot_alert_time));
+            }
+            // A shot by someone who is not squad (a gangster, a getaway car): police answer it.
+            const PersonState* sp = persons_.find(shot->shooter);
+            if (!(sp && sp->role == PersonRole::Squad) && hostile_fire_.size() < 64) {
+                hostile_fire_.emplace_back(shot->shooter, shot->origin);
+            }
+        } else if (const auto* fist = std::get_if<event::FistHit>(&e)) {
+            alert(fist->attacker, until(r.fight_memory));
+            alert(fist->victim, until(r.fight_memory));
+        }
+    }
+    // Armed hostiles: whoever is near them is in danger (checked at the scan interval).
+    if (r.alert_running && r.danger_range > 0 && tick_ % scan_ticks() == 0) {
+        const std::uint64_t t = until(static_cast<float>(scan_ticks()) * dt_ * 2 + dt_);
+        for (const PersonState& g : persons_.all()) {
+            if (g.dead || g.injured || g.arrested || g.role != PersonRole::Gangster || !is_armed(g.id)) {
+                continue;
+            }
+            if (const std::uint32_t gs = world_.slot(g.id); gs != World::kNoSlot) {
+                alert_around(world_.position(gs), r.danger_range, t);
+            }
+        }
+    }
+}
+
 void Simulation::update_behaviour() {
+    update_alerts();
     // People who make civilians flee: civilians in range run from them.
     static thread_local std::vector<std::pair<ObjectId, Vec3>> sources;
     sources.clear();

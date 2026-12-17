@@ -103,11 +103,11 @@ void CombatView::shot(const sim::event::ShotFired& e, std::uint64_t seq, const s
     s.seed = hash32(seq);
     s.travel = std::clamp(e.travel, 0.0f, 2.0f);
     s.impact = e.impact;
-    // The gun: a vehicle carries a rifle; a person the equipment it holds.
-    const sim::ObjectState* shooter = latest.find(e.shooter);
-    const net::WorldObject* shooter_object = link.client().object(e.shooter);
-    const bool vehicle = shooter_object && shooter_object->kind == sim::ObjectKind::Vehicle;
-    const bool rifle = vehicle || (shooter && (shooter->equipment & model::kEquipRifle) != 0);
+    // The gun: the server says what was fired (pistols, a person's rifle or submachine gun, a
+    // car's gun out of the window).
+    const auto kind = static_cast<sim::WeaponKind>(e.weapon);
+    const bool smg = kind == sim::WeaponKind::Smg || kind == sim::WeaponKind::CarRifle;
+    const bool rifle = smg || kind == sim::WeaponKind::Rifle;
     s.weapon = rifle ? render::Weapon::Rifle : render::Weapon::Pistol;
     // The muzzle: a little in front of the hand that holds the gun, else where the shot started.
     s.muzzle = e.origin;
@@ -156,7 +156,7 @@ void CombatView::shot(const sim::event::ShotFired& e, std::uint64_t seq, const s
     fire.kind = audio::CombatCue::Kind::Shot;
     fire.position = s.muzzle;
     fire.rifle = rifle;
-    fire.smg = vehicle; // a gun fired from a vehicle: its own sound (CombatSlot::Smg)
+    fire.smg = smg; // a submachine gun or a gun out of a car's window: its own sound (CombatSlot::Smg)
     fire.enclosure = enclosure(link, s.muzzle);
     fire.seed = s.seed;
     cues_.push_back(fire);

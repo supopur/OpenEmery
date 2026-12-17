@@ -44,6 +44,21 @@
           ]
         },
         {
+          "name": "SetLongGun",
+          "returns": "void",
+          "params": [
+            {"type": "Person*", "default": null},
+            {"type": "int", "default": null}
+          ]
+        },
+        {
+          "name": "GetLongGun",
+          "returns": "int",
+          "params": [
+            {"type": "Person*", "default": null}
+          ]
+        },
+        {
           "name": "SetBleeding",
           "returns": "void",
           "params": [
@@ -129,6 +144,13 @@
         }
       ],
       "enums": [
+        {
+          "name": "LongGun",
+          "values": [
+            ["LONGGUN_RIFLE", 0],
+            ["LONGGUN_SMG", 1]
+          ]
+        },
         {
           "name": "ArrestResist",
           "values": [

@@ -662,8 +662,11 @@ fills `SimSetup::units`; reading them from prototype files is not done yet. A sc
 1.5 s, accuracy 0.8 (`Simulation::shot_stats`).
 
 **Weapons** (`WeaponKind`, `CombatRules::weapons`): the shooter's weapon is a **car rifle** for a
-vehicle (a getaway car), a **rifle** for a person with the rifle equipment, the **gangster pistol**
-for a gangster with none, else a **pistol**. Each has a `WeaponProfile`:
+vehicle (a getaway car), a **rifle** for a person with the rifle equipment, a **submachine gun**
+for a person with the rifle equipment whose long gun is `LONGGUN_SMG` (`OEPolice::SetLongGun`,
+`PersonValue::LongGun`; same model as the rifle), the **gangster pistol** for a gangster with
+none, else a **pistol**. `ShotFired::weapon` tells the client which, for the sound and the look.
+Each has a `WeaponProfile`:
 
 | Weapon | Effective range | Falloff | Power | Accuracy | Vest piercing |
 |---|---|---|---|---|---|
@@ -671,8 +674,24 @@ for a gangster with none, else a **pistol**. Each has a `WeaponProfile`:
 | Rifle | 12000 (190 m) | 0.5 | 2x | +0.15 | 0.7 |
 | Car rifle | 2000 (32 m) | 1.5 | 2x | -0.2 | 0.7 |
 | Gangster pistol | 1000 (16 m) | 1.5 | 1x | -0.1 | 0 |
+| Submachine gun | 4500 (72 m) | 0.8 | 1.2x | +0.1 | 0 |
 
 Power factor and accuracy bonus only change the defaults (a script's or prototype's value wins).
+
+**Firing pattern** (maintainer, 2026-12-17: bursts, pauses, reloads). Each weapon fires bursts of
+`burst` rounds `burst_gap` apart (from 3, one more or less at random), then pauses for the
+shooter's interval (the rules' 1.5 s, the prototype's or `SetShootFrequency`'s; from 0.8 to 1.2
+times it, so shooters are no metronome); after `magazine` rounds it reloads for `reload` seconds.
+`CombatState::burst_left` and `rounds_fired` keep count. The legacy rules fire one round per
+interval and never reload.
+
+| Weapon | Burst | Gap | Magazine | Reload |
+|---|---|---|---|---|
+| Pistol (CZ 75 D) | 2 | 0.3 s | 15 | 2.2 s |
+| Rifle (G36) | 3 | 0.15 s | 30 | 3 s |
+| Car rifle | 4 | 0.12 s | 30 | 3.5 s |
+| Gangster pistol | 3 | 0.25 s | 8 | 3 s |
+| Submachine gun (MP5) | 4 | 0.08 s | 30 | 2.8 s |
 
 **Range is line of sight.** A shooter engages what it can see within `sight_range` (20000,
 320 m); a script's `SetShootRange` or the prototype's range is an upper bound below that (the
@@ -763,6 +782,22 @@ fight by themselves without it ("Gangsters and crowds").
 **Return fire** (`CombatRules::return_fire`, an OpenEmery improvement, on by default; off in
 `legacy()`): an armed person that is shot at (hit or missed) with an empty action queue (no
 order) shoots back at the shooter.
+
+**Police take on shooters** (`BehaviourRules::police_respond_range`, 3000; maintainer,
+2026-12-17; off with `return_fire`): when someone who is not squad fires, idle squad people within
+the range who see the shooter (`sees_target`) and hold a gun, or have an enabled `DrawWeapon`
+command, draw and shoot at the shooter until it is down. Busy units (any queued action: a
+player's order, a treatment) keep to it.
+
+**Context-aware running** (`BehaviourRules::alert_running`; maintainer, 2026-12-17): a walking
+person runs (`run_factor` 2 times its speed, so the run clip plays) while `PersonState::alert_until`
+lies ahead, or while its health is below `low_health` (0.4) of the most. `Simulation::update_alerts`
+sets it every tick: for `fight_memory` (60 s) the shooter, the target and the hit person of a shot
+and both sides of a fist blow; for `shot_alert_time` (10 s) everyone within `shot_alert_range`
+(2000) of where a shot was fired and half that of where it landed; and, at the scan interval,
+everyone within `danger_range` (1500) of an armed gangster. A person that shoots or sprays while it
+walks (a kept action), carries, is carried, led, arrested or injured never runs. **Not yet:** fire
+as danger.
 
 **Not yet:** houses and objects do not break from shots, flash grenade effect, the stone as an
 object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires (it only

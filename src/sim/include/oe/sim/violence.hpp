@@ -26,9 +26,10 @@ enum class HitZone : std::uint8_t { None = 0, Head = 1, Torso = 2, Arms = 3, Leg
 inline constexpr std::uint8_t kHitZoneCount = 5;
 
 // What a shooter fires (Simulation::ShotStats::weapon): a person's pistol or rifle, a getaway
-// car's rifle fired out of the window, and the gangsters' pistols (untrained shooters).
-enum class WeaponKind : std::uint8_t { Pistol = 0, Rifle = 1, CarRifle = 2, Gangster = 3 };
-inline constexpr std::uint8_t kWeaponKindCount = 4;
+// car's rifle fired out of the window, the gangsters' pistols (untrained shooters) and a
+// submachine gun: a person's EQUIP_RIFLE when its long gun is LONGGUN_SMG (OEPolice::SetLongGun).
+enum class WeaponKind : std::uint8_t { Pistol = 0, Rifle = 1, CarRifle = 2, Gangster = 3, Smg = 4 };
+inline constexpr std::uint8_t kWeaponKindCount = 5;
 
 // How a weapon shoots with distance (CombatRules::weapons). The values are OpenEmery's choices,
 // inspired by real weapons (docs/sim.md "Violence"); 62.5 world units are about a metre.
@@ -45,6 +46,13 @@ struct WeaponProfile {
     // Share of a ballistic vest's protection the round defeats (soft vests stop pistol rounds,
     // not rifle rounds).
     float vest_piercing = 0;
+    // How it fires: bursts of `burst` rounds (one more or less at random from 3) `burst_gap`
+    // seconds apart, then the shooter's interval as a pause; after `magazine` rounds (0: never) a
+    // reload of `reload` seconds.
+    std::int32_t burst = 1;
+    float burst_gap = 0.3f;
+    std::int32_t magazine = 0;
+    float reload = 2.5f;
 };
 
 // Rules of violence for the whole game (SimSetup::combat). Distances are world units (about
@@ -78,10 +86,16 @@ struct CombatRules {
     // The legacy rules' rifle reaches this many times farther than `range`.
     float rifle_range_factor = 2.0f;
     std::array<WeaponProfile, kWeaponKindCount> weapons{{
-        {1500, 1.0f, 1.0f, 0.0f, 0.0f},    // pistol: aimed fire to about 25 m
-        {12000, 0.5f, 2.0f, 0.15f, 0.7f},  // rifle: to about 200 m, defeats soft vests
-        {2000, 1.5f, 2.0f, -0.2f, 0.7f},   // getaway car's rifle, fired from a moving car
-        {1000, 1.5f, 1.0f, -0.1f, 0.0f},   // gangster's pistol: untrained
+        // pistol (CZ 75 D): aimed fire to about 25 m, double taps, 15 rounds
+        {1500, 1.0f, 1.0f, 0.0f, 0.0f, 2, 0.30f, 15, 2.2f},
+        // rifle (G36): to about 200 m, defeats soft vests; short aimed bursts, 30 rounds
+        {12000, 0.5f, 2.0f, 0.15f, 0.7f, 3, 0.15f, 30, 3.0f},
+        // getaway car's rifle, fired from a moving car: longer bursts
+        {2000, 1.5f, 2.0f, -0.2f, 0.7f, 4, 0.12f, 30, 3.5f},
+        // gangster's pistol: untrained, empties it fast, reloads slowly
+        {1000, 1.5f, 1.0f, -0.1f, 0.0f, 3, 0.25f, 8, 3.0f},
+        // submachine gun (MP5, 9 mm): to about 70 m, soft vests stop it; fast bursts, 30 rounds
+        {4500, 0.8f, 1.2f, 0.1f, 0.0f, 4, 0.08f, 30, 2.8f},
     }};
     // The body (person model units, standing). The shooter's muzzle and the point it aims at
     // (the middle of the chest) are heights above the ground; a lying person is aimed at low and
@@ -144,6 +158,10 @@ struct CombatRules {
         r.continuous_fire = false;
         r.zone_damage = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
         r.zone_bleeding = {};
+        for (WeaponProfile& w : r.weapons) { // one shot per interval, never a reload
+            w.burst = 1;
+            w.magazine = 0;
+        }
         return r;
     }
 };
@@ -175,6 +193,8 @@ struct CombatState {
     ObjectId aim_target;               // who it aims at (valid while aim_until is not past)
     std::uint64_t aim_until = 0;       // tick the aim target is valid until
     std::uint64_t next_shot_tick = 0;  // the next tick a shot may be fired
+    std::int32_t burst_left = 0;       // rounds still to fire in this burst (0: a new one next)
+    std::int32_t rounds_fired = 0;     // since the last reload
     bool shoot_at_psychologist = false;
     bool auto_target = false;          // armed units pick targets by themselves (EnableAutoTarget)
     bool auto_shoot = false;           // a getaway car with a rifle fires by itself (SetAutoShoot)
@@ -197,6 +217,7 @@ struct ShotFired {
     // 3 arms, 4 legs); with kHitZoneStopped set, a vest stopped the bullet: no wound, the view shows
     // no blood. A contract with the client (combat effects).
     std::uint8_t hit_zone = 0;
+    std::uint8_t weapon = 0; // the WeaponKind fired (the client picks the sound and the look by it)
     ObjectId pierced;
     Vec3 pierce_point;
 };

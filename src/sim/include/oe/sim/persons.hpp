@@ -76,8 +76,13 @@ enum class PersonValue : std::uint8_t {
     GangsterSymbolDisabled, // 0 or 1 (Person::SetDisableGangsterSymbol)
     Bleeding,         // health per second it bleeds; 0 stops it
     Vest,             // ballistic vest protection 0..1 (OEPolice::SetVest); 0: none
+    LongGun,          // which long gun EQUIP_RIFLE is: a LongGun number (OEPolice::SetLongGun)
 };
-inline constexpr std::uint8_t kPersonValueCount = 15;
+inline constexpr std::uint8_t kPersonValueCount = 16;
+
+// Which long gun a person's EQUIP_RIFLE is (OEPolice::SetLongGun): an assault rifle (G36) or a
+// submachine gun (MP5). Both draw the same rifle model; they shoot and sound differently.
+enum class LongGun : std::uint8_t { Rifle = 0, Smg = 1 };
 
 // How hits wound a person (from CombatRules; Simulation sets them).
 struct WoundRules {
@@ -110,6 +115,7 @@ struct PersonState {
     float bleeding = 0;            // health per second lost to a wound (life while injured); 0: none
     float vest = 0;                // ballistic vest: share of a torso hit's damage it stops (0..1)
     bool vest_from_resistance = false; // the vest is the prototype's Shot resistance: not both
+    LongGun long_gun = LongGun::Rifle; // what EQUIP_RIFLE is for this person
     int upgrade_level = 0;          // legacy SetUpgradeLevel (scripts' own progression, no engine effect)
     float auto_heal_distance = 0;   // legacy SetAutoHealDistance; 0: none (stored for scripts and the AI)
     ObjectId healer;               // who treated it last
@@ -133,6 +139,7 @@ struct PersonState {
     std::int32_t squad_type = 0;   // from the prototype: 0 none, 1 fire, 2 police, 3 rescue, 4 technical
     std::int32_t behaviour = 0;    // legacy PersonBehaviour number (what it means depends on the role)
     bool fleeing = false;          // runs from `flee_from` until it is `flee_range` away
+    std::uint64_t alert_until = 0; // runs, not walks, until this tick (BehaviourRules alert running)
     bool flee_panic = false;       // second argument of SetFleeing (meaning unknown; stored)
     bool flee_on_path = false;     // the current flight follows the escape path
     bool never_resort = false;     // does not go back to its standard path after calming down

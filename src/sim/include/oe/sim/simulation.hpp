@@ -96,6 +96,20 @@ struct BehaviourRules {
     float flee_range = 1500;
     // Extra distance beyond the range before a fleeing person counts as safe.
     float safe_margin = 150;
+    // Context-aware running (maintainer, 2026-12-17): units and NPCs run instead of walk when
+    // they fought (shot, were shot at, fist fight) in the last `fight_memory` seconds, when a
+    // shot was fired within `shot_alert_range` in the last `shot_alert_time` seconds, when their
+    // health is below `low_health` of the most, or near an armed hostile (`danger_range`).
+    bool alert_running = true;
+    float run_factor = 2.0f;       // times the walking speed (the run clip plays above 190)
+    float fight_memory = 60;
+    float shot_alert_range = 2000; // about 32 m
+    float shot_alert_time = 10;
+    float low_health = 0.4f;
+    float danger_range = 1500;     // about 24 m
+    // Idle armed squad police within this distance of a hostile shooter draw their gun (if they
+    // have DrawWeapon) and take the shooter on; 0 turns it off.
+    float police_respond_range = 3000;
 };
 
 struct SimSetup {
@@ -917,6 +931,12 @@ class Simulation {
     std::uint64_t scan_ticks() const;
     // Units that fire by themselves: armed people and getaway cars with a rifle.
     void auto_combat();
+    // Idle police take on hostile shooters (BehaviourRules::police_respond_range).
+    void police_respond();
+    // Context-aware running: whether a walking person runs now, and marking who is alert.
+    bool runs_now(const Mover& m) const;
+    void update_alerts();
+    std::vector<std::pair<ObjectId, Vec3>> hostile_fire_; // hostile shots since the last scan
     ObjectId find_hostile(ObjectId shooter, const Mover& m, const ShotStats& stats) const;
     void face(Mover& m, Vec3 at);
     // Puts a pistol in the person's hand unless it holds a weapon already.

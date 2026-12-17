@@ -113,7 +113,7 @@ Simulation::ShotStats Simulation::shot_stats(ObjectId shooter) const {
     if (!me && (cs.has_rifle || (m && m->vehicle_like()))) {
         weapon = WeaponKind::CarRifle; // vehicles fire only rifles out of the window
     } else if (m && m->equipment == model::kEquipRifle) {
-        weapon = WeaponKind::Rifle;
+        weapon = me && me->long_gun == LongGun::Smg ? WeaponKind::Smg : WeaponKind::Rifle;
     } else if (me && me->role == PersonRole::Gangster) {
         weapon = WeaponKind::Gangster;
     }
@@ -580,8 +580,30 @@ void Simulation::throw_step(Mover& m, Action& a) {
 
 void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 aim, const ShotStats& st) {
     const CombatRules& r = setup_.combat;
-    world_.edit_combat(shooter).next_shot_tick =
-        tick_ + std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::ceil(st.interval / dt_)));
+    {
+        // Bursts, the pause after them and reloads (WeaponProfile).
+        const WeaponProfile& wp = r.weapons[static_cast<std::size_t>(st.weapon)];
+        CombatState& cs = world_.edit_combat(shooter);
+        if (cs.burst_left <= 0) {
+            cs.burst_left = std::max(1, wp.burst);
+            if (wp.burst >= 3) {
+                cs.burst_left += static_cast<std::int32_t>(random01() * 3.0f) - 1; // one more or less
+            }
+        }
+        --cs.burst_left;
+        ++cs.rounds_fired;
+        float wait = st.interval;
+        if (wp.magazine > 0 && cs.rounds_fired >= wp.magazine) {
+            cs.rounds_fired = 0;
+            cs.burst_left = 0;
+            wait = std::max(st.interval, wp.reload);
+        } else if (cs.burst_left > 0) {
+            wait = wp.burst_gap;
+        } else if (wp.burst > 1) {
+            wait = st.interval * (0.8f + 0.4f * random01()); // not a metronome
+        }
+        cs.next_shot_tick = tick_ + std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::ceil(wait / dt_)));
+    }
     Vec3 to = aim - origin;
     to.z = 0;
     const float dist = length_xy(to);
@@ -593,6 +615,7 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     event::ShotFired shot;
     shot.shooter = shooter;
     shot.target = target;
+    shot.weapon = static_cast<std::uint8_t>(st.weapon);
     shot.origin = {origin.x, origin.y, z0};
     HitZone zone = HitZone::None;
     bool vest_stopped = false; // a vest took the round: no wound to show
@@ -916,6 +939,7 @@ void Simulation::auto_combat() {
         a.mode = kShootOpportunity;
         push_action(m.id, a, ActionInsert::Append);
     }
+    police_respond();
     // Getaway cars with a rifle shoot out of the window by themselves.
     std::vector<ObjectId> cars;
     for (const auto& [id, cs] : world_.combat_states()) {
@@ -940,6 +964,54 @@ void Simulation::auto_combat() {
             fire_shot(id, world_.position(v->slot), target, world_.position(world_.slot(target)), st);
         }
     }
+}
+
+void Simulation::police_respond() {
+    const float range = setup_.behaviour.police_respond_range;
+    if (range <= 0 || !setup_.combat.return_fire || hostile_fire_.empty()) { // not under the legacy rules
+        hostile_fire_.clear();
+        return;
+    }
+    static thread_local std::vector<QueryHit> found;
+    QueryFilter filter;
+    filter.kinds = kQueryPersons;
+    for (const auto& [shooter, at] : hostile_fire_) {
+        if (!world_.exists(shooter)) {
+            continue;
+        }
+        filter.exclude = shooter;
+        query_radius(world_, at, range, filter, found);
+        for (const QueryHit& hit : found) {
+            const PersonState* p = persons_.find(hit.id);
+            Mover* m = world_.mover(hit.id);
+            if (!p || !m || p->role != PersonRole::Squad || p->dead || p->injured || p->carrying ||
+                p->carried_by || p->led_by || !m->actions.empty() || m->vehicle ||
+                (world_.flags(m->slot) & kHidden)) {
+                continue; // busy (a player's order, a treatment) or not free to fight
+            }
+            const bool armed = is_weapon(m->equipment);
+            bool can_draw = false;
+            if (!armed && m->equipment == model::kEquipNone) {
+                for (const ObjectCommand& c : world_.commands(m->slot)) {
+                    can_draw = can_draw || (c.enabled && same_command_name(c.name, "DrawWeapon"));
+                }
+            }
+            if ((!armed && !can_draw) || !sees_target(hit.id, shooter)) {
+                continue;
+            }
+            if (!armed) {
+                Action draw;
+                draw.type = Action::Type::EquipWeapon;
+                draw.mode = 1;
+                push_action(hit.id, draw, ActionInsert::Append);
+            }
+            Action a;
+            a.type = Action::Type::Shoot;
+            a.other = shooter;
+            push_action(hit.id, a, ActionInsert::Append);
+        }
+    }
+    hostile_fire_.clear();
 }
 
 } // namespace oe::sim
