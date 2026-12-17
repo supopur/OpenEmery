@@ -119,6 +119,9 @@ options:
   --no-vsync               present as fast as possible
   --vsync                  keep vsync on (also with --benchmark)
   --msaa <n>               multisampling: 1 (off), 2, 4 (default) or 8
+  --smaa off|low|high      SMAA 1x edge smoothing on the finished picture, after multisampling and
+                           before the interface (default high); low: fewer search steps, no
+                           diagonals; works with any --msaa, also 1
   --threads <n>            loader threads (default: cores - 1)
   --check-prototypes       load and upload every .e4p of the game and mods (no path
                            argument), report what fails, and exit (stability check)
@@ -625,6 +628,7 @@ struct Options {
     bool gpu_wait = false;
     unsigned threads = 0;
     std::uint32_t msaa = 4;
+    oe::render::SmaaQuality smaa = oe::render::SmaaQuality::High; // --smaa
     float benchmark_sun_speed = 2;
     bool audio = false;
     bool sim = false;            // run the map's simulation
@@ -783,6 +787,13 @@ int main(int argc, char** argv) {
             opt.vsync = false;
         } else if (a == "--msaa") {
             opt.msaa = static_cast<std::uint32_t>(std::max(1, std::atoi(next().c_str())));
+        } else if (a == "--smaa") {
+            const auto q = oe::render::parse_smaa_quality(next());
+            if (!q) {
+                std::fprintf(stderr, "--smaa takes off, low or high\n");
+                return 2;
+            }
+            opt.smaa = *q;
         } else if (a == "--offscreen") {
             opt.offscreen = true;
         } else if (a == "--gpu-wait") {
@@ -1190,6 +1201,7 @@ int main(int argc, char** argv) {
         p.wetness = on && wet_variant ? std::min(opt.extras.wet, 1.0f) : 0.0f;
         // Rain alone brings a little mist.
         p.fog = on && fog_variant ? std::max(opt.extras.fog, 0.35f * std::min(opt.extras.wet, 1.0f)) : 0.0f;
+        p.smaa = oe::render::smaa_params(opt.smaa);
         p.bloom_levels = static_cast<std::uint8_t>(opt.extras.bloom_levels);
         p.fog_divide = static_cast<std::uint8_t>(opt.extras.fog_divide);
     };

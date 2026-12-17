@@ -68,10 +68,16 @@ Split in two sessions that run side by side; they touch different files.
 - **Debug HUD:** a Weather panel with sliders for each value and buttons for the presets (clear, rain, storm, snow).
 - `--wet` and `--fog` stay as overrides.
 
-### Stage 1: SMAA (small, ~500 lines plus SMAA's lookup textures)
+### Stage 1: SMAA (small, ~500 lines plus SMAA's lookup textures) — written 2026-12-17 (D-121), not yet built or measured
 - **SMAA 1x** after the scene resolve, on the tone-mapped image: edge detection on luma, blend weights, neighbourhood blend. The SMAA reference code is MIT: a dependency decision, logged in docs/decisions.md. Its area and search textures are generated or embedded.
 - **Settings:** off / low / high (thresholds and search steps).
 - **Check:** fences, trees, cables and hoses in a still screenshot; cost per frame in performance.md.
+- **Built (not compiled yet):** `render/smaa.hpp` (`SmaaQuality`, `SmaaParams`, presets, lookup tables),
+  `FrameParams::smaa`, `gpu_smaa.cpp` and `shaders/smaa_*.frag`, `oe-viewer --smaa off|low|high`,
+  tests in `tests/render/test_smaa.cpp`; docs/presentation.md "Anti-aliasing". Tier values to put in
+  `GraphicsSettings::for_tier`: **Low** `msaa_samples = 1`, `smaa = Low`; **Medium** `msaa_samples = 2`,
+  `smaa = Low`; **High** `msaa_samples = 4`, `smaa = High`; **Ultra** `msaa_samples = 4` (or 8 where
+  supported), `smaa = High`. The viewer and editor still pick MSAA from `--msaa` / `RendererConfig`.
 
 ### Stage 2: lit windows at night (medium, ~900 lines)
 - **Which windows:** reuse the facade-opening finder behind `FireVent` (render/src/fire.cpp and its caller) to list every building's windows once per map load, cached. Doors stay dark.

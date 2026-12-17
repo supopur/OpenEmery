@@ -10,6 +10,7 @@
 
 #include "oe/render/fire.hpp"
 #include "oe/render/shadows.hpp"
+#include "oe/render/smaa.hpp"
 #include "oe/render/water.hpp"
 
 #include <cstdint>
@@ -27,8 +28,9 @@ std::optional<GraphicsTier> parse_graphics_tier(std::string_view text); // "low"
 // Low uses SMAA alone (msaa_samples = 1); Medium and up use MSAA plus SMAA.
 struct AntiAliasingSettings {
     std::uint32_t msaa_samples = 4; // 1, 2, 4 or 8; needs a restart (pipelines are built for it)
-    enum class Smaa : std::uint8_t { Off, Low, High };
-    Smaa smaa = Smaa::High; // Low and High differ in thresholds and search steps (stage 1)
+    // Off, Low, High (render/smaa.hpp); Low and High differ in thresholds and search steps.
+    using Smaa = SmaaQuality;
+    Smaa smaa = Smaa::High;
 };
 
 // Sun shadows (docs/shadows.md) and the light shadows of docs/presentation.md "Lights".

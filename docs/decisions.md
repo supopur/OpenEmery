@@ -3,6 +3,36 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-121 — 2026-12-17 — SMAA 1x: our own GLSL port of the reference, its lookup textures embedded (graphics plan stage 1)
+SMAA 1x (Jimenez et al., [iryoku/smaa](https://github.com/iryoku/smaa), MIT) runs after the scene's
+MSAA resolve and tone mapping, before the game interface and the debug HUD, as three full-screen
+passes in `src/drivers` (`gpu_smaa.cpp`, `shaders/smaa_edges.frag`, `smaa_weights.frag`,
+`smaa_blend.frag`, `smaa_common.glsl`). Decisions:
+- **Port, not vendored header.** The reference `SMAA.hlsl` takes its settings from `#define`s and
+  reaches GLSL through a layer of macros (`float2`, `mad`, `lerp`, ...). We wrote the passes as plain
+  Vulkan GLSL (`#version 450`, the same style as our other shaders) with thresholds and search steps
+  as **uniforms**, so Off / Low / High switch live without new pipelines. The algorithm and constants
+  are the reference's, the files carry its licence notice, and `third_party/smaa/` holds the licence
+  text and where it came from (commit 71c806a, 2013). The reference's vertex-shader offsets are
+  computed in the fragment shaders (they are affine in the texture coordinate), so `fullscreen.vert`
+  is reused. Only SMAA 1x: no temporal, no predication, no depth edges (TAA is rejected, D-120).
+- **Lookup textures embedded.** The area texture (160 x 560 RG8, 179,200 bytes) and the search
+  texture (64 x 16 R8) are produced by the authors' own scripts from numerical integration; we embed
+  their published bytes in `src/render/src/smaa_tables.cpp`, written by `tools/gen_smaa_tables.py`
+  from the reference's two headers (kept out of the repository). They live in `src/render` so a
+  test can pin their sizes and checksums without a GPU. Nothing is fetched at build time, so
+  `cmake/Dependencies.cmake` is unchanged.
+- **Presets.** Low is the reference's "medium" (threshold 0.1, 8 search steps, no diagonals, no corner
+  rounding), High its "high" (threshold 0.1, 16 steps, 8 diagonal, corner rounding 25).
+  `FrameParams::smaa` carries them each frame; a default frame has SMAA off, so the editor and every
+  other caller draw as before until they ask for it.
+- **Interface.** The tone-mapped picture (coronas included) goes into an RGBA8 texture first, SMAA
+  writes the output, and the interface is drawn over that, so text is never smoothed.
+Rejected: vendoring `SMAA.hlsl` and compiling its GLSL branch (macro layer, compile-time settings,
+`textureLodOffset` and flipping quirks we cannot test without the shader tools); generating the area
+texture at start-up (a large port of `AreaTex.py` with nothing to compare it against but the
+published bytes); FXAA (blurs texture detail); SMAA T2x (a TAA, D-120).
+
 ## D-120 — 2026-12-17 — Graphics plan: SMAA without TAA, weather as sim state, lit windows, SSR, probe bounce light, tiers plus per-effect settings
 The plan is [graphics-plan.md](graphics-plan.md). Edges: MSAA stays and SMAA 1x is added on the
 tone-mapped image; **Low uses SMAA alone** (no MSAA). **No TAA** on the shown image (the maintainer
