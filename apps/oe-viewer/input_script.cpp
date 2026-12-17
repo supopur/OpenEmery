@@ -21,6 +21,9 @@ drivers::Key key_named(const std::string& name) {
     if (name.size() != 1) {
         return Key::Count;
     }
+    if (name[0] >= '0' && name[0] <= '9') { // the digit keys: unit groups
+        return static_cast<Key>(static_cast<int>(Key::Num0) + (name[0] - '0'));
+    }
     switch (name[0] | 0x20) { // lower case
     case 'w': return Key::W;
     case 'a': return Key::A;

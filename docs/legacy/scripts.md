@@ -256,6 +256,19 @@ unknown, this is our reading of the data; each such point is in the
   the instructor) ignore the tabs and always show. Whether the original lays the items out in
   list order or by their group numbers is **unknown** (the numbers look chosen for an order,
   [questions](#questions-for-the-maintainer)); OpenEmery keeps the list order.
+- **KH's alarm desks** (`FOXSpawn.script`, `FOXAlarmMenuFIRE*.script`). At the shift start KH
+  makes one hidden desk vehicle per unit group (`Feuerwehr_BF01_B.e4p`, named `FOXAZ`, keys 1–5)
+  and gives it one self-executing button per station vehicle, `FOXA_<vehicle>` (plus `MIT4MLF`,
+  `MIT4HLF`, `wachampel`, …). Each button's constructor reads the vehicle's place on the board
+  from a game text (`Game::GetGameString("<vehicle>_int", number, 3)`, `Strings/Bieberfelde.xml`:
+  `10_10_01_int` = 1 … `01_42_01_int` = 6 …) and makes it its group: `SetGroupID(place + 12345 +
+  station offset)`, leader. So the game texts must be readable **while the command scripts
+  load**: the constructors run then (**confirmed** by the bug of 2026-12-17: OpenEmery set the
+  texts only after loading, `GetGameString` returned the key's first two characters, every
+  vehicle of a station got the same group, and the desk showed one button per station, 5 for
+  group 1). `FOXA_1` … hold a station's first place (`CheckPossible` false). The places are
+  numbered in board order, which is more evidence that the original lays out the bar by group
+  number ([questions](#questions-for-the-maintainer)).
 - **Picking.** A click on a button makes it the current command and asks the script host to
   `set_current_command` (scripts' `IsCurrentCommand`); its cursor is
   `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command that refuses itself is
@@ -733,8 +746,16 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   prototype's order (`GetExtinguisher`, `GetFirehose`, `ChangePA`, `FOXTSGet`, `FOXGetSaug`,
   `FOXGetStandrohr`, `FOXGetBSchlauch`, …) or in the order of their group numbers
   (`GetExtinguisher` 30101, `GetFirehose` 30102, `FOXGetBSchlauch` 30103, `FOXGetVerteiler`
-  30104, `ChangePA` 30105, …)? Does the bar ever have more than 20 buttons, and what happens
-  then (OpenEmery drops the rest)?
+  30104, `ChangePA` 30105, …)? The same for KH's alarm desks (group key 1): are the vehicles
+  in the order of their places (`10_10_01`, `10_40_01`, `10_46_01`, `10_33_01`, `10_65_01`, then
+  station 1 from `01_42_01`), or scattered? KH numbers both by group, which only matters if the
+  original **sorts the bar by group number** (ungrouped commands first?). If it does, a base
+  game firefighter's bar would also follow its groups (`CGROUP_*`) rather than its prototype
+  list. Does the bar ever have more than 20 buttons, and what happens then (OpenEmery drops the
+  rest)?
+- The person KH selects at the shift start is `FOXA_Start` (`STA.e4p`, "Berufsfeuerwehr
+  Start"): its prototype has no commands, the map gives it none and no script assigns any, so
+  its bar is empty in OpenEmery. Which "start" button does the original show there?
 - Which unit does the infobar's second box show (EKG and life bar): the casualty under the
   pointer, the one the selected paramedic treats, or the selected casualty? We show the person
   under the pointer (and a damaged vehicle with the repair picture) until we know.

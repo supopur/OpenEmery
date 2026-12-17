@@ -386,6 +386,72 @@ TEST_CASE("server: every client gets the host's saved mod settings") {
     fs::remove_all(temp);
 }
 
+TEST_CASE("server: command scripts read the game's texts while they load, and every button shows") {
+    // KH's alarm board (FOXAlarmMenuFIRE*.script) gives each vehicle's button its own group,
+    // read from a game text in the command's constructor. Without the texts while the scripts
+    // loaded, every button of a station shared one group and the bar showed one per station.
+    namespace fs = std::filesystem;
+    const fs::path temp = fs::temp_directory_path() / "oe_server_strings_test";
+    fs::remove_all(temp);
+    const fs::path mod = temp / "mymod";
+    fs::create_directories(mod / "Specs");
+    fs::create_directories(mod / "Strings");
+    fs::create_directories(mod / "Scripts" / "Game" / "Command");
+    const auto write = [](const fs::path& path, const char* text) {
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+    };
+    write(mod / "Specs" / "metastrings.xml", R"(<meta><file name="mod:Strings/slots.xml"/></meta>)");
+    write(mod / "Strings" / "slots.xml",
+          R"(<strings><string name="A_int">7</string><string name="B_int">12</string></strings>)");
+    std::string script;
+    const char* names[] = {"AlarmA", "AlarmB", "AlarmC", "AlarmD", "AlarmE", "AlarmF", "AlarmG"};
+    for (int i = 0; i < 7; ++i) {
+        // A and B take their group from the texts; the rest have their own (more than a row).
+        const std::string group = i < 2 ? std::string("Math::atoi(number) + 12345") : std::to_string(500 + i);
+        const std::string key = i == 1 ? "B_int" : "A_int";
+        script += std::string("object ") + names[i] + " : CommandScript\n{\n\t" + names[i] +
+                  "()\n\t{\n\t\tchar number[3];\n\t\tGame::GetGameString(\"" + key +
+                  "\", number, 3);\n\t\tSetGroupID(" + group +
+                  ");\n\t\tSetGroupLeader(true);\n\t\tSetRestrictions(RESTRICT_SELFEXECUTE);\n\t}\n"
+                  "\tbool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }\n"
+                  "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) { }\n};\n";
+    }
+    write(mod / "Scripts" / "Game" / "Command" / "alarm.script", script.c_str());
+
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(mod);
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    server::ServerOptions options;
+    options.map = "flat";
+    options.policy = sim::ControlPolicy::Shared;
+    options.log = [](const std::string&) {};
+    auto created = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(created);
+    server::GameServer& server = **created;
+    Player host(server, "host", true);
+    step(server, {&host});
+    host.client->game_command(
+        sim::cmd::Spawn{sim::ObjectKind::Person, "", "desk", {0, 0, 0}, 0, sim::kHostPlayer});
+    step(server, {&host});
+    REQUIRE_FALSE(host.state().objects.empty());
+    const sim::ObjectId desk = host.state().objects.front().id;
+    host.client->game_command(sim::cmd::SetCommandable{desk, true});
+    for (const char* name : names) {
+        host.client->game_command(sim::cmd::AssignCommand{desk, name});
+    }
+    step(server, {&host});
+    host.client->send(net::RequestCommandBar{{desk}, 0});
+    step(server, {&host});
+    std::vector<std::string> shown;
+    for (const auto& b : host.client->command_bar().buttons) {
+        shown.push_back(b.name);
+    }
+    CHECK(shown == std::vector<std::string>(std::begin(names), std::end(names)));
+    fs::remove_all(temp);
+}
+
 TEST_CASE("server: with the owner policy a player commands only its own units") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Owner);

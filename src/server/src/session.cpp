@@ -20,6 +20,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace oe::server {
@@ -181,7 +184,12 @@ void prepare_fire(const vfs::Vfs& vfs, const model::Map& map, Session& session, 
 
 // Every command script of the game and the mod (Scripts/Game/Command/, a mod's file
 // replacing the game's of the same path), as the original loads them at the start.
-void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Session& session) {
+// `game_string` answers Game::GetGameString. It is set before the first script loads: the
+// constructors run while their file loads, and KH's alarm buttons take their group from a game
+// string there (FOXA_<vehicle>: SetGroupID(12345 + "<vehicle>_int")). Without the texts every
+// button of a station fell into one group, and the bar showed one button per station.
+void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Session& session,
+                          std::function<std::optional<std::string>(std::string_view)> game_string) {
     script::LegacyScriptHost::Options host_options;
     // CINT reports some complaints about the API dictionary while it starts; those are
     // not about the command scripts, so only messages after the start are shown.
@@ -212,6 +220,7 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
         return;
     }
     session.scripts = std::move(*host);
+    session.scripts->set_game_string(std::move(game_string));
     *started = true;
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t files = 0, failed = 0;
@@ -454,18 +463,18 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
 
     script::reset_navigator();
     if (options.scripts) {
-        load_command_scripts(vfs, options, *session);
-    }
-    if (session->scripts) {
         // Texts of the game (US English: the only language of 911: First Responders).
         auto strings =
             std::make_shared<model::StringTable>(codec::legacy::load_string_tables(read, "us", nullptr));
-        session->scripts->set_game_string([strings](std::string_view key) -> std::optional<std::string> {
+        const auto game_string = [strings](std::string_view key) -> std::optional<std::string> {
             if (const std::string* s = strings->find(key)) {
                 return *s;
             }
             return std::nullopt;
-        });
+        };
+        load_command_scripts(vfs, options, *session, game_string);
+    }
+    if (session->scripts) {
         session->scripts->set_simulation(&sim);
         if (map_file.starts_with("freeplay")) {
             start_free_play(vfs, *session);

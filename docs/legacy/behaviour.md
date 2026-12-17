@@ -124,6 +124,11 @@ show only while Ctrl is held. OpenEmery asks every 0.3 s, on a selection change 
 or Ctrl changes, and skips a bar that lasts one evaluation; details and the open question of
 the tab items' order in [scripts.md](scripts.md#as-openemery-runs-them).
 
+**Command constructors read game texts (confirmed, 2026-12-17).** KH's alarm desks (unit groups
+1–5 after the shift start) build each vehicle's button group from a game text in the command's
+constructor, which runs while the scripts load; the texts must be there by then, or the desk
+shows one button per station ([scripts.md](scripts.md#as-openemery-runs-them)).
+
 **What the UI files say, compared** (OpenEmery's HUD, D-078, [formats/ui-xml.md](../formats/ui-xml.md)):
 the bottom bar is two dialogs with one collapse tab each: `navigator.xml` holds panels 1–3
 (service tabs, game controls, statistics, groups and the command grid in one picture) and

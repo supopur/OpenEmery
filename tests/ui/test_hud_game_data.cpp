@@ -216,6 +216,25 @@ TEST_CASE("hud: command buttons, script navigator state and the casualty box" *
     hud.update(in, data, 1024, 768);
     CHECK(hud.hovered_command() == -1);
 
+    // More commands than one row: each has its cell, row after row (KH's alarm desks show 15).
+    {
+        const auto three = data.commands;
+        data.commands.assign(12, three[0]);
+        hud.update(in, data, 1024, 768);
+        const auto first = hud.command_rect(0), sixth = hud.command_rect(5), last = hud.command_rect(11);
+        REQUIRE(last.width() > 0);
+        CHECK(sixth.y0 > first.y0);
+        CHECK(sixth.x0 == doctest::Approx(first.x0));
+        CHECK(last.y0 > sixth.y0);
+        in.mouse_x = (last.x0 + last.x1) / 2;
+        in.mouse_y = (last.y0 + last.y1) / 2;
+        hud.update(in, data, 1024, 768);
+        hud.update(in, data, 1024, 768);
+        CHECK(hud.hovered_command() == 11);
+        data.commands = three;
+        hud.update(in, data, 1024, 768);
+    }
+
     // Equipment: cell 0 becomes the Equip button and the commands move one cell on;
     // Equip shows the equipment from the second cell (buttonEqu0) instead.
     {
