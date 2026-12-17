@@ -1369,6 +1369,19 @@ void FireSystem::remove_dead(const World& world) {
     if (!removed) {
         return;
     }
+    // Fires were renumbered: what the LOD kept per fire index is no longer right (it is set
+    // again at the next refresh, and the far sources send afresh within a few passes).
+    lod_period_.clear();
+    lod_far_.clear();
+    for (auto& v : far_received_) {
+        std::fill(v.begin(), v.end(), 0.0f);
+    }
+    for (auto& v : far_smoke_) {
+        std::fill(v.begin(), v.end(), 0.0f);
+    }
+    for (auto& v : far_touched_) {
+        v.clear();
+    }
     for (std::uint32_t k = 0; k < objects_.size();) {
         if (world.exists(objects_[k].id)) {
             ++k;
@@ -1430,9 +1443,29 @@ void FireSystem::spread(const World& world, float dt) {
         spread_slices_ = static_cast<std::uint32_t>(
             std::clamp(std::lround(params_.spread_interval / std::max(dt, 1e-4f)), 1L, 64L));
         pairs_next_ = 0;
+        // This pass renews what one group of far sources sends (docs/sim.md "Simulation LOD").
+        if (far_cycles_ > 1) {
+            far_received_.resize(far_cycles_);
+            far_smoke_.resize(far_cycles_);
+            far_touched_.resize(far_cycles_);
+            const std::size_t g = spread_cycle_ % far_cycles_;
+            for (const std::uint32_t t : far_touched_[g]) {
+                if (t < far_received_[g].size()) {
+                    far_received_[g][t] = 0.0f;
+                    far_smoke_[g][t] = 0.0f;
+                }
+            }
+            far_touched_[g].clear();
+        }
     }
     received_next_.resize(ids_.size(), 0.0f);
     smoke_next_.resize(ids_.size(), 0.0f);
+    const bool far_on = far_cycles_ > 1 && far_received_.size() == far_cycles_;
+    const std::size_t far_group = far_on ? spread_cycle_ % far_cycles_ : 0;
+    if (far_on) {
+        far_received_[far_group].resize(ids_.size(), 0.0f);
+        far_smoke_[far_group].resize(ids_.size(), 0.0f);
+    }
 
     const float cell = cells_size_;
     const float mpu = std::max(1e-4f, params_.metres_per_unit);
@@ -1443,6 +1476,11 @@ void FireSystem::spread(const World& world, float dt) {
 
     for (const std::uint32_t s : active_) {
         if (!(flags_[s] & kBurning) || s % slices != phase || s >= received_next_.size()) {
+            continue;
+        }
+        // A far source (LOD) sends once in far_cycles_ passes, to the buffer of its group.
+        const bool far = far_on && s < lod_far_.size() && lod_far_[s];
+        if (far && (s / slices) % far_cycles_ != far_group) {
             continue;
         }
         const float q_kw = q_[s] * 1000.0f;
@@ -1528,6 +1566,16 @@ void FireSystem::spread(const World& world, float dt) {
             if (flux <= 0.0f && k_tox <= 0.0f) {
                 return;
             }
+            if (far) {
+                auto& fr = far_received_[far_group];
+                auto& fs = far_smoke_[far_group];
+                if (fr[t] == 0.0f && fs[t] == 0.0f) {
+                    far_touched_[far_group].push_back(t);
+                }
+                fr[t] += flux;
+                fs[t] += k_tox;
+                return;
+            }
             if (received_next_[t] == 0.0f && smoke_next_[t] == 0.0f) {
                 heated_next_.push_back(t);
             }
@@ -1568,10 +1616,44 @@ void FireSystem::spread(const World& world, float dt) {
     }
     heated_.swap(heated_next_);
     heated_next_.clear();
+    // What the far sources sent, in their last turns, still counts.
+    if (far_on) {
+        for (std::size_t g = 0; g < far_cycles_; ++g) {
+            for (const std::uint32_t t : far_touched_[g]) {
+                if (t >= ids_.size() || t >= far_received_[g].size()) {
+                    continue;
+                }
+                const float r = far_received_[g][t], k = far_smoke_[g][t];
+                if (r == 0.0f && k == 0.0f) {
+                    continue;
+                }
+                if (received_[t] == 0.0f && smoke_in_[t] == 0.0f) {
+                    heated_.push_back(t);
+                }
+                received_[t] += r;
+                smoke_in_[t] += k;
+                list(t);
+            }
+        }
+    }
+    ++spread_cycle_;
     stats_.spread_pairs = pairs_next_;
 }
 
 // --- Tick update ----------------------------------------------------------------
+
+void FireSystem::set_lod(const std::function<LodStep(Vec3)>& step_of, std::uint32_t far_cycles) {
+    lod_period_.resize(ids_.size(), 1);
+    lod_far_.resize(ids_.size(), 0);
+    far_cycles_ = std::clamp<std::uint32_t>(far_cycles, 1, 64);
+    for (const std::uint32_t i : active_) {
+        if (i < ids_.size()) {
+            const LodStep step = step_of ? step_of(pos_[i]) : LodStep{};
+            lod_period_[i] = static_cast<std::uint8_t>(std::clamp<std::uint32_t>(step.period, 1, 255));
+            lod_far_[i] = step.far && far_cycles_ > 1 ? 1 : 0;
+        }
+    }
+}
 
 void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& events) {
     if (dt <= 0.0f) {
@@ -1579,6 +1661,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
     }
     const auto t0 = Clock::now();
     material_index("");
+    ++update_count_;
     spread(world, dt);
     const auto t1 = Clock::now();
     stats_.spread_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -1607,7 +1690,6 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
     }
 
     const float mpu = std::max(1e-4f, params_.metres_per_unit);
-    const float smoke_decay_dt = params_.smoke_decay_time > 0.0f ? dt / params_.smoke_decay_time : 1.0f;
     const float bleve_time_game =
         std::max(1.0f, params_.bleve_time_100l / std::max(0.01f, params_.fire_growth_time_scale));
 
@@ -1617,38 +1699,46 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
         if (i >= ids_.size()) {
             continue;
         }
+        // A fire of a lower LOD tier steps every `period` ticks, with a step that long (the
+        // hoses' and fireballs' per-tick sums keep adding up meanwhile; docs/sim.md "Simulation LOD").
+        const std::uint32_t period = i < lod_period_.size() && fireballs_.empty() ? lod_period_[i] : 1u;
+        if (period > 1 && (update_count_ + i) % period != 0) {
+            continue;
+        }
+        const float fdt = dt * static_cast<float>(period);
+        const float smoke_decay_fdt = params_.smoke_decay_time > 0.0f ? fdt / params_.smoke_decay_time : 1.0f;
         const Material& m = materials_[material_[i]];
         const CategoryParams& cp = params_.categories[static_cast<std::size_t>(category_[i])];
         const float ext_flux = received_[i] + (i < fb_fire_flux.size() ? fb_fire_flux[i] : 0.0f);
 
-        const float suppr_mw = suppr_tick_[i] / dt;
-        const float cool_mw = cool_suppr_tick_[i] / dt;
-        const float cool_flow = cool_flow_tick_[i] / dt;
+        const float suppr_mw = suppr_tick_[i] / fdt;
+        const float cool_mw = cool_suppr_tick_[i] / fdt;
+        const float cool_flow = cool_flow_tick_[i] / fdt;
         suppr_tick_[i] = 0.0f;
         cool_suppr_tick_[i] = 0.0f;
         cool_flow_tick_[i] = 0.0f;
 
-        wetted_[i] = std::max(0.0f, wetted_[i] - dt);
-        foam_blanket_[i] = std::max(0.0f, foam_blanket_[i] - dt);
+        wetted_[i] = std::max(0.0f, wetted_[i] - fdt);
+        foam_blanket_[i] = std::max(0.0f, foam_blanket_[i] - fdt);
 
         // BLEVE progression on declared pressurized gas containers (agents enabled).
         if (m.explodes && agent_class_of(i) == FireClass::Gas && !(flags_[i] & (kBurntOut | kDisabled))) {
             if (cool_flow >= params_.bleve_cool_flow) {
-                bleve_[i] = std::max(0.0f, bleve_[i] - dt / (0.5f * bleve_time_game));
+                bleve_[i] = std::max(0.0f, bleve_[i] - fdt / (0.5f * bleve_time_game));
             } else if ((flags_[i] & kBurning) || ext_flux >= params_.bleve_impingement_flux) {
-                bleve_[i] += dt / bleve_time_game;
+                bleve_[i] += fdt / bleve_time_game;
                 if (bleve_[i] >= 1.0f) {
                     trigger_bleve(i, events);
                     continue;
                 }
             } else if (bleve_[i] > 0.0f) {
-                bleve_[i] = std::max(0.0f, bleve_[i] - dt / bleve_time_game);
+                bleve_[i] = std::max(0.0f, bleve_[i] - fdt / bleve_time_game);
             }
         }
 
         if (flags_[i] & kBurning) {
             const float prev_fuel = fuel_[i];
-            const float d_fuel = q_[i] * params_.fire_burnout_time_scale * dt;
+            const float d_fuel = q_[i] * params_.fire_burnout_time_scale * fdt;
             fuel_[i] = std::max(0.0f, fuel_[i] - d_fuel);
 
             if (ObjectFire* o = object(owners_[i]); o && o->kind == ObjectKind::Vehicle && o->ignore_energy <= 0) {
@@ -1662,7 +1752,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             }
 
             if (valve_closing_[i]) {
-                const float drop = peak_[i] / std::max(0.5f, params_.gas_valve_close_time) * dt;
+                const float drop = peak_[i] / std::max(0.5f, params_.gas_valve_close_time) * fdt;
                 q_[i] = std::max(0.0f, q_[i] - drop);
                 if (q_[i] <= 0.0f) {
                     burn_out(i, events);
@@ -1676,14 +1766,14 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                 const float crit_s = params_.critical_fraction * q_[i];
                 if (suppr_mw > crit_s) {
                     const float tau_kd = std::max(0.5f, cp.knockdown_time_s / std::max(0.01f, params_.fire_extinguish_time_scale));
-                    q_[i] = std::max(0.0f, q_[i] - (suppr_mw - crit_s) * dt / tau_kd);
+                    q_[i] = std::max(0.0f, q_[i] - (suppr_mw - crit_s) * fdt / tau_kd);
                     if (cool_mw > 0.0f && cp.overhaul_time_s > 0.0f) {
                         const float tau_oh = std::max(1.0f, cp.overhaul_time_s / std::max(0.05f, m.cooling_ratio));
                         const float oh_floor = (live_[i] && agent_class_of(i) == FireClass::Electrical)
                                                    ? params_.reignite_residual_heat + 0.05f
                                                    : 0.0f;
                         residual_heat_[i] =
-                            std::max(oh_floor, residual_heat_[i] - 0.25f * cool_mw * dt / (peak_[i] * tau_oh));
+                            std::max(oh_floor, residual_heat_[i] - 0.25f * cool_mw * fdt / (peak_[i] * tau_oh));
                     }
                     if (q_[i] <= peak_[i] * params_.knockdown_below_fraction) {
                         put_out(i, events);
@@ -1691,7 +1781,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                     }
                 } else {
                     const float t_peak = time_to_peak_game(i);
-                    float dq = 2.0f * std::sqrt(std::max(0.0f, q_[i] * peak_[i])) / t_peak * dt;
+                    float dq = 2.0f * std::sqrt(std::max(0.0f, q_[i] * peak_[i])) / t_peak * fdt;
                     if (suppr_mw > 0.0f && crit_s > 0.0f) {
                         dq *= std::clamp(1.0f - suppr_mw / crit_s, 0.0f, 1.0f);
                     }
@@ -1711,7 +1801,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                     std::clamp(0.2f + 0.8f * std::sqrt(std::clamp(q_[i] / peak_[i], 0.0f, 1.0f)), 0.2f, 1.0f);
                 if (res_target > residual_heat_[i]) {
                     residual_heat_[i] = std::min(1.0f, residual_heat_[i] + (res_target - residual_heat_[i]) *
-                                                                               std::min(1.0f, dt / std::max(2.0f, 0.25f * time_to_peak_game(i))));
+                                                                               std::min(1.0f, fdt / std::max(2.0f, 0.25f * time_to_peak_game(i))));
                 }
             }
 
@@ -1719,7 +1809,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             const float soot_g_s = cp.soot_yield * (q_[i] * 1000.0f) / std::max(1.0f, params_.heat_of_combustion);
             const float target_smoke =
                 std::clamp(soot_g_s / std::max(0.1f, params_.smoke_emitter_full_soot), 0.0f, 1.0f);
-            smoke_[i] = std::max(target_smoke, std::max(0.0f, smoke_[i] - smoke_decay_dt));
+            smoke_[i] = std::max(target_smoke, std::max(0.0f, smoke_[i] - smoke_decay_fdt));
             if (ObjectFire* o = object(owners_[i]); o && prev_fuel > fuel_[i]) {
                 touch(*o);
             }
@@ -1728,7 +1818,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
 
         // Not burning.
         if (smoke_[i] > 0.0f) {
-            smoke_[i] = std::max(0.0f, smoke_[i] - smoke_decay_dt);
+            smoke_[i] = std::max(0.0f, smoke_[i] - smoke_decay_fdt);
         }
 
         // Unburnt gas leak cloud explosion.
@@ -1736,7 +1826,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             if (!live_[i] || (flags_[i] & (kBurntOut | kDisabled))) {
                 gas_cloud_[i] = 0.0f;
             } else {
-                gas_cloud_[i] -= dt;
+                gas_cloud_[i] -= fdt;
                 if (gas_cloud_[i] <= 1e-4f) {
                     gas_cloud_[i] = 0.0f;
                     const float force = m.force > 0.0f ? m.force : params_.explosion_default_force;
@@ -1756,12 +1846,12 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                 const float tau_oh = std::max(1.0f, cp.overhaul_time_s / std::max(0.05f, m.cooling_ratio));
                 const float floor = live_elec ? params_.reignite_residual_heat + 0.05f : 0.0f;
                 residual_heat_[i] =
-                    std::max(floor, residual_heat_[i] - cool_mw * dt / (peak_[i] * tau_oh));
+                    std::max(floor, residual_heat_[i] - cool_mw * fdt / (peak_[i] * tau_oh));
                 since_cooled_[i] = 0.0f;
             } else {
-                since_cooled_[i] += dt;
+                since_cooled_[i] += fdt;
                 if (!live_elec) {
-                    residual_heat_[i] = decay_exp(residual_heat_[i], params_.residual_cooldown_time, dt);
+                    residual_heat_[i] = decay_exp(residual_heat_[i], params_.residual_cooldown_time, fdt);
                 } else {
                     residual_heat_[i] = std::max(residual_heat_[i], params_.reignite_residual_heat + 0.05f);
                 }
@@ -1779,7 +1869,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             wetted_[i] <= 0.0f) {
             const float net = ext_flux - cp.critical_flux;
             if (net > 0.0f) {
-                ignition_dose_[i] += net * params_.fire_growth_time_scale * dt;
+                ignition_dose_[i] += net * params_.fire_growth_time_scale * fdt;
                 if (ignition_dose_[i] >= ignition_energy_of(i)) {
                     const bool is_person = (flags_[i] & kPersonFire) != 0;
                     if (!is_person || params_.person_ignites >= 0.5f) {
@@ -1788,7 +1878,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                     }
                 }
             } else if (ignition_dose_[i] > 0.0f) {
-                ignition_dose_[i] = decay_exp(ignition_dose_[i], cooling_half_life_of(i), dt);
+                ignition_dose_[i] = decay_exp(ignition_dose_[i], cooling_half_life_of(i), fdt);
             }
         }
     }

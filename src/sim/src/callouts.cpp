@@ -227,12 +227,12 @@ const Callout* CalloutTable::find(std::uint32_t id) const {
 
 bool Simulation::apply_callouts(const CommandMessage& msg) {
     const Command& command = msg.command;
-    const auto* reg = std::get_if<cmd::RegisterCallout>(&command);
-    const auto* rule = std::get_if<cmd::SetCalloutRule>(&command);
-    const auto* start = std::get_if<cmd::StartCallout>(&command);
-    const auto* set = std::get_if<cmd::SetCallout>(&command);
-    const auto* add = std::get_if<cmd::AddObjective>(&command);
-    const auto* complete = std::get_if<cmd::CompleteObjective>(&command);
+    const auto* reg = command.get_if<cmd::RegisterCallout>();
+    const auto* rule = command.get_if<cmd::SetCalloutRule>();
+    const auto* start = command.get_if<cmd::StartCallout>();
+    const auto* set = command.get_if<cmd::SetCallout>();
+    const auto* add = command.get_if<cmd::AddObjective>();
+    const auto* complete = command.get_if<cmd::CompleteObjective>();
     if (!reg && !rule && !start && !set && !add && !complete) {
         return false;
     }

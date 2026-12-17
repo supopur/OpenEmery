@@ -27,6 +27,9 @@ struct FireOptions {
     float wind_x = 1, wind_y = 0, wind_speed = 0;
     float report = 30;               // seconds between progress lines
     bool traffic = false;
+    bool no_lod = false;     // simulation LOD off (docs/sim.md "Simulation LOD")
+    bool lod_camera = false; // a camera over the middle of the map, so far fires are coarse
+    bool lod_corner = false; // ... or over a corner of it
     // fire-line: a row of objects (by material or prototype)
     std::string material = "HouseMiddle";
     std::string prototype;           // if non-empty, spawns real .e4p prototype instead of synthetic material

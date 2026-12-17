@@ -33,6 +33,8 @@ add_library(oe_sim
   src/script_ui.cpp
   src/callouts.cpp src/mod_config.cpp
   src/queries.cpp
+  src/lod.cpp
+  src/simulation_lod.cpp
 )
 add_library(oe::sim ALIAS oe_sim)
 target_include_directories(oe_sim PUBLIC include)

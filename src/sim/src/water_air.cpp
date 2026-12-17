@@ -199,10 +199,11 @@ bool Simulation::exists_empty_vehicle_of_type(std::int32_t type) const {
 // --- Commands -----------------------------------------------------------------------
 
 bool Simulation::apply_water_air(const CommandMessage& msg) {
-    return std::visit(
+    using WaterAirCommands = CommandSet<cmd::WaterAirAction, cmd::SetWaterAir>;
+    return WaterAirCommands::visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (!std::is_same_v<T, cmd::WaterAirAction> && !std::is_same_v<T, cmd::SetWaterAir>) {
+            if constexpr (!WaterAirCommands::contains<T>) {
                 return false;
             } else {
                 auto reject = [&](std::string why) {
@@ -244,7 +245,7 @@ bool Simulation::apply_water_air(const CommandMessage& msg) {
                 return true;
             }
         },
-        msg.command);
+        msg.command, false);
 }
 
 // --- Actions ------------------------------------------------------------------------

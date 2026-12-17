@@ -227,7 +227,7 @@ void PersonSystem::treat(PersonState& p, ObjectId by, bool keep_alive, std::uint
     }
 }
 
-void PersonSystem::update(const World& world, const FireSystem& fire, std::uint64_t tick, float dt,
+void PersonSystem::update(const World& world, const FireSystem& fire, std::uint64_t tick, float base_dt,
                           std::vector<PersonEvent>& events) {
     std::erase_if(persons_, [&](const PersonState& p) { return !world.exists(p.id); });
     for (PersonState& p : persons_) {
@@ -245,6 +245,17 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         }
         if (p.dead) {
             continue;
+        }
+        // A person of a lower LOD tier is stepped every `lod_period` ticks with a longer step
+        // (docs/sim.md "Simulation LOD"); one being treated stays exact.
+        float dt = base_dt;
+        if (p.lod_period > 1) {
+            if (p.treated_tick + 2 <= tick + 1 && (tick + p.id.value) % p.lod_period != 0) {
+                continue;
+            }
+            if (p.treated_tick + 2 <= tick + 1) {
+                dt = base_dt * static_cast<float>(p.lod_period);
+            }
         }
         // Fire: the share of fire "life" lost since the last tick is lost health. A
         // collapse in the fire system arrives as its Injured event (Simulation).
