@@ -187,10 +187,10 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
 }
 
 bool Simulation::apply_freeplay(const CommandMessage& msg) {
-    if (std::holds_alternative<cmd::SetEventFrequency>(msg.command) ||
-        std::holds_alternative<cmd::ShowFreeplayEvent>(msg.command) ||
-        std::holds_alternative<cmd::FinishFreeplayEvent>(msg.command) ||
-        std::holds_alternative<cmd::SetWeather>(msg.command) || std::holds_alternative<cmd::EndFreeplay>(msg.command)) {
+    if (msg.command.holds<cmd::SetEventFrequency>() ||
+        msg.command.holds<cmd::ShowFreeplayEvent>() ||
+        msg.command.holds<cmd::FinishFreeplayEvent>() ||
+        msg.command.holds<cmd::SetWeather>() || msg.command.holds<cmd::EndFreeplay>()) {
         if (msg.issuer != kSystemPlayer) { // the game and its scripts only, never a client
             events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
                                                      "only the game may do this"});
@@ -199,7 +199,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
     } else {
         return false;
     }
-    if (const auto* c = std::get_if<cmd::SetWeather>(&msg.command)) {
+    if (const auto* c = msg.command.get_if<cmd::SetWeather>()) {
         if (setup_.freeplay_params) {
             for (const auto& w : setup_.freeplay_params->climate) {
                 if (w.name == c->state) {
@@ -210,7 +210,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         return true;
     }
-    if (std::holds_alternative<cmd::EndFreeplay>(msg.command)) {
+    if (msg.command.holds<cmd::EndFreeplay>()) {
         if (!freeplay_.over) {
             freeplay_.over = true;
             // The text is ours: the original's end screen is not known.
@@ -220,11 +220,11 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         return true;
     }
-    if (const auto* c = std::get_if<cmd::SetEventFrequency>(&msg.command)) {
+    if (const auto* c = msg.command.get_if<cmd::SetEventFrequency>()) {
         freeplay_.event_frequency_factor = std::isfinite(c->factor) ? std::max(0.0f, c->factor) : 1.0f;
         return true;
     }
-    if (const auto* c = std::get_if<cmd::ShowFreeplayEvent>(&msg.command)) {
+    if (const auto* c = msg.command.get_if<cmd::ShowFreeplayEvent>()) {
         if (c->key.empty()) {
             return true;
         }
@@ -234,7 +234,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Ticker, kNoObject, c->key, -1.0f, {1, 1, 1}}});
         return true;
     }
-    if (const auto* c = std::get_if<cmd::FinishFreeplayEvent>(&msg.command)) {
+    if (const auto* c = msg.command.get_if<cmd::FinishFreeplayEvent>()) {
         const auto it = std::find_if(freeplay_.active_events.begin(), freeplay_.active_events.end(),
                                      [&](const ActiveFreeplayEvent& e) { return e.id == c->id; });
         if (it == freeplay_.active_events.end()) {

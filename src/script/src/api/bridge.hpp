@@ -39,10 +39,10 @@ struct HandleItem {
 
 sim::Simulation* simulation();
 
-// Sends a command to the simulation as the system player. Callers never build a sim::Command:
-// with its ~110 alternatives, every translation unit that instantiated the variant's copy, move
-// and destroy tables paid ~70 MB of object file (symbol names carry the whole type list). The
-// command is boxed here and turned into the variant once, in bridge.cpp.
+// Sends a command to the simulation as the system player. The command is boxed and handed over
+// by its index in sim::CommandTypes, so that only command_box.cpp has to know every alternative
+// (it also queues a second ACTION_NEWLIST for a unit within one call). Before D-115 this also
+// kept the huge std::variant out of the 25 API files; sim::Command is cheap now.
 void execute_boxed(std::size_t index, void* owned);
 
 // One script call from the engine. With `queue` (a command's PushActions), a unit that the
@@ -60,19 +60,11 @@ private:
 };
 
 template <class C> constexpr std::size_t command_index() {
-    return []<class... Ts>(const std::variant<Ts...>*) {
-        constexpr bool same[] = {std::is_same_v<C, Ts>...};
-        for (std::size_t i = 0; i < sizeof...(Ts); ++i) {
-            if (same[i]) {
-                return i;
-            }
-        }
-        return sizeof...(Ts);
-    }(static_cast<const sim::CommandVariant*>(nullptr));
+    return sim::Command::index_of<C>();
 }
 
 template <class C> void execute(C cmd) {
-    static_assert(command_index<C>() < std::variant_size_v<sim::CommandVariant>, "not a sim::Command alternative");
+    static_assert(sim::Command::is_alternative<C>, "not a sim::Command alternative");
     execute_boxed(command_index<C>(), new C(std::move(cmd)));
 }
 

@@ -26,13 +26,49 @@
 #include "oe/sim/violence.hpp"
 #include "oe/sim/water_air.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <new>
 #include <string>
 #include <type_traits>
-#include <variant>
+#include <utility>
+#include <variant> // std::bad_variant_access
 #include <vector>
 
 namespace oe::sim {
+
+namespace detail {
+
+template <typename... Ts> struct TypeList {};
+
+template <typename L> struct ListInfo;
+template <typename... Ts> struct ListInfo<TypeList<Ts...>> {
+    static constexpr std::size_t size = sizeof...(Ts);
+    static constexpr std::size_t max_size = std::max({sizeof(Ts)...});
+    static constexpr std::size_t max_align = std::max({alignof(Ts)...});
+    template <typename T> static constexpr std::size_t index_of() {
+        constexpr bool same[] = {std::is_same_v<T, Ts>...};
+        for (std::size_t i = 0; i < sizeof...(Ts); ++i) {
+            if (same[i]) {
+                return i;
+            }
+        }
+        return sizeof...(Ts);
+    }
+};
+
+template <std::size_t I, typename L> struct TypeAt;
+template <std::size_t I, typename T, typename... Ts> struct TypeAt<I, TypeList<T, Ts...>> : TypeAt<I - 1, TypeList<Ts...>> {};
+template <typename T, typename... Ts> struct TypeAt<0, TypeList<T, Ts...>> { using type = T; };
+
+template <typename L> inline constexpr std::size_t list_size = ListInfo<L>::size;
+template <typename L> inline constexpr std::size_t max_size = ListInfo<L>::max_size;
+template <typename L> inline constexpr std::size_t max_align = ListInfo<L>::max_align;
+template <typename T, typename L> inline constexpr std::size_t index_of = ListInfo<L>::template index_of<T>();
+template <std::size_t I, typename L> using type_at = typename TypeAt<I, L>::type;
+
+} // namespace detail
 
 // The police and carrying orders of Action::Type::Order (docs/sim.md "Police orders").
 enum class OrderKind : std::uint8_t {
@@ -1303,8 +1339,9 @@ struct SetMenuPause {
 // Unit groups: the keys 1..6 of the original, numbered from 1.
 inline constexpr std::int32_t kGroupCount = 9;
 
-// The order of the alternatives is part of the encoded form: only append.
-using CommandVariant = std::variant<
+// The alternatives of Command. The order is part of the encoded form: only append.
+using CommandTypes = detail::TypeList<
+
     cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnTo, cmd::EnterVehicle, cmd::LeaveVehicle,
     cmd::ClearActions, cmd::SetPosition, cmd::SetHeading, cmd::SetMaxSpeed, cmd::SetHidden,
     cmd::SetCommandable, cmd::SetOwner, cmd::Spawn, cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup,
@@ -1348,59 +1385,109 @@ using CommandVariant = std::variant<
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause>;
 
-// A command: one of the alternatives above. It is a std::variant with the five special
-// member functions (and the default constructor) defined once, in commands.cpp.
+// A command: one of the alternatives of CommandTypes. Works like a std::variant of them
+// (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.
 //
-// Why: libc++ (and in part libstdc++ and MSVC) instantiates, for every copy, move,
-// assignment and destruction of a variant, one function per alternative, and for a variant
-// of 190+ alternatives that is tens of thousands of functions with mangled names of 5 KB
-// each. A translation unit that merely copied a Command grew to 600 MB of object file and
-// took 25 s to compile; with 100 test files and 80 source files that filled the maintainer's
-// disk (docs/performance.md "Build and test time"). Defined here, the cost is paid once.
+// Why not std::variant: with 190+ alternatives, libc++ instantiates a function per alternative
+// for every copy, move, assignment, destruction and visit, and for the recursive storage one per
+// (level, alternative): about 80,000 functions, each with the whole type list in its mangled
+// name (5 KB). A translation unit that only copied a Command was 620 MB of object file and took
+// 25 s to compile; with every test file and source file doing it the build folder reached
+// 28 GB and filled the maintainer's disk. Here copy, move and destroy are one table of tiny
+// functions in commands.cpp (docs/performance.md "Build and test time").
 //
-// What to keep in mind when writing code with it:
-// - std::get_if, std::get, std::holds_alternative, std::visit and index() work as on a
-//   variant. A std::visit over every alternative still costs about 130 MB of object code
-//   in its translation unit: when only a few alternatives matter, use std::get_if for
-//   them, or CommandSet (below), and visit the whole variant only in commands.cpp.
-// - std::variant_size_v and std::variant_alternative_t need CommandVariant, not Command.
-// - emplace<T>() is not offered; assign a new Command (`command = cmd::Wait{...}`).
-struct Command : CommandVariant {
-    using CommandVariant::CommandVariant; // from one alternative, in place or by value
+// What to know when writing code with it:
+// - Build one from an alternative: `Command c = cmd::Wait{...};`, `command = cmd::Wait{...};`.
+// - `command.get_if<cmd::Wait>()` is a pointer or nullptr; `holds<T>()` asks; `get<T>()` throws
+//   std::bad_variant_access on a mismatch; `index()` is the position in CommandTypes.
+// - `visit(f)` calls f with the alternative. It instantiates f for every alternative, which
+//   costs a little object code each: when only a few alternatives matter, use get_if on them,
+//   or a CommandSet (below).
+// - Command::kCount, Command::Alternative<I> and Command::index_of<T>() replace
+//   std::variant_size_v and its relatives.
+class Command {
+  public:
+    static constexpr std::size_t kCount = detail::list_size<CommandTypes>;
+    template <std::size_t I> using Alternative = detail::type_at<I, CommandTypes>;
+    template <typename T> static constexpr bool is_alternative = detail::index_of<T, CommandTypes> < kCount;
+    // The index of T in CommandTypes, or kCount when it is none of them.
+    template <typename T> static constexpr std::size_t index_of() noexcept { return detail::index_of<T, CommandTypes>; }
 
-    Command();
+    Command(); // a MoveTo
+    template <typename T, typename D = std::decay_t<T>, typename = std::enable_if_t<is_alternative<D>>>
+    Command(T&& value) : index_(index_of<D>()) { // NOLINT: implicit, like std::variant
+        ::new (static_cast<void*>(storage_)) D(std::forward<T>(value));
+    }
     Command(const Command& other);
     Command(Command&& other) noexcept;
     Command& operator=(const Command& other);
     Command& operator=(Command&& other) noexcept;
     ~Command();
 
-    // `command = cmd::Wait{...}`: constructs a Command (only the one alternative's code is
-    // generated here) and moves it in.
-    template <typename T, typename = std::enable_if_t<!std::is_base_of_v<CommandVariant, std::decay_t<T>> &&
-                                                      std::is_constructible_v<CommandVariant, T&&>>>
-    Command& operator=(T&& value) {
-        return *this = Command(std::forward<T>(value));
+    std::size_t index() const noexcept { return index_; }
+
+    template <typename T> bool holds() const noexcept {
+        static_assert(is_alternative<T>, "not a Command alternative");
+        return index_ == index_of<T>();
+    }
+    template <typename T> T* get_if() noexcept {
+        static_assert(is_alternative<T>, "not a Command alternative");
+        return index_ == index_of<T>() ? std::launder(reinterpret_cast<T*>(storage_)) : nullptr;
+    }
+    template <typename T> const T* get_if() const noexcept {
+        static_assert(is_alternative<T>, "not a Command alternative");
+        return index_ == index_of<T>() ? std::launder(reinterpret_cast<const T*>(storage_)) : nullptr;
+    }
+    template <typename T> T& get() {
+        if (T* p = get_if<T>()) {
+            return *p;
+        }
+        throw std::bad_variant_access();
+    }
+    template <typename T> const T& get() const {
+        if (const T* p = get_if<T>()) {
+            return *p;
+        }
+        throw std::bad_variant_access();
     }
 
-    void emplace() = delete; // would destroy the old alternative in the caller's translation unit
+    // Calls f(const Alternative&) for the held alternative; every call must return one type.
+    template <typename F> decltype(auto) visit(F&& f) const {
+        return visit_impl(std::forward<F>(f), std::make_index_sequence<kCount>{});
+    }
+
+  private:
+    template <typename F, std::size_t... I> decltype(auto) visit_impl(F&& f, std::index_sequence<I...>) const {
+        using R = std::invoke_result_t<F&, const Alternative<0>&>;
+        static_assert((std::is_same_v<R, std::invoke_result_t<F&, const Alternative<I>&>> && ...),
+                      "a visitor must return the same type for every command");
+        using Call = R (*)(F&, const void*);
+        static constexpr Call kTable[] = {
+            [](F& g, const void* p) -> R { return g(*static_cast<const Alternative<I>*>(p)); }...};
+        return kTable[index_](f, storage_);
+    }
+
+    static constexpr std::size_t kSize = detail::max_size<CommandTypes>;
+    static constexpr std::size_t kAlign = detail::max_align<CommandTypes>;
+
+    std::size_t index_;
+    alignas(kAlign) unsigned char storage_[kSize];
 };
 
 // A set of command alternatives, for code that handles only some of them. `visit` calls
 // `f(alternative)` when the command holds one of `Ts...` and returns its result, else
-// `otherwise`: a std::visit over just those alternatives, so a translation unit that
-// handles a handful of commands does not instantiate all 196 (about 130 MB of object code).
+// `otherwise`: a visit over just those alternatives (a smaller function than visit's).
 //   using Sounds = CommandSet<cmd::PlaySound, cmd::StopSound>;
 //   return Sounds::visit([&](const auto& c) { ... }, command, false);
 template <typename... Ts> struct CommandSet {
     template <typename T> static constexpr bool contains = (std::is_same_v<T, Ts> || ...);
 
-    static bool holds(const Command& command) { return (std::holds_alternative<Ts>(command) || ...); }
+    static bool holds(const Command& command) { return (command.holds<Ts>() || ...); }
 
     template <typename F, typename R> static R visit(F&& f, const Command& command, R otherwise) {
         R result = std::move(otherwise);
         // stops at the first alternative the command holds
-        static_cast<void>(((std::get_if<Ts>(&command) ? (result = f(*std::get_if<Ts>(&command)), true) : false) || ...));
+        static_cast<void>(((command.holds<Ts>() ? (result = f(*command.get_if<Ts>()), true) : false) || ...));
         return result;
     }
 };

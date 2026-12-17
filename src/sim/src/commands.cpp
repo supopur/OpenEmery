@@ -1,5 +1,6 @@
 #include "oe/sim/commands.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -870,9 +871,9 @@ class Reader {
 };
 
 template <std::size_t I = 0> bool decode_alternative(std::size_t index, Reader& r, Command& out) {
-    if constexpr (I < std::variant_size_v<CommandVariant>) {
+    if constexpr (I < Command::kCount) {
         if (index == I) {
-            std::variant_alternative_t<I, CommandVariant> c{};
+            Command::Alternative<I> c{};
             fields(r, c);
             out = std::move(c);
             return true;
@@ -898,27 +899,76 @@ std::string vec_text(Vec3 v) {
 
 } // namespace
 
-// The special member functions of Command: defined here once so that no other translation
-// unit instantiates the variant's per-alternative code (commands.hpp).
-static_assert(std::is_nothrow_move_constructible_v<CommandVariant> && std::is_nothrow_move_assignable_v<CommandVariant>,
-              "every command must be nothrow movable: Command's move operations are noexcept");
-Command::Command() = default;
-Command::Command(const Command& other) = default;
-Command::Command(Command&& other) noexcept = default;
-Command& Command::operator=(const Command& other) = default;
-Command& Command::operator=(Command&& other) noexcept = default;
-Command::~Command() = default;
+// --- Command ----------------------------------------------------------------------
+// Copy, move and destroy of the held alternative: one small function each per alternative, in a
+// table indexed like CommandTypes (commands.hpp explains why Command is not a std::variant).
+
+namespace {
+
+struct CommandOps {
+    void (*copy)(void* to, const void* from);
+    void (*move)(void* to, void* from) noexcept;
+    void (*destroy)(void* what) noexcept;
+};
+
+template <std::size_t I> void copy_alternative(void* to, const void* from) {
+    using T = Command::Alternative<I>;
+    ::new (to) T(*static_cast<const T*>(from));
+}
+template <std::size_t I> void move_alternative(void* to, void* from) noexcept {
+    using T = Command::Alternative<I>;
+    static_assert(std::is_nothrow_move_constructible_v<T>, "every command must be nothrow movable");
+    ::new (to) T(std::move(*static_cast<T*>(from)));
+}
+template <std::size_t I> void destroy_alternative(void* what) noexcept {
+    using T = Command::Alternative<I>;
+    static_cast<T*>(what)->~T();
+}
+
+template <std::size_t... I> constexpr std::array<CommandOps, sizeof...(I)> make_command_ops(std::index_sequence<I...>) {
+    return {{CommandOps{&copy_alternative<I>, &move_alternative<I>, &destroy_alternative<I>}...}};
+}
+
+constexpr auto kCommandOps = make_command_ops(std::make_index_sequence<Command::kCount>{});
+
+} // namespace
+
+Command::Command() : index_(0) {
+    ::new (static_cast<void*>(storage_)) Alternative<0>();
+}
+Command::Command(const Command& other) : index_(other.index_) {
+    kCommandOps[index_].copy(storage_, other.storage_);
+}
+Command::Command(Command&& other) noexcept : index_(other.index_) {
+    kCommandOps[index_].move(storage_, other.storage_);
+}
+Command& Command::operator=(const Command& other) {
+    if (this != &other) {
+        Command copy(other); // may throw: this stays as it was
+        *this = std::move(copy);
+    }
+    return *this;
+}
+Command& Command::operator=(Command&& other) noexcept {
+    if (this != &other) {
+        kCommandOps[index_].destroy(storage_);
+        index_ = other.index_;
+        kCommandOps[index_].move(storage_, other.storage_);
+    }
+    return *this;
+}
+Command::~Command() {
+    kCommandOps[index_].destroy(storage_);
+}
 
 void encode(const CommandMessage& message, Bytes& out) {
     Writer w(out);
     w.u8(static_cast<std::uint8_t>(message.command.index()));
     w.u32(message.issuer.value);
-    std::visit(
-        [&](const auto& c) {
-            auto copy = c; // fields() takes references for reading and writing alike
-            fields(w, copy);
-        },
-        message.command);
+    message.command.visit([&](const auto& c) {
+        auto copy = c; // fields() takes references for reading and writing alike
+        fields(w, copy);
+    });
 }
 
 Result<CommandMessage> decode(ByteReader& in) {
@@ -1517,7 +1567,7 @@ std::string describe(const Command& command) {
                    std::to_string(c.speed);
         }
     };
-    return std::visit(Visitor{}, command);
+    return command.visit(Visitor{});
 }
 
 } // namespace oe::sim

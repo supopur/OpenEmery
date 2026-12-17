@@ -557,19 +557,19 @@ bool Simulation::apply_data(const CommandMessage& msg) {
         }
     };
     DataStore& data = world_.data();
-    if (const auto* set = std::get_if<cmd::SetData>(&msg.command)) {
+    if (const auto* set = msg.command.get_if<cmd::SetData>()) {
         if (may_write(&set->owner)) {
             report(data.set(set->owner, set->key, set->value), set->key);
         }
-    } else if (const auto* remove = std::get_if<cmd::RemoveData>(&msg.command)) {
+    } else if (const auto* remove = msg.command.get_if<cmd::RemoveData>()) {
         if (may_write(&remove->owner)) {
             data.remove(remove->owner, remove->key);
         }
-    } else if (const auto* add = std::get_if<cmd::AddData>(&msg.command)) {
+    } else if (const auto* add = msg.command.get_if<cmd::AddData>()) {
         if (may_write(&add->owner)) {
             report(data.add(add->owner, add->key, add->delta), add->key);
         }
-    } else if (const auto* hide = std::get_if<cmd::SetDataPrivate>(&msg.command)) {
+    } else if (const auto* hide = msg.command.get_if<cmd::SetDataPrivate>()) {
         if (may_write(nullptr)) {
             report(data.set_private(hide->key), hide->key);
         }

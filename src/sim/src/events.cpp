@@ -293,9 +293,9 @@ bool Simulation::apply_events(const CommandMessage& msg) {
         events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
                                                  std::move(why)});
     };
-    const auto* sub = std::get_if<cmd::SubscribeEvent>(&msg.command);
-    const auto* unsub = std::get_if<cmd::UnsubscribeEvent>(&msg.command);
-    const auto* raise = std::get_if<cmd::RaiseEvent>(&msg.command);
+    const auto* sub = msg.command.get_if<cmd::SubscribeEvent>();
+    const auto* unsub = msg.command.get_if<cmd::UnsubscribeEvent>();
+    const auto* raise = msg.command.get_if<cmd::RaiseEvent>();
     if (!sub && !unsub && !raise) {
         return false;
     }

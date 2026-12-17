@@ -150,7 +150,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         return true;
     }
 
-    if (const auto* c = std::get_if<cmd::AddMissionObjective>(&msg.command)) {
+    if (const auto* c = msg.command.get_if<cmd::AddMissionObjective>()) {
         if (c->key.empty()) {
             return true;
         }
@@ -169,18 +169,18 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             apply(CommandMessage{kSystemPlayer,
                                  cmd::ShowMessage{MessageKind::Ticker, kNoObject, c->comment, -1.0f, {1, 1, 1}}});
         }
-    } else if (const auto* r = std::get_if<cmd::RemoveMissionObjective>(&msg.command)) {
+    } else if (const auto* r = msg.command.get_if<cmd::RemoveMissionObjective>()) {
         std::erase_if(mission_.objectives, [&](const MissionObjective& o) { return o.key == r->key; });
-    } else if (std::holds_alternative<cmd::RemoveAllMissionObjectives>(msg.command)) {
+    } else if (msg.command.holds<cmd::RemoveAllMissionObjectives>()) {
         mission_.objectives.clear();
-    } else if (const auto* s = std::get_if<cmd::SetMissionObjectiveState>(&msg.command)) {
+    } else if (const auto* s = msg.command.get_if<cmd::SetMissionObjectiveState>()) {
         for (MissionObjective& o : mission_.objectives) {
             if (o.key == s->key) {
                 o.accomplished = s->accomplished;
                 o.failed = s->failed;
             }
         }
-    } else if (const auto* t = std::get_if<cmd::StartMissionTimer>(&msg.command)) {
+    } else if (const auto* t = msg.command.get_if<cmd::StartMissionTimer>()) {
         if (t->name.empty() || !std::isfinite(t->seconds) || t->seconds < 0.0f || t->seconds > 1.0e7f) {
             reject("bad mission timer");
             return true;
@@ -196,9 +196,9 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         timer.due_tick = tick_ + ticks;
         timer.paused_remaining_ticks = t->start_paused ? ticks : 0;
         mission_.timers.push_back(std::move(timer));
-    } else if (const auto* st = std::get_if<cmd::StopMissionTimer>(&msg.command)) {
+    } else if (const auto* st = msg.command.get_if<cmd::StopMissionTimer>()) {
         std::erase_if(mission_.timers, [&](const MissionTimer& x) { return x.name == st->name; });
-    } else if (const auto* p = std::get_if<cmd::SetMissionTimerPaused>(&msg.command)) {
+    } else if (const auto* p = msg.command.get_if<cmd::SetMissionTimerPaused>()) {
         for (MissionTimer& x : mission_.timers) {
             if (x.name != p->name) {
                 continue;
@@ -211,7 +211,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
                 x.paused = false;
             }
         }
-    } else if (const auto* m = std::get_if<cmd::ModifyMissionTimer>(&msg.command)) {
+    } else if (const auto* m = msg.command.get_if<cmd::ModifyMissionTimer>()) {
         if (!std::isfinite(m->seconds)) {
             reject("bad mission timer");
             return true;
@@ -231,42 +231,42 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
                 x.due_tick = tick_ + add(x.due_tick > tick_ ? x.due_tick - tick_ : 0);
             }
         }
-    } else if (const auto* cd = std::get_if<cmd::StartMissionCountdown>(&msg.command)) {
+    } else if (const auto* cd = msg.command.get_if<cmd::StartMissionCountdown>()) {
         mission_.countdown.active = cd->seconds > 0;
         mission_.countdown.paused = false;
         mission_.countdown.remaining_seconds = std::max<std::int32_t>(0, cd->seconds);
         mission_.countdown.tick_accum = 0;
-    } else if (std::holds_alternative<cmd::StopMissionCountdown>(msg.command)) {
+    } else if (msg.command.holds<cmd::StopMissionCountdown>()) {
         mission_.countdown.active = false;
         mission_.countdown.paused = false;
         mission_.countdown.tick_accum = 0;
-    } else if (const auto* pc = std::get_if<cmd::PauseMissionCountdown>(&msg.command)) {
+    } else if (const auto* pc = msg.command.get_if<cmd::PauseMissionCountdown>()) {
         mission_.countdown.paused = pc->paused;
-    } else if (const auto* color = std::get_if<cmd::SetMissionCountdownColor>(&msg.command)) {
+    } else if (const auto* color = msg.command.get_if<cmd::SetMissionCountdownColor>()) {
         mission_.countdown.color = color->color;
-    } else if (const auto* inc = std::get_if<cmd::IncMissionCounter>(&msg.command)) {
+    } else if (const auto* inc = msg.command.get_if<cmd::IncMissionCounter>()) {
         if (!inc->name.empty()) {
             mission_.counter_offsets[fold(inc->name)] += inc->delta;
         }
-    } else if (const auto* set = std::get_if<cmd::SetMissionCounter>(&msg.command)) {
+    } else if (const auto* set = msg.command.get_if<cmd::SetMissionCounter>()) {
         if (!set->name.empty()) { // the live count goes on from the value set
             std::int32_t& offset = mission_.counter_offsets[fold(set->name)];
             offset = 0;
             offset = set->value - mission_counter(set->name);
         }
-    } else if (std::holds_alternative<cmd::ResetMissionCounters>(msg.command)) {
+    } else if (msg.command.holds<cmd::ResetMissionCounters>()) {
         mission_.counter_offsets.clear();
         mission_.injuries = {};
         mission_.deaths = {};
-    } else if (const auto* trigger = std::get_if<cmd::SetTriggerActive>(&msg.command)) {
+    } else if (const auto* trigger = msg.command.get_if<cmd::SetTriggerActive>()) {
         for (MapTrigger& x : triggers_) {
             if (same_ci(x.name, trigger->name)) {
                 x.active = trigger->active;
             }
         }
-    } else if (const auto* comment = std::get_if<cmd::SetMissionCommentPlaying>(&msg.command)) {
+    } else if (const auto* comment = msg.command.get_if<cmd::SetMissionCommentPlaying>()) {
         mission_.comment_ticks = comment->ticks;
-    } else if (const auto* active = std::get_if<cmd::SetMissionActive>(&msg.command)) {
+    } else if (const auto* active = msg.command.get_if<cmd::SetMissionActive>()) {
         if (active->active) {
             mission_ = {};
             mission_.status.active = true;
@@ -279,7 +279,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             mission_.countdown = {};
             mission_calls_.clear();
         }
-    } else if (const auto* scene = std::get_if<cmd::SetMissionCutscene>(&msg.command)) {
+    } else if (const auto* scene = msg.command.get_if<cmd::SetMissionCutscene>()) {
         mission_.status.cutscene = scene->running;
         if (scene->running) {
             const PlayerId target = scene->player != kNoPlayer ? scene->player : camera_player();
@@ -289,9 +289,9 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         } else {
             end_cutscene_cameras();
         }
-    } else if (const auto* bars = std::get_if<cmd::SetMissionBlackBars>(&msg.command)) {
+    } else if (const auto* bars = msg.command.get_if<cmd::SetMissionBlackBars>()) {
         mission_.status.black_bars = bars->shown;
-    } else if (const auto* end = std::get_if<cmd::EndMission>(&msg.command)) {
+    } else if (const auto* end = msg.command.get_if<cmd::EndMission>()) {
         if (!mission_.status.active || mission_.status.result != MissionResult::Running || end->result == 0 ||
             end->result >= kMissionResultCount) {
             reject("no mission to end");
@@ -318,9 +318,9 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         apply(CommandMessage{kSystemPlayer,
                              cmd::PlaySound{failed ? "mod:Audio/FX/misc/failed.wav" : "mod:Audio/FX/misc/points.wav",
                                             {}, false, false, 3.0f, kNoObject}});
-    } else if (const auto* pause = std::get_if<cmd::SetMissionUpdateOnPause>(&msg.command)) {
+    } else if (const auto* pause = msg.command.get_if<cmd::SetMissionUpdateOnPause>()) {
         mission_.update_on_pause = pause->enabled;
-    } else if (const auto* arrived = std::get_if<cmd::AnnounceSquadArrival>(&msg.command)) {
+    } else if (const auto* arrived = msg.command.get_if<cmd::AnnounceSquadArrival>()) {
         const std::uint32_t slot = world_.slot(arrived->object);
         if (slot == World::kNoSlot) {
             reject("no such object");
