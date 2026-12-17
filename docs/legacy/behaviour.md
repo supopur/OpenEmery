@@ -134,7 +134,8 @@ top edge (**confirmed**).
    transport it needs (ambulance, helicopter). A status line shows the unit's name and the
    command under the mouse or in progress (e.g. "paramedic – enter vehicle").
    OpenEmery shows, beside a selected unit, the casualty it is treating or carrying
-   (`ObjectState::patient`), otherwise the casualty under the pointer.
+   (`ObjectState::patient`), otherwise the casualty under the pointer, with the ambulance and
+   helicopter icons on or off by the transport it may take ("Transport icons" below).
 
 **Top right: minimap**, collapsible. Below it, toggle buttons: three eye buttons for saved
 camera positions (**confirmed**) and layers for fire, injured, people and vehicles. Dots by
@@ -202,6 +203,20 @@ Answered by the maintainer (2026-12-15) and how OpenEmery implements it
   command lets only the hearse crew, named `BSW`, or firefighters lift the dead), so the
   engine lets anyone lift the dead and leaves the rule to the scripts. The dead still
   count as injured (the scripts test `IsInjured` before `IsDead`).
+- **Back to base with a patient** (maintainer, 2026-12-17): an ambulance sent home
+  (`GoHome`, `PushActionReturnToBase`) drives to the edge of the map and vanishes there; the
+  patient it carries counts as rescued. There is no hospital on base maps. It drives to the
+  point where bought units arrive on the map.
+- **Transport icons** (infobar `transprtw` / `transprhc`, on and off pictures; maintainer,
+  2026-12-17): an icon that is on says the casualty may be transported by that vehicle. A
+  casualty at about half its condition may go only by rescue helicopter (RHC on, RTW off); at
+  full condition (stabilised) by ambulance too (both on). Where between half and full the
+  ambulance becomes allowed is **unknown**; OpenEmery turns RTW on at full life. Whether the
+  engine also refuses to load a casualty into the wrong vehicle is **unknown**.
+- **A free-play casualty event ends when its patient has left the map** in an ambulance, not
+  when it is treated or loaded (maintainer, 2026-12-17).
+- **Money in free play** (maintainer, 2026-12-17): a rescued patient earns money and a death
+  costs money. The amounts are to be found in the game data (**unknown** so far).
 - **Injury grades** (which casualty needs a doctor, which a paramedic team): the
   maintainer does not know. OpenEmery treats doctors and paramedics alike and leaves it
   to the scripts (BFERF's triage colours read life: under 100, 400 and 900).

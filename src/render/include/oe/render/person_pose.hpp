@@ -41,6 +41,7 @@ struct PersonPoseInput {
     bool injured = false, dead = false;
     bool carried = false;  // carried by another person
     bool carrying = false; // carrying a person
+    bool stretcher = false; // carried lying on a paramedic team's stretcher (sim::kPoseStretcher)
     std::string_view scripted; // the last SwitchAnim, or empty
     bool led = false;      // held by an officer (arrested or linked): its own walk or idle
     bool leading = false;  // holds a person: the officer's arrest clips
@@ -185,6 +186,11 @@ inline constexpr float kPersonRunSpeed = 190;
 inline constexpr float kLeadForward = 38;
 // Seconds a person takes to move into the held place when the officer takes hold of it.
 inline constexpr float kLeadBlendSeconds = 0.4f;
+// Where a casualty on a paramedic team's stretcher has its origin, in the team's space: the
+// stretcher bone (Dummy03 of paramedic_injured.vmo, at 6, 0.6, 44 while carried) less the
+// lying clip's own reach, so its body lies along the stretcher (docs/legacy/animations.md,
+// "Paramedic team").
+inline constexpr float kStretcherX = -12, kStretcherY = 0.6f, kStretcherZ = 40;
 
 // The wind-up of a throw (sim::CombatRules::throw_time by default): throwgrenade01 is played this
 // fast; throwgrenade02 follows when the thing lands.

@@ -341,6 +341,18 @@ std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, s
         notes.push_back(std::string(path) + ": " + parsed.error().message);
         return std::nullopt;
     }
+    // The rescue reward and the events' scores are only in the master file
+    // (docs/legacy/freeplay.md, "Money"); the mode's own values win.
+    if (auto master_bytes = vfs.read("Specs/freeplayparameters.xml")) {
+        if (auto master = codec::legacy::read_freeplay_params(*master_bytes)) {
+            if (!parsed->injured_saved_reward) {
+                parsed->injured_saved_reward = master->injured_saved_reward;
+            }
+            parsed->event_scores.merge(master->event_scores);
+        } else {
+            notes.push_back("Specs/freeplayparameters.xml: " + master.error().message);
+        }
+    }
     return *parsed;
 }
 

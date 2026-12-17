@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+
 using namespace oe;
 using namespace oe::sim;
 
@@ -198,4 +200,98 @@ TEST_CASE("sim freeplay: a huge safety radius keeps the dead forever") {
         sim.tick();
     }
     CHECK(sim.world().exists(id));
+}
+
+namespace {
+
+// A free play with one heart attack, an ambulance, a paramedic team and a base to go home to.
+SimSetup casualty_setup() {
+    SimSetup setup = make_freeplay_setup(11);
+    model::FreeplayEventDef heart;
+    heart.name = "EFPEventHeartAttack";
+    heart.enabled = true;
+    heart.average_frequency = 2.0f;
+    heart.worth = 4;
+    setup.freeplay_params->events = {heart};
+    setup.freeplay_params->injured_saved_reward = 100;
+    setup.freeplay_params->event_scores["HeartAttack"] = 1000;
+    setup.base = Vec3{2000, 0, 0};
+    model::UnitPrototype rtw;
+    rtw.type = 24;
+    rtw.mover_class = model::MoverClass::Truck;
+    rtw.passengers = 2;
+    rtw.transports = 1;
+    rtw.doors = {{{80, -50, 60}, model::DoorUse::Person, false}, {{-150, 0, 60}, model::DoorUse::Special, false}};
+    setup.units["rtw.e4p"] = rtw;
+    setup.vehicle_sizes["rtw.e4p"] = {300, 120};
+    model::UnitPrototype team;
+    team.person = model::PersonPrototype{};
+    team.person->role = 2;
+    team.person->squad_type = 3;
+    team.person->paramedic_team = true;
+    setup.units["paramedic.e4p"] = team;
+    return setup;
+}
+
+// Ticks until the director has spawned the heart attack, then stops further events.
+ObjectId wait_for_casualty(Simulation& sim) {
+    for (int i = 0; i < 200 && sim.freeplay_events().empty(); ++i) {
+        sim.tick();
+    }
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0.0f});
+    const ObjectId patient = sim.freeplay_events()[0].target;
+    REQUIRE(sim.persons().find(patient));
+    CHECK(sim.persons().find(patient)->injured);
+    return patient;
+}
+
+} // namespace
+
+TEST_CASE("sim freeplay: a casualty event ends when its patient leaves the map in an ambulance") {
+    Simulation sim(casualty_setup());
+    const ObjectId civilian = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 300, 0}, 0, kNoPlayer});
+    const ObjectId rtw = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "rtw.e4p", "rtw", {0, -300, 0}, 0, kHostPlayer});
+    const ObjectId team = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "paramedic.e4p", "team", {0, 0, 0}, 0, kHostPlayer});
+    const std::int32_t money = sim.money();
+
+    const ObjectId patient = wait_for_casualty(sim);
+    CHECK(patient == civilian);
+
+    // Treated and lying stable is not the end: the patient must leave the map.
+    sim.execute(cmd::SetPersonValue{patient, PersonValue::Life, 1000.0f});
+    sim.execute(cmd::Lift{team, patient, ActionInsert::NewList});
+    sim.execute(cmd::EnterVehicle{team, rtw, ActionInsert::Append});
+    for (int i = 0; i < 600; ++i) {
+        sim.tick();
+    }
+    const Mover* v = sim.world().mover(rtw);
+    REQUIRE(v);
+    REQUIRE(std::find(v->transports.begin(), v->transports.end(), patient) != v->transports.end());
+    CHECK(sim.freeplay_events().size() == 1);
+
+    sim.execute(cmd::ReturnToBase{rtw});
+    for (int i = 0; i < 1200 && sim.world().exists(rtw); ++i) {
+        sim.tick();
+    }
+    REQUIRE_FALSE(sim.world().exists(rtw));
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == 4);
+    CHECK(sim.money() == money + 100 + 1000); // InjuredSavedReward and ScoreHeartAttack
+}
+
+TEST_CASE("sim freeplay: a casualty event fails when its patient dies") {
+    Simulation sim(casualty_setup());
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 300, 0}, 0, kNoPlayer});
+    const std::int32_t money = sim.money();
+    const ObjectId patient = wait_for_casualty(sim);
+    sim.execute(cmd::KillPerson{patient, InjuryReason::Unknown});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == -4);
+    CHECK(sim.money() == money - 1000);
 }

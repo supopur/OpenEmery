@@ -132,3 +132,25 @@ TEST_CASE("codec: read_freeplay_params reads time zones and the climate") {
     REQUIRE(w.next.size() == 1);
     CHECK(w.next[0].state == "misty");
 }
+
+TEST_CASE("codec: read_freeplay_params reads the rescue reward and the events' scores") {
+    constexpr std::string_view kMaster = R"(<freeplayparameters>
+    <InjuredSavedReward value = "100" />
+    <ScoreHeartAttack value="1000"/>
+    <ScoreFall value="250"/>
+    <InitialScorePerMinute value="500.0"/>
+    <Rating><ScoreUpperLimitBonus value = "0.0" /></Rating>
+</freeplayparameters>
+)";
+    const auto params = read_freeplay_params(bytes_of(kMaster));
+    REQUIRE(params);
+    CHECK(params->injured_saved_reward == 100);
+    CHECK(params->event_scores.size() == 2);
+    CHECK(params->event_scores.at("HeartAttack") == 1000);
+    CHECK(params->event_scores.at("Fall") == 250);
+
+    const auto mode = read_freeplay_params(bytes_of("<freeplayparameters><Seed value=\"1\"/></freeplayparameters>"));
+    REQUIRE(mode);
+    CHECK_FALSE(mode->injured_saved_reward);
+    CHECK(mode->event_scores.empty());
+}

@@ -247,6 +247,14 @@ Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
     if (auto v = child_float(*root, "InitialScorePerMinute")) out.initial_score_per_minute = *v;
     if (auto v = child_float(*root, "ContaminationRange")) out.contamination_range = *v;
     if (auto v = child_float(*root, "TrainCycle")) out.train_cycle = *v;
+    if (auto v = child_int(*root, "InjuredSavedReward")) out.injured_saved_reward = *v;
+    for (const auto& child : root->children) {
+        if (child.name.size() > 5 && child.name.starts_with("Score")) {
+            if (const auto v = child.get_int("value")) {
+                out.event_scores[child.name.substr(5)] = *v;
+            }
+        }
+    }
 
     if (const auto* climate = root->child("climate")) {
         if (const auto init = climate->get_string("initial")) {

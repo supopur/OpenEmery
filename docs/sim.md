@@ -474,7 +474,11 @@ built, at `Spawn` and for traffic people:
 - **Carrying** (`Lift`, `UnloadPerson`): a carrier next to an injured or drowning person
   picks it up; the carried person (`kCarried`) moves with the carrier. `UnloadPerson`
   puts it down 60 units in front. Entering a vehicle with a free transport place
-  (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does.
+  (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does. A paramedic team
+  carrying someone becomes its `<prototype>injured.e4p` (the team with the casualty on its
+  stretcher; `begin_stretcher`, `update_stretchers`) through `ChangePrototype`, so scripts read
+  that name as in the original, and its own prototype again once it carries nobody; the
+  carried person then has `kPoseStretcher` ([legacy/animations.md](legacy/animations.md#paramedic-team)).
 - **Arrest** (`Arrest`, `Release`): see "Arrests and fights". The officer walks up, takes hold
   for the length of the `arrest` clip and then leads the suspect: `PersonState::leading` /
   `led_by`, `Mover::linked` of the officer, `arrested` on the suspect (not for `link_only`). The
@@ -1732,7 +1736,20 @@ Facts to get from the maintainer or the original game (not to guess):
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
 - **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10).
-- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, healed, or arrested. Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events only set a civilian fleeing. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
+- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events only set a civilian fleeing. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
+- **Free play casualties** (maintainer, 2026-12-17; `FreeplayState::casualties`, `rescued`, `died`):
+  a medical or hazmat event (`EFPEventHeartAttack`, ..., `EFPBirdFlu`) keeps the people it must
+  get rescued (today one: the event's target). A casualty is **rescued** when a vehicle sent
+  home (`ReturnToBase`) reaches the base and leaves the map with it in a transport place, alive
+  and injured (`Simulation::rescue_transported`); each rescue adds the master file's
+  `InjuredSavedReward` (100) to the money. Treating or loading is not the end. The event
+  **fails** as soon as more than half of its casualties are dead (one casualty: when it dies),
+  and **succeeds** when none is left waiting (each rescued, gone from the world, or, for hazmat,
+  decontaminated and not injured). Deaths in fire and police events never fail them. A finished
+  director event adds its `Score<Name>` from `Specs/freeplayparameters.xml` to the money on
+  success and takes it on failure (`ScoreHeartAttack` 1000 for `EFPEventHeartAttack`; **likely**,
+  the maintainer does not know the amounts), besides the event's `Worth` to the score.
+  `MaxBudget` is not applied to this money (**unknown** whether it caps it).
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
 - **Time of day (`<timezones>`, **likely**):** each block holds from its `starttime` until the next one; before the first of the day the day's last holds. A block's factor multiplies the event's `AverageFrequency` (pickpocketing, runningamok, murderer, shoplifting, bomber, rowdy, hostagetaking, arsonist, rabiddog, demonstration, bankrobbery; other events are not scaled), and `vehicletraffic` / `persontraffic` divide the wait between NPC spawns (0 stops them). The map's spawn limit stays.
 - **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). State only: nothing draws or plays it yet (no `sound`, `sound2`), and the sim's own wind and fire do not follow it.

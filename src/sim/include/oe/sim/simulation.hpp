@@ -241,6 +241,7 @@ enum PoseBit : std::uint16_t {
     kPosePolice = 1u << 6,  // a police squad member (its own fist fight clip)
     kPoseGangster = 1u << 7,
     kPoseLightGun = 1u << 8, // its rifle is a light long gun (LongGun::Smg, Carbine): aims standing
+    kPoseStretcher = 1u << 9, // carried lying on a paramedic team's stretcher (Simulation::begin_stretcher)
 };
 // Counters only grow (they wrap at 256): a view plays one clip per new shot, blow, hit or throw
 // even when it skips snapshots, and restarts a script's clip when the same one is set again.
@@ -1085,10 +1086,16 @@ class Simulation {
     // Where a vehicle's person door is (for getting in and out), on the ground.
     Vec3 vehicle_door(const Mover& v, Vec3 from) const;
     void remove_doomed();
+    void rescue_transported(const Mover& m);
+    void begin_stretcher(ObjectId team);
+    void update_stretchers();
     // Interns a name (ASCII case ignored) in the table snapshots share as animation_names:
     // animation names and right-hand model paths. 0 for "".
     std::uint32_t animation_index(const std::string& name);
     std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
+    // Paramedic teams carrying on their stretcher, with the prototype they had before
+    // (begin_stretcher); ordered, so every machine changes them back in the same order.
+    std::map<ObjectId, std::string> stretcher_teams_;
     std::vector<std::string> animations_{std::string{}};
     mutable std::shared_ptr<const std::vector<std::string>> animation_names_; // snapshots' copy of animations_
     void finish_action(Mover& m, bool success);

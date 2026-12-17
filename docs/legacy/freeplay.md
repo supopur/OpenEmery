@@ -123,6 +123,22 @@ Present in all files. Defines 6 `<weather>` states (`fair`, `cloudy`, `misty`, `
 
 ---
 
+### Money
+
+- **confirmed:** only the master `Specs/freeplayparameters.xml` has `InjuredSavedReward` (`100`)
+  and one `Score<Name>` per event (`ScoreHeartAttack` `1000`, `ScoreFall` `250`, ...,
+  `ScoreZombie` `15000`); the `fp_params_*.xml` mode files have neither. OpenEmery reads them
+  from the master file into the mode's parameters (`load_freeplay_params`), a mode's own value
+  winning.
+- **maintainer (2026-12-17):** a rescued patient earns money and a death costs money; a casualty
+  event ends when its patient has left the map in an ambulance; a single-casualty event fails
+  when its casualty dies, a multi-casualty one when most of them die; fire and police events do
+  not fail on deaths.
+- **likely** (amounts unknown to the maintainer): each patient taken off the map alive earns
+  `InjuredSavedReward`; a finished event earns its `Score<Name>`, a failed one costs it. The name
+  is the event's without `EFPEvent` / `EFP` (`EFPElectricShock` -> `ScoreElectricShock`).
+  Implementation: [sim.md](../sim.md), "Free play casualties".
+
 ## 4. All 48 `<EFP*>` event types
 
 Common child elements on every `<EFP*>` block (all use `value="..."`):

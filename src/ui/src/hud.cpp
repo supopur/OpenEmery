@@ -205,6 +205,10 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
         info_.pulse = info.find("dlg/info/ekg/1");
         info_.repair = info.find("dlg/info/repair");
         info_.health = info.find("dlg/info/selstate");
+        info_.rtw_on = info.find("dlg/info/transprtwon");
+        info_.rtw_off = info.find("dlg/info/transprtwoff");
+        info_.rhc_on = info.find("dlg/info/transprhcon");
+        info_.rhc_off = info.find("dlg/info/transprhcoff");
         if (info_.health >= 0) {
             info_.health_top = info.rect(info_.health).y0;
             info_.health_bottom = info.rect(info_.health).y1;
@@ -558,6 +562,11 @@ void Hud::show(const HudData& data) {
             info.set_visible(info_.flat, !c->vehicle && c->dead);
             info.set_visible(info_.pulse, !c->vehicle && !c->dead);
             info.set_visible(info_.repair, c->vehicle);
+            const bool living = !c->vehicle && !c->dead;
+            info.set_visible(info_.rtw_on, living && c->by_ambulance);
+            info.set_visible(info_.rtw_off, living && !c->by_ambulance);
+            info.set_visible(info_.rhc_on, living && c->by_helicopter);
+            info.set_visible(info_.rhc_off, living && !c->by_helicopter);
             if (info_.pulse >= 0 && !c->vehicle && !c->dead) {
                 render::UiRect r = info.rect(info_.pulse);
                 const float w = r.x1 - r.x0, period = w / 4;

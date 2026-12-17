@@ -92,6 +92,10 @@ struct HudData {
         float health = 1; // 0..1
         bool dead = false;
         bool vehicle = false;
+        // A living casualty: which transports may take it (the on or off pictures of the
+        // ambulance and helicopter icons; docs/legacy/behaviour.md "Transport icons").
+        bool by_ambulance = false;
+        bool by_helicopter = false;
     };
     std::optional<Casualty> casualty;
     double real_time = 0; // seconds; moves the heartbeat
@@ -293,6 +297,7 @@ class Hud {
     int shown_injured_ = -1;
     struct InfoIds {
         int box = -1, flat = -1, pulse = -1, repair = -1, health = -1;
+        int rtw_on = -1, rtw_off = -1, rhc_on = -1, rhc_off = -1;
         float health_top = 0, health_bottom = 0, pulse_x = 0;
     } info_;
     std::array<int, 20> command_ids_{};

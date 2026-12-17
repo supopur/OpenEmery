@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -78,6 +79,12 @@ struct FreeplayState {
     WeatherState weather;
     double weather_until = 0.0;               // sim time of the next change
     std::map<ObjectId, double> cleanup_due;   // wrecks and bodies: when they may be removed
+    // Casualty events: the people each director event must get rescued (by event id), who
+    // left the map alive in a vehicle sent home, and who of them died (docs/sim.md
+    // "Free play casualties"). Kept by the server only.
+    std::map<std::int32_t, std::vector<ObjectId>> casualties;
+    std::set<ObjectId> rescued;
+    std::set<ObjectId> died;
 
     void init(const model::FreeplayParams& params, std::uint32_t fallback_seed) {
         rng.seed(params.seed != 0 ? params.seed : (fallback_seed != 0 ? fallback_seed : 1u));
@@ -92,6 +99,9 @@ struct FreeplayState {
         weather = {};
         weather_until = 0.0;
         cleanup_due.clear();
+        casualties.clear();
+        rescued.clear();
+        died.clear();
     }
 };
 

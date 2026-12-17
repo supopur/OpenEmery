@@ -828,6 +828,7 @@ void Simulation::apply(const CommandMessage& msg) {
                             cm->linked = c.person;
                         }
                         world_.set_flags(world_.slot(c.person), world_.flags(world_.slot(c.person)) | kCarried);
+                        begin_stretcher(c.carrier);
                     } else if (p->carried_by) {
                         const ObjectId from = p->carried_by;
                         if (PersonState* old = persons_.find(from); old && old->carrying == c.person) {
@@ -1936,6 +1937,23 @@ bool Simulation::fly(Mover& m, const Action& a) {
         world_.set_flags(m.slot, world_.flags(m.slot) | kAirborne);
     }
     return done;
+}
+
+// A vehicle sent home leaves the map: in free play, every live injured person it transports
+// is rescued and earns the mode's InjuredSavedReward (docs/sim.md "Free play casualties").
+void Simulation::rescue_transported(const Mover& m) {
+    if (!setup_.freeplay || !setup_.freeplay_params) {
+        return;
+    }
+    for (const ObjectId p : m.transports) {
+        const PersonState* ps = persons_.find(p);
+        if (!ps || !ps->injured || ps->dead || !freeplay_.rescued.insert(p).second) {
+            continue;
+        }
+        if (const auto reward = setup_.freeplay_params->injured_saved_reward; reward && *reward != 0) {
+            apply(CommandMessage{kSystemPlayer, cmd::AddMoney{*reward}});
+        }
+    }
 }
 
 void Simulation::remove_doomed() {
@@ -3266,6 +3284,7 @@ void Simulation::update(Mover& m) {
             }
         }
         if (there) {
+            rescue_transported(m);
             doomed_.push_back(m.id);
             finish_action(m, true);
         }
@@ -3759,6 +3778,49 @@ void Simulation::lift_step(Mover& m, Action& a) {
     world_.set_flags(ts, (world_.flags(ts) | kCarried) & ~kInHouse);
     world_.set_position(ts, world_.position(m.slot));
     finish_action(m, true);
+    begin_stretcher(m.id);
+}
+
+// A paramedic team carrying a casualty becomes its "<prototype>injured.e4p", the team with the
+// casualty on its stretcher (paramedic.e4p -> paramedicinjured.e4p), as the original does: KH's
+// VCmdHospital reads these names from a carrying team. Without such a prototype it stays as it is.
+void Simulation::begin_stretcher(ObjectId team) {
+    const PersonState* p = persons_.find(team);
+    const std::uint32_t s = world_.slot(team);
+    if (!p || !p->paramedic_team || !p->carrying || s == World::kNoSlot || stretcher_teams_.contains(team)) {
+        return;
+    }
+    const std::string original = world_.prototype(s);
+    if (original.size() < 4 || lower_ascii(original.substr(original.size() - 4)) != ".e4p") {
+        return;
+    }
+    std::string loaded = original.substr(0, original.size() - 4) + "injured.e4p";
+    ensure_prototype(loaded);
+    if (!setup_.units.contains(lower_ascii(loaded))) {
+        return;
+    }
+    apply(CommandMessage{kSystemPlayer, cmd::ChangePrototype{team, std::move(loaded)}});
+    stretcher_teams_.emplace(team, original);
+}
+
+// A team that carries nobody any more (put down, loaded into a vehicle, its casualty gone)
+// becomes its own prototype again.
+void Simulation::update_stretchers() {
+    for (auto it = stretcher_teams_.begin(); it != stretcher_teams_.end();) {
+        const PersonState* p = persons_.find(it->first);
+        if (!p || world_.slot(it->first) == World::kNoSlot) {
+            it = stretcher_teams_.erase(it);
+            continue;
+        }
+        if (!p->carrying) {
+            const ObjectId team = it->first;
+            std::string original = std::move(it->second);
+            it = stretcher_teams_.erase(it);
+            apply(CommandMessage{kSystemPlayer, cmd::ChangePrototype{team, std::move(original)}});
+            continue;
+        }
+        ++it;
+    }
 }
 
 void Simulation::execute(const CommandMessage& message) {
@@ -3967,6 +4029,9 @@ void Simulation::write_person_pose(const PersonState& p, PoseState& pose) const 
         set_bit(pose, kPoseLed);
         pose.other = p.led_by; // it does nothing else while held
     }
+    if (p.carried_by && stretcher_teams_.contains(p.carried_by)) {
+        set_bit(pose, kPoseStretcher);
+    }
     if (p.leading) {
         set_bit(pose, kPoseLeading);
         if (!pose.other) {
@@ -4083,6 +4148,7 @@ void Simulation::tick() {
             world_.set_rotation(ps, world_.rotation(cs));
         }
     }
+    update_stretchers();
     // Held people stand in front of their officer, those taken hold of stand still, those who
     // gave up count down (struggle.cpp).
     update_struggles();

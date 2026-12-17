@@ -89,6 +89,12 @@ TEST_CASE("person pose: the clip follows what the person does") {
     carrier.carrying = true;
     carrier.speed = 100;
     CHECK(clips(carrier).front() == "walkinjured");
+    // The team with the casualty on its stretcher has no walkinjured: its own walk.
+    CHECK(clips(carrier)[1] == "walk");
+    PersonPoseInput on_stretcher;
+    on_stretcher.injured = on_stretcher.carried = on_stretcher.stretcher = true;
+    on_stretcher.speed = 100;
+    CHECK(clips(on_stretcher).front() == "layingwounded02");
 }
 
 TEST_CASE("person pose: equipment in the hand and clip rates") {

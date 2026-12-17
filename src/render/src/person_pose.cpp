@@ -48,6 +48,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
     const bool rifle = has(in.equipment, model::kEquipRifle);
     if (in.dead) {
         add("unconscious01");
+    } else if (in.carried && in.stretcher) {
+        add("layingwounded02"); // lying straight on its back
+        add("layingwounded01");
     } else if (in.carried) {
         add(move ? "walkinjured02" : "idleinjured02");
     } else if (in.injured) {
@@ -55,6 +58,11 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         add("unconscious01");
     } else if (in.carrying) {
         add(move ? "walkinjured" : "idleinjured");
+        // A paramedic team with the casualty on its stretcher has only its own clips.
+        if (move && run) {
+            add("paramedicrun2");
+        }
+        add(move ? "walk" : "idle");
     } else if (in.led) {
         // No clip has the hands behind the back: a held person walks or stands as itself (likely).
         if (move) {

@@ -971,6 +971,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         person.speed = b->speed;
         if (!is_vehicle(id)) {
             world = place_held(id, *b, latest, previous, view.alpha, world, frame_dt, person.speed);
+            if (b->pose.bits & sim::kPoseStretcher) {
+                world = world * render::translation({render::kStretcherX, render::kStretcherY, render::kStretcherZ});
+            }
             // Aiming: the upper body turns toward the target (the sim turns the whole body when it stands).
             if ((b->pose.bits & sim::kPoseAimAt) && b->pose.other) {
                 if (const sim::ObjectState* t = latest.find(b->pose.other)) {
@@ -1272,6 +1275,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.injured = (state.flags & sim::kInjured) != 0;
     in.dead = (state.flags & sim::kDead) != 0;
     in.carried = (state.flags & sim::kCarried) != 0;
+    in.stretcher = (state.pose.bits & sim::kPoseStretcher) != 0;
     if (state.patient) {
         const sim::ObjectState* p = snapshot.find(state.patient);
         in.carrying = p && (p->flags & sim::kCarried) != 0;

@@ -334,6 +334,38 @@ TEST_CASE("persons: lift, carry, put down, load into an ambulance") {
     CHECK((sim.world().flags(sim.world().slot(pat)) & kInVehicle) != 0);
 }
 
+TEST_CASE("persons: a paramedic team carries on its stretcher as its injured prototype") {
+    SimSetup setup = person_setup();
+    setup.units["paramedicinjured.e4p"] = setup.units.at("paramedic.e4p");
+    Simulation sim(setup);
+    const ObjectId team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
+    const auto prototype = [&] { return sim.world().prototype(sim.world().slot(team)); };
+    sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
+    sim.execute(cmd::Lift{team, pat, ActionInsert::NewList});
+    run(sim, 6);
+    REQUIRE(person(sim, team).carrying == pat);
+    CHECK(prototype() == "paramedicinjured.e4p");
+    CHECK(person(sim, team).paramedic_team);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK((snap.find(pat)->pose.bits & kPoseStretcher) != 0);
+
+    // Put down: the team is itself again, the casualty lies on the ground.
+    sim.execute(cmd::UnloadPerson{team});
+    sim.tick();
+    CHECK(prototype() == "paramedic.e4p");
+    sim.write_snapshot(snap);
+    CHECK((snap.find(pat)->pose.bits & kPoseStretcher) == 0);
+
+    // A firefighter carries without a stretcher: no prototype to change to.
+    const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 0, 0}, PlayerId{1});
+    sim.execute(cmd::Lift{doc, pat, ActionInsert::NewList});
+    run(sim, 6);
+    CHECK(person(sim, doc).carrying == pat);
+    CHECK(sim.world().prototype(sim.world().slot(doc)) == "doctor.e4p");
+}
+
 TEST_CASE("persons: a carrier going down drops the person") {
     Simulation sim(person_setup());
     const ObjectId ff = spawn(sim, ObjectKind::Person, "ff.e4p", {0, 0, 0}, PlayerId{1});
