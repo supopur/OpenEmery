@@ -57,6 +57,8 @@ SimSetup setup() {
     s.fire.materials = &materials();
     s.fire.prototypes["crate.e4p"].material = "Wood";
     s.combat.aim_time = 0; // tests that look at aiming set it
+    // The shots themselves: bystanders do not run from them here (test_gangsters.cpp does that).
+    s.gangsters.shot_panic_range = 0;
     return s;
 }
 
@@ -239,7 +241,8 @@ TEST_CASE("violence: the rate of fire, the range and stats of the prototype") {
         sim.execute(cmd::Shoot{a, b});
         const auto shots = run(sim, 15);
         REQUIRE(!shots.empty());
-        CHECK(distance_xy(shots[0].origin, pos(sim, b)) <= 400 * 1.06f);
+        // Measured at the shot: the target runs from it afterwards (docs/sim.md "Gangsters and crowds").
+        CHECK(distance_xy(shots[0].origin, shots[0].impact) <= 400 * 1.06f);
         CHECK(pos(sim, a).x > 500);
     }
     SUBCASE("stats of the prototype") {
@@ -295,6 +298,7 @@ TEST_CASE("violence: snapshots count shots, blows and hits for the persons' clip
     SimSetup s = setup();
     s.combat.instant_hits = true;
     s.combat.return_fire = false;
+    s.arrest.fight_back = false; // counts one side's blows: the victim does not answer here
     s.combat.aim_time = 0.5f;
     Simulation sim(s);
     const ObjectId a = person(sim, "cop.e4p", {0, 0, 0});
@@ -666,9 +670,12 @@ TEST_CASE("ballistics: the zone is where the ray crosses the body") {
         CHECK(health(sim, by) == doctest::Approx(1000 - 100 * r.zone_damage[1]).epsilon(0.01));
         CHECK(state(sim, by).bleeding == doctest::Approx(r.zone_bleeding[1]));
     }
-    SUBCASE("legs: the target stands low, the bullet falls") {
-        const ObjectId low = person(sim, "", {2000, 0, -300});
-        const ObjectId by = person(sim, "", {260, 0, 0});
+    SUBCASE("legs: the shooter stands high, the bullet falls") {
+        // The muzzle is 385 up and aims at a chest 72 up 2000 away: near the target the bullet is
+        // about 40 above the feet of a bystander standing 50 up (a step), below its legs line.
+        sim.execute(cmd::SetPosition{a, {0, 0, 300}});
+        const ObjectId low = person(sim, "", {2000, 0, 0});
+        const ObjectId by = person(sim, "", {1900, 0, 50});
         const auto sh = shoot(low);
         CHECK(sh.hit == by);
         CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Legs));
@@ -821,7 +828,8 @@ TEST_CASE("ballistics: vests stop pistol rounds to the torso, not rifle rounds o
         const ObjectId cop = person(sim, "police.e4p", {800, 0, 0});
         set_combat(sim, a, CombatValue::Power, 100);
         const auto sh = first_shot(cop);
-        CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Torso));
+        // The torso, marked as stopped by the vest (the view shows no blood).
+        CHECK(sh.hit_zone == static_cast<std::uint8_t>(static_cast<unsigned>(HitZone::Torso) | kHitZoneStopped));
         // The resistance is the vest: it does not also halve the damage.
         CHECK(health(sim, cop) == doctest::Approx(1000 - 100 * r.zone_damage[2] * (1 - r.vest_protection)));
         CHECK(state(sim, cop).bleeding == 0);

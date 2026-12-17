@@ -130,6 +130,9 @@ struct GangsterMemory {
     // missions place gangsters that wait for their script (**likely**; the original's default
     // is not known).
     bool behaviour_set = false;
+    // It started a fight by itself (Simulation::engage): when it stops being a hostile gangster
+    // (a script makes it a civilian or calm), that fight ends with it.
+    bool engaged = false;
 };
 
 // The state of all of it (Simulation::npc()).

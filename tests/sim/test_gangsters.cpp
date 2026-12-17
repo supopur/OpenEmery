@@ -167,7 +167,7 @@ TEST_CASE("gangsters: FISTFIGHT goes for the police within reach") {
     const ObjectId cop = person(sim, "cop.e4p", {800, 0, 0});
     const ObjectId far_cop = person(sim, "cop.e4p", {5000, 0, 0});
     set_behaviour(sim, g, GangsterBehaviour::FistFight);
-    run(sim, 6);
+    run(sim, 10); // 710 to walk at 110 a second, then the first blow
     CHECK(sim.aim_target(g) == cop);
     CHECK(health(sim, cop) < 1000);
     CHECK(health(sim, far_cop) == doctest::Approx(1000));

@@ -705,10 +705,12 @@ BFERF play as before. How the engine plays an arrest and a fist fight: [sim.md](
 ```cpp
 #ifdef OPENEMERY
     // A rowdy resists one arrest in three, by fighting or running.
-    OEPolice::SetArrestResistance(&Target, 0.33f, RESIST_FIGHT | RESIST_FLEE);
+    OEPolice::SetArrestResistance(&Target, 0.33f, OEPolice::RESIST_FIGHT | OEPolice::RESIST_FLEE);
 #endif
     Caller->PushActionArrest(ACTION_APPEND, &Target, fight);
 ```
+
+The constants are in the namespace too: write `OEPolice::RESIST_FLEE`, `OEPolice::STRUGGLE_LED`.
 
 | Function | What it does |
 |---|---|
@@ -913,8 +915,8 @@ shooter.
 
 ### Rioters
 
-`MakeRioter(person, kind = RIOT_FISTS)` makes anybody a gangster who goes for the police:
-`RIOT_FISTS`, `RIOT_STONES`, `RIOT_MOLOTOVS` (police cars first) or `RIOT_GUN`.
+`MakeRioter(person, kind = OEPolice::RIOT_FISTS)` makes anybody a gangster who goes for the police:
+`OEPolice::RIOT_FISTS`, `RIOT_STONES`, `RIOT_MOLOTOVS` (police cars first) or `RIOT_GUN`.
 `CalmRioter(person)` makes it a civilian again and stops the fight.
 
 ### Crowds

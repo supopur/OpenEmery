@@ -44,6 +44,7 @@ SimSetup setup() {
     s.fire.materials = &materials();
     s.fire.prototypes["crate.e4p"].material = "Wood";
     s.combat = CombatRules::legacy(); // scripts see exact numbers
+    s.gangsters.shot_panic_range = 0; // the victim stands still for the counts below
     s.combat.aim_time = 0.6f;
     return s;
 }

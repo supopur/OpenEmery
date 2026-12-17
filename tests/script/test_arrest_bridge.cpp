@@ -166,11 +166,11 @@ int Prepare()
 {
     GameObject *crook = Find("crook");
     if (OEPolice::GetArrestResistance(crook) != 0.0f) return -1;
-    OEPolice::SetArrestResistance(crook, 0.25f, RESIST_SHOVE | RESIST_FLEE);
+    OEPolice::SetArrestResistance(crook, 0.25f, OEPolice::RESIST_SHOVE | OEPolice::RESIST_FLEE);
     if (OEPolice::GetArrestResistance(crook) != 0.25f) return -2;
-    OEPolice::SetArrestOutcome(crook, ARREST_SHOVE);
+    OEPolice::SetArrestOutcome(crook, OEPolice::ARREST_SHOVE);
     if (OEPolice::IsBeingArrested(crook)) return -3;
-    if (OEPolice::GetStruggle(crook) != STRUGGLE_NONE) return -4;
+    if (OEPolice::GetStruggle(crook) != OEPolice::STRUGGLE_NONE) return -4;
     GameObject *cop = Find("cop");
     cop->PushActionArrest(ACTION_NEWLIST, crook, true);
     if (!OEPolice::IsBeingArrested(crook)) return -5;
@@ -191,7 +191,7 @@ int Surrender()
     GameObject *crook = Find("crook");
     OEPolice::GiveUp(crook, 5.0f);
     if (!OEPolice::HasGivenUp(crook)) return -1;
-    if (OEPolice::GetStruggle(crook) != STRUGGLE_GAVEUP) return -2;
+    if (OEPolice::GetStruggle(crook) != OEPolice::STRUGGLE_GAVEUP) return -2;
     OEPolice::GiveUp(crook, 0.0f);
     if (OEPolice::HasGivenUp(crook)) return -3;
     OEPolice::GiveUp(crook, 5.0f);
@@ -202,8 +202,8 @@ int Surrender()
 int Held()
 {
     GameObject *crook = Find("crook");
-    if (OEPolice::GetStruggle(crook) != STRUGGLE_LED) return -1;
-    if (OEPolice::GetStruggle(Find("cop")) != STRUGGLE_LEADING) return -2;
+    if (OEPolice::GetStruggle(crook) != OEPolice::STRUGGLE_LED) return -1;
+    if (OEPolice::GetStruggle(Find("cop")) != OEPolice::STRUGGLE_LEADING) return -2;
     if (OEPolice::HasGivenUp(crook)) return -3;
     return 1;
 }
@@ -229,7 +229,7 @@ TEST_CASE("script: OEPolice arrest resistance, giving up and the struggle") {
     REQUIRE(sid);
 
     CHECK(call_int(*host, *sid, "Prepare") == 1);
-    run(sim, 8); // shoved off (ARREST_SHOVE)
+    run(sim, 8); // shoved off (OEPolice::ARREST_SHOVE)
     CHECK(call_int(*host, *sid, "Shoved") == 1);
     CHECK(call_int(*host, *sid, "Surrender") == 1);
     run(sim, 8); // gave up: it does not resist

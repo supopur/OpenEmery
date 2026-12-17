@@ -43,15 +43,18 @@ void Simulation::join_crowd(Crowd& c, ObjectId person) {
 }
 
 void Simulation::leave_crowds(ObjectId person) {
+    std::vector<std::int32_t> left;
     for (Crowd& c : npc_.crowds) {
-        std::erase(c.members, person);
+        if (std::erase(c.members, person) > 0) {
+            left.push_back(c.id);
+        }
         if (c.leader == person) {
             c.leader = c.members.empty() ? kNoObject : c.members.front();
         }
     }
-    // Crowds left empty end.
+    // Crowds it left empty end (not one a script made without members yet).
     for (auto it = npc_.crowds.begin(); it != npc_.crowds.end();) {
-        if (it->members.empty()) {
+        if (it->members.empty() && std::find(left.begin(), left.end(), it->id) != left.end()) {
             world_.events().raise({"CrowdEnded", kNoObject, {}, it->id, 0, it->mood, {}, 0});
             it = npc_.crowds.erase(it);
         } else {
@@ -151,11 +154,13 @@ void Simulation::apply_crowd(const cmd::SetCrowd& c) {
     };
     const bool is_person = persons_.find(c.person) != nullptr;
     if (c.op == CrowdOp::Create) {
+        if (is_person) {
+            leave_crowds(c.person); // before the new one exists: leaving ends empty crowds
+        }
         Crowd n;
         n.id = npc_.next_crowd++;
         npc_.crowds.push_back(n); // ids only grow: the list stays sorted
         if (is_person) {
-            leave_crowds(c.person);
             Crowd& made = *npc_.crowd(n.id);
             join_crowd(made, c.person);
             made.leader = c.person;

@@ -1231,7 +1231,7 @@ class Simulation {
     void join_crowd(Crowd& c, ObjectId person);
     void leave_crowds(ObjectId person);
     // Pushes an attack unless one is under way: before what the person does, so a walk resumes.
-    void engage(Mover& m, const Action& attack);
+    void engage(Mover& m, const Action& attack, bool retarget = false);
     // The free play director's demonstrations, riot mobs, brawls, rowdies, gunmen (crowds.cpp):
     // true if it made the event (target and pos set), false for another event type.
     bool spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& target, Vec3& pos);

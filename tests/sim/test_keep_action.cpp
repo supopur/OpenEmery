@@ -207,9 +207,11 @@ TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
     const ObjectId ff = spawn(sim, ObjectKind::Person, "", {300, 0, 0}, PlayerId{1});
     sim.execute(cmd::SetEquipment{ff, model::kEquipFireHose});
     sim.execute(cmd::ConnectHose{ff, hydrant, -1});
+    REQUIRE(sim.hose_of(ff) != nullptr);
     sim.execute(cmd::Ignite{crate, {}, 0});
     run(sim, 5, ff, Action::Type::Extinguish);
     REQUIRE(sim.fire().is_burning(crate));
+    REQUIRE(sim.hose_of(ff) != nullptr);
 
     cmd::ExtinguishAction spray;
     spray.object = ff;
@@ -219,7 +221,11 @@ TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
     spray.rate = 3.33f;
     spray.insert = ActionInsert::NewList;
     sim.execute(spray);
-    run(sim, 1, ff, Action::Type::Extinguish);
+    REQUIRE_FALSE(mover(sim, ff).actions.empty()); // the order was taken
+    const Log sprayed = run(sim, 1, ff, Action::Type::Extinguish);
+    INFO("finished: " << (sprayed.finished ? (*sprayed.finished ? "ok" : "failed") : "no"));
+    INFO("burning: " << sim.fire().is_burning(crate) << ", hose: " << (sim.hose_of(ff) != nullptr));
+    REQUIRE_FALSE(mover(sim, ff).actions.empty());
     REQUIRE(mover(sim, ff).actions.front().type == Action::Type::Extinguish);
 
     SUBCASE("in reach the whole way: it puts the fire out, walking and then standing") {

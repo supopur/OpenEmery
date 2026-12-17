@@ -153,16 +153,27 @@ bool Simulation::is_hostile_gangster(const PersonState& p) const {
 
 // --- The tick -----------------------------------------------------------------------------
 
-void Simulation::engage(Mover& m, const Action& attack) {
+// `retarget`: a fight under way with someone else ends for this one (an active shooter turns to
+// the nearest threat; a Shoot order keeps firing at its own target otherwise).
+void Simulation::engage(Mover& m, const Action& attack, bool retarget) {
     if (m.actions.empty()) {
         push_action(m.id, attack, ActionInsert::Append);
+        npc_.memory[m.id.value].engaged = true;
         return;
     }
-    const Action::Type front = m.actions.front().type;
+    const Action& current = m.actions.front();
+    if (retarget && is_attack(current.type) && current.type == attack.type && current.other != attack.other) {
+        finish_action(m, false);
+        push_action(m.id, attack, ActionInsert::Insert);
+        npc_.memory[m.id.value].engaged = true;
+        return;
+    }
+    const Action::Type front = current.type;
     if (is_attack(front) || !interruptible(front)) {
         return; // a fight is under way, or a script's order
     }
     push_action(m.id, attack, ActionInsert::Insert);
+    npc_.memory[m.id.value].engaged = true;
 }
 
 void Simulation::update_gangsters() {
@@ -190,6 +201,21 @@ void Simulation::update_gangsters() {
             continue;
         }
         ++i;
+    }
+    // Those that stopped being hostile (made civilians, calmed) end the fight they started.
+    for (auto& [id, mem] : npc_.memory) {
+        if (!mem.engaged) {
+            continue;
+        }
+        const PersonState* p = persons_.find(ObjectId{id});
+        if ((p && is_hostile_gangster(*p) && mem.behaviour_set) || npc_.shooter(ObjectId{id})) {
+            continue; // still at it (an active shooter has its own rules)
+        }
+        mem.engaged = false;
+        Mover* m = world_.mover(ObjectId{id});
+        if (m && !m->actions.empty() && is_attack(m->actions.front().type)) {
+            finish_action(*m, false);
+        }
     }
     // Spread over the ticks: each looks once every `every` ticks.
     for (PersonState& p : persons_.all_mutable()) {
@@ -500,7 +526,7 @@ void Simulation::shooter_step(ActiveShooter& s, std::uint64_t every) {
         Action a;
         a.type = Action::Type::Shoot;
         a.other = target;
-        engage(*m, a);
+        engage(*m, a, true);
         if (r.civils_flee_attackers) {
             scare_civilians(pos, s.radius, s.id);
         }
