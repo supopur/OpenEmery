@@ -269,14 +269,14 @@ range flee from it) are **likely**, not confirmed.
   own cameras (**confirmed**, maintainer). The target is, by default, the player who caused it or the
   mission's player; the script can name one (OpenEmery: `OECamera::SetTargetPlayer`;
   [sim.md](../sim.md) "Script camera and sound", D-111).
-- **Player input while a script has the camera:** the maintainer does not know. OpenEmery locks the
-  camera input of the targeted player during a cut-scene and during a move, and until the script
-  lets go (**likely**; to confirm).
+- **Player input while a script has the camera:** the original locks the player's camera during a
+  cut-scene (**confirmed**, maintainer, 2026-12-17). OpenEmery locks the camera input of the targeted
+  player during a cut-scene and during a move, and until the script lets go (during a move: **likely**).
 
 ## Missions (2026-12-17)
 
 - **End of a mission:** on success or failure the original only shows a message in the sliding text
-  bar (the HUD message ticker) and plays a sound. There is no statistics screen (**confirmed**,
+  bar (the HUD message ticker) and plays a sound, `failed.wav` or `points.wav` (**confirmed**). There is no statistics screen (**confirmed**,
   maintainer).
 - **Money:** every mission has a budget. Ordering units during a mission costs money from it, and
   running out of money blocks ordering (**confirmed**, maintainer). The campaign budget comes from

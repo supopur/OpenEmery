@@ -806,7 +806,8 @@ field: none means `Simulation::camera_player()`, the player a script named (belo
   `Rotate(-10000, 0, 0, -10)`). A new move, `Camera::Set` or the end of a cut-scene lets go of all three.
 - **Locks:** `LockCameraMovement/Rotation/Zoom` and `Disable/EnableCameraXYMovement/ZMovement/Rotation`
   (the same bits, **likely**) stop the player's input on the view; the view also takes no input during a
-  cut-scene or a move. `Set/GetMin/MaxCamPitch` limit the pitch in degrees.
+  cut-scene or a move (**confirmed** by the maintainer, 2026-12-17: the original locks the player's camera
+  during a cut-scene). `Set/GetMin/MaxCamPitch` limit the pitch in degrees.
 - **Shake:** `StartCamShake(strength, seconds)` (**likely** this order; one strength unit is 10 world units
   of sway, **unknown**) and `SetShakingEnabled`.
 - **Cut-scene end:** `Mission::EndCutScene(true, seconds)` moves each view back to where it was when
@@ -836,8 +837,8 @@ input and remembers its camera); `EndCutScene` and the end of the mission let ev
 The base game's missions never name a player, so in single-player everything is the host's.
 
 **Mission end:** `EndMission` writes the comment into the ticker (red for a failure) and plays
-`Audio/FX/misc/failed.wav` or `points.wav` (a non-positional `PlaySound`; which file the original plays is
-**likely**, the engine names both). The original shows no statistics screen (maintainer, 2026-12-17).
+`Audio/FX/misc/failed.wav` (failure) or `points.wav` (success), a non-positional `PlaySound`
+(**confirmed** by the maintainer, 2026-12-17). The original shows no statistics screen (maintainer, 2026-12-17).
 
 ## Virtual objects
 

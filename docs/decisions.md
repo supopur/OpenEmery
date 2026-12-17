@@ -102,10 +102,10 @@ The maintainer's answers ([behaviour.md](legacy/behaviour.md) "Script camera", "
   not the shared one. A script names the target with `OECamera::SetTargetPlayer` (`api/openemery/camera.json`).
   Music and ambient volumes stay shared. Built.
 - The mission end needs no result screen: the ticker message and a sound are enough, which is what
-  `EndMission` does; the files are `failed.wav` and `points.wav` of `Audio/FX/misc` (the engine names them;
-  which one plays when is **likely**).
-- Player camera input is locked while a script has the camera (cut-scene, move, locks): **likely**, the
-  maintainer does not know.
+  `EndMission` does; the files are `failed.wav` and `points.wav` of `Audio/FX/misc` (failure and success;
+  **confirmed** by the maintainer, 2026-12-17).
+- Player camera input is locked while a script has the camera (cut-scene, move, locks): **confirmed** by
+  the maintainer (2026-12-17) for cut-scenes.
 
 ## D-110 — 2026-12-17 — Script camera and sound are state that views carry out (S6)
 
