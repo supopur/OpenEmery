@@ -1208,7 +1208,8 @@ calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D
 `pl_mpeg` as the decoder to use; adding it is a decision to log first.
 
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
-screenshots), `--hud-open fire|police|ambulance|technical|messages`. Tooltips are known
+screenshots), `--hud-open fire|police|ambulance|technical|messages|callouts` (`callouts`: the messages panel on
+its first tab, the calls). Tooltips are known
 (`Hud::tooltip`) but not drawn yet. Cost: about 0.1 ms CPU per frame, 62 draws
 ([performance.md](performance.md)).
 

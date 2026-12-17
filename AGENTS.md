@@ -284,7 +284,8 @@ of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` plac
 measures the lights, docs/presentation.md "Lights"); orders run the game's command scripts, docs/sim.md "Viewer"; a `freeplay*.e4m` map also runs the
 mod's `fp_freeplay.script`, so KH spawns its stations' vehicles, docs/sim.md "Free play start"); `--traffic` sends everyone somewhere, `--squad` adds a test squad (fire engine, ambulance, helicopter, crew).
 It draws the original's HUD (`--no-hud` to hide it; `--select <name>` and
-`--hud-open fire|police|ambulance|technical|messages` for screenshots). `flat` in place of the
+`--hud-open fire|police|ambulance|technical|messages|callouts` for screenshots; `callouts` is the
+messages panel on its first tab, the calls). `flat` in place of the
 map is an empty flat ground (with `--squad`); `--smaa off|low|high` is SMAA 1x on the finished picture
 (default high, docs/presentation.md "Anti-aliasing"); `--hose flat|tube|auto`, `--hose-stress <n>` and
 `--hose-demo` (a squad firefighter walks a hose out) are for hoses, docs/presentation.md "Hoses". Without a window,

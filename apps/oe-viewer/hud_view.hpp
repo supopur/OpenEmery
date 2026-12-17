@@ -22,7 +22,6 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
-#include "oe/ui/callout_list.hpp"
 #include "oe/ui/hud.hpp"
 #include "oe/ui/options_menu.hpp"
 #include "oe/ui/script_ui.hpp"
@@ -85,8 +84,6 @@ class HudView {
     std::unique_ptr<ui::Hud> hud_;
     std::unique_ptr<ui::ScriptUi> script_ui_; // the elements scripts made (OEUI)
     std::vector<ui::ScriptUiEvent> script_ui_events_;
-    // The list of freeplay calls (OECallout), on Tab.
-    std::unique_ptr<ui::CalloutList> calls_;
     // The options menu over the game (F10): locked while a map is loaded.
     std::unique_ptr<ui::OptionsMenu> options_;
     bool options_open_ = false;

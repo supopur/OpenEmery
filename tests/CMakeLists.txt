@@ -249,7 +249,7 @@ oe_add_tests(ui
     ui/test_panel.cpp
     ui/test_script_ui.cpp
     ui/test_options_menu.cpp
-    ui/test_callout_list.cpp
+    ui/test_hud_callouts.cpp
     ui/test_ticker.cpp
     ui/test_hud_game_data.cpp
 )

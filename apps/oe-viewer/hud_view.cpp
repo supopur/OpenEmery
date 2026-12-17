@@ -334,7 +334,6 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     minimap_ = "mod:" + map_stem(map_path) + ".dds";
     hud_ = std::make_unique<ui::Hud>(std::move(dialogs), *resources_, catalog_.get());
     script_ui_ = std::make_unique<ui::ScriptUi>(*resources_);
-    calls_ = std::make_unique<ui::CalloutList>(*resources_);
     options_ = load_options_menu(loader, *resources_);
     for (const auto& w : warnings) {
         loader.warn("hud: " + w);
@@ -493,10 +492,8 @@ bool HudView::open(const std::string& what) {
         hud_->set_collapsed(ui::Hud::Part::Basewindow, false);
         return true;
     }
-    if (what == "callouts") {
-        if (!calls_->open()) {
-            calls_->toggle();
-        }
+    if (what == "callouts") { // the messages panel's first tab
+        hud_->open_message_tab(0);
         return true;
     }
     return false;
@@ -633,12 +630,14 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     in.right_pressed = input.right_pressed;
     in.right_released = (right_was_down_ || input.right_pressed) && !input.right_button;
     in.ctrl = input.is_held(drivers::Key::Ctrl);
+    in.wheel = input.wheel;
     left_was_down_ = input.left_button;
     right_was_down_ = input.right_button;
     const auto leave_mouse = [&in] {
         in.mouse_x = in.mouse_y = -1;
         in.left_down = in.left_pressed = in.left_released = false;
         in.right_down = in.right_pressed = in.right_released = false;
+        in.wheel = 0;
     };
     // The options menu covers everything. The game's settings are locked: it only shows them.
     if (options_ && input.was_pressed(drivers::Key::F10)) {
@@ -658,32 +657,16 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         }
         leave_mouse();
     }
-    // The call list is over the HUD too: a click on a name moves the camera to the call.
+    // The calls, on the messages panel's first tab; Tab opens it there or closes it.
     const auto calls = view.latest ? view.latest->callouts : nullptr;
-    std::vector<ui::CalloutRow> rows;
+    data.callouts.clear();
     for (std::size_t i = 0; calls && i < calls->size(); ++i) {
         const sim::CalloutInfo& c = (*calls)[i];
-        rows.push_back({c.id, c.title, view.latest->time - c.reported, c.casualties, c.fires,
-                        static_cast<ui::CalloutColour>(c.urgency)});
+        data.callouts.push_back({c.id, c.title, view.latest->time - c.reported, c.casualties, c.fires,
+                                 static_cast<ui::CalloutColour>(c.urgency)});
     }
-    calls_->set_rows(std::move(rows));
-    calls_->set_top(hud_->screen_rect(ui::Hud::Part::Basewindow).y1);
     if (input.was_pressed(drivers::Key::Tab) && !over_options) {
-        calls_->toggle();
-    }
-    const float wheel = over_options ? 0.0f : input.wheel;
-    if (const auto clicked = calls_->update(in, wheel, static_cast<float>(width), static_cast<float>(height),
-                                            hud_->scale())) {
-        for (const sim::CalloutInfo& c : *calls) {
-            if (c.id == *clicked) {
-                scene.camera.pivot.x = c.place.x;
-                scene.camera.pivot.y = c.place.y;
-            }
-        }
-    }
-    const bool over_calls = calls_->captures_mouse();
-    if (over_calls) {
-        leave_mouse();
+        hud_->toggle_callouts();
     }
     // The panels scripts made are over the HUD: they take the pointer next.
     script_ui_->set_hud_rects(hud_->screen_rect(ui::Hud::Part::Navigator), hud_->screen_rect(ui::Hud::Part::Infobar));
@@ -725,7 +708,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         });
     }
     script_ui_events_.clear();
-    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, over_calls ? 0.0f : wheel,
+    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, in.wheel,
                        static_cast<float>(width), static_cast<float>(height), hud_->scale(), script_ui_events_);
     if (input.was_pressed(drivers::Key::Escape) && !over_options) { // closes a full-screen menu
         if (const auto closed = script_ui_->close_fullscreen()) {
@@ -737,7 +720,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
             game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});
         }
     }
-    const bool over_panel = over_options || over_calls || script_ui_->captures_mouse();
+    const bool over_panel = over_options || script_ui_->captures_mouse();
     if (over_panel) {
         leave_mouse();
     }
@@ -781,6 +764,14 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     if (ev.camera_delete > 0) {
         cameras_[static_cast<std::size_t>(ev.camera_delete - 1)].reset();
     }
+    if (ev.show_callout && calls) { // a call's row: look at the call
+        for (const sim::CalloutInfo& c : *calls) {
+            if (c.id == *ev.show_callout) {
+                scene.camera.pivot.x = c.place.x;
+                scene.camera.pivot.y = c.place.y;
+            }
+        }
+    }
     if (ev.minimap_jump) {
         scene.camera.pivot.x = ev.minimap_jump->first;
         scene.camera.pivot.y = ev.minimap_jump->second;
@@ -817,7 +808,6 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     list_.clear();
     hud_->draw(list_, time);
     script_ui_->draw(list_);
-    calls_->draw(list_);
     if (options_open_) {
         options_->draw(list_, static_cast<float>(width), static_cast<float>(height), time);
     }
