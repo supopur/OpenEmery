@@ -640,6 +640,93 @@ class RemoveObjects final : public MapCommand {
     std::vector<ElementId> ids_;
 };
 
+// --- The header: entry points and cameras -------------------------------------------------------
+
+void write_camera(ByteWriter& out, const model::MapCameraView& c) {
+    out.text(c.name);
+    write_vec(out, c.position);
+    out.f32(c.yaw);
+    out.f32(c.pitch);
+    out.f32(c.roll);
+}
+
+bool read_camera(ByteReader& in, model::MapCameraView& c) {
+    auto name = read_text(in);
+    if (!name || !read_vec(in, c.position)) {
+        return false;
+    }
+    const auto yaw = in.f32(), pitch = in.f32(), roll = in.f32();
+    if (!yaw || !pitch || !roll) {
+        return false;
+    }
+    c.name = std::move(*name);
+    c.yaw = *yaw;
+    c.pitch = *pitch;
+    c.roll = *roll;
+    return true;
+}
+
+void write_header(ByteWriter& out, const HeaderState& h) {
+    out.u32(static_cast<std::uint32_t>(h.entry_points.size()));
+    for (const model::MapEntryPoint& p : h.entry_points) {
+        write_vec(out, p.position);
+        write_vec(out, p.direction);
+        out.f32(p.distance);
+        out.u32(p.kind);
+    }
+    out.u32(static_cast<std::uint32_t>(h.cameras.size()));
+    for (const model::MapCameraView& c : h.cameras) {
+        write_camera(out, c);
+    }
+    out.u8(h.start ? 1 : 0);
+    if (h.start) {
+        write_camera(out, *h.start);
+    }
+}
+
+bool read_header(ByteReader& in, HeaderState& h) {
+    const auto entries = read_count(in, 36);
+    if (!entries) {
+        return false;
+    }
+    h.entry_points.resize(*entries);
+    for (model::MapEntryPoint& p : h.entry_points) {
+        if (!read_vec(in, p.position) || !read_vec(in, p.direction)) {
+            return false;
+        }
+        const auto d = in.f32();
+        const auto kind = in.u32();
+        if (!d || !kind) {
+            return false;
+        }
+        p.distance = *d;
+        p.kind = *kind;
+    }
+    const auto cameras = read_count(in, 28);
+    if (!cameras) {
+        return false;
+    }
+    h.cameras.resize(*cameras);
+    for (model::MapCameraView& c : h.cameras) {
+        if (!read_camera(in, c)) {
+            return false;
+        }
+    }
+    const auto has_start = in.u8();
+    if (!has_start) {
+        return false;
+    }
+    h.start.reset();
+    if (*has_start) {
+        model::MapCameraView c;
+        if (!read_camera(in, c)) {
+            return false;
+        }
+        h.start = std::move(c);
+    }
+    return true;
+}
+
 // Old and new values of some objects, mergeable within one gesture.
 template <class Change> class ChangeCommand : public MapCommand {
   public:
@@ -870,6 +957,28 @@ class SetEntities final : public ChangeCommand<EntityChange> {
     }
 };
 
+class SetHeader final : public ChangeCommand<HeaderChange> {
+  public:
+    using ChangeCommand::ChangeCommand;
+    std::string_view type() const override { return "map.set_header"; }
+    std::size_t bytes() const override {
+        const HeaderChange& c = changes_[0];
+        return sizeof(*this) + sizeof(HeaderChange) +
+               (c.before.entry_points.size() + c.after.entry_points.size()) * sizeof(model::MapEntryPoint) +
+               (c.before.cameras.size() + c.after.cameras.size() + 2) * sizeof(model::MapCameraView);
+    }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        out.u64(gesture_);
+        write_header(out, changes_[0].before);
+        write_header(out, changes_[0].after);
+    }
+
+  private:
+    void apply_to(MapDocument& d) override { d.set_header(changes_[0].after); }
+    void revert_in(MapDocument& d) override { d.set_header(changes_[0].before); }
+};
+
 // --- Loaders -----------------------------------------------------------------------------------
 
 std::unique_ptr<Command> load_add(ByteReader& in) {
@@ -1012,6 +1121,16 @@ std::unique_ptr<Command> load_set_entities(ByteReader& in) {
     return set_entities(std::move(changes), std::move(*label), *gesture);
 }
 
+std::unique_ptr<Command> load_set_header(ByteReader& in) {
+    auto label = read_text(in);
+    const auto gesture = label ? in.u64() : std::nullopt;
+    HeaderChange change;
+    if (!gesture || !read_header(in, change.before) || !read_header(in, change.after)) {
+        return nullptr;
+    }
+    return set_header(std::move(change.before), std::move(change.after), std::move(*label), *gesture);
+}
+
 } // namespace
 
 void write_object_state(ByteWriter& out, const ObjectState& state) {
@@ -1064,6 +1183,13 @@ std::unique_ptr<Command> set_entities(std::vector<EntityChange> changes, std::st
     return std::make_unique<SetEntities>(std::move(changes), std::move(label), gesture);
 }
 
+std::unique_ptr<Command> set_header(HeaderState before, HeaderState after, std::string label,
+                                    std::uint64_t gesture) {
+    // One change with a fixed id, so that two in one gesture merge.
+    std::vector<HeaderChange> changes{{ElementId{1}, std::move(before), std::move(after)}};
+    return std::make_unique<SetHeader>(std::move(changes), std::move(label), gesture);
+}
+
 std::unique_ptr<Command> add_objects(std::vector<ObjectState> objects, std::string label) {
     return std::make_unique<AddObjects>(std::move(objects), std::move(label));
 }
@@ -1101,6 +1227,7 @@ const CommandRegistry& map_commands() {
         r.add("map.set", load_objects);
         r.add("map.add_entities", load_add_entities);
         r.add("map.set_entities", load_set_entities);
+        r.add("map.set_header", load_set_header);
         return r;
     }();
     return registry;

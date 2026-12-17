@@ -1286,6 +1286,7 @@ std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map) {
         float f[11];
         std::memcpy(f, bytes->data() + at, sizeof f);
         model::MapEntryPoint e{{f[3], f[4], f[5]}, {f[6], f[7], f[8]}, f[9]};
+        std::memcpy(&e.kind, bytes->data() + at, 4);
         bool finite = true;
         for (int k = 3; k < 10; ++k) {
             finite = finite && std::isfinite(f[k]) && std::fabs(f[k]) < 1e7f;
@@ -1295,6 +1296,61 @@ std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map) {
         }
     }
     return out;
+}
+
+void set_entry_points(model::Map& map, const std::vector<model::MapEntryPoint>& points) {
+    Bytes bytes(points.size() * 44, 0);
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const model::MapEntryPoint& p = points[i];
+        std::uint8_t* at = bytes.data() + i * 44;
+        std::memcpy(at, &p.kind, 4);
+        const float f[7] = {p.position.x, p.position.y, p.position.z, p.direction.x,
+                            p.direction.y, p.direction.z, p.distance};
+        std::memcpy(at + 12, f, sizeof f);
+    }
+    map.extra.set("entry_points", to_hex(bytes));
+}
+
+namespace {
+
+std::string camera_hex(const model::MapCameraView& c) {
+    const float f[6] = {c.position.x, c.position.y, c.position.z, c.yaw, c.pitch, c.roll};
+    Bytes bytes(sizeof f);
+    std::memcpy(bytes.data(), f, sizeof f);
+    return to_hex(bytes);
+}
+
+} // namespace
+
+void set_cameras(model::Map& map, const std::vector<model::MapCameraView>& cameras) {
+    model::PropertyNode& extra = map.extra;
+    std::erase_if(extra.children, [](const model::PropertyNode& n) { return n.name == "camera"; });
+    extra.child_groups.clear();
+    for (const model::MapCameraView& c : cameras) {
+        model::PropertyNode node;
+        node.name = "camera";
+        node.properties = {{"name", c.name}, {"data", camera_hex(c)}};
+        extra.children.push_back(std::move(node));
+    }
+}
+
+std::optional<model::MapCameraView> map_start_camera(const model::Map& map) {
+    const auto bytes = from_hex(map.extra.get_string("start_camera").value_or(""));
+    float f[6];
+    if (!bytes || bytes->size() != sizeof f) {
+        return std::nullopt;
+    }
+    std::memcpy(f, bytes->data(), sizeof f);
+    if (!std::all_of(std::begin(f), std::end(f), [](float v) { return std::isfinite(v) && std::fabs(v) < 1e7f; })) {
+        return std::nullopt;
+    }
+    return model::MapCameraView{"", {f[0], f[1], f[2]}, f[3], f[4], f[5]};
+}
+
+void set_start_camera(model::Map& map, const std::optional<model::MapCameraView>& camera) {
+    if (camera) {
+        map.extra.set("start_camera", camera_hex(*camera));
+    }
 }
 
 std::vector<model::MapCameraView> map_cameras(const model::Map& map) {

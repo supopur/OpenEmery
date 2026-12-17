@@ -10,6 +10,7 @@
 #include "oe/model/map.hpp"
 #include "oe/model/script_view.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace oe::codec::legacy {
@@ -30,6 +31,15 @@ std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map);
 // The map's named cameras (docs/formats/e4m.md, "Named cameras"), from the records the map
 // keeps in `extra`. Records that are not finite numbers are left out.
 std::vector<model::MapCameraView> map_cameras(const model::Map& map);
+
+// The inverses, for the editor: write what map_entry_points() and map_cameras() read back into the
+// map's extra values (the "camera" nodes are replaced, other nodes stay).
+void set_entry_points(model::Map& map, const std::vector<model::MapEntryPoint>& points);
+void set_cameras(model::Map& map, const std::vector<model::MapCameraView>& cameras);
+// The camera the map starts with (24 bytes like a named camera, **likely**), without a name.
+std::optional<model::MapCameraView> map_start_camera(const model::Map& map);
+// Writes it, or leaves the map's as it is for none.
+void set_start_camera(model::Map& map, const std::optional<model::MapCameraView>& camera);
 
 Result<model::TerrainTexture> read_eft(ByteView data);
 

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 
 namespace oe::editor {
@@ -19,7 +20,8 @@ constexpr const char* kLayerNames[] = {"Objects",         "Houses",       "Open 
                                        "Persons",         "Streets",      "Paths",          "Triggers",
                                        "Virtual objects", "Spawn points", "Waiting points", "Stopping points",
                                        "Fire objects",    "Sounds",       "Liquids",        "Volumes",
-                                       "Detail polygons", "Decals",       "Entry points",   "Regions"};
+                                       "Detail polygons", "Decals",       "Entry points",   "Regions",
+                                       "Cameras"};
 static_assert(std::size(kLayerNames) == kMapLayers);
 
 MapLayer layer_of(model::MapObjectKind kind) {
@@ -130,6 +132,14 @@ Vec3 position_of(const model::MapEntity& e) {
     return {};
 }
 
+std::string entry_label(const model::MapEntryPoint& p, std::size_t index) {
+    return std::string(p.distance > 0 ? "Entry" : "Exit") + " #" + std::to_string(index + 1);
+}
+
+std::string camera_label(const model::MapCameraView& c, std::size_t index) {
+    return c.name.empty() ? "Camera #" + std::to_string(index + 1) : c.name;
+}
+
 std::string number(float v) {
     char text[32];
     std::snprintf(text, sizeof text, "%.1f", static_cast<double>(v));
@@ -232,6 +242,11 @@ codec::native::NativeMap MapDocument::native() const {
     out.map.preset = m.preset;
     out.map.cell_grid = m.cell_grid;
     out.map.extra = m.extra;
+    if (header_edited_) { // otherwise the bytes read stay as they were
+        codec::legacy::set_entry_points(out.map, header_.entry_points);
+        codec::legacy::set_cameras(out.map, header_.cameras);
+        codec::legacy::set_start_camera(out.map, header_.start);
+    }
     out.floor = floor_;
     out.unknown = unknown_;
     out.unknown_of_file = unknown_of_file_;
@@ -243,7 +258,7 @@ codec::native::NativeMap MapDocument::native() const {
             if (!e.removed) {
                 objects.push_back(slot);
             }
-        } else if (e.layer != MapLayer::EntryPoints && e.layer != MapLayer::Regions && !e.removed) {
+        } else if (e.layer < MapLayer::EntryPoints && !e.removed) {
             entities.push_back(slot);
         }
     }
@@ -272,7 +287,10 @@ ElementId MapDocument::new_element_id() {
 
 void MapDocument::build(const std::vector<codec::native::NativeObject>& objects,
                         const std::vector<std::uint64_t>& entities) {
-    entry_points_ = codec::legacy::map_entry_points(map_);
+    header_.entry_points = codec::legacy::map_entry_points(map_);
+    header_.cameras = codec::legacy::map_cameras(map_);
+    header_.start = codec::legacy::map_start_camera(map_);
+    header_edited_ = false;
     elements_.clear();
     by_id_.clear();
     order_.clear();
@@ -285,14 +303,10 @@ void MapDocument::build(const std::vector<codec::native::NativeObject>& objects,
     next_map_id_ = 1;
     last_id_ = 0;
 
-    // Entry points and regions are parts of the map's header, without ids of their own in the
-    // files: theirs are far above any other.
-    constexpr std::uint64_t kHeaderIds = std::uint64_t{1} << 62;
-    std::uint64_t header = kHeaderIds;
+    // Entry points, cameras and regions are parts of the map's header, without ids of their own in
+    // the files: theirs are far above any other (header_element()).
     const auto add = [&](MapElement e) {
-        if (!e.id) {
-            e.id = ElementId{++header};
-        } else {
+        if (e.id.value < kHeaderIds) {
             last_id_ = std::max(last_id_, e.id.value);
         }
         ++counts_[static_cast<std::size_t>(e.layer)];
@@ -329,27 +343,22 @@ void MapDocument::build(const std::vector<codec::native::NativeObject>& objects,
         add({ElementId{entities[i]}, layer_of(e.kind), static_cast<std::uint32_t>(i), e.id,
              label_of(e.name, source, e.id), source, position_of(e), e.bounds});
     }
-    for (std::size_t i = 0; i < entry_points_.size(); ++i) {
-        const auto& p = entry_points_[i];
+    for (std::size_t i = 0; i < header_.entry_points.size(); ++i) {
+        const auto& p = header_.entry_points[i];
         const auto n = static_cast<std::uint32_t>(i);
-        add({{},
-             MapLayer::EntryPoints,
-             n,
-             n + 1,
-             std::string(p.distance > 0 ? "Entry" : "Exit") + " #" + std::to_string(n + 1),
-             "",
-             p.position,
-             std::nullopt});
+        add({header_element(MapLayer::EntryPoints, i), MapLayer::EntryPoints, n, n + 1, entry_label(p, i), "",
+             p.position, std::nullopt});
     }
     for (std::size_t i = 0; i < map_.regions.size(); ++i) {
         const auto& r = map_.regions[i];
-        add({{},
-             MapLayer::Regions,
-             static_cast<std::uint32_t>(i),
-             r.id,
-             label_of(r.name, "region", r.id),
-             "",
-             r.position,
+        add({header_element(MapLayer::Regions, i), MapLayer::Regions, static_cast<std::uint32_t>(i), r.id,
+             label_of(r.name, "region", r.id), "", r.position, std::nullopt});
+    }
+    const std::size_t named = header_.cameras.size();
+    for (std::size_t i = 0; i < named + (header_.start ? 1 : 0); ++i) {
+        const model::MapCameraView& c = i < named ? header_.cameras[i] : *header_.start;
+        add({header_element(MapLayer::Cameras, i), MapLayer::Cameras, static_cast<std::uint32_t>(i),
+             static_cast<std::uint32_t>(i + 1), i < named ? camera_label(c, i) : "Start camera", "", c.position,
              std::nullopt});
     }
 
@@ -575,53 +584,128 @@ void MapDocument::put_entity(const EntityState& state) {
         return;
     }
     const model::MapEntity& entity = state.entity;
-    const auto known = by_id_.find(state.id.value);
+    MapElement e;
+    e.id = state.id;
+    e.layer = layer_of(entity.kind);
+    if (const auto known = by_id_.find(state.id.value); known == by_id_.end()) {
+        e.index = static_cast<std::uint32_t>(map_.entities.size());
+        map_.entities.push_back(entity);
+    } else {
+        const MapElement& old = elements_[known->second];
+        if (old.layer >= MapLayer::EntryPoints || is_object_layer(old.layer) || old.layer != e.layer) {
+            return; // a damaged journal: the id is not an entity of this kind
+        }
+        e.index = old.index;
+        map_.entities[old.index] = entity;
+    }
+    e.legacy_id = entity.id;
+    e.source = source_of(entity);
+    e.label = label_of(entity.name, e.source, entity.id);
+    e.position = position_of(entity);
+    e.bounds = entity.bounds;
+    next_map_id_ = std::max(next_map_id_, entity.id + 1);
+    place_element(e);
+}
+
+void MapDocument::place_element(const MapElement& proto) {
+    const auto known = by_id_.find(proto.id.value);
     std::uint32_t slot;
     bool ordered = false; // already at its place in order_
     if (known == by_id_.end()) {
         slot = static_cast<std::uint32_t>(elements_.size());
-        MapElement e;
-        e.id = state.id;
-        e.layer = layer_of(entity.kind);
-        e.index = static_cast<std::uint32_t>(map_.entities.size());
+        MapElement e = proto;
         e.removed = true; // counted below
-        map_.entities.push_back(entity);
-        by_id_.emplace(state.id.value, slot);
+        by_id_.emplace(proto.id.value, slot);
         elements_.push_back(std::move(e));
         haystack_.emplace_back();
         folded_.emplace_back();
         is_changed_.push_back(0);
     } else {
         slot = known->second;
-        const MapElement& old = elements_[slot];
-        if (old.layer >= MapLayer::EntryPoints || is_object_layer(old.layer) || old.layer != layer_of(entity.kind)) {
-            return; // a damaged journal: the id is not an entity of this kind
-        }
-        map_.entities[old.index] = entity;
         ordered = true;
-    }
-    const std::string source = source_of(entity);
-    std::string label = label_of(entity.name, source, entity.id);
-    if (ordered && elements_[slot].label != label) {
-        std::erase(order_, slot);
-        ordered = false;
+        if (elements_[slot].label != proto.label || elements_[slot].layer != proto.layer) {
+            std::erase(order_, slot);
+            ordered = false;
+        }
     }
     MapElement& e = elements_[slot];
     if (e.removed) {
-        ++counts_[static_cast<std::size_t>(e.layer)];
+        ++counts_[static_cast<std::size_t>(proto.layer)];
     }
     e.removed = false;
-    e.legacy_id = entity.id;
-    e.label = std::move(label);
-    e.source = source;
-    e.position = position_of(entity);
-    e.bounds = entity.bounds;
-    next_map_id_ = std::max(next_map_id_, entity.id + 1);
+    e.layer = proto.layer;
+    e.index = proto.index;
+    e.legacy_id = proto.legacy_id;
+    e.label = proto.label;
+    e.source = proto.source;
+    e.position = proto.position;
+    e.bounds = proto.bounds;
     index_element(slot);
     if (!ordered) {
         insert_in_order(slot);
     }
     touch(slot);
+}
+
+void MapDocument::set_header(const HeaderState& header) {
+    ++list_revision_;
+    // The ids follow the places in the lists: if a list got shorter or longer, a selected id may
+    // now be another element, so the header's elements are deselected.
+    const bool same_shape = header.entry_points.size() == header_.entry_points.size() &&
+                            header.cameras.size() == header_.cameras.size() &&
+                            header.start.has_value() == header_.start.has_value();
+    header_ = header;
+    header_edited_ = true;
+    sync_header_elements();
+    std::vector<ElementId> gone;
+    for (const ElementId id : selection().ids()) {
+        const MapElement* e = find(id);
+        if (!e || (!same_shape && e->layer >= MapLayer::EntryPoints && e->layer != MapLayer::Regions)) {
+            gone.push_back(id);
+        }
+    }
+    selection().remove_all(gone);
+}
+
+void MapDocument::sync_header_elements() {
+    const auto sync = [&](MapLayer layer, std::size_t count, const std::function<MapElement(std::size_t)>& make) {
+        for (std::size_t i = 0;; ++i) {
+            const ElementId id = header_element(layer, i);
+            if (i < count) {
+                MapElement e = make(i);
+                e.id = id;
+                e.layer = layer;
+                e.index = static_cast<std::uint32_t>(i);
+                e.legacy_id = static_cast<std::uint32_t>(i + 1);
+                place_element(e);
+                continue;
+            }
+            const auto known = by_id_.find(id.value);
+            if (known == by_id_.end()) {
+                break; // slots are made one after the other: no more
+            }
+            MapElement& old = elements_[known->second];
+            if (!old.removed) {
+                old.removed = true;
+                --counts_[static_cast<std::size_t>(layer)];
+                touch(known->second);
+            }
+        }
+    };
+    sync(MapLayer::EntryPoints, header_.entry_points.size(), [&](std::size_t i) {
+        MapElement e;
+        e.label = entry_label(header_.entry_points[i], i);
+        e.position = header_.entry_points[i].position;
+        return e;
+    });
+    const std::size_t named = header_.cameras.size();
+    sync(MapLayer::Cameras, named + (header_.start ? 1 : 0), [&](std::size_t i) {
+        MapElement e;
+        const model::MapCameraView& c = i < named ? header_.cameras[i] : *header_.start;
+        e.label = i < named ? camera_label(c, i) : "Start camera";
+        e.position = c.position;
+        return e;
+    });
 }
 
 void MapDocument::set_removed(ElementId id, bool removed) {
@@ -692,10 +776,21 @@ std::vector<MapProperty> MapDocument::properties(ElementId id) const {
     };
     add("Kind", layer_name(element->layer));
     if (element->layer == MapLayer::EntryPoints) {
-        const auto& p = entry_points_[element->index];
+        const auto& p = header_.entry_points[element->index];
         add("Position", point(p.position));
         add("Direction", point(p.direction));
         add("Distance", p.distance > 0 ? number(p.distance) : "none (an exit)");
+        add("Vehicles", p.kind == 1 ? "air" : p.kind == 2 ? "water" : "land");
+        return out;
+    }
+    if (element->layer == MapLayer::Cameras) {
+        const bool start = element->index >= header_.cameras.size();
+        const model::MapCameraView& c = start ? *header_.start : header_.cameras[element->index];
+        add("Name", start ? "Start camera" : c.name);
+        add("Position", point(c.position));
+        add("Yaw", number(c.yaw) + " degrees");
+        add("Pitch", number(c.pitch) + " degrees");
+        add("Roll", number(c.roll) + " degrees");
         return out;
     }
     if (element->layer == MapLayer::Regions) {

@@ -102,6 +102,8 @@ class MapView {
     void frame_elements(std::span<const editor::ElementId> ids);
     void frame_element(editor::ElementId id) { frame_elements({&id, 1}); }
     void frame_all();
+    // The camera stands at `position` and looks the way a map's camera does (degrees, as the file has them).
+    void look_from(Vec3 position, float yaw, float pitch);
     void frame_box(const Aabb& box);
     // Lines and markers of the shown layers and the selection, over the picture.
     void draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const;

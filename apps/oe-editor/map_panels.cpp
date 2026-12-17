@@ -9,6 +9,7 @@
 
 #include "oe/codec/legacy/units.hpp"
 #include "oe/editor/entity_edit.hpp"
+#include "oe/render/camera.hpp"
 #include "oe/vfs/path.hpp"
 
 #include "imgui.h"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <sstream>
 
 namespace oe::editor_app {
@@ -164,7 +166,7 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
                 ImGui::SameLine();
                 ImGui::AlignTextToFramePadding();
                 ImGui::Text("%s (%zu)", editor::layer_name(r.layer), document.count(r.layer));
-                if (!editor::is_object_layer(r.layer) && r.layer < editor::MapLayer::EntryPoints) {
+                if (!editor::is_object_layer(r.layer) && r.layer != editor::MapLayer::Regions) {
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Select")) { // the whole section, to move, delete or change at once
                         std::vector<ElementId> all;
@@ -260,6 +262,14 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
     }
     if (editor::is_object_layer(element->layer) && tools_) {
         object_fields(document, primary, several);
+        view_->sync();
+        element = document.find(primary);
+        if (!element) {
+            return;
+        }
+    } else if (tools_ && (element->layer == editor::MapLayer::EntryPoints ||
+                          element->layer == editor::MapLayer::Cameras)) {
+        header_fields(document, primary, several);
         view_->sync();
         element = document.find(primary);
         if (!element) {
@@ -697,6 +707,196 @@ void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, 
         ImGui::TextDisabled("Click a point to select it");
         help("Shift+click an edge adds a point. G moves the selected points, or the whole shape if none "
              "is selected; X or Backspace deletes them.");
+    }
+}
+
+// The fields of an entry point, an exit or a camera: parts of the map's header. A change goes to
+// all selected elements of the same sort.
+void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, bool several) {
+    editor::MapEdit& edit = tools_->edit();
+    const editor::MapElement* element = document.find(primary);
+    const bool entry = element->layer == editor::MapLayer::EntryPoints;
+    const std::uint32_t index = element->index;
+    const editor::HeaderState& header = document.header();
+    if ((entry && index >= header.entry_points.size()) || (!entry && index >= header.cameras.size() + header.start.has_value())) {
+        return;
+    }
+    const bool start = !entry && index >= header.cameras.size();
+    std::vector<ElementId> same; // the selected ones of this sort
+    for (const ElementId id : edit.selected_header()) {
+        if (document.find(id)->layer == element->layer) {
+            same.push_back(id);
+        }
+    }
+    const auto began = [&] {
+        if (ImGui::IsItemActivated()) {
+            field_gesture_ = edit.new_gesture();
+        }
+    };
+    const auto ended = [&] {
+        if (ImGui::IsItemDeactivated()) {
+            edit.history().seal();
+        }
+    };
+    // `change` alters each selected element of this sort.
+    const auto each = [&](const std::function<void(model::MapEntryPoint&)>& on_entry,
+                          const std::function<void(model::MapCameraView&)>& on_camera, const char* label,
+                          std::uint64_t gesture) {
+        edit.edit_header(
+            [&](editor::HeaderState& h) {
+                for (const ElementId id : same) {
+                    const editor::MapElement* e = document.find(id);
+                    if (entry && e->index < h.entry_points.size()) {
+                        on_entry(h.entry_points[e->index]);
+                    } else if (!entry && e->index < h.cameras.size()) {
+                        on_camera(h.cameras[e->index]);
+                    } else if (!entry && h.start) {
+                        on_camera(*h.start);
+                    }
+                }
+            },
+            label, gesture);
+    };
+    constexpr float kDegrees = 57.29577951f;
+    const float per_metre = editor::kUnitsPerMetre;
+
+    ImGui::TextDisabled("%s", entry ? "Entry or exit" : start ? "Start camera" : "Camera");
+    tip(entry ? "Where called units arrive (an entry) and leave (an exit). Needs a pair to be used."
+              : "A saved camera. A script can cut to it; the start camera is where the map opens.");
+    ImGui::SeparatorText("Fields");
+    if (ImGui::BeginTable("header_fields", 2, ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+        const auto row = [&](const char* label, const char* help_text) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(label);
+            tip(help_text);
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-1);
+        };
+        const auto look = [&](Vec3 v) { return std::atan2(v.y, v.x) * kDegrees; };
+        if (entry) {
+            const model::MapEntryPoint& p = header.entry_points[index];
+            row("Kind", "Which vehicles use it: on the ground, in the air or on the water.");
+            constexpr const char* kKinds[] = {"Land", "Air", "Water"};
+            if (ImGui::BeginCombo("##kind", kKinds[std::min<std::uint32_t>(p.kind, 2)])) {
+                for (std::uint32_t k = 0; k < 3; ++k) {
+                    if (ImGui::Selectable(kKinds[k], k == p.kind)) {
+                        each([&](model::MapEntryPoint& e) { e.kind = k; }, nullptr, "Set kind", 0);
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ui_mark("inspector.header.kind");
+            row("Entry", "On: units arrive here and drive in. Off: an exit, where they leave.");
+            bool is_entry = p.distance > 0;
+            if (ImGui::Checkbox("##entry", &is_entry)) {
+                each([&](model::MapEntryPoint& e) { e.distance = is_entry ? 130 * per_metre : 0; }, nullptr,
+                     is_entry ? "Make entry" : "Make exit", 0);
+            }
+            ui_mark("inspector.header.entry");
+            if (p.distance > 0) {
+                row("Distance", "How far in, in metres, a unit drives from the edge (likely).");
+                float metres = p.distance / per_metre;
+                const bool changed = ImGui::DragFloat("##distance", &metres, 0.5f, 1, 2000, "%.1f m");
+                ui_mark("inspector.header.distance");
+                began();
+                if (changed) {
+                    each([&](model::MapEntryPoint& e) { e.distance = metres * per_metre; }, nullptr, "Set distance",
+                         field_gesture_);
+                }
+                ended();
+            }
+            row("Looks to", "The way units head, degrees from east, counter-clockwise.");
+            float degrees = look(p.direction);
+            const bool turned = ImGui::DragFloat("##look", &degrees, 1.0f, -180, 180, "%.0f deg");
+            ui_mark("inspector.header.look");
+            began();
+            if (turned) {
+                const float r = degrees / kDegrees;
+                each([&](model::MapEntryPoint& e) { e.direction = {std::cos(r), std::sin(r), 0}; }, nullptr,
+                     "Turn", field_gesture_);
+            }
+            ended();
+        } else {
+            const model::MapCameraView& c = start ? *header.start : header.cameras[index];
+            if (!start) {
+                row("Name", "What a script calls it by, such as cs0.");
+                if (ImGui::GetActiveID() != ImGui::GetID("##name")) {
+                    std::snprintf(entity_text_.data(), entity_text_.size(), "%s", c.name.c_str());
+                }
+                ImGui::InputText("##name", entity_text_.data(), entity_text_.size());
+                ui_mark("inspector.header.name");
+                if (ImGui::IsItemDeactivatedAfterEdit()) {
+                    const std::string name = entity_text_.data();
+                    each(nullptr, [&](model::MapCameraView& e) { e.name = name; }, "Rename", 0);
+                }
+            }
+            const auto angle = [&](const char* label, const char* what, float value, float low, float high,
+                                   const std::function<void(model::MapCameraView&, float)>& set) {
+                row(label, what);
+                const std::string id = std::string("##") + label;
+                const bool changed = ImGui::DragFloat(id.c_str(), &value, 0.5f, low, high, "%.1f deg");
+                ui_mark(std::string("inspector.header.") + label);
+                began();
+                if (changed) {
+                    each(nullptr, [&](model::MapCameraView& e) { set(e, value); }, label, field_gesture_);
+                }
+                ended();
+            };
+            angle("Yaw", "Degrees from east, counter-clockwise.", c.yaw, -360, 360,
+                  [](model::MapCameraView& e, float v) { e.yaw = v; });
+            angle("Pitch", "Degrees, positive looks down.", c.pitch, -90, 90,
+                  [](model::MapCameraView& e, float v) { e.pitch = v; });
+            angle("Roll", "Tilt of the horizon, degrees.", c.roll, -180, 180,
+                  [](model::MapCameraView& e, float v) { e.roll = v; });
+        }
+        ImGui::EndTable();
+    }
+
+    if (!entry) {
+        if (ImGui::Button("From view")) {
+            const render::Camera& camera = view_->scene().camera;
+            const Vec3 eye = camera.eye(), forward = camera.forward();
+            const float yaw = std::atan2(forward.y, forward.x) * kDegrees;
+            const float pitch = std::asin(std::clamp(-forward.z, -1.0f, 1.0f)) * kDegrees;
+            each(nullptr, [&](model::MapCameraView& e) {
+                e.position = eye;
+                e.yaw = yaw;
+                e.pitch = pitch;
+                e.roll = 0;
+            }, "Camera from view", 0);
+        }
+        ui_mark("inspector.header.from_view");
+        tip("Put this camera where the viewport's camera is, looking the same way");
+        ImGui::SameLine();
+        if (ImGui::Button("Look through")) {
+            const model::MapCameraView& c = start ? *document.header().start : document.header().cameras[index];
+            gliding([&] { view_->look_from(c.position, c.yaw, c.pitch); });
+        }
+        ui_mark("inspector.header.look_through");
+        tip("Move the viewport's camera to this one");
+    }
+
+    ImGui::SeparatorText("Position");
+    if (!several) {
+        const Vec3 at = entry ? header.entry_points[index].position
+                              : (start ? header.start->position : header.cameras[index].position);
+        std::array<float, 3> metres{at.x / per_metre, at.y / per_metre, at.z / per_metre};
+        const bool changed = ImGui::DragFloat3("Position", metres.data(), 0.05f, 0, 0, "%.2f m");
+        ui_mark("inspector.header.position");
+        tip("In metres. G moves it with the pointer.");
+        began();
+        if (changed) {
+            const Vec3 place{metres[0] * per_metre, metres[1] * per_metre, metres[2] * per_metre};
+            each([&](model::MapEntryPoint& e) { e.position = place; }, [&](model::MapCameraView& e) { e.position = place; },
+                 "Move", field_gesture_);
+        }
+        ended();
+    } else {
+        ImGui::TextDisabled("G moves them with the pointer");
     }
 }
 

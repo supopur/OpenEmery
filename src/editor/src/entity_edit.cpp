@@ -1,5 +1,6 @@
 #include "oe/editor/entity_edit.hpp"
 
+#include "oe/core/bytes.hpp"
 #include "oe/editor/map_document.hpp"
 #include "oe/editor/transform.hpp"
 #include "oe/render/terrain.hpp"
@@ -7,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
+#include <numbers>
 #include <locale>
 #include <sstream>
 
@@ -70,6 +73,14 @@ void put_i(MapEntity& e, const char* key, std::int32_t v) {
     e.extra.set(key, v);
 }
 
+// A number kept as a float or a whole number.
+double get_num(const MapEntity& e, const char* key) {
+    if (const auto f = e.extra.get_float(key)) {
+        return static_cast<double>(*f);
+    }
+    return static_cast<double>(get_i(e, key, 0));
+}
+
 Vec3 middle(const std::vector<Vec3>& points) {
     Vec3 sum{};
     for (const Vec3& p : points) {
@@ -77,6 +88,136 @@ Vec3 middle(const std::vector<Vec3>& points) {
     }
     const float n = static_cast<float>(std::max<std::size_t>(1, points.size()));
     return {sum.x / n, sum.y / n, sum.z / n};
+}
+
+
+// --- The bytes of a waiting point and a bridge point ---------------------------------------------
+
+constexpr std::size_t kWaitingBytes = 77; // docs/formats/e4m.md, "WaitingPoints"
+constexpr std::size_t kVolumeBytes = 118;
+
+Bytes decode_hex(const std::string& hex) {
+    Bytes out;
+    const auto nibble = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+        const int hi = nibble(hex[i]), lo = nibble(hex[i + 1]);
+        if (hi < 0 || lo < 0) {
+            return {};
+        }
+        out.push_back(static_cast<std::uint8_t>(hi * 16 + lo));
+    }
+    return out;
+}
+
+std::string encode_hex(const Bytes& bytes) {
+    static constexpr char kDigits[] = "0123456789abcdef";
+    std::string s;
+    for (const std::uint8_t b : bytes) {
+        s += kDigits[b >> 4];
+        s += kDigits[b & 15];
+    }
+    return s;
+}
+
+void put_f32(Bytes& b, std::size_t at, float v) {
+    std::memcpy(b.data() + at, &v, 4);
+}
+
+void put_u32(Bytes& b, std::size_t at, std::uint32_t v) {
+    std::memcpy(b.data() + at, &v, 4);
+}
+
+void put_box(Bytes& b, Vec3 min, Vec3 max) {
+    const float f[6] = {min.x, min.y, min.z, max.x, max.y, max.z};
+    for (std::size_t i = 0; i < 6; ++i) {
+        put_f32(b, i * 4, f[i]);
+    }
+}
+
+// Keeps the 77 bytes of a waiting point in step with its typed view. A record that has them is
+// patched where the typed fields live; a new one is made whole.
+void write_waiting_bytes(MapEntity& e) {
+    const model::MapWaitingPoint& w = *e.waiting;
+    Bytes b = decode_hex(e.extra.get_string("data").value_or(""));
+    const bool fresh = b.size() != kWaitingBytes;
+    if (fresh) {
+        b.assign(kWaitingBytes, 0);
+        put_box(b, {w.centre.x - w.radius, w.centre.y - w.radius, w.centre.z},
+                {w.centre.x + w.radius, w.centre.y + w.radius, w.centre.z + 100});
+        put_u32(b, 24, 0x104);
+    }
+    put_f32(b, 28, w.direction.x);
+    put_f32(b, 32, w.direction.y);
+    put_f32(b, 36, w.direction.z);
+    put_f32(b, 40, w.centre.x);
+    put_f32(b, 44, w.centre.y);
+    put_f32(b, 48, w.centre.z);
+    put_f32(b, 52, w.radius);
+    b[57] = w.type;
+    e.extra.set("data", encode_hex(b));
+}
+
+// A bridge point's 118 bytes: only the box at the start is known (docs/formats/e4m.md).
+void write_volume_bytes(MapEntity& e, Vec3 at, float half) {
+    Bytes b = decode_hex(e.extra.get_string("data").value_or(""));
+    if (b.size() != kVolumeBytes) {
+        b.assign(kVolumeBytes, 0);
+    }
+    put_box(b, {at.x - half, at.y - half, at.z}, {at.x + half, at.y + half, at.z + 2 * half});
+    e.extra.set("data", encode_hex(b));
+}
+
+// "path.e4p=2; other.e4p": what a spawn point makes, with weights (1 if none is given).
+std::string spawns_text(const std::vector<model::MapSpawnChoice>& spawns) {
+    std::string out;
+    for (const model::MapSpawnChoice& c : spawns) {
+        if (!out.empty()) {
+            out += "; ";
+        }
+        std::ostringstream weight;
+        weight.imbue(std::locale::classic());
+        weight << c.weight;
+        out += c.prototype + "=" + weight.str();
+    }
+    return out;
+}
+
+std::vector<model::MapSpawnChoice> parse_spawns(const std::string& text) {
+    std::vector<model::MapSpawnChoice> out;
+    const auto trim = [](std::string s) {
+        const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+        while (!s.empty() && space(s.back())) {
+            s.pop_back();
+        }
+        std::size_t at = 0;
+        while (at < s.size() && space(s[at])) {
+            ++at;
+        }
+        return s.substr(at);
+    };
+    for (std::size_t start = 0; start <= text.size();) {
+        const std::size_t end = std::min(text.find_first_of(";\n", start), text.size());
+        const std::string item = trim(text.substr(start, end - start));
+        start = end + 1;
+        if (item.empty()) {
+            continue;
+        }
+        model::MapSpawnChoice c;
+        const std::size_t eq = item.rfind('=');
+        c.weight = 1;
+        c.prototype = item;
+        if (eq != std::string::npos) {
+            std::istringstream in(item.substr(eq + 1));
+            in.imbue(std::locale::classic());
+            float w = 0;
+            if (in >> w && std::isfinite(w) && w >= 0) {
+                c.weight = w;
+                c.prototype = trim(item.substr(0, eq));
+            }
+        }
+        out.push_back(std::move(c));
+    }
+    return out;
 }
 
 // --- Geometry ---------------------------------------------------------------------------------
@@ -460,6 +601,26 @@ MapEntity new_entity(MapEntityKind kind, std::vector<Vec3> points, std::uint32_t
     case K::VirtualObject:
         put_f(e, "height", 5 * kUnit);
         break;
+    case K::Path:
+        e.path_mode = 0; // forward
+        break;
+    case K::Street:
+        e.widths.assign(std::max<std::size_t>(1, e.points.size()), 2 * kUnit);
+        break;
+    case K::SpawnPoint:
+        e.spawn = {1, 30, 5, 6, 1}; // vehicles every 30 s, 5 at most, speed 6, on from the start
+        break;
+    case K::WaitingPoint: {
+        model::MapWaitingPoint w;
+        w.direction = {0, 1, 0};
+        w.centre = e.points.empty() ? Vec3{} : e.points[0];
+        w.radius = 3 * kUnit;
+        e.waiting = w;
+        break;
+    }
+    case K::Volume:
+        e.name = "bridge_install " + std::to_string(map_id); // the engine finds bridge points by this name
+        break;
     default:
         break;
     }
@@ -477,6 +638,42 @@ void finish_entity(MapEntity& e, const model::Heightfield& terrain) {
         }
         e.area->bounds = box;
         e.bounds = box;
+    }
+    switch (e.kind) {
+    case K::Street: // a width for every point, one if there are none
+        e.widths.resize(std::max<std::size_t>(1, e.points.size()), e.widths.empty() ? 2 * kUnit : e.widths.back());
+        break;
+    case K::SpawnPoint:
+        if (e.points.size() > 1) {
+            e.points.resize(1);
+        }
+        break;
+    case K::WaitingPoint:
+        if (!e.waiting) {
+            e.waiting = model::MapWaitingPoint{{0, 1, 0}, e.points.empty() ? Vec3{} : e.points[0], 3 * kUnit, 0};
+        }
+        if (e.points.empty()) {
+            e.points = {e.waiting->centre};
+        }
+        e.waiting->centre = e.points[0]; // the point is where the centre is
+        e.waiting->radius = std::max(e.waiting->radius, 0.0f);
+        e.bounds = Aabb{{e.waiting->centre.x - e.waiting->radius, e.waiting->centre.y - e.waiting->radius, e.waiting->centre.z},
+                        {e.waiting->centre.x + e.waiting->radius, e.waiting->centre.y + e.waiting->radius, e.waiting->centre.z + 100}};
+        write_waiting_bytes(e);
+        break;
+    case K::Volume:
+        if (e.points.empty()) {
+            e.points = {Vec3{}};
+        }
+        if (e.points.size() > 1) {
+            e.points.resize(1);
+        }
+        write_volume_bytes(e, e.points[0], 1.5f * kUnit);
+        e.bounds = Aabb{{e.points[0].x - 1.5f * kUnit, e.points[0].y - 1.5f * kUnit, e.points[0].z},
+                        {e.points[0].x + 1.5f * kUnit, e.points[0].y + 1.5f * kUnit, e.points[0].z + 3 * kUnit}};
+        break;
+    default:
+        break;
     }
 }
 
@@ -524,6 +721,34 @@ EntityField number_field(const char* id, const char* label, const char* tip, Fie
     return f;
 }
 
+EntityField choice_field(const char* id, const char* label, const char* tip, std::vector<std::string> choices,
+                         std::function<double(const MapEntity&)> get, std::function<void(MapEntity&, double)> set) {
+    EntityField f = number_field(id, label, tip, FieldType::Choice, 0, static_cast<double>(choices.size()) - 1, std::move(get),
+                                 std::move(set));
+    f.choices = std::move(choices);
+    return f;
+}
+
+// A number kept in the element's extra values under a key of ours.
+EntityField extra_number_field(const char* id, const char* label, const char* tip, const char* key, double min,
+                               double max, FieldType type = FieldType::Number) {
+    return number_field(
+        id, label, tip, type, min, max, [key](const MapEntity& e) { return get_num(e, key); },
+        [key, type](MapEntity& e, double v) {
+            if (type == FieldType::Count) {
+                put_i(e, key, static_cast<std::int32_t>(v));
+            } else {
+                put_f(e, key, static_cast<float>(v));
+            }
+        });
+}
+
+EntityField flag_field(const char* id, const char* label, const char* tip, const char* key) {
+    return number_field(
+        id, label, tip, FieldType::Flag, 0, 1, [key](const MapEntity& e) { return get_num(e, key); },
+        [key](MapEntity& e, double v) { put_i(e, key, v != 0 ? 1 : 0); });
+}
+
 EntityField name_field() {
     return text_field(
         "name", "Name", "What scripts and the outliner call it.", [](const MapEntity& e) { return e.name; },
@@ -561,6 +786,101 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
                                       "The terrain type from Specs/terrain.xml (Deep Water, Shallow Water...): decides "
                                       "which units may enter and how fast."));
         out.push_back(height_field());
+        break;
+    case K::Path:
+        out.push_back(choice_field("mode", "Followed", "How it is walked or driven. Forward and backward once, and the "
+                                   "object is deleted at the end; loop and ping-pong forever.",
+                                   {"Forward", "Backward", "Loop", "Ping-pong"},
+                                   [](const MapEntity& e) { return static_cast<double>(std::min<std::uint32_t>(e.path_mode, 3)); },
+                                   [](MapEntity& e, double v) { e.path_mode = static_cast<std::uint32_t>(v); }));
+        break;
+    case K::Street:
+        out.push_back(number_field(
+            "width", "Width", "The lane width the route finder uses, in metres (the stored value; the engine takes "
+            "twice it as the half width, docs/formats/e4m.md).",
+            FieldType::Number, 0.1, 20,
+            [](const MapEntity& e) { return e.widths.empty() ? 0.0 : static_cast<double>(e.widths.front()) / kUnit; },
+            [](MapEntity& e, double v) { std::fill(e.widths.begin(), e.widths.end(), static_cast<float>(v * kUnit)); }));
+        out.push_back(flag_field("water", "Water street", "For boats instead of cars. Saved by the editor; the original's byte is "
+                                 "not decoded yet.",
+                                 "oe_water"));
+        break;
+    case K::SpawnPoint:
+        out.push_back(reference_field("path", "Path", "The path what it spawns follows."));
+        out.push_back(choice_field("kind", "Spawns", "People or vehicles.", {"Persons", "Vehicles"},
+                                   [](const MapEntity& e) { return e.spawn.kind == 1 ? 1.0 : 0.0; },
+                                   [](MapEntity& e, double v) { e.spawn.kind = static_cast<std::uint32_t>(v); }));
+        out.push_back(number_field("interval", "Interval", "Seconds between spawns.", FieldType::Number, 0, 100000,
+                                   [](const MapEntity& e) { return static_cast<double>(e.spawn.interval); },
+                                   [](MapEntity& e, double v) { e.spawn.interval = static_cast<float>(v); }));
+        out.push_back(extra_number_field("variance", "Variance", "Random seconds added to the interval. Saved by the editor; "
+                                         "the original's bytes are not decoded yet.", "oe_variance", 0, 100000));
+        out.push_back(number_field("speed", "Speed", "Speed of what spawns (6 for cars, 1.7 to 2 for persons).", FieldType::Number,
+                                   0, 100, [](const MapEntity& e) { return static_cast<double>(e.spawn.speed); },
+                                   [](MapEntity& e, double v) { e.spawn.speed = static_cast<float>(v); }));
+        out.push_back(number_field("limit", "Most alive", "Perhaps the most of its objects alive at once (not confirmed; 5 in most maps).", FieldType::Count,
+                                   0, 1000, [](const MapEntity& e) { return static_cast<double>(e.spawn.limit); },
+                                   [](MapEntity& e, double v) { e.spawn.limit = static_cast<float>(v); }));
+        {
+            EntityField on = number_field("active", "Enabled at start", "Spawns from the start; off waits for a script.",
+                                          FieldType::Flag, 0, 1, [](const MapEntity& e) { return e.spawn.active ? 1.0 : 0.0; },
+                                          [](MapEntity& e, double v) { e.spawn.active = static_cast<std::uint8_t>(v != 0 ? 1 : 0); });
+            out.push_back(std::move(on));
+        }
+        out.push_back(flag_field("on_path", "On the path", "Spawn on the path instead of at the point. Saved by the editor; "
+                                 "the original's byte is not decoded yet.", "oe_on_path"));
+        out.push_back(text_field("escape", "Escape path", "Where what it spawns runs to when scared. Saved by the editor.",
+                                 [](const MapEntity& e) { return e.extra.get_string("oe_escape").value_or(""); },
+                                 [](MapEntity& e, const std::string& v) { e.extra.set("oe_escape", v); }));
+        out.push_back(extra_number_field("behaviour", "Behaviour", "The civilians' behaviour type. Saved by the editor; the "
+                                         "original's values are not known.", "oe_behaviour", 0, 255, FieldType::Count));
+        out.push_back(text_field("choices", "What it makes", "Prototypes with a weight each: path.e4p=2; other.e4p=1",
+                                 [](const MapEntity& e) { return spawns_text(e.spawns); },
+                                 [](MapEntity& e, const std::string& v) { e.spawns = parse_spawns(v); }));
+        break;
+    case K::WaitingPoint:
+        out.push_back(choice_field("type", "Type", "Civil wait, or where the boat trailer or the fire boat lands.",
+                                   {"Civil wait", "Boat trailer landing", "Fire boat landing"},
+                                   [](const MapEntity& e) {
+                                       const int t = e.waiting ? e.waiting->type : 0;
+                                       return t == 6 ? 1.0 : t == 7 ? 2.0 : 0.0;
+                                   },
+                                   [](MapEntity& e, double v) {
+                                       if (e.waiting) {
+                                           e.waiting->type = static_cast<std::uint8_t>(v == 1 ? 6 : v == 2 ? 7 : 0);
+                                       }
+                                   }));
+        out.push_back(number_field("radius", "Size", "The zone's radius in metres (about 6 for a landing stage).", FieldType::Number,
+                                   0, 100, [](const MapEntity& e) { return e.waiting ? e.waiting->radius / kUnit : 0.0; },
+                                   [](MapEntity& e, double v) {
+                                       if (e.waiting) {
+                                           e.waiting->radius = static_cast<float>(v * kUnit);
+                                       }
+                                   }));
+        out.push_back(number_field("look", "Looks to", "The way it faces, degrees from east, counter-clockwise (towards the water for a landing stage).",
+                                   FieldType::Number, -180, 180,
+                                   [](const MapEntity& e) {
+                                       return e.waiting ? std::atan2(e.waiting->direction.y, e.waiting->direction.x) * 180.0 / std::numbers::pi : 0.0;
+                                   },
+                                   [](MapEntity& e, double v) {
+                                       if (e.waiting) {
+                                           const double r = v * std::numbers::pi / 180.0;
+                                           e.waiting->direction = {static_cast<float>(std::cos(r)), static_cast<float>(std::sin(r)),
+                                                                   e.waiting->direction.z};
+                                       }
+                                   }));
+        out.push_back(extra_number_field("probability", "Probability", "Percent: how likely a walker stops. Saved by the editor; "
+                                         "the original's bytes are not decoded yet.", "oe_probability", 0, 100));
+        out.push_back(extra_number_field("duration", "Wait", "Seconds a walker waits. Saved by the editor.", "oe_duration", 0, 3600));
+        out.push_back(extra_number_field("variance", "Variance", "Random seconds added to the wait. Saved by the editor.",
+                                         "oe_variance", 0, 3600));
+        break;
+    case K::StoppingPoint:
+        out.push_back(reference_field("target", "Target", "What stops here (a bus line or a name)."));
+        out.push_back(choice_field("stop_type", "Type", "Bus stop or taxi stand. Saved by the editor; the original's byte is "
+                                   "not decoded yet.", {"Bus stop", "Taxi stand"},
+                                   [](const MapEntity& e) { return static_cast<double>(get_i(e, "oe_type", 0)); },
+                                   [](MapEntity& e, double v) { put_i(e, "oe_type", static_cast<std::int32_t>(v)); }));
         break;
     default:
         break;

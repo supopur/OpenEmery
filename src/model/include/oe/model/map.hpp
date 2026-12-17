@@ -177,6 +177,9 @@ struct MapEntryPoint {
     Vec3 position;
     Vec3 direction;
     float distance = 0;
+    // Ours: 0 land, 1 air, 2 water vehicles (the editor manual has the three kinds; the record's
+    // first three u32 are 0 in every map seen, and the first is where the editor keeps this).
+    std::uint32_t kind = 0;
 
     bool operator==(const MapEntryPoint&) const = default;
 };

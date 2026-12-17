@@ -13,6 +13,7 @@
 #include "oe/codec/native/map.hpp"
 #include "oe/editor/document.hpp"
 #include "oe/model/map.hpp"
+#include "oe/model/script_view.hpp"
 
 #include <array>
 #include <map>
@@ -49,6 +50,7 @@ enum class MapLayer : std::uint8_t {
     // Parts of the map's header.
     EntryPoints,
     Regions,
+    Cameras,
     Count
 };
 inline constexpr std::size_t kMapLayers = static_cast<std::size_t>(MapLayer::Count);
@@ -78,6 +80,23 @@ struct ObjectState {
     bool hidden = false, locked = false;
 
     bool operator==(const ObjectState&) const = default;
+};
+
+// The ids of the header's elements (entry points, cameras, regions) are far above any other and
+// follow from the element's place in its list.
+inline constexpr std::uint64_t kHeaderIds = std::uint64_t{1} << 62;
+inline ElementId header_element(MapLayer layer, std::size_t index) {
+    return ElementId{kHeaderIds + (static_cast<std::uint64_t>(layer) << 24) + index + 1};
+}
+
+// The parts of a map's header that are edited: where units enter and leave and the saved cameras.
+// A header's elements have no ids of their own in the files: theirs follow from their place in
+// these lists, so taking one out renumbers those after it.
+struct HeaderState {
+    std::vector<model::MapEntryPoint> entry_points; // with a distance an entry, without an exit
+    std::vector<model::MapCameraView> cameras;      // named, for scripted cut-scenes
+    std::optional<model::MapCameraView> start;      // where the camera starts; the name is empty
+    bool operator==(const HeaderState&) const = default;
 };
 
 // Everything of one entity (a trigger, a street, a decal...): what is added, copied and pasted.
@@ -156,6 +175,12 @@ class MapDocument final : public Document {
     // An entity that is there (an area, line or point); none for anything else.
     std::optional<EntityState> entity_state(ElementId id) const;
     const model::MapEntity* map_entity(ElementId id) const;
+    // The header's lists; an entry point or camera element's `index` is a place in them (a map's
+    // start camera comes after the named ones).
+    const HeaderState& header() const { return header_; }
+    // Sets the header and brings its elements up to date. The old ones that are gone are removed,
+    // so that undo finds them where they were.
+    void set_header(const HeaderState& header);
 
     // Changes, for the commands of map_commands.hpp: anything else edits through a CommandStack.
     // put() adds an object, or sets everything of the one that has its id. The selection is the
@@ -184,6 +209,9 @@ class MapDocument final : public Document {
 
   private:
     void count_name(const std::string& name, int by);
+    // Adds the element, or sets everything of the one with its id (and brings it back if removed).
+    void place_element(const MapElement& element);
+    void sync_header_elements();
     void index_element(std::uint32_t slot); // the label and what search() looks in
     void insert_in_order(std::uint32_t slot);
     bool ordered_before(std::uint32_t a, std::uint32_t b) const;
@@ -191,7 +219,8 @@ class MapDocument final : public Document {
     void touch(std::uint32_t slot);
 
     model::Map map_;
-    std::vector<model::MapEntryPoint> entry_points_;
+    HeaderState header_;
+    bool header_edited_ = false; // only then are entry points and cameras written anew
     std::vector<MapElement> elements_;
     std::vector<std::string> haystack_; // lower case, one per element
     std::vector<std::string> folded_;   // the label, lower case: the order

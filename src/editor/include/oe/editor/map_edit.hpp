@@ -99,6 +99,20 @@ class MapEdit {
     // Moves whole entities (their points and the rest follow).
     bool move_entities(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture = 0);
 
+    // --- The header: entry points, exits, cameras -----------------------------------------------
+    // `change` alters the header's lists; one step, or the same as the one before with the same
+    // non-zero `gesture`. False if nothing differs.
+    bool edit_header(const std::function<void(HeaderState&)>& change, const std::string& label,
+                     std::uint64_t gesture = 0);
+    // A new entry (`distance` > 0) or exit (0) at `at` for `kind` (0 land, 1 air, 2 water), looking
+    // along `direction`; it is selected.
+    ElementId add_entry_point(Vec3 at, Vec3 direction, float distance, std::uint32_t kind = 0);
+    // A camera as given; `start` makes it the one the map starts with (replacing that one).
+    ElementId add_camera(model::MapCameraView camera, bool start);
+    // The selected header elements (entry points, exits, cameras).
+    std::vector<ElementId> selected_header() const;
+    bool move_header(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture = 0);
+
   private:
     std::vector<ElementId> selected_objects() const; // locked ones too
     std::vector<ObjectState> selected_states() const;

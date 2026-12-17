@@ -57,6 +57,14 @@ struct EntityChange {
 std::unique_ptr<Command> set_entities(std::vector<EntityChange> changes, std::string label,
                                       std::uint64_t gesture = 0);
 
+// The header's lists (entry points, exits, cameras), before and after.
+struct HeaderChange {
+    ElementId id; // always the same: the header is one thing
+    HeaderState before, after;
+};
+std::unique_ptr<Command> set_header(HeaderState before, HeaderState after, std::string label,
+                                    std::uint64_t gesture = 0);
+
 // The loaders of the commands above.
 const CommandRegistry& map_commands();
 

@@ -75,6 +75,12 @@ void AreaTool::begin_draw(model::MapEntityKind kind) {
     drawing_ = Drawing{kind, {}, std::nullopt};
 }
 
+void AreaTool::begin_header(HeaderKind kind) {
+    cancel();
+    Drawing d{model::MapEntityKind::Trigger, {}, std::nullopt, kind};
+    drawing_ = std::move(d);
+}
+
 void AreaTool::cancel() {
     if (grab_) {
         end_grab(false);
@@ -92,6 +98,17 @@ void AreaTool::draw_frame(Vec2 mouse, Vec2 size, bool hovered, bool clicked, boo
     d.cursor = hovered ? ground_point(mouse, size, invert_snap) : std::nullopt;
     if (right_clicked) {
         cancel();
+        return;
+    }
+    if (d.header) {
+        if (!clicked || !d.cursor) {
+            return;
+        }
+        place_header(*d.header, *d.cursor);
+        if (!keep) {
+            drawing_.reset();
+        }
+        view_.sync();
         return;
     }
     const editor::EntityKindInfo* info = editor::entity_info(d.kind);
@@ -118,8 +135,34 @@ void AreaTool::draw_frame(Vec2 mouse, Vec2 size, bool hovered, bool clicked, boo
     d.points.push_back(*d.cursor);
 }
 
+// A new entry, exit or camera at `at`. Entries and exits face the middle of the map along the nearer
+// axis, as the original's do (their direction is a unit vector along x or y); a camera is the
+// viewport's camera put on the ground at the click, looking the same way.
+void AreaTool::place_header(HeaderKind kind, Vec3 at) {
+    const model::Heightfield& t = view_.document()->map().terrain;
+    if (kind == HeaderKind::Camera || kind == HeaderKind::Start) {
+        const render::Camera& camera = view_.scene().camera;
+        const Vec3 forward = camera.forward();
+        constexpr float kDegrees = 57.29577951f;
+        model::MapCameraView c;
+        c.position = at;
+        c.position.z += 10 * editor::kUnitsPerMetre; // up in the air: it looks from there
+        c.yaw = std::atan2(forward.y, forward.x) * kDegrees;
+        c.pitch = std::asin(std::clamp(-forward.z, -1.0f, 1.0f)) * kDegrees;
+        c.name = "cs" + std::to_string(view_.document()->header().cameras.size());
+        edit_.add_camera(c, kind == HeaderKind::Start);
+        return;
+    }
+    const float mx = t.origin.x + 0.5f * t.spacing * static_cast<float>(t.width);
+    const float my = t.origin.y + 0.5f * t.spacing * static_cast<float>(t.height);
+    const float dx = mx - at.x, dy = my - at.y;
+    const Vec3 direction = std::abs(dx) > std::abs(dy) ? Vec3{dx > 0 ? 1.0f : -1.0f, 0, 0}
+                                                       : Vec3{0, dy > 0 ? 1.0f : -1.0f, 0};
+    edit_.add_entry_point(at, direction, kind == HeaderKind::Entry ? 130 * editor::kUnitsPerMetre : 0);
+}
+
 void AreaTool::finish_drawing() {
-    if (!drawing_) {
+    if (!drawing_ || drawing_->header) {
         return;
     }
     const editor::EntityKindInfo* info = editor::entity_info(drawing_->kind);
@@ -250,7 +293,8 @@ bool AreaTool::can_grab() const {
     if (grab_ || drawing_) {
         return false;
     }
-    return has_vertices() || (!edit_.selected_entities().empty() && edit_.movable().empty());
+    return has_vertices() ||
+           ((!edit_.selected_entities().empty() || !edit_.selected_header().empty()) && edit_.movable().empty());
 }
 
 void AreaTool::begin_grab(Vec2 mouse, Vec2 size) {
@@ -271,6 +315,10 @@ void AreaTool::begin_grab(Vec2 mouse, Vec2 size) {
         g.vertices = vertices_;
     } else {
         g.ids = edit_.selected_entities();
+        if (g.ids.empty()) { // only the header's parts: entry points, exits, cameras
+            g.header_ids = edit_.selected_header();
+            g.header_original = d.header();
+        }
     }
     for (const ElementId id : g.ids) {
         g.originals.push_back(*d.map_entity(id));
@@ -299,7 +347,33 @@ void AreaTool::grab_frame(Vec2 mouse, Vec2 size, bool confirm, bool cancel_click
             p.z = follow ? view_.terrain_height(p.x, p.y).value_or(p.z) + (p.z - below) : p.z;
         };
         std::size_t k = 0;
-        const bool moved = edit_.edit_entities(
+        bool moved = false;
+        if (!g.header_ids.empty()) {
+            moved = edit_.edit_header(
+                [&](editor::HeaderState& h) {
+                    h = g.header_original;
+                    for (const ElementId id : g.header_ids) {
+                        const editor::MapElement* e = view_.document()->find(id);
+                        if (!e) {
+                            continue;
+                        }
+                        if (e->layer == editor::MapLayer::EntryPoints && e->index < h.entry_points.size()) {
+                            place(h.entry_points[e->index].position);
+                        } else if (e->layer == editor::MapLayer::Cameras) {
+                            // A camera keeps its height above the sea, not the ground.
+                            model::MapCameraView* c = e->index < h.cameras.size() ? &h.cameras[e->index]
+                                                      : h.start                  ? &*h.start
+                                                                                  : nullptr;
+                            if (c) {
+                                c->position.x += g.delta.x;
+                                c->position.y += g.delta.y;
+                            }
+                        }
+                    }
+                },
+                "Move", g.gesture);
+        }
+        moved = moved || edit_.edit_entities(
             g.ids,
             [&](MapEntity& e) {
                 e = g.originals[k++];
@@ -343,6 +417,9 @@ void AreaTool::end_grab(bool keep) {
 // --- What is shown -----------------------------------------------------------------------------
 
 std::string AreaTool::hint() const {
+    if (drawing_ && drawing_->header) {
+        return "Placing an entry, exit or camera · click: place it · Shift: and another · Esc: stop";
+    }
     if (drawing_) {
         const editor::EntityKindInfo* info = editor::entity_info(drawing_->kind);
         const std::string name = info ? info->name : "shape";

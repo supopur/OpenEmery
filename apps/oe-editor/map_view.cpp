@@ -82,6 +82,8 @@ ImU32 color_of(MapLayer layer) {
     case MapLayer::SpawnPoints:
     case MapLayer::EntryPoints:
         return IM_COL32(255, 230, 90, 230);
+    case MapLayer::Cameras:
+        return IM_COL32(150, 220, 255, 230);
     case MapLayer::WaitingPoints:
     case MapLayer::StoppingPoints:
         return IM_COL32(90, 230, 230, 220);
@@ -267,8 +269,33 @@ void MapView::add_entity_shape(std::size_t i) {
         return;
     }
     Shape& shape = overlay_[i];
-    const bool header = e.layer == MapLayer::EntryPoints || e.layer == MapLayer::Regions;
+    const bool header = e.layer >= MapLayer::EntryPoints;
     const model::MapEntity* entity = header ? nullptr : &map.entities[e.index];
+    if (header) {
+        // A point, with a line one and a half metres long where it looks.
+        constexpr float kArrow = 75;
+        Vec3 look{};
+        if (e.layer == MapLayer::EntryPoints && e.index < document_->header().entry_points.size()) {
+            look = document_->header().entry_points[e.index].direction;
+            const float n = std::sqrt(look.x * look.x + look.y * look.y + look.z * look.z);
+            look = n > 1e-4f ? Vec3{look.x / n, look.y / n, look.z / n} : Vec3{};
+        } else if (e.layer == MapLayer::Cameras) {
+            const editor::HeaderState& h = document_->header();
+            const model::MapCameraView* c = e.index < h.cameras.size() ? &h.cameras[e.index]
+                                            : h.start                  ? &*h.start
+                                                                        : nullptr;
+            if (c) {
+                look = model::camera_forward(c->yaw, c->pitch);
+            }
+        }
+        shape.line = {e.position};
+        if (look.x != 0 || look.y != 0 || look.z != 0) {
+            shape.line.push_back({e.position.x + look.x * kArrow, e.position.y + look.y * kArrow,
+                                  e.position.z + look.z * kArrow});
+        }
+        shapes_.add_line(e.id, shape.line, false);
+        return;
+    }
     using K = model::MapEntityKind;
     if (entity && entity->mesh && (entity->kind == K::Decal || entity->kind == K::DetailPolygon)) {
         // A decal's vertices are offsets from where it was placed.
@@ -544,9 +571,7 @@ void MapView::build(std::size_t slot, std::shared_ptr<const viewer::Prototype> p
 void MapView::refresh(std::size_t slot) {
     const editor::MapElement& e = document_->elements()[slot];
     if (!editor::is_object_layer(e.layer)) {
-        if (e.layer < MapLayer::EntryPoints) {
-            refresh_entity(slot);
-        }
+        refresh_entity(slot);
         return;
     }
     Visual& v = visual(slot);
@@ -1043,6 +1068,15 @@ void MapView::frame_elements(std::span<const editor::ElementId> ids) {
 void MapView::frame_box(const Aabb& box) {
     scene_.camera.frame(box, aspect_);
     scene_.camera.distance = std::clamp(scene_.camera.distance, scene_.zoom_min, scene_.zoom_max);
+}
+
+void MapView::look_from(Vec3 position, float yaw, float pitch) {
+    constexpr float kRadians = 0.017453292519943295f;
+    render::Camera& camera = scene_.camera;
+    camera.orthographic = false;
+    camera.from_axis = false;
+    camera.look_along((90.0f - yaw) * kRadians, pitch * kRadians); // the camera's yaw is from north, towards east
+    camera.pivot = position + camera.forward() * camera.eye_distance();
 }
 
 void MapView::frame_all() {

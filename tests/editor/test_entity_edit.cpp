@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -148,8 +149,9 @@ TEST_CASE("entity edit: fields read and write what the game reads, in metres whe
         for (const editor::EntityField& f : editor::entity_fields(k.kind)) {
             if (f.type == editor::FieldType::Text) {
                 REQUIRE(f.text);
-                CHECK(editor::set_field(e, f, "x y"));
-                CHECK(f.text(e) == "x y");
+                const std::string value = std::string(f.id) == "choices" ? "a.e4p=2" : "x y";
+                CHECK(editor::set_field(e, f, value));
+                CHECK(f.text(e) == value);
             } else {
                 REQUIRE(f.number);
                 CHECK(editor::set_field(e, f, std::to_string(f.min)));
@@ -388,6 +390,227 @@ TEST_CASE("entity edit: made entities are the same after a native save and read"
     CHECK(reopened.map().entities == f.d.native().map.entities);
     CHECK(reopened.count(editor::MapLayer::Triggers) == 1);
     CHECK(reopened.count(editor::MapLayer::VirtualObjects) == 1);
+}
+
+namespace {
+
+// The bytes of a record kept as hex in an element's extra values.
+Bytes bytes_of(const model::MapEntity& e, const char* key) {
+    const std::string hex = e.extra.get_string(key).value_or("");
+    Bytes out;
+    for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+        out.push_back(static_cast<std::uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+    }
+    return out;
+}
+
+float float_at(const Bytes& b, std::size_t at) {
+    float v = 0;
+    std::memcpy(&v, b.data() + at, 4);
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("entity edit: a waiting point keeps its 77 bytes in step with its fields") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity e = editor::new_entity(K::WaitingPoint, {{100, 200, 5}}, 1, terrain);
+    REQUIRE(e.waiting);
+    Bytes b = bytes_of(e, "data");
+    REQUIRE(b.size() == 77);
+    CHECK(float_at(b, 40) == doctest::Approx(100));
+    CHECK(float_at(b, 44) == doctest::Approx(200));
+    CHECK(float_at(b, 52) == doctest::Approx(e.waiting->radius));
+    CHECK(b[57] == 0);
+
+    CHECK(editor::set_field(e, *editor::find_field(K::WaitingPoint, "type"), "1"));
+    CHECK(e.waiting->type == 6);
+    CHECK(editor::set_field(e, *editor::find_field(K::WaitingPoint, "type"), "2"));
+    CHECK(e.waiting->type == 7);
+    CHECK(editor::set_field(e, *editor::find_field(K::WaitingPoint, "look"), "90"));
+    editor::translate_entity(e, {10, 0, 0});
+    editor::finish_entity(e, terrain);
+    b = bytes_of(e, "data");
+    REQUIRE(b.size() == 77);
+    CHECK(b[57] == 7);
+    CHECK(float_at(b, 40) == doctest::Approx(110));
+    CHECK(e.waiting->centre.x == doctest::Approx(110));
+    CHECK(float_at(b, 32) == doctest::Approx(1)); // looks along +Y
+    CHECK(float_at(b, 28) == doctest::Approx(0).epsilon(0.001));
+    // A record read from a map keeps the bytes it has besides the ones the fields own.
+    b[70] = 0x5a;
+    std::string hex;
+    for (const std::uint8_t v : b) {
+        hex += "0123456789abcdef"[v >> 4];
+        hex += "0123456789abcdef"[v & 15];
+    }
+    e.extra.set("data", hex);
+    CHECK(editor::set_field(e, *editor::find_field(K::WaitingPoint, "radius"), "4"));
+    CHECK(bytes_of(e, "data")[70] == 0x5a);
+    CHECK(float_at(bytes_of(e, "data"), 52) == doctest::Approx(4 * editor::kUnitsPerMetre));
+}
+
+TEST_CASE("entity edit: spawn choices are written as text and read back") {
+    model::MapEntity e = editor::new_entity(K::SpawnPoint, {{0, 0, 0}}, 1, slope());
+    const auto* choices = editor::find_field(K::SpawnPoint, "choices");
+    REQUIRE(choices);
+    CHECK(editor::set_field(e, *choices, "mod:Prototypes/a.e4p=2; b.e4p;  c.e4p = 0.5 ;;"));
+    REQUIRE(e.spawns.size() == 3);
+    CHECK(e.spawns[0].prototype == "mod:Prototypes/a.e4p");
+    CHECK(e.spawns[0].weight == doctest::Approx(2));
+    CHECK(e.spawns[1].prototype == "b.e4p");
+    CHECK(e.spawns[1].weight == doctest::Approx(1));
+    CHECK(e.spawns[2].prototype == "c.e4p");
+    CHECK(e.spawns[2].weight == doctest::Approx(0.5));
+    const std::string text = choices->text(e);
+    CHECK(editor::set_field(e, *choices, text));
+    CHECK(choices->text(e) == text);
+    CHECK(editor::set_field(e, *choices, ""));
+    CHECK(e.spawns.empty());
+}
+
+TEST_CASE("entity edit: paths, streets, spawn, waiting, stopping and bridge points are made, saved and read") {
+    Fixture f;
+    const ElementId path = f.edit.create_entity(K::Path, {{0, 0, 0}, {500, 0, 0}, {500, 500, 0}}, true, "Add");
+    const ElementId street = f.edit.create_entity(K::Street, {{0, 0, 0}, {500, 0, 0}}, true, "Add");
+    const ElementId spawn = f.edit.create_entity(K::SpawnPoint, {{10, 10, 0}}, true, "Add");
+    const ElementId wait = f.edit.create_entity(K::WaitingPoint, {{20, 20, 0}}, true, "Add");
+    const ElementId stop = f.edit.create_entity(K::StoppingPoint, square(50, 0, {300, 300, 0}), true, "Add");
+    const ElementId bridge = f.edit.create_entity(K::Volume, {{30, 30, 0}}, true, "Add");
+    REQUIRE(path);
+    REQUIRE(street);
+    REQUIRE(spawn);
+    REQUIRE(wait);
+    REQUIRE(stop);
+    REQUIRE(bridge);
+    CHECK(f.d.map_entity(path)->points.size() == 3);
+    CHECK(f.d.map_entity(street)->widths.size() == 2);
+    CHECK(f.d.map_entity(spawn)->points.size() == 1);
+    CHECK(f.d.map_entity(stop)->area->points.size() == 4);
+    CHECK(f.d.map_entity(bridge)->name.rfind("bridge_install", 0) == 0);
+    CHECK(bytes_of(*f.d.map_entity(bridge), "data").size() == 118);
+    CHECK(f.d.map_entity(wait)->waiting->centre.x == doctest::Approx(20));
+    // Heights lie on the ground: the slope rises to the east.
+    CHECK(f.d.map_entity(path)->points[1].z > f.d.map_entity(path)->points[0].z);
+
+    // A street's width is kept for every point when a point is added.
+    f.edit.edit_entities({street}, [](model::MapEntity& e) {
+        editor::insert_point(e, 1, {250, 0, 0});
+    }, "Add point");
+    CHECK(f.d.map_entity(street)->points.size() == 3);
+    CHECK(f.d.map_entity(street)->widths.size() == 3);
+
+    const auto files = codec::native::write_map(f.d.native());
+    REQUIRE_MESSAGE(files.ok(), files.error().message);
+    const auto read = codec::native::read_map(*files);
+    REQUIRE_MESSAGE(read.ok(), read.error().message);
+    CHECK(read->map.entities == f.d.native().map.entities);
+    MapDocument reopened;
+    REQUIRE(reopened.read(editor::pack_map_files(*files)).ok());
+    CHECK(reopened.map().entities == f.d.native().map.entities);
+    CHECK(reopened.count(editor::MapLayer::Paths) == 1);
+    CHECK(reopened.count(editor::MapLayer::Streets) == 1);
+    CHECK(reopened.count(editor::MapLayer::SpawnPoints) == 1);
+    CHECK(reopened.count(editor::MapLayer::WaitingPoints) == 1);
+    CHECK(reopened.count(editor::MapLayer::StoppingPoints) == 1);
+    CHECK(reopened.count(editor::MapLayer::Volumes) == 1);
+}
+
+TEST_CASE("entity edit: entries, exits and cameras are steps of the history and survive a native save") {
+    Fixture f;
+    CHECK(f.d.header().entry_points.empty());
+    const ElementId entry = f.edit.add_entry_point({-1000, 0, 5}, {1, 0, 0}, 6500, 0);
+    const ElementId exit = f.edit.add_entry_point({-1000, 100, 5}, {-1, 0, 0}, 0, 2);
+    REQUIRE(entry);
+    REQUIRE(exit);
+    CHECK(f.d.header().entry_points.size() == 2);
+    CHECK(f.d.count(editor::MapLayer::EntryPoints) == 2);
+    CHECK(f.d.find(entry)->label == "Entry #1");
+    CHECK(f.d.find(exit)->label == "Exit #2");
+    CHECK(f.d.find(exit)->position.y == doctest::Approx(100));
+
+    model::MapCameraView camera{"cs0", {10, 20, 300}, 45, 30, 0};
+    const ElementId cam = f.edit.add_camera(camera, false);
+    const ElementId start = f.edit.add_camera({"", {0, 0, 500}, 90, 45, 0}, true);
+    REQUIRE(cam);
+    REQUIRE(start);
+    CHECK(f.d.count(editor::MapLayer::Cameras) == 2);
+    CHECK(f.d.find(cam)->label == "cs0");
+    CHECK(f.d.find(start)->label == "Start camera");
+
+    // Moving them is one step per gesture.
+    f.d.selection().assign({entry, cam});
+    const std::uint64_t gesture = f.edit.new_gesture();
+    CHECK(f.edit.move_header(f.edit.selected_header(), {10, 0, 0}, gesture));
+    const std::size_t steps = f.history.size();
+    CHECK(f.edit.move_header(f.edit.selected_header(), {10, 0, 0}, gesture));
+    CHECK(f.history.size() == steps);
+    CHECK(f.d.header().entry_points[0].position.x == doctest::Approx(-980));
+    CHECK(f.d.header().cameras[0].position.x == doctest::Approx(30));
+    f.history.seal();
+
+    // Saved into the map's header the way the original keeps it, so it reads back with the codec.
+    const auto files = codec::native::write_map(f.d.native());
+    REQUIRE_MESSAGE(files.ok(), files.error().message);
+    const auto read = codec::native::read_map(*files);
+    REQUIRE_MESSAGE(read.ok(), read.error().message);
+    const auto entries = codec::legacy::map_entry_points(read->map);
+    REQUIRE(entries.size() == 2);
+    CHECK(entries[0] == f.d.header().entry_points[0]);
+    CHECK(entries[1].kind == 2);
+    CHECK(entries[1].distance == 0);
+    const auto cameras = codec::legacy::map_cameras(read->map);
+    REQUIRE(cameras.size() == 1);
+    CHECK(cameras[0] == f.d.header().cameras[0]);
+    const auto start_camera = codec::legacy::map_start_camera(read->map);
+    REQUIRE(start_camera);
+    CHECK(start_camera->yaw == doctest::Approx(90));
+
+    MapDocument reopened;
+    REQUIRE(reopened.read(editor::pack_map_files(*files)).ok());
+    CHECK(reopened.header() == f.d.header());
+
+    // Deleting a selected entry renumbers the rest and deselects the header's elements.
+    f.d.selection().set(entry);
+    CHECK(f.edit.remove_selected());
+    CHECK(f.d.header().entry_points.size() == 1);
+    CHECK(f.d.count(editor::MapLayer::EntryPoints) == 1);
+    CHECK(f.d.header().entry_points[0].kind == 2);
+    CHECK(f.d.selection().empty());
+    REQUIRE(f.history.undo());
+    CHECK(f.d.header().entry_points.size() == 2);
+    CHECK(f.d.header().entry_points[0].distance == doctest::Approx(6500));
+    REQUIRE(f.history.redo());
+    CHECK(f.d.header().entry_points.size() == 1);
+}
+
+TEST_CASE("entity edit: the header's command is written and read back for the journal") {
+    editor::HeaderState before, after;
+    after.entry_points.push_back({{1, 2, 3}, {0, 1, 0}, 100, 1});
+    after.cameras.push_back({"cs1", {4, 5, 6}, 10, 20, 30});
+    after.start = model::MapCameraView{"", {7, 8, 9}, 1, 2, 3};
+    const auto command = editor::set_header(before, after, "Edit header", 4);
+    editor::ByteWriter written;
+    command->write(written);
+    const auto* loader = editor::map_commands().find(std::string(command->type()));
+    REQUIRE(loader);
+    editor::ByteReader reader(written.data());
+    const auto loaded = (*loader)(reader);
+    REQUIRE(loaded);
+    Fixture f;
+    loaded->apply(f.d);
+    CHECK(f.d.header() == after);
+    CHECK(f.d.count(editor::MapLayer::EntryPoints) == 1);
+    CHECK(f.d.count(editor::MapLayer::Cameras) == 2);
+    loaded->revert(f.d);
+    CHECK(f.d.header() == before);
+    CHECK(f.d.count(editor::MapLayer::EntryPoints) == 0);
+    CHECK(f.d.count(editor::MapLayer::Cameras) == 0);
+    // Cut short, it is not a command.
+    for (std::size_t n = 0; n + 1 < written.data().size(); n += 5) {
+        editor::ByteReader cut(ByteView(written.data().data(), n));
+        CHECK_FALSE((*loader)(cut));
+    }
 }
 
 namespace {

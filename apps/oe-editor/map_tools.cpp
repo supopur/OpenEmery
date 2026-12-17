@@ -88,8 +88,38 @@ constexpr DrawAction kDrawActions[] = {
     {Action::DrawBridge, model::MapEntityKind::Volume},
 };
 
+// Parts of the map's header, placed with one click each.
+struct HeaderAction {
+    Action action;
+    AreaTool::HeaderKind kind;
+    const char* name;
+    const char* tip;
+};
+constexpr HeaderAction kHeaderActions[] = {
+    {Action::DrawEntry, AreaTool::HeaderKind::Entry, "Entry",
+     "Where called units arrive: click on the map edge. It faces the middle of the map"},
+    {Action::DrawExit, AreaTool::HeaderKind::Exit, "Exit", "Where units leave the map"},
+    {Action::DrawCamera, AreaTool::HeaderKind::Camera,
+     "Camera", "A saved camera for scripted cut-scenes, looking the way the viewport does"},
+    {Action::DrawStartCamera, AreaTool::HeaderKind::Start, "Start camera", "Where the camera is when the map opens"},
+};
+
+// The kinds the editor can draw so far (each step of phase 4 adds some).
 bool drawable(model::MapEntityKind kind) {
-    return kind == model::MapEntityKind::Trigger || kind == model::MapEntityKind::VirtualObject;
+    using K = model::MapEntityKind;
+    switch (kind) {
+    case K::Trigger:
+    case K::VirtualObject:
+    case K::Path:
+    case K::Street:
+    case K::SpawnPoint:
+    case K::WaitingPoint:
+    case K::StoppingPoint:
+    case K::Volume:
+        return true;
+    default:
+        return false;
+    }
 }
 
 } // namespace
@@ -758,6 +788,14 @@ void MapTools::toolbar() {
             ui_mark(std::string("tool.add.") + info->name);
             tip(info->tip);
         }
+        ImGui::Separator();
+        for (const HeaderAction& a : kHeaderActions) {
+            if (ImGui::MenuItem(a.name)) {
+                run(a.action);
+            }
+            ui_mark(std::string("tool.add.") + a.name);
+            tip(a.tip);
+        }
         ImGui::EndPopup();
     }
     ImGui::SameLine();
@@ -780,6 +818,14 @@ bool MapTools::run(Action action) {
                 settings_.measuring = false;
                 area_.begin_draw(a.kind);
             }
+            return true;
+        }
+    }
+    for (const HeaderAction& a : kHeaderActions) {
+        if (a.action == action) {
+            cancel();
+            settings_.measuring = false;
+            area_.begin_header(a.kind);
             return true;
         }
     }

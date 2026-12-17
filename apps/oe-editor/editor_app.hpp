@@ -120,6 +120,7 @@ class EditorApp {
     void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     // The fields of an area, line or point (editor/entity_edit.hpp), one table for every kind.
     void entity_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
+    void header_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     void apply_text();             // what has been typed into an inspector field
     void control_camera(float dt); // of the viewport item just submitted
     void fly(float dt);

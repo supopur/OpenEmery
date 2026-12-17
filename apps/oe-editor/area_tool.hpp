@@ -27,6 +27,9 @@ class AreaTool {
     // --- Drawing a new one ---------------------------------------------------------------------
     // The next clicks make a new element of this kind.
     void begin_draw(model::MapEntityKind kind);
+    // The next click places an entry, an exit or a camera (a part of the map's header, not an entity).
+    enum class HeaderKind { Entry, Exit, Camera, Start };
+    void begin_header(HeaderKind kind);
     bool drawing() const { return drawing_.has_value(); }
     // One frame of the viewport while drawing: the pointer, whether it clicked or right-clicked.
     // `keep`: a point-like element stays in the tool for the next one (Shift).
@@ -72,9 +75,12 @@ class AreaTool {
         model::MapEntityKind kind;
         std::vector<Vec3> points;
         std::optional<Vec3> cursor;
+        std::optional<HeaderKind> header; // a header element instead: `kind` does not matter
     };
     struct Grab {
         std::vector<editor::ElementId> ids;
+        std::vector<editor::ElementId> header_ids; // instead of `ids`: entry points and cameras
+        editor::HeaderState header_original;
         std::vector<model::MapEntity> originals; // by ids
         std::vector<std::size_t> vertices;       // empty: the whole elements
         Vec3 start;
@@ -87,6 +93,7 @@ class AreaTool {
     // The primary entity, if the selection's primary is one with points to edit.
     const model::MapEntity* primary() const;
     void sync_vertices();
+    void place_header(HeaderKind kind, Vec3 at);
 
     MapView& view_;
     editor::MapEdit& edit_;
