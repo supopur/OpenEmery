@@ -77,7 +77,7 @@ Result run(const LodBenchOptions& o, bool lod) {
     }();
     sim::SimSetup setup;
     setup.lod.enabled = lod;
-    setup.vehicle_sizes["car.e4p"] = {300, 120};
+    setup.vehicle_sizes["car.e4p"] = {300.0f, 120.0f};
     setup.fire.materials = &materials;
     model::FirePrototype crate;
     model::FireChildSpec c;

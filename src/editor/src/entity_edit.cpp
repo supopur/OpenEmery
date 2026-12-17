@@ -732,14 +732,14 @@ MapEntity new_entity(MapEntityKind kind, std::vector<Vec3> points, std::uint32_t
     case K::DetailPolygon:
         // The 20 bytes after the outline, as the original writes them (docs/formats/e4m.md): 150, 1.0,
         // a flag byte, three zeros, u32 1 and the texture repeat.
-        patch_floats(e, "b20", 20, {{0, 150}, {4, 1}, {16, 4}}, [](Bytes& b) { put_u32(b, 12, 1); });
+        patch_floats(e, "b20", 20, {{0, 150.0f}, {4, 1.0f}, {16, 4.0f}}, [](Bytes& b) { put_u32(b, 12, 1); });
         break;
     case K::Decal:
         put_f(e, "oe_width", 4 * kUnit);
         put_f(e, "oe_height", 4 * kUnit);
         break;
     case K::FireObject:
-        patch_floats(e, "b48", 48, {{40, 120}, {44, 400}}, [](Bytes& b) { put_u32(b, 24, 0x104); });
+        patch_floats(e, "b48", 48, {{40, 120.0f}, {44, 400.0f}}, [](Bytes& b) { put_u32(b, 24, 0x104); });
         break;
     default:
         break;

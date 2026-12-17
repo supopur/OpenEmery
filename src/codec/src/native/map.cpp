@@ -1460,7 +1460,9 @@ Result<NativeMap> read_map(const FileSet& files) {
         if (!cells || cells->width != kCellSide || cells->height != kCellSide) {
             return make_error("cells.png: not a picture of 256 x 256");
         }
-        map.cell_grid.assign(cells->samples.begin(), cells->samples.end());
+        map.cell_grid.resize(cells->samples.size());
+        std::transform(cells->samples.begin(), cells->samples.end(), map.cell_grid.begin(),
+                       [](std::uint16_t v) { return static_cast<std::uint8_t>(v); });
     }
 
     if (const auto at = files.find("minimap.png"); at != files.end()) {
