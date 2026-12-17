@@ -279,8 +279,8 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   `INJUREREASON_SHOT`; no base person prototype has Shot resistance; mods use 100 (KH federal
   police), 9999 and the scripts' 999999 ("invulnerable" while holding a hose). What the original
   does with a value between is **unknown**; OpenEmery does `100 / (100 + value)` of the damage
-  and counts squad police with 100 or more as wearing a vest (D-NEXT-ballistics).
-- **OpenEmery choices, not the original (D-NEXT-ballistics):** one `Shoot` order fires until the
+  and counts squad police with 100 or more as wearing a vest (D-132).
+- **OpenEmery choices, not the original (D-132):** one `Shoot` order fires until the
   target is down (the legacy preset fires once per action; base mission 3 pushes a new
   `PushActionShoot` whenever the old one ended, which works with both), shots hit zones and make
   people bleed, vehicles and small objects are thin cover, range is line of sight. Ask the

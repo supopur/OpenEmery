@@ -307,7 +307,7 @@ class SimView {
                                      const sim::ObjectState& state, const sim::Snapshot& snapshot,
                                      double dt_ms, const PersonContext& context);
     // A held (arrested or linked) person is drawn straight ahead of its officer, from the officer's
-    // drawn place, and moves there over render::kLeadBlendSeconds when taken hold of (D-NEXT-anims).
+    // drawn place, and moves there over render::kLeadBlendSeconds when taken hold of (D-135).
     // Returns the transform to draw it with; `speed` becomes the officer's while held.
     Mat4 place_held(sim::ObjectId id, const sim::ObjectState& state, const sim::Snapshot& latest,
                     const sim::Snapshot& previous, float alpha, const Mat4& own, float dt, float& speed);

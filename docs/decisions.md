@@ -3,36 +3,76 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-NEXT-ballistics — 2026-12-17 — Gunfights: sight range, hit zones, cover, vests and bleeding
-Gunfights did not work under the ballistic rules of D-081: low map objects (plazas, kerbs) and the
-full footprint circles of houses stopped shots that should pass, one `Shoot` order fired one shot,
-targets were picked through walls, and Shot resistance was never applied. What is built now
-([sim.md](sim.md#violence)):
-- **Range is line of sight** within 20000 units; a script's `SetShootRange` stays an upper bound.
-  One ray (plus a few terrain samples) per shooter and target, kept for the 0.25 s scan.
-- **Weapons** (pistol, rifle, getaway car's rifle, gangster pistol) each have an effective range
-  beyond which the aim spread grows, a power factor, an accuracy bonus and vest piercing.
-- **One order fights to the end**: `Shoot` fires at its interval until the person is down (a
-  vehicle or object gets a burst of 3). The legacy rules still fire once per action.
-- **Hit zones** from the ray's height (head, torso, arms, legs; lying = torso) set damage and
-  bleeding; `ShotFired::hit_zone` is a contract with the client.
-- **Cover**: houses and big objects stop a shot; vehicles and small objects let it through
-  weakened and take damage (vehicles lose fire energy).
-- **Vests** (`OEPolice::SetVest`, prototype `OEVest`, or a squad police prototype with Shot
-  resistance of 100 or more) protect the torso; **Shot resistance** scales damage by
-  `100 / (100 + resistance)`.
-- **Bleeding** (`PersonState::bleeding`, replicated) drains health, then life; treatment stops it;
-  the blood puddle is set when a person goes down from a shot or bleeding.
-- `CombatRules::legacy()` keeps the original's instant, always-hitting single shots without zones
-  or bleeding.
-All numbers are OpenEmery's choices. The original's resistance formula is unknown: the corpus uses
-only 0, 100, 9999 and 999999 (the last as "invulnerable"), which the formula keeps meaningful.
-Rejected: a fixed engagement range per weapon (shooters fired through houses or stood idle with
-the target in plain view); a ray per tick per shooter for sight (cost; the scan interval is enough);
-treating vehicles as hard cover (cars do not stop rounds; officers behind them still benefit
-from the weakened power); applying the Shot resistance on top of the vest it stands for (double
-protection); per-bullet objects flying for several ticks (as D-081).
-## D-NEXT-arrest — 2026-12-17 — Arrests take time and can be resisted; fist fights are fought back; a player's Move keeps shooting and spraying
+## D-136 — 2026-12-17 — Combat looks and sound: marks and bursts on the fire's particle system, events and blood replicated, the original's shot sounds first
+The police work needs shooting to be seen and heard. Everything is on the client (D-093), from what the server
+replicates:
+- **Replication (protocol 20).** `Snapshot::recent_combat_events`: the last 128 `ShotFired`, `FistHit`,
+  `PersonInjured` and `PersonDied` events, numbered with the fire events' counter, as a keyed list, so a view shows
+  each once whatever its frame rate. `Snapshot::blood`: `{id, bleeding, puddle}` of every person that bleeds or has a
+  puddle, keyed by id (the puddle flag was only in `Details` of a selected object before). `ShotFired::hit_zone`
+  (0 none, 1 head, 2 torso, 3 arms, 4 legs; bit 0x80 `kHitZoneStopped`: a vest stopped it) and
+  `PersonState::bleeding` are the shared contract with the simulation's damage work, which fills them.
+- **Drawing.** No decal pass: a new particle kind, `Mark`, projects a texture layer along a normal onto what the
+  scene's distance target shows, as the fire's scorch marks already did. Pools, drops, bullet holes and cracked
+  glass are one emitter each in fixed, bounded arrays (oldest fades out); spurts, sparks, dust, flashes, smoke and
+  tracers are short stateless bursts under a particle budget. All of it goes into the fire's one particle draw.
+  Counts and switches are `GraphicsSettings::combat`, per tier.
+- **Sound.** Positional voices; far shots low-passed and late by the speed of sound; an echo of two later, duller
+  copies where houses stand close (counted from the replicated object table, no geometry). Files: a mod's file at
+  the engine path `OpenEmery/Sounds/Combat/`, then the original's (`Shot01.wav`, `Shot02.wav`,
+  `Glasbreak01.wav`, `fistfight01/02.wav`), then the engine data folder, then a synthesized stand-in. The original's
+  come before the engine's so a mod that replaced `Shot01.wav` (BFERF, KH) sounds as it did; no CC0 recordings are
+  added yet (the maintainer approves each, D-123).
+Rejected: a deferred decal pass or decal meshes (a new pass, pipeline and buffers for a few hundred small marks);
+sending blood marks from the server (looks only, each client places its own); per-frame `Snapshot::events` for shots
+(only one tick's events: a client running slower than the server would miss shots); a reverb send on the mixer for
+echoes (the mixer has none; two voices are cheaper and enough for gunshots).
+
+## D-135 — 2026-12-17 — Combat and police animation: event counters in the snapshot, upper-body layering, the led person drawn in the officer's hands
+The maintainer: fighting, arresting, leading and shooting did not animate. What the viewer needs is in
+`ObjectState::pose` (protocol 20); the clip choice stays on the client (`render::PersonAnimator`).
+- **Counters, not events, for one-shot clips.** Shots fired, blows struck, hits taken, things thrown and
+  animation switches are per-person counters (one byte each, wrapping) in the snapshot. A client that skips a
+  snapshot still sees every change, a new client plays nothing old, and nothing extra goes over the wire while
+  nobody fights (the pose is one more delta field). Rejected: replicating `ShotFired`/`FistHit` events (clients
+  join late and states are played out a few ticks behind, D-125); timing from the action alone (the sim's shot
+  is not at the action's start).
+- **Upper-body layering by rotation of `spine_2`.** While moving and aiming, the legs come from the walk clip
+  and the `spine_2` subtree from the aim or shot clip, its root turned to the target. Cheap: one extra clip
+  sample and a few matrix products per layered person, on kept scratch arrays. Rejected: per-bone weights and
+  additive clips (the original has no additive clips; full blending costs more and the masks need authoring).
+- **The led person is drawn in the officer's hands** (38 ahead, from the `arrest` clip's grip) by the viewer,
+  from the officer's interpolated transform; the simulation's place is unchanged here because the arrest logic
+  is another session's. Rejected: drawing it at the simulation's place (40 ahead, 45 to the side: beside the
+  officer, the reported bug).
+- **Rifle aiming kneels**, because the original's only rifle aim and shot clips are kneeling.
+
+## D-134 — 2026-12-17 — Gangsters act on their behaviour; crowds and the active shooter are engine features
+The maintainer asked for gangsters that fight by themselves, demonstrations and riots as in the
+original, and an active shooter for KH. Research of the base missions and KH (legacy/behaviour.md
+"Gangsters") decided how far the engine goes; docs/sim.md "Gangsters and crowds" has the rules.
+- **Attacking behaviours act, civilian-like ones wait.** ATTACKALL, ATTACKSQUAD(_SMART), the
+  guards, FISTFIGHT, THROWSTONES and THROWMOLOTOV look for a target they can see every 0.5 s and
+  push the existing violence actions; CIVILARMED and CIVILUNARMED do nothing by themselves,
+  because missions 6, 10, 15 and 18 and KH's demonstrations rely on that (the brief asked for
+  CIVILUNARMED to flee by itself; the scripts already make it flee, and an engine flight would
+  break KH's standing demonstrators). Only gangsters whose behaviour a script or the engine set
+  act: behaviour 0 is ATTACKALL and map-placed gangsters must not open fire before their mission
+  script runs.
+- **Server-only state.** Memory, crowds and shooters live in `Simulation::npc()`, not in
+  `PersonState`, so the replicated protocol is unchanged; one new game command, `cmd::SetCrowd`,
+  and three `BehaviourSetting` values carry every change.
+- **Crowds are small parts** (members, leader, mood, recruiting, riot kind, brawl, disperse) that
+  scripts and the free play director combine, not one "demonstration" object: KH's `FOXDemo`
+  keeps its own flow and can move to them step by step.
+- **Active shooter:** shoots police close by, else bystanders, else police; walks on to find
+  more; outnumbered (3 police in sight) it surrenders if told to, else runs from the police and
+  holds that cover for 45 s. The free play's `EFPRunningAmok` uses it. Rejected: barricading in a
+  house (houses are not entered by the sim's people yet), a fixed script per shooter.
+- **Rejected:** making the behaviours depend on `EnableAutoTarget` (the missions never call it
+  for gangsters that are meant to fight); putting crowd state into `PersonState`.
+
+## D-133 — 2026-12-17 — Arrests take time and can be resisted; fist fights are fought back; a player's Move keeps shooting and spraying
 Asked by the maintainer: arrests as in the original, working fist fights, and moving units that do not stop
 shooting or extinguishing.
 - **The arrest** is a timed action: walk up, face, take hold for the length of the `arrest` clip (1.0 s), then
@@ -61,72 +101,36 @@ action queue for upper-body actions (every action and script that reads the queu
 kept action is enough for Shoot and water); keeping the action for scripts' moves too (KH's and BFERF's own
 follow moves would then keep shooting where the original stops); a random resistance for every gangster by
 default (the original never resists).
-## D-NEXT-npc — 2026-12-17 — Gangsters act on their behaviour; crowds and the active shooter are engine features
-The maintainer asked for gangsters that fight by themselves, demonstrations and riots as in the
-original, and an active shooter for KH. Research of the base missions and KH (legacy/behaviour.md
-"Gangsters") decided how far the engine goes; docs/sim.md "Gangsters and crowds" has the rules.
-- **Attacking behaviours act, civilian-like ones wait.** ATTACKALL, ATTACKSQUAD(_SMART), the
-  guards, FISTFIGHT, THROWSTONES and THROWMOLOTOV look for a target they can see every 0.5 s and
-  push the existing violence actions; CIVILARMED and CIVILUNARMED do nothing by themselves,
-  because missions 6, 10, 15 and 18 and KH's demonstrations rely on that (the brief asked for
-  CIVILUNARMED to flee by itself; the scripts already make it flee, and an engine flight would
-  break KH's standing demonstrators). Only gangsters whose behaviour a script or the engine set
-  act: behaviour 0 is ATTACKALL and map-placed gangsters must not open fire before their mission
-  script runs.
-- **Server-only state.** Memory, crowds and shooters live in `Simulation::npc()`, not in
-  `PersonState`, so the replicated protocol is unchanged; one new game command, `cmd::SetCrowd`,
-  and three `BehaviourSetting` values carry every change.
-- **Crowds are small parts** (members, leader, mood, recruiting, riot kind, brawl, disperse) that
-  scripts and the free play director combine, not one "demonstration" object: KH's `FOXDemo`
-  keeps its own flow and can move to them step by step.
-- **Active shooter:** shoots police close by, else bystanders, else police; walks on to find
-  more; outnumbered (3 police in sight) it surrenders if told to, else runs from the police and
-  holds that cover for 45 s. The free play's `EFPRunningAmok` uses it. Rejected: barricading in a
-  house (houses are not entered by the sim's people yet), a fixed script per shooter.
-- **Rejected:** making the behaviours depend on `EnableAutoTarget` (the missions never call it
-  for gangsters that are meant to fight); putting crowd state into `PersonState`.
-## D-NEXT-anims — 2026-12-17 — Combat and police animation: event counters in the snapshot, upper-body layering, the led person drawn in the officer's hands
-The maintainer: fighting, arresting, leading and shooting did not animate. What the viewer needs is in
-`ObjectState::pose` (protocol 20); the clip choice stays on the client (`render::PersonAnimator`).
-- **Counters, not events, for one-shot clips.** Shots fired, blows struck, hits taken, things thrown and
-  animation switches are per-person counters (one byte each, wrapping) in the snapshot. A client that skips a
-  snapshot still sees every change, a new client plays nothing old, and nothing extra goes over the wire while
-  nobody fights (the pose is one more delta field). Rejected: replicating `ShotFired`/`FistHit` events (clients
-  join late and states are played out a few ticks behind, D-125); timing from the action alone (the sim's shot
-  is not at the action's start).
-- **Upper-body layering by rotation of `spine_2`.** While moving and aiming, the legs come from the walk clip
-  and the `spine_2` subtree from the aim or shot clip, its root turned to the target. Cheap: one extra clip
-  sample and a few matrix products per layered person, on kept scratch arrays. Rejected: per-bone weights and
-  additive clips (the original has no additive clips; full blending costs more and the masks need authoring).
-- **The led person is drawn in the officer's hands** (38 ahead, from the `arrest` clip's grip) by the viewer,
-  from the officer's interpolated transform; the simulation's place is unchanged here because the arrest logic
-  is another session's. Rejected: drawing it at the simulation's place (40 ahead, 45 to the side: beside the
-  officer, the reported bug).
-- **Rifle aiming kneels**, because the original's only rifle aim and shot clips are kneeling.
-## D-NEXT-present — 2026-12-17 — Combat looks and sound: marks and bursts on the fire's particle system, events and blood replicated, the original's shot sounds first
-The police work needs shooting to be seen and heard. Everything is on the client (D-093), from what the server
-replicates:
-- **Replication (protocol 20).** `Snapshot::recent_combat_events`: the last 128 `ShotFired`, `FistHit`,
-  `PersonInjured` and `PersonDied` events, numbered with the fire events' counter, as a keyed list, so a view shows
-  each once whatever its frame rate. `Snapshot::blood`: `{id, bleeding, puddle}` of every person that bleeds or has a
-  puddle, keyed by id (the puddle flag was only in `Details` of a selected object before). `ShotFired::hit_zone`
-  (0 none, 1 head, 2 torso, 3 arms, 4 legs; bit 0x80 `kHitZoneStopped`: a vest stopped it) and
-  `PersonState::bleeding` are the shared contract with the simulation's damage work, which fills them.
-- **Drawing.** No decal pass: a new particle kind, `Mark`, projects a texture layer along a normal onto what the
-  scene's distance target shows, as the fire's scorch marks already did. Pools, drops, bullet holes and cracked
-  glass are one emitter each in fixed, bounded arrays (oldest fades out); spurts, sparks, dust, flashes, smoke and
-  tracers are short stateless bursts under a particle budget. All of it goes into the fire's one particle draw.
-  Counts and switches are `GraphicsSettings::combat`, per tier.
-- **Sound.** Positional voices; far shots low-passed and late by the speed of sound; an echo of two later, duller
-  copies where houses stand close (counted from the replicated object table, no geometry). Files: a mod's file at
-  the engine path `OpenEmery/Sounds/Combat/`, then the original's (`Shot01.wav`, `Shot02.wav`,
-  `Glasbreak01.wav`, `fistfight01/02.wav`), then the engine data folder, then a synthesized stand-in. The original's
-  come before the engine's so a mod that replaced `Shot01.wav` (BFERF, KH) sounds as it did; no CC0 recordings are
-  added yet (the maintainer approves each, D-123).
-Rejected: a deferred decal pass or decal meshes (a new pass, pipeline and buffers for a few hundred small marks);
-sending blood marks from the server (looks only, each client places its own); per-frame `Snapshot::events` for shots
-(only one tick's events: a client running slower than the server would miss shots); a reverb send on the mixer for
-echoes (the mixer has none; two voices are cheaper and enough for gunshots).
+
+## D-132 — 2026-12-17 — Gunfights: sight range, hit zones, cover, vests and bleeding
+Gunfights did not work under the ballistic rules of D-081: low map objects (plazas, kerbs) and the
+full footprint circles of houses stopped shots that should pass, one `Shoot` order fired one shot,
+targets were picked through walls, and Shot resistance was never applied. What is built now
+([sim.md](sim.md#violence)):
+- **Range is line of sight** within 20000 units; a script's `SetShootRange` stays an upper bound.
+  One ray (plus a few terrain samples) per shooter and target, kept for the 0.25 s scan.
+- **Weapons** (pistol, rifle, getaway car's rifle, gangster pistol) each have an effective range
+  beyond which the aim spread grows, a power factor, an accuracy bonus and vest piercing.
+- **One order fights to the end**: `Shoot` fires at its interval until the person is down (a
+  vehicle or object gets a burst of 3). The legacy rules still fire once per action.
+- **Hit zones** from the ray's height (head, torso, arms, legs; lying = torso) set damage and
+  bleeding; `ShotFired::hit_zone` is a contract with the client.
+- **Cover**: houses and big objects stop a shot; vehicles and small objects let it through
+  weakened and take damage (vehicles lose fire energy).
+- **Vests** (`OEPolice::SetVest`, prototype `OEVest`, or a squad police prototype with Shot
+  resistance of 100 or more) protect the torso; **Shot resistance** scales damage by
+  `100 / (100 + resistance)`.
+- **Bleeding** (`PersonState::bleeding`, replicated) drains health, then life; treatment stops it;
+  the blood puddle is set when a person goes down from a shot or bleeding.
+- `CombatRules::legacy()` keeps the original's instant, always-hitting single shots without zones
+  or bleeding.
+All numbers are OpenEmery's choices. The original's resistance formula is unknown: the corpus uses
+only 0, 100, 9999 and 999999 (the last as "invulnerable"), which the formula keeps meaningful.
+Rejected: a fixed engagement range per weapon (shooters fired through houses or stood idle with
+the target in plain view); a ray per tick per shooter for sight (cost; the scan interval is enough);
+treating vehicles as hard cover (cars do not stop rounds; officers behind them still benefit
+from the weakened power); applying the Shot resistance on top of the vest it stands for (double
+protection); per-bullet objects flying for several ticks (as D-081).
 
 ## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
 The maintainer asked for it: while the player has picked a command that wants a target, everything it could be

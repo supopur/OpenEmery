@@ -1387,7 +1387,7 @@ ground to the holder's place (`Snapshot::HoseLine::in_hand`).
 
 ## Combat
 
-Built (D-NEXT-present; `render/combat.hpp`, `audio/combat.hpp`, `apps/oe-viewer/combat_view.*`).
+Built (D-136; `render/combat.hpp`, `audio/combat.hpp`, `apps/oe-viewer/combat_view.*`).
 Looks and sound only, on the client (D-093): the simulation decides who is hit
 ([sim.md](sim.md) "Violence"); the client sees it through two replicated lists (protocol 20,
 [multiplayer.md](multiplayer.md) "Replication"): `Snapshot::recent_combat_events`, the last 128

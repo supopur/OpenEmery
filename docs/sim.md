@@ -509,7 +509,7 @@ share; flags `kInjured` (alive and injured), `kDead`, `kCarried`. `Simulation::p
 gives the full state (the HUD reads it), `being_treated()` whether someone treats a
 person this tick.
 
-- **Bleeding** (`PersonState::bleeding`, health per second; D-NEXT-ballistics): a shot
+- **Bleeding** (`PersonState::bleeding`, health per second; D-132): a shot
   wound starts it by its hit zone ("Violence"), up to 40 per second. A walking person
   loses health at that rate and goes down (injured, reason Shot) at 0; an injured one loses
   half of it as life on top of the injured drain. Treatment (`Heal`) stops it at once, also
@@ -641,7 +641,7 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
 ## Violence
 
 Shots, fists, thrown things and aiming (`oe/sim/violence.hpp`, `src/violence.cpp`; D-081,
-D-NEXT-ballistics). Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAction`,
+D-132). Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAction`,
 `EquipWeapon`, `AimAction`, `SetCombat`); hits hurt persons through `PersonSystem::wound` /
 `hurt` (reason Shot), the same path as `cmd::HurtPerson`.
 
@@ -903,7 +903,7 @@ its effects (actions, shots, roles, aim targets).
   flee when it shoots. Events: `ActiveShooterStarted`, `ActiveShooterVictim` (other the victim,
   user the count), `ActiveShooterCornered` (other a policeman, user how many it sees),
   `ActiveShooterSurrendered`, `ActiveShooterStopped` (user 0 switched off, 1 down, 2 arrested,
-  3 gone; extra victims). This is OpenEmery's design (D-NEXT-npc); the original has only the
+  3 gone; extra victims). This is OpenEmery's design (D-134); the original has only the
   free play's running amok.
 - **Free play** (`spawn_gang_event`, numbers from the mode file: distances in metres x100, but `InfectRadius` in world units, **likely** both):
   `EFPRunningAmok` makes a civilian an active shooter (ReactionRange, ShootRange, Spread as
