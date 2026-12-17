@@ -70,7 +70,10 @@ void main() {
     out_world = world;
     out_normal = transform_rows(in_row0, in_row1, in_row2, vec4(n, 0.0));
     out_uv = in_uv;
-    out_burn = vec3(uintBitsToFloat(in_instance.y), uintBitsToFloat(in_instance.z), uintBitsToFloat(in_instance.w));
+    // The heat goes out as -1 - heat: a negative y tells the fragment shader this is a person (skinned),
+    // which never reflects (mesh_fragment.glsl).
+    out_burn = vec3(uintBitsToFloat(in_instance.y), -1.0 - uintBitsToFloat(in_instance.z),
+                    uintBitsToFloat(in_instance.w));
     out_color = vec4(srgb_to_linear(in_color.rgb), in_color.a);
     gl_Position = view_projection * vec4(world, 1.0);
 }

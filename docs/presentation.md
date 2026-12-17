@@ -1035,6 +1035,12 @@ particles are in the scene the trace sees and lie over the reflection they are i
 in one frame (the editor's viewports) share one history, which the motion test rejects.
 
 **Cost: to be measured** (docs/performance.md "Screen-space reflections").
+- **Who reflects** (maintainer, 2026-12-17). People never reflect: their dark clothes passed the glass
+  guess (very dark, not facing up) and mirrored like windscreens. `skinned.vert` sends the heat as
+  `-1 - heat`, and a negative value marks a person in `mesh_fragment.glsl`. A vehicle's or prop's glass
+  and paint (an instance with its own snow) reflect only in heavy rain, fading in from rain 0.5 to 0.9;
+  buildings' windows always.
+
 ## Weather
 
 Graphics plan stages 3 and 4 ([graphics-plan.md](graphics-plan.md), D-120). This section is the

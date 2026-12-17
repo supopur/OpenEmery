@@ -16,7 +16,8 @@ layout(location = 0) in vec3 in_world;
 layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec2 in_uv;
 layout(location = 3) in vec4 in_color; // linear
-layout(location = 4) flat in vec3 in_burn; // x: char 0..1; y: heat of the embers 0..1; z: snow (instances.hpp)
+layout(location = 4) flat in vec3 in_burn; // x: char 0..1; y: heat of the embers 0..1, or -1 - heat for
+                                           // a person (skinned.vert); z: snow (instances.hpp)
 
 layout(location = 0) out vec4 out_color;
 // The distance from the eye, for soft particles and projected scorch marks
@@ -136,7 +137,7 @@ void main() {
 #ifdef ALPHA_TEST
     surface_puddles = 0.0; // foliage: wet, but no puddle on a canopy
 #endif
-    surface_hot = max(in_burn.x, in_burn.y);
+    surface_hot = max(in_burn.x, in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y);
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
     rgb += glow;
@@ -161,12 +162,15 @@ void main() {
     // (lighting.glsl, the weather grid's wetness and the puddle mask). Nothing in the data says which
     // materials are glass or paint, so they are guessed: glass is very dark and not facing up (windows,
     // windscreens), paint is any other surface of a vehicle or prop (an instance with its own snow, which
-    // people share). Foliage, unlit and burning surfaces do not reflect.
+    // people share). Foliage, unlit and burning surfaces do not reflect. People never do (maintainer,
+    // 2026-12-17: their dark clothes passed for glass and mirrored); a vehicle's or prop's glass and paint
+    // only in heavy rain, when they are wet; buildings' windows always.
     vec3 reflect_normal = n;
     float reflectance = 0.0;
     float roughness = 1.0;
 #if !defined(ALPHA_TEST) && !defined(BLEND)
-    if (material_params.y < 0.5 && reflect_flags.x != 0u) {
+    const bool person = in_burn.y < 0.0;
+    if (material_params.y < 0.5 && reflect_flags.x != 0u && !person) {
         reflectance = surface_reflectance;
         roughness = surface_roughness;
         if (reflectance > 0.0) {
@@ -174,11 +178,13 @@ void main() {
         } else if (in_burn.x < 0.05) {
             float paint_luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
             float glass = (1.0 - smoothstep(0.03, 0.07, paint_luma)) * (1.0 - smoothstep(0.85, 0.95, n.z));
-            if ((reflect_flags.x & 4u) != 0u && glass > 0.5) {
-                reflectance = 0.06;
+            bool movable = surface_snow >= 0.0; // a vehicle or prop: its own snow
+            float heavy_rain = smoothstep(0.5, 0.9, ground_params.z);
+            if ((reflect_flags.x & 4u) != 0u && glass > 0.5 && (!movable || heavy_rain > 0.0)) {
+                reflectance = 0.06 * (movable ? heavy_rain : 1.0);
                 roughness = 0.04;
-            } else if ((reflect_flags.x & 8u) != 0u && surface_snow >= 0.0) {
-                reflectance = 0.05;
+            } else if ((reflect_flags.x & 8u) != 0u && movable && heavy_rain > 0.0) {
+                reflectance = 0.05 * heavy_rain;
                 roughness = 0.3;
             }
         }
