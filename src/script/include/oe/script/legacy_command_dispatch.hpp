@@ -42,6 +42,17 @@ using sim::CommandButton; // one button of the command bar
 std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& sim,
                                        std::span<const sim::ObjectId> units);
 
+// The command bar as a player should see it, where `shown` is the bar this player was sent
+// last: when the new bar differs from it, the bar is evaluated once more and that one is
+// returned. The original evaluates the bar every frame, so a state that lasts for one
+// evaluation is never seen there; here a bar stays until the next request (0.3 s). KH's
+// equipment tabs (FOXEG1..3, FOXEquip.script) hide their own button for exactly one
+// evaluation after they are pressed: shown, that moved every later button one cell to the
+// left and back (docs/legacy/scripts.md "As OpenEmery runs them").
+std::vector<CommandButton> settled_command_bar(LegacyScriptHost& host, sim::Simulation& sim,
+                                               std::span<const sim::ObjectId> units,
+                                               std::span<const CommandButton> shown);
+
 // What a command says about a target under the cursor.
 struct TargetCheck {
     bool valid = false;

@@ -62,6 +62,7 @@ struct Client {
     // The player's parts of the last state sent and of the next one (the rest empty).
     sim::Snapshot sent, next;
     sim::NavigatorState navigator;
+    std::vector<sim::CommandButton> bar_shown; // the last command bar sent (settled_command_bar)
 };
 
 // Spots around `centre` for `n` units, so that a group spreads out instead of queueing
@@ -550,7 +551,7 @@ struct GameServer::Impl {
         c.connection->send(net::encode(done));
     }
 
-    void command_bar(const Client& c, const net::RequestCommandBar& m) {
+    void command_bar(Client& c, const net::RequestCommandBar& m) {
         if (!session->scripts) {
             return;
         }
@@ -562,11 +563,12 @@ struct GameServer::Impl {
                 units.push_back(unit);
             }
         }
-        answer_for(c, 0);
+        answer_for(c, m.keys); // scripts show some commands only while Ctrl or Shift is held
         if (!units.empty()) {
-            bar.buttons = script::command_bar(*session->scripts, sim(), units);
+            bar.buttons = script::settled_command_bar(*session->scripts, sim(), units, c.bar_shown);
         }
         done_answering();
+        c.bar_shown = bar.buttons;
         if (order_log) {
             order_log->state(sim(), m.units, bar.buttons);
         }

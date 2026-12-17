@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 15 now (snow on vehicle roofs, after the weather and the ground's wetness at 14): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
+`kProtocolVersion` must change with any change of the encoded form. It is 16 now (`RequestCommandBar` carries the keys held, after snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
 
 | Client → server | Meaning | Who |
 |---|---|---|
@@ -70,7 +70,10 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 
 Messages are handled at the start of a tick (and while paused). A client keeps one command bar
 and one pointer question outstanding, and asks again only when the selection or the target
-changes, or after 0.3 s (bar) and 0.15 s (pointer).
+changes, or after 0.3 s (bar) and 0.15 s (pointer). The bar is also asked again after each order
+and when Shift or Ctrl changes, and both questions carry the keys held, since scripts read them.
+The server remembers the last bar it sent each client; a new one that differs is evaluated twice
+and the second answer sent (`script::settled_command_bar`, [legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)).
 
 `CheckPossible`/`CheckTarget` are answered by the server, not by a second script host on the
 client: CINT allows one host per process, and scripts keep state that only the server has.

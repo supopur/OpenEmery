@@ -340,6 +340,7 @@ class SimView {
     std::uint64_t bar_answered_ = 0, pointer_answered_ = 0; // the client's serials seen
     bool bar_pending_ = false, pointer_pending_ = false;
     std::vector<sim::ObjectId> bar_selection_; // the selection of the last bar request
+    std::uint8_t bar_keys_ = 0;                // and the keys held then
     double bar_requested_ = -1, pointer_requested_ = -1;
     std::vector<ObjectSummary> directory_;
     bool directory_loaded_ = false;

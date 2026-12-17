@@ -16,7 +16,7 @@
 
 namespace oe::net {
 
-inline constexpr std::uint32_t kProtocolVersion = 15;
+inline constexpr std::uint32_t kProtocolVersion = 16;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -49,8 +49,11 @@ struct Order {
     bool on_self = false;
     std::uint8_t keys = 0;
 };
+// The command bar of these units, as the scripts answer with `keys` held (KH shows its
+// debug commands only while Ctrl is held).
 struct RequestCommandBar {
     std::vector<sim::ObjectId> units;
+    std::uint8_t keys = 0;
 };
 struct RequestPointer {
     sim::ObjectId unit;

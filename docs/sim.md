@@ -1154,8 +1154,10 @@ file loaded at start, run by the legacy script host on the simulation thread) an
 HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them),
 `oe/script/legacy_command_dispatch.hpp`):
 
-- The bar shows the selection's commands (`script::command_bar`, refreshed on a
-  selection change and every 0.3 s). A click picks one (`set_current_command`, its
+- The bar shows the selection's commands (`script::settled_command_bar`, refreshed on a
+  selection change, when Shift or Ctrl changes, after an order and every 0.3 s; a bar that
+  differs from the last one sent is evaluated twice, so a state that lasts one evaluation never
+  shows). A click picks one (`set_current_command`, its
   cursor at the pointer); one that acts on the unit itself keeps it selected (**likely**:
   KH's dispatch desks mark one vehicle after another and then send them with a right click
   on the street); a self-executing one (`RESTRICT_SELFEXECUTE`: GoHome,

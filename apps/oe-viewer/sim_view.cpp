@@ -491,14 +491,16 @@ void SimView::request_bar(double now) {
     if (bar_pending_) {
         return;
     }
-    const bool changed = selected_ != bar_selection_;
+    // Ctrl and Shift change what some scripts show (KH's debug commands, its alarm buttons).
+    const bool changed = selected_ != bar_selection_ || keys_ != bar_keys_;
     if (!changed && bar_requested_ >= 0 && now - bar_requested_ < 0.3) {
         return;
     }
     bar_selection_ = selected_;
+    bar_keys_ = keys_;
     bar_requested_ = now;
     bar_pending_ = true;
-    link_->client().send(net::RequestCommandBar{selected_});
+    link_->client().send(net::RequestCommandBar{selected_, keys_});
 }
 
 void SimView::press_command(const sim::CommandButton& button) {

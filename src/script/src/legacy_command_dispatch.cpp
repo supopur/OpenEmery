@@ -235,6 +235,16 @@ std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& 
     return bar;
 }
 
+std::vector<CommandButton> settled_command_bar(LegacyScriptHost& host, sim::Simulation& sim,
+                                               std::span<const sim::ObjectId> units,
+                                               std::span<const CommandButton> shown) {
+    std::vector<CommandButton> bar = command_bar(host, sim, units);
+    if (!std::equal(bar.begin(), bar.end(), shown.begin(), shown.end())) {
+        bar = command_bar(host, sim, units); // a one-evaluation state is over now
+    }
+    return bar;
+}
+
 TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                          sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child) {
     TargetCheck out;
