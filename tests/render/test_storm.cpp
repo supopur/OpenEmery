@@ -196,7 +196,7 @@ TEST_CASE("storm flash: a bluish directional light and a brighter sky, switchabl
     const Light& l = lit.lights[calm.light_count];
     CHECK(l.type == Light::Type::Directional);
     CHECK(l.color.z > l.color.x); // bluish white
-    CHECK(l.color.x > 0.5f);      // by day (the default frame is lit by a sun): a modest light
+    CHECK(l.color.x > 0.1f);      // by day (the default frame is lit by a sun): a modest light
     CHECK(l.direction.x < 0);     // it travels away from the bolt's side
     CHECK(l.direction.z < 0);     // and down
     CHECK(lit.background.z > calm.background.z);
@@ -250,7 +250,7 @@ TEST_CASE("storm flash at night: a strong key light, hardly any ambient light, a
     apply_flash(lit_night, flash, settings);
     const Light& by_day = lit_day.lights[day.light_count];
     const Light& by_night = lit_night.lights[night.light_count];
-    CHECK(by_night.color.z > 4.0f * by_day.color.z);
+    CHECK(by_night.color.z > 1.5f * by_day.color.z);
     // It comes from the bolt's side and from above: it travels away from +Y and down.
     CHECK(by_night.direction.y < -0.5f);
     CHECK(by_night.direction.z < -0.4f);

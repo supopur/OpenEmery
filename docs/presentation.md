@@ -1203,7 +1203,7 @@ the only input. Where it lives: `src/render/storm.hpp` (`Lightning`, `apply_flas
   rest stays dark), a little of it in the ambient terms and the time-of-day light, and a pale violet
   on the sky (also the distance fog's colour). It is a flash, not an overcast day, so it depends on
   how bright the scene already is (`day` 0..1, a smoothstep of the luminance of the brightest
-  time-of-day column, 0.08 to 0.6): key light **7.0 at night, 1.2 by day**; ambient **+0.06 at night,
+  time-of-day column, 0.08 to 0.6): key light **0.7 at night, 0.35 by day (the midday sun is about 1.35)**; ambient **+0.06 at night,
   +0.15 by day** (ground ambient 0.4 of it); sky **+0.22 at night, +0.10 by day** in
   (0.65, 0.55, 0.95). A far bolt flashes at 0.3 of a near one. No shader change: it is all
   `FrameParams` (`FlashLook`, **tuned from the first screenshot; tune again**). Settings: `storm.flashes`

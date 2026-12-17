@@ -113,10 +113,10 @@ float pulse_shape(float seconds, const LightningSettings& settings) noexcept;
 // how bright the scene's own light is (luminance of the brightest time-of-day column, or of the sun)
 // at which the look has moved from the night end to the day end.
 struct FlashLook {
-    Vec3 colour{0.78f, 0.86f, 1.0f};     // cold blue-white light
+    Vec3 colour{0.66f, 0.76f, 1.0f};     // cold blue-white light
     Vec3 sky_colour{0.65f, 0.55f, 0.95f}; // the sky behind: pale violet-white
-    float key_night = 7.0f;               // intensity of the directional light at amount 1
-    float key_day = 1.2f;
+    float key_night = 0.7f;               // intensity of the directional light at amount 1
+    float key_day = 0.35f;
     float elevation_degrees = 35.0f; // the light comes from this high up, from the bolt's side
     float ambient_night = 0.06f;     // added to the ambient light and the time-of-day light
     float ambient_day = 0.15f;
