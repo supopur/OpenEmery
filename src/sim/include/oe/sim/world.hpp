@@ -55,6 +55,9 @@ enum ObjectFlag : std::uint32_t {
     // a squad vehicle), what a left click or a selection rectangle may pick
     // (Simulation::is_player_unit).
     kPlayerUnit = 1u << 13,
+    // In snapshots: an injured person whose life ran out, still to be revived by a doctor
+    // (PersonState::dying); ObjectState::health then holds the share of that countdown left.
+    kDying = 1u << 14,
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)

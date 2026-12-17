@@ -463,8 +463,18 @@ built, at `Spawn` and for traffic people:
   accepts only `LeaveVehicle`, `Wait`, `DeleteOwner` and `SwitchAnim`.
 - **Life** (default 1000) counts only while injured: it drains at the injured life drain
   (default 2 per second, so 500 s from full) and the contamination drain while
-  contaminated. At 0 the person is **dead**, for good. A dead person is still injured
-  (the scripts test `IsInjured` before `IsDead`).
+  contaminated. At 0 the person is **dying**, not dead yet (`PersonState::dying`): for
+  `WoundRules::revive_seconds` (25 s) any treatment brings it back (life rises again, the doctor
+  carries on as with any casualty, also with `keep_alive`); then it is **dead**, for good. A
+  script's `SetLife(0)` on an injured person starts the countdown too, on a standing person it
+  kills. Snapshots mark a dying person `kDying`, its `health` the share of the countdown left; the
+  HUD's life bar blinks and shows it. A dead person is still injured (the scripts test
+  `IsInjured` before `IsDead`).
+- **Treatment inside a vehicle**: a doctor in an ambulance treats a patient in there when
+  ordered onto the vehicle (or the patient); the worst off living casualty inside is picked
+  (`patient_inside`) and treated without walking (BFERF's `heal.script`; maintainer: "the doctor
+  must be inside the ambulance, then you click the ambulance"). From outside, a vehicle is no
+  target. BFERF's ambulance energy bar during this is its own script's (`BehandelnRTW`).
 - **Treatment** (`Heal`): each tick a healer is next to the patient, life rises at the
   patient's medical gain (default 10 per second) instead of draining. Full life makes the
   patient **stable**: it no longer drains, stays injured (lying, to be carried off) and

@@ -237,21 +237,23 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
 }
 
 std::string_view ScriptedClip::update(std::string_view scripted, bool loops, double duration_ms, double dt_ms,
-                                      std::uint8_t serial) {
+                                      std::uint8_t serial, bool active) {
     if (scripted != name_ || serial != serial_) {
         name_.assign(scripted);
         serial_ = serial;
         played_ms_ = 0;
-        return name_;
+        ended_ = false;
+    } else {
+        played_ms_ += std::max(0.0, dt_ms);
     }
-    if (name_.empty()) {
+    if (name_.empty() || duration_ms <= 0 || ended_) {
+        return {}; // none, one the model lacks, or one the person moved on from
+    }
+    if (!loops && active) {
+        ended_ = true; // walking off (or any work) ends a one-shot clip, also one still held
         return {};
     }
-    played_ms_ += std::max(0.0, dt_ms);
-    if (!loops && duration_ms > 0 && played_ms_ >= duration_ms) {
-        return {}; // played once: the person's own clips again
-    }
-    return name_;
+    return name_; // a one-shot clip past its end holds its last frame
 }
 
 float person_clip_rate(std::string_view clip, float speed) {

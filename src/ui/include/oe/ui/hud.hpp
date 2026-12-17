@@ -96,6 +96,9 @@ struct HudData {
         // ambulance and helicopter icons; docs/legacy/behaviour.md "Transport icons").
         bool by_ambulance = false;
         bool by_helicopter = false;
+        // Its life ran out and a doctor can still revive it: the life bar blinks and shows the
+        // share of that countdown left (`health`).
+        bool dying = false;
     };
     std::optional<Casualty> casualty;
     double real_time = 0; // seconds; moves the heartbeat

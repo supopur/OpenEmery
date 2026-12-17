@@ -187,9 +187,14 @@ says otherwise. There is no separate dead counter in the files (`survivors` only
 ## Units and casualties (scripts)
 
 - Own units can be injured and killed. People have a health counter; below 0 they are
-  downed, and a timer starts during which a doctor or paramedic (depending on the injury
-  grade) can resuscitate them; when it runs out, they die. Implemented in scripts (BFERF's
-  paramedic healing scripts).
+  downed and their life drains.
+- **Resuscitation is the base game's (maintainer, 2026-12-17):** when a casualty's life reaches
+  0 a brief countdown of about 20-30 s starts, in which a doctor's ordinary treatment (the normal
+  Heal command) revives it; it then goes back to normal treatment. When the countdown runs out it
+  is dead for good. The countdown shows on the life bar or as an icon (which exactly is
+  **unknown**; OpenEmery blinks the life bar showing the time left). In BFERF paramedics cannot
+  revive, only the emergency doctor (whether its scripts or the engine stop them is **unknown**;
+  OpenEmery lets any treatment revive, which in the base game means a doctor).
 
 Answered by the maintainer (2026-12-15) and how OpenEmery implements it
 ([sim.md](../sim.md), "Casualties"):

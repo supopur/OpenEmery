@@ -107,21 +107,24 @@ TEST_CASE("person pose: equipment in the hand and clip rates") {
     CHECK(person_clip_rate("idle", 500) == 1);
 }
 
-TEST_CASE("person pose: a scripted one-shot clip plays once, a looping one until replaced") {
+TEST_CASE("person pose: a scripted one-shot clip holds its last frame until the person moves on") {
     ScriptedClip s;
-    // KH's standpipe: putobj03_b (one-shot, 1 s) then nothing switches it back.
-    CHECK(s.update("putobj03_b", false, 1000, 16) == "putobj03_b"); // just switched: from the start
-    CHECK(s.update("putobj03_b", false, 1000, 500) == "putobj03_b");
-    CHECK(s.update("putobj03_b", false, 1000, 499) == "putobj03_b");
-    CHECK(s.update("putobj03_b", false, 1000, 1).empty()); // played once: idle again
-    CHECK(s.update("putobj03_b", false, 1000, 5000).empty()); // and stays so
-    // A new switch plays again.
-    CHECK(s.update("putobj03", false, 1000, 16) == "putobj03");
-    // Looping, or of unknown length: until something replaces it.
+    // BFERF's death check: kneeldown (one-shot, 2.33 s), a 5 s wait, then "standup".
+    CHECK(s.update("kneeldown", false, 2333, 16) == "kneeldown"); // just switched: from the start
+    CHECK(s.update("kneeldown", false, 2333, 2000) == "kneeldown");
+    CHECK(s.update("kneeldown", false, 2333, 3000) == "kneeldown"); // past its end: holds
+    CHECK(s.played_ms() > 2333);
+    // "standup" is not among the base model's clips: the person's own (standing) clips again.
+    CHECK(s.update("standup", false, 0, 16).empty());
+    // Walking off ends a held one-shot clip for good, even once the person stands still again.
+    CHECK(s.update("putobj03_b", false, 1000, 16) == "putobj03_b");
+    CHECK(s.update("putobj03_b", false, 1000, 1500) == "putobj03_b");
+    CHECK(s.update("putobj03_b", false, 1000, 16, 0, true).empty());
+    CHECK(s.update("putobj03_b", false, 1000, 16).empty());
+    // A looping clip plays whenever the person is idle, until something replaces it.
     CHECK(s.update("idleequipped2", true, 1000, 16) == "idleequipped2");
+    CHECK(s.update("idleequipped2", true, 1000, 16, 0, true) == "idleequipped2");
     CHECK(s.update("idleequipped2", true, 1000, 60000) == "idleequipped2");
-    CHECK(s.update("kneeldown", false, 0, 16) == "kneeldown");
-    CHECK(s.update("kneeldown", false, 0, 60000) == "kneeldown");
     CHECK(s.update("", true, 0, 16).empty());
 }
 
@@ -329,7 +332,8 @@ TEST_CASE("person animator: kneeling, throwing and fists in time with the blows"
 TEST_CASE("person pose: a script setting the same clip again restarts it") {
     ScriptedClip s;
     CHECK(s.update("getblended", false, 5333, 16, 1) == "getblended");
-    CHECK(s.update("getblended", false, 5333, 6000, 1).empty()); // played once
+    CHECK(s.update("getblended", false, 5333, 6000, 1) == "getblended"); // played once, held
+    CHECK(s.played_ms() > 5333);
     CHECK(s.update("getblended", false, 5333, 16, 2) == "getblended"); // set again
     CHECK(s.played_ms() == 0);
 }

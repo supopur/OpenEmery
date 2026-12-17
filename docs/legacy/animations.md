@@ -115,13 +115,15 @@ each skinned person its own bone palette and draws the equipment prototype at th
 (`ObjectState::equipment`, `animation`, `action`, `Snapshot::animation_names`).
 
 A clip a script switches to (`PushActionSwitchAnim`) plays as `Data/Specs/animationinfo.xml`
-says: a looping one (`mode="1"`, `idleequipped2`) until something replaces it, a one-shot one
-(`mode="0"`, `putobj03_b`, `kneeldown`) once, and then the person's own clips again
-(`render::ScriptedClip`; clips the file does not list loop). The action itself ends at once,
-which is why scripts wait after it (KH's `FOXUseStandrohr`: `putobj03_b`, then a 1 s wait).
-Before 2026-12-17 every switched clip looped and stayed: a firefighter who had set a standpipe
-kept bending over the hydrant. That the original plays a one-shot clip once and then returns
-to the person's own clips is **likely** (from `mode` and the scripts' waits), not confirmed.
+says: a looping one (`mode="1"`, `idleequipped2`) whenever the person is idle, until something
+replaces it; a one-shot one (`mode="0"`, `putobj03_b`, `kneeldown`) once, and then it **holds its
+last frame** until the script switches to another clip (confirmed by the maintainer, 2026-12-17:
+BFERF's medic stays kneeling after `kneeldown` until its script plays `standup`). Walking off or
+any work of the person's own ends a held one-shot clip for good (**likely**). A clip the model
+does not have (BFERF's `standup`: the base `adult_anim.vmo` has 187 clips, all listed in
+`animationinfo.xml` but `zombiewalk`, and no `standup`) gives the person's own clips again, so
+the medic stands (`render::ScriptedClip`). The action itself ends at once, which is why scripts
+wait after it (KH's `FOXUseStandrohr`: `putobj03_b`, then a 1 s wait).
 
 ## Police and combat (research of 2026-12-17)
 

@@ -1308,14 +1308,15 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.variant = state.id.value;
     in.activity = person_activity(state);
     if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
-        // A one-shot clip plays once, then the person's own clips again.
+        // A one-shot clip plays once and holds its last frame until the person moves on.
         const std::string& name = (*snapshot.animation_names)[state.animation];
         const std::string key = vfs::fold_case(name);
         const auto found = mc.by_name.find(key);
         const auto mode = clip_loops_.find(key);
         in.scripted = pa.scripted.update(name, mode == clip_loops_.end() || mode->second,
                                          found != mc.by_name.end() ? found->second.duration_ms : 0, dt_ms,
-                                         pose.anim_serial);
+                                         pose.anim_serial,
+                                         in.activity != render::PersonActivity::None || std::abs(state.speed) > 1.0f);
     } else {
         pa.scripted.update({}, true, 0, dt_ms, pose.anim_serial);
     }

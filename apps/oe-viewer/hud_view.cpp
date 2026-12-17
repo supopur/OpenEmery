@@ -615,8 +615,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
             data.casualty = ui::HudData::Casualty{h->health, dead, false};
             // The helicopter takes any living casualty, the ambulance only a stabilised one
             // (full life; docs/legacy/behaviour.md "Transport icons").
-            data.casualty->by_helicopter = !dead;
-            data.casualty->by_ambulance = !dead && h->health >= 0.999f;
+            data.casualty->dying = (h->flags & sim::kDying) != 0;
+            data.casualty->by_helicopter = !dead && !data.casualty->dying;
+            data.casualty->by_ambulance = !dead && !data.casualty->dying && h->health >= 0.999f;
         } else if (h && u && u->vehicle && h->health < 1) {
             data.casualty = ui::HudData::Casualty{h->health, false, true};
         }

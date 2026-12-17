@@ -756,7 +756,15 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::Heal> || std::is_same_v<T, cmd::Lift>) {
                 if (check_mover(c.object)) {
-                    if (!persons_.find(c.object) || !persons_.find(c.target) || c.object == c.target) {
+                    // A doctor inside an ambulance treats its patient by clicking the vehicle
+                    // (BFERF's heal.script; the action finds the patient when it starts).
+                    bool vehicle_target = false;
+                    if constexpr (std::is_same_v<T, cmd::Heal>) {
+                        const Mover* tv = world_.mover(c.target);
+                        vehicle_target = tv && tv->vehicle_like();
+                    }
+                    if (!persons_.find(c.object) || (!persons_.find(c.target) && !vehicle_target) ||
+                        c.object == c.target) {
                         reject("a person acts on another person");
                     } else {
                         Action a = action(std::is_same_v<T, cmd::Heal> ? Action::Type::Heal : Action::Type::Lift);
@@ -1878,6 +1886,34 @@ Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from, bool rear) const {
     return door;
 }
 
+// The injured person in the vehicle `m` sits in that a treatment ordered on `target` (the vehicle
+// or one of its people) is for: the named one, or the living injured one with the least life.
+ObjectId Simulation::patient_inside(const Mover& m, ObjectId target) const {
+    const Mover* v = world_.mover(m.vehicle);
+    if (!v || (target != m.vehicle && !std::count(v->transports.begin(), v->transports.end(), target) &&
+               !std::count(v->passengers.begin(), v->passengers.end(), target))) {
+        return kNoObject;
+    }
+    const auto treatable = [&](ObjectId id) {
+        const PersonState* p = persons_.find(id);
+        return p && id != m.id && !p->dead && (p->injured || p->wounded_squad() || p->bleeding > 0);
+    };
+    if (target != m.vehicle) {
+        return treatable(target) ? target : kNoObject;
+    }
+    ObjectId best;
+    float least = 0;
+    for (const auto* inside : {&v->transports, &v->passengers}) {
+        for (const ObjectId id : *inside) {
+            if (treatable(id) && (!best || persons_.find(id)->life < least)) {
+                best = id;
+                least = persons_.find(id)->life;
+            }
+        }
+    }
+    return best;
+}
+
 // A stretcher goes in and out at the back (likely: BFERF's entercar sends its stretcher teams to
 // the ambulance's rear point POS_G2, and its emptycar puts them there before they get out).
 bool Simulation::uses_rear_door(const Mover& person) const {
@@ -2100,6 +2136,15 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::Heal:
     case Action::Type::Lift:
     case Action::Type::Arrest: {
+        if (a.type == Action::Type::Heal && inside) {
+            // Inside a vehicle: its patient, named or by the vehicle (the worst off first).
+            const ObjectId patient = patient_inside(m, a.other);
+            if (!patient) {
+                return false;
+            }
+            a.other = patient;
+            return true;
+        }
         const std::uint32_t ts = world_.slot(a.other);
         const PersonState* t = persons_.find(a.other);
         const PersonState* me = persons_.find(m.id);
@@ -3208,8 +3253,11 @@ void Simulation::update(Mover& m) {
                              a.type == Action::Type::EnterHouse;
     if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
-        a.type != Action::Type::ExecuteCommand && a.type != Action::Type::ShowHide && !(basket_work && in_basket(m))) {
-        finish_action(m, false); // inside a vehicle: only getting out, waiting, animating, going away
+        a.type != Action::Type::ExecuteCommand && a.type != Action::Type::ShowHide && a.type != Action::Type::Heal &&
+        !(basket_work && in_basket(m))) {
+        // Inside a vehicle: only getting out, waiting, animating, going away, treating a patient
+        // in there (the Heal start checks that).
+        finish_action(m, false);
         return;
     }
     if (!m.vehicle_like() && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
@@ -3681,13 +3729,19 @@ void Simulation::heal_step(Mover& m, Action& a) {
     PersonState* t = persons_.find(a.other);
     const Mover* tm = world_.mover(a.other);
     const std::uint32_t ts = world_.slot(a.other);
-    if (!t || ts == World::kNoSlot || t->dead || t->carried_by || (tm && tm->vehicle)) {
+    // In the same vehicle: the patient on its stretcher, the doctor beside it.
+    const bool together = tm && m.vehicle && tm->vehicle == m.vehicle;
+    if (!t || ts == World::kNoSlot || t->dead || (!together && (t->carried_by || (tm && tm->vehicle)))) {
         finish_action(m, false);
         return;
     }
     const bool keep_alive = a.mode != 0;
     if ((!t->injured && !t->wounded_squad() && t->bleeding <= 0) || (t->injured && t->stable && !keep_alive)) {
         finish_action(m, true); // done: back to full life (or health), the bleeding stopped
+        return;
+    }
+    if (together) {
+        persons_.treat(*t, m.id, keep_alive, tick_);
         return;
     }
     const Vec3 pos = world_.position(m.slot), tp = world_.position(ts);
@@ -4449,6 +4503,10 @@ void Simulation::write_snapshot(Snapshot& out) const {
             s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
                                   : std::clamp(p->health / p->max_health, 0.0f, 1.0f);
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
+            if (p->dying > 0) {
+                s.flags |= kDying;
+                s.health = std::clamp(p->dying / std::max(persons_.rules().revive_seconds, 0.001f), 0.0f, 1.0f);
+            }
             s.flags |= p->carried_by ? kCarried : 0u;
             s.patient = p->carrying;
             write_person_pose(*p, s.pose);

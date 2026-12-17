@@ -578,6 +578,7 @@ void Hud::show(const HudData& data) {
                 }
             }
             if (info_.health >= 0) {
+                info.set_visible(info_.health, !c->dying || std::fmod(data.real_time, 0.5) < 0.25);
                 const float health = std::clamp(c->health, 0.0f, 1.0f);
                 render::UiRect r = info.rect(info_.health);
                 const float y0 = info_.health_bottom - (info_.health_bottom - info_.health_top) * health;

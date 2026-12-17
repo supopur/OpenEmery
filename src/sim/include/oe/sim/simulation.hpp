@@ -1099,6 +1099,7 @@ class Simulation {
     // for stretcher teams and the people on stretchers.
     Vec3 vehicle_door(const Mover& v, Vec3 from, bool rear = false) const;
     bool uses_rear_door(const Mover& person) const;
+    ObjectId patient_inside(const Mover& m, ObjectId target) const;
     void remove_doomed();
     void rescue_transported(const Mover& m);
     void begin_stretcher(ObjectId team);

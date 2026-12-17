@@ -78,11 +78,15 @@ bool person_kneels(const PersonPoseInput& in);
 class ScriptedClip {
 public:
     // `scripted`: the last SwitchAnim ("" none); `loops` and `duration_ms` describe that clip
-    // (a duration of 0: unknown, played as a loop); `dt_ms`: since the last call. Returns what
-    // to pass as PersonPoseInput::scripted: the clip, or "" once a one-shot clip has played.
-    // `serial` (sim::PoseState::anim_serial) restarts the same clip when a script sets it again.
+    // (a duration of 0: the model has no such clip); `dt_ms`: since the last call; `active`: the
+    // person does something of its own (walks, works). Returns what to pass as
+    // PersonPoseInput::scripted. A looping clip plays whenever the person is idle. A one-shot clip
+    // plays once and holds its last frame (BFERF's medic stays kneeling until its script plays
+    // "standup"; maintainer, 2026-12-17) until the person does something else, which ends it. A
+    // clip the model lacks gives "" (the person's own clips). `serial`
+    // (sim::PoseState::anim_serial) restarts the same clip when a script sets it again.
     std::string_view update(std::string_view scripted, bool loops, double duration_ms, double dt_ms,
-                            std::uint8_t serial = 0);
+                            std::uint8_t serial = 0, bool active = false);
     // How far into the clip it is, in milliseconds.
     double played_ms() const { return played_ms_; }
 
@@ -90,6 +94,7 @@ private:
     std::string name_;
     double played_ms_ = 0;
     std::uint8_t serial_ = 0;
+    bool ended_ = false; // a one-shot clip the person moved on from
 };
 
 // The counters of sim::PoseState a view follows (they wrap).
