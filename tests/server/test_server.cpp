@@ -491,7 +491,7 @@ TEST_CASE("server: a free play game keeps two clients in step" *
     host.client->command(sim::cmd::SetSelected{engine, true});
     guest.client->command(sim::cmd::SetSelected{medic, true});
     host.client->game_command(sim::cmd::SetLight{engine, sim::LightKind::Blue, 1});
-    host.client->send(net::RequestCommandBar{{engine}});
+    host.client->send(net::RequestCommandBar{{engine}, 0});
     host.client->send(
         net::Order{{engine}, "", {{}, {start.x + 3000, start.y, start.z}, false, {}}, false, 0});
     for (const net::Burnable& b : host.client->welcome().burnables) {

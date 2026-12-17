@@ -30,7 +30,7 @@ template <class A> void fields(A& a, Order& m) {
     a(m.units, m.command, m.click, m.on_self, m.keys);
 }
 template <class A> void fields(A& a, RequestCommandBar& m) {
-    a(m.units);
+    a(m.units, m.keys);
 }
 template <class A> void fields(A& a, RequestPointer& m) {
     a(m.unit, m.command, m.click, m.keys);

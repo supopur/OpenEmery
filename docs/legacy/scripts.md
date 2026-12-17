@@ -236,6 +236,26 @@ unknown, this is our reading of the data; each such point is in the
   commands that way and use such commands to keep notes about a person (**confirmed** by
   the maintainer for blank pictures, 2026-12-16; missing pictures **likely**). The status line shows its
   text from `Lang/us/command.xml` (`SetCommandName`), e.g. "FWM - Move".
+- **When the bar is asked.** The client asks the server on a selection change, when Shift or
+  Ctrl is pressed or released (the scripts read them through `Input::LShiftPressed` and the
+  rest: KH shows its debug commands only while Ctrl is held and switches its alarm buttons with
+  Shift and Ctrl), after each order and every 0.3 s. The original **likely** evaluates the bar
+  every frame: KH's equipment tabs depend on it (below). So the server
+  (`script::settled_command_bar`) evaluates the bar once more whenever it differs from the bar
+  it last sent that player, and sends the second answer: a state that lasts one evaluation,
+  one frame in the original, is never shown.
+- **KH's equipment tabs** (`FOXEquip.script`). A firefighter (`FFM.e4p`, `THWM.e4p`, …) has
+  three self-executing tab buttons, `FOXEG1`–`FOXEG3` (`ICON_EG1`–`3`), and the items to fetch
+  (`GetExtinguisher`, `FOXGetStandrohr`, …), each a group of one member (`SetGroupID(30101)`
+  …: 301xx tab 1, 302xx tab 2, 303xx tab 3) whose `CheckGroupVisibility` passes only while its
+  tab is open. A tab button counts the `CheckTarget` calls since its last `CheckPossible`: the
+  second one (a press asks twice, above) opens the tab, and the next `CheckPossible` returns
+  false, so the tab's own button is missing from exactly one evaluation of the bar. Shown for
+  0.3 s, that moved every later button one cell to the left and back (the "jumping buttons",
+  fixed 2026-12-17 by the settled bar above). Items of persons without `FOXEG1` (`FFI.e4p`,
+  the instructor) ignore the tabs and always show. Whether the original lays the items out in
+  list order or by their group numbers is **unknown** (the numbers look chosen for an order,
+  [questions](#questions-for-the-maintainer)); OpenEmery keeps the list order.
 - **Picking.** A click on a button makes it the current command and asks the script host to
   `set_current_command` (scripts' `IsCurrentCommand`); its cursor is
   `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command that refuses itself is
@@ -709,6 +729,12 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   row of small buttons below the grid? When neither member of a grouped pair passes
   `CheckGroupVisibility`, which one shows? Does a command whose `CheckPossible` fails vanish or
   show greyed out?
+- Command bar order (2026-12-17): in KH, with a firefighter's tab 1 open, are the items in the
+  prototype's order (`GetExtinguisher`, `GetFirehose`, `ChangePA`, `FOXTSGet`, `FOXGetSaug`,
+  `FOXGetStandrohr`, `FOXGetBSchlauch`, …) or in the order of their group numbers
+  (`GetExtinguisher` 30101, `GetFirehose` 30102, `FOXGetBSchlauch` 30103, `FOXGetVerteiler`
+  30104, `ChangePA` 30105, …)? Does the bar ever have more than 20 buttons, and what happens
+  then (OpenEmery drops the rest)?
 - Which unit does the infobar's second box show (EKG and life bar): the casualty under the
   pointer, the one the selected paramedic treats, or the selected casualty? We show the person
   under the pointer (and a damaged vehicle with the repair picture) until we know.

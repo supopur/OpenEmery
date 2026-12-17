@@ -117,6 +117,13 @@ commands again. Picking an item is an ordinary command: click it, then the vehic
 it from. OpenEmery also closes the equipment when another unit is selected; whether the original
 closes it once an item is picked is **unknown**.
 
+**How often the original asks for the bar (likely).** Every frame, with the keys held then. KH
+needs both: its firefighters' equipment tabs (`FOXEG1`–`3`) hide their own button for exactly
+one evaluation after they are pressed, which nobody sees at one frame, and its debug commands
+show only while Ctrl is held. OpenEmery asks every 0.3 s, on a selection change and when Shift
+or Ctrl changes, and skips a bar that lasts one evaluation; details and the open question of
+the tab items' order in [scripts.md](scripts.md#as-openemery-runs-them).
+
 **What the UI files say, compared** (OpenEmery's HUD, D-078, [formats/ui-xml.md](../formats/ui-xml.md)):
 the bottom bar is two dialogs with one collapse tab each: `navigator.xml` holds panels 1–3
 (service tabs, game controls, statistics, groups and the command grid in one picture) and

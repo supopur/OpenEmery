@@ -94,6 +94,7 @@ TEST_CASE("net: client messages survive encoding") {
               {sim::ObjectId{7}, {1, 2, 3}, true, {4, 5, 6}},
               false,
               kLeftCtrl},
+        RequestCommandBar{{sim::ObjectId{4}, sim::ObjectId{9}}, kLeftCtrl | kRightShift},
         CallUnit{"RTW", 2, true},
         Control{ControlKind::TimeScale, 4.0},
         NavigatorReport{true, false, "HLF"},
@@ -121,7 +122,7 @@ TEST_CASE("net: a server refuses what a client should not send") {
     CHECK_FALSE(decode_client(encode(ClientMessage{
         SendCommand{false, {sim::kNoPlayer, sim::cmd::MoveTo{sim::ObjectId{5}, {nan, 0, 0}}}}})));
     // A list that claims more items than the message holds.
-    Bytes order = encode(ClientMessage{RequestCommandBar{{sim::ObjectId{1}}}});
+    Bytes order = encode(ClientMessage{RequestCommandBar{{sim::ObjectId{1}}, 0}});
     order[1] = 0xff;
     order.push_back(0xff);
     order.push_back(0x7f);

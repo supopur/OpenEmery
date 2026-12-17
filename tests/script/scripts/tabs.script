@@ -1,0 +1,129 @@
+// Equipment tabs as KH builds them (its FOXEquip.script, told in our own words): a
+// self-executing tab button opens its tab on the second CheckTarget since the bar last
+// asked for it (a press asks twice), and hides itself for the one bar evaluation after
+// that, since its CheckPossible counts those calls. The tab's items are groups of one
+// member that show while their tab is open. CtrlOnly is a debug command shown only while
+// Ctrl is held.
+
+int tabCalls = 0;
+int openTab = 0;
+
+object TabOne : CommandScript
+{
+	TabOne()
+	{
+		SetIcon("tab1");
+		SetRestrictions(RESTRICT_SELFEXECUTE);
+	}
+	bool CheckPossible(GameObject *Caller)
+	{
+		bool shown = tabCalls < 2;
+		tabCalls = 0;
+		return shown;
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		bool opens = false;
+		if (Caller->GetID() == Target->GetID() && tabCalls == 1)
+		{
+			openTab = 1;
+			opens = true;
+		}
+		tabCalls++;
+		return opens;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object TabTwo : CommandScript
+{
+	TabTwo()
+	{
+		SetIcon("tab2");
+		SetRestrictions(RESTRICT_SELFEXECUTE);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		openTab = 2;
+		return Caller->GetID() == Target->GetID();
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object Walk : CommandScript
+{
+	Walk()
+	{
+		SetIcon("moveto");
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object TabItemA : CommandScript
+{
+	TabItemA()
+	{
+		SetGroupID(30101);
+		SetGroupLeader(false);
+	}
+	bool CheckGroupVisibility(GameObject *Caller)
+	{
+		return openTab == 1;
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object TabItemB : CommandScript
+{
+	TabItemB()
+	{
+		SetGroupID(30201);
+		SetGroupLeader(false);
+	}
+	bool CheckGroupVisibility(GameObject *Caller)
+	{
+		return openTab == 2;
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};
+
+object CtrlOnly : CommandScript
+{
+	CtrlOnly()
+	{
+		SetIcon("debug");
+	}
+	bool CheckPossible(GameObject *Caller)
+	{
+		return Input::LCtrlPressed();
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+	}
+};

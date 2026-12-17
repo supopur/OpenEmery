@@ -1,6 +1,7 @@
 // The command bar, default actions and running commands (legacy_command_dispatch.hpp)
 // against small command scripts (scripts/dispatch.script).
 #include "oe/script/legacy_command_dispatch.hpp"
+#include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/script/legacy_interface.hpp"
 #include "oe/sim/simulation.hpp"
@@ -133,6 +134,54 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
         CHECK(t.priority == 200);
         CHECK_FALSE(check_target(host, sim, "EnterCar", doc, doc2, {0, 0, 0}).valid);
     }
+}
+
+TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style equipment tab opens") {
+    sim::SimSetup setup;
+    model::UnitPrototype firefighter;
+    firefighter.commands = {"TabOne", "TabTwo", "Walk", "TabItemA", "TabItemB", "CtrlOnly", "SomeFlag"};
+    setup.units.emplace("ffm.e4p", firefighter);
+    sim::Simulation sim(setup);
+    const sim::ObjectId ff = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "ffm.e4p", "ffm", {0, 0, 0}, 0, sim::PlayerId{1}});
+    REQUIRE(sim.world().exists(ff));
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/tabs.script", read_script("tabs.script")));
+    set_left_ctrl(false);
+    const sim::ObjectId units[] = {ff};
+    using Names = std::vector<std::string>;
+
+    // No tab open: the tab buttons and the unit's commands, in the prototype's order.
+    const auto closed = settled_command_bar(host, sim, units, {});
+    CHECK(names(closed) == Names{"TabOne", "TabTwo", "Walk"});
+    CHECK(settled_command_bar(host, sim, units, closed) == closed);
+
+    // Pressing tab 1 (a self-executing button) opens it: its CheckTarget is asked twice.
+    CHECK(run_command(host, sim, "TabOne", ff, ff, {0, 0, 0}).ran);
+    // The bar right after the press lacks the tab's own button for one evaluation
+    // (the original evaluates the bar every frame, so nobody sees that there) ...
+    CHECK(names(command_bar(host, sim, units)) == Names{"TabTwo", "Walk", "TabItemA"});
+    CHECK(names(command_bar(host, sim, units)) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    // ... and the bar a player is sent skips it: no button moves, the tab's item is added.
+    CHECK(run_command(host, sim, "TabOne", ff, ff, {0, 0, 0}).ran);
+    const auto open = settled_command_bar(host, sim, units, closed);
+    CHECK(names(open) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    CHECK(settled_command_bar(host, sim, units, open) == open);
+
+    // Switching tabs shows tab 2's item instead; the buttons before it stay where they were.
+    CHECK(run_command(host, sim, "TabTwo", ff, ff, {0, 0, 0}).ran);
+    CHECK(names(settled_command_bar(host, sim, units, open)) == Names{"TabOne", "TabTwo", "Walk", "TabItemB"});
+
+    // A command that shows only while Ctrl is held (the server asks with the client's keys).
+    set_left_ctrl(true);
+    CHECK(names(settled_command_bar(host, sim, units, open)) ==
+          Names{"TabOne", "TabTwo", "Walk", "TabItemB", "CtrlOnly"});
+    set_left_ctrl(false);
 }
 
 TEST_CASE("navigator script functions reach the interface state") {
