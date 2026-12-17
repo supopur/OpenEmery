@@ -212,6 +212,7 @@ oe_add_tests(sim
     sim/test_police_orders.cpp
     sim/test_pursuit.cpp
     sim/test_towing.cpp
+    sim/test_lod.cpp
     sim/test_equipment.cpp
     sim/test_persons.cpp
     sim/test_behaviour.cpp

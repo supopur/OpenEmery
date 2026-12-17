@@ -3,6 +3,28 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-115 — 2026-12-17 — Simulation LOD: far areas keep simulating, at lower detail
+Everything keeps running wherever it is; **nothing is paused or frozen** (the maintainer, 2026-12-17:
+bigger, streamed maps must keep simulating far-away areas at lower detail). Each object has a tier,
+`Full`, `Reduced` or `Coarse`, by its distance on the ground to the nearest *interest*: a player's
+camera (`ReportCamera`, so in multiplayer the union of all players') or a unit a player owns. With no
+interest, everything is `Full`. A lower tier steps its objects less often with a longer step
+(reduced: every 2nd tick, coarse: every 10th), and a coarse vehicle follows its route as a flow
+(no collisions, junctions or lanes, 80 % of its top speed). Persons and fires step less often the
+same way, and coarse fires pass their heat on once in 4 spread passes with their last contribution
+kept between. Every tier keeps the same state, so a tier change converts nothing and teleports
+nothing. Details: docs/sim.md "Simulation LOD"; costs: docs/performance.md.
+Why: the cost of a tick grows with the whole map, but only the part around the players is seen
+or acted on; the original's maps were small enough not to care, a streamed map is not.
+Rejected: freezing far areas (breaks callouts, fires and traffic that must arrive); per-system
+switches without a shared tier (each system would pick its own distance); moving far objects only
+on the road graph without the route they have (a second representation to keep in step when an
+object changes tier); LOD in the clients (the server is where the cost is, D-093); dropping far
+objects from the world and recreating them (loses state, scripts hold their ids).
+Consequences: the radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) are chosen
+from the default camera, not from play; a fire or person that would change state inside a long
+step does so up to 0.5 s late; two coarse cars can drive through each other.
+
 ## D-114 — 2026-12-17 — OECallout: freeplay callouts as sim state, methods written in scripts (E9)
 A callout type is a script object with `OnSetup`, `OnSpawn`, `OnReveal`, `OnArrived`,
 `Process` and `OnEnd`; the simulation keeps types, calls and objectives, picks calls by weight

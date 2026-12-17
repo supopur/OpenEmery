@@ -18,6 +18,7 @@
 #include "oe/sim/ids.hpp"
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/lights.hpp"
+#include "oe/sim/lod.hpp"
 #include "oe/sim/spatial_index.hpp"
 #include "oe/sim/tags.hpp"
 #include "oe/sim/timers.hpp"
@@ -179,6 +180,7 @@ struct Mover {
     std::vector<Action> actions; // front: the current action
     std::vector<Waypoint> route;
     std::uint32_t next = 0;  // route point being driven or walked to
+    LodTier lod = LodTier::Full; // level of detail (lod.hpp), by distance to the players
     float lane_offset = 0;   // vehicles: sideways shift (world units, + right) to pass something standing
     float lane_target = 0;   // where lane_offset is going
     float lane_hold = 0;     // seconds to keep lane_target
