@@ -841,7 +841,10 @@ up-facing surfaces (a vehicle's roof, the simulation's value); 0 none. The viewe
 gives 0 to people, vehicles (until the simulation view sets theirs) and **static parts with a
 footprint under 4 x 4 m** (props, trees, lamps): the prototypes have no type to tell a building from
 a prop, so size stands in (decision of this session: the maintainer may replace it with a per-prototype
-flag). Roads, pavements and terrain take the grid's snow. Burnt or burning instances (`burn` or
+flag). Roads, pavements and terrain take the grid's snow. Static parts above the footprint get
+`kSnowOnScenery` (-2): the grid's snow and wetness, but **no puddles**, so roofs and tree canopies
+darken and gloss when wet and whiten in snow, while puddles stay on terrain and roads (the default
+`kSnowFromGround`, -1). Burnt or burning instances (`burn` or
 `heat` above 0) keep no snow.
 
 | Effect | Rule (`GroundWeatherSettings`) |
@@ -849,6 +852,7 @@ flag). Roads, pavements and terrain take the grid's snow. Burnt or burning insta
 | **Wet ground** | `wet_quality` 0 off, 1 darker albedo (35%) and a sky mirror that grows towards grazing angles (Fresnel), 2 also the lamps' streaks (the cluster loop's images, as before) and rain ripples. Only on flat surfaces (normal.z above 0.9), patchy while it dries (a noise threshold on the grid's value), none under snow |
 | **Puddles** (`puddles`) | Standing water in low flat spots on the ground (not on props or vehicles): a world-space noise stands for the lows, the wetness above 0.45 fills it (full at 1: about a quarter of the ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.5 m cells, a drop per cell per cycle, `ripple_slope`). No height lookup yet: SSR (stage 5) replaces the sky reflection |
 | **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from two octaves of noise: patches at low cover, everywhere at 1 |
+| **Water** | The map's water (`render::WaterMask`, built from the area grid's value 253 when the map loads, 256 x 256 bytes over the terrain) gets no snow, wetness or slush: the terrain under a river is seen through the semi-transparent water and would turn it white. A third small texture, sampled at the same place as the grid. Known gap: a bridge over water gets none either (no heights to tell a deck from the bed). A map with no area grid shows snow on its water |
 | **Slush** (`slush`) | `render::SlushMap` (render/slush_map.hpp): a client-only map over the grid's rectangle, 4 m texels (two to a grid cell), filled where vehicles drive in snow (a full texel in 1.5 s at speed, gone in 240 s) from the snapshot's positions; renewed as a texture twice a second while it changes. The shader turns snow dark grey there (not on vehicle roofs). Built by `SimView`, never replicated |
 | **Vehicle roof snow** (`vehicle_snow`) | The simulation's per-vehicle value ([sim.md](sim.md) "Snow on vehicles"), replicated; `SimView` writes it to `set_snow` of the vehicle's instances each frame |
 

@@ -1411,6 +1411,16 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+            if (scene.water_mask) { // the river stays water: no snow or wet ground on it
+                const oe::render::WaterMask& w = *scene.water_mask;
+                g.water_width = w.width;
+                g.water_height = w.height;
+                g.water_origin_x = w.origin_x;
+                g.water_origin_y = w.origin_y;
+                g.water_size_x = w.size_x;
+                g.water_size_y = w.size_y;
+                g.water = w.bytes.data();
+            }
             if (opt.wet_given) {
                 g.wet_all = std::min(opt.extras.wet, 1.0f);
             }

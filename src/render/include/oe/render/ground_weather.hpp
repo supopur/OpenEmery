@@ -24,6 +24,13 @@ struct GroundWeatherFrame {
     std::uint32_t slush_width = 0, slush_height = 0;
     const std::uint8_t* slush = nullptr;
 
+    // Where the map's water is (render/water_mask.hpp): `water_width` x `water_height` bytes over the
+    // rectangle from (water_origin_x, water_origin_y) of size (water_size_x, water_size_y). Water
+    // gets no snow and no wetness: it is seen through the water surface. Null: none.
+    std::uint32_t water_width = 0, water_height = 0;
+    float water_origin_x = 0, water_origin_y = 0, water_size_x = 0, water_size_y = 0;
+    const std::uint8_t* water = nullptr;
+
     // Values that replace the grid's: >= 0 everywhere (`--wet`, `--snow-cover`, the editor), < 0
     // read the grid.
     float wet_all = -1;

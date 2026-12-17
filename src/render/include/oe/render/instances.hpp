@@ -26,6 +26,9 @@ namespace oe::render {
 
 // GpuInstance::snow of an instance that takes the snow of the ground it stands on.
 inline constexpr float kSnowFromGround = -1.0f;
+// GpuInstance::snow of big static scenery (buildings, tree canopies): the grid's snow and wetness like
+// the ground, but no puddles and no slush, which belong to the terrain and road surfaces.
+inline constexpr float kSnowOnScenery = -2.0f;
 
 // One instance as the GPU reads it (64 bytes).
 struct GpuInstance {
@@ -127,7 +130,7 @@ class InstanceSet {
     // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
     // `heat` 0 .. 1 (embers glowing along the char while it burns). Values are clamped.
     void set_burn(Id id, float burn, float heat = 0);
-    // How the instance takes snow: `kSnowFromGround` (the default), or its own snow 0 .. 1 on
+    // How the instance takes snow: `kSnowFromGround` (the default), `kSnowOnScenery`, or its own snow 0 .. 1 on
     // surfaces that face up (0: none). Kept when the instance moves. Values above 1 are clamped.
     void set_snow(Id id, float snow);
 

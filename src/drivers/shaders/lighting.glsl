@@ -46,6 +46,7 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 ground_grid;     // xy: world origin of the weather grid, zw: 1 / its size (zw 0: no grid)
     vec4 ground_params;   // x: wetness everywhere (< 0: read the grid), y: snow cover everywhere (< 0: the grid), z: rain now
     uvec4 ground_flags;   // x: wet quality 0..2, y: puddles, z: snow on the ground, w: slush
+    vec4 ground_water;    // xy: world origin of the water mask, zw: 1 / its size (zw 0: no mask)
     HeroLight hero[4];
 };
 
@@ -62,7 +63,7 @@ struct Surface {
 float surface_shine = 0.0;
 
 // Weather on this surface, set before it is lit (see "Ground weather" below): the instance's snow
-// (below 0: ground, road or building, which take the weather grid's snow where they stand; 0..1 its
+// (below 0: ground, road (-1) or big scenery (-2), which take the weather grid's snow where they stand; 0..1 its
 // own snow on the surfaces that face up, a vehicle's roof; 0 none) and how burnt or hot it is
 // (such surfaces keep no snow).
 float surface_snow = -1.0;
@@ -375,6 +376,7 @@ vec3 sky_radiance(vec3 dir) {
 #ifdef GROUND_MAP
 layout(set = 2, binding = GROUND_MAP) uniform sampler2D ground_grid_map; // r: wetness, g: snow cover
 layout(set = 2, binding = GROUND_MAP + 1) uniform sampler2D slush_map;   // r: where traffic drove
+layout(set = 2, binding = GROUND_MAP + 2) uniform sampler2D water_mask;  // r: 1 on the map's water
 #endif
 
 // Wetness and snow cover under a point (0..1), and in `slush` how much traffic drove there.
@@ -391,6 +393,12 @@ vec2 ground_cover(vec3 p, out float slush) {
         if (ground_flags.w != 0u) {
             slush = smoothstep(0.05, 0.7, textureLod(slush_map, uv, 0.0).r);
         }
+    }
+    // Water gets neither: the terrain under a river is seen through the water surface.
+    if (ground_water.z > 0.0) {
+        float water = textureLod(water_mask, (p.xy - ground_water.xy) * ground_water.zw, 0.0).r;
+        cover *= 1.0 - smoothstep(0.15, 0.85, water);
+        slush *= 1.0 - smoothstep(0.15, 0.85, water);
     }
 #endif
     return cover;
@@ -456,7 +464,9 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out vec3 m
         wet = smoothstep(0.5 * patchy, 0.5 * patchy + 0.35, cover.x) * flat_up * (1.0 - snow);
         // Puddles fill the low spots as the ground gets wetter: noise stands for the lows.
         float level = clamp((cover.x - 0.45) / 0.55, 0.0, 1.0);
-        if (wet > 0.0 && ground_flags.y != 0u && !own && level > 0.0) {
+        // Puddles lie on the terrain and the roads only: not on props or vehicles (own), nor on
+        // roofs and tree canopies (surface_snow below -1.5).
+        if (wet > 0.0 && ground_flags.y != 0u && !own && surface_snow > -1.5 && level > 0.0) {
             float n = 0.7 * value_noise3(s.position * 0.0045 + vec3(11.0)) + 0.3 * value_noise3(s.position * 0.02);
             float edge = 0.9 - 0.25 * level;
             puddle = smoothstep(edge, edge + 0.06, n) * wet;
