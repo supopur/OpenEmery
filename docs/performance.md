@@ -264,13 +264,17 @@ whole grid / close up; one run each.
 | of it, light shadows | about 0.2 ms | about 0.2 ms | about 0.9 ms | 0.5 ms (hero shadows) |
 | CPU for the lights | 0.18 ms | 0.20 ms | **0.83 ms** | 0.2 ms |
 
-- Within budget on the GPU as a whole; **over on the CPU and on shadows** with many sidecar
-  vehicles. Not optimised yet.
+- **Over on the CPU and on shadows** with many sidecar vehicles. Not optimised yet. Whether the
+  GPU budget as a whole holds is open (below).
 - `--fog 0.6` added no measurable GPU time. No new heap allocations per frame.
 - Frames without any lights drawn were 0.1 to 0.16 ms slower than `main`'s (one run each, so it
   may be noise). Upload per frame was not measured.
-- On this machine lit surfaces render black at night, on `main` too: the passes ran and were
-  timed, but their picture could not be checked there.
+- **The enhanced-look GPU figures here are too low and must be measured again.** On Vulkan only
+  the first 4096 bytes of the `Lighting` uniform block reached the shaders (found 2026-12-16, fix
+  in progress); the light grid's settings start at byte 5168, so the per-pixel shading of the
+  lamps, the lamp map and hero shadows cannot have run as intended (lit surfaces render black
+  there at night, on `main` too). Earlier Windows figures taken with a block this large are
+  suspect for the same reason.
 
 ### Audio mixer
 
