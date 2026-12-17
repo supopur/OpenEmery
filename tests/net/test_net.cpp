@@ -91,7 +91,7 @@ TEST_CASE("net: client messages survive encoding") {
         SendCommand{true, {sim::kSystemPlayer, sim::cmd::MoveTo{sim::ObjectId{5}, {1, 2, 3}}}},
         Order{{sim::ObjectId{1}, sim::ObjectId{2}},
               "MoveTo",
-              {sim::ObjectId{7}, {1, 2, 3}, true, {4, 5, 6}},
+              {sim::ObjectId{7}, {1, 2, 3}, true, {4, 5, 6}, {sim::ObjectId{8}, sim::ObjectId{3}}},
               false,
               kLeftCtrl},
         RequestCommandBar{{sim::ObjectId{4}, sim::ObjectId{9}}, kLeftCtrl | kRightShift},
@@ -112,6 +112,12 @@ TEST_CASE("net: client messages survive encoding") {
         longer.push_back(0);
         CHECK_FALSE(decode_client(longer));
     }
+    // The map objects behind the clicked one come back in their order (a hydrant under a bush).
+    const auto order = decode_client(encode(messages[2]));
+    REQUIRE(order);
+    const Order* o = std::get_if<Order>(&*order);
+    REQUIRE(o);
+    CHECK(o->click.behind == std::vector<sim::ObjectId>{sim::ObjectId{8}, sim::ObjectId{3}});
 }
 
 TEST_CASE("net: a server refuses what a client should not send") {

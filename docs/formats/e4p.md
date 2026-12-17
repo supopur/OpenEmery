@@ -167,6 +167,9 @@ Print any file with `python3 -I tools/e4p_tree.py <file.e4p>`.
   2 = wheel, 3 = door, 4 = superstructure in the samples; **likely**), `ID`, `Name`,
   `Filename` (the attached `.e4p`), `PosX/PosY/PosZ`, `Rotation`, `Instantiate`,
   `BurnStatus` and a type-specific node (`VehicleWheel`, `Door`, `VehicleSuperstructure`).
+- `Instantiate` of a `Children` entry: 1, always there; 0, there on a map object only if the
+  map lists its `ID` ([e4m.md](e4m.md#object-children), **likely**). It means nothing visible
+  for `Wheels`, `Doors` and `Superstructures`, which are always drawn.
 - `Rotation` holds the rows of the child-to-parent rotation, row by row:
   `parent = Rotation · child + Pos` (**confirmed** visually: with this reading the
   doors and wheels of `Vehicles/Police/stw.e4p` sit in their openings; transposed, the

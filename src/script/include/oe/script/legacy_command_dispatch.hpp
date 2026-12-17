@@ -94,4 +94,19 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
 std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit,
                             sim::ObjectId target, Vec3 position);
 
+// Where a click on map objects goes (scenery: houses, bushes, hydrants, which count as the
+// ground where no command takes them). `candidates` are the map objects the pointer's ray
+// meets, nearest first: a bush whose leaves hang over a hydrant comes before the hydrant. The
+// click goes to the first candidate that `command` (empty: the unit's default action on that
+// object) takes, where the unit's own way of moving (its first command: MoveTo, FlyTo) does not
+// count, since moving to a map object is moving to the ground there. A missing or hidden object
+// takes nothing. `target` kNoObject (and no command): none takes it, the click is the ground.
+struct SceneryClick {
+    sim::ObjectId target;
+    std::string command;
+    TargetCheck check; // the command's answer for `target`
+};
+SceneryClick scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                           sim::ObjectId unit, std::span<const sim::ObjectId> candidates, Vec3 position);
+
 } // namespace oe::script

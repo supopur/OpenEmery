@@ -62,6 +62,11 @@ struct PrototypePart {
     Mat4 transform;
     // Its models once fire has damaged it (paths); "" if the prototype names none.
     std::string half_burnt{}, full_burnt{};
+    // A part of an entry of the prototype's own "Children" list (or of what that entry attaches)
+    // that the prototype does not instantiate: the entry's ID and Instantiate. A placed map object
+    // shows it only if it switches the child on (model::child_on_at_start). -1: not such a part.
+    std::int64_t child = -1;
+    bool child_instantiated = true;
 };
 
 // The lights of the prototype or of one attached to it, placed like a part.
@@ -153,7 +158,10 @@ class AssetLoader {
     std::shared_ptr<const CpuTexture> texture_for_model(const std::string& model_path,
                                                         const std::string& reference);
     void pose_bind(CpuModel& m);
-    bool collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out);
+    // `child`, `child_instantiated`: the top-level Children entry the parts come from
+    // (PrototypePart::child), -1 for the prototype's own parts and other lists.
+    bool collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
+                       std::int64_t child = -1, bool child_instantiated = true);
     void worker();
 
     const vfs::Vfs& vfs_;

@@ -85,7 +85,7 @@ Every placed entity in the main object array shares a common header (`124,243/12
 | `pos` | 12 | `3 × f32` | World position `(x, y, z)` | **confirmed** |
 | `rot` | 36 | `9 × f32` | 3×3 rotation matrix, stored row by row: the rows of the object-to-world rotation, `world = rot · local + pos` (see "Object placement" below) | **confirmed** |
 | `ua`, `ub` | 8 | `u32, u32` | Unknown object integers (`1, 0` typical) | **unknown** |
-| `children` | `4 + 4*n` | `u32 + u32[]` | Child object/house-child ID list (`n_child`, followed by `n_child` `u32` IDs) | **likely** |
+| `children` | `4 + 4*n` | `u32 + u32[]` | `n_child`, then `n_child` `u32` IDs: the prototype's `Children` entries switched on for this object (see [Object children](#object-children)) | layout **confirmed**, meaning **likely** |
 | `uc` | 4 | `u32` | Unknown integer | **unknown** |
 | `anim` | var | `lstr8` | Current/initial animation name (e.g. `"none"`) | **confirmed** |
 | `cmds` | var | `u32 + lstr8[]` | Assigned script command names (`n_cmds` × `lstr8`) | **confirmed** |
@@ -142,6 +142,27 @@ on their floor-texture footprints and street furniture lines up with the roads.
 
 The `bbox` is the axis-aligned box around the placed object, including its child
 prototypes (**likely**: it fits the models' bounds transformed by `rot` and `pos`).
+
+### Object children
+
+The `children` list holds the `ID`s of the entries of the prototype's `Children` list
+([e4p.md](e4p.md#model-and-attached-prototypes)) that are switched on for this object; an entry
+with `Instantiate 1` is there anyway, one with `Instantiate 0` only if listed. `Wheels`, `Doors`
+and `Superstructures` are always there. **Likely**, from these observations (2026-12-17):
+
+- base `airplane02` lists none of its engine fires and `airplane03` none of its explosions;
+  missions switch them on later;
+- `Hangar01` objects list different subsets of the same prototype's children;
+- `water_base` lists `water_flow` but not its `pump` and `sparks` effects;
+- KH's wrecks list `U1`–`U4`, which `FOXCallManager` later switches off (`SetChildEnabled`);
+- KH's 133 closed hydrants (`hydrant02.e4p`) list none, so their open lid (`cover`,
+  `hydrant02_open.e4p`, ID 72736) is off; `FOXUseStandrohr` switches it on.
+
+Persons list none even where a child is plainly there (KH's shoppers carry their trolley as a
+child), so persons are taken to keep all their children (**likely**). `Instantiate 0` alone
+does not mean hidden: it is the majority (base game: 3,157 `Children`, 713 `Wheels`, 323
+`Doors` and 118 `Superstructures` entries). The viewer follows this
+(`model::child_on_at_start`); objects a script creates keep every child.
 
 ### Sequential Sections After Placed Objects (`32/32` files)
 

@@ -1239,8 +1239,24 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
 - The pointer aims at a unit first, then at flames (their object), then at the nearest
   map object whose triangles the ray hits (`MapStream::pick_scenery`; things flatter than
   40 units, such as roads, are left to the ground). A map object is only a target, never
-  a selectable unit, and where no command accepts it (or it is hidden) the order and the
-  cursor treat it as the ground, so a right click on a house front still moves there.
+  a selectable unit. The viewer sends the nearest object the ray hits and up to three behind
+  it (`Click::behind`, protocol 17); the server takes the first one that the picked command (or
+  the default action for that object) accepts (`script::scenery_click`). Walking there, the
+  unit's first command, does not count, so with none accepting (or all hidden) the order and
+  the cursor treat the click as the ground: a right click on a house front still moves there.
+  Looking behind the first hit is for see-through leaves: the rays meet triangles, not
+  pixels, so a bush's alpha-tested crown hanging over a hydrant took the click and KH's
+  `FOXUseStandrohr` was refused (the ground) although the hydrant showed through the leaves
+  (2026-12-17). Parts of map objects that are not drawn (children the map leaves off, below)
+  are not picked.
+- Prototype children the map leaves off are not drawn: an entry of a prototype's `Children`
+  list with `Instantiate 0` is there only if the map object lists its ID
+  (`model::child_on_at_start`, [e4m.md](formats/e4m.md#object-children)). KH's closed
+  hydrants (`hydrant02.e4p`) had shown their open lid (`hydrant02_open.e4p`, an opaque
+  model whose texture has transparent corners) as a black-cornered square. Only the viewer's
+  drawing follows the list so far: the simulation still starts each child from `Instantiate`
+  alone, and `SetChildEnabled` (KH turns the lid on when a standpipe is set) does not reach the
+  viewer yet.
 - Units bought in the vehicle list pay their price (`AddMoney`, refused when money is
   short) and appear at the map's entry point (the entry farthest from the map's
   centre, [formats/e4m.md](formats/e4m.md)), driving its distance in.

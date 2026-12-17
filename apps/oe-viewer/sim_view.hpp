@@ -233,13 +233,16 @@ class SimView {
         sim::ObjectId id;
         bool scenery = false;
         Vec3 point, floor; // the point aimed at, and the ground behind it
+        std::vector<sim::ObjectId> behind; // scenery: further map objects under the pointer
     };
     Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
     // Sends the order: `command` (empty: each unit's default action) for `units` on
     // `target` (kNoObject: the ground at `position`); `on_self`: every unit is its own
-    // target; `floor`: the target is scenery, with this ground behind it.
+    // target; `floor`: the target is scenery, with this ground behind it and the map objects
+    // `behind` it under the pointer.
     void order(const std::vector<sim::ObjectId>& units, const std::string& command, sim::ObjectId target,
-               Vec3 position, bool on_self = false, const Vec3* floor = nullptr);
+               Vec3 position, bool on_self = false, const Vec3* floor = nullptr,
+               const std::vector<sim::ObjectId>& behind = {});
     void request_bar(double now);
     // What has arrived from the server since the last frame: objects, answers.
     void take_in();
@@ -250,7 +253,8 @@ class SimView {
     // Hides what the game hid or removed of the map's standing objects, and shows again.
     void apply_hidden(MapStream& stream, Scene& scene);
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
-    void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr);
+    void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr,
+                         const std::vector<sim::ObjectId>& behind = {});
     void sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene);
     // Scripts select and deselect units (GameObject::Select); the player's choice goes back
     // the same way, so IsSelected answers for it.

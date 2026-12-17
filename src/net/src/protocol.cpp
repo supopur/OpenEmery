@@ -24,7 +24,7 @@ inline void fields(Reader& r, SendCommand& m) {
     m.message = std::move(*message);
 }
 template <class A> void fields(A& a, Click& c) {
-    a(c.target, c.position, c.scenery, c.floor);
+    a(c.target, c.position, c.scenery, c.floor, c.behind);
 }
 template <class A> void fields(A& a, Order& m) {
     a(m.units, m.command, m.click, m.on_self, m.keys);

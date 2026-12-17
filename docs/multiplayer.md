@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 17 now (`cmd::MoveToPoint` and its action, after `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
+`kProtocolVersion` must change with any change of the encoded form. It is 18 now (a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
 
 | Client → server | Meaning | Who |
 |---|---|---|

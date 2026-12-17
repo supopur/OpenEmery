@@ -138,6 +138,56 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
     }
 }
 
+TEST_CASE("command dispatch: a click on map objects goes to the first one a command takes") {
+    sim::SimSetup setup;
+    model::UnitPrototype firefighter, bush, hydrant;
+    firefighter.commands = {"MoveTo", "UseStandpipe", "EnterCar"};
+    hydrant.hydrant = true;
+    setup.units.emplace("ffm.e4p", firefighter);
+    setup.units.emplace("bush.e4p", bush);
+    setup.units.emplace("hydrant.e4p", hydrant);
+    sim::Simulation sim(setup);
+    const auto spawn = [&](sim::ObjectKind kind, const char* prototype, Vec3 at) {
+        const sim::ObjectId id = sim.world().next_id();
+        sim.execute(sim::cmd::Spawn{kind, prototype, prototype, at, 0, sim::PlayerId{1}});
+        REQUIRE(sim.world().exists(id));
+        return id;
+    };
+    const sim::ObjectId ff = spawn(sim::ObjectKind::Person, "ffm.e4p", {0, 0, 0});
+    const sim::ObjectId leaves = spawn(sim::ObjectKind::Object, "bush.e4p", {500, 0, 0});
+    const sim::ObjectId water = spawn(sim::ObjectKind::Object, "hydrant.e4p", {520, 0, 0});
+    REQUIRE(sim.is_hydrant(water));
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/dispatch.script", read_script("dispatch.script")));
+    const Vec3 at{520, 0, 0};
+
+    // The bush's leaves hang over the hydrant: the ray meets the bush first. The picked
+    // command refuses the bush and takes the hydrant behind it (KH's standpipe).
+    const sim::ObjectId under_bush[] = {leaves, water};
+    SceneryClick hit = scenery_click(host, sim, "UseStandpipe", ff, under_bush, at);
+    CHECK(hit.target == water);
+    CHECK(hit.command == "UseStandpipe");
+    CHECK(hit.check.valid);
+    CHECK(hit.check.cursor == "install");
+    // Only the bush: nothing takes it, so the click is the ground.
+    const sim::ObjectId only_bush[] = {leaves};
+    CHECK_FALSE(scenery_click(host, sim, "UseStandpipe", ff, only_bush, at).target);
+    // A hidden hydrant is not there.
+    sim.execute(sim::cmd::SetHidden{water, true});
+    CHECK_FALSE(scenery_click(host, sim, "UseStandpipe", ff, under_bush, at).target);
+    sim.execute(sim::cmd::SetHidden{water, false});
+    // The default action: walking there is walking to the ground, so a bush and a hydrant
+    // that only MoveTo takes are no targets (UseStandpipe is no default: no priority).
+    CHECK_FALSE(scenery_click(host, sim, "", ff, under_bush, at).target);
+    // Picking MoveTo itself: the same, the ground.
+    CHECK_FALSE(scenery_click(host, sim, "MoveTo", ff, under_bush, at).target);
+}
+
 TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style equipment tab opens") {
     sim::SimSetup setup;
     model::UnitPrototype firefighter;

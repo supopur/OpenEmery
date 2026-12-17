@@ -80,9 +80,11 @@ class Scene {
 
     // Places the parts of a prototype at `world`. Returns the instance of the first part.
     // `dynamic`: as a moving object even if the prototype is not one; `parts`: receives
-    // the instances placed.
+    // the instances placed; `hidden`: per part of the prototype, placed but not drawn (children
+    // the map leaves off, model::child_on_at_start).
     std::optional<render::InstanceSet::Id> place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
-                                                 bool dynamic = false, std::vector<Part>* parts = nullptr);
+                                                 bool dynamic = false, std::vector<Part>* parts = nullptr,
+                                                 const std::vector<bool>* hidden = nullptr);
 
     // Animates the instance `instance` of `model`: skeletal clips from its
     // animation sets on a bone palette of its own, or its morph animations on a
@@ -197,8 +199,11 @@ class MapStream {
     void show_burnt(const PlacedObject& object, std::uint8_t stage, Scene& scene);
     // The placed map object (not a vehicle or person) whose shape the ray hits first: its
     // MapObject::id, and in `distance` how far along the ray; 0 if none. Flat things
-    // (roads, pavements) are left to the ground. `direction` has length 1.
-    std::uint32_t pick_scenery(Vec3 origin, Vec3 direction, float& distance) const;
+    // (roads, pavements) are left to the ground. `direction` has length 1. `behind`, if
+    // given, gets the next few objects the ray meets after that one, nearest first: a
+    // hydrant under the leaves of a bush (the server takes the first a command takes).
+    std::uint32_t pick_scenery(Vec3 origin, Vec3 direction, float& distance,
+                               std::vector<std::uint32_t>* behind = nullptr) const;
     // Placed map objects with lights that are not in placed_objects(): lamps, windows, signs.
     struct LitObject {
         const Prototype* prototype = nullptr; // kept alive by the loader
@@ -241,6 +246,8 @@ class MapStream {
         std::uint32_t id = 0;
         bool mover = false;   // a vehicle or person
         bool tracked = false; // a mover or a named object
+        bool person = false;
+        std::vector<std::uint32_t> children; // MapObject::children
     };
     void place_spawn(std::uint32_t id, const Prototype& p, Scene& scene);
     struct Scenery {
@@ -248,6 +255,7 @@ class MapStream {
         Mat4 world;
         const Prototype* prototype = nullptr; // kept alive by the loader
         std::uint32_t id = 0;
+        std::vector<bool> hidden_parts; // per prototype part: not drawn, not picked; empty: none
     };
     std::vector<Scenery> scenery_;
     std::vector<PlacedObject> tracked_;
