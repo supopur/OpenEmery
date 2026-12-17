@@ -72,7 +72,7 @@ void AreaTool::sync_vertices() {
 
 void AreaTool::begin_draw(model::MapEntityKind kind) {
     cancel();
-    drawing_ = Drawing{kind, {}, std::nullopt};
+    drawing_ = Drawing{kind, {}, std::nullopt, std::nullopt};
 }
 
 void AreaTool::begin_header(HeaderKind kind) {

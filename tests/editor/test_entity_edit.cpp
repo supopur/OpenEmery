@@ -322,7 +322,7 @@ TEST_CASE("entity edit: the commands are written and read back, meshes and all")
     editor::EntityState state{ElementId{99}, e};
     editor::ByteWriter out;
     editor::write_entity_state(out, state);
-    editor::ByteReader in(out.data());
+    ByteReader in(out.data());
     const auto back = editor::read_entity_state(in);
     REQUIRE(back);
     CHECK(*back == state);
@@ -335,7 +335,7 @@ TEST_CASE("entity edit: the commands are written and read back, meshes and all")
     add->write(written);
     const auto* loader = editor::map_commands().find(std::string(add->type()));
     REQUIRE(loader);
-    editor::ByteReader reader(written.data());
+    ByteReader reader(written.data());
     const auto loaded = (*loader)(reader);
     REQUIRE(loaded);
     loaded->apply(f.d);
@@ -348,7 +348,7 @@ TEST_CASE("entity edit: the commands are written and read back, meshes and all")
     set->write(written_set);
     const auto* set_loader = editor::map_commands().find(std::string(set->type()));
     REQUIRE(set_loader);
-    editor::ByteReader set_reader(written_set.data());
+    ByteReader set_reader(written_set.data());
     const auto set_loaded = (*set_loader)(set_reader);
     REQUIRE(set_loaded);
     set_loaded->apply(f.d);
@@ -360,7 +360,7 @@ TEST_CASE("entity edit: the commands are written and read back, meshes and all")
 
     // Cut short, it is not an entity.
     for (std::size_t n = 0; n + 1 < out.data().size(); n += 7) {
-        editor::ByteReader cut(ByteView(out.data().data(), n));
+        ByteReader cut(ByteView(out.data().data(), n));
         CHECK_FALSE(editor::read_entity_state(cut).has_value());
     }
 }
@@ -759,7 +759,7 @@ TEST_CASE("entity edit: the header's command is written and read back for the jo
     command->write(written);
     const auto* loader = editor::map_commands().find(std::string(command->type()));
     REQUIRE(loader);
-    editor::ByteReader reader(written.data());
+    ByteReader reader(written.data());
     const auto loaded = (*loader)(reader);
     REQUIRE(loaded);
     Fixture f;
@@ -773,7 +773,7 @@ TEST_CASE("entity edit: the header's command is written and read back for the jo
     CHECK(f.d.count(editor::MapLayer::Cameras) == 0);
     // Cut short, it is not a command.
     for (std::size_t n = 0; n + 1 < written.data().size(); n += 5) {
-        editor::ByteReader cut(ByteView(written.data().data(), n));
+        ByteReader cut(ByteView(written.data().data(), n));
         CHECK_FALSE((*loader)(cut));
     }
 }
@@ -820,7 +820,7 @@ TEST_CASE("entity edit: every area, line and point of a mod's freeplay map survi
             meshes += entity->mesh ? 1 : 0;
             editor::ByteWriter out;
             editor::write_entity_state(out, *d.entity_state(e.id));
-            editor::ByteReader in(out.data());
+            ByteReader in(out.data());
             const auto back = editor::read_entity_state(in);
             REQUIRE(back);
             CHECK_MESSAGE(back->entity == *entity, e.label);

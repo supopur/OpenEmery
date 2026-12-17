@@ -1117,30 +1117,30 @@ Result<FileSet> write_map(const NativeMap& native) {
     }
     if (!(map.environment == model::MapEnvironment{})) {
         const model::MapEnvironment& e = map.environment;
-        Table t;
-        put(t, "fog_intensity", number(e.fog_intensity));
-        put(t, "fog_colour", value_of(e.fog_colour));
-        put(t, "storm_intensity", number(e.storm_intensity));
-        put(t, "storm_speed", number(e.storm_speed));
-        put(t, "storm_flashes", number(e.storm_flashes));
-        put(t, "snow", number(e.snow));
-        put(t, "rain", number(e.rain));
-        put(t, "lightning_flash", number(e.lightning_flash));
-        put(t, "object_shadow", number(e.object_shadow));
-        put(t, "terrain_shadow", number(e.terrain_shadow));
-        put(t, "bloom", Value(e.bloom));
-        put(t, "bloom_passes", Value(static_cast<std::int64_t>(e.bloom_passes)));
-        put(t, "bloom_bias", number(e.bloom_bias));
-        put(t, "bloom_exponent", number(e.bloom_exponent));
-        put(t, "bloom_scale", number(e.bloom_scale));
-        put(t, "bloom_offset", number(e.bloom_offset));
-        put(t, "current_min", number(e.current_min));
-        put(t, "current_max", number(e.current_max));
-        put(head, "environment", Value(std::move(t)));
+        Table env;
+        put(env, "fog_intensity", number(e.fog_intensity));
+        put(env, "fog_colour", value_of(e.fog_colour));
+        put(env, "storm_intensity", number(e.storm_intensity));
+        put(env, "storm_speed", number(e.storm_speed));
+        put(env, "storm_flashes", number(e.storm_flashes));
+        put(env, "snow", number(e.snow));
+        put(env, "rain", number(e.rain));
+        put(env, "lightning_flash", number(e.lightning_flash));
+        put(env, "object_shadow", number(e.object_shadow));
+        put(env, "terrain_shadow", number(e.terrain_shadow));
+        put(env, "bloom", Value(e.bloom));
+        put(env, "bloom_passes", Value(static_cast<std::int64_t>(e.bloom_passes)));
+        put(env, "bloom_bias", number(e.bloom_bias));
+        put(env, "bloom_exponent", number(e.bloom_exponent));
+        put(env, "bloom_scale", number(e.bloom_scale));
+        put(env, "bloom_offset", number(e.bloom_offset));
+        put(env, "current_min", number(e.current_min));
+        put(env, "current_max", number(e.current_max));
+        put(head, "environment", Value(std::move(env)));
     }
     if (!(map.scoring == model::MapScoring{})) {
-        Table t;
-        put(t, "budget", number(map.scoring.budget));
+        Table score;
+        put(score, "budget", number(map.scoring.budget));
         Array rows;
         for (const model::MapScoreRow& r : map.scoring.rows) {
             Table row;
@@ -1148,20 +1148,20 @@ Result<FileSet> write_map(const NativeMap& native) {
             put(row, "points", number(r.points));
             rows.push_back(Value(std::move(row)));
         }
-        put(t, "row", Value(std::move(rows)));
-        put(head, "scoring", Value(std::move(t)));
+        put(score, "row", Value(std::move(rows)));
+        put(head, "scoring", Value(std::move(score)));
     }
     if (!map.conditions.empty()) {
         Array a;
         for (const model::MapCondition& c : map.conditions) {
-            Table t;
-            put(t, "positive", Value(c.positive));
-            put(t, "counter", Value(c.counter));
-            put(t, "comparison", Value(c.comparison));
-            put(t, "value", number(c.value));
-            put(t, "objective", Value(c.objective));
-            put_text(t, "text", c.text);
-            a.push_back(Value(std::move(t)));
+            Table cond;
+            put(cond, "positive", Value(c.positive));
+            put(cond, "counter", Value(c.counter));
+            put(cond, "comparison", Value(c.comparison));
+            put(cond, "value", number(c.value));
+            put(cond, "objective", Value(c.objective));
+            put_text(cond, "text", c.text);
+            a.push_back(Value(std::move(cond)));
         }
         put(head, "condition", Value(std::move(a)));
     }

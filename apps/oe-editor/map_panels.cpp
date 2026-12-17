@@ -13,6 +13,7 @@
 #include "oe/vfs/path.hpp"
 
 #include "imgui.h"
+#include "imgui_internal.h" // the active item of a text field
 
 #include <algorithm>
 #include <cmath>

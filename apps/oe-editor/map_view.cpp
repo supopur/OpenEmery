@@ -1018,8 +1018,9 @@ Result<model::Image> MapView::render_overview(std::uint32_t longest) {
     const auto [low, high] = std::minmax_element(t.heights.begin(), t.heights.end());
     const Aabb box{{t.origin.x, t.origin.y, *low}, {x1, y1, *high}};
     const float aspect = (x1 - t.origin.x) / std::max(1.0f, y1 - t.origin.y);
-    const auto width = static_cast<std::uint32_t>(aspect >= 1 ? longest : std::max(16.0f, longest * aspect));
-    const auto height = static_cast<std::uint32_t>(aspect >= 1 ? std::max(16.0f, longest / aspect) : longest);
+    const auto side = static_cast<float>(longest);
+    const auto width = static_cast<std::uint32_t>(aspect >= 1 ? side : std::max(16.0f, side * aspect));
+    const auto height = static_cast<std::uint32_t>(aspect >= 1 ? std::max(16.0f, side / aspect) : side);
 
     const render::Camera saved = scene_.camera;
     const float saved_aspect = aspect_;

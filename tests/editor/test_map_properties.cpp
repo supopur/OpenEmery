@@ -106,7 +106,7 @@ TEST_CASE("map properties: the command is written and read back for the journal"
     command->write(written);
     const auto* loader = editor::map_commands().find(std::string(command->type()));
     REQUIRE(loader);
-    editor::ByteReader reader(written.data());
+    ByteReader reader(written.data());
     const auto loaded = (*loader)(reader);
     REQUIRE(loaded);
     Fixture f;
@@ -115,7 +115,7 @@ TEST_CASE("map properties: the command is written and read back for the journal"
     loaded->revert(f.d);
     CHECK(f.d.settings() == before);
     for (std::size_t n = 0; n + 1 < written.data().size(); n += 7) {
-        editor::ByteReader cut(ByteView(written.data().data(), n));
+        ByteReader cut(ByteView(written.data().data(), n));
         CHECK_FALSE((*loader)(cut));
     }
 }
@@ -329,10 +329,10 @@ TEST_CASE("map picture: a step of the history, the journal and the native folder
     command->write(written);
     const auto* loader = editor::map_commands().find(std::string(command->type()));
     REQUIRE(loader);
-    editor::ByteReader reader(written.data());
+    ByteReader reader(written.data());
     REQUIRE((*loader)(reader));
     for (std::size_t n = 0; n + 1 < written.data().size(); n += 11) {
-        editor::ByteReader cut(ByteView(written.data().data(), n));
+        ByteReader cut(ByteView(written.data().data(), n));
         CHECK_FALSE((*loader)(cut));
     }
 }
