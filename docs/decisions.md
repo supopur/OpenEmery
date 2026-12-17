@@ -3,7 +3,7 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-108 — 2026-12-17 — OECallout: freeplay callouts as sim state, methods written in scripts (E9)
+## D-114 — 2026-12-17 — OECallout: freeplay callouts as sim state, methods written in scripts (E9)
 A callout type is a script object with `OnSetup`, `OnSpawn`, `OnReveal`, `OnArrived`,
 `Process` and `OnEnd`; the simulation keeps types, calls and objectives, picks calls by weight
 with the S7 director's RNG, and publishes the list of calls to every client, which shows it with
@@ -35,7 +35,7 @@ Chosen without the maintainer, **to confirm with the maintainer**:
 - "Out of view" means no player's unit within 4000 units (the server does not know the cameras).
 - The director's own events keep running beside callouts.
 
-## D-107 — 2026-12-17 — OEConfig: mod settings in TOML, the host's values, locked while playing (E8)
+## D-113 — 2026-12-17 — OEConfig: mod settings in TOML, the host's values, locked while playing (E8)
 A mod declares settings in `oeconfig.toml` at its root; the server reads every mounted folder's
 with the host's saved values, keeps them as sim state and replicates them; the options menu is
 the original game's with a "Mods" tab, loaded from the player's files.
@@ -54,7 +54,7 @@ Chosen without the maintainer, **to confirm with the maintainer**:
 - String settings are shown but cannot be typed (no text field yet).
 - `oe-viewer --options` opens the menu before the map; F10 shows it locked in the game.
 
-## D-106 — 2026-12-17 — OEUI: script-made HUD as sim state (E7)
+## D-112 — 2026-12-17 — OEUI: script-made HUD as sim state (E7)
 Scripts make panels, buttons, lists, bars, pictures and tick boxes. The elements are sim state
 changed by commands; each client is sent its own and everybody's and draws them with `src/ui`;
 a click is a `UiInput` command of the player, answered by a callback and an `OEEvent`.
@@ -73,7 +73,7 @@ Chosen without the maintainer, **to confirm with the maintainer**:
 - A button's icon is a command icon by name; texts that name a string-table entry are translated.
 - `sim::ScriptEvent` carries the player, so event handlers know who clicked (protocol 9).
 
-### D-106 addendum — 2026-12-17 — OEUI places and pausing (the maintainer's answers)
+### D-112 addendum — 2026-12-17 — OEUI places and pausing (the maintainer's answers)
 The maintainer allows: free windows, extra HUD tabs and buttons (command bar and info panels),
 world labels (text and icons above units and places) and full-screen menus (station
 management); a window or menu may ask to pause the game, the modder's choice, single-player

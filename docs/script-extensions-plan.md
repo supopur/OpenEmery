@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, **built** 2026-12-17 (D-106 to D-108); see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, **built** 2026-12-17 (D-112 to D-114); see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -323,7 +323,7 @@ for 1,000 events per tick holds its budget.
 
 ## E7 — Script-made HUD (`OEUI`)
 
-**Status:** built (2026-12-17). Decisions: D-106. Modders' page:
+**Status:** built (2026-12-17). Decisions: D-112. Modders' page:
 [modding/openemery-api.md](modding/openemery-api.md) "OEUI"; engine: [sim.md](sim.md)
 "Script interface"; example mod: `tests/mods/oeui-example`.
 
@@ -403,7 +403,7 @@ picking have tests, and `oe-viewer --sim` shows the example.
 
 ## E8 — Mod settings (`OEConfig`)
 
-**Status:** built (2026-12-17). Decisions: D-107. Modders' page:
+**Status:** built (2026-12-17). Decisions: D-113. Modders' page:
 [modding/openemery-api.md](modding/openemery-api.md) "OEConfig"; engine: [sim.md](sim.md)
 "Mod settings"; example mod: `tests/mods/oeconfig-example`.
 
@@ -472,7 +472,7 @@ tested.
 
 ## E9 — Freeplay callouts (`OECallout`)
 
-**Status:** built (2026-12-17). Decisions: D-108.
+**Status:** built (2026-12-17). Decisions: D-114.
 
 **Replaces:** the call managers mods write themselves (KH's `FOXCallManager`, ~5,000 lines;
 BFERF's `Zufallseinsatz` in `Bieberfelde.script`), and in mods that use it, KH's "6 menu" of
