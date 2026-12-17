@@ -102,7 +102,10 @@ TEST_CASE("script: OEUI, the example mod makes a panel and answers clicks") {
     CHECK_FALSE(on);
 
     click(sim, find_by(sim, model::WidgetKind::Button, "Close"), kHostPlayer, model::UiInputKind::Click);
-    CHECK(sim.world().script_ui().size() == 0);
+    CHECK(find_by(sim, model::WidgetKind::Panel, "Station") == nullptr);
+    // What is left is the places: a strip with its tab, a menu with its label, a world label.
+    CHECK(sim.world().script_ui().size() == 5);
+    CHECK(find_by(sim, model::WidgetKind::WorldLabel, "Station"));
     CHECK_MESSAGE(problems.empty(), problems);
     host.set_simulation(nullptr);
 }
