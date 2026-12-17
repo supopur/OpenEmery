@@ -2,8 +2,8 @@
 """Rename script commands in bulk across a mod folder.
 
 Usage:
-  python3 -I tools/rename_commands.py <mod dir> --map old=new[,old=new...]
-          [--dry-run] [--scripts] [--strings] [--backup <dir>]
+  python3 -I tools/rename_commands.py <mod dir> [--map old=new[,old=new...]]
+          [--drop name[,name...]] [--dry-run] [--scripts] [--strings] [--backup <dir>]
 
 Always renamed:
   prototypes  the <commands> list of .e4p and .e3p files (binary and XML form)
@@ -15,6 +15,11 @@ With --scripts:
 With --strings:
   values of the <vehicle>_ac_<n> and _rc_<n> strings (commands the mod's scripts assign and
   remove) and the button label keys in command.xml
+
+--drop removes a command that no longer exists (its script is gone) from the command lists of
+maps. The command lists of prototypes cannot be shortened by this tool: a prototype that holds a
+dropped name makes the run refuse. Scripts and strings are never edited for a dropped name: its
+uses are listed under "not changed" (calls to it must be removed by hand).
 
 Whole names only, matched without case (as the engine looks commands up). Everything else
 that equals an old name (other literals, script objects, other strings) is listed under
@@ -52,6 +57,9 @@ CALLS = {
     "IsCurrentCommand": 0,
     "BlinkPopupMenuCommand": 0,
 }
+
+
+DROP = ""  # the "new name" of a dropped command in the mapping
 
 
 class Refuse(Exception):
@@ -134,6 +142,8 @@ def rename_list(result, where, names, mapping):
         new = mapping.get(name.lower())
         if new is None or new == name:
             out.append(name)
+        elif new == DROP:
+            result.changes.append((where, str(name), "(removed)"))
         else:
             out.append(new)
             result.changes.append((where, str(name), new))
@@ -190,6 +200,7 @@ def parse_binary_prototype(data):
 
 def binary_prototype(result, data, mapping):
     names = parse_binary_prototype(data)
+    refuse_drop(names, mapping)
     new_names = rename_list(result, "commands", names, mapping)
     edits = []
     for old, new in zip(names, new_names):
@@ -229,9 +240,16 @@ def xml_prototype(result, data, mapping):
     names = [text[a:b] for a, b in spans]
     if names != expected:
         raise Refuse("XML prototype: the command list cannot be located reliably")
+    refuse_drop(names, mapping)
     new_names = rename_list(result, "commands", names, mapping)
     edits = [(a, b, new) for (a, b), old, new in zip(spans, names, new_names) if old != new]
     return bom + splice(text, edits).encode(codec) if edits else None
+
+
+def refuse_drop(names, mapping):
+    for name in names:
+        if mapping.get(name.lower()) == DROP:
+            raise Refuse(f"the prototype lists '{name}', which --drop cannot remove from a prototype")
 
 
 def prototype(result, raw, mapping):
@@ -274,10 +292,17 @@ def map_file(result, raw, mapping):
         where = f"object {obj['aid']} '{obj['name']}' ({obj['proto'].rsplit('/', 1)[-1]})"
         new_names = rename_list(result, where, obj["cmds"], mapping)
         expected.append(new_names)
-        for (start, end), old, new in zip(obj["cmd_spans"], obj["cmds"], new_names):
+        dropped = [(s, e) for (s, e), old in zip(obj["cmd_spans"], obj["cmds"]) if mapping.get(old.lower()) == DROP]
+        kept = [(span, old) for span, old in zip(obj["cmd_spans"], obj["cmds"]) if mapping.get(old.lower()) != DROP]
+        for ((start, end), old), new in zip(kept, new_names):
             if old != new:
                 encoded = new.encode("latin-1")
                 edits.append((start, end, struct.pack("<I", len(encoded)) + encoded + b"\0"))
+        if dropped:
+            for start, end in dropped:
+                edits.append((start, end, b""))
+            at = obj["cmd_count_at"]
+            edits.append((at, at + 4, struct.pack("<I", len(new_names))))
     if not edits:
         return None
     out = splice(data, edits)
@@ -374,7 +399,9 @@ def script_file(result, raw, mapping, edit):
         if new is None or new == value:
             continue
         where = f"line {line_of(text, start)}"
-        if call is None:
+        if new == DROP:
+            result.left.append((where, value, "dropped command: remove the use by hand"))
+        elif call is None:
             result.left.append((where, value, "string outside a known command call"))
         elif not edit:
             result.left.append((where, value, f"{call}: rename with --scripts"))
@@ -382,7 +409,7 @@ def script_file(result, raw, mapping, edit):
             edits.append((start, end, new))
             result.changes.append((f"{where}, {call}", value, new))
     for name, line in script_definitions(text):
-        if name.lower() in mapping and mapping[name.lower()] != name:
+        if name.lower() in mapping and mapping[name.lower()] not in (name, DROP):
             result.left.append((f"line {line}", name, "script object declared under the old name"))
     if not edits:
         return None
@@ -417,7 +444,9 @@ def strings_file(result, raw, mapping, edit):
             where = f"line {line_of(text, start)} ('{m.group('key')}')"
             command_list = group == "value" and LIST_KEY.search(m.group("key"))
             label = group == "key" and labels
-            if not (command_list or label):
+            if new == DROP:
+                result.left.append((where, found, "dropped command: remove the string by hand"))
+            elif not (command_list or label):
                 result.left.append((where, found, f"string {group} that may not mean the command"))
             elif label and new.lower() in keys and new.lower() != found.lower():
                 result.left.append((where, found, f"a label '{new}' already exists"))
@@ -432,8 +461,17 @@ def strings_file(result, raw, mapping, edit):
 # ---------------------------------------------------------------------------- the run
 
 
-def parse_mapping(items):
+def parse_mapping(items, drops=()):
     mapping = {}
+    for item in ",".join(drops).split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if not re.fullmatch(r"[A-Za-z_]\w*", item, re.A):
+            raise ValueError(f"--drop needs command names (letters, digits, _): '{item}'")
+        if item.lower() in mapping:
+            raise ValueError(f"--drop lists '{item}' twice")
+        mapping[item.lower()] = DROP
     for item in ",".join(items).split(","):
         item = item.strip()
         if not item:
@@ -442,10 +480,10 @@ def parse_mapping(items):
         if not sep or not re.fullmatch(r"[A-Za-z_]\w*", old, re.A) or not re.fullmatch(r"[A-Za-z_]\w*", new, re.A):
             raise ValueError(f"--map needs old=new with command names (letters, digits, _): '{item}'")
         if old.lower() in mapping:
-            raise ValueError(f"--map renames '{old}' twice")
+            raise ValueError(f"'{old}' is renamed or dropped twice")
         mapping[old.lower()] = new
     if not mapping:
-        raise ValueError("--map is empty")
+        raise ValueError("--map and --drop are empty")
     return mapping
 
 
@@ -508,11 +546,11 @@ def report(results, mapping, defined):
     for old, new in mapping.items():
         if not changed[old] and not left[old]:
             print(f"warning  '{old}' was found nowhere")
-        if new.lower() not in defined:
+        if new != DROP and new.lower() not in defined:
             print(f"warning  no script object '{new}' in this mod (fine if the base game defines it)")
     print("\nsummary")
     for old, new in mapping.items():
-        print(f"  {old} -> {new}: {changed[old]} changes, {left[old]} left")
+        print(f"  {old} -> {new if new != DROP else '(dropped)'}: {changed[old]} changes, {left[old]} left")
     files = collections.Counter(r.kind for r in results if r.changes)
     changes = collections.Counter(r.kind for r in results for _ in r.changes)
     for kind in ("prototype", "map", "script", "strings"):
@@ -540,14 +578,16 @@ def write(mod, results, backup):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mod", help="mod folder")
-    parser.add_argument("--map", action="append", required=True, metavar="old=new[,old=new]")
+    parser.add_argument("--map", action="append", default=[], metavar="old=new[,old=new]")
+    parser.add_argument("--drop", action="append", default=[], metavar="name[,name]",
+                        help="remove commands that no longer exist from the maps' command lists")
     parser.add_argument("--dry-run", action="store_true", help="report only, write nothing")
     parser.add_argument("--scripts", action="store_true", help="also rename in .script files")
     parser.add_argument("--strings", action="store_true", help="also rename in string tables")
     parser.add_argument("--backup", help="backup folder, outside the mod")
     args = parser.parse_args(argv)
     try:
-        mapping = parse_mapping(args.map)
+        mapping = parse_mapping(args.map, args.drop)
     except ValueError as e:
         parser.error(str(e))
     mod = os.path.realpath(args.mod)
