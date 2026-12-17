@@ -41,46 +41,82 @@ TEST_CASE("BFERF: the dispatch desk spawns every station's vehicles with the mod
     CHECK(vehicles.size() > 60);
 }
 
-TEST_CASE("KH: a call's button on the overview desk moves the camera" *
+// KH's calls run on OECallout (the call manager registers its types at game start and the engine
+// lists them on Tab). This replaces the overview desk of the old call manager (unit group 6 with a
+// FOXCM<k> button per open call): a call is listed as soon as it comes in, hidden or not, with the
+// place a click on its name takes the camera to (apps/oe-viewer/hud_view.cpp; the click itself is
+// tested in tests/ui/test_callout_list.cpp), and what it made is shown once it is revealed.
+TEST_CASE("KH: a call is on the callout list with its place before it is revealed" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
     if (!game.start("Kralovske Hradiste mod")) return;
     game.run(90);
-    // The dispatcher starts the watch; the call manager starts calls by itself.
-    ObjectId lead = kNoObject;
-    for (std::uint32_t n = 1; n < game.sim->world().next_id().value && lead == kNoObject; ++n) {
-        if (game.sim->world().exists({n}) && has_command(*game.sim, {n}, "FOXCM_Schicht")) lead = {n};
+    Simulation& sim = *game.sim;
+    const auto units = game.with_command("VCmdEinsteigen");
+    REQUIRE_FALSE(units.empty());
+    const ObjectId unit = units.begin()->second;
+    REQUIRE(game.ensure_callout_types(unit));
+    // The old shift start (FOXCM_Schicht) and the desk (group 6) are gone: the call manager starts
+    // by itself, at the game's start.
+    for (std::uint32_t n = 1; n < sim.world().next_id().value; ++n) {
+        if (sim.world().exists({n})) CHECK_FALSE(has_command(sim, {n}, "FOXCM_Schicht"));
     }
-    REQUIRE(lead != kNoObject);
-    CHECK(run_command(*game.host, *game.sim, "FOXCM_Schicht", lead, lead, {}).ran);
-    game.run(200);
+    for (const ObjectId desk : sim.group(6)) { // a call has no button of its own any more
+        for (int k = 0; k < 21; ++k) CHECK_FALSE(has_command(sim, desk, ("FOXCM" + std::to_string(k)).c_str()));
+    }
+    CHECK(sim.callouts().rules().enabled);
 
-    // Unit group 6 holds the overview desk, which gets a button for each open call.
-    ObjectId desk = kNoObject;
-    std::string call;
-    for (const ObjectId id : game.sim->group(6)) {
-        for (int k = 0; k < 21 && call.empty(); ++k) {
-            const std::string name = "FOXCM" + std::to_string(k);
-            if (has_command(*game.sim, id, name.c_str())) {
-                desk = id;
-                call = name;
-            }
-        }
+    // A vehicle fire (call id 2) that no unit of ours is near enough to see.
+    const Callout* found = game.start_call(unit, 2, true);
+    REQUIRE(found);
+    const std::uint32_t id = found->id;
+    CAPTURE(id);
+    const Vec3 place = found->place;
+    CHECK(found->has_place);
+    CHECK_FALSE(found->title.empty());
+    CHECK(found->reported >= 0);
+    CHECK(found->phase == CalloutPhase::Hidden);
+    REQUIRE_FALSE(found->objects.empty());
+    REQUIRE_FALSE(found->hidden_objects.empty());
+    const std::vector<ObjectId> held_back = found->hidden_objects;
+    for (const ObjectId made : held_back) {
+        CHECK((sim.world().flags(sim.world().slot(made)) & kHidden) != 0);
     }
-    REQUIRE(desk != kNoObject);
-    const ObjectId one[] = {desk};
-    (void)command_bar(*game.host, *game.sim, one); // as the window does before a click
-    const std::size_t before_messages = game.sim->messages().size();
-    const oe::Vec3 before = game.sim->camera_eye();
-    CHECK(run_command(*game.host, *game.sim, call, desk, desk, {}).ran);
-    game.run(2);
-    const oe::Vec3 after = game.sim->camera_eye();
-    CHECK(std::hypot(after.x - before.x, after.y - before.y) > 100.0f);
-    std::string text;
-    for (std::size_t k = before_messages; k < game.sim->messages().size(); ++k) {
-        text += " | " + game.sim->messages()[k].text;
+
+    // On the list, with the place the camera jumps to, though nothing of it can be seen yet.
+    game.run(1);
+    const auto info = game.listed(id);
+    REQUIRE(info);
+    CHECK_FALSE(info->revealed);
+    CHECK(info->place == place);
+    CHECK(std::isfinite(place.x));
+    CHECK(std::isfinite(place.y));
+    CHECK(std::isfinite(place.z));
+    CHECK(std::hypot(place.x - sim.camera_eye().x, place.y - sim.camera_eye().y) > 100.0f);
+    CHECK_FALSE(info->title.empty());
+    MESSAGE("call ", id, " '", info->title, "' at ", place.x, ", ", place.y);
+
+    // Revealed (what OECallout::Reveal asks for; a unit arriving or the delay do the same, see
+    // the stolen car test): the things are shown and the list says so.
+    cmd::SetCallout reveal;
+    reveal.call = id;
+    reveal.value = CalloutValue::Reveal;
+    sim.execute(reveal);
+    game.run(1.5f);
+    const Callout* call = sim.callouts().find(id);
+    REQUIRE(call);
+    CHECK(call->phase != CalloutPhase::Hidden);
+    CHECK(call->hidden_objects.empty());
+    for (const ObjectId made : held_back) { // those the engine held back (not people inside a vehicle)
+        if (!sim.world().exists(made)) continue;
+        const std::uint32_t flags = sim.world().flags(sim.world().slot(made));
+        if ((flags & (kInVehicle | kInHouse)) == 0) CHECK((flags & kHidden) == 0);
     }
-    MESSAGE(call, " messages:", text);
+    const auto shown = game.listed(id);
+    REQUIRE(shown);
+    CHECK(shown->revealed);
+    for (const auto& e : game.errors) MESSAGE(e);
+    CHECK(game.errors.empty());
 }
 
 TEST_CASE("KH: a hydrant supplies the engine, its pump feeds the hose and the fire goes out" *
