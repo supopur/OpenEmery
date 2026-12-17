@@ -64,6 +64,7 @@ original game.
 | [docs/fire.md](docs/fire.md) | Fire: compatibility goal, inputs, and which session owns which part |
 | [docs/fire-research.md](docs/fire-research.md) | Real-world fire research with sources, the fire model, balance values and calibration targets |
 | [docs/fire-visual-plan.md](docs/fire-visual-plan.md) | How burning buildings and vehicles should look (reference photos) and what of it is built |
+| [docs/graphics-plan.md](docs/graphics-plan.md) | Graphics plan (2026-12-17): MSAA + SMAA without TAA, weather (rain, storm, snow overlay, OEWeather), lit windows at night, SSR, probe bounce light, quality tiers and per-effect settings; stages for sessions |
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
 | [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |

@@ -1,0 +1,155 @@
+# Graphics plan: edges, weather, night city, reflections, bounce light
+
+Status: **plan**, written 2026-12-17 from the maintainer's answers. Nothing here is built yet.
+The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
+the coordinator builds, compiles shaders (`tools/compile_shaders.py`) and tests (AGENTS.md).
+
+What already exists and is reused (docs/presentation.md "Lights"):
+- the MSAA scene pass;
+- clustered lights;
+- the baked lamp map;
+- hero shadows;
+- wet roads (`--wet`), fog light (`--fog`) and bloom (D-088);
+- fire vents (`render::FireVent`, the facade openings the fire finds; `render/src/fire.cpp`);
+- the time of day (`render/daylight.hpp`);
+- `model::MapEnvironment` (fog, rain, snow, storm, lightning; native maps only).
+
+## 1. Decisions (maintainer, 2026-12-17)
+
+| Topic | Decision |
+|---|---|
+| Edges | **MSAA stays, SMAA 1x is added** for texture edges (fences, leaves, wires). **No TAA** on the final image: the maintainer rejects the smear. Effects may reuse earlier frames internally (AO, SSR, GI), never the image that is shown. |
+| Rain | Falling rain with splashes; wetness and puddles that build up over minutes and dry slowly (firefighting water wets the ground too); thunderstorm (flashes, thunder, heavier rain). Lightning is **looks and sound only**. |
+| Rain and fire | **Rain slows outdoor fires only**: spread and growth of fires outdoors (vehicles, trees, roofs) are slower; indoor fires are unaffected. Tunable values in the fire model (docs/fire.md, `oe-sim fire-params`). Nothing else in the sim changes with weather for now. |
+| Snow | Falling snow; a **fake overlay** (GTA style) on roads and ground, building roofs and **vehicle roofs**; snow on a vehicle melts when it drives or burns. Vehicles, props and people get no other snow. |
+| Who sets weather | The map or mission (`MapEnvironment`), scripts (`OEWeather`), and a debug panel in the ImGui HUD (F12). No automatic weather cycle, no player choice in options for now. |
+| Night city | Lit house windows on a **schedule with randomness**: most lit in the evening, going dark one by one through the night, some stay on; homes, offices and shops behave differently. They reuse the window finder that fire uses (`FireVent`). **Nothing else**: no shop signs, flicker or interiors. |
+| Reflections | SSR on wet roads and puddles, water, windows and glass, and car paint. |
+| Bounce light (GI) | The cheap version now: a coarse probe grid updated over several frames, sources **sun and sky** and **street lamps** (fires and emergency lights do not bounce). |
+| Cost | **Quality tiers** Low / Medium / High / Ultra: Low keeps today's cost (the MacBook Air holds 60 fps), Ultra may spend about 4 ms more. **Every effect has its own user settings** (on/off and its quality knobs), beside the tiers. |
+| Plan shape | This one document, in stages. |
+
+Log these as **D-120** in docs/decisions.md when stage 0 lands.
+
+## 2. Settings (every stage)
+
+The maintainer wants extensive user settings. Every effect stage adds its own settings and
+does not hard-code a quality level.
+- **A settings model:** `render::GraphicsSettings`, a plain struct in `src/render`, with one sub-struct per effect. Stage 0 builds it with the existing switches (MSAA samples, bloom, fog light, light shadows, emergency shadows, beacons).
+- **Tiers set every field;** the user can then change any single field ("Custom").
+- **Saved per user** in the client's config (not in maps or mods; never replicated: graphics are client-only, D-093).
+- **Read by the viewer and the game client**, applied without a restart where the effect allows it; the editor uses the same struct for its viewport.
+- **Shown in the debug HUD** (F12, docs/debug-hud.md) now, and later in the game's options menu (the base game's main-menu XML, see the OEConfig work).
+- **Command-line overrides** in `oe-viewer` for every field, as `--wet` and `--fog` are now.
+- **Settings an effect must offer** (at least): on/off, resolution scale of its buffers, quality (sample or ray counts), its distance or radius, and its update rate where it accumulates over frames.
+
+## 3. Stages, in order
+
+Each stage is one session's work: one change that leaves the game working. The sizes are the
+expected new lines, so the coordinator can see when a stage grows past its plan.
+
+### Stage 0: settings model and weather state (small, ~600 lines)
+- `render::GraphicsSettings` and the tiers (section 2). The viewer and the editor read it; the HUD panel shows it.
+- **Weather state:**
+  - `sim` gets `Weather` (rain, snow and storm intensities, wind; target values and how fast they change); a `cmd::SetWeather` command; replication to clients (docs/multiplayer.md).
+  - The map's `MapEnvironment` sets the start values.
+  - Wetness and snow cover are **sim state** (they build up over time and the fire model reads them), kept per map tile at a coarse resolution, so every client sees the same.
+- **`OEWeather` script API** (`api/openemery/weather.json`): `SetRain`, `SetSnow`, `SetStorm`, `SetWind`, `Get*`, each with a time to blend. Docs: docs/sim.md "Weather", docs/modding/openemery-api.md.
+- **Fire coupling:** outdoor fires read rain intensity; spread and growth factors are tunable. Indoor fires (fire inside a building's rooms) are unaffected. Tests in `tests/sim`.
+- **Debug HUD:** a Weather panel with sliders for each value and buttons for the presets (clear, rain, storm, snow).
+- `--wet` and `--fog` stay as overrides.
+
+### Stage 1: SMAA (small, ~500 lines plus SMAA's lookup textures)
+- **SMAA 1x** after the scene resolve, on the tone-mapped image: edge detection on luma, blend weights, neighbourhood blend. The SMAA reference code is MIT: a dependency decision, logged in docs/decisions.md. Its area and search textures are generated or embedded.
+- **Settings:** off / low / high (thresholds and search steps).
+- **Check:** fences, trees, cables and hoses in a still screenshot; cost per frame in performance.md.
+
+### Stage 2: lit windows at night (medium, ~900 lines)
+- **Which windows:** reuse the facade-opening finder behind `FireVent` (render/src/fire.cpp and its caller) to list every building's windows once per map load, cached. Doors stay dark.
+- **Kind of building** (home, office, shop): from the prototype's name and folder, plus an optional override in a native prototype. Unknown is home.
+- **Schedule:** per window, a seeded random "on from" / "off at" time drawn from the kind's curve.
+  - Homes: on from dusk, most off by 23:00–01:00, a few all night.
+  - Offices: on until 18:00–20:00, a few late.
+  - Shops: on until closing time.
+  - The seed is the map and the window index, so every client and every run shows the same city.
+- **Look:** a warm emissive quad on the window, a few colour temperatures, slight variation in brightness, bloom. Light falls on the ground in front of a lit window only through the lamp map (baked, cheap), never as cluster lights.
+- **A burning building's windows** follow the fire (FireVent glow), not the schedule.
+- **Settings:** on/off, density (share of windows that may ever light up), light on the ground on/off.
+- **Check:** a night screenshot of the KH freeplay city at 20:00, 23:00 and 03:00.
+
+### Stage 3: rain, thunderstorm, wetness (medium, ~1500 lines)
+- **Falling rain:**
+  - GPU particles in a box around the camera: streaks, lit by the cluster lights and lamps at night.
+  - Splashes on the ground and roofs, from a depth lookup.
+  - Wind tilts the streaks.
+- **Wetness:**
+  - The sim's per-tile wetness (stage 0) drives today's wet-road look; it builds up over minutes and dries afterwards.
+  - Puddles fill low spots, from a noise mask and the terrain's slope.
+  - Water from hoses wets the tiles it lands on.
+- **Thunderstorm:**
+  - A lightning flash lights the whole scene for a few frames (a sky-coloured directional light).
+  - The thunder is delayed by a random distance; sound through `src/audio`.
+  - The sky darkens and the rain gets heavier.
+  - Lightning does nothing in the sim.
+- **Settings:** particle count, splashes on/off, puddles on/off, wet-road quality, lightning flashes on/off (for players who are sensitive to flashes).
+
+### Stage 4: snow (medium, ~1200 lines)
+- **Falling snow:** GPU particles that drift with the wind and glitter in lights.
+- **Snow cover, the fake overlay:**
+  - Roads and ground, building roofs and vehicle roofs turn white over time from the sim's per-tile snow cover.
+  - Roads stay darker slush where traffic drives: a coarse traffic-density map, decaying.
+  - Applied in the shader to surfaces whose normal faces up, masked per material (no snow on water or on hot surfaces) and by a noise edge.
+- **Vehicle roofs:**
+  - A parked vehicle collects snow on its up-facing surfaces.
+  - The snow melts off when the vehicle drives (speed and time) or when it burns.
+  - This is a per-vehicle value in the sim, replicated.
+- **Nothing else gets snow:** props, people and the sides of vehicles stay as they are.
+- **Settings:** particle count, snow cover on/off, vehicle-roof snow on/off.
+
+### Stage 5: screen-space reflections (medium, under ~2000 lines; the maintainer's limit)
+- **Reflection pass:** a hierarchical depth trace (Hi-Z) at half resolution on surfaces that ask for it, through a reflectivity value per material:
+  - wet road and puddle, from the wetness;
+  - water;
+  - glass (building and vehicle windows);
+  - car paint (glossy vehicle materials).
+- **Where the trace misses** (off screen), fall back to today's analytic light reflections and a sky colour. Never black.
+- **Frame-to-frame reuse:** a short history for the reflection buffer only, with reprojection and rejection, so the final image is never blurred (section 1).
+- **Settings:** off / low / medium / high (resolution, steps), plus per surface type on/off.
+- **Stop rule:** if the stage passes about 2000 lines, the session stops and reports instead of growing it.
+
+### Stage 6: bounce light from probes (medium to large, ~2000 lines)
+- **The probe grid:**
+  - A coarse 3D grid of light probes over the visible map area: about 2 m apart near the camera, coarser further away.
+  - Each probe stores irradiance as low-order spherical harmonics.
+  - It is updated over several frames from the sun and sky, and from the lamp map's street lamps.
+  - Fires and emergency lights are not in it.
+- **How a probe is lit:** gather from a few rays per probe per frame, traced in a compute shader against a simplified scene (terrain heights and building boxes from the instances), or a short cube-map-free approximation; the session picks one and logs why.
+- **Static scenes:** probes are recomputed only when the time of day or the lamps change.
+- **Shading:** surfaces blend the nearby probes into their ambient term (`lighting.glsl`), with a leak guard against walls.
+- **Settings:** off / low / high (probe spacing, rays per frame, update rate), and its strength.
+
+## 4. Order and parallel work
+
+- **Stage 0 comes first:** the settings model and the weather state are needed by everything else.
+- **Then two sessions can run side by side:** stage 1 (SMAA, post-process) and stage 2 (night windows).
+- **Stages 3 and 4 share the particle system;** 4 builds on 3.
+- **Stages 5 and 6 come last;** 5 uses the wetness of stage 3.
+- **Shaders:** every stage changes `lighting.glsl` or adds passes. Never run two shader-changing sessions at once on the same files. The coordinator regenerates `shaders.generated.hpp` after each merge; sessions do not commit it.
+
+## 5. Checks per stage (the coordinator runs them)
+
+- Build `oe_tests_render` and the module tests of what changed (`sim` for weather, `net` for replication, `script` for `OEWeather`), then run them.
+- `oe-viewer --screenshot` of the KH freeplay map:
+  - day and night (`--time-of-day 21:00`);
+  - with the stage's effect at Low and at Ultra;
+  - put the pictures in the session's report.
+- `oe-viewer --benchmark 20` (Release) at Low and Ultra. Low must not cost more than before; record the numbers in docs/performance.md.
+- A Windows run (MSVC, D3D12 or Vulkan) before a stage is called done, when the PC is on.
+
+## 6. Open questions for the maintainer
+
+1. Snow on vehicle roofs: only parked vehicles, or any vehicle standing still for a while?
+2. Window schedules: should a map or a native prototype be able to say "this building is an office", or is the name guess enough?
+3. Rain and fire: should a burning building's roof count as outdoor (rain slows it) while its rooms do not?
+4. The thunder sound: from the base game's sounds, or new ones (none are known in the base data)?
+5. SMAA: always on top of MSAA, or should Low use SMAA alone (cheaper, no MSAA)?
