@@ -203,7 +203,7 @@ public:
     }
     const audio::ScriptSoundPlayer& script_sound_player() const override { return scripted_; }
 
-    void update(const render::OrbitCamera& camera, const model::FireFrame* fire, float dt) override {
+    void update(const render::Camera& camera, const model::FireFrame* fire, float dt) override {
         {
             std::lock_guard lock(mutex_);
             if (fire_ready_) {
@@ -221,7 +221,7 @@ public:
         // The listener hovers above the point the camera looks at, rising as the
         // camera zooms out, so a map overview sounds farther away than a close-up.
         const Vec3 eye = camera.eye();
-        const Vec3 t = camera.target;
+        const Vec3 t = camera.pivot;
         Vec3 dir{t.x - eye.x, t.y - eye.y, t.z - eye.z};
         const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
         const float lift = std::min(camera.distance * 0.25f, 2000.0f);

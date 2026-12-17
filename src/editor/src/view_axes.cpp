@@ -44,19 +44,4 @@ ViewAngles view_from(Vec3 axis, bool vehicle) {
     return {std::atan2(-axis.x, -axis.y), 0};
 }
 
-std::optional<Vec3> axis_of(ViewAngles angles) {
-    constexpr float kClose = 1e-3f;
-    if (std::abs(std::abs(angles.pitch) - kPi / 2) < kClose) {
-        return Vec3{0, 0, angles.pitch > 0 ? 1.0f : -1.0f};
-    }
-    if (std::abs(angles.pitch) > kClose) {
-        return std::nullopt;
-    }
-    const float x = -std::sin(angles.yaw), y = -std::cos(angles.yaw);
-    if (std::abs(x) < kClose || std::abs(y) < kClose) {
-        return Vec3{std::round(x), std::round(y), 0};
-    }
-    return std::nullopt;
-}
-
 } // namespace oe::editor

@@ -24,6 +24,9 @@ struct Preferences {
     bool emulate_numpad = false;
 #endif
     Navigation navigation = Navigation::Auto;
+    // How the viewport's camera behaves (viewport_controller.hpp's options).
+    bool orbit_trackball = false, zoom_to_pointer = false, orbit_selection = false, auto_depth = false,
+         smooth_views = true;
     std::string game_dir;                 // the base game's folder, as last given (UTF-8)
     std::vector<std::string> recent_mods; // mod folders, the latest first (UTF-8)
     // Legacy mod folders the editor may write into (UTF-8). Only the user adds to it, in the file.

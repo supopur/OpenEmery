@@ -212,7 +212,8 @@ std::optional<model::Image> Thumbnails::draw(const assets::Prototype& p) {
         const Vec3 center{(low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2};
         // The spheres of the parts are generous: a little closer than their box would give.
         const float x = high.x - low.x, y = high.y - low.y, z = high.z - low.z;
-        scene.camera.frame(center, std::max(0.5f, std::sqrt(x * x + y * y + z * z) / 2 * 0.62f));
+        scene.camera.look_along(0.61f, 0.35f); // from the front left, a little above
+        scene.camera.frame_sphere(center, std::max(0.5f, std::sqrt(x * x + y * y + z * z) / 2 * 0.62f));
         const auto params = scene.frame(1);
         if (auto image = renderer_.draw_to_image(params, scene.visible(1), kDrawSize, kDrawSize)) {
             for (std::size_t i = 3; i < image->rgba.size(); i += 4) {

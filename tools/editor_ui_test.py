@@ -195,6 +195,9 @@ def editing(editor, root, flows, game):
         "pinch viewport 1.3", "camera zoomed", "frames 40", "camera remember",
         "scroll viewport 0 1", "camera zoomed", "camera remember",
         "scroll outliner.search 0 -3.5", "camera still",
+        # The front view pans up and down with two fingers, and two fingers leave it.
+        "key 1", "log view: front", "camera remember", "scroll viewport 0 1.5 shift", "camera lifted",
+        "scroll viewport 1.5 0.5", "log view: perspective", "frames 40",
         "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 2 1", "unmoved", "edited no",
         "menu-click viewport 0.5 0.5", "wait menu.duplicate", "click menu.duplicate", "key x", "key 1",
         "key enter", "objects +1", "key ctrl+z", "objects 0", "edited no",
@@ -229,6 +232,26 @@ def editing(editor, root, flows, game):
     flows.check("Place from the asset browser; environment preview; dropping an edited map asks",
                 out is not None)
 
+    # A mouse: the middle button orbits, pans and zooms; Alt stands in for it; a plain drag selects
+    # with a box and leaves the view. Front and top views pan in the screen's plane. Home frames all,
+    # and flying leaves or keeps where it got.
+    out = run(editor, root, "navigate", open_map + [
+        "key rbracket", "key period", "camera remember",
+        "drag viewport 80 40 middle", "camera orbited", "camera remember",
+        "drag viewport 60 40 middle shift", "camera panned", "camera remember",
+        "drag viewport 0 -60 middle ctrl", "camera zoomed", "camera remember",
+        "drag viewport 60 40 alt", "camera orbited", "camera remember",
+        "drag viewport 40 40", "camera still",
+        "key 1", "log view: front", "camera remember", "drag viewport 0 80 middle shift", "camera lifted",
+        "key 7", "log view: top", "camera remember", "drag viewport 60 80 middle shift", "camera slid",
+        "key home", "camera remember", "key shift+f", "log view: perspective", "frames 3", "key w",
+        "frames 3", "key escape", "frames 3", "log view: orthographic", "camera still",
+        "key shift+f", "frames 3", "drag viewport 60 20", "camera moved", "camera remember",
+        "drag viewport 40 40", "camera still",
+    ], game)
+    flows.check("Mouse navigation: orbit, pan, zoom, front-view pan, box drag, fly and back",
+                out is not None)
+
     # Blender-like views on a map: top with the number row and by the gizmo (orthographic, picking
     # works), an orbit goes back to perspective, 5 toggles.
     out = run(editor, root, "views", [
@@ -237,7 +260,7 @@ def editing(editor, root, flows, game):
         "key 7", "log view: top", "frames 20", "click viewport 0.5 0.5", "wait outliner.selected",
         "key 1", "log view: front", "frames 20", "click nav.z", "log view: top", "frames 20",
         "click nav.z", "log view: bottom", "frames 20",
-        "drag viewport 80 40", "log view: perspective",
+        "drag viewport 80 40 middle", "log view: perspective",
         "key 5", "log view: orthographic", "click nav.ortho", "log view: perspective",
         "key kp_3", "log view: right",
     ], game)

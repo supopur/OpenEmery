@@ -259,38 +259,36 @@ void print_load_summary(const std::string& path, const std::string& backend, dou
 // Camera of the benchmark at `t` in [0, 1): over a map a figure eight across its
 // middle, zooming in and out; around a model an orbit.
 // The stress scene: the whole grid for the first half, then close along its middle row.
-void stress_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& start,
+void stress_camera(oe::viewer::Scene& scene, const oe::render::Camera& start,
                    const oe::viewer::LightStress& stress, double t) {
     auto& cam = scene.camera;
     cam = start;
     const float u = static_cast<float>(t);
     if (u < 0.5f) {
-        cam.target = stress.center;
-        cam.yaw = start.yaw + 0.5f * std::sin(u * 4 * std::numbers::pi_v<float>);
-        cam.pitch = 55 * std::numbers::pi_v<float> / 180;
+        cam.pivot = stress.center;
+        cam.look_along(start.yaw() + 0.5f * std::sin(u * 4 * std::numbers::pi_v<float>),
+                       55 * std::numbers::pi_v<float> / 180);
         cam.distance = 2.6f * std::max(stress.half.x, stress.half.y);
     } else {
-        cam.target = {stress.center.x + stress.half.x * (4 * u - 3), stress.center.y, stress.center.z};
-        cam.yaw = start.yaw;
-        cam.pitch = 30 * std::numbers::pi_v<float> / 180;
+        cam.pivot = {stress.center.x + stress.half.x * (4 * u - 3), stress.center.y, stress.center.z};
+        cam.look_along(start.yaw(), 30 * std::numbers::pi_v<float> / 180);
         cam.distance = 1100;
     }
 }
 
-void benchmark_camera(oe::viewer::Scene& scene, const oe::render::OrbitCamera& start, bool map, double t) {
+void benchmark_camera(oe::viewer::Scene& scene, const oe::render::Camera& start, bool map, double t) {
     const float a = static_cast<float>(t) * 2 * std::numbers::pi_v<float>;
     auto& cam = scene.camera;
     cam = start;
     if (map) {
         const auto& b = scene.world_bounds;
         const float hx = (b.max.x - b.min.x) * 0.5f, hy = (b.max.y - b.min.y) * 0.5f;
-        cam.target = {(b.min.x + b.max.x) * 0.5f + 0.5f * hx * std::sin(a),
-                      (b.min.y + b.max.y) * 0.5f + 0.5f * hy * std::sin(2 * a), start.target.z};
-        cam.yaw = a * 2;
-        cam.pitch = (45 + 15 * std::sin(3 * a)) * std::numbers::pi_v<float> / 180;
+        cam.pivot = {(b.min.x + b.max.x) * 0.5f + 0.5f * hx * std::sin(a),
+                     (b.min.y + b.max.y) * 0.5f + 0.5f * hy * std::sin(2 * a), start.pivot.z};
+        cam.look_along(a * 2, (45 + 15 * std::sin(3 * a)) * std::numbers::pi_v<float> / 180);
         cam.distance = 1500 + 4500 * (0.5f + 0.5f * std::cos(2 * a));
     } else {
-        cam.yaw = start.yaw + a;
+        cam.look_along(start.yaw() + a, start.pitch());
     }
 }
 
@@ -1079,7 +1077,7 @@ int main(int argc, char** argv) {
             sim_view.game()->set_time_scale(opt.sim_speed);
         }
         if (opt.fire_demo > 0) { // the simulation's own fire: the houses nearest to the camera
-            sim_view.ignite_near(scene.camera.target, opt.fire_demo);
+            sim_view.ignite_near(scene.camera.pivot, opt.fire_demo);
         }
         if (!opt.select.empty() && !opt.select.starts_with("group:") && !sim_view.select_by_name(opt.select) &&
             !opt.squad) {
@@ -1177,9 +1175,9 @@ int main(int argc, char** argv) {
             return nullptr;
         }
         if (opt.sim) {
-            return sim_view.heroes(scene.instances, scene.camera.target, frame_seconds, all);
+            return sim_view.heroes(scene.instances, scene.camera.pivot, frame_seconds, all);
         }
-        return model_lights.heroes(scene.instances, {}, scene.camera.target, frame_seconds, all);
+        return model_lights.heroes(scene.instances, {}, scene.camera.pivot, frame_seconds, all);
     };
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
@@ -1294,7 +1292,7 @@ int main(int argc, char** argv) {
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             if (p.object_lights) {
                 oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
-                p.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.target, true);
+                p.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, true);
             }
             return p;
         };
@@ -1391,7 +1389,7 @@ int main(int argc, char** argv) {
     std::vector<FrameRecord> records;
     records.reserve(1 << 20);
     FrameRecord current;
-    const oe::render::OrbitCamera start_camera = scene.camera;
+    const oe::render::Camera start_camera = scene.camera;
     constexpr int kWarmupFrames = 60;
     const int passes = opt.view.shadows != oe::render::ShadowQuality::Off ? 3 : 2;
     const float start_azimuth = scene.sun_azimuth;
@@ -1485,9 +1483,9 @@ int main(int argc, char** argv) {
                         scene.camera.distance = distance;
                     }
                     if (o) {
-                        scene.camera.target.x = o->position.x;
-                        scene.camera.target.y = o->position.y;
-                        scene.camera.target.z = o->position.z;
+                        scene.camera.pivot.x = o->position.x;
+                        scene.camera.pivot.y = o->position.y;
+                        scene.camera.pivot.z = o->position.z;
                     } else {
                         std::fprintf(stderr, "--input: no unit named %s\n", a.arg.c_str());
                     }
@@ -1687,7 +1685,7 @@ int main(int argc, char** argv) {
         }
         params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
         if (params.object_lights) {
-            params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.target, false);
+            params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, false);
         }
         if (measuring) {
             current.light_ms = ms_since(light_start);

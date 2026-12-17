@@ -193,6 +193,9 @@ class Renderer {
     // Starts a Dear ImGui frame (only when RendererConfig::debug_ui was true).
     virtual void debug_ui_begin() = 0;
     virtual void set_title(const char* title) = 0;
+    // Hides the pointer and holds it: InputFrame::mouse_dx/dy go on without edges, also over the
+    // debug interface.
+    virtual void capture_mouse(bool on) { (void)on; }
     // Shows or hides the system's mouse pointer (the interface draws its own).
     virtual void show_cursor(bool show) { (void)show; }
     // Size of the drawing area in pixels.

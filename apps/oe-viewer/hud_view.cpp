@@ -409,8 +409,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     data.world_y0 = b[1];
     data.world_x1 = b[2];
     data.world_y1 = b[3];
-    data.camera_x = scene.camera.target.x;
-    data.camera_y = scene.camera.target.y;
+    data.camera_x = scene.camera.pivot.x;
+    data.camera_y = scene.camera.pivot.y;
     for (std::size_t i = 0; i < cameras_.size(); ++i) {
         data.camera_slots[i] = cameras_[i].has_value();
     }
@@ -562,8 +562,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         cameras_[static_cast<std::size_t>(ev.camera_delete - 1)].reset();
     }
     if (ev.minimap_jump) {
-        scene.camera.target.x = ev.minimap_jump->first;
-        scene.camera.target.y = ev.minimap_jump->second;
+        scene.camera.pivot.x = ev.minimap_jump->first;
+        scene.camera.pivot.y = ev.minimap_jump->second;
     }
     if (ev.command >= 0 && static_cast<std::size_t>(ev.command) < command_buttons_.size()) {
         sim.press_command(command_buttons_[static_cast<std::size_t>(ev.command)]);

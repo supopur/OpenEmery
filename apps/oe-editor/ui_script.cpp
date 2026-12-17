@@ -9,6 +9,7 @@
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include <vector>
 
 namespace oe::editor_app {
 namespace {
@@ -22,14 +23,26 @@ std::unordered_map<std::string, Rect> g_marks;
 
 // The key of a name in a script, or none.
 ImGuiKey key_of(const std::string& name) {
-    static const std::pair<const char*, ImGuiKey> kKeys[] = {
-        {"enter", ImGuiKey_Enter},          {"escape", ImGuiKey_Escape},  {"backspace", ImGuiKey_Backspace},
-        {"delete", ImGuiKey_Delete},        {"space", ImGuiKey_Space},    {"tab", ImGuiKey_Tab},
-        {"up", ImGuiKey_UpArrow},           {"down", ImGuiKey_DownArrow}, {"left", ImGuiKey_LeftArrow},
-        {"right", ImGuiKey_RightArrow},     {"end", ImGuiKey_End},        {"pageup", ImGuiKey_PageUp},
-        {"pagedown", ImGuiKey_PageDown},    {"comma", ImGuiKey_Comma},    {"period", ImGuiKey_Period},
-        {"minus", ImGuiKey_Minus},          {"equal", ImGuiKey_Equal},    {"lbracket", ImGuiKey_LeftBracket},
-        {"rbracket", ImGuiKey_RightBracket}};
+    static const std::pair<const char*, ImGuiKey> kKeys[] = {{"enter", ImGuiKey_Enter},
+                                                             {"escape", ImGuiKey_Escape},
+                                                             {"backspace", ImGuiKey_Backspace},
+                                                             {"delete", ImGuiKey_Delete},
+                                                             {"space", ImGuiKey_Space},
+                                                             {"tab", ImGuiKey_Tab},
+                                                             {"up", ImGuiKey_UpArrow},
+                                                             {"down", ImGuiKey_DownArrow},
+                                                             {"left", ImGuiKey_LeftArrow},
+                                                             {"right", ImGuiKey_RightArrow},
+                                                             {"end", ImGuiKey_End},
+                                                             {"pageup", ImGuiKey_PageUp},
+                                                             {"home", ImGuiKey_Home},
+                                                             {"pagedown", ImGuiKey_PageDown},
+                                                             {"comma", ImGuiKey_Comma},
+                                                             {"period", ImGuiKey_Period},
+                                                             {"minus", ImGuiKey_Minus},
+                                                             {"equal", ImGuiKey_Equal},
+                                                             {"lbracket", ImGuiKey_LeftBracket},
+                                                             {"rbracket", ImGuiKey_RightBracket}};
     if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') {
         return static_cast<ImGuiKey>(ImGuiKey_A + (name[0] - 'a'));
     }
@@ -121,6 +134,11 @@ bool UiScript::step(EditorApp& app, const Log& log) {
             fail("never true");
         }
     };
+
+    // A view change under way ends before the next step, as for a person watching it.
+    if (phase_ == 0 && waited_ == 0 && app.view_gliding()) {
+        return true;
+    }
 
     // "add-click" holds Ctrl (Cmd), "range-click" Shift, "menu-click" is the right button.
     if (c.name == "click" || c.name == "double-click" || c.name == "add-click" || c.name == "range-click" ||
@@ -259,18 +277,39 @@ bool UiScript::step(EditorApp& app, const Log& log) {
             const bool panned = std::abs(now->target.x - was[3]) + std::abs(now->target.y - was[4]) +
                                     std::abs(now->target.z - was[5]) >
                                 0.5f;
+            // "lifted": panned up or down only; "slid": panned over the ground only.
+            const bool along = std::abs(now->target.x - was[3]) + std::abs(now->target.y - was[4]) > 0.5f;
+            const bool high = std::abs(now->target.z - was[5]) > 0.5f;
+            const bool pan_only = panned && !orbited && !zoomed;
             is_true = c.rest == "orbited"  ? orbited && !zoomed && !panned
-                      : c.rest == "panned" ? panned && !orbited && !zoomed
+                      : c.rest == "panned" ? pan_only
+                      : c.rest == "lifted" ? pan_only && high && !along
+                      : c.rest == "slid"   ? pan_only && along && !high
                       : c.rest == "zoomed" ? zoomed && !orbited && !panned
+                      : c.rest == "moved"  ? orbited || zoomed || panned
                                            : c.rest == "still" && !orbited && !zoomed && !panned;
         }
         wait_for(is_true);
     } else if (c.name == "drag") {
-        // Press at the mark, move by dx dy in a few steps, let go.
+        // Press at the mark, move by dx dy in a few steps, let go. "middle": that button;
+        // "shift", "ctrl", "alt": held meanwhile.
         std::istringstream args(c.rest);
-        std::string mark;
+        std::string mark, held;
         float dx = 0, dy = 0;
         args >> mark >> dx >> dy;
+        int button = ImGuiMouseButton_Left;
+        std::vector<ImGuiKey> mods;
+        while (args >> held) {
+            if (held == "middle") {
+                button = ImGuiMouseButton_Middle;
+            } else if (held == "shift") {
+                mods.push_back(ImGuiMod_Shift);
+            } else if (held == "ctrl") {
+                mods.push_back(io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl);
+            } else if (held == "alt") {
+                mods.push_back(ImGuiMod_Alt);
+            }
+        }
         constexpr int kSteps = 8;
         if (phase_ == 0) {
             const Rect* r = find_mark(mark);
@@ -282,13 +321,20 @@ bool UiScript::step(EditorApp& app, const Log& log) {
             }
             drag_from_ = {(r->min.x + r->max.x) / 2, (r->min.y + r->max.y) / 2};
             io.AddMousePosEvent(drag_from_.first, drag_from_.second);
+            for (const ImGuiKey mod : mods) {
+                io.AddKeyEvent(mod, true);
+            }
         } else if (phase_ == 2) {
-            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            io.AddMouseButtonEvent(button, true);
         } else if (phase_ >= 4 && phase_ < 4 + kSteps) {
             const float t = static_cast<float>(phase_ - 3) / kSteps;
             io.AddMousePosEvent(drag_from_.first + dx * t, drag_from_.second + dy * t);
         } else if (phase_ == 5 + kSteps) {
-            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            io.AddMouseButtonEvent(button, false);
+        } else if (phase_ == 7 + kSteps) {
+            for (const ImGuiKey mod : mods) {
+                io.AddKeyEvent(mod, false);
+            }
         }
         if (++phase_ > 9 + kSteps) {
             done();

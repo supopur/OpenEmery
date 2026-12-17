@@ -12,6 +12,7 @@ add_library(oe_editor
   src/gizmo.cpp
   src/modal.cpp
   src/view_axes.cpp
+    src/viewport_controller.cpp
   src/light_document.cpp
   src/light_edit.cpp
   src/pick.cpp

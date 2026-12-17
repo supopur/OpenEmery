@@ -1,7 +1,7 @@
 #pragma once
 // The editor's hotkeys, in one table: the plan's "Modern" preset (docs/editor-plan.md 4.2).
 // A new action is a value of Action and a line in kModernKeys; a "Classic" preset is a second table.
-// The mouse and fly keys of the viewport are not actions (editor_app.cpp "control_camera").
+// The viewport's mouse, touchpad and fly keys are not actions (oe/editor/viewport_controller.hpp).
 
 #include "imgui.h"
 
@@ -82,6 +82,7 @@ enum class Action {
     OrbitDown,
     ZoomIn,
     ZoomOut,
+    Fly,
     Palette
 };
 
@@ -149,8 +150,11 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::DistributeGapsY, 0, "Distribute with even gaps along Y"},
     {Action::DistributeGapsZ, 0, "Distribute with even gaps along Z"},
     {Action::FrameSelection, ImGuiKey_F, "Frame selection"},
-    {Action::FrameAll, ImGuiMod_Shift | ImGuiKey_F, "Frame all"},
+    {Action::FrameSelection, ImGuiKey_Period, "Frame selection"},
     {Action::FrameSelection, ImGuiKey_KeypadDecimal, "Frame selection"},
+    {Action::FrameAll, ImGuiKey_Home, "Frame all"},
+    {Action::Fly, ImGuiMod_Shift | ImGuiKey_GraveAccent, "Fly"},
+    {Action::Fly, ImGuiMod_Shift | ImGuiKey_F, "Fly"},
     // Blender's numpad; the number row does the same with "Emulate numpad".
     {Action::ViewFront, ImGuiKey_Keypad1, "Front"},
     {Action::ViewBack, ImGuiMod_Ctrl | ImGuiKey_Keypad1, "Back"},

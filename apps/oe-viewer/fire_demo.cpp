@@ -55,12 +55,9 @@ struct Ray {
 Ray ray_at(const Scene& scene, float x, float y, std::uint32_t width, std::uint32_t height) {
     const auto& cam = scene.camera;
     const Vec3 eye = cam.eye();
-    const Vec3 forward = render::normalize(cam.target - eye);
-    Vec3 right = render::cross(forward, Vec3{0, 0, 1});
-    right = render::length(right) > 1e-6f ? render::normalize(right) : Vec3{1, 0, 0};
-    const Vec3 up = render::cross(right, forward);
+    const Vec3 forward = cam.forward(), right = cam.right(), up = cam.up();
     const float aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1u));
-    const float tan_half = std::tan(cam.vertical_fov * 0.5f);
+    const float tan_half = std::tan(cam.lens_fov() * 0.5f);
     const float nx = 2 * x / static_cast<float>(std::max(width, 1u)) - 1;
     const float ny = 1 - 2 * y / static_cast<float>(std::max(height, 1u));
     return {eye, render::normalize(forward + right * (nx * tan_half * aspect) + up * (ny * tan_half))};
@@ -182,7 +179,7 @@ void FireDemo::start_demo(Scene& scene) {
     if (test_.enabled) {
         demo_started_ = true;
         knockdown_seconds_ = 1e9f;
-        const Vec3 target = scene.camera.target;
+        const Vec3 target = scene.camera.pivot;
         auto add_test_fire = [&](model::FireType t, float x, float y, std::size_t index) {
             const float z = ground(scene, x, y, target.z);
             constexpr float kTestRadius = 90.0f;
@@ -390,7 +387,7 @@ void FireDemo::control(const drivers::InputFrame& in, Scene& scene, std::uint32_
         if (auto hit = scene.instances.pick(ray.origin, ray.direction, kMaxObjectRadius)) {
             p = ray.origin + ray.direction * hit->distance;
         } else {
-            p = scene.camera.target;
+            p = scene.camera.pivot;
         }
         p.z = std::max(p.z, ground(scene, p.x, p.y, p.z));
         explode(p, 180, next_type_);
@@ -513,7 +510,7 @@ void FireDemo::update(Scene& scene, float aspect, std::uint32_t height, double t
         }
     }
     if (test_.enabled && test_.event && time >= next_test_event_) {
-        const Vec3 t = scene.camera.target;
+        const Vec3 t = scene.camera.pivot;
         const float z = ground(scene, t.x, t.y, t.z);
         const auto kind = *test_.event;
         const float r = kind == model::FireEventKind::Arc ? 80.0f : 150.0f;
@@ -556,9 +553,9 @@ void FireDemo::update_from_frame(Scene& scene, const model::FireFrame& frame, fl
 void FireDemo::update_effects(Scene& scene, float aspect, std::uint32_t height, double time, float dt) {
     render::FireView view;
     view.eye = scene.camera.eye();
-    view.focus = scene.camera.target;
+    view.focus = scene.camera.pivot;
     view.frustum = render::frustum_from(scene.camera.projection(aspect) * scene.camera.view());
-    view.pixels_per_unit_at_1 = static_cast<float>(height) / (2 * std::tan(scene.camera.vertical_fov * 0.5f));
+    view.pixels_per_unit_at_1 = static_cast<float>(height) / (2 * std::tan(scene.camera.lens_fov() * 0.5f));
     effects_.set_sky(scene.frame(aspect));
     const double dt_since = last_time_ > 0 ? time - last_time_ : dt;
     last_time_ = time;

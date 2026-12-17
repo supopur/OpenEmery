@@ -509,8 +509,8 @@ where the editor and Blender differ, Blender wins. What is built is in [editor.m
 | Ctrl+C, Ctrl+V, Ctrl+D, Shift+D | Copy, paste, duplicate, duplicate and grab (copy and paste work between maps and open editors) |
 | X, Delete, Backspace | Delete |
 | Ctrl+S, Ctrl+Shift+S | Save, save all |
-| F or numpad `.` | Frame selection; Shift+F: frame all |
-| Right mouse + WASD | Fly camera; middle mouse pans, Alt+left orbits, wheel zooms |
+| Period, F or numpad `.`; Home | Frame selection; frame all |
+| Shift+` or Shift+F | Fly camera (WASD, Q/E). Mouse as Blender: middle orbits, Shift pans, Ctrl or the wheel zooms (D-107) |
 | Comma; Shift+Tab | Local or world space; grid snap (Ctrl while moving turns it round) |
 | Shift+S or End | Drop selection to the surface (surface snapping) |
 | H / Alt+H | Hide / unhide selection; L locks |

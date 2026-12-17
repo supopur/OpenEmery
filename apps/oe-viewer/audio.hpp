@@ -29,7 +29,7 @@ public:
     // Once per frame: moves the listener with the camera, starts areas that have
     // loaded, and plays the fires of `fire` (null: none). `dt`: seconds since the
     // previous call.
-    virtual void update(const render::OrbitCamera& camera, const model::FireFrame* fire, float dt) = 0;
+    virtual void update(const render::Camera& camera, const model::FireFrame* fire, float dt) = 0;
 
     // With --sim, once per frame before update(): plays the sounds the scripts started, as
     // of `view`, following their objects. `paused`: the simulation stands still.

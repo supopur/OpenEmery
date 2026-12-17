@@ -36,7 +36,12 @@ constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
                               {"show_assets", &Preferences::show_assets},
                               {"show_log", &Preferences::show_log},
                               {"show_history", &Preferences::show_history},
-                              {"emulate_numpad", &Preferences::emulate_numpad}};
+                              {"emulate_numpad", &Preferences::emulate_numpad},
+                              {"orbit_trackball", &Preferences::orbit_trackball},
+                              {"zoom_to_pointer", &Preferences::zoom_to_pointer},
+                              {"orbit_selection", &Preferences::orbit_selection},
+                              {"auto_depth", &Preferences::auto_depth},
+                              {"smooth_views", &Preferences::smooth_views}};
 
 constexpr std::string_view kNavigation[] = {"auto", "touchpad", "mouse"}; // as the enum
 

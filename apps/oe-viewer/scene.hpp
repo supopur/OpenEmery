@@ -43,7 +43,7 @@ struct ViewOptions {
 
 class Scene {
   public:
-    render::OrbitCamera camera;
+    render::Camera camera;
     render::FrameParams lighting;
     float zoom_min = 1, zoom_max = 1e6f;
     Aabb world_bounds;              // what the scene covers (for camera paths)

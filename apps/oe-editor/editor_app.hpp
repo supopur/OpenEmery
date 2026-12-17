@@ -49,6 +49,10 @@ class EditorApp {
     bool map_edited() const;
     // This frame's pinch of a touchpad (InputFrame::pinch), before frame().
     void pinch(float scale) { pinch_ *= scale; }
+    // And how far its pointer moved (InputFrame::mouse_dx/dy), for flying with it captured.
+    void motion(float dx, float dy) { motion_ = {motion_.x + dx, motion_.y + dy}; }
+    // Whether a view change is still under way.
+    bool view_gliding() const { return controls_.gliding(); }
     // Where the camera is, for scripts: yaw, pitch, distance and what it looks at.
     struct CameraState {
         float yaw, pitch, distance;
@@ -114,9 +118,14 @@ class EditorApp {
     void map_outliner(editor::MapDocument& document);
     void map_inspector(editor::MapDocument& document);
     void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
-    void apply_text();                         // what has been typed into an inspector field
-    void control_camera(float dt, bool drags); // of the viewport item just submitted
-    void view_action(Action action);           // axis views, orbit steps and zoom
+    void apply_text();             // what has been typed into an inspector field
+    void control_camera(float dt); // of the viewport item just submitted
+    void fly(float dt);
+    editor::ViewportWorld viewport_world();
+    // Runs what moves the camera in one step (framing), and glides there instead.
+    void gliding(const std::function<void()>& move);
+    void run_in_view(Action action); // run() for what the tools and the view have
+    void view_action(Action action); // axis views, orbit steps and zoom
     void asset_panel();
     void switch_workspace();
     // Runs `then` at once, or after asking what to do with unsaved changes that it would drop.
@@ -195,11 +204,13 @@ class EditorApp {
     int focus_sequencer_ = 0;
     ToolSettings tool_settings_;
     ViewNav nav_;
+    editor::ViewportController controls_;
+    Vec2 picture_from_, picture_extent_; // the viewport's picture, in window pixels
     Environment environment_;
     std::function<void()> after_map_;
     bool ask_map_ = false;
     bool ask_new_map_ = false; // saving would make a folder in a legacy mod
-    std::string rename_asset_;  // the path of the asset being renamed; "" none
+    std::string rename_asset_; // the path of the asset being renamed; "" none
     std::array<char, 101> rename_edit_{};
     std::size_t rename_left_ = 0; // original-format files that name it and are not changed
     bool rename_now_ = false;
@@ -249,6 +260,7 @@ class EditorApp {
     bool quit_ = false;
     editor::ScrollSource scroll_source_;
     float pinch_ = 1;
+    Vec2 motion_;
 };
 
 } // namespace oe::editor_app

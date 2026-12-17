@@ -525,10 +525,9 @@ TEST_CASE("editor groups, hiding and locking") {
 }
 
 TEST_CASE("editor gizmo: the handle under the pointer and what dragging it does") {
-    render::OrbitCamera c;
-    c.target = {0, 0, 0};
-    c.yaw = 0;
-    c.pitch = 60 * kPi / 180;
+    render::Camera c;
+    c.pivot = {0, 0, 0};
+    c.look_along(0, 60 * kPi / 180);
     c.distance = 2000;
     const editor::PickView view{c.view(), c.projection(1.6f), {1280, 800}};
     editor::Gizmo gizmo;

@@ -609,7 +609,7 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
         if (hover_ != Handle::None) {
             owns_left_ = true;
             begin_handle(hover_, view, mouse_);
-        } else if (io.KeyShift) {
+        } else { // a drag selects what its box holds, a click the one under it
             owns_left_ = true;
             box_ = mouse_;
         }
@@ -897,8 +897,8 @@ void MapTools::keys(float dt) {
         }
         return;
     }
-    if (drag_ || ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
-        return; // the right button flies with the letter keys
+    if (drag_) {
+        return;
     }
     if (settings_.measuring && ImGui::IsKeyPressed(ImGuiKey_Backspace) && !ruler_.empty()) {
         ruler_.pop_back();
@@ -913,7 +913,7 @@ void MapTools::keys(float dt) {
         }
     }
 
-    render::OrbitCamera& camera = view_.scene().camera;
+    render::Camera& camera = view_.scene().camera;
     struct Arrow {
         ImGuiKey key;
         float right, forward;
@@ -930,21 +930,23 @@ void MapTools::keys(float dt) {
                 continue;
             }
             if (io.KeyAlt) {
-                camera.drag_orbit(a.right * speed, -a.forward * speed);
+                camera.orbit(a.right * speed * 0.005f, -a.forward * speed * 0.005f);
             } else {
-                camera.drag_pan(-a.right * speed, a.forward * speed);
+                camera.pan(-a.right * speed, a.forward * speed, size_.y);
             }
         }
         const float zoom = (ImGui::IsKeyDown(ImGuiKey_PageUp) ? 1.0f : 0.0f) -
                            (ImGui::IsKeyDown(ImGuiKey_PageDown) ? 1.0f : 0.0f);
         if (io.KeyCtrl && zoom != 0) {
-            camera.zoom(zoom * dt * 8, view_.scene().zoom_min, view_.scene().zoom_max);
+            camera.zoom(std::pow(0.88f, zoom * dt * 8), view_.scene().zoom_min, view_.scene().zoom_max);
         }
         return;
     }
     const float step = grid_units() * (io.KeyShift ? 10 : 1);
     // The world axis nearest to what is up on the screen.
-    const Vec3 look = camera.target - camera.eye();
+    // From above or below the view's up is that; from the side, its forward.
+    const Vec3 ahead = camera.forward();
+    const Vec3 look = std::abs(ahead.z) > 0.99f ? camera.up() : ahead;
     const bool along_x = std::abs(look.x) > std::abs(look.y);
     const Vec3 forward =
         along_x ? Vec3{look.x > 0 ? 1.0f : -1.0f, 0, 0} : Vec3{0, look.y > 0 ? 1.0f : -1.0f, 0};
@@ -965,7 +967,7 @@ void MapTools::keys(float dt) {
 
 void MapTools::draw_grid(ImDrawList& draw, Vec2 from, const editor::PickView& view) const {
     const float step = grid_units();
-    Vec3 middle = view_.scene().camera.target;
+    Vec3 middle = view_.scene().camera.pivot;
     if (ghost_at_) {
         middle = *ghost_at_;
     } else if (const auto pivot = edit_.pivot()) {
@@ -973,12 +975,10 @@ void MapTools::draw_grid(ImDrawList& draw, Vec2 from, const editor::PickView& vi
     }
     const float x0 = editor::snap(middle.x, step), y0 = editor::snap(middle.y, step);
     // A front or side view sees the ground edge on: an upright grid facing it instead.
-    const render::OrbitCamera& camera = view_.scene().camera;
-    const Vec3 eye = camera.eye();
-    const Vec3 look{camera.target.x - eye.x, camera.target.y - eye.y, camera.target.z - eye.z};
-    const float length = std::sqrt(look.x * look.x + look.y * look.y + look.z * look.z);
-    const bool along_x = std::abs(look.x) > 0.9999f * length;
-    if (camera.narrow() && (along_x || std::abs(look.y) > 0.9999f * length)) {
+    const render::Camera& camera = view_.scene().camera;
+    const Vec3 look = camera.forward();
+    const bool along_x = std::abs(look.x) > 0.9999f;
+    if (camera.orthographic && (along_x || std::abs(look.y) > 0.9999f)) {
         const float u0 = along_x ? y0 : x0, z0 = editor::snap(middle.z, step);
         const float reach = step * static_cast<float>(kGridLines);
         const auto point = [&](float u, float z) {

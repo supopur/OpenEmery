@@ -57,10 +57,9 @@ std::string property(const MapDocument& d, ElementId id, const std::string& name
 
 // Looking straight down -Y at the origin from 1000 away, Z up.
 editor::PickView camera() {
-    render::OrbitCamera c;
-    c.target = {0, 0, 0};
-    c.yaw = 0;
-    c.pitch = 0;
+    render::Camera c;
+    c.pivot = {0, 0, 0};
+    c.look_along(0, 0);
     c.distance = 1000;
     return {c.view(), c.projection(1.6f), {1280, 800}};
 }

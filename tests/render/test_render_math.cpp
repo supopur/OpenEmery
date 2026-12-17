@@ -64,27 +64,26 @@ TEST_CASE("quaternions round-trip and interpolate") {
     CHECK(near(transform_direction(matrix_from(quat_from_matrix(x), {}), {0, 1, 0}), {0, -1, 0}));
 }
 
-TEST_CASE("camera looks at its target with reversed depth") {
-    OrbitCamera cam;
-    cam.target = {100, 50, 0};
-    cam.yaw = 0;
-    cam.pitch = 0.5f;
+TEST_CASE("camera looks at its pivot with reversed depth") {
+    Camera cam;
+    cam.pivot = {100, 50, 0};
+    cam.look_along(0, 0.5f);
     cam.distance = 200;
     const Vec3 eye = cam.eye();
-    CHECK(eye.y < cam.target.y); // yaw 0 looks towards +Y
-    CHECK(eye.z > 0);            // positive pitch looks down
-    CHECK(length(eye - cam.target) == doctest::Approx(200));
+    CHECK(eye.y < cam.pivot.y); // yaw 0 looks towards +Y
+    CHECK(eye.z > 0);           // positive pitch looks down
+    CHECK(length(eye - cam.pivot) == doctest::Approx(200));
     const Mat4 vp = cam.projection(1.5f) * cam.view();
-    const Vec3 c = project(vp, cam.target);
+    const Vec3 c = project(vp, cam.pivot);
     CHECK(c.x == doctest::Approx(0).epsilon(1e-4));
     CHECK(c.y == doctest::Approx(0).epsilon(1e-4));
     CHECK(c.z > 0);
     CHECK(c.z < 1);
     // +X is on the right of the screen when looking towards +Y, +Z is up.
-    CHECK(project(vp, cam.target + Vec3{10, 0, 0}).x > 0);
-    CHECK(project(vp, cam.target + Vec3{0, 0, 10}).y > 0);
+    CHECK(project(vp, cam.pivot + Vec3{10, 0, 0}).x > 0);
+    CHECK(project(vp, cam.pivot + Vec3{0, 0, 10}).y > 0);
     // Farther points get smaller depth.
-    CHECK(project(vp, cam.target + Vec3{0, 500, 0}).z < c.z);
+    CHECK(project(vp, cam.pivot + Vec3{0, 500, 0}).z < c.z);
     const Mat4 p = perspective_reverse_z(std::numbers::pi_v<float> / 2, 1, 2);
     CHECK(project(p, {0, 0, -2}).z == doctest::Approx(1));
 }

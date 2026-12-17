@@ -7,13 +7,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
+#include <optional>
 
 namespace oe::editor_app {
 namespace {
 
-constexpr float kPi = std::numbers::pi_v<float>;
-constexpr float kTurnSeconds = 0.15f;
 constexpr float kDragPixels = 4;
 
 float length_sq(ImVec2 a, ImVec2 b) {
@@ -30,88 +28,20 @@ ImU32 axis_color(Vec3 axis, int alpha) {
     return IM_COL32(70, 130, 240, alpha);
 }
 
-} // namespace
-
-void ViewNav::turn_to(render::OrbitCamera& camera, editor::ViewAngles to) {
-    from_ = {camera.yaw, camera.pitch};
-    to_ = to;
-    // The short way round.
-    to_.yaw = from_.yaw + std::remainder(to.yaw - from_.yaw, 2 * kPi);
-    last_ = from_;
-    t_ = 0;
-    turning_ = true;
-}
-
-void ViewNav::look_from(render::OrbitCamera& camera, Vec3 axis, bool vehicle) {
-    if (!camera.narrow()) {
-        camera.set_lens(render::OrbitCamera::kNarrowFov);
-        auto_ortho_ = true;
-    }
-    turn_to(camera, editor::view_from(axis, vehicle));
-    at_ = to_;
-    message_ = "view: ";
+// The side whose direction from the pivot to the eye is `axis`.
+editor::ViewSide side_along(Vec3 axis, bool vehicle) {
     for (int i = 0; i < 6; ++i) {
         const auto side = static_cast<editor::ViewSide>(i);
         if (render::length(render::operator-(editor::side_axis(side, vehicle), axis)) < 0.1f) {
-            static constexpr const char* kSides[] = {"front", "back", "right", "left", "top", "bottom"};
-            message_ += kSides[i];
+            return side;
         }
     }
+    return editor::ViewSide::Front;
 }
 
-void ViewNav::look_opposite(render::OrbitCamera& camera, bool vehicle) {
-    const auto now = editor::axis_of(turning_ ? to_ : editor::ViewAngles{camera.yaw, camera.pitch});
-    using render::operator*;
-    look_from(camera, now ? *now * -1.0f : editor::side_axis(editor::ViewSide::Front, vehicle), vehicle);
-}
+} // namespace
 
-void ViewNav::orbit_step(render::OrbitCamera& camera, float yaw, float pitch) {
-    if (auto_ortho_) {
-        perspective(camera);
-    }
-    const editor::ViewAngles now = turning_ ? to_ : editor::ViewAngles{camera.yaw, camera.pitch};
-    turn_to(camera, {now.yaw + yaw, std::clamp(now.pitch + pitch, -kPi / 2, kPi / 2)});
-}
-
-void ViewNav::toggle_ortho(render::OrbitCamera& camera) {
-    camera.set_lens(camera.narrow() ? render::OrbitCamera::kDefaultFov : render::OrbitCamera::kNarrowFov);
-    auto_ortho_ = false;
-    message_ = camera.narrow() ? "view: orthographic" : "view: perspective";
-}
-
-void ViewNav::perspective(render::OrbitCamera& camera) {
-    if (camera.narrow()) {
-        message_ = "view: perspective";
-    }
-    camera.set_lens(render::OrbitCamera::kDefaultFov);
-    auto_ortho_ = false;
-}
-
-void ViewNav::update(render::OrbitCamera& camera, float dt) {
-    if (turning_) {
-        if (camera.yaw != last_.yaw || camera.pitch != last_.pitch) {
-            turning_ = false; // the user took over
-        } else {
-            t_ = std::min(1.0f, t_ + dt / kTurnSeconds);
-            const float s = t_ * t_ * (3 - 2 * t_);
-            camera.yaw = from_.yaw + (to_.yaw - from_.yaw) * s;
-            camera.pitch = from_.pitch + (to_.pitch - from_.pitch) * s;
-            if (t_ >= 1) {
-                camera.yaw = to_.yaw;
-                camera.pitch = to_.pitch;
-                turning_ = false;
-            }
-            last_ = {camera.yaw, camera.pitch};
-            return;
-        }
-    }
-    if (auto_ortho_ &&
-        (std::abs(camera.yaw - at_.yaw) > 1e-4f || std::abs(camera.pitch - at_.pitch) > 1e-4f)) {
-        perspective(camera);
-    }
-}
-
-std::array<ViewNav::Dot, 6> ViewNav::dots(const render::OrbitCamera& camera) const {
+std::array<ViewNav::Dot, 6> ViewNav::dots(const render::Camera& camera) const {
     const Mat4 view = camera.view();
     std::array<Dot, 6> out;
     for (std::size_t i = 0; i < 6; ++i) {
@@ -124,8 +54,8 @@ std::array<ViewNav::Dot, 6> ViewNav::dots(const render::OrbitCamera& camera) con
     return out;
 }
 
-bool ViewNav::controls(render::OrbitCamera& camera, ImVec2 from, ImVec2 size, bool vehicle, float zoom_min,
-                       float zoom_max) {
+bool ViewNav::controls(render::Camera& camera, editor::ViewportController& view,
+                       const editor::ViewportWorld& world, ImVec2 from, ImVec2 size, bool vehicle) {
     const float em = ImGui::GetFontSize();
     arm_ = em * 2.1f;
     dot_ = em * 0.6f;
@@ -150,24 +80,20 @@ bool ViewNav::controls(render::OrbitCamera& camera, ImVec2 from, ImVec2 size, bo
     if (ImGui::IsItemActive()) {
         dragged_ = dragged_ || length_sq(io.MousePos, pressed_) > kDragPixels * kDragPixels;
         if (dragged_) {
-            turning_ = false;
-            camera.drag_orbit(io.MouseDelta.x * 2, io.MouseDelta.y * 2);
+            view.orbit(camera, {io.MouseDelta.x * 2, io.MouseDelta.y * 2}, world);
         }
     } else if (ImGui::IsItemDeactivated() && !dragged_) {
-        const Dot* best = nullptr;
+        std::optional<Dot> best;
+        const float reach = dot_ * 1.6f;
         for (const Dot& d : dots(camera)) {
-            const float reach = dot_ * 1.6f;
             if (length_sq(d.at, io.MousePos) <= reach * reach && (!best || d.depth < best->depth)) {
-                static Dot chosen;
-                chosen = d;
-                best = &chosen;
+                best = d;
             }
         }
         if (best) {
-            using render::operator*;
-            const auto now = editor::axis_of(turning_ ? to_ : editor::ViewAngles{camera.yaw, camera.pitch});
-            const bool again = now && render::length(render::operator-(*now, best->axis)) < 1e-2f;
-            look_from(camera, again ? best->axis * -1.0f : best->axis, vehicle);
+            const editor::ViewSide side = side_along(best->axis, vehicle);
+            const bool again = editor::side_of(view.goal(camera), vehicle) == side;
+            view.look_from(camera, again ? editor::opposite(side) : side, vehicle);
         }
     }
     static constexpr const char* kNames[6] = {"nav.x", "nav.y", "nav.z", "nav.nx", "nav.ny", "nav.nz"};
@@ -192,22 +118,22 @@ bool ViewNav::controls(render::OrbitCamera& camera, ImVec2 from, ImVec2 size, bo
     ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(30, 30, 34, 170));
     button("Zoom", "nav.zoom", "Drag up or down");
     if (ImGui::IsItemActive()) {
-        camera.zoom(-io.MouseDelta.y * 0.08f, zoom_min, zoom_max);
+        view.zoom(camera, -io.MouseDelta.y * 0.08f, world);
     }
     button("Pan", "nav.pan", "Drag");
     if (ImGui::IsItemActive()) {
-        camera.drag_pan(io.MouseDelta.x, io.MouseDelta.y);
+        view.pan(camera, {io.MouseDelta.x, io.MouseDelta.y}, size.y);
     }
-    if (button(camera.narrow() ? "Ortho" : "Persp", "nav.ortho", "Perspective or orthographic (5)")) {
-        toggle_ortho(camera);
+    if (button(camera.orthographic ? "Ortho" : "Persp", "nav.ortho", "Perspective or orthographic (5)")) {
+        view.toggle_orthographic(camera);
     }
-    const bool frame = button("Frame", "nav.frame", "Frame the selection (F or .)");
+    const bool frame = button("Frame", "nav.frame", "Frame the selection (. or F)");
     ImGui::PopStyleColor();
     ImGui::SetCursorScreenPos(cursor);
     return frame;
 }
 
-void ViewNav::draw(ImDrawList& draw, const render::OrbitCamera& camera) const {
+void ViewNav::draw(ImDrawList& draw, const render::Camera& camera) const {
     if (!shown_) {
         return;
     }

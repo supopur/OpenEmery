@@ -262,12 +262,9 @@ SimView::Ray SimView::ray_at(const Scene& scene, float x, float y, std::uint32_t
                              std::uint32_t height) const {
     const auto& cam = scene.camera;
     const Vec3 eye = cam.eye();
-    const Vec3 forward = normalize(cam.target - eye);
-    Vec3 right = cross(forward, Vec3{0, 0, 1});
-    right = length(right) > 1e-6f ? normalize(right) : Vec3{1, 0, 0};
-    const Vec3 up = cross(right, forward);
+    const Vec3 forward = cam.forward(), right = cam.right(), up = cam.up();
     const float aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1u));
-    const float tan_half = std::tan(cam.vertical_fov * 0.5f);
+    const float tan_half = std::tan(cam.lens_fov() * 0.5f);
     const float nx = 2 * x / static_cast<float>(std::max(width, 1u)) - 1;
     const float ny = 1 - 2 * y / static_cast<float>(std::max(height, 1u));
     return {eye, normalize(forward + right * (nx * tan_half * aspect) + up * (ny * tan_half))};
@@ -373,8 +370,7 @@ void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
 
 void SimView::sync_camera(const sim::Snapshot& latest, Scene& scene) {
     auto& camera = scene.camera;
-    const float cp = std::cos(camera.pitch);
-    const Vec3 forward{std::sin(camera.yaw) * cp, std::cos(camera.yaw) * cp, -std::sin(camera.pitch)};
+    const Vec3 forward = camera.forward();
     if (latest.camera_jump != camera_jumps_) {
         camera_jumps_ = latest.camera_jump;
         const Vec3 eye = latest.camera_jump_eye;
@@ -388,7 +384,7 @@ void SimView::sync_camera(const sim::Snapshot& latest, Scene& scene) {
             }
         }
         camera.distance = distance;
-        camera.target = eye + forward * distance;
+        camera.pivot = eye + forward * distance;
     }
     const Vec3 eye = camera.eye();
     if (eye.x != told_eye_.x || eye.y != told_eye_.y || eye.z != told_eye_.z ||
@@ -639,7 +635,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     if (squad_pending_) {
         squad_pending_ = false;
         link_->client().send(
-            net::SpawnSquad{scene.camera.target, (lights_.forced_groups & kForcedSearch) != 0, hose_demo_});
+            net::SpawnSquad{scene.camera.pivot, (lights_.forced_groups & kForcedSearch) != 0, hose_demo_});
     }
     // What orders did to the selection and the picked command.
     bool drop = false;
@@ -704,7 +700,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     sync_spawned(latest, stream, scene);
     sync_camera(latest, scene);
     // The camera height a script allows (the eye's height over the point it looks at).
-    if (const float rise = std::sin(scene.camera.pitch); rise > 0.05f) {
+    if (const float rise = std::sin(scene.camera.pitch()); rise > 0.05f) {
         if (latest.camera_max_z) {
             scene.camera.distance = std::min(scene.camera.distance, *latest.camera_max_z / rise);
         }

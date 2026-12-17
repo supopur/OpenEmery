@@ -903,7 +903,7 @@ void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t 
     shown.end();
     params.object_lights = shown.frame();
     if (params.object_lights) {
-        params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.target, false);
+        params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, false);
     }
     params.bloom = 1;
 }
@@ -1426,9 +1426,8 @@ bool LightTools::run(Action action) {
         return true;
     case Action::FrameSelection:
         if (const auto at = pivot()) {
-            view_.scene().camera.target = *at;
-            view_.scene().camera.distance =
-                std::max(view_.scene().zoom_min, 200.0f) * view_.scene().camera.lens_factor();
+            view_.scene().camera.pivot = *at;
+            view_.scene().camera.distance = std::max(view_.scene().zoom_min, 200.0f);
         } else {
             view_.frame_all();
         }

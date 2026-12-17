@@ -51,7 +51,7 @@ class ViewLights {
                       std::vector<std::string>& names);
 
     // A new frame. `time` and `frame_time` in seconds of the simulation (or of the viewer).
-    void begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect, std::uint32_t height,
+    void begin(AssetLoader& loader, const render::Camera& camera, float aspect, std::uint32_t height,
                double time, double frame_time, bool night);
     // A prototype placed at `world`; `switches` as the simulation has them. `fixed`: a map
     // object that never moves, whose fixed lamps are in the lamp map.

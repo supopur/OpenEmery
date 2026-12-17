@@ -245,6 +245,7 @@ oe_add_tests(editor
     editor/test_edit.cpp
     editor/test_light_edit.cpp
     editor/test_view_axes.cpp
+    editor/test_viewport.cpp
     editor/test_modal.cpp
 )
 

@@ -1614,8 +1614,8 @@ void LightTools::toolbar() {
     box("Right", right_, "preview.right", "Right blinker");
     box("Beacons", beacons_on_, "preview.beacons", "Rotating beacons");
     box("Handles", handles_, "preview.handles", "Dots to pick and drag");
-    help("Drag: box select. Ctrl or Shift: add. Alt drag: orbit. "
-         "Right drag: look around. Middle drag: pan. Wheel: zoom.");
+    help("Drag: box select. Ctrl or Shift: add. Middle or Alt drag: orbit, with Shift pan, with Ctrl "
+         "zoom. Two fingers: the same. Wheel or pinch: zoom.");
 }
 
 } // namespace oe::editor_app

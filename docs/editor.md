@@ -129,7 +129,7 @@ panel, Ctrl+Z, Ctrl+Y); a drag, however long, is one step, and so is a held arro
 objects (objects, houses, open houses, vehicles, persons) can be changed. The row above the picture
 holds the tools and their settings.
 
-- **Selecting:** click (Ctrl adds or removes), Shift-drag a box (Ctrl adds to the selection),
+- **Selecting:** click (Ctrl adds or removes), drag a box (Ctrl adds to the selection),
   A or Ctrl+A all, Alt+A none, `[` `]` the previous or next object of the Outliner. A click on one
   of a group takes the whole group (Alt-click only the one, as does the Outliner).
 - **Gizmos** (Q select only, W move, E rotate, Scale in the tool row): arrows and plane squares
@@ -264,16 +264,17 @@ is typed as a file name; there is no picker.
 
 ## Viewport: navigation, views, transforms
 
-The editor follows **Blender** (maintainer, 2026-12-16).
-
-### Navigating
+The viewport behaves like **Blender's** (maintainer, 2026-12-16 and 2026-12-17, D-107). The view
+turns around a **pivot**, its middle, at a distance. There is no ground clamp: you can look from
+below, and orbit on over the poles.
 
 | Mouse | Action |
 |---|---|
-| Left drag (also with Alt) | orbit around the target (not from a gizmo handle, and not with Shift). In the light editor with handles shown, a plain drag draws a selection box: orbit with Alt |
-| Middle drag | pan |
+| Middle drag (or Alt + left drag) | orbit. Z stays up (turntable) |
+| Shift + middle drag | pan: the view moves in the screen's plane, so a front view goes up and down, a top view over the ground |
+| Ctrl or Cmd + middle drag | zoom (up: nearer) |
 | Wheel | zoom |
-| Right drag | look around; meanwhile W A S D fly, Q and E down and up, Shift faster |
+| Left drag | select with a box |
 
 | Touchpad | Action |
 |---|---|
@@ -283,23 +284,41 @@ The editor follows **Blender** (maintainer, 2026-12-16).
 | Pinch | zoom (SDL 3.4 or newer) |
 | Two-finger click, Control-click | the menu of what is under the pointer |
 
-Nothing needs a middle button or a right drag. Scrolling a list never moves the view.
-**View > Camera > Scrolling** (`navigation` in `preferences.ini`) is Automatic, Touchpad or Mouse.
-Automatic takes a scroll for a touchpad's once it has a fraction of a notch or moves sideways,
-for the rest of that gesture, and otherwise for a wheel. It relies on how macOS reports scrolls;
-Windows is untried.
+| Keys | Action |
+|---|---|
+| Period or F (numpad `.`) | frame the selection (nothing selected: everything) |
+| Home | frame all |
+| Shift+` or Shift+F | **fly**: the pointer looks, W A S D move, Q and E down and up, Shift faster, Alt slower, the wheel changes the speed. Click or Enter stays there; right click or Esc goes back |
+
+Nothing needs a middle button. Scrolling a list never moves the view. Panning keeps the grabbed
+point under the pointer at the pivot's depth; speeds follow the distance, so they feel the same near
+and far.
+
+**View > Camera** has the preferences (`preferences.ini` keys in brackets):
+
+| Entry | Effect |
+|---|---|
+| Trackball (`orbit_trackball`) | orbit freely instead of keeping Z up |
+| Zoom to mouse (`zoom_to_pointer`) | zoom towards the pointer instead of the middle |
+| Orbit selection (`orbit_selection`) | orbit around the selected objects' middle |
+| Auto depth (`auto_depth`) | orbit, pan and zoom about the surface under the pointer (maps; a prototype shown on its own has no surfaces to find yet) |
+| Smooth views (`smooth_views`, on) | axis views and framing glide there in 0.2 s |
+| Scrolling (`navigation`) | Automatic, Touchpad or Mouse: whose a scroll is. Automatic takes it for a touchpad's once it has a fraction of a notch or moves sideways, for the rest of that gesture, and otherwise for a wheel. It relies on how macOS reports scrolls; Windows is untried |
 
 ### Views
 
 - The **gizmo** at the top right: a click on an axis looks along it (the same again: from the other
   side), a drag orbits. Under it **Zoom** and **Pan** (drag them), **Persp/Ortho** and **Frame**.
+  Framing keeps the way the view looks.
 - **Numpad:** 1 front, 3 right, 7 top (with Ctrl the opposite), 9 opposite, 5 perspective or
   orthographic, 4 6 8 2 orbit, `+` `-` zoom, `.` frame the selection. **View > Camera** has the
   views, and **Emulate numpad** (on at first on macOS) makes the number row work as the numpad.
-- A view along an axis is **orthographic** until it is orbited. Picking, gizmos, snapping and the
-  light preview work in it. A vehicle's front is its own front; a map's front looks north.
-- Orthographic is drawn as a very narrow perspective lens from far away (the renderer is unchanged),
-  so a last trace of perspective remains, and fog is off in it.
+- A view along an axis is **orthographic**, and orbiting out of it returns to perspective. A view
+  made orthographic with 5 stays so. Switching keeps what is framed. Picking, gizmos, snapping and
+  the light preview work in it. A vehicle's front is its own front; a map's front looks north.
+- Orthographic is drawn as a very long lens (at most 0.7 degrees) from at least 1.2 km away: the
+  renderer's lights, fog and culling keep one kind of matrix, and the trace of perspective is below a
+  pixel. Fog is off in it.
 
 ### Grab, rotate, scale
 
@@ -315,8 +334,8 @@ from the side, both work across the screen.
 ## Hotkeys
 
 One table in `apps/oe-editor/keymap.hpp`. On macOS, Ctrl is Cmd and Alt is Option, and menus and
-tooltips say so. Keys without Ctrl do nothing while a text field is being typed into or the right
-mouse button flies. The navigation and view keys are above.
+tooltips say so. Keys without Ctrl do nothing while a text field is being typed into, and no hotkey
+works while flying. The navigation and view keys are above.
 
 | Keys | Action |
 |---|---|
@@ -338,7 +357,8 @@ mouse button flies. The navigation and view keys are above.
 | L; Ctrl+G, Ctrl+Shift+G | lock; group, ungroup |
 | Arrows; PageUp, PageDown | move by the grid step (Shift: ten steps) along the world axis nearest to the screen's; up, down (also G, Z) |
 | Alt+arrows; Ctrl+arrows; Ctrl+PageUp, Ctrl+PageDown | orbit; pan; zoom |
-| F; Shift+F | frame the selection (nothing selected: everything); frame all |
+| Period or F; Home | frame the selection (nothing selected: everything); frame all |
+| Shift+` or Shift+F | fly |
 | Escape | stop dragging, placing or measuring; else deselect |
 | Enter; R while placing | place in the middle of the view; turn the stand-in |
 | Ctrl+Shift+R | reset layout: default docking, every panel shown |
@@ -446,7 +466,8 @@ docking.
 | Path | Content |
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
-| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport, camera input |
+| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport; hands the devices to the viewport controller |
+| `apps/oe-editor/view_nav.{hpp,cpp}` | the navigation gizmo |
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
@@ -474,6 +495,7 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `journal.hpp`, `file_io.hpp`, `serialize.hpp` | the journal, atomic writes and the lock, byte writing |
 | `test_document.hpp` | the test document and its commands: the example for a new document type |
 | `preferences.hpp` | the preferences file |
+| `viewport_controller.hpp`, `view_axes.hpp`, `navigation.hpp` | what mouse, touchpad and keys do to the camera (`render/camera.hpp`), transitions and fly navigation; the axis views; telling a touchpad from a wheel |
 | `project.hpp` | `Project`: a mod folder, `mod.toml`, its documents |
 | `map_document.hpp` | `MapDocument`: a map's elements, groups, search and properties; objects change only through commands |
 | `map_commands.hpp` | the commands of a map (add, remove, place, flags, group, values) and their byte form |
@@ -506,6 +528,7 @@ old and new values, writes itself and is registered in `commands()`.
 | Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); not yet run on Windows or Linux |
 | Saving, recovery, New mod's map, rename in the interface | the UI test, on macOS (2026-12-17) |
 | Views, G R S, touchpad scroll and pinch, Mac keys, the light editor's edits, opening a prototype from a map | the same UI test, on macOS (2026-12-16); scroll and pinch are sent by the script, not by a real touchpad, and it has not run on Windows since these were added |
+| The camera and what drives it: pan in front, side and top views, the point under the pointer, zoom to it, axis views, framing, poles and zero distance | `tests/render/test_camera.cpp`, `tests/editor/test_viewport.cpp`; middle-button, Alt-drag, box-select and fly flows in the UI test; macOS (2026-12-17), not on Windows or Linux. A real middle button, pointer capture while flying and a real touchpad are untried by a script |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |

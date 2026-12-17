@@ -98,10 +98,11 @@ class MapView {
     std::optional<Vec3> model_hit(Vec2 at, Vec2 size) const;
     // The elements at a place of the viewport (from its top left, in the interface's units).
     std::vector<editor::PickShapes::Hit> pick(Vec2 at, Vec2 size) const;
-    // Turns the camera's target to the elements, or to the whole scene.
+    // Moves the camera so that the elements, or the whole scene, are in view; it looks the same way.
     void frame_elements(std::span<const editor::ElementId> ids);
     void frame_element(editor::ElementId id) { frame_elements({&id, 1}); }
     void frame_all();
+    void frame_box(const Aabb& box);
     // Lines and markers of the shown layers and the selection, over the picture.
     void draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const;
 
@@ -212,6 +213,7 @@ class MapView {
     // The ghost: instances per prototype, made once, shown one at a time.
     std::unordered_map<std::string, std::vector<viewer::Scene::Part>> ghosts_;
     std::string ghost_;
+    float aspect_ = 16.0f / 9; // of the picture last drawn
 };
 
 } // namespace oe::editor_app

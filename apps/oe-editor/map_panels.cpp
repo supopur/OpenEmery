@@ -196,7 +196,7 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
                     select(e.id, ImGui::GetIO().KeyCtrl);
                     outliner_shows_ = document.selection().primary(); // already in view
                     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        view_->frame_element(e.id);
+                        gliding([&] { view_->frame_element(e.id); });
                     }
                 }
                 ui_mark("outliner.row." + std::to_string(row));
@@ -240,7 +240,7 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
     }
     ImGui::TextWrapped("%s", element->label.c_str());
     if (ImGui::Button("Frame")) {
-        view_->frame_elements(document.selection().ids());
+        gliding([&] { view_->frame_elements(document.selection().ids()); });
     }
     if (editor::is_object_layer(element->layer) && tools_) {
         object_fields(document, primary, several);
@@ -645,7 +645,7 @@ void EditorApp::palette_popup() {
                 {"Go to " + std::string(editor::layer_name(e.layer)) + " " + e.label, [this, id = e.id] {
                      select(id, false);
                      view_->sync();
-                     view_->frame_element(id);
+                     gliding([&] { view_->frame_element(id); });
                  }});
         }
     }
