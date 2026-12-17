@@ -648,3 +648,25 @@ TEST_CASE("simulation: traffic toggle and snapshot kind counts") {
     sim.write_snapshot(snap);
     CHECK(snap.traffic_enabled == false);
 }
+
+TEST_CASE("simulation: an object a script creates is drawn where it is put") {
+    Simulation sim(SimSetup{});
+    const ObjectId tag = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "sichtung_rot.e4p", "tag", {100, 200, 0}, 0, kNoPlayer});
+    sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(tag)); // drawn before it is ever moved
+    CHECK(snap.find(tag)->position.x == doctest::Approx(100));
+    sim.execute(cmd::SetPosition{tag, {100, 200, 300}}); // hung above a patient, as BFERF's Sichtung does
+    sim.tick();
+    sim.write_snapshot(snap);
+    const auto listed = std::find_if(snap.spawned.begin(), snap.spawned.end(),
+                                     [&](const Snapshot::Spawned& s) { return s.id == tag; });
+    REQUIRE(listed != snap.spawned.end());
+    CHECK(listed->prototype == "sichtung_rot.e4p");
+    CHECK_FALSE(listed->vehicle);
+    const ObjectState* state = snap.find(tag);
+    REQUIRE(state);
+    CHECK(state->position.z == doctest::Approx(300));
+}

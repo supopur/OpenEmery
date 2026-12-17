@@ -481,6 +481,13 @@ built, at `Spawn` and for traffic people:
   commands it had before lifting (also those a script assigned; **unknown** whether the original
   keeps them; BFERF's teams list theirs in the prototype, so either reading works there); the
   carried person then has `kPoseStretcher` ([legacy/animations.md](legacy/animations.md#paramedic-team)).
+  A paramedic team that gets into a vehicle with its patient **still carries it inside**
+  (`IsCarryingPerson`, the `...injured.e4p` prototype): BFERF's `VCmdHospital` looks for such a
+  passenger at the hospital and only then replaces the ambulance and its crew (**likely**, from that
+  script). The carry ends when either gets out or is taken out (`LeaveVehicle`; any other way is
+  noticed in the next tick). Stretcher teams and people in a transport place get in and out at the
+  vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
+  and `emptycar` send its teams to the rear point `POS_G2`).
 - **Arrest** (`Arrest`, `Release`): see "Arrests and fights". The officer walks up, takes hold
   for the length of the `arrest` clip and then leads the suspect: `PersonState::leading` /
   `led_by`, `Mover::linked` of the officer, `arrested` on the suspect (not for `link_only`). The
@@ -1395,7 +1402,9 @@ their commands. What the engine does for that (D-090):
 - **Prototypes named at run time** (from game strings) have no preloaded unit data:
   `SimSetup::load_prototype` reads commands, seats, doors, fire data and size when a unit
   is first made from one.
-- Views learn every unit made while the game runs from `Snapshot::spawned`.
+- Views learn every unit made while the game runs from `Snapshot::spawned`, and every object a
+  script creates (`Game::CreateObject`; BFERF's triage tags): such an object stays a plain object,
+  and `Snapshot::objects` carries its place (as for a mover) so the view can draw it.
 - `Game::GetActors(name)` also finds the map's virtual objects, **before** any unit: the
   scripts name the new vehicle after its call sign and take the first actor of that name as
   its parking spot. A virtual object's position is the centre of its polygon (**likely**).

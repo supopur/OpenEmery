@@ -1382,9 +1382,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                     }
                     fire_.add_object(world_, id);
-                    if (is_mover) {
-                        created_.push_back(id);
-                    }
+                    created_.push_back(id); // objects too: BFERF's triage tags are drawn
                     events_.push_back(event::Spawned{id});
                 }
             } else if constexpr (std::is_same_v<T, cmd::Remove>) {
@@ -1864,7 +1862,12 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
     return p;
 }
 
-Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from) const {
+Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from, bool rear) const {
+    if (rear) {
+        if (auto p = door_point(v.id, model::DoorUse::Special, from)) {
+            return *p;
+        }
+    }
     if (auto p = door_point(v.id, model::DoorUse::Person, from)) {
         return *p;
     }
@@ -1873,6 +1876,20 @@ Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from) const {
     Vec3 door = world_.position(v.slot) + Vec3{std::sin(h), -std::cos(h), 0} * (v.params.width * 0.5f + 50);
     door.z = ground_height(door.x, door.y);
     return door;
+}
+
+// A stretcher goes in and out at the back (likely: BFERF's entercar sends its stretcher teams to
+// the ambulance's rear point POS_G2, and its emptycar puts them there before they get out).
+bool Simulation::uses_rear_door(const Mover& person) const {
+    const PersonState* p = persons_.find(person.id);
+    if (!p) {
+        return false;
+    }
+    if (p->paramedic_team) {
+        return true;
+    }
+    const Mover* v = world_.mover(person.vehicle);
+    return v && std::find(v->transports.begin(), v->transports.end(), person.id) != v->transports.end();
 }
 
 std::uint32_t Simulation::animation_index(const std::string& name) {
@@ -2176,7 +2193,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (m.equipment != 0 && !setup_.hoses.enter_vehicle_with_equipment) {
             return false; // put the equipment away first
         }
-        return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(vs));
+        return plan_walk(m, pos, vehicle_door(*v, pos, uses_rear_door(m))) || plan_walk(m, pos, world_.position(vs));
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
@@ -2184,7 +2201,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
             return false;
         }
         const Vec3 vp = world_.position(v->slot);
-        Vec3 door = vehicle_door(*v, vp);
+        Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
         // People getting out one after another stand side by side along the vehicle, in
         // further rows where there is no room. Spots are compared after snapping to walkable
         // ground, which can bring several to one place.
@@ -2213,6 +2230,16 @@ bool Simulation::start_action(Mover& m, Action& a) {
         door = stand;
         door.z = ground_height(door.x, door.y);
         const ObjectId vehicle = m.vehicle;
+        // A team getting out leaves its patient inside, and the other way round.
+        if (PersonState* me = persons_.find(m.id)) {
+            for (const ObjectId other : {me->carrying, me->carried_by}) {
+                if (PersonState* o = other ? persons_.find(other) : nullptr) {
+                    (o->carried_by == m.id ? o->carried_by : o->carrying) = kNoObject;
+                }
+            }
+            me->carrying = kNoObject;
+            me->carried_by = kNoObject;
+        }
         std::erase(v->passengers, m.id);
         std::erase(v->transports, m.id);
         m.vehicle = kNoObject;
@@ -3395,6 +3422,15 @@ void Simulation::update(Mover& m) {
         }
         if (carried) { // the person carried goes into a transport place (a stretcher)
             put_in_transport(*v, carried);
+            // A paramedic team still carries its patient on the stretcher inside: BFERF's
+            // VCmdHospital asks a passenger IsCarryingPerson and reads its "...injured.e4p"
+            // (likely, docs/legacy/animations.md "Paramedic team"). It ends when either gets out.
+            PersonState* team = persons_.find(m.id);
+            PersonState* patient = persons_.find(carried);
+            if (team && patient && team->paramedic_team) {
+                team->carrying = carried;
+                patient->carried_by = m.id;
+            }
         }
         v->passengers.push_back(m.id);
         m.vehicle = vehicle_id;
@@ -4140,9 +4176,19 @@ void Simulation::tick() {
             step_mover(m);
         }
     }
-    // Carried people go with their carrier.
-    for (const PersonState& p : persons_.all()) {
+    // Carried people go with their carrier. A carry inside a vehicle ends when the two are no
+    // longer in the same one (one got out or was taken out).
+    for (PersonState& p : persons_.all()) {
         if (!p.carried_by) {
+            continue;
+        }
+        const Mover* pm = world_.mover(p.id);
+        const Mover* cm = world_.mover(p.carried_by);
+        if (pm && cm && pm->vehicle != cm->vehicle) {
+            if (PersonState* carrier = persons_.find(p.carried_by); carrier && carrier->carrying == p.id) {
+                carrier->carrying = kNoObject;
+            }
+            p.carried_by = kNoObject;
             continue;
         }
         const std::uint32_t ps = world_.slot(p.id), cs = world_.slot(p.carried_by);
@@ -4409,6 +4455,25 @@ void Simulation::write_snapshot(Snapshot& out) const {
         } else if (const float max_energy = fire_.max_energy(m.id); max_energy > 0) {
             s.health = std::clamp(fire_.energy(m.id) / max_energy, 0.0f, 1.0f);
         }
+    }
+    // Objects a script created and never moved (BFERF's triage tags): where they are, to be drawn.
+    bool added = false;
+    for (const ObjectId id : created_) {
+        const std::uint32_t slot = world_.slot(id);
+        if (slot == World::kNoSlot || world_.mover(id)) {
+            continue;
+        }
+        ObjectState& s = out.objects.emplace_back();
+        s.id = id;
+        s.flags = world_.flags(slot);
+        s.position = world_.position(slot);
+        s.rotation = world_.rotation(slot);
+        s.health = 1;
+        added = true;
+    }
+    if (added) {
+        std::sort(out.objects.begin(), out.objects.end(),
+                  [](const ObjectState& a, const ObjectState& b) { return a.id < b.id; });
     }
     // Who treats whom this tick.
     for (const PersonState& p : persons_.all()) {

@@ -191,6 +191,7 @@ class PersonSystem {
     PersonState* find(ObjectId id);
     const PersonState* find(ObjectId id) const;
     const std::vector<PersonState>& all() const { return persons_; }
+    std::vector<PersonState>& all() { return persons_; }
     std::vector<PersonState>& all_mutable() { return persons_; }
 
     void set_rules(const WoundRules& rules) { rules_ = rules; }

@@ -1095,7 +1095,10 @@ class Simulation {
     // ChangePrototype: the new prototype's commands and person role.
     void adopt_prototype(ObjectId id, const std::string& prototype);
     // Where a vehicle's person door is (for getting in and out), on the ground.
-    Vec3 vehicle_door(const Mover& v, Vec3 from) const;
+    // Where a person gets in or out; `rear`: the rear (Special) door where the vehicle has one,
+    // for stretcher teams and the people on stretchers.
+    Vec3 vehicle_door(const Mover& v, Vec3 from, bool rear = false) const;
+    bool uses_rear_door(const Mover& person) const;
     void remove_doomed();
     void rescue_transported(const Mover& m);
     void begin_stretcher(ObjectId team);

@@ -329,9 +329,18 @@ TEST_CASE("persons: lift, carry, put down, load into an ambulance") {
     REQUIRE(v);
     CHECK(std::find(v->passengers.begin(), v->passengers.end(), team) != v->passengers.end());
     CHECK(std::find(v->transports.begin(), v->transports.end(), pat) != v->transports.end());
+    CHECK((sim.world().flags(sim.world().slot(pat)) & kInVehicle) != 0);
+    // Inside, the team still has the patient on its stretcher (BFERF's hospital script asks).
+    run(sim, 3);
+    CHECK(person(sim, team).carrying == pat);
+    CHECK(person(sim, pat).carried_by == team);
+
+    // The team gets out alone: the patient stays inside, the carry is over.
+    sim.execute(cmd::LeaveVehicle{team});
+    run(sim, 2);
     CHECK_FALSE(person(sim, team).carrying);
     CHECK_FALSE(person(sim, pat).carried_by);
-    CHECK((sim.world().flags(sim.world().slot(pat)) & kInVehicle) != 0);
+    CHECK(std::find(v->transports.begin(), v->transports.end(), pat) != v->transports.end());
 }
 
 TEST_CASE("persons: a paramedic team carries on its stretcher as its injured prototype") {

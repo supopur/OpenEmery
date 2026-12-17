@@ -594,6 +594,10 @@ class FireSystem {
         std::int32_t ignore_energy = 0;
         BurnStatus status = BurnStatus::Normal;
         bool exploded = false, destroyed = false, injured = false, smoking = false, collapses = false;
+        // Energy lost to fire, an explosion or a hit since the last status update: only that starts
+        // a vehicle smoking, not a script setting the energy (BFERF uses an ambulance's energy bar
+        // as the treatment progress, docs/fire.md "Vehicles").
+        bool damaged = false;
         bool heat_endangered = false, smoke_endangered = false;
         bool touched = false; // in touched_
     };

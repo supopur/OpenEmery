@@ -988,6 +988,7 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
                 const float dmg = force * params_.explosion_damage * falloff;
                 if (o->kind == ObjectKind::Vehicle && !o->destroyed) {
                     o->energy = std::max(0.0f, o->energy - dmg);
+                    o->damaged = true;
                     if (o->energy <= 0.0f) {
                         o->destroyed = true;
                         events.push_back(event::Destroyed{o->id});
@@ -1015,6 +1016,7 @@ bool FireSystem::damage_energy(ObjectId object_id, float amount, std::vector<Fir
         return true;
     }
     o->energy = std::max(0.0f, o->energy - amount);
+    o->damaged = true;
     if (o->energy <= 0.0f && o->kind == ObjectKind::Vehicle) {
         o->destroyed = true;
         events.push_back(event::Destroyed{o->id});
@@ -1774,6 +1776,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                 if (total_start > 0.0f) {
                     const float burnt_df = prev_fuel - fuel_[i];
                     o->energy = std::max(0.0f, o->energy - o->max_energy * (burnt_df / total_start));
+                    o->damaged = true;
                     touch(*o);
                 }
             }
@@ -2046,9 +2049,11 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
                 o->destroyed = true;
                 events.push_back(event::Destroyed{o->id});
             }
-            if (o->energy > 0.0f && o->energy < o->max_energy * params_.vehicle_smoke_below && !o->smoking) {
+            if (o->damaged && o->energy > 0.0f && o->energy < o->max_energy * params_.vehicle_smoke_below &&
+                !o->smoking) {
                 o->smoking = true;
             }
+            o->damaged = false;
         }
         update_status(*o, events);
     }
