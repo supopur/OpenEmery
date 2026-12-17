@@ -1935,6 +1935,8 @@ int main(int argc, char** argv) {
                     }
                 } else if (a.kind == Kind::Command) {
                     pending_command = a.arg; // pressed when the command bar of the selection has arrived
+                } else if (a.kind == Kind::Callout) {
+                    sim_view.start_callout(std::atoi(a.arg.c_str()));
                 } else if (a.kind == Kind::Shot) {
                     pending_shot = a.arg;
                 }

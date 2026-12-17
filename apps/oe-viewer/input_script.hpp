@@ -15,6 +15,7 @@
 //   <seconds> select <unit>      select a vehicle or person by name
 //   <seconds> key <k>            press a key (one letter or digit, or F1..F3 or F10: N ignites, F1 blue lights, F10 options)
 //   <seconds> command <name>     press this button of the selection's command bar (e.g. Extinguish)
+//   <seconds> callout <id>       start this call of the mod's call list (as the debug HUD's Callouts panel)
 //   <seconds> shot <file.png>    write a screenshot
 //   <seconds> quit
 // Seconds count from when the map has loaded.
@@ -35,7 +36,7 @@ class InputScript {
 
     // Steps the input cannot do itself, for the viewer.
     struct Action {
-        enum class Kind { Look, Select, Command, Shot, Quit } kind;
+        enum class Kind { Look, Select, Command, Callout, Shot, Quit } kind;
         std::string arg;
     };
     // Changes `in` for the steps due at `t` (seconds) in a window of `width` x

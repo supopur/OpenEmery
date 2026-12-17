@@ -1596,7 +1596,7 @@ Objects get their commands from their prototype's `<commands>` list, then the ma
 own list; spawned objects (traffic, bought units, `cmd::Spawn`) get their prototype's.
 The scripts' refusals and messages go to stderr. `--squad` puts a test squad of the
 player's on the roads nearest the camera (TLF, RTW, RHC, two firefighters, two
-paramedics), because maps place no squad. `--input <file>` plays timed clicks, keys and
+paramedics), because maps place no squad. `--input <file>` plays timed clicks, keys, calls (`<s> callout <id>`) and
 screenshots in the window (`apps/oe-viewer/input_script.hpp`) to check orders without a
 person at the controls.
 

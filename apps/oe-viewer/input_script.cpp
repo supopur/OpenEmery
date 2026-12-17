@@ -82,7 +82,7 @@ bool InputScript::load(const std::string& path, std::string& error) {
                 return false;
             }
         } else if (s.verb == "look" || s.verb == "select" || s.verb == "shot" || s.verb == "command" ||
-                   s.verb == "key") {
+                   s.verb == "key" || s.verb == "callout") {
             std::getline(in >> std::ws, s.arg);
             if (s.arg.empty()) {
                 error = path + ":" + std::to_string(number) + ": " + s.verb + " wants an argument";
@@ -150,6 +150,8 @@ std::vector<InputScript::Action> InputScript::apply(drivers::InputFrame& in, dou
             in.pressed[static_cast<int>(key_named(s.arg))] = true;
         } else if (s.verb == "command") {
             out.push_back({Action::Kind::Command, s.arg});
+        } else if (s.verb == "callout") {
+            out.push_back({Action::Kind::Callout, s.arg});
         } else if (s.verb == "look") {
             out.push_back({Action::Kind::Look, s.arg});
         } else if (s.verb == "select") {
