@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -182,6 +183,78 @@ struct FreePlay {
             if (s.vehicle && has_command(*sim, s.id, command)) out.emplace(s.name, s.id);
         }
         return out;
+    }
+
+    // ---- Callouts (OECallout). KH registers its call types when its game loop starts and lists
+    // them by id; the debug HUD, FOXPOL and others start one through the mod's own FOXCMInsertCall.
+
+    // True once the mod's call types are registered; runs its FOXCMInit (idempotent) if they are not.
+    bool ensure_callout_types(ObjectId any) {
+        if (sim->callouts().types().empty()) {
+            cmd::ExecuteCommand init; // not a unit's command: the mod queues it on its game loop object
+            init.object = init.target = any;
+            init.command = "FOXCMInit";
+            init.check_target = false;
+            sim->execute(init);
+            run(3);
+        }
+        return !sim->callouts().types().empty();
+    }
+
+    // The call type the mod keeps for a call id ("" if there is none).
+    std::string callout_type_of(int id) const {
+        const std::string* name =
+            sim->world().data().get_string(DataOwner::global(), "kh.calltype." + std::to_string(id));
+        return name ? *name : std::string();
+    }
+
+    // Starts the call with this id as the debug HUD does (FOXCMInsertCall, id + 1000 * place number)
+    // and returns the new call, or nullptr. The mod may refuse (no free place for it), so it asks
+    // up to `tries` times. With `hidden`, a call that a unit of ours is already close enough to see
+    // is ended again and another one is asked for.
+    const Callout* start_call(ObjectId by, int id, bool hidden = false, int tries = 8) {
+        const std::string type = callout_type_of(id);
+        if (type.empty()) return nullptr;
+        for (int place = 1; place <= tries; ++place) {
+            const std::uint32_t first = sim->callouts().next_id();
+            cmd::ExecuteCommand insert;
+            insert.object = insert.target = by;
+            insert.command = "FOXCMInsertCall";
+            insert.child_id = id + 1000 * place;
+            insert.check_target = false;
+            sim->execute(insert);
+            run(3);
+            std::uint32_t seen = 0;
+            for (const auto& [number, call] : sim->callouts().calls()) {
+                if (number >= first && call.type == type) seen = number;
+            }
+            if (seen == 0) continue;
+            const Callout* call = sim->callouts().find(seen);
+            if (!hidden || call->phase == CalloutPhase::Hidden) return call;
+            end_call(seen); // a unit is near already: the things are in plain view
+        }
+        return nullptr;
+    }
+
+    void end_call(std::uint32_t call) {
+        cmd::SetCallout end;
+        end.call = call;
+        end.value = CalloutValue::End;
+        end.integer = 0;
+        sim->execute(end);
+        run(1);
+    }
+
+    // The call's line in the list every player sees (nullptr if it is not listed yet).
+    std::optional<CalloutInfo> listed(std::uint32_t call) const {
+        Snapshot snap;
+        sim->write_snapshot(snap);
+        if (snap.callouts) {
+            for (const CalloutInfo& info : *snap.callouts) {
+                if (info.id == call) return info;
+            }
+        }
+        return std::nullopt;
     }
 
     void report() {
