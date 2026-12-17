@@ -90,7 +90,8 @@ void put_lights(const render::PrecipFrame& p, float (*pos)[4], float (*color)[4]
 }
 
 SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, const shaders::ShaderCode& vs_code,
-                                       const shaders::ShaderCode& fs_code, SDL_GPUTextureFormat format) {
+                                       const shaders::ShaderCode& fs_code, SDL_GPUTextureFormat format,
+                                       bool keep_cover = false) {
     SDL_GPUShader* vs = make_shader(device, vs_code, SDL_GPU_SHADERSTAGE_VERTEX);
     SDL_GPUShader* fs = make_shader(device, fs_code, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
@@ -102,8 +103,11 @@ SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, const shaders::Sha
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-        target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
-        target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        // Into the picture the alpha stays as it is; into the far target (keep_cover) it gathers the
+        // cover, premultiplied, for the composite.
+        target.blend_state.src_alpha_blendfactor = keep_cover ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ZERO;
+        target.blend_state.dst_alpha_blendfactor =
+            keep_cover ? SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA : SDL_GPU_BLENDFACTOR_ONE;
         target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
         SDL_GPUGraphicsPipelineCreateInfo pi{};
         pi.vertex_shader = vs;
@@ -206,8 +210,10 @@ Result<void> GpuPrecip::create(SDL_GPUDevice* device, SDL_GPUSampler* nearest, S
     atlas_ = upload_atlas();
     streaks_ = make_pipeline(device_, shaders::kPrecipVert, shaders::kPrecipFrag, hdr_format);
     splashes_ = make_pipeline(device_, shaders::kPrecipSplashVert, shaders::kPrecipSplashFrag, hdr_format);
-    far_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarFrag, hdr_format);
-    if (!streaks_ || !splashes_ || !far_ || !atlas_ || !atlas_sampler_) {
+    hdr_format_ = hdr_format;
+    far_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarFrag, hdr_format, true);
+    far_composite_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarCompositeFrag, hdr_format);
+    if (!streaks_ || !splashes_ || !far_ || !far_composite_ || !atlas_ || !atlas_sampler_) {
         const std::string error = std::string("creating the rain and snow pipelines: ") + SDL_GetError();
         release();
         return make_error(error);
@@ -227,7 +233,12 @@ void GpuPrecip::release() {
         SDL_ReleaseGPUSampler(device_, atlas_sampler_);
         atlas_sampler_ = nullptr;
     }
-    for (SDL_GPUGraphicsPipeline** p : {&streaks_, &splashes_, &far_}) {
+    if (far_target_) {
+        SDL_ReleaseGPUTexture(device_, far_target_);
+        far_target_ = nullptr;
+        far_w_ = far_h_ = 0;
+    }
+    for (SDL_GPUGraphicsPipeline** p : {&streaks_, &splashes_, &far_, &far_composite_}) {
         if (*p) {
             SDL_ReleaseGPUGraphicsPipeline(device_, *p);
             *p = nullptr;
@@ -238,9 +249,14 @@ void GpuPrecip::release() {
 std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_GPUTexture* distance,
                                 std::uint32_t width, std::uint32_t height, const Mat4& view_projection,
                                 const render::FrameParams& frame, const render::PrecipFrame& precip) {
-    if (!streaks_ || !splashes_ || !far_ || !precip.active() || width == 0 || height == 0) {
+    if (!streaks_ || !splashes_ || !far_ || !far_composite_ || !precip.active() || width == 0 || height == 0) {
         return 0;
     }
+    // Far rain and snow first, at half the width and height into their own target (a quarter of
+    // the pixels: the bands' loop is the expensive part), laid over the picture below.
+    const bool far = precip.far_layers > 0 && (precip.rain_level > 0 || precip.snow_level > 0) &&
+                     record_far(cmd, distance, width, height, frame, precip);
+    std::uint32_t draws = far ? 2 : 0;
     SDL_GPUColorTargetInfo color{};
     color.texture = hdr;
     color.load_op = SDL_GPU_LOADOP_LOAD;
@@ -252,7 +268,6 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
     const SDL_GPUViewport vp{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
     SDL_SetGPUViewport(pass, &vp);
     const SDL_GPUTextureSamplerBinding scene{distance, nearest_};
-    std::uint32_t draws = 0;
 
     // The camera's axes in world space: the rows of the view matrix (it looks along its -Z).
     const Vec3 right{frame.view.m[0][0], frame.view.m[0][1], frame.view.m[0][2]};
@@ -307,46 +322,11 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         ++draws;
     }
 
-    // Far rain and snow: one full-screen triangle per kind, world-fixed drops in depth bands
-    // (precip_far.frag), so it falls over the whole view and not only in the box around the focus.
-    if (precip.far_layers > 0 && (precip.rain_level > 0 || precip.snow_level > 0)) {
-        SDL_BindGPUGraphicsPipeline(pass, far_);
-        SDL_BindGPUFragmentSamplers(pass, 0, &scene, 1);
-        const float p00 = frame.projection.m[0][0], p11 = frame.projection.m[1][1];
-        const float sun_up = std::clamp(-precip.sun_direction.z * 2.0f, 0.0f, 1.0f);
-        for (const bool snow : {false, true}) {
-            const float level = snow ? precip.snow_level : precip.rain_level;
-            if (level <= 0) {
-                continue;
-            }
-            FarUniforms fu{};
-            put3(fu.eye, frame.eye, snow ? 1.0f : 0.0f);
-            put3(fu.forward, forward, level);
-            put3(fu.right, right, std::fabs(p00) > 1e-6f ? 1.0f / std::fabs(p00) : 1.0f);
-            put3(fu.up, up, std::fabs(p11) > 1e-6f ? 1.0f / std::fabs(p11) : 1.0f);
-            fu.screen[0] = static_cast<float>(width);
-            fu.screen[1] = static_cast<float>(height);
-            fu.screen[2] = precip.pixel_per_depth;
-            fu.screen[3] = static_cast<float>(precip.far_layers);
-            put3(fu.phase, snow ? precip.snow_phase : precip.rain_phase, snow ? 0.55f : 0.3f);
-            put3(fu.velocity, snow ? precip.snow_velocity : precip.rain_velocity, precip.streak_seconds);
-            // Lit like the near particles (precip.vert), without the lamps: far drops are many and faint.
-            Vec3 lit;
-            if (snow) {
-                lit = {0.8f * (precip.ambient.x + precip.sun_color.x * sun_up * 0.75f),
-                       0.8f * (precip.ambient.y + precip.sun_color.y * sun_up * 0.75f),
-                       0.8f * (precip.ambient.z + precip.sun_color.z * sun_up * 0.75f)};
-            } else {
-                lit = {precip.ambient.x * 1.1f + precip.sun_color.x * sun_up * 0.45f + 0.012f,
-                       precip.ambient.y * 1.1f + precip.sun_color.y * sun_up * 0.45f + 0.012f,
-                       precip.ambient.z * 1.1f + precip.sun_color.z * sun_up * 0.45f + 0.012f};
-            }
-            lit = {std::min(lit.x, colour_cap), std::min(lit.y, colour_cap), std::min(lit.z, colour_cap)};
-            put3(fu.colour, lit, snow ? 0.85f : 0.5f);
-            SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof(fu));
-            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-            ++draws;
-        }
+    if (far) { // the far rain and snow, drawn above at half size
+        SDL_BindGPUGraphicsPipeline(pass, far_composite_);
+        const SDL_GPUTextureSamplerBinding far_rain{far_target_, linear_};
+        SDL_BindGPUFragmentSamplers(pass, 0, &far_rain, 1);
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     }
 
     // Splashes of the rain, on every surface that faces up.
@@ -379,6 +359,91 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
     }
     SDL_EndGPURenderPass(pass);
     return draws;
+}
+
+
+bool GpuPrecip::record_far(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, std::uint32_t width,
+                           std::uint32_t height, const render::FrameParams& frame,
+                           const render::PrecipFrame& precip) {
+    const std::uint32_t w = std::max(width / 2, 1u), h = std::max(height / 2, 1u);
+    if (!far_target_ || far_w_ != w || far_h_ != h) {
+        if (far_target_) {
+            SDL_ReleaseGPUTexture(device_, far_target_);
+        }
+        SDL_GPUTextureCreateInfo ci{};
+        ci.type = SDL_GPU_TEXTURETYPE_2D;
+        ci.format = hdr_format_;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ci.width = w;
+        ci.height = h;
+        ci.layer_count_or_depth = 1;
+        ci.num_levels = 1;
+        far_target_ = SDL_CreateGPUTexture(device_, &ci);
+        far_w_ = far_target_ ? w : 0;
+        far_h_ = far_target_ ? h : 0;
+        if (!far_target_) {
+            return false;
+        }
+    }
+    SDL_GPUColorTargetInfo color{};
+    color.texture = far_target_;
+    color.load_op = SDL_GPU_LOADOP_CLEAR;
+    color.clear_color = {0, 0, 0, 0};
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
+    if (!pass) {
+        return false;
+    }
+    const SDL_GPUViewport vp{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
+    SDL_SetGPUViewport(pass, &vp);
+    const SDL_GPUTextureSamplerBinding scene{distance, nearest_};
+    const Vec3 right{frame.view.m[0][0], frame.view.m[0][1], frame.view.m[0][2]};
+    const Vec3 up{frame.view.m[1][0], frame.view.m[1][1], frame.view.m[1][2]};
+    const Vec3 forward{-frame.view.m[2][0], -frame.view.m[2][1], -frame.view.m[2][2]};
+    const float colour_cap = 0.6f / std::max(frame.exposure, 0.05f);
+    // Far rain and snow: one full-screen triangle per kind, world-fixed drops in depth bands
+    // (precip_far.frag), so it falls over the whole view and not only in the box around the focus.
+    {
+        SDL_BindGPUGraphicsPipeline(pass, far_);
+        SDL_BindGPUFragmentSamplers(pass, 0, &scene, 1);
+        const float p00 = frame.projection.m[0][0], p11 = frame.projection.m[1][1];
+        const float sun_up = std::clamp(-precip.sun_direction.z * 2.0f, 0.0f, 1.0f);
+        for (const bool snow : {false, true}) {
+            const float level = snow ? precip.snow_level : precip.rain_level;
+            if (level <= 0) {
+                continue;
+            }
+            FarUniforms fu{};
+            put3(fu.eye, frame.eye, snow ? 1.0f : 0.0f);
+            put3(fu.forward, forward, level);
+            put3(fu.right, right, std::fabs(p00) > 1e-6f ? 1.0f / std::fabs(p00) : 1.0f);
+            put3(fu.up, up, std::fabs(p11) > 1e-6f ? 1.0f / std::fabs(p11) : 1.0f);
+            fu.screen[0] = static_cast<float>(far_w_);
+            fu.screen[1] = static_cast<float>(far_h_);
+            fu.screen[2] = precip.pixel_per_depth * static_cast<float>(height) / static_cast<float>(far_h_);
+            fu.screen[3] = static_cast<float>(precip.far_layers);
+            put3(fu.phase, snow ? precip.snow_phase : precip.rain_phase, snow ? 0.5f : 0.28f);
+            put3(fu.velocity, snow ? precip.snow_velocity : precip.rain_velocity, precip.streak_seconds);
+            // Lit like the near particles (precip.vert), without the lamps: far drops are many and faint.
+            Vec3 lit;
+            if (snow) {
+                lit = {0.8f * (precip.ambient.x + precip.sun_color.x * sun_up * 0.75f),
+                       0.8f * (precip.ambient.y + precip.sun_color.y * sun_up * 0.75f),
+                       0.8f * (precip.ambient.z + precip.sun_color.z * sun_up * 0.75f)};
+            } else {
+                lit = {precip.ambient.x * 1.1f + precip.sun_color.x * sun_up * 0.45f + 0.012f,
+                       precip.ambient.y * 1.1f + precip.sun_color.y * sun_up * 0.45f + 0.012f,
+                       precip.ambient.z * 1.1f + precip.sun_color.z * sun_up * 0.45f + 0.012f};
+            }
+            lit = {std::min(lit.x, colour_cap), std::min(lit.y, colour_cap), std::min(lit.z, colour_cap)};
+            put3(fu.colour, lit, snow ? 0.85f : 0.5f);
+            SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof(fu));
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        }
+    }
+
+    SDL_EndGPURenderPass(pass);
+    return true;
 }
 
 } // namespace oe::drivers

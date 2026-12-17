@@ -40,7 +40,13 @@ class GpuPrecip {
     SDL_GPUSampler* atlas_sampler_ = nullptr; // linear, mipmapped, clamped; ours
     SDL_GPUGraphicsPipeline* streaks_ = nullptr; // rain streaks and snow flakes
     SDL_GPUGraphicsPipeline* splashes_ = nullptr;
-    SDL_GPUGraphicsPipeline* far_ = nullptr; // far rain and snow, full screen (precip_far.frag)
+    SDL_GPUGraphicsPipeline* far_ = nullptr; // far rain and snow, half size (precip_far.frag)
+    SDL_GPUGraphicsPipeline* far_composite_ = nullptr; // ... laid over the picture
+    SDL_GPUTexture* far_target_ = nullptr; // half the picture's width and height
+    std::uint32_t far_w_ = 0, far_h_ = 0;
+    SDL_GPUTextureFormat hdr_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    bool record_far(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, std::uint32_t width,
+                    std::uint32_t height, const render::FrameParams& frame, const render::PrecipFrame& precip);
 };
 
 } // namespace oe::drivers

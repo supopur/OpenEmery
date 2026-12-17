@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 // Far rain and snow (render::PrecipFrame::far_layers, docs/presentation.md "Weather"): the rain over
 // the whole view, beyond the near particles' box, for the cost of one full-screen pass. No particle
-// is stored or drawn: for each pixel and each of up to eight depth bands (18 m to about 300 m from the
+// is stored or drawn: for each pixel and each of up to eight depth bands (30 m to about 500 m from the
 // eye), the point of the pixel's ray at the band's distance picks the world cells around it; each cell
 // may hold one drop (from a hash of the cell), stacked every few metres in height and moved by the
 // wind and the fall like the near particles. The pixel is lit where its ray passes within about a
@@ -41,8 +41,11 @@ float wrap(float x, float s) {
 }
 
 void main() {
+    // Drawn at half the picture's width and height (precip_far_composite.frag lays it over): the
+    // scene's distance is read at the matching full-size pixel.
     vec2 px = gl_FragCoord.xy;
-    float scene = texelFetch(scene_distance, ivec2(px), 0).r;
+    vec2 scale = vec2(textureSize(scene_distance, 0)) / screen.xy;
+    float scene = texelFetch(scene_distance, ivec2(px * scale), 0).r;
     vec2 ndc = vec2(px.x / screen.x * 2.0 - 1.0, 1.0 - px.y / screen.y * 2.0);
     vec3 ray = normalize(forward.xyz + right.xyz * (ndc.x * right.w) + up.xyz * (ndc.y * up.w));
 
@@ -58,7 +61,7 @@ void main() {
 
     float cover = 0.0; // 1 - product of (1 - each drop's opacity)
     int bands = int(screen.w);
-    float distance_band = 18.0 * kM;
+    float distance_band = 30.0 * kM; // nearer, the near particles' box does the work
     for (int i = 0; i < bands; ++i, distance_band *= 1.5) {
         if (distance_band > scene + 8.0 * kM) {
             break; // the band is behind what the pixel shows: so are all the farther ones
@@ -102,7 +105,8 @@ void main() {
             }
             float miss = length(eye.xyz + ray * s - q);
             float width = pixel * s; // a pixel at that distance
-            float line = 1.0 - smoothstep(0.3 * width, 0.9 * width, miss);
+            // Thin: at half size a full line would be two pixels wide on the picture.
+            float line = 1.0 - smoothstep(0.1 * width, 0.55 * width, miss);
             // Fade as the band's point leaves the drop's cell, so it never pops.
             vec2 off = abs(at.xy - q.xy) / cell;
             float keep = 1.0 - smoothstep(0.6, 1.0, max(off.x, off.y));

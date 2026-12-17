@@ -1089,6 +1089,17 @@ about 3.2 KB, under the 4096-byte limit).
   with its age, lit 1.5 times as bright as the ground it lands on (spray catches the light), so it
   reads as a faint translucent fleck on roofs, roads and water. Puddles get their own ripples from the
   ground shading (`lighting.glsl`), not from here.
+- **Far rain and snow** (`precip_far.frag` + `precip_far_composite.frag`, `far_layers`, Low 3 / Medium 4
+  / High 5 / Ultra 6, `--far-layers`). The near particles fill a box of about 100 m around the focus;
+  from a high camera that box is a patch of rain in a dry city (maintainer, 2026-12-17). The far pass
+  draws rain over the whole view without a particle: per pixel and per depth band (30 m from the eye,
+  each 1.5 times farther), the ray's point at that distance picks two world cells (1, 2, 4 or 8 m, with
+  stacks of 3 to 24 m, so the near particles' wrapped phase moves them too), each with one drop or none
+  from a hash; the pixel is lit where the ray passes within a fraction of a pixel of that drop's streak,
+  in front of the scene. World-fixed like the near drops; a drop fades out as the band's point leaves its
+  cell, so nothing pops. Drawn at **half the width and height** into its own target and laid over the
+  picture with one bilinear read: measured 3.0 ms at full size, 0.47 ms at half size (KH freeplay, Ultra,
+  1280 x 720, MacBook Air, `--measure-graphics`).
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
   the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
   lights (fires) and the fixed lamps of the lamp map (`LampMap::lamps()`, scaled by the lamps' strength:
