@@ -136,6 +136,11 @@ options:
   --smaa off|low|high      SMAA 1x edge smoothing on the finished picture, after multisampling and
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
+  --ssr off|low|medium|high  screen-space reflections on wet ground, water, glass and car paint
+                           (default: the tier's; the tiers are off, low, medium, high). Needs the
+                           scene pass to write the reflection target (stage 5 phase 2) or --ssr-depth-only
+  --ssr-depth-only         reflections without that target, for looking at the trace: normals from
+                           the depth, every up-facing surface wet by the frame's wetness (try --wet 1)
   --threads <n>            loader threads (default: cores - 1)
   --check-prototypes       load and upload every .e4p of the game and mods (no path
                            argument), report what fails, and exit (stability check)
@@ -669,6 +674,7 @@ struct Options {
     std::vector<std::string> light_groups; // --lights: groups of light sidecars
     bool lineup = false;            // --lineup: the path is prototype folders
     bool lights_off = false;        // --lights off
+    bool ssr_depth_only = false;    // --ssr-depth-only: reflections without the reflection target
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     bool wet_given = false;         // --wet: this wetness, not the simulation's
@@ -846,6 +852,15 @@ int main(int argc, char** argv) {
                 return 2;
             }
             opt.graphics_overrides.push_back([q](oe::render::GraphicsSettings& g) { g.anti_aliasing.smaa = *q; });
+        } else if (a == "--ssr") {
+            const auto q = oe::render::parse_ssr_quality(next());
+            if (!q) {
+                std::fprintf(stderr, "--ssr takes off, low, medium or high\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([q](oe::render::GraphicsSettings& g) { g.reflections.quality = *q; });
+        } else if (a == "--ssr-depth-only") {
+            opt.ssr_depth_only = true;
         } else if (a == "--offscreen") {
             opt.offscreen = true;
         } else if (a == "--gpu-wait") {
@@ -1291,6 +1306,8 @@ int main(int argc, char** argv) {
         p.bloom_levels = l.bloom_levels;
         p.fog_divide = l.fog_divide;
         p.smaa = oe::render::smaa_params(graphics.anti_aliasing.smaa);
+        p.ssr = oe::render::ssr_params(graphics.reflections);
+        p.ssr.depth_only = opt.ssr_depth_only;
     };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {

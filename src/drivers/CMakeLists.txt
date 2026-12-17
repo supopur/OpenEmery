@@ -6,6 +6,7 @@ add_library(oe_drivers
   src/gpu_bloom.cpp
   src/gpu_fog.cpp
   src/gpu_smaa.cpp
+  src/gpu_ssr.cpp
 )
 add_library(oe::drivers ALIAS oe_drivers)
 target_include_directories(oe_drivers PUBLIC include)

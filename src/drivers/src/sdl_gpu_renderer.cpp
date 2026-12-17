@@ -39,6 +39,7 @@
 #include "gpu_lamps.hpp"
 #include "gpu_lights.hpp"
 #include "gpu_smaa.hpp"
+#include "gpu_ssr.hpp"
 #include "shaders.generated.hpp"
 
 #include "imgui.h"
@@ -197,6 +198,10 @@ struct Target {
     SDL_GPUTexture* dist_ms = nullptr; // multisampled distance from the eye, or null without MSAA
     SDL_GPUTexture* dist = nullptr;    // resolved (or only) distance from the eye
     SDL_GPUTexture* haze = nullptr;    // heat haze offsets (particles)
+    // Normal, reflectance and roughness of the shaded surfaces (shaders/ssr_normal.glsl), resolved. Null
+    // until the scene pass writes it (docs/presentation.md "Reflections": phase 2 of stage 5); the
+    // reflection pass then only runs in its depth-only debug mode.
+    SDL_GPUTexture* reflect = nullptr;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
@@ -424,6 +429,7 @@ class SdlGpuRenderer final : public Renderer {
     GpuBloom gpu_bloom_;
     GpuFog gpu_fog_;
     GpuSmaa gpu_smaa_;
+    GpuSsr gpu_ssr_;
     bool fog_this_frame_ = false;
     float bloom_strength_ = 0;
     void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
@@ -542,6 +548,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_bloom_.release();
         gpu_fog_.release();
         gpu_smaa_.release();
+        gpu_ssr_.release();
         if (shadow_dummy_) {
             SDL_ReleaseGPUTexture(device_, shadow_dummy_);
         }
@@ -749,6 +756,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (auto r = gpu_smaa_.create(device_, clamp_linear_, frame_sampler_); !r) {
         SDL_Log("SMAA is off: %s", r.error().message.c_str());
         gpu_smaa_.release();
+    }
+    // So are the reflections (D-125).
+    if (auto r = gpu_ssr_.create(device_, clamp_linear_, frame_sampler_, kHdrFormat); !r) {
+        SDL_Log("Reflections are off: %s", r.error().message.c_str());
+        gpu_ssr_.release();
     }
     SDL_GPUTextureCreateInfo di{};
     di.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
@@ -2428,6 +2440,10 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     if (particles) {
         record_particles(cmd, target, frame, *particles);
     }
+    // Reflections of the lit scene (fire and smoke included), added before the fog and the bloom.
+    const bool reflections =
+        gpu_ssr_.run(cmd, {target.hdr, target.dist, target.reflect, target.width, target.height}, frame);
+    stats_.ssr_bytes = reflections ? gpu_ssr_.memory() : 0;
     fog_this_frame_ = false;
     // A rotating beacon's beam shows faintly in clear air too, and strongly in fog.
     const bool beams = frame.object_lights && frame.object_lights->beams && frame.object_lights->enhanced &&

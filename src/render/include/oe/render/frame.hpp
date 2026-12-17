@@ -8,6 +8,7 @@
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
 #include "oe/render/smaa.hpp"
+#include "oe/render/ssr.hpp"
 
 #include <array>
 #include <cstdint>
@@ -109,6 +110,8 @@ struct FrameParams {
     const EmergencyShadowFrame* vehicle_shadows = nullptr;
     // SMAA 1x on the tone-mapped picture (render/smaa.hpp), before the interface; off by default.
     SmaaParams smaa;
+    // Screen-space reflections on the lit scene before tone mapping (render/ssr.hpp); off by default.
+    SsrParams ssr;
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.

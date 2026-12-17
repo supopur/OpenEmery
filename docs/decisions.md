@@ -3,6 +3,58 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-125 — 2026-12-17 — Screen-space reflections: a reflection target written by the scene pass, a Hi-Z of the resolved distance, a history for the reflection buffer only (graphics plan stage 5)
+Reflections ([presentation.md](presentation.md) "Reflections") are screen-space reflections on wet
+ground and puddles, water, glass and car paint, between the scene pass and the bloom. The renderer is
+forward and multisampled, so the decisions are about what the pass can read:
+- **Per-pixel inputs: a third colour target in the scene pass, `reflect` (RGBA8, MSAA-resolved like the
+  HDR colour and the distance target).** `rg`: the shading normal, octahedral, in the world; `b`: the
+  reflectance at normal incidence F0 (0 = does not reflect; the pass adds the Fresnel term); `a`:
+  roughness. The mesh shaders (opaque, alpha-tested, water) write it where they shade; the depth
+  pre-pass, overlays and details mask it (write mask 0, as they do for the distance target); it is
+  cleared to 0, so anything that does not write it does not reflect. The scene pass already has a
+  second target (`dist`, the distance from the eye, R16F, written the same way), so this is one more
+  of the same kind, not a new mechanism. The per-surface settings (wet ground, water, glass, car
+  paint) are applied where it is written, so the pass itself does not know surface kinds.
+- **Depth: the resolved `dist` target, not the multisampled depth buffer** (which is not stored: the
+  pass uses `DONT_CARE`). The first pyramid level turns distance into depth along the camera's
+  forward axis and takes the minimum of the block it covers. A distance resolve averages the samples
+  of an edge pixel; that only matters at silhouettes, and the fog already lives with it. Water must
+  write its own distance (phase 2) so that a reflection starts at the water, not at the bed under it.
+- **Hi-Z as one texture per level (R16F, up to five), not one mip chain.** Rendering into one mip
+  while sampling the one above it of the same texture is a hazard SDL_GPU does not promise to handle,
+  and `tools/compile_shaders.py` does not do compute shaders with textures. The trace binds the five
+  levels as five samplers and picks one with a `switch`. The pass is fragment-only, so it needs
+  nothing the other post passes do not.
+- **Trace at half the frame, one pixel of each 2 x 2 block per frame** (a quarter of the frame on
+  Low, the same rule with 4 x 4). The jitter picks a different pixel each frame, so the history
+  fills the block in four frames. The ray is walked in screen space as a line in (uv, 1 / depth),
+  cell by cell through the pyramid, with a thickness of a few units plus a share of the depth.
+- **A miss is the sky colour (the frame's clear colour), never black**, and the reflection is mixed
+  in as `scene * (1 - w) + reflection * w` with `w` the Fresnel weight: the analytic reflections the
+  mesh shaders already put in the lit colour (lamp streaks, the shine of reflective materials) are
+  what is left of `scene * (1 - w)`, so the fallback to "today's" look is built in. Hits fade
+  towards the frame's edges and the end of the ray into the sky colour.
+- **History for the reflection buffer only (no TAA, D-120).** The resolve blurs the new trace a
+  little and mixes it with last frame's resolved buffer, found by projecting the pixel's world
+  position with last frame's camera; it rejects off-screen history, history of surfaces that moved
+  more than a few texels, and history outside the colour range of the 3 x 3 around. The shown
+  picture, tone mapping and SMAA never see an earlier frame.
+- **Where the pass sits:** after the particles (so a fire is in the scene it reflects), before the
+  fog and the bloom (so a bright reflection blooms). It reflects what is in the frame, particles
+  included; the particles then lie over the reflection they themselves are in. Not exact, cheap.
+- **Not supported:** orthographic cameras (the editor's side views: the pass does nothing), reflecting
+  things off screen (sky colour instead), rough reflections of a cone (roughness only weakens the weight
+  and, with the blur, softens it).
+- **Debug mode, `--ssr-depth-only`:** without the target, normals are rebuilt from the distance and
+  every up-facing surface counts as wet ground by the frame's wetness, to look at the trace before the
+  mesh shaders write the target. Off by default.
+Rejected: SSR in the mesh shaders against last frame's colour (a history of the shown picture, which
+D-120 rules out, and it traces per fragment); a G-buffer pre-pass with normals (a third geometry
+pass for one effect); reconstructing normals from depth only (cannot tell a puddle from dry road or
+water from ground, and costs four fetches per pixel); a compute Hi-Z into mips (above); a cube-map
+probe for the fallback (bounce light, stage 6); TAA-style jitter of the whole image (D-120).
+
 ## D-122 — 2026-12-17 — SMAA 1x: our own GLSL port of the reference, its lookup textures embedded (graphics plan stage 1)
 SMAA 1x (Jimenez et al., [iryoku/smaa](https://github.com/iryoku/smaa), MIT) runs after the scene's
 MSAA resolve and tone mapping, before the game interface and the debug HUD, as three full-screen

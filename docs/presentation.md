@@ -883,6 +883,71 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
 - **Source:** our port of the reference (MIT), tables from its published bytes: D-122,
   `third_party/smaa/README.md`.
 
+## Reflections
+
+Screen-space reflections (graphics plan stage 5, [graphics-plan.md](graphics-plan.md), D-125) on
+wet ground and puddles, water, glass (building and vehicle windows) and glossy car paint. The settings are
+`render::ReflectionSettings` (quality Off / Low / Medium / High and one flag per surface kind), mapped to
+the pass's values by `render::ssr_params` (`render/ssr.hpp`); `oe-viewer --ssr off|low|medium|high` changes
+the quality. Tiers: Low off, Medium Low without car paint, High Medium, Ultra High.
+
+**Built in phase 1 (written, not compiled):** the passes between the scene and the bloom
+(`gpu_ssr.cpp`, `shaders/ssr_*.frag`, `ssr_common.glsl`; `SdlGpuRenderer::record_scene` calls it after the
+particles). All are full-screen fragment passes:
+1. **Pyramid** (`ssr_hiz.frag`): R16F levels, each the nearest depth of the cells below; level 0 from the
+   resolved distance target, at the trace's size (frame / `divide`).
+2. **Trace** (`ssr_trace.frag`): one pixel of each block per frame; for a surface with reflectance F0 > 0
+   (and roughness under the cutoff) the reflected ray is walked through the pyramid in screen space
+   (`hiz_trace`: skip a cell when the ray is in front of its nearest surface, go down a level where the
+   ray may cut it, hit at the first level). Output: rgb the colour seen (the lit scene at a hit, the sky
+   colour on a miss and fading into it near the frame's edge), a the weight (Fresnel with Schlick's
+   term, times `strength`, weakened by roughness).
+3. **Resolve** (`ssr_resolve.frag`): a light blur and the **history of this buffer only**: last frame's
+   resolve, reprojected with last frame's camera, rejected off screen, after fast motion and outside the
+   colour range of the 3 x 3 around. The final image has no history (no TAA, D-120).
+4. **Composite** (`ssr_composite.frag`): blends `scene * (1 - w) + reflection * w` onto the HDR scene
+   (premultiplied, source factor 1, destination 1 - alpha). Pixels that do not reflect (reflectance 0,
+   or the sky) are left alone, so nothing turns black and the analytic reflections in the lit colour stay
+   in the part that is left.
+
+| Quality | Trace size | Steps | Pyramid levels | Longest ray | History |
+|---|---|---|---|---|---|
+| Low | frame / 4 | 20 | 4 | 4000 units (64 m) | 0.85 |
+| Medium | frame / 2 | 32 | 5 | 6000 units (96 m) | 0.8 |
+| High | frame / 2 | 48 | 5 | 9000 units (144 m) | 0.75 |
+
+Thickness 40 units plus 2 % of the depth, hits fade over the outer 12 % of the frame and the last 30 % of
+the ray, reflected light is clamped to 24 (a lamp or flame does not leave a firefly). All values are
+shader uniforms, so changing the setting needs no new pipeline.
+
+**What the pass reads from the scene pass: the `reflect` target (phase 2 writes it).** RGBA8, resolved like
+the HDR colour: `rg` the world normal (octahedral, `shaders/ssr_normal.glsl`), `b` the reflectance at normal
+incidence F0 (0 does not reflect), `a` the roughness; cleared to 0. Without it the pass does not run, except
+with `--ssr-depth-only` (the debug mode: normals from the distance, every up-facing surface wet by
+`FrameParams::wetness`; use `--wet 1`). Reasons and the alternatives: D-125.
+
+**Phase 2 (after the ground session is merged; mesh and lighting shaders):**
+- the `reflect` target: created with the other targets (RGBA8, multisampled and resolved with MSAA), a third
+  colour attachment of the scene pass, a third `SDL_GPUColorTargetDescription` of every scene-pass pipeline
+  (written by opaque, alpha-tested and water; write mask 0 for the pre-pass, overlays, details and the lit
+  polygons of `gpu_lights`); also the pass's input `target.reflect`;
+- `mesh_fragment.glsl` writes `vec4(encode_reflect_normal(n), f0, roughness)` with `f0` and roughness from
+  the surface: wet ground from the ground session's wetness (a scalar and the puddle mask) on up-facing
+  surfaces, a puddle with higher F0 and roughness near 0; glossy car paint from the material
+  (`material_params.z`, the legacy "reflective" flag, on vehicle meshes); glass from the transparent-glass
+  materials and the lit-window quads; each only when its bit of `SsrParams::surfaces` is set;
+- `water.frag` writes the water's own normal and F0 (about 0.08) and **its own distance**, so that a
+  reflection starts at the water and not at the bed;
+- the frame's `SsrParams::surfaces` goes into the lighting uniform (a free `vec4` or a field in an existing
+  one; the block must stay under 4096 bytes, see "Uniform blocks").
+
+**Limits:** orthographic cameras (the editor's side views) get nothing; things off the screen reflect as the
+sky colour; roughness only weakens the reflection and softens it with the resolve's blur (no cone tracing);
+particles are in the scene the trace sees and lie over the reflection they are in; several targets drawn
+in one frame (the editor's viewports) share one history, which the motion test rejects.
+
+**Cost: to be measured** (docs/performance.md "Screen-space reflections").
+
 ## In-game interface
 
 Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mod's)

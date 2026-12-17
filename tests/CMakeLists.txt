@@ -123,6 +123,7 @@ oe_add_tests(render
     render/test_daylight.cpp
     render/test_graphics_settings.cpp
     render/test_smaa.cpp
+    render/test_ssr.cpp
     render/test_night_windows.cpp
     render/test_map_placement_game_data.cpp
 )

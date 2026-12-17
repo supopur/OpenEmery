@@ -11,6 +11,7 @@
 #include "oe/render/fire.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/smaa.hpp"
+#include "oe/render/ssr.hpp"
 #include "oe/render/water.hpp"
 
 #include "oe/core/result.hpp"
@@ -101,8 +102,8 @@ struct StormSettings {
 // Screen-space reflections (stage 5): a Hi-Z trace on surfaces that ask for it; where it misses,
 // the analytic light reflections and the sky. No TAA: only the reflection buffer keeps a history.
 struct ReflectionSettings {
-    enum class Quality : std::uint8_t { Off, Low, Medium, High };
-    Quality quality = Quality::Medium; // resolution and trace steps
+    using Quality = SsrQuality; // Off, Low, Medium, High (render/ssr.hpp): resolution and trace steps
+    Quality quality = Quality::Medium;
     bool wet_ground = true;            // wet roads and puddles
     bool water = true;
     bool glass = true;                 // building and vehicle windows
