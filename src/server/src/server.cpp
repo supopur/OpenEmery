@@ -205,6 +205,9 @@ void set_keys(std::uint8_t keys) {
 
 } // namespace
 
+// Map objects behind the first under the pointer that a click may name (the viewer sends 3).
+constexpr std::ptrdiff_t kBehindMax = 3;
+
 struct GameServer::Impl {
     ServerOptions options;
     std::unique_ptr<Session> session;
@@ -497,15 +500,23 @@ struct GameServer::Impl {
             Vec3 at = spots[i];
             at.z = s.ground_height(at.x, at.y);
             sim::ObjectId on = on_self ? unit : target;
-            std::string name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
-            // A house or thing no command takes (or a hidden one) is just ground.
-            if (scenery && on &&
-                (name.empty() || !s.world().exists(on) ||
-                 (s.world().flags(s.world().slot(on)) & sim::kHidden) ||
-                 !script::check_target(host, s, name, unit, on, at).valid)) {
-                on = {};
-                at = below;
-                at.z = s.ground_height(at.x, at.y);
+            std::string name;
+            if (scenery && on) {
+                // Map objects: the first under the pointer that a command takes (a hydrant under
+                // a bush's leaves); a house or thing none takes (or a hidden one) is just ground.
+                std::vector<sim::ObjectId> candidates{on};
+                candidates.insert(candidates.end(), m.click.behind.begin(),
+                                  m.click.behind.begin() + std::min<std::ptrdiff_t>(
+                                                               std::ssize(m.click.behind), kBehindMax));
+                script::SceneryClick hit = script::scenery_click(host, s, command, unit, candidates, at);
+                on = hit.target;
+                name = std::move(hit.command);
+                if (!on) {
+                    at = below;
+                    at.z = s.ground_height(at.x, at.y);
+                    name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
+                }
+            } else {
                 name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
             }
             if (name.empty()) {
@@ -592,7 +603,19 @@ struct GameServer::Impl {
                     out.cursor = t.cursor;
                 }
             };
-            check(m.click.target, at);
+            if (m.click.scenery && m.click.target) { // as the order does: the first one taken
+                std::vector<sim::ObjectId> candidates{m.click.target};
+                candidates.insert(candidates.end(), m.click.behind.begin(),
+                                  m.click.behind.begin() + std::min<std::ptrdiff_t>(
+                                                               std::ssize(m.click.behind), kBehindMax));
+                const script::SceneryClick hit = script::scenery_click(host, s, m.command, m.unit, candidates, at);
+                if (hit.target) {
+                    out.valid = hit.check.valid;
+                    out.cursor = hit.check.cursor;
+                }
+            } else {
+                check(m.click.target, at);
+            }
             if (m.click.scenery && !out.valid) { // as the order does: then it is the ground
                 Vec3 ground = m.click.floor;
                 ground.z = s.ground_height(ground.x, ground.y);

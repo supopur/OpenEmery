@@ -119,9 +119,11 @@ void view_daylight(AssetLoader& loader, const ViewOptions& view, Scene& scene) {
 } // namespace
 
 std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
-                                                    bool dynamic, std::vector<Part>* parts) {
+                                                    bool dynamic, std::vector<Part>* parts,
+                                                    const std::vector<bool>* hidden) {
     std::optional<render::InstanceSet::Id> first;
-    for (const auto& part : p.parts) {
+    for (std::size_t index = 0; index < p.parts.size(); ++index) {
+        const PrototypePart& part = p.parts[index];
         const GpuModel& g = gpu.model(*part.model);
         const auto mobility = dynamic || p.movable || part.model->skinned ? render::Mobility::Dynamic
                                                                           : render::Mobility::Static;
@@ -137,6 +139,9 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
             instances.set_snow(id, 0.0f);
         } else {
             instances.set_snow(id, render::kSnowOnScenery); // buildings: snow and wet, no puddles
+        }
+        if (hidden && index < hidden->size() && (*hidden)[index]) {
+            instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's
         }
         if (parts) {
             parts->push_back({id, offset, part.model.get()});
@@ -717,7 +722,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         const bool mover =
             obj.kind == model::MapObjectKind::Vehicle || obj.kind == model::MapObjectKind::Person;
         const bool named = !obj.name.empty() && vfs::fold_case(obj.name) != "unnamed";
-        objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover, mover || named});
+        objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover, mover || named,
+                            obj.kind == model::MapObjectKind::Person, obj.children});
         const std::string key = asset_key(obj.prototype);
         auto& list = waiting_[key];
         if (list.empty()) {
@@ -812,36 +818,62 @@ float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float li
 
 } // namespace
 
-std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distance) const {
+std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distance,
+                                      std::vector<std::uint32_t>* behind) const {
     constexpr float kFar = 1e9f;
-    float best = kFar;
-    std::uint32_t found = 0;
+    constexpr std::size_t kBehind = 3; // objects kept behind the first one
+    // The nearest hit of each object, the nearest objects first; only as many as are kept.
+    struct Hit {
+        float t;
+        std::uint32_t id;
+    };
+    Hit hits[kBehind + 1]{};
+    std::size_t count = 0;
+    const std::size_t keep = behind ? kBehind + 1 : 1;
     for (const Scenery& s : scenery_) {
-        if (!ray_box(origin, direction, s.box, best)) {
+        const float limit = count == keep ? hits[count - 1].t : kFar; // farther ones are not kept
+        if (!ray_box(origin, direction, s.box, limit)) {
             continue;
         }
-        for (const auto& part : s.prototype->parts) {
+        float nearest = limit;
+        for (std::size_t p = 0; p < s.prototype->parts.size(); ++p) {
+            if (p < s.hidden_parts.size() && s.hidden_parts[p]) {
+                continue; // a child the map leaves off is not there
+            }
+            const auto& part = s.prototype->parts[p];
             // The ray in the mesh's own space (placements are rigid).
             const Mat4 local = render::inverse_rigid(s.world * part.transform);
             const Vec3 o = render::transform_point(local, origin);
             const Vec3 d = render::transform_point(local, origin + direction) - o;
             const auto& mesh = part.model->render;
-            if (!ray_box(o, d, mesh.bounds, best)) {
+            if (!ray_box(o, d, mesh.bounds, nearest)) {
                 continue;
             }
             for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
-                const float t = ray_triangle(o, d, mesh.vertices[mesh.indices[i]].position,
-                                             mesh.vertices[mesh.indices[i + 1]].position,
-                                             mesh.vertices[mesh.indices[i + 2]].position, best);
-                if (t < best) {
-                    best = t;
-                    found = s.id;
-                }
+                nearest = std::min(nearest, ray_triangle(o, d, mesh.vertices[mesh.indices[i]].position,
+                                                         mesh.vertices[mesh.indices[i + 1]].position,
+                                                         mesh.vertices[mesh.indices[i + 2]].position, nearest));
             }
         }
+        if (nearest >= limit) {
+            continue;
+        }
+        // Into the sorted list; the farthest drops out when it is full.
+        std::size_t at = count < keep ? count++ : keep - 1;
+        while (at > 0 && hits[at - 1].t > nearest) {
+            hits[at] = hits[at - 1];
+            --at;
+        }
+        hits[at] = {nearest, s.id};
     }
-    distance = best;
-    return found;
+    if (behind) {
+        behind->clear();
+        for (std::size_t i = 1; i < count; ++i) {
+            behind->push_back(hits[i].id);
+        }
+    }
+    distance = count > 0 ? hits[0].t : kFar;
+    return count > 0 ? hits[0].id : 0;
 }
 
 std::vector<MapStream::StaticObject> MapStream::static_objects() const {
@@ -904,7 +936,19 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                 }
                 ++placeholders_;
             } else if (p.status == Prototype::Status::Ok) {
-                scene.place(*gpu_, p, world, obj.mover, mover ? &mover->parts : nullptr);
+                // Children the map leaves off (KH's closed hydrants: no open lid).
+                std::vector<bool> hidden;
+                const auto kind = obj.person ? model::MapObjectKind::Person : model::MapObjectKind::Object;
+                for (std::size_t i = 0; i < p.parts.size(); ++i) {
+                    const PrototypePart& part = p.parts[i];
+                    if (part.child >= 0 &&
+                        !model::child_on_at_start(kind, obj.children, static_cast<std::uint32_t>(part.child),
+                                                  part.child_instantiated)) {
+                        hidden.resize(p.parts.size(), false);
+                        hidden[i] = true;
+                    }
+                }
+                scene.place(*gpu_, p, world, obj.mover, mover ? &mover->parts : nullptr, &hidden);
                 if (!mover && !p.lights.empty()) {
                     lit_.push_back({&p, world});
                 }
@@ -916,7 +960,7 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                 }
                 const Aabb shape = transform_bounds(local, world);
                 if (!obj.mover && shape.max.z - shape.min.z > 40.0f) {
-                    scenery_.push_back({shape, world, &p, obj.id});
+                    scenery_.push_back({shape, world, &p, obj.id, std::move(hidden)});
                 }
                 const float size = render::length(obj.bounds.max - obj.bounds.min);
                 if (size > 1) {

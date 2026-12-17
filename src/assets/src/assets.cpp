@@ -493,7 +493,8 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
     return m;
 }
 
-bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out) {
+bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
+                                std::int64_t child, bool child_instantiated) {
     if (!vfs_.exists(path) && !vfs_.exists(codec::native::native_prototype_path(path))) {
         warn("prototype not found: " + path);
         return false;
@@ -540,7 +541,8 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     if (!model_name.empty()) {
         if (auto m = model(model_name, proto->get_int("AlphaReflection").value_or(0) != 0)) {
             out.parts.push_back({std::move(m), parent, proto->get_string("HalfBurnedModelName").value_or(""),
-                                 proto->get_string("FullBurnedModelName").value_or("")});
+                                 proto->get_string("FullBurnedModelName").value_or(""), child,
+                                 child_instantiated});
         } else if (depth == 0) {
             return false; // the prototype's own model is missing: draw a placeholder
         }
@@ -560,7 +562,16 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const Vec3 pos{c.get_float("PosX").value_or(0), c.get_float("PosY").value_or(0),
                            c.get_float("PosZ").value_or(0)};
             const Mat3 rot = parse_rotation(c.get_string("Rotation").value_or("")).value_or(Mat3{});
-            collect_parts(file, render::operator*(parent, render::affine(rot, pos)), depth + 1, out);
+            // The map switches the entries of the prototype's own Children list on and off; what
+            // they attach goes with them (docs/formats/e4m.md "Object children").
+            std::int64_t id = child;
+            bool instantiated = child_instantiated;
+            if (depth == 0 && vfs::fold_case(list.name) == "children") {
+                id = c.get_int("ID").value_or(-1);
+                instantiated = c.get_int("Instantiate").value_or(1) != 0;
+            }
+            collect_parts(file, render::operator*(parent, render::affine(rot, pos)), depth + 1, out, id,
+                          instantiated);
         }
     }
     return true;

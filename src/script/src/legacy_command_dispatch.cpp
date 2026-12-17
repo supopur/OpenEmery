@@ -224,6 +224,21 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
 
 bool same(std::string_view a, std::string_view b) { return same_command_name(a, b); }
 
+// The unit's way of moving: its first enabled command that a script declares, as
+// default_command reads it ("" if none).
+std::string moving_command(LegacyScriptHost& host, const sim::World& w, sim::ObjectId unit) {
+    const std::uint32_t s = w.slot(unit);
+    if (s == sim::World::kNoSlot) {
+        return {};
+    }
+    for (const sim::ObjectCommand& oc : w.commands(s)) {
+        if (oc.enabled && host.find_command(oc.name)) {
+            return oc.name;
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& sim,
@@ -383,6 +398,27 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
         }
     }
     return best;
+}
+
+SceneryClick scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                           sim::ObjectId unit, std::span<const sim::ObjectId> candidates, Vec3 position) {
+    const sim::World& w = sim.world();
+    const std::string moving = moving_command(host, w, unit);
+    for (const sim::ObjectId on : candidates) {
+        const std::uint32_t s = on ? w.slot(on) : sim::World::kNoSlot;
+        if (s == sim::World::kNoSlot || (w.flags(s) & sim::kHidden) != 0) {
+            continue;
+        }
+        std::string name = command.empty() ? default_command(host, sim, unit, on, position) : std::string(command);
+        if (name.empty() || (!moving.empty() && same(name, moving))) {
+            continue; // nothing takes it, or only walking there: look behind it
+        }
+        TargetCheck check = check_target(host, sim, name, unit, on, position);
+        if (check.valid) {
+            return {on, std::move(name), std::move(check)};
+        }
+    }
+    return {};
 }
 
 } // namespace oe::script

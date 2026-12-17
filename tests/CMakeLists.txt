@@ -55,6 +55,7 @@ oe_add_tests(model
   LIBS oe::model
   SOURCES
     model/test_property_tree.cpp
+    model/test_map_children.cpp
 )
 
 oe_add_tests(codec

@@ -16,7 +16,7 @@
 
 namespace oe::net {
 
-inline constexpr std::uint32_t kProtocolVersion = 16;
+inline constexpr std::uint32_t kProtocolVersion = 17;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -37,6 +37,10 @@ struct Click {
     Vec3 position;
     bool scenery = false; // a map object that counts as the ground where no command takes it
     Vec3 floor;           // scenery: the ground behind it
+    // Scenery: the further map objects the pointer's ray meets, nearest first (a hydrant under
+    // the bush that is `target`); the server takes the first a command takes
+    // (script::scenery_click).
+    std::vector<sim::ObjectId> behind;
 };
 // Keys that command scripts read while they answer.
 inline constexpr std::uint8_t kLeftShift = 1, kRightShift = 2, kLeftCtrl = 4, kRightCtrl = 8;

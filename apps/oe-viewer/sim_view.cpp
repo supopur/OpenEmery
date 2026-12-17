@@ -364,7 +364,8 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
         return aim;
     }
     float distance = 1e9f;
-    const sim::ObjectId hit{stream.pick_scenery(ray.origin, ray.direction, distance)};
+    std::vector<std::uint32_t> behind;
+    const sim::ObjectId hit{stream.pick_scenery(ray.origin, ray.direction, distance, &behind)};
     // Flames stand higher than what burns: aiming at them aims at it.
     float best = 1;
     for (const sim::FireEmitter& e : snapshot.fire_emitters) {
@@ -385,6 +386,9 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
         aim.id = hit;
         aim.scenery = true;
         aim.point = ray.origin + ray.direction * distance;
+        for (const std::uint32_t id : behind) {
+            aim.behind.push_back(sim::ObjectId{id});
+        }
     }
     return aim;
 }
@@ -474,14 +478,15 @@ void SimView::sync_selection(const sim::Snapshot& latest) {
 }
 
 void SimView::order(const std::vector<sim::ObjectId>& units, const std::string& command, sim::ObjectId target,
-                    Vec3 position, bool on_self, const Vec3* floor) {
+                    Vec3 position, bool on_self, const Vec3* floor, const std::vector<sim::ObjectId>& behind) {
     if (units.empty()) {
         return;
     }
     net::Order order;
     order.units = units;
     order.command = command;
-    order.click = {target, position, floor != nullptr, floor ? *floor : position};
+    order.click = {target, position, floor != nullptr, floor ? *floor : position,
+                   floor ? behind : std::vector<sim::ObjectId>{}};
     order.on_self = on_self;
     order.keys = keys_;
     link_->client().send(order);
@@ -529,7 +534,8 @@ void SimView::drop_current_command() {
     link_->client().send(net::PickCommand{});
 }
 
-void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor) {
+void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor,
+                              const std::vector<sim::ObjectId>& behind) {
     if (selected_.empty()) {
         pointer_ = {};
         return;
@@ -547,7 +553,8 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, c
     net::RequestPointer request;
     request.unit = selected_.front();
     request.command = current_;
-    request.click = {target, position, floor != nullptr, floor ? *floor : position};
+    request.click = {target, position, floor != nullptr, floor ? *floor : position,
+                     floor ? behind : std::vector<sim::ObjectId>{}};
     request.keys = keys_;
     link_->client().send(request);
 }
@@ -719,7 +726,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         order(selected_, "", hovered, point, true);
     } else if (in.left_clicked) {
         if (!current_.empty() && current_left_click_ && (hovered || ground)) {
-            order(selected_, current_, hovered, point, false, floor);
+            order(selected_, current_, hovered, point, false, floor, aim.behind);
         } else {
             pick(ray, latest, in.is_held(drivers::Key::Shift));
         }
@@ -729,7 +736,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (current_.empty() && on_selected) {
             order({hovered}, "", hovered, point, true); // a unit's default action on itself
         } else {
-            order(selected_, current_, hovered, point, false, floor);
+            order(selected_, current_, hovered, point, false, floor, aim.behind);
         }
     }
     if (in.was_pressed(drivers::Key::Escape)) {
@@ -737,7 +744,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     request_bar(now);
     if (pointer_over_world_ && (hovered || ground)) {
-        request_pointer(hovered, point, now, floor);
+        request_pointer(hovered, point, now, floor, aim.behind);
     }
     if (in.was_pressed(drivers::Key::G)) {
         show_roads(scene, !overlay_);

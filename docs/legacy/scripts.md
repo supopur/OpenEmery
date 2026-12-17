@@ -793,6 +793,26 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   KH's debug vehicle `10_00_00` (with `estop`, `eboost`; its `_ac` list in
   `Strings/Command_childs.xml`).
 
+## KH's standpipe on a hydrant (2026-12-17)
+
+`FOXGetStandrohr` (`FOXEquip.script`) takes a standpipe from a vehicle with `FOXHabeStandrohr`;
+the person then holds `EQUIP_JACKHAMMER` and gets `FOXUseStandrohr` (`FOXEquipUse.script`). Its
+`CheckTarget` wants an object (`ACTOR_OBJECT`) that `IsHydrant()`, is not `IsHydrantInUse()` and
+has no `FOX_Hyd_OF`, `Stand` or `FOXCMBLOCK`; its `PushActions` walks there, plays the
+animations, creates the vehicle `Standrohr.e4p` named `standrohr` on the hydrant and turns the
+hydrant's `cover` child on (`SetChildEnabled`). KH's 133 underground hydrants are
+`hydrant02.e4p` (`Hydrant 2`, named `water` on the map); `AttachFireHose` refuses them without a
+standpipe (only `FOX_Hyd_OF` hydrants). The whole chain runs in OpenEmery (checked on a hydrant
+in the open in KH free play: the order ran and the person's equipment was used up).
+
+"The standpipe cannot be connected" was the pointer, not the scripts: where a bush's leaves
+hang over the hydrant the ray met the bush first, `FOXUseStandrohr` refused the bush and the
+server made the click the ground. The server now also tries the objects behind the first hit
+([sim.md](../sim.md) "Viewer"). The black square on closed hydrants was their open lid, a child
+the map leaves off ([e4m.md](../formats/e4m.md#object-children)). Left in KH:
+`FOXUseStandrohr` stays on the person's bar after the standpipe is set (seen in OpenEmery;
+whether the original removes it is **unknown**).
+
 ## Ladder basket, install, cannon and bucket (S5, `api/ladder_basket.cpp`)
 
 Real: `GameObject::PushActionBasketUp/BasketDown/EnterBasket/StopUseCannon/WaterOn/WaterOff/Install` (both overloads)`/Deinstall/MoveBucket`, `IsWaterCannonActive`; `Vehicle::IsInstalled/GetInstallTargetID/IsBasketEmpty/IsCannonInUse/IsBucketUp/IsBucketMoving/IsReady`; `Person::IsInDLKBasket/CanLeaveDLK/CanEnterHouseFromDLK/CanStopUseDLKCannon/CanUseDLKCannon/CheckDLKExtinguishDistance/GetEnteredCarTargetID`. State is `sim::World::ladder` (docs/sim.md "Ladder and basket"). **likely** choices: the basket rises only when installed at a house; a person can leave when the basket is down; `IsReady` = installed and not busy; `GetInstallTargetID` is -1 in the open; Deinstall of a vehicle that is not installed succeeds at once; install point (bridge truck) is stored but not used. `Vehicle::IsUplifted/IsUplifting` belong to the towing stage: for a DLK they must answer `ladder.basket_up` / `ladder.basket_moving` (merge note).

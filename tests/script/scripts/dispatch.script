@@ -164,3 +164,23 @@ object GetShears : CommandScript
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
 	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
 };
+
+// Like KH's FOXUseStandrohr: puts a standpipe on a free hydrant, nothing else.
+object UseStandpipe : CommandScript
+{
+	UseStandpipe()
+	{
+		SetCursor("install");
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		if (Target->GetType() != ACTOR_OBJECT)
+			return false;
+		GameObject obj(Target);
+		return obj.IsHydrant() && !obj.IsHydrantInUse();
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("RanUseStandpipe");
+	}
+};

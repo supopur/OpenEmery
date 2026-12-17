@@ -66,7 +66,9 @@ struct MapObject {
     Aabb bounds;
     Vec3 position;
     Mat3 rotation; // as stored, row by row
-    std::vector<std::uint32_t> children; // ids of attached objects
+    // The IDs of the prototype's "Children" list entries that are switched on for this object
+    // (likely, docs/formats/e4m.md "Object children"); see child_on_at_start.
+    std::vector<std::uint32_t> children;
     std::string animation;
     std::vector<std::string> commands;
     std::string path; // vehicles and persons: name of the path they follow
@@ -74,6 +76,27 @@ struct MapObject {
 
     bool operator==(const MapObject&) const = default;
 };
+
+// Whether the prototype's child `child_id` (an entry of its "Children" list; `instantiate` its
+// Instantiate field) is there when the map places `object`. Instantiate 1: always. Otherwise only
+// if the object lists it in `children` (KH's closed hydrants leave their open lid off; a burning
+// plane's fires come on later through a script). Persons list none: their children are always
+// there. Wheels, Doors and Superstructures are not in this list and always there.
+inline bool child_on_at_start(MapObjectKind kind, const std::vector<std::uint32_t>& children,
+                              std::uint32_t child_id, bool instantiate) {
+    if (instantiate || kind == MapObjectKind::Person) {
+        return true;
+    }
+    for (const std::uint32_t id : children) {
+        if (id == child_id) {
+            return true;
+        }
+    }
+    return false;
+}
+inline bool child_on_at_start(const MapObject& object, std::uint32_t child_id, bool instantiate) {
+    return child_on_at_start(object.kind, object.children, child_id, instantiate);
+}
 
 enum class MapEntityKind : std::uint8_t {
     Liquid,
