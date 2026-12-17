@@ -99,7 +99,7 @@ one line in `main.cpp`).
 | Sim | Script timers (`OETimer`): all in Script data, the object's own in Selection; callback, time left, interval, paused (the first 128) | E5 | written, not built |
 | Sim | Weather: sliders for rain, snow, storm and wind, a blend time, presets (clear, rain, storm, snow), the values now and the ground's wetness and snow under the camera; every change is a `cmd::SetWeatherTarget`; needs `--sim` | weather | written, not built |
 | Sim | Net: the server's tick loop (tick, snapshot and send, receive, interval, late start, ticks per wake-up, overruns) and the client's playout clock (snapshot interval, states per frame, delay, ticks behind, jitter, ran out of states, jumps), docs/multiplayer.md "Smooth movement"; needs `--sim` | net | written, not built |
-| Sim | Callouts: start any of the mod's callouts (KH's call manager, through its `FOXCMInsertCall`) | callouts | done |
+| Sim | Callouts: start any of the mod's callouts (KH's call manager, through its `FOXCMInsertCall`). The list is read from the `AddCallToList(id, service, type, ...); // name` lines of `FOXCallManager.script`, which KH's `FOXCMInit` also registers the OECallout types from; `FOXCMInsertCall` maps `id + 1000 * place` to the type (`kh.calltype.<id>`) and calls `OECallout::Start` | callouts | done |
 | Fire | Fire: overlay, ignite, explosion, balance values; without `--sim` also hoses, clear and `--fire-test` scenes | hud-fire | done |
 | Lights | Lights: groups of the selection (searchlight too), forced groups (search too), night, look, flash speed, counts | hud-lights | done |
 | Lights | Light features: GPU cost, hero shadows, bloom, wet road, fog, lamp map, light grid | hud-lights | done |
