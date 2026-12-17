@@ -35,7 +35,7 @@ void usage() {
 
 The game dir is the install folder or its Data folder; mod dirs are mounted over it in order.
 The last mod dir is opened as the mod; without a game dir, the last one given is used.
-A path ending in .v3o or .e4p (for example mod:Models/...) is shown in the viewport.
+A path ending in .v3o, .glb or .e4p (for example mod:Models/...) is shown in the viewport.
 
 options:
   --size <w>x<h>         window size (default: as last closed)
@@ -463,7 +463,7 @@ int main(int argc, char** argv) {
     std::string model_path;
     if (opt.positional.size() > 1) {
         const std::string last = vfs::fold_case(opt.positional.back());
-        if (last.ends_with(".v3o") || last.ends_with(".e4p")) {
+        if (last.ends_with(".v3o") || last.ends_with(".e4p") || last.ends_with(".glb") || last.ends_with(".gltf")) {
             model_path = opt.positional.back();
             opt.positional.pop_back();
         }

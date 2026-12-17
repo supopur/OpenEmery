@@ -121,6 +121,7 @@ not renamed. Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/model/` | Format-free data types (`PropertyTree`, `fire_data.hpp`, `unit.hpp`: doors, seats, vehicle type; `person.hpp`: person prototype and map traits) |
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
+| `src/codec/gltf/` | glTF 2.0 / GLB models ⇄ `model::Mesh` (cgltf wrapped, D-116) |
 | `src/codec/native/` | Our own text formats: TOML read and the canonical writer (D-097), light sidecars, mods' `oeconfig.toml`, native maps ([docs/formats/native-map.md](docs/formats/native-map.md)) |
 | `src/assets/` | `AssetLoader` and `GpuAssets`: models, prototypes and textures from the VFS to the GPU; used by the viewer and the editor |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075) |

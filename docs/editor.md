@@ -259,6 +259,12 @@ Recovery, autosave and "Save lights?" work as for other documents; the recovery 
 legacy mod is under the editor's cache, never in the mod's folder. A newly written file is seen by
 maps after the view changes (the editor then lists the mod's files again).
 
+**glTF models.** A prototype's `ModelName` may be a `.glb` or `.gltf` (D-116): it is drawn like a
+`.v3o`, with `<model>.import.toml` (`scale`, `up`) beside it if the defaults (50 units per metre,
+Y up) do not fit. `oe-tool glb-export` writes a legacy static model as `.glb`, `oe-tool glb-check`
+reports what a glTF file gives (counts, attachments, warnings). Skins and animations are not
+imported yet.
+
 Not there yet: **emissive surfaces** of glTF models (phase 8b). The texture of a polygon or quad
 is typed as a file name; there is no picker. Lamps of attached prototypes and fields outside the
 lights and the property tree (a `.v3o`) are not editable here.
@@ -485,6 +491,7 @@ docking.
 | `apps/oe-viewer/` (CMake target `oe_view`) | the `Scene` and the lights (`ViewLights`), shared with the viewer |
 | `src/codec/src/legacy/asset_refs.cpp` | what a legacy file refers to, and `e4mod.info` |
 | `src/codec/src/native/toml.cpp` | TOML read (toml++) and the canonical writer |
+| `src/codec/src/gltf/gltf.cpp` | glTF import (cgltf, D-116) and `.glb` export; `import_settings.cpp` is `<model>.import.toml` |
 | `src/codec/src/native/prototype.cpp` | native prototypes: the file, `extends` resolve and diff ([formats/native-prototype.md](formats/native-prototype.md)) |
 | `src/codec/src/legacy/prototype_source.cpp` | where the engine reads a prototype from (the native file first), and the conversion of an `.e4p` |
 
@@ -530,6 +537,8 @@ old and new values, writes itself and is registered in `commands()`.
 | Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
 | Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
 | Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); not yet run on Windows or Linux |
+| Native prototypes: every `.e4p` of the base game, BFERF and KH converts to a native file and reads back the same tree, lamps and fire data; variants, own values, a changed base, bad files; lamps and properties as document commands | `tests/codec/test_native_prototype.cpp`, `tests/codec/test_native_prototype_game_data.cpp` (needs `OE_GAME_DIR`), `tests/editor/test_light_edit.cpp`, macOS (2026-12-17); not yet run on Windows or Linux, nor under ASan |
+| glTF: a mesh written as `.glb` reads back the same, a `.gltf` with an external buffer, node transforms, attachment points, bad and cut off files | `tests/codec/test_gltf.cpp`, macOS (2026-12-17); no libFuzzer run or ASan run yet |
 | Saving, recovery, New mod's map, rename in the interface | the UI test, on macOS (2026-12-17) |
 | Views, G R S, touchpad scroll and pinch, Mac keys, the light editor's edits, opening a prototype from a map | the same UI test, on macOS (2026-12-16); scroll and pinch are sent by the script, not by a real touchpad, and it has not run on Windows since these were added |
 | The camera and what drives it: pan in front, side and top views, the point under the pointer, zoom to it, axis views, framing, poles and zero distance | `tests/render/test_camera.cpp`, `tests/editor/test_viewport.cpp`; middle-button, Alt-drag, box-select and fly flows in the UI test; macOS (2026-12-17), not on Windows or Linux. A real middle button, pointer capture while flying and a real touchpad are untried by a script |

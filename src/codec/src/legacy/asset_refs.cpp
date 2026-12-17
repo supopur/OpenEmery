@@ -4,9 +4,11 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/native/prototype.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <array>
 #include <unordered_set>
 
@@ -88,7 +90,7 @@ std::optional<model::AssetKind> asset_kind(std::string_view path) {
     if (ext == "e4p" || ext == "e3p") {
         return model::AssetKind::Prototype;
     }
-    if (ext == "v3o") {
+    if (ext == "v3o" || ext == "glb" || ext == "gltf") {
         return model::AssetKind::Model;
     }
     if (std::find(kImages.begin(), kImages.end(), ext) != kImages.end()) {
@@ -117,6 +119,17 @@ Result<std::vector<std::string>> asset_references(model::AssetKind kind, ByteVie
             return doc.error();
         }
         refs.add(doc->root);
+    } else if (kind == model::AssetKind::Model && data.size() >= 4 && std::memcmp(data.data(), "glTF", 4) == 0) {
+        // A .glb: the textures it names by file (images inside it are not references).
+        auto in = gltf::read_gltf(data);
+        if (!in) {
+            return in.error();
+        }
+        for (const gltf::Image& image : in->images) {
+            refs.add(image.uri);
+        }
+    } else if (kind == model::AssetKind::Model && !data.empty() && data[0] == '{') {
+        // A .gltf needs its buffers to be read; the textures are found when it is loaded.
     } else if (kind == model::AssetKind::Model) {
         auto mesh = legacy::read_v3o(data);
         if (!mesh) {

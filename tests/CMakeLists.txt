@@ -69,6 +69,7 @@ oe_add_tests(codec
     codec/test_light_setup.cpp
     codec/test_native_map.cpp
     codec/test_native_prototype.cpp
+    codec/test_gltf.cpp
     codec/test_native_prototype_game_data.cpp
     codec/test_fire_game_data.cpp
     codec/test_v3o.cpp

@@ -366,34 +366,41 @@ def lights(editor, root, flows, game):
     ])
     flows.check("Lights: a mod project to save into", out is not None)
     vehicle = "Prototypes/Vehicles/Ambulance/nef.e4p"
-    sidecar = mod / "Prototypes" / "Vehicles" / "Ambulance" / "nef.oelights.toml"
-    opening = ["loaded", "wait tool.Lights", "click tool.Lights", "wait lights.convert", "settled"]
+    saved = mod / "Prototypes" / "Vehicles" / "Ambulance" / "nef.oeproto.toml"
+    opening = ["loaded", "wait tool.Lights", "click tool.Lights", "wait lights.patterns", "settled"]
 
-    # The vehicle's own lamps: three hidden at once with Backspace, undone, done again, one shown.
-    out = run(editor, root, "lights-hide", opening + [
-        "click lights.search", "type lamp", "wait row.lamp.11", "click row.lamp.11",
-        "range-click row.lamp.13", "key backspace", "wait show.11", "wait show.13", "gone row.lamp.12",
-        "key ctrl+z", "wait row.lamp.12", "gone show.11", "key ctrl+shift+z", "wait show.12",
-        "click show.12", "wait row.lamp.12",
-        "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+    # Opening converts the vehicle: every lamp is a row of its own; three go with Backspace, one
+    # step undone and redone, and the file written has three lamps fewer than the unchanged one.
+    out = run(editor, root, "lights-converted", opening + [
+        "click lights.search", "type lamp", "wait row.lamp.0",
+        "click menu.file", "click action.Save", "log saved nef.oeproto.toml",
     ], game, str(mod), vehicle)
-    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
-    flows.check("Lights: hide legacy lamps with Backspace, undo, show one, save the list",
-                out is not None and "hide = [11, 13]" in text)
-    sidecar.unlink(missing_ok=True)  # the next flows start from the vehicle as it is
+    whole = saved.read_text(encoding="utf-8") if saved.is_file() else ""
+    lamps = whole.count("[[lamp]]")
+    flows.check("Lights: opening converts the vehicle, saving writes every lamp",
+                out is not None and lamps > 3 and "[[node]]" in whole and 'kind = "prototype"' in whole)
+    out = run(editor, root, "lights-delete", opening + [
+        "click lights.search", "type lamp", "wait row.lamp.0", "click row.lamp.0",
+        "range-click row.lamp.2", "key backspace", "key ctrl+z", "key ctrl+shift+z",
+        "click menu.file", "click action.Save", "log saved nef.oeproto.toml",
+    ], game, str(mod), vehicle)
+    text = saved.read_text(encoding="utf-8") if saved.is_file() else ""
+    flows.check("Lights: delete three lamps with Backspace, undo, redo, save",
+                out is not None and lamps > 3 and text.count("[[lamp]]") == lamps - 3)
+    saved.unlink(missing_ok=True)  # the next flows start from the vehicle as it is
 
-    # Convert the vehicle's own lights, add a beacon on the model, paint a step, save.
+    # Convert the vehicle's own lights to patterns, add a beacon on the model, paint a step, save.
     out = run(editor, root, "lights-edit", opening + [
-        "click lights.convert", "frames 5", "click lights.add_beacon", "click viewport 0.5 0.5",
+        "click lights.patterns", "frames 5", "click lights.add_beacon", "click viewport 0.5 0.5",
         "wait row.beacon.beacon", "click lights.add_pattern", "wait sequencer.add_row",
         "click lights.add", "click viewport 0.5 0.55", "wait row.light.light",
         "click sequencer.add_row", "wait row_for.light", "click row_for.light", "wait sequencer.grid",
         "drag sequencer.grid 60 0", "click tool.Environment", "wait environment.Night",
         "click environment.Night", "click viewport 0.05 0.95", "settled",
-        "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+        "click menu.file", "click action.Save", "log saved nef.oeproto.toml",
     ], game, str(mod), vehicle)
-    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
-    flows.check("Lights: convert, add a beacon, a light and a pattern row, save the sidecar",
+    text = saved.read_text(encoding="utf-8") if saved.is_file() else ""
+    flows.check("Lights: patterns, add a beacon, a light and a pattern row, save the prototype",
                 out is not None and all(part in text for part in (
                     "[[lights.beacon]]", "[[lights.pattern]]", "stage3", 'id = "light"')))
 
@@ -417,13 +424,13 @@ def lights(editor, root, flows, game):
         "wait light.quad", "click row.light.blue_9", "wait light.add_polygon", "click light.add_polygon",
         "click viewport 0.5 0.5", "click viewport 0.53 0.5", "click viewport 0.52 0.54", "key enter",
         "wait light.polygon.0", "click row.light.blue_9", "wait light.move_corona.0",
-        "click light.move_corona.0", "wait lamp.position", "drag lamp.9 40 -40", "wait lamp.put_back",
-        "settled", "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+        "click light.move_corona.0", "wait lamp.position", "drag lamp.9 40 -40", "settled",
+        "click menu.file", "click action.Save", "log saved nef.oeproto.toml",
     ], game, str(mod), vehicle)
-    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
-    flows.check("Lights: move a taken over lamp's corona, add a quad and a polygon, save them",
+    text = saved.read_text(encoding="utf-8") if saved.is_file() else ""
+    flows.check("Lights: move a lamp's corona, add a quad and a polygon, save them",
                 out is not None and all(part in text for part in (
-                    "[[lights.move]]", "[[lights.light.polygon]]", "[lights.light.quad]")))
+                    "[[lamp]]", "[[lights.light.polygon]]", "[lights.light.quad]")))
 
     # Several at once: a range by Shift, deleted and brought back as one step; copy and paste;
     # one added with Ctrl and removed by its row's button.
@@ -447,7 +454,23 @@ def lights(editor, root, flows, game):
         "click tool.Lights", "wait row.beacon.beacon",
     ], game, str(mod), vehicle)
     flows.check("Lights: reopened; remove, undo, redo; \"Don't save\" keeps the file",
-                out is not None and sidecar.is_file() and sidecar.read_text(encoding="utf-8") == text)
+                out is not None and saved.is_file() and saved.read_text(encoding="utf-8") == text)
+
+    # A legacy mod folder is written into too, after one question; its .e4p stays where it was and
+    # nothing of the editor is left in it but the new file.
+    legacy = root / "legacymod"
+    (legacy / "Prototypes" / "Vehicles" / "Ambulance").mkdir(parents=True)
+    (legacy / "E4MOD.info").write_text("<e4mod><mod name=\"Old\" author=\"a\" major=\"1\" minor=\"3\"/></e4mod>")
+    converted = legacy / "Prototypes" / "Vehicles" / "Ambulance" / "nef.oeproto.toml"
+    out = run(editor, root, "lights-legacy", opening + [
+        "click lights.search", "type lamp", "wait row.lamp.0", "click row.lamp.0", "key backspace",
+        "click menu.file", "click action.Save", "wait legacy.save", "click legacy.save",
+        "log saved nef.oeproto.toml",
+    ], game, str(legacy), vehicle)
+    left = sorted(p.name for p in legacy.rglob("*") if p.is_file())
+    flows.check("Lights: a legacy mod folder gets the converted prototype after a question, nothing else",
+                out is not None and converted.is_file() and not (legacy / ".oe-editor").exists()
+                and left == sorted(["E4MOD.info", "nef.oeproto.toml"]))
 
 
 def main():

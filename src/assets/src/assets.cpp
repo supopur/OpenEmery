@@ -1,5 +1,6 @@
 #include "oe/assets/assets.hpp"
 
+#include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/e4p.hpp"
@@ -377,24 +378,76 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             warn("model not found: " + path);
             return;
         }
+        const std::string folded_path = vfs::fold_case(path);
+        const bool is_gltf = folded_path.ends_with(".glb") || folded_path.ends_with(".gltf");
         std::vector<std::string> codec_warnings;
-        auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
-        if (!mesh) {
-            warn(path + ": " + mesh.error().message);
-            return;
+        model::Mesh loaded;
+        // A glTF model's own images (a .glb carries them), per material.
+        std::vector<std::shared_ptr<const CpuTexture>> embedded;
+        if (is_gltf) {
+            codec::gltf::ImportSettings settings;
+            const std::string settings_path = without_extension(path) + ".import.toml";
+            if (vfs_.exists(settings_path)) {
+                if (const auto text = read(settings_path)) {
+                    if (auto parsed = codec::gltf::parse_import_settings(
+                            std::string_view(reinterpret_cast<const char*>(text->data()), text->size()))) {
+                        settings = *parsed;
+                    } else {
+                        warn(settings_path + ": " + parsed.error().message);
+                    }
+                }
+            }
+            const std::string dir = parent_path(path);
+            auto imported = codec::gltf::read_gltf(*data, settings, [&](const std::string& name) {
+                return read(join(dir, name));
+            });
+            if (!imported) {
+                warn(path + ": " + imported.error().message);
+                return;
+            }
+            for (const std::string& w : imported->warnings) {
+                warn(path + ": " + w);
+            }
+            embedded.resize(imported->mesh.materials.size());
+            for (std::size_t i = 0; i < embedded.size() && i < imported->material_image.size(); ++i) {
+                const std::int32_t k = imported->material_image[i];
+                if (k < 0 || static_cast<std::size_t>(k) >= imported->images.size() ||
+                    imported->images[static_cast<std::size_t>(k)].data.empty()) {
+                    continue;
+                }
+                auto t = std::make_shared<CpuTexture>();
+                t->path = path + "#" + imported->images[static_cast<std::size_t>(k)].name;
+                if (auto img = codec::image::read_image(imported->images[static_cast<std::size_t>(k)].data)) {
+                    t->image = std::move(*img);
+                    ++stats_.textures;
+                } else {
+                    warn(t->path + ": " + img.error().message);
+                    ++stats_.textures_failed;
+                }
+                embedded[i] = std::move(t);
+            }
+            loaded = std::move(imported->mesh);
+        } else {
+            auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
+            if (!mesh) {
+                warn(path + ": " + mesh.error().message);
+                return;
+            }
+            loaded = std::move(*mesh);
         }
         auto out = std::make_shared<CpuModel>();
         out->path = path;
-        out->mesh = std::move(*mesh);
+        out->mesh = std::move(loaded);
         out->render = render::build_render_mesh(out->mesh);
         out->textures.resize(out->render.materials.size());
         for (std::size_t i = 0; i < out->mesh.materials.size() && i < out->render.materials.size(); ++i) {
             const auto& src = out->mesh.materials[i];
-            out->textures[i] = texture_for_model(path, src.texture);
-            // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md).
-            out->render.materials[i].alpha = !reflective && src.extra.get_int("srf7").value_or(0) == 2
-                                                 ? render::AlphaMode::Test
-                                                 : render::AlphaMode::Opaque;
+            out->textures[i] = i < embedded.size() && embedded[i] ? embedded[i] : texture_for_model(path, src.texture);
+            // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md); a glTF material says MASK.
+            const bool tested = src.extra.get_int("srf7").value_or(0) == 2 ||
+                                src.extra.get_string("alpha_mode").value_or("") == "MASK";
+            out->render.materials[i].alpha = !reflective && tested ? render::AlphaMode::Test
+                                                                   : render::AlphaMode::Opaque;
             const auto& texture = out->textures[i];
             out->render.materials[i].reflective = reflective && texture && carries_shine_mask(*texture);
         }

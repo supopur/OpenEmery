@@ -52,3 +52,10 @@ target_sources(oe_codec PRIVATE
   src/legacy/asset_refs.cpp
 )
 target_link_libraries(oe_codec PRIVATE $<BUILD_INTERFACE:tomlplusplus::tomlplusplus>)
+
+# codec/gltf: glTF 2.0 / GLB models <-> model::Mesh (cgltf wrapped, D-116), not legacy.
+target_sources(oe_codec PRIVATE
+  src/gltf/gltf.cpp
+  src/gltf/import_settings.cpp
+)
+target_link_libraries(oe_codec PRIVATE oe::cgltf)
