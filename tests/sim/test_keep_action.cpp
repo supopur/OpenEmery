@@ -257,6 +257,10 @@ TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
             finished = log.finished;
         }
         CHECK_FALSE(sim.fire().is_burning(crate));
+        INFO("actions: " << mover(sim, ff).actions.size() << ", front: "
+                         << (mover(sim, ff).actions.empty() ? -1 : static_cast<int>(mover(sim, ff).actions.front().type))
+                         << ", kept: " << (mover(sim, ff).sustained ? static_cast<int>(mover(sim, ff).sustained->type) : -1)
+                         << ", at: " << pos(sim, ff).x << "," << pos(sim, ff).y);
         REQUIRE(finished);
         CHECK(*finished);
         CHECK(distance_xy(pos(sim, ff), {650, 320, 0}) < 50);
