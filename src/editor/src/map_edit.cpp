@@ -1,5 +1,7 @@
 #include "oe/editor/map_edit.hpp"
 
+#include "oe/editor/entity_edit.hpp"
+
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -386,12 +388,44 @@ ElementId MapEdit::place(ObjectState object, const std::string& label) {
 
 bool MapEdit::remove_selected() {
     std::vector<ElementId> ids = movable();
-    if (ids.empty()) {
+    for (const ElementId id : selected_entities()) {
+        ids.push_back(id);
+    }
+    const std::vector<ElementId> header = selected_header();
+    if (ids.empty() && header.empty()) {
         return false;
     }
-    const std::string label = "Delete " + counted(ids.size(), document_.find(ids.front())->label);
+    const std::size_t total = ids.size() + header.size();
+    const ElementId first = ids.empty() ? header.front() : ids.front();
+    const std::string label = "Delete " + counted(total, document_.find(first)->label);
     history_.seal();
-    history_.push(remove_objects(std::move(ids), label));
+    if (!ids.empty()) {
+        history_.push(remove_objects(std::move(ids), label));
+    }
+    if (!header.empty()) {
+        HeaderState after = document_.header();
+        std::vector<char> entry(after.entry_points.size(), 0), camera(after.cameras.size(), 0);
+        for (const ElementId id : header) {
+            const MapElement* e = document_.find(id);
+            if (e->layer == MapLayer::EntryPoints) {
+                entry[e->index] = 1;
+            } else if (e->index < camera.size()) {
+                camera[e->index] = 1;
+            } // the start camera stays: every map has one
+        }
+        const auto drop = [](auto& list, const std::vector<char>& gone) {
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                if (!gone[i]) {
+                    list[kept++] = std::move(list[i]);
+                }
+            }
+            list.resize(kept);
+        };
+        drop(after.entry_points, entry);
+        drop(after.cameras, camera);
+        history_.push(set_header(document_.header(), std::move(after), label));
+    }
     history_.seal();
     return true;
 }
@@ -668,6 +702,182 @@ bool MapEdit::set_objects(const std::vector<ElementId>& ids,
         history_.seal();
     }
     return true;
+}
+
+// --- Entities ----------------------------------------------------------------------------------
+
+std::vector<ElementId> MapEdit::selected_entities() const {
+    std::vector<ElementId> out;
+    for (const ElementId id : document_.selection().ids()) {
+        if (document_.map_entity(id)) {
+            out.push_back(id);
+        }
+    }
+    return out;
+}
+
+ElementId MapEdit::create_entity(model::MapEntityKind kind, std::vector<Vec3> points, bool on_ground,
+                                 const std::string& label) {
+    const model::Heightfield& terrain = document_.map().terrain;
+    if (on_ground) {
+        snap_to_terrain(points, terrain);
+    }
+    EntityState state;
+    state.id = document_.new_element_id();
+    state.entity = new_entity(kind, std::move(points), document_.new_map_id(), terrain);
+    const ElementId id = state.id;
+    history_.seal();
+    history_.push(add_entities({std::move(state)}, label));
+    history_.seal();
+    return id;
+}
+
+bool MapEdit::edit_entities(const std::vector<ElementId>& ids,
+                            const std::function<void(model::MapEntity&)>& change, const std::string& label,
+                            std::uint64_t gesture) {
+    std::vector<EntityChange> changes;
+    bool differs = false;
+    for (const ElementId id : ids) {
+        const model::MapEntity* e = document_.map_entity(id);
+        if (!e) {
+            continue;
+        }
+        EntityChange c{id, *e, *e};
+        change(c.after);
+        finish_entity(c.after, document_.map().terrain, &c.before);
+        differs = differs || !(c.after == c.before);
+        changes.push_back(std::move(c));
+    }
+    if (!differs) {
+        return false;
+    }
+    if (gesture == 0) {
+        history_.seal();
+    }
+    history_.push(set_entities(std::move(changes), label, gesture));
+    if (gesture == 0) {
+        history_.seal();
+    }
+    return true;
+}
+
+// --- The header --------------------------------------------------------------------------------
+
+std::vector<ElementId> MapEdit::selected_header() const {
+    std::vector<ElementId> out;
+    for (const ElementId id : document_.selection().ids()) {
+        const MapElement* e = document_.find(id);
+        if (e && !e->removed && (e->layer == MapLayer::EntryPoints || e->layer == MapLayer::Cameras)) {
+            out.push_back(id);
+        }
+    }
+    return out;
+}
+
+bool MapEdit::edit_header(const std::function<void(HeaderState&)>& change, const std::string& label,
+                          std::uint64_t gesture) {
+    HeaderState after = document_.header();
+    change(after);
+    if (after == document_.header()) {
+        return false;
+    }
+    if (gesture == 0) {
+        history_.seal();
+    }
+    history_.push(set_header(document_.header(), std::move(after), label, gesture));
+    if (gesture == 0) {
+        history_.seal();
+    }
+    return true;
+}
+
+ElementId MapEdit::add_entry_point(Vec3 at, Vec3 direction, float distance, std::uint32_t kind) {
+    const std::size_t index = document_.header().entry_points.size();
+    edit_header(
+        [&](HeaderState& h) {
+            model::MapEntryPoint p;
+            p.position = at;
+            p.direction = direction;
+            p.distance = distance;
+            p.kind = kind;
+            h.entry_points.push_back(p);
+        },
+        distance > 0 ? "Add entry" : "Add exit");
+    const ElementId id = header_element(MapLayer::EntryPoints, index);
+    document_.selection().set(id);
+    return id;
+}
+
+ElementId MapEdit::add_camera(model::MapCameraView camera, bool start) {
+    const std::size_t index = document_.header().cameras.size(); // the start camera comes after the named ones
+    edit_header(
+        [&](HeaderState& h) {
+            if (start) {
+                camera.name.clear();
+                h.start = camera;
+            } else {
+                h.cameras.push_back(camera);
+            }
+        },
+        start ? "Set start camera" : "Add camera");
+    const ElementId id = header_element(MapLayer::Cameras, index);
+    document_.selection().set(id);
+    return id;
+}
+
+bool MapEdit::move_header(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture) {
+    return edit_header(
+        [&](HeaderState& h) {
+            for (const ElementId id : ids) {
+                const MapElement* e = document_.find(id);
+                if (!e) {
+                    continue;
+                }
+                if (e->layer == MapLayer::EntryPoints && e->index < h.entry_points.size()) {
+                    Vec3& p = h.entry_points[e->index].position;
+                    p = {p.x + by.x, p.y + by.y, p.z + by.z};
+                } else if (e->layer == MapLayer::Cameras) {
+                    model::MapCameraView* c = e->index < h.cameras.size() ? &h.cameras[e->index]
+                                              : h.start                  ? &*h.start
+                                                                          : nullptr;
+                    if (c) {
+                        c->position = {c->position.x + by.x, c->position.y + by.y, c->position.z + by.z};
+                    }
+                }
+            }
+        },
+        "Move", gesture);
+}
+
+bool MapEdit::edit_settings(const std::function<void(MapSettings&)>& change, const std::string& label,
+                            std::uint64_t gesture) {
+    MapSettings after = document_.settings();
+    change(after);
+    if (after == document_.settings()) {
+        return false;
+    }
+    if (gesture == 0) {
+        history_.seal();
+    }
+    history_.push(set_settings(document_.settings(), std::move(after), label, gesture));
+    if (gesture == 0) {
+        history_.seal();
+    }
+    return true;
+}
+
+bool MapEdit::set_picture(Bytes png, const std::string& label) {
+    if (png == document_.picture()) {
+        return false;
+    }
+    history_.seal();
+    history_.push(editor::set_picture(document_.picture(), std::move(png), label));
+    history_.seal();
+    return true;
+}
+
+bool MapEdit::move_entities(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture) {
+    return edit_entities(ids, [&](model::MapEntity& e) { translate_entity(e, by); }, "Move", gesture);
 }
 
 } // namespace oe::editor

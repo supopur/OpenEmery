@@ -13,6 +13,7 @@ The map is `Maps/<name>/` in a mod; its path is that of `map.toml`.
 |---|---|
 | `map.toml` | settings, terrain size, boundary, groups, regions (entry points) |
 | `cells.png` | the legacy 256 × 256 area grid, 8-bit grey; only if the map has one |
+| `minimap.png` | the map picture, the in-game map: PNG of 256 × 256; only if the map has one. The game's `Maps/<map>.dds` (DXT1, no mipmaps) is made from it by the bake |
 | `chunks/x###_y###/chunk.toml` | the objects and decals in that chunk |
 | `chunks/x###_y###/height.png` | the chunk's terrain heights, 16-bit grey |
 | `floor/floor.toml` | the floor's tile grid: which tile each of 16 × 16 terrain chunks shows |
@@ -56,6 +57,28 @@ Objects are `[[object]]` blocks, everything else a block named by its kind (`[[d
 - `extra`: what the legacy record has that has no name yet, kept as it is (long byte runs as hex).
 
 Values that are the default are left out.
+
+## Properties of the map (ours)
+
+These keys of `map.toml` are not in the legacy map; a legacy map has none of them and a legacy
+export drops them. All are optional and left out when they are the default.
+
+- `[environment]`: `fog_intensity`, `fog_colour` (3 numbers), `storm_intensity`, `storm_speed`,
+  `storm_flashes`, `snow`, `rain`, `lightning_flash`, `object_shadow`, `terrain_shadow` (0 to 1,
+  1 is as dark as usual), `bloom`, `bloom_passes`, `bloom_bias`, `bloom_exponent`, `bloom_scale`,
+  `bloom_offset`, `current_min`, `current_max`. The original keeps weather in a 125-byte block that
+  is not decoded (e4m.md); these are ours.
+- `[scoring]`: `budget` and `[[scoring.row]]` with `name` and `points`.
+- `[[condition]]`: `positive` (true: win, false: lose), `counter`, `comparison` (`==`, `!=`, `<`,
+  `<=`, `>`, `>=`), `value`, `objective`, `text`. Counters (ours, **likely** what the manual lists):
+  `objects`, `persons`, `civilians`, `squads`, `drowning`, `gangsters`, `animals`, `vehicles`,
+  `squad_vehicles`, `houses`, `houses_burning`, `houses_burnt`, `objects_burning`, `objects_burnt`,
+  `vehicles_exploded`, and for each of `civilians`, `squads`, `gangsters`, `animals`, `persons`:
+  `injured_`, `dead_`, `contaminated_`, `total_deaths_`, `total_injuries_` plus that name.
+- `[[boundary]]` (outer, then inner), `[[region]]` and the entry points, exits and cameras (in `extra`,
+  as the legacy records) are the legacy ones; the editor edits them.
+
+Unknown keys of these tables are an error, so a typo is found and not dropped.
 
 ## Mesh files
 

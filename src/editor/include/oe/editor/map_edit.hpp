@@ -61,6 +61,7 @@ class MapEdit {
     // --- Objects -----------------------------------------------------------------------------------
     // Adds a new object; its id and map id are given here. The id, or none.
     ElementId place(ObjectState object, const std::string& label);
+    // Removes the selected objects that are not locked, and the selected entities.
     bool remove_selected();
     // The selection as text for the clipboard ("" if nothing to copy).
     std::string copy() const;
@@ -83,6 +84,43 @@ class MapEdit {
     // Per-instance values of one or several objects: `change` alters each record.
     bool set_objects(const std::vector<ElementId>& ids, const std::function<void(model::MapObject&)>& change,
                      const std::string& label, std::uint64_t gesture = 0);
+
+    // --- Entities: areas, lines and points ------------------------------------------------------
+    // A new element of `kind` through `points` (on the ground if `on_ground`), named and numbered;
+    // it is selected. Its id, or none.
+    ElementId create_entity(model::MapEntityKind kind, std::vector<Vec3> points, bool on_ground,
+                            const std::string& label);
+    // The selected entities.
+    std::vector<ElementId> selected_entities() const;
+    // `change` alters each record; what is derived from it is brought up to date (finish_entity).
+    // One step; with the same non-zero `gesture` as the step before, the same step.
+    bool edit_entities(const std::vector<ElementId>& ids, const std::function<void(model::MapEntity&)>& change,
+                       const std::string& label, std::uint64_t gesture = 0);
+    // Moves whole entities (their points and the rest follow).
+    bool move_entities(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture = 0);
+
+    // --- The header: entry points, exits, cameras -----------------------------------------------
+    // `change` alters the header's lists; one step, or the same as the one before with the same
+    // non-zero `gesture`. False if nothing differs.
+    bool edit_header(const std::function<void(HeaderState&)>& change, const std::string& label,
+                     std::uint64_t gesture = 0);
+    // A new entry (`distance` > 0) or exit (0) at `at` for `kind` (0 land, 1 air, 2 water), looking
+    // along `direction`; it is selected.
+    ElementId add_entry_point(Vec3 at, Vec3 direction, float distance, std::uint32_t kind = 0);
+    // A camera as given; `start` makes it the one the map starts with (replacing that one).
+    ElementId add_camera(model::MapCameraView camera, bool start);
+    // The selected header elements (entry points, exits, cameras).
+    std::vector<ElementId> selected_header() const;
+    bool move_header(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture = 0);
+
+    // --- The map's properties ---------------------------------------------------------------------
+    // `change` alters the weather, boundaries, scoring or conditions; one step, or the same as the
+    // one before with the same non-zero `gesture`. False if nothing differs.
+    bool edit_settings(const std::function<void(MapSettings&)>& change, const std::string& label,
+                       std::uint64_t gesture = 0);
+
+    // The map picture: a PNG of 256 x 256, or empty to remove it. One step.
+    bool set_picture(Bytes png, const std::string& label);
 
   private:
     std::vector<ElementId> selected_objects() const; // locked ones too

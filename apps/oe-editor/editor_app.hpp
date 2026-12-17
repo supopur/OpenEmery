@@ -17,6 +17,8 @@
 #include "workspace.hpp"
 
 #include "oe/drivers/renderer.hpp"
+#include "oe/model/image.hpp"
+#include "oe/editor/map_picture.hpp"
 #include "oe/editor/open_document.hpp"
 #include "oe/editor/preferences.hpp"
 #include "oe/editor/test_document.hpp"
@@ -30,6 +32,8 @@
 #include <vector>
 
 namespace oe::editor_app {
+
+inline constexpr const char* kPropertiesWindow = "Map properties";
 
 class EditorApp {
   public:
@@ -118,6 +122,12 @@ class EditorApp {
     void map_outliner(editor::MapDocument& document);
     void map_inspector(editor::MapDocument& document);
     void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
+    // The fields of an area, line or point (editor/entity_edit.hpp), one table for every kind.
+    void entity_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
+    void header_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
+    // The panel of the map's properties (properties_panel.cpp) and its map picture.
+    void properties_panel();
+    void picture_section(editor::MapDocument& document, editor::MapEdit& edit);
     void apply_text();             // what has been typed into an inspector field
     void control_camera(float dt); // of the viewport item just submitted
     void fly(float dt);
@@ -220,7 +230,16 @@ class EditorApp {
     int palette_row_ = 0;
     // The inspector's fields while they are edited.
     std::uint64_t field_gesture_ = 0;
+    std::uint64_t properties_gesture_ = 0;
+    float boundary_inset_m_ = 20;
+    model::Image picture_source_;      // the render or import being touched up; empty: none
+    editor::PictureLook picture_look_;
+    std::uint64_t picture_image_ = 0;  // the interface's picture of what is shown
+    std::optional<Bytes> picture_loaded_; // the document's picture the interface shows (none: show it again)
+    std::array<char, 512> picture_path_{};
+    std::string picture_message_;
     std::array<char, 128> text_edit_{};
+    std::array<char, 512> entity_text_{}; // a text field of an area being typed into
     editor::ElementId text_target_;
     int text_field_ = 0; // 0: none is being typed into
     std::array<char, 64> command_edit_{};

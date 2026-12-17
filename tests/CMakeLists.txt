@@ -263,6 +263,8 @@ oe_add_tests(editor
     editor/test_map.cpp
     editor/test_mutation.cpp
     editor/test_edit.cpp
+    editor/test_entity_edit.cpp
+    editor/test_map_properties.cpp
     editor/test_light_edit.cpp
     editor/test_view_axes.cpp
     editor/test_viewport.cpp

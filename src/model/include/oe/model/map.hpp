@@ -177,8 +177,61 @@ struct MapEntryPoint {
     Vec3 position;
     Vec3 direction;
     float distance = 0;
+    // Ours: 0 land, 1 air, 2 water vehicles (the editor manual has the three kinds; the record's
+    // first three u32 are 0 in every map seen, and the first is where the editor keeps this).
+    std::uint32_t kind = 0;
 
     bool operator==(const MapEntryPoint&) const = default;
+};
+
+// What the editor manual lists under "Map properties" besides the light texture and the map time
+// (which `Map` has). Ours, native maps only: the original keeps these in a 125-byte environment
+// block that is not decoded yet (docs/formats/e4m.md), so a map read from `.e4m` has the defaults
+// and nothing of this is written back to one. Lengths in world units.
+struct MapEnvironment {
+    float fog_intensity = 0;
+    Vec3 fog_colour{0.7f, 0.75f, 0.8f}; // 0..1 per channel
+    float storm_intensity = 0, storm_speed = 0, storm_flashes = 0;
+    float snow = 0, rain = 0;
+    float lightning_flash = 0;
+    float object_shadow = 1, terrain_shadow = 1; // 0..1, how dark
+    bool bloom = false;
+    std::uint32_t bloom_passes = 2;
+    float bloom_bias = 0.5f, bloom_exponent = 2, bloom_scale = 1, bloom_offset = 0;
+    float current_min = 0, current_max = 0; // of the water
+
+    bool operator==(const MapEnvironment&) const = default;
+};
+
+// The mission's scoring table and budget. The manual names the dialog but not its fields, so a row
+// is a name and a number (**unknown** what the original lists); ours, native maps only.
+struct MapScoreRow {
+    std::string name;
+    float points = 0;
+
+    bool operator==(const MapScoreRow&) const = default;
+};
+
+struct MapScoring {
+    float budget = 0;
+    std::vector<MapScoreRow> rows;
+
+    bool operator==(const MapScoring&) const = default;
+};
+
+// An end condition of the mission: a counter compared with a value, positive (the mission is won)
+// or negative (lost), optionally shown as an objective (editor manual, "Mission conditions").
+// `counter` is one of the names in docs/formats/native-map.md; `comparison` one of "==", "!=", "<",
+// "<=", ">", ">=". Ours, native maps only; a node-graph mission editor reads them as they are.
+struct MapCondition {
+    bool positive = true;
+    std::string counter;
+    std::string comparison = ">=";
+    float value = 0;
+    bool objective = false;
+    std::string text; // what the objective list says
+
+    bool operator==(const MapCondition&) const = default;
 };
 
 struct Map {
@@ -193,6 +246,9 @@ struct Map {
     std::string time_gradient; // sky/light colour gradient texture
     std::optional<double> start_time; // seconds after midnight, if the map says
     std::string preset;
+    MapEnvironment environment;
+    MapScoring scoring;
+    std::vector<MapCondition> conditions;
     // 256 x 256 bytes, one per terrain cell block; meaning not established yet.
     std::vector<std::uint8_t> cell_grid;
     PropertyNode extra;

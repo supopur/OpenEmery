@@ -3,6 +3,24 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-119 — 2026-12-17 — Map properties are ours, in the native map; areas are drawn like Blender's (editor phase 4)
+The properties the official editor's manual lists but the original's `.e4m` keeps in blocks we have
+not decoded (weather and shadows in a 125-byte block, the scoring table, mission conditions) are
+**native-map data**: `[environment]`, `[scoring]` and `[[condition]]` in `map.toml`
+([formats/native-map.md](formats/native-map.md)), additive optional keys, so no schema bump. A legacy
+map reads with the defaults; the legacy writer drops them. Mission conditions are a counter, a
+comparison and a value, win or lose, with an optional objective text: plain forms now, and the later
+node-graph mission editor reads the same records. The counter names are ours (**likely** the
+manual's list). The map picture (the game's 256 × 256 map) is a PNG, `minimap.png`, in the map's
+folder; the editor makes it from a render from above with the manual's touch-up or imports one; the
+bake writes the DXT1 `Maps/<map>.dds`. Areas, lines and points are drawn, grabbed (G) and deleted
+(X, Backspace) the way Blender does it, with batch select; entries, exits and cameras are edited as
+the map header's records and written back as they were. Editor-made areas are saved natively only:
+the legacy writer lacks bytes of the original's records that they need.
+Rejected: a node graph first (the maintainer wants plain forms now); decoding the weather block
+before editing it (it blocks the editor on research the maintainer cannot do); a rendering of the
+picture in a separate tool (the editor has the renderer).
+
 ## D-118 — 2026-12-17 — glTF import through cgltf, wrapped in `codec/gltf` (editor phase 5)
 Models in glTF 2.0 (`.glb`, `.gltf`) load wherever a `.v3o` does: the asset loader picks the codec
 by extension, so a prototype's `ModelName` may name a `.glb`. cgltf 1.14 (MIT, one C header,

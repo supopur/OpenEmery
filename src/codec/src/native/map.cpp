@@ -954,7 +954,7 @@ bool terrain_size_ok(std::uint32_t width, std::uint32_t height, float spacing, V
 } // namespace
 
 bool is_map_file(std::string_view path) {
-    if (path == kMapFile || path == "cells.png" || path == "floor/floor.toml") {
+    if (path == kMapFile || path == "cells.png" || path == "minimap.png" || path == "floor/floor.toml") {
         return true;
     }
     if (path.starts_with("floor/tile_") && path.ends_with(".dds")) {
@@ -1075,6 +1075,9 @@ Result<FileSet> write_map(const NativeMap& native) {
         }
         out["cells.png"] = std::move(*png);
     }
+    if (!native.picture.empty()) {
+        out["minimap.png"] = native.picture;
+    }
     Table terrain;
     put(terrain, "width", Value(static_cast<std::int64_t>(t.width)));
     put(terrain, "height", Value(static_cast<std::int64_t>(t.height)));
@@ -1111,6 +1114,56 @@ Result<FileSet> write_map(const NativeMap& native) {
             a.push_back(Value(std::move(rt)));
         }
         put(head, "region", Value(std::move(a)));
+    }
+    if (!(map.environment == model::MapEnvironment{})) {
+        const model::MapEnvironment& e = map.environment;
+        Table env;
+        put(env, "fog_intensity", number(e.fog_intensity));
+        put(env, "fog_colour", value_of(e.fog_colour));
+        put(env, "storm_intensity", number(e.storm_intensity));
+        put(env, "storm_speed", number(e.storm_speed));
+        put(env, "storm_flashes", number(e.storm_flashes));
+        put(env, "snow", number(e.snow));
+        put(env, "rain", number(e.rain));
+        put(env, "lightning_flash", number(e.lightning_flash));
+        put(env, "object_shadow", number(e.object_shadow));
+        put(env, "terrain_shadow", number(e.terrain_shadow));
+        put(env, "bloom", Value(e.bloom));
+        put(env, "bloom_passes", Value(static_cast<std::int64_t>(e.bloom_passes)));
+        put(env, "bloom_bias", number(e.bloom_bias));
+        put(env, "bloom_exponent", number(e.bloom_exponent));
+        put(env, "bloom_scale", number(e.bloom_scale));
+        put(env, "bloom_offset", number(e.bloom_offset));
+        put(env, "current_min", number(e.current_min));
+        put(env, "current_max", number(e.current_max));
+        put(head, "environment", Value(std::move(env)));
+    }
+    if (!(map.scoring == model::MapScoring{})) {
+        Table score;
+        put(score, "budget", number(map.scoring.budget));
+        Array rows;
+        for (const model::MapScoreRow& r : map.scoring.rows) {
+            Table row;
+            put(row, "name", Value(r.name));
+            put(row, "points", number(r.points));
+            rows.push_back(Value(std::move(row)));
+        }
+        put(score, "row", Value(std::move(rows)));
+        put(head, "scoring", Value(std::move(score)));
+    }
+    if (!map.conditions.empty()) {
+        Array a;
+        for (const model::MapCondition& c : map.conditions) {
+            Table cond;
+            put(cond, "positive", Value(c.positive));
+            put(cond, "counter", Value(c.counter));
+            put(cond, "comparison", Value(c.comparison));
+            put(cond, "value", number(c.value));
+            put(cond, "objective", Value(c.objective));
+            put_text(cond, "text", c.text);
+            a.push_back(Value(std::move(cond)));
+        }
+        put(head, "condition", Value(std::move(a)));
     }
     add_file(out, native, kMapFile, std::move(head));
 
@@ -1299,6 +1352,51 @@ Result<NativeMap> read_map(const FileSet& files) {
             map.regions.push_back({r.text("name"), r.vec3("position"), r.u32("id")});
             r.done();
         }
+        if (const auto* t = f.typed<Table>("environment", "a table")) {
+            Fields e(*t, problem, "map.toml, environment");
+            model::MapEnvironment& env = map.environment;
+            env.fog_intensity = e.real("fog_intensity", env.fog_intensity);
+            env.fog_colour = e.vec3("fog_colour", env.fog_colour);
+            env.storm_intensity = e.real("storm_intensity", env.storm_intensity);
+            env.storm_speed = e.real("storm_speed", env.storm_speed);
+            env.storm_flashes = e.real("storm_flashes", env.storm_flashes);
+            env.snow = e.real("snow", env.snow);
+            env.rain = e.real("rain", env.rain);
+            env.lightning_flash = e.real("lightning_flash", env.lightning_flash);
+            env.object_shadow = e.real("object_shadow", env.object_shadow);
+            env.terrain_shadow = e.real("terrain_shadow", env.terrain_shadow);
+            env.bloom = e.flag("bloom");
+            env.bloom_passes = static_cast<std::uint32_t>(e.integer("bloom_passes", 0, 16, env.bloom_passes));
+            env.bloom_bias = e.real("bloom_bias", env.bloom_bias);
+            env.bloom_exponent = e.real("bloom_exponent", env.bloom_exponent);
+            env.bloom_scale = e.real("bloom_scale", env.bloom_scale);
+            env.bloom_offset = e.real("bloom_offset", env.bloom_offset);
+            env.current_min = e.real("current_min", env.current_min);
+            env.current_max = e.real("current_max", env.current_max);
+            e.done();
+        }
+        if (const auto* t = f.typed<Table>("scoring", "a table")) {
+            Fields sc(*t, problem, "map.toml, scoring");
+            map.scoring.budget = sc.real("budget");
+            for (const Table* row : sc.tables("row")) {
+                Fields r(*row, problem, "map.toml, scoring row");
+                map.scoring.rows.push_back({r.text("name"), r.real("points")});
+                r.done();
+            }
+            sc.done();
+        }
+        for (const Table* t : f.tables("condition")) {
+            Fields c(*t, problem, "map.toml, condition");
+            model::MapCondition out;
+            out.positive = c.flag("positive");
+            out.counter = c.text("counter");
+            out.comparison = c.text("comparison");
+            out.value = c.real("value");
+            out.objective = c.flag("objective");
+            out.text = c.text("text");
+            map.conditions.push_back(std::move(out));
+            c.done();
+        }
         keep_file(kMapFile, f);
     }
     auto& t = map.terrain;
@@ -1315,6 +1413,10 @@ Result<NativeMap> read_map(const FileSet& files) {
             return make_error("cells.png: not a picture of 256 x 256");
         }
         map.cell_grid.assign(cells->samples.begin(), cells->samples.end());
+    }
+
+    if (const auto at = files.find("minimap.png"); at != files.end()) {
+        native.picture = at->second;
     }
 
     t.heights.assign(std::size_t{t.width} * t.height, 0);

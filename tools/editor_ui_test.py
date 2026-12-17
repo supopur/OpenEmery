@@ -184,6 +184,24 @@ def editing(editor, root, flows, game):
     flows.check("Transforms: G, R, S and Shift+D with axes and numbers; X, Backspace and Cmd+Backspace delete",
                 out is not None)
 
+    # Areas (phase 4): draw a trigger and a virtual object with clicks and Enter, change a field,
+    # move the shape with G, delete a point, undo all of it.
+    areas = open_map + [
+        "key 7", "log view: top", "frames 10",
+        "click tool.Add", "click tool.add.Trigger",
+        "click viewport 0.4 0.4", "click viewport 0.6 0.4", "click viewport 0.6 0.6", "key enter",
+        "selected trigger", "edited yes", "wait inspector.field.height",
+        "click inspector.field.target", "type engine_1", "key enter",
+        "key g", "frames 3", "key escape", "selected trigger",
+        "click tool.Add", "click tool.add.Virtual object",
+        "click viewport 0.2 0.2", "click viewport 0.3 0.2", "click viewport 0.3 0.3", "click viewport 0.2 0.3",
+        "key enter", "selected virtual",
+        "key ctrl+z", "selected none", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no",
+    ]
+    out = run(editor, root, "areas", areas, game)
+    flows.check("Areas: draw a trigger and a virtual object, set a field, G and Escape, undo it all",
+                out is not None)
+
     # A touchpad: two fingers orbit, with Shift pan, with Ctrl zoom, pinch zooms; a wheel still zooms
     # and a list scrolls without moving the view. A tap on a handle nudges nothing; the two-finger
     # click has the menu.

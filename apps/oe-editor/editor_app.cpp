@@ -54,6 +54,7 @@ void build_default_layout(ImGuiID dockspace, ImVec2 size) {
         ImGui::DockBuilderSplitNode(upper_right, ImGuiDir_Down, 0.22f, nullptr, &upper_right);
     ImGui::DockBuilderDockWindow(kOutliner, left);
     ImGui::DockBuilderDockWindow(kInspector, upper_right);
+    ImGui::DockBuilderDockWindow(kPropertiesWindow, upper_right);
     ImGui::DockBuilderDockWindow(kHistory, lower_right);
     ImGui::DockBuilderDockWindow(kAssets, bottom);
     ImGui::DockBuilderDockWindow(kLog, bottom);
@@ -645,6 +646,7 @@ void EditorApp::frame(double time, float dt) {
     history_panel();
     asset_panel();
     log_panel();
+    properties_panel();
     sequencer_panel();
     if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets) {
         ImGui::SetWindowFocus(kAssets);
@@ -764,6 +766,9 @@ void EditorApp::run(Action action) {
         return;
     case Action::SidePanel:
         preferences_.show_inspector = !preferences_.show_inspector;
+        return;
+    case Action::MapProperties:
+        preferences_.show_properties = !preferences_.show_properties;
         return;
     case Action::ViewFront:
     case Action::ViewBack:
@@ -1083,6 +1088,7 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem(kAssets, nullptr, &preferences_.show_assets);
         ImGui::MenuItem(kLog, nullptr, &preferences_.show_log);
         ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
+        ImGui::MenuItem(kPropertiesWindow, "Shift+F9", &preferences_.show_properties);
         ImGui::Separator();
         layer_menu();
         ImGui::BeginDisabled(!view_);
