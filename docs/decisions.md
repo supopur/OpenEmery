@@ -3,6 +3,31 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-NEXT-npc — 2026-12-17 — Gangsters act on their behaviour; crowds and the active shooter are engine features
+The maintainer asked for gangsters that fight by themselves, demonstrations and riots as in the
+original, and an active shooter for KH. Research of the base missions and KH (legacy/behaviour.md
+"Gangsters") decided how far the engine goes; docs/sim.md "Gangsters and crowds" has the rules.
+- **Attacking behaviours act, civilian-like ones wait.** ATTACKALL, ATTACKSQUAD(_SMART), the
+  guards, FISTFIGHT, THROWSTONES and THROWMOLOTOV look for a target they can see every 0.5 s and
+  push the existing violence actions; CIVILARMED and CIVILUNARMED do nothing by themselves,
+  because missions 6, 10, 15 and 18 and KH's demonstrations rely on that (the brief asked for
+  CIVILUNARMED to flee by itself; the scripts already make it flee, and an engine flight would
+  break KH's standing demonstrators). Only gangsters whose behaviour a script or the engine set
+  act: behaviour 0 is ATTACKALL and map-placed gangsters must not open fire before their mission
+  script runs.
+- **Server-only state.** Memory, crowds and shooters live in `Simulation::npc()`, not in
+  `PersonState`, so the replicated protocol is unchanged; one new game command, `cmd::SetCrowd`,
+  and three `BehaviourSetting` values carry every change.
+- **Crowds are small parts** (members, leader, mood, recruiting, riot kind, brawl, disperse) that
+  scripts and the free play director combine, not one "demonstration" object: KH's `FOXDemo`
+  keeps its own flow and can move to them step by step.
+- **Active shooter:** shoots police close by, else bystanders, else police; walks on to find
+  more; outnumbered (3 police in sight) it surrenders if told to, else runs from the police and
+  holds that cover for 45 s. The free play's `EFPRunningAmok` uses it. Rejected: barricading in a
+  house (houses are not entered by the sim's people yet), a fixed script per shooter.
+- **Rejected:** making the behaviours depend on `EnableAutoTarget` (the missions never call it
+  for gangsters that are meant to fight); putting crowd state into `PersonState`.
+
 ## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
 The maintainer asked for it: while the player has picked a command that wants a target, everything it could be
 used on pulses blue. The original shows only the cursor over one object at a time; this is our addition, for the

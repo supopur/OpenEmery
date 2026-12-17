@@ -125,6 +125,11 @@ struct GangsterMemory {
     std::uint64_t next_throw = 0;  // tick before which it throws nothing
     ObjectId last_target;          // its target at the last look (crowd anger, shooter victims)
     std::int8_t civils_fleeing = -1; // -1: no script said; 0 or 1: SetCivilsFleeing's value
+    // A script (SetBehaviour) or the engine (rioters, free play) gave it its behaviour. Only
+    // those act by themselves: a gangster nobody set is behaviour 0, ATTACKALL, and the base
+    // missions place gangsters that wait for their script (**likely**; the original's default
+    // is not known).
+    bool behaviour_set = false;
 };
 
 // The state of all of it (Simulation::npc()).

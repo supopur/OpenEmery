@@ -64,8 +64,8 @@ bool within_angle(float heading, Vec3 from, Vec3 to, float degrees) {
 // The nearest person within `range` of `centre` that `wants` and `self` sees (a line of sight
 // from `eye`); none if there is none. Sight is tested on the nearest few only.
 template <class Wants>
-ObjectId find_target(const Simulation& sim, ObjectId self, Vec3 eye, Vec3 centre, float range, bool need_sight,
-                     const Wants& wants) {
+ObjectId find_target(const Simulation& sim, ObjectId self, Vec3 eye, Vec3 centre, float range,
+                     bool need_sight, const Wants& wants) {
     static thread_local std::vector<QueryHit> found;
     QueryFilter filter;
     filter.kinds = kQueryPersons;
@@ -170,7 +170,8 @@ void Simulation::update_gangsters() {
     if (!r.enabled) {
         return;
     }
-    const auto every = std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::lround(r.scan_interval / base_dt_)));
+    const auto every =
+        std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::lround(r.scan_interval / base_dt_)));
     // Active shooters that are done: down, arrested or gone.
     for (std::size_t i = 0; i < npc_.shooters.size();) {
         const ActiveShooter& s = npc_.shooters[i];
@@ -195,11 +196,15 @@ void Simulation::update_gangsters() {
         if (!is_hostile_gangster(p) || (tick_ + p.id.value) % every != 0 || npc_.shooter(p.id)) {
             continue;
         }
+        const auto mem = npc_.memory.find(p.id.value);
+        if (mem == npc_.memory.end() || !mem->second.behaviour_set) {
+            continue;
+        }
         Mover* m = world_.mover(p.id);
         if (!m || m->vehicle_like() || !attackable(*this, p)) {
             continue;
         }
-        gangster_step(p, *m, npc_.memory[p.id.value], every);
+        gangster_step(p, *m, mem->second, every);
     }
     for (ActiveShooter& s : npc_.shooters) {
         if ((tick_ + s.id.value) % every == 0) {
@@ -391,7 +396,8 @@ void Simulation::shooter_step(ActiveShooter& s, std::uint64_t every) {
     const GangsterRules& r = setup_.gangsters;
     PersonState* p = persons_.find(s.id);
     Mover* m = world_.mover(s.id);
-    if (!p || !m || s.state == ActiveShooter::State::Surrendered || !attackable(*this, *p) || m->vehicle_like()) {
+    if (!p || !m || s.state == ActiveShooter::State::Surrendered || !attackable(*this, *p) ||
+        m->vehicle_like()) {
         return;
     }
     GangsterMemory& mem = npc_.memory[s.id.value];
@@ -426,7 +432,8 @@ void Simulation::shooter_step(ActiveShooter& s, std::uint64_t every) {
             continue; // a nearer civilian is known
         }
         const Vec3 at = world_.position(world_.slot(o->id));
-        if (!within_angle(m->heading, pos, at, s.sight_angle) && distance_xy(pos, at) > r.shooter_threat_range) {
+        if (!within_angle(m->heading, pos, at, s.sight_angle) &&
+            distance_xy(pos, at) > r.shooter_threat_range) {
             continue;
         }
         if (++checks > kSightChecks * 2) {

@@ -262,6 +262,69 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   its own improvement, `CombatRules::return_fire`: a unit that is shot at shoots back if it has a
   weapon and no order (off in the legacy preset).
 
+## Gangsters (research, 2026-12-17)
+
+What each `BEHAVIOUR_GANGSTER_*` value does, read from how base missions 3, 5, 6, 9, 10, 15, 16,
+18 and 20, KH (`FOXCallManager.script` `CreateGangster`, `FOXDemo.script`) and the free play
+mode files use it. BFERF sets no gangster behaviour. **Confirmed** below means "many scripts rely
+on it"; the engine's code was not looked at. What OpenEmery does with it: docs/sim.md "Gangsters
+and crowds".
+
+The number means something only with the role: gangster 0 ATTACKALL, 1 ATTACKSQUAD,
+2 GUARDHOSTAGE, 3 GUARDPASSAGE, 4 CIVILARMED, 5 CIVILUNARMED, 6 THROWSTONES, 7 FISTFIGHT,
+8 ATTACKSQUAD_SMART, 9 THROWMOLOTOV (civilian 2 is HOSTAGE).
+
+- **CIVILARMED does not attack by itself (confirmed).** Mission 15's terrorists sit in their
+  house as CIVILARMED ("silently") and the script switches them to ATTACKSQUAD_SMART only when
+  the squad shoots one; mission 6 switches between CIVILARMED (hiding, walking its path) and
+  SMART (fighting) on a timer, and its snipers are CIVILARMED with scripted `PushActionShoot`.
+  KH's bank robbers are CIVILARMED and only shoot what the script orders.
+- **CIVILUNARMED is a plain person whose flight is scripted (confirmed).** Mission 10's factory
+  owner and mission 18's guards are CIVILUNARMED; the scripts call `SetFleeing`,
+  `SetEscapePath` and `PushActionUsePath` themselves and switch to an attacking behaviour at the
+  path's end. KH's demonstrators (call 718, `FOXDemo`) are CIVILUNARMED and stand still. The
+  editor manual's "flees and hides among civilians" is therefore what happens when a script makes
+  one flee (**likely**).
+- **ATTACKSQUAD attacks the squad (confirmed)**: mission 3's dealers barricaded in the house
+  (turned to the entrance), mission 5's dealers, mission 20's armed marauders. **SMART** is the
+  careful variant (mission 6, 15, 18): **likely** it keeps its distance and takes cover where
+  ATTACKSQUAD charges. Gangsters with an attacking behaviour act by themselves (the maintainer's
+  brief, 2026-12-17: "shoot police on sight"); the note under "Violence" that armed units pick no
+  targets is about `EnableAutoTarget`, which stays opt-in.
+- **ATTACKALL** is used by KH's traffic check ("Verkehrskontrolle"); seven base scripts name it.
+  By its name it attacks everybody, civilians too (**likely**).
+- **GUARDHOSTAGE, GUARDPASSAGE** stay where they are and fight who comes (**likely**): mission
+  3's dealers guard a hostage (`SetShootAtPsychologist(true)` with it) and turn ATTACKSQUAD when
+  there is none; mission 10's owner guards inside the house after its flight.
+- **FISTFIGHT, THROWSTONES, THROWMOLOTOV** go for the squad (confirmed by mission 9's comment
+  "attack emergency forces"): mission 9's marauders become one of them when a squad member comes
+  within 12.5 m (`12.5*50` units), molotovs only when a squad *car* is within 15 m
+  (`IsSquadCarInRange`), with `SetStoneThrowLifeDuration(10)`. The scripts then read
+  `GetAimTargetID() == -1` to see the fight is over, so the engine gives these behaviours an
+  aim target too (confirmed). Mission 16's rowdies and mission 20's unarmed marauders are
+  FISTFIGHT; KH's brawl (703) is 2 to 14 FISTFIGHT gangsters with no target.
+- **Switching off (confirmed):** mission 16 ends a fight by `SetRole(ROLE_CIVILIAN)` and
+  `StopMovement`; KH's demo ends by setting the role back to civilian.
+- **Civilians flee from attacking gangsters (likely):** missions 9 and 16 call
+  `SetCivilsFleeRange(0)` right after making someone a fighter, which only makes sense if
+  civilians would otherwise run from it. KH's `CreateGangster` sets `SetCivilsFleeing` and
+  `SetCivilsFleeRange` per call.
+- **Hostages** are civilians with BEHAVIOUR_CIVILIAN_HOSTAGE (mission 3, KH 726/729 with the
+  `hostage_kneel` animation) and stay where they are. Killing a hostage when the squad enters is
+  scripted (mission 3), not the engine's.
+- **Map persons** carry no behaviour: scripts set it at the mission's start (the map's person
+  traits have no behaviour field). What a gangster does whose behaviour nobody set is
+  **unknown**; OpenEmery lets it wait.
+
+Free play (`Data/Specs/fp_params_endless*.xml`): `EFPRowdy` (Resistance 100 against energy,
+MaxDistance 25 m), `EFPDemonstration` (MaxDistance 50, MaxAttractRadius 25, MaxDemonstrants 10,
+MaxMolCockTime 30, CalmDownTime 60), `EFPRunningAmok` (ReactionRange 25, ShootRange 20, Spread 5
+degrees, ShootPower 250 %, ShotDuration 1, SightAngle 120, ResistanceShot 0: the original's
+active shooter), multiplayer `EFPRiotMob` (InfectRadius 1000, ChanceMolotovFire 25, mob size 3
+to 6, MolotovPause 30), `EFPPunchFest` (InfectRadius 500, 4 to 10), `EFPBecomingMurderer`
+(MaxDistanceToVictim 25). The names are the original's; what they do was not watched in the
+game (**likely**, from the names and values).
+
 ## Civilians
 
 - **Onlookers** gather at incidents in the original. That logic is wanted, but the

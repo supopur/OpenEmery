@@ -101,6 +101,9 @@ void Simulation::make_rioter(ObjectId person, RiotKind kind) {
     case RiotKind::Gun: b = GB::AttackSquad; break;
     }
     p->behaviour = static_cast<std::int32_t>(b);
+    GangsterMemory& mem = npc_.memory[person.value];
+    mem.behaviour_set = true;
+    mem.has_post = false;
     if (kind == RiotKind::Gun) {
         arm(*m);
     } else if (is_weapon(m->equipment)) {
@@ -143,7 +146,8 @@ void Simulation::calm_rioter(ObjectId person) {
 void Simulation::apply_crowd(const cmd::SetCrowd& c) {
     using cmd::CrowdOp;
     auto reject = [&](const char* why) {
-        events_.push_back(event::CommandRejected{kSystemPlayer, static_cast<std::uint8_t>(Command::index_of<cmd::SetCrowd>()), why});
+        const auto index = static_cast<std::uint8_t>(Command::index_of<cmd::SetCrowd>());
+        events_.push_back(event::CommandRejected{kSystemPlayer, index, why});
     };
     const bool is_person = persons_.find(c.person) != nullptr;
     if (c.op == CrowdOp::Create) {
@@ -227,8 +231,8 @@ void Simulation::apply_crowd(const cmd::SetCrowd& c) {
             if (!p || p->arrested || p->injured || p->dead || p->led_by || p->carried_by) {
                 continue;
             }
-            if (p->role == PersonRole::Gangster && (is_hostile_gangster(*p) ||
-                                                   p->behaviour == static_cast<std::int32_t>(GB::CivilUnarmed))) {
+            const bool unarmed = p->behaviour == static_cast<std::int32_t>(GB::CivilUnarmed);
+            if (p->role == PersonRole::Gangster && (is_hostile_gangster(*p) || unarmed)) {
                 calm_rioter(who); // a dispersed crowd stops fighting
             }
             if (m && !m->vehicle && !m->house && !m->vehicle_like()) {
@@ -305,12 +309,14 @@ void Simulation::update_crowds() {
                     }
                     const PersonState* p = persons_.find(hit.id);
                     Mover* m = world_.mover(hit.id);
-                    if (!p || !m || p->role != PersonRole::Civilian || p->behaviour == kBehaviourCivilianHostage ||
-                        p->fleeing || p->injured || p->dead || p->arrested || p->carried_by || p->led_by ||
+                    if (!p || !m || p->role != PersonRole::Civilian ||
+                        p->behaviour == kBehaviourCivilianHostage || p->fleeing || p->injured || p->dead ||
+                        p->arrested || p->carried_by || p->led_by ||
                         m->vehicle || m->house || m->vehicle_like() || npc_.crowd_of(hit.id) != 0) {
                         continue;
                     }
-                    const bool idle = m->actions.empty() || m->actions.front().type == Action::Type::FollowPath ||
+                    const bool idle = m->actions.empty() ||
+                                      m->actions.front().type == Action::Type::FollowPath ||
                                       m->actions.front().type == Action::Type::Wait;
                     if (!idle) {
                         continue;
@@ -390,11 +396,13 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     if (name == "EFPRunningAmok") {
         // A gunman: shoots at anybody it sees within ReactionRange, ahead within SightAngle.
         const CombatRules& cr = setup_.combat;
-        behaviour(cmd::BehaviourSetting::ActiveShooter, def.param_float("ReactionRange", 25) * kUnitsPerMetre, true);
+        const float reaction = def.param_float("ReactionRange", 25) * kUnitsPerMetre;
+        behaviour(cmd::BehaviourSetting::ActiveShooter, reaction, true);
         behaviour(cmd::BehaviourSetting::ShooterSightAngle, def.param_float("SightAngle", 0), false);
         combat(CombatValue::Range, def.param_float("ShootRange", 20) * kUnitsPerMetre);
         const float spread = def.param_float("Spread", 5) * (kPi / 180.0f);
-        combat(CombatValue::Accuracy, cr.max_spread > 0 ? std::clamp(1 - spread / cr.max_spread, 0.0f, 1.0f) : 1.0f);
+        combat(CombatValue::Accuracy,
+               cr.max_spread > 0 ? std::clamp(1 - spread / cr.max_spread, 0.0f, 1.0f) : 1.0f);
         combat(CombatValue::Power, cr.power * def.param_float("ShootPower", 100) / 100.0f);
         combat(CombatValue::Interval, std::max(0.1f, def.param_float("ShotDuration", 1)));
         persons_.set_resistance(target, InjuryReason::Shot, def.param_float("ResistanceShot", 0));
@@ -447,7 +455,8 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
         // molotov every MolotovPause seconds that catches with ChanceMolotovFire per cent.
         fc.kind = FreeplayCrowd::Kind::RiotMob;
         make_rioter(target, RiotKind::Molotovs);
-        crowd(cmd::CrowdOp::Recruit, def.param_float("InfectRadius", 1000), between("MinMobSize", "MaxMobSize", 3, 6));
+        crowd(cmd::CrowdOp::Recruit, def.param_float("InfectRadius", 1000),
+              between("MinMobSize", "MaxMobSize", 3, 6));
         crowd(cmd::CrowdOp::RecruitRiot, 0, static_cast<std::int32_t>(RiotKind::Stones));
         crowd(cmd::CrowdOp::MolotovChance, def.param_float("ChanceMolotovFire", 25) / 100.0f);
         crowd(cmd::CrowdOp::MolotovInterval, def.param_float("MolotovPause", 30));
@@ -493,7 +502,8 @@ void Simulation::update_freeplay_crowds() {
         static thread_local std::vector<QueryHit> found;
         query_radius(world_, *centre, near, filter, found);
         for (const QueryHit& hit : found) {
-            if (const PersonState* p = persons_.find(hit.id); p && p->role == PersonRole::Squad && !p->injured) {
+            const PersonState* p = persons_.find(hit.id);
+            if (p && p->role == PersonRole::Squad && !p->injured) {
                 police = true;
                 break;
             }
@@ -511,7 +521,8 @@ void Simulation::update_freeplay_crowds() {
             // Calmed down: they go home (the crowd ends; the event is done).
             const Vec3 at = *centre;
             const std::int32_t id = fc.crowd;
-            apply(CommandMessage{kSystemPlayer, cmd::SetCrowd{id, cmd::CrowdOp::Disperse, kNoObject, 400, 0, false, at}});
+            apply(CommandMessage{kSystemPlayer,
+                                 cmd::SetCrowd{id, cmd::CrowdOp::Disperse, kNoObject, 400, 0, false, at}});
         }
     }
 }

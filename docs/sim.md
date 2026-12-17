@@ -496,10 +496,12 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
   0..6, squad 0..4, gangster 0..9, animal 0..12). Hostage (civilian 2) stays when civilians flee.
 - **Fleeing** (`SetFleeing(true, x)`): the person flees from the nearest person that makes
   civilians flee or is a gangster, else the nearest squad member, else from the spot behind it
-  (**likely**), until it is `BehaviourRules::flee_range` (1500) plus `safe_margin` (150) away.
+  (**likely**); a gangster flees from the nearest squad member, and one with CIVILUNARMED prefers
+  safe spots with civilians around (it hides among them), until it is `BehaviourRules::flee_range` (1500) plus `safe_margin` (150) away.
   A flight is a `Flee` action (inserted before what it was doing). Persons with
   `SetCivilsFleeing(true)` make every civilian within their `civils_flee_range` (default
-  1500, **likely**) flee from them.
+  1500, **likely**) flee from them. Civilians also flee from attacking gangsters and from
+  shots ("Gangsters and crowds").
 - **Where to**: the default (`BehaviourRules::legacy_escape_paths = false`) picks a safe spot on
   the nav grid: candidate spots around the danger at the flee range (straight away first,
   then 30 degrees to either side), reachable, beyond the range, preferring spots the
@@ -627,13 +629,92 @@ path as `cmd::HurtPerson`.
   people, if armed (pistol or rifle in hand, or a gangster without equipment) and idle, pick a target
   and push a `Shoot`: gangsters hit `Squad` persons, squad members `Gangster` persons, the primary
   target first (any role); the psychologist (person type 9) only with `ShootAtPsychologist`.
-  `Simulation::aim_target` is what scripts see as `GetAimTargetID` (-1 when none).
+  `Simulation::aim_target` is what scripts see as `GetAimTargetID` (-1 when none). Gangsters
+  with an attacking behaviour fight by themselves without it ("Gangsters and crowds").
 - **Return fire** (`CombatRules::return_fire`, an OpenEmery improvement, on by default; off in
   `CombatRules::legacy()`, which also sets `instant_hits`): an armed person that is shot at (hit
   or missed) with an empty action queue (no order) shoots back at the shooter.
 - **Not yet:** damage to objects and vehicles (shots stop at them), flash grenade effect, the
   stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
   (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.
+
+## Gangsters and crowds
+
+Gangsters act on their legacy behaviour, people gather in crowds that riot, and a person can be
+made an active shooter (`oe/sim/gangsters.hpp`, `src/gangsters.cpp`, `src/crowds.cpp`). What the
+original's behaviours mean: legacy/behaviour.md "Gangsters". Rules: `SimSetup::gangsters`
+(`GangsterRules`; `enabled = false` only stores behaviours, as before). This state is the
+server's alone (`Simulation::npc()`): it is not replicated and needs no protocol; clients see
+its effects (actions, shots, roles, aim targets).
+
+- **Who acts:** persons with the gangster role whose behaviour a script (`SetBehaviour`) or the
+  engine (rioters, free play) set. A gangster nobody set waits: behaviour 0 is ATTACKALL, and the
+  base maps place gangsters that wait for their script (**likely**). CIVILARMED and CIVILUNARMED
+  start nothing (the missions script them). The role civilian switches all of it off.
+- **The look:** every `scan_interval` (0.5 s), spread over the ticks, each looks for a target it
+  sees (`line_of_sight`, at most 8 tests) among the 24 nearest persons, the primary target first,
+  and pushes `Shoot`, `FistFight` or `Throw` before what it was doing (`ActionInsert::Insert`, so
+  a walk or path resumes; a fight under way or a script's order that is not a walk, path, wait,
+  turn or animation is left alone). The target is the aim target (`GetAimTargetID`) for that
+  look. The psychologist only with `ShootAtPsychologist`; hostages never; nobody in a vehicle or
+  house, hidden, down, carried, led or arrested.
+
+| Behaviour | Targets | Range |
+|---|---|---|
+| ATTACKALL (0) | squad and civilians | `sight_range` (8000); walks into shot range |
+| ATTACKSQUAD (1) | squad | `sight_range`; walks into shot range (charges) |
+| ATTACKSQUAD_SMART (8) | squad | its shot range only; below `smart_backoff_health` (half) it flees from the target to its shot range |
+| GUARDHOSTAGE (2), GUARDPASSAGE (3) | squad | within `guard_range` (2000) of its post and its shot range; walks back to the post when farther than `guard_leash` (400) |
+| FISTFIGHT (7) | squad | `melee_range` (1500); drops its weapon |
+| THROWSTONES (6) | squad | `melee_range`; one stone per `stone_interval` (4 s) |
+| THROWMOLOTOV (9) | squad vehicles first, then the squad | `molotov_range` (2500); one per `molotov_interval` (20 s) |
+
+  The post is where the guard stood when it got the behaviour. A gangster that is fleeing
+  (script or its own wounds) does not look. All numbers are **likely**.
+- **Civilians:** an attacking gangster (one with a target) makes civilians within its
+  `civils_flee_range` flee, unless a script set `SetCivilsFleeing` or a range of 0
+  (`civils_flee_attackers`); civilians within `shot_panic_range` (2000) of any shot flee from the
+  shooter. Hostages stay.
+- **Crowds** (`Crowd`, `cmd::SetCrowd` with a `CrowdOp`; the game only): a sorted member list, a
+  leader (a member; the first one when it leaves), a mood 0..1 that changes by `mood_rate` per
+  second and rises by `crowd_arrest_anger` / `crowd_hurt_anger` when a member is arrested or
+  goes down (who then leaves). Recruiting: once a second up to two idle civilians within the
+  radius join until the size is reached and walk to within `crowd_gather_radius` of the centre
+  (the leader); with a riot kind they become rioters. A brawl crowd's fist fighters hit each
+  other when no squad member is near. Rioter (Fists, Stones, Molotovs, Gun) = role gangster with
+  FISTFIGHT, THROWSTONES, THROWMOLOTOV or ATTACKSQUAD (Gun arms it); calming = role civilian,
+  behaviour 0, attacks dropped, weapon put away. Disperse: members calm down and flee from a
+  point; the crowd ends. A crowd's molotovs catch with its chance and wait its interval.
+  Script events: `CrowdMood` (object leader, user crowd, extra 0..4 = the mood's quarter,
+  value mood) when the quarter changes, `CrowdEnded` (user crowd, extra 1 when dispersed).
+- **Active shooter** (`BehaviourSetting::ActiveShooter`, value = how far it looks, default
+  3000; `ShooterSurrender`, `ShooterSightAngle`): the person becomes a gangster with a weapon and
+  every look shoots a squad member within `shooter_threat_range` (1200), else the nearest
+  civilian it sees, else a squad member. With nobody in sight it walks to the nearest civilian it
+  knows within twice its range, else `shooter_roam_step` (1500) on at random. Seeing
+  `shooter_outnumbered` (3) squad members, one that surrenders drops its weapon, stops and turns
+  CIVILUNARMED (it waits for the arrest; also below `shooter_surrender_health`); one that does
+  not runs from the police and holds that cover for `shooter_hold_time` (45 s), shooting only
+  what comes into its shot range. It ends when down, arrested or gone. Civilians within its range
+  flee when it shoots. Events: `ActiveShooterStarted`, `ActiveShooterVictim` (other the victim,
+  user the count), `ActiveShooterCornered` (other a policeman, user how many it sees),
+  `ActiveShooterSurrendered`, `ActiveShooterStopped` (user 0 switched off, 1 down, 2 arrested,
+  3 gone; extra victims). This is OpenEmery's design (D-NEXT-npc); the original has only the
+  free play's running amok.
+- **Free play** (`spawn_gang_event`, numbers from the mode file: distances in metres x100, but `InfectRadius` in world units, **likely** both):
+  `EFPRunningAmok` makes a civilian an active shooter (ReactionRange, ShootRange, Spread as
+  accuracy, ShootPower in per cent, ShotDuration, SightAngle, ResistanceShot); `EFPRowdy` a fist
+  fighter that starts on the nearest bystander within MaxDistance; `EFPBecomingMurderer` a
+  gunman that shoots the nearest bystander within MaxDistanceToVictim, then fights the police;
+  `EFPDemonstration` a crowd that recruits up to MaxDemonstrants within MaxAttractRadius, whose
+  mood rises to 1 in MaxMolCockTime without police near (then its leader throws molotovs) and
+  falls to 0 in CalmDownTime with police near (then it disperses); `EFPRiotMob` a stone-throwing
+  mob of MinMobSize..MaxMobSize within InfectRadius led by a molotov thrower (ChanceMolotovFire,
+  MolotovPause); `EFPPunchFest` a brawl of MinPunchFestSize..MaxPunchFestSize within InfectRadius.
+- **Scripts:** `namespace OEPolice` ([modding/openemery-api.md](modding/openemery-api.md)).
+- **Not yet:** taking cover behind objects (SMART and the shooter only keep distance or run),
+  shooting from vehicles by behaviour, gangsters in houses (they do not look out), barricading
+  doors, the original's exact ranges, a gangster symbol tied to the behaviour.
 
 ## Physics
 
@@ -1403,13 +1484,13 @@ Facts to get from the maintainer or the original game (not to guess):
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
 - **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10).
-- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, healed, or arrested. Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. Crime events only set a civilian fleeing (no command makes a civilian a gangster yet). Player-owned units are never dispatched by the director.
+- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, healed, or arrested. Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events only set a civilian fleeing. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
 - **Time of day (`<timezones>`, **likely**):** each block holds from its `starttime` until the next one; before the first of the day the day's last holds. A block's factor multiplies the event's `AverageFrequency` (pickpocketing, runningamok, murderer, shoplifting, bomber, rowdy, hostagetaking, arsonist, rabiddog, demonstration, bankrobbery; other events are not scaled), and `vehicletraffic` / `persontraffic` divide the wait between NPC spawns (0 stops them). The map's spawn limit stays.
 - **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). State only: nothing draws or plays it yet (no `sound`, `sound2`), and the sim's own wind and fire do not follow it.
 - **Clean-up (`<cleanup>`, **likely**):** once a second, burnt-out vehicles (fire energy 0) and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
 - **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
-- **Not done yet:** dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake` or `EFPDemonstration` crowds), drawing the weather, `EditorScript::` (M8).
+- **Not done yet:** dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake`, `EFPBankRobbery`, `EFPHostageTaking`), drawing the weather, `EditorScript::` (M8).
 
 ## Missions and triggers
 

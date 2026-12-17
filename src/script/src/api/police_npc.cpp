@@ -68,7 +68,8 @@ void SetActiveShooter(GameObject* person, bool on, float radius, float accuracy,
     }
     behaviour(id, sim::cmd::BehaviourSetting::ShooterSurrender, 0, surrender);
     if (std::isfinite(accuracy) && accuracy >= 0) {
-        bridge::execute(sim::cmd::SetCombat{id, sim::CombatValue::Accuracy, std::min(accuracy, 1.0f), sim::kNoObject});
+        const float a = std::min(accuracy, 1.0f);
+        bridge::execute(sim::cmd::SetCombat{id, sim::CombatValue::Accuracy, a, sim::kNoObject});
     }
 }
 
@@ -267,7 +268,8 @@ void CalmCrowd(int crowd) {
 
 void DisperseCrowd(int crowd, const Vector& from, float range) {
     if (crowd_of(crowd) && std::isfinite(range)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::Disperse, sim::kNoObject, range, 0, false, bridge::vec_from_legacy(from));
+        const oe::Vec3 point = bridge::vec_from_legacy(from);
+        crowd_op(crowd, sim::cmd::CrowdOp::Disperse, sim::kNoObject, range, 0, false, point);
     }
 }
 

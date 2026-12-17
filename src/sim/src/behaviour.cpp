@@ -44,8 +44,10 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
     switch (c.what) {
     case cmd::BehaviourSetting::Behaviour:
         p->behaviour = static_cast<std::int32_t>(c.value);
-        if (const auto it = npc_.memory.find(c.person.value); it != npc_.memory.end()) {
-            it->second.has_post = false; // a guard guards where it is now
+        {
+            GangsterMemory& mem = npc_.memory[c.person.value];
+            mem.behaviour_set = true;
+            mem.has_post = false; // a guard guards where it is now
         }
         break;
     case cmd::BehaviourSetting::Fleeing:
@@ -226,7 +228,8 @@ std::optional<Vec3> Simulation::safe_spot(const Mover& m, Vec3 pos, Vec3 danger,
             const bool seen = grid_.line_passable(cls, danger, *spot);
             float score = distance_xy(pos, *spot) + (seen ? 500.0f : 0.0f);
             if (hide) {
-                score -= 200.0f * static_cast<float>(std::min<std::size_t>(4, query_count(world_, *spot, 600, civilians)));
+                const std::size_t around = std::min<std::size_t>(4, query_count(world_, *spot, 600, civilians));
+                score -= 200.0f * static_cast<float>(around);
             }
             if (score < best_score) {
                 best_score = score;
