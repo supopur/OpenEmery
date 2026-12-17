@@ -202,8 +202,8 @@ bool Simulation::apply_tags(const CommandMessage& msg) {
         events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
                                                  std::move(why)});
     };
-    const auto* add = std::get_if<cmd::AddTag>(&msg.command);
-    const auto* remove = std::get_if<cmd::RemoveTag>(&msg.command);
+    const auto* add = msg.command.get_if<cmd::AddTag>();
+    const auto* remove = msg.command.get_if<cmd::RemoveTag>();
     if (!add && !remove) {
         return false;
     }

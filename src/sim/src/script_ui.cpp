@@ -318,12 +318,12 @@ std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) 
 // --- Commands ------------------------------------------------------------------------
 
 bool Simulation::apply_script_ui(const CommandMessage& msg) {
-    const auto* create = std::get_if<cmd::CreateWidget>(&msg.command);
-    const auto* set = std::get_if<cmd::SetWidget>(&msg.command);
-    const auto* items = std::get_if<cmd::SetWidgetItem>(&msg.command);
-    const auto* destroy = std::get_if<cmd::DestroyWidget>(&msg.command);
-    const auto* input = std::get_if<cmd::UiInput>(&msg.command);
-    if (const auto* pause = std::get_if<cmd::SetMenuPause>(&msg.command)) {
+    const auto* create = msg.command.get_if<cmd::CreateWidget>();
+    const auto* set = msg.command.get_if<cmd::SetWidget>();
+    const auto* items = msg.command.get_if<cmd::SetWidgetItem>();
+    const auto* destroy = msg.command.get_if<cmd::DestroyWidget>();
+    const auto* input = msg.command.get_if<cmd::UiInput>();
+    if (const auto* pause = msg.command.get_if<cmd::SetMenuPause>()) {
         if (msg.issuer == kSystemPlayer) {
             menu_pause_ = pause->paused;
         }

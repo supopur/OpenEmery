@@ -7,6 +7,8 @@
 namespace oe::sim {
 
 namespace {
+using SoundCommands = CommandSet<cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
+                                 cmd::SetSoundVolume, cmd::ShowMessage>;
 
 auto find_in(auto& sounds, std::uint32_t id) {
     const auto it = std::lower_bound(sounds.begin(), sounds.end(), id,
@@ -27,12 +29,10 @@ bool Simulation::sound_playing(std::uint32_t id) const {
 }
 
 bool Simulation::apply_sounds(const CommandMessage& msg) {
-    return std::visit(
+    return SoundCommands::visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (!std::is_same_v<T, cmd::PlaySound> && !std::is_same_v<T, cmd::StopSound> &&
-                          !std::is_same_v<T, cmd::MoveSound> && !std::is_same_v<T, cmd::AttachSound> &&
-                          !std::is_same_v<T, cmd::SetSoundVolume> && !std::is_same_v<T, cmd::ShowMessage>) {
+            if constexpr (!SoundCommands::contains<T>) {
                 return false;
             } else {
                 auto reject = [&](const char* why) {
@@ -92,7 +92,7 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                 return true;
             }
         },
-        msg.command);
+        msg.command, false);
 }
 
 void Simulation::update_sounds() {

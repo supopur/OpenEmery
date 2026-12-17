@@ -220,10 +220,10 @@ bool Simulation::apply_timers(const CommandMessage& msg) {
         events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
                                                  std::move(why)});
     };
-    const auto* start = std::get_if<cmd::StartTimer>(&msg.command);
-    const auto* cancel = std::get_if<cmd::CancelTimer>(&msg.command);
-    const auto* cancel_object = std::get_if<cmd::CancelObjectTimers>(&msg.command);
-    const auto* pause = std::get_if<cmd::SetTimerPaused>(&msg.command);
+    const auto* start = msg.command.get_if<cmd::StartTimer>();
+    const auto* cancel = msg.command.get_if<cmd::CancelTimer>();
+    const auto* cancel_object = msg.command.get_if<cmd::CancelObjectTimers>();
+    const auto* pause = msg.command.get_if<cmd::SetTimerPaused>();
     if (!start && !cancel && !cancel_object && !pause) {
         return false;
     }

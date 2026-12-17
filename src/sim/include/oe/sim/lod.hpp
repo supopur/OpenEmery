@@ -1,5 +1,5 @@
 #pragma once
-// Simulation level of detail (docs/sim.md "Simulation LOD", D-115).
+// Simulation level of detail (docs/sim.md "Simulation LOD", D-117).
 //
 // Everything keeps simulating, wherever it is; what changes is how exactly. Each object
 // has a tier by its distance to the nearest *interest*: a player's camera or a unit a player

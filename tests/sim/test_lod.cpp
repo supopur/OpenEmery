@@ -1,6 +1,6 @@
 // Simulation level of detail: tiers by distance to the players' cameras and units, and that an
 // object keeps its state, its route and its way to the goal when it changes tier
-// (docs/sim.md "Simulation LOD", D-115).
+// (docs/sim.md "Simulation LOD", D-117).
 #include "sim_test_maps.hpp"
 
 #include "oe/sim/lod.hpp"

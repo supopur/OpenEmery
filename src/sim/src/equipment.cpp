@@ -27,8 +27,6 @@ Vec3 rotate_z(float heading, Vec3 v) {
     return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
 }
 
-template <class T, class... U> constexpr bool kIsOneOf = (std::is_same_v<T, U> || ...);
-
 } // namespace
 
 // --- Queries ------------------------------------------------------------------------
@@ -339,13 +337,14 @@ void Simulation::write_hoses(std::vector<Snapshot::HoseLine>& out) const {
 // --- Commands -----------------------------------------------------------------------
 
 bool Simulation::apply_equipment(const CommandMessage& msg) {
-    return std::visit(
+    using EquipmentCommands =
+        CommandSet<cmd::GetEquipment, cmd::RemoveEquipment, cmd::SetEquipment, cmd::UseEquipment,
+                   cmd::CheckFreeConnector, cmd::ConnectHose, cmd::DisconnectHose, cmd::MoveWithHose,
+                   cmd::CoolAction, cmd::TurnBase, cmd::SetObjectFlags>;
+    return EquipmentCommands::visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (!kIsOneOf<T, cmd::GetEquipment, cmd::RemoveEquipment, cmd::SetEquipment,
-                                    cmd::UseEquipment, cmd::CheckFreeConnector, cmd::ConnectHose,
-                                    cmd::DisconnectHose, cmd::MoveWithHose, cmd::CoolAction, cmd::TurnBase,
-                                    cmd::SetObjectFlags>) {
+            if constexpr (!EquipmentCommands::contains<T>) {
                 return false;
             } else {
                 auto reject = [&](std::string why) {
@@ -460,7 +459,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                 return true;
             }
         },
-        msg.command);
+        msg.command, false);
 }
 
 // --- Actions ------------------------------------------------------------------------

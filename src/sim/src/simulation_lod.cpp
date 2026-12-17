@@ -1,5 +1,5 @@
 // Simulation level of detail: which tier each object is in and what a lower tier does
-// (lod.hpp; docs/sim.md "Simulation LOD", D-115).
+// (lod.hpp; docs/sim.md "Simulation LOD", D-117).
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>

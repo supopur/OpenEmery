@@ -734,7 +734,7 @@ Vehicles turn no tighter than half their length (buses and trucks swing wider).
 
 ## Simulation LOD
 
-Level of detail by distance to the players (`lod.hpp`, `simulation_lod.cpp`; D-115). The rule from
+Level of detail by distance to the players (`lod.hpp`, `simulation_lod.cpp`; D-117). The rule from
 the maintainer (2026-12-17): bigger, streamed maps must keep simulating far-away areas at lower
 detail, **never stop them**. Units keep moving, callouts progress and fires keep burning; only
 the logic runs there at a lower LOD. Measured costs: [performance.md](performance.md)
