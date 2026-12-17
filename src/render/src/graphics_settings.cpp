@@ -244,6 +244,12 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.fire.quality = FireQuality::Low;
         g.night_windows.density = 0.45f;
         g.night_windows.ground_light = false;
+        g.precipitation.density = 0.4f;
+        g.precipitation.max_particles = 12288;
+        g.precipitation.splashes = false;
+        g.ground_weather.puddles = false;
+        g.ground_weather.wet_quality = 1;
+        g.ground_weather.slush = false;
         break;
     case GraphicsTier::Medium:
         g.anti_aliasing = {2, AntiAliasingSettings::Smaa::Low};
@@ -253,6 +259,8 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.fire.quality = FireQuality::Low;
         g.night_windows.density = 0.6f;
         g.night_windows.ground_light = false;
+        g.precipitation.density = 0.7f;
+        g.precipitation.max_particles = 20480;
         break;
     case GraphicsTier::High:
         break; // the defaults of the structs
@@ -263,6 +271,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.fire.budget_high = 49152;
         g.fire.lights_high = 16;
         g.night_windows.density = 0.9f;
+        g.precipitation.max_particles = 65536;
         break;
     }
     return g;

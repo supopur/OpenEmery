@@ -73,6 +73,31 @@ struct NightWindowSettings {
     float brightness = 1.0f;    // of the glow, 0..2 (1 as designed; above 1 bleeds more into the bloom)
 };
 
+// Falling rain and snow (stages 3 and 4, the precipitation session): GPU particles in a box
+// around the camera. How much falls is weather (sim state); these say how it is drawn.
+struct PrecipitationSettings {
+    bool on = true;
+    float density = 1.0f;     // share of the full particle count, 0..1
+    std::uint32_t max_particles = 32768; // at full rain or snow
+    bool splashes = true;     // rain splashes on the ground and roofs
+};
+
+// What weather does to surfaces (stages 3 and 4, the ground session): wet roads and puddles from
+// the sim's wetness, the fake snow overlay from its snow cover.
+struct GroundWeatherSettings {
+    bool puddles = true;
+    std::uint8_t wet_quality = 2; // 0 off, 1 low (darkening and gloss), 2 high (and lamp streaks, ripples)
+    bool snow_cover = true;       // white on up-facing ground and roofs
+    bool vehicle_snow = true;     // snow on the roofs of vehicles that stand still
+    bool slush = true;            // darker tracks where traffic drives
+};
+
+// Thunderstorms (stage 3, the storm session). Lightning is looks and sound only.
+struct StormSettings {
+    bool flashes = true; // off for players sensitive to flashes; thunder still plays
+    float flash_strength = 1.0f; // 0..1
+};
+
 struct GraphicsSettings {
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
     AntiAliasingSettings anti_aliasing;
@@ -81,7 +106,10 @@ struct GraphicsSettings {
     WaterSettings water;
     FireSettings fire; // render/fire.hpp: quality and particle budgets
     NightWindowSettings night_windows;
-    // Later stages add: rain (3), snow (4), reflections (5), bounce light (6).
+    PrecipitationSettings precipitation;
+    GroundWeatherSettings ground_weather;
+    StormSettings storm;
+    // Later stages add: reflections (5), bounce light (6).
 
     // Every field as the tier says (docs/graphics-plan.md section 2). Low keeps today's cost on
     // the MacBook Air; Ultra may spend about 4 ms more.
@@ -172,6 +200,33 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     v.real({"night_windows", "brightness", "Window brightness",
             "Glow of the lit windows; 1 as designed, above 1 bleeds more into the bloom."},
            s.night_windows.brightness, 0.0f, 2.0f);
+
+    v.flag({"precipitation", "on", "Rain and snow", "Falling rain and snow (the weather still acts)."},
+           s.precipitation.on);
+    v.real({"precipitation", "density", "Drop density", "Share of the full particle count."},
+           s.precipitation.density, 0.0f, 1.0f);
+    v.whole({"precipitation", "max_particles", "Max drops", "Particles at full rain or snow."},
+            s.precipitation.max_particles, 1024u, 262144u);
+    v.flag({"precipitation", "splashes", "Splashes", "Rain splashes on the ground and roofs."},
+           s.precipitation.splashes);
+
+    v.flag({"ground_weather", "puddles", "Puddles", "Puddles fill low spots as the ground gets wet."},
+           s.ground_weather.puddles);
+    v.whole({"ground_weather", "wet_quality", "Wet ground",
+             "0 off, 1 darker and glossy, 2 also lamp streaks and rain ripples."},
+            s.ground_weather.wet_quality, 0u, 2u);
+    v.flag({"ground_weather", "snow_cover", "Snow cover", "Snow on up-facing ground and roofs."},
+           s.ground_weather.snow_cover);
+    v.flag({"ground_weather", "vehicle_snow", "Snow on vehicles",
+            "Snow on the roofs of vehicles that stand still."},
+           s.ground_weather.vehicle_snow);
+    v.flag({"ground_weather", "slush", "Slush tracks", "Darker tracks where traffic drives in snow."},
+           s.ground_weather.slush);
+
+    v.flag({"storm", "flashes", "Lightning flashes",
+            "Off for players sensitive to flashes; thunder still plays."},
+           s.storm.flashes);
+    v.real({"storm", "flash_strength", "Flash strength", ""}, s.storm.flash_strength, 0.0f, 1.0f);
 }
 
 // The settings file (docs/presentation.md "Graphics settings"): TOML, schema 1, kind "graphics",
