@@ -14,7 +14,7 @@ namespace oe::drivers {
 
 namespace {
 
-// As precip.vert reads it (a uniform block: 4096 bytes at most; this is about 1.4 KB).
+// As precip.vert reads it (a uniform block: 4096 bytes at most; this is about 3.2 KB).
 struct PrecipCameraUniforms {
     Mat4 view_projection;
     float eye[4];        // w: time

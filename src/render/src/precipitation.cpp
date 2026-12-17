@@ -106,20 +106,22 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     out.focus = focus;
     out.cell_size = kPrecipCellMetres * kM;
     out.box_height = kPrecipHeightMetres * kM;
-    // The bottom is a multiple of a cell's side below the ground at the focus, less 4 m: it only
-    // changes when the focus crosses 8 m of height, never with the camera's distance or angle.
-    out.box_bottom = std::floor(focus.z / out.cell_size + 0.5f) * out.cell_size - kPrecipBelowMetres * kM;
+    // The bottom is the focus' height rounded to a step, less 6 m: it only changes when the focus
+    // crosses a step of height, never with the camera's distance or angle.
+    constexpr float kStep = kPrecipBottomStepMetres * kM;
+    out.box_bottom = std::floor(focus.z / kStep + 0.5f) * kStep - kPrecipBelowMetres * kM;
     const std::int32_t cx = static_cast<std::int32_t>(std::floor(focus.x / out.cell_size));
     const std::int32_t cy = static_cast<std::int32_t>(std::floor(focus.y / out.cell_size));
     out.grid_x = cx - kPrecipCellRadius;
     out.grid_y = cy - kPrecipCellRadius;
     out.fade_end = static_cast<float>(kPrecipCellRadius) * out.cell_size;
     out.fade_start = 0.65f * out.fade_end;
-    // `max_particles` is the number in view: the disc of cells that is not faded out holds this
-    // many, so a cell holds the budget over the disc's area in cells.
-    constexpr float kDiscCells = 3.14159265f * kPrecipCellRadius * kPrecipCellRadius;
-    out.rain_per_cell = rain_count / kDiscCells;
-    out.snow_per_cell = snow_count / kDiscCells;
+    // `max_particles` is a density: 65536 is one flake a cubic metre, so a cell of 8 x 8 x 24 m holds
+    // 1536 of them at Ultra in heavy snow. Rain is a quarter of that (a streak is bigger).
+    constexpr float kCellVolume = kPrecipCellMetres * kPrecipCellMetres * kPrecipHeightMetres;
+    constexpr float kPerCell = kCellVolume / kPrecipVolumeUnit;
+    out.rain_per_cell = rain_count * kPerCell * kRainVolumeShare;
+    out.snow_per_cell = snow_count * kPerCell;
     out.snow_instances = 0;
     out.rain_instances = 0;
 
@@ -206,9 +208,11 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
         // with the distance of the cell's middle from the eye.
         const Vec3 middle{x0 + 0.5f * out.cell_size, y0 + 0.5f * out.cell_size,
                           out.box_bottom + 0.5f * out.box_height};
-        const float thin = std::clamp(out.thin_near / std::max(length(middle - frame.eye), 1.0f),
-                                      out.thin_least, 1.0f);
-        const auto add = [&](float per_cell, std::array<PrecipCell, kPrecipMaxCells>& list,
+        const float eye_distance = std::max(length(middle - frame.eye), 1.0f);
+        const float rain_thin = std::clamp(out.thin_near / eye_distance, out.thin_least, 1.0f);
+        const float snow_ratio = out.snow_thin_near / eye_distance;
+        const float snow_thin = std::clamp(snow_ratio * snow_ratio, out.snow_thin_least, 1.0f);
+        const auto add = [&](float per_cell, float thin, std::array<PrecipCell, kPrecipMaxCells>& list,
                              std::uint32_t& count, std::uint32_t& first) {
             const float in_cell = per_cell * thin;
             if (in_cell < 0.02f) {
@@ -217,8 +221,8 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
             list[count++] = PrecipCell{cell_x, cell_y, static_cast<float>(first), in_cell};
             first += static_cast<std::uint32_t>(std::ceil(in_cell));
         };
-        add(out.rain_per_cell, out.rain_cells, out.rain_cell_count, rain_first);
-        add(out.snow_per_cell, out.snow_cells, out.snow_cell_count, snow_first);
+        add(out.rain_per_cell, rain_thin, out.rain_cells, out.rain_cell_count, rain_first);
+        add(out.snow_per_cell, snow_thin, out.snow_cells, out.snow_cell_count, snow_first);
     }
     out.rain_instances = rain_first;
     out.snow_instances = snow_first;

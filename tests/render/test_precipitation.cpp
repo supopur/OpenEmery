@@ -39,7 +39,8 @@ PrecipFrame build(const PrecipitationSettings& s, const PrecipitationInput& in, 
 }
 
 constexpr float kCell = kPrecipCellMetres * kUnitsPerMetre;
-constexpr float kDisc = 3.14159265f * kPrecipCellRadius * kPrecipCellRadius;
+// Particles a cell holds for a budget: `max_particles` is a density (65536 = one a cubic metre).
+constexpr float kPerCell = kPrecipCellMetres * kPrecipCellMetres * kPrecipHeightMetres / kPrecipVolumeUnit;
 
 } // namespace
 
@@ -73,11 +74,11 @@ TEST_CASE("precip: counts follow intensity, density and the budget") {
     in.rain = 0.5f;
     in.snow = 0.25f;
     PrecipFrame f = build(settings(10000), in, camera());
-    // `max_particles` is what is in view (the disc of cells), spread over the disc.
+    // `max_particles` is a density: a cell holds its volume's share (rain a quarter of snow's).
     CHECK(f.rain_count == doctest::Approx(5000.0f));
-    CHECK(f.rain_per_cell == doctest::Approx(5000.0f / kDisc));
+    CHECK(f.rain_per_cell == doctest::Approx(5000.0f * kPerCell * kRainVolumeShare));
     CHECK(f.snow_count == doctest::Approx(2500.0f));
-    CHECK(f.snow_per_cell == doctest::Approx(2500.0f / kDisc));
+    CHECK(f.snow_per_cell == doctest::Approx(2500.0f * kPerCell));
     // The instances are the visible cells' particles, never more than the whole grid has.
     CHECK(f.rain_instances > 0);
     CHECK(f.rain_instances <= kPrecipMaxCells * static_cast<std::uint32_t>(std::ceil(f.rain_per_cell)));
@@ -396,4 +397,43 @@ TEST_CASE("precip: an orthographic view has a constant pixel and no splashes") {
     CHECK_FALSE(persp.orthographic);
     CHECK(persp.pixel_per_depth > 0);
     CHECK(persp.pixel_constant == 0);
+}
+
+TEST_CASE("precip: heavy snow puts thousands of flakes in view, a third of them at Low") {
+    // A low camera 12 m from the focus (the viewer's `--camera 0,0,0,0,20,1200`): looking along +y.
+    const float m = kUnitsPerMetre;
+    FrameParams low;
+    low.eye = {0, -12 * m, 2 * m};
+    low.view = look_at(low.eye, {0, 0, 0}, {0, 0, 1});
+    low.projection = perspective_reverse_z(0.8f, 16.0f / 9.0f, 10.0f);
+    PrecipitationInput in;
+    in.snow = 1;
+    in.focus = {0, 0, 0};
+    in.screen_height = 720;
+
+    PrecipitationSettings ultra = settings(65536);
+    const PrecipFrame u = build(ultra, in, low);
+    // A cubic metre holds one flake at snow 1 on Ultra: 1536 in a cell.
+    CHECK(u.snow_per_cell == doctest::Approx(1536.0f));
+    CHECK(u.snow_instances > 3000);
+    CHECK(u.snow_instances < 20000); // culled and thinned, never the whole grid
+
+    PrecipitationSettings lows = settings(24576);
+    lows.density = 0.9f;
+    const PrecipFrame l = build(lows, in, low);
+    const float ratio = static_cast<float>(l.snow_instances) / static_cast<float>(u.snow_instances);
+    CHECK(ratio > 0.25f);
+    CHECK(ratio < 0.45f);
+
+    // Snow 0.3 is light: under a third of the heavy snow's flakes.
+    in.snow = 0.3f;
+    CHECK(build(ultra, in, low).snow_instances < u.snow_instances / 2);
+
+    // The near fade: gone within 1.5 m, there from 3 m.
+    const PrecipFrame defaults;
+    CHECK(defaults.near_start == doctest::Approx(1.5f * m));
+    CHECK(defaults.near_end == doctest::Approx(3.0f * m));
+    // Snow thins with the square of the distance, rain with the distance.
+    CHECK(defaults.snow_thin_near < defaults.thin_near);
+    CHECK(defaults.snow_thin_least < defaults.thin_least);
 }

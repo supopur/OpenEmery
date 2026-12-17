@@ -140,7 +140,7 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
 ### Stage 4: snow (medium, ~1200 lines)
 - **Precipitation session (falling snow): written 2026-12-17 with the rain**, the same system with
   flakes (slower, carried by the wind, sway, glitter in sun and lamps). Snow cover, vehicle roofs and slush
-  are the ground session's.
+  are the ground session's. Heavy snow (2026-12-17, D-124 amended): 2.5 to 6 cm flakes with atlas shapes at 1.5 to 10 m, `max_particles` a density (65536 = 1 flake a m³), about 3000 to 6000 flakes in view at Ultra, a third at Low.
 - **Falling snow:** GPU particles that drift with the wind and glitter in lights.
 - **Snow cover, the fake overlay:**
   - Roads and ground, building roofs and vehicle roofs turn white over time from the sim's per-tile snow cover.

@@ -20,6 +20,13 @@ reference sheet of macro photographs of snowflakes was shown as a look to aim fo
   search in the vertex shader); quads are four-vertex strips; the scene-distance test moved from the
   fragment to the vertex shader, so the fragment shader reads at most the atlas and has no loop. Per frame:
   one uniform block per kind, no allocation, no buffer upload.
+- **Amended 2026-12-17 (heavy snow):** the first version was too sparse (a few dozen dots, no shapes).
+  Flakes are 2.5 to 6 cm aggregates (radius 0.6 to 1.4 of 1.4 units), the near fade 1.5 m to 3 m, and
+  `max_particles` became a **density**: 65536 is one flake a cubic metre at snow 1 (rain a quarter of that),
+  so heavy snow at Ultra puts about 3000 to 6000 flakes on a 1280 x 720 frame (a third at Low). The cells
+  shrank to 8 m (13 x 13 grid, 24 m tall, 169 at most in the list) to cull and thin finer; snow is thinned by
+  `(10 m / distance)^2` (never under 0.04), rain by `45 m / distance` (never under 0.3). Tiers 24576 /
+  40960 / 49152 / 65536 with density 0.9 / 0.9 / 1 / 1.
 - **Rejected:** shipping or tracing the photographs (licence); a 3D snowflake mesh (cost, and invisible at a
   few pixels); a fragment-shader flake drawn from a formula (a loop per pixel); mipmaps for the atlas
   (a flake is drawn at 5 to 12 pixels from 32, and cells would bleed).

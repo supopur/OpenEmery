@@ -38,7 +38,7 @@ layout(set = 1, binding = 0) uniform PrecipCamera {
     vec4 ambient;    // rgb; w: light count
     vec4 light_pos[8];   // xyz, w: range
     vec4 light_color[8]; // rgb
-    vec4 cells[49];  // x, y: the cell; z: its first instance; w: its particles (fractional)
+    vec4 cells[169];  // x, y: the cell; z: its first instance; w: its particles (fractional)
 };
 
 layout(location = 0) out vec2 out_uv;
@@ -81,10 +81,10 @@ void main() {
     uint corner = uint(gl_VertexIndex);
     bool snow = cell.w > 0.5;
 
-    // The instance's cell: the last one whose first instance is not after it (six steps for up to 64).
+    // The instance's cell: the last one whose first instance is not after it (eight steps for up to 256).
     int n = int(counts.x);
     int k = 0;
-    for (int stride = 32; stride > 0; stride >>= 1) {
+    for (int stride = 128; stride > 0; stride >>= 1) {
         if (k + stride < n && cells[k + stride].z <= float(instance)) {
             k += stride;
         }
@@ -139,9 +139,9 @@ void main() {
     }
 
     float pixel = phase.w * dist + velocity.w;
-    // A flake is 2 to 4 cm across; on screen at least 1.4 pixels and at most 12. A particle thinner
+    // A flake is a 2.5 to 6 cm aggregate; on screen at least 1.4 pixels and at most 12. A particle thinner
     // than a pixel is widened and made fainter (it keeps its energy, roughly).
-    float base = look.y * (snow ? (0.7 + 0.6 * rnd(h, 10u)) : 1.0);
+    float base = look.y * (snow ? (0.6 + 0.8 * rnd(h, 10u)) : 1.0);
     float width = snow ? clamp(base, pixel * 0.7, pixel * 6.0) : max(base, pixel * 0.6);
     float opacity = look.z * fade * thin_boost * pow(clamp(base / width, 0.0, 1.0), snow ? 0.35 : 0.6);
     // Shape only when the flake really covers enough pixels (its true size, before the clamp up).

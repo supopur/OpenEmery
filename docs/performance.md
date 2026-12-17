@@ -275,13 +275,13 @@ Expected after the culling, thinning, strips and per-vertex scene test (presenta
 | Setup | GPU ms per frame | Draws | Notes |
 |---|---|---|---|
 | no weather (before) | | 0 | |
-| `--rain 1`, Low (12288 drops, no splashes) | | | |
-| `--rain 1`, High (32768 drops, splashes) | | | |
-| `--rain 1`, Ultra (65536 drops, splashes) | | | |
+| `--rain 1`, Low (24576 budget, no splashes) | | | |
+| `--rain 1`, High (49152 budget, splashes) | | | |
+| `--rain 1`, Ultra (65536 budget, splashes) | | | |
 | `--snow 1`, High | | | |
 | `--rain 1 --snow 1`, High | | | |
 | `--rain 1`, High, night with lamps | | | the lamp loop |
-| `--snow 1`, Low and Ultra | | | culling and thinning on; shapes show only in the foreground |
+| `--snow 1`, Low and Ultra, `--camera 0,0,0,0,20,1200` | | | heavy snow: about 3000 to 6000 flakes drawn at Ultra (`FrameStats::precip_particles` counts instances, up to about 12000 with the cells' off-screen parts), a third at Low; shapes at 1.5 to 10 m |
 | `--rain 1`, Low and Ultra | | | |
 | `--snow 1`, High, camera low (flakes of 5 px and more) | | | the atlas read |
 | `--snow 1`, High, camera looking at the sky | | 0 | every cell culled: no draw |

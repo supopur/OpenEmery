@@ -66,7 +66,7 @@ struct PrecipCell {
 };
 static_assert(sizeof(PrecipCell) == 16);
 
-inline constexpr std::int32_t kPrecipCellRadius = 3; // cells drawn each side of the focus' cell
+inline constexpr std::int32_t kPrecipCellRadius = 6; // cells drawn each side of the focus' cell (8 m cells: 48 m)
 inline constexpr std::uint32_t kPrecipMaxCells = (2 * kPrecipCellRadius + 1) * (2 * kPrecipCellRadius + 1);
 
 // What carries over from frame to frame: how far the wind has moved the particles.
@@ -80,8 +80,9 @@ struct PrecipState {
 struct PrecipFrame {
     // Instances to draw: the particles of the visible cells, which are the only ones drawn (cells
     // outside the view frustum or the fade are left out on the CPU, and far cells are thinned).
-    // `*_count` is the particles in view as the settings and the weather ask for them (before
-    // culling and thinning), `*_per_cell` the same per cell of the disc, fractional.
+    // `*_count` is intensity * density * max_particles: the particles per 65536 cubic metres of
+    // air (65536 = one flake a cubic metre, heavy snow at Ultra); `*_per_cell` is that in one
+    // cell (a cell is 8 x 8 m and 24 m high), fractional, before culling and thinning.
     std::uint32_t rain_instances = 0, snow_instances = 0, splash_instances = 0;
     float rain_count = 0, snow_count = 0, splash_count = 0;
     float rain_per_cell = 0, snow_per_cell = 0;
@@ -101,7 +102,7 @@ struct PrecipFrame {
     Vec3 rain_velocity, snow_velocity; // units per second, falling and wind-driven
     float streak_seconds = 0.05f;     // a rain streak is its velocity times this long
     float rain_width = 0.9f;          // half width of a streak (units)
-    float snow_size = 1.0f;           // radius of a flake (units): 2 to 4 cm across; on screen 1.4 to 12 px across
+    float snow_size = 1.4f;           // mean radius of a flake (units): a 2.5 to 6 cm aggregate; on screen 1.4 to 12 px across
     float splash_size = 14;           // radius of a splash at its biggest (units)
     float splash_seconds = 0.4f;      // life of a splash; divides 600
     float time = 0;                   // seconds, wrapped (precip.vert uses whole-number frequencies of 600 s)
@@ -109,8 +110,8 @@ struct PrecipFrame {
     float snow_alpha = 0.9f;
     float splash_alpha = 0.55f;
     // Nearer than `near_start` units to the eye a particle is gone, fully there from `near_end`
-    // (no huge discs or streaks in front of the lens).
-    float near_start = 3.0f * 65.0f, near_end = 5.0f * 65.0f;
+    // (no huge discs or streaks in front of the lens): 1.5 m to 3 m.
+    float near_start = 1.5f * 65.0f, near_end = 3.0f * 65.0f;
 
     // Light for the drops, from the frame at the moment of building it.
     Vec3 sun_direction{-0.4f, -0.3f, -0.85f};
@@ -126,18 +127,25 @@ struct PrecipFrame {
     // Size of a pixel in the world: per_depth * distance + constant (the constant is for
     // orthographic views). Streaks and flakes are never thinner than a pixel.
     float pixel_per_depth = 0, pixel_constant = 0;
-    // The cells nearer than this to the eye (units) keep all their particles, farther ones are
-    // thinned in proportion to the distance, down to `thin_least` of them.
+    // Rain: the cells nearer than `thin_near` to the eye (units) keep all their particles, farther
+    // ones are thinned in proportion to the distance, down to `thin_least` of them.
     float thin_near = 45.0f * 65.0f, thin_least = 0.3f;
+    // Snow: flakes are small, so the share kept falls with the square of the distance (a far
+    // flake is a sub-pixel dot): the screen holds about the same number of flakes per ring of
+    // distance beyond `snow_thin_near`, down to `snow_thin_least`.
+    float snow_thin_near = 10.0f * 65.0f, snow_thin_least = 0.04f;
     bool orthographic = false;
 
     bool active() const { return rain_instances > 0 || snow_instances > 0; }
 };
 
 // The grid and the speeds (metres; written here so the docs have one place).
-inline constexpr float kPrecipCellMetres = 16.0f;   // a cell's side
-inline constexpr float kPrecipHeightMetres = 36.0f; // from the bottom of the box
-inline constexpr float kPrecipBelowMetres = 4.0f;   // the box reaches this far under the ground
+inline constexpr float kPrecipCellMetres = 8.0f;    // a cell's side
+inline constexpr float kPrecipHeightMetres = 24.0f; // from the bottom of the box
+inline constexpr float kPrecipBelowMetres = 6.0f;   // the box reaches this far under the (rounded) focus height
+inline constexpr float kPrecipBottomStepMetres = 8.0f; // the bottom moves in steps of this
+inline constexpr float kPrecipVolumeUnit = 65536.0f;   // m^3 per `max_particles` unit: 65536 = 1 per m^3
+inline constexpr float kRainVolumeShare = 0.25f;       // rain drops a cubic metre, in snow flakes' terms
 inline constexpr float kRainFallSpeed = 9.0f;       // m/s
 inline constexpr float kSnowFallSpeed = 1.2f;       // m/s
 inline constexpr float kRainWindShare = 0.6f;       // of the wind speed; the angle is capped below

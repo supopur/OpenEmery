@@ -950,46 +950,47 @@ made) frames are drawn without it, with a line in the log.
 
 **Stateless, world-stable particles.** As the fire particles (D-070): nothing is spawned, stored or read
 back; the vertex shader computes each particle, the CPU uploads one uniform block per draw (about 0.6 KB,
-far under the 4096-byte limit).
-- **Cells.** The world is tiled in cells of a constant 16 m. A cell's particles come from a hash of
+about 3.2 KB, under the 4096-byte limit).
+- **Cells.** The world is tiled in cells of a constant 8 m. A cell's particles come from a hash of
   (cell x, cell y, index in the cell), so **a particle's place never depends on the camera**: panning,
-  turning and zooming change only which cells are drawn (a 7 x 7 grid around the focus, the point the
+  turning and zooming change only which cells are drawn (a 13 x 13 grid around the focus, the point the
   camera looks at, `scene.camera.pivot`, so a high strategy camera still sees rain on the ground) and how
-  far out they fade (from 31 m to 48 m from the focus). `max_particles` is the number in view (the
-  disc of cells that is not faded out), spread over it.
-- **Culling and thinning (CPU, per frame, no allocation).** Each cell's box (36 m tall, 1 m wider) is tested
+  far out they fade (from 31 m to 48 m from the focus). `max_particles` is a **density** (flakes per
+  65536 m³ at snow 1; 65536 is one flake a cubic metre, which is heavy snow).
+- **Culling and thinning (CPU, per frame, no allocation).** Each cell's box (24 m tall, 1 m wider) is tested
   against the five planes of the view frustum (read from `projection * view`) and against the fade circle;
-  cells that cannot be seen are not drawn at all. A far cell keeps fewer particles: `45 m / distance of its
-  middle from the eye`, never under 0.3 (they are sub-pixel anyway), and the rest are up to twice as opaque.
+  cells that cannot be seen are not drawn at all. A far cell keeps fewer particles: for rain `45 m / distance of its
+  middle from the eye`, never under 0.3, for snow `(10 m / distance)²`, never under 0.04 (flakes are
+  small, so the screen holds about as many per ring of distance beyond 10 m), and the rest are up to twice as opaque.
   The share falls smoothly with the distance, so no particle pops. The visible cells go to the vertex shader
-  as one list in the uniform block (`PrecipCell`: cell, first instance, particles; at most 49), and a draw
-  has exactly the visible particles as instances; a six-step binary search finds an instance's cell. This
+  as one list in the uniform block (`PrecipCell`: cell, first instance, particles; at most 169), and a draw
+  has exactly the visible particles as instances; an eight-step binary search finds an instance's cell. This
   changes only whether a particle is drawn, never where it is.
 - **Motion.** Fall and wind move every particle by one displacement (`PrecipState`, kept by the viewer and
   added up frame by frame from the weather's clock, so a gust bends the paths instead of jumping the
   field); a particle wraps inside its own cell, in x and y at the cell's sides and in z between the
-  cell's bottom (4 m under the ground at the focus, in steps of 16 m of height) and 36 m above it. Only
+  cell's bottom (6 m under the focus' height rounded to 8 m) and 24 m above it. Only
   time and wind move a particle. The clock is the game clock (`time_ms`, stopped by a pause, the frame
   number in a benchmark), never the camera's.
-- **Count.** `rain * density * max_particles` drops in view (and the same for snow, separately; both may
-  fall at once, two draws), spread over the disc of cells: `count / (pi * 3^2)` per cell. The per-cell
-  count is fractional: particle `j` of a cell shows with `min(1, per_cell - j)`, so a changing intensity
+- **Count.** `snow * density * max_particles / 65536` flakes a cubic metre (rain: a quarter of that, drops are
+  bigger; both may fall at once, two draws), so a cell (8 x 8 x 24 m) holds `count * 1536 / 65536` (1536
+  flakes at Ultra in snow 1). The per-cell count is fractional: particle `j` of a cell shows with `min(1, per_cell - j)`, so a changing intensity
   fades particles in and out. Below 0.004 intensity nothing is drawn.
-- **Near the eye.** Nothing nearer than 3 m is drawn, fully there from 5 m (no huge discs or streaks in
+- **Near the eye.** Nothing nearer than 1.5 m is drawn, fully there from 3 m (no huge discs or streaks in
   front of the lens). Colour is capped at 0.6 of the bloom threshold (`0.6 / exposure`), for rain and snow
   alike: particles are never lights. Only a glint passes it.
 - **Rain.** A quad stretched along the drop's velocity (9 m/s, tilted by the wind: 0.6 of the wind speed,
   the angle capped at 0.8 of the fall speed), `0.05 s` long, at least 5 pixels and at most 8 % of the
   distance; half a width of 1.4 cm, never less than 0.6 pixel (a thinner streak is widened and made
   fainter). A round head, a fading tail. Opacity 0.32, mostly added light. Lamp light at a gain of 0.5.
-- **Snow.** Camera-facing quads, 2 to 4 cm across, **clamped on screen to 1.4 to 12 pixels across** (a smaller
+- **Snow.** Camera-facing quads: falling aggregates 2.5 to 6 cm across (radius 0.6 to 1.4 of 1.4 units), **clamped on screen to 1.4 to 12 pixels across** (a smaller
   one is fainter instead). **Shapes (D-124):** a flake whose true size covers at least 5 pixels across takes
   the shape of a snowflake from a small atlas (`render/snowflakes.hpp`, `snowflake_atlas.cpp`: 8 x 8
   procedural six-fold flakes of 32 x 32 pixels, R8, 64 KB, written by `tools/gen_snowflakes.py`): a cell
   picked from its hash, a random turn about the view axis, a slow spin, and a slow tumble (the quad
   squeezed along one axis by `|cos|` of a turning angle, at least 0.3). A smaller flake stays a soft dot.
-  The colour is the same diffuse, capped one either way; in practice shapes show within about 4 m of the
-  eye (3 m is the near fade), as flakes in the foreground. 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
+  The colour is the same diffuse, capped one either way; in practice shapes show from 1.5 m out to about
+  7 to 10 m (5 to 15 pixels across on 1280 x 720), beyond that a flake is a soft dot of 1.4 to 4 pixels. 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
   is a white diffuse thing, not a light: colour = 0.8 x (ambient + sun while up x 0.75 + lamp light x 0.4
   at the flake), capped as above, so at night flakes are dim grey-blue except by a lamp. One flake in
   thirty has a rare, short glint (up to 1.5, for a fraction of a second every few seconds). Sway and glint
@@ -1017,8 +1018,9 @@ far under the 4096-byte limit).
   are not drawn.
 
 **Settings** (`PrecipitationSettings`): `on`, `density` (0..1), `max_particles`, `splashes`. Tiers (Low /
-Medium / High / Ultra): 12288 / 20480 / 32768 / 65536 particles, density 0.4 / 0.7 / 1 / 1, splashes off
-on Low. Flags: `oe-viewer --rain <0..1>`, `--snow <0..1>`, `--wind <m/s>,<degrees>` (degrees
+Medium / High / Ultra): 24576 / 40960 / 49152 / 65536, density 0.9 / 0.9 / 1 / 1, so the flakes of snow 1 are
+0.34 / 0.56 / 0.75 / 1 a cubic metre, splashes off on Low. **Expected look (snow 1, Ultra, a low camera 12 m
+from the focus on a 1280 x 720 frame): about 3000 to 6000 flakes drawn, a third of that at Low**; snow 0.3 is light. Flags: `oe-viewer --rain <0..1>`, `--snow <0..1>`, `--wind <m/s>,<degrees>` (degrees
 counter-clockwise from +X, the direction it blows towards), `--splashes on|off`. With `--sim` the
 simulation's weather (the snapshot's `weather_now`: rain, snow, wind) drives it; a flag replaces just that
 value. The View/Graphics panel shows the settings (they come from `visit_graphics_fields`); the weather itself
@@ -1027,7 +1029,7 @@ is Sim/Weather. Screenshots: `--rain 0.8 --wind 8,30 --time-of-day 21:00`, `--sn
 **Cost and optimisation.** Four vertices a particle (triangle strip), the visible cells' particles only (the
 frustum test and the thinning above), no hidden-instance early-outs, a fragment shader with one texture
 read at most (the atlas, for a shaped flake) and no loop, no vertex or index buffer, and per frame one
-uniform block of about 1.4 KB per kind (the 8 lights, the cell list): no allocation, no other upload.
+uniform block of about 3.2 KB per kind (the 8 lights, the cell list): no allocation, no other upload.
 **Expected, not measured** (MacBook Air, 1080p): snow or rain 1 at High about 15 to 20 k particles after
 culling (60 to 80 k vertices, each with an eight-light loop, a texture read and a six-step search) and a
 few pixels each: 0.1 to 0.3 ms; Ultra up to twice that; Low (12 k budget, no splashes) under 0.1 ms; the
