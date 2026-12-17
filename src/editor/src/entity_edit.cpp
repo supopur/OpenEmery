@@ -854,7 +854,7 @@ namespace {
 EntityField text_field(const char* id, const char* label, const char* tip,
                        std::function<std::string(const MapEntity&)> get,
                        std::function<void(MapEntity&, const std::string&)> set) {
-    EntityField f{id, label, tip, FieldType::Text, 0, 0, {}};
+    EntityField f{id, label, tip, FieldType::Text, 0, 0, {}, {}, {}, {}, {}};
     f.text = std::move(get);
     f.set_text = std::move(set);
     return f;
@@ -863,7 +863,7 @@ EntityField text_field(const char* id, const char* label, const char* tip,
 EntityField number_field(const char* id, const char* label, const char* tip, FieldType type, double min,
                          double max, std::function<double(const MapEntity&)> get,
                          std::function<void(MapEntity&, double)> set) {
-    EntityField f{id, label, tip, type, 0, 0, {}};
+    EntityField f{id, label, tip, type, 0, 0, {}, {}, {}, {}, {}};
     f.min = min;
     f.max = max;
     f.number = std::move(get);
