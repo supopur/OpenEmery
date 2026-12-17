@@ -585,6 +585,56 @@ costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
   the cause (the same with `--lights off`), and it does not grow once loaded. macOS has
   killed a benchmark of this map on the 16 GB MacBook.
 
+## Simulation LOD
+
+Far areas keep simulating at a lower level of detail (D-117, [sim.md](sim.md) "Simulation LOD").
+Measured with `oe-sim` (Release, Apple M4, one run each, 2026-12-17; the Mac was shared, so
+treat differences under 10 % as noise).
+
+**What costs what per tick, before** (KH `freeplay`, `bench --hide-named --traffic`: 1,180 units sent
+to random places, 60 simulated seconds): average 0.285 ms (p99 0.57), of which movement 0.234 ms
+(82 %), fire 0.037 ms, rest 0.014 ms; physics 0. Movement is per moving object. Fire on its own
+(`fire-bench`, 120 houses lit, up to 1,945 burning): 0.43 ms average, p99 0.77 ms, **of which the
+spread pass is about 80 %** (up to 337,685 pairs per pass), the per-fire update the rest. All of it
+is far below the 50 ms tick, which is why KH alone does not need LOD; the cost is linear in
+the objects on the whole map, and streamed maps are bigger.
+
+**KH `freeplay`** (32,768 units wide; the default radii put most of it inside the camera's reduced zone):
+
+| Camera | Tick avg | p99 | Movement | Movers full / reduced / coarse |
+|---|---|---|---|---|
+| LOD off | 0.285 ms | 0.567 | 0.234 | all exact |
+| middle of the map | 0.288 ms | 0.581 | 0.237 | 1,659 / 54 / 0 |
+| a corner (a tenth in) | 0.220 ms (-23 %) | 0.498 | 0.173 (-26 %) | 552 / 1,161 / 0 |
+
+Fire (`fire-bench`, camera in a corner): 0.4306 -> 0.4152 ms average. KH has no coarse fires: the whole
+map is within 20,000 units of a corner camera, so only the per-fire step of reduced fires saved
+anything, and the spread pass (80 % of fire cost) did not change.
+
+**Synthetic large maps** (`oe-sim lod-bench`: a street grid every 4,096 units, cars driving to
+random road nodes and re-ordered on arrival, people walking, a tenth of the crates burning, one
+camera in the middle and four units of a player spread over the map; no game data):
+
+| Map | Objects (vehicles, persons, crates) | LOD off per tick (avg / p99 / max) | LOD on | Saving (avg, movement, p99) | Movers full / reduced / coarse | Trips finished off / on |
+|---|---|---|---|---|---|---|
+| 4 x 4 KH (131,072 units) | 8,500 (3,000, 4,000, 1,500) | 2.78 / 3.18 / 3.33 ms | 0.56 / 0.82 / 0.92 ms | **4.96x**, 5.6x, 3.9x | 294 / 1,370 / 5,340 | 9,335 / 9,275 |
+| 8 x 8 KH (262,144 units) | 34,000 (12,000, 16,000, 6,000) | 15.5 / 21.9 / 48.0 ms | 1.98 / 3.80 / 4.19 ms | **7.86x**, 10.1x, 5.8x | 227 / 1,273 / 26,504 | 6,214 / 6,262 |
+
+The trips finished are the same within 1 %, so far movement is not lost. The 8 x 8 map without LOD is
+over a third of the 50 ms budget at p99 and spikes past it; with LOD the whole tick stays under 4.2 ms.
+The tick cost with LOD is the near objects (every tick), the reduced ones (every 2nd) and the coarse
+ones (every 10th): about a fifth of the movers' steps are what is left on the 4 x 4 map, an eighth on the 8 x 8.
+Fire on these maps is small (0.07 and 0.38 ms) and saves 1.2 to 1.3x (isolated crates: the spread
+pass has little to do); the saving on spreading fires of a city far from the camera is **not measured**.
+
+Reproduce:
+
+```bash
+oe-sim lod-bench [--size N] [--vehicles N] [--persons N] [--crates N]
+oe-sim bench --hide-named --traffic [--no-lod | --lod-camera | --lod-corner] <game> <mod> Maps/freeplay.e4m
+oe-sim fire-bench [--no-lod | --lod-camera | --lod-corner] <game> <mod> Maps/freeplay.e4m
+```
+
 ## Stability
 
 - Bad mod data never crashes the engine. Codecs return errors (`oe::Result`),

@@ -18,6 +18,7 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
 | Persons | `persons.hpp` | Health, injuries, life, treatment and carrying of every person (`PersonSystem`; see "Casualties"). |
 | Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
+| LOD | `lod.hpp` | Tier of every object by distance to the players' cameras and units; lower tiers step less often and vehicles far away drive as a flow (see "Simulation LOD"). |
 
 ### Ticks and snapshots
 
@@ -731,6 +732,78 @@ model's x extent is the length, y the width), filled in by the apps into
 `SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
 Vehicles turn no tighter than half their length (buses and trucks swing wider).
 
+## Simulation LOD
+
+Level of detail by distance to the players (`lod.hpp`, `simulation_lod.cpp`; D-117). The rule from
+the maintainer (2026-12-17): bigger, streamed maps must keep simulating far-away areas at lower
+detail, **never stop them**. Units keep moving, callouts progress and fires keep burning; only
+the logic runs there at a lower LOD. Measured costs: [performance.md](performance.md)
+"Simulation LOD".
+
+**Interests.** An object's tier follows its distance on the ground to the nearest *interest*:
+
+- every view that has told its camera (`cmd::ReportCamera`, per player, so in multiplayer the
+  union of all players): a disc around the camera's focus on the ground. Full radius 8,000 units,
+  reduced 20,000 (the default camera, distance 6,000, sees about 5,000 around its focus); a camera
+  further away scales both (`view_scale`, 1.6 times its distance to the focus, if that is more);
+- every visible unit a player owns (`owner != kNoPlayer`): full 3,500, reduced 9,000. Units
+  in the same 1,024-unit cell count once. A squad driving across the map keeps what is around it
+  exact wherever the camera is, so a siren still sees the traffic it passes.
+
+With **no interest at all** (tests, the bench without a camera, a server whose clients have not
+reported yet) everything is `Full`. `SimSetup::lod.enabled = false` is the old behaviour. The
+radii are **values to tune**, chosen from the default camera and not measured against play (open question).
+
+**Tiers.** `Full` is exact. `Reduced` (distance up to the second radius) steps its objects every
+2nd tick with a 2-tick step. `Coarse` (beyond) steps them every 10th tick (0.5 s) with a 10-tick
+step; vehicles there follow their route as a *flow*. Tiers are recomputed every 10 ticks, with a
+15 % margin on the radius of the tier an object is in, so an object on a border does not
+flap. A step is staggered by the object's id so the cost spreads over the ticks. Everything is
+deterministic: tiers depend on the world and on the cameras players reported (a command).
+
+| System | Reduced | Coarse |
+|---|---|---|
+| Vehicles and people moving (`Move`, `FollowPath`, `Wait`, `ReturnToBase`) | the same `drive` / `walk` code, every 2nd tick, step 2 ticks | people: same `walk`, every 10th tick, step 0.5 s. Vehicles: the flow (below) |
+| Everything else a mover does (treating, fighting, ladders, hoses, being chased, carrying, flying, a policeman's halt, scripted commands) | exact | exact |
+| Persons (health, injury, life drain, fire damage) | every 2nd tick, step 2 ticks | every 10th tick, step 0.5 s; one being treated stays exact |
+| Fire (`FireSystem::set_lod`) | each active fire steps every 2nd tick with a 2-tick step | every 10th tick, step 0.5 s |
+| Driving lights (`update_driving_lights`) | every tick | every 10th tick (nobody sees them) |
+| Vehicle index (what exact vehicles avoid) | in it | left out: a coarse vehicle is never within a cell of an exact one (the radii differ by more than that) |
+| Spatial index, snapshots | every tick | every tick (a coarse object changes only on its step, so deltas are thin) |
+| Callouts, timers, scripts, missions, events | every tick (they are clocked, not placed) | every tick |
+
+What a lower tier does **not** change: ignition dose, burn-down, fuel and life are integrals of a
+rate over time, so a longer step gives the same result (a first-order step; a fire that
+would burn out or a person who would die inside a step does so at the next one, at most 0.5 s
+late). The tests compare far and near runs.
+
+**The flow** (`Simulation::flow`, called by `drive` for a `Coarse` vehicle): it advances along the
+same `route` and the same index into it, at 80 % of its top speed (`flow_speed`: a stand-in for
+corners, junctions and queues), braking for the end, eased into its lane at 150 units/s from
+wherever it is (so it never jumps), the heading turned towards the segment by the turning limit.
+It ignores other vehicles, junction claims, overtaking and parked vehicles, and resets the jam
+timers. Cars far away therefore never jam, and two of them can drive through each other. That
+cannot be seen (no view is near) and is repaired when they come near: a vehicle that is inside
+another one is let out by the collision rule (a step that brings it closer is not taken, one that
+moves apart is), and the gridlock rules clear what is left.
+
+**Changing tier keeps the state.** There is nothing to convert: every tier keeps the same
+position, heading, speed, route, index into it, action queue and timers; the lower tiers only
+step them less exactly. Coming back to `Full`, `drive` takes over from the flow's position and
+speed (pure pursuit finds the lane again). Junction claims record the stride of the vehicle
+that holds them (`Junction::stride`), so a `Reduced` vehicle's claim does not lapse between its
+steps. `Simulation::time()` and `dt()` stay the tick's; only code running a lower-tier step sees
+a longer `dt_` for the duration of that step.
+
+**Replication.** Positions are replicated as they are, and `Coarse` objects change only every
+10th tick, so deltas of far objects are already ten times thinner. Interest management of the
+snapshot (not sending far objects to a client at all) is not built ([multiplayer.md](multiplayer.md));
+LOD gives it the tiers to use.
+
+**Debugging.** `TickStats::lod` (interests, movers by tier, steps skipped, vehicles flowing, tier
+changes at the last refresh, fires by tier). `oe-sim lod-bench` compares LOD off and on on a
+large synthetic map; `oe-sim bench --lod-camera [--no-lod]` does it on a real map.
+
 ## Units and speeds (placeholders)
 
 Until the vehicle specs and prototypes are read for movement, defaults stand in:
@@ -1125,6 +1198,17 @@ Facts to get from the maintainer or the original game (not to guess):
 - How the original handles barricades and gates on streets: do vehicles route
   around them, wait, or are gates script-controlled? (The road graph ignores areas
   today; the walk grid respects them.)
+
+### Open questions: simulation LOD
+
+- The radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) come from the default camera
+  (distance 6,000), not from play: how far do players zoom out and scroll while a call is going on far away?
+- **Confirmed by the maintainer (2026-12-17):** a callout's place is *not* an interest; callouts go by
+  distance only, like everything else. Coarse cars flowing without jams, queues or junctions is fine as it is.
+- Coarse spread of fire (once in 4 passes) is tested on two houses only; a burning city far from every
+  player has not been measured or compared with exact spread.
+- Interest management of the replication (not sending far objects to a client at all) is the next
+  step; the tiers are there to drive it.
 
 ## Ladder and basket
 

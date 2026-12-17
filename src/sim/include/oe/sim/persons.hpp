@@ -100,6 +100,7 @@ struct PersonState {
     float auto_heal_distance = 0;   // legacy SetAutoHealDistance; 0: none (stored for scripts and the AI)
     ObjectId healer;               // who treated it last
     std::uint64_t treated_tick = 0; // 1 + the tick it was last treated in; 0: never
+    std::uint8_t lod_period = 1;    // ticks between its updates: its LOD tier (docs/sim.md "Simulation LOD")
     ObjectId carried_by;           // who carries it
     ObjectId carrying;             // whom it carries
     ObjectId led_by;               // the officer holding it (arrest or link); it copies the officer

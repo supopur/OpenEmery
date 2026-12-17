@@ -289,10 +289,18 @@ int fire_bench(const model::Map& map, sim::SimSetup setup, const FireOptions& o)
         return 2;
     }
     setup.traffic = o.traffic;
+    setup.lod.enabled = !o.no_lod;
     const auto t0 = std::chrono::steady_clock::now();
     sim::Simulation s(map, setup);
     const double build_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const auto start = pick(s, o, o.ignite_count > 0 ? o.ignite_count : 120);
+    if (o.lod_camera) { // the camera stands over the middle of the map
+        const auto& t = map.terrain;
+        const float k = o.lod_corner ? 0.1f : 0.5f;
+        const float cx = t.origin.x + static_cast<float>(t.width - 1) * t.spacing * k;
+        const float cy = t.origin.y + static_cast<float>(t.height - 1) * t.spacing * k;
+        s.submit({sim::PlayerId{1}, sim::cmd::ReportCamera{{cx, cy - 4000, 5000}, {0, 0.6f, -0.8f}}});
+    }
     s.execute(sim::cmd::SetWind{{o.wind_x, o.wind_y, 0}, o.wind_speed});
     for (const ObjectId id : start) {
         s.execute(sim::cmd::Ignite{id, {}, 0});
@@ -323,6 +331,11 @@ int fire_bench(const model::Map& map, sim::SimSetup setup, const FireOptions& o)
     std::printf("burning fires: up to %u, active (burning, heated or smoking): up to %u, pairs per spread pass: up "
                 "to %u\n",
                 max_burning, max_active, max_pairs);
+    {
+        const auto& lod = s.stats().lod;
+        std::printf("LOD: %u interests; fires by tier at the last refresh: full %u, reduced %u, coarse %u\n",
+                    lod.interests, lod.fire_tier_count[0], lod.fire_tier_count[1], lod.fire_tier_count[2]);
+    }
     std::printf("fire per tick: average %.4f ms, p99 %.4f ms, max %.4f ms (whole tick: average %.4f ms)\n",
                 sum / static_cast<double>(fire.size()), percentile(fire, 0.99), percentile(fire, 1.0),
                 [&] {

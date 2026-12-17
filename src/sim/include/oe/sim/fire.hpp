@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -450,6 +451,14 @@ class FireSystem {
 
     // One tick of dt seconds. Fires of objects that no longer exist are dropped.
     void update(const World& world, float dt, std::vector<FireEvent>& events);
+    // Level of detail: gives every fire that is active now its step period (ticks between its
+    // steps; 1 = every tick) from where it is. Fires that become active later start at 1 and are
+    // set at the next call. Unset: all 1.
+    struct LodStep {
+        std::uint32_t period = 1;  // ticks between the fire's steps
+        bool far = false;          // its spread is sent once in `far_cycles` passes (kept between)
+    };
+    void set_lod(const std::function<LodStep(Vec3)>& step_of, std::uint32_t far_cycles);
 
     // State changes (called by the simulation for commands).
     void ignite(const World& world, ObjectId object, FireId fire, float heat, std::vector<FireEvent>& events);
@@ -655,6 +664,13 @@ class FireSystem {
     float cells_size_ = 0;
     std::vector<std::uint32_t> heated_; // fires that received flux or smoke in the last pass
     std::vector<float> received_next_, smoke_next_;
+    std::vector<std::uint8_t> lod_period_; // per fire: ticks between steps (set_lod)
+    std::vector<std::uint8_t> lod_far_;    // per fire: spreads once in far_cycles_ passes
+    std::uint32_t far_cycles_ = 1;
+    std::uint64_t update_count_ = 0, spread_cycle_ = 0;
+    // What the far sources of each group of passes send to every fire, kept until their next turn.
+    std::vector<std::vector<float>> far_received_, far_smoke_;
+    std::vector<std::vector<std::uint32_t>> far_touched_;
     std::vector<std::uint32_t> heated_next_;
     std::uint32_t spread_phase_ = 0, spread_slices_ = 1, pairs_next_ = 0;
     std::vector<ObjectId> touched_;
