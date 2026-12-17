@@ -165,6 +165,8 @@ struct FrameStats {
     std::uint32_t water_draws = 0;
     std::uint32_t particle_draws = 0; // fire, smoke and explosion particles (one draw)
     std::uint32_t particles = 0;      // particle slots drawn
+    std::uint32_t precip_draws = 0;   // rain, snow and splash draws (0 when nothing falls)
+    std::uint32_t precip_particles = 0; // drops, flakes and splashes drawn
     std::uint32_t light_draws = 0;    // lit polygons, radiation quads and coronas of objects' lights
     std::uint32_t corona_slots = 0;   // corona sprites drawn (lit or not: the GPU decides)
     std::uint32_t light_bytes = 0;    // GPU memory of the lights' buffers and textures

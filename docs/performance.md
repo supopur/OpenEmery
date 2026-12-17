@@ -265,6 +265,23 @@ today's 4x MSAA when it replaces it, on the MacBook Air.
 | `--msaa 1 --smaa low` (the Low tier) | | | |
 | `--msaa 1 --smaa off` | | | |
 
+### Rain and snow (graphics plan stages 3 and 4, precipitation session)
+
+**Not measured yet**: written without a build; the coordinator measures it (KH freeplay map, Release,
+`oe-viewer --benchmark 20 --rain 1` / `--snow 1` / `--rain 1 --snow 1` against no weather, `--gpu-wait`;
+`--graphics low|medium|high|ultra` for the particle budgets; day and `--time-of-day 22:00`).
+Budget: Low costs under 0.5 ms on the MacBook Air, Ultra a few ms at most; nothing falls: zero.
+
+| Setup | GPU ms per frame | Draws | Notes |
+|---|---|---|---|
+| no weather (before) | | 0 | |
+| `--rain 1`, Low (12288 drops, no splashes) | | | |
+| `--rain 1`, High (32768 drops, splashes) | | | |
+| `--rain 1`, Ultra (65536 drops, splashes) | | | |
+| `--snow 1`, High | | | |
+| `--rain 1 --snow 1`, High | | | |
+| `--rain 1`, High, night with lamps | | | the lamp loop |
+
 ### Light sidecars and emergency shadows (step 8, D-104)
 
 The `--light-stress 150` scene above on the GTX 1070 at 2560x1440, offscreen with `--light-compare`

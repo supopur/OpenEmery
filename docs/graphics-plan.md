@@ -4,7 +4,7 @@ Status: written 2026-12-17 from the maintainer's answers (D-120). **Stages 0a, 0
 into main (2026-12-17)**: they build with the `check` preset and the KH freeplay screenshots (Low and
 Ultra, day and night, windows at 20:00, 23:00, 03:00) look right. Not yet done for them: the full
 module test run (stopped at 197 of 612 tests at the maintainer's request, none failed), the Release
-benchmark (Low against the old cost) and a Windows run. Stages 3 to 6 are not started. The shared settings header
+benchmark (Low against the old cost) and a Windows run. Stages 3 and 4 run as three sessions: **falling rain and snow with splashes are written** (precipitation session, 2026-12-17, not built or run, see the stage notes); wet ground, snow overlay and the storm are with the other two. Stages 5 and 6 are not started. The shared settings header
 `src/render/include/oe/render/graphics_settings.hpp` is on main as the stages' common interface.
 The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
 the coordinator builds, compiles shaders (`tools/compile_shaders.py`) and tests (AGENTS.md).
@@ -101,6 +101,15 @@ the night windows run.
 - **Check:** a night screenshot of the KH freeplay city at 20:00, 23:00 and 03:00.
 
 ### Stage 3: rain, thunderstorm, wetness (medium, ~1500 lines)
+- **Precipitation session (falling rain, splashes): written 2026-12-17, not built, not run.** Docs:
+  presentation.md "Weather". `render/precipitation.{hpp,cpp}` (CPU, tested in
+  `tests/render/test_precipitation.cpp`), `drivers/src/gpu_precip.{hpp,cpp}`, shaders `precip.vert/.frag` and
+  `precip_splash.vert/.frag`, `FrameParams::precipitation`, viewer flags `--rain`, `--snow`, `--wind`,
+  `--splashes`. Stateless GPU particles in a box around the camera's focus, hidden by the scene's distance
+  (so they stop on ground and roofs), splashes from random screen pixels on up-facing surfaces, the 8
+  nearest lamps and fires make streaks glow. Left for the coordinator: build, shader compile, night and day
+  screenshots, the cost (performance.md "Rain and snow"). Not done: rain sound, the drops lit by the cluster
+  grid or shadowed, a map's own `MapEnvironment` rain.
 - **Falling rain:**
   - GPU particles in a box around the camera: streaks, lit by the cluster lights and lamps at night.
   - Splashes on the ground and roofs, from a depth lookup.
@@ -124,6 +133,9 @@ rules and what is not done: docs/presentation.md "Weather on surfaces", docs/sim
 Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
 
 ### Stage 4: snow (medium, ~1200 lines)
+- **Precipitation session (falling snow): written 2026-12-17 with the rain**, the same system with
+  flakes (slower, carried by the wind, sway, glitter in sun and lamps). Snow cover, vehicle roofs and slush
+  are the ground session's.
 - **Falling snow:** GPU particles that drift with the wind and glitter in lights.
 - **Snow cover, the fake overlay:**
   - Roads and ground, building roofs and vehicle roofs turn white over time from the sim's per-tile snow cover.

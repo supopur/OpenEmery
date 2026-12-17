@@ -38,6 +38,7 @@
 #include "gpu_fog.hpp"
 #include "gpu_lamps.hpp"
 #include "gpu_lights.hpp"
+#include "gpu_precip.hpp"
 #include "gpu_smaa.hpp"
 #include "shaders.generated.hpp"
 
@@ -47,6 +48,7 @@
 
 #include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/precipitation.hpp"
 #include "oe/render/ui.hpp"
 
 #include <SDL3/SDL.h>
@@ -426,6 +428,7 @@ class SdlGpuRenderer final : public Renderer {
     GpuLamps gpu_lamps_;
     GpuBloom gpu_bloom_;
     GpuFog gpu_fog_;
+    GpuPrecip gpu_precip_;
     GpuSmaa gpu_smaa_;
     bool fog_this_frame_ = false;
     float bloom_strength_ = 0;
@@ -557,6 +560,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_lamps_.release();
         gpu_bloom_.release();
         gpu_fog_.release();
+        gpu_precip_.release();
         gpu_smaa_.release();
         if (shadow_dummy_) {
             SDL_ReleaseGPUTexture(device_, shadow_dummy_);
@@ -761,6 +765,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     }
     if (auto r = gpu_fog_.create(device_, frame_sampler_); !r) {
         return r;
+    }
+    // Rain and snow are an extra: if their pipelines cannot be made the frames are drawn without.
+    if (auto r = gpu_precip_.create(device_, frame_sampler_, kHdrFormat); !r) {
+        SDL_Log("Rain and snow are off: %s", r.error().message.c_str());
+        gpu_precip_.release();
     }
     // SMAA is an extra: if it cannot be made the frames are drawn without it.
     if (auto r = gpu_smaa_.create(device_, clamp_linear_, frame_sampler_); !r) {
@@ -2467,6 +2476,18 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     gpu_lights_.record_glow(cmd, target.hdr, target.dist);
     if (particles) {
         record_particles(cmd, target, frame, *particles);
+    }
+    stats_.precip_draws = 0;
+    stats_.precip_particles = 0;
+    if (frame.precipitation && frame.precipitation->active()) {
+        const render::PrecipFrame& precip = *frame.precipitation;
+        stats_.precip_draws = gpu_precip_.record(cmd, target.hdr, target.dist, target.width, target.height,
+                                                 gpu_matrix(render::operator*(frame.projection, frame.view)),
+                                                 frame, precip);
+        if (stats_.precip_draws > 0) {
+            stats_.precip_particles = precip.rain_instances + precip.snow_instances + precip.splash_instances;
+            stats_.draws += stats_.precip_draws;
+        }
     }
     fog_this_frame_ = false;
     // A rotating beacon's beam shows faintly in clear air too, and strongly in fog.

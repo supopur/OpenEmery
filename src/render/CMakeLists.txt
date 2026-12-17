@@ -28,6 +28,7 @@ add_library(oe_render
   src/smaa_tables.cpp
   src/night_windows.cpp
   src/slush_map.cpp
+  src/precipitation.cpp
 )
 add_library(oe::render ALIAS oe_render)
 target_include_directories(oe_render PUBLIC include)
