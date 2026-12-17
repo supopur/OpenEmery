@@ -43,11 +43,14 @@ TEST_CASE("ssr: each quality costs more than the one below it") {
     for (const SsrParams& p : {low, medium, high}) {
         CHECK(p.divide >= 1);
         CHECK(p.divide <= 4);
-        CHECK(p.hiz_levels >= 1);
-        CHECK(p.hiz_levels <= kSsrMaxHizLevels);
+        CHECK(p.max_steps >= 1);
         CHECK(p.history >= 0.0f);
         CHECK(p.history <= 0.95f); // never all history: the buffer must follow the scene
     }
+    // Only High pays for a history pass.
+    CHECK(low.history == 0.0f);
+    CHECK(medium.history == 0.0f);
+    CHECK(high.history > 0.0f);
 }
 
 TEST_CASE("ssr: a setting with no surface left switches the pass off") {
@@ -80,32 +83,19 @@ TEST_CASE("ssr: the tiers' reflection settings give the planned cost") {
           medium.max_steps);
 }
 
-TEST_CASE("ssr: sizes of the trace and the pyramid") {
-    const SsrParams medium = ssr_params(SsrQuality::Medium);
-    SsrSize size = ssr_size(medium, 1920, 1080);
+TEST_CASE("ssr: sizes of the trace") {
+    SsrSize size = ssr_size(ssr_params(SsrQuality::High), 1920, 1080);
     CHECK(size.width == 960u);
     CHECK(size.height == 540u);
-    CHECK(size.levels == 5u);
-    size = ssr_size(ssr_params(SsrQuality::Low), 1920, 1080);
-    CHECK(size.width == 480u);
-    CHECK(size.height == 270u);
-    CHECK(size.levels == 4u);
+    size = ssr_size(ssr_params(SsrQuality::Medium), 1280, 720);
+    CHECK(size.width == 320u);
+    CHECK(size.height == 180u);
 
-    // Tiny frames never give a zero size or a level without texels.
-    size = ssr_size(medium, 1, 1);
+    // Tiny frames never give a zero size.
+    size = ssr_size(ssr_params(SsrQuality::Medium), 1, 1);
     CHECK(size.width == 1u);
     CHECK(size.height == 1u);
-    CHECK(size.levels == 1u);
-    size = ssr_size(medium, 6, 40);
-    CHECK(size.width == 3u);
-    CHECK(size.levels == 2u); // 3 -> 1: a third level would be empty
-}
-
-TEST_CASE("ssr: pyramid levels are halved and rounded up") {
-    CHECK(ssr_level_size(960, 0) == 960u);
-    CHECK(ssr_level_size(960, 1) == 480u);
-    CHECK(ssr_level_size(540, 2) == 135u);
-    CHECK(ssr_level_size(541, 1) == 271u);
-    CHECK(ssr_level_size(541, 2) == 136u); // ceil(ceil(541 / 2) / 2)
-    CHECK(ssr_level_size(1, 4) == 1u);
+    size = ssr_size(ssr_params(SsrQuality::Low), 6, 40);
+    CHECK(size.width == 1u);
+    CHECK(size.height == 10u);
 }

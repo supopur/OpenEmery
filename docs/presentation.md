@@ -940,34 +940,40 @@ wet ground and puddles, water, glass (building and vehicle windows) and glossy c
 the pass's values by `render::ssr_params` (`render/ssr.hpp`); `oe-viewer --ssr off|low|medium|high` changes
 the quality. Tiers: Low off, Medium Low without car paint, High Medium, Ultra High.
 
-**Built in phase 1 (written, not compiled):** the passes between the scene and the bloom
-(`gpu_ssr.cpp`, `shaders/ssr_*.frag`, `ssr_common.glsl`; `SdlGpuRenderer::record_scene` calls it after the
-particles). All are full-screen fragment passes:
-1. **Pyramid** (`ssr_hiz.frag`): R16F levels, each the nearest depth of the cells below; level 0 from the
-   resolved distance target, at the trace's size (frame / `divide`).
-2. **Trace** (`ssr_trace.frag`): one pixel of each block per frame; for a surface with reflectance F0 > 0
-   (and roughness under the cutoff) the reflected ray is walked through the pyramid in screen space
-   (`hiz_trace`: skip a cell when the ray is in front of its nearest surface, go down a level where the
-   ray may cut it, hit at the first level). Output: rgb the colour seen (the lit scene at a hit, the sky
-   colour on a miss and fading into it near the frame's edge), a the weight (Fresnel with Schlick's
-   term, times `strength`, weakened by roughness).
-3. **Resolve** (`ssr_resolve.frag`): a light blur and the **history of this buffer only**: last frame's
-   resolve, reprojected with last frame's camera, rejected off screen, after fast motion and outside the
-   colour range of the 3 x 3 around. The final image has no history (no TAA, D-120).
-4. **Composite** (`ssr_composite.frag`): blends `scene * (1 - w) + reflection * w` onto the HDR scene
-   (premultiplied, source factor 1, destination 1 - alpha). Pixels that do not reflect (reflectance 0,
-   or the sky) are left alone, so nothing turns black and the analytic reflections in the lit colour stay
-   in the part that is left.
+**The passes** (between the scene and the fog and bloom: `gpu_ssr.cpp`, `shaders/ssr_*.frag`;
+`SdlGpuRenderer::record_scene` calls it after the particles). Full-screen fragment passes, made cheap in
+D-126 (the first version, a Hi-Z pyramid of five passes and a 48-step walk through it, cost 2.35 to 2.8 ms
+at 720p in `--measure-graphics`):
+1. **Trace** (`ssr_trace.frag`), at a fraction of the frame (`divide`): for one pixel of each block, if its
+   reflectance and roughness say it reflects (the first fetch ends the pixel otherwise), the reflected ray
+   is marched in screen space straight through the scene's distance target: a few long steps (at least 3
+   frame pixels, at most `max_steps`), the ray's depth compared with the surface's, a start moved by an
+   interleaved gradient noise so the steps' banding becomes grain, and at the first step just behind a
+   surface (by less than its thickness: the quality's, 3 % of the depth, and the step's length) a 3-step
+   binary search for the crossing. Output: the lit scene's colour at the hit, fading into the sky colour
+   near the frame's edge and the ray's end; the sky colour on a miss **and where nothing reflects**, so
+   the composite's smooth upsampling never mixes in black. No weight: that is the composite's.
+2. **Resolve** (`ssr_resolve.frag`), **High only**: the trace takes one of the block's four pixels per
+   frame; this blurs it a little and mixes it with **the history of this buffer only** (last frame's
+   result, moved by last frame's camera, rejected off screen, after fast motion and outside the colour
+   range of its neighbours). The shown picture has no history (no TAA, D-120).
+3. **Composite** (`ssr_composite.frag`), at full size: takes the surface's own normal, reflectance and
+   roughness (so edges stay sharp: only the colour comes from the small, bilinearly upsampled result),
+   weighs the reflection with Schlick's Fresnel times `strength`, and blends `scene * (1 - w) + reflection
+   * w` onto the HDR scene (source factor 1, destination 1 - alpha). Pixels that do not reflect or are
+   sky are left alone, so nothing turns black and the analytic reflections in the lit colour stay in the
+   part that is left.
 
-| Quality | Trace size | Steps | Pyramid levels | Longest ray | History |
+| Quality | Trace size | Samples | Longest ray | History | Passes |
 |---|---|---|---|---|---|
-| Low | frame / 4 | 20 | 4 | 4000 units (64 m) | 0.85 |
-| Medium | frame / 2 | 32 | 5 | 6000 units (96 m) | 0.8 |
-| High | frame / 2 | 48 | 5 | 9000 units (144 m) | 0.75 |
+| Low | frame / 4 | 10 | 3000 units (48 m) | none | trace, composite |
+| Medium | frame / 4 | 16 | 5000 units (80 m) | none | trace, composite |
+| High | frame / 2 | 24 | 8000 units (128 m) | 0.8, jittered pixel | trace, resolve, composite |
 
-Thickness 40 units plus 2 % of the depth, hits fade over the outer 12 % of the frame and the last 30 % of
-the ray, reflected light is clamped to 24 (a lamp or flame does not leave a firefly). All values are
-shader uniforms, so changing the setting needs no new pipeline.
+Thickness 50 units plus 3 % of the depth plus the step; hits fade over the outer 12 % of the frame and the
+last 30 % of the ray; reflected light is clamped to 24 (a lamp or flame does not leave a firefly). All values
+are shader uniforms, so changing the setting needs no new pipeline. Thin things (a lamp post, a wire) can be
+missed between two steps; that is the price (D-126).
 
 **What the pass reads from the scene pass: the `reflect` target (phase 2, written, not compiled).** RGBA8,
 the scene pass's third colour target (multisampled and resolved like the HDR colour): `rg` the world normal

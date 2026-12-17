@@ -1,12 +1,13 @@
-// Shared by the passes of the screen-space reflections (docs/presentation.md "Reflections", D-125):
-// the one uniform block, and the camera's maths. A "depth" here is the distance along the camera's
-// forward axis (what a perspective projection divides by); the scene's distance target holds the
-// distance from the eye, which the first pyramid level turns into depth.
+// Shared by the passes of the screen-space reflections (docs/presentation.md "Reflections", D-125,
+// D-126): the one uniform block and the camera's maths. A "depth" here is the distance along the
+// camera's forward axis (what a perspective projection divides by); the scene's distance target holds
+// the distance from the eye, and depth is that divided by the ray's length (ray_len).
 
 layout(set = 3, binding = 0) uniform Ssr {
     vec4 eye;             // xyz; w: which of the four pixels of a block the trace takes this frame, 0..3
+                          //   (a history is on), or 4: the middle one, no history
     vec4 forward;         // xyz: the camera's; w: its near plane
-    vec4 right;           // xyz: from the middle of the view to its right edge, at depth 1
+    vec4 right;           // xyz: from the middle of the view to its right edge, at depth 1; w: its length
     vec4 up;              // the same, to its top edge
     vec4 proj_right;      // xyz: the camera's right axis times the projection's x scale:
                           //   the screen's x in -1..1 is dot(point - eye, this) / depth
@@ -16,12 +17,11 @@ layout(set = 3, binding = 0) uniform Ssr {
     vec4 prev_proj_right;
     vec4 prev_proj_up;
     vec4 sky;             // rgb: what a ray that finds nothing sees; w: strength of the reflection
-    vec4 sizes;           // xy: the frame; zw: the trace's texture (the pyramid's first level)
-    vec4 trace_params;    // x: steps; y: longest ray (world units); z: thickness; w: thickness per depth
-    vec4 shade;           // x: weight of the history; y: radiance limit; z: roughness cutoff; w: edge fade
-    vec4 mode;            // x: pyramid levels; y: 1 when no reflection target is read; z: wetness (that
-                          //   mode); w: pyramid pass: 1 reads the level below, 0 the distance target
-    vec4 pass_size;       // pyramid pass: xy the level's size, zw what it reads
+    vec4 sizes;           // xy: the frame; zw: the trace's texture
+    vec4 trace_params;    // x: samples; y: longest ray (world units); z: thickness; w: thickness per depth
+    vec4 shade;           // x: weight of the history (0: none); y: radiance limit; z: roughness cutoff;
+                          //   w: edge fade
+    vec4 mode;            // y: 1 when no reflection target is read; z: wetness (that mode)
 };
 
 // The ray through a point of the frame (uv, y down), scaled to depth 1.
@@ -30,8 +30,10 @@ vec3 ray_of(vec2 uv) {
     return forward.xyz + right.xyz * ndc.x + up.xyz * ndc.y;
 }
 
-float depth_of_distance(float dist, vec2 uv) {
-    return dist / length(ray_of(uv));
+// Its length: distance along the ray per unit of depth (the axes are orthogonal).
+float ray_len(vec2 uv) {
+    vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * vec2(right.w, up.w);
+    return sqrt(1.0 + dot(ndc, ndc));
 }
 
 vec3 world_of_depth(vec2 uv, float depth) {
