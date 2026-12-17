@@ -199,7 +199,6 @@ struct ShotFired {
     ObjectId pierced;
     Vec3 pierce_point;
 };
-inline constexpr std::uint8_t kHitZoneStopped = 0x80;
 // A thrown thing landed.
 struct ThingThrown {
     ObjectId thrower;
@@ -211,5 +210,8 @@ struct FistHit {
     ObjectId attacker, victim;
 };
 } // namespace event
+
+// ShotFired::hit_zone bit: a vest stopped the round.
+inline constexpr std::uint8_t kHitZoneStopped = 0x80;
 
 } // namespace oe::sim
