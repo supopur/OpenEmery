@@ -3,6 +3,8 @@
 
 #include "freeplay_harness.hpp"
 
+#include <cstdio>
+
 using namespace freeplay_test;
 
 namespace {
@@ -150,7 +152,9 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
     game.report();
 }
 
-// The debug HUD's callout spawner runs KH's own insert command: id + 1000 * place number.
+// The debug HUD's callout spawner runs KH's own insert command: id + 1000 * place number. It
+// lists the calls from the `AddCallToList(id, service, type, ...); // name` lines of the mod's
+// FOXCallManager.script (src/server/src/session.cpp) and each id must start its call type on OECallout.
 // A building fire needs free fire points, the stolen car the civilians as a list, and the
 // demonstration crashed CINT.
 TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
@@ -160,43 +164,66 @@ TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv(
     game.run(90);
     const ObjectId car = police_car(game);
     REQUIRE(car != kNoObject);
-    const auto waiting = [&] {
-        Snapshot snap;
-        sim.write_snapshot(snap);
-        return std::count_if(snap.spawned.begin(), snap.spawned.end(),
-                             [](const auto& s) { return s.name == "FOXCM WAIT OBJECT"; });
-    };
-    // Vehicle fire, building fire, stolen car, demonstration.
-    for (const int id : {2, 1, 721, 801}) {
-        const auto had = waiting();
-        const auto persons = sim.world().size();
-        for (int place = 1; place <= 6 && waiting() == had; ++place) {
-            cmd::ExecuteCommand run;
-            run.object = run.target = car;
-            run.command = "FOXCMInsertCall";
-            run.child_id = id + 1000 * place;
-            run.check_target = false;
-            sim.execute(run);
-            game.run(8);
-        }
+    REQUIRE(game.ensure_callout_types(car));
+
+    // Every id of the debug panel's list is a call type the mod registered.
+    const auto script = game.vfs.read("Scripts/Game/Command/FOXCallManager.script");
+    REQUIRE(script);
+    const std::string text(reinterpret_cast<const char*>(script->data()), script->size());
+    std::vector<int> ids;
+    for (std::size_t start = 0; start < text.size();) {
+        std::size_t end = text.find('\n', start);
+        end = end == std::string::npos ? text.size() : end;
+        const std::string line = text.substr(start, end - start);
+        start = end + 1;
+        const std::size_t call = line.find("AddCallToList(");
+        if (call == std::string::npos || call > line.find("//")) continue;
+        int id = 0, service = 0;
+        if (std::sscanf(line.c_str() + call, "AddCallToList( %d , %d", &id, &service) == 2) ids.push_back(id);
+    }
+    MESSAGE(ids.size(), " calls in the debug panel's list");
+    CHECK(ids.size() >= 100);
+    for (const int id : ids) {
+        const std::string type = game.callout_type_of(id);
         CAPTURE(id);
-        CHECK(waiting() > had);
+        CHECK_FALSE(type.empty());
+        CHECK(sim.callouts().type(type) != nullptr);
+    }
+
+    // Vehicle fire, building fire, stolen car, demonstration: each makes its call, which is listed.
+    for (const int id : {2, 5, 721, 801}) {
+        const auto persons = sim.world().size();
+        const Callout* call = game.start_call(car, id);
+        CAPTURE(id);
+        REQUIRE(call);
+        const std::uint32_t number = call->id;
+        CHECK(call->type == game.callout_type_of(id));
+        CHECK(call->has_place);
+        CHECK(call->phase != CalloutPhase::Setup);
+        CHECK(call->reported >= 0);
+        CHECK((!call->objects.empty() || !call->objectives.empty()));
         CHECK(sim.world().size() >= persons);
+        game.run(1);
+        CHECK(game.listed(number).has_value());
+        game.end_call(number);
     }
     for (const auto& e : game.errors) MESSAGE(e);
     CHECK(game.errors.empty());
 }
 
-// The maintainer's KH rewrite of the stolen car: the scene is at the marker, the car drives off
-// with its thieves inside and a police car can chase it.
-TEST_CASE("KH: the stolen car call is at the scene and can be chased") {
+// The maintainer's KH rewrite of the stolen car, on OECallout: the call is listed and its scene is
+// hidden until a unit comes near. The car stands there with its thieves inside; when the first unit
+// arrives it drives off, and a police car can chase it.
+TEST_CASE("KH: the stolen car call is at the scene and can be chased" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
     if (!game.start("Kralovske Hradiste mod")) return;
     Simulation& sim = *game.sim;
     game.run(90);
     const ObjectId car = police_car(game);
     REQUIRE(car != kNoObject);
-    const auto named = [&](const char* name) {
+    REQUIRE(game.ensure_callout_types(car));
+    const auto named = [&](const std::string& name) {
         std::vector<ObjectId> out;
         const auto& w = sim.world();
         for (std::uint32_t s = 0; s < w.size(); ++s) {
@@ -208,31 +235,51 @@ TEST_CASE("KH: the stolen car call is at the scene and can be chased") {
         const Vec3 p = sim.world().position(sim.world().slot(a));
         return std::hypot(p.x - b.x, p.y - b.y);
     };
-    for (int place = 1; place <= 6 && named("FOXCM WAIT OBJECT").empty(); ++place) {
-        cmd::ExecuteCommand run;
-        run.object = run.target = car;
-        run.command = "FOXCMInsertCall";
-        run.child_id = 721 + 1000 * place;
-        run.check_target = false;
-        sim.execute(run);
-        game.run(8);
-    }
-    REQUIRE(named("FOXCM WAIT OBJECT").size() == 1);
-    const Vec3 scene = sim.world().position(sim.world().slot(named("FOXCM WAIT OBJECT")[0]));
-    const ObjectId officer = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/POLm.e4p",
-                                        "officer", car, 300, 300);
-    sim.execute(cmd::SetPosition{officer, scene + Vec3{700, 0, 0}});
-    game.run(2);
+    const auto hidden = [&](ObjectId id) { return (sim.world().flags(sim.world().slot(id)) & kHidden) != 0; };
+
+    // A stolen car call none of our units is near yet: reported (listed), nothing of it to be seen.
+    const Callout* found = game.start_call(car, 721, true);
+    REQUIRE(found);
+    const std::uint32_t number = found->id;
+    const Vec3 scene = found->place;
+    const std::string prefix = "FOXCM_CALL_" + std::to_string(number) + "_P";
+    CAPTURE(number);
+    CHECK(found->phase == CalloutPhase::Hidden);
     ObjectId audi = kNoObject;
-    for (const ObjectId id : named("FOXCM_CALL_1_P")) {
+    for (const ObjectId id : named(prefix)) {
         CHECK(distance(id, scene) < 3000);
         if (sim.vehicle_type(id) == 28) audi = id;
     }
     REQUIRE(audi != kNoObject);
+    CHECK(hidden(audi));
     CHECK(mover(sim, audi).passengers.size() >= 2);
+    CHECK(found->objectives.size() >= 2); // arrest each thief
+    game.run(1);
+    const auto before = game.listed(number);
+    REQUIRE(before);
+    CHECK_FALSE(before->revealed);
+    CHECK(before->place == scene);
+
+    // It waits for the first unit: nobody is there, so it stays.
     const Vec3 parked = sim.world().position(sim.world().slot(audi));
     game.run(8);
-    CHECK(distance(audi, parked) > 1500);
+    CHECK(distance(audi, parked) < 100);
+
+    // A unit comes within reach: the call is revealed and arrived at, and the car takes off.
+    const ObjectId officer = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/POLm.e4p",
+                                        "officer", car, 300, 300);
+    sim.execute(cmd::SetPosition{officer, scene + Vec3{700, 0, 0}});
+    game.run(2);
+    const Callout* arrived = sim.callouts().find(number);
+    REQUIRE(arrived);
+    CHECK(arrived->phase == CalloutPhase::Arrived);
+    CHECK_FALSE(hidden(audi));
+    const auto after = game.listed(number);
+    REQUIRE(after);
+    CHECK(after->revealed);
+    const Vec3 standing = sim.world().position(sim.world().slot(audi));
+    game.run(8);
+    CHECK(distance(audi, standing) > 1500);
     sim.execute(cmd::SetPosition{car, scene});
     sim.execute(cmd::EnterVehicle{officer, car});
     game.run(8);

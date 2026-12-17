@@ -115,6 +115,15 @@ invalid. Bugs and risks:
   (**measured**, read).
 - Debug commands (`FOXCMGenCallDebug`, `FOXCMDebugCall`, `feuerAnzuenden`, `FOXCMInsertCall`) ship
   in the release script; `FOXCM_Schicht` changes shift ("Matti : Schichtwechsel").
+  **After the OECallout port (commit `9987b8d` and the branch `fix/oecallout-tests` of the KH repo):**
+  `FOXCM_Schicht`, the overview desk (group 6, `FOXCM<k>` buttons) and the `FOXCM WAIT OBJECT` marker are
+  gone; the call manager starts at game start (`FOXCMInit`) and the callout list on Tab replaces the desk.
+  `FOXCMInsertCall` (debug HUD, FOXPOL 713, Leichencheck 712, FOXBFEEinsatz 99) starts the type of
+  `childID % 1000` again; the stolen car (721) stands hidden at the scene and drives off in `OnArrived`.
+  The maps `freeplay.e4m` and `multiplayer.e4m` still assigned `FOXCM_Schicht` to the object
+  `FOXA_Start` (its only command); `oe-tool`-free fix: `tools/rename_commands.py <KH> --drop FOXCM_Schicht`.
+  Tests: `tests/script/test_freeplay_start_game_data.cpp` (list entry before reveal),
+  `test_police_game_data.cpp` (debug panel ids, stolen car).
 - Texts of the commands are German ("Einsatzstart"/"Einsatzstop", "unklare Lage") while the mod is
   Czech: hard-coded hint strings (**measured**), not game strings.
 

@@ -238,6 +238,7 @@ def parse_e4m(data: bytes) -> dict:
         r.raw(4 * n_child)
         uc = r.u32()
         anim = r.lstr8()
+        cmd_count_at = r.p  # where the count is stored (rename_commands.py --drop)
         n_cmds = r.u32()
         cmds, cmd_spans = [], []  # spans: where each name is stored (rename_commands.py)
         for _ in range(n_cmds):
@@ -309,6 +310,7 @@ def parse_e4m(data: bytes) -> dict:
             "rot": rot,
             "cmds": cmds,
             "cmd_spans": cmd_spans,
+            "cmd_count_at": cmd_count_at,
             "flags": flags,
             "bbox": bbox,
             "path": obj_path,

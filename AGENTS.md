@@ -115,7 +115,9 @@ It always renames the `<commands>` lists of prototypes (binary and XML) and the 
 in maps; `--scripts` adds the command-name literals of script calls, `--strings` the `_ac_<n>` /
 `_rc_<n>` lists and `command.xml` button labels. It lists what it left alone, backs up every
 changed file outside the mod and writes nothing if any file cannot be parsed. Script objects are
-not renamed. Self-test: `python3 -I tests/tools/test_rename_commands.py`.
+not renamed. `--drop name[,name]` removes a command whose script no longer exists from the maps'
+command lists (prototypes holding it make the run refuse; scripts and strings only list its uses).
+Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/formats/](docs/formats/README.md) | One file per original file format |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |
