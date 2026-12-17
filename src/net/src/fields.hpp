@@ -59,6 +59,12 @@ template <class A> model::WidgetKind enum_max(A&, model::WidgetKind) {
 template <class A> model::UiAnchor enum_max(A&, model::UiAnchor) {
     return static_cast<model::UiAnchor>(model::kUiAnchorCount - 1);
 }
+template <class A> sim::CalloutUrgency enum_max(A&, sim::CalloutUrgency) {
+    return static_cast<sim::CalloutUrgency>(sim::kCalloutUrgencyCount - 1);
+}
+template <class A> void fields(A& a, sim::CalloutInfo& c) {
+    a(c.id, c.title, c.place, c.reported, c.casualties, c.fires, c.urgency, c.revealed);
+}
 template <class A> model::ConfigType enum_max(A&, model::ConfigType) {
     return static_cast<model::ConfigType>(model::kConfigTypeCount - 1);
 }

@@ -39,16 +39,6 @@ bool is_crime_event(std::string_view type) {
            type == "EFPPunchFest" || type == "EFPRabidDog" || type == "EFPSniper";
 }
 
-// std::uniform_*_distribution gives different numbers on libc++, libstdc++ and MSVC; the
-// engines of std::mt19937 do not. Map the raw output ourselves so a seed means the same everywhere.
-double rng_unit(std::mt19937& rng) {
-    return static_cast<double>(rng()) / 4294967296.0; // [0, 1)
-}
-
-std::size_t rng_index(std::mt19937& rng, std::size_t count) {
-    return std::min(count - 1, static_cast<std::size_t>(rng_unit(rng) * static_cast<double>(count)));
-}
-
 } // namespace
 
 bool Simulation::apply_freeplay(const CommandMessage& msg) {
@@ -196,18 +186,12 @@ void Simulation::update_freeplay() {
         }
     }
 
-    // Weighted random pick.
-    double r = rng_unit(freeplay_.rng) * total_freq;
-    const model::FreeplayEventDef* chosen = candidates.back();
+    std::vector<double> weights;
+    weights.reserve(candidates.size());
     for (const auto* c : candidates) {
-        r -= static_cast<double>(c->average_frequency);
-        if (r <= 0.0) {
-            chosen = c;
-            break;
-        }
+        weights.push_back(static_cast<double>(c->average_frequency));
     }
-
-    spawn_freeplay_event(*chosen, params);
+    spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
 }
 
 void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,

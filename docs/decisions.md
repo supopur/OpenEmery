@@ -3,6 +3,38 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-108 — 2026-12-17 — OECallout: freeplay callouts as sim state, methods written in scripts (E9)
+A callout type is a script object with `OnSetup`, `OnSpawn`, `OnReveal`, `OnArrived`,
+`Process` and `OnEnd`; the simulation keeps types, calls and objectives, picks calls by weight
+with the S7 director's RNG, and publishes the list of calls to every client, which shows it with
+`ui::CalloutList`. The flow copies KH's `FOXCallManager` (weighted calls, hidden until found or
+after a wait, ended by the state of their things) without its call level.
+Rejected: callouts written wholly in scripts (every mod would rebuild the manager); callouts in
+data files (the mods' calls are full of special behaviour).
+
+**Decided by the maintainer:** a dispatcher game, so a call is listed as soon as it is reported
+and "revealed" means visible in the world (by range or time, per callout); the list is an
+expandable panel at the top, on Tab, with the name, time since the call, casualty and fire icons
+with counts and an urgency colour (engine-defined, a mod may override); a click jumps the camera
+there; it replaces KH's "6 menu" for mods using OECallout, legacy mods unchanged; ignored calls
+escalate (configurable per callout, `Process` adds steps) and can fail; cleanup is `OnEnd`'s,
+the engine only offers helpers; no tracking of units on scene or on the way, no ETA.
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- Random calls start by themselves once a type is registered (`SetEnabled(false)` stops them);
+  by default one every 60 to 180 s while fewer than 3 run, one of each type.
+- Load is limited by counts (running calls, per category, per type), not by KH's computed
+  "call level".
+- A successful call adds its worth to the score, a failed one takes it (as `SetEventFinished`).
+- Objectives count only once the call is revealed; a fire or casualty that never happened counts
+  as done after 30 s.
+- Urgency: red while a casualty is not stabilised or an escalated fire burns unattended, grey
+  once every objective is done or the call ended, else orange. Ended calls stay listed for 30 s.
+- Escalation: on by default, a new fire within 800 units every 30 s and the injured's own life
+  drain while no unit has arrived (people with no drain do not die).
+- "Out of view" means no player's unit within 4000 units (the server does not know the cameras).
+- The director's own events keep running beside callouts.
+
 ## D-107 — 2026-12-17 — OEConfig: mod settings in TOML, the host's values, locked while playing (E8)
 A mod declares settings in `oeconfig.toml` at its root; the server reads every mounted folder's
 with the host's saved values, keeps them as sim state and replicates them; the options menu is

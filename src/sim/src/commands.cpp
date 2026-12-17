@@ -375,6 +375,24 @@ template <class A> void fields(A& a, cmd::DestroyWidget& c) {
 template <class A> void fields(A& a, cmd::UiInput& c) {
     a(c.widget, c.kind, c.value);
 }
+template <class A> void fields(A& a, cmd::RegisterCallout& c) {
+    a(c.script, c.name, c.category, c.weight, c.max_active);
+}
+template <class A> void fields(A& a, cmd::SetCalloutRule& c) {
+    a(c.rule, c.name, c.count, c.a, c.b, c.script);
+}
+template <class A> void fields(A& a, cmd::StartCallout& c) {
+    a(c.name);
+}
+template <class A> void fields(A& a, cmd::SetCallout& c) {
+    a(c.call, c.value, c.object, c.position, c.text, c.integer, c.a, c.b);
+}
+template <class A> void fields(A& a, cmd::AddObjective& c) {
+    a(c.call, c.kind, c.object, c.radius, c.text);
+}
+template <class A> void fields(A& a, cmd::CompleteObjective& c) {
+    a(c.objective, c.success);
+}
 template <class A> void fields(A& a, cmd::SetEventFrequency& c) {
     a(c.factor);
 }
@@ -484,6 +502,15 @@ constexpr std::uint8_t max_enum(model::WidgetProperty) {
 }
 constexpr std::uint8_t max_enum(model::WidgetItemOp) {
     return model::kWidgetItemOpCount - 1;
+}
+constexpr std::uint8_t max_enum(CalloutRule) {
+    return kCalloutRuleCount - 1;
+}
+constexpr std::uint8_t max_enum(CalloutValue) {
+    return kCalloutValueCount - 1;
+}
+constexpr std::uint8_t max_enum(ObjectiveKind) {
+    return kObjectiveKindCount - 1;
 }
 constexpr std::uint8_t max_enum(model::UiInputKind) {
     return model::kUiInputKindCount - 1;
@@ -1166,6 +1193,26 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::UiInput& c) const {
             return "UiInput " + std::to_string(c.widget) + " kind " + std::to_string(static_cast<int>(c.kind)) +
                    " = " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::RegisterCallout& c) const {
+            return "RegisterCallout " + c.name;
+        }
+        std::string operator()(const cmd::SetCalloutRule& c) const {
+            return "SetCalloutRule " + std::to_string(static_cast<int>(c.rule)) + " " + c.name;
+        }
+        std::string operator()(const cmd::StartCallout& c) const {
+            return "StartCallout " + c.name;
+        }
+        std::string operator()(const cmd::SetCallout& c) const {
+            return "SetCallout #" + std::to_string(c.call) + " value " +
+                   std::to_string(static_cast<int>(c.value));
+        }
+        std::string operator()(const cmd::AddObjective& c) const {
+            return "AddObjective of call #" + std::to_string(c.call) + " kind " +
+                   std::to_string(static_cast<int>(c.kind));
+        }
+        std::string operator()(const cmd::CompleteObjective& c) const {
+            return "CompleteObjective #" + std::to_string(c.objective) + (c.success ? " ok" : " fail");
         }
         std::string operator()(const cmd::SetEventFrequency& c) const {
             return "SetEventFrequency " + std::to_string(c.factor);

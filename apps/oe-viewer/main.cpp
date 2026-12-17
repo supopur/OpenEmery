@@ -164,7 +164,7 @@ options:
                            panel's "Measure"), printed once the map has loaded
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
-                           messages at the start (repeatable)
+                           messages, or callouts (the list) at the start (repeatable)
   --command <name>         with --select and --screenshot: press this command button of the
                            selection's command bar first
   --pointer <x>,<y>        with --screenshot: the mouse pointer there (pixels), for its cursor
@@ -186,6 +186,7 @@ controls:
   X: set the object under the cursor burning (again: put it out)    M: next fire type
   C: explosion at the cursor    U: hose onto the fire under the cursor (again: spray, foam, powder, CO2, off)
   F10: the options menu with the mods' settings, locked (--options edits them first)
+  Tab: the list of callouts (OECallout); a click on a name moves the camera there
   F12 / `: debug overlay on / off
 The window title shows frame time, draw calls, triangles, visible instances and
 the shadow work (cache tiles rendered, re-baking).

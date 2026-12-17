@@ -584,6 +584,10 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     static const model::ConfigList kNoSettings;
     const model::ConfigList& config = s.config ? *s.config : kNoSettings;
     write_if_changed(w, was ? (was->config ? was->config.get() : &kNoSettings) : nullptr, config);
+    // The callout list: whole when a call changed.
+    static const sim::CalloutList kNoCalls;
+    const sim::CalloutList& calls = s.callouts ? *s.callouts : kNoCalls;
+    write_if_changed(w, was ? (was->callouts ? was->callouts.get() : &kNoCalls) : nullptr, calls);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -704,6 +708,18 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         s.config = std::make_shared<const model::ConfigList>(std::move(config));
     } else if (!s.config) {
         s.config = std::make_shared<const model::ConfigList>(std::move(config));
+    }
+    sim::CalloutList calls = s.callouts ? *s.callouts : sim::CalloutList{};
+    bool calls_changed = false;
+    r(calls_changed);
+    if (calls_changed && r.ok()) {
+        r(calls);
+        if (r.ok() && calls.size() > 4 * sim::kMaxCallouts) {
+            r.fail("too many calls");
+        }
+        s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
+    } else if (!s.callouts) {
+        s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
     }
 
     const auto mask = static_cast<std::uint16_t>(r.varint());

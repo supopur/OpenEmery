@@ -605,6 +605,7 @@ LegacyScriptHost::~LegacyScriptHost()
         prev->set_timer_handler({});
         prev->set_event_handler({});
         prev->set_ui_handler({});
+        prev->set_callout_handler({});
     }
     detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
@@ -620,6 +621,7 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
         prev->set_timer_handler({});
         prev->set_event_handler({});
         prev->set_ui_handler({});
+        prev->set_callout_handler({});
     }
     detail::set_bridge_simulation(sim);
     if (sim != nullptr) {
@@ -631,6 +633,8 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
         sim->set_event_handler(
             [](const sim::Simulation::EventCall& call) { detail::run_event_callback(call); });
         sim->set_ui_handler([](const sim::WidgetInput& input) { detail::run_ui_callback(input); });
+        sim->set_callout_handler(
+            [](const sim::Simulation::CalloutCall& call) { return detail::run_callout_method(call); });
     }
 }
 
@@ -859,6 +863,23 @@ bool script_loaded(ScriptId id)
 {
     const Script* s = g_host != nullptr ? g_host->find(id) : nullptr;
     return s != nullptr && s->loaded;
+}
+
+bool script_has_method(ScriptId id, std::string_view object, std::string_view method)
+{
+    return g_public_host != nullptr && g_public_host->has_method(id, object, method);
+}
+
+const char* callout_problem(ScriptId id, std::string_view object)
+{
+    const Script* s = g_host != nullptr ? g_host->find(id) : nullptr;
+    if (s == nullptr || !s->loaded) return "no loaded script is running that could be called back";
+    const ScriptObject* o = find_object(*s, object);
+    if (o == nullptr || o->address == 0) return "the script has no object of that name";
+    for (const char* method : {"OnSetup", "OnSpawn"}) {
+        if (script_has_method(id, object, method)) return nullptr;
+    }
+    return "the object has neither OnSetup nor OnSpawn";
 }
 
 const char* callback_problem(ScriptId id, std::string_view callback)

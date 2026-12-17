@@ -29,7 +29,7 @@ add_library(oe_sim
   src/events.cpp
   src/freeplay.cpp
   src/script_ui.cpp
-  src/mod_config.cpp
+  src/callouts.cpp src/mod_config.cpp
   src/queries.cpp
 )
 add_library(oe::sim ALIAS oe_sim)

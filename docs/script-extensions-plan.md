@@ -378,6 +378,21 @@ icons and checkbox pictures on dark panels like the HUD's; it takes the mouse ov
 and shows tooltips. Text that names a string-table entry shows that entry, so mods can
 translate.
 
+**Places** (maintainer): free windows, extra HUD buttons and tabs, world labels and full-screen
+menus.
+- `OEUI::Panel(OEUI::COMMAND_BAR)` and `Panel(OEUI::INFO_BAR)` are strips of the HUD above the
+  command bar and below the info bar: no frame, the elements side by side.
+- `OEUI::Tab(parent, text, panel, tooltip)` is a button that shows and hides a panel, drawn
+  pressed while it is shown.
+- `OEUI::Panel(OEUI::FULLSCREEN, title)` is a full-screen menu (station management and the
+  like): it dims the game, takes all input and closes with its "X" or Escape.
+- `OEUI::WorldLabel(object, text, icon)` and `WorldLabelAt(position, text, icon)` are text and a
+  picture above a unit or a place, clickable if given a callback; a label dies with its object.
+
+**Pausing** (maintainer): `OEUI::SetPause(panel, true)` pauses the game while the panel or menu
+is shown, in single-player only (one client connected), never in multiplayer. The server decides
+and tells the sim with `cmd::SetMenuPause`; clicks and callbacks still work while paused.
+
 **Limits:** 256 elements and 32 panels per player (and as many for "everybody"), 4096 in a
 world, 8 levels, 128 rows in a list, 256 bytes of text, 512 of tooltip; one past a limit is
 refused and logged once.
@@ -454,6 +469,79 @@ string values.
 **Done when:** a sample mod declares every type, scripts and every client see the saved values,
 the menu changes and saves them before a game and only shows them during one, and bad files are
 tested.
+
+## E9 — Freeplay callouts (`OECallout`)
+
+**Status:** built (2026-12-17). Decisions: D-108.
+
+**Replaces:** the call managers mods write themselves (KH's `FOXCallManager`, ~5,000 lines;
+BFERF's `Zufallseinsatz` in `Bieberfelde.script`), and in mods that use it, KH's "6 menu" of
+calls. BFERF and other legacy mods are unchanged.
+
+**How the mods do it today.** KH (read 2026-12-17): a loop about once a second starts a new call
+while the current load is below a "call level", picking by weight among the call types that are
+switched on (fire, EMS, police), with no second call of a kind that must be alone. The call is
+announced at once, but its contents appear only when a crewed unit comes within range, or after
+600 s, grown with the waiting time. A fire call ends when nothing burns there; others end when
+the people and vehicles named after the call are dealt with. BFERF starts one of 16 events with a
+growing chance after a patient reaches hospital, one at a time.
+
+**This is a dispatcher game** (maintainer): the player learns of a call through its report, so a
+call is **listed as soon as it spawns**. **Revealed** means visible in the world.
+
+A callout type is a script `object` with any of:
+```cpp
+object TrashFire : CommandScript
+{
+    bool OnSetup(int call);                      // choose the place; false cancels
+    void OnSpawn(int call);                      // make the things, add the objectives
+    void OnReveal(int call);                     // it can be seen now
+    void OnArrived(int call, GameObject* unit);  // the first unit reached the place
+    void Process(int call);                      // every second while the call runs
+    void OnEnd(int call, bool success);          // and clean up
+};
+OECallout::Register("TrashFire", 3.0f, "fire");  // weight 3, category "fire"
+```
+
+- **Choosing.** While random calls are on, a new one starts a random time (between the
+  interval's ends) after the last, if fewer than the maximum run; the type is picked by weight
+  among those whose category is on and whose own limit (and the category's) is not reached.
+  `OECallout::Start(name)` starts one now. The pick and the times use the freeplay director's
+  RNG (S7), so a seed gives the same calls.
+- **Report and reveal.** After `OnSpawn` the call is reported (the message and freeplay event of
+  S7, and the callout list). It is visible at once unless `OnSetup` calls
+  `Hide(call, delay, radius)`: then what it made is hidden (flames too) until `delay` seconds
+  passed (if >= 0), a player's unit comes within `radius` (if > 0) or the script calls `Reveal`.
+  Hidden things burn and bleed all the same.
+- **Arrival.** The first player unit within the arrival radius of a revealed call.
+- **Callout list.** A panel in the top HUD, opened and closed with **Tab**: a row per call with
+  its name, the time since the report, and the casualties and fires linked to it as icons with
+  counts. A click on the name moves the camera there, revealed or not. The colour is the
+  urgency: **red** escalating or a life in danger, **orange** active, **grey** handled. The
+  engine decides; `SetUrgency` overrides.
+- **Escalation.** While no unit has arrived, the engine makes the call worse: the fire catches
+  something near and casualties lose life until they die. Per call on or off, and how fast
+  (`SetEscalation`); `Process` can add its own steps. A call can fail.
+- **Objectives** are what the player has to do; there is no list of who is on scene or on the
+  way, and no ETA. Fire (nothing burns on the object or around it), casualty (healed or taken
+  away; failed if dead), rescue (carried, in a player's vehicle, or taken away; failed if dead),
+  arrest (arrested; failed if dead or gone), and a task the script completes. When all are done,
+  the call ends, successful if none failed. A call without objectives ends only by `End`.
+- **Cleanup is the modder's** (maintainer): `OnEnd` decides. Helpers: `RemoveSpawned(call,
+  delay)` and `RemoveSpawnedOutOfView(call)` (each thing once no player's unit or view is near).
+  What a player owns, carries or transports is left.
+
+**State** is sim state (`sim::CalloutTable`), changed only by commands; the methods run on the
+server inside the tick. The list is replicated (`Snapshot::callouts`).
+
+**Not included:** ETA and unit tracking, caller voices, and BFERF's own trigger (a call after a
+patient reaches hospital: a script can do it with `Start`).
+
+**Limits:** 256 types, 64 running calls, 64 objectives and 256 things of a call.
+
+**Done when:** a sample mod (under `tests/`) runs a callout of each reveal kind from report to
+cleanup, the list shows and jumps to them, the pick is reproducible from a seed, and bad input
+is refused.
 
 ## First user: KH
 

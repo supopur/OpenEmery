@@ -29,7 +29,7 @@ add_library(oe_script
   src/api/timer.cpp
   src/api/event.cpp
   src/api/ui.cpp
-  src/api/config.cpp
+  src/api/callout.cpp src/api/config.cpp
   src/api/units.cpp
   src/api/unit_kinds.cpp
   src/api/water_air.cpp

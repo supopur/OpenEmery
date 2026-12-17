@@ -87,6 +87,9 @@ enum SDialogEventId { SDE_CLICKED = 1 };
 namespace Process {
 enum ProcessPriority { PRIORITY_REALTIME = 4 };
 }
+namespace OECallout {
+enum Urgency { AUTOMATIC = -1, HANDLED = 0, ACTIVE = 1, ESCALATING = 2 };
+}
 namespace OEFire {
 enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, FIRECLASS_METAL = 3, FIRECLASS_ELECTRICAL = 4, FIRECLASS_COOKING_OIL = 5 };
 enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT_FOAM_B = 3, AGENT_CO2 = 4, AGENT_POWDER = 5, AGENT_POWDER_D = 6, AGENT_WET_CHEMICAL = 7 };
@@ -1661,6 +1664,44 @@ void SetGFXFeatureFlag(const char*, bool);
 namespace Process {
 void Kill();
 void Boost(int, Process::ProcessPriority);
+}
+
+namespace OECallout {
+bool Register(const char*, float, const char* = "", int = 1);
+void SetEnabled(bool);
+void SetInterval(float, float);
+void SetMaxActive(int);
+void SetCategoryEnabled(const char*, bool);
+void SetCategoryLimit(const char*, int);
+void SetWeight(const char*, float);
+int Start(const char*);
+int GetActiveCount();
+void SetPlace(int, const Vector&);
+void SetTarget(int, GameObject*);
+void SetTitle(int, const char*);
+void SetWorth(int, int);
+void Hide(int, float = -1.0f, float = 0.0f);
+void SetArrivalRadius(int, float);
+void Reveal(int);
+void End(int, bool = true);
+void AddObject(int, GameObject*);
+void KeepObject(int, GameObject*);
+int AddFire(int, GameObject*, float = 0.0f);
+int AddCasualty(int, GameObject*);
+int AddRescue(int, GameObject*);
+int AddArrest(int, GameObject*);
+int AddTask(int, const char*);
+void Complete(int, bool = true);
+bool IsDone(int);
+int GetOpenObjectives(int);
+bool IsActive(int);
+bool IsRevealed(int);
+Vector GetPlace(int);
+const char* GetType(int);
+void SetEscalation(int, bool, float = 1);
+void SetUrgency(int, int);
+void RemoveSpawned(int, float = 0);
+void RemoveSpawnedOutOfView(int);
 }
 
 namespace OEConfig {

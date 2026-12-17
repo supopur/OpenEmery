@@ -813,6 +813,31 @@ their commands. What the engine does for that (D-090):
   (`cmd::SetCamera`); `Camera::Get` and `GetDirection` answer from what the view reports
   (`cmd::ReportCamera`). KH's call list moves to a call this way.
 
+## Callouts
+
+`namespace OECallout` (`sim/callouts.hpp`, `src/sim/src/callouts.cpp`): freeplay calls a mod
+writes as script objects with a few methods (docs/modding/openemery-api.md).
+
+- **State:** `CalloutTable` in the simulation: types (weight, category, limit), running calls
+  (phase Setup → Hidden → Revealed → Arrived → Ended), their objectives, things, hidden things,
+  escalation and pending removal. Changed by `cmd::RegisterCallout`, `SetCalloutRule`,
+  `StartCallout`, `SetCallout`, `AddObjective` and `CompleteObjective`, taken from the game only.
+- **Running:** `Simulation::run_callouts`, at the end of the tick (not while paused), starts
+  random calls, then steps each: setup and report, reveal, arrival, escalation, `Process` once a
+  second, objectives, end, removal. Methods are called through `set_callout_handler`; without
+  scripts nothing is called. Objects that appear while a method runs are the call's (the ids
+  between `World::next_id()` before and after).
+- **Hidden until revealed:** the call's things get `kHidden` (not drawn, not pickable, not found
+  by queries) and their flames are left out of the snapshot; they burn and bleed all the same.
+- **Escalation:** while no unit has arrived, `cmd::Ignite` on a burnable thing (never a person) of no player
+  within 800 of a burning thing of the call every `30 / speed` s, and the life drain of its
+  injured times `speed` (restored on arrival).
+- **Views:** `Snapshot::callouts` (`CalloutList`: id, name, place, report time, casualties,
+  fires, urgency, revealed), rebuilt twice a second, the same for every player. The client's
+  list is `ui::CalloutList` (Tab).
+- **Shared with the director (S7):** `FreeplayState::rng` and `rng_weighted`; a reported call is
+  a freeplay event (`cmd::ShowFreeplayEvent`, `FinishFreeplayEvent` at its end).
+
 ## Water and air
 
 `src/sim/src/water_air.cpp`, `water_air.hpp`. State per object in `World::water_air`

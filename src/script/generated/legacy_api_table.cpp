@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1500;
+const std::size_t kFunctionCount = 1535;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1362,6 +1362,41 @@ const FunctionInfo kFunctions[] = {
     {"SDialog", "GetEvent", "bool SDialog::GetEvent(SDialogEvent&)", false},
     {"SDialog", "GetControl", "void* SDialog::GetControl(const char*)", false},
     {"SDialog", "GetCaption", "const char* SDialog::GetCaption(const char*)", false},
+    {"OECallout", "Register", "bool OECallout::Register(const char*, float, const char*, int)", true},
+    {"OECallout", "SetEnabled", "void OECallout::SetEnabled(bool)", true},
+    {"OECallout", "SetInterval", "void OECallout::SetInterval(float, float)", true},
+    {"OECallout", "SetMaxActive", "void OECallout::SetMaxActive(int)", true},
+    {"OECallout", "SetCategoryEnabled", "void OECallout::SetCategoryEnabled(const char*, bool)", true},
+    {"OECallout", "SetCategoryLimit", "void OECallout::SetCategoryLimit(const char*, int)", true},
+    {"OECallout", "SetWeight", "void OECallout::SetWeight(const char*, float)", true},
+    {"OECallout", "Start", "int OECallout::Start(const char*)", true},
+    {"OECallout", "GetActiveCount", "int OECallout::GetActiveCount()", true},
+    {"OECallout", "SetPlace", "void OECallout::SetPlace(int, const Vector&)", true},
+    {"OECallout", "SetTarget", "void OECallout::SetTarget(int, GameObject*)", true},
+    {"OECallout", "SetTitle", "void OECallout::SetTitle(int, const char*)", true},
+    {"OECallout", "SetWorth", "void OECallout::SetWorth(int, int)", true},
+    {"OECallout", "Hide", "void OECallout::Hide(int, float, float)", true},
+    {"OECallout", "SetArrivalRadius", "void OECallout::SetArrivalRadius(int, float)", true},
+    {"OECallout", "Reveal", "void OECallout::Reveal(int)", true},
+    {"OECallout", "End", "void OECallout::End(int, bool)", true},
+    {"OECallout", "AddObject", "void OECallout::AddObject(int, GameObject*)", true},
+    {"OECallout", "KeepObject", "void OECallout::KeepObject(int, GameObject*)", true},
+    {"OECallout", "AddFire", "int OECallout::AddFire(int, GameObject*, float)", true},
+    {"OECallout", "AddCasualty", "int OECallout::AddCasualty(int, GameObject*)", true},
+    {"OECallout", "AddRescue", "int OECallout::AddRescue(int, GameObject*)", true},
+    {"OECallout", "AddArrest", "int OECallout::AddArrest(int, GameObject*)", true},
+    {"OECallout", "AddTask", "int OECallout::AddTask(int, const char*)", true},
+    {"OECallout", "Complete", "void OECallout::Complete(int, bool)", true},
+    {"OECallout", "IsDone", "bool OECallout::IsDone(int)", true},
+    {"OECallout", "GetOpenObjectives", "int OECallout::GetOpenObjectives(int)", true},
+    {"OECallout", "IsActive", "bool OECallout::IsActive(int)", true},
+    {"OECallout", "IsRevealed", "bool OECallout::IsRevealed(int)", true},
+    {"OECallout", "GetPlace", "Vector OECallout::GetPlace(int)", true},
+    {"OECallout", "GetType", "const char* OECallout::GetType(int)", true},
+    {"OECallout", "SetEscalation", "void OECallout::SetEscalation(int, bool, float)", true},
+    {"OECallout", "SetUrgency", "void OECallout::SetUrgency(int, int)", true},
+    {"OECallout", "RemoveSpawned", "void OECallout::RemoveSpawned(int, float)", true},
+    {"OECallout", "RemoveSpawnedOutOfView", "void OECallout::RemoveSpawnedOutOfView(int)", true},
     {"OEConfig", "Has", "bool OEConfig::Has(const char*)", true},
     {"OEConfig", "GetBool", "bool OEConfig::GetBool(const char*, bool)", true},
     {"OEConfig", "GetInt", "int OEConfig::GetInt(const char*, int)", true},
@@ -1510,7 +1545,7 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "GetPlayer", "int OEUI::GetPlayer()", true},
 };
 
-const std::size_t kScopeCount = 49;
+const std::size_t kScopeCount = 50;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1551,6 +1586,7 @@ const ScopeInfo kScopes[] = {
     {"EditorScript", "class", ""},
     {"SDialog", "class", ""},
     {"SDialogEvent", "struct", ""},
+    {"OECallout", "namespace", ""},
     {"OEConfig", "namespace", ""},
     {"OEData", "namespace", ""},
     {"OEEvent", "namespace", ""},
@@ -1563,7 +1599,7 @@ const ScopeInfo kScopes[] = {
     {"OEUI", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 433;
+const std::size_t kConstantCount = 437;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -1969,6 +2005,10 @@ const ConstantInfo kConstants[] = {
     {"", "NULLVECTOR"},
     {"Math", "RANDMAX"},
     {"Process", "PRIORITY_REALTIME"},
+    {"OECallout", "AUTOMATIC"},
+    {"OECallout", "HANDLED"},
+    {"OECallout", "ACTIVE"},
+    {"OECallout", "ESCALATING"},
     {"OEFire", "FIRECLASS_SOLID"},
     {"OEFire", "FIRECLASS_LIQUID"},
     {"OEFire", "FIRECLASS_GAS"},
@@ -2000,7 +2040,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "BOTTOM_RIGHT"},
 };
 
-std::uint64_t g_call_counts[1500] = {};
+std::uint64_t g_call_counts[1535] = {};
 
 void* neutral_object(std::string_view class_name)
 {

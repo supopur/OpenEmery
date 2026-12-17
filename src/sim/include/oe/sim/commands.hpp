@@ -14,6 +14,7 @@
 #include "oe/core/bytes.hpp"
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
+#include "oe/sim/callouts.hpp"
 #include "oe/sim/data.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
@@ -1092,6 +1093,45 @@ struct UiInput {
     model::UiInputKind kind = model::UiInputKind::Click;
     std::int32_t value = 0;
 };
+// Freeplay callouts (callouts.hpp, `namespace OECallout`): only the game and its scripts.
+struct RegisterCallout {
+    std::uint32_t script = 0;
+    std::string name; // the script object with the methods
+    std::string category;
+    float weight = 1;
+    std::int32_t max_active = 1;
+};
+struct SetCalloutRule {
+    CalloutRule rule = CalloutRule::Enabled;
+    std::string name; // a category or a type
+    std::int32_t count = 0;
+    float a = 0, b = 0;
+    std::uint32_t script = 0;
+};
+// A new call of the type now, whatever the limits of random calls.
+struct StartCallout {
+    std::string name;
+};
+struct SetCallout {
+    std::uint32_t call = 0;
+    CalloutValue value = CalloutValue::Reveal;
+    ObjectId object;
+    Vec3 position;
+    std::string text;
+    std::int32_t integer = 0;
+    float a = 0, b = 0;
+};
+struct AddObjective {
+    std::uint32_t call = 0;
+    ObjectiveKind kind = ObjectiveKind::Task;
+    ObjectId object;
+    float radius = 0;
+    std::string text;
+};
+struct CompleteObjective {
+    std::uint32_t objective = 0;
+    bool success = true;
+};
 
 } // namespace cmd
 
@@ -1130,7 +1170,8 @@ using Command = std::variant<
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
     cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
     cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync, cmd::CreateWidget, cmd::SetWidget,
-    cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput>;
+    cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
+    cmd::AddObjective, cmd::CompleteObjective>;
 
 // A command and who gave it.
 struct CommandMessage {

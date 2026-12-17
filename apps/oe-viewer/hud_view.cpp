@@ -332,6 +332,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     minimap_ = "mod:" + map_stem(map_path) + ".dds";
     hud_ = std::make_unique<ui::Hud>(std::move(dialogs), *resources_, catalog_.get());
     script_ui_ = std::make_unique<ui::ScriptUi>(*resources_);
+    calls_ = std::make_unique<ui::CalloutList>(*resources_);
     options_ = load_options_menu(loader, *resources_);
     for (const auto& w : warnings) {
         loader.warn("hud: " + w);
@@ -488,6 +489,12 @@ bool HudView::open(const std::string& what) {
     }
     if (what == "messages") {
         hud_->set_collapsed(ui::Hud::Part::Basewindow, false);
+        return true;
+    }
+    if (what == "callouts") {
+        if (!calls_->open()) {
+            calls_->toggle();
+        }
         return true;
     }
     return false;
@@ -649,16 +656,43 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         }
         leave_mouse();
     }
+    // The call list is over the HUD too: a click on a name moves the camera to the call.
+    const auto calls = view.latest ? view.latest->callouts : nullptr;
+    std::vector<ui::CalloutRow> rows;
+    for (std::size_t i = 0; calls && i < calls->size(); ++i) {
+        const sim::CalloutInfo& c = (*calls)[i];
+        rows.push_back({c.id, c.title, view.latest->time - c.reported, c.casualties, c.fires,
+                        static_cast<ui::CalloutColour>(c.urgency)});
+    }
+    calls_->set_rows(std::move(rows));
+    calls_->set_top(hud_->screen_rect(ui::Hud::Part::Basewindow).y1);
+    if (input.was_pressed(drivers::Key::Tab) && !over_options) {
+        calls_->toggle();
+    }
+    const float wheel = over_options ? 0.0f : input.wheel;
+    if (const auto clicked = calls_->update(in, wheel, static_cast<float>(width), static_cast<float>(height),
+                                            hud_->scale())) {
+        for (const sim::CalloutInfo& c : *calls) {
+            if (c.id == *clicked) {
+                scene.camera.target.x = c.place.x;
+                scene.camera.target.y = c.place.y;
+            }
+        }
+    }
+    const bool over_calls = calls_->captures_mouse();
+    if (over_calls) {
+        leave_mouse();
+    }
     // The panels scripts made are over the HUD: they take the pointer next.
     script_ui_events_.clear();
-    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, over_options ? 0.0f : input.wheel,
+    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, over_calls ? 0.0f : wheel,
                        static_cast<float>(width), static_cast<float>(height), hud_->scale(), script_ui_events_);
     if (game) {
         for (const ui::ScriptUiEvent& e : script_ui_events_) {
             game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});
         }
     }
-    const bool over_panel = over_options || script_ui_->captures_mouse();
+    const bool over_panel = over_options || over_calls || script_ui_->captures_mouse();
     if (over_panel) {
         leave_mouse();
     }
@@ -738,6 +772,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     list_.clear();
     hud_->draw(list_, time);
     script_ui_->draw(list_);
+    calls_->draw(list_);
     if (options_open_) {
         options_->draw(list_, static_cast<float>(width), static_cast<float>(height), time);
     }

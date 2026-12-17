@@ -575,7 +575,8 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg)) {
+        apply_events(msg) || apply_script_ui(msg) ||
+        apply_freeplay(msg) || apply_callouts(msg)) {
         return;
     }
     std::string reason;
@@ -3843,6 +3844,7 @@ void Simulation::tick() {
     update_sounds(); // after everything moved
     update_area_events();
     update_freeplay();
+    run_callouts();
     queue_sim_events();
     dispatch_events();
     stats_.total_ms = ms_since(t0);
@@ -4025,6 +4027,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     std::sort(out.spawned.begin(), out.spawned.end(),
               [](const Snapshot::Spawned& a, const Snapshot::Spawned& b) { return a.id < b.id; });
     fire_.write_emitters(out.fire_emitters);
+    // Nothing is to be seen of what a callout has not revealed yet.
+    std::erase_if(out.fire_emitters, [&](const FireEmitter& e) { return callouts_.hides(e.object); });
     fire_.write_burn_amounts(out.burn_amounts);
     fire_.write_ignition_progress(out.ignition_progress);
     out.wind_direction = fire_.wind_direction();
@@ -4035,6 +4039,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.timers = world_.timers().view(dt_);
     out.script_events = world_.events().view();
     out.config = world_.config().view();
+    out.callouts = callouts_.view();
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());

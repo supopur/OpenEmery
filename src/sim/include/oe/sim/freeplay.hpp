@@ -5,12 +5,40 @@
 #include "oe/sim/ids.hpp"
 #include "oe/sim/vec.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace oe::sim {
+
+// std::uniform_*_distribution gives different numbers on libc++, libstdc++ and MSVC; the
+// engines of std::mt19937 do not. Map the raw output ourselves so a seed means the same
+// everywhere. Shared by the director and the script callouts (callouts.hpp).
+inline double rng_unit(std::mt19937& rng) {
+    return static_cast<double>(rng()) / 4294967296.0; // [0, 1)
+}
+inline std::size_t rng_index(std::mt19937& rng, std::size_t count) {
+    return std::min(count - 1, static_cast<std::size_t>(rng_unit(rng) * static_cast<double>(count)));
+}
+// An index picked by its weight (all >= 0, their sum > 0; `weights` not empty).
+inline std::size_t rng_weighted(std::mt19937& rng, std::span<const double> weights) {
+    double total = 0;
+    for (const double w : weights) {
+        total += w;
+    }
+    double r = rng_unit(rng) * total;
+    for (std::size_t i = 0; i < weights.size(); ++i) {
+        r -= weights[i];
+        if (r <= 0.0 && weights[i] > 0) {
+            return i;
+        }
+    }
+    return weights.size() - 1;
+}
 
 struct ActiveFreeplayEvent {
     std::int32_t id = 0;

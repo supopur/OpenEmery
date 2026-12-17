@@ -1,5 +1,7 @@
 #include "oe/ui/script_ui.hpp"
 
+#include "panel_style.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -11,6 +13,7 @@ using model::UiHAlign;
 using model::Widget;
 using model::WidgetKind;
 using render::UiRect;
+using namespace style;
 
 // Layout pixels.
 constexpr float kMargin = 8;    // from the screen's edges
@@ -28,31 +31,6 @@ constexpr float kListMin = 150;
 constexpr float kArrow = 16;     // a list's scroll arrows
 constexpr float kImageMax = 256; // an image without a size is cut to this
 constexpr float kTooltipWidth = 260;
-
-constexpr std::uint32_t rgba(int r, int g, int b, int a = 255) {
-    return static_cast<std::uint32_t>(r) | (static_cast<std::uint32_t>(g) << 8) |
-           (static_cast<std::uint32_t>(b) << 16) | (static_cast<std::uint32_t>(a) << 24);
-}
-
-constexpr std::uint32_t kPanel = rgba(16, 19, 24, 218);
-constexpr std::uint32_t kBorder = rgba(130, 136, 148, 170);
-constexpr std::uint32_t kTitle = rgba(44, 52, 68, 235);
-constexpr std::uint32_t kText = rgba(232, 232, 232);
-constexpr std::uint32_t kDim = rgba(130, 130, 134);
-constexpr std::uint32_t kButton = rgba(50, 58, 72);
-constexpr std::uint32_t kButtonOver = rgba(76, 86, 106);
-constexpr std::uint32_t kButtonDown = rgba(30, 36, 48);
-constexpr std::uint32_t kButtonOff = rgba(36, 40, 46);
-constexpr std::uint32_t kList = rgba(0, 0, 0, 130);
-constexpr std::uint32_t kRowOver = rgba(70, 76, 92, 190);
-constexpr std::uint32_t kRowPicked = rgba(56, 92, 156, 220);
-constexpr std::uint32_t kBarBack = rgba(0, 0, 0, 170);
-constexpr std::uint32_t kBarFill = rgba(96, 170, 84);
-constexpr std::uint32_t kTooltip = rgba(4, 6, 8, 240);
-
-const char* const kFont = "mod:Fonts/arial_8_bold";
-const char* const kTitleFont = "mod:Fonts/arial_10_bold";
-constexpr float kSpacing = -6.0f;
 
 bool is_container(WidgetKind k) {
     return k == WidgetKind::Panel || k == WidgetKind::Row || k == WidgetKind::Column;
@@ -77,13 +55,7 @@ const std::string& ScriptUi::text(const std::string& id_or_text) const {
 }
 
 render::UiTextStyle ScriptUi::style(std::uint32_t color, bool title) const {
-    render::UiTextStyle s;
-    s.font = resources_->font(title ? kTitleFont : kFont);
-    s.scale = scale_;
-    s.char_spacing = kSpacing;
-    s.color = color;
-    s.valign = model::UiVAlign::Center;
-    return s;
+    return ui::style::text_style(*resources_, scale_, color, title);
 }
 
 float ScriptUi::line_height() const {
@@ -446,16 +418,7 @@ UiRect ScriptUi::row_rect(std::uint32_t list, int row) const {
 
 void ScriptUi::draw_box(render::UiDrawList& list, const UiRect& r, std::uint32_t color,
                         std::uint32_t border) const {
-    const UiRect screen{-1e6f, -1e6f, 1e6f, 1e6f};
-    const UiRect s = to_screen(r);
-    list.quad(s, {0, 0, 1, 1}, 0, color, screen);
-    if (border != 0) {
-        const float t = std::max(1.0f, std::round(scale_));
-        list.quad({s.x0, s.y0, s.x1, s.y0 + t}, {0, 0, 1, 1}, 0, border, screen);
-        list.quad({s.x0, s.y1 - t, s.x1, s.y1}, {0, 0, 1, 1}, 0, border, screen);
-        list.quad({s.x0, s.y0 + t, s.x0 + t, s.y1 - t}, {0, 0, 1, 1}, 0, border, screen);
-        list.quad({s.x1 - t, s.y0 + t, s.x1, s.y1 - t}, {0, 0, 1, 1}, 0, border, screen);
-    }
+    ui::style::draw_box(list, to_screen(r), color, border, scale_);
 }
 
 void ScriptUi::draw_label(render::UiDrawList& list, const std::string& s, const UiRect& r, std::uint32_t color,

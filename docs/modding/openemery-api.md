@@ -603,3 +603,118 @@ shows it (locked) during the game. Strings are shown but cannot be typed yet. Sc
 change settings.
 
 **Multiplayer:** the host's values count and everyone gets them.
+
+## OECallout: freeplay callouts
+
+Emergency calls that come in by themselves, each written as a few methods. A working example
+with all three kinds of reveal: `tests/mods/oecallout-example` in the source.
+
+The game is a dispatcher's: a call is **listed as soon as it comes in**, so the player knows of
+it, but what is there need not be visible yet.
+
+```cpp
+object TrashFire : CommandScript
+{
+    bool OnSetup(int call)                  // choose the place; false cancels the call
+    {
+        OECallout::SetPlace(call, Vector(1000.0f, 500.0f, 0.0f));
+        OECallout::SetTitle(call, "Bin fire");
+        OECallout::SetWorth(call, 100);
+        OECallout::Hide(call, 120.0f, 2500.0f); // seen after 2 minutes, or when a unit is near
+        return true;
+    }
+    void OnSpawn(int call)                  // make the things, say what has to be done
+    {
+        GameObject bin = Game::CreateObject("mod:Prototypes/Objects/Street/garbagebag01.e4p", "bin");
+        bin.SetPosition(OECallout::GetPlace(call));
+        bin.Burn();
+        OECallout::AddFire(call, &bin, 500.0f);
+    }
+    void OnEnd(int call, bool success)      // cleaning up is yours
+    {
+        OECallout::RemoveSpawnedOutOfView(call);
+    }
+};
+
+bool OnLoad()
+{
+    OECallout::Register("TrashFire", 3.0f, "fire");
+    return true;
+}
+```
+
+**Methods**, all optional except that the object has `OnSetup` or `OnSpawn`. They run on the
+server; `call` is the call's number.
+
+| Method | When |
+|---|---|
+| `bool OnSetup(int call)` | the call is chosen: set its place (or a target); `false` cancels |
+| `void OnSpawn(int call)` | right after: make the things and the objectives. Then the call is reported |
+| `void OnReveal(int call)` | it can be seen now |
+| `void OnArrived(int call, GameObject* unit)` | the first unit of a player reached the place |
+| `void Process(int call)` | every second while the call runs; add your own escalation here |
+| `void OnEnd(int call, bool success)` | it ended; clean up |
+
+A call that has no place after `OnSpawn` is cancelled. A cancelled call takes back what it made.
+
+**Choosing calls.** While random calls are on (they are, once a type is registered), a new one
+starts every 60 to 180 seconds if fewer than 3 run, picked by weight.
+
+| Function | What it does |
+|---|---|
+| `Register(name, weight, category = "", maxActive = 1)` | adds the script object `name` as a call type (again: replaces it) |
+| `SetEnabled(on)` | random calls on or off |
+| `SetInterval(min, max)` | seconds between random calls |
+| `SetMaxActive(n)` | random calls wait while this many run |
+| `SetCategoryEnabled(category, on)`, `SetCategoryLimit(category, n)` | switch off or limit a kind of call ("fire", "ems", ...) |
+| `SetWeight(name, weight)` | change a type's chance |
+| `Start(name)` | a call of that type now; returns its number, 0 if there is none |
+
+**A call**
+
+| Function | What it does |
+|---|---|
+| `SetPlace(call, position)`, `SetTarget(call, object)` | where it is; with a target the place follows it |
+| `SetTitle(call, text)` | the name shown (a key of the mod's texts, or plain text) |
+| `SetWorth(call, points)` | added to the score when it succeeds, taken when it fails |
+| `Hide(call, delay = -1, radius = 0)` | report it, but hide what it makes: until `delay` seconds pass, a player's unit comes within `radius`, or `Reveal` |
+| `Reveal(call)` | show it now |
+| `SetArrivalRadius(call, radius)` | how near counts as arrived (1500) |
+| `SetEscalation(call, on, speed = 1)` | what happens while no unit arrives; on by default |
+| `SetUrgency(call, urgency)` | the colour in the list: `OECallout::HANDLED` (grey), `ACTIVE` (orange), `ESCALATING` (red); `AUTOMATIC` gives it back to the engine |
+| `End(call, success = true)` | end it now (`false`: the call failed) |
+| `RemoveSpawned(call, delay = 0)` | remove what the call made |
+| `RemoveSpawnedOutOfView(call)` | the same, each thing once no player's unit is near |
+| `AddObject(call, object)`, `KeepObject(call, object)` | count this one as the call's; never remove this one |
+
+What the methods create (`Game::CreatePerson` and the like) belongs to the call. Objects made
+elsewhere (a timer, an event) need `AddObject`. Nothing is removed unless you ask: ask in
+`OnEnd` (an ended call is gone 30 seconds later). A thing a player owns stays; one a player's
+unit carries or transports waits until it is let go.
+
+**Escalation.** While no unit has arrived, the engine makes an ignored call worse: every 30
+seconds (at speed 1) its fire catches one more thing nearby (never a person), and its injured lose life at
+`speed` times their rate until they die. Arriving stops it.
+
+**Objectives** say what has to be done. When all are done, the call ends, successfully if none
+failed. A call without objectives ends only by `End`. Each `Add...` returns the objective's
+number.
+
+| Function | Done when | Failed when |
+|---|---|---|
+| `AddFire(call, object, radius = 0)` | nothing burns on the object, or within `radius` of it | |
+| `AddCasualty(call, person)` | no longer injured or contaminated, or taken away | dead |
+| `AddRescue(call, person)` | carried or in a player's vehicle, or taken away | dead |
+| `AddArrest(call, person)` | arrested | dead or gone |
+| `AddTask(call, text)` | the script calls `Complete(objective, success)` | `success` false |
+
+`IsDone(objective)`, `GetOpenObjectives(call)`, `IsActive(call)`, `IsRevealed(call)`,
+`GetPlace(call)`, `GetType(call)` and `GetActiveCount()` read them.
+
+Objectives only count once the call is revealed. There is no tracking of which units are on
+scene or on the way.
+
+**The callout list.** **Tab** (or a click on "Calls" at the top of the screen) opens the list:
+each call's name, the time since it came in, its casualties and fires as icons with counts, and
+its colour. A click on a name moves the camera there, revealed or not. For mods that use
+OECallout it replaces their own menus of calls.

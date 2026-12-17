@@ -11,6 +11,7 @@
 #include "oe/model/prototype_data.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/unit.hpp"
+#include "oe/sim/callouts.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/freeplay.hpp"
@@ -330,6 +331,8 @@ struct Snapshot {
     std::shared_ptr<const model::ScriptUiView> script_ui;
     // Mod settings and their values, the same for every player.
     std::shared_ptr<const model::ConfigList> config;
+    // The list of freeplay calls (OECallout), the same for every player.
+    std::shared_ptr<const CalloutList> callouts;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -434,6 +437,20 @@ class Simulation {
 
     // A player's click on an element a script made (script_ui.hpp), handed out after the
     // tick's commands, also while paused, when the element has a callback.
+    // A method of a callout type a script registered (callouts.hpp), run inside the tick. The
+    // handler returns false only when OnSetup refused the call.
+    struct CalloutCall {
+        std::uint32_t script = 0;
+        std::string type;
+        CalloutMethod method = CalloutMethod::OnSetup;
+        std::uint32_t call = 0;
+        ObjectId unit;        // OnArrived
+        bool success = false; // OnEnd
+    };
+    using CalloutHandler = std::function<bool(const CalloutCall&)>;
+    void set_callout_handler(CalloutHandler handler) { callout_handler_ = std::move(handler); }
+    const CalloutTable& callouts() const { return callouts_; }
+
     using UiHandler = std::function<void(const WidgetInput&)>;
     void set_ui_handler(UiHandler handler) { ui_handler_ = std::move(handler); }
 
@@ -739,6 +756,22 @@ class Simulation {
     bool apply_events(const CommandMessage& message);
     // Commands of the interface scripts make (script_ui.cpp).
     bool apply_script_ui(const CommandMessage& message);
+    // Freeplay callouts (callouts.cpp).
+    bool apply_callouts(const CommandMessage& message);
+    void set_callout(const cmd::SetCallout& set);
+    void run_callouts();
+    void step_callout(std::uint32_t id);
+    bool invoke_callout(std::uint32_t id, CalloutMethod method, ObjectId unit);
+    void update_objectives(Callout& call, bool may_finish);
+    void remove_spawned(std::uint32_t id);
+    void hide_callout(Callout& call);
+    void show_callout(Callout& call);
+    void linked_objects(const Callout& call, std::vector<ObjectId>& out) const;
+    void apply_drains(const Callout& call);
+    void restore_drains(Callout& call);
+    void escalate_callout(Callout& call);
+    void update_callout_list();
+    ObjectId player_unit_near(Vec3 center, float radius);
     void run_ui_inputs();
     void update_area_events();
     void queue_sim_events();
@@ -977,6 +1010,13 @@ class Simulation {
     std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
     EventHandler event_handler_;
     UiHandler ui_handler_;
+    CalloutTable callouts_;
+    CalloutHandler callout_handler_;
+    std::vector<QueryHit> callout_hits_; // scratch of run_callouts()
+    std::vector<double> callout_weights_;
+    std::vector<std::uint32_t> callout_ids_;
+    std::vector<ObjectId> callout_linked_;
+    double next_callout_list_ = 0;
     std::vector<WidgetInput> pending_ui_; // clicks applied this tick
     std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)
     FreeplayState freeplay_;

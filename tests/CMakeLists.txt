@@ -176,7 +176,7 @@ oe_add_tests(script
     script/test_siren_scripts_game_data.cpp
     script/test_freeplay_start_game_data.cpp
     script/test_police_game_data.cpp
-    script/test_config_bridge.cpp
+    script/test_callout_bridge.cpp script/test_config_bridge.cpp
 )
 # The generated legacy API declarations (enum values as the scripts see them).
 target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
@@ -189,7 +189,7 @@ oe_add_tests(sim
   SOURCES
     sim/test_commands.cpp
     sim/test_script_ui.cpp
-    sim/test_mod_config.cpp
+    sim/test_callouts.cpp sim/test_mod_config.cpp
     sim/test_data.cpp
     sim/test_queries.cpp
     sim/test_tags.cpp
@@ -223,6 +223,7 @@ oe_add_tests(ui
     ui/test_panel.cpp
     ui/test_script_ui.cpp
     ui/test_options_menu.cpp
+    ui/test_callout_list.cpp
     ui/test_ticker.cpp
     ui/test_hud_game_data.cpp
 )

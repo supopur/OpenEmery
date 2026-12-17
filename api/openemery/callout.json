@@ -1,0 +1,491 @@
+{
+ "note": "OpenEmery extensions to the script API: freeplay callouts (docs/modding/openemery-api.md, docs/sim.md \"Callouts\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+ "scopes": [
+  {
+   "kind": "namespace",
+   "name": "OECallout",
+   "functions": [
+    {
+     "name": "Register",
+     "returns": "bool",
+     "params": [
+      {
+       "type": "const char*",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": null
+      },
+      {
+       "type": "const char*",
+       "default": "\"\""
+      },
+      {
+       "type": "int",
+       "default": "1"
+      }
+     ]
+    },
+    {
+     "name": "SetEnabled",
+     "returns": "void",
+     "params": [
+      {
+       "type": "bool",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetInterval",
+     "returns": "void",
+     "params": [
+      {
+       "type": "float",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetMaxActive",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetCategoryEnabled",
+     "returns": "void",
+     "params": [
+      {
+       "type": "const char*",
+       "default": null
+      },
+      {
+       "type": "bool",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetCategoryLimit",
+     "returns": "void",
+     "params": [
+      {
+       "type": "const char*",
+       "default": null
+      },
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetWeight",
+     "returns": "void",
+     "params": [
+      {
+       "type": "const char*",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "Start",
+     "returns": "int",
+     "params": [
+      {
+       "type": "const char*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "GetActiveCount",
+     "returns": "int",
+     "params": []
+    },
+    {
+     "name": "SetPlace",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "const Vector&",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetTarget",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "GameObject*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetTitle",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "const char*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetWorth",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "Hide",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": "-1.0f"
+      },
+      {
+       "type": "float",
+       "default": "0.0f"
+      }
+     ]
+    },
+    {
+     "name": "SetArrivalRadius",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "Reveal",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "End",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "bool",
+       "default": "true"
+      }
+     ]
+    },
+    {
+     "name": "AddObject",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "GameObject*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "KeepObject",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "GameObject*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "AddFire",
+     "returns": "int",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "GameObject*",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": "0.0f"
+      }
+     ]
+    },
+    {
+     "name": "AddCasualty",
+     "returns": "int",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "GameObject*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "AddRescue",
+     "returns": "int",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "GameObject*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "AddArrest",
+     "returns": "int",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "GameObject*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "AddTask",
+     "returns": "int",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "const char*",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "Complete",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "bool",
+       "default": "true"
+      }
+     ]
+    },
+    {
+     "name": "IsDone",
+     "returns": "bool",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "GetOpenObjectives",
+     "returns": "int",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "IsActive",
+     "returns": "bool",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "IsRevealed",
+     "returns": "bool",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "GetPlace",
+     "returns": "Vector",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "GetType",
+     "returns": "const char*",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "SetEscalation",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "bool",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": "1"
+      }
+     ]
+    },
+    {
+     "name": "SetUrgency",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    },
+    {
+     "name": "RemoveSpawned",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      },
+      {
+       "type": "float",
+       "default": "0"
+      }
+     ]
+    },
+    {
+     "name": "RemoveSpawnedOutOfView",
+     "returns": "void",
+     "params": [
+      {
+       "type": "int",
+       "default": null
+      }
+     ]
+    }
+   ],
+   "enums": [
+    {
+     "name": "Urgency",
+     "values": [
+      [
+       "AUTOMATIC",
+       -1
+      ],
+      [
+       "HANDLED",
+       0
+      ],
+      [
+       "ACTIVE",
+       1
+      ],
+      [
+       "ESCALATING",
+       2
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}
