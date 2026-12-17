@@ -23,6 +23,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/graphics_settings.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/precipitation.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -111,6 +112,12 @@ options:
   --wet <0..1>             the better look in rain: lamps streak on wet ground (with --sim, without
                            this the wetness comes from the simulation's weather around the camera)
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
+  --rain <0..1>            falling rain with splashes, this heavy (with --sim: instead of the simulation's
+                           weather; the rest of the weather stays the simulation's)
+  --snow <0..1>            falling snow, this heavy (as --rain)
+  --wind <m/s>,<deg>       wind that slants rain and carries snow: speed in m/s and the direction it blows
+                           towards, degrees counter-clockwise from +X (as --rain)
+  --splashes on|off        rain splashes on the ground and roofs (default on; Low tier: off)
   --night-windows on|off   the better look's lit house windows at night (default on); the windows are
                            found in the buildings' textures and follow one schedule: most lit in the
                            evening, going dark through the night (use with --time-of-day 20:00, 23:00, 03:00)
@@ -672,6 +679,9 @@ struct Options {
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     bool wet_given = false;         // --wet: this wetness, not the simulation's
+    float rain = -1, snow = -1;     // --rain, --snow: falling this heavy, not the simulation's weather (-1: not given)
+    bool wind_given = false;        // --wind: this wind, not the simulation's
+    float wind_x = 0, wind_y = 0;   // m/s
     std::size_t light_stress = 0;
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
@@ -798,6 +808,31 @@ int main(int argc, char** argv) {
                 (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
             }
             opt.wet_given |= a == "--wet";
+        } else if (a == "--rain" || a == "--snow") {
+            float amount = 0;
+            if (std::sscanf(next().c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= 1)) {
+                std::fprintf(stderr, "%s takes a number from 0 to 1\n", a.c_str());
+                return 2;
+            }
+            (a == "--rain" ? opt.rain : opt.snow) = amount;
+        } else if (a == "--wind") {
+            float speed = 0, degrees = 0;
+            if (std::sscanf(next().c_str(), "%f,%f", &speed, &degrees) < 1 || !(speed >= 0 && speed <= 60)) {
+                std::fprintf(stderr, "--wind takes <m/s>,<degrees>, the speed from 0 to 60\n");
+                return 2;
+            }
+            const float radians = degrees * 3.14159265f / 180.0f;
+            opt.wind_x = speed * std::cos(radians);
+            opt.wind_y = speed * std::sin(radians);
+            opt.wind_given = true;
+        } else if (a == "--splashes") {
+            const std::string v = next();
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "--splashes takes on or off\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back(
+                [on = v == "on"](oe::render::GraphicsSettings& g) { g.precipitation.splashes = on; });
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -1292,6 +1327,46 @@ int main(int argc, char** argv) {
         p.fog_divide = l.fog_divide;
         p.smaa = oe::render::smaa_params(graphics.anti_aliasing.smaa);
     };
+    // Falling rain and snow (docs/presentation.md "Weather"): how much falls and the wind come from the
+    // simulation's weather, or from --rain, --snow and --wind. Empty (no draw) when nothing falls.
+    oe::render::PrecipFrame precip_frame;
+    auto set_precipitation = [&](oe::render::FrameParams& p, double clock, std::uint32_t screen_height) {
+        oe::render::PrecipitationInput in;
+        in.rain = std::max(opt.rain, 0.0f);
+        in.snow = std::max(opt.snow, 0.0f);
+        if (opt.wind_given) {
+            in.wind_x = opt.wind_x;
+            in.wind_y = opt.wind_y;
+        }
+        if (opt.sim && (opt.rain < 0 || opt.snow < 0 || !opt.wind_given)) {
+            if (const oe::viewer::GameLink* game = sim_view.game()) {
+                if (const auto latest = game->view().latest) {
+                    const auto& w = latest->weather_now;
+                    in.rain = opt.rain < 0 ? w.rain : in.rain;
+                    in.snow = opt.snow < 0 ? w.snow : in.snow;
+                    if (!opt.wind_given) {
+                        in.wind_x = w.wind_x;
+                        in.wind_y = w.wind_y;
+                    }
+                }
+            }
+        }
+        precip_frame = {};
+        if (in.rain <= 0 && in.snow <= 0) {
+            p.precipitation = nullptr;
+            return;
+        }
+        in.time = clock;
+        in.focus = scene.camera.pivot;
+        in.screen_height = screen_height;
+        const oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
+        if (is_map && !opt.lights_off && model_lights.parts != 0) {
+            in.lamps = shown.lamp_map().lamps();
+            in.lamp_strength = p.lamps ? p.lamps->strength : (scene.night() ? 1.0f : 0.0f);
+        }
+        precip_frame = oe::render::build_precip_frame(graphics.precipitation, in, p);
+        p.precipitation = precip_frame.active() ? &precip_frame : nullptr;
+    };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {
             return nullptr;
@@ -1445,6 +1520,7 @@ int main(int argc, char** argv) {
             p.lamps = lamp_frame(0, true);
             p.hero = hero_frame(0, true);
             set_extras(p);
+            set_precipitation(p, opt.view.time_ms / 1000.0 + 5.0, opt.height);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             if (p.object_lights) {
                 oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
@@ -1839,6 +1915,7 @@ int main(int argc, char** argv) {
         const auto hero_start = Clock::now();
         params.hero = hero_frame(dt, false);
         set_extras(params);
+        set_precipitation(params, light_clock + 5.0, h);
         if (measuring && params.hero) {
             current.hero_ms = ms_since(hero_start);
             current.heroes = params.hero->count;

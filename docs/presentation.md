@@ -883,6 +883,84 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
 - **Source:** our port of the reference (MIT), tables from its published bytes: D-122,
   `third_party/smaa/README.md`.
 
+## Weather
+
+Graphics plan stages 3 and 4 ([graphics-plan.md](graphics-plan.md), D-120). This section is the
+**falling precipitation**: rain streaks with splashes, and snow flakes. Wet ground, puddles, the snow
+overlay and vehicle roof snow are the ground session's (`lighting.glsl`), lightning and thunder the storm
+session's. What falls and how hard is the sim's weather ([sim.md](sim.md) "Weather"); the settings only say
+how it is drawn.
+
+**Where it is.** `render::build_precip_frame` (`render/precipitation.{hpp,cpp}`, no GPU, tested in
+`tests/render/test_precipitation.cpp`) turns the weather (`PrecipitationInput`: rain and snow 0..1, wind in
+m/s, the clock, the focus, the lamps), `GraphicsSettings::precipitation` and the frame into a
+`PrecipFrame` of about forty numbers. `FrameParams::precipitation` points to it; null or `!active()` means
+**no pass and no draw**. `GpuPrecip` (`gpu_precip.cpp`) draws it, in `record_scene` after the fire particles
+and before the fog and bloom passes, so bloom and SMAA see the rain. Without a GPU pipeline (it could not be
+made) frames are drawn without it, with a line in the log.
+
+**Stateless particles.** As the fire particles (D-070): nothing is spawned, stored or read back; the vertex
+shader computes each particle from its index and the time, the CPU uploads one uniform block per draw
+(about 0.5 KB, far under the 4096-byte limit).
+- **Box.** A box around the camera's *focus* (the point it looks at, `scene.camera.pivot`), not the eye, so a
+  high strategy camera still sees rain on the ground. Half side 22 to 60 m and height 10 to 35 m, growing
+  with the distance, in steps of 4 m (a new size re-places every drop once, which a random field hides; a
+  smooth size would drag the field along while zooming). The box reaches 4 m under the focus.
+- **Periodic lattice.** A drop's place is `random * box + velocity * time`, wrapped into the box in world
+  space: it leaves one side, enters the other, and never slides with the camera. The CPU passes
+  `fmod(velocity * time, box)` in double, so the numbers stay small however long the run. Near the box's
+  sides and top the particles fade out, so nothing pops.
+- **Count.** `rain * density * max_particles` drops (and the same for snow, separately; both may fall at
+  once, two draws). The count is fractional: particle `i` shows with `min(1, count - i)`, so a changing
+  intensity fades particles in and out. Below 0.004 intensity nothing is drawn.
+- **Rain.** A quad stretched along the drop's velocity (9 m/s, tilted by the wind: 0.6 of the wind speed,
+  the angle capped at 0.8 of the fall speed), `0.05 s` long and at least 5 pixels; half a width of 1.4 cm,
+  never less than 0.6 pixel (a thinner streak is widened and made fainter). A round head, a fading tail.
+  Opacity 0.32, mostly added light.
+- **Snow.** Camera-facing discs (1.2 m/s, carried by 0.85 of the wind, at most 6 m/s), a gentle sway, and a
+  glitter: a flake now and then flashes in the sun and in lamp light. Sway and glitter use whole-number
+  turns per 600 s of the wrapped clock (`PrecipFrame::time`), so the wrap does not jump.
+- **Ground and roofs.** There is no depth buffer in the pass. `precip.frag` compares the pixel's distance
+  with the scene's distance from the eye (the same target the fire particles use), so a drop below a roof
+  or the ground is hidden and one that reaches a surface fades in 0.5 m: it "stops" on whatever the
+  camera sees, with no terrain or roof heights.
+- **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). Each of
+  `0.2 * rain_count` instances picks a random pixel every 0.4 s, reads the scene's distance there and at
+  two neighbours (a vertex texture fetch), rebuilds the world point from the camera's rays, and lays a
+  small horizontal quad on it when the surface faces up (normal z at least 0.8, no edges or steep slopes):
+  ground and roofs alike. A ring that widens with a bright dot at the start, 0.2 m at most (at least 1.2
+  pixels). Pixels in the sky, and pixels outside the box's faded edge, hide the instance.
+- **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
+  the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
+  lights (fires) and the fixed lamps of the lamp map (`LampMap::lamps()`, scaled by the lamps' strength:
+  zero by day, so day costs no lamp work). A drop or flake near one glows (`(1 - d / range)^2` times the
+  light, capped), and the bloom spreads it, so a street lamp in rain gets glittering streaks. The
+  cluster light grid is not read: eight lights cost nothing, and the fog pass (light in rain, halos and cones)
+  already lights the air itself. The glow is per particle, not per pixel; lamps farther than the 8th do
+  not light the rain.
+- **Orthographic views** (an editor axis view): rain and snow work (the pixel size is a constant), splashes
+  are not drawn.
+
+**Settings** (`PrecipitationSettings`): `on`, `density` (0..1), `max_particles`, `splashes`. Tiers (Low /
+Medium / High / Ultra): 12288 / 20480 / 32768 / 65536 particles, density 0.4 / 0.7 / 1 / 1, splashes off
+on Low. Flags: `oe-viewer --rain <0..1>`, `--snow <0..1>`, `--wind <m/s>,<degrees>` (degrees
+counter-clockwise from +X, the direction it blows towards), `--splashes on|off`. With `--sim` the
+simulation's weather (the snapshot's `weather_now`: rain, snow, wind) drives it; a flag replaces just that
+value. The View/Graphics panel shows the settings (they come from `visit_graphics_fields`); the weather itself
+is Sim/Weather. Screenshots: `--rain 0.8 --wind 8,30 --time-of-day 21:00`, `--snow 0.6`.
+
+**Cost: to be measured** (docs/performance.md "Rain and snow"). Rough: one draw per kind and one for
+splashes, six vertices per particle; 32768 rain drops are 200 k vertices with a loop over eight lights
+each, a few hundred microseconds on the MacBook Air; the pixels are the cost: thin streaks, but every
+one reads the scene distance. Nothing is drawn, uploaded or allocated while nothing falls.
+
+**Not done / known limits.** Splashes use the camera's view, so something hidden has none and a wall's foot
+may get a ring that reaches slightly past the wall; rain does not fall *under* a roof from a side view
+only because of the scene-distance test; a hill higher than the box's top hides the rain behind it
+correctly but a valley deeper than 4 m under the focus shows a gap; no rain sound, no rain on the camera;
+the glow does not use shadows (a lamp lights drops through walls); no per-map `MapEnvironment` values yet
+(the viewer takes the sim's weather).
+
 ## In-game interface
 
 Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mod's)

@@ -20,6 +20,7 @@ inline constexpr std::uint32_t kMaxLights =
 struct ParticleFrame; // oe/render/fire.hpp
 struct UiDrawList;    // oe/render/ui.hpp
 struct LightFrame;    // oe/render/lights.hpp
+struct PrecipFrame;   // oe/render/precipitation.hpp
 
 struct Light {
     enum class Type : std::uint8_t { Directional, Point, Spot };
@@ -99,6 +100,10 @@ struct FrameParams {
     // Fire, smoke and explosion particles (render::FireEffects), drawn after the
     // scene; null draws none. Must stay alive until the draw call returns.
     const ParticleFrame* particles = nullptr;
+    // Falling rain and snow with their splashes (render::build_precip_frame), drawn after the
+    // particles and before the bloom; null or empty draws none. Must stay alive until the draw
+    // call returns.
+    const PrecipFrame* precipitation = nullptr;
     // Lights of vehicles and objects (render::LightFrameBuilder): coronas, lit
     // polygons and radiation quads; null draws none. Must stay alive until the
     // draw call returns.
