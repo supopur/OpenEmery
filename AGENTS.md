@@ -186,6 +186,18 @@ Mac has little disk and 16 GB of memory.
 - **Clean up:** delete your build folder when the task is done; never keep two build presets
   around at once.
 
+**Never wait idle on a build or test (maintainer, 2026-12-17).** A build, a test run or the
+`tools/heavy.sh` lock can take many minutes; an agent that sits and waits wastes the maintainer's time.
+- Start every build and test run **in the background** and keep working while it runs: the next part of
+  the code, the tests for it, the docs, reviewing your own diff, reading what the next step needs.
+- Plan the work so building comes in a few large batches, not after every small edit.
+- Waiting for the lock or for another session is not a reason to stop: do non-build work meanwhile.
+- Little disk free (under 15 GB): delete your own build folder, tell the coordinator, and go on with
+  work that needs no build; do not end your turn just to ask. Below 8 GB do not start a build.
+- Do not end a turn to ask permission for a build or test that these rules allow; decide yourself.
+  End a turn only when the task is done or a real decision of the maintainer is needed, and then
+  name the decision.
+
 **Parallel agents, on the Mac only:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
 `tools/heavy.sh cmake --build --preset check`, `tools/heavy.sh ctest --preset check`). It is a
 machine-wide lock, so only one heavy job runs at a time, with at most `OE_HEAVY_JOBS` (default 4)
