@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -1303,7 +1304,7 @@ struct SetMenuPause {
 inline constexpr std::int32_t kGroupCount = 9;
 
 // The order of the alternatives is part of the encoded form: only append.
-using Command = std::variant<
+using CommandVariant = std::variant<
     cmd::MoveTo, cmd::FollowPath, cmd::Wait, cmd::TurnTo, cmd::EnterVehicle, cmd::LeaveVehicle,
     cmd::ClearActions, cmd::SetPosition, cmd::SetHeading, cmd::SetMaxSpeed, cmd::SetHidden,
     cmd::SetCommandable, cmd::SetOwner, cmd::Spawn, cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup,
@@ -1346,6 +1347,63 @@ using Command = std::variant<
     cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause>;
+
+// A command: one of the alternatives above. It is a std::variant with the five special
+// member functions (and the default constructor) defined once, in commands.cpp.
+//
+// Why: libc++ (and in part libstdc++ and MSVC) instantiates, for every copy, move,
+// assignment and destruction of a variant, one function per alternative, and for a variant
+// of 190+ alternatives that is tens of thousands of functions with mangled names of 5 KB
+// each. A translation unit that merely copied a Command grew to 600 MB of object file and
+// took 25 s to compile; with 100 test files and 80 source files that filled the maintainer's
+// disk (docs/performance.md "Build and test time"). Defined here, the cost is paid once.
+//
+// What to keep in mind when writing code with it:
+// - std::get_if, std::get, std::holds_alternative, std::visit and index() work as on a
+//   variant. A std::visit over every alternative still costs about 130 MB of object code
+//   in its translation unit: when only a few alternatives matter, use std::get_if for
+//   them, or CommandSet (below), and visit the whole variant only in commands.cpp.
+// - std::variant_size_v and std::variant_alternative_t need CommandVariant, not Command.
+// - emplace<T>() is not offered; assign a new Command (`command = cmd::Wait{...}`).
+struct Command : CommandVariant {
+    using CommandVariant::CommandVariant; // from one alternative, in place or by value
+
+    Command();
+    Command(const Command& other);
+    Command(Command&& other) noexcept;
+    Command& operator=(const Command& other);
+    Command& operator=(Command&& other) noexcept;
+    ~Command();
+
+    // `command = cmd::Wait{...}`: constructs a Command (only the one alternative's code is
+    // generated here) and moves it in.
+    template <typename T, typename = std::enable_if_t<!std::is_base_of_v<CommandVariant, std::decay_t<T>> &&
+                                                      std::is_constructible_v<CommandVariant, T&&>>>
+    Command& operator=(T&& value) {
+        return *this = Command(std::forward<T>(value));
+    }
+
+    void emplace() = delete; // would destroy the old alternative in the caller's translation unit
+};
+
+// A set of command alternatives, for code that handles only some of them. `visit` calls
+// `f(alternative)` when the command holds one of `Ts...` and returns its result, else
+// `otherwise`: a std::visit over just those alternatives, so a translation unit that
+// handles a handful of commands does not instantiate all 196 (about 130 MB of object code).
+//   using Sounds = CommandSet<cmd::PlaySound, cmd::StopSound>;
+//   return Sounds::visit([&](const auto& c) { ... }, command, false);
+template <typename... Ts> struct CommandSet {
+    template <typename T> static constexpr bool contains = (std::is_same_v<T, Ts> || ...);
+
+    static bool holds(const Command& command) { return (std::holds_alternative<Ts>(command) || ...); }
+
+    template <typename F, typename R> static R visit(F&& f, const Command& command, R otherwise) {
+        R result = std::move(otherwise);
+        // stops at the first alternative the command holds
+        static_cast<void>(((std::get_if<Ts>(&command) ? (result = f(*std::get_if<Ts>(&command)), true) : false) || ...));
+        return result;
+    }
+};
 
 // A command and who gave it.
 struct CommandMessage {

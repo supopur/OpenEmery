@@ -255,7 +255,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::CompleteObjective{8, false},
         cmd::SetMenuPause{true},
     };
-    REQUIRE(all.size() == std::variant_size_v<Command>);
+    REQUIRE(all.size() == std::variant_size_v<CommandVariant>);
     for (const auto& c : all) {
         CAPTURE(describe(c));
         const CommandMessage m{PlayerId{42}, c};

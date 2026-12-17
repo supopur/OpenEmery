@@ -129,23 +129,15 @@ std::string_view action_class_name(const Action& action) {
 // --- Commands --------------------------------------------------------------------
 
 bool Simulation::apply_mission(const CommandMessage& msg) {
-    const bool ours = std::visit(
-        [](const auto& c) {
-            using T = std::decay_t<decltype(c)>;
-            return std::is_same_v<T, cmd::AddMissionObjective> || std::is_same_v<T, cmd::RemoveMissionObjective> ||
-                   std::is_same_v<T, cmd::RemoveAllMissionObjectives> ||
-                   std::is_same_v<T, cmd::SetMissionObjectiveState> || std::is_same_v<T, cmd::StartMissionTimer> ||
-                   std::is_same_v<T, cmd::StopMissionTimer> || std::is_same_v<T, cmd::SetMissionTimerPaused> ||
-                   std::is_same_v<T, cmd::StartMissionCountdown> || std::is_same_v<T, cmd::StopMissionCountdown> ||
-                   std::is_same_v<T, cmd::SetMissionCountdownColor> || std::is_same_v<T, cmd::IncMissionCounter> ||
-                   std::is_same_v<T, cmd::SetMissionCounter> || std::is_same_v<T, cmd::SetTriggerActive> ||
-                   std::is_same_v<T, cmd::SetMissionCommentPlaying> || std::is_same_v<T, cmd::SetMissionActive> ||
-                   std::is_same_v<T, cmd::ResetMissionCounters> || std::is_same_v<T, cmd::PauseMissionCountdown> ||
-                   std::is_same_v<T, cmd::ModifyMissionTimer> || std::is_same_v<T, cmd::SetMissionCutscene> ||
-                   std::is_same_v<T, cmd::SetMissionBlackBars> || std::is_same_v<T, cmd::EndMission> ||
-                   std::is_same_v<T, cmd::SetMissionUpdateOnPause> || std::is_same_v<T, cmd::AnnounceSquadArrival>;
-        },
-        msg.command);
+    using MissionCommands = CommandSet<
+        cmd::AddMissionObjective, cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,
+        cmd::SetMissionObjectiveState, cmd::StartMissionTimer, cmd::StopMissionTimer,
+        cmd::SetMissionTimerPaused, cmd::StartMissionCountdown, cmd::StopMissionCountdown,
+        cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter, cmd::SetTriggerActive,
+        cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
+        cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene,
+        cmd::SetMissionBlackBars, cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival>;
+    const bool ours = MissionCommands::holds(msg.command);
     if (!ours) {
         return false;
     }

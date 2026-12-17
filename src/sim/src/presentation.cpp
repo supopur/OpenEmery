@@ -62,17 +62,10 @@ void Simulation::end_cutscene_cameras() {
 }
 
 bool Simulation::apply_presentation(const CommandMessage& msg) {
-    const bool mine = std::visit(
-        [](const auto& c) {
-            using T = std::decay_t<decltype(c)>;
-            return std::is_same_v<T, cmd::CameraMove> || std::is_same_v<T, cmd::CameraFollow> ||
-                   std::is_same_v<T, cmd::CameraSpin> || std::is_same_v<T, cmd::CameraShake> ||
-                   std::is_same_v<T, cmd::CameraShakeEnabled> || std::is_same_v<T, cmd::CameraLock> ||
-                   std::is_same_v<T, cmd::SetCameraPitchLimit> || std::is_same_v<T, cmd::PlayMusic> ||
-                   std::is_same_v<T, cmd::SetMusicLevel> || std::is_same_v<T, cmd::SetAmbientVolume>;
-        },
-        msg.command);
-    if (!mine) {
+    using PlayerCameraCommands = CommandSet<cmd::CameraMove, cmd::CameraFollow, cmd::CameraSpin, cmd::CameraShake,
+                                            cmd::CameraShakeEnabled, cmd::CameraLock, cmd::SetCameraPitchLimit>;
+    using SoundSettingCommands = CommandSet<cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume>;
+    if (!PlayerCameraCommands::holds(msg.command) && !SoundSettingCommands::holds(msg.command)) {
         return false;
     }
     if (msg.issuer != kSystemPlayer) {
@@ -82,22 +75,9 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
     }
     // The camera commands act on one player's camera: the one named, else the one a script
     // answers, else the host's (the mission's player; docs/sim.md "Script camera and sound").
-    const PlayerId named = std::visit(
-        [](const auto& c) -> PlayerId {
-            using T = std::decay_t<decltype(c)>;
-            if constexpr (std::is_same_v<T, cmd::CameraMove> || std::is_same_v<T, cmd::CameraFollow> ||
-                          std::is_same_v<T, cmd::CameraSpin> || std::is_same_v<T, cmd::CameraShake> ||
-                          std::is_same_v<T, cmd::CameraShakeEnabled> || std::is_same_v<T, cmd::CameraLock> ||
-                          std::is_same_v<T, cmd::SetCameraPitchLimit>) {
-                return c.player;
-            } else {
-                return kNoPlayer;
-            }
-        },
-        msg.command);
-    const bool camera_command = !std::holds_alternative<cmd::PlayMusic>(msg.command) &&
-                                !std::holds_alternative<cmd::SetMusicLevel>(msg.command) &&
-                                !std::holds_alternative<cmd::SetAmbientVolume>(msg.command);
+    const PlayerId named = PlayerCameraCommands::visit([](const auto& c) -> PlayerId { return c.player; },
+                                                       msg.command, kNoPlayer);
+    const bool camera_command = !SoundSettingCommands::holds(msg.command);
     const PlayerId target = named != kNoPlayer ? named : camera_player();
     if (camera_command && (target.value == 0 || target.value > kMaxPlayerId)) {
         events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),

@@ -870,9 +870,9 @@ class Reader {
 };
 
 template <std::size_t I = 0> bool decode_alternative(std::size_t index, Reader& r, Command& out) {
-    if constexpr (I < std::variant_size_v<Command>) {
+    if constexpr (I < std::variant_size_v<CommandVariant>) {
         if (index == I) {
-            std::variant_alternative_t<I, Command> c{};
+            std::variant_alternative_t<I, CommandVariant> c{};
             fields(r, c);
             out = std::move(c);
             return true;
@@ -897,6 +897,17 @@ std::string vec_text(Vec3 v) {
 }
 
 } // namespace
+
+// The special member functions of Command: defined here once so that no other translation
+// unit instantiates the variant's per-alternative code (commands.hpp).
+static_assert(std::is_nothrow_move_constructible_v<CommandVariant> && std::is_nothrow_move_assignable_v<CommandVariant>,
+              "every command must be nothrow movable: Command's move operations are noexcept");
+Command::Command() = default;
+Command::Command(const Command& other) = default;
+Command::Command(Command&& other) noexcept = default;
+Command& Command::operator=(const Command& other) = default;
+Command& Command::operator=(Command&& other) noexcept = default;
+Command::~Command() = default;
 
 void encode(const CommandMessage& message, Bytes& out) {
     Writer w(out);

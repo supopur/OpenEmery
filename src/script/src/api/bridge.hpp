@@ -68,11 +68,11 @@ template <class C> constexpr std::size_t command_index() {
             }
         }
         return sizeof...(Ts);
-    }(static_cast<const sim::Command*>(nullptr));
+    }(static_cast<const sim::CommandVariant*>(nullptr));
 }
 
 template <class C> void execute(C cmd) {
-    static_assert(command_index<C>() < std::variant_size_v<sim::Command>, "not a sim::Command alternative");
+    static_assert(command_index<C>() < std::variant_size_v<sim::CommandVariant>, "not a sim::Command alternative");
     execute_boxed(command_index<C>(), new C(std::move(cmd)));
 }
 
