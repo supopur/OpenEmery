@@ -818,7 +818,8 @@ struct GameServer::Impl {
             return sim::ObjectId{};
         };
         const char* kCop = cop.empty() ? "mod:Prototypes/Persons/Police/policeman_m.e4p" : cop.c_str();
-        constexpr const char* kSek = "mod:Prototypes/Persons/Police/shooter.e4p";
+        // With a mod's officer, the rifleman is one too (a long gun in hand: its Shoot must allow it).
+        const char* kSek = cop.empty() ? "mod:Prototypes/Persons/Police/shooter.e4p" : kCop;
         constexpr const char* kCivil = "mod:Prototypes/Persons/Civil/civilman01.e4p";
         constexpr const char* kCivilRed = "mod:Prototypes/Persons/Civil/civilman01_red.e4p";
         const float gangster = 3; // PersonRole::Gangster
