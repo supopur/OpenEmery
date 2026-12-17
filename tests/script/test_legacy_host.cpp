@@ -546,7 +546,7 @@ TEST_CASE("a conditional with a scope operator in a branch splits at its own col
     CHECK(call("Nested", ints({0, 1})) == 20);
     for (const std::string& line : log) {
         MESSAGE(line);
-        CHECK(line.find("not defined") == std::string::npos); // no "Symbol Math is not defined"
+        CHECK(line.find("Symbol") == std::string::npos); // no "Symbol Math is not defined in current scope"
     }
 }
 

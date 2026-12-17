@@ -28,7 +28,6 @@ constexpr float kMinChase = 120;            // seconds a getaway always lasts
 constexpr float kPressureReach = 600;       // pursuers this close wear the driver down
 constexpr float kPressureLimit = 25;        // pursuer-seconds until it loses it
 constexpr float kStallLimit = 6;            // hardly moving this long: crashed
-constexpr float kBlockedStill = 2;          // standing this long against its own pursuer: boxed in
 constexpr float kBailDelay = 6;             // seconds from standing to running
 constexpr float kRunRange = 4000;           // how far the people run
 constexpr float kShakenReach = 1800;        // nobody this close: the driver recovers
@@ -118,10 +117,7 @@ void Simulation::update_pursuits() {
             const float d = std::hypot(rel.x, rel.y);
             close += d < kPressureReach ? 1 : 0;
             near = near || d < kShakenReach;
-            // Standing with the pursuer close, and held up (the avoidance code resets `blocked_time`
-            // every few seconds, so also: the pursuer itself is the blocker and it has stood a while).
-            const bool held = t->blocked_time > 2 || (t->blocker == id && t->stall_time > kBlockedStill);
-            boxed = boxed || (d < kBoxReach && std::abs(t->speed) < kStillSpeed && held);
+            boxed = boxed || (d < kBoxReach && std::abs(t->speed) < kStillSpeed && t->blocked_time > 2);
         }
         if (close > 0) {
             t->pressure += static_cast<float>(std::min(close, 2)) * dt_;
