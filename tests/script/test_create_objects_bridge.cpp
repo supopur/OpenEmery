@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
@@ -119,51 +120,99 @@ TEST_CASE("script: CreateObject, CreatePerson, CreateVehicle, RemoveGameObject, 
     CHECK(sim.world().size() == 0);
 }
 
-// A member function keeps its class scope after a loop that makes objects (KH's FOXCMHelper::SpawnCall).
-// SKIPPED, not fixed: the repro crashes (heap corruption: SIGABRT / EXC_BAD_ACCESS inside malloc, under
-// `Person p = Game::CreatePerson(..)` in the third call, `Run(516)`), which is **likely** the same
-// fault as KH's "Function ShowEvent is not defined in current scope" after the bird loop. Remove the
-// skip when it is fixed in third_party/cint (an ASan run of this test finds the first bad write).
-TEST_CASE("script: a member function still finds its class after a loop that creates persons" *
-          doctest::skip(true)) {
-    Simulation sim(SimSetup{});
+namespace {
+
+// The text of tests/script/scripts/<name>.script (empty if it cannot be read).
+std::string read_test_script(const char* name)
+{
+    std::string source;
+    const std::string path = std::string(OE_TEST_SCRIPT_DIR) + "/" + name + ".script";
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        std::size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) source.append(buf, n);
+        std::fclose(f);
+    }
+    return source;
+}
+
+// Runs `Run(arg)` of a loop-scope test script `rounds` times per argument and checks the result.
+struct LoopScopeRunner {
+    Simulation sim{SimSetup{}};
     vfs::Vfs empty_vfs;
     std::vector<std::string> log;
-    LegacyScriptHost::Options options;
-    options.on_message = [&](const ScriptMessage& m) { log.push_back(m.text); };
-    auto host_res = LegacyScriptHost::create(empty_vfs, options);
-    REQUIRE(host_res);
-    LegacyScriptHost& host = **host_res;
-    host.set_simulation(&sim);
+    std::unique_ptr<LegacyScriptHost> host;
+    ScriptId script{};
 
-    std::string source;
+    explicit LoopScopeRunner(const char* name)
     {
-        const std::string path = std::string(OE_TEST_SCRIPT_DIR) + "/loop_scope.script";
-        if (FILE* f = std::fopen(path.c_str(), "rb")) {
-            char buf[4096];
-            std::size_t n;
-            while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) source.append(buf, n);
-            std::fclose(f);
-        }
+        LegacyScriptHost::Options options;
+        options.on_message = [this](const ScriptMessage& m) { log.push_back(m.text); };
+        auto host_res = LegacyScriptHost::create(empty_vfs, options);
+        REQUIRE(host_res);
+        host = std::move(*host_res);
+        host->set_simulation(&sim);
+        const std::string source = read_test_script(name);
+        REQUIRE_FALSE(source.empty());
+        const auto sid = host->load_source(std::string("Scripts/Game/Command/") + name + ".script", source);
+        REQUIRE(sid);
+        script = *sid;
     }
-    REQUIRE_FALSE(source.empty());
-    const auto sid = host.load_source("Scripts/Game/Command/loop_scope.script", source);
-    REQUIRE(sid);
 
-    const auto run = [&](int id) {
-        const Value args[] = {std::int64_t{id}};
-        const auto r = host.call_function(*sid, "Run", args);
+    std::int64_t run(int arg)
+    {
+        const Value args[] = {std::int64_t{arg}};
+        const auto r = host->call_function(script, "Run", args);
         REQUIRE(r);
         REQUIRE(std::holds_alternative<std::int64_t>(*r));
         return std::get<std::int64_t>(*r);
-    };
+    }
+};
+
+} // namespace
+
+// A member function keeps its class scope after a loop that makes objects (KH's FOXCMHelper::SpawnCall,
+// third_party/cint/README.md change 23). `Person p = Game::CreatePerson(..)` inside a loop was compiled
+// into the loop's bytecode; that crashed in malloc on a later call, and after the loop `this` was null
+// and the class's member functions "not defined in current scope".
+TEST_CASE("script: a member function still finds its class after a loop that creates persons") {
+    LoopScopeRunner t("loop_scope");
     // Show(10) + this->Show(1, 1): 10 + 2 = 12; the branch adds 1, 100 or nothing.
     for (int round = 0; round < 3; ++round) {
-        CHECK(run(1) == 13);
-        CHECK(run(515) == 112);
-        CHECK(run(516) == 12);
-        CHECK(run(99) == 12);
+        CHECK(t.run(1) == 13);
+        CHECK(t.run(515) == 112);
+        CHECK(t.run(516) == 12);
+        CHECK(t.run(99) == 12);
     }
-    for (const std::string& line : log) MESSAGE(line);
-    CHECK(log.empty());
+    for (const std::string& line : t.log) MESSAGE(line);
+    CHECK(t.log.empty());
+}
+
+// KH's shape (FOXCallManager::ShowEvent after the spawn loop): the member function that spawns persons
+// into a local keeps `this`, its other member functions and its data members after the loop; a loop of
+// no passes and a loop of many passes both do.
+TEST_CASE("script: a member function that spawns persons in a loop keeps this and its members") {
+    LoopScopeRunner t("loop_scope_member");
+    for (int round = 0; round < 3; ++round) {
+        // (Count() twice = 2 * n) * 1000 + ShowEvent(5, 0) + this->ShowEvent(10, 1) = 16.
+        CHECK(t.run(3) == 6016);
+        CHECK(t.run(0) == 16);
+        CHECK(t.run(12) == 24016);
+        CHECK(t.run(1) == 2016);
+    }
+    for (const std::string& line : t.log) MESSAGE(line);
+    CHECK(t.log.empty());
+}
+
+// A loop whose body declares an object of a script class: every pass runs, and the member function's
+// scope is intact afterwards.
+TEST_CASE("script: a loop that declares a class object keeps the member function's scope") {
+    LoopScopeRunner t("loop_scope_object");
+    for (int round = 0; round < 3; ++round) {
+        CHECK(t.run(4) == 2 * (4 + 100));
+        CHECK(t.run(0) == 2 * 100);
+        CHECK(t.run(9) == 2 * (9 + 100));
+    }
+    for (const std::string& line : t.log) MESSAGE(line);
+    CHECK(t.log.empty());
 }

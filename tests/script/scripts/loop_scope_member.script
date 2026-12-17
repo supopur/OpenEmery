@@ -1,0 +1,47 @@
+// KH's shape (FOXCallManager.script, ShowEvent after a spawn loop; third_party/cint/README.md,
+// change 23): a member function spawns persons in a loop into a local, then calls other member
+// functions, reads a data member and uses `this`.
+
+class CallManager
+{
+public:
+	int mShown;
+	int mSpawned;
+
+	CallManager()
+	{
+		mShown = 0;
+		mSpawned = 0;
+	}
+
+	void ShowEvent(int event, int iter)
+	{
+		mShown += event + iter;
+	}
+
+	int Count()
+	{
+		return mSpawned;
+	}
+
+	int SpawnCrowd(int n)
+	{
+		for (int i = 0; i < n; i++)
+		{
+			Person p = Game::CreatePerson("mod:Prototypes/Persons/Fire Department/ff.e4p", "crowd");
+			p.SetPosition(Vector(1.0f * i, 2.0f, 0.0f));
+			mSpawned++;
+		}
+		ShowEvent(5, 0);
+		this->ShowEvent(10, 1);
+		return Count() + this->Count();
+	}
+};
+
+int Run(int n)
+{
+	CallManager m;
+	int r = m.SpawnCrowd(n);
+	// shown: 5 + 11 = 16; the count is read twice (2 * n).
+	return r * 1000 + m.mShown;
+}
