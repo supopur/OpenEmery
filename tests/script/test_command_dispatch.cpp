@@ -83,7 +83,8 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
         const sim::ObjectId medics[] = {doc};
         bar = command_bar(host, sim, medics);
         // Ungrouped commands first, then the equipment (group 100), each in list order.
-        CHECK(names(bar) == std::vector<std::string>{"MoveTo", "EnterCar", "Heal", "PersonOnly", "GetAxe", "GetShears"});
+        CHECK(names(bar) ==
+              std::vector<std::string>{"MoveTo", "EnterCar", "Heal", "PersonOnly", "GetAxe", "GetShears"});
         CHECK(bar[4].equipment);
         CHECK(bar[5].equipment);
         CHECK(bar[4].label == "FetchAxe");
