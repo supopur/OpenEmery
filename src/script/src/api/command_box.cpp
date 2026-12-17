@@ -1,6 +1,5 @@
-// The one place that turns a boxed command into the sim::Command variant (see bridge.hpp).
-// Kept in its own file: instantiating the variant for ~110 alternatives is slow to compile and
-// large in Debug, and no other translation unit may do it.
+// The one place that turns a boxed command into a sim::Command (see bridge.hpp): a table with
+// one small function per alternative, and the hook that queues a second ACTION_NEWLIST.
 #include "api/bridge.hpp"
 
 #include <algorithm>
@@ -37,7 +36,7 @@ template <class C> void queue_after_own_list(C& c) {
 }
 
 template <class... Ts>
-void execute_alternative(const std::variant<Ts...>*, std::size_t index, void* owned) {
+void execute_alternative(const sim::detail::TypeList<Ts...>*, std::size_t index, void* owned) {
     using Fn = void (*)(void*);
     static constexpr Fn table[] = {+[](void* p) {
         std::unique_ptr<Ts> box(static_cast<Ts*>(p));
@@ -58,7 +57,7 @@ CallLists::~CallLists() {
 }
 
 void execute_boxed(std::size_t index, void* owned) {
-    execute_alternative(static_cast<const sim::Command*>(nullptr), index, owned);
+    execute_alternative(static_cast<const sim::CommandTypes*>(nullptr), index, owned);
 }
 
 } // namespace oe::legacy_api::bridge

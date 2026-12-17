@@ -62,17 +62,10 @@ void Simulation::end_cutscene_cameras() {
 }
 
 bool Simulation::apply_presentation(const CommandMessage& msg) {
-    const bool mine = std::visit(
-        [](const auto& c) {
-            using T = std::decay_t<decltype(c)>;
-            return std::is_same_v<T, cmd::CameraMove> || std::is_same_v<T, cmd::CameraFollow> ||
-                   std::is_same_v<T, cmd::CameraSpin> || std::is_same_v<T, cmd::CameraShake> ||
-                   std::is_same_v<T, cmd::CameraShakeEnabled> || std::is_same_v<T, cmd::CameraLock> ||
-                   std::is_same_v<T, cmd::SetCameraPitchLimit> || std::is_same_v<T, cmd::PlayMusic> ||
-                   std::is_same_v<T, cmd::SetMusicLevel> || std::is_same_v<T, cmd::SetAmbientVolume>;
-        },
-        msg.command);
-    if (!mine) {
+    using PlayerCameraCommands = CommandSet<cmd::CameraMove, cmd::CameraFollow, cmd::CameraSpin, cmd::CameraShake,
+                                            cmd::CameraShakeEnabled, cmd::CameraLock, cmd::SetCameraPitchLimit>;
+    using SoundSettingCommands = CommandSet<cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume>;
+    if (!PlayerCameraCommands::holds(msg.command) && !SoundSettingCommands::holds(msg.command)) {
         return false;
     }
     if (msg.issuer != kSystemPlayer) {
@@ -82,22 +75,9 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
     }
     // The camera commands act on one player's camera: the one named, else the one a script
     // answers, else the host's (the mission's player; docs/sim.md "Script camera and sound").
-    const PlayerId named = std::visit(
-        [](const auto& c) -> PlayerId {
-            using T = std::decay_t<decltype(c)>;
-            if constexpr (std::is_same_v<T, cmd::CameraMove> || std::is_same_v<T, cmd::CameraFollow> ||
-                          std::is_same_v<T, cmd::CameraSpin> || std::is_same_v<T, cmd::CameraShake> ||
-                          std::is_same_v<T, cmd::CameraShakeEnabled> || std::is_same_v<T, cmd::CameraLock> ||
-                          std::is_same_v<T, cmd::SetCameraPitchLimit>) {
-                return c.player;
-            } else {
-                return kNoPlayer;
-            }
-        },
-        msg.command);
-    const bool camera_command = !std::holds_alternative<cmd::PlayMusic>(msg.command) &&
-                                !std::holds_alternative<cmd::SetMusicLevel>(msg.command) &&
-                                !std::holds_alternative<cmd::SetAmbientVolume>(msg.command);
+    const PlayerId named = PlayerCameraCommands::visit([](const auto& c) -> PlayerId { return c.player; },
+                                                       msg.command, kNoPlayer);
+    const bool camera_command = !SoundSettingCommands::holds(msg.command);
     const PlayerId target = named != kNoPlayer ? named : camera_player();
     if (camera_command && (target.value == 0 || target.value > kMaxPlayerId)) {
         events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
@@ -107,7 +87,7 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
     PlayerView* player_view = camera_command ? &edit_view(target) : nullptr;
     model::ScriptCamera dummy;
     model::ScriptCamera& camera = player_view ? player_view->camera : dummy;
-    if (const auto* c = std::get_if<cmd::CameraMove>(&msg.command)) {
+    if (const auto* c = msg.command.get_if<cmd::CameraMove>()) {
         if (!finite(c->eye) || !finite(c->forward)) {
             return true;
         }
@@ -119,35 +99,35 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
         camera.seconds = within(c->seconds, 0.0f, kLongestMove);
         camera.move_started = time();
         player_view->move_report = c->report;
-    } else if (const auto* f = std::get_if<cmd::CameraFollow>(&msg.command)) {
+    } else if (const auto* f = msg.command.get_if<cmd::CameraFollow>()) {
         camera.follow = world_.exists(f->follow) ? f->follow.value : 0;
         camera.look_at = world_.exists(f->look_at) ? f->look_at.value : 0;
         camera.offset = finite(f->offset) ? f->offset : Vec3{};
-    } else if (const auto* s = std::get_if<cmd::CameraSpin>(&msg.command)) {
+    } else if (const auto* s = msg.command.get_if<cmd::CameraSpin>()) {
         ++camera.spin;
         camera.spin_rate = within(s->rate, -20.0f, 20.0f);
         camera.spin_angle = within(s->angle, 0.0f, 1.0e6f);
         camera.spin_started = time();
-    } else if (const auto* shake = std::get_if<cmd::CameraShake>(&msg.command)) {
+    } else if (const auto* shake = msg.command.get_if<cmd::CameraShake>()) {
         ++camera.shake;
         camera.shake_strength = within(shake->strength, 0.0f, 1000.0f);
         camera.shake_seconds = within(shake->seconds, 0.0f, kLongestMove);
         camera.shake_started = time();
-    } else if (const auto* enabled = std::get_if<cmd::CameraShakeEnabled>(&msg.command)) {
+    } else if (const auto* enabled = msg.command.get_if<cmd::CameraShakeEnabled>()) {
         camera.shake_enabled = enabled->enabled;
-    } else if (const auto* lock = std::get_if<cmd::CameraLock>(&msg.command)) {
+    } else if (const auto* lock = msg.command.get_if<cmd::CameraLock>()) {
         const auto bits = static_cast<std::uint8_t>(lock->locks & model::kCameraLockAll);
         camera.locks = static_cast<std::uint8_t>(lock->locked ? camera.locks | bits : camera.locks & ~bits);
-    } else if (const auto* limit = std::get_if<cmd::SetCameraPitchLimit>(&msg.command)) {
+    } else if (const auto* limit = msg.command.get_if<cmd::SetCameraPitchLimit>()) {
         const float degrees = std::isfinite(limit->degrees) && limit->degrees >= 0 ? std::min(limit->degrees, 89.0f) : -1;
         (limit->upper ? camera.max_pitch : camera.min_pitch) = degrees;
-    } else if (const auto* music = std::get_if<cmd::PlayMusic>(&msg.command)) {
+    } else if (const auto* music = msg.command.get_if<cmd::PlayMusic>()) {
         ++script_audio_.soundtrack_started;
         script_audio_.soundtrack = music->soundtrack;
         script_audio_.music_level = within(music->level, 0.0f, 1.0f);
-    } else if (const auto* level = std::get_if<cmd::SetMusicLevel>(&msg.command)) {
+    } else if (const auto* level = msg.command.get_if<cmd::SetMusicLevel>()) {
         script_audio_.music_level = within(level->level, 0.0f, 1.0f);
-    } else if (const auto* ambient = std::get_if<cmd::SetAmbientVolume>(&msg.command)) {
+    } else if (const auto* ambient = msg.command.get_if<cmd::SetAmbientVolume>()) {
         if (ambient->name.empty()) {
             return true;
         }

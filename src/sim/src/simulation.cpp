@@ -621,7 +621,7 @@ void Simulation::apply(const CommandMessage& msg) {
         return a;
     };
 
-    std::visit(
+    msg.command.visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
             if constexpr (std::is_same_v<T, cmd::MoveTo>) {
@@ -1523,8 +1523,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     m.hand_model = animation_index(c.model);
                 }
             }
-        },
-        msg.command);
+        });
 }
 
 // --- Actions --------------------------------------------------------------------

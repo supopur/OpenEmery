@@ -440,6 +440,60 @@ precompiled header (that file differs per folder, so Jolt's files never hit). Bo
 for MSVC `check` builds with ccache. `dev` keeps the folder in the hash: its debug info holds
 paths.
 
+#### `sim::Command` was the whole build folder (2026-12-17, D-115)
+
+Mac (Clang 21 and libc++, `check`, `-j4`): a `check` build folder that had built only
+`oe_tests_script` and what it links was **28.5 GB**, 22 GB of it object files (a complete build
+with all test programs, the viewer and the editor was bigger still: the maintainer saw up to 47 GB), and it filled the
+disk several times.
+Cause: `sim::Command` was a `std::variant` of 196 command structs. libc++ instantiates, for a
+variant, one function per alternative for each of copy, move, assignment, destruction and visit,
+and for its recursive storage one per (nesting level, alternative): **84,000 functions per
+translation unit** that merely copies a `Command`, each with the whole type list in its mangled name
+(up to 4.8 KB). That is 219 MB of symbol names, 157 MB of debug strings (even with
+`-gline-tables-only`) and 372 MB per object file; 140 files did it (every test file that includes
+`simulation.hpp`, most of `src/sim`). The linker kept one copy of each symbol but wrote all of them
+into the symbol table (the debug map): test programs of 330 to 450 MB of which 400 MB was
+`__LINKEDIT`. Not doctest, not the generated bindings, not CINT, and `-g1` was reaching every target.
+How it was found: `size -m` on an object (`__debug_str` 157 MB, symbol table 219 MB), then
+`nm | c++filt` grouped by function name (38,576 `variant_detail::__union` and 38,577 `__get_alt`).
+
+Fix: `Command` is now a small tagged union of our own (commands.hpp, D-115) whose copy, move and
+destroy are a table of one tiny function per alternative in `commands.cpp`; `visit` and `get_if`
+are templates over the one alternative or visitor. Code that handles a few alternatives
+(`apply_sounds`, `apply_equipment`, ...) names them in a `CommandSet<...>`. A first attempt, a
+class derived from `std::variant` with the special members defined in `commands.cpp`, took the
+test objects from 372 MB to 2 MB but left `commands.cpp.o` at 640 MB, 130 MB for every full
+`std::visit` and 400 MB of symbol names in every linked program.
+
+| | Before | After |
+|---|---|---|
+| `check` folder, `oe_tests_script` only | 28.5 GB | n/a |
+| `check` folder, **complete** (every target, viewer and editor) | more than 28.5 GB | **1.0 GB** |
+| object files | 22 GB (381 files) | 0.45 GB (621 files, a complete build) |
+| largest object | `commands.cpp.o` 511 MB; 40 test files at 372 MB | `simulation.cpp.o` 8 MB |
+| `liboe_sim.a` / `liboe_script.a` | 3,069 MB / 2,741 MB | 67 MB / 12 MB |
+| `oe_tests_script` / `oe_tests_sim` | 332 MB / not built | 36 MB / 26 MB |
+| compile `test_tags_bridge.cpp` (a typical test file) | 13.6 s CPU, 372 MB | 1.8 s CPU, 1.7 MB |
+| compile `commands.cpp` | 22.5 s CPU, 511 MB | 3.5 s CPU, 2.2 MB |
+
+Build time, same machine (`-j4`, `CCACHE_DISABLE=1`, a fresh folder, all 661 build steps of every
+target, viewer and editor): **171 s, 987 MB**. Before: the compile and link steps of the
+28.5 GB folder (only `oe_tests_script` and what it needs, 398 steps) added up to 1,179 s of
+work in `.ninja_log`, and the maintainer's earlier note above had a complete build at 360 s and
+19 GB when `Command` had fewer alternatives. A rebuild after changing `commands.hpp` is no longer a
+disaster either: its dependants are small. All tests (`ctest --preset check` with game data, 717
+tests, `-j4`): 713 pass; the 4 failures are the known KH script errors in `Wasserlogik.script`
+(`ExecuteCommand("ZZ_Schnitt", ...)`, test 316, 351, 352, 353), the same as before the change.
+
+Rules that keep it small (check with `find build/check -name '*.o' -size +20M`: nothing should
+be listed, and `du -sh build/check` for a complete build should stay near 1 GB):
+- Do not put a `std::variant` of more than about 30 alternatives in a header that many files
+  include. Use the pattern of `Command`, or split it.
+- Do not `std::visit` a type with many alternatives in a file that needs only some of them.
+- `Command::visit` instantiates the visitor for every alternative; for a handful use
+  `get_if` or a `CommandSet`.
+
 #### The script library (`oe_script`) in Debug (2026-12-15)
 
 `liboe_script.a` reached 2.9 GB (4 GB earlier, where Apple's `ranlib` failed). Cause: 25 files in
@@ -452,9 +506,8 @@ CINT.
 
 Fix: API code calls `bridge::execute(cmd::Something{...})`, a template that only boxes the struct
 on the heap and passes its index in `sim::Command`. The one place that builds the variant is
-`src/script/src/api/command_box.cpp`. **Rule: no other file in `src/script` may name or build a
-`sim::Command` or `CommandMessage`.** The same holds for any new module that issues commands from
-many files.
+`src/script/src/api/command_box.cpp`. (The rule "no other file in `src/script` may name a
+`sim::Command`" is not needed since D-115: `Command` is cheap to copy now; the boxing stays.)
 
 Debug build, 10-core Mac, `-j4`, no ccache, viewer off (`OE_BUILD_VIEWER=OFF`):
 

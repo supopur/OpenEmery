@@ -255,7 +255,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::CompleteObjective{8, false},
         cmd::SetMenuPause{true},
     };
-    REQUIRE(all.size() == std::variant_size_v<Command>);
+    REQUIRE(all.size() == Command::kCount);
     for (const auto& c : all) {
         CAPTURE(describe(c));
         const CommandMessage m{PlayerId{42}, c};
@@ -279,8 +279,8 @@ TEST_CASE("sim commands: a stream of several messages decodes in order") {
     auto b = decode(r);
     REQUIRE(a.ok());
     REQUIRE(b.ok());
-    CHECK(std::holds_alternative<cmd::Wait>(a->command));
-    CHECK(std::get<cmd::Remove>(b->command).object == ObjectId{2});
+    CHECK(a->command.holds<cmd::Wait>());
+    CHECK(b->command.get<cmd::Remove>().object == ObjectId{2});
     CHECK(b->issuer == PlayerId{5});
     CHECK(r.at_end());
 }
@@ -329,8 +329,8 @@ TEST_CASE("sim commands: SetTrafficEnabled round-trips and describes") {
     REQUIRE(a.ok());
     REQUIRE(b.ok());
     CHECK(r.at_end());
-    CHECK(std::get<cmd::SetTrafficEnabled>(a->command).enabled == false);
-    CHECK(std::get<cmd::SetTrafficEnabled>(b->command).enabled == true);
+    CHECK(a->command.get<cmd::SetTrafficEnabled>().enabled == false);
+    CHECK(b->command.get<cmd::SetTrafficEnabled>().enabled == true);
     CHECK(describe(a->command) == "SetTrafficEnabled off");
     CHECK(describe(b->command) == "SetTrafficEnabled on");
 }
@@ -344,7 +344,7 @@ TEST_CASE("sim commands: every type of a data value survives encode and decode")
         CAPTURE(data_text(v));
         const CommandMessage back =
             round_trip({kSystemPlayer, cmd::SetData{DataOwner::of(ObjectId{4}), "a.b", v}});
-        const auto& set = std::get<cmd::SetData>(back.command);
+        const auto& set = back.command.get<cmd::SetData>();
         CHECK(set.owner == DataOwner::of(ObjectId{4}));
         CHECK(set.key == "a.b");
         CHECK(set.value == v);
@@ -352,7 +352,7 @@ TEST_CASE("sim commands: every type of a data value survives encode and decode")
     // Every scope of an owner.
     for (const DataOwner owner : {DataOwner::global(), DataOwner::player(PlayerId{63})}) {
         const CommandMessage back = round_trip({kSystemPlayer, cmd::AddData{owner, "a.b", 5}});
-        CHECK(std::get<cmd::AddData>(back.command).owner == owner);
+        CHECK(back.command.get<cmd::AddData>().owner == owner);
     }
     // A type or a scope that does not exist is refused.
     oe::Bytes bytes;

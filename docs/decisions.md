@@ -3,6 +3,30 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-115 — 2026-12-17 — `sim::Command` is our own tagged union, not a `std::variant`
+`Command` (196 alternatives) is a class in `commands.hpp` with the same operations a variant
+had (`index()`, `get_if<T>()`, `holds<T>()`, `get<T>()`, `visit(f)`) and its copy, move and
+destroy code in one table in `commands.cpp`. Code that handles a few alternatives uses
+`get_if` or a `CommandSet<...>`. Write `command.get_if<cmd::X>()`, not `std::get_if<cmd::X>(&command)`;
+`Command::kCount` and `Command::Alternative<I>` replace `std::variant_size_v` and
+`std::variant_alternative_t`.
+
+Reason: libc++ instantiates, for a variant, a function per alternative for every copy, move,
+assignment, destruction and visit, and one per (level, alternative) for its recursive storage,
+each with the whole type list in its mangled name: about 84,000 symbols of up to 4.8 KB in
+every translation unit that copied a `Command`. 140 such files made 372 MB objects each, a
+`check` build folder of 28 GB, and test programs of 450 MB (their symbol tables); it filled the
+maintainer's disk several times. Numbers: [performance.md](performance.md) "Build and test
+time". Libstdc++ and MSVC have the same recursion, with shorter names.
+
+Rejected: a derived class of `std::variant` with out-of-line special members (measured: test
+objects 372 MB to 2 MB, but `commands.cpp` stays at 640 MB, a full visit costs 130 MB per file
+and every linked program carries 400 MB of symbol names for the one file); `extern template`
+for the variant (its bases are libc++ internals); precompiled headers or unity builds (they
+repeat the instantiation or hide it, not remove it); `-Wl,-S` (strips the debug map: no file
+and line in sanitizer reports); splitting the protocol into several smaller variants (changes
+the encoding and every `apply_*` site).
+
 ## D-114 — 2026-12-17 — OECallout: freeplay callouts as sim state, methods written in scripts (E9)
 A callout type is a script object with `OnSetup`, `OnSpawn`, `OnReveal`, `OnArrived`,
 `Process` and `OnEnd`; the simulation keeps types, calls and objectives, picks calls by weight

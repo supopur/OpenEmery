@@ -57,7 +57,7 @@ Vec3 Simulation::basket_position(ObjectId ladder) const {
 // --- Commands -----------------------------------------------------------------------
 
 bool Simulation::apply_ladder(const CommandMessage& msg) {
-    const auto* c = std::get_if<cmd::PushLadder>(&msg.command);
+    const auto* c = msg.command.get_if<cmd::PushLadder>();
     if (!c) {
         return false;
     }

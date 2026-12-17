@@ -308,6 +308,12 @@ from the system when present, otherwise CMake fetches a pinned version
   exceptions. Binary parsing goes through `oe::ByteReader`, which is bounds-checked.
 - Strings are UTF-8 `std::string`. Convert at the edge with `oe/core/text.hpp`.
   Convert `std::filesystem::path` with `u8string()`, never `string()`.
+- `sim::Command` is not a `std::variant` (D-115): write `command.get_if<cmd::X>()`, `holds<T>()`,
+  `get<T>()` and `command.visit(f)`, not `std::get_if<cmd::X>(&command)`; use a
+  `CommandSet<...>` when a file handles only a few commands. Do not make another `std::variant`
+  of more than about 30 alternatives in a widely included header: libc++ instantiates tens of
+  thousands of functions per file for it (the cause of 28 GB build folders,
+  [docs/performance.md](docs/performance.md) "Build and test time").
 - Every module gets unit tests. Tests that need game data read `OE_GAME_DIR`
   and skip without it.
 - Doc format: Markdown, one topic per file, facts first. In format docs, mark
