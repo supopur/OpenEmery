@@ -3924,7 +3924,7 @@ void Simulation::count_pose_events() {
 // What a mover's pose needs (PoseState) from its front action, its aim and its counters.
 namespace {
 void set_bit(PoseState& pose, PoseBit bit) {
-    pose.bits = static_cast<std::uint8_t>(pose.bits | bit);
+    pose.bits = static_cast<std::uint16_t>(pose.bits | bit);
 }
 } // namespace
 
@@ -3954,7 +3954,10 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
         set_bit(pose, kPoseAimAt);
         pose.other = cs.aim_target;
     }
-    if (cs.aiming) {
+    const PersonState* ps = persons_.find(m.id);
+    if (ps && ps->long_gun != LongGun::Rifle) {
+        set_bit(pose, kPoseLightGun); // the MP5 and G36 aim standing
+    } else if (cs.aiming) {
         set_bit(pose, kPoseKneel);
     }
 }

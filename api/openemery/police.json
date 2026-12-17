@@ -148,7 +148,8 @@
           "name": "LongGun",
           "values": [
             ["LONGGUN_RIFLE", 0],
-            ["LONGGUN_SMG", 1]
+            ["LONGGUN_SMG", 1],
+            ["LONGGUN_CARBINE", 2]
           ]
         },
         {

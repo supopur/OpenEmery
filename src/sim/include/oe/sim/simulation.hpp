@@ -231,7 +231,7 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
 inline constexpr PlayerId kHostPlayer{1};
 
 // What a person's pose needs beyond its action (render/person_pose.hpp, docs/legacy/animations.md).
-enum PoseBit : std::uint8_t {
+enum PoseBit : std::uint16_t {
     kPoseLed = 1u << 0,     // held by an officer (arrested or linked); `other` is the officer
     kPoseLeading = 1u << 1, // holds a person (`other` unless the front action names someone)
     kPoseAimAt = 1u << 2,   // the upper body points the weapon at `other` (shooting, or aiming by itself)
@@ -240,13 +240,14 @@ enum PoseBit : std::uint8_t {
     kPosePanic = 1u << 5,   // a civilian with the panic behaviour, or fleeing in panic
     kPosePolice = 1u << 6,  // a police squad member (its own fist fight clip)
     kPoseGangster = 1u << 7,
+    kPoseLightGun = 1u << 8, // its rifle is a light long gun (LongGun::Smg, Carbine): aims standing
 };
 // Counters only grow (they wrap at 256): a view plays one clip per new shot, blow, hit or throw
 // even when it skips snapshots, and restarts a script's clip when the same one is set again.
 struct PoseState {
     ObjectId other;          // whom the front action is aimed at (Shoot, FistFight, Arrest, Order, Heal…),
                              // else whom it aims at by itself, else whom it leads or who leads it
-    std::uint8_t bits = 0;   // PoseBit
+    std::uint16_t bits = 0;  // PoseBit
     std::uint8_t mode = 0;   // the front action's mode (Order: OrderKind, Throw: ThrowKind)
     std::uint8_t agent = 0;  // the front action's agent (Halt: HaltType)
     std::uint8_t phase = 0;  // the front action's phase (Action::phase)

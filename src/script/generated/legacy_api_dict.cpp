@@ -18293,6 +18293,7 @@ void setup_memvar_ns_OEPolice()
     G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OEPolice));
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEPolice_LongGun), -1, -2, 1, "LONGGUN_RIFLE=0", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEPolice_LongGun), -1, -2, 1, "LONGGUN_SMG=1", 0, (char*) NULL);
+    G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEPolice_LongGun), -1, -2, 1, "LONGGUN_CARBINE=2", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEPolice_ArrestResist), -1, -2, 1, "RESIST_SHOVE=1", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEPolice_ArrestResist), -1, -2, 1, "RESIST_FIGHT=2", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEPolice_ArrestResist), -1, -2, 1, "RESIST_FLEE=4", 0, (char*) NULL);

@@ -46,6 +46,7 @@ struct PersonPoseInput {
     bool leading = false;  // holds a person: the officer's arrest clips
     bool aim = false;      // points its weapon at someone (also between shots, or while moving)
     bool kneel = false;    // a rifleman that has taken aim (PrepareAim)
+    bool light_gun = false; // its rifle is an MP5 or G36: aims and shoots standing, never kneels
     bool hostage = false;  // a civilian with the hostage behaviour
     bool panic = false;    // a civilian with the panic behaviour, or fleeing
     bool police = false;   // a police squad member
@@ -61,11 +62,12 @@ inline constexpr std::size_t kPersonClipChoices = 8;
 std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::span<std::string_view> out);
 
 // The clip whose upper body (spine_2 and below, render::layer_upper_body) goes over the legs of
-// person_clips while the person moves and aims (shooting while moving), or empty.
+// person_clips while the person moves and aims (shooting while moving), or while a light gun aims
+// standing (targetrifle over idlerifle: there is no standing rifle aim clip), or empty.
 std::string_view person_upper_clip(const PersonPoseInput& in);
 
 // Whether a rifleman kneels: it has taken aim, or it aims or shoots while standing (the rifle's
-// aim and shot clips kneel; likely).
+// aim and shot clips kneel; likely). A light gun never kneels.
 bool person_kneels(const PersonPoseInput& in);
 
 // A clip a script switched a person to (SwitchAnim), as the original plays it: a looping one

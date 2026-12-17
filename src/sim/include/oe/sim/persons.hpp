@@ -82,7 +82,9 @@ inline constexpr std::uint8_t kPersonValueCount = 16;
 
 // Which long gun a person's EQUIP_RIFLE is (OEPolice::SetLongGun): an assault rifle (G36) or a
 // submachine gun (MP5). Both draw the same rifle model; they shoot and sound differently.
-enum class LongGun : std::uint8_t { Rifle = 0, Smg = 1 };
+// Rifle: a marksman's rifle, aimed kneeling. Smg (MP5) and Carbine (G36): light guns, aimed standing;
+// the carbine's shots are the rifle's.
+enum class LongGun : std::uint8_t { Rifle = 0, Smg = 1, Carbine = 2 };
 
 // How hits wound a person (from CombatRules; Simulation sets them).
 struct WoundRules {

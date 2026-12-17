@@ -1281,6 +1281,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.leading = (pose.bits & sim::kPoseLeading) != 0;
     in.aim = (pose.bits & sim::kPoseAimAt) != 0;
     in.kneel = (pose.bits & sim::kPoseKneel) != 0;
+    in.light_gun = (pose.bits & sim::kPoseLightGun) != 0;
     in.hostage = (pose.bits & sim::kPoseHostage) != 0;
     in.panic = (pose.bits & sim::kPosePanic) != 0;
     in.police = (pose.bits & sim::kPosePolice) != 0;

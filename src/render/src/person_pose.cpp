@@ -27,8 +27,8 @@ constexpr int kPriorityFall = 5;
 } // namespace
 
 bool person_kneels(const PersonPoseInput& in) {
-    if (!has(in.equipment, model::kEquipRifle) || moving(in.speed) || in.injured || in.dead || in.carried ||
-        in.led) {
+    if (!has(in.equipment, model::kEquipRifle) || in.light_gun || moving(in.speed) || in.injured || in.dead ||
+        in.carried || in.led) {
         return false;
     }
     return in.kneel || in.aim || in.activity == PersonActivity::Shoot;
@@ -98,7 +98,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         case PersonActivity::Heal: add("treatinjured1"); break;
         case PersonActivity::Lift: add("getinjuredup"); break;
         case PersonActivity::EnterVehicle: add("carenter"); break;
-        case PersonActivity::Shoot: add(rifle ? "targetrifle" : "pistoltarget"); break;
+        case PersonActivity::Shoot:
+            add(rifle ? (in.light_gun ? "idlerifle" : "targetrifle") : "pistoltarget"); // light: aim layered on
+            break;
         case PersonActivity::FistFight: {
             static constexpr std::array<std::string_view, 3> kFights = {"fistfight", "fistfight01",
                                                                          "fistfight02"};
@@ -148,11 +150,12 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
 }
 
 std::string_view person_upper_clip(const PersonPoseInput& in) {
-    if (!in.aim || !moving(in.speed) || in.injured || in.dead || in.carried || in.carrying || in.led ||
-        in.leading) {
+    const bool rifle = has(in.equipment, model::kEquipRifle);
+    if (!in.aim || !(moving(in.speed) || (rifle && in.light_gun)) || in.injured || in.dead || in.carried ||
+        in.carrying || in.led || in.leading) {
         return {};
     }
-    return has(in.equipment, model::kEquipRifle) ? "targetrifle" : "pistoltarget";
+    return rifle ? "targetrifle" : "pistoltarget";
 }
 
 std::span<const double> fist_strikes_ms(std::string_view clip) {
@@ -330,7 +333,8 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters count
             start("throwgrenade02", kPriorityThrow, false, clips);
         }
         if (counters.shots != counters_.shots) {
-            start(rifle ? "shootrifle" : "pistolshoot", kPriorityShot, move, clips);
+            // A light gun's shot is the upper body only: shootrifle kneels.
+            start(rifle ? "shootrifle" : "pistolshoot", kPriorityShot, move || (rifle && in.light_gun), clips);
         }
         if (counters.hits != counters_.hits && in.activity != PersonActivity::FistFight) {
             start("becomeshot", kPriorityHit, move, clips);

@@ -253,7 +253,9 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
         p->vest = std::clamp(value, 0.0f, 1.0f);
         p->vest_from_resistance = false; // a script's vest comes on top of any resistance
         break;
-    case PersonValue::LongGun: p->long_gun = value >= 0.5f ? LongGun::Smg : LongGun::Rifle; break;
+    case PersonValue::LongGun:
+        p->long_gun = value >= 1.5f ? LongGun::Carbine : value >= 0.5f ? LongGun::Smg : LongGun::Rifle;
+        break;
     }
 }
 

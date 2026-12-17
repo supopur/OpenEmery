@@ -104,7 +104,9 @@ From the clips' bone poses in `adult_anim.vmo` (`hand_r` and `pelvis` per frame)
   with no extra offset.
 - **Rifle shooting kneels.** `targetrifle`, `shootrifle` and `kneelrifleidle` have the
   pelvis at 24 (standing: about 57). A rifleman going to aim plays `kneelrifle`, and
-  `standrifle` when he gets up. There is no standing rifle aim clip.
+  `standrifle` when he gets up. There is no standing rifle aim clip. OpenEmery's light long guns
+  (MP5, G36: `OEPolice::LONGGUN_SMG`, `LONGGUN_CARBINE`) never kneel: `idlerifle` with the upper
+  body of `targetrifle`, and `shootrifle` on the upper body only (D-135, maintainer 2026-12-17).
 - **Fist strikes.** The times the leading fist is furthest ahead (ms): `fistfight` 666, 1666,
   2333; `fistfight01` 833, 1999, 3333; `fistfight02` 433, 1166, 2499; `fistfightpol` 1666, 2166,
   3499; `streetfight01` 1333, 2999; `streetfight02` 666, 1333, 2166

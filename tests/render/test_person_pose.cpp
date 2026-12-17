@@ -151,6 +151,16 @@ TEST_CASE("person pose: weapons, aiming and kneeling riflemen") {
     CHECK(clips(rifle).front() == "walkrifle");
     rifle.aim = true;
     CHECK(person_upper_clip(rifle) == "targetrifle");
+
+    // An MP5 or G36 aims and shoots standing: the aim over the standing rifle idle.
+    PersonPoseInput light;
+    light.equipment = model::kEquipRifle;
+    light.light_gun = true;
+    light.aim = true;
+    light.activity = PersonActivity::Shoot;
+    CHECK_FALSE(person_kneels(light));
+    CHECK(clips(light).front() == "idlerifle");
+    CHECK(person_upper_clip(light) == "targetrifle");
 }
 
 TEST_CASE("person pose: police orders, arrests, fights and crowds") {

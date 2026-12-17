@@ -1663,7 +1663,7 @@ const ScopeInfo kScopes[] = {
     {"OEWeather", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 470;
+const std::size_t kConstantCount = 471;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -2089,6 +2089,7 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_WET_CHEMICAL"},
     {"OEPolice", "LONGGUN_RIFLE"},
     {"OEPolice", "LONGGUN_SMG"},
+    {"OEPolice", "LONGGUN_CARBINE"},
     {"OEPolice", "RESIST_SHOVE"},
     {"OEPolice", "RESIST_FIGHT"},
     {"OEPolice", "RESIST_FLEE"},
