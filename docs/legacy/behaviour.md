@@ -80,7 +80,8 @@ top edge (**confirmed**).
      a single unit. Mods define groups by default, e.g. for dispatch-centre (Leitstelle)
      logic. Script side: `IsInGroup` and related functions.
 3. **Commands.** The command buttons of the selected unit, or the commands that all selected
-   units share, in a grid (5 per row). Picking one makes it the active command (right-click
+   units share, in a grid (5 per row), sorted by the commands' group number (**likely**, the
+   maintainer's memory, 2026-12-17; ungrouped commands first is OpenEmery's reading). Picking one makes it the active command (right-click
    then runs it). Script side: `EnableCommand`, `IsCommandEnabled`, `SetCurrentCommand`,
    `IsCurrentCommand`, `SetCommandable`, `BlinkPopupMenuCommand`. How OpenEmery fills and
    runs the bar, and what is still a guess: [scripts.md](scripts.md#as-openemery-runs-them).

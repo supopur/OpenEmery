@@ -64,7 +64,7 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
         return sim.world().find_command(sim.world().slot(id), name) != nullptr;
     };
 
-    SUBCASE("the bar: prototype order, one member per group, CheckPossible, callers, flags") {
+    SUBCASE("the bar: group order, one member per group, CheckPossible, callers, flags") {
         const sim::ObjectId units[] = {car};
         auto bar = command_bar(host, sim, units);
         // LightOff comes first in the list, but LightOn passes CheckGroupVisibility.
@@ -82,10 +82,12 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
 
         const sim::ObjectId medics[] = {doc};
         bar = command_bar(host, sim, medics);
-        CHECK(names(bar) == std::vector<std::string>{"MoveTo", "EnterCar", "Heal", "GetAxe", "GetShears", "PersonOnly"});
-        CHECK(bar[3].equipment);
+        // Ungrouped commands first, then the equipment (group 100), each in list order.
+        CHECK(names(bar) ==
+              std::vector<std::string>{"MoveTo", "EnterCar", "Heal", "PersonOnly", "GetAxe", "GetShears"});
         CHECK(bar[4].equipment);
-        CHECK(bar[3].label == "FetchAxe");
+        CHECK(bar[5].equipment);
+        CHECK(bar[4].label == "FetchAxe");
 
         // Several units: what they share, in the first unit's order.
         const sim::ObjectId both[] = {doc, car};
@@ -180,8 +182,41 @@ TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style
     // A command that shows only while Ctrl is held (the server asks with the client's keys).
     set_left_ctrl(true);
     CHECK(names(settled_command_bar(host, sim, units, open)) ==
-          Names{"TabOne", "TabTwo", "Walk", "TabItemB", "CtrlOnly"});
+          Names{"TabOne", "TabTwo", "Walk", "CtrlOnly", "TabItemB"}); // ungrouped before groups
     set_left_ctrl(false);
+}
+
+TEST_CASE("command dispatch: the bar is laid out by group number, ties in list order") {
+    sim::SimSetup setup;
+    model::UnitPrototype unit;
+    // Listed out of group order: 30, -, 100, 10, 30101, -, 100, 20.
+    unit.commands = {"Group30", "Free1", "Gear2", "Group10", "Tab301", "Free2", "Gear1", "Group20"};
+    setup.units.emplace("unit.e4p", unit);
+    sim::Simulation sim(setup);
+    const sim::ObjectId id = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "unit.e4p", "unit", {0, 0, 0}, 0, sim::PlayerId{1}});
+    REQUIRE(sim.world().exists(id));
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/order.script", read_script("order.script")));
+    const sim::ObjectId units[] = {id};
+    using Names = std::vector<std::string>;
+    // Ungrouped (CGROUP_DEFAULT, 0) first, then by group number; within a group, list order.
+    const Names sorted{"Free1", "Free2", "Group10", "Group20", "Group30", "Gear2", "Gear1", "Tab301"};
+    CHECK(names(command_bar(host, sim, units)) == sorted);
+    // A command assigned later takes its group's place, not the end.
+    sim.execute(sim::cmd::RemoveCommand{id, "Group10"});
+    sim.execute(sim::cmd::AssignCommand{id, "Group10"});
+    CHECK(names(command_bar(host, sim, units)) == sorted);
+    // Several units: the same order.
+    const sim::ObjectId other = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "unit.e4p", "other", {100, 0, 0}, 0, sim::PlayerId{1}});
+    const sim::ObjectId both[] = {other, id};
+    CHECK(names(command_bar(host, sim, both)) == sorted);
 }
 
 TEST_CASE("navigator script functions reach the interface state") {

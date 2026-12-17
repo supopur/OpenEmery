@@ -407,8 +407,10 @@ TEST_CASE("server: command scripts read the game's texts while they load, and ev
     std::string script;
     const char* names[] = {"AlarmA", "AlarmB", "AlarmC", "AlarmD", "AlarmE", "AlarmF", "AlarmG"};
     for (int i = 0; i < 7; ++i) {
-        // A and B take their group from the texts; the rest have their own (more than a row).
-        const std::string group = i < 2 ? std::string("Math::atoi(number) + 12345") : std::to_string(500 + i);
+        // A and B take their group from the texts (12352, 12357); the rest have their own, after
+        // them (the bar is sorted by group), and with them the bar has more than a row.
+        const std::string group =
+            i < 2 ? std::string("Math::atoi(number) + 12345") : std::to_string(12360 + i);
         const std::string key = i == 1 ? "B_int" : "A_int";
         script += std::string("object ") + names[i] + " : CommandScript\n{\n\t" + names[i] +
                   "()\n\t{\n\t\tchar number[3];\n\t\tGame::GetGameString(\"" + key +
