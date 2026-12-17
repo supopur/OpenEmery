@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <optional>
+#include <string>
 
 using namespace oe;
 using namespace oe::sim;
@@ -201,7 +202,11 @@ TEST_CASE("keep action: the legacy rule cancels the action on every move") {
 }
 
 TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
-    Simulation sim(setup());
+    // A grown fire that takes a while to knock down, so the spray is still going when the walk
+    // starts (the default balance puts a small fire out in under a second).
+    SimSetup s = setup();
+    s.fire.params.fire_extinguish_time_scale = 0.05f;
+    Simulation sim(s);
     const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {0, 0, 0});
     const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});
     const ObjectId ff = spawn(sim, ObjectKind::Person, "", {300, 0, 0}, PlayerId{1});
@@ -209,7 +214,7 @@ TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
     sim.execute(cmd::ConnectHose{ff, hydrant, -1});
     REQUIRE(sim.hose_of(ff) != nullptr);
     sim.execute(cmd::Ignite{crate, {}, 0});
-    run(sim, 5, ff, Action::Type::Extinguish);
+    run(sim, 60, ff, Action::Type::Extinguish);
     REQUIRE(sim.fire().is_burning(crate));
     REQUIRE(sim.hose_of(ff) != nullptr);
 
@@ -223,8 +228,8 @@ TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
     sim.execute(spray);
     REQUIRE_FALSE(mover(sim, ff).actions.empty()); // the order was taken
     const Log sprayed = run(sim, 1, ff, Action::Type::Extinguish);
-    INFO("finished: " << (sprayed.finished ? (*sprayed.finished ? "ok" : "failed") : "no"));
-    INFO("burning: " << sim.fire().is_burning(crate) << ", hose: " << (sim.hose_of(ff) != nullptr));
+    INFO("finished: " << std::string(sprayed.finished ? (*sprayed.finished ? "ok" : "failed") : "no"));
+    INFO("burning: " << sim.fire().is_burning(crate) << ", MW: " << sim.fire().heat_release(crate));
     REQUIRE_FALSE(mover(sim, ff).actions.empty());
     REQUIRE(mover(sim, ff).actions.front().type == Action::Type::Extinguish);
 
