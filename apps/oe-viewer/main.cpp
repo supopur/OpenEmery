@@ -1381,7 +1381,7 @@ int main(int argc, char** argv) {
             g.wet_quality = on && wet_variant ? (l.wet_roads ? gw.wet_quality : std::min<std::uint8_t>(gw.wet_quality, 1)) : 0;
             g.puddles = gw.puddles;
             g.snow_cover = gw.snow_cover;
-            g.slush = gw.slush;
+            g.slush_on = gw.slush;
             sim_view.set_ground_weather(gw.vehicle_snow, gw.slush);
             ground_grids.reset();
             if (opt.sim) {

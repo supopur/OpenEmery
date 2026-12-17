@@ -35,7 +35,7 @@ struct GroundWeatherFrame {
     std::uint8_t wet_quality = 2; // 0 off, 1 darker and glossy, 2 also lamp streaks and ripples
     bool puddles = true;
     bool snow_cover = true; // snow on the ground, roads and roofs of buildings
-    bool slush = true;
+    bool slush_on = true; // darker tracks where traffic drove (the map above)
 };
 
 } // namespace oe::render

@@ -2351,7 +2351,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         lu.ground_flags[0] = wet_here ? gw.wet_quality : 0u;
         lu.ground_flags[1] = gw.puddles ? 1u : 0u;
         lu.ground_flags[2] = gw.snow_cover && snow_here ? 1u : 0u;
-        lu.ground_flags[3] = gw.slush && grid && slush_any_ && snow_here ? 1u : 0u;
+        lu.ground_flags[3] = gw.slush_on && grid && slush_any_ && snow_here ? 1u : 0u;
     }
     for (std::uint32_t i = 0; i < lights; ++i) {
         const render::Light& l = frame.lights[i];
