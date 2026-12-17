@@ -67,6 +67,8 @@ float surface_shine = 0.0;
 // own snow on the surfaces that face up, a vehicle's roof; 0 none) and how burnt or hot it is
 // (such surfaces keep no snow).
 float surface_snow = -1.0;
+// 0 on alpha-tested surfaces (foliage): they may be wet but hold no puddle.
+float surface_puddles = 1.0;
 float surface_hot = 0.0;
 
 // How much of light `index` reaches the surface (1 = all): sun shadows for the
@@ -432,9 +434,11 @@ vec2 ripple_slope(vec2 p, float t, float rain) {
 
 // What weather does to the surface: darkens it and whitens it (in `s.albedo`), and returns how wet it
 // is, how much of that is puddle, and the normal wet ground and puddles mirror the sky in.
-void ground_weather(inout Surface s, out float wet, out float puddle, out vec3 mirror_normal) {
+void ground_weather(inout Surface s, out float wet, out float puddle, out float shine,
+                    out vec3 mirror_normal) {
     wet = 0.0;
     puddle = 0.0;
+    shine = 0.0;
     mirror_normal = s.normal;
     bool own = surface_snow >= 0.0; // a vehicle, a prop or a person: not the ground
     bool wet_on = ground_flags.x != 0u;
@@ -457,6 +461,15 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out vec3 m
         }
     }
 
+    // Asphalt and concrete are grey or black: low saturation, low to mid brightness, in the surface's
+    // own colour before the weather touches it, with soft edges so that the texture's pixels do not
+    // show in the mask. Grass, dirt, sand and everything coloured is not (no game data decides this).
+    float high = max(s.albedo.r, max(s.albedo.g, s.albedo.b));
+    float chroma = high - min(s.albedo.r, min(s.albedo.g, s.albedo.b));
+    float luma = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+    float grey = (1.0 - smoothstep(0.14, 0.30, chroma / max(high, 0.03))) *
+                 (1.0 - smoothstep(0.30, 0.50, luma));
+
     // Wet: flat surfaces, patchy while it dries, and not under snow.
     float flat_up = smoothstep(0.9, 0.98, s.normal.z);
     if (wet_on && cover.x > 0.0 && flat_up > 0.0) {
@@ -464,19 +477,24 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out vec3 m
         wet = smoothstep(0.5 * patchy, 0.5 * patchy + 0.35, cover.x) * flat_up * (1.0 - snow);
         // Puddles fill the low spots as the ground gets wetter: noise stands for the lows.
         float level = clamp((cover.x - 0.45) / 0.55, 0.0, 1.0);
-        // Puddles lie on the terrain and the roads only: not on props or vehicles (own), nor on
-        // roofs and tree canopies (surface_snow below -1.5).
-        if (wet > 0.0 && ground_flags.y != 0u && !own && surface_snow > -1.5 && level > 0.0) {
+        // Puddles lie only on grey or black surfaces (the mask above) of the terrain and roads, and on
+        // flat roofs (normal.z above ~0.97, about 14 degrees; scenery, surface_snow below -1.5): never
+        // on grass, pitched roofs, foliage (alpha-tested), props, people or vehicles (own).
+        bool roof = surface_snow <= -1.5;
+        float flat_roof = roof ? smoothstep(0.965, 0.985, s.normal.z) : 1.0;
+        if (wet > 0.0 && ground_flags.y != 0u && !own && level > 0.0 && surface_puddles > 0.5 && grey * flat_roof > 0.0) {
             float n = 0.7 * value_noise3(s.position * 0.0045 + vec3(11.0)) + 0.3 * value_noise3(s.position * 0.02);
             float edge = 0.9 - 0.25 * level;
-            puddle = smoothstep(edge, edge + 0.06, n) * wet;
+            puddle = smoothstep(edge, edge + 0.08, n) * wet * grey * flat_roof;
             if (puddle > 0.0 && ground_flags.x >= 2u && ground_params.z > 0.02) {
                 vec2 slope = ripple_slope(s.position.xy, fire_params.y, ground_params.z);
                 mirror_normal = normalize(s.normal - vec3(slope, 0.0) * puddle);
             }
         }
     }
-    s.albedo *= 1.0 - 0.35 * wet - 0.25 * puddle;
+    s.albedo *= 1.0 - 0.3 * wet - 0.25 * puddle;
+    // The sky shows in wet grey ground; coloured ground (grass) only darkens, a little shine.
+    shine = wet * mix(0.25, 1.0, grey);
     if (snow > 0.0) {
         // Where traffic drove the snow is trodden grey; on a roof or the verge it stays white.
         vec3 colour = mix(vec3(0.80, 0.82, 0.86), vec3(0.16, 0.16, 0.17), 0.85 * (own ? 0.0 : slush));
@@ -491,7 +509,7 @@ vec3 wet_gloss(Surface s, float wet, float puddle, vec3 mirror_normal) {
     vec3 v = normalize(eye.xyz - s.position);
     float n_dot_v = clamp(dot(mirror_normal, v), 0.0, 1.0);
     float fresnel = pow(1.0 - n_dot_v, 5.0);
-    float f = mix(0.02 + 0.45 * fresnel, 0.3 + 0.7 * fresnel, puddle);
+    float f = mix(0.02 + 0.3 * fresnel, 0.2 + 0.7 * fresnel, puddle);
     return sky_radiance(reflect(-v, mirror_normal)) * (f * wet);
 }
 
@@ -501,7 +519,8 @@ vec3 evaluate_lighting(Surface s) {
     // Weather: wet ground is darker and glossy, puddles mirror, snow whitens what faces up.
     float wet, puddle;
     vec3 mirror_normal;
-    ground_weather(s, wet, puddle, mirror_normal);
+    float shine;
+    ground_weather(s, wet, puddle, shine, mirror_normal);
     float streaks = ground_flags.x >= 2u ? wet : 0.0; // the lamps' images in wet ground
     vec3 streak = vec3(0.0);
     vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);
@@ -528,7 +547,7 @@ vec3 evaluate_lighting(Surface s) {
             irradiance += lights[i].color.rgb * (n_dot_l * attenuation * light_visibility(i, s, n_dot_l));
         }
     }
-    vec3 gloss = wet > 0.0 ? wet_gloss(s, wet, puddle, mirror_normal) : vec3(0.0);
+    vec3 gloss = shine > 0.0 ? wet_gloss(s, shine, puddle, mirror_normal) : vec3(0.0);
     return s.albedo * irradiance + shine_back(s, retro) + streak * (0.35 * streaks + 0.65 * puddle) + gloss;
 }
 

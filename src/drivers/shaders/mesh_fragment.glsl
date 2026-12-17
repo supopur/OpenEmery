@@ -129,6 +129,9 @@ void main() {
     surface_shine = material_params.z > 0.5 ? texel.a : 0.0;
     // Weather on the surface (lighting.glsl "Ground weather"): the instance's snow, and fire melts it.
     surface_snow = in_burn.z;
+#ifdef ALPHA_TEST
+    surface_puddles = 0.0; // foliage: wet, but no puddle on a canopy
+#endif
     surface_hot = max(in_burn.x, in_burn.y);
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
