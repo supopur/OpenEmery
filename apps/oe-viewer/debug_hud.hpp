@@ -2,6 +2,7 @@
 // Developer debug HUD (Dear ImGui), D-086.
 // See docs/debug-hud.md for the contract and panel rules.
 
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -11,6 +12,10 @@ namespace oe::drivers {
 class Renderer;
 struct RendererConfig;
 } // namespace oe::drivers
+
+namespace oe::render {
+struct GraphicsSettings;
+} // namespace oe::render
 
 namespace oe::viewer {
 
@@ -37,6 +42,10 @@ struct DebugContext {
     bool* paused = nullptr;                    // the animation (Space)
     double* clip_time_ms = nullptr;            // back to 0 when the clip changes
     bool* game_hud = nullptr; // show the game's interface; null when it is not loaded (--no-hud)
+    // The one source of the graphics switches (render/graphics_settings.hpp); main applies it to the
+    // scene every frame, so a panel changes it and nothing else. `graphics_file`: where Save writes.
+    render::GraphicsSettings* graphics = nullptr;
+    const std::filesystem::path* graphics_file = nullptr;
 };
 
 class DebugHud {

@@ -100,9 +100,11 @@ ImU32 color_of(MapLayer layer) {
 
 } // namespace
 
-MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill)
+MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill,
+                 const render::GraphicsSettings& graphics)
     : renderer_(renderer), loader_(files, loader_threads()), assets_(renderer, loader_),
       spill_(std::move(spill)) {
+    graphics_ = graphics;
     for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
         shown_[i] = editor::is_object_layer(static_cast<MapLayer>(i));
     }
@@ -110,11 +112,16 @@ MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesy
     for (const MapLayer layer : {MapLayer::Liquids, MapLayer::DetailPolygons, MapLayer::Decals}) {
         shown_[static_cast<std::size_t>(layer)] = true;
     }
-    scene_.apply_view_options(viewer::ViewOptions{});
+    viewer::ViewOptions defaults;
+    defaults.shadows = graphics_.shadows.sun;
+    defaults.water = graphics_.water.quality;
+    scene_.apply_view_options(defaults);
 }
 
 Result<void> MapView::show_model(const std::string& path) {
     viewer::ViewOptions options;
+    options.shadows = graphics_.shadows.sun;
+    options.water = graphics_.water.quality;
     options.time_of_day = 12 * 3600.0; // loads the game's daylight, so that night can be previewed
     if (auto r = viewer::load_model_view(loader_, assets_, renderer_, path, options, scene_); !r) {
         return r.error();
@@ -227,7 +234,9 @@ Result<void> MapView::save_as(const std::string& path, const std::filesystem::pa
 
 Result<void> MapView::show_map(const std::string& path) {
     auto stream = std::make_unique<viewer::MapStream>();
-    const viewer::ViewOptions options;
+    viewer::ViewOptions options;
+    options.shadows = graphics_.shadows.sun;
+    options.water = graphics_.water.quality;
     const model::TerrainTexture* floor = document_->floor() ? &*document_->floor() : nullptr;
     if (auto r = stream->start(loader_, assets_, renderer_, document_->map(), path, options, scene_, floor);
         !r) {
@@ -955,8 +964,12 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     scene_.time_s = time;
     render::FrameParams p = scene_.frame(aspect);
     const float rain = std::clamp(environment.rain, 0.0f, 1.0f);
-    p.wetness = rain;
-    p.fog = std::max(environment.fog, 0.35f * rain); // rain alone brings a little mist
+    const render::LightSettings& light_settings = graphics_.lights;
+    p.wetness = light_settings.wet_roads ? rain : 0.0f;
+    // Rain alone brings a little mist.
+    p.fog = light_settings.fog_light ? std::max(environment.fog, 0.35f * rain) : 0.0f;
+    p.bloom_levels = light_settings.bloom_levels;
+    p.fog_divide = light_settings.fog_divide;
     if (scene_.camera.orthographic) {
         // Fog is measured from the eye, which the long lens puts far behind everything.
         p.fog = 0;
@@ -966,7 +979,7 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     if (!document_ || !environment.lights) {
         return p;
     }
-    p.bloom = 1;
+    p.bloom = light_settings.bloom;
     std::uint16_t groups = 0;
     bool enhanced = true;
     std::string forced = environment.headlights ? "head" : "";

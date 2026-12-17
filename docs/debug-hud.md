@@ -4,7 +4,7 @@ A developer overlay for `oe-viewer`: switch features on and off, tune values liv
 read statistics, without restarting with other command line flags. It is a tool for
 developers only; the game's own interface stays `oe::ui` (D-078). Decision: D-086.
 
-Status: **first version done** on branch `debug-hud`: Frame, Render, Camera, Sim, Selection, Fire, Lights and Audio panels.
+Status: **first version done** on branch `debug-hud`: Frame, Render, Camera, Sim, Selection, Fire, Lights and Audio panels; Graphics added by stage 0a of the graphics plan.
 
 ## What the user sees
 
@@ -80,7 +80,7 @@ one line in `main.cpp`).
   control read-only and note it in this file under "Missing".
 - Render and viewer state (`Scene`, `ViewOptions`, `FireDemo`, the renderer's settings) is owned
   by the main thread and may be changed directly.
-- Every control that a command line flag also sets uses the same code path as that flag.
+- Every control that a command line flag also sets uses the same code path as that flag. The graphics switches (`--shadows`, `--water`, `--fire`, `--bloom`, `--light-shadows`, `--emergency-shadows`, `--beacons`, and the fog and wet-road switches) are fields of `render::GraphicsSettings`, reachable as `DebugContext::graphics`: a panel (View/Render, Lights, Fire and View/Graphics alike) changes that struct and nothing else; `main.cpp` applies it to the scene every frame.
 - No per-frame heap allocations when the HUD is hidden; `DebugHud::frame` does nothing then.
 - A panel shows a `(?)` tooltip for any value whose unit or meaning is not obvious.
 
@@ -90,6 +90,7 @@ one line in `main.cpp`).
 |---|---|---|---|
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
 | View | Render: VSync, wait for GPU, game interface, animation pause and clip, shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
+| View | Graphics: the tier buttons and "Custom" (with a reset), every field of `render::GraphicsSettings` (drawn from `visit_graphics_fields`, so new stages appear by themselves), a note when MSAA needs a restart, Save and Load saved (`graphics.toml`, presentation.md "Graphics settings") | gfx-0a | written, not built |
 | View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, script data by key prefix, commands) | hud-select | done |
@@ -116,7 +117,7 @@ one line in `main.cpp`).
 
 ## Missing
 
-- Set only at start, so not in the HUD: `--msaa` (the pipelines are built for it), `--audio`,
+- Set only at start: `--msaa` (the pipelines are built for it) is shown in View/Graphics with a restart note and saved, but takes effect at the next start. Not in the HUD at all: `--audio`,
   `--threads`, `--light-stress`, `--no-hud` (the game interface is then not loaded).
 - `Sim/Sim`: 3D walk grid (`NavGrid`) and navmesh debug overlays (no 3D overlay exists in `oe-viewer` yet; read-only `NavGrid` dimensions are shown).
 - `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.

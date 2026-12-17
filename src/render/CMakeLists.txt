@@ -23,8 +23,10 @@ add_library(oe_render
   src/hero_lights.cpp
   src/daylight.cpp
   src/hose.cpp
+  src/graphics_settings.cpp
 )
 add_library(oe::render ALIAS oe_render)
 target_include_directories(oe_render PUBLIC include)
-target_link_libraries(oe_render PUBLIC oe::core oe::model)
+# oe::codec: graphics_settings.cpp writes and reads its TOML file with codec/native/toml.
+target_link_libraries(oe_render PUBLIC oe::core oe::model PRIVATE oe::codec)
 oe_set_warnings(oe_render)

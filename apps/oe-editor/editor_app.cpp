@@ -196,7 +196,7 @@ void EditorApp::load_view() {
         if (!setup_.cache_root.empty()) {
             spill = setup_.cache_root / ("undo-" + editor::to_string(editor::make_element_id()) + ".tmp");
         }
-        view_ = std::make_unique<MapView>(renderer_, workspace_->files, std::move(spill));
+        view_ = std::make_unique<MapView>(renderer_, workspace_->files, std::move(spill), setup_.graphics);
         controls_.reset();
         renderer_.capture_mouse(false);
     };

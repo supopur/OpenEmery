@@ -14,6 +14,7 @@
 #include "oe/editor/open_document.hpp"
 #include "oe/editor/pick.hpp"
 #include "oe/editor/transform.hpp"
+#include "oe/render/graphics_settings.hpp"
 
 #include <array>
 #include <deque>
@@ -51,7 +52,10 @@ using Excluded = std::unordered_set<std::uint64_t>;
 class MapView {
   public:
     // `files` must outlive the view. `spill`: where undo steps go when memory is full.
-    MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill = {});
+    // `graphics`: the user's saved settings (render/graphics_settings.hpp) for shadows, water, bloom,
+    // fog light and wet roads in the viewport.
+    MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill = {},
+            const render::GraphicsSettings& graphics = {});
 
     Result<void> show_model(const std::string& path);
     Result<void> open_map(const std::string& path);
@@ -186,6 +190,7 @@ class MapView {
     drivers::Renderer& renderer_;
     assets::AssetLoader loader_;
     assets::GpuAssets assets_;
+    render::GraphicsSettings graphics_;
     viewer::Scene scene_;
     viewer::ViewLights lights_;
     std::unique_ptr<viewer::MapStream> stream_;

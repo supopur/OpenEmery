@@ -43,6 +43,50 @@ fragment slot 3, exactly 4096 bytes).
 `tools/compile_shaders.py` rejects a larger block. A block that must grow is split (an
 SDL_GPU stage has 4 uniform slots; `water.frag` uses all four) or becomes a storage buffer.
 
+## Graphics settings
+
+Built (docs/graphics-plan.md stage 0a, D-120): `render::GraphicsSettings`
+(`src/render/include/oe/render/graphics_settings.hpp`) is the one struct that holds every graphics
+switch: MSAA samples and SMAA, sun shadows, light shadows and emergency-lamp shadows, beacons,
+bloom, fog light, wet roads, water, fire quality and budgets, lit night windows. One sub-struct per
+effect; a stage adds its fields to its own sub-struct **and one line to `visit_graphics_fields`**
+in the header, which saving, "Custom", clamping and the debug HUD's panel all read.
+
+- **Tiers.** `GraphicsSettings::for_tier` sets every field. Low is SMAA alone (`msaa_samples` 1) with
+  Low sun shadows, no light shadows, Low water and fire and a smaller bloom and fog pass: it costs
+  no more than the viewer did before the plan (MacBook Air, 60 fps). Medium adds MSAA 2; High (what
+  a default-built struct holds) is MSAA 4 with everything on; Ultra is MSAA 8, all emergency lamps
+  casting shadows, a finer fog pass and bigger fire budgets (about 4 ms more). The exact values are
+  in `graphics_settings.cpp`; `tier` is the last tier applied, and `is_custom()` says whether any
+  field differs from it.
+- **Client-only.** Saved per user, never in maps or mods, never replicated (D-093). Weather values
+  (how wet, how foggy) are not settings: `--wet` and `--fog` stay amounts of the weather, and the
+  settings only switch the effects that show them.
+- **The file** `graphics.toml` lives in the user's preference folder
+  `SDL_GetPrefPath("OpenEmery", "graphics")`, shared by `oe-viewer` and `oe-editor` (the path lookup
+  is the program's; `render` only reads and writes a path). TOML through `codec/native`'s canonical
+  writer (`oe_render` links `oe::codec` privately for it): `schema = 1`, `kind = "graphics"`,
+  `tier`, then one table per sub-struct with every field. Reading starts from the file's tier, so
+  keys the file lacks keep the tier's value; unknown keys are ignored; a value of the wrong type is
+  left out, a number out of range is clamped and the sample count snaps to 1, 2, 4 or 8, each with a
+  warning. Only bad TOML, another kind of file or a newer schema is an error, and then the program
+  uses the defaults. Saving goes through a temporary file.
+- **`oe-viewer`.** `--graphics low|medium|high|ultra|saved` picks the tier. A window you play in
+  (no `--screenshot`, `--benchmark` or `--offscreen`) starts from the saved file, else from High;
+  screenshots and benchmarks start from High so that pictures and numbers compare, unless
+  `--graphics saved`. The single-field flags (`--msaa`, `--shadows`, `--water`, `--fire`,
+  `--bloom`, `--light-shadows`, `--emergency-shadows`, `--beacons`) are applied on top of the tier,
+  whatever their order on the command line. `main.cpp` copies the settings to the scene, the lights
+  and the fire effects at the start of every frame, so a flag, the **View/Graphics** panel and a
+  loaded file all take one path; MSAA is read once when the renderer is created, so changing it
+  needs a restart (the panel says so). The keys `O` (shadows) and `H` (water) write back into the
+  settings.
+- **`oe-editor`.** Reads the saved file at start (not with `--hidden` or `--config-dir`): its MSAA
+  samples, sun shadows, water, bloom, fog light and wet roads. It has no panel for it; change them
+  in the viewer.
+- **Not yet drawn.** `smaa` and `night_windows` are stored and shown, but nothing draws them until
+  stages 1 and 2 land.
+
 ## Lights
 
 Design (D-083) for every light emitter: vehicles, street lamps, windows, traffic lights and

@@ -550,6 +550,11 @@ on Linux `~/.local/share/OpenEmery/oe-editor/`):
 A damaged preferences file gives defaults; delete `layout.ini` (or Reset layout) for the default
 docking.
 
+The graphics settings are not in this folder: `graphics.toml` is in the shared folder
+`SDL_GetPrefPath("OpenEmery", "graphics")`, written by `oe-viewer`'s View/Graphics panel
+(presentation.md "Graphics settings"). The editor reads it at start (MSAA samples, sun shadows,
+water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-dir` run reads none.
+
 ## Code
 
 | Path | Content |

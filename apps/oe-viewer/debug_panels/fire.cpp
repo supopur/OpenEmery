@@ -276,11 +276,12 @@ void draw_fire_panel(DebugContext& ctx) {
     static double copied_until = -1.0;
 
     // 1. Visual & Overlay
-    if (ctx.fire) {
-        int q = static_cast<int>(ctx.fire->quality());
+    if (ctx.fire && ctx.graphics) {
+        // A field of the graphics settings, applied by main (View/Graphics, View/Render).
+        int q = static_cast<int>(ctx.graphics->fire.quality);
         const char* q_names[] = {"Off", "Low", "High"};
         if (ImGui::Combo("Fire quality", &q, q_names, 3)) {
-            ctx.fire->set_quality(static_cast<render::FireQuality>(q));
+            ctx.graphics->fire.quality = static_cast<render::FireQuality>(q);
         }
         help_marker("Matches --fire off|low|high: Off disables fire particles, Low caps lights/particles and "
                     "disables haze.");

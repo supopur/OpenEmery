@@ -42,6 +42,17 @@ class FireDemo {
         quality_ = quality;
         effects_.settings().quality = quality;
     }
+    // The user's fire settings (render::GraphicsSettings::fire): quality and the particle and light
+    // budgets. The wind and the rest of FireSettings stay as they are.
+    void apply_settings(const render::FireSettings& settings) {
+        quality_ = settings.quality;
+        render::FireSettings& own = effects_.settings();
+        own.quality = settings.quality;
+        own.budget_high = settings.budget_high;
+        own.budget_low = settings.budget_low;
+        own.lights_high = settings.lights_high;
+        own.lights_low = settings.lights_low;
+    }
     std::uint32_t demo_fires() const { return demo_fires_; }
     void retrigger_demo(Scene& scene, std::uint32_t count) {
         demo_fires_ = count;

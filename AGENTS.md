@@ -255,7 +255,8 @@ window, let the viewer write a screenshot and open the PNG:
 ```bash
 ./build/dev/apps/oe-viewer/oe-viewer --screenshot out.png "reference/game/911 - First Responders" "mod:Maps/m05.e4m"
 ```
-Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame times,
+`--graphics low|medium|high|ultra|saved` picks the graphics tier and the single-field flags change one
+field of it (docs/presentation.md "Graphics settings"). Measure with `--benchmark <seconds>` (Release build, a map, vsync off: frame times,
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
 `--log-orders` (with `--sim`) prints every order with its outcome, the selection's commands and

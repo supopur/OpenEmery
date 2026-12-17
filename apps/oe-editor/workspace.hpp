@@ -6,6 +6,7 @@
 
 #include "oe/editor/asset_index.hpp"
 #include "oe/editor/project.hpp"
+#include "oe/render/graphics_settings.hpp"
 
 #include <memory>
 #include <vector>
@@ -16,6 +17,7 @@ struct WorkspaceSetup {
     std::filesystem::path base;               // the game's Data folder; empty for none
     std::vector<std::filesystem::path> below; // mods mounted under the project
     std::filesystem::path cache_root;         // for caches outside projects; empty for none
+    render::GraphicsSettings graphics;        // the user's saved settings: the viewport reads them
 };
 
 struct Workspace {

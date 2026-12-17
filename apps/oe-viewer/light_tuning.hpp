@@ -1,6 +1,8 @@
 #pragma once
-// What the better look's extras are set to (--bloom, --wet, --fog and the debug HUD change the
-// same values), and the debug HUD's measurement of what each light feature costs the GPU.
+// The weather the better look's extras show (--wet, --fog and the debug HUD change these; the
+// weather state of docs/graphics-plan.md stage 0b will replace them), and the debug HUD's
+// measurement of what each light feature costs the GPU. Whether bloom, wet roads and fog light
+// are on, and their quality, are render::GraphicsSettings::lights.
 
 #include <algorithm>
 #include <array>
@@ -10,11 +12,8 @@
 namespace oe::viewer {
 
 struct LightExtras {
-    float bloom = 1;      // glow around lamps, coronas and fire; 0 off
-    float wet = 0;        // rain on the ground, 0..1: the engine reads no weather yet
-    float fog = 0;        // light scattered in fog; 1 a light mist
-    int bloom_levels = 6; // quality: halved textures of the bloom, 1..6
-    int fog_divide = 8;   // quality: the fog's pass is the frame divided by this
+    float wet = 0; // rain on the ground, 0..1: the engine reads no weather yet
+    float fog = 0; // light scattered in fog; 1 a light mist
 };
 
 // SDL_GPU has no timestamp queries, so a feature's cost is found by drawing frames with all on

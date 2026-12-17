@@ -1,7 +1,7 @@
 # Graphics plan: edges, weather, night city, reflections, bounce light
 
 Status: **plan**, written 2026-12-17 from the maintainer's answers (D-120). Stages 0a, 0b, 1 and 2
-are in progress; nothing is merged yet. The shared settings header
+are in progress; stage 0a is written (waiting for the coordinator's build and tests); nothing is merged yet. The shared settings header
 `src/render/include/oe/render/graphics_settings.hpp` is on main as the stages' common interface.
 The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
 the coordinator builds, compiles shaders (`tools/compile_shaders.py`) and tests (AGENTS.md).
@@ -54,7 +54,7 @@ expected new lines, so the coordinator can see when a stage grows past its plan.
 
 Split in two sessions that run side by side; they touch different files.
 
-**Stage 0a, graphics settings:**
+**Stage 0a, graphics settings:** (written 2026-12-17, not built or tested yet; docs/presentation.md "Graphics settings")
 - `render::GraphicsSettings` and the tiers (section 2), in the header already on main; `for_tier`, parsing and the TOML save in the client's preference folder. The viewer and the editor read it; a debug HUD panel (View/Graphics) shows every field and a tier picker.
 - `oe-viewer --graphics low|medium|high|ultra`; the existing flags (`--msaa`, `--bloom`, `--fog`, `--light-shadows`, `--emergency-shadows`, `--beacons`, shadows, water, fire) become overrides of its fields.
 

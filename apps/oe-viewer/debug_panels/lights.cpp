@@ -9,6 +9,7 @@
 #include "oe/model/light.hpp"
 #include "oe/model/light_setup.hpp"
 #include "oe/render/beacons.hpp"
+#include "oe/render/graphics_settings.hpp"
 #include "oe/render/lights.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/lights.hpp"
@@ -325,16 +326,20 @@ void draw_render_section(DebugContext& ctx, ViewLights& vl) {
     }
     help_marker("Lamps light their surroundings; off: the original's look (--lights legacy).");
 
-    ImGui::Checkbox("Beacons turn", &vl.beacons);
-    help_marker("Rotating beacons of light sidecars; off: the lights they replace show (--beacons off).");
-    using Casters = render::LightFrameBuilder::ShadowCasters;
-    int casters = static_cast<int>(vl.emergency_shadows);
-    static_assert(static_cast<int>(Casters::None) == 0 && static_cast<int>(Casters::Sidecar) == 1 &&
-                  static_cast<int>(Casters::All) == 2);
-    if (ImGui::Combo("Emergency shadows", &casters, "off\0sidecar vehicles\0all vehicles\0")) {
-        vl.emergency_shadows = static_cast<Casters>(casters);
+    // Fields of the graphics settings (View/Graphics); main applies them to the lights.
+    if (ctx.graphics) {
+        render::GraphicsSettings& g = *ctx.graphics;
+        ImGui::Checkbox("Beacons turn", &g.lights.beacons);
+        help_marker("Rotating beacons of light sidecars; off: the lights they replace show (--beacons off).");
+        using Emergency = render::ShadowSettings::Emergency;
+        int casters = static_cast<int>(g.shadows.emergency);
+        static_assert(static_cast<int>(Emergency::Off) == 0 && static_cast<int>(Emergency::Sidecar) == 1 &&
+                      static_cast<int>(Emergency::All) == 2);
+        if (ImGui::Combo("Emergency shadows", &casters, "off\0sidecar vehicles\0all vehicles\0")) {
+            g.shadows.emergency = static_cast<Emergency>(casters);
+        }
+        help_marker("Which emergency lamps cast shadows (--emergency-shadows).");
     }
-    help_marker("Which emergency lamps cast shadows (--emergency-shadows).");
 
     ImGui::SliderFloat("Flash speed", &vl.flash_speed, 0.0f, 4.0f, "%.2fx");
     help_marker("Multiplier on flash curve time (0 freezes flashing).");
@@ -429,7 +434,9 @@ void draw_hero_section(DebugContext& ctx, ViewLights& vl) {
     if (!ImGui::CollapsingHeader("Hero shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    ImGui::Checkbox("On##hero", &vl.shadows);
+    if (ctx.graphics) { // a field of the graphics settings, applied by main
+        ImGui::Checkbox("On##hero", &ctx.graphics->shadows.light_shadows);
+    }
     help_marker("As --light-shadows: off keeps the searchlight, unshadowed.");
     int limit = static_cast<int>(vl.hero_limit);
     if (ImGui::SliderInt("Most lights", &limit, 0, static_cast<int>(render::kMaxHeroLights))) {
@@ -450,29 +457,41 @@ void draw_extras_section(DebugContext& ctx) {
     if (!ctx.extras || !ImGui::CollapsingHeader("Bloom, wet road, fog", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
+    if (!ctx.graphics) {
+        return;
+    }
     LightExtras& e = *ctx.extras;
+    render::LightSettings& l = ctx.graphics->lights; // the switches and quality: graphics settings
     const drivers::FrameStats& gs = ctx.gpu.stats();
-    // On and off keep the strength chosen: off sets 0, on brings back the default.
-    auto feature = [](const char* label, float& value, float normal, float max) {
+    // The switch is a graphics setting; the amount is weather (--wet, --fog), for now set here.
+    auto amount = [](const char* label, float& value, float max) {
         ImGui::PushID(label);
-        bool on = value > 0;
-        if (ImGui::Checkbox(label, &on)) {
-            value = on ? normal : 0.0f;
-        }
-        ImGui::SliderFloat("Strength", &value, 0.0f, max, "%.2f");
+        ImGui::SliderFloat(label, &value, 0.0f, max, "%.2f");
         ImGui::PopID();
     };
-    feature("Bloom", e.bloom, 1.0f, 4.0f);
-    ImGui::SliderInt("Levels##bloom", &e.bloom_levels, 1, 6);
+    // On and off keep the strength chosen: off sets 0, on brings back the default.
+    if (bool bloom_on = l.bloom > 0; ImGui::Checkbox("Bloom", &bloom_on)) {
+        l.bloom = bloom_on ? 1.0f : 0.0f;
+    }
+    ImGui::SliderFloat("Strength##bloom", &l.bloom, 0.0f, 4.0f, "%.2f");
+    int bloom_levels = l.bloom_levels;
+    if (ImGui::SliderInt("Levels##bloom", &bloom_levels, 1, 6)) {
+        l.bloom_levels = static_cast<std::uint8_t>(bloom_levels);
+    }
     help_marker("Quality: halved textures; fewer give a tighter glow for less.");
     ImGui::Text("%.1f MB (budget 12 MB)", megabytes(gs.bloom_bytes));
     cost_line(ctx, LightProbe::NoBloom, 0.5f);
     ImGui::Separator();
-    feature("Wet road (rain)", e.wet, 1.0f, 1.0f);
+    ImGui::Checkbox("Wet road", &l.wet_roads);
+    amount("Wetness (weather)", e.wet, 1.0f);
     cost_line(ctx, LightProbe::NoWet, 0.4f);
     ImGui::Separator();
-    feature("Fog light", e.fog, 1.0f, 4.0f);
-    ImGui::SliderInt("Frame divided by##fog", &e.fog_divide, 2, 16);
+    ImGui::Checkbox("Fog light", &l.fog_light);
+    amount("Fog (weather)", e.fog, 4.0f);
+    int fog_divide = l.fog_divide;
+    if (ImGui::SliderInt("Frame divided by##fog", &fog_divide, 2, 16)) {
+        l.fog_divide = static_cast<std::uint8_t>(fog_divide);
+    }
     help_marker("Quality: the fog's pass is this much smaller than the frame; higher is cheaper.");
     ImGui::Text("%.2f MB (budget 8 MB); rain alone adds a little mist", megabytes(gs.fog_bytes));
     cost_line(ctx, LightProbe::NoFog, 0.8f);

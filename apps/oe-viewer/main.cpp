@@ -20,6 +20,7 @@
 
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
+#include "oe/render/graphics_settings.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
@@ -34,6 +35,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <new>
 #include <numbers>
 #include <string>
@@ -119,6 +121,10 @@ options:
   --no-vsync               present as fast as possible
   --vsync                  keep vsync on (also with --benchmark)
   --msaa <n>               multisampling: 1 (off), 2, 4 (default) or 8
+  --graphics <tier>        graphics tier: low, medium, high (default), ultra, or saved (what View/Graphics
+                           in the debug HUD saved; a window without --screenshot or --benchmark starts
+                           with it). The flags --msaa --shadows --water --fire --bloom --light-shadows
+                           --emergency-shadows --beacons then change single fields of the tier
   --threads <n>            loader threads (default: cores - 1)
   --check-prototypes       load and upload every .e4p of the game and mods (no path
                            argument), report what fails, and exit (stability check)
@@ -624,7 +630,10 @@ struct Options {
     bool options = false; // the options menu before loading
     bool gpu_wait = false;
     unsigned threads = 0;
-    std::uint32_t msaa = 4;
+    // The graphics switches (render/graphics_settings.hpp): --graphics names the tier (or "saved"),
+    // and the single-field flags are applied on top of it once all arguments are read.
+    std::string graphics;
+    std::vector<std::function<void(oe::render::GraphicsSettings&)>> graphics_overrides;
     float benchmark_sun_speed = 2;
     bool audio = false;
     bool sim = false;            // run the map's simulation
@@ -643,19 +652,14 @@ struct Options {
     float pointer_x = -1, pointer_y = -1; // with --screenshot: where the mouse is
     std::string input;                    // --input: a script of clicks and screenshots
     bool depth_prepass = true;
-    oe::render::FireQuality fire = oe::render::FireQuality::High;
     std::uint32_t fire_demo = 0; // fires lit across the map
     oe::viewer::FireTestConfig fire_test;
     std::uint16_t lights = 0;       // --lights: groups shown switched on
     std::vector<std::string> light_groups; // --lights: groups of light sidecars
-    bool beacons = true;            // --beacons
-    oe::render::LightFrameBuilder::ShadowCasters emergency_shadows =
-        oe::render::LightFrameBuilder::ShadowCasters::Sidecar; // --emergency-shadows
     bool lineup = false;            // --lineup: the path is prototype folders
     bool lights_off = false;        // --lights off
     bool lights_enhanced = true;    // --lights legacy: the original's look
-    bool light_shadows = true;      // --light-shadows: the better look's hero lights
-    oe::viewer::LightExtras extras; // --bloom, --wet, --fog
+    oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     std::size_t light_stress = 0;
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
@@ -726,22 +730,26 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--beacons takes on or off\n");
                 return 2;
             }
-            opt.beacons = v == "on";
+            opt.graphics_overrides.push_back(
+                [on = v == "on"](oe::render::GraphicsSettings& g) { g.lights.beacons = on; });
         } else if (a == "--emergency-shadows") {
-            using Casters = oe::render::LightFrameBuilder::ShadowCasters;
+            using Emergency = oe::render::ShadowSettings::Emergency;
             const std::string v = next();
             if (v != "off" && v != "sidecar" && v != "all") {
                 std::fprintf(stderr, "--emergency-shadows takes off, sidecar or all\n");
                 return 2;
             }
-            opt.emergency_shadows = v == "off" ? Casters::None : v == "all" ? Casters::All : Casters::Sidecar;
+            const Emergency chosen = v == "off" ? Emergency::Off : v == "all" ? Emergency::All : Emergency::Sidecar;
+            opt.graphics_overrides.push_back(
+                [chosen](oe::render::GraphicsSettings& g) { g.shadows.emergency = chosen; });
         } else if (a == "--light-shadows") {
             const std::string v = next();
             if (v != "on" && v != "off") {
                 std::fprintf(stderr, "--light-shadows takes on or off\n");
                 return 2;
             }
-            opt.light_shadows = v == "on";
+            opt.graphics_overrides.push_back(
+                [on = v == "on"](oe::render::GraphicsSettings& g) { g.shadows.light_shadows = on; });
         } else if (a == "--bloom" || a == "--wet" || a == "--fog") {
             const std::string v = next();
             float amount = 0;
@@ -749,7 +757,12 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "%s takes a number from 0 to 8\n", a.c_str());
                 return 2;
             }
-            (a == "--bloom" ? opt.extras.bloom : a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
+            if (a == "--bloom") {
+                opt.graphics_overrides.push_back(
+                    [amount](oe::render::GraphicsSettings& g) { g.lights.bloom = amount; });
+            } else {
+                (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
+            }
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -782,23 +795,30 @@ int main(int argc, char** argv) {
         } else if (a == "--no-vsync") {
             opt.vsync = false;
         } else if (a == "--msaa") {
-            opt.msaa = static_cast<std::uint32_t>(std::max(1, std::atoi(next().c_str())));
+            const auto samples = static_cast<std::uint32_t>(std::max(1, std::atoi(next().c_str())));
+            opt.graphics_overrides.push_back(
+                [samples](oe::render::GraphicsSettings& g) { g.anti_aliasing.msaa_samples = samples; });
+        } else if (a == "--graphics") {
+            opt.graphics = next();
+            if (opt.graphics != "saved" && !oe::render::parse_graphics_tier(opt.graphics)) {
+                std::fprintf(stderr, "--graphics takes low, medium, high, ultra or saved\n");
+                return 2;
+            }
         } else if (a == "--offscreen") {
             opt.offscreen = true;
         } else if (a == "--gpu-wait") {
             opt.gpu_wait = true;
         } else if (a == "--shadows") {
             const std::string q = next();
-            if (q == "off") {
-                opt.view.shadows = oe::render::ShadowQuality::Off;
-            } else if (q == "low") {
-                opt.view.shadows = oe::render::ShadowQuality::Low;
-            } else if (q == "high") {
-                opt.view.shadows = oe::render::ShadowQuality::High;
-            } else {
+            if (q != "off" && q != "low" && q != "high") {
                 std::fprintf(stderr, "--shadows takes off, low or high\n");
                 return 2;
             }
+            const auto chosen = q == "off"   ? oe::render::ShadowQuality::Off
+                                : q == "low" ? oe::render::ShadowQuality::Low
+                                             : oe::render::ShadowQuality::High;
+            opt.graphics_overrides.push_back(
+                [chosen](oe::render::GraphicsSettings& g) { g.shadows.sun = chosen; });
         } else if (a == "--sun") {
             std::vector<float> v;
             if (!parse_floats(next(), v) || v.size() != 2) {
@@ -812,16 +832,15 @@ int main(int argc, char** argv) {
             opt.benchmark_sun_speed = opt.view.sun_speed;
         } else if (a == "--water") {
             const std::string q = next();
-            if (q == "off") {
-                opt.view.water = oe::render::WaterQuality::Off;
-            } else if (q == "low") {
-                opt.view.water = oe::render::WaterQuality::Low;
-            } else if (q == "high") {
-                opt.view.water = oe::render::WaterQuality::High;
-            } else {
+            if (q != "off" && q != "low" && q != "high") {
                 std::fprintf(stderr, "--water takes off, low or high\n");
                 return 2;
             }
+            const auto chosen = q == "off"   ? oe::render::WaterQuality::Off
+                                : q == "low" ? oe::render::WaterQuality::Low
+                                             : oe::render::WaterQuality::High;
+            opt.graphics_overrides.push_back(
+                [chosen](oe::render::GraphicsSettings& g) { g.water.quality = chosen; });
         } else if (a == "--decals" || a == "--depth-prepass") {
             const std::string v = next();
             if (v != "on" && v != "off") {
@@ -831,16 +850,15 @@ int main(int argc, char** argv) {
             (a == "--decals" ? opt.view.overlays : opt.depth_prepass) = v == "on";
         } else if (a == "--fire") {
             const std::string q = next();
-            if (q == "off") {
-                opt.fire = oe::render::FireQuality::Off;
-            } else if (q == "low") {
-                opt.fire = oe::render::FireQuality::Low;
-            } else if (q == "high") {
-                opt.fire = oe::render::FireQuality::High;
-            } else {
+            if (q != "off" && q != "low" && q != "high") {
                 std::fprintf(stderr, "--fire takes off, low or high\n");
                 return 2;
             }
+            const auto chosen = q == "off"   ? oe::render::FireQuality::Off
+                                : q == "low" ? oe::render::FireQuality::Low
+                                             : oe::render::FireQuality::High;
+            opt.graphics_overrides.push_back(
+                [chosen](oe::render::GraphicsSettings& g) { g.fire.quality = chosen; });
         } else if (a == "--fire-demo") {
             opt.fire_demo = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--fire-test") {
@@ -1013,9 +1031,39 @@ int main(int argc, char** argv) {
     config.height = opt.height;
     config.vsync = opt.vsync || opt.force_vsync;
     config.wait_for_gpu = opt.gpu_wait;
-    config.msaa_samples = opt.msaa;
     config.depth_prepass = opt.depth_prepass;
     config.debug_ui = config.window && opt.screenshot.empty() && opt.benchmark_s <= 0 && !opt.offscreen;
+
+    // The graphics settings, the one source of the switches of docs/graphics-plan.md: the tier of
+    // --graphics (or High), or in a window you play in what the user saved, then the single-field
+    // flags on top. Screenshots and benchmarks never read the saved file unless --graphics saved,
+    // so their pictures and numbers compare.
+    oe::render::GraphicsSettings graphics;
+    std::filesystem::path graphics_file;
+    const bool use_saved = opt.graphics == "saved" || (opt.graphics.empty() && config.debug_ui);
+    if (use_saved || config.debug_ui) {
+        if (auto folder = oe::drivers::preferences_folder("graphics")) {
+            graphics_file = to_path(*folder) / "graphics.toml";
+        }
+    }
+    if (const auto tier = oe::render::parse_graphics_tier(opt.graphics)) {
+        graphics = oe::render::GraphicsSettings::for_tier(*tier);
+    } else if (use_saved && !graphics_file.empty()) {
+        const auto saved = oe::render::load_graphics_settings(graphics_file);
+        for (const std::string& warning : saved.warnings) {
+            std::fprintf(stderr, "graphics settings: %s\n", warning.c_str());
+        }
+        if (saved.found) {
+            graphics = saved.settings;
+        }
+    }
+    for (const auto& change : opt.graphics_overrides) {
+        change(graphics);
+    }
+    graphics.sanitize();
+    config.msaa_samples = graphics.anti_aliasing.msaa_samples;
+    opt.view.shadows = graphics.shadows.sun; // what the scene is loaded with
+    opt.view.water = graphics.water.quality;
     config.title = "oe-viewer - " + path;
     if (config.debug_ui) {
         if (auto folder = oe::drivers::preferences_folder("oe-viewer")) {
@@ -1086,10 +1134,7 @@ int main(int argc, char** argv) {
         sim_view.hoses().stress(opt.hose_stress);
         sim_view.force_lights(opt.lights);
         sim_view.enhance_lights(opt.lights_enhanced);
-        sim_view.light_shadows(opt.light_shadows);
         sim_view.view_lights().forced_names = opt.light_groups;
-        sim_view.view_lights().beacons = opt.beacons;
-        sim_view.view_lights().emergency_shadows = opt.emergency_shadows;
         if (opt.squad) {
             if (opt.hose_demo) {
                 sim_view.demo_hose();
@@ -1138,10 +1183,7 @@ int main(int argc, char** argv) {
     model_lights.forced_groups = opt.lights;
     model_lights.parts = opt.light_parts;
     model_lights.enhanced = opt.lights_enhanced;
-    model_lights.shadows = opt.light_shadows;
     model_lights.forced_names = opt.light_groups;
-    model_lights.beacons = opt.beacons;
-    model_lights.emergency_shadows = opt.emergency_shadows;
     const std::shared_ptr<const oe::viewer::Prototype> viewed =
         is_map || opt.lineup ? nullptr : loader.prototype(path);
     auto view_lights = [&](float aspect, std::uint32_t height, double seconds,
@@ -1186,12 +1228,15 @@ int main(int argc, char** argv) {
     // The better look's extras of one frame.
     auto set_extras = [&](oe::render::FrameParams& p) {
         const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
-        p.bloom = on && bloom_variant ? opt.extras.bloom : 0.0f;
-        p.wetness = on && wet_variant ? std::min(opt.extras.wet, 1.0f) : 0.0f;
+        const oe::render::LightSettings& l = graphics.lights;
+        p.bloom = on && bloom_variant ? l.bloom : 0.0f;
+        p.wetness = on && wet_variant && l.wet_roads ? std::min(opt.extras.wet, 1.0f) : 0.0f;
         // Rain alone brings a little mist.
-        p.fog = on && fog_variant ? std::max(opt.extras.fog, 0.35f * std::min(opt.extras.wet, 1.0f)) : 0.0f;
-        p.bloom_levels = static_cast<std::uint8_t>(opt.extras.bloom_levels);
-        p.fog_divide = static_cast<std::uint8_t>(opt.extras.fog_divide);
+        p.fog = on && fog_variant && l.fog_light
+                    ? std::max(opt.extras.fog, 0.35f * std::min(opt.extras.wet, 1.0f))
+                    : 0.0f;
+        p.bloom_levels = l.bloom_levels;
+        p.fog_divide = l.fog_divide;
     };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {
@@ -1205,8 +1250,29 @@ int main(int argc, char** argv) {
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
     const bool sim_fire = opt.sim && is_map;
-    fire.configure(opt.fire, is_map && !sim_fire ? opt.fire_demo : 0,
+    fire.configure(graphics.fire.quality, is_map && !sim_fire ? opt.fire_demo : 0,
                    is_map && !sim_fire ? opt.fire_test : oe::viewer::FireTestConfig{});
+    // Pushes the graphics settings into what draws: the scene, the lights and the fire effects. It
+    // runs before the first frame and at the start of every one (a few compares), so a flag, the
+    // debug HUD's panel and the saved file all take this one path.
+    auto apply_graphics = [&] {
+        if (scene.shadows.quality() != graphics.shadows.sun) {
+            scene.shadows.configure(graphics.shadows.sun);
+        }
+        scene.water = graphics.water.quality;
+        fire.apply_settings(graphics.fire);
+        using Casters = oe::render::LightFrameBuilder::ShadowCasters;
+        using Emergency = oe::render::ShadowSettings::Emergency;
+        const Casters casters = graphics.shadows.emergency == Emergency::Off   ? Casters::None
+                                : graphics.shadows.emergency == Emergency::All ? Casters::All
+                                                                               : Casters::Sidecar;
+        for (oe::viewer::ViewLights* lights : {&model_lights, &sim_view.view_lights()}) {
+            lights->beacons = graphics.lights.beacons;
+            lights->emergency_shadows = casters;
+            lights->shadows = graphics.shadows.light_shadows;
+        }
+    };
+    apply_graphics();
     bool load_reported = false;
     auto report_load = [&] {
         if (is_map) {
@@ -1414,7 +1480,7 @@ int main(int argc, char** argv) {
     FrameRecord current;
     const oe::render::Camera start_camera = scene.camera;
     constexpr int kWarmupFrames = 60;
-    const int passes = opt.view.shadows != oe::render::ShadowQuality::Off ? 3 : 2;
+    const int passes = graphics.shadows.sun != oe::render::ShadowQuality::Off ? 3 : 2;
     const float start_azimuth = scene.sun_azimuth;
     int warmup = benchmark ? kWarmupFrames : 0;
     Clock::time_point measure_start{};
@@ -1457,12 +1523,14 @@ int main(int argc, char** argv) {
         oe::viewer::add_fire_panels(debug_hud);
         oe::viewer::add_sim_panels(debug_hud);
         oe::viewer::add_callout_panels(debug_hud);
+        oe::viewer::add_graphics_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
         if (!opt.debug_panel.empty() && !debug_hud.open(opt.debug_panel)) {
             std::fprintf(stderr, "--debug-panel: no panel %s\n", opt.debug_panel.c_str());
         }
     }
     for (;;) {
+        apply_graphics();
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
         if (config.debug_ui &&
@@ -1619,6 +1687,9 @@ int main(int argc, char** argv) {
             }
             scene.control(in, dt);
             scene.control_sun(in, dt);
+            // The keys O (shadows) and H (water) change the scene: the settings follow them.
+            graphics.shadows.sun = scene.shadows.quality();
+            graphics.water.quality = scene.water;
         }
         scene.advance_sun(dt);
         if (audio) {
@@ -1671,7 +1742,7 @@ int main(int argc, char** argv) {
             model_lights.parts = kLightVariants[current.variant].parts;
             model_lights.enhanced = kLightVariants[current.variant].enhanced;
             model_lights.no_lamps = !kLightVariants[current.variant].lamps;
-            model_lights.shadows = opt.light_shadows && kLightVariants[current.variant].shadows;
+            model_lights.shadows = graphics.shadows.light_shadows && kLightVariants[current.variant].shadows;
             bloom_variant = kLightVariants[current.variant].bloom;
             wet_variant = kLightVariants[current.variant].wet;
             fog_variant = kLightVariants[current.variant].fog;
@@ -1736,6 +1807,8 @@ int main(int argc, char** argv) {
             ctx.paused = &paused;
             ctx.clip_time_ms = &time_ms;
             ctx.game_hud = hud.loaded() ? &game_hud : nullptr;
+            ctx.graphics = &graphics;
+            ctx.graphics_file = &graphics_file;
             debug_hud.frame(ctx);
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
@@ -1825,10 +1898,17 @@ int main(int argc, char** argv) {
                     opt.offscreen  ? " offscreen, each frame waited for"
                     : opt.gpu_wait ? ", each frame waited for"
                                    : "",
-                    opt.msaa, config.vsync && !opt.offscreen ? "on" : "off", scene.instances.size(),
-                    scene.instances.dynamic_count(), oe::render::to_string(opt.view.shadows),
-                    oe::render::to_string(opt.view.water), opt.view.overlays ? "on" : "off",
+                    graphics.anti_aliasing.msaa_samples, config.vsync && !opt.offscreen ? "on" : "off",
+                    scene.instances.size(), scene.instances.dynamic_count(),
+                    oe::render::to_string(graphics.shadows.sun), oe::render::to_string(graphics.water.quality),
+                    opt.view.overlays ? "on" : "off",
                     opt.depth_prepass ? "on" : "off", opt.benchmark_s, passes);
+        std::printf("graphics: %s%s, SMAA %s, fire %s, light shadows %s\n", oe::render::to_string(graphics.tier),
+                    graphics.is_custom() ? " (custom)" : "",
+                    graphics.anti_aliasing.smaa == oe::render::AntiAliasingSettings::Smaa::Off    ? "off"
+                    : graphics.anti_aliasing.smaa == oe::render::AntiAliasingSettings::Smaa::Low ? "low"
+                                                                                                  : "high",
+                    oe::render::to_string(graphics.fire.quality), graphics.shadows.light_shadows ? "on" : "off");
         std::printf("lights on the GPU: %.2f MB\n", gpu.stats().light_bytes / 1e6);
         print_pass("first pass (every view new to the GPU)", records, 0, opt.light_stress > 0);
         print_pass("second pass (steady state)", records, 1, opt.light_stress > 0);

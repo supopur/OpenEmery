@@ -6,6 +6,7 @@
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/fire.hpp"
+#include "oe/render/graphics_settings.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/water.hpp"
 
@@ -80,26 +81,33 @@ void draw_render_panel(DebugContext& ctx) {
     if (ImGui::CollapsingHeader("Passes & Quality", ImGuiTreeNodeFlags_DefaultOpen)) {
         const char* quality_items[] = {"Off", "Low", "High"};
 
-        int shadow_q = static_cast<int>(scene.shadows.quality());
-        if (ImGui::Combo("Shadows", &shadow_q, quality_items, 3)) {
-            scene.shadows.configure(static_cast<render::ShadowQuality>(shadow_q));
+        // These three are fields of the graphics settings (View/Graphics shows them all); main
+        // applies the settings to the scene, so there is one code path for flag, panel and file.
+        render::GraphicsSettings* graphics = ctx.graphics;
+        if (graphics) {
+            int shadow_q = static_cast<int>(graphics->shadows.sun);
+            if (ImGui::Combo("Shadows", &shadow_q, quality_items, 3)) {
+                graphics->shadows.sun = static_cast<render::ShadowQuality>(shadow_q);
+            }
         }
 
         ImGui::Checkbox("Shadow debug view", &scene.shadow_debug);
         help_marker("Shows shadow clipmap levels and cache tiles (red: rendered recently).");
 
-        int water_q = static_cast<int>(scene.water);
-        if (ImGui::Combo("Water", &water_q, quality_items, 3)) {
-            scene.water = static_cast<render::WaterQuality>(water_q);
+        if (graphics) {
+            int water_q = static_cast<int>(graphics->water.quality);
+            if (ImGui::Combo("Water", &water_q, quality_items, 3)) {
+                graphics->water.quality = static_cast<render::WaterQuality>(water_q);
+            }
         }
 
         ImGui::Checkbox("Overlays / decals", &scene.overlays);
         help_marker("Draw map decals and detail polygons (AlphaMode::Blend).");
 
-        if (ctx.fire) {
-            int fire_q = static_cast<int>(ctx.fire->quality());
+        if (graphics) {
+            int fire_q = static_cast<int>(graphics->fire.quality);
             if (ImGui::Combo("Fire effects", &fire_q, quality_items, 3)) {
-                ctx.fire->set_quality(static_cast<render::FireQuality>(fire_q));
+                graphics->fire.quality = static_cast<render::FireQuality>(fire_q);
             }
         }
 

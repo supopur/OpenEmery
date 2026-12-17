@@ -12,13 +12,22 @@
 #include "oe/render/shadows.hpp"
 #include "oe/render/water.hpp"
 
+#include "oe/core/result.hpp"
+
+#include <array>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace oe::render {
 
 enum class GraphicsTier : std::uint8_t { Low, Medium, High, Ultra };
+inline constexpr std::array<GraphicsTier, 4> kGraphicsTiers{GraphicsTier::Low, GraphicsTier::Medium,
+                                                            GraphicsTier::High, GraphicsTier::Ultra};
 
 const char* to_string(GraphicsTier tier);
 std::optional<GraphicsTier> parse_graphics_tier(std::string_view text); // "low", "medium", ...
@@ -74,6 +83,115 @@ struct GraphicsSettings {
     // Every field as the tier says (docs/graphics-plan.md section 2). Low keeps today's cost on
     // the MacBook Air; Ultra may spend about 4 ms more.
     static GraphicsSettings for_tier(GraphicsTier tier);
+
+    // Whether some field differs from `for_tier(tier)`: the settings are "Custom".
+    bool is_custom() const;
+    // Clamps every number to its range and snaps the MSAA samples to 1, 2, 4 or 8.
+    void sanitize();
 };
+
+// Every user-facing field once, for saving, "Custom", clamping and the debug HUD's panel
+// (visit_graphics_fields below). A stage that adds a field to its sub-struct adds one line there.
+struct GraphicsField {
+    const char* group; // the sub-struct, and the TOML table
+    const char* key;   // the field, and the TOML key: saved files use it, never rename it
+    const char* label; // for panels
+    const char* help;  // a tooltip; may be empty
+};
+
+// Calls the visitor once per field; `S` is `GraphicsSettings` or `const GraphicsSettings`. The
+// visitor has these templates (T is the field's type, const when `S` is):
+//   flag(field, T& bool_value)
+//   real(field, T& float_value, float min, float max)
+//   whole(field, T& integer_value, unsigned min, unsigned max)
+//   one_of(field, T& integer_value, std::span<const std::uint32_t> allowed)
+//   choice(field, T& enum_value, std::span<const char* const> names)  // names[i] is value i
+template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
+    static constexpr const char* kLevels[] = {"off", "low", "high"};
+    static constexpr const char* kEmergency[] = {"off", "sidecar", "all"};
+    static constexpr std::uint32_t kSamples[] = {1, 2, 4, 8};
+    const std::span<const char* const> levels(kLevels), emergency(kEmergency);
+    const std::span<const std::uint32_t> samples(kSamples);
+
+    v.one_of({"anti_aliasing", "msaa_samples", "MSAA samples",
+              "Multisampling of the scene. Needs a restart: the pipelines are built for it."},
+             s.anti_aliasing.msaa_samples, samples);
+    v.choice({"anti_aliasing", "smaa", "SMAA", "Edge smoothing of the finished image (stage 1)."},
+             s.anti_aliasing.smaa, levels);
+
+    v.choice({"shadows", "sun", "Sun shadows", "--shadows"}, s.shadows.sun, levels);
+    v.flag({"shadows", "light_shadows", "Light shadows",
+            "Real shadows of searchlights and near lamps (--light-shadows)."},
+           s.shadows.light_shadows);
+    v.choice({"shadows", "emergency", "Emergency shadows",
+              "Which emergency lamps cast shadows (--emergency-shadows): none, vehicles with a light "
+              "sidecar, or all."},
+             s.shadows.emergency, emergency);
+
+    v.flag({"lights", "beacons", "Beacons turn", "Rotating beacons of light sidecars (--beacons)."},
+           s.lights.beacons);
+    v.real({"lights", "bloom", "Bloom", "Glow around lamps, coronas and fire; 0 is off (--bloom)."},
+           s.lights.bloom, 0.0f, 4.0f);
+    v.whole({"lights", "bloom_levels", "Bloom levels",
+             "Quality: halved textures of the bloom; fewer give a tighter glow for less."},
+            s.lights.bloom_levels, 1u, 6u);
+    v.flag({"lights", "fog_light", "Fog light",
+            "Light scattered in fog and rain. The amount of fog is weather (--fog)."},
+           s.lights.fog_light);
+    v.whole({"lights", "fog_divide", "Fog resolution divisor",
+             "Quality: the fog's pass is the frame divided by this; higher is cheaper."},
+            s.lights.fog_divide, 2u, 16u);
+    v.flag({"lights", "wet_roads", "Wet roads",
+            "Lamps streak on wet ground. The wetness is weather (--wet)."},
+           s.lights.wet_roads);
+
+    v.choice({"water", "quality", "Water", "--water"}, s.water.quality, levels);
+
+    v.choice({"fire", "quality", "Fire effects", "Fire, smoke and explosions (--fire)."}, s.fire.quality,
+             levels);
+    v.whole({"fire", "budget_high", "Particles (high)", "Particles per frame at High fire quality."},
+            s.fire.budget_high, 1024u, 262144u);
+    v.whole({"fire", "budget_low", "Particles (low)", "Particles per frame at Low fire quality."},
+            s.fire.budget_low, 512u, 131072u);
+    v.whole({"fire", "lights_high", "Fire lights (high)", "Lights from fires at High fire quality."},
+            s.fire.lights_high, 0u, 16u);
+    v.whole({"fire", "lights_low", "Fire lights (low)", "Lights from fires at Low fire quality."},
+            s.fire.lights_low, 0u, 16u);
+
+    v.flag({"night_windows", "on", "Lit windows", "Lit house windows at night (stage 2)."},
+           s.night_windows.on);
+    v.real({"night_windows", "density", "Window density",
+            "Share of windows that may ever light up."},
+           s.night_windows.density, 0.0f, 1.0f);
+    v.flag({"night_windows", "ground_light", "Window light on the ground",
+            "Their light on the ground in front of them, through the lamp map."},
+           s.night_windows.ground_light);
+}
+
+// The settings file (docs/presentation.md "Graphics settings"): TOML, schema 1, kind "graphics",
+// every field written. The canonical text: the same settings always give the same bytes.
+std::string write_graphics_settings(const GraphicsSettings& settings);
+
+struct GraphicsSettingsFile {
+    GraphicsSettings settings;
+    std::vector<std::string> warnings; // what was left out or clamped, and why
+};
+
+// Starts from the file's tier (High without one); keys the file lacks keep the tier's value,
+// unknown keys are ignored, a wrong type is left out and a number out of range is clamped, each
+// with a warning. Fails only on bad TOML, another kind of file or a newer schema. Never crashes.
+Result<GraphicsSettingsFile> read_graphics_settings(std::string_view text);
+
+// Reads `file`. A missing file gives the defaults (`found` false); an unreadable or bad one gives
+// the defaults and a warning. The path lookup is the program's (the preferences folder).
+struct GraphicsSettingsLoad {
+    GraphicsSettings settings;
+    bool found = false;
+    std::vector<std::string> warnings;
+};
+GraphicsSettingsLoad load_graphics_settings(const std::filesystem::path& file);
+
+// Writes `file` (and its folder) through a temporary file, so that a crash never leaves half a file.
+Result<void> save_graphics_settings(const std::filesystem::path& file, const GraphicsSettings& settings);
 
 } // namespace oe::render

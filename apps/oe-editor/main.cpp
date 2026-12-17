@@ -12,6 +12,7 @@
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/editor/preferences.hpp"
+#include "oe/render/graphics_settings.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -496,8 +497,24 @@ int main(int argc, char** argv) {
         preferences = editor::load_preferences(config / "preferences.ini");
     }
 
+    // The user's graphics settings (render/graphics_settings.hpp), saved by oe-viewer's View/Graphics
+    // panel, and the same file for both programs. A hidden or scripted run reads none, so that its
+    // pictures do not depend on whose machine it is.
+    render::GraphicsSettings graphics;
+    if (!opt.hidden && opt.config_dir.empty()) {
+        if (auto folder = drivers::preferences_folder("graphics")) {
+            const render::GraphicsSettingsLoad loaded =
+                render::load_graphics_settings(to_path(*folder) / "graphics.toml");
+            for (const std::string& warning : loaded.warnings) {
+                std::fprintf(stderr, "graphics settings: %s\n", warning.c_str());
+            }
+            graphics = loaded.settings;
+        }
+    }
+
     drivers::RendererConfig renderer_config;
     renderer_config.title = "oe-editor";
+    renderer_config.msaa_samples = graphics.anti_aliasing.msaa_samples;
     renderer_config.width = opt.width ? opt.width : preferences.window_width;
     renderer_config.height = opt.height ? opt.height : preferences.window_height;
     renderer_config.debug_ui = true;
@@ -520,6 +537,7 @@ int main(int argc, char** argv) {
     // What the asset browser shows: the game (as given, or as last time), the mods under the open
     // one, and the open one.
     editor_app::WorkspaceSetup setup;
+    setup.graphics = graphics;
     if (!config.empty()) {
         setup.cache_root = config / "cache";
     }
