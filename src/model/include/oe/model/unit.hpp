@@ -102,6 +102,9 @@ struct UnitPrototype {
     std::uint32_t carries = 0;
     // A hydrant: a hose can be connected to it.
     bool hydrant = false;
+    // The prototype's `Collision` attribute: false for things that only mark a place (KH's
+    // parking marker `pos_maker.e4p`), which nothing parks clear of.
+    bool collision = true;
     // Hose connectors (a water tender's outlets), in prototype space; the index is the
     // connector's number.
     std::vector<Vec3> connectors;

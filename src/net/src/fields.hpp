@@ -18,7 +18,7 @@ template <class A> sim::Response enum_max(A&, sim::Response) {
     return sim::Response::LightsAndSiren;
 }
 template <class A> sim::Action::Type enum_max(A&, sim::Action::Type) {
-    return sim::Action::Type::Evade;
+    return sim::Action::Type::MoveToPoint;
 }
 template <class A> sim::ThrowKind enum_max(A&, sim::ThrowKind) {
     return sim::ThrowKind::Molotov;

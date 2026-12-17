@@ -609,10 +609,17 @@ Choices where the original's meaning is not known:
 `DistanceXY`, `GetPrototypeName`, `GetPrototypeFileName`, `GetSpeed`, `SetSpeed`
 (`sim::cmd::SetMaxSpeed`), `IsIdle`, `IsWaiting`, `GetDestination`,
 `RelativeToWorldPosition`, and `GetLookatDir` are real. `GetPrototypeName` returns the
-filename stem of the prototype path (**likely**), `GetSpeed` returns current speed along the
-heading (**likely**), and `IsIdle` / `IsWaiting` / `GetDestination` inspect the mover's
+filename stem of the prototype path (**likely**), `GetSpeed` returns the set top speed, also
+standing ([sim.md](../sim.md#script-speeds), **likely**), and `IsIdle` / `IsWaiting` / `GetDestination` inspect the mover's
 action queue and route (**likely**). `HasArrived`, `HasChild`, and `GetChildPosition` remain
 stubs (pending `Simulation` path lookup and object child storage).
+
+**Gliding and free places** (`units.cpp`, `range_queries.cpp`): `PushActionMoveToPoint`
+(`sim::cmd::MoveToPoint`: a straight glide into another object's place and rotation, speed in
+m/s; the base game's mission cutscenes, BFERF's trams and doctor's cars, KH's parking and
+`FOXPuma`) is real; `Game::FindFreePosition` for a vehicle checks its footprint, facing its
+heading, against the ground, the map's houses and other vehicles
+([sim.md](../sim.md#gliding-and-parking)).
 
 **Object lifecycle** (`src/script/src/api/create_objects.cpp`): `Game::CreateObject`,
 `Game::CreatePerson`, `Game::CreateVehicle` (`sim::cmd::Spawn` at the origin with no owner,
@@ -747,7 +754,8 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 - Where does a unit sent home (`GoHome`, `PushActionReturnToBase`) drive to before it
   disappears: the map edge it came from, a base, or does it vanish where it stands?
 - What is `PushActionTurnTo`'s `float`, and in what unit is `PushActionFlyTo`'s landing
-  direction? Do people inside an open house stay visible?
+  direction? What is the last `float` of `PushActionMoveToPoint` (3.5 and 7 in the base game's
+  mission 14; ignored here), and does its glide limit how fast a vehicle turns? Do people inside an open house stay visible?
 - The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
   works; reproduce it as it is.
 - Command bar (2026-12-15, OpenEmery's reading, see "As OpenEmery runs them"): is the bar in

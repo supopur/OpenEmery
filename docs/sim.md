@@ -720,7 +720,9 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Vehicles collide: each body is a capsule (its centre line, `length − width`
   long, and a clearance of 0.8 × the two half widths, so lanes of narrow streets
   pass). A step that brings a vehicle closer to another one in its direction of
-  travel is not taken; keeping the distance or moving apart is.
+  travel is not taken; keeping the distance or moving apart is. A vehicle whose
+  prototype says `Collision = 0` (`UnitPrototype::collision`, `Mover::collides`; KH's
+  parking marker `pos_maker.e4p`) is driven through.
 - Parked vehicles (no actions) in the lane: shifted past sideways within the road
   (and 80 units of its edge) when they stand partly in the way, else overtaken in
   the left lane for 5 s after 2 s of waiting. Vehicles that wait (in a queue, at a
@@ -742,6 +744,46 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   straight line there is passable for its class, else parks on the road. (The
   maintainer: "distance + terrain"; the exact rule of the original is **unknown**.)
 - Aircraft (`MoverClass::Airplane`) fly straight and ignore the ground.
+
+### Gliding and parking
+
+`parking.cpp`. How the original parks is in
+[legacy/behaviour.md](legacy/behaviour.md#parking-ctrl--right-click): drive, glide the rest,
+then move clear of what is in the way. KH does it in its scripts with three engine calls,
+which are real here, so its `move.script` runs unchanged:
+
+- **`cmd::MoveToPoint`** (`GameObject::PushActionMoveToPoint`, action class
+  `EActionMoveToPoint`): the unit glides in a straight line into the present place and
+  rotation of another object, through buildings, vehicles and water, at the given speed
+  (script m/s × 62.5). Each tick covers the share of what is left that one tick is of the
+  time left, so place and rotation arrive together and evenly; the rotation turns along the
+  shortest way (quaternion slerp; tilted objects of the missions keep their tilt). A ground
+  vehicle turns at most half a turn a second (`kGlideTurnRate`, **ours**), so a slow glide
+  of a few units still turns smoothly. Speed 0: there at once. The target gone: the action
+  fails. Only the game sends it (scripts): a player's order may not glide through walls.
+  An installed ladder or connected hoses keep a vehicle put, as for `Move`.
+- **`Simulation::place_free` / `nearest_free_place`** (`Game::FindFreePosition` for a
+  vehicle): a place is free when the unit's footprint (length × width, facing the given
+  way) lies on cells of the walk grid its class may use (the middle, the corners and the
+  middles of the sides) and overlaps neither a house of the map (a rectangle from its
+  bounds and heading; near 45 degrees, the square inside its bounds) nor another vehicle's
+  footprint. Not counted: hidden vehicles, those inside or on another vehicle, the unit's
+  own waggons, vehicles that collide with nothing, people (they step aside), and map
+  objects other than houses (their shapes are not known yet: "Plan: a navigation mesh").
+  The search keeps the heading and tries rings 25 units apart, points about 25 apart on
+  each, nearest first. A person still uses the older circle search.
+- **`GetSpeed`** is the top speed (see "Script speeds"): KH keeps it in a childID while
+  it glides slowly and restores it after.
+
+KH's `MoveToOrient` (Ctrl + right click with a vehicle selected) places the marker,
+selects it so the player can turn it (`TurnTo`), drives the vehicle there (`PushActionMove`),
+then `command_frei` glides it in (`PushActionMoveToPoint` at its top speed, at 0.3 m/s
+when within 50 units), and when the glide ends, or at the latest 2 s later (a helper
+object's timer), takes the marker's rotation (`SetRotation`), asks `FindFreePosition`
+within 500 units and puts the vehicle there (`SetPosition`). Before this, the vehicle
+stopped behind its own marker (driven round as a vehicle), the glide did nothing (a stub)
+and `GetSpeed` of a standing vehicle was 0, so `command_frei` never reached its last step
+and set the vehicle's top speed to 0.3 m/s.
 
 ### People: the nav grid
 
@@ -893,8 +935,11 @@ is 111 units tall, the walk clip's step is about 42 units; vehicle models are co
 14,4 km/h", fits 62.5 at 25 ticks a second but does not settle it. Other parts of the
 engine still use their own scale (audio 50, lights 65, shooting ranges 100).
 
-`GetSpeed` returns the current speed; scripts such as KH's `FOXPuma` suggest the original
-returns the set speed (**open**).
+`GetSpeed` returns the set top speed, also while the unit stands (**likely**): every script
+that calls it gives the value back to `SetSpeed` or to a movement (`SetSpeed(GetSpeed() * 0.6f)`
+for a stretcher bearer, `GetSpeed() + 3`, KH's `FOXPuma` gliding at `GetSpeed()`, KH's parking
+keeping it in a childID), which only works with the set speed. Until 2026-12-17 it returned the
+present speed.
 
 ## Script sounds and messages
 

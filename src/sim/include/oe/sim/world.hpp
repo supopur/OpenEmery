@@ -111,6 +111,7 @@ struct Action {
         ShowHide, // value: 1 hide, 0 show
         Pursue, // other: the vehicle or person chased; target: where it was; value: seconds it has stood
         Evade,  // a chased getaway car running from its pursuers
+        MoveToPoint, // glide to the place and rotation of `other` at `value` units per second
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -195,6 +196,8 @@ struct Mover {
     float reverse_time = 0;  // vehicles: seconds left backing up (out of a space, a three-point turn)
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
     bool traffic = false;           // civilian traffic from a spawn point
+    bool collides = true;           // vehicles: others keep clear of it (UnitPrototype::collision; not
+                                    // KH's parking marker, which its own vehicle drives onto)
     float light_speed = 0;          // driving lights: the speed of the last tick
     float brake_hold = 0;           // seconds the brake lights stay on
     float blinker_hold = 0;         // seconds the automatic blinker stays on

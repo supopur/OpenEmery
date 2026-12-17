@@ -104,10 +104,13 @@ const char* GameObject::GetPrototypeFileName() {
     return proto.empty() ? "" : bridge::intern_name(proto);
 }
 
-// **likely**: returns current speed along heading (0 when stopped or not a mover), in m/s.
+// **likely**: the top speed SetSpeed sets (or the unit's own), in m/s, also while it stands; 0
+// for an object that cannot move. Every script that calls it passes the value back to SetSpeed
+// (KH: `SetSpeed(GetSpeed() + 3)`, `SetSpeed(GetSpeed() * 0.6f)`, its parking command keeps the
+// speed in a childID to restore it), which only makes sense for the set speed, not the present one.
 float GameObject::GetSpeed() {
     const sim::Mover* m = mover_of(*this);
-    return m ? m->speed / bridge::kUnitsPerScriptSpeed : 0.0f;
+    return m ? m->params.max_speed / bridge::kUnitsPerScriptSpeed : 0.0f;
 }
 
 void GameObject::SetSpeed(float speed) {

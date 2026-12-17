@@ -55,6 +55,24 @@ rules below (default actions, the active command, right-click on the map), is in
 - **Right click with a command active** (picked in the command bar) runs that command on the
   clicked target.
 
+## Parking (Ctrl + right click)
+
+The maintainer's recollection (2026-12-17; **likely**, not confirmed): ordering a vehicle to
+park at a spot with a rotation, the parking script
+
+1. drives the vehicle there as far as the way goes;
+2. if the way does not reach the exact spot, or once it is close, glides (tweens) it into the
+   exact place and rotation over a short time, with no visible jump;
+3. then checks that the place is valid: not inside a building or another vehicle, on ground
+   it may drive on. If not, it moves the vehicle to the nearest valid place and rotation.
+
+This is a mod's script, not the engine: the base game and BFERF have no Ctrl order (no
+script of theirs reads Ctrl for moving, **confirmed** by search). KH's `move.script`
+(`MoveToOrient`, `command_frei`) does exactly the three steps with `PushActionMove`,
+`PushActionMoveToPoint`, `SetRotation`, `Game::FindFreePosition` and `SetPosition`, and a
+2-second fallback that ends a glide that has not arrived; its marker `pos_maker.e4p` has
+`Collision = 0`. What OpenEmery does with those calls: [sim.md](../sim.md#gliding-and-parking).
+
 ## In-game interface (HUD)
 
 From the maintainer and a screenshot of the base game (2026-12-15). Layout and graphics

@@ -116,7 +116,8 @@ int CheckStateAndSpeed()
     float gx = 0.0f, gy = 0.0f, gz = 0.0f;
     if (p->GetDestination(gx, gy, gz))
         return -4;
-    if (!Near(p->GetSpeed(), 0.0f))
+    // Standing, it still has its top speed (what SetSpeed sets).
+    if (p->GetSpeed() < 0.5f)
         return -5;
 
     // Wait action: not idle, is waiting, no destination.
@@ -137,6 +138,8 @@ int CheckStateAndSpeed()
         return -10;
 
     p->SetSpeed(3.0f); // metres per second
+    if (!Near(p->GetSpeed(), 3.0f))
+        return -11;
     return 1;
 }
 
@@ -145,8 +148,8 @@ int CheckMovingSpeed()
     GameObject *p = Find("mover");
     if (!p->IsValid())
         return -1;
-    // After ticking, the person moves at a positive speed of at most 3 m/s.
-    return p->GetSpeed() > 0.1f && p->GetSpeed() <= 3.01f ? 1 : -2;
+    // After ticking, moving or not, GetSpeed is the top speed SetSpeed gave.
+    return Near(p->GetSpeed(), 3.0f) ? 1 : -2;
 }
 )";
 

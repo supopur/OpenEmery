@@ -184,6 +184,7 @@ oe_add_tests(script
     script/test_selection_bridge.cpp
     script/test_paths_math_bridge.cpp
     script/test_range_queries_bridge.cpp
+    script/test_parking_bridge.cpp
     script/test_open_houses_bridge.cpp
     script/test_police_bridge.cpp
     script/test_towing_bridge.cpp
@@ -227,6 +228,7 @@ oe_add_tests(sim
     sim/test_navigation.cpp
     sim/test_simulation.cpp
     sim/test_unit_actions.cpp
+    sim/test_parking.cpp
     sim/test_police_orders.cpp
     sim/test_pursuit.cpp
     sim/test_towing.cpp

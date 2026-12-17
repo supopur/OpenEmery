@@ -197,7 +197,6 @@ void GameObject::PushActionEquipmentToObject(ActionInsertMode, GameObject*) {}
 void GameObject::PushActionContaminationByObject(ActionInsertMode, GameObject*, ContaminationType, float) {}
 void GameObject::PushActionLiftDown(ActionInsertMode, float, float, bool) {}
 void GameObject::PushActionAppear(ActionInsertMode, float) {}
-void GameObject::PushActionMoveToPoint(ActionInsertMode, GameObject*, float, float) {}
 void GameObject::PauseParticleEffect() {}
 void GameObject::ResumeParticleEffect() {}
 void GameObject::PauseParticleEffectChild(const char*) {}

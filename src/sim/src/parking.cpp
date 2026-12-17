@@ -1,0 +1,316 @@
+// Gliding and parking (docs/sim.md "Gliding and parking"): the MoveToPoint action, which
+// glides a unit into the place and rotation of another object, and the search for a free
+// place for a unit, which GameObject::FindFreePosition answers with.
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <numbers>
+#include <optional>
+#include <vector>
+
+namespace oe::sim {
+namespace {
+
+// Ground vehicles turn no faster than this while gliding (radians per second): a marked
+// rotation half a turn away takes a second, not a snap. **Ours**: the original's rate is unknown.
+constexpr float kGlideTurnRate = kPi;
+// Rings of the free place search are this far apart (world units).
+constexpr float kSearchStep = 25;
+// Buildings and vehicles further than this beyond the search radius cannot be in the way.
+constexpr float kSearchMargin = 100;
+// A unit without a size is a square this wide.
+constexpr float kMinFootprint = 40;
+
+struct Quat {
+    float w = 1, x = 0, y = 0, z = 0;
+};
+
+Quat normalized(Quat q) {
+    const float n = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+    if (!(n > 1e-6f) || !std::isfinite(n)) {
+        return {};
+    }
+    return {q.w / n, q.x / n, q.y / n, q.z / n};
+}
+
+// The rotation of a matrix (row-major, acting on column vectors) as a unit quaternion.
+Quat to_quat(const Mat3& r) {
+    const auto& m = r.m;
+    const float trace = m[0][0] + m[1][1] + m[2][2];
+    Quat q;
+    if (trace > 0) {
+        const float s = std::sqrt(trace + 1) * 2;
+        q = {0.25f * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s};
+    } else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+        const float s = std::sqrt(std::max(0.0f, 1 + m[0][0] - m[1][1] - m[2][2])) * 2;
+        q = {(m[2][1] - m[1][2]) / s, 0.25f * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s};
+    } else if (m[1][1] > m[2][2]) {
+        const float s = std::sqrt(std::max(0.0f, 1 + m[1][1] - m[0][0] - m[2][2])) * 2;
+        q = {(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25f * s, (m[1][2] + m[2][1]) / s};
+    } else {
+        const float s = std::sqrt(std::max(0.0f, 1 + m[2][2] - m[0][0] - m[1][1])) * 2;
+        q = {(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25f * s};
+    }
+    return normalized(q);
+}
+
+Mat3 to_mat(Quat q) {
+    const float w = q.w, x = q.x, y = q.y, z = q.z;
+    Mat3 r;
+    r.m = {{{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+            {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+            {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}}};
+    return r;
+}
+
+float dot(Quat a, Quat b) {
+    return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// The angle of the turn from a to b (0..pi).
+float angle_between(Quat a, Quat b) {
+    return 2 * std::acos(std::min(1.0f, std::abs(dot(a, b))));
+}
+
+// The rotation the share t of the way along the shortest turn from a to b.
+Quat slerp(Quat a, Quat b, float t) {
+    float d = dot(a, b);
+    if (d < 0) {
+        b = {-b.w, -b.x, -b.y, -b.z};
+        d = -d;
+    }
+    if (d > 0.9995f) {
+        return normalized({a.w + (b.w - a.w) * t, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+                           a.z + (b.z - a.z) * t});
+    }
+    const float theta = std::acos(d);
+    const float sa = std::sin(theta);
+    const float wa = std::sin((1 - t) * theta) / sa, wb = std::sin(t * theta) / sa;
+    return normalized({a.w * wa + b.w * wb, a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb});
+}
+
+bool finite(const Mat3& r) {
+    for (const auto& row : r.m) {
+        for (const float v : row) {
+            if (!std::isfinite(v)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+float length(Vec3 v) {
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+
+// Two rectangles on the ground overlap (separating axis test). Touching is not overlapping.
+template <class F> bool overlap(const F& a, const F& b) {
+    const float ac = std::cos(a.heading), as = std::sin(a.heading);
+    const float bc = std::cos(b.heading), bs = std::sin(b.heading);
+    const std::array<std::array<float, 2>, 4> axes{{{ac, as}, {-as, ac}, {bc, bs}, {-bs, bc}}};
+    const float dx = b.x - a.x, dy = b.y - a.y;
+    for (const auto& u : axes) {
+        const float ra = a.half_length * std::abs(ac * u[0] + as * u[1]) + a.half_width * std::abs(-as * u[0] + ac * u[1]);
+        const float rb = b.half_length * std::abs(bc * u[0] + bs * u[1]) + b.half_width * std::abs(-bs * u[0] + bc * u[1]);
+        if (std::abs(dx * u[0] + dy * u[1]) >= ra + rb) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <class F> float reach_of(const F& f) {
+    return std::hypot(f.half_length, f.half_width);
+}
+
+} // namespace
+
+// --- MoveToPoint -------------------------------------------------------------------
+
+// Each step covers the share of what is left that one tick of the remaining time is, so the
+// unit arrives at the target's place and rotation at the same moment, moving and turning
+// evenly, also when the target moves on (it follows the target's present place).
+void Simulation::glide_step(Mover& m, Action& a) {
+    const std::uint32_t ts = world_.slot(a.other);
+    if (ts == World::kNoSlot) {
+        m.speed = 0;
+        finish_action(m, false);
+        return;
+    }
+    m.route.clear();
+    m.next = 0;
+    m.slide = 0;
+    const Vec3 pos = world_.position(m.slot);
+    const Vec3 goal = world_.position(ts);
+    const Mat3& goal_rotation = world_.rotation(ts);
+    const bool turn = finite(goal_rotation) && finite(world_.rotation(m.slot));
+    const Quat from = turn ? to_quat(world_.rotation(m.slot)) : Quat{};
+    const Quat to = turn ? to_quat(goal_rotation) : Quat{};
+    const float distance = length(goal - pos);
+    float left = a.value > 0 ? distance / a.value : 0.0f;
+    if (turn && m.vehicle_like() && m.params.mover_class != MoverClass::Airplane) {
+        left = std::max(left, angle_between(from, to) / kGlideTurnRate);
+    }
+    const bool done = left <= dt_;
+    const float share = done ? 1.0f : dt_ / left;
+    place(m, done ? goal : lerp(pos, goal, share));
+    if (turn) {
+        Mat3 r = done ? goal_rotation : to_mat(slerp(from, to, share));
+        m.heading = heading_of(r);
+        const bool upright = r.m[2][2] > 0.999f;
+        if (upright) {
+            r = rotation_z(m.heading);
+        }
+        world_.set_rotation(m.slot, r);
+        const std::uint32_t f = world_.flags(m.slot);
+        world_.set_flags(m.slot, upright ? f | kUpright : f & ~kUpright);
+    }
+    m.speed = done ? 0.0f : distance * share / dt_;
+    if (done) {
+        finish_action(m, true);
+    }
+}
+
+// --- Free places --------------------------------------------------------------------
+
+void Simulation::add_building_footprint(ObjectId id, const Aabb& bounds, float heading) {
+    const float ex = (bounds.max.x - bounds.min.x) * 0.5f, ey = (bounds.max.y - bounds.min.y) * 0.5f;
+    if (!(ex > 0) || !(ey > 0) || !std::isfinite(ex) || !std::isfinite(ey)) {
+        return; // no model bounds known
+    }
+    Footprint f;
+    f.id = id;
+    f.x = (bounds.min.x + bounds.max.x) * 0.5f;
+    f.y = (bounds.min.y + bounds.max.y) * 0.5f;
+    // The rectangle whose turned outline fits the bounds (the map keeps only those). Near 45
+    // degrees length and width cannot be told apart: the square inside the bounds.
+    const float c = std::abs(std::cos(heading)), s = std::abs(std::sin(heading));
+    const float det = c * c - s * s;
+    const float half_l = std::abs(det) >= 0.3f ? (c * ex - s * ey) / det : 0.0f;
+    const float half_w = std::abs(det) >= 0.3f ? (c * ey - s * ex) / det : 0.0f;
+    if (half_l > 0 && half_w > 0) {
+        f.half_length = half_l;
+        f.half_width = half_w;
+        f.heading = heading;
+    } else {
+        f.half_length = f.half_width = std::min(ex, ey) * std::numbers::sqrt2_v<float> * 0.5f;
+        f.heading = kPi / 4;
+    }
+    building_footprints_.push_back(f);
+}
+
+Simulation::Footprint Simulation::footprint_of(const Mover* m, std::uint32_t slot, Vec3 pos, float heading) const {
+    Footprint f;
+    f.id = world_.id(slot);
+    f.x = pos.x;
+    f.y = pos.y;
+    f.heading = heading;
+    if (m && m->params.length > 0 && m->params.width > 0) {
+        f.half_length = m->params.length * 0.5f;
+        f.half_width = m->params.width * 0.5f;
+    } else {
+        f.half_length = f.half_width = std::max(world_.radius_xy(slot), kMinFootprint * 0.5f);
+    }
+    return f;
+}
+
+bool Simulation::place_free(ObjectId who, Vec3 pos, float heading) const {
+    return nearest_free_place(who, pos, heading, 0).has_value();
+}
+
+std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float heading,
+                                                   float max_radius) const {
+    const std::uint32_t slot = world_.slot(who);
+    if (slot == World::kNoSlot || !std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(heading)) {
+        return std::nullopt;
+    }
+    max_radius = std::isfinite(max_radius) ? std::max(0.0f, max_radius) : 0.0f;
+    const Mover* me = world_.mover(who);
+    const Footprint mine = footprint_of(me, slot, pos, heading);
+    const float my_reach = reach_of(mine);
+    const MoverClass cls = me                                              ? me->params.mover_class
+                           : world_.kind(slot) == ObjectKind::Person       ? MoverClass::Civilian
+                                                                           : MoverClass::Car;
+
+    // Gather what could be in the way of any place the search may look at.
+    std::vector<Footprint> boxes;
+    const float reach = max_radius + my_reach + kSearchMargin;
+    for (const Footprint& b : building_footprints_) {
+        const std::uint32_t bs = world_.slot(b.id);
+        if (bs == World::kNoSlot || (world_.flags(bs) & kHidden) != 0) {
+            continue;
+        }
+        const float r = reach + reach_of(b);
+        if ((b.x - pos.x) * (b.x - pos.x) + (b.y - pos.y) * (b.y - pos.y) <= r * r) {
+            boxes.push_back(b);
+        }
+    }
+    for (const Mover& o : world_.movers()) {
+        if (o.id == who || !o.vehicle_like() || o.loaded_on || o.vehicle ||
+            (world_.flags(o.slot) & (kHidden | kInVehicle)) != 0) {
+            continue;
+        }
+        if (me && std::find(me->waggons.begin(), me->waggons.end(), o.id) != me->waggons.end()) {
+            continue;
+        }
+        if (!o.collides) {
+            continue; // a marker: nothing parks clear of it
+        }
+        const Vec3 op = world_.position(o.slot);
+        const Footprint f = footprint_of(&o, o.slot, op, o.heading);
+        const float r = reach + reach_of(f);
+        if (distance_sq_xy(op, pos) <= r * r) {
+            boxes.push_back(f);
+        }
+    }
+
+    auto free_at = [&](float x, float y) {
+        Footprint f = mine;
+        f.x = x;
+        f.y = y;
+        if (!grid_.empty()) {
+            // The middle, the corners and the middles of the sides on ground it may use.
+            const float c = std::cos(heading), s = std::sin(heading);
+            for (const float u : {0.0f, -0.9f, 0.9f}) {
+                for (const float v : {0.0f, -0.9f, 0.9f}) {
+                    const float lx = u * f.half_length, ly = v * f.half_width;
+                    if (!grid_.passable(cls, x + c * lx - s * ly, y + s * lx + c * ly)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return std::none_of(boxes.begin(), boxes.end(), [&](const Footprint& b) { return overlap(f, b); });
+    };
+
+    auto on_ground = [&](float x, float y) {
+        Vec3 p{x, y, pos.z};
+        if (!grid_.empty() || terrain_.width >= 2) {
+            p.z = ground_height(x, y);
+        }
+        return p;
+    };
+    if (free_at(pos.x, pos.y)) {
+        return on_ground(pos.x, pos.y);
+    }
+    // Rings outwards, nearest first; points on a ring about a step apart.
+    for (float r = kSearchStep; r <= max_radius + 0.5f; r += kSearchStep) {
+        const auto n = std::max(8, static_cast<int>(std::ceil(2 * kPi * r / kSearchStep)));
+        for (int i = 0; i < n; ++i) {
+            const float angle = 2 * kPi * static_cast<float>(i) / static_cast<float>(n);
+            const float x = pos.x + r * std::cos(angle), y = pos.y + r * std::sin(angle);
+            if (free_at(x, y)) {
+                return on_ground(x, y);
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace oe::sim

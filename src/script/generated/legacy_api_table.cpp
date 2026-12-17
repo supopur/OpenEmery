@@ -635,7 +635,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "PushActionThrowMolotov", "void GameObject::PushActionThrowMolotov(ActionInsertMode, const Vector&, float, float)", true},
     {"GameObject", "PushActionLinkPerson", "void GameObject::PushActionLinkPerson(ActionInsertMode, Person*)", true},
     {"GameObject", "PushActionCheckFreeConnector", "void GameObject::PushActionCheckFreeConnector(ActionInsertMode, Actor*)", true},
-    {"GameObject", "PushActionMoveToPoint", "void GameObject::PushActionMoveToPoint(ActionInsertMode, GameObject*, float, float)", false},
+    {"GameObject", "PushActionMoveToPoint", "void GameObject::PushActionMoveToPoint(ActionInsertMode, GameObject*, float, float)", true},
     {"GameObject", "ChangePrototype", "void GameObject::ChangePrototype(const char*)", true},
     {"GameObject", "ChangeModel", "void GameObject::ChangeModel(const char*)", true},
     {"GameObject", "IsCommandable", "bool GameObject::IsCommandable() const", true},
