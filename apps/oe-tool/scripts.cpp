@@ -275,7 +275,7 @@ int cmd_scripts(const std::vector<std::string>& positional)
             return true;
         };
         if (!add("base", base) || (!c.is_base && !add("mod", c.dir))) return 2;
-        auto host = LegacyScriptHost::create(vfs, LegacyScriptHost::Options{2000, {}});
+        auto host = LegacyScriptHost::create(vfs, LegacyScriptHost::Options{2000, false, {}});
         if (!host) {
             std::fprintf(stderr, "%s\n", host.error().message.c_str());
             return 1;
