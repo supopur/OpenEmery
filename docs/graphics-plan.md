@@ -100,7 +100,7 @@ the night windows run.
 - **Settings:** on/off, density (share of windows that may ever light up), light on the ground on/off.
 - **Check:** a night screenshot of the KH freeplay city at 20:00, 23:00 and 03:00.
 
-### Stage 3: rain, thunderstorm, wetness (medium, ~1500 lines)
+### Stage 3: rain, thunderstorm, wetness (medium, ~1500 lines) — merged 2026-12-17: built, render tests and the weather modules' tests pass, screenshots checked; thunder sounds (CC0) not yet fetched, Release benchmark pending
 - **Precipitation session (falling rain, splashes): written 2026-12-17, not built, not run.** Docs:
   presentation.md "Weather". `render/precipitation.{hpp,cpp}` (CPU, tested in
   `tests/render/test_precipitation.cpp`), `drivers/src/gpu_precip.{hpp,cpp}`, shaders `precip.vert/.frag` and
@@ -137,7 +137,7 @@ client-side traffic map, and per-vehicle roof snow (sim value, replicated, proto
 rules and what is not done: docs/presentation.md "Weather on surfaces", docs/sim.md "Snow on vehicles".
 Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
 
-### Stage 4: snow (medium, ~1200 lines)
+### Stage 4: snow (medium, ~1200 lines) — merged 2026-12-17: built and checked in screenshots (falling snow with procedural flake shapes, cover, slush, vehicle roofs); Release benchmark pending
 - **Precipitation session (falling snow): written 2026-12-17 with the rain**, the same system with
   flakes (slower, carried by the wind, sway, glitter in sun and lamps). Snow cover, vehicle roofs and slush
   are the ground session's. Heavy snow (2026-12-17, D-124 amended): 2.5 to 6 cm flakes with atlas shapes at 1.5 to 10 m, `max_particles` a density (65536 = 1 flake a m³), about 3000 to 6000 flakes in view at Ultra, a third at Low.
