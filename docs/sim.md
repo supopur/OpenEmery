@@ -487,7 +487,9 @@ design; the original's chasing was script-driven and every number here is a choi
   least 2 minutes**: until then it turns round at dead ends. After that it is done for when it reaches a dead end, is boxed in (standing with a
   pursuer within 700), crashed (hardly moving for 6 s), or pursuers stayed within 600 long enough (25
   pursuer-seconds). A car that is really stuck (boxed in and hardly moving for 6 s) is done for at any
-  time. 6 s later everyone inside gets out and flees on foot. Pursuers pull up 350 short of a stopped
+  time. "Boxed in" means held up by traffic for over 2 s, or standing 2 s against its own pursuer
+  (the avoidance code resets the wait timer, so a car wedged against the pursuer counted as free).
+  6 s later everyone inside gets out and flees on foot. Pursuers pull up 350 short of a stopped
   car, backing out first if it stopped where they already are.
 - **Escape** (`OEPolice::Escape(car, seconds)`, `api/openemery/police.json`, `cmd::Escape`): OpenEmery's
   extension for scripts. The car drives off along the roads before anyone follows; a pursuit takes over.

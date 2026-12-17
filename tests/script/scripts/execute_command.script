@@ -87,6 +87,15 @@ object ImmediateDriver : CommandScript
 			bool ok = Game::ExecuteCommand("NoSuchCommand", Caller);
 			if (!ok)
 				Caller->SetUserData(55);
+		} else if (childID == 4) {
+			// Four arguments: the last one is the child id of the called command (KH: ZZ_Schnitt, 200).
+			Game::ExecuteCommand("stepcmd", Caller, Caller, 7);
+		} else if (childID == 5) {
+			Game::ExecuteCommand("stepcmd", Caller, Target, 9);
+		} else if (childID == 6) {
+			bool ok = Game::ExecuteCommand("NoSuchCommand", Caller, Caller, 200);
+			if (!ok)
+				Caller->SetUserData(66);
 		}
 	}
 };

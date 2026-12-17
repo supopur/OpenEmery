@@ -1408,6 +1408,7 @@ void SetTimeActivePlayerSwitchMP(float);
 int ShowEvent(const char*, Vector);
 bool SetEventFinished(int, bool, int);
 bool IsPositionAcceptable(Vector);
+bool ExecuteCommand(const char*, GameObject*, Actor*, int);
 }
 
 namespace Input {

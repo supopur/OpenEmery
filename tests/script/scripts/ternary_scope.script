@@ -1,0 +1,28 @@
+// A conditional whose branch calls a namespace function: `cond ? Ns::F(x) : y` must split at its own
+// ':' and not at the "::" of the scope operator (third_party/cint/README.md, change 22). KH's
+// water logic writes `a.HasCommand("X") ? OEData::GetBool(&a, "k") : true`.
+
+object TernaryScope : MissionScript
+{
+	TernaryScope() {}
+
+	int Pick(int cond)
+	{
+		return cond != 0 ? Math::abs(-7) : 3;
+	}
+
+	int PickNoSpaces(int cond)
+	{
+		return cond!=0?Math::abs(-7):3;
+	}
+
+	int PickFalse(int cond)
+	{
+		return cond != 0 ? 3 : Math::abs(-9);
+	}
+
+	int Nested(int a, int b)
+	{
+		return (a != 0 && (b != 0?Math::abs(-5):1)) ? 10 : 20;
+	}
+};

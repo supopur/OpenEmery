@@ -134,6 +134,36 @@
       ]
     },
     {
+      "kind": "namespace",
+      "name": "Game",
+      "evidence": "KH: Scripts/Game/Command/Wasserlogik.script calls Game::ExecuteCommand(\"ZZ_Schnitt\", Owner, Owner, 200); the SDK lists only the two- and three-argument forms.",
+      "functions": [
+        {
+          "name": "ExecuteCommand",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "Actor*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ],
+          "status": "likely: the fourth argument is the child id handed to the command, like the childID of PushActionExecuteCommand"
+        }
+      ]
+    },
+    {
       "kind": "class",
       "name": "Actor",
       "evidence": "base: Scripts/Editor/Tools/sprayer.script calls a.GetPosition(ax, ay, az) on an Actor.",

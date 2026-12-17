@@ -570,6 +570,7 @@ Game::ExistsCarWithEnclosedPerson()
 
 Game::ExecuteCommand(const char*,GameObject*)
 Game::ExecuteCommand(const char*,GameObject*,Actor*)
+Game::ExecuteCommand(const char*,GameObject*,Actor*,int)
 GameObject::PushActionExecuteCommand(ActionInsertMode,const char*,Actor*,int,bool)
 GameObject::PushActionExecuteCommand(ActionInsertMode,const char*,Vector&)
 

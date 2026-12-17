@@ -138,6 +138,19 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
         apart = std::hypot(a.x - c.x, a.y - c.y);
         standing = std::abs(mover(sim, audi).speed) < 50 ? standing + 1 : 0;
         longest_stop = std::max(longest_stop, standing);
+        if (standing == 15) { // DEBUGTMP
+            const Mover& m = mover(sim, audi);
+            MESSAGE("DBG stuck t=", seconds, " pos ", a.x, ",", a.y, " car ", c.x, ",", c.y, " speed ", m.speed, " actions ",
+                    m.actions.size(), " route ", m.route.size(), " chase_time ", m.chase_time, " stall ", m.stall_time,
+                    " jam ", m.jam_time, " blocked ", m.blocked_time, " stuck ", m.stuck_time, " blocker ", m.blocker.value,
+                    " dead_end ", m.dead_end, " chasing ", m.chasing, " passengers ", m.passengers.size());
+            if (m.blocker) {
+                const auto bs = sim.world().slot(m.blocker);
+                MESSAGE("DBG blocker ", sim.world().name(bs), " proto ", sim.world().prototype(bs), " at ",
+                        sim.world().position(bs).x, ",", sim.world().position(bs).y, " speed ",
+                        sim.world().mover(m.blocker) ? sim.world().mover(m.blocker)->speed : -1.0f);
+            }
+        }
     }
     MESSAGE("done for after " << seconds << " s, " << apart << " apart, " << farthest << " from the start");
     CHECK(farthest > 2000);
@@ -233,11 +246,11 @@ TEST_CASE("KH: the stolen car call is at the scene and can be chased") {
     const Vec3 parked = sim.world().position(sim.world().slot(audi));
     game.run(8);
     CHECK(distance(audi, parked) > 1500);
-
     sim.execute(cmd::SetPosition{car, scene});
     sim.execute(cmd::EnterVehicle{officer, car});
     game.run(8);
-    CHECK(game.order("FOXChase", car, audi));
+    // Not waiting for the order's actions (`game.order` does): the chase itself is what is measured.
+    CHECK(run_command(*game.host, sim, "FOXChase", car, audi, sim.world().position(sim.world().slot(audi))).ran);
     float farthest = 0;
     for (int second = 0; second < 200 && !mover(sim, audi).passengers.empty(); second += 5) {
         game.run(5);
