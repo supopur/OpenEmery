@@ -5,6 +5,24 @@
 
 namespace oe::audio {
 
+namespace {
+
+// A sound's name as scripts and maps write it: the file without folders, in lower case.
+std::string sound_key(std::string_view text, bool file) {
+    if (file) {
+        if (const auto slash = text.find_last_of("/\\:"); slash != std::string_view::npos) {
+            text.remove_prefix(slash + 1);
+        }
+    }
+    std::string out(text);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return out;
+}
+
+} // namespace
+
 AmbientField::AmbientField(Engine& engine, AmbienceSettings settings) : engine_(engine), settings_(settings) {}
 
 AmbientField::~AmbientField() {
@@ -42,8 +60,32 @@ void AmbientField::add(AmbientArea area) {
     }
     const float n = static_cast<float>(item.area.polygon.size());
     item.sent_position = {c.x / n, c.y / n, item.area.height};
+    for (const Volume& v : volumes_) {
+        if (sound_key(v.by_file ? item.area.file : item.area.name, v.by_file) == v.name) {
+            item.area.volume = v.volume;
+        }
+    }
     start(item);
     items_.push_back(std::move(item));
+}
+
+void AmbientField::set_volume(std::string_view name, bool by_file, float volume) {
+    const std::string key = sound_key(name, by_file);
+    auto it = std::find_if(volumes_.begin(), volumes_.end(),
+                           [&](const Volume& v) { return v.by_file == by_file && v.name == key; });
+    if (it == volumes_.end()) {
+        volumes_.push_back({key, by_file, volume});
+    } else if (it->volume == volume) {
+        return; // asked for every frame
+    } else {
+        it->volume = volume;
+    }
+    for (Item& item : items_) {
+        if (sound_key(by_file ? item.area.file : item.area.name, by_file) == key) {
+            item.area.volume = volume;
+            engine_.set_volume(item.voice, volume);
+        }
+    }
 }
 
 void AmbientField::clear(float fade_seconds) {

@@ -207,3 +207,107 @@ int Queries()
 
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: Camera:: and Audio:: music ask the simulation, not a device") {
+    SimSetup setup;
+    setup.cameras.push_back({"cs1", {100, 200, 900}, 90.0f, 45.0f, 0.0f});
+    Simulation sim(test::flat_map(), setup);
+    const ObjectId unit = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "Unit1", {200, 0, 0}, 0, kHostPlayer});
+    sim.execute(cmd::SetMissionActive{true});
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+
+    const char* source = R"(
+int g_finished = 0;
+
+object CamMission : MissionScript
+{
+    void OnCameraTransitionFinished() { g_finished++; }
+}
+
+int Shots()
+{
+    Vector pos;
+    float yaw, pitch, roll;
+    Camera::GetTransition("CS1", pos, yaw, pitch, roll);
+    if (pos.z < 899.0f || pos.z > 901.0f || yaw < 89.0f || yaw > 91.0f || pitch < 44.0f || pitch > 46.0f) return 0;
+    Camera::StartTransition("cs1", 1.0f);
+    if (!Camera::IsCameraTransitioning()) return 0;
+    return 1;
+}
+
+int Back()
+{
+    if (Camera::IsCameraTransitioning()) return 0;
+    float yaw, pitch, roll;
+    Camera::GetRotation(yaw, pitch, roll);
+    if (yaw < 89.0f || yaw > 91.0f || pitch < 44.0f || pitch > 46.0f) return 0;
+    Camera::StartTransition(Vector(0.0f, 0.0f, 300.0f), 0.0f, 30.0f, 0.0f, 0.5f);
+    return 1;
+}
+
+int Control()
+{
+    GameObjectList l = Game::GetGameObjects("Unit1");
+    Vector offset;
+    Camera::FollowTarget(l.GetObject(0), offset, true);
+    Camera::Rotate(-10000, 0, 0, -10);
+    Camera::DisableCameraXYMovement();
+    Camera::LockCameraRotation();
+    Camera::SetMinCamPitch(20.0f);
+    Camera::SetShakingEnabled(false);
+    Camera::StartCamShake(1.0f, 2.0f);
+    if (!Camera::IsRotating()) return 0;
+    Camera::LookAtPoint(Vector(1.0f, 0.0f, 0.0f), true, 0.0f, 1.0f);
+    return 1;
+}
+
+int Sound()
+{
+    Audio::PlaySoundtrack("7", 0.0f);
+    Audio::SetMusicLevel(0.4f);
+    if (Audio::GetMusicLevel() < 0.39f || Audio::GetMusicLevel() > 0.41f) return 0;
+    Game::SetAmbientSoundVolumeByName("river01", 0.0f);
+    Game::StopAmbientSound("forest02");
+    Mission::StartCutScene();
+    Mission::EndCutScene(true, 2.0f);
+    return 1;
+}
+
+int Finished() { return g_finished; }
+)";
+    auto sid = host.load_source("camera_test.script", source);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+
+    CHECK(call_int(host, *sid, "Shots") == 1);
+    CHECK(sim.camera_moving());
+    while (sim.time() < 1.5) {
+        sim.tick();
+    }
+    CHECK(call_int(host, *sid, "Finished") == 1);
+    CHECK(call_int(host, *sid, "Back") == 1);
+    while (sim.time() < 3.0) {
+        sim.tick();
+    }
+    CHECK(call_int(host, *sid, "Finished") == 2);
+
+    CHECK(call_int(host, *sid, "Control") == 1);
+    const model::ScriptCamera& camera = sim.script_camera();
+    CHECK(camera.look_at == 0);
+    CHECK((camera.locks & model::kCameraLockMove) != 0);
+    CHECK((camera.locks & model::kCameraLockRotate) != 0);
+    CHECK(camera.min_pitch == doctest::Approx(20.0f));
+    CHECK(!camera.shake_enabled);
+    CHECK(camera.shake_seconds == doctest::Approx(2.0f));
+
+    CHECK(call_int(host, *sid, "Sound") == 1);
+    CHECK(sim.script_audio().soundtrack == "7");
+    CHECK(sim.script_audio().ambient.size() == 2);
+    CHECK(sim.script_camera().restore); // EndCutScene(true, ...) asked for the camera back
+    (void)unit;
+}

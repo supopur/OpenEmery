@@ -46,4 +46,27 @@ public:
     virtual const std::string& error() const = 0;
 };
 
+// The music of a mission or of free play (Audio/Soundtracks/soundtracks.xml). Each piece
+// has an intensity level; scripts set the wanted one.
+struct MusicTransition {
+    float level = 0;        // the wanted level it answers
+    bool fade_sync = false; // cross-fade in time, else start at once
+    bool operator==(const MusicTransition&) const = default;
+};
+
+struct MusicPiece {
+    std::string id;
+    std::string file;
+    float level = 0;
+    std::string next; // an id, "prev", "2loop" or "stop"
+    std::vector<MusicTransition> transitions;
+    bool operator==(const MusicPiece&) const = default;
+};
+
+struct Soundtrack {
+    std::string name;
+    std::vector<MusicPiece> pieces;
+    bool operator==(const Soundtrack&) const = default;
+};
+
 } // namespace oe::model

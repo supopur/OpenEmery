@@ -22,57 +22,19 @@ int Actor::AttachSound(const char*) { return 0; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}
 int Audio::PlaySample3DAndReplace(const char*, const char*, const Vector&) { return 0; }
 void Audio::PlayVideo(const char*) {}
-void Audio::SetMusicLevel(float) {}
-float Audio::GetMusicLevel() { return 0; }
-void Audio::PlaySoundtrack(const char*, float) {}
-void Audio::StopSoundtrack() {}
 bool Audio::PlayTextureVideo(const char*, const char*, bool) { return false; }
 bool Audio::StopTextureVideo(const char*) { return false; }
 bool Audio::IsTextureVideoPlaying(const char*) { return false; }
 void Camera::Move(const Vector&, const Vector&, float) {}
-void Camera::Move(const char*, const float) {}
-void Camera::Rotate(float, float, float, float) {}
-void Camera::SetRotation(float, float, float) {}
-void Camera::GetRotation(float&, float&, float&) {}
-void Camera::SetCameraRotationTo(const float, const float, const float) {}
 void Camera::ZoomIn(const float) {}
 void Camera::ZoomOut(const float) {}
 void Camera::ZoomInTo(const float) {}
 void Camera::ZoomOutTo(const float) {}
 void Camera::Restrict(const float) {}
-void Camera::FollowTarget(const GameObject*, const Vector&, bool) {}
-void Camera::LookAtTarget(const GameObject*, bool, float, float) {}
-void Camera::LookAtPoint(const Vector&, bool, float, float) {}
-void Camera::LookAt(const Vector&, const Vector&) {}
 void Camera::SynchronizeWithPhysics() {}
 void Camera::SynchronizeWithGame() {}
-bool Camera::IsMoving() { return false; }
-bool Camera::IsRotating() { return false; }
-void Camera::StartTransition(const char*, float, bool, bool) {}
-void Camera::StartTransition(const Vector&, float, float, float, float, bool, bool) {}
 void Camera::StartTransition(const Vector&, float, float, float, float, float, bool, bool) {}
-void Camera::GetTransition(const char*, Vector&, float&, float&, float&) {}
-bool Camera::IsCameraTransitioning() { return false; }
-void Camera::SetCameraToLocation(const char*) {}
-void Camera::LockCameraMovement() {}
-void Camera::UnlockCameraMovement() {}
-void Camera::LockCameraRotation() {}
-void Camera::UnlockCameraRotation() {}
-void Camera::LockCameraZoom() {}
-void Camera::UnlockCameraZoom() {}
 void Camera::EnableEntryPoint() {}
-void Camera::DisableCameraXYMovement() {}
-void Camera::EnableCameraXYMovement() {}
-void Camera::DisableCameraZMovement() {}
-void Camera::EnableCameraZMovement() {}
-void Camera::DisableCameraRotation() {}
-void Camera::EnableCameraRotation() {}
-void Camera::SetMinCamPitch(float) {}
-float Camera::GetMinCamPitch() { return 0; }
-void Camera::SetMaxCamPitch(float) {}
-float Camera::GetMaxCamPitch() { return 0; }
-void Camera::SetShakingEnabled(bool) {}
-void Camera::StartCamShake(float, float, bool) {}
 void FireObject::SetMaterial(const char*) {}
 void FireObject::Large() {}
 void FireObject::Small() {}
@@ -126,9 +88,6 @@ bool Game::DeactivateLiquid(const char*) { return false; }
 int Game::GetPhysicsStep() { return 0; }
 int Game::GetTick() { return 0; }
 void Game::ActivateSceneLens(bool) {}
-void Game::StopAmbientSound(const char*) {}
-void Game::SetAmbientSoundVolumeByName(const char*, float) {}
-void Game::SetAmbientSoundVolumeBySound(const char*, float) {}
 void Game::SetMapBoundsBlockCamera(bool) {}
 void Game::ForceShowContextMenu(bool) {}
 void Game::EnableMultiSelection(bool) {}

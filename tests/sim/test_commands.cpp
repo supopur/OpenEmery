@@ -228,6 +228,16 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::AnnounceSquadArrival{ObjectId{382}},
         cmd::SetWeather{"light rain"},
         cmd::EndFreeplay{},
+        cmd::CameraMove{{1, 2, 3}, {0, 1, 0}, 3.0f, false, true},
+        cmd::CameraFollow{ObjectId{383}, ObjectId{384}, {0, 0, 5}},
+        cmd::CameraSpin{-0.2f, 10.0f},
+        cmd::CameraShake{2.0f, 1.5f},
+        cmd::CameraShakeEnabled{false},
+        cmd::CameraLock{5, true},
+        cmd::SetCameraPitchLimit{true, 60.0f},
+        cmd::PlayMusic{"7", 0.3f},
+        cmd::SetMusicLevel{0.6f},
+        cmd::SetAmbientVolume{"river01", 0.0f, true},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

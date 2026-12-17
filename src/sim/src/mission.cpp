@@ -289,6 +289,9 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         }
     } else if (const auto* scene = std::get_if<cmd::SetMissionCutscene>(&msg.command)) {
         mission_.status.cutscene = scene->running;
+        if (!scene->running) {
+            release_script_camera();
+        }
     } else if (const auto* bars = std::get_if<cmd::SetMissionBlackBars>(&msg.command)) {
         mission_.status.black_bars = bars->shown;
     } else if (const auto* end = std::get_if<cmd::EndMission>(&msg.command)) {

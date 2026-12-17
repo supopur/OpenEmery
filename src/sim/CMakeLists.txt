@@ -19,6 +19,7 @@ add_library(oe_sim
   src/fire_frame.cpp
   src/persons.cpp
   src/physics.cpp
+  src/presentation.cpp
   src/simulation_physics.cpp
   src/sounds.cpp
   src/virtual_areas.cpp

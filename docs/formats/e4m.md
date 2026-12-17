@@ -161,7 +161,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 10 | `0x8000` DetailPolygon | 1,564 | `28B` + `poly` + `20B` + `lstr8 tex` + `5B` + `u32 n` + `n×108B`: `n` unindexed triangles of 3 vertices of 36 bytes: `3f` position, `u32` color, `2f` uv, `3f` normal (see below) | **confirmed** |
 | 11 | `0x10000` WaitingPoint | 382 | `77B`: bbox `6f`, `u32 0x104`, direction `3f`, centre `3f`, radius `f32`, then bytes and floats, ending with the radius again (**likely**, see below) | **confirmed** |
 | 12 | `0x20000` Sound | 323 | `28B` + `poly` + `lstr16 wav` (e.g. `"Wind01.wav"`) | **confirmed** |
-| 13 | Camera & Squad Groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
+| 13 | Camera & Squad Groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` (the 24 bytes of a start or named camera are `3f` eye, `f32` yaw, `f32` pitch, `f32` roll: see "Named cameras") + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
 | 14 | `0x40000` Volume (`m08,m13,m14`) | 3 | Before `actor_hdr`: `u32 sub_ver (0x102)` + `actor_hdr` + `118B` (bbox, floats `82.0, 100.0`, `3f` pos, `9f` rot, bounds, 2B; only 1 each in base `m08, m13, m14`) | **confirmed** |
 | 15 | `0x80000` StoppingPoint | 27 | `24B` bbox + `u32 sv (0x102)` + `60B` (`6f` + `9f` rot) + `poly` + `lstr16` + `5B` (bus stops / civil targets) | **confirmed** |
 | 16 | Minimap/Pair Lists | 32 maps | `16B` (`4 × f32`) + `u32 (3)` + `4 × (u32 n + n×8B)` + `u8 (0)` | **confirmed** |
@@ -464,6 +464,18 @@ type `Deep Water` (KH: 12,000 cells of 64 units), which the grid does not show.
 `oe::model::TerrainTexture`, and writes both back. The `.e4m` layout is written
 once, as templates over a reading and a writing archive, so the two cannot
 disagree.
+
+### Named cameras (section 13)
+
+The 24 bytes of the start camera and of each named camera (`Camera::GetTransition`,
+`StartTransition("name", ...)`, `SetCameraToLocation`; base missions name them `cs1`, `cutscene1`,
+`CS2`, `hotel_1`, ...) are `3f` eye position, then yaw, pitch and roll in **degrees** (**confirmed**
+for the layout, 18 base maps: pitch is 40 to 88, roll 0). The pitch is the angle down from the
+horizon (**confirmed**: nearly all are 40 to 60 with the eye 400 to 3500 high). The yaw runs
+counter-clockwise from the +X axis, so the view direction is `(cos yaw cos pitch, sin yaw cos pitch,
+-sin pitch)` (**likely**: of eight possible conventions this one puts the most named objects
+within 600 units of where the base maps' cameras look; the next best has half as many). The reader
+keeps them in `Map::extra`; `codec::legacy::map_cameras` decodes them.
 
 ### Entry points (section 9)
 

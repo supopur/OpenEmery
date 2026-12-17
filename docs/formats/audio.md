@@ -125,7 +125,7 @@ Facts and quirks (**confirmed**):
   children (489 `start`, 27 `fade_sync`); `next` names the music that follows
   (`0`–`7`, `2loop`, `prev`, `stop`). **Likely:** when the music level changes, the
   piece whose `level` matches plays next, starting at once (`start`) or crossfading in
-  time (`fade_sync`). Not implemented yet.
+  time (`fade_sync`). Played by `audio::MusicPlayer` (docs/sim.md "Script camera and sound"); the rule above is how it chooses (**likely**).
 
 ## Implementation
 

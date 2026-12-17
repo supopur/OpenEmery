@@ -1,0 +1,117 @@
+// What scripts ask of a view's camera.
+#include "oe/render/script_camera.hpp"
+
+#include <doctest/doctest.h>
+
+using namespace oe;
+using namespace oe::render;
+
+namespace {
+
+OrbitCamera player_camera() {
+    OrbitCamera c;
+    c.target = {0, 0, 0};
+    c.yaw = 0;
+    c.pitch = 0.8f;
+    c.distance = 1000;
+    return c;
+}
+
+ScriptCameraScene at(double time, bool cutscene = false) {
+    ScriptCameraScene s;
+    s.time = time;
+    s.cutscene = cutscene;
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("render script camera: a move ends at the asked pose after its time") {
+    ScriptCameraDriver driver;
+    OrbitCamera camera = player_camera();
+    model::ScriptCamera state;
+    driver.apply(camera, state, at(0));
+
+    state.move = 1;
+    state.eye = {500, 600, 700};
+    state.forward = model::camera_forward(0, 45); // towards +X
+    state.seconds = 2;
+    state.move_started = 10;
+    driver.apply(camera, state, at(11));
+    CHECK(driver.moving());
+    CHECK(camera.eye().x > player_camera().eye().x);
+    CHECK(camera.eye().x < 500);
+    camera.target.x += 4000; // the player cannot drag a moving camera away
+    driver.apply(camera, state, at(12));
+    CHECK(!driver.moving());
+    CHECK(camera.eye().x == doctest::Approx(500).epsilon(0.001));
+    CHECK(camera.eye().y == doctest::Approx(600).epsilon(0.001));
+    CHECK(camera.eye().z == doctest::Approx(700).epsilon(0.001));
+    CHECK(camera_direction(camera).x == doctest::Approx(state.forward.x).epsilon(0.001));
+    CHECK(camera.target.z == doctest::Approx(0).epsilon(0.01)); // the point looked at is on the ground
+}
+
+TEST_CASE("render script camera: a cut-scene remembers the player's camera and restores it") {
+    ScriptCameraDriver driver;
+    OrbitCamera camera = player_camera();
+    model::ScriptCamera state;
+    driver.apply(camera, state, at(0));
+    state.move = 1;
+    state.eye = {900, 900, 900};
+    state.forward = model::camera_forward(90, 40);
+    state.move_started = 1;
+    driver.apply(camera, state, at(1, true));
+    CHECK(camera.eye().x == doctest::Approx(900).epsilon(0.001));
+
+    state.move = 2;
+    state.restore = true;
+    state.forward = {};
+    state.seconds = 1;
+    state.move_started = 2;
+    driver.apply(camera, state, at(2));
+    driver.apply(camera, state, at(3));
+    CHECK(camera.target.x == doctest::Approx(0));
+    CHECK(camera.yaw == doctest::Approx(0));
+    CHECK(camera.distance == doctest::Approx(1000));
+}
+
+TEST_CASE("render script camera: locks, follow, turn and shake") {
+    ScriptCameraDriver driver;
+    OrbitCamera camera = player_camera();
+    model::ScriptCamera state;
+    driver.apply(camera, state, at(0));
+
+    state.locks = model::kCameraLockRotate;
+    camera.yaw = 1.0f;
+    camera.target.x = 50;
+    driver.apply(camera, state, at(0.1));
+    CHECK(camera.yaw == 0);
+    CHECK(camera.target.x == doctest::Approx(50)); // moving is still allowed
+
+    state.locks = 0;
+    state.follow = 7;
+    auto scene = at(1);
+    scene.object_position = [](std::uint32_t id) { return id == 7 ? std::optional<Vec3>{{300, 0, 0}} : std::nullopt; };
+    driver.apply(camera, state, scene);
+    CHECK(camera.target.x == doctest::Approx(300));
+
+    state.follow = 0;
+    state.spin = 1;
+    state.spin_rate = 0.5f;
+    state.spin_angle = 1.0f;
+    state.spin_started = 2;
+    driver.apply(camera, state, at(2));
+    driver.apply(camera, state, at(10)); // long past: only the angle asked for
+    CHECK(camera.yaw == doctest::Approx(-1.0f));
+
+    state.shake = 1;
+    state.shake_strength = 2;
+    state.shake_seconds = 1;
+    state.shake_started = 20;
+    const Vec3 still = camera.target;
+    driver.apply(camera, state, at(20.1));
+    CHECK(camera.target.y != doctest::Approx(still.y));
+    driver.apply(camera, state, at(22));
+    CHECK(camera.target.x == doctest::Approx(still.x));
+    CHECK(camera.target.y == doctest::Approx(still.y));
+}

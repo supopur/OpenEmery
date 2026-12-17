@@ -95,6 +95,7 @@ A joining client gets everything (`full`); after that, only changes:
 - the campaign mission's status (result, cut-scene, black bars, texts), objectives and
   countdown ([sim.md](sim.md) "Missions and triggers", protocol version 9),
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
+- what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer,
 - events of the tick,
 - per player: selection, groups, messages, camera jumps, the watched object's route and fires.
 

@@ -201,3 +201,89 @@ TEST_CASE("sim mission: nothing is called without an active mission") {
     ticks(sim, 5);
     CHECK(count == 0);
 }
+
+TEST_CASE("sim camera: a script's move is timed, reported to the mission and read back") {
+    SimSetup setup;
+    setup.cameras.push_back({"cs1", {100, 200, 900}, 90.0f, 45.0f, 0.0f});
+    Simulation sim(test::flat_map(), setup);
+    Calls calls;
+    calls.attach(sim);
+    CHECK(sim.map_camera("CS1") != nullptr);
+    CHECK(sim.map_camera("nope") == nullptr);
+
+    const Vec3 forward = model::camera_forward(90.0f, 45.0f);
+    sim.execute(cmd::CameraMove{{100, 200, 900}, forward, 2.0f, false, true});
+    CHECK(sim.camera_moving());
+    CHECK(sim.script_camera().move == 1);
+    while (sim.time() < 1.0) {
+        sim.tick();
+    }
+    CHECK(sim.camera_moving());
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).empty());
+    while (sim.time() < 2.1) {
+        sim.tick();
+    }
+    CHECK(!sim.camera_moving());
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).size() == 1);
+    CHECK(sim.camera_eye().z == doctest::Approx(900.0f)); // scripts read back where they sent it
+    while (sim.time() < 4.0) {
+        sim.tick();
+    }
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).size() == 1);
+
+    // A move that is not asked to report stays silent.
+    sim.execute(cmd::CameraMove{{0, 0, 500}, forward, 0.0f, false, false});
+    sim.tick();
+    CHECK(calls.of(MissionCall::Kind::CameraTransitionFinished).size() == 1);
+}
+
+TEST_CASE("sim camera: follow, turn and locks are the game's, and a cut-scene's end lets go") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    const ObjectId unit = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "Unit1", {200, 0, 0}, 0, kHostPlayer});
+
+    // A player's copy is refused.
+    sim.execute(CommandMessage{kHostPlayer, cmd::CameraLock{model::kCameraLockAll, true}});
+    CHECK(sim.script_camera().locks == 0);
+
+    sim.execute(cmd::CameraLock{model::kCameraLockMove | model::kCameraLockZoom, true});
+    sim.execute(cmd::CameraLock{model::kCameraLockMove, false});
+    CHECK(sim.script_camera().locks == model::kCameraLockZoom);
+
+    sim.execute(cmd::SetMissionCutscene{true});
+    sim.execute(cmd::CameraFollow{unit, kNoObject, {}});
+    sim.execute(cmd::CameraSpin{0.5f, 3.0f});
+    CHECK(sim.script_camera().follow == unit.value);
+    CHECK(sim.script_camera().spin_angle == doctest::Approx(3.0f));
+    sim.execute(cmd::SetMissionCutscene{false});
+    CHECK(sim.script_camera().follow == 0);
+    CHECK(sim.script_camera().spin_rate == 0);
+
+    // What is gone is not followed.
+    sim.execute(cmd::CameraFollow{unit, unit, {}});
+    sim.execute(cmd::Remove{unit});
+    sim.tick();
+    CHECK(sim.script_camera().follow == 0);
+    CHECK(sim.script_camera().look_at == 0);
+}
+
+TEST_CASE("sim sound: music and ambient volumes are kept for the views") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::PlayMusic{"7", 0.2f});
+    sim.execute(cmd::SetMusicLevel{0.6f});
+    CHECK(sim.script_audio().soundtrack == "7");
+    CHECK(sim.script_audio().soundtrack_started == 1);
+    CHECK(sim.script_audio().music_level == doctest::Approx(0.6f));
+    sim.execute(cmd::SetMusicLevel{5.0f});
+    CHECK(sim.script_audio().music_level == doctest::Approx(1.0f));
+
+    sim.execute(cmd::SetAmbientVolume{"River01", 0.0f, false});
+    sim.execute(cmd::SetAmbientVolume{"river01", 0.5f, false});
+    sim.execute(cmd::SetAmbientVolume{"river01", 0.25f, true});
+    REQUIRE(sim.script_audio().ambient.size() == 2);
+    CHECK(sim.script_audio().ambient[0].volume == doctest::Approx(0.5f));
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    CHECK(snapshot.script_audio.ambient.size() == 2);
+}

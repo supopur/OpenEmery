@@ -724,6 +724,51 @@ on the line, and the speed goes by time, not frames; 75 layout units a second, t
 original's is **unknown**), and hints show in `HelpTextWindow.xml` over the navigator
 (5 s without a duration of their own, **unknown**).
 
+## Script camera and sound
+
+State of the simulation that every view carries out itself (D-108): `model::ScriptCamera` and
+`model::ScriptAudio` (`oe/model/script_view.hpp`) in `Snapshot::script_camera` and `script_audio`,
+changed by game-only commands (`CameraMove`, `CameraFollow`, `CameraSpin`, `CameraShake`,
+`CameraShakeEnabled`, `CameraLock`, `SetCameraPitchLimit`, `PlayMusic`, `SetMusicLevel`,
+`SetAmbientVolume`; `src/presentation.cpp`).
+
+- **Moves:** `Camera::StartTransition(name, seconds)`, `StartTransition(pos, yaw, pitch, roll, seconds)`,
+  `Move(name, seconds)` become a `CameraMove`; `SetCameraToLocation`, `SetRotation`, `LookAt` and
+  `LookAtPoint` are moves without the report. A named camera comes from the map (`SimSetup::cameras`,
+  `codec::legacy::map_cameras`, docs/formats/e4m.md "Named cameras"); the angles are degrees and the
+  yaw counts counter-clockwise from +X (**likely**). An unknown name still makes a move (to where the camera
+  is), so a mission waiting for it goes on. When a reporting move's time has passed (the simulation's clock,
+  so pause and game speed apply) `OnCameraTransitionFinished` is queued once; `IsCameraTransitioning` is true
+  until then. Without a view, the simulation takes the pose as the camera's, so `Camera::Get` and
+  `GetRotation` answer; a view's own `ReportCamera` replaces it.
+- **Follow, look, turn:** `FollowTarget(object, offset, flag)` keeps the view on an object (zero offset: at
+  the distance it has), `LookAtTarget` turns it to one, `Rotate(yaw, pitch, roll, speed)` turns around the
+  point looked at by `yaw` degrees at `speed` degrees a second, counter-clockwise for a positive angle (**likely**;
+  pitch, roll and the flag arguments are not applied; the base mission 8 and 11 cut-scenes call
+  `Rotate(-10000, 0, 0, -10)`). A new move, `Camera::Set` or the end of a cut-scene lets go of all three.
+- **Locks:** `LockCameraMovement/Rotation/Zoom` and `Disable/EnableCameraXYMovement/ZMovement/Rotation`
+  (the same bits, **likely**) stop the player's input on the view; the view also takes no input during a
+  cut-scene or a move. `Set/GetMin/MaxCamPitch` limit the pitch in degrees.
+- **Shake:** `StartCamShake(strength, seconds)` (**likely** this order; one strength unit is 10 world units
+  of sway, **unknown**) and `SetShakingEnabled`.
+- **Cut-scene end:** `Mission::EndCutScene(true, seconds)` moves each view back to where it was when
+  `StartCutScene` began (the view keeps that; **likely**); no `OnCameraTransitionFinished` for it.
+- **The view:** `render::ScriptCameraDriver` (`src/render`, tests without a window) applies it after the
+  player's input each frame: a move starts from the view's own camera and eases (smoothstep) to the pose; a
+  view that joins late does not replay a move that is over.
+- **Music:** `Audio::PlaySoundtrack(name, level)` (the second argument is the start intensity, **likely**),
+  `StopSoundtrack`, `SetMusicLevel`, `GetMusicLevel`. `audio::MusicPlayer` (`src/audio`) plays the soundtrack
+  of `Audio/Soundtracks/soundtracks.xml` (`codec::legacy::read_soundtracks`): the piece whose level matches;
+  on a level change a `<transition target mode>` of the playing piece switches at once (`start`) or
+  cross-fades from the same position (`fade_sync`, 1.5 s, **unknown**); without one the new level waits for
+  the piece to end; an ended piece goes to its `next` (an id, `prev`, `2loop` as piece 2, `stop`).
+- **Ambient volume:** `Game::SetAmbientSoundVolumeByName(area, v)` / `BySound(file, v)` / `StopAmbientSound`
+  set `ScriptAudio::ambient`; `AmbientField::set_volume` applies them (also to areas that load later).
+- **Not done:** `Camera::StartTransition` with six floats, `Move(pos, look, seconds)`, `ZoomIn/Out(To)`,
+  `Restrict`, `EnableEntryPoint`, `Synchronize*`; `Audio::PlaySample3DAndReplace`, `PlayVideo`,
+  `PlayTextureVideo`; `Game::SetMapBoundsBlockCamera`; hiding the interface and drawing black bars in a
+  cut-scene; the soundtrack of free play without a script; `oe-viewer` plays music only with `--audio`.
+
 ## Virtual objects
 
 A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtualObject` and

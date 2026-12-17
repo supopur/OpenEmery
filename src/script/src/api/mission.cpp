@@ -196,7 +196,14 @@ void ResetCounters() { command(sim::cmd::ResetMissionCounters{}); }
 // The argument's meaning is **unknown**.
 void StartCutScene(bool) { command(sim::cmd::SetMissionCutscene{true}); }
 
-void EndCutScene(bool, float) { command(sim::cmd::SetMissionCutscene{false}); }
+// EndCutScene(true, 4.0f): **likely** the camera goes back to where the player had it, in
+// that many seconds. StartCutScene's argument is **unknown**.
+void EndCutScene(bool restore, float seconds) {
+    command(sim::cmd::SetMissionCutscene{false});
+    if (restore) {
+        command(sim::cmd::CameraMove{{}, {}, seconds, true, false});
+    }
+}
 
 bool IsCutSceneRunning() {
     const sim::Simulation* s = bridge::simulation();

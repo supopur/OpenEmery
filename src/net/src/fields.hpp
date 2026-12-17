@@ -119,6 +119,17 @@ template <class A> void fields(A& a, sim::WeatherState& w) {
     a(w.name, w.fog, w.fog_red, w.fog_green, w.fog_blue, w.rain, w.storm, w.storm_speed, w.flash,
       w.change_seconds);
 }
+template <class A> void fields(A& a, model::ScriptCamera& c) {
+    a(c.move, c.restore, c.eye, c.forward, c.seconds, c.move_started, c.follow, c.offset, c.look_at, c.spin,
+      c.spin_rate, c.spin_angle, c.spin_started, c.shake, c.shake_strength, c.shake_seconds, c.shake_started,
+      c.shake_enabled, c.locks, c.min_pitch, c.max_pitch);
+}
+template <class A> void fields(A& a, model::AmbientVolume& v) {
+    a(v.name, v.by_file, v.volume);
+}
+template <class A> void fields(A& a, model::ScriptAudio& s) {
+    a(s.soundtrack_started, s.soundtrack, s.music_level, s.ambient);
+}
 template <class A> void fields(A& a, sim::MissionObjective& o) {
     a(o.key, o.comment, o.hint, o.accomplished, o.failed);
 }

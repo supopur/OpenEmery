@@ -582,7 +582,7 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_freeplay(msg) || apply_mission(msg)) {
+        apply_events(msg) || apply_freeplay(msg) || apply_presentation(msg) || apply_mission(msg)) {
         return;
     }
     std::string reason;
@@ -1010,6 +1010,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         v.jump_eye = v.eye = c.eye;
                         ++v.jumps;
                     };
+                    release_script_camera(); // the camera is put somewhere: no follow or turn goes on
                     // The player a script answers, or everybody (a mission's camera).
                     if (script_player_ != kNoPlayer) {
                         jump(edit_view(script_player_));
@@ -3891,6 +3892,7 @@ void Simulation::tick() {
     ++tick_;
     update_sounds(); // after everything moved
     update_area_events();
+    update_script_camera(); // before the mission, which hears of a move that ended
     update_mission();
     update_freeplay();
     queue_sim_events();
@@ -4009,6 +4011,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.freeplay_score = freeplay_.score;
     out.freeplay_events = freeplay_.active_events;
     out.freeplay_over = freeplay_.over;
+    out.script_camera = script_camera_;
+    out.script_audio = script_audio_;
     out.weather = freeplay_.weather;
     out.mission_objectives = mission_.objectives;
     out.mission_countdown = mission_.countdown;

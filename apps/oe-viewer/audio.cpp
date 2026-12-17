@@ -12,7 +12,9 @@
 #include "oe/audio/engine.hpp"
 #include "oe/audio/fire.hpp"
 #include "oe/audio/library.hpp"
+#include "oe/audio/music.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/drivers/audio_device.hpp"
 
 #include <algorithm>
@@ -29,7 +31,16 @@ namespace {
 
 class Impl final : public ViewerAudio {
 public:
-    explicit Impl(const vfs::Vfs& vfs) : library_(vfs), field_(engine_) {}
+    explicit Impl(const vfs::Vfs& vfs) : library_(vfs), field_(engine_) {
+        std::vector<model::Soundtrack> soundtracks;
+        if (const auto bytes = vfs.read("Audio/Soundtracks/soundtracks.xml")) {
+            if (auto read = codec::legacy::read_soundtracks(*bytes)) {
+                soundtracks = std::move(*read);
+            }
+        }
+        music_ = std::make_unique<audio::MusicPlayer>(
+            engine_, [this](std::string_view file) { return library_.stream(file); }, std::move(soundtracks));
+    }
 
     ~Impl() override {
         if (loader_.joinable()) {
@@ -137,6 +148,7 @@ public:
                 }
                 audio::AmbientArea a;
                 a.name = e.name;
+                a.file = e.reference;
                 float z = 0;
                 for (const Vec3& p : e.area->points) {
                     a.polygon.push_back({p.x, p.y});
@@ -164,6 +176,10 @@ public:
             return;
         }
         const sim::Snapshot& latest = *view.latest;
+        script_audio_ = latest.script_audio;
+        for (const model::AmbientVolume& v : script_audio_.ambient) {
+            field_.set_volume(v.name, v.by_file, v.volume);
+        }
         const sim::Snapshot& previous = view.previous ? *view.previous : latest;
         const auto between = static_cast<float>(latest.time - previous.time);
         sound_states_.clear();
@@ -244,6 +260,7 @@ public:
             ++fire_updates_;
         }
         engine_.update();
+        music_->update(script_audio_, dt);
     }
 
     std::string device_name() const override { return device_ ? device_->name() : "none"; }
@@ -314,6 +331,8 @@ private:
     audio::AmbientField field_;
     audio::ScriptSoundPlayer scripted_{engine_, library_}; // after both: destroyed before them
     std::vector<audio::ScriptSoundState> sound_states_;    // reused every frame
+    model::ScriptAudio script_audio_;                      // as the last view had it
+    std::unique_ptr<audio::MusicPlayer> music_;            // after engine_ and library_
     std::unique_ptr<drivers::AudioDevice> device_;
     std::thread loader_;
     std::mutex mutex_;

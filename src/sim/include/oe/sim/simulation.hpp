@@ -6,6 +6,7 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
+#include "oe/model/script_view.hpp"
 #include "oe/model/daylight.hpp"
 #include "oe/model/map.hpp"
 #include "oe/model/prototype_data.hpp"
@@ -135,6 +136,7 @@ struct SimSetup {
     BehaviourRules behaviour;
     // True on freeplay maps (legacy Game::IsFreeplay).
     bool freeplay = false;
+    std::vector<model::MapCameraView> cameras; // the map's named cameras
     bool challenge = false; // a free play challenge: too much chaos ends it
     // Loaded Specs/fp_params_*.xml for script-less freeplay events and budget/frequency defaults.
     std::optional<model::FreeplayParams> freeplay_params;
@@ -340,6 +342,8 @@ struct Snapshot {
     std::vector<ActiveFreeplayEvent> freeplay_events;
     bool freeplay_over = false;
     WeatherState weather;
+    model::ScriptCamera script_camera;
+    model::ScriptAudio script_audio;
     std::vector<MissionObjective> mission_objectives;
     MissionCountdown mission_countdown;
     MissionStatus mission;
@@ -457,6 +461,12 @@ class Simulation {
     std::int32_t freeplay_score() const { return freeplay_.score; }
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
     bool freeplay_over() const { return freeplay_.over; }
+    const model::ScriptCamera& script_camera() const { return script_camera_; }
+    const model::ScriptAudio& script_audio() const { return script_audio_; }
+    // The map's named camera (case ignored), else null.
+    const model::MapCameraView* map_camera(std::string_view name) const;
+    // A CameraMove of a script is still under way.
+    bool camera_moving() const { return camera_move_done_ != script_camera_.move; }
     const WeatherState& weather() const { return freeplay_.weather; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
 
@@ -1018,6 +1028,13 @@ class Simulation {
         mission_calls_made_{};
     std::vector<MissionCall> mission_calls_;
     bool apply_mission(const CommandMessage& msg);
+    model::ScriptCamera script_camera_;
+    model::ScriptAudio script_audio_;
+    std::uint32_t camera_move_done_ = 0; // the last CameraMove whose time has passed
+    bool camera_move_report_ = false;
+    bool apply_presentation(const CommandMessage& msg);
+    void update_script_camera();
+    void release_script_camera();
     bool mission_running() const;
     void queue_mission_call(MissionCall call);
     void queue_action_call(MissionCall::Kind kind, const Mover& m, const Action& a);

@@ -1146,6 +1146,61 @@ struct SetWeather {
 };
 // A challenge is lost: no more events. The game only.
 struct EndFreeplay {};
+// What scripts ask of the players' cameras and speakers (docs/sim.md "Script camera and
+// sound"). All of them are for the game only.
+// The views move to this pose over `seconds`; with `restore`, back to where they were when
+// the cut-scene began. A zero `forward` keeps each view's own. With `report` the mission's
+// OnCameraTransitionFinished runs when the time has passed.
+struct CameraMove {
+    Vec3 eye;
+    Vec3 forward;
+    float seconds = 0;
+    bool restore = false;
+    bool report = false;
+};
+// The views stay with an object, turn to one, or (both none) are the player's again.
+struct CameraFollow {
+    ObjectId follow;
+    ObjectId look_at;
+    Vec3 offset;
+};
+// The views turn around the point they look at: radians per second (positive
+// counter-clockwise) and radians in all.
+struct CameraSpin {
+    float rate = 0;
+    float angle = 0;
+};
+struct CameraShake {
+    float strength = 0;
+    float seconds = 0;
+};
+struct CameraShakeEnabled {
+    bool enabled = true;
+};
+// model::kCameraLock... bits the players lose or get back.
+struct CameraLock {
+    std::uint8_t locks = 0;
+    bool locked = true;
+};
+// The camera's pitch in degrees; negative: no limit.
+struct SetCameraPitchLimit {
+    bool upper = false;
+    float degrees = -1;
+};
+// Starts a soundtrack of the mod at an intensity; an empty name stops the music.
+struct PlayMusic {
+    std::string soundtrack;
+    float level = 0;
+};
+struct SetMusicLevel {
+    float level = 0;
+};
+// A map's ambient sound, by the area's name or by its file.
+struct SetAmbientVolume {
+    std::string name;
+    float volume = 1;
+    bool by_file = false;
+};
 
 } // namespace cmd
 
@@ -1190,7 +1245,9 @@ using Command = std::variant<
     cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter,
     cmd::SetTriggerActive, cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
     cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene, cmd::SetMissionBlackBars,
-    cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival, cmd::SetWeather, cmd::EndFreeplay>;
+    cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival, cmd::SetWeather, cmd::EndFreeplay, cmd::CameraMove,
+    cmd::CameraFollow, cmd::CameraSpin, cmd::CameraShake, cmd::CameraShakeEnabled, cmd::CameraLock,
+    cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume>;
 
 // A command and who gave it.
 struct CommandMessage {

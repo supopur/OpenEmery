@@ -359,6 +359,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const auto slash = options.map.find_last_of("/\\:");
     const std::string map_file =
         lower_ascii(slash == std::string::npos ? options.map : options.map.substr(slash + 1));
+    setup.cameras = codec::legacy::map_cameras(*map);
     setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
     setup.freeplay =
         setup.challenge || map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");

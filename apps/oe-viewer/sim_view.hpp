@@ -31,6 +31,7 @@
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
+#include "oe/render/script_camera.hpp"
 #include "oe/server/server.hpp"
 
 #include <array>
@@ -235,7 +236,10 @@ class SimView {
     // the same way, so IsSelected answers for it.
     void sync_selection(const sim::Snapshot& latest);
     // A script's Camera::Set moves the view; the simulation learns where the view is.
-    void sync_camera(const sim::Snapshot& latest, Scene& scene);
+    // `time`: the simulation's, also between ticks; `where` interpolates an object's place.
+    void sync_camera(const sim::Snapshot& latest, double time,
+                     const std::function<std::optional<Vec3>(std::uint32_t)>& where, Scene& scene);
+    render::ScriptCameraDriver camera_driver_; // what scripts ask of the camera
     std::uint32_t camera_jumps_ = 0;
     Vec3 told_eye_{}, told_forward_{};
     std::vector<sim::ObjectId> script_selected_, told_selected_; // last seen / last sent

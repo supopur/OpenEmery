@@ -43,6 +43,7 @@ add_library(oe_script
   src/api/range_queries.cpp
   src/api/behaviour.cpp
   src/api/audio.cpp
+  src/api/camera.cpp
   src/api/messages.cpp
   src/api/placement.cpp
   src/api/violence.cpp

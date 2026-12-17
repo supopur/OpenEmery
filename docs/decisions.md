@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-108 — 2026-12-17 — Script camera and sound are state that views carry out (S6)
+
+`Camera::`, `Audio::PlaySoundtrack/SetMusicLevel` and the ambient volume functions change nothing in the world, but
+scripts read some of it back (`IsCameraTransitioning`, `GetMusicLevel`) and a mission is told when a camera move
+ends. So the simulation keeps *what was asked* (`model::ScriptCamera`, `model::ScriptAudio`, set by game-only
+commands, replicated in the snapshot, protocol 11) and times the moves; **each view carries it out with its own
+camera and mixer** (`render::ScriptCameraDriver`, `audio::MusicPlayer`, `AmbientField::set_volume`), starting a
+move from where its own camera is. Rejected: the server moving the camera (a cut-scene would also move a second
+player's camera, and the original's own free-roam view is per player); a client-side timer for
+`OnCameraTransitionFinished` (clients would disagree and a replay would not reproduce it). Videos and the
+interface hiding of a cut-scene are not done.
+
 ## D-107 — 2026-12-17 — Free play time zones, weather, clean-up and challenge end (S7)
 
 All four are run by the director in the simulation, on its seeded RNG.

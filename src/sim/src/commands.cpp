@@ -371,6 +371,36 @@ template <class A> void fields(A& a, cmd::SetWeather& c) {
     a(c.state);
 }
 template <class A> void fields(A&, cmd::EndFreeplay&) {}
+template <class A> void fields(A& a, cmd::CameraMove& c) {
+    a(c.eye, c.forward, c.seconds, c.restore, c.report);
+}
+template <class A> void fields(A& a, cmd::CameraFollow& c) {
+    a(c.follow, c.look_at, c.offset);
+}
+template <class A> void fields(A& a, cmd::CameraSpin& c) {
+    a(c.rate, c.angle);
+}
+template <class A> void fields(A& a, cmd::CameraShake& c) {
+    a(c.strength, c.seconds);
+}
+template <class A> void fields(A& a, cmd::CameraShakeEnabled& c) {
+    a(c.enabled);
+}
+template <class A> void fields(A& a, cmd::CameraLock& c) {
+    a(c.locks, c.locked);
+}
+template <class A> void fields(A& a, cmd::SetCameraPitchLimit& c) {
+    a(c.upper, c.degrees);
+}
+template <class A> void fields(A& a, cmd::PlayMusic& c) {
+    a(c.soundtrack, c.level);
+}
+template <class A> void fields(A& a, cmd::SetMusicLevel& c) {
+    a(c.level);
+}
+template <class A> void fields(A& a, cmd::SetAmbientVolume& c) {
+    a(c.name, c.volume, c.by_file);
+}
 template <class A> void fields(A& a, cmd::AddMissionObjective& c) {
     a(c.key, c.comment, c.hint, c.play_comment);
 }
@@ -1199,6 +1229,36 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::EndFreeplay&) const {
             return "EndFreeplay";
+        }
+        std::string operator()(const cmd::CameraMove& c) const {
+            return std::string("CameraMove") + (c.restore ? " restore" : "");
+        }
+        std::string operator()(const cmd::CameraFollow& c) const {
+            return "CameraFollow #" + std::to_string(c.follow.value) + " #" + std::to_string(c.look_at.value);
+        }
+        std::string operator()(const cmd::CameraSpin&) const {
+            return "CameraSpin";
+        }
+        std::string operator()(const cmd::CameraShake&) const {
+            return "CameraShake";
+        }
+        std::string operator()(const cmd::CameraShakeEnabled& c) const {
+            return std::string("CameraShakeEnabled ") + (c.enabled ? "1" : "0");
+        }
+        std::string operator()(const cmd::CameraLock& c) const {
+            return std::string(c.locked ? "CameraLock " : "CameraUnlock ") + std::to_string(c.locks);
+        }
+        std::string operator()(const cmd::SetCameraPitchLimit&) const {
+            return "SetCameraPitchLimit";
+        }
+        std::string operator()(const cmd::PlayMusic& c) const {
+            return "PlayMusic " + c.soundtrack;
+        }
+        std::string operator()(const cmd::SetMusicLevel&) const {
+            return "SetMusicLevel";
+        }
+        std::string operator()(const cmd::SetAmbientVolume& c) const {
+            return "SetAmbientVolume " + c.name;
         }
         std::string operator()(const cmd::AddMissionObjective& c) const {
             return "AddMissionObjective " + c.key;

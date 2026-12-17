@@ -552,6 +552,8 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     w(s.mission_countdown);
     write_if_changed(w, was ? &was->mission : nullptr, s.mission);
     write_if_changed(w, was ? &was->weather : nullptr, s.weather);
+    write_if_changed(w, was ? &was->script_camera : nullptr, s.script_camera);
+    write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -660,6 +662,8 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     r(s.mission_countdown);
     read_if_changed(r, s.mission);
     read_if_changed(r, s.weather);
+    read_if_changed(r, s.script_camera);
+    read_if_changed(r, s.script_audio);
 
     const auto mask = static_cast<std::uint16_t>(r.varint());
     if ((mask & ~kKnownPlayerFields) != 0) {

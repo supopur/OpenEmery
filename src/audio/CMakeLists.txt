@@ -6,6 +6,7 @@ add_library(oe_audio
   src/mixer.cpp
   src/engine.cpp
   src/library.cpp
+  src/music.cpp
   src/ambience.cpp
   src/fire.cpp
   src/script_sounds.cpp
