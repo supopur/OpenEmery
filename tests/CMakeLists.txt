@@ -126,6 +126,7 @@ oe_add_tests(render
     render/test_night_windows.cpp
     render/test_slush_map.cpp
     render/test_precipitation.cpp
+    render/test_snowflakes.cpp
     render/test_storm.cpp
     render/test_map_placement_game_data.cpp
 )

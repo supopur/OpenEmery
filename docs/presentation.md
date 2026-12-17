@@ -955,9 +955,16 @@ far under the 4096-byte limit).
   (cell x, cell y, index in the cell), so **a particle's place never depends on the camera**: panning,
   turning and zooming change only which cells are drawn (a 7 x 7 grid around the focus, the point the
   camera looks at, `scene.camera.pivot`, so a high strategy camera still sees rain on the ground) and how
-  far out they fade (from 31 m to 48 m from the focus). The grid's instances are `cells x slots per cell`;
-  the corners are faded out, so `max_particles` is the number in view (the disc of cells) and the
-  instanced total is about 1.7 times that, most of the extra ones ending in the vertex shader at once.
+  far out they fade (from 31 m to 48 m from the focus). `max_particles` is the number in view (the
+  disc of cells that is not faded out), spread over it.
+- **Culling and thinning (CPU, per frame, no allocation).** Each cell's box (36 m tall, 1 m wider) is tested
+  against the five planes of the view frustum (read from `projection * view`) and against the fade circle;
+  cells that cannot be seen are not drawn at all. A far cell keeps fewer particles: `45 m / distance of its
+  middle from the eye`, never under 0.3 (they are sub-pixel anyway), and the rest are up to twice as opaque.
+  The share falls smoothly with the distance, so no particle pops. The visible cells go to the vertex shader
+  as one list in the uniform block (`PrecipCell`: cell, first instance, particles; at most 49), and a draw
+  has exactly the visible particles as instances; a six-step binary search finds an instance's cell. This
+  changes only whether a particle is drawn, never where it is.
 - **Motion.** Fall and wind move every particle by one displacement (`PrecipState`, kept by the viewer and
   added up frame by frame from the weather's clock, so a gust bends the paths instead of jumping the
   field); a particle wraps inside its own cell, in x and y at the cell's sides and in z between the
@@ -975,16 +982,23 @@ far under the 4096-byte limit).
   the angle capped at 0.8 of the fall speed), `0.05 s` long, at least 5 pixels and at most 8 % of the
   distance; half a width of 1.4 cm, never less than 0.6 pixel (a thinner streak is widened and made
   fainter). A round head, a fading tail. Opacity 0.32, mostly added light. Lamp light at a gain of 0.5.
-- **Snow.** Camera-facing discs, 1 to 2 cm across, **clamped on screen to 1.4 to 4 pixels across** (smaller
-  ones are fainter instead). 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
+- **Snow.** Camera-facing quads, 2 to 4 cm across, **clamped on screen to 1.4 to 12 pixels across** (a smaller
+  one is fainter instead). **Shapes (D-124):** a flake whose true size covers at least 5 pixels across takes
+  the shape of a snowflake from a small atlas (`render/snowflakes.hpp`, `snowflake_atlas.cpp`: 8 x 8
+  procedural six-fold flakes of 32 x 32 pixels, R8, 64 KB, written by `tools/gen_snowflakes.py`): a cell
+  picked from its hash, a random turn about the view axis, a slow spin, and a slow tumble (the quad
+  squeezed along one axis by `|cos|` of a turning angle, at least 0.3). A smaller flake stays a soft dot.
+  The colour is the same diffuse, capped one either way; in practice shapes show within about 4 m of the
+  eye (3 m is the near fade), as flakes in the foreground. 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
   is a white diffuse thing, not a light: colour = 0.8 x (ambient + sun while up x 0.75 + lamp light x 0.4
   at the flake), capped as above, so at night flakes are dim grey-blue except by a lamp. One flake in
   thirty has a rare, short glint (up to 1.5, for a fraction of a second every few seconds). Sway and glint
   use whole-number turns per 600 s of the wrapped clock (`PrecipFrame::time`).
-- **Ground and roofs.** There is no depth buffer in the pass. `precip.frag` compares the pixel's distance
-  with the scene's distance from the eye (the same target the fire particles use), so a drop below a roof
-  or the ground is hidden and one that reaches a surface fades in 0.5 m: it "stops" on whatever the
-  camera sees, with no terrain or roof heights.
+- **Ground and roofs.** There is no depth buffer in the pass. `precip.vert` reads the scene's distance from the
+  eye (the target the fire particles use) once, at the particle's own pixel, and drops the particle when it
+  is behind a surface: it fades out over 0.5 m as it reaches one, and "stops" on whatever the camera sees,
+  with no terrain or roof heights. The fragment shader reads no scene distance. (A streak is tested at its
+  head.)
 - **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). Each of
   `0.2 * rain_count` instances picks a random pixel every 0.4 s, reads the scene's distance there and at
   two neighbours (a vertex texture fetch), rebuilds the world point from the camera's rays, and lays a
@@ -1010,10 +1024,16 @@ simulation's weather (the snapshot's `weather_now`: rain, snow, wind) drives it;
 value. The View/Graphics panel shows the settings (they come from `visit_graphics_fields`); the weather itself
 is Sim/Weather. Screenshots: `--rain 0.8 --wind 8,30 --time-of-day 21:00`, `--snow 0.6`.
 
-**Cost: to be measured** (docs/performance.md "Rain and snow"). Rough: one draw per kind and one for
-splashes, six vertices per particle; 32768 rain drops are 200 k vertices with a loop over eight lights
-each, a few hundred microseconds on the MacBook Air; the pixels are the cost: thin streaks, but every
-one reads the scene distance. Nothing is drawn, uploaded or allocated while nothing falls.
+**Cost and optimisation.** Four vertices a particle (triangle strip), the visible cells' particles only (the
+frustum test and the thinning above), no hidden-instance early-outs, a fragment shader with one texture
+read at most (the atlas, for a shaped flake) and no loop, no vertex or index buffer, and per frame one
+uniform block of about 1.4 KB per kind (the 8 lights, the cell list): no allocation, no other upload.
+**Expected, not measured** (MacBook Air, 1080p): snow or rain 1 at High about 15 to 20 k particles after
+culling (60 to 80 k vertices, each with an eight-light loop, a texture read and a six-step search) and a
+few pixels each: 0.1 to 0.3 ms; Ultra up to twice that; Low (12 k budget, no splashes) under 0.1 ms; the
+splashes 8 k quads of three texture reads each, under 0.1 ms. Before the culling it was about twice the
+vertices. To be measured: docs/performance.md "Rain and snow". Nothing is drawn, uploaded or allocated
+while nothing falls or nothing is in view.
 
 **Not done / known limits.** Splashes use the camera's view, so something hidden has none and a wall's foot
 may get a ring that reaches slightly past the wall; rain does not fall *under* a roof from a side view

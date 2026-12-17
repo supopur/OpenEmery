@@ -113,6 +113,8 @@ the night windows run.
   **Fix 2026-12-17 (maintainer's play):** drops moved with the camera and snow flakes glowed as huge orbs. Now
   world-stable cells (16 m, hashed per cell, only time and wind move them), flakes 1 to 2 cm and at most 4 px
   on screen, a near fade within 3 m, colour capped under the bloom threshold and a rare glint.
+  **Next 2026-12-17 (D-124):** procedural snowflake shapes (atlas from `tools/gen_snowflakes.py`), CPU frustum
+  culling and distance thinning of the cells, strips, and the scene test moved into the vertex shader.
 - **Falling rain:**
   - GPU particles in a box around the camera: streaks, lit by the cluster lights and lamps at night.
   - Splashes on the ground and roofs, from a depth lookup.

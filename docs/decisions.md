@@ -3,6 +3,27 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-124 — 2026-12-17 — Snowflake shapes from a procedural atlas; culled, thinned, strip-drawn precipitation (graphics stage 4)
+The maintainer wanted real snowflake shapes instead of round dots and a faster precipitation pass. A
+reference sheet of macro photographs of snowflakes was shown as a look to aim for; **we ship none of it**
+(source and licence unknown, and it is not used as data).
+- **Decision:** the shapes are our own, made by `tools/gen_snowflakes.py` from random parameters with a
+  fixed seed: six-fold symmetric dendrites, ferns, stars, plates with hollow windows, sectored plates
+  (hexagon core, tapering arms, side branches at 60 degrees, branches of branches). 64 flakes of 32 x 32 pixels,
+  one byte each, written as a generated array `src/render/src/snowflake_atlas.cpp` (65,536 bytes) like the
+  SMAA tables, with an FNV-1a checksum that `tests/render/test_snowflakes.cpp` pins and checks beside the
+  half-turn symmetry, the empty border and the variety. R8 texture, linear filter, one fetch.
+- **When:** a flake uses the shape only when its true size covers at least 5 pixels across; smaller ones stay the
+  soft dot (the shader picks per flake). The look stays the diffuse, capped, non-glowing one (D-120 notes).
+- **Optimisation:** the CPU culls the cells against the view frustum and the fade, thins far cells smoothly,
+  and gives the draw exactly the visible particles as instances (a cell list in the uniform block, a binary
+  search in the vertex shader); quads are four-vertex strips; the scene-distance test moved from the
+  fragment to the vertex shader, so the fragment shader reads at most the atlas and has no loop. Per frame:
+  one uniform block per kind, no allocation, no buffer upload.
+- **Rejected:** shipping or tracing the photographs (licence); a 3D snowflake mesh (cost, and invisible at a
+  few pixels); a fragment-shader flake drawn from a formula (a loop per pixel); mipmaps for the atlas
+  (a flake is drawn at 5 to 12 pixels from 32, and cells would bleed).
+
 ## D-123 — 2026-12-17 — Engine data folder `data/engine`, below the base game; thunder is the first thing in it (graphics stage 3, storm)
 OpenEmery needs a few files the original game does not have (CC0 thunder recordings first, D-120).
 They live in the repository in **`data/engine/`**, laid out like a game folder

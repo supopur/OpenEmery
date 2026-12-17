@@ -270,7 +270,7 @@ today's 4x MSAA when it replaces it, on the MacBook Air.
 **Not measured yet**: written without a build; the coordinator measures it (KH freeplay map, Release,
 `oe-viewer --benchmark 20 --rain 1` / `--snow 1` / `--rain 1 --snow 1` against no weather, `--gpu-wait`;
 `--graphics low|medium|high|ultra` for the particle budgets; day and `--time-of-day 22:00`).
-Budget: Low costs under 0.5 ms on the MacBook Air, Ultra a few ms at most; nothing falls: zero.
+Expected after the culling, thinning, strips and per-vertex scene test (presentation.md "Weather"): High 0.1 to 0.3 ms, Ultra up to twice that, Low under 0.1 ms; record `FrameStats::precip_particles` too. Budget: Low costs under 0.5 ms on the MacBook Air, Ultra a few ms at most; nothing falls: zero.
 
 | Setup | GPU ms per frame | Draws | Notes |
 |---|---|---|---|
@@ -281,6 +281,10 @@ Budget: Low costs under 0.5 ms on the MacBook Air, Ultra a few ms at most; nothi
 | `--snow 1`, High | | | |
 | `--rain 1 --snow 1`, High | | | |
 | `--rain 1`, High, night with lamps | | | the lamp loop |
+| `--snow 1`, Low and Ultra | | | culling and thinning on; shapes show only in the foreground |
+| `--rain 1`, Low and Ultra | | | |
+| `--snow 1`, High, camera low (flakes of 5 px and more) | | | the atlas read |
+| `--snow 1`, High, camera looking at the sky | | 0 | every cell culled: no draw |
 
 ### Light sidecars and emergency shadows (step 8, D-104)
 

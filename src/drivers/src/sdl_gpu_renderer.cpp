@@ -768,7 +768,7 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         return r;
     }
     // Rain and snow are an extra: if their pipelines cannot be made the frames are drawn without.
-    if (auto r = gpu_precip_.create(device_, frame_sampler_, kHdrFormat); !r) {
+    if (auto r = gpu_precip_.create(device_, frame_sampler_, clamp_linear_, kHdrFormat); !r) {
         SDL_Log("Rain and snow are off: %s", r.error().message.c_str());
         gpu_precip_.release();
     }

@@ -69,18 +69,18 @@ TEST_CASE("precip: the setting off or a zero budget draws nothing") {
 }
 
 TEST_CASE("precip: counts follow intensity, density and the budget") {
-    constexpr std::uint32_t kCells = (2 * kPrecipCellRadius + 1) * (2 * kPrecipCellRadius + 1);
     PrecipitationInput in;
     in.rain = 0.5f;
     in.snow = 0.25f;
     PrecipFrame f = build(settings(10000), in, camera());
-    // `max_particles` is what is in view (the disc of cells); the grid's corners are hidden by the fade.
+    // `max_particles` is what is in view (the disc of cells), spread over the disc.
     CHECK(f.rain_count == doctest::Approx(5000.0f));
     CHECK(f.rain_per_cell == doctest::Approx(5000.0f / kDisc));
-    CHECK(f.rain_per_cell_slots == static_cast<std::uint32_t>(std::ceil(5000.0f / kDisc)));
-    CHECK(f.rain_instances == f.rain_per_cell_slots * kCells);
     CHECK(f.snow_count == doctest::Approx(2500.0f));
-    CHECK(f.snow_instances == f.snow_per_cell_slots * kCells);
+    CHECK(f.snow_per_cell == doctest::Approx(2500.0f / kDisc));
+    // The instances are the visible cells' particles, never more than the whole grid has.
+    CHECK(f.rain_instances > 0);
+    CHECK(f.rain_instances <= kPrecipMaxCells * static_cast<std::uint32_t>(std::ceil(f.rain_per_cell)));
     CHECK(f.snow_instances < f.rain_instances);
 
     PrecipitationSettings half = settings(10000);
@@ -92,13 +92,69 @@ TEST_CASE("precip: counts follow intensity, density and the budget") {
     in.rain = 0.00015f; // too small: no rain at all
     in.snow = 0;
     CHECK_FALSE(build(settings(10000), in, camera()).active());
-    // A fraction of a particle per cell is one slot that shows dimly (it fades with the count).
-    in.rain = 0.05f;
+    // A fraction of a particle per cell is one instance that shows dimly (it fades with the count).
+    in.rain = 0.02f;
     f = build(settings(1000), in, camera());
-    CHECK(f.rain_count == doctest::Approx(50.0f));
+    CHECK(f.rain_count == doctest::Approx(20.0f));
     CHECK(f.rain_per_cell < 1.0f);
-    CHECK(f.rain_per_cell_slots == 1);
-    CHECK(f.rain_instances == kCells);
+    CHECK(f.rain_instances == f.rain_cell_count); // one slot a cell
+}
+
+TEST_CASE("precip: only cells that can be seen are drawn, and the far ones are thinned") {
+    PrecipitationInput in;
+    in.rain = 1;
+    in.snow = 1;
+    in.focus = {0, 0, 0};
+    const PrecipFrame f = build(settings(20000), in, camera());
+    REQUIRE(f.rain_cell_count > 0);
+    CHECK(f.rain_cell_count < kPrecipMaxCells); // the corners are in the fade, the back is behind the camera
+    CHECK(f.snow_cell_count == f.rain_cell_count);
+
+    // The cells' first instances run on without gaps, and the instances are all there is.
+    std::uint32_t next = 0;
+    for (std::uint32_t i = 0; i < f.rain_cell_count; ++i) {
+        CHECK(f.rain_cells[i].first == static_cast<float>(next));
+        CHECK(f.rain_cells[i].count > 0);
+        CHECK(f.rain_cells[i].count <= f.rain_per_cell + 1e-3f);
+        next += static_cast<std::uint32_t>(std::ceil(f.rain_cells[i].count));
+    }
+    CHECK(next == f.rain_instances);
+
+    // Farther from the eye: fewer particles, never fewer than the least share.
+    const Vec3 eye = camera().eye;
+    float nearest = 1e30f, farthest = 0;
+    float nearest_count = 0, farthest_count = 0;
+    for (std::uint32_t i = 0; i < f.rain_cell_count; ++i) {
+        const PrecipCell& c = f.rain_cells[i];
+        const Vec3 middle{(c.x + 0.5f) * f.cell_size, (c.y + 0.5f) * f.cell_size,
+                          f.box_bottom + 0.5f * f.box_height};
+        const float d = length(middle - eye);
+        CHECK(c.count >= f.rain_per_cell * f.thin_least - 1e-3f);
+        if (d < nearest) {
+            nearest = d;
+            nearest_count = c.count;
+        }
+        if (d > farthest) {
+            farthest = d;
+            farthest_count = c.count;
+        }
+    }
+    CHECK(nearest_count >= farthest_count);
+
+    // Looking away from everything: nothing to draw.
+    FrameParams away = camera();
+    away.view = look_at(away.eye, {0, -40000, 3000}, {0, 0, 1});
+    const PrecipFrame none = build(settings(20000), in, away);
+    CHECK(none.rain_cell_count == 0);
+    CHECK_FALSE(none.active());
+
+    // Looking straight down at the focus sees every cell inside the fade.
+    FrameParams down;
+    down.eye = {0, 0, 4000};
+    down.view = look_at(down.eye, {0, 0, 0}, {0, 1, 0});
+    down.projection = perspective_reverse_z(1.6f, 1.0f, 10.0f);
+    const PrecipFrame above = build(settings(20000), in, down);
+    CHECK(above.rain_cell_count > 20);
 }
 
 TEST_CASE("precip: splashes follow the rain and their setting") {
@@ -155,7 +211,6 @@ TEST_CASE("precip: the grid follows the focus and only the focus") {
     in.focus = {1000, 2000, 50};
     PrecipFrame f = build(settings(), in, camera({1000, 1000, 800}));
     CHECK(f.cell_size == doctest::Approx(kCell));
-    CHECK(f.grid_side == 2 * kPrecipCellRadius + 1);
     // The focus lies in the grid's middle cell.
     const std::int32_t cx = static_cast<std::int32_t>(std::floor(1000 / kCell));
     const std::int32_t cy = static_cast<std::int32_t>(std::floor(2000 / kCell));
@@ -174,7 +229,6 @@ TEST_CASE("precip: the grid follows the focus and only the focus") {
     CHECK(far_frame.box_bottom == f.box_bottom);
     CHECK(far_frame.box_height == f.box_height);
     CHECK(far_frame.fade_end == f.fade_end);
-    CHECK(far_frame.rain_instances == f.rain_instances);
     CHECK(far_frame.rain_phase == f.rain_phase);
     CHECK(far_frame.rain_per_cell == f.rain_per_cell);
 
@@ -326,7 +380,7 @@ TEST_CASE("precip: an orthographic view has a constant pixel and no splashes") {
     frame.projection = Mat4{};
     frame.projection.m[0] = {0.01f, 0, 0, 0};
     frame.projection.m[1] = {0, 0.02f, 0, 0};
-    frame.projection.m[2] = {0, 0, 0.001f, 1};
+    frame.projection.m[2] = {0, 0, 0.0001f, 1}; // depth: 10000 units in front of the eye
     frame.projection.m[3] = {0, 0, 0, 1};
     PrecipitationInput in;
     in.rain = 1;

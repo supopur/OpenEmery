@@ -56,6 +56,19 @@ struct PrecipitationInput {
     std::uint32_t screen_height = 720; // pixels of the picture, for the size of a pixel in the world
 };
 
+// One visible cell of the grid, as precip.vert reads it. Its particles are the instances
+// `first` to `first + ceil(count) - 1`; `count` is the particles in the cell, fractional (thinned with
+// the distance from the eye): particle j of the cell shows with min(1, count - j).
+struct PrecipCell {
+    float x = 0, y = 0; // the cell's numbers (whole): its corner is at (x, y) * cell_size
+    float first = 0;    // first instance (exact: below 2^24)
+    float count = 0;
+};
+static_assert(sizeof(PrecipCell) == 16);
+
+inline constexpr std::int32_t kPrecipCellRadius = 3; // cells drawn each side of the focus' cell
+inline constexpr std::uint32_t kPrecipMaxCells = (2 * kPrecipCellRadius + 1) * (2 * kPrecipCellRadius + 1);
+
 // What carries over from frame to frame: how far the wind has moved the particles.
 struct PrecipState {
     bool started = false;
@@ -65,20 +78,20 @@ struct PrecipState {
 
 // Everything the renderer uploads for the shaders.
 struct PrecipFrame {
-    // Instances to draw (one drop or flake or splash each): the cells of the grid times the
-    // particles of a cell. `*_count` is the particles of a whole disc of cells, fractional: a
-    // particle shows with min(1, per_cell_count - index in its cell), so a changing intensity
-    // fades particles in and out.
+    // Instances to draw: the particles of the visible cells, which are the only ones drawn (cells
+    // outside the view frustum or the fade are left out on the CPU, and far cells are thinned).
+    // `*_count` is the particles in view as the settings and the weather ask for them (before
+    // culling and thinning), `*_per_cell` the same per cell of the disc, fractional.
     std::uint32_t rain_instances = 0, snow_instances = 0, splash_instances = 0;
     float rain_count = 0, snow_count = 0, splash_count = 0;
-    float rain_per_cell = 0, snow_per_cell = 0; // the same, per cell, fractional
-    std::uint32_t rain_per_cell_slots = 0, snow_per_cell_slots = 0; // instances per cell (rounded up)
+    float rain_per_cell = 0, snow_per_cell = 0;
+    std::array<PrecipCell, kPrecipMaxCells> rain_cells{}, snow_cells{};
+    std::uint32_t rain_cell_count = 0, snow_cell_count = 0; // visible cells, in the lists above
 
-    // The grid: `grid_side` x `grid_side` cells of `cell_size` units, the first one at cell
-    // (grid_x, grid_y), that is, from world (grid_x * cell_size, grid_y * cell_size). The cells'
-    // particles live between `box_bottom` and `box_bottom + box_height`.
+    // The grid: cells of `cell_size` units, `2 * kPrecipCellRadius + 1` of them each side of the
+    // focus' cell (grid_x, grid_y: the first). The cells' particles live between `box_bottom` and
+    // `box_bottom + box_height`.
     std::int32_t grid_x = 0, grid_y = 0;
-    std::uint32_t grid_side = 0;
     float cell_size = 0, box_bottom = 0, box_height = 0;
     Vec3 focus;
     // Particles fade out from `fade_start` to `fade_end` units (on the ground) from the focus.
@@ -88,7 +101,7 @@ struct PrecipFrame {
     Vec3 rain_velocity, snow_velocity; // units per second, falling and wind-driven
     float streak_seconds = 0.05f;     // a rain streak is its velocity times this long
     float rain_width = 0.9f;          // half width of a streak (units)
-    float snow_size = 0.5f;           // radius of a flake (units): 1 to 2 cm across, a pixel or two on screen
+    float snow_size = 1.0f;           // radius of a flake (units): 2 to 4 cm across; on screen 1.4 to 12 px across
     float splash_size = 14;           // radius of a splash at its biggest (units)
     float splash_seconds = 0.4f;      // life of a splash; divides 600
     float time = 0;                   // seconds, wrapped (precip.vert uses whole-number frequencies of 600 s)
@@ -106,9 +119,16 @@ struct PrecipFrame {
     std::array<PrecipLight, kPrecipLights> lights{};
     std::uint32_t light_count = 0;
 
+    // A flake that would cover at least this many pixels across shows a snowflake's shape (the
+    // atlas of render/snowflakes.hpp); smaller ones are soft dots.
+    float shape_pixels = 5.0f;
+
     // Size of a pixel in the world: per_depth * distance + constant (the constant is for
     // orthographic views). Streaks and flakes are never thinner than a pixel.
     float pixel_per_depth = 0, pixel_constant = 0;
+    // The cells nearer than this to the eye (units) keep all their particles, farther ones are
+    // thinned in proportion to the distance, down to `thin_least` of them.
+    float thin_near = 45.0f * 65.0f, thin_least = 0.3f;
     bool orthographic = false;
 
     bool active() const { return rain_instances > 0 || snow_instances > 0; }
@@ -116,7 +136,6 @@ struct PrecipFrame {
 
 // The grid and the speeds (metres; written here so the docs have one place).
 inline constexpr float kPrecipCellMetres = 16.0f;   // a cell's side
-inline constexpr std::int32_t kPrecipCellRadius = 3; // cells drawn each side of the focus' cell
 inline constexpr float kPrecipHeightMetres = 36.0f; // from the bottom of the box
 inline constexpr float kPrecipBelowMetres = 4.0f;   // the box reaches this far under the ground
 inline constexpr float kRainFallSpeed = 9.0f;       // m/s

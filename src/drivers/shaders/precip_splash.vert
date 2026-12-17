@@ -107,7 +107,7 @@ void main() {
     }
 
     float radius = max(screen.w * (0.25 + 0.75 * sqrt(age)), pixel.x * d0 * 1.2);
-    vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
+    vec2 corners[4] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, 1));
     vec2 c = corners[corner];
     vec3 world = p0 + vec3(c * radius, 2.0);
 

@@ -1,33 +1,26 @@
 #version 450
 // Rain streaks and snow flakes (precip.vert). Drawn after the scene into the resolved HDR image,
-// without a depth buffer: the scene's distance from the eye hides what is behind a surface (so
-// drops end at the ground and on roofs) and softens it where it meets one. Premultiplied output
-// (blend ONE, ONE_MINUS_SRC_ALPHA): rain is mostly added light, snow covers a little.
+// without a depth buffer; what is behind a surface was already dropped by the vertex shader.
+// Premultiplied output (blend ONE, ONE_MINUS_SRC_ALPHA): rain is mostly added light, snow covers a
+// little. One texture read at most (a snowflake's shape), no loops.
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 1) in vec4 in_color;
-layout(location = 2) flat in vec4 in_info; // x: kind (0 rain, 1 snow)
-layout(location = 3) in vec3 in_world;
+layout(location = 2) flat in float in_kind; // 0 rain streak, 1 snow dot, 2 snowflake shape
 
 layout(location = 0) out vec4 out_color;
 
-layout(set = 2, binding = 0) uniform sampler2D scene_distance;
-
-layout(set = 3, binding = 0) uniform PrecipScreen {
-    vec4 screen; // xy: 1 / target size
-    vec4 eye;    // xyz
-};
+layout(set = 2, binding = 0) uniform sampler2D flake_atlas;
 
 void main() {
-    float scene = texture(scene_distance, gl_FragCoord.xy * screen.xy).r;
-    float d = distance(eye.xyz, in_world);
-    // Gone behind a surface, soft where it meets one, faded very close to the eye.
-    float visible = clamp((scene - d) / 30.0 + 0.25, 0.0, 1.0) * clamp((d - 25.0) / 75.0, 0.0, 1.0);
     float shape;
     float cover;
-    if (in_info.x > 0.5) {
-        float r = length(in_uv * 2.0 - 1.0);
-        shape = 1.0 - smoothstep(0.25, 1.0, r);
+    if (in_kind > 1.5) {
+        shape = textureLod(flake_atlas, in_uv, 0.0).r;
+        cover = 0.85;
+    } else if (in_kind > 0.5) {
+        vec2 p = in_uv * 2.0 - 1.0;
+        shape = 1.0 - smoothstep(0.25, 1.0, length(p));
         cover = 0.85;
     } else {
         float across = in_uv.x * 2.0 - 1.0;
@@ -36,7 +29,7 @@ void main() {
         shape = (1.0 - across * across) * smoothstep(0.0, 0.1, along) * pow(1.0 - along, 1.2);
         cover = 0.5;
     }
-    float a = in_color.a * shape * visible;
+    float a = in_color.a * shape;
     if (a <= 1e-4) {
         discard;
     }

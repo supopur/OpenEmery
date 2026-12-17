@@ -113,7 +113,6 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     const std::int32_t cy = static_cast<std::int32_t>(std::floor(focus.y / out.cell_size));
     out.grid_x = cx - kPrecipCellRadius;
     out.grid_y = cy - kPrecipCellRadius;
-    out.grid_side = 2 * kPrecipCellRadius + 1;
     out.fade_end = static_cast<float>(kPrecipCellRadius) * out.cell_size;
     out.fade_start = 0.65f * out.fade_end;
     // `max_particles` is the number in view: the disc of cells that is not faded out holds this
@@ -121,11 +120,8 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     constexpr float kDiscCells = 3.14159265f * kPrecipCellRadius * kPrecipCellRadius;
     out.rain_per_cell = rain_count / kDiscCells;
     out.snow_per_cell = snow_count / kDiscCells;
-    out.rain_per_cell_slots = static_cast<std::uint32_t>(std::ceil(out.rain_per_cell));
-    out.snow_per_cell_slots = static_cast<std::uint32_t>(std::ceil(out.snow_per_cell));
-    const std::uint32_t cells = out.grid_side * out.grid_side;
-    out.rain_instances = out.rain_per_cell_slots * cells;
-    out.snow_instances = out.snow_per_cell_slots * cells;
+    out.snow_instances = 0;
+    out.rain_instances = 0;
 
     // Motion: rain falls fast and slants with the wind; snow falls slowly and is carried by it.
     const double time = std::isfinite(input.time) ? input.time : 0.0;
@@ -163,6 +159,69 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
 
     out.rain_count = rain_count;
     out.snow_count = snow_count;
+    // The cells to draw: those that can be seen. A cell is drawn when its box meets the view
+    // frustum and its nearest point is inside the fade; a far cell is thinned. Which particles a
+    // cell has never changes, only whether they are drawn.
+    const Mat4 clip = frame.projection * frame.view;
+    float planes[5][4];
+    for (int k = 0; k < 4; ++k) { // left, right, bottom, top, then the near plane
+        const float sign = (k & 1) ? -1.0f : 1.0f;
+        const int axis = k / 2;
+        for (int c = 0; c < 4; ++c) {
+            planes[k][c] = clip.m[3][c] + sign * clip.m[axis][c];
+        }
+    }
+    for (int c = 0; c < 4; ++c) {
+        planes[4][c] = clip.m[3][c] - clip.m[2][c]; // depth <= w
+    }
+    const float margin = 1.0f * kM; // sway, a flake's size
+    const std::uint32_t side = 2 * kPrecipCellRadius + 1;
+    std::uint32_t rain_first = 0, snow_first = 0;
+    for (std::uint32_t i = 0; i < side * side; ++i) {
+        const float cell_x = static_cast<float>(out.grid_x + static_cast<std::int32_t>(i % side));
+        const float cell_y = static_cast<float>(out.grid_y + static_cast<std::int32_t>(i / side));
+        const float x0 = cell_x * out.cell_size, y0 = cell_y * out.cell_size;
+        const float x1 = x0 + out.cell_size, y1 = y0 + out.cell_size;
+        // Inside the fade circle (on the ground) at all?
+        const float nx = std::clamp(focus.x, x0, x1) - focus.x, ny = std::clamp(focus.y, y0, y1) - focus.y;
+        if (nx * nx + ny * ny >= out.fade_end * out.fade_end) {
+            continue;
+        }
+        // Inside the view frustum? The box of the cell, a little larger, against its planes.
+        const float lo[3] = {x0 - margin, y0 - margin, out.box_bottom - margin};
+        const float hi[3] = {x1 + margin, y1 + margin, out.box_bottom + out.box_height + margin};
+        bool seen = true;
+        for (const auto& plane : planes) {
+            const float px = plane[0] > 0 ? hi[0] : lo[0], py = plane[1] > 0 ? hi[1] : lo[1],
+                        pz = plane[2] > 0 ? hi[2] : lo[2];
+            if (plane[0] * px + plane[1] * py + plane[2] * pz + plane[3] < 0) {
+                seen = false;
+                break;
+            }
+        }
+        if (!seen) {
+            continue;
+        }
+        // Thinning: sub-pixel far particles are not worth drawing; the share goes down smoothly
+        // with the distance of the cell's middle from the eye.
+        const Vec3 middle{x0 + 0.5f * out.cell_size, y0 + 0.5f * out.cell_size,
+                          out.box_bottom + 0.5f * out.box_height};
+        const float thin = std::clamp(out.thin_near / std::max(length(middle - frame.eye), 1.0f),
+                                      out.thin_least, 1.0f);
+        const auto add = [&](float per_cell, std::array<PrecipCell, kPrecipMaxCells>& list,
+                             std::uint32_t& count, std::uint32_t& first) {
+            const float in_cell = per_cell * thin;
+            if (in_cell < 0.02f) {
+                return;
+            }
+            list[count++] = PrecipCell{cell_x, cell_y, static_cast<float>(first), in_cell};
+            first += static_cast<std::uint32_t>(std::ceil(in_cell));
+        };
+        add(out.rain_per_cell, out.rain_cells, out.rain_cell_count, rain_first);
+        add(out.snow_per_cell, out.snow_cells, out.snow_cell_count, snow_first);
+    }
+    out.rain_instances = rain_first;
+    out.snow_instances = snow_first;
     if (settings.splashes && out.rain_instances > 0 && !out.orthographic) {
         out.splash_count =
             std::min(rain_count * kSplashShare, static_cast<float>(settings.max_particles) * 0.25f);

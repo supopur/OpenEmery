@@ -16,8 +16,10 @@ namespace oe::drivers {
 
 class GpuPrecip {
   public:
-    // `nearest`: a clamping sampler for the scene's distance, owned by the caller.
-    Result<void> create(SDL_GPUDevice* device, SDL_GPUSampler* nearest, SDL_GPUTextureFormat hdr_format);
+    // `nearest`: a clamping sampler for the scene's distance, `linear`: one for the snowflake atlas,
+    // both owned by the caller.
+    Result<void> create(SDL_GPUDevice* device, SDL_GPUSampler* nearest, SDL_GPUSampler* linear,
+                        SDL_GPUTextureFormat hdr_format);
     void release();
 
     // One pass over `hdr` (loaded, not cleared): the rain, the snow and the splashes of `precip`,
@@ -30,7 +32,11 @@ class GpuPrecip {
 
   private:
     SDL_GPUDevice* device_ = nullptr;
+    SDL_GPUTexture* upload_atlas();
+
     SDL_GPUSampler* nearest_ = nullptr;
+    SDL_GPUSampler* linear_ = nullptr;
+    SDL_GPUTexture* atlas_ = nullptr; // render::snowflake_atlas(), R8
     SDL_GPUGraphicsPipeline* streaks_ = nullptr; // rain streaks and snow flakes
     SDL_GPUGraphicsPipeline* splashes_ = nullptr;
 };

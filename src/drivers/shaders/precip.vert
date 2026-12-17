@@ -3,17 +3,23 @@
 // Falling rain and snow (render::PrecipFrame, docs/presentation.md "Weather"). Stateless like the
 // fire particles: every drop or flake is computed from its cell, its index and the time, nothing is
 // spawned or stored. One instance is one drop (a streak stretched along its velocity) or one flake
-// (a camera-facing disc); six vertices make its quad.
+// (a camera-facing quad); four vertices make its quad (a triangle strip).
 // World-stable: the world is tiled in cells of a constant size, and a cell's particles come from a
-// hash of (cell x, cell y, index). The camera only decides which cells around the focus are drawn
-// and how far out they fade, never where a particle is. Wind and fall move a particle inside its own
-// cell (it wraps at the cell's sides and in z). Below the ground a drop is simply hidden by the
-// scene (precip.frag compares with the scene's distance), so it "stops" at ground and roofs.
-// Lit by the sun and sky, and by the few lights nearest to the focus (lamps, fires). A flake is a
-// small diffuse white thing, not a light: its colour stays well under the bloom threshold, except
-// for a rare, tiny glint.
+// hash of (cell x, cell y, index). The camera only decides which cells are drawn and how far out
+// they fade (the CPU culls the cells against the view and thins the far ones), never where a
+// particle is. Wind and fall move a particle inside its own cell (it wraps at the cell's sides and
+// in z). The instances are exactly the visible cells' particles, listed in `cells`: a binary search
+// finds an instance's cell.
+// Hidden behind a surface, a particle is dropped here, with one read of the scene's distance at its
+// own pixel (the fragment shader has no scene lookup): it "stops" at ground and roofs.
+// Lit by the sun and sky, and by the few lights nearest to the focus. A flake is a small diffuse
+// white thing, not a light: its colour stays well under the bloom threshold, except for a rare,
+// tiny glint. A flake that would cover enough pixels takes the shape of a snowflake from an atlas
+// (rotated, and slowly tumbling); a smaller one stays a soft dot.
 
 #include "common.glsl"
+
+layout(set = 0, binding = 0) uniform sampler2D scene_distance;
 
 layout(set = 1, binding = 0) uniform PrecipCamera {
     mat4 view_projection;
@@ -21,8 +27,8 @@ layout(set = 1, binding = 0) uniform PrecipCamera {
     vec4 cam_right;  // xyz
     vec4 cam_up;     // xyz
     vec4 cell;       // x: cell size; y: box height; z: box bottom; w: kind (0 rain, 1 snow)
-    vec4 grid;       // x, y: first cell (whole numbers); z: cells per side; w: particles per cell (slots)
-    vec4 focus;      // xyz; w: particles per cell (fractional: particle j shows with min(1, w - j))
+    vec4 counts;     // x: cells in the list; y: particles per cell at full density; zw: screen size (px)
+    vec4 focus;      // xyz; w: pixels across from which a flake shows its shape
     vec4 phase;      // xyz: how far the wind has moved the particles in a cell; w: pixel size per unit of distance
     vec4 velocity;   // xyz: units per second; w: pixel size constant (orthographic)
     vec4 look;       // x: streak seconds; y: half width (rain) or radius (snow); z: opacity; w: colour cap
@@ -32,12 +38,12 @@ layout(set = 1, binding = 0) uniform PrecipCamera {
     vec4 ambient;    // rgb; w: light count
     vec4 light_pos[8];   // xyz, w: range
     vec4 light_color[8]; // rgb
+    vec4 cells[49];  // x, y: the cell; z: its first instance; w: its particles (fractional)
 };
 
 layout(location = 0) out vec2 out_uv;
 layout(location = 1) out vec4 out_color; // rgb: lit colour; a: opacity
-layout(location = 2) flat out vec4 out_info; // x: kind
-layout(location = 3) out vec3 out_world;
+layout(location = 2) flat out float out_kind; // 0 rain streak, 1 snow dot, 2 snowflake shape
 
 const float kTwoPi = 6.2831853;
 
@@ -45,8 +51,7 @@ void hide() {
     gl_Position = vec4(-2.0, -2.0, 0.0, 1.0);
     out_uv = vec2(0.0);
     out_color = vec4(0.0);
-    out_info = vec4(0.0);
-    out_world = vec3(0.0);
+    out_kind = 0.0;
 }
 
 float rnd(uint h, uint k) {
@@ -75,17 +80,22 @@ void main() {
     uint instance = uint(gl_InstanceIndex);
     uint corner = uint(gl_VertexIndex);
     bool snow = cell.w > 0.5;
-    uint slots = uint(grid.w);
-    uint side = uint(grid.z);
-    uint cell_i = instance / slots;
-    uint j = instance - cell_i * slots;
-    float share = clamp(focus.w - float(j), 0.0, 1.0);
-    if (share <= 0.0) {
-        hide();
-        return;
+
+    // The instance's cell: the last one whose first instance is not after it (six steps for up to 64).
+    int n = int(counts.x);
+    int k = 0;
+    for (int stride = 32; stride > 0; stride >>= 1) {
+        if (k + stride < n && cells[k + stride].z <= float(instance)) {
+            k += stride;
+        }
     }
+    vec4 cl = cells[k];
+    uint j = instance - uint(cl.z);
+    float share = clamp(cl.w - float(j), 0.0, 1.0);
+    // Thinned cells (far from the eye) keep fewer particles; the rest are a little more opaque.
+    float thin_boost = min(counts.y / max(cl.w, 1e-3), 2.0);
     // The particle's own numbers: its cell and its index in it, nothing of the camera.
-    ivec2 c2 = ivec2(int(grid.x) + int(cell_i % side), int(grid.y) + int(cell_i / side));
+    ivec2 c2 = ivec2(cl.xy);
     uint h = hash_u32(uint(c2.x) * 73856093u ^ uint(c2.y) * 19349663u ^ (j + 1u) * 0x9E3779B9u ^
                       (snow ? 0x85ebca6bu : 0x27d4eb2fu));
     vec3 r0 = vec3(rnd(h, 1u), rnd(h, 2u), rnd(h, 3u));
@@ -95,10 +105,6 @@ void main() {
     float away = distance(pos.xy, focus.xy);
     float vz = (pos.z - cell.z) / cell.y;
     float fade = share * (1.0 - smoothstep(limits.x, limits.y, away)) * (1.0 - smoothstep(0.82, 0.92, vz));
-    if (fade <= 0.002) {
-        hide();
-        return;
-    }
 
     float w = eye.w * (kTwoPi / 600.0);
     float glint = 0.0;
@@ -117,24 +123,51 @@ void main() {
     float dist = distance(pos, eye.xyz);
     // Nothing in front of the lens: gone within the near start, fully there from the near end.
     fade *= smoothstep(limits.z, limits.w, dist);
+
+    // Behind a surface? One read of the scene's distance at the particle's own pixel.
+    vec4 clip = view_projection * vec4(pos, 1.0);
+    if (clip.w > 0.0) {
+        vec2 ndc = clip.xy / clip.w;
+        ivec2 px = clamp(ivec2(vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * counts.zw), ivec2(0),
+                         ivec2(counts.zw) - 1);
+        float scene = texelFetch(scene_distance, px, 0).r;
+        fade *= clamp((scene - dist) / 30.0 + 0.25, 0.0, 1.0);
+    }
     if (fade <= 0.002) {
         hide();
         return;
     }
-    float pixel = phase.w * dist + velocity.w;
-    // A flake is 1 to 2 cm across; on screen it is at least a pixel and at most a few. A particle
-    // thinner than a pixel is widened and made fainter (it keeps its energy, roughly).
-    float base = look.y * (snow ? (0.7 + 0.6 * rnd(h, 10u)) : 1.0);
-    float width = snow ? clamp(base, pixel * 0.7, pixel * 2.0) : max(base, pixel * 0.6);
-    float opacity = look.z * fade * pow(clamp(base / width, 0.0, 1.0), snow ? 0.35 : 0.6);
 
-    vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
+    float pixel = phase.w * dist + velocity.w;
+    // A flake is 2 to 4 cm across; on screen at least 1.4 pixels and at most 12. A particle thinner
+    // than a pixel is widened and made fainter (it keeps its energy, roughly).
+    float base = look.y * (snow ? (0.7 + 0.6 * rnd(h, 10u)) : 1.0);
+    float width = snow ? clamp(base, pixel * 0.7, pixel * 6.0) : max(base, pixel * 0.6);
+    float opacity = look.z * fade * thin_boost * pow(clamp(base / width, 0.0, 1.0), snow ? 0.35 : 0.6);
+    // Shape only when the flake really covers enough pixels (its true size, before the clamp up).
+    bool shaped = snow && base * 2.0 >= pixel * focus.w;
+
+    vec2 corners[4] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, 1));
     vec2 c = corners[corner];
     vec3 world;
-    vec2 uv;
+    vec2 uv = c * 0.5 + 0.5;
+    float kind = 0.0;
     if (snow) {
-        world = pos + cam_right.xyz * (c.x * width) + cam_up.xyz * (c.y * width);
-        uv = c * 0.5 + 0.5;
+        vec2 local = c;
+        kind = 1.0;
+        if (shaped) {
+            // A shape from the atlas (8 x 8), turned about the view axis, slowly spinning and
+            // tumbling: the quad is squeezed along one axis by |cos| of an angle that turns.
+            uint cell_pick = uint(rnd(h, 13u) * 64.0);
+            float spin = (float(int(rnd(h, 14u) * 80.0)) - 40.0) * w;
+            float angle = rnd(h, 11u) * kTwoPi + spin;
+            float tumble = max(0.3, abs(cos(w * float(40u + uint(rnd(h, 15u) * 60.0)) + rnd(h, 16u) * kTwoPi)));
+            local = vec2(c.x, c.y * tumble);
+            local = vec2(cos(angle) * local.x - sin(angle) * local.y, sin(angle) * local.x + cos(angle) * local.y);
+            uv = (vec2(float(cell_pick & 7u), float(cell_pick >> 3u)) + uv) * 0.125;
+            kind = 2.0;
+        }
+        world = pos + cam_right.xyz * (local.x * width) + cam_up.xyz * (local.y * width);
     } else {
         // The streak: its head at the drop, its tail up along the velocity; as long as the
         // streak seconds say, at least a few pixels, at most a fraction of the distance.
@@ -148,7 +181,6 @@ void main() {
         side_dir = sl > 1e-3 ? side_dir / sl : cam_right.xyz;
         float t = c.y * 0.5 + 0.5; // 0: head, 1: tail
         world = pos - vv * (len * t) + side_dir * (c.x * width);
-        uv = vec2(c.x * 0.5 + 0.5, t);
     }
 
     // Light. Rain is thin and clear: sky, sun while it is up, and the nearby lamps. A flake is a
@@ -167,7 +199,6 @@ void main() {
 
     out_color = vec4(color, opacity);
     out_uv = uv;
-    out_info = vec4(snow ? 1.0 : 0.0, 0.0, 0.0, 0.0);
-    out_world = world;
+    out_kind = kind;
     gl_Position = view_projection * vec4(world, 1.0);
 }
