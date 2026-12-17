@@ -30,6 +30,7 @@
 namespace oe::sim {
 
 class World;
+class Weather;
 using model::FireCategory;
 using model::FireClass;
 using model::kFireCategoryCount;
@@ -125,6 +126,11 @@ struct FireParams {
     float wind_spread = 0.03f;                // per km/h of wind: 1 + 0.03 * wind_kmh * cos(theta)
     float wind_min_factor = 0.2f;             // upwind floor
     float spread_interval = 0.25f;            // seconds between complete spread passes
+    // Rain slows fires outdoors only (docs/fire.md "Rain"): vehicles, trees, other things in the open and
+    // the roof of a burning building. Fire inside a building's rooms and fire on a person are not slowed.
+    float rain_spread_slow = 0.7f;            // share of heat flux an outdoor target loses when fully wet
+    float rain_growth_slow = 0.6f;            // share of t^2 growth an outdoor fire loses when fully wet
+    float rain_direct_share = 0.8f;           // share of the rain intensity that wets things in the open at once
     float grid_cell = 2048.0f;                // world units: spatial grid cell size
     // Smoke and visibility
     float heat_of_combustion = 20.0f;         // kJ/g (Delta H) for soot g/s = soot_yield * Q_kW / Delta H
@@ -481,6 +487,9 @@ class FireSystem {
                    std::vector<FireEvent>& events);
     bool set_position(FireId id, Vec3 position);
     void set_wind(Vec3 direction, float speed);
+    // The weather that slows outdoor fires (null: none). The simulation sets it before each update;
+    // it only reads it.
+    void set_weather(const Weather* weather) { weather_ = weather; }
     bool set_param(std::string_view name, float value);
     void extinguish_all(std::vector<FireEvent>& events);
     // Adds thermal dose (ENERGYTYPE_FIRE) or water cooling (ENERGYTYPE_WATER) to a person.
@@ -679,6 +688,10 @@ class FireSystem {
     std::vector<float> weights_;
     float max_inner_ = 0;
 
+    // 0..1: how wet things in the open are at a point, from the rain falling and the ground's wetness.
+    float rain_exposure(float x, float y) const;
+    const Weather* weather_ = nullptr;
+    bool wet_weather_ = false; // set by update(): rain falls or the ground is wet somewhere
     Vec3 wind_dir_{1, 0, 0};
     float wind_speed_ = 0;
     FireStats stats_;

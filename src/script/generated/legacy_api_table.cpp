@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1543;
+const std::size_t kFunctionCount = 1554;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1551,9 +1551,20 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "Destroy", "void OEUI::Destroy(int)", true},
     {"OEUI", "DestroyAll", "void OEUI::DestroyAll()", true},
     {"OEUI", "GetPlayer", "int OEUI::GetPlayer()", true},
+    {"OEWeather", "SetRain", "void OEWeather::SetRain(float, float)", true},
+    {"OEWeather", "SetSnow", "void OEWeather::SetSnow(float, float)", true},
+    {"OEWeather", "SetStorm", "void OEWeather::SetStorm(float, float)", true},
+    {"OEWeather", "SetWind", "void OEWeather::SetWind(float, float, float)", true},
+    {"OEWeather", "GetRain", "float OEWeather::GetRain()", true},
+    {"OEWeather", "GetSnow", "float OEWeather::GetSnow()", true},
+    {"OEWeather", "GetStorm", "float OEWeather::GetStorm()", true},
+    {"OEWeather", "GetWindSpeed", "float OEWeather::GetWindSpeed()", true},
+    {"OEWeather", "GetWindDirection", "float OEWeather::GetWindDirection()", true},
+    {"OEWeather", "GetWetness", "float OEWeather::GetWetness(float, float)", true},
+    {"OEWeather", "GetSnowCover", "float OEWeather::GetSnowCover(float, float)", true},
 };
 
-const std::size_t kScopeCount = 51;
+const std::size_t kScopeCount = 52;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1606,6 +1617,7 @@ const ScopeInfo kScopes[] = {
     {"OETags", "namespace", ""},
     {"OETimer", "namespace", ""},
     {"OEUI", "namespace", ""},
+    {"OEWeather", "namespace", ""},
 };
 
 const std::size_t kConstantCount = 440;
@@ -2052,7 +2064,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1543] = {};
+std::uint64_t g_call_counts[1554] = {};
 
 void* neutral_object(std::string_view class_name)
 {

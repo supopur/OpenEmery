@@ -127,6 +127,7 @@ static G__linked_taginfo G__LN_oe_OEQuery = { "OEQuery", 110, -1 };
 static G__linked_taginfo G__LN_oe_OETags = { "OETags", 110, -1 };
 static G__linked_taginfo G__LN_oe_OETimer = { "OETimer", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEUI = { "OEUI", 110, -1 };
+static G__linked_taginfo G__LN_oe_OEWeather = { "OEWeather", 110, -1 };
 
 namespace {
 
@@ -16581,6 +16582,127 @@ int oe_stub_1542(OE_STUB_ARGS)
     return 1;
 }
 
+int oe_stub_1543(OE_STUB_ARGS)
+{
+    ++g_call_counts[1543];
+    switch (libp->paran) {
+    case 2: {
+        ::oe::legacy_api::OEWeather::SetRain((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
+        G__setnull(result7);
+        break;
+    }
+    case 1: {
+        ::oe::legacy_api::OEWeather::SetRain((float) G__double(libp->para[0]));
+        G__setnull(result7);
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1544(OE_STUB_ARGS)
+{
+    ++g_call_counts[1544];
+    switch (libp->paran) {
+    case 2: {
+        ::oe::legacy_api::OEWeather::SetSnow((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
+        G__setnull(result7);
+        break;
+    }
+    case 1: {
+        ::oe::legacy_api::OEWeather::SetSnow((float) G__double(libp->para[0]));
+        G__setnull(result7);
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1545(OE_STUB_ARGS)
+{
+    ++g_call_counts[1545];
+    switch (libp->paran) {
+    case 2: {
+        ::oe::legacy_api::OEWeather::SetStorm((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
+        G__setnull(result7);
+        break;
+    }
+    case 1: {
+        ::oe::legacy_api::OEWeather::SetStorm((float) G__double(libp->para[0]));
+        G__setnull(result7);
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1546(OE_STUB_ARGS)
+{
+    ++g_call_counts[1546];
+    switch (libp->paran) {
+    case 3: {
+        ::oe::legacy_api::OEWeather::SetWind((float) G__double(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]));
+        G__setnull(result7);
+        break;
+    }
+    case 2: {
+        ::oe::legacy_api::OEWeather::SetWind((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
+        G__setnull(result7);
+        break;
+    }
+    }
+    return 1;
+}
+
+int oe_stub_1547(OE_STUB_ARGS)
+{
+    ++g_call_counts[1547];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetRain()));
+    return 1;
+}
+
+int oe_stub_1548(OE_STUB_ARGS)
+{
+    ++g_call_counts[1548];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetSnow()));
+    return 1;
+}
+
+int oe_stub_1549(OE_STUB_ARGS)
+{
+    ++g_call_counts[1549];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetStorm()));
+    return 1;
+}
+
+int oe_stub_1550(OE_STUB_ARGS)
+{
+    ++g_call_counts[1550];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWindSpeed()));
+    return 1;
+}
+
+int oe_stub_1551(OE_STUB_ARGS)
+{
+    ++g_call_counts[1551];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWindDirection()));
+    return 1;
+}
+
+int oe_stub_1552(OE_STUB_ARGS)
+{
+    ++g_call_counts[1552];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWetness((float) G__double(libp->para[0]), (float) G__double(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1553(OE_STUB_ARGS)
+{
+    ++g_call_counts[1553];
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetSnowCover((float) G__double(libp->para[0]), (float) G__double(libp->para[1]))));
+    return 1;
+}
+
 int oe_auto_Actor_ctor(OE_STUB_ARGS)
 {
     ::oe::legacy_api::Actor* p = nullptr;
@@ -17766,6 +17888,12 @@ void setup_memvar_ns_OEUI()
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEUI_Anchor), -1, -2, 1, "FULLSCREEN=9", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEUI_Anchor), -1, -2, 1, "COMMAND_BAR=10", 0, (char*) NULL);
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_OEUI_Anchor), -1, -2, 1, "INFO_BAR=11", 0, (char*) NULL);
+    G__tag_memvar_reset();
+}
+
+void setup_memvar_ns_OEWeather()
+{
+    G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OEWeather));
     G__tag_memvar_reset();
 }
 
@@ -19670,6 +19798,23 @@ void setup_memfunc_ns_OEUI()
     G__tag_memfunc_reset();
 }
 
+void setup_memfunc_ns_OEWeather()
+{
+    G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEWeather));
+    G__memfunc_setup("SetRain", 694, oe_stub_1543, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetSnow", 723, oe_stub_1544, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetStorm", 833, oe_stub_1545, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetWind", 702, oe_stub_1546, 121, -1, -1, 0, 3, 1, 1, 0, "f - - 0 - - f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetRain", 682, oe_stub_1547, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetSnow", 711, oe_stub_1548, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetStorm", 821, oe_stub_1549, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWindSpeed", 1187, oe_stub_1550, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWindDirection", 1619, oe_stub_1551, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWetness", 1033, oe_stub_1552, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetSnowCover", 1222, oe_stub_1553, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__tag_memfunc_reset();
+}
+
 void setup_global()
 {
     G__resetplocal();
@@ -20186,6 +20331,7 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OETags), 0, -1, 0, (char*) NULL, setup_memvar_ns_OETags, setup_memfunc_ns_OETags);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OETimer), 0, -1, 0, (char*) NULL, setup_memvar_ns_OETimer, setup_memfunc_ns_OETimer);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEUI), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEUI, setup_memfunc_ns_OEUI);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEWeather), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEWeather, setup_memfunc_ns_OEWeather);
 }
 
 void setup_typetable()
@@ -20292,6 +20438,7 @@ void reset_tagtable()
     G__LN_oe_OETags.tagnum = -1;
     G__LN_oe_OETimer.tagnum = -1;
     G__LN_oe_OEUI.tagnum = -1;
+    G__LN_oe_OEWeather.tagnum = -1;
 }
 
 class SizeP2MemFunc {

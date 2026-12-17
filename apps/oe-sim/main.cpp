@@ -72,7 +72,7 @@ void usage() {
         "                        [--count N] [--spacing D] [--inner R] [--outer R] <game> [mods...]\n"
         "       oe-sim fire-params [--markdown]\n"
         "fire options: --seconds S, --ignite NAME (repeatable), --ignite-count N, --houses, --seed N,\n"
-        "              --params FILE, --param name=value (repeatable), --wind X,Y,SPEED, --report S, "
+        "              --params FILE, --param name=value (repeatable), --wind X,Y,SPEED, --rain 0..1, --report S, "
         "--traffic\n");
 }
 
@@ -705,6 +705,8 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--wind needs X,Y,SPEED\n");
                 return 2;
             }
+        } else if (a == "--rain") {
+            fo.rain = std::clamp(std::strtof(next().c_str(), nullptr), 0.0f, 1.0f);
         } else if (a == "--report") {
             fo.report = std::max(0.1f, std::strtof(next().c_str(), nullptr));
         } else if (a == "--material") {

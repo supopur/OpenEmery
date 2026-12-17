@@ -4,6 +4,7 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace oe::net {
@@ -297,6 +298,96 @@ void read_script_events(Reader& r, std::shared_ptr<const sim::EventView>& events
     }
 }
 
+// --- Weather -------------------------------------------------------------------------
+
+// The ground's wetness and snow (sim::WeatherGrids): one byte per cell. They change slowly and over
+// the whole map at once while it rains, so a grid goes as the difference from the one the client has
+// (cell by cell, modulo 256), written as runs of equal differences: rain building up everywhere is a
+// few runs, a splash of hose water a few more. Another shape than the client's: from zeros.
+constexpr std::uint32_t kMaxWeatherSide = 4096;
+constexpr std::uint64_t kMaxWeatherCells = 1u << 20;
+
+void write_grid_delta(Writer& w, const std::vector<std::uint8_t>& base, const std::vector<std::uint8_t>& next) {
+    const bool same = base.size() == next.size();
+    const auto diff = [&](std::size_t i) {
+        return static_cast<std::uint8_t>(next[i] - (same ? base[i] : std::uint8_t{0}));
+    };
+    std::size_t i = 0;
+    while (i < next.size()) {
+        const std::uint8_t d = diff(i);
+        std::size_t j = i + 1;
+        while (j < next.size() && diff(j) == d) {
+            ++j;
+        }
+        w.u8(d);
+        w.varint(j - i);
+        i = j;
+    }
+}
+
+void read_grid_delta(Reader& r, const std::vector<std::uint8_t>& base, std::size_t cells,
+                     std::vector<std::uint8_t>& out) {
+    const bool same = base.size() == cells;
+    out.assign(cells, 0);
+    std::size_t i = 0;
+    while (i < cells && r.ok()) {
+        const std::uint8_t d = r.u8();
+        const std::uint64_t run = r.varint();
+        if (!r.ok()) {
+            return;
+        }
+        if (run == 0 || run > cells - i) {
+            r.fail("weather grid run");
+            return;
+        }
+        for (std::size_t k = i; k < i + run; ++k) {
+            out[k] = static_cast<std::uint8_t>((same ? base[k] : std::uint8_t{0}) + d);
+        }
+        i += static_cast<std::size_t>(run);
+    }
+}
+
+void write_weather_grids(Writer& w, const sim::WeatherGrids* base, const sim::WeatherGrids* next) {
+    static const sim::WeatherGrids kNone;
+    const sim::WeatherGrids& was = base ? *base : kNone;
+    const sim::WeatherGrids& now = next ? *next : kNone;
+    const bool changed = base != next && !(was == now);
+    w(changed);
+    if (!changed) {
+        return;
+    }
+    w(now.width, now.height, now.cell, now.origin_x, now.origin_y);
+    write_grid_delta(w, was.wet, now.wet);
+    write_grid_delta(w, was.snow, now.snow);
+}
+
+void read_weather_grids(Reader& r, std::shared_ptr<const sim::WeatherGrids>& grids) {
+    bool changed = false;
+    r(changed);
+    if (!changed || !r.ok()) {
+        return;
+    }
+    static const sim::WeatherGrids kNone;
+    const sim::WeatherGrids& was = grids ? *grids : kNone;
+    auto made = std::make_shared<sim::WeatherGrids>();
+    r(made->width, made->height, made->cell, made->origin_x, made->origin_y);
+    if (!r.ok()) {
+        return;
+    }
+    const std::uint64_t cells = std::uint64_t{made->width} * made->height;
+    if (made->width > kMaxWeatherSide || made->height > kMaxWeatherSide || cells > kMaxWeatherCells ||
+        (cells > 0 && !(made->cell > 0.0f && std::isfinite(made->cell) && std::isfinite(made->origin_x) &&
+                        std::isfinite(made->origin_y)))) {
+        r.fail("weather grid shape");
+        return;
+    }
+    read_grid_delta(r, was.wet, static_cast<std::size_t>(cells), made->wet);
+    read_grid_delta(r, was.snow, static_cast<std::size_t>(cells), made->snow);
+    if (r.ok()) {
+        grids = std::move(made);
+    }
+}
+
 // --- Script interface ----------------------------------------------------------------
 
 std::uint32_t widget_key(const model::Widget& w) {
@@ -585,6 +676,9 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     w(s.mission_countdown);
     write_if_changed(w, was ? &was->mission : nullptr, s.mission);
     write_if_changed(w, was ? &was->weather : nullptr, s.weather);
+    write_if_changed(w, was ? &was->weather_now : nullptr, s.weather_now);
+    write_if_changed(w, was ? &was->weather_target : nullptr, s.weather_target);
+    write_weather_grids(w, was ? was->weather_grids.get() : nullptr, s.weather_grids.get());
     write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
     // Mod settings: whole when one changed (they change seldom).
     static const model::ConfigList kNoSettings;
@@ -710,6 +804,9 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     r(s.mission_countdown);
     read_if_changed(r, s.mission);
     read_if_changed(r, s.weather);
+    read_if_changed(r, s.weather_now);
+    read_if_changed(r, s.weather_target);
+    read_weather_grids(r, s.weather_grids);
     read_if_changed(r, s.script_audio);
     model::ConfigList config = s.config ? *s.config : model::ConfigList{};
     bool config_changed = false;

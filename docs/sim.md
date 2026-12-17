@@ -351,6 +351,52 @@ plus its owner player, owner object, calling script, callback and `user` number.
   its own pieces, one mod per page of six settings. `oe-viewer --options` shows it before the map
   loads (OK saves); F10 shows it locked in the game. The main menu will reuse it.
 
+## Weather
+
+`Simulation::current_weather()` (`oe/sim/weather.hpp`, D-120, stage 0b of [graphics-plan.md](graphics-plan.md))
+is the weather of the game: **rain, snow, storm** (intensities 0 to 1) and **wind** (a velocity on
+the ground in m/s), and what they leave on the ground. It is simulation state, so every client sees
+the same and the fire model reads it ([fire.md](fire.md) "Rain"). It is not the free play climate
+(`Simulation::weather()`, `cmd::SetWeather`, a named state of the mod's `<climate>`): that one is
+still its own, and is **not linked to this one yet** (a one-line hook in `apply_freeplay` would turn
+a climate state's `rain` and `storm` into targets here).
+
+**Values.** Each value has a current number and a target; `cmd::SetWeatherTarget{channels, values,
+seconds}` sets the target of the channels named (`kWeatherRain`, `Snow`, `Storm`, `Wind`) and the
+value moves there in a straight line over `seconds` (0: at once). Wind blends as a vector, so
+turning it passes through calm. Game only (a client's command is refused), values must be numbers
+and are clamped (0..1; wind at most 60 m/s). **No automatic weather cycle.** Who sets it: the map,
+scripts (`OEWeather`, [openemery-api.md](modding/openemery-api.md)) and the debug panel Sim/Weather.
+
+**Start values** come from the map's `model::MapEnvironment` (`rain`, `snow`, `storm_intensity`);
+a legacy `.e4m` has the defaults, so it starts clear. Wind starts calm.
+
+**Wind is the fire model's wind.** The weather passes its current wind to the fire model each tick
+it changes; the older `cmd::SetWind` (fire panel, `oe-sim --wind`) now sets the weather's wind at
+once, so there is one wind and `Snapshot::wind_*` shows it.
+
+**Ground.** Two grids of square cells over the terrain, `wetness` and `snow cover`, each 0 to 1:
+
+| Rule | Value (`WeatherParams`, `SimSetup::weather`) |
+|---|---|
+| Cell size | 500 units = 8 m (`cell_units`); a 524 m map has 66 x 66 = 4,356 cells; a map of more than 65,536 cells gets cells twice as large until it fits (`max_cells`). 8 m is a street's width: fine enough for a hose's splash and for the road a wet look needs, small enough to update whole every second and to send as a delta. |
+| Update | one slice of the grid per tick, every cell once per second (`update_seconds`); no allocation in the tick |
+| Rain wets | heavy rain soaks dry ground in 120 s (`rain_wet_seconds`), lighter rain proportionally slower; rain keeps the ground wet up to `min(1, 0.5 + rain)` (`rain_wet_base`) |
+| Drying | with no rain wet ground dries completely in 900 s (`dry_seconds`) |
+| Snow builds | heavy snow covers bare ground in 300 s (`snow_build_seconds`) |
+| Snow melts | there is no temperature: cover melts while the snowfall is below 0.05 (`snow_melt_below`), away in 1200 s (`snow_melt_seconds`), 7 times faster in full rain (`snow_melt_rain`) |
+| Firefighting water | every hose, extinguisher and cannon jet that carries water or foam (`AgentParams::cools`), and an air drop, wets the cells within 200 units (`splash_radius`) of where it lands; 300 litres wet one cell completely (`water_wet_litres`). It dries like rain |
+| Clients' copy | renewed every 2 s, and only if a byte changed (`view_seconds`) |
+
+The fire model asks `Weather::wetness_at(x, y)` (the cell under the point) for what stands in the
+open; `Weather::wet_possible()` is false on a dry day, so the fire model does nothing extra.
+
+**Clients.** `Snapshot::weather_now`, `weather_target` and `weather_grids` (`WeatherGrids`: one
+byte per cell, `wetness_at` and `snow_at` interpolate). The viewer's wet roads read the grid under
+the camera (`--wet` sets it by hand). See [multiplayer.md](multiplayer.md) "Replication".
+
+**Check:** `oe-sim fire-line --rain 1 ...` runs a fire scenario in rain; tests in `tests/sim/test_weather.cpp`.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,

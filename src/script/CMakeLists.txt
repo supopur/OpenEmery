@@ -37,6 +37,7 @@ add_library(oe_script
   src/api/vehicle_load.cpp
   src/api/vehicle_lights.cpp
   src/api/oe_lights.cpp
+  src/api/oe_weather.cpp
   src/api/persons.cpp
   src/api/arrest.cpp
   src/api/person_state.cpp

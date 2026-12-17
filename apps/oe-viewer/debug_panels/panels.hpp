@@ -13,6 +13,7 @@ void add_selection_panels(DebugHud& hud);
 void add_audio_panels(DebugHud& hud);
 void add_fire_panels(DebugHud& hud);
 void add_sim_panels(DebugHud& hud);
+void add_weather_panels(DebugHud& hud);
 void add_callout_panels(DebugHud& hud);
 
 // Shared helper for Sim, Render, and Lights: submits cmd::SetTimeOfDay when --sim is active,

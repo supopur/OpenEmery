@@ -1,6 +1,7 @@
 // The fire system: physical combustion, spread, smoke, damage and extinguishing (docs/fire.md).
 #include "oe/sim/fire.hpp"
 
+#include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
 #include <algorithm>
@@ -1020,6 +1021,11 @@ void FireSystem::set_wind(Vec3 direction, float speed) {
     wind_speed_ = std::isfinite(speed) ? std::max(0.0f, speed) : 0.0f;
 }
 
+float FireSystem::rain_exposure(float x, float y) const {
+    const float direct = std::clamp(params_.rain_direct_share, 0.0f, 1.0f) * weather_->rain();
+    return std::clamp(direct + (1.0f - direct) * weather_->wetness_at(x, y), 0.0f, 1.0f);
+}
+
 void FireSystem::receive_person_energy(ObjectId person, bool is_water, float amount, std::vector<FireEvent>& events) {
     if (amount <= 0.0f || !std::isfinite(amount)) {
         return;
@@ -1548,6 +1554,9 @@ void FireSystem::spread(const World& world, float dt) {
                 flux = std::max(flux, params_.flame_contact_flux * q_frac);
             }
             flux *= wall * w;
+            if (wet_weather_ && !(flags_[t] & (kInside | kPersonFire))) { // rain slows what burns in the open
+                flux *= std::max(0.0f, 1.0f - params_.rain_spread_slow * rain_exposure(pos_[t].x, pos_[t].y));
+            }
             if (flux < params_.min_flux) {
                 flux = 0.0f;
             }
@@ -1662,6 +1671,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
     const auto t0 = Clock::now();
     material_index("");
     ++update_count_;
+    wet_weather_ = weather_ && weather_->wet_possible();
     spread(world, dt);
     const auto t1 = Clock::now();
     stats_.spread_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -1784,6 +1794,9 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                     float dq = 2.0f * std::sqrt(std::max(0.0f, q_[i] * peak_[i])) / t_peak * fdt;
                     if (suppr_mw > 0.0f && crit_s > 0.0f) {
                         dq *= std::clamp(1.0f - suppr_mw / crit_s, 0.0f, 1.0f);
+                    }
+                    if (wet_weather_ && !(flags_[i] & (kInside | kPersonFire))) { // slower in the rain, outdoors
+                        dq *= std::max(0.0f, 1.0f - params_.rain_growth_slow * rain_exposure(pos_[i].x, pos_[i].y));
                     }
                     q_[i] = std::min(peak_[i], q_[i] + dq);
                     if ((flags_[i] & kInside) && q_[i] >= peak_[i] - 1e-3f && !flashover_done_[i]) {

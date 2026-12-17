@@ -91,6 +91,12 @@ std::vector<Entry> make_entries() {
         OE_P(wind_spread, "1/(km/h)", "Wind spread factor: 1 + wind_spread * wind_kmh * cos(theta)."),
         OE_P(wind_min_factor, "share", "Upwind minimum radiation multiplier."),
         OE_P(spread_interval, "s", "Seconds between full spread passes."),
+        OE_P(rain_spread_slow, "share",
+             "Heat flux an outdoor target loses when fully wet by rain: flux * (1 - rain_spread_slow * wetness)."),
+        OE_P(rain_growth_slow, "share",
+             "t^2 growth an outdoor fire loses when fully wet by rain: growth * (1 - rain_growth_slow * wetness)."),
+        OE_P(rain_direct_share, "share",
+             "Share of the rain intensity that wets things in the open at once, before the ground is wet."),
         OE_P(grid_cell, "world units", "Spatial hash grid cell size for neighbour lookup."),
 
         OE_P(heat_of_combustion, "kJ/g", "Effective Delta H for soot rate: soot (g/s) = soot_yield * Q_kW / Delta H."),

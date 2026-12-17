@@ -149,6 +149,7 @@ oe_add_tests(script
     script/test_query_bridge.cpp
     script/test_tags_bridge.cpp
     script/test_timers_bridge.cpp
+    script/test_weather_bridge.cpp
     script/test_events_bridge.cpp
     script/test_ui_bridge.cpp
     script/test_unit_bridge.cpp
@@ -204,6 +205,7 @@ oe_add_tests(sim
     sim/test_queries.cpp
     sim/test_tags.cpp
     sim/test_timers.cpp
+    sim/test_weather.cpp
     sim/test_events.cpp
     sim/test_freeplay.cpp
     sim/test_mission.cpp

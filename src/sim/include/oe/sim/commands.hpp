@@ -24,6 +24,7 @@
 #include "oe/sim/physics.hpp"
 #include "oe/sim/sounds.hpp"
 #include "oe/sim/violence.hpp"
+#include "oe/sim/weather.hpp"
 #include "oe/sim/water_air.hpp"
 
 #include <algorithm>
@@ -1334,6 +1335,17 @@ struct SetMenuPause {
     bool paused = false;
 };
 
+// --- Weather (weather.hpp, docs/sim.md "Weather"). The game only. ---
+
+// The channels of `channels` (WeatherChannel bits) change towards `values` over `seconds`
+// (0: at once); the others go on as they are. Intensities 0..1, wind in m/s (WeatherValues).
+// Not the free play climate's cmd::SetWeather, which names a state of the mod's <climate>.
+struct SetWeatherTarget {
+    std::uint8_t channels = kWeatherAll;
+    WeatherValues values;
+    float seconds = 0;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1383,7 +1395,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume,
     cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
-    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause>;
+    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

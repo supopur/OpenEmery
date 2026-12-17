@@ -6,6 +6,7 @@
 #include "oe/sim/timers.hpp"
 #include "oe/sim/events.hpp"
 #include "oe/sim/vec.hpp"
+#include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
 #include <doctest/doctest.h>
@@ -435,4 +436,97 @@ TEST_CASE("net: the callout list reaches every client") {
     const SharedState second = state(4);
     REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
     CHECK(*client.snapshot.callouts == *second.snapshot.callouts);
+}
+
+TEST_CASE("net: the weather and the ground's wetness arrive whole, then as small changes") {
+    const auto grids = [](std::uint8_t wet, std::uint8_t patch) {
+        auto g = std::make_shared<sim::WeatherGrids>();
+        g->width = 64;
+        g->height = 64;
+        g->cell = 500;
+        g->origin_x = -16000;
+        g->origin_y = -16000;
+        g->wet.assign(64 * 64, wet);
+        g->snow.assign(64 * 64, 0);
+        for (std::size_t i = 100; i < 140; ++i) { // a splash of hose water
+            g->wet[i] = patch;
+        }
+        return std::shared_ptr<const sim::WeatherGrids>(std::move(g));
+    };
+    const auto state = [&](float rain, std::uint8_t wet, std::uint8_t patch) {
+        SharedState s = sample();
+        s.snapshot.weather_now.rain = rain;
+        s.snapshot.weather_now.wind_x = 2.0f;
+        s.snapshot.weather_target.rain = 1.0f;
+        s.snapshot.weather_grids = grids(wet, patch);
+        return s;
+    };
+    const SharedState first = state(0.25f, 10, 200);
+    SharedState client;
+    sim::NavigatorState navigator;
+    const Bytes full = payload(nullptr, first, nullptr, {}, {});
+    REQUIRE(read_state(full, true, client, navigator));
+    CHECK(client.snapshot.weather_now == first.snapshot.weather_now);
+    CHECK(client.snapshot.weather_target == first.snapshot.weather_target);
+    REQUIRE(client.snapshot.weather_grids);
+    CHECK(*client.snapshot.weather_grids == *first.snapshot.weather_grids);
+    CHECK(full.size() < 1500); // 8,192 cells in a few runs, not byte for byte
+
+    // The rain went on: every cell is a few steps wetter. One run, so the delta is small.
+    const SharedState second = state(0.5f, 14, 204);
+    const Bytes delta = payload(&first, second, nullptr, {}, {});
+    CHECK(delta.size() < full.size());
+    REQUIRE(read_state(delta, false, client, navigator));
+    CHECK(client.snapshot.weather_now.rain == 0.5f);
+    CHECK(*client.snapshot.weather_grids == *second.snapshot.weather_grids);
+    CHECK(whole(client) == whole(second));
+
+    // Nothing changed: the same object, and next to nothing on the wire.
+    SharedState third = second;
+    const Bytes same = payload(&second, third, nullptr, {}, {});
+    REQUIRE(read_state(same, false, client, navigator));
+    CHECK(*client.snapshot.weather_grids == *second.snapshot.weather_grids);
+
+    // A grid of another shape (a new map) is sent from zeros.
+    SharedState other = second;
+    auto small = std::make_shared<sim::WeatherGrids>(*second.snapshot.weather_grids);
+    small->width = 32;
+    small->height = 32;
+    small->wet.assign(32 * 32, 77);
+    small->snow.assign(32 * 32, 5);
+    other.snapshot.weather_grids = small;
+    REQUIRE(read_state(payload(&second, other, nullptr, {}, {}), false, client, navigator));
+    CHECK(*client.snapshot.weather_grids == *small);
+}
+
+TEST_CASE("net: a damaged weather grid is refused without harm") {
+    SharedState s = sample();
+    auto g = std::make_shared<sim::WeatherGrids>();
+    g->width = 16;
+    g->height = 16;
+    g->cell = 500;
+    g->wet.assign(256, 9);
+    g->snow.assign(256, 0);
+    s.snapshot.weather_grids = g;
+    const Bytes full = payload(nullptr, s, nullptr, {}, {});
+    for (std::size_t n = 0; n < full.size(); n += 7) {
+        SharedState client;
+        sim::NavigatorState navigator;
+        CHECK_FALSE(read_state(ByteView(full).first(n), true, client, navigator));
+    }
+    // A shape that is too large or has no cell size.
+    for (const bool huge : {true, false}) {
+        auto bad = std::make_shared<sim::WeatherGrids>(*g);
+        if (huge) {
+            bad->width = 100000;
+        } else {
+            bad->cell = 0;
+        }
+        SharedState evil = s;
+        evil.snapshot.weather_grids = bad;
+        const Bytes bytes = payload(nullptr, evil, nullptr, {}, {});
+        SharedState client;
+        sim::NavigatorState navigator;
+        CHECK_FALSE(read_state(bytes, true, client, navigator));
+    }
 }

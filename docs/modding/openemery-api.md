@@ -655,6 +655,42 @@ change settings.
 
 **Multiplayer:** the host's values count and everyone gets them.
 
+## OEWeather: rain, snow, storm and wind
+
+The weather of the game: rain and snow wet the ground and cover it, rain slows fires outdoors
+([fire.md](../fire.md) "Rain"), a storm is darkness, lightning and thunder (looks and sound only), wind
+pushes fire along. Every client sees the same. Nothing changes the weather by itself: the map sets
+where it starts, and a script (or the debug panel) changes it.
+
+```cpp
+#ifdef OPENEMERY
+    OEWeather::SetRain(0.8, 30.0);    // rain builds up to 0.8 over 30 seconds
+    OEWeather::SetWind(12.0, 90.0);   // 12 m/s blowing along +Y, at once
+#endif
+```
+
+| Function | What it does |
+|---|---|
+| `SetRain(intensity, seconds = 0)` | rain, 0 (none) to 1 (heaviest), blending over `seconds` |
+| `SetSnow(intensity, seconds = 0)` | snowfall, 0 to 1 |
+| `SetStorm(intensity, seconds = 0)` | thunderstorm, 0 to 1: looks and sound only, set the rain yourself |
+| `SetWind(speed, direction, seconds = 0)` | wind in m/s (at most 60) blowing towards `direction`, in degrees counter-clockwise from +X; it is the fire model's wind too |
+| `GetRain()`, `GetSnow()`, `GetStorm()` | the value now (a blend has not reached its target yet) |
+| `GetWindSpeed()`, `GetWindDirection()` | wind now; direction in degrees 0..360 (0 when calm) |
+| `GetWetness(x, y)`, `GetSnowCover(x, y)` | how wet and how snowy the ground is at a point, 0 to 1 |
+
+- **Blending.** A value moves to its new target in a straight line over the seconds given;
+  setting it again meanwhile starts from where it is. Wind blends as a vector.
+- **The ground** builds up and dries slowly: heavy rain soaks dry ground in about two minutes and
+  it dries in fifteen; snow covers in five and melts in twenty minutes once it stops falling
+  (faster in rain). Water from fire hoses wets the ground too. Values: [sim.md](../sim.md) "Weather".
+- **Intensities** outside 0 to 1 are brought into range; a number that is not a number is ignored.
+- **The map** can start with weather (`[environment]` of a native map: `rain`, `snow`,
+  `storm_intensity`); a legacy `.e4m` starts clear.
+- **Multiplayer:** the weather is game state on the server; scripts run there.
+
+Not the same as free play's `<climate>` in `freeplay.xml`, which the engine does not link to this yet.
+
 ## OECallout: freeplay callouts
 
 Emergency calls that come in by themselves, each written as a few methods. A working example

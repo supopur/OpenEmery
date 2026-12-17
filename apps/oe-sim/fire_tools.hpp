@@ -25,6 +25,7 @@ struct FireOptions {
     std::string params_file;         // "name = value" lines (FireParams::read_text)
     std::vector<std::string> params; // name=value overrides
     float wind_x = 1, wind_y = 0, wind_speed = 0;
+    float rain = 0; // 0..1: rain falls from the start (docs/fire.md "Rain")
     float report = 30;               // seconds between progress lines
     bool traffic = false;
     bool no_lod = false;     // simulation LOD off (docs/sim.md "Simulation LOD")

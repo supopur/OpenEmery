@@ -3,6 +3,24 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-121 — 2026-12-17 — Weather in the sim: `Weather`, `cmd::SetWeatherTarget`, 8 m wetness and snow grids (graphics stage 0b)
+The weather ([sim.md](sim.md) "Weather") is a `sim::Weather` of the `Simulation`: rain, snow, storm
+(0..1) and wind (a vector in m/s) blend towards targets over a time; `cmd::SetWeatherTarget` sets
+channels of it (game only). It is **not** called `cmd::SetWeather` (as D-120 wrote): that name was
+already the free play climate's command, which stays and is not linked to this yet. **The wind is
+the fire model's wind** (one wind; the old `cmd::SetWind` sets it at once). Wetness and snow cover
+are two float grids of 8 m cells (500 units; 66 x 66 on a standard map), one slice per tick so every
+cell is renewed once a second; clients get byte copies every 2 s when a byte changed, sent as
+the cell-by-cell difference from what the client has in runs of equal differences (rain over the
+whole map is a few runs). Firefighting water wets cells from the jets and air drops. Fire: outdoor
+fires (not `inside`, not a person's: so a building's roof and walls count, its rooms do not) take
+less flux and grow slower by `rain_spread_slow`, `rain_growth_slow` and `rain_direct_share` of
+`FireParams`. Snow melts while the snowfall is under 0.05 and faster in rain, because the sim has no
+temperature. The values are tunable (`WeatherParams`, `FireParams`) and are balance choices.
+Rejected: wetness as a client effect (clients disagree, fire cannot read it); a per-tile float
+sent whole (about 20 KB/s per client for rain); a second wind for weather and fire; renaming the
+free play command now (it touches the free play code and its tests for nothing).
+
 ## D-120 — 2026-12-17 — Graphics plan: SMAA without TAA, weather as sim state, lit windows, SSR, probe bounce light, tiers plus per-effect settings
 The plan is [graphics-plan.md](graphics-plan.md). Edges: MSAA stays and SMAA 1x is added on the
 tone-mapped image; **Low uses SMAA alone** (no MSAA). **No TAA** on the shown image (the maintainer
