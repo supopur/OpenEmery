@@ -11,7 +11,6 @@
 namespace oe::drivers {
 namespace {
 
-constexpr SDL_GPUTextureFormat kDepthFormat = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 constexpr float kNearPlane = 8.0f; // world units: a ray stops this close to the camera
 
@@ -75,8 +74,9 @@ void camera(const render::FrameParams& frame, float* eye, float* forward, float*
     const float px = frame.projection.m[0][0], py = frame.projection.m[1][1];
     set4(eye, frame.eye.x, frame.eye.y, frame.eye.z, 0);
     set4(forward, -frame.view.m[2][0], -frame.view.m[2][1], -frame.view.m[2][2], kNearPlane);
-    set4(right, frame.view.m[0][0] / px, frame.view.m[0][1] / px, frame.view.m[0][2] / px, 0);
-    set4(up, frame.view.m[1][0] / py, frame.view.m[1][1] / py, frame.view.m[1][2] / py, 0);
+    // The w of right and up is their length (the view's axes are unit): the tangent of half the field of view.
+    set4(right, frame.view.m[0][0] / px, frame.view.m[0][1] / px, frame.view.m[0][2] / px, 1.0f / px);
+    set4(up, frame.view.m[1][0] / py, frame.view.m[1][1] / py, frame.view.m[1][2] / py, 1.0f / py);
     set4(proj_right, frame.view.m[0][0] * px, frame.view.m[0][1] * px, frame.view.m[0][2] * px, 0);
     set4(proj_up, frame.view.m[1][0] * py, frame.view.m[1][1] * py, frame.view.m[1][2] * py, 0);
 }
@@ -90,23 +90,18 @@ Result<void> GpuSsr::create(SDL_GPUDevice* device, SDL_GPUSampler* linear, SDL_G
     nearest_ = nearest;
     SDL_GPUShader* vs = make_shader(device_, shaders::kFullscreenVert, SDL_GPU_SHADERSTAGE_VERTEX);
     if (vs) {
-        hiz_ = make_pipeline(device_, vs, shaders::kSsrHizFrag, kDepthFormat, false);
         trace_ = make_pipeline(device_, vs, shaders::kSsrTraceFrag, kColorFormat, false);
         resolve_ = make_pipeline(device_, vs, shaders::kSsrResolveFrag, kColorFormat, false);
         composite_ = make_pipeline(device_, vs, shaders::kSsrCompositeFrag, scene_format, true);
         SDL_ReleaseGPUShader(device_, vs);
     }
-    if (!hiz_ || !trace_ || !resolve_ || !composite_) {
+    if (!trace_ || !resolve_ || !composite_) {
         return make_error(std::string("creating the reflection passes: ") + SDL_GetError());
     }
     return {};
 }
 
 void GpuSsr::release_targets() {
-    for (SDL_GPUTexture* texture : pyramid_) {
-        SDL_ReleaseGPUTexture(device_, texture);
-    }
-    pyramid_.clear();
     for (SDL_GPUTexture** texture : {&trace_texture_, &resolved_[0], &resolved_[1]}) {
         if (*texture) {
             SDL_ReleaseGPUTexture(device_, *texture);
@@ -122,7 +117,7 @@ void GpuSsr::release() {
         return;
     }
     release_targets();
-    for (SDL_GPUGraphicsPipeline** pipeline : {&hiz_, &trace_, &resolve_, &composite_}) {
+    for (SDL_GPUGraphicsPipeline** pipeline : {&trace_, &resolve_, &composite_}) {
         if (*pipeline) {
             SDL_ReleaseGPUGraphicsPipeline(device_, *pipeline);
             *pipeline = nullptr;
@@ -130,21 +125,17 @@ void GpuSsr::release() {
     }
 }
 
-bool GpuSsr::ensure(std::uint32_t width, std::uint32_t height, std::uint32_t levels) {
-    if (trace_texture_ && width == trace_width_ && height == trace_height_ && pyramid_.size() == levels) {
+bool GpuSsr::ensure(std::uint32_t width, std::uint32_t height, bool history) {
+    if (trace_texture_ && width == trace_width_ && height == trace_height_ && (!history || resolved_[0])) {
         return true;
     }
     release_targets();
-    for (std::uint32_t level = 0; level < levels; ++level) {
-        pyramid_.push_back(make_texture(device_, kDepthFormat, render::ssr_level_size(width, level),
-                                        render::ssr_level_size(height, level)));
-    }
     trace_texture_ = make_texture(device_, kColorFormat, width, height);
-    resolved_[0] = make_texture(device_, kColorFormat, width, height);
-    resolved_[1] = make_texture(device_, kColorFormat, width, height);
-    bool ok = trace_texture_ && resolved_[0] && resolved_[1];
-    for (SDL_GPUTexture* texture : pyramid_) {
-        ok = ok && texture;
+    bool ok = trace_texture_ != nullptr;
+    if (history) {
+        resolved_[0] = make_texture(device_, kColorFormat, width, height);
+        resolved_[1] = make_texture(device_, kColorFormat, width, height);
+        ok = ok && resolved_[0] && resolved_[1];
     }
     if (!ok) {
         release_targets();
@@ -182,21 +173,22 @@ bool GpuSsr::run(SDL_GPUCommandBuffer* cmd, const SsrInput& in, const render::Fr
     const render::SsrParams& params = frame.ssr;
     // A perspective projection has 0 in its last element, an orthographic one 1.
     const bool perspective = std::fabs(frame.projection.m[3][3]) < 0.5f;
-    if (!params.enabled || !hiz_ || !in.scene || !in.distance || !perspective || in.width == 0 ||
+    if (!params.enabled || !trace_ || !in.scene || !in.distance || !perspective || in.width == 0 ||
         in.height == 0 || (!in.reflect && !params.depth_only)) {
         return false;
     }
     const render::SsrSize size = render::ssr_size(params, in.width, in.height);
-    if (!ensure(size.width, size.height, size.levels)) {
+    const bool history = params.history > 0.0f;
+    if (!ensure(size.width, size.height, history)) {
         return false;
     }
-    if (in.width != last_width_ || in.height != last_height_) {
+    if (in.width != last_width_ || in.height != last_height_ || !history) {
         have_history_ = false;
         last_width_ = in.width;
         last_height_ = in.height;
     }
     // New textures hold nothing defined: clear the history's pair before it is read.
-    if (!have_history_) {
+    if (history && !have_history_) {
         for (SDL_GPUTexture* texture : resolved_) {
             SDL_GPUColorTargetInfo clear{};
             clear.texture = texture;
@@ -210,73 +202,52 @@ bool GpuSsr::run(SDL_GPUCommandBuffer* cmd, const SsrInput& in, const render::Fr
 
     SsrUniforms u{};
     camera(frame, u.eye, u.forward, u.right, u.up, u.proj_right, u.proj_up);
-    u.eye[3] = static_cast<float>(frames_ & 3u);
-    if (have_history_) {
-        std::copy(previous_.eye, previous_.eye + 4, u.prev_eye);
-        std::copy(previous_.forward, previous_.forward + 4, u.prev_forward);
-        std::copy(previous_.proj_right, previous_.proj_right + 4, u.prev_proj_right);
-        std::copy(previous_.proj_up, previous_.proj_up + 4, u.prev_proj_up);
-    } else {
-        std::copy(u.eye, u.eye + 4, u.prev_eye);
-        std::copy(u.forward, u.forward + 4, u.prev_forward);
-        std::copy(u.proj_right, u.proj_right + 4, u.prev_proj_right);
-        std::copy(u.proj_up, u.proj_up + 4, u.prev_proj_up);
-    }
+    u.eye[3] = history ? static_cast<float>(frames_ & 3u) : 4.0f; // 4: the block's middle pixel
+    const SsrUniforms& last = have_history_ ? previous_ : u;
+    std::copy(last.eye, last.eye + 4, u.prev_eye);
+    std::copy(last.forward, last.forward + 4, u.prev_forward);
+    std::copy(last.proj_right, last.proj_right + 4, u.prev_proj_right);
+    std::copy(last.proj_up, last.proj_up + 4, u.prev_proj_up);
     set4(u.sky, frame.background.x, frame.background.y, frame.background.z, params.strength);
     set4(u.sizes, static_cast<float>(in.width), static_cast<float>(in.height),
          static_cast<float>(size.width), static_cast<float>(size.height));
     set4(u.trace, static_cast<float>(params.max_steps), params.max_distance, params.thickness,
          params.thickness_relative);
-    set4(u.shade, have_history_ ? std::clamp(params.history, 0.0f, 0.95f) : 0.0f, params.max_radiance,
-         params.roughness_cutoff, params.edge_fade);
-    set4(u.mode, static_cast<float>(size.levels), params.depth_only ? 1.0f : 0.0f,
-         std::clamp(frame.wetness, 0.0f, 1.0f), 0);
+    set4(u.shade, history && have_history_ ? std::clamp(params.history, 0.0f, 0.95f) : 0.0f,
+         params.max_radiance, params.roughness_cutoff, params.edge_fade);
+    set4(u.mode, 0, params.depth_only ? 1.0f : 0.0f, std::clamp(frame.wetness, 0.0f, 1.0f), 0);
 
-    // 1. The pyramid: the first level from the distance target, each next from the one below.
-    for (std::uint32_t level = 0; level < size.levels; ++level) {
-        SsrUniforms pu = u;
-        const std::uint32_t w = render::ssr_level_size(size.width, level);
-        const std::uint32_t h = render::ssr_level_size(size.height, level);
-        pu.mode[3] = level > 0 ? 1.0f : 0.0f;
-        set4(pu.pass_size, static_cast<float>(w), static_cast<float>(h),
-             level > 0 ? static_cast<float>(render::ssr_level_size(size.width, level - 1))
-                       : static_cast<float>(in.width),
-             level > 0 ? static_cast<float>(render::ssr_level_size(size.height, level - 1))
-                       : static_cast<float>(in.height));
-        const SDL_GPUTextureSamplerBinding source{level > 0 ? pyramid_[level - 1] : in.distance, nearest_};
-        pass(cmd, pyramid_[level], hiz_, &source, 1, pu, w, h);
+    // The depth-only debug mode reads no reflection target; the trace's third sampler is a stand-in then.
+    SDL_GPUTexture* reflect = in.reflect ? in.reflect : in.distance;
+    // 1. The trace.
+    const SDL_GPUTextureSamplerBinding trace_maps[3] = {
+        {in.scene, linear_}, {reflect, nearest_}, {in.distance, nearest_}};
+    pass(cmd, trace_texture_, trace_, trace_maps, 3, u, size.width, size.height);
+    // 2. With a history: this frame's result goes into current_, the last one is read from the other.
+    SDL_GPUTexture* radiance = trace_texture_;
+    if (history) {
+        radiance = resolved_[current_];
+        const SDL_GPUTextureSamplerBinding resolve_maps[3] = {
+            {trace_texture_, nearest_}, {resolved_[current_ ^ 1u], linear_}, {in.distance, nearest_}};
+        pass(cmd, radiance, resolve_, resolve_maps, 3, u, size.width, size.height);
     }
-    // 2. The trace. Levels the pyramid does not have repeat its top one.
-    SDL_GPUTexture* reflect = in.reflect ? in.reflect : in.distance; // not read without a target
-    SDL_GPUTextureSamplerBinding trace_maps[8] = {{in.scene, linear_}, {reflect, nearest_}, {in.distance, nearest_}};
-    for (std::uint32_t level = 0; level < render::kSsrMaxHizLevels; ++level) {
-        trace_maps[3 + level] = {pyramid_[std::min<std::size_t>(level, pyramid_.size() - 1)], nearest_};
-    }
-    pass(cmd, trace_texture_, trace_, trace_maps, 8, u, size.width, size.height);
-    // 3. The resolve: this frame's result goes into current_, the last one is read from the other.
-    SDL_GPUTexture* now = resolved_[current_];
-    SDL_GPUTexture* before = resolved_[current_ ^ 1u];
-    const SDL_GPUTextureSamplerBinding resolve_maps[3] = {
-        {trace_texture_, nearest_}, {before, linear_}, {pyramid_[0], nearest_}};
-    pass(cmd, now, resolve_, resolve_maps, 3, u, size.width, size.height);
-    // 4. The composite: onto the scene.
+    // 3. The composite: onto the scene.
     const SDL_GPUTextureSamplerBinding composite_maps[3] = {
-        {now, linear_}, {reflect, nearest_}, {in.distance, nearest_}};
+        {radiance, linear_}, {reflect, nearest_}, {in.distance, nearest_}};
     pass(cmd, in.scene, composite_, composite_maps, 3, u, in.width, in.height);
 
     previous_ = u;
-    current_ ^= 1u;
-    have_history_ = true;
+    if (history) {
+        current_ ^= 1u;
+        have_history_ = true;
+    }
     ++frames_;
     return true;
 }
 
 std::uint32_t GpuSsr::memory() const {
-    std::uint32_t bytes = 0;
-    for (std::uint32_t level = 0; level < pyramid_.size(); ++level) {
-        bytes += 2 * render::ssr_level_size(trace_width_, level) * render::ssr_level_size(trace_height_, level);
-    }
-    return bytes + 3 * 8 * trace_width_ * trace_height_;
+    const std::uint32_t texels = trace_width_ * trace_height_;
+    return texels * 8 * (1 + (resolved_[0] ? 2 : 0));
 }
 
 } // namespace oe::drivers

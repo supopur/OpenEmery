@@ -3,6 +3,30 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-126 — 2026-12-17 — Cheaper reflections: no pyramid, a short jittered march, quarter-size trace, the weight at full size
+`--measure-graphics` (KH freeplay, Ultra, 1280 x 720, rain, wet) put the first version of D-125 at 2.35
+to 2.8 ms of a 17.5 ms frame (bloom: 0.7 to 1.0 ms), and the maintainer said to optimise hard, with
+dirty hacks allowed. Changes, all in `ssr_*`, `gpu_ssr.*` and `render/ssr.*`:
+- **The Hi-Z pyramid and its five passes are gone.** The trace samples the resolved distance target
+  directly (nearest), comparing the ray's depth with `distance / ray length` (the length is a square
+  root of two squares, the view axes being orthogonal). The march is 10 to 24 steps of at least three
+  frame pixels, started at a per-pixel gradient noise, with a 3-step binary refine at the first
+  crossing and a thickness that grows with the depth and the step. It misses thin things and can hit
+  the back of a thick one; the first version missed nothing it could see, and cost five times more.
+- **Quarter-size trace at Low and Medium** (frame / 4: 320 x 180 at 720p), half size on High.
+- **The Fresnel weight moved to the composite**, computed at full size from the surface's own target
+  values; the trace returns only colour. That keeps edges sharp at a quarter-size trace (the colour
+  bleeding across an edge is a reflection colour, not a surface) and removes the weight from the
+  history. Where nothing reflects the trace writes the sky colour, never black, so upsampling cannot
+  darken a neighbour.
+- **The history (jittered pixel, blur, reprojection) is High only**; Low and Medium take the block's
+  middle pixel and have no resolve pass: two passes in all (the trace and the composite).
+- **An early out:** a pixel's first fetch is its reflectance; nothing else is fetched where it is 0.
+- **Not done:** a tile list or stencil of reflecting pixels (on a wet map most of the ground reflects, so
+  it would skip little), reusing last frame's colour for the hit (a history of the shown picture, D-120).
+Kept from D-125: the `reflect` target, the surfaces that write it, the composite's blend, the sky on a
+miss, the debug mode.
+
 ## D-125 — 2026-12-17 — Screen-space reflections: a reflection target written by the scene pass, a Hi-Z of the resolved distance, a history for the reflection buffer only (graphics plan stage 5)
 Reflections ([presentation.md](presentation.md) "Reflections") are screen-space reflections on wet
 ground and puddles, water, glass and car paint, between the scene pass and the bloom. The renderer is
