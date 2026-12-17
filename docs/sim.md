@@ -752,7 +752,7 @@ the logic runs there at a lower LOD. Measured costs: [performance.md](performanc
 
 With **no interest at all** (tests, the bench without a camera, a server whose clients have not
 reported yet) everything is `Full`. `SimSetup::lod.enabled = false` is the old behaviour. The
-radii are placeholders chosen from the default camera, not measured against play (open question).
+radii are **values to tune**, chosen from the default camera and not measured against play (open question).
 
 **Tiers.** `Full` is exact. `Reduced` (distance up to the second radius) steps its objects every
 2nd tick with a 2-tick step. `Coarse` (beyond) steps them every 10th tick (0.5 s) with a 10-tick
@@ -1203,10 +1203,8 @@ Facts to get from the maintainer or the original game (not to guess):
 
 - The radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) come from the default camera
   (distance 6,000), not from play: how far do players zoom out and scroll while a call is going on far away?
-- Should a callout's own place (an active call, a fire the director lit) count as an interest, so that
-  what a call is about is always exact? Today only cameras and units do.
-- The flow ignores junctions and queues, so far traffic never jams and cars can pass through each other;
-  is that acceptable, or should far roads get a capacity?
+- **Confirmed by the maintainer (2026-12-17):** a callout's place is *not* an interest; callouts go by
+  distance only, like everything else. Coarse cars flowing without jams, queues or junctions is fine as it is.
 - Coarse spread of fire (once in 4 passes) is tested on two houses only; a burning city far from every
   player has not been measured or compared with exact spread.
 - Interest management of the replication (not sending far objects to a client at all) is the next

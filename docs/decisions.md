@@ -21,9 +21,11 @@ switches without a shared tier (each system would pick its own distance); moving
 on the road graph without the route they have (a second representation to keep in step when an
 object changes tier); LOD in the clients (the server is where the cost is, D-093); dropping far
 objects from the world and recreating them (loses state, scripts hold their ids).
-Consequences: the radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) are chosen
-from the default camera, not from play; a fire or person that would change state inside a long
-step does so up to 0.5 s late; two coarse cars can drive through each other.
+**Confirmed by the maintainer (2026-12-17):** a callout's place is not an interest (callouts go by
+distance only, like everything else), and coarse cars flowing without jams is fine as it is.
+Consequences: the radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) are values to tune,
+chosen from the default camera, not from play; a fire or person that would change state inside a long
+step does so up to 0.5 s late; two coarse cars can drive through each other (confirmed fine).
 
 ## D-115 — 2026-12-17 — `sim::Command` is our own tagged union, not a `std::variant`
 `Command` (196 alternatives) is a class in `commands.hpp` with the same operations a variant
