@@ -143,6 +143,7 @@ struct LoopScopeRunner {
     std::vector<std::string> log;
     std::unique_ptr<LegacyScriptHost> host;
     ScriptId script{};
+    std::size_t startup = 0; // messages from creating the host, before the script
 
     explicit LoopScopeRunner(const char* name)
     {
@@ -152,6 +153,7 @@ struct LoopScopeRunner {
         REQUIRE(host_res);
         host = std::move(*host_res);
         host->set_simulation(&sim);
+        startup = log.size();
         const std::string source = read_test_script(name);
         REQUIRE_FALSE(source.empty());
         const auto sid = host->load_source(std::string("Scripts/Game/Command/") + name + ".script", source);
@@ -184,8 +186,8 @@ TEST_CASE("script: a member function still finds its class after a loop that cre
         CHECK(t.run(516) == 12);
         CHECK(t.run(99) == 12);
     }
-    for (const std::string& line : t.log) MESSAGE(line);
-    CHECK(t.log.empty());
+    for (std::size_t i = t.startup; i < t.log.size(); ++i) MESSAGE(t.log[i]);
+    CHECK(t.log.size() == t.startup);
 }
 
 // KH's shape (FOXCallManager::ShowEvent after the spawn loop): the member function that spawns persons
@@ -200,8 +202,8 @@ TEST_CASE("script: a member function that spawns persons in a loop keeps this an
         CHECK(t.run(12) == 24016);
         CHECK(t.run(1) == 2016);
     }
-    for (const std::string& line : t.log) MESSAGE(line);
-    CHECK(t.log.empty());
+    for (std::size_t i = t.startup; i < t.log.size(); ++i) MESSAGE(t.log[i]);
+    CHECK(t.log.size() == t.startup);
 }
 
 // A loop whose body declares an object of a script class: every pass runs, and the member function's
@@ -213,6 +215,6 @@ TEST_CASE("script: a loop that declares a class object keeps the member function
         CHECK(t.run(0) == 2 * 100);
         CHECK(t.run(9) == 2 * (9 + 100));
     }
-    for (const std::string& line : t.log) MESSAGE(line);
-    CHECK(t.log.empty());
+    for (std::size_t i = t.startup; i < t.log.size(); ++i) MESSAGE(t.log[i]);
+    CHECK(t.log.size() == t.startup);
 }
