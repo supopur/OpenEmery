@@ -1,6 +1,6 @@
 #pragma once
-// The look of the panels OpenEmery adds over the original's HUD (script panels, the callout
-// list): colours, fonts and the two things every one of them draws.
+// The look of the panels OpenEmery adds over the original's HUD (script panels; the calls'
+// urgency colours): colours, fonts and the two things every one of them draws.
 
 #include "oe/render/ui.hpp"
 #include "oe/ui/panel.hpp"

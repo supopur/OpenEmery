@@ -429,6 +429,14 @@ there; it replaces KH's "6 menu" for mods using OECallout, legacy mods unchanged
 escalate (configurable per callout, `Process` adds steps) and can fail; cleanup is `OnEnd`'s,
 the engine only offers helpers; no tracking of units on scene or on the way, no ETA.
 
+**Changed by the maintainer (2026-12-17):** the list is no longer a panel of its own at the top
+of the screen (`ui::CalloutList`, removed) but the **first tab of the original's messages
+panel**, drawn natively on its objectives' lines: the name in the urgency colour with no strip,
+the time since the report, casualty and fire counts only above zero, no place; the panel's
+arrows open it, Tab opens it on the calls or closes it, no opening by itself; the wheel scrolls
+a long list (OpenEmery's choice, with the tips tab's scroll bar showing the position). Details:
+docs/sim.md "Callouts".
+
 Chosen without the maintainer, **to confirm with the maintainer**:
 - Random calls start by themselves once a type is registered (`SetEnabled(false)` stops them);
   by default one every 60 to 180 s while fewer than 3 run, one of each type.

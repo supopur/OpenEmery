@@ -126,6 +126,15 @@ Where the game puts each dialog is decided by the program, not the files (most s
 - **Minimap area:** the map's minimap picture `Maps/<map>.dds` (256 × 256) shows the
   bounding box of the map's outer boundary polygon, stretched (m05: 22,974 × 16,975 units).
   **likely**: the boundary matches the map's area grid ([e4m.md](e4m.md), value 255 outside).
+- **Messages panel ids:** `btn1`–`btn5` (the five tabs, toggle buttons whose labels the game
+  sets), `boxMessageTicker/messagetext` (the running message line), and one box per tab, all
+  at (33, 48), 542 × 386: `boxQuests` (`q_button`/`q_text`/`q_buy` 0–9, 35 apart),
+  `boxTipps` (an `em3scrolltext` with the `sliderInfo` knob, `scrollhandle.dds` 22 high, and
+  `bmpScrollbar`), `boxScores` (`player0`–`3`), `boxObjectives` (`ob_button`, `ob_text` at
+  x 20, 330 wide, `ob_score` at x 355, `ob_status` at x 420, 0–9, 20 apart, `defFont`), and
+  `map_Box` (`point0`–`29`, `btnStartMission0`–`19`). **confirmed** ids, **likely** roles
+  (quests, tips, scores, objectives, mission map). OpenEmery lists the freeplay calls on the
+  first tab, on the objectives' lines (docs/sim.md "Callouts").
 - **Vehicle list:** one row per unit of the open service from `Units/`
   ([units.md](units.md)); row texts `textPrice`, `textCount`, `textRemainingTime`; the
   button `btnSelect` takes the unit's `browser_on/ov/cl/dis.dds`. **likely**

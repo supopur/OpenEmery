@@ -242,6 +242,7 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
     if (!browser.empty()) {
         ids_.list = browser.find("listVehicles");
     }
+    init_callouts();
 }
 
 const std::string& Hud::tooltip() const {
@@ -766,11 +767,7 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
     }
     case Part::Basewindow: {
         if (const int b = numbered(id, "btn"); b >= 1 && b <= 5) {
-            for (int i = 0; i < 5; ++i) {
-                if (const int n = ids_.tabs[static_cast<std::size_t>(i)]; n >= 0) {
-                    s.panel.node(n).checked = i + 1 == b;
-                }
-            }
+            open_message_tab(b - 1);
         }
         return;
     }
@@ -809,6 +806,7 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
     mouse_x_ = input.mouse_x;
     mouse_y_ = input.mouse_y;
     camera_slots_ = data.camera_slots;
+    callouts_.assign(data.callouts.begin(), data.callouts.end());
     place(width, height);
 
     // What is under the pointer, front to back.
@@ -869,6 +867,7 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
             tooltip_ = tip.empty() ? nullptr : &tip;
         }
     }
+    update_callouts(input, out);
 
     show(data);
     place(width, height); // collapsing or opening may have moved panels
@@ -887,6 +886,7 @@ void Hud::draw(render::UiDrawList& list, double time) const {
         s.panel.draw(list, s.at, screen, time);
         if (p == Part::Basewindow) {
             draw_ticker(list);
+            draw_callouts(list);
         }
         if (p == Part::Radar && radar_map_ >= 0) {
             // Symbols over the map, cut at its edges.

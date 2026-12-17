@@ -801,7 +801,9 @@ number.
 Objectives only count once the call is revealed. There is no tracking of which units are on
 scene or on the way.
 
-**The callout list.** **Tab** (or a click on "Calls" at the top of the screen) opens the list:
-each call's name, the time since it came in, its casualties and fires as icons with counts, and
-its colour. A click on a name moves the camera there, revealed or not. For mods that use
+**The callout list.** The calls are the first tab ("Calls") of the game's messages panel, left
+of the minimap; its arrows or **Tab** open it there (Tab again closes it). A row is the call's
+name in its urgency colour (grey, orange, red), the time since it came in, and its casualties
+and fires as icons with counts when there are any; the wheel scrolls a long list. A click on a
+row moves the camera there, revealed or not. For mods that use
 OECallout it replaces their own menus of calls.
