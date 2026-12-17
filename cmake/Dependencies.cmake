@@ -150,7 +150,7 @@ if(NOT Jolt_FOUND)
   target_include_directories(Jolt SYSTEM INTERFACE ${_oe_jolt_inc})
 endif()
 
-# cgltf 1.14 (MIT, single C header, parse only): glTF 2.0 import (D-116). Our own code wraps it
+# cgltf 1.14 (MIT, single C header, parse only): glTF 2.0 import (D-118). Our own code wraps it
 # (codec/gltf), so that bad files give an error and never a crash.
 find_path(OE_CGLTF_INCLUDE_DIR cgltf.h PATH_SUFFIXES cgltf)
 if(OE_CGLTF_INCLUDE_DIR)

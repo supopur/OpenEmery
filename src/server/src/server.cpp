@@ -442,8 +442,8 @@ struct GameServer::Impl {
             message.issuer = c.player; // whatever the client wrote
             // The game's speed and running a script command by name are not for players:
             // the latter runs as the game, so it goes through an Order, which checks.
-            if (std::holds_alternative<sim::cmd::ExecuteCommand>(message.command) ||
-                (!c.host && std::holds_alternative<sim::cmd::SetGameSpeed>(message.command))) {
+            if (message.command.holds<sim::cmd::ExecuteCommand>() ||
+                (!c.host && message.command.holds<sim::cmd::SetGameSpeed>())) {
                 log("server: " + c.name + ": " + sim::describe(message.command) + " refused");
                 return;
             }

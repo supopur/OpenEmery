@@ -1,6 +1,6 @@
 #pragma once
 // Where the engine gets a prototype from. A prototype `a/b.e4p` is read from `a/b.oeproto.toml`
-// when that file is there (the native one wins, D-115), else from the legacy `.e4p`. Both give the
+// when that file is there (the native one wins, D-116), else from the legacy `.e4p`. Both give the
 // same thing, so the rest of the engine does not care. The only place that pairs the two names.
 //
 // `convert_prototype` is the editor's conversion: an `.e4p` (and a light sidecar) as a native

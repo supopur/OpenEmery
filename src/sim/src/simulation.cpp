@@ -145,6 +145,7 @@ MoverParams Simulation::default_params(ObjectKind kind) {
 
 Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.money) {
     dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
+    base_dt_ = dt_;
     fire_.build(world_, std::move(setup_.fire));
     if (setup_.freeplay_params) {
         freeplay_.init(*setup_.freeplay_params, setup_.seed);
@@ -621,7 +622,7 @@ void Simulation::apply(const CommandMessage& msg) {
         return a;
     };
 
-    std::visit(
+    msg.command.visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
             if constexpr (std::is_same_v<T, cmd::MoveTo>) {
@@ -1026,6 +1027,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 PlayerView& v = edit_view(player_of(msg.issuer));
                 v.eye = c.eye;
                 v.forward = c.forward;
+                v.reported = true;
             } else if constexpr (std::is_same_v<T, cmd::ShowHide>) {
                 // Any object, as for DeleteOwner: scripts hide helpers and new units.
                 if (check(c.object)) {
@@ -1523,8 +1525,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     m.hand_model = animation_index(c.model);
                 }
             }
-        },
-        msg.command);
+        });
 }
 
 // --- Actions --------------------------------------------------------------------
@@ -2322,9 +2323,10 @@ float Simulation::junction_limit(Mover& m, Vec3 pos, float free_ahead) {
     const auto claim = [&](Junction& j) {
         j.holder = m.id;
         j.seen = tick_;
+        j.stride = static_cast<std::uint32_t>(std::max(1.0f, std::round(dt_ / base_dt_)));
     };
     const auto is_free = [&](const Junction& j) {
-        if (j.holder == m.id || !j.holder || j.seen + 1 < tick_) {
+        if (j.holder == m.id || !j.holder || j.seen + j.stride < tick_) {
             return true;
         }
         // A holder that cannot move on (blocked inside) gives up its claim, so the
@@ -2381,7 +2383,8 @@ void Simulation::build_vehicle_index() {
     const auto& movers = world_.movers();
     for (std::uint32_t i = 0; i < movers.size(); ++i) {
         const Mover& v = movers[i];
-        if (!v.vehicle_like() || (world_.flags(v.slot) & kHidden)) {
+        // A coarse vehicle (LOD) is never within a cell of an exact one, and flows past the others.
+        if (!v.vehicle_like() || (world_.flags(v.slot) & kHidden) || (lod_active_ && v.lod == LodTier::Coarse)) {
             continue;
         }
         const Vec3 p = world_.position(v.slot);
@@ -2517,6 +2520,9 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, flo
 }
 
 bool Simulation::drive(Mover& m) {
+    if (flowing_) {
+        return flow(m); // a vehicle far from every player (lod.hpp)
+    }
     auto& r = m.route;
     if (r.size() < 2 || m.next >= r.size()) {
         m.speed = 0;
@@ -3758,6 +3764,7 @@ void Simulation::tick() {
     // its callback changes counts from this tick on.
     run_timers();
     mission_pre_actions();
+    update_lod();
     build_vehicle_index();
     auto_combat();
     update_pursuits();
@@ -3765,7 +3772,7 @@ void Simulation::tick() {
     for (auto& m : movers) {
         if (!m.actions.empty() || m.speed != 0) {
             ++stats_.moving;
-            update(m);
+            step_mover(m);
         }
     }
     // Carried people go with their carrier.
@@ -3909,6 +3916,10 @@ void Simulation::update_driving_lights() {
     const DrivingLightRules& rules = kDrivingLightRules;
     for (Mover& m : world_.movers()) {
         if (!m.vehicle_like() || m.params.mover_class == MoverClass::Airplane) {
+            continue;
+        }
+        // Nobody sees the lights of a coarse vehicle (LOD); they are kept up every few ticks.
+        if (lod_active_ && m.lod == LodTier::Coarse && (tick_ + m.id.value) % setup_.lod.coarse_period != 0) {
             continue;
         }
         const float speed = std::abs(m.speed);

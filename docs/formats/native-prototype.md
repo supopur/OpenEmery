@@ -1,6 +1,6 @@
 # Native prototype
 
-OpenEmery's own prototype file, `<name>.oeproto.toml` (D-115). It holds everything a legacy
+OpenEmery's own prototype file, `<name>.oeproto.toml` (D-116). It holds everything a legacy
 [`.e4p`](e4p.md) holds, as TOML that two people can edit and git can merge, plus the lamps and the
 light setup in a form the editor changes. Ours, so every field below is **confirmed** (the code is
 `src/codec/src/native/prototype.cpp`, `codec/native/prototype.hpp`; the conversion of an `.e4p` is

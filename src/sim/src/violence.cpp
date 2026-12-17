@@ -14,8 +14,6 @@ namespace {
 
 constexpr std::int32_t kPersonTypePsychologist = 9; // legacy PT_PSYCHOLOGIST
 
-template <class T, class... U> constexpr bool kIsOneOf = (std::is_same_v<T, U> || ...);
-
 bool is_weapon(std::uint32_t equipment) {
     return equipment == model::kEquipPistol || equipment == model::kEquipRifle;
 }
@@ -108,11 +106,12 @@ bool Simulation::is_armed(ObjectId person) const {
 // --- Commands -----------------------------------------------------------------------
 
 bool Simulation::apply_violence(const CommandMessage& msg) {
-    return std::visit(
+    using ViolenceCommands =
+        CommandSet<cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction, cmd::SetCombat>;
+    return ViolenceCommands::visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (!kIsOneOf<T, cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction,
-                                    cmd::AimAction, cmd::SetCombat>) {
+            if constexpr (!ViolenceCommands::contains<T>) {
                 return false;
             } else {
                 auto reject = [&](std::string why) {
@@ -203,7 +202,7 @@ bool Simulation::apply_violence(const CommandMessage& msg) {
                 return true;
             }
         },
-        msg.command);
+        msg.command, false);
 }
 
 // --- Actions ------------------------------------------------------------------------

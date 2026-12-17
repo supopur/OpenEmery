@@ -7,11 +7,11 @@
 namespace oe::sim {
 
 bool Simulation::apply_physics(const CommandMessage& msg) {
-    return std::visit(
+    using PhysicsCommands = CommandSet<cmd::SetPhysics, cmd::ApplyForce, cmd::ExplosionForce>;
+    return PhysicsCommands::visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (!std::is_same_v<T, cmd::SetPhysics> && !std::is_same_v<T, cmd::ApplyForce> &&
-                          !std::is_same_v<T, cmd::ExplosionForce>) {
+            if constexpr (!PhysicsCommands::contains<T>) {
                 return false;
             } else {
                 // Physics is the game's own business (scripts), not a player's order.
@@ -36,7 +36,7 @@ bool Simulation::apply_physics(const CommandMessage& msg) {
                 return true;
             }
         },
-        msg.command);
+        msg.command, false);
 }
 
 } // namespace oe::sim

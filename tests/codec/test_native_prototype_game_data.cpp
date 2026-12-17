@@ -1,5 +1,5 @@
 // Every prototype of the base game and the test mods converts to a native prototype and back to
-// the same model data (D-115): the property tree, the lamps, and what the engine derives from them
+// the same model data (D-116): the property tree, the lamps, and what the engine derives from them
 // (fire data). Reads only; needs OE_GAME_DIR, skipped otherwise. Mods are looked for in
 // OE_MODS_DIR, or else in reference/mods next to the game, and skipped if missing.
 

@@ -1,5 +1,5 @@
 #pragma once
-// glTF 2.0 (`.gltf`, `.glb`) <-> model::Mesh (docs/editor-plan.md 3.5, D-116). The file is parsed by
+// glTF 2.0 (`.gltf`, `.glb`) <-> model::Mesh (docs/editor-plan.md 3.5, D-118). The file is parsed by
 // cgltf, wrapped here so that a bad file is an error and never a crash: limits on sizes, every
 // index checked, nothing trusted. Not a legacy format.
 //

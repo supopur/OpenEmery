@@ -2,7 +2,7 @@
 // The mod the editor works on: its folder, what it says about itself, and the documents open in it.
 //
 // A mod project has mod.toml (docs/editor-plan.md 3.3). A folder of a legacy mod, without one, can
-// be opened too and written into (D-115): what the editor saves there is converted to our formats
+// be opened too and written into (D-116): what the editor saves there is converted to our formats
 // and sits beside the original files, which are never deleted. Its recovery data stays outside it.
 
 #include "oe/editor/open_document.hpp"

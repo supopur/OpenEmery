@@ -16,6 +16,7 @@
 // overriding earlier ones; <map> is a virtual path such as Maps/freeplay.e4m.
 
 #include "fire_tools.hpp"
+#include "lod_bench.hpp"
 #include "net_bench.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/e4m.hpp"
@@ -60,6 +61,9 @@ void usage() {
         "usage: oe-sim roads <game> [mods...] <map>\n"
         "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] "
         "[--no-vehicles] <game> [mods...] <map>\n"
+        "       oe-sim bench ... [--no-lod] [--lod-camera]   (simulation LOD off; a camera over the map)\n"
+        "       oe-sim lod-bench [--ticks N] [--size N] [--vehicles N] [--persons N] [--crates N] [--units N] "
+        "[--only-on]\n"
         "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
         "       oe-sim query-bench [<game> [mods...] <map>]\n"
         "       oe-sim fire [fire options] <game> [mods...] <map>\n"
@@ -325,6 +329,9 @@ struct BenchOptions {
     std::size_t max_vehicles = 1u << 30;
     bool traffic = false;    // spawn points make NPC traffic
     bool hide_named = false; // STOPGAP (docs/sim.md, "Temporary stopgaps"): remove with the script host
+    bool no_lod = false;     // simulation LOD off (docs/sim.md "Simulation LOD")
+    bool lod_camera = false; // a camera over the middle of the map, for LOD
+    bool lod_corner = false; // ... or over the corner of the map
 };
 
 // Debugging aid: an SVG of the streets, vehicles and one vehicle's route around it.
@@ -406,9 +413,17 @@ void write_scene_svg(const sim::Simulation& s, sim::ObjectId id, const char* fil
 int bench(const Loaded& l, const BenchOptions& o) {
     sim::SimSetup setup = make_setup(l);
     setup.traffic = o.traffic;
+    setup.lod.enabled = !o.no_lod;
     const auto t0 = Clock::now();
     sim::Simulation s(l.map, setup);
     const double build_ms = ms_since(t0);
+    if (o.lod_camera) { // the camera stands over the middle of the map, as a player's would
+        const auto& t = l.map.terrain;
+        const float k = o.lod_corner ? 0.1f : 0.5f;
+        const float cx = t.origin.x + static_cast<float>(t.width - 1) * t.spacing * k;
+        const float cy = t.origin.y + static_cast<float>(t.height - 1) * t.spacing * k;
+        s.submit({sim::PlayerId{1}, sim::cmd::ReportCamera{{cx, cy - 4000, 5000}, {0, 0.6f, -0.8f}}});
+    }
     std::size_t vehicle_count = 0, person_count = 0;
     for (const auto& m : s.world().movers()) {
         (m.vehicle_like() ? vehicle_count : person_count) += 1;
@@ -469,6 +484,7 @@ int bench(const Loaded& l, const BenchOptions& o) {
     std::unordered_map<std::uint32_t, Turning> turning;
     std::size_t circling = 0, traffic_spawned = 0, traffic_arrived = 0, traffic_stuck = 0;
     std::vector<double> total;
+    double movement_sum = 0, fire_sum = 0, physics_sum = 0;
     double planning = 0, first_ms = 0;
     std::size_t moving_sum = 0, routes = 0, failed = 0, arrived = 0;
     for (int i = 0; i < o.ticks; ++i) {
@@ -532,6 +548,9 @@ int bench(const Loaded& l, const BenchOptions& o) {
             continue; // the first tick plans every route: reported apart
         }
         total.push_back(st.total_ms);
+        movement_sum += st.movement_ms;
+        fire_sum += st.fire_ms;
+        physics_sum += st.physics_ms;
         moving_sum += st.moving;
     }
     std::printf("ordered %zu: first tick %.2f ms (%zu routes planned in %.2f ms, %.3f ms each)\n", ordered, first_ms,
@@ -544,6 +563,17 @@ int bench(const Loaded& l, const BenchOptions& o) {
         std::printf("%zu ticks (%.1f s simulated): avg %.3f ms, median %.3f, p99 %.3f, max %.3f; moving %.0f on average\n",
                     total.size(), static_cast<double>(total.size()) * s.dt(), avg, pct(0.5), pct(0.99), sorted.back(),
                     static_cast<double>(moving_sum) / static_cast<double>(total.size()));
+    }
+    if (!total.empty()) {
+        const double n = static_cast<double>(total.size());
+        std::printf("per tick on average: movement %.3f ms, fire %.3f ms, physics %.3f ms, the rest %.3f ms\n",
+                    movement_sum / n, fire_sum / n, physics_sum / n,
+                    (std::accumulate(total.begin(), total.end(), 0.0) - movement_sum - fire_sum - physics_sum) / n);
+        const auto& lod = s.stats().lod;
+        std::printf("LOD: %u interests; movers full %u, reduced %u, coarse %u; %u steps left out and %u vehicles "
+                    "flowing in the last tick\n",
+                    lod.interests, lod.tier_count[0], lod.tier_count[1], lod.tier_count[2], lod.skipped,
+                    lod.flowing);
     }
     std::printf("finished actions: %zu arrived, %zu failed; still moving %u\n", arrived, failed, s.stats().moving);
     std::size_t overlapping = 0;
@@ -643,6 +673,7 @@ int main(int argc, char** argv) {
     }
     const std::string command = argv[1];
     BenchOptions bo;
+    simtool::LodBenchOptions lb;
     simtool::FireOptions fo;
     bool markdown = false;
     std::vector<std::string> positional;
@@ -651,9 +682,11 @@ int main(int argc, char** argv) {
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
         if (a == "--ticks") {
             bo.ticks = std::max(2, std::atoi(next().c_str()));
+            lb.ticks = std::max(100, bo.ticks);
         } else if (a == "--seed") {
             bo.seed = static_cast<unsigned>(std::atoi(next().c_str()));
             fo.seed = bo.seed;
+            lb.seed = bo.seed;
         } else if (a == "--seconds") {
             fo.seconds = std::max(0.1f, std::strtof(next().c_str(), nullptr));
         } else if (a == "--ignite") {
@@ -708,9 +741,29 @@ int main(int argc, char** argv) {
             markdown = true;
         } else if (a == "--vehicles") {
             bo.max_vehicles = static_cast<std::size_t>(std::max(0, std::atoi(next().c_str())));
+            lb.vehicles = static_cast<int>(bo.max_vehicles);
         } else if (a == "--traffic") {
             bo.traffic = true;
             fo.traffic = true;
+        } else if (a == "--no-lod") {
+            bo.no_lod = true;
+            fo.no_lod = true;
+        } else if (a == "--lod-camera") {
+            bo.lod_camera = true;
+            fo.lod_camera = true;
+        } else if (a == "--lod-corner") { // the camera over a corner of the map (a tenth in)
+            bo.lod_camera = bo.lod_corner = true;
+            fo.lod_camera = fo.lod_corner = true;
+        } else if (a == "--size") {
+            lb.size = std::max(1, std::atoi(next().c_str()));
+        } else if (a == "--persons") {
+            lb.persons = std::max(0, std::atoi(next().c_str()));
+        } else if (a == "--crates") {
+            lb.fires = std::max(0, std::atoi(next().c_str()));
+        } else if (a == "--units") {
+            lb.units = std::max(0, std::atoi(next().c_str()));
+        } else if (a == "--only-on") {
+            lb.only_on = true;
         } else if (a == "--hide-named") {
             bo.hide_named = true;
         } else if (a == "--no-people") {
@@ -724,6 +777,9 @@ int main(int argc, char** argv) {
         } else {
             positional.push_back(a);
         }
+    }
+    if (command == "lod-bench") {
+        return simtool::lod_bench(lb);
     }
     if (command == "net-bench" && positional.size() >= 2) {
         return simtool::net_bench({positional.begin(), positional.end() - 1}, positional.back(), bo.ticks);

@@ -1,4 +1,4 @@
-// glTF import and export (D-116): a mesh written as .glb reads back the same, a hand-written .gltf
+// glTF import and export (D-118): a mesh written as .glb reads back the same, a hand-written .gltf
 // with an external buffer, node transforms and attachment points, and bad input of every kind
 // (cut off, bit flips, nonsense) gives an error and never a crash.
 

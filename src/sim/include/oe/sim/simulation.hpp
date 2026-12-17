@@ -17,6 +17,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/freeplay.hpp"
 #include "oe/sim/ladder.hpp"
+#include "oe/sim/lod.hpp"
 #include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/persons.hpp"
@@ -135,6 +136,8 @@ struct SimSetup {
     // Equipment and hoses where the original is not known yet (placeholders).
     HoseRules hoses;
     BehaviourRules behaviour;
+    // Level of detail by distance to the players' cameras and units (lod.hpp; docs/sim.md "Simulation LOD").
+    LodSettings lod;
     // True on freeplay maps (legacy Game::IsFreeplay).
     bool freeplay = false;
     std::vector<model::MapCameraView> cameras; // the map's named cameras
@@ -388,6 +391,7 @@ struct TickStats {
     std::uint32_t moving = 0; // movers with an action or speed
     std::uint32_t routes_planned = 0;
     std::uint32_t traffic_spawned = 0, traffic_arrived = 0, traffic_stuck = 0; // this tick
+    LodStats lod;
 };
 
 class Simulation {
@@ -481,11 +485,12 @@ class Simulation {
         float radius = 0;
         ObjectId holder;        // the vehicle allowed in
         std::uint64_t seen = 0; // tick the holder last confirmed its claim
+        std::uint32_t stride = 1; // ticks between its confirmations (a vehicle of a lower LOD tier)
     };
     const std::vector<Junction>& junctions() const { return junctions_; }
     std::size_t spawners() const { return spawners_.size(); }
     std::size_t traffic_alive() const { return traffic_.size(); }
-    double time() const { return static_cast<double>(tick_) * dt_; }
+    double time() const { return static_cast<double>(tick_) * base_dt_; }
     // Time of day in seconds since midnight, in [0, 86400).
     double time_of_day() const { return time_of_day_; }
     // False until a map loader has sent its day cycle (cmd::SetDayCycle).
@@ -578,7 +583,7 @@ class Simulation {
     // for this player.
     void write_player(PlayerId player, ObjectId watched, Snapshot& out) const;
     bool objects_selectable() const { return objects_selectable_; }
-    float dt() const { return dt_; }
+    float dt() const { return base_dt_; }
     struct MapPath {
         std::string name;
         std::vector<Vec3> points;
@@ -883,6 +888,7 @@ class Simulation {
     struct PlayerView {
         Vec3 eye, forward{0, 0.766f, -0.643f}; // until a view reports its own
         Vec3 jump_eye;                         // where a script moved it last
+        bool reported = false;                 // the view told its camera (ReportCamera)
         std::uint32_t jumps = 0;
         model::ScriptCamera camera;            // what scripts asked of this player's camera
         std::uint32_t move_done = 0;           // the last CameraMove whose time has passed
@@ -929,6 +935,12 @@ class Simulation {
     void plan_path(Mover& m, const MapPath& path);
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
+    // Level of detail (lod.cpp): the tier of every object, and what a lower tier does.
+    void update_lod();
+    void step_mover(Mover& m);
+    bool flow(Mover& m);
+    bool lod_steppable(const Mover& m) const;
+    LodTier lod_tier_of(const Mover& m) const { return m.lod; }
     void update_driving_lights();
     std::uint8_t upcoming_turn(const Mover& m) const;
     void write_lights(Snapshot& out) const;
@@ -987,7 +999,9 @@ class Simulation {
     float junction_limit(Mover& m, Vec3 pos, float free_ahead);
 
     SimSetup setup_;
-    float dt_ = 0.05f;
+    float dt_ = 0.05f;      // the step the code now running takes: the tick, or longer for a lower LOD tier
+    float base_dt_ = 0.05f; // the tick (1 / tick rate)
+    bool flowing_ = false;  // drive() is the LOD flow (a vehicle of the coarse tier)
     World world_;
     NavGrid grid_;
     RoadGraph roads_;
@@ -1055,6 +1069,10 @@ class Simulation {
     bool objects_selectable_ = true;
     std::map<std::uint32_t, std::array<std::vector<ObjectId>, kGroupCount>> groups_; // by player
     TickStats stats_;
+    LodMap lod_map_;
+    LodStats lod_stats_; // what the last refresh found
+    bool lod_active_ = false;       // some interest exists and LOD is on
+    std::uint64_t lod_refreshed_ = 0; // tick of the last refresh (+1)
     ObjectId watched_;
     mutable bool fire_params_requested_ = false;
 

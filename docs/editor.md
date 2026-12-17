@@ -9,7 +9,7 @@ placing and editing objects on a map**. A map's placed objects can be selected, 
 turned, scaled, aligned, copied, grouped, hidden, locked, deleted and given values of their own, with
 full undo, and **phase 2 is built: maps are saved as [native maps](formats/native-map.md)**, with
 autosave and recovery. Streets, areas, paths and points are still read only. **Phase 8a is built: the light editor**
-([Lights](#lights)), and **phase 5 is built in part: native prototypes** (D-115): opening a legacy prototype converts it whole
+([Lights](#lights)), and **phase 5 is built in part: native prototypes** (D-116): opening a legacy prototype converts it whole
 to [`.oeproto.toml`](formats/native-prototype.md), and everything in it can be edited. Run on macOS (Metal) and Windows (Vulkan, MSVC), 2026-12-16.
 [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
@@ -185,7 +185,7 @@ double-click it in the asset browser or press **Edit** there; for an object on t
 the Inspector or **Edit prototype** in its right-click menu. **File > Open map** goes back (the map
 is loaded again, after asking about unsaved changes).
 
-**Opening a prototype converts it** (D-115). A legacy `.e4p` becomes a *native prototype*
+**Opening a prototype converts it** (D-116). A legacy `.e4p` becomes a *native prototype*
 ([formats/native-prototype.md](formats/native-prototype.md)) in memory at once: every property of
 the file, and every lamp of its `<lights>` with its corona, lit polygons, radiation quad, switch
 group, schedule and flash, as editable **lamps**. Nothing is "legacy" afterwards: a lamp is moved,
@@ -259,7 +259,7 @@ Recovery, autosave and "Save lights?" work as for other documents; the recovery 
 legacy mod is under the editor's cache, never in the mod's folder. A newly written file is seen by
 maps after the view changes (the editor then lists the mod's files again).
 
-**glTF models.** A prototype's `ModelName` may be a `.glb` or `.gltf` (D-116): it is drawn like a
+**glTF models.** A prototype's `ModelName` may be a `.glb` or `.gltf` (D-118): it is drawn like a
 `.v3o`, with `<model>.import.toml` (`scale`, `up`) beside it if the defaults (50 units per metre,
 Y up) do not fit. `oe-tool glb-export` writes a legacy static model as `.glb`, `oe-tool glb-check`
 reports what a glTF file gives (counts, attachments, warnings). Skins and animations are not
@@ -382,7 +382,7 @@ A mod is a folder; the editor's `Project` is that folder with its open documents
 - **New mod** asks for an empty or new folder, id, name, version, author and description, and makes
   the folders and `mod.toml` ([formats/native-mod.md](formats/native-mod.md)).
 - **Open mod** takes a native mod (it has `mod.toml`) or a **legacy mod folder** such as KH or BFERF
-  (it has `e4mod.info` or the usual folders). A legacy mod can be written into (D-115): what the
+  (it has `e4mod.info` or the usual folders). A legacy mod can be written into (D-116): what the
   editor saves there is in our formats beside the original files, which are never deleted or
   changed, and it asks before it writes a new file. A mod written by a newer editor is read only.
 - **Recent mods** keeps the last 8.
@@ -491,7 +491,7 @@ docking.
 | `apps/oe-viewer/` (CMake target `oe_view`) | the `Scene` and the lights (`ViewLights`), shared with the viewer |
 | `src/codec/src/legacy/asset_refs.cpp` | what a legacy file refers to, and `e4mod.info` |
 | `src/codec/src/native/toml.cpp` | TOML read (toml++) and the canonical writer |
-| `src/codec/src/gltf/gltf.cpp` | glTF import (cgltf, D-116) and `.glb` export; `import_settings.cpp` is `<model>.import.toml` |
+| `src/codec/src/gltf/gltf.cpp` | glTF import (cgltf, D-118) and `.glb` export; `import_settings.cpp` is `<model>.import.toml` |
 | `src/codec/src/native/prototype.cpp` | native prototypes: the file, `extends` resolve and diff ([formats/native-prototype.md](formats/native-prototype.md)) |
 | `src/codec/src/legacy/prototype_source.cpp` | where the engine reads a prototype from (the native file first), and the conversion of an `.e4p` |
 
