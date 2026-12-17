@@ -73,7 +73,10 @@ model::MapEntity new_entity(model::MapEntityKind kind, std::vector<Vec3> points,
 // Brings what is derived into line with the edited fields: the box, a street's widths, a detail
 // polygon's triangles, a decal's quad and placement, a burning object's record. Idempotent: calling
 // it twice changes nothing more. Called by every edit.
-void finish_entity(model::MapEntity& e, const model::Heightfield& terrain);
+// `before` is the record as it was, if there is one: a detail polygon's triangles are made again only
+// when its outline changed from it (or it has none), so that renaming a polygon of the original
+// does not replace its triangles.
+void finish_entity(model::MapEntity& e, const model::Heightfield& terrain, const model::MapEntity* before = nullptr);
 
 // What is wrong with an element that a save or the game would trip over; "" if nothing. A short
 // sentence for the inspector and the log.
@@ -144,7 +147,9 @@ bool inside_polygon(const std::vector<Vec3>& corners, float x, float y);
 Aabb box_of(const std::vector<Vec3>& points);
 // A detail polygon's triangles: the outline cut up (ear clipping), with extra vertices on a grid of
 // `cell` units so that the surface follows the terrain; empty for fewer than three corners.
-// The texture repeats `repeat` times over ten metres (ours; the original's scale is not decoded).
+// Texture coordinates are x and y over 2048 times `repeat` (1 gives the original's; its own scale
+// is kept apart, in the polygon's extra values). Vertices on the outline have alpha 0 and the rest
+// 255, so that the texture fades out at the edge as the original's do (**likely**).
 // One material, without a texture: the caller names it.
 model::Mesh polygon_surface(const std::vector<Vec3>& corners, const model::Heightfield& terrain, float cell,
                             float repeat);

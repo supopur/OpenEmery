@@ -116,6 +116,11 @@ bool drawable(model::MapEntityKind kind) {
     case K::WaitingPoint:
     case K::StoppingPoint:
     case K::Volume:
+    case K::Liquid:
+    case K::Sound:
+    case K::DetailPolygon:
+    case K::FireObject:
+    case K::Decal:
         return true;
     default:
         return false;

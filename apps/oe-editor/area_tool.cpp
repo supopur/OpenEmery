@@ -339,12 +339,13 @@ void AreaTool::grab_frame(Vec2 mouse, Vec2 size, bool confirm, bool cancel_click
     if (const auto at = ground_point(mouse, size, invert_snap)) {
         g.delta = {at->x - g.start.x, at->y - g.start.y, 0};
         const bool follow = settings_.follow;
-        const auto place = [&](Vec3& p) {
+        // Water keeps its level: it does not follow the ground it lies over.
+        const auto place = [&](Vec3& p, bool level = false) {
             const float below = view_.terrain_height(p.x, p.y).value_or(p.z);
             p.x += g.delta.x;
             p.y += g.delta.y;
             // On the ground it was above, or where it was.
-            p.z = follow ? view_.terrain_height(p.x, p.y).value_or(p.z) + (p.z - below) : p.z;
+            p.z = follow && !level ? view_.terrain_height(p.x, p.y).value_or(p.z) + (p.z - below) : p.z;
         };
         std::size_t k = 0;
         bool moved = false;
@@ -377,9 +378,10 @@ void AreaTool::grab_frame(Vec2 mouse, Vec2 size, bool confirm, bool cancel_click
             g.ids,
             [&](MapEntity& e) {
                 e = g.originals[k++];
+                const bool level = e.kind == model::MapEntityKind::Liquid;
                 if (g.vertices.empty()) {
                     for (Vec3& p : editor::entity_points(e)) {
-                        place(p);
+                        place(p, level);
                     }
                     if (e.waiting) {
                         place(e.waiting->centre);
@@ -388,7 +390,7 @@ void AreaTool::grab_frame(Vec2 mouse, Vec2 size, bool confirm, bool cancel_click
                     std::vector<Vec3>& points = editor::entity_points(e);
                     for (const std::size_t i : g.vertices) {
                         if (i < points.size()) {
-                            place(points[i]);
+                            place(points[i], level);
                         }
                     }
                 }

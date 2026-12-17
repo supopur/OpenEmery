@@ -2,6 +2,7 @@
 // fields, polygon operations, the commands and what a saved native map keeps.
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/native/map.hpp"
 #include "oe/editor/entity_edit.hpp"
 #include "oe/editor/map_commands.hpp"
@@ -514,6 +515,170 @@ TEST_CASE("entity edit: paths, streets, spawn, waiting, stopping and bridge poin
     CHECK(reopened.count(editor::MapLayer::WaitingPoints) == 1);
     CHECK(reopened.count(editor::MapLayer::StoppingPoints) == 1);
     CHECK(reopened.count(editor::MapLayer::Volumes) == 1);
+}
+
+TEST_CASE("entity edit: a new liquid is flat and can be set to a level") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity e = editor::new_entity(K::Liquid, {{0, 0, 10}, {400, 0, 30}, {400, 400, 20}, {0, 400, 0}}, 1, terrain);
+    CHECK(e.reference == "Liquid0");
+    REQUIRE(e.area);
+    for (const Vec3& p : e.area->points) {
+        CHECK(p.z == doctest::Approx(15));
+    }
+    const auto* level = editor::find_field(K::Liquid, "level");
+    REQUIRE(level);
+    CHECK(level->number(e) == doctest::Approx(15 / editor::kUnitsPerMetre));
+    CHECK(editor::set_field(e, *level, "2"));
+    for (const Vec3& p : e.area->points) {
+        CHECK(p.z == doctest::Approx(2 * editor::kUnitsPerMetre));
+    }
+    e.reference.clear();
+    CHECK_FALSE(editor::entity_problem(e).empty());
+}
+
+TEST_CASE("entity edit: a detail polygon is cut to the ground, fades at its edge and keeps its mesh unless its outline moves") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity e = editor::new_entity(K::DetailPolygon, square(300, 0, {-1000, 0, 0}), 1, terrain);
+    REQUIRE(e.mesh);
+    CHECK(e.mesh->triangles.size() > 2);
+    CHECK(editor::entity_problem(e).find("texture") != std::string::npos);
+    const auto* texture = editor::find_field(K::DetailPolygon, "texture");
+    REQUIRE(texture);
+    CHECK(editor::set_field(e, *texture, "dp_asphalt_2.dds"));
+    CHECK(editor::entity_problem(e).empty());
+    CHECK(e.mesh->materials[0].texture == "dp_asphalt_2.dds");
+
+    // Edge vertices have alpha 0, inner ones 255.
+    const auto count = [&](std::uint32_t colour) {
+        return std::count(e.mesh->vertex_colors.begin(), e.mesh->vertex_colors.end(), colour);
+    };
+    CHECK(count(0x00FFFFFFu) > 0);
+    CHECK(count(0xFFFFFFFFu) > 0);
+    CHECK(count(0x00FFFFFFu) + count(0xFFFFFFFFu) == static_cast<std::ptrdiff_t>(e.mesh->vertices.size()));
+    // The texture coordinates are x and y over 2048, the original's.
+    for (const auto& v : e.mesh->vertices) {
+        CHECK(v.uv.x == doctest::Approx(v.position.x / 2048));
+    }
+    const auto* repeat = editor::find_field(K::DetailPolygon, "repeat");
+    REQUIRE(repeat);
+    CHECK(repeat->number(e) == doctest::Approx(4));
+    CHECK(editor::set_field(e, *repeat, "8"));
+    CHECK(repeat->number(e) == doctest::Approx(8));
+    CHECK(editor::set_field(e, *repeat, "9"));
+
+    // Finished again with the same outline, the triangles stay (a rename must not replace them).
+    model::MapEntity before = e;
+    e.mesh->vertices[0].position.z += 7; // as if the original had it so
+    const model::Mesh kept = *e.mesh;
+    e.name = "Road";
+    editor::finish_entity(e, terrain, &before);
+    CHECK(*e.mesh == kept);
+    // A moved outline makes them again.
+    editor::translate_entity(e, {100, 0, 0});
+    editor::finish_entity(e, terrain, &before);
+    CHECK_FALSE(*e.mesh == kept);
+    CHECK(e.mesh->materials[0].texture == "dp_asphalt_2.dds");
+    CHECK(e.mesh->bounds.min.x == doctest::Approx(-1300 + 100));
+}
+
+TEST_CASE("entity edit: a decal has a quad on the ground and a placement block that follows it") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity e = editor::new_entity(K::Decal, {{500, 100, 50}}, 1, terrain);
+    REQUIRE(e.mesh);
+    CHECK(e.mesh->triangles.size() >= 2);
+    CHECK(editor::entity_problem(e).find("texture") != std::string::npos);
+    CHECK(editor::set_field(e, *editor::find_field(K::Decal, "texture"), "mod:/Textures/Decals/x.dds"));
+    CHECK(e.mesh->materials[0].texture == "mod:/Textures/Decals/x.dds");
+    Bytes b = bytes_of(e, "placement");
+    REQUIRE(b.size() == 24);
+    CHECK(float_at(b, 12) == doctest::Approx(500));
+    CHECK(float_at(b, 16) == doctest::Approx(100));
+    CHECK(float_at(b, 20) == doctest::Approx(50));
+    // The world box is the offsets' box moved to the position.
+    CHECK(e.bounds->min.x == doctest::Approx(500 - 2 * editor::kUnitsPerMetre));
+    CHECK(e.bounds->max.y == doctest::Approx(100 + 2 * editor::kUnitsPerMetre));
+    for (const auto& v : e.mesh->vertices) {
+        CHECK(std::abs(v.position.x) <= 2 * editor::kUnitsPerMetre + 0.01f);
+    }
+
+    // Moved: the offsets stay, the placement and the box follow.
+    editor::translate_entity(e, {64, 0, 0});
+    editor::finish_entity(e, terrain);
+    b = bytes_of(e, "placement");
+    CHECK(float_at(b, 12) == doctest::Approx(564));
+    CHECK(e.bounds->min.x == doctest::Approx(564 - 2 * editor::kUnitsPerMetre));
+
+    // Size and angle make the quad again.
+    CHECK(editor::set_field(e, *editor::find_field(K::Decal, "width"), "10"));
+    CHECK(editor::set_field(e, *editor::find_field(K::Decal, "length"), "2"));
+    editor::finish_entity(e, terrain);
+    CHECK(e.mesh->bounds.max.x - e.mesh->bounds.min.x == doctest::Approx(10 * editor::kUnitsPerMetre));
+    CHECK(e.mesh->bounds.max.y - e.mesh->bounds.min.y == doctest::Approx(2 * editor::kUnitsPerMetre));
+    CHECK(editor::set_field(e, *editor::find_field(K::Decal, "angle"), "90"));
+    editor::finish_entity(e, terrain);
+    CHECK(e.mesh->bounds.max.x - e.mesh->bounds.min.x == doctest::Approx(2 * editor::kUnitsPerMetre).epsilon(0.01));
+    CHECK(e.mesh->bounds.max.y - e.mesh->bounds.min.y == doctest::Approx(10 * editor::kUnitsPerMetre).epsilon(0.01));
+    CHECK(editor::find_field(K::Decal, "angle")->number(e) == doctest::Approx(90).epsilon(0.001));
+    // Offsets lie a little above the ground: the ground there is the slope's height at the corner.
+    for (const auto& v : e.mesh->vertices) {
+        CHECK(v.position.z + 50 > 0);
+    }
+}
+
+TEST_CASE("entity edit: a burning object keeps its 48 bytes where the fire code reads them") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity e = editor::new_entity(K::FireObject, {{300, 400, 20}}, 7, terrain);
+    e.reference = "kazonka8";
+    CHECK(editor::set_field(e, *editor::find_field(K::FireObject, "inner"), "4"));
+    CHECK(editor::set_field(e, *editor::find_field(K::FireObject, "outer"), "10"));
+    editor::translate_entity(e, {10, 0, 0});
+    editor::finish_entity(e, terrain);
+    model::Map map;
+    map.entities.push_back(e);
+    const auto fires = codec::legacy::map_fire_objects(map);
+    REQUIRE(fires.size() == 1);
+    CHECK(fires[0].position.x == doctest::Approx(310));
+    CHECK(fires[0].position.y == doctest::Approx(400));
+    CHECK(fires[0].position.z == doctest::Approx(20));
+    CHECK(fires[0].inner_radius == doctest::Approx(4 * editor::kUnitsPerMetre));
+    CHECK(fires[0].outer_radius == doctest::Approx(10 * editor::kUnitsPerMetre));
+    CHECK(fires[0].material == "kazonka8");
+    // The inner radius cannot pass the outer one.
+    CHECK(editor::set_field(e, *editor::find_field(K::FireObject, "inner"), "30"));
+    CHECK(editor::find_field(K::FireObject, "outer")->number(e) >= 30);
+}
+
+TEST_CASE("entity edit: liquids, sounds, detail polygons, decals and burning objects are made, saved and read") {
+    Fixture f;
+    const ElementId liquid = f.edit.create_entity(K::Liquid, square(300, 0, {-500, -500, 0}), true, "Add");
+    const ElementId sound = f.edit.create_entity(K::Sound, square(300, 0, {500, 500, 0}), true, "Add");
+    const ElementId detail = f.edit.create_entity(K::DetailPolygon, square(200, 0, {0, 0, 0}), true, "Add");
+    const ElementId decal = f.edit.create_entity(K::Decal, {{100, -300, 0}}, true, "Add");
+    const ElementId fire = f.edit.create_entity(K::FireObject, {{-300, 300, 0}}, true, "Add");
+    for (const ElementId id : {liquid, sound, detail, decal, fire}) {
+        REQUIRE(id);
+    }
+    f.edit.edit_entities({sound}, [](model::MapEntity& e) { e.reference = "Wind01.wav"; }, "Set");
+    const auto* detail_texture = editor::find_field(K::DetailPolygon, "texture");
+    f.edit.edit_entities({detail}, [&](model::MapEntity& e) { editor::set_field(e, *detail_texture, "a.dds"); }, "Set");
+
+    const auto files = codec::native::write_map(f.d.native());
+    REQUIRE_MESSAGE(files.ok(), files.error().message);
+    const auto read = codec::native::read_map(*files);
+    REQUIRE_MESSAGE(read.ok(), read.error().message);
+    CHECK(read->map.entities == f.d.native().map.entities);
+    MapDocument reopened;
+    REQUIRE(reopened.read(editor::pack_map_files(*files)).ok());
+    CHECK(reopened.map().entities == f.d.native().map.entities);
+    CHECK(reopened.count(editor::MapLayer::Liquids) == 1);
+    CHECK(reopened.count(editor::MapLayer::Sounds) == 1);
+    CHECK(reopened.count(editor::MapLayer::DetailPolygons) == 1);
+    CHECK(reopened.count(editor::MapLayer::Decals) == 1);
+    CHECK(reopened.count(editor::MapLayer::FireObjects) == 1);
+
+    // Undo takes the detail polygon's texture back, the mesh with it.
+    REQUIRE(f.history.undo());
+    CHECK(f.d.map_entity(detail)->mesh->materials[0].texture.empty());
 }
 
 TEST_CASE("entity edit: entries, exits and cameras are steps of the history and survive a native save") {

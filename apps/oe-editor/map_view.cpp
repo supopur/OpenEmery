@@ -304,6 +304,12 @@ void MapView::add_entity_shape(std::size_t i) {
             at = entity->points[0];
         }
         auto& mesh = surface_meshes_.emplace_back(render::build_render_mesh(*entity->mesh));
+        if (entity->kind == K::DetailPolygon && entity->area) {
+            shape.line = entity->area->points; // its outline, for when it is selected or edited
+            shape.closed = true;
+        } else if (entity->kind == K::Decal) {
+            shape.line = {e.position};
+        }
         if (!mesh.indices.empty()) {
             shapes_.add_mesh(e.id, mesh, render::translation(at));
             shape.box = corners(mesh.bounds, render::translation(at));
@@ -342,6 +348,7 @@ void MapView::refresh_entity(std::size_t slot) {
     shapes_.remove_lines(e.id);
     overlay_[slot] = {};
     add_entity_shape(slot);
+    overlay_[slot].outline = true;
 }
 
 MapView::Visual& MapView::visual(std::size_t slot) {
@@ -1147,7 +1154,7 @@ void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {
     for (std::size_t i = 0; i < std::min(elements.size(), overlay_.size()); ++i) {
         const MapLayer layer = elements[i].layer;
         const bool drawn_by_scene = layer == MapLayer::Decals || layer == MapLayer::DetailPolygons;
-        if (visible(elements[i]) && !drawn_by_scene && !overlay_[i].line.empty()) {
+        if (visible(elements[i]) && (!drawn_by_scene || overlay_[i].outline) && !overlay_[i].line.empty()) {
             lines(overlay_[i], color_of(layer), 1.0f);
             if (!overlay_[i].top.empty()) {
                 prism(overlay_[i], color_of(layer), 1.0f);

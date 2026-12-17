@@ -744,7 +744,7 @@ bool MapEdit::edit_entities(const std::vector<ElementId>& ids,
         }
         EntityChange c{id, *e, *e};
         change(c.after);
-        finish_entity(c.after, document_.map().terrain);
+        finish_entity(c.after, document_.map().terrain, &c.before);
         differs = differs || !(c.after == c.before);
         changes.push_back(std::move(c));
     }

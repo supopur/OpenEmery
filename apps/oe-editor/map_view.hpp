@@ -149,6 +149,7 @@ class MapView {
         bool closed = false;
         std::array<Vec3, 8> box{}; // the corners of what a placed object fills
         bool has_box = false;
+        bool outline = false; // drawn as a line though the scene draws the surface: edited, so the scene is out of date
     };
     // What is drawn of one element (by its slot).
     struct Visual {

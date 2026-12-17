@@ -157,6 +157,33 @@ void write_waiting_bytes(MapEntity& e) {
     e.extra.set("data", encode_hex(b));
 }
 
+// Sets floats of a record kept as hex in the extra values (made `size` bytes of zeros if absent or
+// of another size, then `init` fills a new one).
+void patch_floats(MapEntity& e, const char* key, std::size_t size, std::initializer_list<std::pair<std::size_t, float>> values,
+                  const std::function<void(Bytes&)>& init = nullptr) {
+    Bytes b = decode_hex(e.extra.get_string(key).value_or(""));
+    if (b.size() != size) {
+        b.assign(size, 0);
+        if (init) {
+            init(b);
+        }
+    }
+    for (const auto& [at, v] : values) {
+        put_f32(b, at, v);
+    }
+    e.extra.set(key, encode_hex(b));
+}
+
+float float_of(const MapEntity& e, const char* key, std::size_t at, float fallback) {
+    const Bytes b = decode_hex(e.extra.get_string(key).value_or(""));
+    if (b.size() < at + 4) {
+        return fallback;
+    }
+    float v;
+    std::memcpy(&v, b.data() + at, 4);
+    return std::isfinite(v) ? v : fallback;
+}
+
 // A bridge point's 118 bytes: only the box at the start is known (docs/formats/e4m.md).
 void write_volume_bytes(MapEntity& e, Vec3 at, float half) {
     Bytes b = decode_hex(e.extra.get_string("data").value_or(""));
@@ -522,6 +549,19 @@ bool inside_polygon(const std::vector<Vec3>& c, float x, float y) {
     return inside;
 }
 
+static void fit_bounds(model::Mesh& mesh) {
+    std::vector<Vec3> all;
+    all.reserve(mesh.vertices.size());
+    for (const auto& v : mesh.vertices) {
+        all.push_back(v.position);
+    }
+    mesh.bounds = box_of(all);
+    mesh.sphere_center = {(mesh.bounds.min.x + mesh.bounds.max.x) / 2, (mesh.bounds.min.y + mesh.bounds.max.y) / 2,
+                          (mesh.bounds.min.z + mesh.bounds.max.z) / 2};
+    mesh.sphere_radius = std::hypot(mesh.bounds.max.x - mesh.sphere_center.x, mesh.bounds.max.y - mesh.sphere_center.y,
+                                    mesh.bounds.max.z - mesh.sphere_center.z);
+}
+
 model::Mesh polygon_surface(const std::vector<Vec3>& corners, const model::Heightfield& terrain, float cell,
                             float repeat) {
     model::Mesh mesh;
@@ -543,11 +583,12 @@ model::Mesh polygon_surface(const std::vector<Vec3>& corners, const model::Heigh
         return std::max({std::hypot(t.b.x - t.a.x, t.b.y - t.a.y), std::hypot(t.c.x - t.b.x, t.c.y - t.b.y),
                          std::hypot(t.a.x - t.c.x, t.a.y - t.c.y)});
     };
-    const float scale = repeat / (10 * kUnit); // the texture repeats `repeat` times over 10 m
+    const float scale = repeat / 2048;
     const auto vertex = [&](Vec3 p) {
         p.z = ground_z(terrain, p.x, p.y, p.z);
         mesh.vertices.push_back({p, {0, 0, 1}, {p.x * scale, p.y * scale}});
-        mesh.vertex_colors.push_back(0xFFFFFFFFu);
+        const auto edge = nearest_edge(corners, true, p);
+        mesh.vertex_colors.push_back(edge && edge->distance < 0.5f ? 0x00FFFFFFu : 0xFFFFFFFFu);
     };
     while (!work.empty()) {
         const Tri t = work.back();
@@ -566,24 +607,79 @@ model::Mesh polygon_surface(const std::vector<Vec3>& corners, const model::Heigh
         vertex(t.c);
         mesh.triangles.push_back({{base, base + 1, base + 2}, 0});
     }
-    std::vector<Vec3> all;
-    all.reserve(mesh.vertices.size());
-    for (const auto& v : mesh.vertices) {
-        all.push_back(v.position);
-    }
-    mesh.bounds = box_of(all);
-    mesh.sphere_center = {(mesh.bounds.min.x + mesh.bounds.max.x) / 2, (mesh.bounds.min.y + mesh.bounds.max.y) / 2,
-                          (mesh.bounds.min.z + mesh.bounds.max.z) / 2};
-    mesh.sphere_radius = std::hypot(mesh.bounds.max.x - mesh.sphere_center.x, mesh.bounds.max.y - mesh.sphere_center.y,
-                                    mesh.bounds.max.z - mesh.sphere_center.z);
+    fit_bounds(mesh);
     return mesh;
 }
+
+// --- Decals and detail polygons -----------------------------------------------------------------
+
+namespace {
+
+constexpr float kDegreesPerRadian = 57.29577951f;
+
+float decal_angle(const MapEntity& e) { // radians, in the first float of the placement block
+    return float_of(e, "placement", 0, 0);
+}
+
+// The quad of an editor-made decal, laid on the ground round its position. The vertices are offsets
+// from the position, like the original's, and lie 3 units above the ground (docs/formats/e4m.md).
+void make_decal_mesh(MapEntity& e, const model::Heightfield& terrain) {
+    const Vec3 at = e.points.empty() ? Vec3{} : e.points[0];
+    const float w = std::max(1.0f, static_cast<float>(get_num(e, "oe_width"))),
+                h = std::max(1.0f, static_cast<float>(get_num(e, "oe_height")));
+    const float angle = decal_angle(e), c = std::cos(angle), s = std::sin(angle);
+    std::vector<Vec3> corners;
+    constexpr float kCorner[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+    for (const auto& k : kCorner) {
+        corners.push_back({at.x + (k[0] * w * c - k[1] * h * s), at.y + (k[0] * w * s + k[1] * h * c), at.z});
+    }
+    model::Mesh mesh = polygon_surface(corners, terrain, 64, 1);
+    mesh.vertex_colors.clear();
+    mesh.materials[0].texture = e.mesh && !e.mesh->materials.empty() ? e.mesh->materials[0].texture : std::string();
+    for (model::MeshVertex& v : mesh.vertices) {
+        const float dx = v.position.x - at.x, dy = v.position.y - at.y;
+        v.uv = {(dx * c + dy * s) / w + 0.5f, 0.5f - (-dx * s + dy * c) / h};
+        v.position = {dx, dy, v.position.z + 3 - at.z};
+    }
+    fit_bounds(mesh);
+    e.mesh = std::move(mesh);
+}
+
+// The corners' box and the placement block of a decal follow its position.
+void place_decal(MapEntity& e, const model::Heightfield& terrain) {
+    if (e.points.empty()) {
+        e.points = {Vec3{}};
+    }
+    e.points.resize(1);
+    const Vec3 at = e.points[0];
+    if (e.extra.find("oe_width")) {
+        make_decal_mesh(e, terrain);
+    }
+    patch_floats(e, "placement", 24, {{12, at.x}, {16, at.y}, {20, at.z}}, [](Bytes& b) {
+        put_f32(b, 4, 64); // what the original has in its second and third float (unknown)
+        put_f32(b, 8, 256);
+    });
+    if (e.mesh) {
+        e.bounds = Aabb{{e.mesh->bounds.min.x + at.x, e.mesh->bounds.min.y + at.y, e.mesh->bounds.min.z + at.z},
+                        {e.mesh->bounds.max.x + at.x, e.mesh->bounds.max.y + at.y, e.mesh->bounds.max.z + at.z}};
+    }
+}
+
+// A detail polygon's repeat of its texture: the last float of the 20 bytes after its outline.
+constexpr std::size_t kDetailRepeatAt = 16;
+
+void make_detail_mesh(MapEntity& e, const model::Heightfield& terrain) {
+    const std::string texture = e.mesh && !e.mesh->materials.empty() ? e.mesh->materials[0].texture : std::string();
+    e.mesh = polygon_surface(e.area ? e.area->points : std::vector<Vec3>{}, terrain, 64, 1);
+    e.mesh->materials[0].texture = texture;
+}
+
+} // namespace
 
 // --- New and finished elements -----------------------------------------------------------------
 
 MapEntity new_entity(MapEntityKind kind, std::vector<Vec3> points, std::uint32_t map_id,
                      const model::Heightfield& terrain) {
-    (void)terrain;
     MapEntity e;
     e.kind = kind;
     e.id = map_id;
@@ -621,6 +717,30 @@ MapEntity new_entity(MapEntityKind kind, std::vector<Vec3> points, std::uint32_t
     case K::Volume:
         e.name = "bridge_install " + std::to_string(map_id); // the engine finds bridge points by this name
         break;
+    case K::Liquid: {
+        // Flat at the mean height of what was clicked; the effect of a lake.
+        float level = 0;
+        for (const Vec3& v : e.area->points) {
+            level += v.z / static_cast<float>(std::max<std::size_t>(1, e.area->points.size()));
+        }
+        for (Vec3& v : e.area->points) {
+            v.z = level;
+        }
+        e.reference = "Liquid0";
+        break;
+    }
+    case K::DetailPolygon:
+        // The 20 bytes after the outline, as the original writes them (docs/formats/e4m.md): 150, 1.0,
+        // a flag byte, three zeros, u32 1 and the texture repeat.
+        patch_floats(e, "b20", 20, {{0, 150}, {4, 1}, {16, 4}}, [](Bytes& b) { put_u32(b, 12, 1); });
+        break;
+    case K::Decal:
+        put_f(e, "oe_width", 4 * kUnit);
+        put_f(e, "oe_height", 4 * kUnit);
+        break;
+    case K::FireObject:
+        patch_floats(e, "b48", 48, {{40, 120}, {44, 400}}, [](Bytes& b) { put_u32(b, 24, 0x104); });
+        break;
     default:
         break;
     }
@@ -628,8 +748,7 @@ MapEntity new_entity(MapEntityKind kind, std::vector<Vec3> points, std::uint32_t
     return e;
 }
 
-void finish_entity(MapEntity& e, const model::Heightfield& terrain) {
-    (void)terrain;
+void finish_entity(MapEntity& e, const model::Heightfield& terrain, const MapEntity* before) {
     if (has_area(e.kind) && e.area) {
         const std::vector<Vec3>& corners = e.area->points;
         Aabb box = box_of(corners);
@@ -672,6 +791,27 @@ void finish_entity(MapEntity& e, const model::Heightfield& terrain) {
         e.bounds = Aabb{{e.points[0].x - 1.5f * kUnit, e.points[0].y - 1.5f * kUnit, e.points[0].z},
                         {e.points[0].x + 1.5f * kUnit, e.points[0].y + 1.5f * kUnit, e.points[0].z + 3 * kUnit}};
         break;
+    case K::FireObject: {
+        if (e.points.empty()) {
+            e.points = {Vec3{}};
+        }
+        e.points.resize(1);
+        const Vec3 at = e.points[0];
+        const float outer = std::max(float_of(e, "b48", 44, 400), float_of(e, "b48", 40, 120));
+        patch_floats(e, "b48", 48, {{0, at.x - outer}, {4, at.y - outer}, {8, at.z}, {12, at.x + outer},
+                                    {16, at.y + outer}, {20, at.z + outer}, {28, at.x}, {32, at.y}, {36, at.z}},
+                     [](Bytes& b) { put_u32(b, 24, 0x104); });
+        e.bounds = Aabb{{at.x - outer, at.y - outer, at.z}, {at.x + outer, at.y + outer, at.z + outer}};
+        break;
+    }
+    case K::Decal:
+        place_decal(e, terrain);
+        break;
+    case K::DetailPolygon:
+        if (e.area && (!e.mesh || !before || !before->area || before->area->points != e.area->points)) {
+            make_detail_mesh(e, terrain);
+        }
+        break;
     default:
         break;
     }
@@ -693,6 +833,16 @@ std::string entity_problem(const MapEntity& e) {
     }
     if (e.kind == K::VirtualObject && e.reference.empty()) {
         return "no terrain type, so it does nothing";
+    }
+    if (e.kind == K::Liquid && e.reference.empty()) {
+        return "no effect, so it is not drawn";
+    }
+    if (e.kind == K::Sound && e.reference.empty()) {
+        return "no sound file, so it is silent";
+    }
+    if ((e.kind == K::DetailPolygon || e.kind == K::Decal) &&
+        (!e.mesh || e.mesh->materials.empty() || e.mesh->materials[0].texture.empty())) {
+        return "no texture, so it is not drawn";
     }
     return {};
 }
@@ -881,6 +1031,126 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
                                    "not decoded yet.", {"Bus stop", "Taxi stand"},
                                    [](const MapEntity& e) { return static_cast<double>(get_i(e, "oe_type", 0)); },
                                    [](MapEntity& e, double v) { put_i(e, "oe_type", static_cast<std::int32_t>(v)); }));
+        break;
+    case K::Liquid:
+        out.push_back(reference_field("effect", "Effect",
+                                      "The water's look: Liquid0 to Liquid8 for lakes and sea, River0, River2 and River4 for "
+                                      "flowing water (the effects of shader.vsf)."));
+        out.push_back(number_field(
+            "level", "Level", "Sets every point to this height above the sea, in metres. Streams may slope: move "
+            "the points one by one then.", FieldType::Number, -2000, 2000,
+            [](const MapEntity& e) {
+                if (!e.area || e.area->points.empty()) {
+                    return 0.0;
+                }
+                double sum = 0;
+                for (const Vec3& v : e.area->points) {
+                    sum += v.z;
+                }
+                return sum / static_cast<double>(e.area->points.size()) / kUnit;
+            },
+            [](MapEntity& e, double v) {
+                if (e.area) {
+                    for (Vec3& p : e.area->points) {
+                        p.z = static_cast<float>(v * kUnit);
+                    }
+                }
+            }));
+        break;
+    case K::Sound:
+        out.push_back(reference_field("sound", "Sound", "The file of the background sound, such as Wind01.wav; it loops "
+                                      "while the camera is inside."));
+        break;
+    case K::DetailPolygon:
+        out.push_back(text_field(
+            "texture", "Texture", "A file in Textures/Detailpoly of the game or the mod, such as dp_asphalt_2.dds.",
+            [](const MapEntity& e) { return e.mesh && !e.mesh->materials.empty() ? e.mesh->materials[0].texture : std::string(); },
+            [](MapEntity& e, const std::string& v) {
+                if (!e.mesh) {
+                    e.mesh.emplace();
+                }
+                if (e.mesh->materials.empty()) {
+                    e.mesh->materials.emplace_back();
+                }
+                e.mesh->materials[0].texture = v;
+            }));
+        out.push_back(number_field(
+            "repeat", "Repeat", "How many times the texture repeats over 2048 units (about 41 m). Typical: 4 to 12.",
+            FieldType::Number, 0.1, 100, [](const MapEntity& e) { return static_cast<double>(float_of(e, "b20", kDetailRepeatAt, 1)); },
+            [](MapEntity& e, double v) { patch_floats(e, "b20", 20, {{kDetailRepeatAt, static_cast<float>(v)}}); }));
+        break;
+    case K::Decal:
+        out.push_back(text_field(
+            "texture", "Texture", "A .dds of Textures/Decals, written as in the original: mod:/Textures/Decals/...",
+            [](const MapEntity& e) { return e.mesh && !e.mesh->materials.empty() ? e.mesh->materials[0].texture : std::string(); },
+            [](MapEntity& e, const std::string& v) {
+                if (!e.mesh) {
+                    e.mesh.emplace();
+                }
+                if (e.mesh->materials.empty()) {
+                    e.mesh->materials.emplace_back();
+                }
+                e.mesh->materials[0].texture = v;
+            }));
+        for (const bool wide : {true, false}) {
+            const char* key = wide ? "oe_width" : "oe_height";
+            out.push_back(number_field(
+                wide ? "width" : "length", wide ? "Width" : "Length",
+                "The size on the ground in metres. Setting it lays a new flat surface over the terrain, which "
+                "replaces the original's triangles.",
+                FieldType::Number, 0.1, 200,
+                [key, wide](const MapEntity& e) {
+                    if (e.extra.find(key)) {
+                        return get_num(e, key) / kUnit;
+                    }
+                    if (!e.mesh) {
+                        return 0.0;
+                    }
+                    return static_cast<double>(wide ? e.mesh->bounds.max.x - e.mesh->bounds.min.x
+                                                    : e.mesh->bounds.max.y - e.mesh->bounds.min.y) / kUnit;
+                },
+                [key](MapEntity& e, double v) {
+                    if (!e.extra.find("oe_width") && e.mesh) { // the first change: from the size it has now
+                        put_f(e, "oe_width", e.mesh->bounds.max.x - e.mesh->bounds.min.x);
+                        put_f(e, "oe_height", e.mesh->bounds.max.y - e.mesh->bounds.min.y);
+                    }
+                    put_f(e, key, static_cast<float>(v * kUnit));
+                }));
+        }
+        out.push_back(number_field(
+            "angle", "Angle", "Turns it, in degrees. Needs the size set once to take effect on a decal of the original.",
+            FieldType::Number, -360, 360,
+            [](const MapEntity& e) { return static_cast<double>(decal_angle(e) * kDegreesPerRadian); },
+            [](MapEntity& e, double v) {
+                if (!e.extra.find("oe_width") && e.mesh) {
+                    put_f(e, "oe_width", e.mesh->bounds.max.x - e.mesh->bounds.min.x);
+                    put_f(e, "oe_height", e.mesh->bounds.max.y - e.mesh->bounds.min.y);
+                }
+                patch_floats(e, "placement", 24, {{0, static_cast<float>(v / kDegreesPerRadian)}});
+            }));
+        break;
+    case K::FireObject:
+        out.push_back(reference_field("material", "Material", "The fire material, such as kazonka8 or burningobject03a "
+                                      "(Data/Specs/firematerials)."));
+        out.push_back(number_field(
+            "inner", "Flame radius", "How wide the fire is, in metres.", FieldType::Number, 0, 100,
+            [](const MapEntity& e) { return static_cast<double>(float_of(e, "b48", 40, 0)) / kUnit; },
+            [](MapEntity& e, double v) {
+                patch_floats(e, "b48", 48, {{40, static_cast<float>(v * kUnit)}});
+                const float outer = float_of(e, "b48", 44, 0);
+                if (outer < v * kUnit) {
+                    patch_floats(e, "b48", 48, {{44, static_cast<float>(v * kUnit)}});
+                }
+            }));
+        out.push_back(number_field(
+            "outer", "Spread radius", "How far it spreads to what burns near it, in metres.", FieldType::Number, 0, 200,
+            [](const MapEntity& e) { return static_cast<double>(float_of(e, "b48", 44, 0)) / kUnit; },
+            [](MapEntity& e, double v) {
+                patch_floats(e, "b48", 48, {{44, static_cast<float>(v * kUnit)}});
+                if (float_of(e, "b48", 40, 0) > v * kUnit) {
+                    patch_floats(e, "b48", 48, {{40, static_cast<float>(v * kUnit)}});
+                }
+            }));
         break;
     default:
         break;
