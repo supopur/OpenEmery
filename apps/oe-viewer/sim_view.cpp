@@ -1023,7 +1023,23 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
             searchlights_.push_back(light);
         }
+        // Children a script switched on or off (BFERF's signs on an ambulance).
+        const auto switched = std::lower_bound(
+            latest.child_states.begin(), latest.child_states.end(), id,
+            [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
+        const sim::ChildStates* children =
+            switched != latest.child_states.end() && switched->id == id ? &*switched : nullptr;
         for (const auto& part : placed[i].parts) {
+            if (part.child >= 0) {
+                bool shown = part.child_on;
+                if (children) {
+                    const auto has = [&](const std::vector<std::int32_t>& v) {
+                        return std::find(v.begin(), v.end(), part.child) != v.end();
+                    };
+                    shown = has(children->on) || (shown && !has(children->off));
+                }
+                scene.instances.set_visible(part.id, shown);
+            }
             scene.instances.set_transform(part.id, world * part.offset);
             if (part.model && part.model->skinned) {
                 const std::optional<Mat4> hand =

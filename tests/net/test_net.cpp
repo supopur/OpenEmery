@@ -230,7 +230,7 @@ TEST_CASE("net: a server refuses what a client should not send") {
     CHECK_FALSE(decode_client(Bytes{}));
     CHECK_FALSE(decode_client(Bytes{200}));
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    CHECK_FALSE(decode_client(encode(ClientMessage{SpawnSquad{{nan, 0, 0}, false, false}})));
+    CHECK_FALSE(decode_client(encode(ClientMessage{SpawnSquad{{nan, 0, 0}, false, false, false, {}}})));
     CHECK_FALSE(decode_client(encode(ClientMessage{
         SendCommand{false, {sim::kNoPlayer, sim::cmd::MoveTo{sim::ObjectId{5}, {nan, 0, 0}}}}})));
     // A list that claims more items than the message holds.
@@ -652,6 +652,25 @@ TEST_CASE("net: snow on vehicle roofs arrives whole, then only what changed") {
     const SharedState bare = state({});
     REQUIRE(read_state(payload(&second, bare, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.vehicle_snow.empty());
+}
+
+TEST_CASE("net: children a script switched reach the client, then only what changed") {
+    const auto state = [](std::vector<sim::ChildStates> children) {
+        SharedState s = sample();
+        s.snapshot.child_states = std::move(children);
+        return s;
+    };
+    const SharedState first = state({{sim::ObjectId{4}, {28614}, {}}});
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    CHECK(client.snapshot.child_states == first.snapshot.child_states);
+
+    // The sign changes from "doctor" to "doctor and police", another vehicle shows one.
+    const SharedState second = state({{sim::ObjectId{4}, {28616}, {28614}}, {sim::ObjectId{7}, {28615}, {}}});
+    REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
+    CHECK(client.snapshot.child_states == second.snapshot.child_states);
+    CHECK(whole(client) == whole(second));
 }
 
 TEST_CASE("net: shots, fist hits and blood reach the client, each shot once") {

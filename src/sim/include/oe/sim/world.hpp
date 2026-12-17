@@ -378,6 +378,7 @@ class World {
     // Scripted animation state; a default state for an object never changed. Sorted by id.
     const AnimState& anim_state(ObjectId id) const;
     AnimState& edit_anim_state(ObjectId id) { return anims_[id]; }
+    const std::map<ObjectId, AnimState>& anim_states() const { return anims_; }
 
     // Combat state (violence.hpp): a default state for an object never changed. Sorted by id,
     // so that anything that walks it is deterministic.

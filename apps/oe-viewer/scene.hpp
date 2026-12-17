@@ -64,6 +64,10 @@ class Scene {
         render::InstanceSet::Id id = 0;
         Mat4 offset;
         const CpuModel* model = nullptr; // kept alive by the loader's prototype; null for placeholders
+        // A part of an entry of the prototype's Children list: the entry's ID (-1: none) and
+        // whether it shows when no script switched it (SetChildEnabled, sim::ChildStates).
+        std::int64_t child = -1;
+        bool child_on = true;
     };
 
     // Water and overlays (map_surfaces.hpp); time animates the water.

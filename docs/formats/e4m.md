@@ -162,7 +162,13 @@ Persons list none even where a child is plainly there (KH's shoppers carry their
 child), so persons are taken to keep all their children (**likely**). `Instantiate 0` alone
 does not mean hidden: it is the majority (base game: 3,157 `Children`, 713 `Wheels`, 323
 `Doors` and 118 `Superstructures` entries). The viewer follows this
-(`model::child_on_at_start`); objects a script creates keep every child.
+(`model::child_on_at_start`). Objects created during the game (a script's `CreateVehicle`, bought
+units) have no map list, so their `Instantiate 0` children start off too: BFERF's spawned and
+dispatched ambulances show none of their sign children (`na`, `pol`, `napol`, `adi`, `Baby`,
+`Instantiate 0`) until `VCmdHospital` switches one on (maintainer, 2026-12-17). A script switches
+them later with `SetChildEnabled`, which the viewer follows (`Snapshot::child_states`). Child names
+are matched without case (BFERF's `hide_childs` switches `baby` off for the child `Baby`; whether
+the original ignores case is **unknown**).
 
 ### Sequential Sections After Placed Objects (`32/32` files)
 

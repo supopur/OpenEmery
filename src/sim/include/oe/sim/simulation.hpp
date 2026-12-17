@@ -318,6 +318,16 @@ struct SearchlightState {
     bool operator==(const SearchlightState&) const = default;
 };
 
+// The prototype children a script switched on or off (GameObject::SetChildEnabled), by their
+// ID in the prototype's Children list: BFERF's signs on an ambulance (Snapshot::child_states).
+// Children not listed are as the prototype or the map makes them.
+struct ChildStates {
+    ObjectId id;
+    std::vector<std::int32_t> on;
+    std::vector<std::int32_t> off;
+    bool operator==(const ChildStates&) const = default;
+};
+
 // A person who bleeds or lies in a puddle of blood (Snapshot::blood), for drawing.
 struct BloodState {
     ObjectId id;
@@ -387,6 +397,7 @@ struct Snapshot {
     std::vector<NumberedEvent> recent_combat_events;
     // Persons with bleeding > 0 or a blood puddle, sorted by id: pools and trails of blood.
     std::vector<BloodState> blood;
+    std::vector<ChildStates> child_states; // sorted by id
     // Agent coming out of hoses, extinguishers and cannons in this tick, for drawing and sound.
     std::vector<AgentJet> agent_jets;
     // Connected hoses, from the hydrant or connector to the holder, sorted by id.

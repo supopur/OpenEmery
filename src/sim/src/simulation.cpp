@@ -4477,6 +4477,24 @@ void Simulation::write_snapshot(Snapshot& out) const {
     }
     std::sort(out.blood.begin(), out.blood.end(),
               [](const BloodState& a, const BloodState& b) { return a.id < b.id; });
+    // Children scripts switched (in id order: anims_ is a map).
+    out.child_states.clear();
+    for (const auto& [id, anim] : world_.anim_states()) {
+        const model::UnitPrototype* u = anim.children.empty() ? nullptr : unit(id);
+        if (!u) {
+            continue;
+        }
+        ChildStates states{id, {}, {}};
+        for (const model::UnitChild& c : u->children) {
+            const auto it = anim.children.find(lower_ascii(c.name));
+            if (it != anim.children.end()) {
+                (it->second ? states.on : states.off).push_back(c.id);
+            }
+        }
+        if (!states.on.empty() || !states.off.empty()) {
+            out.child_states.push_back(std::move(states));
+        }
+    }
     write_player(kHostPlayer, watched_, out);
     out.fire_stats = fire_.stats();
     if (fire_params_requested_) {

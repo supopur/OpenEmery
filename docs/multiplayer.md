@@ -149,6 +149,9 @@ A joining client gets everything (`full`); after that, only changes:
   deaths, numbered (`Snapshot::recent_combat_events`, keyed by number, so each event goes once and a view shows it
   once), and every person that bleeds or has a puddle of blood (`Snapshot::blood`, `{id, bleeding, puddle}`, keyed
   by id); `PersonState::bleeding` also travels with the persons. Blood pools, holes and sounds are each client's own,
+- the prototype children a script switched on or off (protocol 24, `GameObject::SetChildEnabled`; BFERF's
+  doctor / police / obese signs on an ambulance): `Snapshot::child_states`, `{id, on, off}` by child ID, keyed by
+  object; children not listed are as the prototype or map makes them,
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,
