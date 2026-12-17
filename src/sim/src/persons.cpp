@@ -49,6 +49,21 @@ void PersonSystem::change_prototype(ObjectId id, const model::PersonPrototype& p
     if (p->role == PersonRole::Squad) {
         p->behaviour = std::max(0, p->squad_type);
     }
+    p->vest = 0;
+    p->vest_from_resistance = false;
+    take_vest(*p, prototype);
+}
+
+void PersonSystem::take_vest(PersonState& p, const model::PersonPrototype& prototype) const {
+    constexpr std::int32_t kSquadPolice = 2;
+    const float shot = p.resistance[static_cast<std::size_t>(InjuryReason::Shot)];
+    if (prototype.vest > 0) {
+        p.vest = std::clamp(prototype.vest, 0.0f, 1.0f);
+    } else if (p.role == PersonRole::Squad && prototype.squad_type == kSquadPolice && rules_.vest_resistance > 0 &&
+               shot >= rules_.vest_resistance) {
+        p.vest = std::clamp(rules_.vest_protection, 0.0f, 1.0f);
+        p.vest_from_resistance = true;
+    }
 }
 
 void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, const model::PersonTraits* traits,
@@ -95,6 +110,9 @@ void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, con
             p.dead = p.life <= 0;
         }
     }
+    if (prototype) {
+        take_vest(p, *prototype);
+    }
     persons_.insert(it, p);
 }
 
@@ -121,7 +139,16 @@ void PersonSystem::set_dead(PersonState& p, InjuryReason reason, std::vector<Per
     p.dead = true;
     p.life = 0;
     p.stable = false;
+    p.bleeding = 0;
     events.push_back(event::PersonDied{p.id, p.reason});
+}
+
+float PersonSystem::shot_factor(const PersonState& p) const {
+    const float r = p.resistance[static_cast<std::size_t>(InjuryReason::Shot)];
+    if (p.vest_from_resistance || !(r > 0) || !(rules_.resistance_scale > 0)) {
+        return 1.0f;
+    }
+    return std::isfinite(r) ? rules_.resistance_scale / (rules_.resistance_scale + r) : 0.0f;
 }
 
 void PersonSystem::hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events) {
@@ -132,10 +159,25 @@ void PersonSystem::hurt(ObjectId id, InjuryReason reason, float amount, std::vec
     if (p->injured) {
         return; // the injured lose life by draining only
     }
+    if (reason == InjuryReason::Shot) {
+        amount *= shot_factor(*p);
+    }
     p->health = std::max(0.0f, p->health - amount);
     if (p->health <= 0) {
         injure(id, reason, events);
     }
+}
+
+void PersonSystem::wound(ObjectId id, float amount, float bleed, std::vector<PersonEvent>& events) {
+    PersonState* p = find(id);
+    if (!p || p->dead) {
+        return;
+    }
+    if (std::isfinite(bleed) && bleed > 0) {
+        p->bleeding = std::min(std::max(rules_.max_bleeding, 0.0f), p->bleeding + bleed * shot_factor(*p));
+        p->stable = false; // a fresh wound: it drains again
+    }
+    hurt(id, InjuryReason::Shot, amount, events);
 }
 
 void PersonSystem::injure(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events) {
@@ -147,6 +189,9 @@ void PersonSystem::injure(ObjectId id, InjuryReason reason, std::vector<PersonEv
     p->reason = reason;
     p->health = 0;
     p->stable = false;
+    if (reason == InjuryReason::Shot) {
+        p->blood_puddle = true; // shot down: it lies in its blood
+    }
     if (p->life <= 0) {
         p->life = p->max_life; // a fresh injury starts with full life to lose
     }
@@ -201,6 +246,13 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
     case PersonValue::UpgradeLevel: p->upgrade_level = static_cast<int>(std::clamp(value, 0.0f, 1000.0f)); break;
     case PersonValue::AutoHealDistance: p->auto_heal_distance = std::max(0.0f, value); break;
     case PersonValue::GangsterSymbolDisabled: p->gangster_symbol_disabled = value != 0; break;
+    case PersonValue::Bleeding:
+        p->bleeding = p->dead ? 0.0f : std::clamp(value, 0.0f, std::max(rules_.max_bleeding, 0.0f));
+        break;
+    case PersonValue::Vest:
+        p->vest = std::clamp(value, 0.0f, 1.0f);
+        p->vest_from_resistance = false; // a script's vest comes on top of any resistance
+        break;
     }
 }
 
@@ -209,6 +261,9 @@ void PersonSystem::set_resistance(ObjectId id, InjuryReason reason, float value)
     const auto r = static_cast<std::size_t>(reason);
     if (p && std::isfinite(value) && r < p->resistance.size()) {
         p->resistance[r] = value;
+        if (reason == InjuryReason::Shot) {
+            p->vest_from_resistance = false; // a script's resistance counts as it is
+        }
     }
 }
 
@@ -219,6 +274,7 @@ void PersonSystem::contaminate(ObjectId id, std::uint8_t bits, bool on) {
 }
 
 void PersonSystem::treat(PersonState& p, ObjectId by, bool keep_alive, std::uint64_t tick) {
+    p.bleeding = 0; // the wound is dressed
     p.healer = by;
     p.treated_tick = tick + 1;
     p.keep_alive = keep_alive;
@@ -272,6 +328,15 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         const bool treated = p.treated_tick == tick + 1;
         if (!treated) {
             p.keep_alive = false;
+        } else {
+            p.bleeding = 0;
+        }
+        // Bleeding takes health; at 0 the person goes down, shot.
+        if (!p.injured && p.bleeding > 0) {
+            p.health = std::max(0.0f, p.health - p.bleeding * dt);
+            if (p.health <= 0) {
+                injure(p.id, InjuryReason::Shot, events);
+            }
         }
         if (p.injured) {
             float rate = 0;
@@ -280,6 +345,7 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             } else if (!p.stable) {
                 rate = -p.injured_drain;
             }
+            rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);
             if (p.contamination) {
                 rate -= p.contamination_drain;
             }

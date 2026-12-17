@@ -3,6 +3,36 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-NEXT-ballistics — 2026-12-17 — Gunfights: sight range, hit zones, cover, vests and bleeding
+Gunfights did not work under the ballistic rules of D-081: low map objects (plazas, kerbs) and the
+full footprint circles of houses stopped shots that should pass, one `Shoot` order fired one shot,
+targets were picked through walls, and Shot resistance was never applied. What is built now
+([sim.md](sim.md#violence)):
+- **Range is line of sight** within 20000 units; a script's `SetShootRange` stays an upper bound.
+  One ray (plus a few terrain samples) per shooter and target, kept for the 0.25 s scan.
+- **Weapons** (pistol, rifle, getaway car's rifle, gangster pistol) each have an effective range
+  beyond which the aim spread grows, a power factor, an accuracy bonus and vest piercing.
+- **One order fights to the end**: `Shoot` fires at its interval until the person is down (a
+  vehicle or object gets a burst of 3). The legacy rules still fire once per action.
+- **Hit zones** from the ray's height (head, torso, arms, legs; lying = torso) set damage and
+  bleeding; `ShotFired::hit_zone` is a contract with the client.
+- **Cover**: houses and big objects stop a shot; vehicles and small objects let it through
+  weakened and take damage (vehicles lose fire energy).
+- **Vests** (`OEPolice::SetVest`, prototype `OEVest`, or a squad police prototype with Shot
+  resistance of 100 or more) protect the torso; **Shot resistance** scales damage by
+  `100 / (100 + resistance)`.
+- **Bleeding** (`PersonState::bleeding`, replicated) drains health, then life; treatment stops it;
+  the blood puddle is set when a person goes down from a shot or bleeding.
+- `CombatRules::legacy()` keeps the original's instant, always-hitting single shots without zones
+  or bleeding.
+All numbers are OpenEmery's choices. The original's resistance formula is unknown: the corpus uses
+only 0, 100, 9999 and 999999 (the last as "invulnerable"), which the formula keeps meaningful.
+Rejected: a fixed engagement range per weapon (shooters fired through houses or stood idle with
+the target in plain view); a ray per tick per shooter for sight (cost; the scan interval is enough);
+treating vehicles as hard cover (cars do not stop rounds; officers behind them still benefit
+from the weakened power); applying the Shot resistance on top of the vest it stands for (double
+protection); per-bullet objects flying for several ticks (as D-081).
+
 ## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
 The maintainer asked for it: while the player has picked a command that wants a target, everything it could be
 used on pulses blue. The original shows only the cursor over one object at a time; this is our addition, for the

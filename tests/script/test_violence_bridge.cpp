@@ -318,3 +318,55 @@ TEST_CASE("script: gangsters shoot, fight, throw and aim through the legacy API"
     CHECK(sim.equipment(g) == 0); // thrown
     CHECK(distance_xy(sim.world().position(sim.world().slot(g)), {5000, 0, 0}) <= sim.combat_rules().throw_range);
 }
+
+TEST_CASE("script: OEPolice vests and bleeding") {
+    Simulation sim(setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "", "cop", {0, 0, 0});
+    const char* source = R"(
+GameObject *Find(const char *name)
+{
+    GameObjectList l = Game::GetGameObjects(name);
+    return l.GetObject(0);
+}
+
+int Vest()
+{
+    Person p(Find("cop"));
+    if (OEPolice::GetVest(&p) != 0.f) return -1;
+    OEPolice::SetVest(&p, 0.8f);
+    if (OEPolice::GetVest(&p) < 0.79f || OEPolice::GetVest(&p) > 0.81f) return -2;
+    OEPolice::SetVest(&p, 7.f);
+    if (OEPolice::GetVest(&p) != 1.f) return -3;
+    OEPolice::SetVest(&p, 0.f);
+    if (OEPolice::GetVest(&p) != 0.f) return -4;
+    return 1;
+}
+
+int Bleeding()
+{
+    Person p(Find("cop"));
+    if (OEPolice::GetBleeding(&p) != 0.f) return -1;
+    OEPolice::SetBleeding(&p, 5.f);
+    if (OEPolice::GetBleeding(&p) != 5.f) return -2;
+    OEPolice::SetBleeding(&p, -3.f);
+    if (OEPolice::GetBleeding(&p) != 0.f) return -3;
+    OEPolice::SetBleeding(&p, 2.f);
+    return 1;
+}
+)";
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid_res = host.load_source("Scripts/Game/oepolice_test.script", source);
+    REQUIRE(sid_res);
+    CHECK(call_int(host, *sid_res, "Vest") == 1);
+    CHECK(call_int(host, *sid_res, "Bleeding") == 1);
+    CHECK(sim.persons().find(cop)->bleeding == doctest::Approx(2));
+    const float before = health(sim, cop);
+    for (int i = 0; i < 20; ++i) {
+        sim.tick();
+    }
+    CHECK(health(sim, cop) == doctest::Approx(before - 2).epsilon(0.01)); // a second of bleeding
+}

@@ -476,8 +476,19 @@ share; flags `kInjured` (alive and injured), `kDead`, `kCarried`. `Simulation::p
 gives the full state (the HUD reads it), `being_treated()` whether someone treats a
 person this tick.
 
-Not yet: resistances are read but not applied to damage; `GetPersonType` and
-`SetResistance` are stubs; persons a script spawns get prototype data only when their
+- **Bleeding** (`PersonState::bleeding`, health per second; D-NEXT-ballistics): a shot
+  wound starts it by its hit zone ("Violence"), up to 40 per second. A walking person
+  loses health at that rate and goes down (injured, reason Shot) at 0; an injured one loses
+  half of it as life on top of the injured drain. Treatment (`Heal`) stops it at once, also
+  for someone still on their feet. Death clears it. Scripts read and set it with
+  `OEPolice::GetBleeding` / `SetBleeding` (or `SetPersonValue` Bleeding).
+- **Blood puddle** (`PersonState::blood_puddle`): set when a person goes down from a shot or
+  from bleeding; the script's `SetBloodPuddle` still sets or clears it. Both are replicated
+  (`bleeding` next to `blood_puddle`, docs/multiplayer.md).
+- **Resistance**: only the Shot resistance changes damage here (`PersonSystem::hurt`, "Violence");
+  fire resistance stays with the fire system.
+
+Not yet: other resistances are read but not applied to damage; `GetPersonType` is a stub; persons a script spawns get prototype data only when their
 prototype is in `SimSetup::units`.
 
 ## Behaviour and fleeing
@@ -594,46 +605,131 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
 
 ## Violence
 
-Shots, fists, thrown things and aiming (`oe/sim/violence.hpp`, `src/violence.cpp`; D-081).
-Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAction`, `EquipWeapon`,
-`AimAction`, `SetCombat`); hits hurt persons through `PersonSystem::hurt` (reason Shot), the same
-path as `cmd::HurtPerson`.
+Shots, fists, thrown things and aiming (`oe/sim/violence.hpp`, `src/violence.cpp`; D-081,
+D-NEXT-ballistics). Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAction`,
+`EquipWeapon`, `AimAction`, `SetCombat`); hits hurt persons through `PersonSystem::wound` /
+`hurt` (reason Shot), the same path as `cmd::HurtPerson`.
 
-- **Rules** (`SimSetup::combat`, `CombatRules`): `instant_hits` (the original: instant, always
-  hit, nothing blocks), bullet speed, default range / power / interval / accuracy, `max_spread`,
-  body and blocker radii, aim time, rifle factors, fists, throws, scan interval.
-- **Stats per unit** (`model::CombatStats` in `UnitPrototype::combat`, an **OpenEmery
-  extension**: range, power, interval, accuracy; 0 or negative accuracy = the rules' default).
-  The app fills `SimSetup::units`; reading them from prototype files is not done yet. A script's
-  `SetShootRange` (metres, x100), `SetShootPower` (health per hit), `SetShootFrequency`
-  (milliseconds) override them for one object (`CombatState`). A rifle (held, or a getaway car's)
-  scales the *default* range and power and adds accuracy.
-- **A shot:** from the shooter to the target; the direction is turned by a triangular error of up
-  to `(1 - accuracy) * max_spread` radians; the first thing along the ray (up to the range, or
-  past the target) takes it: a person (hit circle `body_radius`; lying persons are passed over),
-  or an object, house or vehicle whose footprint radius is at least `block_radius` (the target is
-  always hit-able; a shooter standing inside a big object's circle shoots out of it). A `ShotFired` event reports origin,
-  impact, what was hit and the travel time. One pass over the objects per shot.
-- **Actions:** `Shoot` (walks into range unless a rifleman is aiming, takes aim
-  `aim_time` unless aiming, fires once; the next shot waits for the interval), `FistFight`
-  (walks up, hits every `fist_interval` for `fist_rounds` rounds, or until the target is
-  down), `Throw` (walks into `throw_range`, winds up `throw_time`; stone: hurts persons
-  near the point; molotov: adds heat to every object within the radius through the fire system;
+Two rule sets (`SimSetup::combat`, `CombatRules`):
+
+- **`CombatRules::legacy()`, the original** (maintainer, 2026-12-15): `instant_hits`, every
+  shot hits its target at once, nothing blocks it, one shot per `Shoot` action, no return fire,
+  no hit zones (a person hit counts as a torso hit, power 1x), no bleeding.
+- **The default, OpenEmery's ballistic rules**, described below. **Every number below is an
+  OpenEmery choice** (inspired by real weapons and bodies; 62.5 world units are about a metre,
+  a person is 111 tall), not a value of the original, unless it says otherwise.
+
+**Stats per unit** (`model::CombatStats` in `UnitPrototype::combat`, an **OpenEmery
+extension**: range, power, interval, accuracy; 0 or negative accuracy = the default). The app
+fills `SimSetup::units`; reading them from prototype files is not done yet. A script's
+`SetShootRange` (metres, x100), `SetShootPower` (health per hit), `SetShootFrequency`
+(milliseconds) override them for one object (`CombatState`). Defaults: power 100, interval
+1.5 s, accuracy 0.8 (`Simulation::shot_stats`).
+
+**Weapons** (`WeaponKind`, `CombatRules::weapons`): the shooter's weapon is a **car rifle** for a
+vehicle (a getaway car), a **rifle** for a person with the rifle equipment, the **gangster pistol**
+for a gangster with none, else a **pistol**. Each has a `WeaponProfile`:
+
+| Weapon | Effective range | Falloff | Power | Accuracy | Vest piercing |
+|---|---|---|---|---|---|
+| Pistol | 1500 (24 m) | 1 | 1x | +0 | 0 |
+| Rifle | 12000 (190 m) | 0.5 | 2x | +0.15 | 0.7 |
+| Car rifle | 2000 (32 m) | 1.5 | 2x | -0.2 | 0.7 |
+| Gangster pistol | 1000 (16 m) | 1.5 | 1x | -0.1 | 0 |
+
+Power factor and accuracy bonus only change the defaults (a script's or prototype's value wins).
+
+**Range is line of sight.** A shooter engages what it can see within `sight_range` (20000,
+320 m); a script's `SetShootRange` or the prototype's range is an upper bound below that (the
+legacy rules use `range` 2500, a rifle twice that). `Simulation::can_see(from, to)` is one ray
+(`line_of_sight`, docs "Spatial queries": houses and big objects block, low ones are passed
+over) plus the terrain under the line every 600 units (at most 16 samples: a hill above the
+line, eye height 85, hides the target). The answer is kept for the scan interval (0.25 s): one
+ray per pair per scan, whatever asks.
+
+**Aim spread** (`Simulation::aim_spread`): `(1 - accuracy) * max_spread` radians (`max_spread`
+0.2); beyond the weapon's effective range it grows by `falloff` times itself per further
+effective range (a pistol at 48 m misses by twice what it does at 24 m), at most 1.2 rad. The
+error is triangular (small errors likelier) and drawn twice, sideways and up or down.
+
+**A shot** (`Simulation::fire_shot`): from the muzzle (85 above the ground, 90 from a car) to the
+target's chest (72; a lying person 25; a vehicle or object its middle), turned by the aim error.
+The ray runs past the target (at most twice the distance, at least 3000 more), cut where it goes
+into the ground, and is walked in pieces of 2000 through the spatial index (persons, vehicles,
+houses, objects), nearest first:
+
+- **Persons** (hit circle `body_radius` 30): hit where the ray passes their height (111
+  standing; lying persons are passed over unless they are the target). The **hit zone**
+  (`HitZone`) comes from the height: above 94 head, below 52 legs, between them torso, or an arm
+  when the ray passes farther than 0.6 of the hit circle from the middle; a lying target is
+  always hit in the torso.
+- **Houses** and objects at least `big_object_radius` (300) wide stop the shot (their height
+  from the footprint as in line of sight; a target is always as tall as a person).
+- **Thin cover** (vehicles, height 95 when unknown, and smaller objects): the shot goes through
+  with `vehicle_pass` (0.5) or `object_pass` (0.6) of its power, damages the cover, and stops
+  when below `min_power_share` (0.2) of its power. The first pierced cover is reported.
+  Objects lower than 15 (plazas, kerbs, flat decals) are passed over.
+- `event::ShotFired`: shooter, target, `hit`, origin, impact (3D), `hit_zone` (0 none, 1 head,
+  2 torso, 3 arms, 4 legs: a contract with the client), `pierced` and `pierce_point`, and the
+  travel time (distance / 40000 per second). The shot is resolved in the tick it is fired;
+  the travel time is only reported.
+
+**Damage to a person** (`Simulation::shot_wound`): power times the zone's factor (head 4,
+torso 1.5, arms 0.6, legs 0.8), and bleeding of the zone's rate (head 15, torso 6, arms 2,
+legs 3 health per second) scaled by the power left after cover. Then, in order:
+
+- **Ballistic vest** (`PersonState::vest`, 0..1, torso only): the vest stops
+  `vest * (1 - vest_piercing)` of the hit. When that is at least `vest_stop` (0.5) the hit only
+  bruises: the rest of the damage, no bleeding. A rifle round (piercing 0.7) goes through a
+  0.85 vest with 75% of its damage and bleeding. A person gets a vest from the prototype
+  (`OEVest`, formats/e4p.md) or a script (`OEPolice::SetVest`); a squad police prototype
+  (SquadType 2) with at least 100 Shot resistance counts as wearing a 0.85 vest, and its Shot
+  resistance then is not also applied.
+- **Shot resistance** (the prototype's, or `Person::SetResistance(INJUREREASON_SHOT)`): the hit
+  does `100 / (100 + resistance)` of its damage and bleeding (100 halves it; the scripts' 999999
+  makes a person all but immune). The original's formula is unknown; this one is a choice
+  (legacy/behaviour.md "Violence").
+- `PersonSystem::wound` adds the bleeding (at most 40 per second) and hurts (reason Shot).
+  Bleeding: see "Casualties".
+
+**Damage to things** (`Simulation::shot_damage`): a vehicle loses fire energy (0.02 per unit of
+power: a pistol hit 2 of 100; at 0 it is destroyed, `event::Destroyed`, through
+`FireSystem::damage_energy`); houses and objects only count the power in
+`CombatState::shot_damage` (nothing breaks yet). A hit or pierced object gets the scripts'
+`Damaged` / hit event like the hit target.
+
+**Actions:**
+
+- `Shoot` (one order fights to the end): walks toward the target until it is in range and seen
+  (it stops as soon as a scan sees it; at a hidden target in range it walks half the way and
+  looks again; up to 3 tries), takes aim `aim_time` (0.6 s) unless aiming, then fires at its
+  interval until the target is down (a person injured, a vehicle out of energy) or, at a vehicle
+  or object, `object_burst` (3) shots were fired. `continuous_fire` off (legacy) fires once. A
+  shot from auto targeting or return fire does not chase: it ends when the target is out of
+  range or sight. The order fails at a target that is already down.
+- `FistFight` (walks up, hits every `fist_interval` for `fist_rounds` rounds, or until the target
+  is down), `Throw` (walks into `throw_range`, winds up `throw_time`; stone: hurts persons near
+  the point; molotov: adds heat to every object within the radius through the fire system;
   flash grenade: used up, no effect yet), `EquipWeapon` (draw: a pistol, a rifle stays;
   holster), `PrepareAim` / `AimEnd` (`CombatState::aiming`, reset by holstering).
-- **By themselves:** only where a script enabled it, as in the original (maintainer,
-  2026-12-15): `EnableAutoTarget(true)` (`CombatState::auto_target`) for people, `SetAutoShoot(true)`
-  with a rifle for getaway cars; both are off by default. Every `scan_interval` (0.25 s) such
-  people, if armed (pistol or rifle in hand, or a gangster without equipment) and idle, pick a target
-  and push a `Shoot`: gangsters hit `Squad` persons, squad members `Gangster` persons, the primary
-  target first (any role); the psychologist (person type 9) only with `ShootAtPsychologist`.
-  `Simulation::aim_target` is what scripts see as `GetAimTargetID` (-1 when none).
-- **Return fire** (`CombatRules::return_fire`, an OpenEmery improvement, on by default; off in
-  `CombatRules::legacy()`, which also sets `instant_hits`): an armed person that is shot at (hit
-  or missed) with an empty action queue (no order) shoots back at the shooter.
-- **Not yet:** damage to objects and vehicles (shots stop at them), flash grenade effect, the
-  stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
-  (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.
+
+**By themselves:** only where a script enabled it, as in the original (maintainer, 2026-12-15):
+`EnableAutoTarget(true)` (`CombatState::auto_target`) for people, `SetAutoShoot(true)` with a
+rifle for getaway cars; both are off by default. Every `scan_interval` (0.25 s) such people, if
+armed (pistol or rifle in hand, or a gangster without equipment) and idle, pick a target they can
+see and push a `Shoot`: gangsters hit `Squad` persons, squad members `Gangster` persons, the
+primary target first (any role); of the others the six nearest are checked for sight, nearest
+first. The psychologist (person type 9) only with `ShootAtPsychologist`. `Simulation::aim_target`
+is what scripts see as `GetAimTargetID` (-1 when none).
+
+**Return fire** (`CombatRules::return_fire`, an OpenEmery improvement, on by default; off in
+`legacy()`): an armed person that is shot at (hit or missed) with an empty action queue (no
+order) shoots back at the shooter.
+
+**Not yet:** houses and objects do not break from shots, flash grenade effect, the stone as an
+object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires (it only
+switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds; combat
+stats and the vest are not read from prototype files other than `OEVest`.
 
 ## Physics
 

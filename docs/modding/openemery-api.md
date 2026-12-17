@@ -807,3 +807,39 @@ name in its urgency colour (grey, orange, red), the time since it came in, and i
 and fires as icons with counts when there are any; the wheel scrolls a long list. A click on a
 row moves the camera there, revealed or not. For mods that use
 OECallout it replaces their own menus of calls.
+
+## OEPolice: pursuits, vests and bleeding
+
+| Function | What it does |
+|---|---|
+| `Escape(car, seconds = 30)` | the car flees from the police for that long (docs/sim.md "Pursuits") |
+| `SetVest(person, protection)`, `GetVest(person)` | a ballistic vest, 0 (none) to 1 |
+| `SetBleeding(person, rate)`, `GetBleeding(person)` | how fast a wound bleeds, in health per second (0: not bleeding) |
+
+**Vests** protect the chest and belly only; head, arms and legs are hit as without one. A
+pistol round on a vest of at least 0.5 only bruises: a small share of the damage, no bleeding.
+A rifle round goes through most vests, weakened. A person also gets a vest from its prototype
+(`OEVest`, docs/formats/e4p.md), and squad police prototypes with a Shot resistance of 100 or more
+count as wearing a 0.85 vest. Taking the vest off for an operation and back on:
+
+```cpp
+#ifdef OPENEMERY
+    OEPolice::SetVest(officer, 0.85f);
+#endif
+```
+
+**Bleeding** comes from shots (a head or chest hit bleeds most). A bleeding person on their feet
+loses health and goes down when it runs out; an injured one dies sooner. A paramedic's treatment
+stops it. A script can start it (a stab wound) or stop it (a tourniquet):
+
+```cpp
+#ifdef OPENEMERY
+    if (OEPolice::GetBleeding(victim) > 0.0f)
+        OEPolice::SetBleeding(victim, 0.0f);
+#endif
+```
+
+`Person::SetResistance(INJUREREASON_SHOT, value)` keeps working: a hit does
+`100 / (100 + value)` of its damage. All of this is in docs/sim.md "Violence".
+
+**Multiplayer:** the server decides; everyone sees the bleeding and the vest.

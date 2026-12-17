@@ -226,3 +226,26 @@ TEST_CASE("hydrants are recognised by prototype name") {
     CHECK_FALSE(is_hydrant_name("Z Hydrant"));
     CHECK_FALSE(is_hydrant_name(""));
 }
+
+TEST_CASE("person prototypes: Shot resistance and the OpenEmery vest") {
+    PropertyDocument doc;
+    PropertyNode proto = named("Prototype");
+    proto.set("Role", std::int32_t{2});
+    proto.set("SquadType", std::int32_t{2});
+    proto.set("OEVest", 0.7f);
+    PropertyNode res = named("Resistance");
+    PropertyNode shot = named("Type");
+    shot.set("index", std::int32_t{2});
+    shot.set("value", 100.0f);
+    res.children.push_back(shot);
+    proto.children.push_back(res);
+    doc.root.children.push_back(proto);
+    const UnitPrototype u = unit_prototype(doc);
+    REQUIRE(u.person);
+    CHECK(u.person->squad_type == 2);
+    CHECK(u.person->resistance[2] == doctest::Approx(100));
+    CHECK(u.person->vest == doctest::Approx(0.7f));
+
+    doc.root.children[0].set("OEVest", 4.0f); // a share: at most 1
+    CHECK(unit_prototype(doc).person->vest == doctest::Approx(1));
+}

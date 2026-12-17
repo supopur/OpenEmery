@@ -807,7 +807,8 @@ struct EquipWeapon {
     bool draw = true;
     ActionInsert insert = ActionInsert::NewList;
 };
-// The person shoots once at `target` (walks into range first unless it aims a rifle).
+// The person shoots at `target`: until a person is down, a burst at a thing, once in the legacy
+// rules (CombatRules::continuous_fire). It walks into range and sight first unless it aims a rifle.
 struct Shoot {
     ObjectId person;
     ObjectId target;

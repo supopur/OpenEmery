@@ -1,6 +1,9 @@
 // Violence in the simulation: shots (the legacy instant mode and the ballistic default),
 // blocking, stray hits, rate of fire, range, per-unit stats, fists, thrown things, aiming, units
-// that shoot by themselves (docs/sim.md, "Violence").
+// that shoot by themselves (docs/sim.md, "Violence"). Ballistics (sight, distance, hit zones,
+// cover, vests, bleeding) are further down. The simulation's random numbers have a fixed seed.
+#include "sim_test_maps.hpp"
+
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -105,18 +108,22 @@ void make_sturdy(Simulation& sim, ObjectId id) {
 
 TEST_CASE("violence: the legacy mode shoots instantly and always hits, whatever stands between") {
     SimSetup s = setup();
-    s.combat.instant_hits = true;
+    s.combat = CombatRules::legacy();
+    s.combat.aim_time = 0;
     s.combat.accuracy = 0;
     Simulation sim(s);
     const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
     const ObjectId b = person(sim, "", {1500, 0, 0});
     spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0}); // a wall in between: ignored
     sim.execute(cmd::Shoot{a, b});
-    const auto shots = run(sim, 1);
-    REQUIRE(shots.size() == 1);
+    const auto shots = run(sim, 3);
+    REQUIRE(shots.size() == 1); // one shot per action
     CHECK(shots[0].hit == b);
     CHECK(shots[0].travel == 0);
-    CHECK(health(sim, b) == doctest::Approx(900));
+    CHECK(shots[0].hit_zone == static_cast<std::uint8_t>(HitZone::Torso));
+    CHECK(health(sim, b) == doctest::Approx(900)); // no zone factor, no bleeding
+    CHECK(sim.persons().find(b)->bleeding == 0);
+    CHECK(sim.world().mover(a)->actions.empty());
     CHECK(sim.equipment(a) == model::kEquipPistol); // shooting draws the weapon
 }
 
@@ -128,48 +135,63 @@ TEST_CASE("violence: ballistic shots hit by accuracy, miss by the aim spread") {
     make_sturdy(sim, b);
     set_combat(sim, a, CombatValue::Interval, 0.1f);
     set_combat(sim, a, CombatValue::Power, 1);
-    SUBCASE("perfect aim never misses") {
+    SUBCASE("perfect aim never misses: the chest, every time") {
         set_combat(sim, a, CombatValue::Accuracy, 1);
-        for (int i = 0; i < 10; ++i) {
-            sim.execute(cmd::Shoot{a, b});
-        }
-        const auto shots = run(sim, 3);
-        REQUIRE(shots.size() == 10);
+        sim.execute(cmd::Shoot{a, b}); // one order: it keeps firing at the target
+        const auto shots = run(sim, 1);
+        REQUIRE(shots.size() >= 8);
         for (const auto& sh : shots) {
             CHECK(sh.hit == b);
+            CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Torso));
             CHECK(sh.travel == doctest::Approx(1000.0f / s.combat.bullet_speed).epsilon(0.05));
         }
     }
     SUBCASE("a poor shot misses some") {
         set_combat(sim, a, CombatValue::Accuracy, 0.5f);
-        for (int i = 0; i < 40; ++i) {
-            sim.execute(cmd::Shoot{a, b});
-        }
-        const auto shots = run(sim, 8);
-        REQUIRE(shots.size() == 40);
+        sim.execute(cmd::Shoot{a, b});
+        const auto shots = run(sim, 4.2f);
+        REQUIRE(shots.size() >= 40);
         int hits = 0;
-        for (const auto& sh : shots) {
-            hits += sh.hit == b ? 1 : 0;
+        for (std::size_t i = 0; i < 40; ++i) {
+            const bool hit = shots[i].hit == b;
+            hits += hit ? 1 : 0;
+            CHECK((hit ? shots[i].hit_zone != 0 : shots[i].hit_zone == 0));
         }
         CHECK(hits > 5);
         CHECK(hits < 35);
-        CHECK(health(sim, b) == doctest::Approx(1e6f - static_cast<float>(hits)));
+        CHECK(health(sim, b) < 1e6f);
     }
 }
 
-TEST_CASE("violence: a wall stops the shot, a person in the line takes it") {
+TEST_CASE("violence: a car is thin cover, a person in the line takes the shot") {
     SimSetup s = setup();
     Simulation sim(s);
     const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
     const ObjectId b = person(sim, "", {1500, 0, 0});
     set_combat(sim, a, CombatValue::Accuracy, 1);
-    SUBCASE("a car in between") {
+    set_combat(sim, a, CombatValue::Power, 100);
+    SUBCASE("a car in between: through it, weakened, and the car is damaged") {
         const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
+        const float energy = sim.fire().energy(car);
         sim.execute(cmd::Shoot{a, b});
         const auto shots = run(sim, 1);
         REQUIRE(shots.size() == 1);
-        CHECK(shots[0].hit == car);
-        CHECK(shots[0].impact.x < 700);
+        CHECK(shots[0].pierced == car);
+        CHECK(shots[0].pierce_point.x < 700);
+        CHECK(shots[0].hit == b);
+        // Half the power is left: 50, times the chest's 1.5.
+        CHECK(health(sim, b) == doctest::Approx(1000 - 75).epsilon(0.01));
+        CHECK(sim.fire().energy(car) < energy);
+    }
+    SUBCASE("cars one behind the other: the third stops what is left") {
+        const ObjectId c1 = spawn(sim, ObjectKind::Vehicle, "car.e4p", {400, 0, 0});
+        spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
+        const ObjectId c3 = spawn(sim, ObjectKind::Vehicle, "car.e4p", {1000, 0, 0});
+        sim.execute(cmd::Shoot{a, b});
+        const auto shots = run(sim, 1);
+        REQUIRE(shots.size() == 1);
+        CHECK(shots[0].pierced == c1);
+        CHECK(shots[0].hit == c3); // 100, 50, 25, then 12.5 is below a fifth
         CHECK(health(sim, b) == doctest::Approx(1000));
     }
     SUBCASE("a bystander in the line") {
@@ -200,7 +222,6 @@ TEST_CASE("violence: the rate of fire, the range and stats of the prototype") {
     SUBCASE("two shots are an interval apart") {
         set_combat(sim, a, CombatValue::Interval, 2);
         sim.execute(cmd::Shoot{a, b});
-        sim.execute(cmd::Shoot{a, b, ActionInsert::Append});
         std::vector<float> times;
         for (int i = 0; i < 120; ++i) {
             sim.tick();
@@ -210,14 +231,14 @@ TEST_CASE("violence: the rate of fire, the range and stats of the prototype") {
                 }
             }
         }
-        REQUIRE(times.size() == 2);
+        REQUIRE(times.size() >= 2);
         CHECK(times[1] - times[0] == doctest::Approx(2.0f).epsilon(0.05));
     }
-    SUBCASE("a target out of range: walk up, then shoot") {
+    SUBCASE("a target out of the script's range: walk up, then shoot") {
         set_combat(sim, a, CombatValue::Range, 400);
         sim.execute(cmd::Shoot{a, b});
         const auto shots = run(sim, 15);
-        REQUIRE(shots.size() == 1);
+        REQUIRE(!shots.empty());
         CHECK(distance_xy(shots[0].origin, pos(sim, b)) <= 400 * 1.06f);
         CHECK(pos(sim, a).x > 500);
     }
@@ -227,7 +248,8 @@ TEST_CASE("violence: the rate of fire, the range and stats of the prototype") {
         CHECK(st.power == 333);
         CHECK(st.accuracy == 1);
         CHECK(st.interval == doctest::Approx(0.5f));
-        CHECK(st.range == s.combat.range); // not set: the rules'
+        CHECK(st.range == s.combat.sight_range); // not set: whatever it can see
+        CHECK(st.weapon == WeaponKind::Gangster);
         set_combat(sim, sn, CombatValue::Power, 7);
         CHECK(sim.shot_stats(sn).power == 7); // a script's value wins
         CHECK(sim.shot_stats(a).power == s.combat.power);
@@ -470,4 +492,402 @@ TEST_CASE("violence: an armed person that is shot at returns fire, an unarmed or
             CHECK(sh.shooter == lg);
         }
     }
+}
+
+// --- Ballistics ------------------------------------------------------------------------
+
+namespace {
+
+// Squad police whose prototype has Shot resistance (KH's BPOLh: 100) wear a vest; an OpenEmery
+// prototype may give one itself.
+SimSetup ballistic_setup() {
+    SimSetup s = setup();
+    model::UnitPrototype police;
+    police.person = model::PersonPrototype{};
+    police.person->role = 2;
+    police.person->squad_type = 2;
+    police.person->resistance[static_cast<std::size_t>(InjuryReason::Shot)] = 100;
+    s.units["police.e4p"] = police;
+    model::UnitPrototype vested;
+    vested.person = model::PersonPrototype{};
+    vested.person->vest = 0.5f;
+    s.units["vested.e4p"] = vested;
+    return s;
+}
+
+// A house of 400 x 400, 500 high, around `at`.
+model::MapObject house_at(std::uint32_t id, Vec3 at, float half = 200, float height = 500) {
+    model::MapObject h;
+    h.kind = model::MapObjectKind::House;
+    h.id = id;
+    h.name = "house";
+    h.position = at;
+    h.bounds = {at - Vec3{half, half, 0}, at + Vec3{half, half, height}};
+    return h;
+}
+
+const PersonState& state(const Simulation& sim, ObjectId id) {
+    const PersonState* p = sim.persons().find(id);
+    REQUIRE(p);
+    return *p;
+}
+
+// Hits of one Shoot order of `shots` shots at a sturdy person `distance` away.
+int hits_at(float distance, int shots) {
+    Simulation sim(setup());
+    const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
+    const ObjectId b = person(sim, "", {distance, 0, 0});
+    make_sturdy(sim, b);
+    set_combat(sim, a, CombatValue::Interval, 0.01f); // every tick
+    set_combat(sim, a, CombatValue::Power, 1);
+    sim.execute(cmd::Shoot{a, b});
+    const auto fired = run(sim, static_cast<float>(shots) * sim.dt() + 0.01f);
+    REQUIRE(fired.size() >= static_cast<std::size_t>(shots));
+    int hits = 0;
+    for (int i = 0; i < shots; ++i) {
+        hits += fired[static_cast<std::size_t>(i)].hit == b ? 1 : 0;
+    }
+    return hits;
+}
+
+} // namespace
+
+TEST_CASE("ballistics: one order fires until the target is down, in a blood puddle") {
+    // The gunfight bug: a Shoot order fired once, so a fight took a click per shot.
+    Simulation sim(setup());
+    const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
+    const ObjectId b = person(sim, "", {800, 0, 0});
+    set_combat(sim, a, CombatValue::Accuracy, 1);
+    set_combat(sim, a, CombatValue::Interval, 0.5f);
+    sim.execute(cmd::Shoot{a, b});
+    const auto shots = run(sim, 10);
+    CHECK(shots.size() > 1);
+    const PersonState& p = state(sim, b);
+    CHECK(p.injured);
+    CHECK(p.reason == InjuryReason::Shot);
+    CHECK(p.blood_puddle);
+    CHECK(sim.world().mover(a)->actions.empty());
+    REQUIRE(!shots.empty());
+    CHECK(shots.back().hit == b); // no shot after it went down
+}
+
+TEST_CASE("ballistics: a vehicle gets a burst and loses energy") {
+    Simulation sim(setup());
+    const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
+    const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", {1200, 0, 0});
+    set_combat(sim, a, CombatValue::Accuracy, 1);
+    set_combat(sim, a, CombatValue::Interval, 0.5f);
+    const float energy = sim.fire().energy(car);
+    sim.execute(cmd::Shoot{a, car});
+    const auto shots = run(sim, 5);
+    REQUIRE(shots.size() == static_cast<std::size_t>(sim.combat_rules().object_burst));
+    for (const auto& sh : shots) {
+        CHECK(sh.hit == car);
+        CHECK(sh.hit_zone == 0);
+    }
+    CHECK(sim.world().mover(a)->actions.empty());
+    CHECK(sim.fire().energy(car) ==
+          doctest::Approx(energy - 3 * sim.combat_rules().power * sim.combat_rules().vehicle_damage));
+}
+
+TEST_CASE("ballistics: accuracy falls off with distance, per weapon") {
+    Simulation sim(setup());
+    const ObjectId g = person(sim, "gangster.e4p", {0, 0, 0});
+    const Simulation::ShotStats pistol = sim.shot_stats(g);
+    CHECK(pistol.weapon == WeaponKind::Gangster);
+    const float eff = pistol.effective_range;
+    CHECK(sim.aim_spread(pistol, eff * 0.5f) == doctest::Approx(sim.aim_spread(pistol, eff)));
+    CHECK(sim.aim_spread(pistol, eff * 3) > 2 * sim.aim_spread(pistol, eff));
+    sim.execute(cmd::SetEquipment{g, model::kEquipRifle});
+    const Simulation::ShotStats rifle = sim.shot_stats(g);
+    CHECK(rifle.weapon == WeaponKind::Rifle);
+    CHECK(rifle.power == doctest::Approx(sim.combat_rules().power * 2));
+    CHECK(sim.aim_spread(rifle, eff * 3) == doctest::Approx(sim.aim_spread(rifle, eff))); // still within its range
+    // Shots at a body near and far.
+    CHECK(hits_at(600, 60) > 36);
+    CHECK(hits_at(5000, 60) < 12);
+}
+
+TEST_CASE("ballistics: the zone is where the ray crosses the body") {
+    // The shooter aims at the target's chest; a bystander in the line takes the shot at the
+    // height the bullet has there. Perfect aim: no random error.
+    SimSetup s = setup();
+    Simulation sim(s);
+    const CombatRules& r = sim.combat_rules();
+    const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
+    set_combat(sim, a, CombatValue::Accuracy, 1);
+    set_combat(sim, a, CombatValue::Power, 100);
+    auto shoot = [&](ObjectId target) {
+        sim.execute(cmd::Shoot{a, target});
+        const auto shots = run(sim, 0.1f);
+        REQUIRE(shots.size() == 1);
+        return shots[0];
+    };
+    SUBCASE("head: the target stands high, the bullet climbs") {
+        const ObjectId high = person(sim, "", {2000, 0, 300});
+        const ObjectId by = person(sim, "", {120, 0, 0});
+        const auto sh = shoot(high);
+        CHECK(sh.hit == by);
+        CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Head));
+        CHECK(health(sim, by) == doctest::Approx(1000 - 100 * r.zone_damage[1]).epsilon(0.01));
+        CHECK(state(sim, by).bleeding == doctest::Approx(r.zone_bleeding[1]));
+    }
+    SUBCASE("legs: the target stands low, the bullet falls") {
+        const ObjectId low = person(sim, "", {2000, 0, -300});
+        const ObjectId by = person(sim, "", {260, 0, 0});
+        const auto sh = shoot(low);
+        CHECK(sh.hit == by);
+        CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Legs));
+        CHECK(health(sim, by) == doctest::Approx(1000 - 100 * r.zone_damage[4]).epsilon(0.01));
+    }
+    SUBCASE("arms: chest high, off the middle") {
+        const ObjectId b = person(sim, "", {2000, 0, 0});
+        const ObjectId by = person(sim, "", {1000, 22, 0});
+        const auto sh = shoot(b);
+        CHECK(sh.hit == by);
+        CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Arms));
+        CHECK(health(sim, by) == doctest::Approx(1000 - 100 * r.zone_damage[3]).epsilon(0.01));
+    }
+    SUBCASE("torso: straight at the chest") {
+        const ObjectId b = person(sim, "", {1000, 0, 0});
+        const auto sh = shoot(b);
+        CHECK(sh.hit == b);
+        CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Torso));
+        CHECK(sh.impact.z > r.legs_height);
+        CHECK(sh.impact.z < r.head_height);
+        CHECK(health(sim, b) == doctest::Approx(1000 - 100 * r.zone_damage[2]).epsilon(0.01));
+    }
+}
+
+TEST_CASE("ballistics: houses stop shots, low objects and a house beside the target do not") {
+    auto map = test::flat_map();
+    SUBCASE("a target beside a house is hit (its bounding circle used to swallow the shot)") {
+        map.objects.push_back(house_at(50, {500, 260, 0}));
+        Simulation sim(map, setup());
+        const ObjectId a = person(sim, "gangster.e4p", {-1500, 0, 0});
+        const ObjectId b = person(sim, "", {500, 0, 0});
+        make_sturdy(sim, b);
+        set_combat(sim, a, CombatValue::Accuracy, 1);
+        set_combat(sim, a, CombatValue::Interval, 0.2f);
+        CHECK(sim.can_see(a, b));
+        sim.execute(cmd::Shoot{a, b});
+        const auto shots = run(sim, 1);
+        REQUIRE(!shots.empty());
+        for (const auto& sh : shots) {
+            CHECK(sh.hit == b);
+        }
+    }
+    SUBCASE("a wide flat object (a square, a kerb) lets shots over it") {
+        model::MapObject plaza;
+        plaza.kind = model::MapObjectKind::Object;
+        plaza.id = 51;
+        plaza.position = {0, 0, 0};
+        plaza.bounds = {{-1000, -1000, 0}, {1000, 1000, 5}};
+        map.objects.push_back(plaza);
+        Simulation sim(map, setup());
+        const ObjectId a = person(sim, "gangster.e4p", {-1500, 0, 0});
+        const ObjectId b = person(sim, "", {1500, 0, 0});
+        set_combat(sim, a, CombatValue::Accuracy, 1);
+        sim.execute(cmd::Shoot{a, b});
+        const auto shots = run(sim, 0.5f);
+        REQUIRE(shots.size() == 1);
+        CHECK(shots[0].hit == b);
+    }
+    SUBCASE("a wild shot past a house's corner stops in its wall") {
+        map.objects.push_back(house_at(50, {0, 0, 0}));
+        Simulation sim(map, setup());
+        const ObjectId house = ObjectId{50};
+        const ObjectId a = person(sim, "gangster.e4p", {-1500, 0, 0});
+        const ObjectId b = person(sim, "", {1500, 420, 0}); // seen just past the house
+        make_sturdy(sim, b);
+        set_combat(sim, a, CombatValue::Accuracy, 0);
+        set_combat(sim, a, CombatValue::Interval, 0.01f);
+        set_combat(sim, a, CombatValue::Power, 1);
+        CHECK(sim.can_see(a, b));
+        sim.execute(cmd::Shoot{a, b});
+        const auto shots = run(sim, 4);
+        int walls = 0;
+        for (const auto& sh : shots) {
+            if (sh.hit == house) {
+                ++walls;
+                CHECK(sh.impact.x < 0); // its near side
+            }
+        }
+        CHECK(walls > 0);
+        CHECK(sim.world().combat(house).shot_damage > 0);
+    }
+}
+
+TEST_CASE("ballistics: sight decides whom a unit can shoot") {
+    auto map = test::flat_map();
+    map.objects.push_back(house_at(50, {0, 0, 0}));
+    SUBCASE("houses and hills hide, open ground does not") {
+        // A ridge across x = 0, 300 high, south of the house.
+        for (int row = 0; row < 20; ++row) {
+            for (int col = 29; col <= 35; ++col) {
+                map.terrain.heights[static_cast<std::size_t>(row * 65 + col)] = 300;
+            }
+        }
+        Simulation sim(map, setup());
+        const ObjectId a = person(sim, "", {-1000, 0, 0});
+        const ObjectId behind_house = person(sim, "", {1000, 0, 0});
+        const ObjectId open = person(sim, "", {-1000, 1500, 0});
+        const ObjectId behind_hill = person(sim, "", {1000, -1600, 0});
+        const ObjectId a2 = person(sim, "", {-1000, -1600, 0});
+        CHECK_FALSE(sim.can_see(a, behind_house));
+        CHECK(sim.can_see(a, open));
+        CHECK_FALSE(sim.can_see(a2, behind_hill));
+    }
+    SUBCASE("a gangster shoots the policeman it sees, not the nearer one behind the house") {
+        Simulation sim(map, setup());
+        const ObjectId g = person(sim, "gangster.e4p", {-1000, 0, 0});
+        const ObjectId hidden = person(sim, "cop.e4p", {500, 0, 0});
+        const ObjectId seen = person(sim, "cop.e4p", {-1000, 1800, 0});
+        set_combat(sim, g, CombatValue::AutoTarget, 1);
+        const auto shots = run(sim, 3);
+        REQUIRE(!shots.empty());
+        CHECK(shots[0].target == seen);
+        (void)hidden;
+    }
+    SUBCASE("an order at a hidden target: the shooter moves until it sees it") {
+        Simulation sim(map, setup());
+        const ObjectId g = person(sim, "gangster.e4p", {-1000, 0, 0});
+        const ObjectId b = person(sim, "", {800, 0, 0});
+        make_sturdy(sim, b);
+        sim.execute(cmd::Shoot{g, b});
+        const auto shots = run(sim, 30);
+        REQUIRE(!shots.empty());
+        CHECK(distance_xy(shots[0].origin, {-1000, 0, 0}) > 100);
+    }
+}
+
+TEST_CASE("ballistics: vests stop pistol rounds to the torso, not rifle rounds or head shots") {
+    Simulation sim(ballistic_setup());
+    const CombatRules& r = sim.combat_rules();
+    const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
+    set_combat(sim, a, CombatValue::Accuracy, 1);
+    auto first_shot = [&](ObjectId target) {
+        sim.execute(cmd::Shoot{a, target, ActionInsert::NewList});
+        const auto shots = run(sim, 0.1f);
+        REQUIRE(shots.size() == 1);
+        return shots[0];
+    };
+    SUBCASE("a squad policeman with Shot resistance wears a vest; other prototypes as they say") {
+        const ObjectId cop = person(sim, "police.e4p", {800, 0, 0});
+        CHECK(state(sim, cop).vest == doctest::Approx(r.vest_protection));
+        CHECK(state(sim, cop).vest_from_resistance);
+        const ObjectId v = person(sim, "vested.e4p", {800, 300, 0});
+        CHECK(state(sim, v).vest == doctest::Approx(0.5f));
+        const ObjectId civ = person(sim, "", {800, 600, 0});
+        CHECK(state(sim, civ).vest == 0);
+        sim.execute(cmd::SetPersonValue{civ, PersonValue::Vest, 0.9f});
+        CHECK(state(sim, civ).vest == doctest::Approx(0.9f));
+    }
+    SUBCASE("a pistol round to the vest: blunt damage, no bleeding") {
+        const ObjectId cop = person(sim, "police.e4p", {800, 0, 0});
+        set_combat(sim, a, CombatValue::Power, 100);
+        const auto sh = first_shot(cop);
+        CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Torso));
+        // The resistance is the vest: it does not also halve the damage.
+        CHECK(health(sim, cop) == doctest::Approx(1000 - 100 * r.zone_damage[2] * (1 - r.vest_protection)));
+        CHECK(state(sim, cop).bleeding == 0);
+    }
+    SUBCASE("a rifle round goes through the vest") {
+        const ObjectId cop = person(sim, "police.e4p", {800, 0, 0});
+        sim.execute(cmd::SetEquipment{a, model::kEquipRifle});
+        const float power = sim.shot_stats(a).power;
+        const float stop = r.vest_protection * (1 - r.weapons[1].vest_piercing);
+        REQUIRE(stop < r.vest_stop);
+        first_shot(cop);
+        CHECK(health(sim, cop) == doctest::Approx(1000 - power * r.zone_damage[2] * (1 - stop)).epsilon(0.01));
+        CHECK(state(sim, cop).bleeding == doctest::Approx(r.zone_bleeding[2] * (1 - stop)));
+    }
+    SUBCASE("the head is not covered") {
+        const ObjectId high = person(sim, "", {2000, 0, 300});
+        const ObjectId cop = person(sim, "police.e4p", {120, 0, 0});
+        set_combat(sim, a, CombatValue::Power, 100);
+        const auto sh = first_shot(high);
+        CHECK(sh.hit == cop);
+        CHECK(sh.hit_zone == static_cast<std::uint8_t>(HitZone::Head));
+        CHECK(health(sim, cop) == doctest::Approx(1000 - 100 * r.zone_damage[1]).epsilon(0.01));
+    }
+}
+
+TEST_CASE("ballistics: Shot resistance lessens shots, as the original's prototypes and scripts set it") {
+    Simulation sim(setup());
+    const ObjectId p = person(sim, "", {0, 0, 0});
+    sim.execute(cmd::SetPersonResistance{p, InjuryReason::Shot, 100});
+    sim.execute(cmd::HurtPerson{p, InjuryReason::Shot, 100});
+    CHECK(health(sim, p) == doctest::Approx(950)); // 100 / (100 + 100)
+    sim.execute(cmd::HurtPerson{p, InjuryReason::Unknown, 100});
+    CHECK(health(sim, p) == doctest::Approx(850)); // other reasons as before
+    // BFERF and KH make a person invulnerable with 999999.
+    sim.execute(cmd::SetPersonResistance{p, InjuryReason::Shot, 999999});
+    sim.execute(cmd::HurtPerson{p, InjuryReason::Shot, 1000});
+    CHECK(health(sim, p) > 849);
+    CHECK_FALSE(state(sim, p).injured);
+}
+
+TEST_CASE("ballistics: bleeding takes health, then life, until a medic treats it") {
+    SimSetup s = setup();
+    Simulation sim(s);
+    SUBCASE("a bleeding person goes down, shot, in a blood puddle") {
+        const ObjectId p = person(sim, "", {0, 0, 0});
+        sim.execute(cmd::SetPersonValue{p, PersonValue::Health, 50});
+        sim.execute(cmd::SetPersonValue{p, PersonValue::Bleeding, 10});
+        run(sim, 4);
+        CHECK_FALSE(state(sim, p).injured);
+        run(sim, 2);
+        CHECK(state(sim, p).injured);
+        CHECK(state(sim, p).reason == InjuryReason::Shot);
+        CHECK(state(sim, p).blood_puddle);
+    }
+    SUBCASE("the injured lose life faster while they bleed") {
+        const ObjectId calm = person(sim, "", {0, 0, 0});
+        const ObjectId bleeding = person(sim, "", {300, 0, 0});
+        sim.execute(cmd::InjurePerson{calm, InjuryReason::Shot});
+        sim.execute(cmd::InjurePerson{bleeding, InjuryReason::Shot});
+        sim.execute(cmd::SetPersonValue{bleeding, PersonValue::Bleeding, 20});
+        run(sim, 10);
+        const float lost_calm = 1000 - state(sim, calm).life;
+        const float lost_bleeding = 1000 - state(sim, bleeding).life;
+        CHECK(lost_calm == doctest::Approx(10 * 2).epsilon(0.05));
+        CHECK(lost_bleeding == doctest::Approx(10 * (2 + 20 * s.combat.bleed_life_factor)).epsilon(0.05));
+    }
+    SUBCASE("treatment stops it") {
+        const ObjectId medic = person(sim, "", {0, 0, 0});
+        const ObjectId down = person(sim, "", {40, 0, 0});
+        const ObjectId walking = person(sim, "", {0, 40, 0});
+        sim.execute(cmd::InjurePerson{down, InjuryReason::Shot});
+        sim.execute(cmd::SetPersonValue{down, PersonValue::Bleeding, 10});
+        sim.execute(cmd::SetPersonValue{walking, PersonValue::Bleeding, 5});
+        sim.execute(cmd::Heal{medic, walking}); // not injured, but bleeding: dressed
+        run(sim, 2);
+        CHECK(state(sim, walking).bleeding == 0);
+        sim.execute(cmd::Heal{medic, down, false, ActionInsert::NewList});
+        run(sim, 1);
+        CHECK(state(sim, down).bleeding == 0);
+    }
+    SUBCASE("other injuries leave no blood") {
+        const ObjectId p = person(sim, "", {0, 0, 0});
+        sim.execute(cmd::InjurePerson{p, InjuryReason::Fire});
+        CHECK_FALSE(state(sim, p).blood_puddle);
+    }
+}
+
+TEST_CASE("ballistics: the legacy rules know no zones, bleeding or cover") {
+    SimSetup s = setup();
+    s.combat = CombatRules::legacy();
+    s.combat.aim_time = 0;
+    Simulation sim(s);
+    const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
+    const ObjectId b = person(sim, "", {1500, 0, 0});
+    spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
+    sim.execute(cmd::Shoot{a, b});
+    const auto shots = run(sim, 2);
+    REQUIRE(shots.size() == 1);
+    CHECK(shots[0].hit == b);
+    CHECK_FALSE(shots[0].pierced);
+    CHECK(health(sim, b) == doctest::Approx(1000 - s.combat.power));
+    CHECK(state(sim, b).bleeding == 0);
 }

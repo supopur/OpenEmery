@@ -669,11 +669,20 @@ class Simulation {
     // --- Violence (violence.cpp; docs/sim.md, "Violence") ---
     const CombatRules& combat_rules() const { return setup_.combat; }
     // What a unit shoots with: its own values (scripts), else its prototype's, else the rules'
-    // (a rifle scales the rules' defaults).
+    // (the weapon's profile scales the rules' defaults). `range` is the farthest it engages: the
+    // legacy rules' range, or in the ballistic rules what it can see within sight_range.
     struct ShotStats {
         float range = 0, power = 0, interval = 0, accuracy = 0;
+        WeaponKind weapon = WeaponKind::Pistol;
+        float effective_range = 0, falloff = 0, vest_piercing = 0; // the weapon's profile
     };
     ShotStats shot_stats(ObjectId shooter) const;
+    // The aim spread (radians) of a shot at `distance`: the accuracy's, growing beyond the
+    // weapon's effective range.
+    float aim_spread(const ShotStats& stats, float distance) const;
+    // Whether `from` can see `to`: no house, big object or hill between their eyes (the coarse
+    // line_of_sight plus the terrain). Kept for the scan interval: one sight line per pair.
+    bool can_see(ObjectId from, ObjectId to) const;
     // Whom the unit aims at now (shooting, or a target it found by itself); none otherwise.
     ObjectId aim_target(ObjectId shooter) const;
     // A rifleman holds its aim (Person::IsAiming).
@@ -809,6 +818,16 @@ class Simulation {
     void throw_step(Mover& m, Action& a);
     // Fires one shot from `origin` at `aim` (the target's place) and applies its hit.
     void fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 aim, const ShotStats& stats);
+    // A bullet with `power` left hits a person in `zone`: damage, vest and bleeding.
+    void shot_wound(ObjectId person, HitZone zone, float power, const ShotStats& stats);
+    // A bullet hits (or goes through) a thing and leaves `power` in it.
+    void shot_damage(ObjectId object, float power);
+    // A Shoot is done: the target person is down, or the target vehicle destroyed.
+    bool target_down(ObjectId target) const;
+    // The shooter may fire at the target from here: it sees it (the legacy rules need no sight).
+    bool sees_target(ObjectId shooter, ObjectId target) const;
+    // Ticks between scans of units that shoot by themselves (CombatRules::scan_interval).
+    std::uint64_t scan_ticks() const;
     // Units that fire by themselves: armed people and getaway cars with a rifle.
     void auto_combat();
     ObjectId find_hostile(ObjectId shooter, const Mover& m, const ShotStats& stats) const;
@@ -1036,6 +1055,15 @@ class Simulation {
     std::unordered_set<std::string> requested_prototypes_; // load_prototype was asked
     std::vector<ObjectId> stuck_scratch_;
     std::uint64_t rng_ = 1;
+    // Violence: sight lines of this scan interval (key: from << 32 | to), and the things a shot's
+    // ray meets (violence.cpp). Neither is game state.
+    mutable std::unordered_map<std::uint64_t, bool> sight_cache_;
+    mutable std::uint64_t sight_epoch_ = ~std::uint64_t{0};
+    struct ShotCandidate {
+        float t = 0, lateral = 0;
+        std::uint32_t slot = 0;
+    };
+    std::vector<ShotCandidate> shot_scratch_;
 
     static constexpr std::uint32_t kNoJunction = 0xffffffffu;
     void build_junctions();

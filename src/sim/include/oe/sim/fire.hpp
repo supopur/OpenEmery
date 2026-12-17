@@ -485,6 +485,10 @@ class FireSystem {
     void explode_at(Vec3 at, float force, float radius, ObjectId source, std::vector<FireEvent>& events);
     bool set_value(const World& world, ObjectId object, FireId fire, FireValue what, float value,
                    std::vector<FireEvent>& events);
+    // Takes `amount` energy from a vehicle (shots; docs/sim.md "Violence"): nothing while it
+    // ignores energy (PushIgnoreEnergy) or is destroyed; at 0 it is destroyed. False if the
+    // object has no energy.
+    bool damage_energy(ObjectId object, float amount, std::vector<FireEvent>& events);
     bool set_position(FireId id, Vec3 position);
     void set_wind(Vec3 direction, float speed);
     // The weather that slows outdoor fires (null: none). The simulation sets it before each update;

@@ -28,6 +28,9 @@ struct PersonPrototype {
     std::array<float, kInjuryReasonCount> resistance{};
     bool paramedic_team = false; // two carriers with a stretcher (the paramedics)
     bool rescue_dog = false;     // the rescue dog of the ambulance service
+    // OpenEmery: a ballistic vest, the share of a torso hit's damage it stops (0..1; 0 none).
+    // Prototype attribute `OEVest` (docs/formats/e4p.md "Person data").
+    float vest = 0;
 
     bool operator==(const PersonPrototype&) const = default;
 };

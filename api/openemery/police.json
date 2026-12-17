@@ -1,5 +1,5 @@
 {
-  "note": "OpenEmery extensions to the script API for police work (docs/sim.md \"Pursuits\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "note": "OpenEmery extensions to the script API for police work (docs/sim.md \"Pursuits\" and \"Violence\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
   "scopes": [
     {
       "kind": "namespace",
@@ -16,6 +16,54 @@
             {
               "type": "float",
               "default": "30.0f"
+            }
+          ]
+        },
+        {
+          "name": "SetVest",
+          "returns": "void",
+          "params": [
+            {
+              "type": "Person*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "GetVest",
+          "returns": "float",
+          "params": [
+            {
+              "type": "Person*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "SetBleeding",
+          "returns": "void",
+          "params": [
+            {
+              "type": "Person*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "GetBleeding",
+          "returns": "float",
+          "params": [
+            {
+              "type": "Person*",
+              "default": null
             }
           ]
         }

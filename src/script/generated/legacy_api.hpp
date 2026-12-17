@@ -1814,6 +1814,10 @@ void SetSync(GameObject*, bool);
 
 namespace OEPolice {
 void Escape(GameObject*, float = 30.0f);
+void SetVest(Person*, float);
+float GetVest(Person*);
+void SetBleeding(Person*, float);
+float GetBleeding(Person*);
 }
 
 namespace OEQuery {
