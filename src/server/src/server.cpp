@@ -795,7 +795,48 @@ struct GameServer::Impl {
                 insert = sim::ActionInsert::Append;
             }
         }
+        if (m.fight_demo) {
+            fight_demo(units[0].position, c.player, made);
+        }
         c.connection->send(net::encode(made));
+    }
+
+    // --fight-demo: beside the engine, two officers (one with a rifle) against a gunman who opens
+    // fire, an officer in a fist fight with a rowdy, and an officer arresting a gangster. The
+    // base game's police and civilians, so every mod has them.
+    void fight_demo(Vec3 at, sim::PlayerId player, net::SquadSpawned& made) {
+        sim::Simulation& s = sim();
+        const auto spawn = [&](const char* prototype, const char* label, float x, float y, sim::PlayerId owner) {
+            const sim::ObjectId id = s.world().next_id();
+            Vec3 p{at.x + x, at.y + y, 0};
+            p.z = s.ground_height(p.x, p.y);
+            s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, prototype, label, p, 0, owner});
+            if (s.world().exists(id)) {
+                made.labels.emplace_back(label, id);
+                return id;
+            }
+            return sim::ObjectId{};
+        };
+        constexpr const char* kCop = "mod:Prototypes/Persons/Police/policeman_m.e4p";
+        constexpr const char* kSek = "mod:Prototypes/Persons/Police/shooter.e4p";
+        constexpr const char* kCivil = "mod:Prototypes/Persons/Civil/civilman01.e4p";
+        constexpr const char* kCivilRed = "mod:Prototypes/Persons/Civil/civilman01_red.e4p";
+        const float gangster = 3; // PersonRole::Gangster
+        const sim::ObjectId cop1 = spawn(kCop, "demo_cop1", -400, 900, player);
+        const sim::ObjectId sek = spawn(kSek, "demo_sek", -250, 1000, player);
+        const sim::ObjectId gunman = spawn(kCivil, "demo_gunman", 900, 1700, sim::kNoPlayer);
+        const sim::ObjectId cop2 = spawn(kCop, "demo_cop2", -400, 300, player);
+        const sim::ObjectId rowdy = spawn(kCivilRed, "demo_rowdy", -250, 300, sim::kNoPlayer);
+        const sim::ObjectId cop3 = spawn(kCop, "demo_cop3", -400, -300, player);
+        const sim::ObjectId suspect = spawn(kCivil, "demo_suspect", -200, -300, sim::kNoPlayer);
+        for (const sim::ObjectId id : {gunman, rowdy, suspect}) {
+            s.execute(sim::cmd::SetPersonValue{id, sim::PersonValue::Role, gangster});
+        }
+        s.execute(sim::cmd::SetEquipment{sek, model::kEquipRifle});
+        s.execute(sim::cmd::SetEquipment{gunman, model::kEquipPistol});
+        s.execute(sim::cmd::Shoot{gunman, cop1, sim::ActionInsert::NewList});
+        s.execute(sim::cmd::FistFight{cop2, rowdy, false, sim::ActionInsert::NewList});
+        s.execute(sim::cmd::Arrest{cop3, suspect, false, sim::ActionInsert::NewList});
     }
 
     void start_callout(std::int32_t id) {

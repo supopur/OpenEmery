@@ -19,7 +19,7 @@ namespace oe::net {
 // 20: police work (ballistics, arrests, animation, combat effects): ObjectState struggle,
 // partner, sustained; MoveTo keep_action, Arrest fight, SetArrestValue; bleeding, vests;
 // ObjectState::pose, SwitchAnim::duration; numbered combat events and the blood list.
-inline constexpr std::uint32_t kProtocolVersion = 21;
+inline constexpr std::uint32_t kProtocolVersion = 22;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -94,6 +94,7 @@ struct SpawnSquad {
     Vec3 centre;
     bool searchlight = false; // the helicopter lights its firefighters
     bool hose_demo = false;   // a firefighter lays a hose from the engine
+    bool fight_demo = false;  // police against a gunman, a fist fight and an arrest
 };
 // Starts one of the mod's callouts (Welcome::callouts); the host only.
 struct StartCallout {

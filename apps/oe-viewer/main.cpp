@@ -101,6 +101,8 @@ options:
   --hose flat|tube|auto    fire hoses as a flat strip, a round tube, or (auto) by distance
   --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
   --hose-demo              with --squad: a firefighter lays a hose from the engine
+  --fight-demo             a test squad and beside it police against a gunman, a fist fight
+                           and an arrest (labels demo_cop1..3, demo_sek, demo_gunman, ...)
   --combat-demo            with --sim: shots, blood pools, drops and bullet holes around the
                            camera, looks and sound only (docs/presentation.md "Combat")
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
@@ -732,6 +734,7 @@ struct Options {
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
     bool hose_demo = false;
+    bool fight_demo = false; // --fight-demo
     bool combat_demo = false;
     bool log_orders = false;
     bool challenge = false;
@@ -1107,6 +1110,8 @@ int main(int argc, char** argv) {
                                                : oe::viewer::HoseView::Style::Auto;
         } else if (a == "--hose-demo") {
             opt.hose_demo = true;
+        } else if (a == "--fight-demo") {
+            opt.sim = opt.squad = opt.fight_demo = true;
         } else if (a == "--combat-demo") {
             opt.combat_demo = true;
         } else if (a == "--log-orders") {
@@ -1308,6 +1313,9 @@ int main(int argc, char** argv) {
         if (opt.squad) {
             if (opt.hose_demo) {
                 sim_view.demo_hose();
+            }
+            if (opt.fight_demo) {
+                sim_view.demo_fight();
             }
             sim_view.spawn_squad();
         }

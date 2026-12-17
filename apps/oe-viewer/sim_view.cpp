@@ -793,7 +793,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     if (squad_pending_) {
         squad_pending_ = false;
         link_->client().send(
-            net::SpawnSquad{scene.camera.pivot, (lights_.forced_groups & kForcedSearch) != 0, hose_demo_});
+            net::SpawnSquad{scene.camera.pivot, (lights_.forced_groups & kForcedSearch) != 0, hose_demo_, fight_demo_});
     }
     // What orders did to the selection and the picked command.
     bool drop = false;

@@ -1459,6 +1459,10 @@ bleeds (`PersonState::bleeding`, per second) or has `blood_puddle`, keyed by id.
 - **Viewer.** `--combat-demo` (with `--sim`): three pools of different ages, a trail, and a shot every
   0.2 s at a head, a torso, a vest, a car, a window, a wall and the ground in turn, rifle every third,
   around the camera; with `--audio` it is heard. The debug status line shows the marks and particles.
+  `--fight-demo` (a test squad, like `--squad`) adds the real thing beside the fire engine: two officers
+  (one with a rifle) against a gunman who opens fire, an officer in a fist fight with a rowdy and an
+  officer arresting a gangster, so screenshots show the clips (labels `demo_cop1`..`3`, `demo_sek`,
+  `demo_gunman`, `demo_rowdy`, `demo_suspect`).
 - **Not done.** No glass damage on vehicles or houses from the simulation (cracks need that signal);
   bullet holes are not attached to moving vehicles (they stay where the car was); no blood on
   clothes or skin; no ricochets; impacts on water; tuned looks (from the first screenshots).
