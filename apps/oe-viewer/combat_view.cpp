@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 namespace oe::viewer {
 
@@ -167,6 +168,63 @@ void CombatView::shot(const sim::event::ShotFired& e, std::uint64_t seq, const s
     cues_.push_back(impact);
 }
 
+void CombatView::run_demo(const GameLink& link, double now) {
+    const Vec3 c = demo_centre_;
+    const auto ground = [&](float x, float y) { return Vec3{x, y, link.ground_height(x, y)}; };
+    if (demo_next_ < 0) {
+        // Pools: dried long ago, half grown, just begun; a trail of drops leading to the fresh one.
+        effects_.pool(0xD0000001u, ground(c.x - 150, c.y + 120), 55, now - 400);
+        effects_.pool(0xD0000002u, ground(c.x, c.y + 120), 50, now - 15);
+        effects_.pool(0xD0000003u, ground(c.x + 150, c.y + 120), 45, now - 1);
+        for (int i = 0; i < 12; ++i) {
+            const float t = static_cast<float>(i);
+            const Vec3 at = ground(c.x + 150 + t * 35, c.y + 140 + std::sin(t * 0.7f) * 25);
+            effects_.drops(at, 6, 0xD100u + static_cast<std::uint32_t>(i), now - 60 + t * 4);
+        }
+        demo_next_ = now;
+    }
+    if (now < demo_next_) {
+        return;
+    }
+    demo_next_ = now + 0.2;
+    // In turn: a head, a torso, a vest, a car, a window, a wall, the ground; rifle every third shot.
+    static constexpr render::HitSurface kSurfaces[] = {
+        render::HitSurface::Flesh, render::HitSurface::Flesh, render::HitSurface::Flesh, render::HitSurface::Metal,
+        render::HitSurface::Glass, render::HitSurface::Hard,  render::HitSurface::Ground};
+    const auto k = static_cast<std::uint32_t>(demo_shots_++ % std::size(kSurfaces));
+    render::ShotEffect s;
+    s.seed = hash32(0xDE300000ull + demo_shots_);
+    s.weapon = demo_shots_ % 3 == 0 ? render::Weapon::Rifle : render::Weapon::Pistol;
+    s.surface = kSurfaces[k];
+    const Vec3 from = ground(c.x - 500, c.y - 150);
+    s.muzzle = from + Vec3{0, 0, 70};
+    const Vec3 at = ground(c.x - 120 + static_cast<float>(k) * 45, c.y - 60);
+    s.ground = at.z;
+    s.zone = k == 0 ? render::HitZone::Head : render::HitZone::Torso;
+    s.stopped = k == 2;
+    s.impact = at + Vec3{0, 0, s.surface == render::HitSurface::Ground ? 0.0f
+                                : s.surface == render::HitSurface::Flesh ? render::hit_zone_height(s.zone)
+                                                                         : 60.0f};
+    const Vec3 flat = render::normalize(Vec3{at.x - from.x, at.y - from.y, 0});
+    s.normal = s.surface == render::HitSurface::Ground ? Vec3{0, 0, 1} : Vec3{-flat.x, -flat.y, 0};
+    s.travel = render::length(s.impact - s.muzzle) / (s.weapon == render::Weapon::Rifle ? 45000.0f : 17000.0f);
+    effects_.shot(s, now);
+    audio::CombatCue fire;
+    fire.kind = audio::CombatCue::Kind::Shot;
+    fire.position = s.muzzle;
+    fire.rifle = s.weapon == render::Weapon::Rifle;
+    fire.enclosure = enclosure(link, s.muzzle);
+    fire.seed = s.seed;
+    cues_.push_back(fire);
+    audio::CombatCue impact;
+    impact.kind = audio::CombatCue::Kind::Impact;
+    impact.position = s.impact;
+    impact.impact = slot_of(s.surface, s.stopped);
+    impact.delay = s.travel;
+    impact.seed = s.seed ^ 1u;
+    cues_.push_back(impact);
+}
+
 void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
                         const std::unordered_map<std::uint32_t, Vec3>& hands, const Scene& scene,
                         std::uint32_t width, std::uint32_t height) {
@@ -222,6 +280,9 @@ void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
         }
     }
     last_seq_ = newest;
+    if (demo_) {
+        run_demo(link, now);
+    }
 
     // Bleeding persons leave drops where they go, more the faster they bleed; one who lies bleeding
     // or in a puddle the scripts asked for lies in a pool.

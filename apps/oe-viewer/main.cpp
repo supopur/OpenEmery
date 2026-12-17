@@ -101,6 +101,8 @@ options:
   --hose flat|tube|auto    fire hoses as a flat strip, a round tube, or (auto) by distance
   --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
   --hose-demo              with --squad: a firefighter lays a hose from the engine
+  --combat-demo            with --sim: shots, blood pools, drops and bullet holes around the
+                           camera, looks and sound only (docs/presentation.md "Combat")
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
   --challenge              with --sim on a freeplay map: the challenge mode (too much chaos ends it)
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
@@ -730,6 +732,7 @@ struct Options {
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
     bool hose_demo = false;
+    bool combat_demo = false;
     bool log_orders = false;
     bool challenge = false;
     bool light_worst = false;
@@ -1104,6 +1107,8 @@ int main(int argc, char** argv) {
                                                : oe::viewer::HoseView::Style::Auto;
         } else if (a == "--hose-demo") {
             opt.hose_demo = true;
+        } else if (a == "--combat-demo") {
+            opt.combat_demo = true;
         } else if (a == "--log-orders") {
             opt.log_orders = true;
         } else if (a == "--challenge") {
@@ -1311,6 +1316,9 @@ int main(int argc, char** argv) {
         }
         if (opt.fire_demo > 0) { // the simulation's own fire: the houses nearest to the camera
             sim_view.ignite_near(scene.camera.pivot, opt.fire_demo);
+        }
+        if (opt.combat_demo) {
+            sim_view.combat().start_demo(scene.camera.pivot);
         }
         if (!opt.select.empty() && !opt.select.starts_with("group:") && !sim_view.select_by_name(opt.select) &&
             !opt.squad) {

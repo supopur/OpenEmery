@@ -42,6 +42,13 @@ class CombatView {
     std::string status() const;
     // Forgets the marks and what was seen (a new map).
     void reset();
+    // --combat-demo: around `centre`, pools of three ages, a trail of drops, and shots every 0.2 s
+    // at a person, a vest, a car, a window, a wall and the ground, in turn. Looks and sound only.
+    void start_demo(Vec3 centre) {
+        demo_ = true;
+        demo_centre_ = centre;
+        demo_next_ = -1;
+    }
 
   private:
     struct Wound {
@@ -71,6 +78,11 @@ class CombatView {
     std::shared_ptr<const net::ObjectList> houses_of_;
     std::unordered_map<std::int64_t, std::uint16_t> houses_;
     double last_time_ = -1;
+    void run_demo(const GameLink& link, double now);
+    bool demo_ = false;
+    Vec3 demo_centre_;
+    double demo_next_ = -1;
+    std::uint32_t demo_shots_ = 0;
 };
 
 } // namespace oe::viewer
