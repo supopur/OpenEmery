@@ -1797,6 +1797,7 @@ int main(int argc, char** argv) {
         oe::viewer::add_weather_panels(debug_hud);
         oe::viewer::add_callout_panels(debug_hud);
         oe::viewer::add_graphics_panels(debug_hud);
+        oe::viewer::add_net_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
         if (!opt.debug_panel.empty() && !debug_hud.open(opt.debug_panel)) {
             std::fprintf(stderr, "--debug-panel: no panel %s\n", opt.debug_panel.c_str());

@@ -262,6 +262,9 @@ field of it (docs/presentation.md "Graphics settings"). Measure with `--benchmar
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
 `--log-orders` (with `--sim`) prints every order with its outcome, the selection's commands and
 buttons and each connected hose's water marks, for explaining a missing order from a play log.
+`OE_VIEWER_VERBOSE=1` (with `--sim`) also prints a `net:` line a second: the server's tick loop (tick, send, receive
+ms, interval, ticks per wake-up) and the client's playout clock (delay, states run out of); the debug HUD's Sim / Net panel
+shows the same (docs/multiplayer.md "Smooth movement").
 `oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
 shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/F2/F3
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in

@@ -1,5 +1,6 @@
 // The protocol (docs/multiplayer.md): messages, the transport and the state's deltas.
 
+#include "oe/net/client.hpp"
 #include "oe/net/protocol.hpp"
 #include "oe/net/replication.hpp"
 #include "oe/net/transport.hpp"
@@ -11,7 +12,12 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <chrono>
+#include <deque>
 #include <limits>
+#include <memory>
+#include <vector>
 
 using namespace oe;
 using namespace oe::net;
@@ -559,4 +565,192 @@ TEST_CASE("net: a damaged weather grid is refused without harm") {
         sim::NavigatorState navigator;
         CHECK_FALSE(read_state(bytes, true, client, navigator));
     }
+}
+
+// --- The client's playout clock (docs/multiplayer.md "Smooth movement") -----------------------
+
+namespace {
+
+using TestClock = std::chrono::steady_clock;
+
+// A connection the test feeds: each message comes with the time it arrives, and the client sees it
+// once the clock the test sets has reached that time.
+class FedConnection final : public Connection {
+  public:
+    bool send(Bytes) override { return true; }
+    std::optional<Delivery> receive() override {
+        if (queue.empty() || queue.front().arrived > now) {
+            return std::nullopt;
+        }
+        Delivery out = std::move(queue.front());
+        queue.pop_front();
+        return out;
+    }
+    std::size_t unread() const override { return 0; }
+    bool open() const override { return true; }
+    void close() override {}
+
+    std::deque<Delivery> queue;
+    TestClock::time_point now{};
+};
+
+// One car driving along x at 10 units a tick (200 a second at 20 ticks a second).
+SharedState car_at(std::uint64_t tick) {
+    SharedState s;
+    s.snapshot.tick = tick;
+    s.snapshot.time = static_cast<double>(tick) * 0.05;
+    s.snapshot.objects = {mover(5, static_cast<float>(tick) * 10.0f)};
+    return s;
+}
+
+constexpr double kStepPerFrame = 200.0 / 60.0; // at 60 frames a second
+
+struct Played {
+    std::vector<double> x;       // where the picture showed the car, each frame
+    std::vector<int> behind;     // ticks between the newest state and the one drawn towards
+    std::size_t warm_from = 0;   // the first frame after the warm-up
+    GameClient::TimelineStats at_warmup, at_end;
+};
+
+// `arrival_s[k]`: when the state of tick k reaches the client (not decreasing). The client draws 60
+// frames a second until `end_s`; the first `warmup_s` seconds are for the clock to settle.
+Played play(const std::vector<double>& arrival_s, double warmup_s, double end_s) {
+    const TestClock::time_point t0 = TestClock::now();
+    const auto at = [&](double seconds) {
+        return t0 + std::chrono::duration_cast<TestClock::duration>(std::chrono::duration<double>(seconds));
+    };
+    auto fed = std::make_unique<FedConnection>();
+    FedConnection* feed = fed.get();
+    GameClient client(std::move(fed), "test");
+    Welcome welcome;
+    welcome.tick_rate = 20;
+    feed->queue.push_back({encode(ServerMessage{welcome}), at(0)});
+    sim::Snapshot player;
+    sim::NavigatorState navigator;
+    SharedState previous;
+    for (std::size_t k = 0; k < arrival_s.size(); ++k) {
+        SharedState state = car_at(k);
+        State message;
+        message.full = k == 0;
+        message.payload = k == 0 ? payload(nullptr, state, nullptr, player, navigator)
+                                 : payload(&previous, state, &player, player, navigator);
+        feed->queue.push_back({encode(ServerMessage{std::move(message)}), at(arrival_s[k])});
+        previous = std::move(state);
+    }
+
+    Played out;
+    bool warm = false;
+    for (int frame = 0; static_cast<double>(frame) / 60.0 <= end_s; ++frame) {
+        const double seconds = static_cast<double>(frame) / 60.0;
+        feed->now = at(seconds);
+        REQUIRE(client.update(feed->now));
+        const GameClient::View view = client.view();
+        if (!view.latest) {
+            continue;
+        }
+        const sim::ObjectState* a = view.previous->find(sim::ObjectId{5});
+        const sim::ObjectState* b = view.latest->find(sim::ObjectId{5});
+        REQUIRE(a);
+        REQUIRE(b);
+        out.x.push_back(static_cast<double>(a->position.x) +
+                        static_cast<double>(b->position.x - a->position.x) * static_cast<double>(view.alpha));
+        out.behind.push_back(static_cast<int>(view.newest->tick) - static_cast<int>(view.latest->tick));
+        if (!warm && seconds >= warmup_s) {
+            warm = true;
+            out.warm_from = out.x.size();
+            out.at_warmup = client.timeline();
+        }
+    }
+    out.at_end = client.timeline();
+    return out;
+}
+
+// The smallest and the largest move between two frames, from frame `from` on.
+std::pair<double, double> steps(const Played& p, std::size_t from, std::size_t to) {
+    double lowest = 1e9, highest = -1e9;
+    for (std::size_t i = std::max<std::size_t>(from, 1); i < std::min(to, p.x.size()); ++i) {
+        lowest = std::min(lowest, p.x[i] - p.x[i - 1]);
+        highest = std::max(highest, p.x[i] - p.x[i - 1]);
+    }
+    return {lowest, highest};
+}
+
+} // namespace
+
+TEST_CASE("net: states that arrive in bunches are played out evenly") {
+    // The server sends a tick every 50 ms but the states come in threes: a tick waits up to 100 ms
+    // for the last of its bunch. Drawn by arrival time (the old way) the car moves for a third of a
+    // second and stands for the rest; on the tick timeline it must move the same way every frame.
+    std::vector<double> arrival;
+    for (int k = 0; k < 170; ++k) {
+        arrival.push_back(static_cast<double>(3 * (k / 3) + 2) / 20.0);
+    }
+    const Played p = play(arrival, 1.5, 8.0);
+    REQUIRE(p.x.size() > 300);
+    const std::pair<double, double> moves = steps(p, p.warm_from, p.x.size());
+    CHECK(moves.first >= 0.8 * kStepPerFrame);  // never stands still, never goes back
+    CHECK(moves.second <= 1.2 * kStepPerFrame); // never jumps
+    // The delay grew to cover the bunches and the picture never ran out of states after settling.
+    CHECK(p.at_end.starved_frames == p.at_warmup.starved_frames);
+    CHECK(p.at_end.resets == 0);
+    CHECK(p.at_end.delay_ticks >= 3.5);
+    CHECK(p.at_end.delay_ticks <= 4.5);
+    CHECK(p.at_end.per_update_max >= 2);
+    // The picture is a few ticks behind the newest state, never ahead of it.
+    CHECK(*std::min_element(p.behind.begin() + static_cast<std::ptrdiff_t>(p.warm_from), p.behind.end()) >= 0);
+    CHECK(*std::max_element(p.behind.begin() + static_cast<std::ptrdiff_t>(p.warm_from), p.behind.end()) <= 6);
+}
+
+TEST_CASE("net: a tick that arrives late is a short hold, never a jump back or ahead") {
+    // Ticks 41 to 46 are held up for a quarter of a second and come together, then it goes on.
+    std::vector<double> arrival;
+    for (int k = 0; k < 160; ++k) {
+        arrival.push_back(k >= 41 && k <= 46 ? 46.0 / 20.0 + 0.1 : static_cast<double>(k) / 20.0 + 0.1);
+    }
+    const Played p = play(arrival, 1.0, 7.0);
+    REQUIRE(p.x.size() > 300);
+    // All the way through: never backwards, and no move beyond what the clock may speed up to.
+    const std::pair<double, double> moves = steps(p, p.warm_from, p.x.size());
+    CHECK(moves.first >= 0.0);
+    CHECK(moves.second <= 1.6 * kStepPerFrame);
+    // It ran out of states once, for less than the stall, and went on without a jump.
+    CHECK(p.at_end.starved_runs - p.at_warmup.starved_runs <= 1);
+    CHECK(p.at_end.starved_frames - p.at_warmup.starved_frames <= 16);
+    CHECK(p.at_end.resets == 0);
+    // The stall made it keep more of a buffer (jitter), and the last second is even again.
+    CHECK(p.at_end.jitter_ticks > 1.0);
+    const std::pair<double, double> last = steps(p, p.x.size() - 60, p.x.size());
+    CHECK(last.first >= 0.8 * kStepPerFrame);
+    CHECK(last.second <= 1.2 * kStepPerFrame);
+}
+
+TEST_CASE("net: a paused game shows its newest state as it is") {
+    auto fed = std::make_unique<FedConnection>();
+    FedConnection* feed = fed.get();
+    GameClient client(std::move(fed), "test");
+    const TestClock::time_point t0 = TestClock::now();
+    Welcome welcome;
+    welcome.tick_rate = 20;
+    feed->queue.push_back({encode(ServerMessage{welcome}), t0});
+    sim::Snapshot player;
+    sim::NavigatorState navigator;
+    SharedState previous;
+    for (std::uint64_t k = 0; k < 6; ++k) {
+        SharedState state = car_at(k);
+        State message;
+        message.full = k == 0;
+        message.paused = k >= 4; // the host paused after tick 3; the last states repeat it
+        message.payload = k == 0 ? payload(nullptr, state, nullptr, player, navigator)
+                                 : payload(&previous, state, &player, player, navigator);
+        feed->queue.push_back({encode(ServerMessage{std::move(message)}), t0});
+        previous = std::move(state);
+    }
+    feed->now = t0 + std::chrono::seconds(1);
+    REQUIRE(client.update(feed->now));
+    const GameClient::View view = client.view();
+    REQUIRE(view.latest);
+    CHECK(view.newest->tick == 5);
+    CHECK(view.latest->tick == 5);
+    CHECK(view.alpha == doctest::Approx(1.0f));
+    CHECK(client.paused());
 }

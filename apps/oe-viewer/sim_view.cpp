@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <numbers>
 #include <span>
 #include <utility>
@@ -202,6 +203,33 @@ void SimView::take_in() {
         pointer_pending_ = false;
         pointer_ = {client.pointer().cursor, client.pointer().valid};
     }
+    log_net_stats();
+}
+
+void SimView::log_net_stats() {
+    static const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
+    if (!verbose || !server_ || !link_) {
+        return;
+    }
+    const double now =
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (now - net_log_s_ < 1.0) {
+        return;
+    }
+    net_log_s_ = now;
+    const server::LoopStats s = server_->loop_stats();
+    const net::GameClient::TimelineStats& t = link_->client().timeline();
+    std::fprintf(stderr,
+                 "net: server tick %.1f/%.1f ms (avg/max), send %.1f/%.1f, receive %.1f/%.1f, period %.1f, "
+                 "interval %.1f/%.1f, late max %.1f, ticks per wake-up %.1f/%.0f, overruns %u/%u | "
+                 "client states %.1f/%.1f ms apart, %.1f/%.0f per frame, delay %.1f ticks (%.0f ms), "
+                 "behind %.2f ticks, jitter %.1f, ran out %llu frames in %llu runs, jumps %llu\n",
+                 s.tick_avg_ms, s.tick_max_ms, s.send_avg_ms, s.send_max_ms, s.receive_avg_ms, s.receive_max_ms,
+                 s.period_ms, s.interval_avg_ms, s.interval_max_ms, s.late_max_ms, s.burst_avg, s.burst_max,
+                 s.overruns, s.ticks, t.interval_avg_ms, t.interval_max_ms, t.per_update_avg, t.per_update_max,
+                 t.delay_ticks, t.delay_ms, t.lag_ticks, t.jitter_ticks,
+                 static_cast<unsigned long long>(t.starved_frames), static_cast<unsigned long long>(t.starved_runs),
+                 static_cast<unsigned long long>(t.resets));
 }
 
 void SimView::apply_hidden(MapStream& stream, Scene& scene) {
@@ -669,7 +697,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         ++bar_.serial;
         bar_requested_ = -1;
     }
-    sync_selection(latest);
+    sync_selection(view.newest ? *view.newest : latest); // the player's own choice waits for nothing
     if (drop || selected_.empty()) {
         drop_current_command();
     }

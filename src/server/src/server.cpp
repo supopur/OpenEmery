@@ -224,6 +224,9 @@ struct GameServer::Impl {
     bool control_changed = false;
 
     std::atomic<bool> running{false};
+    mutable std::mutex stats_mutex;
+    LoopStats published; // the last finished window
+    double last_tick_ms = 0, last_send_ms = 0; // of the tick that just ran
 #if defined(_WIN32)
     HANDLE thread = nullptr;
 #else
@@ -830,14 +833,77 @@ struct GameServer::Impl {
         }
     }
 
-    void tick() {
-        update_menu_pause();
-        sim().tick();
-        send_state(true);
+    static double ms_between(Clock::time_point from, Clock::time_point to) {
+        return std::chrono::duration<double, std::milli>(to - from).count();
     }
 
+    void tick() {
+        const auto t0 = Clock::now();
+        update_menu_pause();
+        sim().tick();
+        const auto t1 = Clock::now();
+        send_state(true);
+        const auto t2 = Clock::now();
+        last_tick_ms = ms_between(t0, t1);
+        last_send_ms = ms_between(t1, t2);
+    }
+
+    // What the loop measures over a window, published as LoopStats. Only the server thread writes it.
+    struct LoopWindow {
+        Clock::time_point start;
+        std::uint32_t ticks = 0, overruns = 0, bursts = 0;
+        double tick_sum = 0, tick_max = 0, send_sum = 0, send_max = 0, receive_sum = 0, receive_max = 0;
+        double interval_sum = 0, interval_max = 0, late_sum = 0, late_max = 0, burst_sum = 0, burst_max = 0;
+    };
+
+    void note_burst(LoopWindow& w, std::uint32_t burst) const {
+        if (burst > 0) {
+            ++w.bursts;
+            w.burst_sum += burst;
+            w.burst_max = std::max(w.burst_max, static_cast<double>(burst));
+        }
+    }
+
+    void publish(LoopWindow& w, Clock::time_point now, double period_ms, std::uint32_t& burst) {
+        note_burst(w, burst); // a loop that never sleeps reports its whole window as one wake-up
+        burst = 0;
+        LoopStats out;
+        const double n = std::max<std::uint32_t>(1, w.ticks);
+        out.window_s = std::chrono::duration<double>(now - w.start).count();
+        out.period_ms = period_ms;
+        out.ticks = w.ticks;
+        out.overruns = w.overruns;
+        out.tick_avg_ms = w.tick_sum / n;
+        out.tick_max_ms = w.tick_max;
+        out.send_avg_ms = w.send_sum / n;
+        out.send_max_ms = w.send_max;
+        out.receive_avg_ms = w.receive_sum / n;
+        out.receive_max_ms = w.receive_max;
+        out.interval_avg_ms = w.ticks > 1 ? w.interval_sum / (w.ticks - 1) : 0.0;
+        out.interval_max_ms = w.interval_max;
+        out.late_avg_ms = w.late_sum / n;
+        out.late_max_ms = w.late_max;
+        out.burst_avg = w.bursts ? w.burst_sum / w.bursts : 0.0;
+        out.burst_max = w.burst_max;
+        {
+            std::lock_guard lock(stats_mutex);
+            out.total_ticks = published.total_ticks + w.ticks;
+            published = out;
+        }
+        w = {};
+        w.start = now;
+    }
+
+    // The tick loop. It keeps a steady pace: a tick starts when its time comes, and one that ran
+    // late is not followed by a burst to catch up (the clients play the ticks out at an even
+    // pace, so a burst would only bunch their arrivals); game time is lost instead.
     void run() {
         auto next = Clock::now();
+        LoopWindow window;
+        window.start = next;
+        std::uint32_t burst = 0; // ticks since the last sleep
+        Clock::time_point last_start{};
+        bool have_last = false;
         while (running.load()) {
             bool stepping = false;
             if (paused) {
@@ -849,6 +915,7 @@ struct GameServer::Impl {
                     if (steps == 0) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(5));
                         next = Clock::now();
+                        have_last = false;
                         continue;
                     }
                     --steps;
@@ -861,24 +928,59 @@ struct GameServer::Impl {
                 static_cast<double>(sim().dt()) / (time_scale * (speed > 0 ? speed : 1.0f))));
             if (!stepping) {
                 // In short sleeps, so that stopping does not wait for a slow clock.
+                bool slept = false;
                 while (running.load() && Clock::now() < next) {
+                    slept = true;
                     std::this_thread::sleep_until(
                         std::min(next, Clock::now() + std::chrono::milliseconds(20)));
                 }
                 if (!running.load()) {
                     break;
                 }
+                if (slept) {
+                    note_burst(window, burst);
+                    burst = 0;
+                }
             }
+            const auto start = Clock::now();
             receive();
+            const auto received = Clock::now();
             tick();
             const auto now = Clock::now();
+            ++burst;
+            ++window.ticks;
+            const double receive_ms = ms_between(start, received);
+            window.tick_sum += last_tick_ms;
+            window.tick_max = std::max(window.tick_max, last_tick_ms);
+            window.send_sum += last_send_ms;
+            window.send_max = std::max(window.send_max, last_send_ms);
+            window.receive_sum += receive_ms;
+            window.receive_max = std::max(window.receive_max, receive_ms);
+            const double period_ms = std::chrono::duration<double, std::milli>(period).count();
+            if (!stepping) {
+                const double late = std::max(0.0, ms_between(next, start));
+                window.late_sum += late;
+                window.late_max = std::max(window.late_max, late);
+                if (ms_between(start, now) > period_ms) {
+                    ++window.overruns;
+                }
+            }
+            if (have_last && !stepping) {
+                const double interval = ms_between(last_start, start);
+                window.interval_sum += interval;
+                window.interval_max = std::max(window.interval_max, interval);
+            }
+            last_start = start;
+            have_last = !stepping;
             if (stepping) {
                 next = now;
             } else {
                 next += period;
-                if (now - next > period * 5) {
-                    next = now; // too far behind (a slow tick, a debugger): do not try to catch up
-                }
+                // Late by more than a quarter of a tick: the rest is lost, not made up for.
+                next = std::max(next, now - period / 4);
+            }
+            if (std::chrono::duration<double>(now - window.start).count() >= 1.0) {
+                publish(window, now, period_ms, burst);
             }
         }
     }
@@ -955,6 +1057,11 @@ void GameServer::stop() {
 #else
     pthread_join(impl_->thread, nullptr);
 #endif
+}
+
+LoopStats GameServer::loop_stats() const {
+    std::lock_guard lock(impl_->stats_mutex);
+    return impl_->published;
 }
 
 bool GameServer::running() const {

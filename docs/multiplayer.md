@@ -114,16 +114,90 @@ A joining client gets everything (`full`); after that, only changes:
   and the script interface ([sim.md](sim.md) "Script interface", protocol version 9): the
   player's own panels and everybody's, by element. A click comes back as `cmd::UiInput`.
 
-The client keeps the last two states and interpolates between them by the time they arrived, as
-the viewer did before. A client with more than 600 unread messages stops getting deltas and gets a
-full state when it catches up. Numbers are exact (no quantization yet). Interest management is not
-built: it would filter the state per client, with that client's own baseline.
+The client keeps the last few states and plays them out on the server's **tick timeline**, a
+little behind the newest ([Smooth movement](#smooth-movement), D-125). A client with more than 600
+unread messages stops getting deltas and gets a full state when it catches up. Numbers are exact
+(no quantization yet). Interest management is not built: it would filter the state per client,
+with that client's own baseline.
 
 **Player values go to everybody** (E2 of the script extensions). Selection, groups and
 messages are sent only to their player; script data of the player scope is in the shared part,
 so a HUD or a `CheckPossible` can show what another player is doing, and it is encoded once
 for all. It is therefore no secret between players: a value that is one must use a private
 key, which then no client gets, not even the player it belongs to.
+
+## Smooth movement
+
+Reported 2026-12-17: in single-player, units move for about a second, then stand for about a
+second, again and again. The path from the simulation to the picture has three places where time
+can be lost, and before D-125 two of them turned every pause into a visible freeze:
+
+1. **The client drew by arrival time.** `alpha` was the time since the newest state arrived
+   divided by one tick period, clamped to 1, between the last two states. A state later than one
+   period left the picture standing at `alpha = 1` until it came, and two states taken in one
+   frame (a slow frame, or two that arrived together) made it skip one. Whatever the server
+   does irregularly, the picture shows one to one.
+2. **The server's loop could catch up in bursts.** A tick that ran late was followed by ticks
+   without sleeping, up to five periods behind, so a pause was followed by a bunch of states
+   sent a millisecond apart: exactly what 1 cannot hide.
+3. **Work between ticks is on the tick's thread.** Everything a client asks for that runs a
+   command script is answered in `receive()`, before the tick: the command bar of the selection
+   (asked again every 0.3 s while something is selected), the pointer check (every 0.15 s while
+   the pointer moves over the world, with a unit selected) and orders. On KH these run
+   `CheckPossible` and `CheckTarget` of many commands in CINT. The tick's own periodic work also
+   lands here: script timers, KH's master loop, the 10-tick LOD refresh
+   ([sim.md](sim.md) "Simulation LOD"), the once-a-second cleanup of free play, the fire spread
+   passes. Any of them that takes longer than a period is a pause.
+
+**What is built** (the cause of a one-second pattern, a slow tick of something periodic, is
+for the measurements below to name; 1 and 2 are fixed whatever it is):
+
+- **Server loop** (`GameServer::Impl::run`): a tick starts at its time; a tick that ran late is
+  **not** made up by a burst. The schedule moves on by one period, but never lags more than a
+  quarter of a period behind `now`, so an overloaded server plays in slow motion at an even pace
+  instead of in jerks. It measures itself (`GameServer::loop_stats()`, `LoopStats`): the tick,
+  the snapshot and send, and the receive (script answers) apart, the interval between ticks, how
+  late they started, ticks per wake-up and how many took more than a period, over windows of
+  one second.
+- **Client playout clock** (`GameClient`, `client.cpp`): the states of the last 12 ticks are kept
+  by tick number. A clock in ticks runs at the server's pace (`tick_rate * time_scale * game speed`)
+  and follows a **target**: the newest tick, advanced by the time since its arrival, minus the
+  **playout delay**. The delay is 2 ticks (100 ms) and grows to 6 (never more than 0.35 s) by the
+  jitter measured from the server's send times: a state that took longer than the ticks it
+  covers adds its lateness (at most 4 ticks), and the peak fades with a half-life of about 7 s.
+  The clock changes its speed (0.5 to 1.5 times) to close the gap, so a late tick shows as a short
+  slowing and never as a jump or a step back; more than 8 ticks off it jumps (counted). With no
+  newer state the picture goes on for half a tick (extrapolation, `alpha` up to 1.5) and then
+  holds. `View` gives the two states the clock lies between (`previous`, `latest`), the clock's
+  place between them (`alpha`) and `newest`, the newest state to arrive, for what must not lag
+  (the player's own selection, tests of replication). Everything else the viewer shows follows the
+  picture, about 100 ms behind the simulation, the price of a smooth one. A pause shows the newest
+  state; after it the clock slows until the delay is back, so nothing goes backwards. The clock
+  changes only in `update()`, so a frame sees one view.
+- **Why by tick and not by time of arrival:** the server's send time (the transport stamps it,
+  `Delivery::arrived`) tells how regular the ticks were; the tick number tells which state is
+  next whatever the arrival. A remote client later will use its receive times and the same code;
+  its delay will be bigger.
+
+**Measuring** (needs `--sim`):
+
+- `OE_VIEWER_VERBOSE=1 oe-viewer --sim <game> <mod> Maps/freeplay.e4m` prints one `net:` line a
+  second to stderr: the server's tick, send and receive time (average / maximum), the period, the
+  interval between ticks, ticks per wake-up and overruns; and the client's snapshot interval, states
+  per frame, playout delay, how far behind the newest state it draws, jitter, how often it ran out of
+  states (frames, runs) and clock jumps.
+- The debug HUD's **Sim / Net** panel (F12) shows the same live, with a graph of the distance behind
+  the newest state.
+- Reading it: *tick max* or *receive max* above the period (50 ms) names the pause (receive: a
+  command bar or pointer check; tick: the simulation, timers, scripts); *interval max* large with *ticks
+  per wake-up* above 1 is a loop that ran behind; *ran out of states* growing means the delay is too
+  small for the pauses there are (the pauses themselves are the thing to find); a smooth picture with
+  *ran out* at 0 and a big *tick max* means the delay hides it, but the game itself still hitches there.
+
+What the clock cannot hide: a pause longer than the delay (up to 0.35 s) is a hold, and
+objects of the **reduced** and **coarse** LOD tiers move in steps of 0.1 s and 0.5 s
+([sim.md](sim.md) "Simulation LOD"): in view they would look jerky, so the interest radii must
+cover what the camera shows. Not done: smoothing a coarse object's steps on the client.
 
 ## Players and control
 
