@@ -250,6 +250,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.ground_weather.puddles = false;
         g.ground_weather.wet_quality = 1;
         g.ground_weather.slush = false;
+        g.reflections.quality = ReflectionSettings::Quality::Off;
         break;
     case GraphicsTier::Medium:
         g.anti_aliasing = {2, AntiAliasingSettings::Smaa::Low};
@@ -261,6 +262,8 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.night_windows.ground_light = false;
         g.precipitation.density = 0.7f;
         g.precipitation.max_particles = 20480;
+        g.reflections.quality = ReflectionSettings::Quality::Low;
+        g.reflections.car_paint = false;
         break;
     case GraphicsTier::High:
         break; // the defaults of the structs
@@ -272,6 +275,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.fire.lights_high = 16;
         g.night_windows.density = 0.9f;
         g.precipitation.max_particles = 65536;
+        g.reflections.quality = ReflectionSettings::Quality::High;
         break;
     }
     return g;

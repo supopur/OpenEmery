@@ -98,6 +98,17 @@ struct StormSettings {
     float flash_strength = 1.0f; // 0..1
 };
 
+// Screen-space reflections (stage 5): a Hi-Z trace on surfaces that ask for it; where it misses,
+// the analytic light reflections and the sky. No TAA: only the reflection buffer keeps a history.
+struct ReflectionSettings {
+    enum class Quality : std::uint8_t { Off, Low, Medium, High };
+    Quality quality = Quality::Medium; // resolution and trace steps
+    bool wet_ground = true;            // wet roads and puddles
+    bool water = true;
+    bool glass = true;                 // building and vehicle windows
+    bool car_paint = true;             // glossy vehicle materials
+};
+
 struct GraphicsSettings {
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
     AntiAliasingSettings anti_aliasing;
@@ -109,7 +120,8 @@ struct GraphicsSettings {
     PrecipitationSettings precipitation;
     GroundWeatherSettings ground_weather;
     StormSettings storm;
-    // Later stages add: reflections (5), bounce light (6).
+    ReflectionSettings reflections;
+    // Later stages add: bounce light (6).
 
     // Every field as the tier says (docs/graphics-plan.md section 2). Low keeps today's cost on
     // the MacBook Air; Ultra may spend about 4 ms more.
@@ -227,6 +239,17 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
             "Off for players sensitive to flashes; thunder still plays."},
            s.storm.flashes);
     v.real({"storm", "flash_strength", "Flash strength", ""}, s.storm.flash_strength, 0.0f, 1.0f);
+
+    static constexpr const char* kReflectionLevels[] = {"off", "low", "medium", "high"};
+    v.choice({"reflections", "quality", "Reflections",
+              "Screen-space reflections: resolution and trace steps (stage 5)."},
+             s.reflections.quality, std::span<const char* const>(kReflectionLevels));
+    v.flag({"reflections", "wet_ground", "On wet ground", "Wet roads and puddles reflect."},
+           s.reflections.wet_ground);
+    v.flag({"reflections", "water", "On water", ""}, s.reflections.water);
+    v.flag({"reflections", "glass", "On glass", "Building and vehicle windows."}, s.reflections.glass);
+    v.flag({"reflections", "car_paint", "On car paint", "Glossy vehicle materials."},
+           s.reflections.car_paint);
 }
 
 // The settings file (docs/presentation.md "Graphics settings"): TOML, schema 1, kind "graphics",
