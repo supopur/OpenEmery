@@ -523,7 +523,8 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     Vec3 impact = origin + dir * hit_t;
     impact.z = aim.z;
     events_.push_back(event::ShotFired{shooter, target, hit, origin, impact,
-                                       r.instant_hits || r.bullet_speed <= 0 ? 0.0f : hit_t / r.bullet_speed});
+                                       r.instant_hits || r.bullet_speed <= 0 ? 0.0f : hit_t / r.bullet_speed,
+                                       std::uint8_t{0}});
     if (r.return_fire) {
         for (const ObjectId victim : {target, hit}) {
             if (!victim || victim == shooter) {

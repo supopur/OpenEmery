@@ -3841,12 +3841,24 @@ void Simulation::remember_fire_events() {
         if (show) {
             recent_fire_events_.push_back({++event_seq_, e});
         }
+        const bool combat = std::holds_alternative<event::ShotFired>(e) || std::holds_alternative<event::FistHit>(e) ||
+                            std::holds_alternative<event::PersonInjured>(e) ||
+                            std::holds_alternative<event::PersonDied>(e);
+        if (combat) {
+            recent_combat_events_.push_back({++event_seq_, e});
+        }
     }
     // The last 64: they are rare, and a view reads them within a second.
     constexpr std::size_t keep = 64;
     if (recent_fire_events_.size() > keep) {
         recent_fire_events_.erase(recent_fire_events_.begin(),
                                   recent_fire_events_.end() - static_cast<std::ptrdiff_t>(keep));
+    }
+    // Shots come faster (an active shooter, a shoot-out): the last 128, about a second of a big fight.
+    constexpr std::size_t keep_combat = 128;
+    if (recent_combat_events_.size() > keep_combat) {
+        recent_combat_events_.erase(recent_combat_events_.begin(),
+                                    recent_combat_events_.end() - static_cast<std::ptrdiff_t>(keep_combat));
     }
 }
 
@@ -4244,6 +4256,15 @@ void Simulation::write_snapshot(Snapshot& out) const {
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());
+    out.recent_combat_events.assign(recent_combat_events_.begin(), recent_combat_events_.end());
+    out.blood.clear();
+    for (const PersonState& p : persons_.all()) {
+        if (p.bleeding > 0 || p.blood_puddle) {
+            out.blood.push_back({p.id, p.bleeding, p.blood_puddle});
+        }
+    }
+    std::sort(out.blood.begin(), out.blood.end(),
+              [](const BloodState& a, const BloodState& b) { return a.id < b.id; });
     write_player(kHostPlayer, watched_, out);
     out.fire_stats = fire_.stats();
     if (fire_params_requested_) {

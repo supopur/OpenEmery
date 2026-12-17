@@ -104,7 +104,11 @@ struct ShotFired {
     ObjectId shooter, target, hit;
     Vec3 origin, impact;
     float travel = 0; // seconds the bullet took
+    // Where a person was hit: 0 none (an object or nothing), 1 head, 2 torso, 3 arms, 4 legs; with
+    // kHitZoneStopped set, armour (a vest) stopped the bullet: no wound, the view shows no blood.
+    std::uint8_t hit_zone = 0;
 };
+inline constexpr std::uint8_t kHitZoneStopped = 0x80;
 // A thrown thing landed.
 struct ThingThrown {
     ObjectId thrower;

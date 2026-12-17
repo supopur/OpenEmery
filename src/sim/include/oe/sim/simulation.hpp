@@ -256,6 +256,14 @@ struct SearchlightState {
     bool operator==(const SearchlightState&) const = default;
 };
 
+// A person who bleeds or lies in a puddle of blood (Snapshot::blood), for drawing.
+struct BloodState {
+    ObjectId id;
+    float bleeding = 0;  // PersonState::bleeding: health per second, 0 none
+    bool puddle = false; // PersonState::blood_puddle (scripts and map traits set it)
+    bool operator==(const BloodState&) const = default;
+};
+
 // What the renderer (and later the network) reads: the movers' states, sorted by
 // id, and the tick's events.
 struct Snapshot {
@@ -310,6 +318,13 @@ struct Snapshot {
     // view that draws less often than the simulation ticks would miss most of them, so it keeps
     // the `seq` of the last one it drew.
     std::vector<NumberedEvent> recent_fire_events;
+    // The last shots, fist hits, injuries and deaths (ShotFired, FistHit, PersonInjured,
+    // PersonDied), numbered like recent_fire_events, for blood, hit effects, muzzle flashes and
+    // their sounds (docs/presentation.md "Combat"): a view keeps the `seq` of the last one it
+    // showed, so it shows every shot once however often it draws.
+    std::vector<NumberedEvent> recent_combat_events;
+    // Persons with bleeding > 0 or a blood puddle, sorted by id: pools and trails of blood.
+    std::vector<BloodState> blood;
     // Agent coming out of hoses, extinguishers and cannons in this tick, for drawing and sound.
     std::vector<AgentJet> agent_jets;
     // Connected hoses, from the hydrant or connector to the holder, sorted by id.
@@ -900,8 +915,10 @@ class Simulation {
     std::vector<AgentJet> jets_; // this tick's
     std::vector<NumberedEvent> recent_fire_events_;
     std::uint64_t event_seq_ = 0;
-    // Remembers this tick's events that Snapshot::recent_fire_events carries, drops old ones.
+    // Remembers this tick's events that Snapshot::recent_fire_events and recent_combat_events
+    // carry, drops old ones.
     void remember_fire_events();
+    std::vector<NumberedEvent> recent_combat_events_;
     std::uint32_t next_hose_ = 1;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at

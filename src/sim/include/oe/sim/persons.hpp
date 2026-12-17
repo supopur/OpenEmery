@@ -96,6 +96,7 @@ struct PersonState {
     bool keep_alive = false; // the current treatment only holds life (PushActionHeal's flag)
     bool paramedic_team = false, rescue_dog = false; // from the prototype
     bool blood_puddle = false;
+    float bleeding = 0;             // health per second lost to bleeding; 0: none
     int upgrade_level = 0;          // legacy SetUpgradeLevel (scripts' own progression, no engine effect)
     float auto_heal_distance = 0;   // legacy SetAutoHealDistance; 0: none (stored for scripts and the AI)
     ObjectId healer;               // who treated it last

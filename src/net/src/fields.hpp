@@ -245,7 +245,7 @@ template <class A> void fields(A& a, sim::event::ActionTag& e) {
     a(e.object, e.tag);
 }
 template <class A> void fields(A& a, sim::event::ShotFired& e) {
-    a(e.shooter, e.target, e.hit, e.origin, e.impact, e.travel);
+    a(e.shooter, e.target, e.hit, e.origin, e.impact, e.travel, e.hit_zone);
 }
 template <class A> void fields(A& a, sim::event::ThingThrown& e) {
     a(e.thrower, e.kind, e.point);
@@ -300,6 +300,9 @@ template <class A> void fields(A& a, sim::SearchlightState& s) {
 }
 template <class A> void fields(A& a, sim::VehicleSnow& v) {
     a(v.id, v.amount);
+}
+template <class A> void fields(A& a, sim::BloodState& b) {
+    a(b.id, b.bleeding, b.puddle);
 }
 template <class A> void fields(A& a, sim::FireEmitter& e) {
     a(e.fire, e.object, e.position, e.size, e.intensity, e.smoke, e.heat_release, e.fire_class, e.category,
