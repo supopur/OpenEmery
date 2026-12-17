@@ -172,29 +172,34 @@ TEST_CASE("violence: a car is thin cover, a person in the line takes the shot") 
     const ObjectId b = person(sim, "", {1500, 0, 0});
     set_combat(sim, a, CombatValue::Accuracy, 1);
     set_combat(sim, a, CombatValue::Power, 100);
-    SUBCASE("a car in between: through it, weakened, and the car is damaged") {
+    SUBCASE("a car in between is cover: it stops the shot and is damaged") {
         const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
         const float energy = sim.fire().energy(car);
         sim.execute(cmd::Shoot{a, b});
         const auto shots = run(sim, 1);
         REQUIRE(shots.size() == 1);
-        CHECK(shots[0].pierced == car);
-        CHECK(shots[0].pierce_point.x < 700);
-        CHECK(shots[0].hit == b);
-        // Half the power is left: 50, times the chest's 1.5.
-        CHECK(health(sim, b) == doctest::Approx(1000 - 75).epsilon(0.01));
+        CHECK_FALSE(shots[0].pierced);
+        CHECK(shots[0].hit == car);
+        CHECK(health(sim, b) == doctest::Approx(1000));
         CHECK(sim.fire().energy(car) < energy);
     }
-    SUBCASE("cars one behind the other: the third stops what is left") {
-        const ObjectId c1 = spawn(sim, ObjectKind::Vehicle, "car.e4p", {400, 0, 0});
-        spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
-        const ObjectId c3 = spawn(sim, ObjectKind::Vehicle, "car.e4p", {1000, 0, 0});
-        sim.execute(cmd::Shoot{a, b});
-        const auto shots = run(sim, 1);
+    SUBCASE("a mod's vehicle_pass: through cars one behind the other, the third stops what is left") {
+        SimSetup thin = setup();
+        thin.combat.vehicle_pass = 0.5f;
+        Simulation sim2(thin);
+        const ObjectId a2 = person(sim2, "gangster.e4p", {0, 0, 0});
+        const ObjectId b2 = person(sim2, "", {1500, 0, 0});
+        set_combat(sim2, a2, CombatValue::Accuracy, 1);
+        set_combat(sim2, a2, CombatValue::Power, 100);
+        const ObjectId c1 = spawn(sim2, ObjectKind::Vehicle, "car.e4p", {400, 0, 0});
+        spawn(sim2, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
+        const ObjectId c3 = spawn(sim2, ObjectKind::Vehicle, "car.e4p", {1000, 0, 0});
+        sim2.execute(cmd::Shoot{a2, b2});
+        const auto shots = run(sim2, 1);
         REQUIRE(shots.size() == 1);
         CHECK(shots[0].pierced == c1);
         CHECK(shots[0].hit == c3); // 100, 50, 25, then 12.5 is below a fifth
-        CHECK(health(sim, b) == doctest::Approx(1000));
+        CHECK(health(sim2, b2) == doctest::Approx(1000));
     }
     SUBCASE("a bystander in the line") {
         const ObjectId stray = person(sim, "", {600, 5, 0});

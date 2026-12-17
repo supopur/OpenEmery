@@ -115,8 +115,10 @@ targets were picked through walls, and Shot resistance was never applied. What i
   vehicle or object gets a burst of 3). The legacy rules still fire once per action.
 - **Hit zones** from the ray's height (head, torso, arms, legs; lying = torso) set damage and
   bleeding; `ShotFired::hit_zone` is a contract with the client.
-- **Cover**: houses and big objects stop a shot; vehicles and small objects let it through
-  weakened and take damage (vehicles lose fire energy).
+- **Cover**: houses, vehicles and big objects stop a shot (vehicles lose fire energy); small
+  objects let it through weakened and take damage. Vehicles were thin cover at first; the
+  maintainer decided cars stop bullets (2026-12-17); `CombatRules::vehicle_pass` above 0 brings
+  that back for a mod.
 - **Vests** (`OEPolice::SetVest`, prototype `OEVest`, or a squad police prototype with Shot
   resistance of 100 or more) protect the torso; **Shot resistance** scales damage by
   `100 / (100 + resistance)`.

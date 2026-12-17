@@ -698,10 +698,12 @@ houses, objects), nearest first:
   (`HitZone`) comes from the height: above 94 head, below 52 legs, between them torso, or an arm
   when the ray passes farther than 0.6 of the hit circle from the middle; a lying target is
   always hit in the torso.
-- **Houses** and objects at least `big_object_radius` (300) wide stop the shot (their height
-  from the footprint as in line of sight; a target is always as tall as a person).
-- **Thin cover** (vehicles, height 95 when unknown, and smaller objects): the shot goes through
-  with `vehicle_pass` (0.5) or `object_pass` (0.6) of its power, damages the cover, and stops
+- **Houses**, **vehicles** (height 95 when unknown) and objects at least `big_object_radius`
+  (300) wide stop the shot and take its damage (their height from the footprint as in line of
+  sight; a target is always as tall as a person). Cars are full cover (maintainer, 2026-12-17);
+  a `vehicle_pass` above 0 makes them thin cover like small objects.
+- **Thin cover** (smaller objects): the shot goes through with `object_pass` (0.6) of its
+  power, damages the cover, and stops
   when below `min_power_share` (0.2) of its power. The first pierced cover is reported.
   Objects lower than 15 (plazas, kerbs, flat decals) are passed over.
 - `event::ShotFired`: shooter, target, `hit`, origin, impact (3D), `hit_zone` (0 none, 1 head,

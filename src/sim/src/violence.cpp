@@ -739,7 +739,7 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
                     continue;
                 }
                 const bool thin = !house && id != target &&
-                                  (vehicle || world_.radius_xy(slot) < r.big_object_radius);
+                                  (vehicle ? r.vehicle_pass > 0 : world_.radius_xy(slot) < r.big_object_radius);
                 if (thin) {
                     const float pass = vehicle ? r.vehicle_pass : r.object_pass;
                     shot_damage(id, power * (1 - pass));
