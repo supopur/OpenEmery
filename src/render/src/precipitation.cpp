@@ -227,9 +227,9 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     out.rain_instances = rain_first;
     out.snow_instances = snow_first;
     if (settings.splashes && out.rain_instances > 0 && !out.orthographic) {
-        out.splash_count =
-            std::min(rain_count * kSplashShare, static_cast<float>(settings.max_particles) * 0.25f);
-        out.splash_instances = static_cast<std::uint32_t>(std::ceil(out.splash_count));
+        out.splash_cell = kSplashCellMetres * kM;
+        out.splash_chance = kSplashChance * rain * std::min(settings.density, 1.0f);
+        out.splash_instances = kSplashCellsPerSide * kSplashCellsPerSide * kSplashSlots;
     }
 
     // Light: the sun and the sky as the frame has them (as FireEffects::set_sky), then the nearest

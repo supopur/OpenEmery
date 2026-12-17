@@ -36,7 +36,8 @@ class GpuPrecip {
 
     SDL_GPUSampler* nearest_ = nullptr;
     SDL_GPUSampler* linear_ = nullptr;
-    SDL_GPUTexture* atlas_ = nullptr; // render::snowflake_atlas(), R8
+    SDL_GPUTexture* atlas_ = nullptr; // render::snowflake_atlas(), R8, with mip levels
+    SDL_GPUSampler* atlas_sampler_ = nullptr; // linear, mipmapped, clamped; ours
     SDL_GPUGraphicsPipeline* streaks_ = nullptr; // rain streaks and snow flakes
     SDL_GPUGraphicsPipeline* splashes_ = nullptr;
 };

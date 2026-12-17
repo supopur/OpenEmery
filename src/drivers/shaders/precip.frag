@@ -16,7 +16,9 @@ void main() {
     float shape;
     float cover;
     if (in_kind > 1.5) {
-        shape = textureLod(flake_atlas, in_uv, 0.0).r;
+        // Mip-mapped: the arms stay as thin lines instead of vanishing into a round blob. A little
+        // contrast keeps them white rather than grey once filtered down.
+        shape = smoothstep(0.04, 0.55, texture(flake_atlas, in_uv).r);
         cover = 0.85;
     } else if (in_kind > 0.5) {
         vec2 p = in_uv * 2.0 - 1.0;

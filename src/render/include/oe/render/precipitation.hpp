@@ -84,7 +84,11 @@ struct PrecipFrame {
     // air (65536 = one flake a cubic metre, heavy snow at Ultra); `*_per_cell` is that in one
     // cell (a cell is 8 x 8 m and 24 m high), fractional, before culling and thinning.
     std::uint32_t rain_instances = 0, snow_instances = 0, splash_instances = 0;
-    float rain_count = 0, snow_count = 0, splash_count = 0;
+    float rain_count = 0, snow_count = 0;
+    // Splashes: a world grid of `kSplashCellsPerSide` squared cells of `splash_cell` units around the
+    // focus, `kSplashSlots` each; a slot shows a splash in a given cycle with `splash_chance`. Where
+    // a splash is follows from its cell, slot and cycle, never from the camera.
+    float splash_cell = 0, splash_chance = 0;
     float rain_per_cell = 0, snow_per_cell = 0;
     std::array<PrecipCell, kPrecipMaxCells> rain_cells{}, snow_cells{};
     std::uint32_t rain_cell_count = 0, snow_cell_count = 0; // visible cells, in the lists above
@@ -103,12 +107,12 @@ struct PrecipFrame {
     float streak_seconds = 0.05f;     // a rain streak is its velocity times this long
     float rain_width = 0.9f;          // half width of a streak (units)
     float snow_size = 1.4f;           // mean radius of a flake (units): a 2.5 to 6 cm aggregate; on screen 1.4 to 12 px across
-    float splash_size = 14;           // radius of a splash at its biggest (units)
-    float splash_seconds = 0.4f;      // life of a splash; divides 600
+    float splash_size = 3;            // radius of a splash at its biggest (units): under 5 cm, a faint speck
+    float splash_seconds = 0.3f;      // life of a splash; divides 600
     float time = 0;                   // seconds, wrapped (precip.vert uses whole-number frequencies of 600 s)
     float rain_alpha = 0.32f;         // opacity of a streak
     float snow_alpha = 0.9f;
-    float splash_alpha = 0.55f;
+    float splash_alpha = 0.4f;        // splashes are barely there: a hint of the rain hitting the ground
     // Nearer than `near_start` units to the eye a particle is gone, fully there from `near_end`
     // (no huge discs or streaks in front of the lens): 1.5 m to 3 m.
     float near_start = 1.5f * 65.0f, near_end = 3.0f * 65.0f;
@@ -122,7 +126,7 @@ struct PrecipFrame {
 
     // A flake that would cover at least this many pixels across shows a snowflake's shape (the
     // atlas of render/snowflakes.hpp); smaller ones are soft dots.
-    float shape_pixels = 5.0f;
+    float shape_pixels = 6.0f;
 
     // Size of a pixel in the world: per_depth * distance + constant (the constant is for
     // orthographic views). Streaks and flakes are never thinner than a pixel.
@@ -150,7 +154,10 @@ inline constexpr float kRainFallSpeed = 9.0f;       // m/s
 inline constexpr float kSnowFallSpeed = 1.2f;       // m/s
 inline constexpr float kRainWindShare = 0.6f;       // of the wind speed; the angle is capped below
 inline constexpr float kSnowWindShare = 0.85f;
-inline constexpr float kSplashShare = 0.2f;         // splashes per drop, at most
+inline constexpr float kSplashCellMetres = 3.0f;      // splash grid cell side
+inline constexpr std::uint32_t kSplashCellsPerSide = 17; // 51 m across around the focus
+inline constexpr std::uint32_t kSplashSlots = 3;      // per cell
+inline constexpr float kSplashChance = 0.4f;          // a slot's chance of a splash per cycle, in full rain
 inline constexpr float kMaxRainSlant = 0.8f;        // horizontal speed / fall speed
 inline constexpr float kMaxSnowDrift = 6.0f;        // m/s
 

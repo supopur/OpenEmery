@@ -1039,7 +1039,8 @@ about 3.2 KB, under the 4096-byte limit).
 - **Motion.** Fall and wind move every particle by one displacement (`PrecipState`, kept by the viewer and
   added up frame by frame from the weather's clock, so a gust bends the paths instead of jumping the
   field); a particle wraps inside its own cell, in x and y at the cell's sides and in z between the
-  cell's bottom (6 m under the focus' height rounded to 8 m) and 24 m above it. Only
+  cell's bottom (6 m under the focus' height rounded to 8 m) and 24 m above it. The height is taken
+  modulo 24 m from the world's zero, not from the bottom, so a step of the bottom moves no particle. Only
   time and wind move a particle. The clock is the game clock (`time_ms`, stopped by a pause, the frame
   number in a benchmark), never the camera's.
 - **Count.** `snow * density * max_particles / 65536` flakes a cubic metre (rain: a quarter of that, drops are
@@ -1059,8 +1060,11 @@ about 3.2 KB, under the 4096-byte limit).
   procedural six-fold flakes of 32 x 32 pixels, R8, 64 KB, written by `tools/gen_snowflakes.py`): a cell
   picked from its hash, a random turn about the view axis, a slow spin, and a slow tumble (the quad
   squeezed along one axis by `|cos|` of a turning angle, at least 0.3). A smaller flake stays a soft dot.
-  The colour is the same diffuse, capped one either way; in practice shapes show from 1.5 m out to about
-  7 to 10 m (5 to 15 pixels across on 1280 x 720), beyond that a flake is a soft dot of 1.4 to 4 pixels. 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
+  The colour is the same diffuse, capped one either way; a flake drawn 6 pixels across or more takes a
+  shape (at most 20 pixels), smaller ones are a soft dot of 1.4 to 6 pixels. The atlas has four mip levels
+  (32 down to 4 pixels a cell, box filtered, made when it is uploaded) and a little contrast in the
+  fragment shader, so the arms survive at 6 to 20 pixels instead of filtering into a round blob
+  (maintainer, 2026-12-17: "the snow is still just a white circle"). 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
   is a white diffuse thing, not a light: colour = 0.8 x (ambient + sun while up x 0.75 + lamp light x 0.4
   at the flake), capped as above, so at night flakes are dim grey-blue except by a lamp. One flake in
   thirty has a rare, short glint (up to 1.5, for a fraction of a second every few seconds). Sway and glint
@@ -1070,12 +1074,19 @@ about 3.2 KB, under the 4096-byte limit).
   is behind a surface: it fades out over 0.5 m as it reaches one, and "stops" on whatever the camera sees,
   with no terrain or roof heights. The fragment shader reads no scene distance. (A streak is tested at its
   head.)
-- **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). Each of
-  `0.2 * rain_count` instances picks a random pixel every 0.4 s, reads the scene's distance there and at
-  two neighbours (a vertex texture fetch), rebuilds the world point from the camera's rays, and lays a
-  small horizontal quad on it when the surface faces up (normal z at least 0.8, no edges or steep slopes):
-  ground and roofs alike. A ring that widens with a bright dot at the start, 0.2 m at most (at least 1.2
-  pixels). Pixels in the sky, and pixels outside the faded edge of the grid, hide the instance. A splash lives 0.4 s at the pixel it picked, so a fast pan slides it a little (drops do not move with the camera, splashes only for that long).
+- **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). **World-stable
+  and faint** (maintainer, 2026-12-17: the first version's big rings looked bad, slid with the camera and
+  were far too many). A world grid of 3 m cells, 17 each side of the focus' cell (51 m), 3 slots a cell
+  (867 instances); a slot shows a splash in a 0.3 s cycle with a chance of 0.4 x rain x density, at a
+  point of its cell picked from a hash of (cell, slot, cycle). The camera decides nothing about where a
+  splash is. Its height: walking a vertical line through the point from 30 m above the focus to 30 m
+  under it, 2 m a step, until the point goes behind what the camera sees, then seven halvings; the point
+  must then lie on the seen surface (within 3 % of its distance), and that surface must face up (normal z
+  at least 0.8, from two neighbouring pixels). So ground, roofs and car roofs get splashes, and a point
+  hidden behind a wall gets none. A small soft speck with a hint of a ring, under 5 cm (at least 1.2
+  pixels), opacity 0.4 fading with its age: on KH freeplay in full rain about 30 to 40 specks on a
+  1280 x 720 frame, at most a fifth brighter than the ground. Puddles get their own ripples from the
+  ground shading (`lighting.glsl`), not from here.
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
   the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
   lights (fires) and the fixed lamps of the lamp map (`LampMap::lamps()`, scaled by the lamps' strength:
@@ -1103,12 +1114,13 @@ uniform block of about 3.2 KB per kind (the 8 lights, the cell list): no allocat
 **Expected, not measured** (MacBook Air, 1080p): snow or rain 1 at High about 15 to 20 k particles after
 culling (60 to 80 k vertices, each with an eight-light loop, a texture read and a six-step search) and a
 few pixels each: 0.1 to 0.3 ms; Ultra up to twice that; Low (12 k budget, no splashes) under 0.1 ms; the
-splashes 8 k quads of three texture reads each, under 0.1 ms. Before the culling it was about twice the
+splashes 867 quads, each a vertical search of up to 31 + 8 scene-distance reads (in the vertex shader,
+four times), under 0.1 ms. Before the culling it was about twice the
 vertices. To be measured: docs/performance.md "Rain and snow". Nothing is drawn, uploaded or allocated
 while nothing falls or nothing is in view.
 
 **Not done / known limits.** Splashes use the camera's view, so something hidden has none and a wall's foot
-may get a ring that reaches slightly past the wall; rain does not fall *under* a roof from a side view
+may get a speck that reaches slightly past the wall; rain does not fall *under* a roof from a side view
 only because of the scene-distance test; a hill higher than the cells' top (36 m) hides the rain behind it
 correctly but a valley deeper than 4 m under the focus shows a gap; no rain sound, no rain on the camera;
 the glow does not use shadows (a lamp lights drops through walls); no per-map `MapEnvironment` values yet

@@ -162,9 +162,13 @@ TEST_CASE("precip: splashes follow the rain and their setting") {
     PrecipitationInput in;
     in.rain = 1;
     PrecipFrame f = build(settings(10000), in, camera());
-    CHECK(f.splash_instances > 0);
-    CHECK(f.splash_count <= 2500.0f + 0.001f); // never more than a quarter of the budget
-    CHECK(f.splash_count == doctest::Approx(10000.0f * kSplashShare));
+    // A fixed world grid of slots; the rain decides how many of them show a splash.
+    CHECK(f.splash_instances == kSplashCellsPerSide * kSplashCellsPerSide * kSplashSlots);
+    CHECK(f.splash_chance == doctest::Approx(kSplashChance));
+    CHECK(f.splash_cell > 0);
+    in.rain = 0.5f;
+    CHECK(build(settings(10000), in, camera()).splash_chance == doctest::Approx(kSplashChance * 0.5f));
+    in.rain = 1;
 
     PrecipitationSettings no = settings(10000);
     no.splashes = false;

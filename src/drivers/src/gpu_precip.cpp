@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 #include <span>
 #include <string>
 
@@ -114,15 +115,34 @@ SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, const shaders::Sha
 } // namespace
 
 SDL_GPUTexture* GpuPrecip::upload_atlas() {
-    const std::span<const std::uint8_t> atlas = render::snowflake_atlas();
+    // Mip levels down to 4 pixels a cell, each a 2x2 box filter of the one above (the cells are a
+    // power of two, so they never mix). Without them a flake drawn at 6 to 20 pixels from 32-pixel
+    // cells loses its thin arms and reads as a round blob.
+    const std::span<const std::uint8_t> base = render::snowflake_atlas();
     const std::uint32_t size = render::kSnowflakeAtlasPixels;
+    constexpr std::uint32_t kLevels = 4;
+    std::vector<std::uint8_t> atlas(base.begin(), base.end());
+    std::uint32_t level_offset[kLevels]{};
+    for (std::uint32_t level = 1, prev = 0, s = size; level < kLevels; ++level, s /= 2) {
+        const std::uint32_t half = s / 2;
+        level_offset[level] = static_cast<std::uint32_t>(atlas.size());
+        atlas.resize(atlas.size() + half * half);
+        for (std::uint32_t y = 0; y < half; ++y) {
+            for (std::uint32_t x = 0; x < half; ++x) {
+                const std::uint8_t* a = atlas.data() + prev + (2 * y) * s + 2 * x;
+                const std::uint32_t sum = a[0] + a[1] + a[s] + a[s + 1];
+                atlas[level_offset[level] + y * half + x] = static_cast<std::uint8_t>((sum + 2) / 4);
+            }
+        }
+        prev = level_offset[level];
+    }
     SDL_GPUTextureCreateInfo ci{};
     ci.type = SDL_GPU_TEXTURETYPE_2D;
     ci.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
     ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     ci.width = ci.height = size;
     ci.layer_count_or_depth = 1;
-    ci.num_levels = 1;
+    ci.num_levels = kLevels;
     SDL_GPUTexture* texture = SDL_CreateGPUTexture(device_, &ci);
     SDL_GPUTransferBufferCreateInfo ti{};
     ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -142,13 +162,17 @@ SDL_GPUTexture* GpuPrecip::upload_atlas() {
     std::memcpy(mapped, atlas.data(), atlas.size());
     SDL_UnmapGPUTransferBuffer(device_, tb);
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureTransferInfo src{};
-    src.transfer_buffer = tb;
-    SDL_GPUTextureRegion dst{};
-    dst.texture = texture;
-    dst.w = dst.h = size;
-    dst.d = 1;
-    SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    for (std::uint32_t level = 0; level < kLevels; ++level) {
+        SDL_GPUTextureTransferInfo src{};
+        src.transfer_buffer = tb;
+        src.offset = level_offset[level];
+        SDL_GPUTextureRegion dst{};
+        dst.texture = texture;
+        dst.mip_level = level;
+        dst.w = dst.h = size >> level;
+        dst.d = 1;
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    }
     SDL_EndGPUCopyPass(copy);
     SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(device_, tb);
@@ -160,10 +184,17 @@ Result<void> GpuPrecip::create(SDL_GPUDevice* device, SDL_GPUSampler* nearest, S
     device_ = device;
     nearest_ = nearest;
     linear_ = linear;
+    SDL_GPUSamplerCreateInfo si{};
+    si.min_filter = SDL_GPU_FILTER_LINEAR;
+    si.mag_filter = SDL_GPU_FILTER_LINEAR;
+    si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    si.max_lod = 16;
+    atlas_sampler_ = SDL_CreateGPUSampler(device_, &si);
     atlas_ = upload_atlas();
     streaks_ = make_pipeline(device_, shaders::kPrecipVert, shaders::kPrecipFrag, hdr_format);
     splashes_ = make_pipeline(device_, shaders::kPrecipSplashVert, shaders::kPrecipSplashFrag, hdr_format);
-    if (!streaks_ || !splashes_ || !atlas_) {
+    if (!streaks_ || !splashes_ || !atlas_ || !atlas_sampler_) {
         const std::string error = std::string("creating the rain and snow pipelines: ") + SDL_GetError();
         release();
         return make_error(error);
@@ -178,6 +209,10 @@ void GpuPrecip::release() {
     if (atlas_) {
         SDL_ReleaseGPUTexture(device_, atlas_);
         atlas_ = nullptr;
+    }
+    if (atlas_sampler_) {
+        SDL_ReleaseGPUSampler(device_, atlas_sampler_);
+        atlas_sampler_ = nullptr;
     }
     for (SDL_GPUGraphicsPipeline** p : {&streaks_, &splashes_}) {
         if (*p) {
@@ -215,7 +250,7 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
     // under the bloom's threshold (1 of the exposed picture): by day and night they are never lights.
     const float colour_cap = 0.6f / std::max(frame.exposure, 0.05f);
     SDL_BindGPUGraphicsPipeline(pass, streaks_);
-    const SDL_GPUTextureSamplerBinding flake_atlas{atlas_, linear_};
+    const SDL_GPUTextureSamplerBinding flake_atlas{atlas_, atlas_sampler_};
     SDL_BindGPUFragmentSamplers(pass, 0, &flake_atlas, 1);
     SDL_BindGPUVertexSamplers(pass, 0, &scene, 1);
     for (const bool snow : {false, true}) {
@@ -265,7 +300,7 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         SplashCameraUniforms cu{};
         cu.view_projection = view_projection;
         put3(cu.eye, frame.eye, precip.time);
-        put3(cu.forward, forward, precip.splash_count);
+        put3(cu.forward, forward, precip.splash_chance);
         const float p00 = frame.projection.m[0][0], p11 = frame.projection.m[1][1];
         put3(cu.right, right, std::fabs(p00) > 1e-6f ? 1.0f / std::fabs(p00) : 1.0f);
         put3(cu.up, up, std::fabs(p11) > 1e-6f ? 1.0f / std::fabs(p11) : 1.0f);
@@ -274,8 +309,8 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         cu.screen[2] = precip.splash_seconds;
         cu.screen[3] = precip.splash_size;
         put3(cu.focus, precip.focus, precip.fade_end);
-        put3(cu.sun_dir, precip.sun_direction);
-        put3(cu.sun_color, precip.sun_color);
+        put3(cu.sun_dir, precip.sun_direction, precip.splash_cell);
+        put3(cu.sun_color, precip.sun_color, static_cast<float>(render::kSplashCellsPerSide));
         put3(cu.ambient, precip.ambient, static_cast<float>(precip.light_count));
         cu.pixel[0] = precip.pixel_per_depth;
         cu.pixel[1] = precip.splash_alpha;
