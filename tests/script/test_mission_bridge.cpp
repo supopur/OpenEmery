@@ -279,6 +279,16 @@ int Sound()
     return 1;
 }
 
+int Target()
+{
+    OECamera::SetTargetPlayer(2);
+    if (OECamera::GetTargetPlayer() != 2) return 0;
+    Camera::LockCameraZoom();
+    Camera::SetRotation(30.0f, 40.0f, 0.0f);
+    OECamera::ClearTargetPlayer();
+    return OECamera::GetTargetPlayer() == 1;
+}
+
 int Finished() { return g_finished; }
 )";
     auto sid = host.load_source("camera_test.script", source);
@@ -310,4 +320,13 @@ int Finished() { return g_finished; }
     CHECK(sim.script_audio().ambient.size() == 2);
     CHECK(sim.script_camera().restore); // EndCutScene(true, ...) asked for the camera back
     (void)unit;
+
+    // OECamera names the player a camera call acts on; the others keep their cameras.
+    const std::uint8_t host_locks = sim.script_camera().locks;
+    CHECK(call_int(host, *sid, "Target") == 1);
+    sim.tick();
+    const model::ScriptCamera& other = sim.script_camera_of(sim::PlayerId{2});
+    CHECK((other.locks & model::kCameraLockZoom) != 0);
+    CHECK(other.move > 0);
+    CHECK(sim.script_camera().locks == host_locks);
 }

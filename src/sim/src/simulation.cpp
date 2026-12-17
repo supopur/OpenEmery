@@ -1007,10 +1007,10 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetCamera>) {
                 if (system_only() && std::isfinite(c.eye.x) && std::isfinite(c.eye.y) && std::isfinite(c.eye.z)) {
                     const auto jump = [&](PlayerView& v) {
+                        release_script_camera(v); // put somewhere: no follow or turn goes on
                         v.jump_eye = v.eye = c.eye;
                         ++v.jumps;
                     };
-                    release_script_camera(); // the camera is put somewhere: no follow or turn goes on
                     // The player a script answers, or everybody (a mission's camera).
                     if (script_player_ != kNoPlayer) {
                         jump(edit_view(script_player_));
@@ -4011,7 +4011,6 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.freeplay_score = freeplay_.score;
     out.freeplay_events = freeplay_.active_events;
     out.freeplay_over = freeplay_.over;
-    out.script_camera = script_camera_;
     out.script_audio = script_audio_;
     out.weather = freeplay_.weather;
     out.mission_objectives = mission_.objectives;
@@ -4110,6 +4109,7 @@ void Simulation::write_player(PlayerId player, ObjectId watched, Snapshot& out) 
     const PlayerView& view = view_of(player);
     out.camera_jump = view.jumps;
     out.camera_jump_eye = view.jump_eye;
+    out.script_camera = view.camera;
     const auto groups = groups_.find(player.value);
     for (std::size_t g = 0; g < out.groups.size(); ++g) {
         if (groups == groups_.end()) {

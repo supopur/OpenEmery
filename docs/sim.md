@@ -727,10 +727,14 @@ original's is **unknown**), and hints show in `HelpTextWindow.xml` over the navi
 ## Script camera and sound
 
 State of the simulation that every view carries out itself (D-108): `model::ScriptCamera` and
-`model::ScriptAudio` (`oe/model/script_view.hpp`) in `Snapshot::script_camera` and `script_audio`,
-changed by game-only commands (`CameraMove`, `CameraFollow`, `CameraSpin`, `CameraShake`,
+`model::ScriptAudio` (`oe/model/script_view.hpp`) in `Snapshot::script_camera` and `script_audio`.
+The camera is **per player** (D-109): each player's `PlayerView` holds its `ScriptCamera`, the snapshot carries
+it in the per-player part (`write_player`, field `kScriptCamera` of the player mask), and a script's camera
+call moves only the player it targets. Music and ambient volumes are shared. Both are changed by game-only commands (`CameraMove`, `CameraFollow`, `CameraSpin`, `CameraShake`,
 `CameraShakeEnabled`, `CameraLock`, `SetCameraPitchLimit`, `PlayMusic`, `SetMusicLevel`,
-`SetAmbientVolume`; `src/presentation.cpp`).
+`SetAmbientVolume`; `src/presentation.cpp`). Each camera command and `SetMissionCutscene` has a `player`
+field: none means `Simulation::camera_player()`, the player a script named (below), else the one it answers
+(`script_player`), else the host (the mission's player); an invalid player is refused.
 
 - **Moves:** `Camera::StartTransition(name, seconds)`, `StartTransition(pos, yaw, pitch, roll, seconds)`,
   `Move(name, seconds)` become a `CameraMove`; `SetCameraToLocation`, `SetRotation`, `LookAt` and
@@ -769,10 +773,17 @@ changed by game-only commands (`CameraMove`, `CameraFollow`, `CameraSpin`, `Came
   `PlayTextureVideo`; `Game::SetMapBoundsBlockCamera`; hiding the interface and drawing black bars in a
   cut-scene; the soundtrack of free play without a script; `oe-viewer` plays music only with `--audio`.
 
-**Multiplayer (maintainer, 2026-12-17, not built yet):** a script's camera move affects only the player it
-targets (default: the player who caused it, else the mission's player; a script can name one); the other
-players keep their cameras (D-109). Today `ScriptCamera` is shared state and every view carries it out.
-Per-player state would move it to the per-player part of the snapshot with a target on each command.
+**Multiplayer (maintainer, 2026-12-17; D-109):** a script's camera move affects only the player it targets;
+the others keep their cameras. A script names one with `OECamera::SetTargetPlayer(player)` (a player number,
+`ClearTargetPlayer()` goes back to the default, `GetTargetPlayer()` reads it; the choice is the host's, not
+replicated). `Camera::Get*`, `IsCameraTransitioning` and the other queries read the target's camera.
+`StartCutScene` marks the target's camera as in a cut-scene (`ScriptCamera::cutscene`: the view takes no
+input and remembers its camera); `EndCutScene` and the end of the mission let every such camera go.
+The base game's missions never name a player, so in single-player everything is the host's.
+
+**Mission end:** `EndMission` writes the comment into the ticker (red for a failure) and plays
+`Audio/FX/misc/failed.wav` or `points.wav` (a non-positional `PlaySound`; which file the original plays is
+**likely**, the engine names both). The original shows no statistics screen (maintainer, 2026-12-17).
 
 ## Virtual objects
 

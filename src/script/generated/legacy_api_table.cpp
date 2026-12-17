@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1460;
+const std::size_t kFunctionCount = 1463;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1362,6 +1362,9 @@ const FunctionInfo kFunctions[] = {
     {"SDialog", "GetEvent", "bool SDialog::GetEvent(SDialogEvent&)", false},
     {"SDialog", "GetControl", "void* SDialog::GetControl(const char*)", false},
     {"SDialog", "GetCaption", "const char* SDialog::GetCaption(const char*)", false},
+    {"OECamera", "SetTargetPlayer", "void OECamera::SetTargetPlayer(int)", true},
+    {"OECamera", "GetTargetPlayer", "int OECamera::GetTargetPlayer()", true},
+    {"OECamera", "ClearTargetPlayer", "void OECamera::ClearTargetPlayer()", true},
     {"OEData", "Has", "bool OEData::Has(GameObject*, const char*)", true},
     {"OEData", "Remove", "void OEData::Remove(GameObject*, const char*)", true},
     {"OEData", "SetInt", "void OEData::SetInt(GameObject*, const char*, int)", true},
@@ -1470,7 +1473,7 @@ const FunctionInfo kFunctions[] = {
     {"OETimer", "SetPaused", "void OETimer::SetPaused(int, bool)", true},
 };
 
-const std::size_t kScopeCount = 47;
+const std::size_t kScopeCount = 48;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1511,6 +1514,7 @@ const ScopeInfo kScopes[] = {
     {"EditorScript", "class", ""},
     {"SDialog", "class", ""},
     {"SDialogEvent", "struct", ""},
+    {"OECamera", "namespace", ""},
     {"OEData", "namespace", ""},
     {"OEEvent", "namespace", ""},
     {"OEFire", "namespace", ""},
@@ -1949,7 +1953,7 @@ const ConstantInfo kConstants[] = {
     {"OEQuery", "HIDDEN"},
 };
 
-std::uint64_t g_call_counts[1460] = {};
+std::uint64_t g_call_counts[1463] = {};
 
 void* neutral_object(std::string_view class_name)
 {

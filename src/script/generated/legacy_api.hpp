@@ -1660,6 +1660,12 @@ void Kill();
 void Boost(int, Process::ProcessPriority);
 }
 
+namespace OECamera {
+void SetTargetPlayer(int);
+int GetTargetPlayer();
+void ClearTargetPlayer();
+}
+
 namespace OEData {
 bool Has(GameObject*, const char*);
 void Remove(GameObject*, const char*);

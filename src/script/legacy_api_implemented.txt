@@ -1081,3 +1081,8 @@ Game::StopAmbientSound(const char*)
 Camera::Move(const char*,const float)
 Camera::StartTransition(const char*,float,bool,bool)
 Camera::StartTransition(const Vector&,float,float,float,float,bool,bool)
+
+# OpenEmery: whose camera script camera calls act on (D-109)
+OECamera::SetTargetPlayer(int)
+OECamera::GetTargetPlayer()
+OECamera::ClearTargetPlayer()

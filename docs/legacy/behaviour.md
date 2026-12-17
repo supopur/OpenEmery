@@ -267,8 +267,8 @@ range flee from it) are **likely**, not confirmed.
 
 - **In multiplayer** a script's camera move affects only the player it targets; the others keep their
   own cameras (**confirmed**, maintainer). The target is, by default, the player who caused it or the
-  mission's player; the script can name one. OpenEmery does not do this yet: `CameraMove` and the
-  other camera commands reach every view ([sim.md](../sim.md) "Script camera and sound", D-109).
+  mission's player; the script can name one (OpenEmery: `OECamera::SetTargetPlayer`;
+  [sim.md](../sim.md) "Script camera and sound", D-109).
 - **Player input while a script has the camera:** the maintainer does not know. OpenEmery locks the
   camera input of the targeted player during a cut-scene and during a move, and until the script
   lets go (**likely**; to confirm).

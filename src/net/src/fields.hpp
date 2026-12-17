@@ -122,7 +122,7 @@ template <class A> void fields(A& a, sim::WeatherState& w) {
 template <class A> void fields(A& a, model::ScriptCamera& c) {
     a(c.move, c.restore, c.eye, c.forward, c.seconds, c.move_started, c.follow, c.offset, c.look_at, c.spin,
       c.spin_rate, c.spin_angle, c.spin_started, c.shake, c.shake_strength, c.shake_seconds, c.shake_started,
-      c.shake_enabled, c.locks, c.min_pitch, c.max_pitch);
+      c.shake_enabled, c.locks, c.cutscene, c.min_pitch, c.max_pitch);
 }
 template <class A> void fields(A& a, model::AmbientVolume& v) {
     a(v.name, v.by_file, v.volume);

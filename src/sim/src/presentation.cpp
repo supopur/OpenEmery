@@ -41,13 +41,23 @@ const model::MapCameraView* Simulation::map_camera(std::string_view name) const 
     return nullptr;
 }
 
-void Simulation::release_script_camera() {
-    script_camera_.follow = 0;
-    script_camera_.look_at = 0;
-    script_camera_.offset = {};
-    if (script_camera_.spin_angle != 0) {
-        ++script_camera_.spin;
-        script_camera_.spin_rate = script_camera_.spin_angle = 0;
+void Simulation::release_script_camera(PlayerView& view) {
+    model::ScriptCamera& camera = view.camera;
+    camera.follow = 0;
+    camera.look_at = 0;
+    camera.offset = {};
+    if (camera.spin_angle != 0) {
+        ++camera.spin;
+        camera.spin_rate = camera.spin_angle = 0;
+    }
+}
+
+void Simulation::end_cutscene_cameras() {
+    for (auto& [player, view] : views_) {
+        if (view.camera.cutscene) {
+            view.camera.cutscene = false;
+            release_script_camera(view);
+        }
     }
 }
 
@@ -70,19 +80,45 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
                                                  "only the game may do this"});
         return true;
     }
-    model::ScriptCamera& camera = script_camera_;
+    // The camera commands act on one player's camera: the one named, else the one a script
+    // answers, else the host's (the mission's player; docs/sim.md "Script camera and sound").
+    const PlayerId named = std::visit(
+        [](const auto& c) -> PlayerId {
+            using T = std::decay_t<decltype(c)>;
+            if constexpr (std::is_same_v<T, cmd::CameraMove> || std::is_same_v<T, cmd::CameraFollow> ||
+                          std::is_same_v<T, cmd::CameraSpin> || std::is_same_v<T, cmd::CameraShake> ||
+                          std::is_same_v<T, cmd::CameraShakeEnabled> || std::is_same_v<T, cmd::CameraLock> ||
+                          std::is_same_v<T, cmd::SetCameraPitchLimit>) {
+                return c.player;
+            } else {
+                return kNoPlayer;
+            }
+        },
+        msg.command);
+    const bool camera_command = !std::holds_alternative<cmd::PlayMusic>(msg.command) &&
+                                !std::holds_alternative<cmd::SetMusicLevel>(msg.command) &&
+                                !std::holds_alternative<cmd::SetAmbientVolume>(msg.command);
+    const PlayerId target = named != kNoPlayer ? named : camera_player();
+    if (camera_command && (target.value == 0 || target.value > kMaxPlayerId)) {
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+                                                 "no such player"});
+        return true;
+    }
+    PlayerView* player_view = camera_command ? &edit_view(target) : nullptr;
+    model::ScriptCamera dummy;
+    model::ScriptCamera& camera = player_view ? player_view->camera : dummy;
     if (const auto* c = std::get_if<cmd::CameraMove>(&msg.command)) {
         if (!finite(c->eye) || !finite(c->forward)) {
             return true;
         }
-        release_script_camera();
+        release_script_camera(*player_view);
         ++camera.move;
         camera.restore = c->restore;
         camera.eye = c->eye;
         camera.forward = c->forward;
         camera.seconds = within(c->seconds, 0.0f, kLongestMove);
         camera.move_started = time();
-        camera_move_report_ = c->report;
+        player_view->move_report = c->report;
     } else if (const auto* f = std::get_if<cmd::CameraFollow>(&msg.command)) {
         camera.follow = world_.exists(f->follow) ? f->follow.value : 0;
         camera.look_at = world_.exists(f->look_at) ? f->look_at.value : 0;
@@ -130,31 +166,30 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
 }
 
 void Simulation::update_script_camera() {
-    model::ScriptCamera& camera = script_camera_;
-    if (camera.follow != 0 && !world_.exists(ObjectId{camera.follow})) {
-        camera.follow = 0;
-    }
-    if (camera.look_at != 0 && !world_.exists(ObjectId{camera.look_at})) {
-        camera.look_at = 0;
-    }
-    if (camera_move_done_ == camera.move || time() < camera.move_started + static_cast<double>(camera.seconds)) {
-        return;
-    }
-    camera_move_done_ = camera.move;
-    // Without a view (tools, tests) scripts still read back where they sent the camera;
-    // a view's own reports replace this.
-    if (!camera.restore && (camera.forward.x != 0 || camera.forward.y != 0 || camera.forward.z != 0)) {
-        default_view_.eye = camera.eye;
-        default_view_.forward = camera.forward;
-        for (auto& [player, v] : views_) {
-            v.eye = camera.eye;
-            v.forward = camera.forward;
+    for (auto& [player, view] : views_) {
+        model::ScriptCamera& camera = view.camera;
+        if (camera.follow != 0 && !world_.exists(ObjectId{camera.follow})) {
+            camera.follow = 0;
         }
-    }
-    if (camera_move_report_) {
-        MissionCall call;
-        call.kind = MissionCall::Kind::CameraTransitionFinished;
-        queue_mission_call(std::move(call));
+        if (camera.look_at != 0 && !world_.exists(ObjectId{camera.look_at})) {
+            camera.look_at = 0;
+        }
+        if (view.move_done == camera.move ||
+            time() < camera.move_started + static_cast<double>(camera.seconds)) {
+            continue;
+        }
+        view.move_done = camera.move;
+        // Without a view (tools, tests) scripts still read back where they sent the camera;
+        // a view's own reports replace this.
+        if (!camera.restore && (camera.forward.x != 0 || camera.forward.y != 0 || camera.forward.z != 0)) {
+            view.eye = camera.eye;
+            view.forward = camera.forward;
+        }
+        if (view.move_report) {
+            MissionCall call;
+            call.kind = MissionCall::Kind::CameraTransitionFinished;
+            queue_mission_call(std::move(call));
+        }
     }
 }
 

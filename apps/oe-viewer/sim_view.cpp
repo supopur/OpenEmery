@@ -378,7 +378,7 @@ void SimView::sync_camera(const sim::Snapshot& latest, double time,
     // What a script asked for, over what the player did this frame.
     render::ScriptCameraScene shot;
     shot.time = time;
-    shot.cutscene = latest.mission.active && latest.mission.cutscene;
+    shot.cutscene = latest.script_camera.cutscene; // this player's: the mission's can name another
     shot.object_position = where;
     shot.ground_height = [this](float x, float y) { return link_->ground_height(x, y); };
     camera_driver_.apply(camera, latest.script_camera, shot);

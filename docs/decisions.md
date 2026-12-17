@@ -8,11 +8,13 @@ decision by adding a new entry that supersedes the old one; don't edit history.
 The maintainer's answers ([behaviour.md](legacy/behaviour.md) "Script camera", "Missions"):
 - A script camera move affects only the player it targets, by default the player who caused it or the
   mission's player; a script can name one. So the camera commands of D-108 get a target player
-  (`PlayerId`, none = the mission's player) and the snapshot carries each player's `ScriptCamera` in its
-  per-player part, not the shared one. **Not built yet**: today every view gets the same state and a move
-  reaches all players.
+  (`PlayerId`, none = the one the script answers, else the host) and each player's `ScriptCamera` lives in
+  their `PlayerView` and travels in the per-player part of the snapshot (player mask bit `kScriptCamera`),
+  not the shared one. A script names the target with `OECamera::SetTargetPlayer` (`api/openemery/camera.json`).
+  Music and ambient volumes stay shared. Built.
 - The mission end needs no result screen: the ticker message and a sound are enough, which is what
-  `EndMission` does (the sound is not played yet).
+  `EndMission` does; the files are `failed.wav` and `points.wav` of `Audio/FX/misc` (the engine names them;
+  which one plays when is **likely**).
 - Player camera input is locked while a script has the camera (cut-scene, move, locks): **likely**, the
   maintainer does not know.
 

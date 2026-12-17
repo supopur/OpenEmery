@@ -118,6 +118,10 @@ TEST_CASE("sim mission: objectives, timers and the countdown") {
     sim.execute(cmd::StartMissionTimer{"late", dt, false, false});
     sim.execute(cmd::EndMission{static_cast<std::uint8_t>(MissionResult::Succeeded), "", "well done", 2.0f});
     CHECK(sim.mission_status().result == MissionResult::Succeeded);
+    // The original only writes a line into the ticker and plays a sound.
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds()[0].path == "mod:Audio/FX/misc/points.wav");
+    CHECK_FALSE(sim.sounds()[0].positional);
     CHECK_FALSE(sim.is_mission_timer_started("late"));
     sim.execute(cmd::EndMission{static_cast<std::uint8_t>(MissionResult::Failed), "r", "", 0.0f});
     CHECK(sim.mission_status().result == MissionResult::Succeeded);
@@ -286,4 +290,60 @@ TEST_CASE("sim sound: music and ambient volumes are kept for the views") {
     Snapshot snapshot;
     sim.write_snapshot(snapshot);
     CHECK(snapshot.script_audio.ambient.size() == 2);
+}
+
+TEST_CASE("sim mission: a failed mission plays the failure sound and a line in the ticker") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::EndMission{static_cast<std::uint8_t>(MissionResult::Failed), "r", "too bad", 0.0f});
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds()[0].path == "mod:Audio/FX/misc/failed.wav");
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    sim.write_player(kHostPlayer, kNoObject, snap);
+    REQUIRE(!snap.messages.empty());
+    CHECK(snap.messages.back().text == "too bad");
+}
+
+TEST_CASE("sim camera: a script's camera call moves only the player it targets") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    const PlayerId second{2};
+    const Vec3 forward = model::camera_forward(0.0f, 30.0f);
+
+    // Without a target the mission's player (the host) is meant.
+    sim.execute(cmd::CameraMove{{10, 20, 300}, forward, 0.0f, false, false});
+    // A named player's camera is theirs alone.
+    sim.execute(cmd::CameraMove{{50, 60, 700}, forward, 0.0f, false, false, second});
+    sim.execute(cmd::CameraLock{model::kCameraLockZoom, true, second});
+    sim.tick();
+
+    Snapshot host, other;
+    sim.write_snapshot(host);
+    other = host;
+    sim.write_player(kHostPlayer, kNoObject, host);
+    sim.write_player(second, kNoObject, other);
+    CHECK(host.script_camera.eye.z == doctest::Approx(300.0f));
+    CHECK(other.script_camera.eye.z == doctest::Approx(700.0f));
+    CHECK(host.script_camera.locks == 0);
+    CHECK(other.script_camera.locks == model::kCameraLockZoom);
+
+    // A script that names a player reads that player's camera; the cut-scene is theirs, too.
+    sim.set_camera_target(second);
+    CHECK(sim.script_camera().eye.z == doctest::Approx(700.0f));
+    sim.execute(cmd::SetMissionCutscene{true, second});
+    sim.write_player(second, kNoObject, other);
+    sim.write_player(kHostPlayer, kNoObject, host);
+    CHECK(other.script_camera.cutscene);
+    CHECK_FALSE(host.script_camera.cutscene);
+    sim.execute(cmd::SetMissionCutscene{false});
+    sim.write_player(second, kNoObject, other);
+    CHECK_FALSE(other.script_camera.cutscene);
+    sim.set_camera_target(kNoPlayer);
+    CHECK(sim.script_camera().eye.z == doctest::Approx(300.0f));
+
+    // A player nobody is refused.
+    sim.execute(cmd::CameraMove{{0, 0, 1}, forward, 0.0f, false, false, PlayerId{999}});
+    sim.write_player(kHostPlayer, kNoObject, host);
+    CHECK(host.script_camera.eye.z == doctest::Approx(300.0f));
 }

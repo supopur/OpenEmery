@@ -372,25 +372,25 @@ template <class A> void fields(A& a, cmd::SetWeather& c) {
 }
 template <class A> void fields(A&, cmd::EndFreeplay&) {}
 template <class A> void fields(A& a, cmd::CameraMove& c) {
-    a(c.eye, c.forward, c.seconds, c.restore, c.report);
+    a(c.eye, c.forward, c.seconds, c.restore, c.report, c.player);
 }
 template <class A> void fields(A& a, cmd::CameraFollow& c) {
-    a(c.follow, c.look_at, c.offset);
+    a(c.follow, c.look_at, c.offset, c.player);
 }
 template <class A> void fields(A& a, cmd::CameraSpin& c) {
-    a(c.rate, c.angle);
+    a(c.rate, c.angle, c.player);
 }
 template <class A> void fields(A& a, cmd::CameraShake& c) {
-    a(c.strength, c.seconds);
+    a(c.strength, c.seconds, c.player);
 }
 template <class A> void fields(A& a, cmd::CameraShakeEnabled& c) {
-    a(c.enabled);
+    a(c.enabled, c.player);
 }
 template <class A> void fields(A& a, cmd::CameraLock& c) {
-    a(c.locks, c.locked);
+    a(c.locks, c.locked, c.player);
 }
 template <class A> void fields(A& a, cmd::SetCameraPitchLimit& c) {
-    a(c.upper, c.degrees);
+    a(c.upper, c.degrees, c.player);
 }
 template <class A> void fields(A& a, cmd::PlayMusic& c) {
     a(c.soundtrack, c.level);
@@ -450,7 +450,7 @@ template <class A> void fields(A& a, cmd::ModifyMissionTimer& c) {
     a(c.name, c.seconds);
 }
 template <class A> void fields(A& a, cmd::SetMissionCutscene& c) {
-    a(c.running);
+    a(c.running, c.player);
 }
 template <class A> void fields(A& a, cmd::SetMissionBlackBars& c) {
     a(c.shown);

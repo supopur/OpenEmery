@@ -1121,6 +1121,7 @@ struct ModifyMissionTimer {
 };
 struct SetMissionCutscene {
     bool running = true;
+    PlayerId player = kNoPlayer; // whose camera is in the cut-scene (like the camera commands)
 };
 struct SetMissionBlackBars {
     bool shown = true;
@@ -1147,7 +1148,8 @@ struct SetWeather {
 // A challenge is lost: no more events. The game only.
 struct EndFreeplay {};
 // What scripts ask of the players' cameras and speakers (docs/sim.md "Script camera and
-// sound"). All of them are for the game only.
+// sound"). All of them are for the game only. The camera commands act on one player,
+// `player`: none means the one a script answers, else the host (the mission's player).
 // The views move to this pose over `seconds`; with `restore`, back to where they were when
 // the cut-scene began. A zero `forward` keeps each view's own. With `report` the mission's
 // OnCameraTransitionFinished runs when the time has passed.
@@ -1157,35 +1159,42 @@ struct CameraMove {
     float seconds = 0;
     bool restore = false;
     bool report = false;
+    PlayerId player = kNoPlayer;
 };
 // The views stay with an object, turn to one, or (both none) are the player's again.
 struct CameraFollow {
     ObjectId follow;
     ObjectId look_at;
     Vec3 offset;
+    PlayerId player = kNoPlayer;
 };
 // The views turn around the point they look at: radians per second (positive
 // counter-clockwise) and radians in all.
 struct CameraSpin {
     float rate = 0;
     float angle = 0;
+    PlayerId player = kNoPlayer;
 };
 struct CameraShake {
     float strength = 0;
     float seconds = 0;
+    PlayerId player = kNoPlayer;
 };
 struct CameraShakeEnabled {
     bool enabled = true;
+    PlayerId player = kNoPlayer;
 };
 // model::kCameraLock... bits the players lose or get back.
 struct CameraLock {
     std::uint8_t locks = 0;
     bool locked = true;
+    PlayerId player = kNoPlayer;
 };
 // The camera's pitch in degrees; negative: no limit.
 struct SetCameraPitchLimit {
     bool upper = false;
     float degrees = -1;
+    PlayerId player = kNoPlayer;
 };
 // Starts a soundtrack of the mod at an intensity; an empty name stops the music.
 struct PlayMusic {

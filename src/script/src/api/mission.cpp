@@ -193,15 +193,21 @@ int SetCounter(const char* name, int value) {
 
 void ResetCounters() { command(sim::cmd::ResetMissionCounters{}); }
 
+// The player the script named for camera calls (OECamera::SetTargetPlayer), else none.
+sim::PlayerId camera_target() {
+    const sim::Simulation* s = bridge::simulation();
+    return s ? s->camera_target() : sim::kNoPlayer;
+}
+
 // The argument's meaning is **unknown**.
-void StartCutScene(bool) { command(sim::cmd::SetMissionCutscene{true}); }
+void StartCutScene(bool) { command(sim::cmd::SetMissionCutscene{true, camera_target()}); }
 
 // EndCutScene(true, 4.0f): **likely** the camera goes back to where the player had it, in
 // that many seconds. StartCutScene's argument is **unknown**.
 void EndCutScene(bool restore, float seconds) {
     command(sim::cmd::SetMissionCutscene{false});
     if (restore) {
-        command(sim::cmd::CameraMove{{}, {}, seconds, true, false});
+        command(sim::cmd::CameraMove{{}, {}, seconds, true, false, camera_target()});
     }
 }
 

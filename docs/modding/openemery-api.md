@@ -296,6 +296,21 @@ mod's rules say so.
   the next.
 - **Multiplayer:** timers run on the server only, like all scripts.
 
+## OECamera: whose camera a script moves
+
+In multiplayer a `Camera::` call of a script (shots, follow, shake, locks, a cut-scene) moves the camera of
+**one player**; the others keep theirs. By default that is the player the script answers (who caused the
+call), else the host: the player of the mission. A script can name another.
+
+| Function | What it does |
+|---|---|
+| `SetTargetPlayer(player)` | the `Camera::` calls and `Mission::StartCutScene` that follow act on this player (1 is the host) |
+| `ClearTargetPlayer()` | back to the default |
+| `GetTargetPlayer()` | the player the calls act on now |
+
+`Camera::GetRotation`, `IsCameraTransitioning` and the other questions answer for the same player.
+Single-player scripts never need it. Guard calls with `#ifdef OPENEMERY` in scripts that also run in the original.
+
 ## OEEvent: reacting to what happens
 
 Subscribe to engine events (fires, arrivals, injuries, virtual areas, commands) or custom

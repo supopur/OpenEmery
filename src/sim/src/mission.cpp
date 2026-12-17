@@ -289,8 +289,13 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         }
     } else if (const auto* scene = std::get_if<cmd::SetMissionCutscene>(&msg.command)) {
         mission_.status.cutscene = scene->running;
-        if (!scene->running) {
-            release_script_camera();
+        if (scene->running) {
+            const PlayerId target = scene->player != kNoPlayer ? scene->player : camera_player();
+            if (target.value <= kMaxPlayerId) {
+                edit_view(target).camera.cutscene = true;
+            }
+        } else {
+            end_cutscene_cameras();
         }
     } else if (const auto* bars = std::get_if<cmd::SetMissionBlackBars>(&msg.command)) {
         mission_.status.black_bars = bars->shown;
@@ -305,13 +310,22 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         mission_.status.comment = end->comment;
         mission_.status.rating = std::isfinite(end->rating) ? end->rating : 0.0f;
         mission_.status.cutscene = false;
+        end_cutscene_cameras();
         mission_.status.black_bars = false;
         mission_.timers.clear();
         mission_.countdown = {};
+        // The original only writes a line into the ticker and plays a sound (maintainer, 2026-12-17);
+        // which file is likely: the engine names failed.wav and points.wav (docs/legacy/behaviour.md).
         if (!end->comment.empty()) {
+            const Vec3 line_color = end->result == static_cast<std::uint8_t>(MissionResult::Failed) ? Vec3{1, 0.4f, 0.4f}
+                                                                                                : Vec3{1, 1, 1};
             apply(CommandMessage{kSystemPlayer,
-                                 cmd::ShowMessage{MessageKind::Ticker, kNoObject, end->comment, -1.0f, {1, 1, 1}}});
+                                 cmd::ShowMessage{MessageKind::Ticker, kNoObject, end->comment, -1.0f, line_color}});
         }
+        const bool failed = end->result == static_cast<std::uint8_t>(MissionResult::Failed);
+        apply(CommandMessage{kSystemPlayer,
+                             cmd::PlaySound{failed ? "mod:Audio/FX/misc/failed.wav" : "mod:Audio/FX/misc/points.wav",
+                                            {}, false, false, 3.0f, kNoObject}});
     } else if (const auto* pause = std::get_if<cmd::SetMissionUpdateOnPause>(&msg.command)) {
         mission_.update_on_pause = pause->enabled;
     } else if (const auto* arrived = std::get_if<cmd::AnnounceSquadArrival>(&msg.command)) {

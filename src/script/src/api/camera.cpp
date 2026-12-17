@@ -10,11 +10,18 @@
 namespace oe::legacy_api {
 namespace {
 
+// The player a script named with OECamera::SetTargetPlayer, else none: the simulation then
+// takes the player the script answers (docs/sim.md "Script camera and sound").
+sim::PlayerId named_player() {
+    const sim::Simulation* s = bridge::simulation();
+    return s ? s->camera_target() : sim::kNoPlayer;
+}
+
 bool finite(const Vector& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 void move(oe::Vec3 eye, oe::Vec3 forward, float seconds, bool report) {
     if (bridge::simulation()) {
-        bridge::execute(sim::cmd::CameraMove{eye, forward, std::isfinite(seconds) ? seconds : 0.0f, false, report});
+        bridge::execute(sim::cmd::CameraMove{eye, forward, std::isfinite(seconds) ? seconds : 0.0f, false, report, named_player()});
     }
 }
 
@@ -38,7 +45,7 @@ void turn(float yaw, float pitch) {
 
 void lock(std::uint8_t bits, bool locked) {
     if (bridge::simulation()) {
-        bridge::execute(sim::cmd::CameraLock{bits, locked});
+        bridge::execute(sim::cmd::CameraLock{bits, locked, named_player()});
     }
 }
 
@@ -60,7 +67,7 @@ void follow(const GameObject* object, const GameObject* look, oe::Vec3 offset) {
     if (bridge::simulation()) {
         const sim::ObjectId a = object ? bridge::as_object(*object) : sim::kNoObject;
         const sim::ObjectId b = look ? bridge::as_object(*look) : sim::kNoObject;
-        bridge::execute(sim::cmd::CameraFollow{a, b, offset});
+        bridge::execute(sim::cmd::CameraFollow{a, b, offset, named_player()});
     }
 }
 
@@ -76,7 +83,7 @@ float pitch_limit(bool upper) {
 
 void set_pitch_limit(bool upper, float degrees) {
     if (bridge::simulation()) {
-        bridge::execute(sim::cmd::SetCameraPitchLimit{upper, degrees});
+        bridge::execute(sim::cmd::SetCameraPitchLimit{upper, degrees, named_player()});
     }
 }
 
@@ -141,7 +148,7 @@ void Camera::LookAtTarget(const GameObject* target, bool, float, float) {
     // Looking at what is followed is one thing; else it replaces the follow.
     const sim::ObjectId id = bridge::as_object(*target);
     const bool same = id && s->script_camera().follow == id.value;
-    bridge::execute(sim::cmd::CameraFollow{same ? id : sim::kNoObject, id, {}});
+    bridge::execute(sim::cmd::CameraFollow{same ? id : sim::kNoObject, id, {}, named_player()});
 }
 
 // The third argument's meaning is **unknown** (the base game passes true with a zero
@@ -165,7 +172,7 @@ void Camera::Rotate(float yaw, float, float, float speed) {
         return;
     }
     const float rate = std::copysign(std::fabs(speed) * kPerDegree, yaw);
-    bridge::execute(sim::cmd::CameraSpin{rate, std::fabs(yaw) * kPerDegree});
+    bridge::execute(sim::cmd::CameraSpin{rate, std::fabs(yaw) * kPerDegree, named_player()});
 }
 
 bool Camera::IsCameraTransitioning() {
@@ -204,15 +211,38 @@ float Camera::GetMaxCamPitch() { return pitch_limit(true); }
 
 void Camera::SetShakingEnabled(bool enabled) {
     if (bridge::simulation()) {
-        bridge::execute(sim::cmd::CameraShakeEnabled{enabled});
+        bridge::execute(sim::cmd::CameraShakeEnabled{enabled, named_player()});
     }
 }
 
 // **likely**: a strength and how long it lasts, in seconds.
 void Camera::StartCamShake(float strength, float seconds, bool) {
     if (bridge::simulation() && std::isfinite(strength) && std::isfinite(seconds)) {
-        bridge::execute(sim::cmd::CameraShake{strength, seconds});
+        bridge::execute(sim::cmd::CameraShake{strength, seconds, named_player()});
     }
 }
+
+// OpenEmery: in multiplayer a camera call acts on one player (D-109). By default that is
+// the player the script answers, else the host. A script can name another until it clears it.
+namespace OECamera {
+
+void SetTargetPlayer(int player) {
+    if (sim::Simulation* s = bridge::simulation(); s && player > 0 && player <= static_cast<int>(sim::kMaxPlayerId)) {
+        s->set_camera_target(sim::PlayerId{static_cast<std::uint32_t>(player)});
+    }
+}
+
+int GetTargetPlayer() {
+    const sim::Simulation* s = bridge::simulation();
+    return s ? static_cast<int>(s->camera_player().value) : 0;
+}
+
+void ClearTargetPlayer() {
+    if (sim::Simulation* s = bridge::simulation()) {
+        s->set_camera_target(sim::kNoPlayer);
+    }
+}
+
+} // namespace OECamera
 
 } // namespace oe::legacy_api

@@ -461,12 +461,23 @@ class Simulation {
     std::int32_t freeplay_score() const { return freeplay_.score; }
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
     bool freeplay_over() const { return freeplay_.over; }
-    const model::ScriptCamera& script_camera() const { return script_camera_; }
+    // The camera state of the player a script answers (the host without one); each player has
+    // their own (docs/sim.md "Script camera and sound").
+    const model::ScriptCamera& script_camera() const { return view_of(camera_player()).camera; }
+    const model::ScriptCamera& script_camera_of(PlayerId player) const { return view_of(player).camera; }
+    // Who the camera calls of a script act on, if it named one (OECamera::SetTargetPlayer); else none.
+    void set_camera_target(PlayerId player) { camera_target_ = player; }
+    PlayerId camera_target() const { return camera_target_; }
+    // The player the camera calls of a script act on: the one it named, else the one it answers.
+    PlayerId camera_player() const { return camera_target_ != kNoPlayer ? camera_target_ : context_player(); }
     const model::ScriptAudio& script_audio() const { return script_audio_; }
     // The map's named camera (case ignored), else null.
     const model::MapCameraView* map_camera(std::string_view name) const;
     // A CameraMove of a script is still under way.
-    bool camera_moving() const { return camera_move_done_ != script_camera_.move; }
+    bool camera_moving() const {
+        const PlayerView& v = view_of(camera_player());
+        return v.move_done != v.camera.move;
+    }
     const WeatherState& weather() const { return freeplay_.weather; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
 
@@ -503,8 +514,9 @@ class Simulation {
     std::optional<float> camera_max_z() const { return camera_max_z_; }
     // Where the player looks from, as a view reported it or a script set it: the player
     // the running script answers (script_player), else the host.
-    Vec3 camera_eye() const { return view_of(context_player()).eye; }
-    Vec3 camera_forward() const { return view_of(context_player()).forward; }
+    // A script that named a camera player (OECamera::SetTargetPlayer) reads that player's.
+    Vec3 camera_eye() const { return view_of(camera_player()).eye; }
+    Vec3 camera_forward() const { return view_of(camera_player()).forward; }
     // Members of the unit group `group` (1..kGroupCount) of that player, else empty.
     std::vector<ObjectId> group(std::int32_t group) const;
 
@@ -816,6 +828,9 @@ class Simulation {
         Vec3 eye, forward{0, 0.766f, -0.643f}; // until a view reports its own
         Vec3 jump_eye;                         // where a script moved it last
         std::uint32_t jumps = 0;
+        model::ScriptCamera camera;            // what scripts asked of this player's camera
+        std::uint32_t move_done = 0;           // the last CameraMove whose time has passed
+        bool move_report = false;              // the mission is told when the move ends
     };
     PlayerId context_player() const { return script_player_ != kNoPlayer ? script_player_ : kHostPlayer; }
     // Who a command acts for: its issuer, or for the game's the player a script answers.
@@ -1028,13 +1043,12 @@ class Simulation {
         mission_calls_made_{};
     std::vector<MissionCall> mission_calls_;
     bool apply_mission(const CommandMessage& msg);
-    model::ScriptCamera script_camera_;
     model::ScriptAudio script_audio_;
-    std::uint32_t camera_move_done_ = 0; // the last CameraMove whose time has passed
-    bool camera_move_report_ = false;
+    PlayerId camera_target_ = kNoPlayer;
     bool apply_presentation(const CommandMessage& msg);
     void update_script_camera();
-    void release_script_camera();
+    void release_script_camera(PlayerView& view);
+    void end_cutscene_cameras(); // the mission's cut-scene is over for every player
     bool mission_running() const;
     void queue_mission_call(MissionCall call);
     void queue_action_call(MissionCall::Kind kind, const Mover& m, const Action& a);
