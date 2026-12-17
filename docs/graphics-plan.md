@@ -1,7 +1,10 @@
 # Graphics plan: edges, weather, night city, reflections, bounce light
 
-Status: **plan**, written 2026-12-17 from the maintainer's answers (D-120). Stages 0a, 0b, 1 and 2
-are in progress; stage 0a is written (waiting for the coordinator's build and tests); nothing is merged yet. The shared settings header
+Status: written 2026-12-17 from the maintainer's answers (D-120). **Stages 0a, 0b, 1 and 2 are merged
+into main (2026-12-17)**: they build with the `check` preset and the KH freeplay screenshots (Low and
+Ultra, day and night, windows at 20:00, 23:00, 03:00) look right. Not yet done for them: the full
+module test run (stopped at 197 of 612 tests at the maintainer's request, none failed), the Release
+benchmark (Low against the old cost) and a Windows run. Stages 3 to 6 are not started. The shared settings header
 `src/render/include/oe/render/graphics_settings.hpp` is on main as the stages' common interface.
 The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
 the coordinator builds, compiles shaders (`tools/compile_shaders.py`) and tests (AGENTS.md).
@@ -54,11 +57,11 @@ expected new lines, so the coordinator can see when a stage grows past its plan.
 
 Split in two sessions that run side by side; they touch different files.
 
-**Stage 0a, graphics settings:** (written 2026-12-17, not built or tested yet; docs/presentation.md "Graphics settings")
+**Stage 0a, graphics settings:** (merged 2026-12-17, built; tests and benchmark pending; docs/presentation.md "Graphics settings")
 - `render::GraphicsSettings` and the tiers (section 2), in the header already on main; `for_tier`, parsing and the TOML save in the client's preference folder. The viewer and the editor read it; a debug HUD panel (View/Graphics) shows every field and a tier picker.
 - `oe-viewer --graphics low|medium|high|ultra`; the existing flags (`--msaa`, `--bloom`, `--fog`, `--light-shadows`, `--emergency-shadows`, `--beacons`, shadows, water, fire) become overrides of its fields.
 
-**Stage 0b, weather (done 2026-12-17, written and not built yet; the command is `cmd::SetWeatherTarget` because `cmd::SetWeather` is the free play climate's; [sim.md](sim.md) "Weather"):**
+**Stage 0b, weather (merged 2026-12-17, built; tests pending; the command is `cmd::SetWeatherTarget` because `cmd::SetWeather` is the free play climate's; [sim.md](sim.md) "Weather"):**
 - **Weather state:**
   - `sim` gets `Weather` (rain, snow and storm intensities, wind; target values and how fast they change); a `cmd::SetWeather` command; replication to clients (docs/multiplayer.md).
   - The map's `MapEnvironment` sets the start values.
@@ -68,7 +71,7 @@ Split in two sessions that run side by side; they touch different files.
 - **Debug HUD:** a Weather panel with sliders for each value and buttons for the presets (clear, rain, storm, snow).
 - `--wet` and `--fog` stay as overrides.
 
-### Stage 1: SMAA (small, ~500 lines plus SMAA's lookup textures) — written 2026-12-17 (D-122), not yet built or measured
+### Stage 1: SMAA (small, ~500 lines plus SMAA's lookup textures) — merged 2026-12-17 (D-122), built, not yet measured
 - **SMAA 1x** after the scene resolve, on the tone-mapped image: edge detection on luma, blend weights, neighbourhood blend. The SMAA reference code is MIT: a dependency decision, logged in docs/decisions.md. Its area and search textures are generated or embedded.
 - **Settings:** off / low / high (thresholds and search steps).
 - **Check:** fences, trees, cables and hoses in a still screenshot; cost per frame in performance.md.
@@ -79,7 +82,7 @@ Split in two sessions that run side by side; they touch different files.
   `smaa = Low`; **High** `msaa_samples = 4`, `smaa = High`; **Ultra** `msaa_samples = 4` (or 8 where
   supported), `smaa = High`. The viewer and editor still pick MSAA from `--msaa` / `RendererConfig`.
 
-### Stage 2: lit windows at night (medium, ~900 lines) — built, not yet measured or looked at
+### Stage 2: lit windows at night (medium, ~900 lines) — merged 2026-12-17, built and looked at (night screenshots), not yet measured
 Done: docs/presentation.md "House windows at night". The finder moved to `src/assets/openings.{hpp,cpp}`
 (fire and windows share `find_object_openings`), the schedule and the window set are
 `src/render/night_windows.{hpp,cpp}` with tests in `tests/render/test_night_windows.cpp`, the viewer's
