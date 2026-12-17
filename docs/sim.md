@@ -769,6 +769,11 @@ changed by game-only commands (`CameraMove`, `CameraFollow`, `CameraSpin`, `Came
   `PlayTextureVideo`; `Game::SetMapBoundsBlockCamera`; hiding the interface and drawing black bars in a
   cut-scene; the soundtrack of free play without a script; `oe-viewer` plays music only with `--audio`.
 
+**Multiplayer (maintainer, 2026-12-17, not built yet):** a script's camera move affects only the player it
+targets (default: the player who caused it, else the mission's player; a script can name one); the other
+players keep their cameras (D-109). Today `ScriptCamera` is shared state and every view carries it out.
+Per-player state would move it to the per-player part of the snapshot with a target on each command.
+
 ## Virtual objects
 
 A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtualObject` and
