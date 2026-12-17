@@ -6,6 +6,7 @@
 #include "sim_view.hpp"
 
 #include "oe/model/fire_data.hpp"
+#include "oe/render/graphics_settings.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/sim/commands.hpp"
