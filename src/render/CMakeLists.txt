@@ -30,6 +30,7 @@ add_library(oe_render
   src/night_windows.cpp
   src/slush_map.cpp
   src/water_mask.cpp
+  src/weather_textures.cpp
   src/precipitation.cpp
   src/snowflake_atlas.cpp
   src/storm.cpp

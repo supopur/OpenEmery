@@ -850,17 +850,38 @@ where terrain and roads (the default `kSnowFromGround`, -1) take puddles on thei
 | Effect | Rule (`GroundWeatherSettings`) |
 |---|---|
 | **Wet ground** | `wet_quality` 0 off, 1 darker albedo (30%) and a subtle sky mirror that grows towards grazing angles (Fresnel; a quarter as strong on coloured ground such as grass, which only darkens), 2 also the lamps' streaks (the cluster loop's images, as before) and rain ripples. Only on flat surfaces (normal.z above 0.9), patchy while it dries (a noise threshold on the grid's value), none under snow |
-| **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.5 m cells, a drop per cell per cycle, `ripple_slope`). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
-| **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from two octaves of noise: patches at low cover, everywhere at 1 |
+| **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.6-0.85 m cells from the flipbook, a drop per cell per cycle, `ripple_slope`). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
+| **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from the weather noise (two octaves baked into one channel): patches at low cover, everywhere at 1 |
 | **Water** | The map's water (`render::WaterMask`, built from the area grid's value 253 when the map loads, 256 x 256 bytes over the terrain) gets no snow, wetness or slush: the terrain under a river is seen through the semi-transparent water and would turn it white. A third small texture, sampled at the same place as the grid. Known gap: a bridge over water gets none either (no heights to tell a deck from the bed). A map with no area grid shows snow on its water |
 | **Slush** (`slush`) | `render::SlushMap` (render/slush_map.hpp): a client-only map over the grid's rectangle, 4 m texels (two to a grid cell), filled where vehicles drive in snow (a full texel in 1.5 s at speed, gone in 240 s) from the snapshot's positions; renewed as a texture twice a second while it changes. The shader turns snow dark grey there (not on vehicle roofs). Built by `SimView`, never replicated |
 | **Vehicle roof snow** (`vehicle_snow`) | The simulation's per-vehicle value ([sim.md](sim.md) "Snow on vehicles"), replicated; `SimView` writes it to `set_snow` of the vehicle's instances each frame |
 
 `--snow-cover <0..1>` shows snow over the whole map without a simulation, `--wet <0..1>` the wet
-ground; precipitation flags belong to the particle session. Costs: dry or clear, a few uniform reads
-per pixel; wet or snowy, two texture reads and up to six `value_noise3` calls (not measured:
-**the coordinator should measure** at Low and Ultra with `--wet 1` and `--snow-cover 1`; Low turns
-puddles and slush off).
+ground; precipitation flags belong to the particle session.
+
+**Cost** (`--measure-graphics`, 2026-12-17: KH freeplay, Ultra, 1280x720, rain 1, wet 1, whole frame
+17.5 ms: `wet_quality` 0 saved 2.5 ms by day, 2.35 ms at night; puddles 0.15-0.3 ms, snow up to 0.4
+ms). The pixel shader had five `value_noise3` calls (8 integer hashes each) and the procedural
+ripples (8 hashes, `sin`, `exp`). It now does, in this order, and leaves as soon as it can:
+
+1. Surfaces facing away from the sky (normal.z under 0.9 for wet, 0.55 or 0.78 for snow: walls,
+   steep roofs, people's sides) leave before any fetch.
+2. One fetch of the grid (none with `--wet`/`--snow-cover` constants); the water mask is read only
+   where there is wetness or snow, the slush map only where snow is drawn on the ground. Bare, dry
+   ground ends here.
+3. **One** fetch of the weather noise (`render/weather_textures.hpp`): a 256 x 256 RGBA8 tiling
+   texture made on the CPU at start-up, 2560 world units a tile, one scale per channel: patchy
+   drying (r), puddle shape (g), snow edge (b), width of the lamps' images (a). Each channel is
+   value noise with a mean of 0.5 like the one it replaces. It uses world xy, not 3D.
+4. Ripples (puddle pixels only, `wet_quality` 2, rain falling): two fetches of a 512 x 512 flipbook of
+   16 frames (4 x 4 cells of 40 units; a cell holds one drop at its own phase; the slope in rg, a
+   chance threshold in b), two layers of different scale and speed. No hashes, `sin` or `exp` in the
+   shader.
+5. The Fresnel term is multiplications, not `pow`.
+
+Expected: about 1.5-2 ms back at Ultra in the setup above (measured by the coordinator, not by the
+author). Not done: one fetch for grid, slush and water together (they have different resolutions and
+extents; merging means re-rasterising on the CPU whenever the slush changes).
 
 Not done: wetness and snow ignore terrain height (puddles are noise, not the real lows), snow on
 flat roofs follows the grid cell under the building, not a roof's own history, and a vehicle's snow
