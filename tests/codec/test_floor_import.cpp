@@ -128,7 +128,7 @@ TEST_CASE("floor import: BC1 holds a smooth picture within bounds, on any number
         REQUIRE(level.ok());
         for (std::uint32_t y = 0; y < kTile; ++y) {
             for (std::uint32_t x = 0; x < kTile; ++x) {
-                const std::uint32_t px = (k % 16) * kTile + x, py = (k / 16) * kTile + y;
+                const auto px = static_cast<std::uint32_t>((k % 16) * kTile + x), py = static_cast<std::uint32_t>((k / 16) * kTile + y);
                 const std::uint8_t* got = level->rgba.data() + (std::size_t{y} * kTile + x) * 4;
                 const std::uint8_t* want = image.rgba.data() + (std::size_t{py} * side + px) * 4;
                 for (int c = 0; c < 3; ++c) {
