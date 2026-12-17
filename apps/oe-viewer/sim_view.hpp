@@ -5,7 +5,9 @@
 // replicated state, and sends the player's orders.
 //
 //   left click: select the vehicle or person under the cursor; on the selected unit
-//               or on empty ground: deselect. Shift + left click: add or remove a unit.
+//               or on empty ground: deselect. Shift + left click: every unit of its type on
+//               screen (added when the selection holds another type); Ctrl (Cmd on macOS) +
+//               left click: add or remove one unit (net/click_selection.hpp).
 //               With a picked command that wants it (SetActivationByLeftClick): run it.
 //   double click on a unit: select it and run its default action on itself.
 //   right click: the picked command (from the command bar) runs on the target for every
@@ -34,6 +36,7 @@
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
+#include "oe/net/click_selection.hpp"
 #include "oe/net/target_requests.hpp"
 #include "oe/render/person_pose.hpp"
 #include "oe/render/script_camera.hpp"
@@ -245,7 +248,10 @@ class SimView {
     };
     Ray ray_at(const Scene& scene, float x, float y, std::uint32_t width, std::uint32_t height) const;
     std::optional<Vec3> ground_hit(const Ray& ray) const;
-    void pick(const Ray& ray, const sim::Snapshot& snapshot, bool add);
+    // A left click that selects (net::click_selection); the scene and picture size tell which
+    // units are on screen for a Shift click.
+    void pick(const Ray& ray, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
+              std::uint32_t width, std::uint32_t height);
     // The vehicle or person nearest to the ray, or kNoObject.
     sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const; // a unit
     // What an order or the pointer aims at: a unit, else flames, else a map object

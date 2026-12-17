@@ -39,11 +39,24 @@ rules below (default actions, the active command, right-click on the map), is in
 
 - **Left click** on a unit selects it and drops the previous selection. **Shift + left
   click** adds it and keeps the previous selection.
+- **Selecting with modifier keys in OpenEmery** (maintainer, 2026-12-17: as in RTS games; this
+  replaces the original's Shift + click):
+  - **Shift + left click** on a unit selects every unit of its type (the same prototype file,
+    case ignored) that is on screen, inside the camera's picture (the HUD's panels are not taken
+    off it). It replaces the selection, unless the selection already holds a unit of another
+    type: then that type's units on screen are added. A downed person who is not a player unit
+    has no type here: Shift + click takes only that person. On the ground it changes nothing.
+  - **Ctrl + left click** (**Cmd** on macOS) adds one unit, or removes it if it is selected. On
+    the ground it changes nothing.
+  - A plain click stays as below. Only what may be selected is ever added; the result goes to
+    the server as `SetSelected` like any selection. Code: `net::click_selection`
+    (`src/net/include/oe/net/click_selection.hpp`), tested in `tests/net/test_click_selection.cpp`.
 - **Left click on empty ground** clears the selection. (The maintainer's wording: clicking
   away selects the new unit and removes the old one; **unknown** whether a click on bare
   ground also clears.)
 - **Drag** draws a selection rectangle for units. When the rectangle holds both downed and
-  standing people, only the standing ones are selected.
+  standing people, only the standing ones are selected. (Not built in OpenEmery yet: a left
+  drag moves the camera. When it is, Shift + drag should add to the selection.)
 - **Downed people** (own units or civilians) can be selected with a left click, to see their
   health in the interface.
 - **Only the players' units are selectable** (maintainer, 2026-12-17): not parked or passing

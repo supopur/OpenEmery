@@ -98,6 +98,7 @@ enum class Key : std::uint8_t {
     LCtrl,  // the left Ctrl key alone (Ctrl is either)
     RCtrl,  // the right Ctrl key alone
     Tab,
+    Cmd, // either Command key on macOS (the Windows key elsewhere): Cmd + click is Ctrl + click
     Count
 };
 

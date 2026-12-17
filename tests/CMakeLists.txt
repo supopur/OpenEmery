@@ -269,6 +269,7 @@ oe_add_tests(net
   LIBS oe::net
   SOURCES
     net/test_net.cpp
+    net/test_click_selection.cpp
 )
 
 oe_add_tests(server

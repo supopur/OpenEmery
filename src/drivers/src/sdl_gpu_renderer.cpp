@@ -1460,7 +1460,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_KP_0,   SDL_SCANCODE_KP_1,     SDL_SCANCODE_KP_2,   SDL_SCANCODE_KP_3,
         SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,     SDL_SCANCODE_F4,
         SDL_SCANCODE_F10,    SDL_SCANCODE_F12,    SDL_SCANCODE_GRAVE,  SDL_SCANCODE_LSHIFT,
-        SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL,  SDL_SCANCODE_RCTRL,  SDL_SCANCODE_TAB};
+        SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL,  SDL_SCANCODE_RCTRL,  SDL_SCANCODE_TAB,
+        SDL_SCANCODE_LGUI};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1531,6 +1532,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                                                (SDL_SCANCODE_RSHIFT < count && keys[SDL_SCANCODE_RSHIFT]);
     input.held[static_cast<int>(Key::Ctrl)] =
         input.held[static_cast<int>(Key::Ctrl)] || (SDL_SCANCODE_RCTRL < count && keys[SDL_SCANCODE_RCTRL]);
+    input.held[static_cast<int>(Key::Cmd)] =
+        input.held[static_cast<int>(Key::Cmd)] || (SDL_SCANCODE_RGUI < count && keys[SDL_SCANCODE_RGUI]);
     float mx = 0, my = 0;
     const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
     const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;

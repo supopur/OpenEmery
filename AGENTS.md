@@ -269,7 +269,8 @@ buttons and each connected hose's water marks, for explaining a missing order fr
 `OE_VIEWER_VERBOSE=1` (with `--sim`) also prints a `net:` line a second: the server's tick loop (tick, send, receive
 ms, interval, ticks per wake-up) and the client's playout clock (delay, states run out of); the debug HUD's Sim / Net panel
 shows the same (docs/multiplayer.md "Smooth movement").
-`oe-viewer --sim` runs the map's simulation (click to select and move units, `G`
+`oe-viewer --sim` runs the map's simulation (click to select and move units; Shift + click
+selects the clicked type on screen, Ctrl/Cmd + click adds or removes one unit; `G`
 shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/F2/F3
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
