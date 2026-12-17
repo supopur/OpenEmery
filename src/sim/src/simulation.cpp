@@ -432,7 +432,7 @@ namespace {
 // Squad vehicle types of the legacy VehicleType (likely; the same set as the script API's
 // is_squad_vehicle): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
 bool squad_vehicle_type(std::int32_t t) {
-    return (t >= 1 && t <= 24) || t == 100 || t == 101 || t == 102 || t == 200 || t == 300 || t == 400 ||
+    return (t >= 1 && t <= 24 && t != 19) || t == 100 || t == 101 || t == 102 || t == 200 || t == 300 || t == 400 ||
            t == 500;
 }
 
