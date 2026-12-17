@@ -107,12 +107,12 @@ struct PrecipFrame {
     float streak_seconds = 0.05f;     // a rain streak is its velocity times this long
     float rain_width = 0.9f;          // half width of a streak (units)
     float snow_size = 1.4f;           // mean radius of a flake (units): a 2.5 to 6 cm aggregate; on screen 1.4 to 12 px across
-    float splash_size = 3;            // radius of a splash at its biggest (units): under 5 cm, a faint speck
+    float splash_size = 7;            // radius of a splash at its biggest (units): about 11 cm, a small crown
     float splash_seconds = 0.3f;      // life of a splash; divides 600
     float time = 0;                   // seconds, wrapped (precip.vert uses whole-number frequencies of 600 s)
     float rain_alpha = 0.32f;         // opacity of a streak
     float snow_alpha = 0.9f;
-    float splash_alpha = 0.4f;        // splashes are barely there: a hint of the rain hitting the ground
+    float splash_alpha = 0.9f;        // splashes are barely there: a hint of the rain hitting the ground
     // Nearer than `near_start` units to the eye a particle is gone, fully there from `near_end`
     // (no huge discs or streaks in front of the lens): 1.5 m to 3 m.
     float near_start = 1.5f * 65.0f, near_end = 3.0f * 65.0f;
@@ -156,8 +156,8 @@ inline constexpr float kRainWindShare = 0.6f;       // of the wind speed; the an
 inline constexpr float kSnowWindShare = 0.85f;
 inline constexpr float kSplashCellMetres = 3.0f;      // splash grid cell side
 inline constexpr std::uint32_t kSplashCellsPerSide = 17; // 51 m across around the focus
-inline constexpr std::uint32_t kSplashSlots = 3;      // per cell
-inline constexpr float kSplashChance = 0.4f;          // a slot's chance of a splash per cycle, in full rain
+inline constexpr std::uint32_t kSplashSlots = 8;      // per cell
+inline constexpr float kSplashChance = 0.8f;          // a slot's chance of a splash per cycle, in full rain
 inline constexpr float kMaxRainSlant = 0.8f;        // horizontal speed / fall speed
 inline constexpr float kMaxSnowDrift = 6.0f;        // m/s
 

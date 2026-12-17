@@ -19,7 +19,7 @@ void main() {
     float ring_r = 0.3 + 0.7 * sqrt(age);
     float ring = exp(-pow((r - ring_r) / 0.14, 2.0));
     float dot_core = (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(0.0, 0.4, r));
-    float shape = clamp(ring * 0.35 + dot_core, 0.0, 1.0);
+    float shape = clamp(ring * 0.6 + dot_core, 0.0, 1.0);
     float a = in_color.a * shape;
     if (a <= 1e-4) {
         discard;

@@ -1076,16 +1076,17 @@ about 3.2 KB, under the 4096-byte limit).
   head.)
 - **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). **World-stable
   and faint** (maintainer, 2026-12-17: the first version's big rings looked bad, slid with the camera and
-  were far too many). A world grid of 3 m cells, 17 each side of the focus' cell (51 m), 3 slots a cell
-  (867 instances); a slot shows a splash in a 0.3 s cycle with a chance of 0.4 x rain x density, at a
+  were far too many; then the faint version was too few to see). A world grid of 3 m cells, 17 each side
+  of the focus' cell (51 m), 8 slots a cell (2312 instances); a slot shows a splash in a 0.3 s cycle with
+  a chance of 0.8 x rain x density, at a
   point of its cell picked from a hash of (cell, slot, cycle). The camera decides nothing about where a
   splash is. Its height: walking a vertical line through the point from 30 m above the focus to 30 m
   under it, 2 m a step, until the point goes behind what the camera sees, then seven halvings; the point
   must then lie on the seen surface (within 3 % of its distance), and that surface must face up (normal z
   at least 0.8, from two neighbouring pixels). So ground, roofs and car roofs get splashes, and a point
-  hidden behind a wall gets none. A small soft speck with a hint of a ring, under 5 cm (at least 1.2
-  pixels), opacity 0.4 fading with its age: on KH freeplay in full rain about 30 to 40 specks on a
-  1280 x 720 frame, at most a fifth brighter than the ground. Puddles get their own ripples from the
+  hidden behind a wall gets none. A small speck with a hint of a ring, 11 cm at most (at least 1.2
+  pixels), opacity 0.9 fading with its age, lit 2.2 times as bright as the ground it lands on (spray
+  catches the light), so it reads as a white fleck on roofs, roads and water. Puddles get their own ripples from the
   ground shading (`lighting.glsl`), not from here.
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
   the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
@@ -1114,7 +1115,7 @@ uniform block of about 3.2 KB per kind (the 8 lights, the cell list): no allocat
 **Expected, not measured** (MacBook Air, 1080p): snow or rain 1 at High about 15 to 20 k particles after
 culling (60 to 80 k vertices, each with an eight-light loop, a texture read and a six-step search) and a
 few pixels each: 0.1 to 0.3 ms; Ultra up to twice that; Low (12 k budget, no splashes) under 0.1 ms; the
-splashes 867 quads, each a vertical search of up to 31 + 8 scene-distance reads (in the vertex shader,
+splashes 2312 quads, each a vertical search of up to 31 + 8 scene-distance reads (in the vertex shader,
 four times), under 0.1 ms. Before the culling it was about twice the
 vertices. To be measured: docs/performance.md "Rain and snow". Nothing is drawn, uploaded or allocated
 while nothing falls or nothing is in view.

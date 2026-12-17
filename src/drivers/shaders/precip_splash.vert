@@ -189,8 +189,9 @@ void main() {
         float a = clamp(1.0 - distance(p0, light_pos[i].xyz) / light_pos[i].w, 0.0, 1.0);
         glow += light_color[i].rgb * (a * a);
     }
-    vec3 lit = ambient.rgb * 1.2 + sun_color.rgb * (sun_up * 0.5) + min(glow, vec3(2.0)) + vec3(0.012);
-    float opacity = pixel.y * fade * (1.0 - age) * (1.0 - age);
+    // Spray catches the light: brighter than the ground it lands on, so it reads as white specks.
+    vec3 lit = 2.2 * (ambient.rgb * 1.2 + sun_color.rgb * (sun_up * 0.5)) + min(glow, vec3(2.0)) + vec3(0.02);
+    float opacity = pixel.y * fade * (1.0 - age);
 
     out_color = vec4(lit, opacity);
     out_uv = c;
