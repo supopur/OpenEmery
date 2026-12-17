@@ -452,14 +452,25 @@ bool Simulation::is_player_unit(ObjectId object) const {
         return p && p->role == PersonRole::Squad;
     }
     case ObjectKind::Vehicle: {
-        if (const Mover* m = world_.mover(object); m && m->role >= 0) {
-            return squad_vehicle_type(m->role);
-        }
+        // Types 100 (THW recovery) and 200 (GTF) without wheels are things a mod made a vehicle of
+        // so that scripts can treat them so: KH's standpipe, hydrant, splitter and alarm panels.
+        // They are not units (maintainer, 2026-12-17); the base game's vehicles of those types
+        // all have wheels.
         const std::string& prototype = world_.prototype(s);
         auto it = unit_type_cache_.find(prototype);
         if (it == unit_type_cache_.end()) {
             const model::UnitPrototype* u = unit(object);
-            it = unit_type_cache_.emplace(prototype, u ? u->type : 0).first;
+            std::int32_t type = u ? u->type : 0;
+            if (u && u->wheels == 0 && (type == 100 || type == 200)) {
+                type = -1;
+            }
+            it = unit_type_cache_.emplace(prototype, type).first;
+        }
+        if (it->second < 0) {
+            return false;
+        }
+        if (const Mover* m = world_.mover(object); m && m->role >= 0) {
+            return squad_vehicle_type(m->role); // a script may have changed it
         }
         return squad_vehicle_type(it->second);
     }

@@ -32,15 +32,18 @@ namespace oe::audio {
 
 using CombatClip = std::shared_ptr<const model::SoundClip>;
 
-// The sound slots of combat.
-enum class CombatSlot : std::uint8_t { Pistol, Rifle, Flesh, Vest, Metal, Glass, Hard, Ground, Fist };
-inline constexpr std::size_t kCombatSlotCount = 9;
+// The sound slots of combat. Smg: a gun fired from a vehicle (CombatCue::smg); without a file of
+// its own it plays the rifle's sounds.
+enum class CombatSlot : std::uint8_t { Pistol, Rifle, Flesh, Vest, Metal, Glass, Hard, Ground, Fist, Smg };
+inline constexpr std::size_t kCombatSlotCount = 10;
+// The slots of the guns, in the order of CombatSoundSet::far.
+inline constexpr std::array<CombatSlot, 3> kGunSlots = {CombatSlot::Pistol, CombatSlot::Rifle, CombatSlot::Smg};
 
 // The engine's own files: OpenEmery/Sounds/Combat/<slot>_01.ogg .. _03.ogg (a `.wav` of the same
 // name also counts). Any may be missing. See data/engine/README.md for what ships.
 inline constexpr std::array<std::string_view, kCombatSlotCount> kCombatNames = {
     "pistol", "rifle", "impact_flesh", "impact_vest", "impact_metal",
-    "impact_glass", "impact_hard", "impact_ground", "fist",
+    "impact_glass", "impact_hard", "impact_ground", "fist", "smg",
 };
 inline constexpr std::string_view kCombatFolder = "OpenEmery/Sounds/Combat/";
 inline constexpr std::size_t kCombatVariants = 3;
@@ -52,8 +55,8 @@ std::span<const std::string_view> legacy_combat_paths(CombatSlot slot);
 struct CombatSoundSet {
     std::array<std::vector<CombatClip>, kCombatSlotCount> near;
     // Shots heard from afar: low-passed copies of `near`, made by load_combat_sounds (or by
-    // make_far_copies) for Pistol and Rifle.
-    std::array<std::vector<CombatClip>, 2> far;
+    // make_far_copies) for the guns, in kGunSlots order (Pistol, Rifle, Smg).
+    std::array<std::vector<CombatClip>, kGunSlots.size()> far;
     std::array<bool, kCombatSlotCount> synthesized{}; // the slot holds a stand-in
     const std::vector<CombatClip>& slot(CombatSlot s) const { return near[static_cast<std::size_t>(s)]; }
 };
@@ -75,6 +78,7 @@ struct CombatCue {
     Kind kind = Kind::Shot;
     Vec3 position;
     bool rifle = false;                  // Shot
+    bool smg = false;                    // Shot from a vehicle (wins over `rifle`)
     CombatSlot impact = CombatSlot::Hard; // Impact: Flesh, Vest, Metal, Glass, Hard or Ground
     float enclosure = 0;                 // Shot: 0 open ground .. 1 a street between houses (echo)
     float delay = 0;

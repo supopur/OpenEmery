@@ -18,6 +18,7 @@ names another one. Design: [docs/presentation.md](../../docs/presentation.md) "E
 
 | `OpenEmery/Sounds/Combat/pistol_01.ogg` … `_03.ogg` | A pistol shot heard close: a sharp crack, dry, under 1 s. Mono |
 | `OpenEmery/Sounds/Combat/rifle_01.ogg` … `_03.ogg` | A rifle shot heard close: louder and longer than the pistol, under 1.5 s. Mono |
+| `OpenEmery/Sounds/Combat/smg_01.ogg` … `_03.ogg` | A submachine gun shot (a gun fired from a vehicle). Optional: without it the rifle's play. Mono |
 | `OpenEmery/Sounds/Combat/impact_flesh_01.ogg` … `_03.ogg` | A bullet hitting a body: a short dull thud |
 | `OpenEmery/Sounds/Combat/impact_vest_01.ogg` … `_03.ogg` | A bullet stopped by a vest: a muffled thump |
 | `OpenEmery/Sounds/Combat/impact_metal_01.ogg` … `_03.ogg` | A bullet hitting a car body: a metallic clank with a ring |

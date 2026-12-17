@@ -1449,7 +1449,12 @@ bleeds (`PersonState::bleeding`, per second) or has `blood_puddle`, keyed by id.
   `02.wav`; BFERF and KH replace `Shot01.wav` with their own); the engine data folder
   ([data/engine/README.md](../data/engine/README.md)); else a short synthesized stand-in, and the log
   says once how many are stand-ins. Names: `pistol`, `rifle`, `impact_flesh`, `impact_vest`,
-  `impact_metal`, `impact_glass`, `impact_hard`, `impact_ground`, `fist`.
+  `impact_metal`, `impact_glass`, `impact_hard`, `impact_ground`, `fist`, `smg`.
+- **Which gun.** A person with a rifle plays `rifle`, any other person `pistol`; a shot fired from a
+  vehicle plays `smg` (the original has no file for it; without one it plays the rifle's sounds).
+  KH brings its own (2026-12-17, the maintainer's recordings, kept in the mod): a CZ 75 D for the
+  pistol, a G36 for the rifle and an MP5 for the vehicles' guns, single shots cut from recorded
+  sequences, mono, the same peak level.
 - **Viewer.** `--combat-demo` (with `--sim`): three pools of different ages, a trail, and a shot every
   0.2 s at a head, a torso, a vest, a car, a window, a wall and the ground in turn, rifle every third,
   around the camera; with `--audio` it is heard. The debug status line shows the marks and particles.

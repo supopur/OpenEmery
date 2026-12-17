@@ -156,6 +156,7 @@ void CombatView::shot(const sim::event::ShotFired& e, std::uint64_t seq, const s
     fire.kind = audio::CombatCue::Kind::Shot;
     fire.position = s.muzzle;
     fire.rifle = rifle;
+    fire.smg = vehicle; // a gun fired from a vehicle: its own sound (CombatSlot::Smg)
     fire.enclosure = enclosure(link, s.muzzle);
     fire.seed = s.seed;
     cues_.push_back(fire);

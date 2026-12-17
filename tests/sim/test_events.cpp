@@ -218,7 +218,29 @@ TEST_CASE("sim events: a paused tick dispatches events of the commands it applie
 }
 
 TEST_CASE("sim selection: a player selects only player units and downed persons") {
-    Simulation sim(SimSetup{});
+    SimSetup setup;
+    model::UnitPrototype fire_engine; // a squad vehicle
+    fire_engine.type = 8;
+    fire_engine.wheels = 4;
+    setup.units["engine"] = fire_engine;
+    model::UnitPrototype gtf = fire_engine; // the base game's GTF: type 200 with wheels
+    gtf.type = 200;
+    setup.units["gtf"] = gtf;
+    model::UnitPrototype kh_standpipe; // KH's standpipe: type 200, no wheels
+    kh_standpipe.type = 200;
+    setup.units["kh_standpipe"] = kh_standpipe;
+    model::UnitPrototype desk; // KH's dispatch desk: type 7, no wheels
+    desk.type = 7;
+    setup.units["desk"] = desk;
+    model::UnitPrototype getaway = fire_engine;
+    getaway.type = 19; // VT_POLICE_GETAWAY
+    setup.units["getaway"] = getaway;
+    Simulation sim(setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "engine", "engine", {0, 500, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "gtf", "gtf", {300, 500, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "kh_standpipe", "kh_standpipe", {600, 500, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "desk", "desk", {900, 500, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "getaway", "getaway", {1200, 500, 0}, 0, kNoPlayer});
     sim.execute(cmd::Spawn{ObjectKind::Person, "ff", "own", {0, 0, 0}, 0, kHostPlayer});
     sim.execute(cmd::Spawn{ObjectKind::Person, "civ", "civilian", {200, 0, 0}, 0, kNoPlayer});
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "parked", {400, 0, 0}, 0, kNoPlayer});
@@ -253,6 +275,11 @@ TEST_CASE("sim selection: a player selects only player units and downed persons"
     CHECK_FALSE(select("civilian"));
     CHECK_FALSE(select("parked"));
     CHECK_FALSE(select("standpipe"));
+    CHECK(select("engine"));
+    CHECK(select("gtf"));
+    CHECK(select("desk"));
+    CHECK_FALSE(select("kh_standpipe"));
+    CHECK_FALSE(select("getaway"));
 
     // The snapshot tells the client which are player units.
     Snapshot snap;

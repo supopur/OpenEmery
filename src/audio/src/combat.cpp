@@ -149,6 +149,18 @@ std::span<const std::string_view> legacy_combat_paths(CombatSlot slot) {
     }
 }
 
+namespace {
+// A vehicle's gun with no sound of its own sounds like a rifle.
+void smg_from_rifle(CombatSoundSet& set) {
+    auto& smg = set.near[static_cast<std::size_t>(CombatSlot::Smg)];
+    if (smg.empty()) {
+        smg = set.near[static_cast<std::size_t>(CombatSlot::Rifle)];
+        set.synthesized[static_cast<std::size_t>(CombatSlot::Smg)] =
+            set.synthesized[static_cast<std::size_t>(CombatSlot::Rifle)];
+    }
+}
+} // namespace
+
 CombatClip low_passed(const model::SoundClip& clip, float cutoff_hz) {
     auto out = std::make_shared<model::SoundClip>();
     out->sample_rate = clip.sample_rate;
@@ -174,11 +186,12 @@ CombatClip low_passed(const model::SoundClip& clip, float cutoff_hz) {
 }
 
 void make_far_copies(CombatSoundSet& set, float cutoff_hz) {
-    for (std::size_t s = 0; s < 2; ++s) {
-        set.far[s].clear();
-        for (const CombatClip& c : set.near[s]) {
+    for (std::size_t g = 0; g < kGunSlots.size(); ++g) {
+        auto& far = set.far[g];
+        far.clear();
+        for (const CombatClip& c : set.near[static_cast<std::size_t>(kGunSlots[g])]) {
             if (c) {
-                set.far[s].push_back(low_passed(*c, cutoff_hz));
+                far.push_back(low_passed(*c, cutoff_hz));
             }
         }
     }
@@ -202,7 +215,8 @@ void synthesize_combat_sounds(CombatSoundSet& set, std::uint32_t rate) {
     stand_in(CombatSlot::Hard, synth_impact(rate, 0xA105, 0.3f, 4000, 0.3f, 0, 0.5f));
     stand_in(CombatSlot::Ground, synth_impact(rate, 0xA106, 0.25f, 1200, 0.8f, 0, 0.3f));
     stand_in(CombatSlot::Fist, synth_impact(rate, 0xA107, 0.2f, 700, 1.2f, 0, 0));
-    if (set.far[0].empty() || set.far[1].empty()) {
+    smg_from_rifle(set);
+    if (std::any_of(set.far.begin(), set.far.end(), [](const auto& f) { return f.empty(); })) {
         make_far_copies(set);
     }
 }
@@ -249,8 +263,9 @@ CombatSoundSet load_combat_sounds(const vfs::Vfs& game, SoundLibrary& game_libra
                 }
             }
         }
-        stand_ins += list.empty() ? 1 : 0;
+        stand_ins += list.empty() && static_cast<CombatSlot>(s) != CombatSlot::Smg ? 1 : 0;
     }
+    smg_from_rifle(set);
     make_far_copies(set);
     synthesize_combat_sounds(set);
     if (stand_ins > 0) {
@@ -268,7 +283,8 @@ CombatSoundSet load_combat_sounds(const vfs::Vfs& game, SoundLibrary& game_libra
 
 CombatSounds::CombatSounds(Engine& engine, CombatSoundSet sounds, CombatSoundSettings settings)
     : engine_(engine), sounds_(std::move(sounds)), settings_(settings) {
-    if (sounds_.far[0].empty() || sounds_.far[1].empty()) {
+    smg_from_rifle(sounds_);
+    if (std::any_of(sounds_.far.begin(), sounds_.far.end(), [](const auto& f) { return f.empty(); })) {
         make_far_copies(sounds_);
     }
     waiting_.reserve(settings_.max_waiting);
@@ -319,10 +335,10 @@ void CombatSounds::play(std::span<const CombatCue> cues, const Listener& listene
                 break;
             }
             p.priority = settings_.shot_priority;
-            const std::size_t gun = cue.rifle ? 1 : 0;
+            const std::size_t gun = cue.smg ? 2 : cue.rifle ? 1 : 0; // kGunSlots
+            const auto& near = sounds_.near[static_cast<std::size_t>(kGunSlots[gun])];
             const bool far = d > settings_.near_distance;
-            const CombatClip* clip = pick(far && !sounds_.far[gun].empty() ? sounds_.far[gun] : sounds_.near[gun],
-                                          cue.seed);
+            const CombatClip* clip = pick(far && !sounds_.far[gun].empty() ? sounds_.far[gun] : near, cue.seed);
             if (!clip) {
                 ++stats_.dropped;
                 break;

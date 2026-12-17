@@ -49,8 +49,13 @@ rules below (default actions, the active command, right-click on the map), is in
 - **Only the players' units are selectable** (maintainer, 2026-12-17): not parked or passing
   cars, placed objects (a standpipe), civilians, gangsters or animals. OpenEmery's rule
   (`Simulation::is_player_unit`, `selectable_by`): commandable, owned by a player, a squad person
-  (`PersonRole::Squad`) or a squad vehicle (VehicleType 1-24, 100-102, 200, 300, 400, 500), that the
-  control policy lets the player command; plus downed persons. The server checks every
+  (`PersonRole::Squad`) or a squad vehicle (VehicleType 1-24 without 19, the getaway car, and
+  100-102, 200, 300, 400, 500), that the control policy lets the player command; plus downed
+  persons. A type 100 or 200 "vehicle" without wheels is no unit: KH makes its standpipe, hydrant,
+  splitter (`verteiler`) and BMA alarm panels such vehicles, and they are not selectable
+  (maintainer); the base game's vehicles of those types all have wheels. KH's dispatch desks
+  (`FOXAZ`, types 7, 17, 21, no wheels) stay selectable. Not selectable only means not
+  selectable: a right-click order still targets the object (a hose to a standpipe). The server checks every
   `SetSelected` from a player; snapshots mark player units with `kPlayerUnit` so a click on
   anything else counts as a click on the ground. Scripts may still select anything not made
   unselectable.

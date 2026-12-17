@@ -278,6 +278,11 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
         if (!l) {
             continue;
         }
+        if (equal_ci(list, "Wheels")) {
+            for (const auto& c : l->children) {
+                out.wheels += equal_ci(c.name, "VehicleWheel") ? 1 : 0;
+            }
+        }
         for (const auto& c : l->children) {
             if (!equal_ci(c.name, "Child")) {
                 continue;

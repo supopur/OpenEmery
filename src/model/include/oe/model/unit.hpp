@@ -90,6 +90,9 @@ struct UnitPrototype {
     std::vector<UnitDoor> doors;
     // Attached children in file order (Children, Wheels, Doors, Superstructures).
     std::vector<UnitChild> children;
+    // The vehicle's wheels (`<Wheels>`): 0 for a thing that only counts as a vehicle (a standpipe,
+    // an alarm panel).
+    std::int32_t wheels = 0;
     // The names (lower case) of the prototype's `<animations>`: what HasAnimation finds.
     std::vector<std::string> animations;
     // The commands the prototype gives every object made from it (`<commands>`), in
