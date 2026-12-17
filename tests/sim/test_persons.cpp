@@ -498,6 +498,22 @@ TEST_CASE("persons: removed persons are dropped") {
     CHECK_FALSE(sim.persons().find(p));
 }
 
+TEST_CASE("persons: a hidden casualty waits, one inside a vehicle does not") {
+    Simulation sim(person_setup());
+    const ObjectId scene = spawn(sim, ObjectKind::Person, "civil.e4p", {0, 0, 0});
+    const ObjectId shown = spawn(sim, ObjectKind::Person, "civil.e4p", {400, 0, 0});
+    for (const ObjectId p : {scene, shown}) {
+        sim.execute(cmd::InjurePerson{p, InjuryReason::Shot});
+    }
+    sim.execute(cmd::SetHidden{scene, true}); // an accident scene free play keeps for later
+    run(sim, 5);
+    CHECK(person(sim, scene).life == doctest::Approx(1000));
+    CHECK(person(sim, shown).life < 1000);
+    sim.execute(cmd::SetHidden{scene, false}); // its event starts
+    run(sim, 5);
+    CHECK(person(sim, scene).life < 1000);
+}
+
 TEST_CASE("persons: a doctor revives a casualty whose life ran out, before its countdown ends") {
     Simulation sim(person_setup());
     const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 0, 0}, PlayerId{1});

@@ -470,6 +470,10 @@ built, at `Spawn` and for traffic people:
   kills. Snapshots mark a dying person `kDying`, its `health` the share of the countdown left; the
   HUD's life bar blinks and shows it. A dead person is still injured (the scripts test
   `IsInjured` before `IsDead`).
+- **Hidden casualties wait**: a person hidden by a script or by free play (`kHidden`, not inside
+  a vehicle or a house) loses no life and does not bleed until it is shown (**likely**: free play
+  hides the ready-made accident scenes `ccar*` with injured people until their event, and BFERF
+  hides its own; they would otherwise be dead when it starts).
 - **Treatment inside a vehicle**: a doctor in an ambulance treats a patient in there when
   ordered onto the vehicle (or the patient); the worst off living casualty inside is picked
   (`patient_inside`) and treated without walking (BFERF's `heal.script`; maintainer: "the doctor

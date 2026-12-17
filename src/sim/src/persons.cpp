@@ -323,6 +323,15 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         if (p.dead) {
             continue;
         }
+        // Hidden by a script or free play (an accident scene not happened yet; not one inside a
+        // vehicle or a house): it waits as it is, losing no life (likely: BFERF hides its scenes
+        // with injured people until their event starts; docs/sim.md "Casualties").
+        if (const std::uint32_t slot = world.slot(p.id); slot != World::kNoSlot) {
+            const std::uint32_t f = world.flags(slot);
+            if ((f & kHidden) && !(f & (kInVehicle | kInHouse))) {
+                continue;
+            }
+        }
         // A person of a lower LOD tier is stepped every `lod_period` ticks with a longer step
         // (docs/sim.md "Simulation LOD"); one being treated stays exact.
         float dt = base_dt;
