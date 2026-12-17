@@ -3,6 +3,30 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-125 — 2026-12-17 — The client plays states out on the server's tick timeline, a few ticks behind
+Single-player units moved for about a second and then stood for about a second. The client drew by the
+time a state *arrived* (`alpha` = time since the newest arrival over one period, clamped to 1, between
+the last two states), so every irregularity of the server was a visible freeze or skip, and the server
+loop made up for a late tick with a burst of ticks (up to five periods) that bunched the arrivals
+([multiplayer.md](multiplayer.md) "Smooth movement").
+- **Decision:** `GameClient` keeps the states of the last 12 ticks and runs a clock in server ticks
+  at the server's pace, following (newest tick + time since its arrival - playout delay) by speeding up
+  or slowing down by at most half, jumping only when 8 ticks off. The delay is 2 ticks, grown up to 6
+  (and at most 0.35 s) by the lateness of states measured from the server's send times. With no newer
+  state it extrapolates half a tick (`alpha` up to 1.5), then holds. `View` has `newest` beside
+  `previous` / `latest`. The server loop **does not catch up with bursts** any more: the schedule never
+  lags more than a quarter period behind, so an overloaded loop is slow but even. Both sides measure
+  themselves (`LoopStats`, `GameClient::TimelineStats`), shown by `OE_VIEWER_VERBOSE` and the Sim / Net
+  debug panel.
+- **Cost:** the picture is about 100 ms behind the simulation (what is not interpolated follows it, the
+  player's own selection uses `newest`); memory for 12 snapshots; game time is lost, not made up, when a
+  tick runs late.
+- **Rejected:** a longer fixed delay (input lag for everyone, still no answer to a pause longer than it);
+  extrapolating by velocity for long (vehicles stopping at lights would overshoot); interpolating by
+  arrival time with smoothing (the arrival times are the thing that is uneven); running ticks on the
+  viewer's frame (breaks the server/client split, D-093); a bigger thread pool for the tick (the tick is
+  one thread's work; the pauses are in what runs in it, which the new measurements name).
+
 ## D-124 — 2026-12-17 — Snowflake shapes from a procedural atlas; culled, thinned, strip-drawn precipitation (graphics stage 4)
 The maintainer wanted real snowflake shapes instead of round dots and a faster precipitation pass. A
 reference sheet of macro photographs of snowflakes was shown as a look to aim for; **we ship none of it**

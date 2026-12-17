@@ -45,6 +45,23 @@ struct ServerOptions {
     std::filesystem::path config_dir;
 };
 
+// How the tick loop kept its pace over the last window of about a second (docs/multiplayer.md
+// "Smooth movement"). A steady loop has an interval of one period each time, no bursts and ticks
+// well inside the period; scripts that run between ticks (orders, command bars) show as receive time.
+struct LoopStats {
+    double window_s = 0;       // what the numbers cover
+    double period_ms = 0;      // the tick period now (game speed and time scale included)
+    std::uint32_t ticks = 0;   // ticks in the window
+    std::uint32_t overruns = 0; // ticks whose work (receive, tick, send) took more than the period
+    double tick_avg_ms = 0, tick_max_ms = 0;       // Simulation::tick, scripts and timers included
+    double send_avg_ms = 0, send_max_ms = 0;       // the snapshot and its encoding for every client
+    double receive_avg_ms = 0, receive_max_ms = 0; // taking in the clients' messages (orders run scripts)
+    double interval_avg_ms = 0, interval_max_ms = 0; // between the starts of two ticks
+    double late_avg_ms = 0, late_max_ms = 0;        // a tick's start after its time
+    double burst_avg = 0, burst_max = 0;            // ticks run between two sleeps (1: steady)
+    std::uint64_t total_ticks = 0;
+};
+
 class GameServer {
   public:
     // Loads the game on the calling thread. `vfs` must outlive the server.
@@ -66,6 +83,9 @@ class GameServer {
     void poll();
     // The same and one tick in between.
     void step();
+
+    // How the tick loop is doing. Any thread.
+    LoopStats loop_stats() const;
 
     // What the setup found, for logs.
     const std::vector<std::string>& notes() const;

@@ -25,7 +25,8 @@ struct Player {
         server.connect(std::move(theirs), host);
         client = std::make_unique<net::GameClient>(std::move(mine), name);
     }
-    const sim::Snapshot& state() const { return *client->view().latest; }
+    // The newest state the server sent (what the picture shows is a few ticks behind it).
+    const sim::Snapshot& state() const { return *client->view().newest; }
 };
 
 // One tick, and everyone takes in what it sent.
@@ -440,7 +441,7 @@ TEST_CASE("server: the host pauses and steps the server's clock") {
     REQUIRE(wait_for([&] { return host.state().tick > tick + 20; }));
     CHECK(host.client->time_scale() == doctest::Approx(10));
     CHECK(host.client->view().alpha >= 0);
-    CHECK(host.client->view().alpha <= 1);
+    CHECK(host.client->view().alpha <= 1.5f); // a late state is extrapolated for half a tick at most
     server->stop();
     server->stop(); // twice is fine
 }

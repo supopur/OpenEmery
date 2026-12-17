@@ -1,8 +1,38 @@
 #include "oe/net/client.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace oe::net {
+namespace {
+
+// The playout delay, in ticks: the least that hides a tick that arrives a little late, and the
+// most it grows to when states keep arriving late (jitter is added on top of the least).
+constexpr double kMinDelayTicks = 2.0;
+constexpr double kMaxDelayTicks = 6.0;
+// ... and never more than this in real time (a game run slowly has few ticks a second).
+constexpr double kMaxDelaySeconds = 0.35;
+// A gap longer than the ticks it covers counts as jitter up to this many ticks; the peak
+// fades by this much for every tick that passes (half-life about 7 s at 20 ticks a second).
+constexpr double kMaxJitterTicks = 4.0;
+constexpr double kJitterDecay = 0.995;
+// The clock follows its target by running faster or slower, up to this much; so a late tick
+// shows as a short slow-down, not a jump.
+constexpr double kClockGain = 0.2;
+constexpr double kClockSlowest = 0.5, kClockFastest = 1.5;
+// Further off than this (ticks) it jumps to the target instead (a pause, a debugger).
+constexpr double kSnapTicks = 8.0;
+// With no newer state, the picture goes on this far past the newest (ticks), then holds.
+constexpr double kExtrapolateTicks = 0.5;
+// States kept (the delay is at most a few ticks; the rest is room for a slow frame).
+constexpr std::size_t kHistory = 12;
+constexpr double kWindowSeconds = 1.0;
+
+double seconds_between(std::chrono::steady_clock::time_point from, std::chrono::steady_clock::time_point to) {
+    return std::chrono::duration<double>(to - from).count();
+}
+
+} // namespace
 
 GameClient::GameClient(std::unique_ptr<Connection> connection, std::string name)
     : connection_(std::move(connection)) {
@@ -13,7 +43,8 @@ void GameClient::send(const ClientMessage& message) {
     connection_->send(encode(message));
 }
 
-Result<void> GameClient::update() {
+Result<void> GameClient::update(Time now) {
+    const std::uint64_t states_before = timeline_.states;
     while (failed_.empty()) {
         auto delivery = connection_->receive();
         if (!delivery) {
@@ -27,6 +58,12 @@ Result<void> GameClient::update() {
             connection_->close();
         }
     }
+    if (const auto taken = static_cast<std::uint32_t>(timeline_.states - states_before); taken > 0) {
+        ++window_.updates;
+        window_.per_update_sum += taken;
+        window_.per_update_max = std::max(window_.per_update_max, taken);
+    }
+    advance_clock(now);
     if (!failed_.empty()) {
         return make_error(failed_);
     }
@@ -63,8 +100,9 @@ Result<void> GameClient::handle(Delivery& delivery) {
             return make_error("state before the join");
         }
         auto snapshot = free_snapshot();
-        if (latest_ && !state->full) {
-            *snapshot = *latest_;
+        const bool delta = !history_.empty() && !state->full;
+        if (delta) {
+            *snapshot = *history_.back().snapshot;
         }
         // The shared state's snapshot is the one being made.
         std::swap(state_.snapshot, *snapshot);
@@ -73,13 +111,24 @@ Result<void> GameClient::handle(Delivery& delivery) {
         if (!applied) {
             return applied.error();
         }
-        previous_ = latest_ && !state->full ? std::move(latest_) : snapshot;
-        latest_ = std::move(snapshot);
-        latest_time_ = delivery.arrived;
         paused_ = state->paused;
         time_scale_ = state->time_scale;
         stats_ = state->stats;
         joined_ = true;
+        if (!delta || snapshot->tick < history_.back().snapshot->tick) {
+            history_.clear(); // a join, or the server started over: a new timeline
+            clock_valid_ = false;
+        } else {
+            note_arrival(snapshot->tick, delivery.arrived);
+            if (snapshot->tick == history_.back().snapshot->tick) {
+                history_.pop_back(); // a state without a tick (a pause, a speed change): it replaces
+            }
+        }
+        history_.push_back({std::move(snapshot), delivery.arrived});
+        while (history_.size() > kHistory) {
+            history_.pop_front();
+        }
+        ++timeline_.states;
     } else if (auto* bar = std::get_if<CommandBar>(&*message)) {
         bar_ = std::move(*bar);
         ++bar_serial_;
@@ -96,21 +145,127 @@ Result<void> GameClient::handle(Delivery& delivery) {
     return {};
 }
 
-GameClient::View GameClient::view() const {
+double GameClient::ticks_per_second() const {
+    const double speed = history_.empty() ? 1.0 : history_.back().snapshot->game_speed;
+    // The server's pace: game speed 0 (paused in game) still ticks at the normal rate.
+    return static_cast<double>(std::max<std::uint32_t>(1, welcome_.tick_rate)) * std::max(time_scale_, 0.001) *
+           (speed > 0 ? speed : 1.0);
+}
+
+double GameClient::delay_ticks() const {
+    const double most = std::max(1.0, std::min(kMaxDelayTicks, kMaxDelaySeconds * ticks_per_second()));
+    return std::clamp(kMinDelayTicks + jitter_, std::min(kMinDelayTicks, most), most);
+}
+
+// A state of tick `tick` came in: how late was it, by the server's own send times?
+void GameClient::note_arrival(std::uint64_t tick, Time arrived) {
+    const Entry& newest = history_.back();
+    if (tick <= newest.snapshot->tick) {
+        return;
+    }
+    const double ticks = static_cast<double>(tick - newest.snapshot->tick);
+    const double gap = std::max(0.0, seconds_between(newest.arrived, arrived));
+    const double late = gap * ticks_per_second() - ticks; // ticks, over what the state should have taken
+    jitter_ = std::max(std::min(std::max(late, 0.0), kMaxJitterTicks), jitter_ * std::pow(kJitterDecay, ticks));
+    window_.interval_sum += gap * 1000.0 / ticks;
+    window_.interval_max = std::max(window_.interval_max, gap * 1000.0);
+    ++window_.intervals;
+}
+
+// Moves the playout clock to `now`. It runs at the server's pace and follows a target: the newest
+// tick, as the server's clock would have it by now, less the playout delay. Its speed changes a
+// little to close the gap, so what is shown never jumps or goes back.
+void GameClient::advance_clock(Time now) {
+    TimelineStats& t = timeline_;
+    ++t.frames;
+    if (history_.empty()) {
+        view_ = {};
+        return;
+    }
+    const double dt = updated_ ? std::clamp(seconds_between(last_update_, now), 0.0, 0.25) : 0.0;
+    updated_ = true;
+    last_update_ = now;
+
+    const Entry& newest = history_.back();
+    const double newest_tick = static_cast<double>(newest.snapshot->tick);
+    const double oldest_tick = static_cast<double>(history_.front().snapshot->tick);
+    const double rate = ticks_per_second();
+    const double delay = delay_ticks();
+    bool starved = false;
+    if (paused_ || history_.size() < 2) {
+        // Nothing moves: show the newest state as it is. When it runs again the clock is ahead of
+        // its target and slows until the delay is back, so the picture never goes backwards.
+        render_tick_ = newest_tick;
+        clock_valid_ = true;
+    } else {
+        const double since = std::clamp(seconds_between(newest.arrived, now), 0.0, 1.0);
+        const double target = newest_tick - delay + since * rate;
+        if (!clock_valid_) {
+            render_tick_ = std::min(newest_tick - delay, target);
+            clock_valid_ = true;
+        } else if (std::abs(target - render_tick_) > kSnapTicks) {
+            render_tick_ = std::min(target, newest_tick);
+            ++t.resets;
+        } else {
+            const double factor =
+                std::clamp(1.0 + kClockGain * (target - render_tick_), kClockSlowest, kClockFastest);
+            render_tick_ += dt * rate * factor;
+        }
+        starved = render_tick_ >= newest_tick;
+        render_tick_ = std::clamp(render_tick_, oldest_tick, newest_tick + kExtrapolateTicks);
+    }
+    if (starved) {
+        ++t.starved_frames;
+        if (!starved_) {
+            ++t.starved_runs;
+        }
+    }
+    starved_ = starved;
+
+    // The pair the clock lies between.
     View v;
-    v.previous = previous_;
-    v.latest = latest_;
-    if (!latest_) {
-        return v;
+    v.newest = newest.snapshot;
+    const std::size_t n = history_.size();
+    if (n == 1) {
+        v.previous = v.latest = newest.snapshot;
+        v.alpha = 1;
+    } else if (render_tick_ >= newest_tick) {
+        const double span = std::max(1.0, newest_tick - static_cast<double>(history_[n - 2].snapshot->tick));
+        v.previous = history_[n - 2].snapshot;
+        v.latest = newest.snapshot;
+        v.alpha = static_cast<float>(1.0 + (render_tick_ - newest_tick) / span);
+    } else {
+        std::size_t i = 0; // the last state at or before the clock
+        while (i + 2 < n && static_cast<double>(history_[i + 1].snapshot->tick) <= render_tick_) {
+            ++i;
+        }
+        const double from = static_cast<double>(history_[i].snapshot->tick);
+        const double to = static_cast<double>(history_[i + 1].snapshot->tick);
+        v.previous = history_[i].snapshot;
+        v.latest = history_[i + 1].snapshot;
+        v.alpha = static_cast<float>(std::clamp((render_tick_ - from) / std::max(1.0, to - from), 0.0, 1.0));
     }
-    const float speed = latest_->game_speed;
-    if (!paused_ && speed > 0) {
-        const double period = 1.0 / (welcome_.tick_rate * time_scale_ * std::max(speed, 0.01f));
-        const double since =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - latest_time_).count();
-        v.alpha = static_cast<float>(std::clamp(since / period, 0.0, 1.0));
+    view_ = std::move(v);
+
+    t.delay_ticks = delay;
+    t.delay_ms = delay / rate * 1000.0;
+    t.jitter_ticks = jitter_;
+    t.lag_ticks = newest_tick - render_tick_;
+    t.buffered = static_cast<std::uint32_t>(n);
+
+    // The averages of the last window.
+    if (!window_.started) {
+        window_.started = true;
+        window_.start = now;
+    } else if (seconds_between(window_.start, now) >= kWindowSeconds) {
+        t.interval_avg_ms = window_.intervals ? window_.interval_sum / window_.intervals : 0.0;
+        t.interval_max_ms = window_.interval_max;
+        t.per_update_avg = window_.updates ? static_cast<double>(window_.per_update_sum) / window_.updates : 0.0;
+        t.per_update_max = window_.per_update_max;
+        window_ = {};
+        window_.started = true;
+        window_.start = now;
     }
-    return v;
 }
 
 const WorldObject* GameClient::object(sim::ObjectId id) const {

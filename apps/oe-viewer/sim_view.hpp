@@ -139,6 +139,8 @@ class SimView {
     // For the interface (hud_view.hpp).
     // The connection to the game, or null without --sim.
     GameLink* game() const { return link_.get(); }
+    // How the integrated server's tick loop is doing (docs/multiplayer.md "Smooth movement"); empty without --sim.
+    server::LoopStats server_loop_stats() const { return server_ ? server_->loop_stats() : server::LoopStats{}; }
     const std::vector<sim::ObjectId>& selection() const { return selected_; }
     // The object under the pointer in the world at the last frame(), or none.
     sim::ObjectId hovered() const { return hovered_; }
@@ -241,6 +243,9 @@ class SimView {
     void request_bar(double now);
     // What has arrived from the server since the last frame: objects, answers.
     void take_in();
+    // With OE_VIEWER_VERBOSE: once a second, the server's loop and the client's playout clock on stderr.
+    void log_net_stats();
+    double net_log_s_ = 0;
     void update_object(sim::ObjectId id);
     // Hides what the game hid or removed of the map's standing objects, and shows again.
     void apply_hidden(MapStream& stream, Scene& scene);

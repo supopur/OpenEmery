@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,21 +35,49 @@ class GameClient {
     void control(ControlKind kind, double value = 1) { send(Control{kind, value}); }
 
     // --- From the server ---
-    // Takes in what has arrived. Fails once the server refused, left or sent nonsense.
-    Result<void> update();
+    // Takes in what has arrived and moves the playout clock on to `now` (call it once a frame;
+    // `now` is a parameter so tests can run a clock of their own). Fails once the server
+    // refused, left or sent nonsense.
+    Result<void> update(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
     // Welcome and the first state have arrived.
     bool joined() const { return joined_; }
     const Welcome& welcome() const { return welcome_; }
     sim::PlayerId player() const { return welcome_.player; }
     bool host() const { return welcome_.host; }
 
-    // The two latest snapshots and how far real time has moved between them, to
-    // interpolate what is drawn. Never null once joined().
+    // What to draw: the two snapshots the playout clock lies between, and where. The clock runs
+    // on the server's tick numbers, a few ticks behind the newest state (the playout delay), so
+    // states that arrive bunched or late still play at an even pace (docs/multiplayer.md
+    // "Smooth movement", D-125). It changes only in update(), so a frame sees one view.
+    // Never null once joined().
     struct View {
         std::shared_ptr<const sim::Snapshot> previous, latest;
-        float alpha = 1; // 0: show `previous`, 1: show `latest`
+        // The newest state that has arrived, for what must not wait (the player's own selection).
+        std::shared_ptr<const sim::Snapshot> newest;
+        // 0: show `previous`, 1: show `latest`; a little over 1 while the next state is late (it
+        // extrapolates for up to half a tick, then holds).
+        float alpha = 1;
     };
-    View view() const;
+    View view() const { return view_; }
+
+    // What the playout clock measured, for the debug HUD and the viewer's log.
+    struct TimelineStats {
+        std::uint64_t states = 0;  // states taken in
+        std::uint64_t frames = 0;  // update() calls
+        // Over the last window of about a second:
+        double interval_avg_ms = 0, interval_max_ms = 0; // between the sends of consecutive states
+        double per_update_avg = 0, per_update_max = 0;   // states taken in by one update()
+        // Now:
+        double delay_ticks = 0, delay_ms = 0; // the playout delay asked for (grows with jitter)
+        double jitter_ticks = 0;              // the lateness it follows (peak, decays slowly)
+        double lag_ticks = 0;                 // how far behind the newest state the picture is
+        std::uint32_t buffered = 0;           // states held
+        // Totals:
+        std::uint64_t starved_frames = 0; // frames with no newer state to show (extrapolating or holding)
+        std::uint64_t starved_runs = 0;   // how many separate times that began
+        std::uint64_t resets = 0;         // times the clock was too far off and jumped
+    };
+    const TimelineStats& timeline() const { return timeline_; }
     const ObjectList& objects() const { return *state_.objects; }
     // The same list to keep: a new one replaces it, it never changes.
     std::shared_ptr<const ObjectList> object_list() const { return state_.objects; }
@@ -73,19 +102,44 @@ class GameClient {
     std::uint64_t bytes_received() const { return bytes_received_; }
 
   private:
+    using Time = std::chrono::steady_clock::time_point;
+    struct Entry {
+        std::shared_ptr<sim::Snapshot> snapshot;
+        Time arrived; // when the server sent it (a socket transport: when it came in)
+    };
     Result<void> handle(Delivery& delivery);
     std::shared_ptr<sim::Snapshot> free_snapshot();
+    void note_arrival(std::uint64_t tick, Time arrived);
+    void advance_clock(Time now);
+    double ticks_per_second() const;
+    double delay_ticks() const;
 
     std::unique_ptr<Connection> connection_;
     Welcome welcome_;
     bool welcomed_ = false, joined_ = false;
     std::string failed_;
 
-    SharedState state_; // its snapshot is unused: see latest_
+    SharedState state_; // its snapshot is unused: see history_
     sim::NavigatorState navigator_;
     std::vector<std::shared_ptr<sim::Snapshot>> pool_;
-    std::shared_ptr<sim::Snapshot> previous_, latest_;
-    std::chrono::steady_clock::time_point latest_time_{};
+    // The states held, oldest first, one for each tick. The newest is what the next delta applies to.
+    std::deque<Entry> history_;
+    double render_tick_ = 0; // the playout clock, in server ticks
+    bool clock_valid_ = false;
+    bool starved_ = false;
+    double jitter_ = 0;
+    Time last_update_{};
+    bool updated_ = false;
+    View view_;
+    TimelineStats timeline_;
+    // The window the averages are taken over.
+    struct Window {
+        Time start{};
+        bool started = false;
+        double interval_sum = 0, interval_max = 0;
+        std::uint32_t intervals = 0;
+        std::uint32_t updates = 0, per_update_sum = 0, per_update_max = 0;
+    } window_;
     std::vector<sim::ObjectId> changed_;
     bool paused_ = false;
     double time_scale_ = 1;

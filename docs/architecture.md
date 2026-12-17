@@ -114,7 +114,7 @@ such as `MoveTo{object, target}`, `EnterVehicle{person, vehicle}`, `Spawn{...}`
 
 - Fixed-timestep simulation (20 Hz now, D-017) decoupled from rendering: the game server
   (`oe::server`) ticks on its own thread and sends each client what changed; the client
-  interpolates between the last two states.
+  plays the states out on the server's tick timeline, a few ticks behind (D-125).
 - World in flat arrays keyed by stable ids (D-017); an ECS library may replace it
   when there are enough systems. Systems will declare what they read and write;
   the job system runs non-conflicting systems in parallel.
