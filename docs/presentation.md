@@ -530,6 +530,33 @@ shadows too (this replaces "flashing lights stay shadowless"). It must stay chea
 - A quality setting caps the cache memory and the number of shadowed lights. Budgets are
   measured with `--light-stress`, not guessed.
 
+**Which lamps a vehicle's map is valid for (bug found 2026-12-17, light editor).** A vehicle has
+one map of four faces, cast from one point above the mean of its emergency lamps
+(`emergency_shadow_origin`), and every lamp of the vehicle reads that map as if it stood at that
+point. Two things went wrong when the maintainer put a test light 134, 287 and 450 units behind
+a car (yaw 180, aimed away from it):
+
+- the far lamp counted into the mean, so the point left the car (at 450 it was over 100 units
+  behind it). `CullFilter::under` skips "the vehicle that stands under the point" so that a map
+  is not made of its own roof; now the car was no longer under the point, was drawn into the map
+  as a caster and shadowed the ground around itself: dark car-shaped wedges and blocks inside the
+  lit area, and the further the light, the worse;
+- the far lamp read the map of a point hundreds of units away from it. A shadow cast from there
+  has nothing to do with what lies between the lamp and the ground, however it is clamped.
+
+The rule now (`kShadowReach` = 3 m = 195 units, across; keep `cluster_expand.comp`'s
+`SHADOW_REACH` in step): the origin is the mean of the biggest group of lamps within reach of one
+another, the farthest lamp out of reach of the mean dropped one by one (`emergency_shadow_origin`);
+a lamp farther than the reach from the origin gets no shadow (`shadow.w = 0` in the cluster
+expansion), so it counts as lit everywhere, and its light is not multiplied by anything. The
+lookup itself (`vehicle_visibility`) was already right: outside the four faces' range, or behind
+the near plane, it reads as lit, and it is applied inside the beam's own term (`beam > 0`). The
+real vehicles' lamps are inside the reach (KH ambulances span 200 units, 3 m is the span of a lamp
+group); a vehicle longer than about 6 m between its two end lamps loses the shadow of one end.
+Tested in `tests/render/test_light_setup_render.cpp` (origin with a far lamp, `stands_under`, the
+faces' directions, one tile per vehicle). A proper per-lamp map (a lamp's own origin) is the
+later answer if a lamp must stand far from the rest and still cast.
+
 #### Emissive surfaces from glTF models
 
 Lit polygons stay supported (drawn and creatable), but they are hard to make. A modder can
