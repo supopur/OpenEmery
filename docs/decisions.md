@@ -3,6 +3,95 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-114 — 2026-12-17 — OECallout: freeplay callouts as sim state, methods written in scripts (E9)
+A callout type is a script object with `OnSetup`, `OnSpawn`, `OnReveal`, `OnArrived`,
+`Process` and `OnEnd`; the simulation keeps types, calls and objectives, picks calls by weight
+with the S7 director's RNG, and publishes the list of calls to every client, which shows it with
+`ui::CalloutList`. The flow copies KH's `FOXCallManager` (weighted calls, hidden until found or
+after a wait, ended by the state of their things) without its call level.
+Rejected: callouts written wholly in scripts (every mod would rebuild the manager); callouts in
+data files (the mods' calls are full of special behaviour).
+
+**Decided by the maintainer:** a dispatcher game, so a call is listed as soon as it is reported
+and "revealed" means visible in the world (by range or time, per callout); the list is an
+expandable panel at the top, on Tab, with the name, time since the call, casualty and fire icons
+with counts and an urgency colour (engine-defined, a mod may override); a click jumps the camera
+there; it replaces KH's "6 menu" for mods using OECallout, legacy mods unchanged; ignored calls
+escalate (configurable per callout, `Process` adds steps) and can fail; cleanup is `OnEnd`'s,
+the engine only offers helpers; no tracking of units on scene or on the way, no ETA.
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- Random calls start by themselves once a type is registered (`SetEnabled(false)` stops them);
+  by default one every 60 to 180 s while fewer than 3 run, one of each type.
+- Load is limited by counts (running calls, per category, per type), not by KH's computed
+  "call level".
+- A successful call adds its worth to the score, a failed one takes it (as `SetEventFinished`).
+- Objectives count only once the call is revealed; a fire or casualty that never happened counts
+  as done after 30 s.
+- Urgency: red while a casualty is not stabilised or an escalated fire burns unattended, grey
+  once every objective is done or the call ended, else orange. Ended calls stay listed for 30 s.
+- Escalation: on by default, a new fire within 800 units every 30 s and the injured's own life
+  drain while no unit has arrived (people with no drain do not die).
+- "Out of view" means no player's unit within 4000 units (the server does not know the cameras).
+- The director's own events keep running beside callouts.
+
+## D-113 — 2026-12-17 — OEConfig: mod settings in TOML, the host's values, locked while playing (E8)
+A mod declares settings in `oeconfig.toml` at its root; the server reads every mounted folder's
+with the host's saved values, keeps them as sim state and replicates them; the options menu is
+the original game's with a "Mods" tab, loaded from the player's files.
+Rejected: values saved in the mod folder (mods are read only and shared); client-side settings
+(scripts run on the server, and all players must see one game); an ImGui page.
+
+**Decided by the maintainer:** settings change only before a game starts (locked once a map is
+loaded, so no live change event); they are changed on an in-game options page per mod, saved per
+user; the host's values count in multiplayer; the page is built from the original options menu's
+layout and pictures.
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- Keys are one namespace for all mods (mods prefix them); the lowest layer's declaration wins.
+- The mod's id (file name of the saved values) is `id` in the file, else the folder's name.
+- The original tabs (Game, Graphics, Sound, Multiplayer) are hidden until they do something.
+- String settings are shown but cannot be typed (no text field yet).
+- `oe-viewer --options` opens the menu before the map; F10 shows it locked in the game.
+
+## D-112 — 2026-12-17 — OEUI: script-made HUD as sim state (E7)
+Scripts make panels, buttons, lists, bars, pictures and tick boxes. The elements are sim state
+changed by commands; each client is sent its own and everybody's and draws them with `src/ui`;
+a click is a `UiInput` command of the player, answered by a callback and an `OEEvent`.
+Rejected: ImGui (not the HUD's look, and the debug HUD's library); elements made on the client
+by client scripts (there are none, scripts run on the server, D-093); sending draw lists from
+the server (no local layout or hover, and far more traffic).
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- Callbacks have the timer's signature `(owner, element, user)`; a list's row is read with
+  `GetSelected`, not passed.
+- A panel for everybody has one state: one player's tick or picked row shows for all.
+- A leaving player's panels are kept (like their script data) and dropped with their number.
+- Clicks and callbacks work while the game is paused.
+- No built-in close button or dragging; a script adds a button.
+- Limits: 256 elements and 32 panels of a player, 4096 in a game, 8 levels, 128 rows.
+- A button's icon is a command icon by name; texts that name a string-table entry are translated.
+- `sim::ScriptEvent` carries the player, so event handlers know who clicked (protocol 9).
+
+### D-112 addendum — 2026-12-17 — OEUI places and pausing (the maintainer's answers)
+The maintainer allows: free windows, extra HUD tabs and buttons (command bar and info panels),
+world labels (text and icons above units and places) and full-screen menus (station
+management); a window or menu may ask to pause the game, the modder's choice, single-player
+only, never in multiplayer. Built as `COMMAND_BAR` / `INFO_BAR` strips, `Tab`, `WorldLabel(At)`,
+`FULLSCREEN` panels and `SetPause`; the pause is a server decision (`cmd::SetMenuPause`) taken
+only with one joined client.
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- A strip sits above the part of the HUD, not inside it: a strip does not move or resize the
+  original's panels (they have fixed art). Modders get a row of tabs and buttons.
+- A full-screen menu closes with its X or Escape; a modal one takes all input, including the
+  world's, while it is shown.
+- A world label hangs about 2 m above the object; it is not occluded by buildings and is drawn
+  at one size regardless of distance.
+- A label without a callback lets the pointer through; it has no tooltip.
+- A menu that pauses keeps clicks working; the pause ends when it is hidden or destroyed, or when a
+  second player joins.
+
 ## D-111 — 2026-12-17 — Script camera targets one player; the end of a mission is a ticker line (S6, S3)
 
 The maintainer's answers ([behaviour.md](legacy/behaviour.md) "Script camera", "Missions"):

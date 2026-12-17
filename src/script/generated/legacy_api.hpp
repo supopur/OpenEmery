@@ -87,12 +87,18 @@ enum SDialogEventId { SDE_CLICKED = 1 };
 namespace Process {
 enum ProcessPriority { PRIORITY_REALTIME = 4 };
 }
+namespace OECallout {
+enum Urgency { AUTOMATIC = -1, HANDLED = 0, ACTIVE = 1, ESCALATING = 2 };
+}
 namespace OEFire {
 enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, FIRECLASS_METAL = 3, FIRECLASS_ELECTRICAL = 4, FIRECLASS_COOKING_OIL = 5 };
 enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT_FOAM_B = 3, AGENT_CO2 = 4, AGENT_POWDER = 5, AGENT_POWDER_D = 6, AGENT_WET_CHEMICAL = 7 };
 }
 namespace OEQuery {
 enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
+}
+namespace OEUI {
+enum Anchor { TOP_LEFT = 0, TOP = 1, TOP_RIGHT = 2, LEFT = 3, CENTER = 4, RIGHT = 5, BOTTOM_LEFT = 6, BOTTOM = 7, BOTTOM_RIGHT = 8, FULLSCREEN = 9, COMMAND_BAR = 10, INFO_BAR = 11 };
 }
 
 extern const Vector NULLVECTOR;
@@ -1660,10 +1666,56 @@ void Kill();
 void Boost(int, Process::ProcessPriority);
 }
 
+namespace OECallout {
+bool Register(const char*, float, const char* = "", int = 1);
+void SetEnabled(bool);
+void SetInterval(float, float);
+void SetMaxActive(int);
+void SetCategoryEnabled(const char*, bool);
+void SetCategoryLimit(const char*, int);
+void SetWeight(const char*, float);
+int Start(const char*);
+int GetActiveCount();
+void SetPlace(int, const Vector&);
+void SetTarget(int, GameObject*);
+void SetTitle(int, const char*);
+void SetWorth(int, int);
+void Hide(int, float = -1.0f, float = 0.0f);
+void SetArrivalRadius(int, float);
+void Reveal(int);
+void End(int, bool = true);
+void AddObject(int, GameObject*);
+void KeepObject(int, GameObject*);
+int AddFire(int, GameObject*, float = 0.0f);
+int AddCasualty(int, GameObject*);
+int AddRescue(int, GameObject*);
+int AddArrest(int, GameObject*);
+int AddTask(int, const char*);
+void Complete(int, bool = true);
+bool IsDone(int);
+int GetOpenObjectives(int);
+bool IsActive(int);
+bool IsRevealed(int);
+Vector GetPlace(int);
+const char* GetType(int);
+void SetEscalation(int, bool, float = 1);
+void SetUrgency(int, int);
+void RemoveSpawned(int, float = 0);
+void RemoveSpawnedOutOfView(int);
+}
+
 namespace OECamera {
 void SetTargetPlayer(int);
 int GetTargetPlayer();
 void ClearTargetPlayer();
+}
+
+namespace OEConfig {
+bool Has(const char*);
+bool GetBool(const char*, bool = false);
+int GetInt(const char*, int = 0);
+float GetFloat(const char*, float = 0.0f);
+const char* GetString(const char*, const char* = "");
 }
 
 namespace OEData {
@@ -1794,6 +1846,48 @@ void CancelAll(GameObject*);
 bool IsActive(int);
 float Remaining(int);
 void SetPaused(int, bool);
+}
+
+namespace OEUI {
+int Panel(int, const char* = "", int = 0, GameObject* = nullptr);
+int Row(int);
+int Column(int);
+int Label(int, const char*, const char* = "");
+int Button(int, const char*, const char* = "", const char* = "", int = 0);
+int IconButton(int, const char*, const char* = "", const char* = "", int = 0);
+int List(int, const char* = "", int = 6, int = 0);
+int ProgressBar(int, float = 0.0f, const char* = "");
+int Image(int, const char*, const char* = "");
+int CheckBox(int, const char*, bool = false, const char* = "", const char* = "", int = 0);
+int Tab(int, const char*, int, const char* = "");
+int WorldLabel(GameObject*, const char*, const char* = "", int = 0, const char* = "", int = 0);
+int WorldLabelAt(const Vector&, const char*, const char* = "", int = 0, const char* = "", int = 0);
+void SetPause(int, bool);
+void SetText(int, const char*);
+void SetTooltip(int, const char*);
+void SetIcon(int, const char*);
+void SetValue(int, float);
+void SetChecked(int, bool);
+void SetEnabled(int, bool);
+void SetVisible(int, bool);
+void SetOffset(int, int, int);
+void SetSize(int, int, int);
+int AddItem(int, const char*, int = 0, const char* = "");
+void SetItem(int, int, const char*);
+void RemoveItem(int, int);
+void ClearItems(int);
+int ItemCount(int);
+void Select(int, int);
+int GetSelected(int);
+int GetItemUser(int, int);
+const char* GetItemText(int, int);
+bool Exists(int);
+const char* GetText(int);
+bool IsChecked(int);
+float GetValue(int);
+void Destroy(int);
+void DestroyAll();
+int GetPlayer();
 }
 
 

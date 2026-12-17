@@ -297,6 +297,37 @@ void read_script_events(Reader& r, std::shared_ptr<const sim::EventView>& events
     }
 }
 
+// --- Script interface ----------------------------------------------------------------
+
+std::uint32_t widget_key(const model::Widget& w) {
+    return w.id;
+}
+
+// The elements the player sees, by id (they change seldom; the server keeps the same view
+// object while they do not).
+void write_script_ui(Writer& w, const model::ScriptUiView* base, const model::ScriptUiView* next) {
+    static const model::ScriptUiView kNone;
+    const model::ScriptUiView& was = base ? *base : kNone;
+    const model::ScriptUiView& now = next ? *next : kNone;
+    write_keyed(w, &was.widgets, now.widgets, widget_key,
+                [](const model::Widget& a, const model::Widget& b) { return a == b; });
+}
+
+void read_script_ui(Reader& r, std::shared_ptr<const model::ScriptUiView>& ui) {
+    auto made = std::make_shared<model::ScriptUiView>(ui ? *ui : model::ScriptUiView{});
+    read_keyed(r, made->widgets, widget_key, [](const auto&) {});
+    // Parents come before their children (their ids are smaller); nothing else is drawn.
+    for (std::size_t i = 0; i < made->widgets.size() && r.ok(); ++i) {
+        const model::Widget& w = made->widgets[i];
+        if (w.id == 0 || w.parent >= w.id) {
+            r.fail("interface elements out of order");
+        }
+    }
+    if (r.ok()) {
+        ui = std::move(made);
+    }
+}
+
 // --- Movers ------------------------------------------------------------------------
 
 enum : std::uint16_t {
@@ -458,7 +489,8 @@ enum : std::uint16_t {
     kNavigator = 1u << 8,
     kFireParams = 1u << 9, // present in this snapshot
     kScriptCamera = 1u << 10, // what scripts asked of this player's camera
-    kKnownPlayerFields = (1u << 11) - 1,
+    kScriptUi = 1u << 11,
+    kKnownPlayerFields = (1u << 12) - 1,
 };
 
 } // namespace
@@ -554,6 +586,14 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_if_changed(w, was ? &was->mission : nullptr, s.mission);
     write_if_changed(w, was ? &was->weather : nullptr, s.weather);
     write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
+    // Mod settings: whole when one changed (they change seldom).
+    static const model::ConfigList kNoSettings;
+    const model::ConfigList& config = s.config ? *s.config : kNoSettings;
+    write_if_changed(w, was ? (was->config ? was->config.get() : &kNoSettings) : nullptr, config);
+    // The callout list: whole when a call changed.
+    static const sim::CalloutList kNoCalls;
+    const sim::CalloutList& calls = s.callouts ? *s.callouts : kNoCalls;
+    write_if_changed(w, was ? (was->callouts ? was->callouts.get() : &kNoCalls) : nullptr, calls);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -576,6 +616,9 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
     mask |= !base_navigator || !(*base_navigator == navigator) ? kNavigator : 0;
     mask |= next.fire_params ? kFireParams : 0;
     mask |= !base || !(base->script_camera == next.script_camera) ? kScriptCamera : 0;
+    const bool ui_changed = !base || (base->script_ui != next.script_ui &&
+                                      !(base->script_ui && next.script_ui && *base->script_ui == *next.script_ui));
+    mask |= ui_changed ? kScriptUi : 0;
     w.varint(mask);
     if (mask & kGroups)
         w(next.groups);
@@ -599,6 +642,8 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
         w(next.fire_params->write_text());
     if (mask & kScriptCamera)
         w(next.script_camera);
+    if (mask & kScriptUi)
+        write_script_ui(w, base ? base->script_ui.get() : nullptr, next.script_ui.get());
 }
 
 Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::NavigatorState& navigator,
@@ -666,6 +711,30 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_if_changed(r, s.mission);
     read_if_changed(r, s.weather);
     read_if_changed(r, s.script_audio);
+    model::ConfigList config = s.config ? *s.config : model::ConfigList{};
+    bool config_changed = false;
+    r(config_changed);
+    if (config_changed && r.ok()) {
+        r(config);
+        if (r.ok() && config.settings.size() > model::kMaxConfigSettings) {
+            r.fail("too many settings");
+        }
+        s.config = std::make_shared<const model::ConfigList>(std::move(config));
+    } else if (!s.config) {
+        s.config = std::make_shared<const model::ConfigList>(std::move(config));
+    }
+    sim::CalloutList calls = s.callouts ? *s.callouts : sim::CalloutList{};
+    bool calls_changed = false;
+    r(calls_changed);
+    if (calls_changed && r.ok()) {
+        r(calls);
+        if (r.ok() && calls.size() > 4 * sim::kMaxCallouts) {
+            r.fail("too many calls");
+        }
+        s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
+    } else if (!s.callouts) {
+        s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
+    }
 
     const auto mask = static_cast<std::uint16_t>(r.varint());
     if ((mask & ~kKnownPlayerFields) != 0) {
@@ -700,6 +769,8 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
             s.fire_params = params;
         }
     }
+    if (mask & kScriptUi)
+        read_script_ui(r, s.script_ui);
     if (!r.ok()) {
         return make_error(std::string("state: ") + r.error());
     }

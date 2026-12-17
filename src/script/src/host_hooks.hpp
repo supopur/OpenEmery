@@ -48,6 +48,13 @@ bool run_mission_command_hook(const char* method, std::string_view command, sim:
                               sim::ObjectId target);
 // Active (script id, object name) pairs for loaded MissionScript objects.
 std::vector<std::pair<ScriptId, std::string>> mission_objects();
+// Calls the callback of a clicked interface element (api/ui.cpp).
+void run_ui_callback(const sim::WidgetInput& input);
+// A method of a callout type (api/callout.cpp). False only if OnSetup refused.
+bool run_callout_method(const sim::Simulation::CalloutCall& call);
+// Why the script cannot register a callout of that object, or null.
+const char* callout_problem(ScriptId id, std::string_view object);
+bool script_has_method(ScriptId id, std::string_view object, std::string_view method);
 // Runs a queued sim::cmd::ExecuteCommand action when reached (api/execute_command.cpp).
 void execute_queued_command(const sim::Simulation::ScriptCommandCall& call);
 // Game::SetCurrentCommand / IsCurrentCommand.

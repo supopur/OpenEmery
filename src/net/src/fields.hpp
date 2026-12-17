@@ -54,6 +54,42 @@ template <class A> model::FireCategory enum_max(A&, model::FireCategory) {
     return static_cast<model::FireCategory>(model::kFireCategoryCount - 1);
 }
 
+// --- Script interface ----------------------------------------------------------------
+
+template <class A> model::WidgetKind enum_max(A&, model::WidgetKind) {
+    return static_cast<model::WidgetKind>(model::kWidgetKindCount - 1);
+}
+template <class A> model::UiAnchor enum_max(A&, model::UiAnchor) {
+    return static_cast<model::UiAnchor>(model::kUiAnchorCount - 1);
+}
+template <class A> sim::CalloutUrgency enum_max(A&, sim::CalloutUrgency) {
+    return static_cast<sim::CalloutUrgency>(sim::kCalloutUrgencyCount - 1);
+}
+template <class A> void fields(A& a, sim::CalloutInfo& c) {
+    a(c.id, c.title, c.place, c.reported, c.casualties, c.fires, c.urgency, c.revealed);
+}
+template <class A> model::ConfigType enum_max(A&, model::ConfigType) {
+    return static_cast<model::ConfigType>(model::kConfigTypeCount - 1);
+}
+template <class A> void fields(A& a, model::ConfigValue& v) {
+    a(v.integer, v.number, v.text);
+}
+template <class A> void fields(A& a, model::ConfigSetting& s) {
+    a(s.key, s.label, s.tooltip, s.mod, s.title, s.type, s.value, s.def, s.min_int, s.max_int, s.step_int,
+      s.min_float, s.max_float, s.step_float, s.choices);
+}
+template <class A> void fields(A& a, model::ConfigList& c) {
+    a(c.settings);
+}
+template <class A> void fields(A& a, model::WidgetItem& i) {
+    a(i.text, i.tooltip, i.user);
+}
+template <class A> void fields(A& a, model::Widget& w) {
+    a(w.id, w.parent, w.kind, w.anchor, w.x, w.y, w.width, w.height, w.rows, w.visible, w.enabled,
+      w.checked, w.value, w.selected, w.text, w.tooltip, w.icon, w.items, w.pause, w.target, w.at_x, w.at_y,
+      w.at_z);
+}
+
 // --- Script data -------------------------------------------------------------------
 
 template <class A> sim::DataScope enum_max(A&, sim::DataScope) {

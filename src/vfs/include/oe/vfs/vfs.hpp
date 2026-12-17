@@ -33,6 +33,8 @@ public:
     virtual Result<Bytes> read_raw(std::string_view key) const = 0;
     // Calls fn(original_case_path) for every file.
     virtual void for_each(const std::function<void(const std::string&)>& fn) const = 0;
+    // The name of the folder or archive the files come from (UTF-8); empty if it has none.
+    virtual std::string folder_name() const { return {}; }
 };
 
 // A directory on disk, indexed once at construction.
@@ -46,6 +48,7 @@ public:
 
     const IndexStats& stats() const noexcept { return stats_; }
     const std::filesystem::path& root() const noexcept { return root_; }
+    std::string folder_name() const override;
 
 private:
     explicit DirectoryMount(std::filesystem::path root) : root_(std::move(root)) {}
@@ -68,6 +71,13 @@ struct ReadInfo {
     ContainerInfo container;
 };
 
+// One mount's copy of a file (Vfs::read_layers).
+struct LayerFile {
+    std::string mount_name;
+    std::string folder; // Mount::folder_name
+    Result<Bytes> data;
+};
+
 class Vfs {
 public:
     // Mounts added later take priority (mount the base game first, then mods).
@@ -78,6 +88,10 @@ public:
     Result<Bytes> read(std::string_view virtual_path, ReadInfo* info = nullptr) const;
     // Reads the stored bytes without unwrapping.
     Result<Bytes> read_raw(std::string_view virtual_path, ReadInfo* info = nullptr) const;
+
+    // Every mount that has the file (a path without a device), lowest priority first: for
+    // files of which every mod has its own, not the top one.
+    std::vector<LayerFile> read_layers(std::string_view path) const;
 
     // Every visible file (top-most mount wins), as original-case relative paths.
     std::vector<std::string> list() const;

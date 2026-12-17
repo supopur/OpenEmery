@@ -11,6 +11,8 @@
 
 #include "oe/core/math.hpp"
 #include "oe/model/terrain_types.hpp"
+#include "oe/sim/mod_config.hpp"
+#include "oe/sim/script_ui.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/data.hpp"
 #include "oe/sim/ids.hpp"
@@ -391,6 +393,11 @@ class World {
 
     // Script event bus (events.hpp); subscriptions are written only by commands and die with
     // their filter object.
+    ScriptUiTable& script_ui() { return script_ui_; }
+    const ScriptUiTable& script_ui() const { return script_ui_; }
+    // Mod settings (mod_config.hpp), written like data().
+    ConfigTable& config() { return config_; }
+    const ConfigTable& config() const { return config_; }
     EventBus& events() { return events_; }
     const EventBus& events() const { return events_; }
 
@@ -441,6 +448,8 @@ class World {
     TagStore tags_;
     TimerTable timers_;
     EventBus events_;
+    ScriptUiTable script_ui_;
+    ConfigTable config_;
     SpatialIndex spatial_;
     std::uint32_t next_id_ = 1;
 };

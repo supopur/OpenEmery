@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, **built** 2026-12-17 (D-112 to D-114); see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -15,6 +15,9 @@ read "Common rules" first.
 | E4 | Spatial queries | `OEQuery` | spatial index (built here, shared with E3) |
 | E5 | Real timers | `OETimer` | callback mechanism (built here) |
 | E6 | Event bus | `OEEvent` | E5's callbacks |
+| E7 | Script-made HUD | `OEUI` | E5's callbacks, E6 |
+| E8 | Mod settings | `OEConfig` | E6, E7 |
+| E9 | Freeplay callouts | `OECallout` | E6, S7's freeplay director |
 
 Order: E1 → E2 → E4 → E3 → E5 → E6. Data first, because almost every other feature stores
 something; the spatial index before tags, because tag queries reuse it; timers before events,
@@ -317,6 +320,228 @@ the player; custom events raised by a client script go through a command with th
 **Done when:** an incident script reacts to `FireExtinguished` and `Arrived` without polling,
 two mods exchange a custom event, the debug HUD lists recent events, and the dispatch cost
 for 1,000 events per tick holds its budget.
+
+## E7 — Script-made HUD (`OEUI`)
+
+**Status:** built (2026-12-17). Decisions: D-112. Modders' page:
+[modding/openemery-api.md](modding/openemery-api.md) "OEUI"; engine: [sim.md](sim.md)
+"Script interface"; example mod: `tests/mods/oeui-example`.
+
+**Replaces:** hidden commands and dummy objects used as buttons, hint windows used as
+status displays, and command icons that only exist to be clicked (KH's station menus,
+BFERF's selection buttons).
+
+**Model.** Elements form trees under panels. Kinds: panel (a window, optional title), row,
+column, label, button (text or command icon), list (selectable rows), progress bar, image,
+checkbox. Every element has a tooltip. A panel is anchored to a screen edge, a corner or the
+centre, with an offset from there toward the middle; a panel, row and column lay their
+children out in creation order. Sizes are layout pixels of the original's 1024 × 768 screen,
+automatic from the content unless a script sets them.
+
+**State** lives in the sim (`sim::ScriptUiTable` in the `World`) and changes only through
+commands. A panel belongs to one player or to everybody (player 0); a panel may be bound to a
+game object and dies with it. The server replicates to each client only what that player
+sees, in the player part of the state. Elements of a panel for everybody are shared: one
+player's tick of a checkbox shows for all.
+
+**API** (ids are positive ints; 0 and -1 mean failure; every function ignores bad ids):
+```cpp
+namespace OEUI {
+    enum Anchor { TOP_LEFT, TOP, TOP_RIGHT, LEFT, CENTER, RIGHT, BOTTOM_LEFT, BOTTOM, BOTTOM_RIGHT };
+    int Panel(int anchor, const char* title = "", int player = 0, GameObject* owner = nullptr);
+    int Row(int parent);       int Column(int parent);
+    int Label(int parent, const char* text, const char* tooltip = "");
+    int Button(int parent, const char* text, const char* callback = "", const char* tooltip = "", int user = 0);
+    int IconButton(int parent, const char* icon, const char* callback = "", const char* tooltip = "", int user = 0);
+    int List(int parent, const char* callback = "", int rows = 6, int user = 0);
+    int ProgressBar(int parent, float value = 0.0f, const char* tooltip = "");
+    int Image(int parent, const char* path, const char* tooltip = "");
+    int CheckBox(int parent, const char* text, bool checked = false, const char* callback = "", const char* tooltip = "", int user = 0);
+    // SetText, SetTooltip, SetIcon, SetValue, SetChecked, SetEnabled, SetVisible, SetOffset, SetSize
+    // AddItem, SetItem, RemoveItem, ClearItems, ItemCount, Select, GetSelected, GetItemUser, GetItemText
+    // Exists, GetText, IsChecked, GetValue, Destroy, DestroyAll (the calling script's), GetPlayer
+}
+```
+
+**Callbacks** are E5's: `void F(GameObject* owner, int element, int user)` of the script that
+made the element. While it runs, the player is the one who clicked
+(`OEUI::GetPlayer()`, `OEData::GetLocalPlayer()`). The same click also raises the engine
+events `UIClicked` (buttons) and `UIChanged` (list selection, checkbox) with the element id as
+`GetInt()`, the row or 0/1 as `GetInt2()` and the element's text as `GetText()`.
+
+**Input path.** A click or toggle is a `cmd::UiInput` from the player; the sim checks that the
+player sees the element and that it is visible and enabled, updates it (selection, tick) and
+queues the callback, which runs right after the tick's commands (also while paused).
+
+**Client.** `ui::ScriptUi` in `src/ui` lays out and draws with the HUD's own fonts, command
+icons and checkbox pictures on dark panels like the HUD's; it takes the mouse over its panels
+and shows tooltips. Text that names a string-table entry shows that entry, so mods can
+translate.
+
+**Places** (maintainer): free windows, extra HUD buttons and tabs, world labels and full-screen
+menus.
+- `OEUI::Panel(OEUI::COMMAND_BAR)` and `Panel(OEUI::INFO_BAR)` are strips of the HUD above the
+  command bar and below the info bar: no frame, the elements side by side.
+- `OEUI::Tab(parent, text, panel, tooltip)` is a button that shows and hides a panel, drawn
+  pressed while it is shown.
+- `OEUI::Panel(OEUI::FULLSCREEN, title)` is a full-screen menu (station management and the
+  like): it dims the game, takes all input and closes with its "X" or Escape.
+- `OEUI::WorldLabel(object, text, icon)` and `WorldLabelAt(position, text, icon)` are text and a
+  picture above a unit or a place, clickable if given a callback; a label dies with its object.
+
+**Pausing** (maintainer): `OEUI::SetPause(panel, true)` pauses the game while the panel or menu
+is shown, in single-player only (one client connected), never in multiplayer. The server decides
+and tells the sim with `cmd::SetMenuPause`; clicks and callbacks still work while paused.
+
+**Limits:** 256 elements and 32 panels per player (and as many for "everybody"), 4096 in a
+world, 8 levels, 128 rows in a list, 256 bytes of text, 512 of tooltip; one past a limit is
+refused and logged once.
+
+**Done when:** a sample script uses every element, a click reaches it from a client of the
+in-process server, two clients see only their own and the shared panels, the layout and
+picking have tests, and `oe-viewer --sim` shows the example.
+
+## E8 — Mod settings (`OEConfig`)
+
+**Status:** built (2026-12-17). Decisions: D-113. Modders' page:
+[modding/openemery-api.md](modding/openemery-api.md) "OEConfig"; engine: [sim.md](sim.md)
+"Mod settings"; example mod: `tests/mods/oeconfig-example`.
+
+**Replaces:** editing constants in scripts, command buttons that only toggle a setting, and
+per-mod config tricks kept in dummy objects.
+
+**Declaring.** A mod puts `oeconfig.toml` in its root:
+```toml
+id = "mymod"              # optional: names the saved file; default: the folder's name
+title = "My mod"          # optional: heading on the options page
+
+[[setting]]
+key = "mymod.calls"       # letters, digits, "_", "-", "."
+type = "bool"             # bool, int, float, choice, string
+default = true
+label = "Calls"           # 1-3 words
+tooltip = "New emergency calls appear"
+
+[[setting]]
+key = "mymod.level"
+type = "choice"
+choices = ["Easy", "Normal", "Hard"]
+default = "Normal"
+label = "Level"
+# int and float also take min, max and step
+```
+Every mounted folder may have one; keys are one namespace, so mods prefix them, and the first
+declaration of a key (the lowest layer) wins.
+
+**Values.** The server reads the declarations and the host's saved values when it starts, before
+any script, and keeps them as sim state (`sim::ConfigTable`), replicated to every client. They
+are **locked once a map is loaded** (maintainer): no script, command or player changes them
+during a game, and there is no change event. Saved values that differ from the default go to
+`<preferences>/mods/<id>.toml`, never into the mod.
+
+**API:**
+```cpp
+namespace OEConfig {
+    bool Has(const char* key);
+    bool GetBool(const char* key, bool def = false);
+    int GetInt(const char* key, int def = 0);          // a choice: its index
+    float GetFloat(const char* key, float def = 0.0f);
+    const char* GetString(const char* key, const char* def = ""); // a choice: its text
+}
+```
+
+**Options menu** (maintainer): the original game's options menu
+(`Data/UI/Game/MainMenu/Options/optionsmenu.xml`, loaded from the player's game, never copied)
+with a "Mods" tab built from its own pieces: one mod per page, a row per setting with the left
+and right arrows of its "Tooltips" row, the help line for tooltips, OK and Cancel. The original
+tabs are hidden until OpenEmery has their settings. There is no game main menu yet, so
+`oe-viewer` shows it (`--options` before the map, F10 locked during the game); **the real main
+menu will reuse it** (`ui::OptionsMenu`, `server::load_mod_config` / `save_mod_config`).
+Strings are shown only (no text field yet).
+
+**Bad input.** A file that is not TOML is skipped; a bad setting is left out; a bad or
+out-of-range saved value falls back to the default (numbers are clamped to the range). Each
+logs one warning.
+
+**Limits:** 512 settings, 32 choices, 64 bytes for keys and labels, 512 for tooltips, 256 for
+string values.
+
+**Done when:** a sample mod declares every type, scripts and every client see the saved values,
+the menu changes and saves them before a game and only shows them during one, and bad files are
+tested.
+
+## E9 — Freeplay callouts (`OECallout`)
+
+**Status:** built (2026-12-17). Decisions: D-114.
+
+**Replaces:** the call managers mods write themselves (KH's `FOXCallManager`, ~5,000 lines;
+BFERF's `Zufallseinsatz` in `Bieberfelde.script`), and in mods that use it, KH's "6 menu" of
+calls. BFERF and other legacy mods are unchanged.
+
+**How the mods do it today.** KH (read 2026-12-17): a loop about once a second starts a new call
+while the current load is below a "call level", picking by weight among the call types that are
+switched on (fire, EMS, police), with no second call of a kind that must be alone. The call is
+announced at once, but its contents appear only when a crewed unit comes within range, or after
+600 s, grown with the waiting time. A fire call ends when nothing burns there; others end when
+the people and vehicles named after the call are dealt with. BFERF starts one of 16 events with a
+growing chance after a patient reaches hospital, one at a time.
+
+**This is a dispatcher game** (maintainer): the player learns of a call through its report, so a
+call is **listed as soon as it spawns**. **Revealed** means visible in the world.
+
+A callout type is a script `object` with any of:
+```cpp
+object TrashFire : CommandScript
+{
+    bool OnSetup(int call);                      // choose the place; false cancels
+    void OnSpawn(int call);                      // make the things, add the objectives
+    void OnReveal(int call);                     // it can be seen now
+    void OnArrived(int call, GameObject* unit);  // the first unit reached the place
+    void Process(int call);                      // every second while the call runs
+    void OnEnd(int call, bool success);          // and clean up
+};
+OECallout::Register("TrashFire", 3.0f, "fire");  // weight 3, category "fire"
+```
+
+- **Choosing.** While random calls are on, a new one starts a random time (between the
+  interval's ends) after the last, if fewer than the maximum run; the type is picked by weight
+  among those whose category is on and whose own limit (and the category's) is not reached.
+  `OECallout::Start(name)` starts one now. The pick and the times use the freeplay director's
+  RNG (S7), so a seed gives the same calls.
+- **Report and reveal.** After `OnSpawn` the call is reported (the message and freeplay event of
+  S7, and the callout list). It is visible at once unless `OnSetup` calls
+  `Hide(call, delay, radius)`: then what it made is hidden (flames too) until `delay` seconds
+  passed (if >= 0), a player's unit comes within `radius` (if > 0) or the script calls `Reveal`.
+  Hidden things burn and bleed all the same.
+- **Arrival.** The first player unit within the arrival radius of a revealed call.
+- **Callout list.** A panel in the top HUD, opened and closed with **Tab**: a row per call with
+  its name, the time since the report, and the casualties and fires linked to it as icons with
+  counts. A click on the name moves the camera there, revealed or not. The colour is the
+  urgency: **red** escalating or a life in danger, **orange** active, **grey** handled. The
+  engine decides; `SetUrgency` overrides.
+- **Escalation.** While no unit has arrived, the engine makes the call worse: the fire catches
+  something near and casualties lose life until they die. Per call on or off, and how fast
+  (`SetEscalation`); `Process` can add its own steps. A call can fail.
+- **Objectives** are what the player has to do; there is no list of who is on scene or on the
+  way, and no ETA. Fire (nothing burns on the object or around it), casualty (healed or taken
+  away; failed if dead), rescue (carried, in a player's vehicle, or taken away; failed if dead),
+  arrest (arrested; failed if dead or gone), and a task the script completes. When all are done,
+  the call ends, successful if none failed. A call without objectives ends only by `End`.
+- **Cleanup is the modder's** (maintainer): `OnEnd` decides. Helpers: `RemoveSpawned(call,
+  delay)` and `RemoveSpawnedOutOfView(call)` (each thing once no player's unit or view is near).
+  What a player owns, carries or transports is left.
+
+**State** is sim state (`sim::CalloutTable`), changed only by commands; the methods run on the
+server inside the tick. The list is replicated (`Snapshot::callouts`).
+
+**Not included:** ETA and unit tracking, caller voices, and BFERF's own trigger (a call after a
+patient reaches hospital: a script can do it with `Start`).
+
+**Limits:** 256 types, 64 running calls, 64 objectives and 256 things of a call.
+
+**Done when:** a sample mod (under `tests/`) runs a callout of each reveal kind from report to
+cleanup, the list shows and jumps to them, the pick is reproducible from a seed, and bad input
+is refused.
 
 ## First user: KH
 

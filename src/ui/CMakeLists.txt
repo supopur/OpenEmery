@@ -4,6 +4,9 @@ add_library(oe_ui
   src/panel.cpp
   src/hud.cpp
   src/ticker.cpp
+  src/script_ui.cpp
+  src/options_menu.cpp
+  src/callout_list.cpp
 )
 add_library(oe::ui ALIAS oe_ui)
 target_include_directories(oe_ui PUBLIC include)

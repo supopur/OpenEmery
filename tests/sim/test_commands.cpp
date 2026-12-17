@@ -238,6 +238,22 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::PlayMusic{"7", 0.3f},
         cmd::SetMusicLevel{0.6f},
         cmd::SetAmbientVolume{"river01", 0.0f, true},
+        cmd::CreateWidget{2, 1, "OnUi", 7, PlayerId{3}, ObjectId{382},
+                          oe::model::Widget{0, 0, oe::model::WidgetKind::Checkbox,
+                                            oe::model::UiAnchor::BottomRight, 1, -2, 3, 4, 5, true, true,
+                                            true, 0.5f, -1, "Sirens", "All of them", "icon", {}}},
+        cmd::SetWidget{9, oe::model::WidgetProperty::Height, -1, 0.25f, "x"},
+        cmd::SetWidgetItem{9, oe::model::WidgetItemOp::Remove, 2, "a", "b", -3},
+        cmd::DestroyWidget{9, 0},
+        cmd::UiInput{9, oe::model::UiInputKind::Select, 3},
+        cmd::RegisterCallout{2, "TrashFire", "fire", 1.5f, 3},
+        cmd::SetCalloutRule{CalloutRule::Interval, "fire", 4, 10.0f, 20.0f, 2},
+        cmd::StartCallout{"TrashFire"},
+        cmd::SetCallout{5, CalloutValue::Hide, ObjectId{383}, oe::Vec3{1.0f, 2.0f, 3.0f}, "Title", -5, 1.5f,
+                        2.5f},
+        cmd::AddObjective{5, ObjectiveKind::Arrest, ObjectId{384}, 12.0f, "catch"},
+        cmd::CompleteObjective{8, false},
+        cmd::SetMenuPause{true},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

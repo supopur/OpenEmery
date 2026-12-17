@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form.
+`kProtocolVersion` must change with any change of the encoded form. It is 13 now: the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
 
 | Client → server | Meaning | Who |
 |---|---|---|
@@ -83,6 +83,8 @@ A joining client gets everything (`full`); after that, only changes:
 - the object table (every object's fixed data; rebuilt when `World::static_revision()` changes),
 - moving objects field by field (position, heading, flags, health, …),
 - keyed lists (lights, fire emitters, hoses, sounds, …) by entry, small lists whole when changed,
+- mod settings with the host's values ([sim.md](sim.md) "Mod settings", protocol version 10);
+  they are locked once the game runs, so they go with the first state,
 - script data ([sim.md](sim.md) "Script data") by owner and key, with its key names: values
   on objects, global values and **every player's values**; keys a script marked private never
   leave the server,
@@ -97,7 +99,9 @@ A joining client gets everything (`full`); after that, only changes:
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,
-- per player: selection, groups, messages, camera jumps, the watched object's route and fires.
+- per player: selection, groups, messages, camera jumps, the watched object's route and fires,
+  and the script interface ([sim.md](sim.md) "Script interface", protocol version 9): the
+  player's own panels and everybody's, by element. A click comes back as `cmd::UiInput`.
 
 The client keeps the last two states and interpolates between them by the time they arrived, as
 the viewer did before. A client with more than 600 unread messages stops getting deltas and gets a

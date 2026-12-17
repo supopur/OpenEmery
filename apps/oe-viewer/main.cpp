@@ -145,6 +145,8 @@ options:
                            fully developed, with fixed time for repeatable shots
   --fire-test-agent <kind> with --fire-test: apply an agent (jet, spray, foam, powder, co2)
   --fire-test-event <kind> with --fire-test: trigger an event (explosion, flareup, arc)
+  --options                the options menu with the mods' settings (oeconfig.toml) first;
+                           OK saves them for this user, then loading goes on
   --sim                    maps: run the simulation; click to select and order units
                            (F1 blue lights, F2 headlights, F3 blinkers of the selection)
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
@@ -163,7 +165,7 @@ options:
                            panel's "Measure"), printed once the map has loaded
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
-                           messages at the start (repeatable)
+                           messages, or callouts (the list) at the start (repeatable)
   --command <name>         with --select and --screenshot: press this command button of the
                            selection's command bar first
   --pointer <x>,<y>        with --screenshot: the mouse pointer there (pixels), for its cursor
@@ -184,6 +186,8 @@ controls:
   H: water off / low / high    B: decals and detail polygons on / off
   X: set the object under the cursor burning (again: put it out)    M: next fire type
   C: explosion at the cursor    U: hose onto the fire under the cursor (again: spray, foam, powder, CO2, off)
+  F10: the options menu with the mods' settings, locked (--options edits them first)
+  Tab: the list of callouts (OECallout); a click on a name moves the camera there
   F12 / `: debug overlay on / off
 The window title shows frame time, draw calls, triangles, visible instances and
 the shadow work (cache tiles rendered, re-baking).
@@ -617,6 +621,7 @@ struct Options {
     bool force_vsync = false;
     bool check_prototypes = false;
     bool offscreen = false;
+    bool options = false; // the options menu before loading
     bool gpu_wait = false;
     unsigned threads = 0;
     std::uint32_t msaa = 4;
@@ -899,6 +904,8 @@ int main(int argc, char** argv) {
             }
         } else if (a == "--shadow-debug") {
             opt.view.shadow_debug = true;
+        } else if (a == "--options") {
+            opt.options = true;
         } else if (a == "--sim") {
             opt.sim = true;
         } else if (a == "--traffic") {
@@ -1028,6 +1035,15 @@ int main(int argc, char** argv) {
 
     if (opt.check_prototypes) {
         return check_prototypes(vfs, loader, assets, threads);
+    }
+
+    if (opt.options &&
+        !oe::viewer::run_options_screen(loader, gpu, opt.screenshot, opt.width, opt.height, opt.pointer_x,
+                                        opt.pointer_y)) {
+        return 0; // the window was closed
+    }
+    if (opt.options && !opt.screenshot.empty()) {
+        return 0;
     }
 
     const auto load_start = Clock::now();
@@ -1519,7 +1535,8 @@ int main(int argc, char** argv) {
             }
         }
         // Escape quits, unless it drops a picked command.
-        if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty())) {
+        if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty() &&
+                       !hud.fullscreen_open())) {
             break;
         }
         if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look

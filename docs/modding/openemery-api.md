@@ -460,3 +460,311 @@ GameObject* best = OEQuery::NearestByRoad(victim->GetPosition(), OEQuery::VEHICL
 | Counting what is near with the same loop | `Count` |
 | A dummy virtual object and `CollectObstaclesOnVirtualObject` | `InVirtualObject` (still of a virtual object), or `InBox` without one |
 | Straight-line distance as a guess at who arrives first | `DrivingTime`, `NearestByRoad` |
+
+## OEUI: script-made HUD
+
+Scripts make their own panels, buttons, lists and bars, drawn in the HUD's look. They replace
+hidden commands, dummy objects used as buttons and hint windows used as status displays.
+A working example with every element: `tests/mods/oeui-example` in the source.
+
+```cpp
+int panel = OEUI::Panel(OEUI::TOP_LEFT, "Station");
+OEUI::Label(panel, "Crews ready", "Crews waiting at the station");
+OEUI::Button(panel, "Send", "OnSend", "Send an engine");
+
+// The callback: the panel's object (or NULL), the clicked element and its `user` number.
+void OnSend(GameObject* owner, int element, int user)
+{
+    OEUI::SetText(element, "Sent");
+    OEUI::SetEnabled(element, false);
+}
+```
+
+**Keep labels to one to three words** and put the explanation into the tooltip.
+
+### Making elements
+
+Every function returns the element's number, or `0` if it could not be made (a warning in the
+log says why). Numbers are never reused within a game.
+
+| Function | What it makes |
+|---|---|
+| `Panel(anchor, title = "", player = 0, owner = NULL)` | a window; everything else goes into one |
+| `Row(parent)`, `Column(parent)` | a box whose children stand side by side, or below each other |
+| `Label(parent, text, tooltip = "")` | a line of text |
+| `Button(parent, text, callback = "", tooltip = "", user = 0)` | a button with text |
+| `IconButton(parent, icon, callback = "", tooltip = "", user = 0)` | a button with a command icon, by the icon's name (`"extinguish"`) |
+| `List(parent, callback = "", rows = 6, user = 0)` | selectable rows; more than `rows` scroll |
+| `ProgressBar(parent, value = 0.0f, tooltip = "")` | a bar, 0 to 1 |
+| `Image(parent, path, tooltip = "")` | a picture of the game or the mod |
+| `CheckBox(parent, text, checked = false, callback = "", tooltip = "", user = 0)` | a tick box |
+| `Tab(strip, text, panel, tooltip = "")` | a button that shows and hides `panel`, drawn pressed while it is shown |
+| `WorldLabel(object, text, icon = "", player = 0, callback = "", user = 0)` | text and a picture above a unit or object in the 3D world |
+| `WorldLabelAt(position, text, icon = "", player = 0, callback = "", user = 0)` | the same above a point of the world |
+
+- **anchor**: `OEUI::TOP_LEFT`, `TOP`, `TOP_RIGHT`, `LEFT`, `CENTER`, `RIGHT`, `BOTTOM_LEFT`,
+  `BOTTOM`, `BOTTOM_RIGHT`. Panels on the same anchor without an offset stand below each other.
+  Three more are places in the HUD, see "Where an element can be" below.
+- **player**: who sees the panel, `0` for everybody. A panel for everybody is one panel: a tick
+  or a picked row shows for all.
+- **owner**: a game object. The panel is removed with it, and the callbacks get it.
+- **Text** that is the name of a string-table entry shows that entry, so a mod can translate.
+
+### Where an element can be
+
+- **Free window:** a panel on one of the nine screen anchors.
+- **HUD strip:** `Panel(OEUI::COMMAND_BAR)` is a row above the command bar (the unit's
+  commands), `Panel(OEUI::INFO_BAR)` a row above the info panel (the selected unit). A strip has
+  no frame; its elements (usually `Tab`s and buttons) stand side by side, and the strips of one
+  part stand next to each other. A tab shows or hides a panel of your own: a window, or a menu.
+- **Full-screen menu:** `Panel(OEUI::FULLSCREEN, "Title")` fills the screen's middle, dims the
+  game, takes all input and has an "X"; the X and Escape hide it (a `UIClicked` event with the
+  panel's number). Make it hidden (`SetVisible(menu, false)`) and open it with a `Tab` or
+  `SetVisible(menu, true)`. Station management is such a menu.
+- **World label:** text and an optional picture above a unit (`WorldLabel(object, ...)`, it
+  hangs above the object's head and goes when the object does) or above a place
+  (`WorldLabelAt(position, ...)`). It is clickable only if it has a callback, otherwise the
+  pointer goes through it. A label is not a panel: it takes no children and does not count
+  toward the 32 panels.
+
+```cpp
+int strip = OEUI::Panel(OEUI::COMMAND_BAR);
+int menu = OEUI::Panel(OEUI::FULLSCREEN, "Station management");
+OEUI::SetVisible(menu, false);
+OEUI::SetPause(menu, true);                       // the game stands still while it is open
+OEUI::Tab(strip, "Station", menu, "Manage the station");
+OEUI::WorldLabel(chief, "Chief", "", 0, "OnChief"); // above a unit
+```
+
+**Pausing.** `SetPause(panel, true)` asks for the game to stand still while the panel is
+shown. The server grants it **only when exactly one player is connected**, so it never stops
+a multiplayer game. Clicks keep working while the game is paused.
+
+### Changing and reading
+
+| Function | What it does |
+|---|---|
+| `SetText`, `SetTooltip`, `SetIcon(element, text)` | text of a label, button, tick box or panel title |
+| `SetValue(element, value)`, `GetValue(element)` | a progress bar |
+| `SetChecked(element, on)`, `IsChecked(element)` | a tick box |
+| `SetEnabled(element, on)`, `SetVisible(element, on)` | grey it out or hide it, with everything in it |
+| `SetPause(panel, on)` | the game stands still while this panel is shown (single-player only) |
+| `SetOffset(element, x, y)` | moves a panel from its anchor toward the middle of the screen |
+| `SetSize(element, width, height)` | a fixed size; `0` takes it from the content |
+| `AddItem(list, text, user = 0, tooltip = "")` | appends a row, returns its index or `-1` |
+| `SetItem(list, index, text)`, `RemoveItem(list, index)`, `ClearItems(list)`, `ItemCount(list)` | the rows |
+| `Select(list, index)`, `GetSelected(list)` | the picked row, `-1` for none |
+| `GetItemText(list, index)`, `GetItemUser(list, index)` | what a row holds |
+| `Exists(element)`, `GetText(element)` | |
+| `Destroy(element)` | removes it and everything in it |
+| `DestroyAll()` | removes every element this script made |
+| `GetPlayer()` | in a callback or `UIClicked` / `UIChanged` handler: who clicked |
+
+Lengths are pixels of the original's 1024 x 768 screen; they grow with the window like the HUD.
+A function given a number that does not exist (any more) does nothing.
+
+### Clicks
+
+A callback is `void F(GameObject* owner, int element, int user)` in the script that made the
+element, by name (`"OnSend"` or `"MyObject::OnSend"`). Buttons call it when pressed, tick
+boxes when ticked, lists when a row is picked. `user` is the element's own number; a list's row
+is `OEUI::GetSelected(element)` and its number `OEUI::GetItemUser(element, row)`.
+
+The same click also raises an `OEEvent`: `UIClicked` (buttons) or `UIChanged` (lists and tick
+boxes), with `GetObject()` = the panel's owner, `GetInt()` = the element, `GetInt2()` = the
+row or `0`/`1`, `GetText()` = the element's or row's text.
+
+Clicks work while the game is paused.
+
+### Rules
+
+- **Limits:** 256 elements and 32 panels of one player (and as many for "everybody"), 4096 in a
+  game, 8 levels deep, 128 rows in a list, 256 bytes of text, 512 of tooltip.
+- **There is no close button** (except the X of a full-screen menu) unless the script adds one.
+- **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
+  everybody's, and can press only those. A panel of a player who left stays for their return.
+
+## OEConfig: mod settings
+
+A mod declares settings, the player changes them on an options page, scripts read them. A
+working example: `tests/mods/oeconfig-example` in the source.
+
+Put `oeconfig.toml` into the mod's root folder:
+
+```toml
+id = "mymod"          # optional: names the player's saved file (default: the folder's name)
+title = "My mod"      # optional: the heading on the options page
+
+[[setting]]
+key = "mymod.calls"
+type = "bool"
+default = true
+label = "Calls"
+tooltip = "New emergency calls appear"
+
+[[setting]]
+key = "mymod.units"
+type = "int"          # or "float"
+default = 4
+min = 1
+max = 12
+step = 1              # what "-" and "+" add; default 1 (float: a tenth of min..max)
+label = "Units"
+
+[[setting]]
+key = "mymod.level"
+type = "choice"
+choices = ["Easy", "Normal", "Hard"]
+default = "Normal"
+label = "Level"
+
+[[setting]]
+key = "mymod.station"
+type = "string"
+default = "Station 1"
+label = "Station"
+```
+
+- **key**: letters, digits, `_`, `-` and `.`, at most 64. All mods share the keys, so begin
+  them with your mod's name. If two mounted mods declare one key, the lower one wins.
+- **label**: one to three words. Put the explanation into `tooltip`.
+- **What the player changes** is saved in their own preferences folder, per mod, never in your
+  mod. Only values that differ from the default are saved.
+- **A bad file or value** never stops the game: the file or setting is skipped, or the default
+  used, and the log says why.
+- `oeconfig.toml` and the saved values are read when a game starts.
+
+Reading them:
+
+| Function | What it gives |
+|---|---|
+| `Has(key)` | whether some mod declares the key |
+| `GetBool(key, def = false)` | a bool; a number counts as true if not 0 |
+| `GetInt(key, def = 0)` | an int; a choice's index (first is 0); a float cut to a whole number |
+| `GetFloat(key, def = 0.0f)` | a float or int |
+| `GetString(key, def = "")` | a string; a choice's text |
+
+`def` is returned for a key nobody declares, or of another kind.
+
+**The options menu** is the original game's, with a "Mods" tab listing your settings. Players
+change values there before a game starts; while a map is loaded they are locked, so a script
+can read them once, at the start. In `oe-viewer`, `--options` opens it before the map and F10
+shows it (locked) during the game. Strings are shown but cannot be typed yet. Scripts cannot
+change settings.
+
+**Multiplayer:** the host's values count and everyone gets them.
+
+## OECallout: freeplay callouts
+
+Emergency calls that come in by themselves, each written as a few methods. A working example
+with all three kinds of reveal: `tests/mods/oecallout-example` in the source.
+
+The game is a dispatcher's: a call is **listed as soon as it comes in**, so the player knows of
+it, but what is there need not be visible yet.
+
+```cpp
+object TrashFire : CommandScript
+{
+    bool OnSetup(int call)                  // choose the place; false cancels the call
+    {
+        OECallout::SetPlace(call, Vector(1000.0f, 500.0f, 0.0f));
+        OECallout::SetTitle(call, "Bin fire");
+        OECallout::SetWorth(call, 100);
+        OECallout::Hide(call, 120.0f, 2500.0f); // seen after 2 minutes, or when a unit is near
+        return true;
+    }
+    void OnSpawn(int call)                  // make the things, say what has to be done
+    {
+        GameObject bin = Game::CreateObject("mod:Prototypes/Objects/Street/garbagebag01.e4p", "bin");
+        bin.SetPosition(OECallout::GetPlace(call));
+        bin.Burn();
+        OECallout::AddFire(call, &bin, 500.0f);
+    }
+    void OnEnd(int call, bool success)      // cleaning up is yours
+    {
+        OECallout::RemoveSpawnedOutOfView(call);
+    }
+};
+
+bool OnLoad()
+{
+    OECallout::Register("TrashFire", 3.0f, "fire");
+    return true;
+}
+```
+
+**Methods**, all optional except that the object has `OnSetup` or `OnSpawn`. They run on the
+server; `call` is the call's number.
+
+| Method | When |
+|---|---|
+| `bool OnSetup(int call)` | the call is chosen: set its place (or a target); `false` cancels |
+| `void OnSpawn(int call)` | right after: make the things and the objectives. Then the call is reported |
+| `void OnReveal(int call)` | it can be seen now |
+| `void OnArrived(int call, GameObject* unit)` | the first unit of a player reached the place |
+| `void Process(int call)` | every second while the call runs; add your own escalation here |
+| `void OnEnd(int call, bool success)` | it ended; clean up |
+
+A call that has no place after `OnSpawn` is cancelled. A cancelled call takes back what it made.
+
+**Choosing calls.** While random calls are on (they are, once a type is registered), a new one
+starts every 60 to 180 seconds if fewer than 3 run, picked by weight.
+
+| Function | What it does |
+|---|---|
+| `Register(name, weight, category = "", maxActive = 1)` | adds the script object `name` as a call type (again: replaces it) |
+| `SetEnabled(on)` | random calls on or off |
+| `SetInterval(min, max)` | seconds between random calls |
+| `SetMaxActive(n)` | random calls wait while this many run |
+| `SetCategoryEnabled(category, on)`, `SetCategoryLimit(category, n)` | switch off or limit a kind of call ("fire", "ems", ...) |
+| `SetWeight(name, weight)` | change a type's chance |
+| `Start(name)` | a call of that type now; returns its number, 0 if there is none |
+
+**A call**
+
+| Function | What it does |
+|---|---|
+| `SetPlace(call, position)`, `SetTarget(call, object)` | where it is; with a target the place follows it |
+| `SetTitle(call, text)` | the name shown (a key of the mod's texts, or plain text) |
+| `SetWorth(call, points)` | added to the score when it succeeds, taken when it fails |
+| `Hide(call, delay = -1, radius = 0)` | report it, but hide what it makes: until `delay` seconds pass, a player's unit comes within `radius`, or `Reveal` |
+| `Reveal(call)` | show it now |
+| `SetArrivalRadius(call, radius)` | how near counts as arrived (1500) |
+| `SetEscalation(call, on, speed = 1)` | what happens while no unit arrives; on by default |
+| `SetUrgency(call, urgency)` | the colour in the list: `OECallout::HANDLED` (grey), `ACTIVE` (orange), `ESCALATING` (red); `AUTOMATIC` gives it back to the engine |
+| `End(call, success = true)` | end it now (`false`: the call failed) |
+| `RemoveSpawned(call, delay = 0)` | remove what the call made |
+| `RemoveSpawnedOutOfView(call)` | the same, each thing once no player's unit is near |
+| `AddObject(call, object)`, `KeepObject(call, object)` | count this one as the call's; never remove this one |
+
+What the methods create (`Game::CreatePerson` and the like) belongs to the call. Objects made
+elsewhere (a timer, an event) need `AddObject`. Nothing is removed unless you ask: ask in
+`OnEnd` (an ended call is gone 30 seconds later). A thing a player owns stays; one a player's
+unit carries or transports waits until it is let go.
+
+**Escalation.** While no unit has arrived, the engine makes an ignored call worse: every 30
+seconds (at speed 1) its fire catches one more thing nearby (never a person), and its injured lose life at
+`speed` times their rate until they die. Arriving stops it.
+
+**Objectives** say what has to be done. When all are done, the call ends, successfully if none
+failed. A call without objectives ends only by `End`. Each `Add...` returns the objective's
+number.
+
+| Function | Done when | Failed when |
+|---|---|---|
+| `AddFire(call, object, radius = 0)` | nothing burns on the object, or within `radius` of it | |
+| `AddCasualty(call, person)` | no longer injured or contaminated, or taken away | dead |
+| `AddRescue(call, person)` | carried or in a player's vehicle, or taken away | dead |
+| `AddArrest(call, person)` | arrested | dead or gone |
+| `AddTask(call, text)` | the script calls `Complete(objective, success)` | `success` false |
+
+`IsDone(objective)`, `GetOpenObjectives(call)`, `IsActive(call)`, `IsRevealed(call)`,
+`GetPlace(call)`, `GetType(call)` and `GetActiveCount()` read them.
+
+Objectives only count once the call is revealed. There is no tracking of which units are on
+scene or on the way.
+
+**The callout list.** **Tab** (or a click on "Calls" at the top of the screen) opens the list:
+each call's name, the time since it came in, its casualties and fires as icons with counts, and
+its colour. A click on a name moves the camera there, revealed or not. For mods that use
+OECallout it replaces their own menus of calls.

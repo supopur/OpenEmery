@@ -582,7 +582,8 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_freeplay(msg) || apply_presentation(msg) || apply_mission(msg)) {
+        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) ||
+        apply_presentation(msg) || apply_mission(msg)) {
         return;
     }
     std::string reason;
@@ -3736,7 +3737,8 @@ void Simulation::tick() {
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
-    if (game_speed_ <= 0) { // paused: commands apply, time stands still
+    run_ui_inputs(); // clicks on script-made elements, paused or not
+    if (game_speed_ <= 0 || menu_pause_) { // paused: commands apply, time stands still
         // Events of commands applied now are still dispatched now, not lost to the next clear.
         if (mission_running() && mission_.update_on_pause) {
             MissionCall call;
@@ -3895,6 +3897,7 @@ void Simulation::tick() {
     update_script_camera(); // before the mission, which hears of a move that ended
     update_mission();
     update_freeplay();
+    run_callouts();
     queue_sim_events();
     dispatch_events();
     stats_.total_ms = ms_since(t0);
@@ -4083,6 +4086,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     std::sort(out.spawned.begin(), out.spawned.end(),
               [](const Snapshot::Spawned& a, const Snapshot::Spawned& b) { return a.id < b.id; });
     fire_.write_emitters(out.fire_emitters);
+    // Nothing is to be seen of what a callout has not revealed yet.
+    std::erase_if(out.fire_emitters, [&](const FireEmitter& e) { return callouts_.hides(e.object); });
     fire_.write_burn_amounts(out.burn_amounts);
     fire_.write_ignition_progress(out.ignition_progress);
     out.wind_direction = fire_.wind_direction();
@@ -4092,6 +4097,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.tags = world_.tag_view();
     out.timers = world_.timers().view(dt_);
     out.script_events = world_.events().view();
+    out.config = world_.config().view();
+    out.callouts = callouts_.view();
     write_hoses(out.hoses);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());
@@ -4133,6 +4140,7 @@ void Simulation::write_player(PlayerId player, ObjectId watched, Snapshot& out) 
             out.messages.push_back(m);
         }
     }
+    out.script_ui = world_.script_ui().view(player);
     out.watched = watched;
     out.watched_route.clear();
     if (const Mover* m = world_.mover(watched)) {

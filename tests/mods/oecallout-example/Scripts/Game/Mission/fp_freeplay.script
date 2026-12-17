@@ -1,0 +1,97 @@
+// OECallout example (OpenEmery only, not part of any real mod): three freeplay callouts, one
+// for each way of revealing. Mount it over the base game and open a free play map:
+//   oe-viewer --sim "<game>" tests/mods/oecallout-example mod:Maps/freeplay.e4m
+// Calls come every 20 to 40 seconds, at most two at once.
+
+// A burning rubbish bag, seen at once. Done when nothing burns there.
+object TrashFire : CommandScript
+{
+	bool OnSetup(int call)
+	{
+		OECallout::SetPlace(call, Vector(1000.0f * (Math::rand() % 5), 1000.0f, 0.0f));
+		OECallout::SetTitle(call, "Bin fire");
+		OECallout::SetWorth(call, 100);
+		return true;
+	}
+	void OnSpawn(int call)
+	{
+		GameObject bin = Game::CreateObject("mod:Prototypes/Objects/Street/garbagebag01.e4p", "callout_bin");
+		bin.SetPosition(OECallout::GetPlace(call));
+		bin.Burn();
+		OECallout::SetTarget(call, &bin);
+		OECallout::AddFire(call, &bin, 500.0f);
+	}
+	void OnEnd(int call, bool success)
+	{
+		OECallout::RemoveSpawnedOutOfView(call);
+	}
+};
+
+// Someone lies hurt, reported but not to be seen until a unit comes near.
+object HurtWalker : CommandScript
+{
+	bool OnSetup(int call)
+	{
+		OECallout::SetPlace(call, Vector(-1000.0f * (1 + Math::rand() % 5), -1000.0f, 0.0f));
+		OECallout::SetTitle(call, "Injured walker");
+		OECallout::SetWorth(call, 200);
+		OECallout::Hide(call, -1.0f, 2000.0f);
+		return true;
+	}
+	void OnSpawn(int call)
+	{
+		Person walker = Game::CreatePerson("mod:Prototypes/Persons/Civil/Civilworker02.e4p", "callout_walker");
+		walker.SetPosition(OECallout::GetPlace(call));
+		walker.Injure(INJUREREASON_UNKNOWN, false);
+		OECallout::SetTarget(call, &walker);
+		OECallout::AddCasualty(call, &walker);
+	}
+	void OnEnd(int call, bool success)
+	{
+		OECallout::RemoveSpawnedOutOfView(call);
+	}
+};
+
+// A thief, seen a little after the report, caught once a unit arrives.
+int g_loot = 0;
+
+object Thief : CommandScript
+{
+	bool OnSetup(int call)
+	{
+		OECallout::SetPlace(call, Vector(0.0f, 2000.0f + 500.0f * (Math::rand() % 4), 0.0f));
+		OECallout::SetTitle(call, "Theft");
+		OECallout::SetWorth(call, 300);
+		OECallout::Hide(call, 10.0f, 0.0f);
+		return true;
+	}
+	void OnSpawn(int call)
+	{
+		Person thief = Game::CreatePerson("mod:Prototypes/Persons/Civil/Civilworker02.e4p", "callout_thief");
+		thief.SetPosition(OECallout::GetPlace(call));
+		OECallout::SetTarget(call, &thief);
+		OECallout::AddArrest(call, &thief);
+	}
+	void OnReveal(int call)
+	{
+		g_loot = OECallout::AddTask(call, "Get the loot back");
+	}
+	void OnArrived(int call, GameObject* unit)
+	{
+		OECallout::Complete(g_loot, true);
+	}
+	void OnEnd(int call, bool success)
+	{
+		OECallout::RemoveSpawned(call, 10.0f);
+	}
+};
+
+bool OnLoad()
+{
+	OECallout::SetInterval(20.0f, 40.0f);
+	OECallout::SetMaxActive(2);
+	OECallout::Register("TrashFire", 3.0f, "fire");
+	OECallout::Register("HurtWalker", 2.0f, "ems");
+	OECallout::Register("Thief", 1.0f, "police");
+	return true;
+}

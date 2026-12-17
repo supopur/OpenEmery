@@ -410,3 +410,29 @@ TEST_CASE("net: script event subscriptions and recent events replicate") {
     CHECK(client.snapshot.script_events->subscriptions.empty());
     CHECK(whole(client) == whole(second));
 }
+
+TEST_CASE("net: the callout list reaches every client") {
+    const auto state = [](std::uint16_t fires) {
+        SharedState s = sample();
+        sim::CalloutInfo call;
+        call.id = 3;
+        call.title = "Bin fire";
+        call.place = {100, 200, 0};
+        call.reported = 12.5;
+        call.casualties = 2;
+        call.fires = fires;
+        call.urgency = sim::CalloutUrgency::Escalating;
+        s.snapshot.callouts = std::make_shared<const sim::CalloutList>(sim::CalloutList{call});
+        return s;
+    };
+    const SharedState first = state(1);
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    REQUIRE(client.snapshot.callouts);
+    CHECK(*client.snapshot.callouts == *first.snapshot.callouts);
+
+    const SharedState second = state(4);
+    REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
+    CHECK(*client.snapshot.callouts == *second.snapshot.callouts);
+}

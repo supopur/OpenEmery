@@ -1,0 +1,44 @@
+# OEConfig example (OpenEmery only, not part of any real mod): one setting of every type.
+id = "oeconfig-example"
+title = "Example"
+
+[[setting]]
+key = "example.calls"
+type = "bool"
+default = true
+label = "Calls"
+tooltip = "New emergency calls appear"
+
+[[setting]]
+key = "example.units"
+type = "int"
+default = 4
+min = 1
+max = 12
+label = "Units"
+tooltip = "Units waiting at the station"
+
+[[setting]]
+key = "example.speed"
+type = "float"
+default = 1.0
+min = 0.5
+max = 2.0
+step = 0.25
+label = "Speed"
+tooltip = "How fast things burn"
+
+[[setting]]
+key = "example.level"
+type = "choice"
+choices = ["Easy", "Normal", "Hard"]
+default = "Normal"
+label = "Level"
+tooltip = "How hard the calls are"
+
+[[setting]]
+key = "example.station"
+type = "string"
+default = "Station 1"
+label = "Station"
+tooltip = "Name of the station"

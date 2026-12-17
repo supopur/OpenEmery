@@ -39,16 +39,6 @@ bool is_crime_event(std::string_view type) {
            type == "EFPPunchFest" || type == "EFPRabidDog" || type == "EFPSniper";
 }
 
-// std::uniform_*_distribution gives different numbers on libc++, libstdc++ and MSVC; the
-// engines of std::mt19937 do not. Map the raw output ourselves so a seed means the same everywhere.
-double rng_unit(std::mt19937& rng) {
-    return static_cast<double>(rng()) / 4294967296.0; // [0, 1)
-}
-
-std::size_t rng_index(std::mt19937& rng, std::size_t count) {
-    return std::min(count - 1, static_cast<std::size_t>(rng_unit(rng) * static_cast<double>(count)));
-}
-
 // The <timezones> tag that scales an event type, null for none.
 const char* timezone_tag(std::string_view type) {
     struct Tag {
@@ -356,12 +346,12 @@ void Simulation::update_freeplay() {
 
     double total_freq = 0.0;
     std::vector<const model::FreeplayEventDef*> candidates;
-    std::vector<float> weights;
+    std::vector<double> weights;
     for (const auto& ev : params.events) {
         const float weight = ev.average_frequency * freeplay_time_factor(timezone_tag(ev.name));
         if (ev.enabled && weight > 0.0f) {
             candidates.push_back(&ev);
-            weights.push_back(weight);
+            weights.push_back(static_cast<double>(weight));
             total_freq += static_cast<double>(weight);
         }
     }
@@ -380,18 +370,7 @@ void Simulation::update_freeplay() {
         }
     }
 
-    // Weighted random pick.
-    double r = rng_unit(freeplay_.rng) * total_freq;
-    const model::FreeplayEventDef* chosen = candidates.back();
-    for (std::size_t i = 0; i < candidates.size(); ++i) {
-        r -= static_cast<double>(weights[i]);
-        if (r <= 0.0) {
-            chosen = candidates[i];
-            break;
-        }
-    }
-
-    spawn_freeplay_event(*chosen, params);
+    spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
 }
 
 void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,

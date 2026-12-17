@@ -10,9 +10,11 @@
 // actions (move, wait, turn, enter or leave a vehicle, follow a path), and a
 // command adds an action to that queue in one of the legacy insert modes.
 
+#include "oe/model/script_ui.hpp"
 #include "oe/core/bytes.hpp"
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
+#include "oe/sim/callouts.hpp"
 #include "oe/sim/data.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/ids.hpp"
@@ -1211,6 +1213,90 @@ struct SetAmbientVolume {
     bool by_file = false;
 };
 
+// --- Script interface (script_ui.hpp, docs/sim.md "Script interface"). The game only,
+// except UiInput, which only players send. ---
+
+// The new element's id is ScriptUiTable::next_id() from before the command.
+struct CreateWidget {
+    std::uint32_t script = 0; // the script host's number of the calling script
+    std::uint32_t parent = 0; // 0: a panel
+    std::string callback;     // empty: none
+    std::int32_t user = 0;
+    PlayerId player; // panels: who sees it (none: everybody)
+    ObjectId owner;  // panels: none, or the object it dies with
+    model::Widget widget; // id, parent, rows of items and `selected` are not used
+    std::uint32_t toggles = 0; // a button: the panel it shows and hides
+};
+struct SetWidget {
+    std::uint32_t widget = 0;
+    model::WidgetProperty property = model::WidgetProperty::Text;
+    std::int32_t number = 0;
+    float value = 0.0f;
+    std::string text;
+};
+struct SetWidgetItem {
+    std::uint32_t widget = 0;
+    model::WidgetItemOp op = model::WidgetItemOp::Add;
+    std::int32_t index = 0;
+    std::string text;
+    std::string tooltip;
+    std::int32_t user = 0;
+};
+// An element and everything in it, or (script not 0) everything that script made.
+struct DestroyWidget {
+    std::uint32_t widget = 0;
+    std::uint32_t script = 0;
+};
+struct UiInput {
+    std::uint32_t widget = 0;
+    model::UiInputKind kind = model::UiInputKind::Click;
+    std::int32_t value = 0;
+};
+// Freeplay callouts (callouts.hpp, `namespace OECallout`): only the game and its scripts.
+struct RegisterCallout {
+    std::uint32_t script = 0;
+    std::string name; // the script object with the methods
+    std::string category;
+    float weight = 1;
+    std::int32_t max_active = 1;
+};
+struct SetCalloutRule {
+    CalloutRule rule = CalloutRule::Enabled;
+    std::string name; // a category or a type
+    std::int32_t count = 0;
+    float a = 0, b = 0;
+    std::uint32_t script = 0;
+};
+// A new call of the type now, whatever the limits of random calls.
+struct StartCallout {
+    std::string name;
+};
+struct SetCallout {
+    std::uint32_t call = 0;
+    CalloutValue value = CalloutValue::Reveal;
+    ObjectId object;
+    Vec3 position;
+    std::string text;
+    std::int32_t integer = 0;
+    float a = 0, b = 0;
+};
+struct AddObjective {
+    std::uint32_t call = 0;
+    ObjectiveKind kind = ObjectiveKind::Task;
+    ObjectId object;
+    float radius = 0;
+    std::string text;
+};
+struct CompleteObjective {
+    std::uint32_t objective = 0;
+    bool success = true;
+};
+// The game stands still while a menu a script made asks for it (single-player only: the server
+// sends this, only when one player is connected).
+struct SetMenuPause {
+    bool paused = false;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1256,7 +1342,10 @@ using Command = std::variant<
     cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene, cmd::SetMissionBlackBars,
     cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival, cmd::SetWeather, cmd::EndFreeplay, cmd::CameraMove,
     cmd::CameraFollow, cmd::CameraSpin, cmd::CameraShake, cmd::CameraShakeEnabled, cmd::CameraLock,
-    cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume>;
+    cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume,
+    cmd::CreateWidget, cmd::SetWidget,
+    cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
+    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause>;
 
 // A command and who gave it.
 struct CommandMessage {

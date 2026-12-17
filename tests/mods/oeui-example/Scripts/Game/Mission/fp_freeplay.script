@@ -1,0 +1,89 @@
+// OEUI example (OpenEmery only, not part of any real mod): a station panel with every kind
+// of element. Mount it over the base game and open a free play map:
+//   oe-viewer --sim "<game>" tests/mods/oeui-example mod:Maps/freeplay.e4m
+// Every label is one to three words; what it means is in the tooltip.
+
+int g_panel = 0;
+int g_bar = 0;
+int g_list = 0;
+int g_status = 0;
+int g_sent = 0;
+int g_strip = 0;
+int g_menu = 0;
+
+void OnLabel(GameObject* owner, int element, int user)
+{
+	OEUI::SetText(g_status, "Label clicked");
+}
+
+void OnSend(GameObject* owner, int element, int user)
+{
+	int row = OEUI::GetSelected(g_list);
+	if (row < 0)
+	{
+		OEUI::SetText(g_status, "Pick a unit");
+		return;
+	}
+	g_sent++;
+	char text[64];
+	snprintf(text, 64, "Sent: %s", OEUI::GetItemText(g_list, row));
+	OEUI::SetText(g_status, text);
+	OEUI::SetValue(g_bar, 1.0f - g_sent / 4.0f);
+	OEUI::RemoveItem(g_list, row);
+}
+
+void OnPick(GameObject* owner, int element, int user)
+{
+	char text[64];
+	snprintf(text, 64, "%s picked", OEUI::GetItemText(g_list, OEUI::GetSelected(g_list)));
+	OEUI::SetText(g_status, text);
+}
+
+void OnSiren(GameObject* owner, int element, int user)
+{
+	// Kept per player: each player has its own setting.
+	OEData::SetPlayerBool(OEUI::GetPlayer(), "oeui.siren", OEUI::IsChecked(element));
+}
+
+void OnClose(GameObject* owner, int element, int user)
+{
+	OEUI::Destroy(g_panel);
+}
+
+bool OnLoad()
+{
+	g_panel = OEUI::Panel(OEUI::TOP_LEFT, "Station");
+	OEUI::Label(g_panel, "Crews ready", "Crews waiting at the station");
+	g_bar = OEUI::ProgressBar(g_panel, 1.0f, "Share of crews at the station");
+
+	g_list = OEUI::List(g_panel, "OnPick", 4);
+	OEUI::AddItem(g_list, "Engine 1", 1, "Ready at the station");
+	OEUI::AddItem(g_list, "Engine 2", 2, "Ready at the station");
+	OEUI::AddItem(g_list, "Ladder", 3, "Turntable ladder");
+	OEUI::AddItem(g_list, "Ambulance", 4, "Two paramedics");
+	OEUI::AddItem(g_list, "Command car", 5, "Incident command");
+
+	int row = OEUI::Row(g_panel);
+	OEUI::Button(row, "Send", "OnSend", "Send the picked unit");
+	OEUI::IconButton(row, "extinguish", "OnSend", "Send it to the fire");
+	OEUI::Button(row, "Close", "OnClose", "Close this panel");
+
+	OEUI::CheckBox(g_panel, "Sirens", true, "OnSiren", "Units drive with blue lights and siren");
+	OEUI::Image(g_panel, "UI/Game/Icons/Commands/get_normal.dds", "An image from the game");
+	g_status = OEUI::Label(g_panel, "Pick a unit", "What happened last");
+
+	// A tab above the command bar that opens a full-screen menu; the game stops while it is
+	// open (single-player only, the engine never pauses a multiplayer game).
+	g_strip = OEUI::Panel(OEUI::COMMAND_BAR);
+	g_menu = OEUI::Panel(OEUI::FULLSCREEN, "Station management");
+	OEUI::SetVisible(g_menu, false);
+	OEUI::SetPause(g_menu, true);
+	OEUI::Label(g_menu, "Crews, vehicles and budget", "A full-screen menu: X or Escape closes it");
+	OEUI::Tab(g_strip, "Station", g_menu, "Manage the station (pauses the game)");
+
+	// A label in the world: text and an icon above a place; a click calls OnLabel.
+	Vector v;
+	v.x = 0.0f; v.y = 0.0f; v.z = 0.0f;
+	OEUI::WorldLabelAt(v, "Station", "UI/Game/radar/fire_on.dds", 0, "OnLabel");
+	return true;
+}

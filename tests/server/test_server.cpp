@@ -1,6 +1,7 @@
 // The game server with clients over local connections (docs/multiplayer.md).
 
 #include "oe/net/client.hpp"
+#include "oe/server/mod_config.hpp"
 #include "oe/server/server.hpp"
 
 #include <doctest/doctest.h>
@@ -9,6 +10,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 using namespace oe;
@@ -53,6 +55,10 @@ void check_replicated(server::GameServer& server, const Player& player) {
     CHECK(player.state().groups == own.groups);
     CHECK(player.state().messages == own.messages);
     CHECK(player.state().camera_jump == own.camera_jump);
+    REQUIRE(static_cast<bool>(player.state().script_ui) == static_cast<bool>(own.script_ui));
+    if (own.script_ui) {
+        CHECK(*player.state().script_ui == *own.script_ui);
+    }
 }
 
 bool selected(const Player& p, sim::ObjectId id) {
@@ -221,6 +227,162 @@ TEST_CASE("server: global and player data, and a player who leaves and rejoins")
     Player next(*server, "next", false);
     step(*server, {&host, &back, &next});
     CHECK(next.client->player() == sim::PlayerId{3});
+}
+
+TEST_CASE("server: each client gets its own and everybody's script interface") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true), guest(*server, "guest", false);
+    step(*server, {&host, &guest});
+    const auto make = [&](std::uint32_t parent, model::WidgetKind kind, const char* text, sim::PlayerId who) {
+        const std::uint32_t id = server->simulation().world().script_ui().next_id();
+        model::Widget w;
+        w.kind = kind;
+        w.text = text;
+        host.client->game_command(sim::cmd::CreateWidget{0, parent, "", 0, who, {}, std::move(w)});
+        step(*server, {&host, &guest});
+        return id;
+    };
+    const auto shared = make(0, model::WidgetKind::Panel, "All", {});
+    const auto box = make(shared, model::WidgetKind::Checkbox, "Sirens", {});
+    const auto mine = make(0, model::WidgetKind::Panel, "Guest", sim::PlayerId{2});
+    const auto button = make(mine, model::WidgetKind::Button, "Go", sim::PlayerId{2});
+
+    const auto ids = [](const Player& p) {
+        std::vector<std::uint32_t> out;
+        if (p.state().script_ui) {
+            for (const model::Widget& w : p.state().script_ui->widgets) {
+                out.push_back(w.id);
+            }
+        }
+        return out;
+    };
+    CHECK(ids(host) == std::vector<std::uint32_t>{shared, box});
+    CHECK(ids(guest) == std::vector<std::uint32_t>{shared, box, mine, button});
+    check_replicated(*server, host);
+    check_replicated(*server, guest);
+
+    // A tick on the shared panel is seen by both; the host cannot press what only the guest sees.
+    guest.client->command(sim::cmd::UiInput{box, model::UiInputKind::Toggle, 1});
+    host.client->command(sim::cmd::UiInput{button, model::UiInputKind::Click, 0});
+    step(*server, {&host, &guest});
+    REQUIRE(host.state().script_ui);
+    CHECK(host.state().script_ui->widgets.at(1).checked);
+    CHECK(guest.state().script_ui->widgets.at(1).checked);
+
+    // A player may not change or make elements itself.
+    guest.client->command(sim::cmd::SetWidget{shared, model::WidgetProperty::Text, 0, 0, "mine"});
+    guest.client->command(sim::cmd::DestroyWidget{shared, 0});
+    step(*server, {&host, &guest});
+    CHECK(host.state().script_ui->widgets.at(0).text == "All");
+
+    // One who joins later gets everybody's, with the state they are in.
+    Player late(*server, "late", false);
+    step(*server, {&host, &guest, &late});
+    CHECK(ids(late) == std::vector<std::uint32_t>{shared, box});
+    CHECK(late.state().script_ui->widgets.at(1).checked);
+    check_replicated(*server, late);
+
+    host.client->game_command(sim::cmd::DestroyWidget{shared, 0});
+    step(*server, {&host, &guest, &late});
+    CHECK(ids(host).empty());
+    CHECK(ids(guest) == std::vector<std::uint32_t>{mine, button});
+    check_replicated(*server, guest);
+}
+
+TEST_CASE("server: a menu that pauses stops the game for one player only, never in multiplayer") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true);
+    step(*server, {&host});
+    model::Widget w;
+    w.kind = model::WidgetKind::Panel;
+    w.text = "Management";
+    w.pause = true;
+    host.client->game_command(sim::cmd::CreateWidget{0, 0, "", 0, {}, {}, std::move(w)});
+    step(*server, {&host}, 3);
+    CHECK(server->simulation().menu_paused());
+    const std::uint64_t stopped = server->simulation().tick_count();
+    step(*server, {&host}, 5);
+    CHECK(server->simulation().tick_count() == stopped);
+
+    // A second player joins: the game runs for both.
+    Player guest(*server, "guest", false);
+    step(*server, {&host, &guest}, 3);
+    CHECK_FALSE(server->simulation().menu_paused());
+    CHECK(server->simulation().tick_count() > stopped);
+
+    // It leaves: the menu stops the game again.
+    guest.client.reset();
+    step(*server, {&host}, 3);
+    CHECK(server->simulation().menu_paused());
+}
+
+TEST_CASE("server: every client gets the host's saved mod settings") {
+    namespace fs = std::filesystem;
+    const fs::path temp = fs::temp_directory_path() / "oe_server_config_test";
+    fs::remove_all(temp);
+    fs::create_directories(temp / "mymod");
+    fs::create_directories(temp / "saved");
+    {
+        std::ofstream out(temp / "mymod" / "oeconfig.toml", std::ios::binary);
+        out << "[[setting]]\nkey = \"m.count\"\ntype = \"int\"\ndefault = 4\nmax = 9\n";
+    }
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(temp / "mymod");
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    std::string log;
+    const auto make = [&] {
+        server::ServerOptions options;
+        options.map = "flat";
+        options.scripts = false;
+        options.log = [&log](const std::string& text) { log += text + "\n"; };
+        options.config_dir = temp / "saved";
+        auto server = server::GameServer::create(vfs, std::move(options));
+        REQUIRE(server);
+        return std::move(*server);
+    };
+    const auto count = [](const Player& p) {
+        REQUIRE(p.state().config);
+        REQUIRE(p.state().config->settings.size() == 1);
+        return p.state().config->settings[0].value.integer;
+    };
+    {
+        auto server = make();
+        Player host(*server, "host", true), guest(*server, "guest", false);
+        step(*server, {&host, &guest});
+        CHECK(count(host) == 4);
+        CHECK(count(guest) == 4);
+        CHECK_FALSE(fs::exists(temp / "saved" / "mymod.toml"));
+        check_replicated(*server, guest);
+    }
+    {
+        // What the options page saves before the next game.
+        auto settings = server::load_mod_config(vfs, temp / "saved", [](const std::string&) {});
+        REQUIRE(settings.size() == 1);
+        settings[0].value.integer = 7;
+        server::save_mod_config(temp / "saved", settings, [](const std::string&) {});
+        CHECK(fs::exists(temp / "saved" / "mymod.toml"));
+        auto server = make();
+        Player host(*server, "host", true), guest(*server, "guest", false);
+        step(*server, {&host, &guest});
+        CHECK(count(host) == 7);
+        CHECK(count(guest) == 7);
+    }
+    {
+        std::ofstream out(temp / "saved" / "mymod.toml", std::ios::binary | std::ios::trunc);
+        out << "[values]\n\"m.count\" = \"many\"\n";
+    }
+    log.clear();
+    {
+        auto server = make();
+        Player host(*server, "host", true);
+        step(*server, {&host});
+        CHECK(count(host) == 4);
+        CHECK(log.find("does not fit") != std::string::npos);
+    }
+    fs::remove_all(temp);
 }
 
 TEST_CASE("server: with the owner policy a player commands only its own units") {

@@ -813,7 +813,25 @@ struct GameServer::Impl {
                            [](const auto& c) { return c->joined && c->needs_full; });
     }
 
+    // A menu a script made may stop the game, but only when one player is connected: never in
+    // multiplayer.
+    void update_menu_pause() {
+        int joined = 0;
+        sim::PlayerId player = sim::kNoPlayer;
+        for (const auto& c : clients) {
+            if (c->joined) {
+                ++joined;
+                player = c->player;
+            }
+        }
+        const bool wanted = joined == 1 && sim().world().script_ui().wants_pause(player);
+        if (wanted != sim().menu_paused()) {
+            sim().execute(sim::cmd::SetMenuPause{wanted});
+        }
+    }
+
     void tick() {
+        update_menu_pause();
         sim().tick();
         send_state(true);
     }

@@ -1,0 +1,202 @@
+{
+  "note": "OpenEmery extensions to the script API: interface elements scripts make (docs/modding/openemery-api.md, docs/sim.md \"Script interface\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEUI",
+      "enums": [
+        {
+          "name": "Anchor",
+          "values": [
+            ["TOP_LEFT", 0],
+            ["TOP", 1],
+            ["TOP_RIGHT", 2],
+            ["LEFT", 3],
+            ["CENTER", 4],
+            ["RIGHT", 5],
+            ["BOTTOM_LEFT", 6],
+            ["BOTTOM", 7],
+            ["BOTTOM_RIGHT", 8],
+            ["FULLSCREEN", 9],
+            ["COMMAND_BAR", 10],
+            ["INFO_BAR", 11]
+          ]
+        }
+      ],
+      "functions": [
+        {"name": "Panel", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"},
+          {"type": "GameObject*", "default": "NULL"}
+        ]},
+        {"name": "Row", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "Column", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "Label", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "Button", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "IconButton", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "List", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "6"},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "ProgressBar", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": "0.0f"},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "Image", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "CheckBox", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": "false"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "Tab", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "WorldLabel", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "WorldLabelAt", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "SetPause", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "SetText", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetTooltip", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetIcon", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "SetValue", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "SetChecked", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "SetEnabled", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "SetVisible", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "SetOffset", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "SetSize", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "AddItem", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": "0"},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "SetItem", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "RemoveItem", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "ClearItems", "returns": "void", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "ItemCount", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "Select", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetSelected", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetItemUser", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetItemText", "returns": "const char*", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "Exists", "returns": "bool", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetText", "returns": "const char*", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "IsChecked", "returns": "bool", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetValue", "returns": "float", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "Destroy", "returns": "void", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "DestroyAll", "returns": "void", "params": []},
+        {"name": "GetPlayer", "returns": "int", "params": []}
+      ]
+    }
+  ]
+}

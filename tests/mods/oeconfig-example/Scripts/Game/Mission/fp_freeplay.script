@@ -1,0 +1,23 @@
+// OEConfig example (OpenEmery only, not part of any real mod): reads the settings and shows
+// them. Mount it over the base game and open a free play map:
+//   oe-viewer --sim --options "<game>" tests/mods/oeconfig-example mod:Maps/freeplay.e4m
+// The options menu comes before the map loads; F10 shows it again, locked.
+
+int g_panel = 0;
+int g_text = 0;
+
+void Show()
+{
+	char text[128];
+	snprintf(text, 128, "%s: %d units, %s", OEConfig::GetString("example.station"),
+	         OEConfig::GetInt("example.units"), OEConfig::GetString("example.level"));
+	OEUI::SetText(g_text, text);
+}
+
+bool OnLoad()
+{
+	g_panel = OEUI::Panel(OEUI::TOP_LEFT, "Settings");
+	g_text = OEUI::Label(g_panel, "", "What the settings are");
+	Show();
+	return true;
+}

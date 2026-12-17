@@ -291,6 +291,60 @@ the event queue (`RaiseEvent` and engine events).
 - **Views:** handlers run on the server only. `Snapshot::script_events` (`EventView`) sends
   the first 128 subscriptions and last 32 recent events for the debug HUD.
 
+## Script interface
+
+Panels, buttons, lists and bars that scripts make (`namespace OEUI`,
+[modding/openemery-api.md](modding/openemery-api.md)). `ScriptUiTable` (`oe/sim/script_ui.hpp`)
+in the `World` holds them as trees; an element is a `model::Widget` (format-free, no layout)
+plus its owner player, owner object, calling script, callback and `user` number.
+
+- **Writes** are commands: `CreateWidget`, `SetWidget` (one property), `SetWidgetItem` (rows),
+  `DestroyWidget` (a tree, or everything of a script), all only for the game. The new id is
+  `next_id()` from before the command. A player sends only `UiInput`.
+- **`UiInput`** is applied if the player sees the element and it and everything around it is
+  visible and enabled; it ticks the box or picks the row and queues a `WidgetInput`. After the
+  tick's commands, **also while paused**, `run_ui_inputs` raises `UIClicked` / `UIChanged`
+  (with the clicking player) and calls the host's `UiHandler`, which runs the callback with
+  `script_player()` set to that player. A script that is no longer loaded has its elements
+  removed then.
+- **Lifetime:** a panel bound to an object goes with it (`World::remove`); a player's panels
+  are kept when they leave and dropped when the number is given away (`clear_player_data`).
+- **Views:** `view(player)` is the player's and everybody's elements, sorted by id (parents
+  first), the same object until something changes. It is `Snapshot::script_ui`, replicated in
+  the player part of `State`.
+- **Drawing** is the client's: `ui::ScriptUi` ([`src/ui`](../src/ui/include/oe/ui/script_ui.hpp))
+  lays the trees out in the 1024 x 768 layout, draws them with the HUD's fonts, command icons
+  and tick box pictures, takes the mouse over its panels and returns the clicks, which the
+  viewer sends as `UiInput`.
+
+- **Places:** `WidgetKind::WorldLabel` is a second kind of root: it hangs on an object
+  (`target`, the widget's object, so it dies with it) or stands at `at_x/y/z`, and is clickable
+  if it has a callback (the view sets `checked`). Anchors `Fullscreen`, `CommandBar`, `InfoBar`
+  are places of the HUD. A button with `toggles` (`CreateWidget::toggles`, a panel) is a tab:
+  a click shows or hides the panel and the view draws it pressed while the panel is shown. A
+  click on a full-screen panel is its X: it hides. `WidgetProperty::Pause` marks a panel;
+  `ScriptUiTable::wants_pause(player)` is true while one is shown. The server (`tick`) sends
+  `cmd::SetMenuPause` when exactly one player is joined and that changes; with it set the sim
+  ticks like `game_speed 0` (commands and UI still apply). Replicated with the widgets
+  (protocol 12).
+
+## Mod settings
+
+`oeconfig.toml` of mods (`namespace OEConfig`, [modding/openemery-api.md](modding/openemery-api.md)).
+
+- **Load:** before any script, the server reads the file of **every** mounted folder
+  (`Vfs::read_layers`, not the topmost copy) with `codec::native::read_mod_config`, applies the
+  values saved in `ServerOptions::config_dir` (`<mod>.toml`; the viewer: `<preferences>/mods/`)
+  and declares them (`Simulation::declare_config`, loaded content like the map). The loading and
+  saving are public: `oe/server/mod_config.hpp`.
+- **Locked while a game runs:** nothing changes a value after that; there is no command for it.
+- **State:** `ConfigTable` (`oe/sim/mod_config.hpp`) in the `World`; `Snapshot::config`, the
+  whole list, in the shared part of `State`, so clients see the host's values.
+- **Options menu:** `ui::OptionsMenu` (`oe/ui/options_menu.hpp`) adds a "Mods" tab to the
+  original's `UI/Game/MainMenu/Options/optionsmenu.xml` (read from the player's game), built from
+  its own pieces, one mod per page of six settings. `oe-viewer --options` shows it before the map
+  loads (OK saves); F10 shows it locked in the game. The main menu will reuse it.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,
@@ -830,6 +884,31 @@ their commands. What the engine does for that (D-090):
 - `Camera::Set(pos)` puts the player's eye there with its direction unchanged
   (`cmd::SetCamera`); `Camera::Get` and `GetDirection` answer from what the view reports
   (`cmd::ReportCamera`). KH's call list moves to a call this way.
+
+## Callouts
+
+`namespace OECallout` (`sim/callouts.hpp`, `src/sim/src/callouts.cpp`): freeplay calls a mod
+writes as script objects with a few methods (docs/modding/openemery-api.md).
+
+- **State:** `CalloutTable` in the simulation: types (weight, category, limit), running calls
+  (phase Setup → Hidden → Revealed → Arrived → Ended), their objectives, things, hidden things,
+  escalation and pending removal. Changed by `cmd::RegisterCallout`, `SetCalloutRule`,
+  `StartCallout`, `SetCallout`, `AddObjective` and `CompleteObjective`, taken from the game only.
+- **Running:** `Simulation::run_callouts`, at the end of the tick (not while paused), starts
+  random calls, then steps each: setup and report, reveal, arrival, escalation, `Process` once a
+  second, objectives, end, removal. Methods are called through `set_callout_handler`; without
+  scripts nothing is called. Objects that appear while a method runs are the call's (the ids
+  between `World::next_id()` before and after).
+- **Hidden until revealed:** the call's things get `kHidden` (not drawn, not pickable, not found
+  by queries) and their flames are left out of the snapshot; they burn and bleed all the same.
+- **Escalation:** while no unit has arrived, `cmd::Ignite` on a burnable thing (never a person) of no player
+  within 800 of a burning thing of the call every `30 / speed` s, and the life drain of its
+  injured times `speed` (restored on arrival).
+- **Views:** `Snapshot::callouts` (`CalloutList`: id, name, place, report time, casualties,
+  fires, urgency, revealed), rebuilt twice a second, the same for every player. The client's
+  list is `ui::CalloutList` (Tab).
+- **Shared with the director (S7):** `FreeplayState::rng` and `rng_weighted`; a reported call is
+  a freeplay event (`cmd::ShowFreeplayEvent`, `FinishFreeplayEvent` at its end).
 
 ## Water and air
 

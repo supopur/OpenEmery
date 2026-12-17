@@ -232,11 +232,17 @@ void run_event_callback(const sim::Simulation::EventCall& call) {
     bool ok = false;
     {
         const oe::legacy_api::CurrentEventGuard guard(call.event);
+        // A click's handlers run as the player who clicked.
+        const sim::PlayerId before = s->script_player();
+        if (call.event.player != sim::kNoPlayer) {
+            s->set_script_player(call.event.player);
+        }
         if (const std::size_t at = name.rfind("::"); at != std::string_view::npos) {
             ok = bool(call_method(call.script, name.substr(0, at), name.substr(at + 2), args));
         } else {
             ok = bool(call_function(call.script, name, args));
         }
+        s->set_script_player(before);
     }
     if (ok) {
         failures.erase(call.subscription);
