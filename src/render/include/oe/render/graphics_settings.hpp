@@ -68,8 +68,9 @@ struct WaterSettings {
 // engine does not tell homes, offices and shops apart).
 struct NightWindowSettings {
     bool on = true;
-    float density = 0.7f;       // share of windows that may ever light up, 0..1
+    float density = 0.75f;      // share of windows that may ever light up, 0..1
     bool ground_light = true;   // their light on the ground through the lamp map
+    float brightness = 1.0f;    // of the glow, 0..2 (1 as designed; above 1 bleeds more into the bloom)
 };
 
 struct GraphicsSettings {
@@ -168,6 +169,9 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     v.flag({"night_windows", "ground_light", "Window light on the ground",
             "Their light on the ground in front of them, through the lamp map."},
            s.night_windows.ground_light);
+    v.real({"night_windows", "brightness", "Window brightness",
+            "Glow of the lit windows; 1 as designed, above 1 bleeds more into the bloom."},
+           s.night_windows.brightness, 0.0f, 2.0f);
 }
 
 // The settings file (docs/presentation.md "Graphics settings"): TOML, schema 1, kind "graphics",

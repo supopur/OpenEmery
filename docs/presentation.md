@@ -370,6 +370,69 @@ map), with a second texture for the lamp height and the direction it comes from.
   not drawn again, so a collapsed building still blocks light until the next load, and a
   burned building's windows keep their light.
 
+#### House windows at night (graphics plan stage 2)
+
+Built, in the better look (`--lights enhanced`, the default) with `--night-windows on` (default).
+`render::NightWindowSettings`: `on`, `density`, `ground_light`, `brightness`.
+
+- **Which windows.** The original's buildings have no glass: windows are painted into the facade
+  texture. The window finder that fire uses (`assets::OpeningFinder`, `src/assets/openings.hpp`,
+  [Fire](#fire) "Openings") lists every window of every building prototype once per map load
+  (`apps/oe-viewer/night_windows.cpp`: a few milliseconds a frame while it works, at once for
+  screenshots); each placed building gets the list moved to its place. Doors stay dark: an opening
+  whose sill is within 0.8 m of the building's foot and which is more than 1.2 m tall is a door
+  (`render::window_is_door`). Fire and windows run the same `find_object_openings`, so they see the
+  same openings.
+- **One schedule for every building** (maintainer: the engine does not tell homes, offices and shops
+  apart). `render::plan_window` draws, per window, from a seed of the map's name (file name without
+  folder, case or extension), the building's map id and the window's index in the building: integer
+  SplitMix64 only, no `std::` distribution, so every client and run shows the same city. Times are
+  relative to the map's dusk and dawn (`DayCycle`, from the time gradient; a plain 18:00 / 07:00 if
+  that makes no sense):
+  - on from 15 minutes before dusk to an hour after it (spread about an hour);
+  - 6 % stay on all night, into the morning; 6 % go to bed early (45 minutes to 4 hours after coming
+    on); 70 % go dark between 23:00 and 01:00 (triangle around midnight); 10 % sit up until 01:00 to
+    03:30; 8 % go dark with the main group but come on again between 2.5 and 1 hours before dawn;
+  - a building shifts its off times by up to 25 minutes, so a block goes to bed together-ish;
+  - lights fade in over 2.5 minutes and out over 4; the level is a continuous function of the time of
+    day, so a time-lapse never pops.
+  `density` is the share of windows that may ever light (each has a fixed random rank; a window lights
+  only if its rank is below the density), so lowering it removes windows, never reshuffles them.
+- **Burning buildings.** A building fire has touched (`SimFire::burnt_objects`, those that show char)
+  has all its scheduled windows dark; its openings glow with the fire through `FireVent` as before.
+- **Look.** One glowing quad per window: inset in the glass (84 % x 80 %), 1 unit off the wall, unlit,
+  with a little 32 x 32 picture (soft edge, brighter in the middle and below it, a dim bar between two
+  panes). Four colour temperatures (tungsten 40 %, warm white 32 %, soft white 18 %, a cool one 10 %)
+  and brightness from 0.55 to 1.0 per window, squared so a few are much brighter; the brightest pass 1 in
+  the HDR frame and bleed into the bloom (threshold 1). No flicker, signs or interiors.
+- **Storage and why.** Thousands of windows do not fit a 4096-byte uniform block ([Uniform blocks](#uniform-blocks-at-most-4096-bytes)), and a loop
+  over windows per pixel is not affordable. So the windows are geometry: one **dynamic overlay mesh per
+  8192-unit cell of the map** (`AlphaMode::Blend`, unlit, layer 7, depth-tested, pulled towards the
+  camera like decals), four vertices a window, the window's colour in the vertex colour and its light
+  in the vertex alpha. A fully dark window has alpha 0 and costs nothing at the pixel. The CPU
+  (`render::NightWindowSet`) recomputes the levels at most every 10 s of game time and rewrites only the
+  cells whose windows changed (`Renderer::update_vertices`, 144 bytes a window). No shader change is
+  needed for the glow itself, and the burning building needs none either.
+- **Cost.** By day, or with the setting off, the cells are hidden instances: no draw, no update (one
+  comparison per frame). At night: one overlay draw per cell in view (a handful), 4 vertices x 36 bytes
+  per window of vertex data (a map of 8,000 windows: 1.2 MB), and an upload of the cells that changed a
+  few times a minute. Not measured yet.
+- **Ground light**, behind `ground_light`: windows up to 6 m over the building's foot that are lit
+  become weak lamps (reach 5 m, a quarter of a street lamp's strength, 0.6 m off the wall) in the
+  **lamp map** above, never as cluster lights. Their set is taken at steps of 10 game minutes, so the
+  map is baked again (a few chunks a frame, what was there stays shown) at most every 10 minutes, and
+  only when the set changed. The lamp map is made over the area the windows can reach, once, when they
+  are first known.
+- **The original's random windows go dark.** Prototypes with `lightvis = "random at night"` lights
+  (their lit polygons, 872 in the base `freeplay`) are dark while the night windows run, in the lights
+  drawn (`LightFrame::windows_replaced` -> the light view's `clock.z = 2` -> `light_level()`) and in
+  the lamp map (`LightLibrary::night_lamps(..., windows = false)`); otherwise half of them would stay
+  lit all night and ignore the schedule. `--lights legacy` and `--night-windows off` bring them back.
+- **Not built:** the debug HUD controls (use the flags), the editor's viewport (it can use
+  `NightWindows` from `oe_view` and `OpeningFinder` from `oe_assets`), windows of runtime-spawned
+  buildings, windows on models whose glass is not found in the texture (the finder's limits, see
+  Fire), and the measurement of the cost (the coordinator's `--benchmark`).
+
 #### Shadows from lights: baked, plus a few hero lights
 
 - **Static lamps:** occlusion is part of the bake (each lamp is rendered looking down and the
@@ -924,7 +987,7 @@ per room), each some 600 units wide, inside the building, and a car's strength c
 Drawn as they are they were giant flames hanging in the air, pulsing as their strength changed. So `SimFire::anchor`
 draws what such a fire looks like from outside (the maintainer's reference photos, [fire-visual-plan.md](fire-visual-plan.md)):
 - **Openings.** The original's buildings have no glass: windows are painted into the facade texture.
-  `apps/oe-viewer/fire_openings.cpp` finds them once per burning object: regions of dark, neutral or cool texels
+  `src/assets/src/openings.cpp` (`assets::OpeningFinder`, shared with the night windows) finds them once per burning object: regions of dark, neutral or cool texels
   (at most 256 px per texture), roughly filled rectangles, not thin lines, not more than 40% of the texture, and set in
   a clearly lighter ring; each is found on the model's near-vertical triangles through their texture coordinates,
   which gives its centre, outward normal and size. Freeplay's office blocks give 42 and 143 openings. A row of

@@ -87,6 +87,8 @@ class SimView {
     bool route_shown() const { return route_overlay_; }
     // The simulation's fire for the effects and sounds (SimFire), as of the last frame().
     const model::FireFrame& fire_frame() const { return fire_.frame(); }
+    // Objects fire has touched: their windows show the fire, not the night schedule.
+    const std::unordered_set<std::uint32_t>& burnt_objects() const { return fire_.burnt_objects(); }
     // --fire-demo <n>: sets the n burnable houses nearest to `centre` on fire.
     void ignite_near(Vec3 centre, std::uint32_t n);
     // The lights of the vehicles and objects as of the last frame(), or null.

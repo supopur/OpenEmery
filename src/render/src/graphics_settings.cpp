@@ -242,7 +242,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.lights.fog_divide = 16;
         g.water.quality = WaterQuality::Low;
         g.fire.quality = FireQuality::Low;
-        g.night_windows.density = 0.5f;
+        g.night_windows.density = 0.45f;
         g.night_windows.ground_light = false;
         break;
     case GraphicsTier::Medium:
@@ -262,7 +262,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.lights.fog_divide = 4;
         g.fire.budget_high = 49152;
         g.fire.lights_high = 16;
-        g.night_windows.density = 0.85f;
+        g.night_windows.density = 0.9f;
         break;
     }
     return g;

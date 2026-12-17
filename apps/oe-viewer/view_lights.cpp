@@ -71,6 +71,7 @@ void ViewLights::begin(AssetLoader& loader, const render::Camera& camera, float 
     builder_.begin(library_, &frustum_, time, frame_time, night);
     builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.lens_fov() / 2));
     builder_.set_beacons(beacons);
+    builder_.set_windows_replaced(window_replaces_);
     builder_.set_shadow_casters(emergency_shadows);
 }
 
@@ -100,8 +101,8 @@ const render::LampFrame* ViewLights::lamps(AssetLoader& loader, const MapStream&
         return nullptr;
     }
     loader_ = &loader;
-    const bool fresh = lamp_stream_ != &stream;
-    if (fresh || !std::ranges::equal(lamp_hidden_, hidden)) {
+    const bool fresh = lamp_stream_ != &stream || window_reach_new_;
+    if (fresh || window_baked_ != window_serial_ || !std::ranges::equal(lamp_hidden_, hidden)) {
         lamp_stream_ = &stream;
         lamp_hidden_.assign(hidden.begin(), hidden.end());
         std::vector<render::SurfaceLightGpu> found;
@@ -128,8 +129,8 @@ const render::LampFrame* ViewLights::lamps(AssetLoader& loader, std::span<const 
         return nullptr;
     }
     loader_ = &loader;
-    const bool fresh = lamp_stream_ != source;
-    if (fresh || lamp_revision_ != revision) {
+    const bool fresh = lamp_stream_ != source || window_reach_new_;
+    if (fresh || lamp_revision_ != revision || window_baked_ != window_serial_) {
         lamp_stream_ = source;
         lamp_revision_ = revision;
         std::vector<render::SurfaceLightGpu> found;
@@ -152,20 +153,23 @@ void ViewLights::collect_lamps(const Prototype* prototype, const Mat4& world,
         known = sets_.emplace(prototype, bake(*prototype)).first;
     }
     if (known->second) {
-        library_.night_lamps(*known->second, world, out);
+        library_.night_lamps(*known->second, world, out, !window_replaces_);
     }
 }
 
 void ViewLights::bake_lamps(const std::vector<render::SurfaceLightGpu>& found, render::InstanceSet& instances,
                             bool fresh) {
+    window_baked_ = window_serial_;
+    window_reach_new_ = false;
     std::vector<render::LampGpu> lamps;
-    lamps.reserve(found.size());
+    lamps.reserve(found.size() + window_lamps_.size());
     for (const render::SurfaceLightGpu& l : found) {
         lamps.push_back({{l.position[0], l.position[1], l.position[2]},
                          l.range,
                          {l.color[0], l.color[1], l.color[2]},
                          0});
     }
+    lamps.insert(lamps.end(), window_lamps_.begin(), window_lamps_.end());
     if (fresh) { // the map covers what the lamps reach, not the far scenery
         const Aabb scene = instances.bounds();
         Aabb reach{{1e30f, 1e30f, scene.min.z}, {-1e30f, -1e30f, scene.max.z}};
@@ -175,9 +179,29 @@ void ViewLights::bake_lamps(const std::vector<render::SurfaceLightGpu>& found, r
             reach.max.x = std::max(reach.max.x, l.position[0] + l.range);
             reach.max.y = std::max(reach.max.y, l.position[1] + l.range);
         }
+        if (window_reach_.min.x < window_reach_.max.x) { // where lit windows may stand, lit now or not
+            reach.min.x = std::min(reach.min.x, window_reach_.min.x);
+            reach.min.y = std::min(reach.min.y, window_reach_.min.y);
+            reach.max.x = std::max(reach.max.x, window_reach_.max.x);
+            reach.max.y = std::max(reach.max.y, window_reach_.max.y);
+        }
         lamp_map_.reset(reach); // empty without lamps
     }
     lamp_map_.set_lamps(std::move(lamps));
+}
+
+void ViewLights::set_window_lamps(std::span<const render::LampGpu> ground_lamps, const Aabb& reach,
+                                  std::uint64_t revision, bool replace_legacy) {
+    if (revision != window_revision_ || replace_legacy != window_replaces_) {
+        window_lamps_.assign(ground_lamps.begin(), ground_lamps.end());
+        window_revision_ = revision;
+        window_replaces_ = replace_legacy;
+        ++window_serial_;
+    }
+    if (!(reach == window_reach_)) {
+        window_reach_ = reach;
+        window_reach_new_ = reach.min.x < reach.max.x; // the map made before did not cover it
+    }
 }
 
 void ViewLights::end() {

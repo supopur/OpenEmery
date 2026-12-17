@@ -180,35 +180,21 @@ SimFire::Openings& SimFire::openings_of(const MapStream::PlacedObject& object) {
     if (op.ready) {
         return op;
     }
-    std::size_t with_model = 0;
-    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    // The same finder and filters as the night windows use (assets/openings.hpp).
+    std::vector<OpeningPart> parts;
+    parts.reserve(object.parts.size());
     for (const auto& part : object.parts) {
-        if (!part.model || part.model->render.vertices.empty()) {
-            continue;
-        }
-        ++with_model;
-        for (const auto& v : part.model->render.vertices) {
-            const Vec3 p = render::transform_point(part.offset, v.position);
-            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-        }
-        finder_.add_part(*part.model, part.offset, op.list);
+        parts.push_back({part.model, part.offset});
     }
-    if (with_model == 0) {
+    ObjectOpenings found = find_object_openings(finder_, parts);
+    if (!found.ready) {
         return op; // its models are not here yet: try again later
     }
-    OpeningFinder::merge(op.list);
-    // Nothing under the ground and nothing that is a whole facade.
-    op.list.erase(std::remove_if(op.list.begin(), op.list.end(),
-                                 [&](const Opening& o) { return o.center.z < lo.z + 10; }),
-                  op.list.end());
-    if (op.list.size() > 256) {
-        op.list.resize(256);
-    }
+    op.list = std::move(found.list);
     op.heat.assign(op.list.size(), 0.0f);
     op.soot.assign(op.list.size(), 0.0f);
-    op.lo = lo;
-    op.hi = hi;
+    op.lo = found.lo;
+    op.hi = found.hi;
     op.ready = true;
     return op;
 }

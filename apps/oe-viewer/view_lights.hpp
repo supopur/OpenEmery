@@ -69,6 +69,14 @@ class ViewLights {
     const render::LampFrame* lamps(AssetLoader& loader, std::span<const MapStream::LitObject> objects,
                                    const void* source, std::uint64_t revision, render::InstanceSet& instances,
                                    bool night, double dt, bool all);
+    // The night windows (render::NightWindowSet) are on: their light on the ground
+    // (`ground_lamps`) is added to the fixed lamps of the lamp map, baked again, a few chunks a
+    // frame, when `revision` changes. `reach`: where such lamps can be at all; the map covers it (a
+    // new reach resets the map). `replace_legacy`: the original's "random at night" windows go
+    // dark, in the lamp map and in the lights drawn; the schedule lights the city instead. Cheap
+    // when nothing changed: call every frame.
+    void set_window_lamps(std::span<const render::LampGpu> ground_lamps, const Aabb& reach,
+                          std::uint64_t revision, bool replace_legacy);
     void end();
     // The frame's lights, or null if nothing is lit. Valid until the next begin().
     const render::LightFrame* frame() const;
@@ -112,6 +120,12 @@ class ViewLights {
     render::EmergencyShadows emergency_;
     std::vector<std::string> names_; // a frame's switched groups, the forced ones included
     std::vector<std::uint32_t> lamp_hidden_; // the gone objects the lamps were collected without
+    std::vector<render::LampGpu> window_lamps_; // lit house windows, see set_window_lamps()
+    Aabb window_reach_{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    std::uint64_t window_revision_ = 0;                    // of the window lamps given
+    std::uint64_t window_serial_ = 0, window_baked_ = 0;   // what changed, and what the lamp map has
+    bool window_replaces_ = false;                         // the original's random windows are dark
+    bool window_reach_new_ = false;                        // the lamp map must be made over again
 };
 
 } // namespace oe::viewer

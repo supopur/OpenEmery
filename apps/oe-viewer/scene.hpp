@@ -203,6 +203,14 @@ class MapStream {
         Mat4 world;
     };
     const std::vector<LitObject>& lit_objects() const { return lit_; }
+    // Placed map objects that stand still and rise above the ground (buildings, scenery), once the
+    // map is placed: what is made from all of them at once (the night windows).
+    struct StaticObject {
+        std::uint32_t id = 0; // MapObject::id
+        const Prototype* prototype = nullptr; // kept alive by the loader
+        Mat4 world;
+    };
+    std::vector<StaticObject> static_objects() const;
     // Also keeps the instances of these map objects (ids), like named ones, so that the
     // simulation view can char them (before pump() places them).
     void track(const std::vector<std::uint32_t>& ids);

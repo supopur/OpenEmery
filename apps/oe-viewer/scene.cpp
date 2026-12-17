@@ -827,6 +827,15 @@ std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distan
     return found;
 }
 
+std::vector<MapStream::StaticObject> MapStream::static_objects() const {
+    std::vector<StaticObject> out;
+    out.reserve(scenery_.size());
+    for (const Scenery& s : scenery_) {
+        out.push_back({s.id, s.prototype, s.world});
+    }
+    return out;
+}
+
 bool MapStream::pump(Scene& scene, double budget_ms) {
     if (!started_) {
         return false;
