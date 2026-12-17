@@ -1,6 +1,8 @@
 # Graphics plan: edges, weather, night city, reflections, bounce light
 
-Status: **plan**, written 2026-12-17 from the maintainer's answers. Nothing here is built yet.
+Status: **plan**, written 2026-12-17 from the maintainer's answers (D-120). Stages 0a, 0b, 1 and 2
+are in progress; nothing is merged yet. The shared settings header
+`src/render/include/oe/render/graphics_settings.hpp` is on main as the stages' common interface.
 The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
 the coordinator builds, compiles shaders (`tools/compile_shaders.py`) and tests (AGENTS.md).
 
@@ -18,18 +20,18 @@ What already exists and is reused (docs/presentation.md "Lights"):
 
 | Topic | Decision |
 |---|---|
-| Edges | **MSAA stays, SMAA 1x is added** for texture edges (fences, leaves, wires). **No TAA** on the final image: the maintainer rejects the smear. Effects may reuse earlier frames internally (AO, SSR, GI), never the image that is shown. |
-| Rain | Falling rain with splashes; wetness and puddles that build up over minutes and dry slowly (firefighting water wets the ground too); thunderstorm (flashes, thunder, heavier rain). Lightning is **looks and sound only**. |
-| Rain and fire | **Rain slows outdoor fires only**: spread and growth of fires outdoors (vehicles, trees, roofs) are slower; indoor fires are unaffected. Tunable values in the fire model (docs/fire.md, `oe-sim fire-params`). Nothing else in the sim changes with weather for now. |
-| Snow | Falling snow; a **fake overlay** (GTA style) on roads and ground, building roofs and **vehicle roofs**; snow on a vehicle melts when it drives or burns. Vehicles, props and people get no other snow. |
+| Edges | **MSAA stays, SMAA 1x is added** for texture edges (fences, leaves, wires). **Low uses SMAA alone** (no MSAA); Medium and up use MSAA plus SMAA. **No TAA** on the final image: the maintainer rejects the smear. Effects may reuse earlier frames internally (AO, SSR, GI), never the image that is shown. |
+| Rain | Falling rain with splashes; wetness and puddles that build up over minutes and dry slowly (firefighting water wets the ground too); thunderstorm (flashes, thunder, heavier rain). Lightning is **looks and sound only**. Thunder: OpenEmery **ships a few CC0 thunder recordings** as engine assets (the base game has none); a mod replaces them with a file at the same path. |
+| Rain and fire | **Rain slows outdoor fires only**: spread and growth of fires outdoors (vehicles, trees, roofs) are slower; indoor fires are unaffected. **A burning building's roof counts as outdoor** (rain slows it); fire in its rooms does not. Tunable values in the fire model (docs/fire.md, `oe-sim fire-params`). Nothing else in the sim changes with weather for now. |
+| Snow | Falling snow; a **fake overlay** (GTA style) on roads and ground, building roofs and **vehicle roofs**; snow on a vehicle melts when it drives or burns. **Any vehicle standing still for a while** collects it (parked or waiting at a scene). Vehicles, props and people get no other snow. |
 | Who sets weather | The map or mission (`MapEnvironment`), scripts (`OEWeather`), and a debug panel in the ImGui HUD (F12). No automatic weather cycle, no player choice in options for now. |
-| Night city | Lit house windows on a **schedule with randomness**: most lit in the evening, going dark one by one through the night, some stay on; homes, offices and shops behave differently. They reuse the window finder that fire uses (`FireVent`). **Nothing else**: no shop signs, flicker or interiors. |
+| Night city | Lit house windows on a **schedule with randomness**: most lit in the evening, going dark one by one through the night, some stay on. **One schedule for every building:** the engine does not tell homes, offices and shops apart. They reuse the window finder that fire uses (`FireVent`). **Nothing else**: no shop signs, flicker or interiors. |
 | Reflections | SSR on wet roads and puddles, water, windows and glass, and car paint. |
 | Bounce light (GI) | The cheap version now: a coarse probe grid updated over several frames, sources **sun and sky** and **street lamps** (fires and emergency lights do not bounce). |
 | Cost | **Quality tiers** Low / Medium / High / Ultra: Low keeps today's cost (the MacBook Air holds 60 fps), Ultra may spend about 4 ms more. **Every effect has its own user settings** (on/off and its quality knobs), beside the tiers. |
 | Plan shape | This one document, in stages. |
 
-Log these as **D-120** in docs/decisions.md when stage 0 lands.
+Logged as **D-120** in docs/decisions.md.
 
 ## 2. Settings (every stage)
 
@@ -49,7 +51,14 @@ Each stage is one session's work: one change that leaves the game working. The s
 expected new lines, so the coordinator can see when a stage grows past its plan.
 
 ### Stage 0: settings model and weather state (small, ~600 lines)
-- `render::GraphicsSettings` and the tiers (section 2). The viewer and the editor read it; the HUD panel shows it.
+
+Split in two sessions that run side by side; they touch different files.
+
+**Stage 0a, graphics settings:**
+- `render::GraphicsSettings` and the tiers (section 2), in the header already on main; `for_tier`, parsing and the TOML save in the client's preference folder. The viewer and the editor read it; a debug HUD panel (View/Graphics) shows every field and a tier picker.
+- `oe-viewer --graphics low|medium|high|ultra`; the existing flags (`--msaa`, `--bloom`, `--fog`, `--light-shadows`, `--emergency-shadows`, `--beacons`, shadows, water, fire) become overrides of its fields.
+
+**Stage 0b, weather:**
 - **Weather state:**
   - `sim` gets `Weather` (rain, snow and storm intensities, wind; target values and how fast they change); a `cmd::SetWeather` command; replication to clients (docs/multiplayer.md).
   - The map's `MapEnvironment` sets the start values.
@@ -66,12 +75,10 @@ expected new lines, so the coordinator can see when a stage grows past its plan.
 
 ### Stage 2: lit windows at night (medium, ~900 lines)
 - **Which windows:** reuse the facade-opening finder behind `FireVent` (render/src/fire.cpp and its caller) to list every building's windows once per map load, cached. Doors stay dark.
-- **Kind of building** (home, office, shop): from the prototype's name and folder, plus an optional override in a native prototype. Unknown is home.
-- **Schedule:** per window, a seeded random "on from" / "off at" time drawn from the kind's curve.
-  - Homes: on from dusk, most off by 23:00–01:00, a few all night.
-  - Offices: on until 18:00–20:00, a few late.
-  - Shops: on until closing time.
-  - The seed is the map and the window index, so every client and every run shows the same city.
+- **One schedule for every building** (maintainer: the engine does not care whether it is a home, office or shop).
+- **Schedule:** per window, a seeded random "on from" / "off at" time:
+  - on from dusk (spread over about an hour), most off by 23:00–01:00, a few all night, a few on again before dawn;
+  - the seed is the map and the window index, so every client and every run shows the same city.
 - **Look:** a warm emissive quad on the window, a few colour temperatures, slight variation in brightness, bloom. Light falls on the ground in front of a lit window only through the lamp map (baked, cheap), never as cluster lights.
 - **A burning building's windows** follow the fire (FireVent glow), not the schedule.
 - **Settings:** on/off, density (share of windows that may ever light up), light on the ground on/off.
@@ -130,8 +137,12 @@ expected new lines, so the coordinator can see when a stage grows past its plan.
 
 ## 4. Order and parallel work
 
-- **Stage 0 comes first:** the settings model and the weather state are needed by everything else.
-- **Then two sessions can run side by side:** stage 1 (SMAA, post-process) and stage 2 (night windows).
+- **Stage 0a, 0b, 1 and 2 run side by side** (maintainer, 2026-12-17: speed). The shared `graphics_settings.hpp` is on main first, with the sub-structs of stages 0–2, so stage 1 and 2 add their fields to their own sub-struct and read it without waiting for 0a. Files each owns:
+  - 0a: `graphics_settings.{hpp,cpp}`, the viewer's flags and a View/Graphics HUD panel, the editor viewport;
+  - 0b: `src/sim` (weather, wetness, fire coupling), `src/net`, `src/script` + `api/openemery/weather.json`, a Weather HUD panel; no shaders;
+  - 1: new SMAA shaders and the post pass in `src/drivers`; does not touch `lighting.glsl`;
+  - 2: the window list in `src/render`, the window emissive in the scene shaders (`lighting.glsl` is its own while it runs).
+  Merge order: 0a, 0b, 1, 2; the coordinator resolves the small conflicts in the renderer and viewer files.
 - **Stages 3 and 4 share the particle system;** 4 builds on 3.
 - **Stages 5 and 6 come last;** 5 uses the wetness of stage 3.
 - **Shaders:** every stage changes `lighting.glsl` or adds passes. Never run two shader-changing sessions at once on the same files. The coordinator regenerates `shaders.generated.hpp` after each merge; sessions do not commit it.
@@ -146,10 +157,10 @@ expected new lines, so the coordinator can see when a stage grows past its plan.
 - `oe-viewer --benchmark 20` (Release) at Low and Ultra. Low must not cost more than before; record the numbers in docs/performance.md.
 - A Windows run (MSVC, D3D12 or Vulkan) before a stage is called done, when the PC is on.
 
-## 6. Open questions for the maintainer
+## 6. Answers of the maintainer (2026-12-17)
 
-1. Snow on vehicle roofs: only parked vehicles, or any vehicle standing still for a while?
-2. Window schedules: should a map or a native prototype be able to say "this building is an office", or is the name guess enough?
-3. Rain and fire: should a burning building's roof count as outdoor (rain slows it) while its rooms do not?
-4. The thunder sound: from the base game's sounds, or new ones (none are known in the base data)?
-5. SMAA: always on top of MSAA, or should Low use SMAA alone (cheaper, no MSAA)?
+1. Snow on vehicle roofs: **any vehicle standing still for a while**, parked or not.
+2. Window schedules: **no kinds of building at all**; one schedule with randomness for every building.
+3. Rain and fire: **a burning building's roof is outdoor** (rain slows it); its rooms are not.
+4. Thunder: **ship a few CC0 recordings** with OpenEmery; a mod may replace them. The base game has none (BFERF and KH have lightning particle emitters only).
+5. SMAA: **Low uses SMAA alone**, without MSAA; Medium and up use both.

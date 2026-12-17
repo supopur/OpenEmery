@@ -3,6 +3,26 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-120 — 2026-12-17 — Graphics plan: SMAA without TAA, weather as sim state, lit windows, SSR, probe bounce light, tiers plus per-effect settings
+The plan is [graphics-plan.md](graphics-plan.md). Edges: MSAA stays and SMAA 1x is added on the
+tone-mapped image; **Low uses SMAA alone** (no MSAA). **No TAA** on the shown image (the maintainer
+rejects the smear); effects may reuse earlier frames internally. Weather (rain, snow, storm, wind)
+is **sim state** set by the map's `MapEnvironment`, by scripts (`OEWeather`) and by a debug panel,
+changed only through `cmd::SetWeather`; wetness and snow cover are kept per coarse map tile in the
+sim, so every client sees the same and the fire model can read them. Rain slows **outdoor fires
+only**; a burning building's roof is outdoor, its rooms are not. Lightning is looks and sound only;
+OpenEmery ships a few CC0 thunder recordings (the base game has none), which a mod may replace.
+Snow is a fake overlay on up-facing ground, roofs and the roofs of any vehicle that stands still for
+a while. Lit windows at night reuse the fire's window finder and follow **one** seeded schedule for
+every building (no home, office or shop kinds). Reflections are SSR on wet ground, water, glass and
+car paint; bounce light is a coarse probe grid lit by sun, sky and street lamps. Every effect has its
+own settings in `render::GraphicsSettings` beside Low / Medium / High / Ultra tiers; graphics
+settings are client-only and never replicated (D-093).
+Rejected: TAA (smear); FXAA (blurs texture detail more than SMAA for the same edges); weather as a
+client-only effect (clients would disagree on wetness, and fire needs it); building kinds guessed
+from names (the maintainer does not want them); an automatic weather cycle and a player weather
+option (not now).
+
 ## D-119 — 2026-12-17 — Map properties are ours, in the native map; areas are drawn like Blender's (editor phase 4)
 The properties the official editor's manual lists but the original's `.e4m` keeps in blocks we have
 not decoded (weather and shadows in a 125-byte block, the scoring table, mission conditions) are
