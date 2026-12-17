@@ -194,3 +194,100 @@ TEST_CASE("script ui: nothing to show, and bad trees from the wire") {
     render::UiDrawList list;
     ui.draw(list);
 }
+
+TEST_CASE("script ui: strips above the HUD, full-screen menus and labels in the world") {
+    TestResources res;
+    ui::ScriptUi ui(res);
+    ui.set_hud_rects({100, 700, 500, 768}, {500, 700, 900, 768});
+    auto strip = widget(1, 0, model::WidgetKind::Panel);
+    strip.anchor = model::UiAnchor::CommandBar;
+    auto strip_info = widget(2, 0, model::WidgetKind::Panel);
+    strip_info.anchor = model::UiAnchor::InfoBar;
+    auto tab_a = widget(3, 1, model::WidgetKind::Button, "Station");
+    auto tab_b = widget(4, 1, model::WidgetKind::Button, "Fleet");
+    auto tab_c = widget(5, 2, model::WidgetKind::Button, "Orders");
+    auto full = widget(6, 0, model::WidgetKind::Panel, "Management");
+    full.anchor = model::UiAnchor::Fullscreen;
+    full.visible = false;
+    auto inner = widget(7, 6, model::WidgetKind::Button, "Buy");
+    auto label = widget(8, 0, model::WidgetKind::WorldLabel, "Chief");
+    label.at_x = 10;
+    label.at_y = 20;
+    auto clickable = widget(9, 0, model::WidgetKind::WorldLabel, "Fire");
+    clickable.checked = true;
+    clickable.at_x = 11;
+    auto offscreen = widget(10, 0, model::WidgetKind::WorldLabel, "Far");
+    offscreen.at_x = -9999;
+    const auto closed = view({strip, strip_info, tab_a, tab_b, tab_c, full, inner, label, clickable, offscreen});
+    ui.set_projector([](const model::Widget& w, float& x, float& y) {
+        if (w.at_x < -1000) {
+            return false;
+        }
+        x = 300 + w.at_x * 10;
+        y = 300 + w.at_y;
+        return true;
+    });
+    std::vector<ui::ScriptUiEvent> out;
+    ui.update(closed, at(-1, -1), 0, 1024, 768, 1, out);
+
+    // Strips sit above the part of the HUD they belong to, their tabs side by side.
+    CHECK(ui.rect(3).y1 < 700);
+    CHECK(ui.rect(4).x0 > ui.rect(3).x1);
+    CHECK(ui.rect(3).x0 >= 100);
+    CHECK(ui.rect(5).x0 >= 500);
+    CHECK(ui.rect(5).y1 < 700);
+    // A hidden full-screen menu takes nothing.
+    CHECK(ui.rect(6).empty());
+    CHECK_FALSE(ui.fullscreen_open());
+    CHECK_FALSE(ui.captures_mouse());
+    // A label stands on its point; one that is off screen is not placed or hit.
+    CHECK(ui.rect(8).x0 < 400);
+    CHECK(ui.rect(8).x1 > 400);
+    CHECK(ui.rect(8).y1 == 320);
+    ui.update(closed, at(400, 310), 0, 1024, 768, 1, out);
+    CHECK_FALSE(ui.captures_mouse()); // a label without a callback lets the pointer through
+    // A label with a callback is clicked.
+    const UiRect hit = ui.rect(9);
+    REQUIRE_FALSE(hit.empty());
+    out = click(ui, closed, hit, 1);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].widget == 9);
+    // A tab is clicked like any button.
+    out = click(ui, closed, ui.rect(3), 1);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].widget == 3);
+
+    // The menu covers the game: a click outside is nobody's, the X closes, Escape does the same.
+    auto shown = full;
+    shown.visible = true;
+    const auto open = view({strip, tab_a, shown, inner, label});
+    ui.update(open, at(5, 5), 0, 1024, 768, 1, out);
+    CHECK(ui.fullscreen_open());
+    CHECK(ui.captures_mouse());
+    out.clear();
+    {
+        ui::HudInput in = at(5, 5);
+        in.left_pressed = in.left_down = true;
+        ui.update(open, in, 0, 1024, 768, 1, out);
+        in.left_pressed = in.left_down = false;
+        in.left_released = true;
+        ui.update(open, in, 0, 1024, 768, 1, out);
+    }
+    CHECK(out.empty());
+    const UiRect menu = ui.rect(6);
+    CHECK(menu.width() > 500);
+    out = click(ui, open, {menu.x1 - 20, menu.y0 + 4, menu.x1 - 4, menu.y0 + 22}, 1);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].widget == 6);
+    const auto escape = ui.close_fullscreen();
+    REQUIRE(escape);
+    CHECK(escape->widget == 6);
+    // The button inside works.
+    out = click(ui, open, ui.rect(7), 1);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].widget == 7);
+
+    render::UiDrawList list;
+    ui.draw(list);
+    CHECK_FALSE(list.empty());
+}

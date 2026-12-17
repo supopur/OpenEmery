@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <limits>
 #include <string>
 
 using namespace oe;
@@ -183,4 +184,132 @@ TEST_CASE("sim script ui: a player's input changes what it sees and raises event
     CHECK(view->recent[0].user == static_cast<std::int32_t>(id));
     CHECK(view->recent[2].event == "UIClicked");
     CHECK(view->recent[2].text == "Go");
+}
+
+TEST_CASE("sim script ui: tabs, world labels, full-screen menus and a menu that pauses the game") {
+    Simulation sim(SimSetup{});
+    const ScriptUiTable& ui = sim.world().script_ui();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {0, 0, 0}, 0, kHostPlayer});
+    const ObjectId car = sim.world().id(0);
+    std::vector<WidgetInput> handled;
+    sim.set_ui_handler([&](const WidgetInput& in) { handled.push_back(in); });
+
+    // A tab on a strip of the HUD shows and hides a panel, and is drawn pressed while it is shown.
+    const std::uint32_t strip = make(sim, 0, model::WidgetKind::Panel, kNoPlayer);
+    const std::uint32_t menu = make(sim, 0, model::WidgetKind::Panel, kNoPlayer, "Station");
+    sim.execute(cmd::SetWidget{menu, model::WidgetProperty::Visible, 0, 0, ""});
+    const std::uint32_t tab_id = ui.next_id();
+    cmd::CreateWidget tab;
+    tab.script = 7;
+    tab.parent = strip;
+    tab.toggles = menu;
+    tab.widget = widget(model::WidgetKind::Button, "Station");
+    sim.execute(std::move(tab));
+    REQUIRE(ui.find(tab_id));
+    const auto pressed = [&] {
+        for (const model::Widget& w : ui.view(kNoPlayer)->widgets) {
+            if (w.id == tab_id) {
+                return w.checked;
+            }
+        }
+        return false;
+    };
+    CHECK_FALSE(pressed());
+    input(sim, PlayerId{1}, tab_id, model::UiInputKind::Click);
+    CHECK(ui.find(menu)->widget.visible);
+    CHECK(pressed());
+    input(sim, PlayerId{1}, tab_id, model::UiInputKind::Click);
+    CHECK_FALSE(ui.find(menu)->widget.visible);
+    CHECK_FALSE(pressed());
+    // A tab of something that is no panel is not made.
+    cmd::CreateWidget bad;
+    bad.script = 7;
+    bad.parent = strip;
+    bad.toggles = tab_id;
+    bad.widget = widget(model::WidgetKind::Button, "Bad");
+    const std::uint32_t bad_id = ui.next_id();
+    sim.execute(std::move(bad));
+    CHECK(ui.find(bad_id) == nullptr);
+
+    // A world label is a root. It hangs on an object and dies with it; with a callback it is
+    // clickable; a point in the world needs no object; a bad point is not made.
+    const auto label = [&](std::uint32_t target, float x, const char* callback) {
+        const std::uint32_t id = ui.next_id();
+        cmd::CreateWidget c;
+        c.script = 7;
+        c.callback = callback;
+        c.widget = widget(model::WidgetKind::WorldLabel, "Chief");
+        c.widget.target = target;
+        c.widget.at_x = x;
+        sim.execute(std::move(c));
+        return ui.find(id) ? id : 0;
+    };
+    const std::uint32_t on_car = label(car.value, 0, "OnLabel");
+    const std::uint32_t at_point = label(0, 500, "");
+    REQUIRE(on_car);
+    REQUIRE(at_point);
+    CHECK(label(9999, 0, "") == 0);
+    const std::uint32_t wild = label(0, std::numeric_limits<float>::infinity(), "");
+    REQUIRE(wild);
+    CHECK(ui.find(wild)->widget.at_x == 0); // a point that is no number is put at 0
+    sim.execute(cmd::DestroyWidget{wild, 0});
+    CHECK(ui.find(on_car)->object == car);
+    const auto clickable = [&](std::uint32_t id) {
+        for (const model::Widget& w : ui.view(kNoPlayer)->widgets) {
+            if (w.id == id) {
+                return w.checked;
+            }
+        }
+        return false;
+    };
+    CHECK(clickable(on_car));
+    CHECK_FALSE(clickable(at_point));
+    handled.clear();
+    input(sim, PlayerId{1}, on_car, model::UiInputKind::Click);
+    CHECK(handled.size() == 1);
+    input(sim, PlayerId{1}, at_point, model::UiInputKind::Click); // no callback, no click
+    CHECK(handled.size() == 1);
+    sim.execute(cmd::Remove{car});
+    sim.tick();
+    CHECK(ui.find(on_car) == nullptr);
+    CHECK(ui.find(at_point) != nullptr);
+
+    // A full-screen menu: the click on its X hides it.
+    const std::uint32_t full = ui.next_id();
+    cmd::CreateWidget f;
+    f.script = 7;
+    f.widget = widget(model::WidgetKind::Panel, "Management");
+    f.widget.anchor = model::UiAnchor::Fullscreen;
+    sim.execute(std::move(f));
+    CHECK(ui.find(full)->widget.anchor == model::UiAnchor::Fullscreen);
+    input(sim, PlayerId{1}, full, model::UiInputKind::Click);
+    CHECK_FALSE(ui.find(full)->widget.visible);
+
+    // A menu that asks for it stops the game, for as long as it is shown.
+    CHECK_FALSE(ui.wants_pause(PlayerId{1}));
+    sim.execute(cmd::SetWidget{full, model::WidgetProperty::Pause, 1, 0, ""});
+    CHECK_FALSE(ui.wants_pause(PlayerId{1})); // hidden
+    sim.execute(cmd::SetWidget{full, model::WidgetProperty::Visible, 1, 0, ""});
+    CHECK(ui.wants_pause(PlayerId{1}));
+    CHECK(ui.wants_pause(PlayerId{2}));
+    sim.execute(cmd::SetWidget{strip, model::WidgetProperty::Pause, 1, 0, ""});
+    sim.execute(cmd::SetWidget{full, model::WidgetProperty::Pause, 0, 0, ""});
+    CHECK(ui.wants_pause(PlayerId{1})); // the strip asks as well
+    sim.execute(cmd::SetWidget{strip, model::WidgetProperty::Pause, 0, 0, ""});
+    CHECK_FALSE(ui.wants_pause(PlayerId{1}));
+
+    // The command stops time; a player cannot send it.
+    const std::uint64_t before = sim.tick_count();
+    sim.submit(CommandMessage{PlayerId{1}, cmd::SetMenuPause{true}});
+    sim.tick();
+    CHECK_FALSE(sim.menu_paused());
+    sim.execute(cmd::SetMenuPause{true});
+    CHECK(sim.menu_paused());
+    for (int i = 0; i < 5; ++i) {
+        sim.tick();
+    }
+    CHECK(sim.tick_count() == before + 1); // the tick that took the command was the last
+    sim.execute(cmd::SetMenuPause{false});
+    sim.tick();
+    CHECK(sim.tick_count() > before + 1);
 }

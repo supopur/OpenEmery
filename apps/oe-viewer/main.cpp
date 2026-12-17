@@ -1530,7 +1530,8 @@ int main(int argc, char** argv) {
             }
         }
         // Escape quits, unless it drops a picked command.
-        if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty())) {
+        if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty() &&
+                       !hud.fullscreen_open())) {
             break;
         }
         if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look

@@ -15,7 +15,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -42,8 +44,18 @@ class ScriptUi {
     void draw(render::UiDrawList& list) const;
 
     // Whether the pointer is over a panel (or holding a button pressed on one): the HUD and
-    // the world must then ignore the mouse.
+    // the world must then ignore the mouse. A full-screen menu takes all of it.
     bool captures_mouse() const { return captures_; }
+    // Where the screen position of a world label's point is (pixels), false if it is not on
+    // screen; called every frame for every label.
+    using Projector = std::function<bool(const model::Widget&, float& x, float& y)>;
+    void set_projector(Projector projector) { projector_ = std::move(projector); }
+    // The HUD's command bar and info panel (screen pixels, empty if not shown), whose strips
+    // (OEUI::COMMAND_BAR, INFO_BAR) sit above them.
+    void set_hud_rects(const render::UiRect& command_bar, const render::UiRect& info_bar);
+    // A full-screen menu is open; Escape closes it: the click on its X to send.
+    bool fullscreen_open() const { return fullscreen_ >= 0; }
+    std::optional<ScriptUiEvent> close_fullscreen() const;
     bool empty() const { return nodes_.empty(); }
     // The tooltip under the pointer (already translated), or empty.
     const std::string& tooltip() const { return tooltip_; }
@@ -65,9 +77,12 @@ class ScriptUi {
         int node = -1;
         int row = -1;  // list row
         int arrow = 0; // list scroll arrow: -1 up, 1 down
+        bool close = false; // the X of a full-screen menu
         bool operator==(const Hit&) const = default;
     };
 
+    Hit pick_in(int panel, float x, float y) const;
+    void place_labels();
     void layout(float width, float height);
     void measure(int i);
     void place(int i, float x, float y);
@@ -90,6 +105,12 @@ class ScriptUi {
     std::shared_ptr<const model::ScriptUiView> view_;
     std::vector<Node> nodes_;
     std::vector<int> panels_;
+    std::vector<int> all_labels_; // world labels, in creation order
+    std::vector<int> labels_;     // the ones on screen this frame
+    int fullscreen_ = -1;         // the topmost full-screen menu
+    Projector projector_;
+    render::UiRect command_bar_, info_bar_; // screen pixels
+    bool rects_changed_ = false;
     std::unordered_map<std::uint32_t, int> scroll_;   // first row shown, by list id
     std::unordered_map<std::uint32_t, int> selected_; // the selection scrolled to last
     float layout_width_ = 0, layout_height_ = 0, scale_ = 1;

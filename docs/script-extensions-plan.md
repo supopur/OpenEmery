@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, planned 2026-12-17; see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, **built** 2026-12-17 (D-106 to D-108); see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 

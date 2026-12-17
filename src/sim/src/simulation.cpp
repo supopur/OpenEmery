@@ -3716,7 +3716,7 @@ void Simulation::tick() {
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
     run_ui_inputs(); // clicks on script-made elements, paused or not
-    if (game_speed_ <= 0) { // paused: commands apply, time stands still
+    if (game_speed_ <= 0 || menu_pause_) { // paused: commands apply, time stands still
         // Events of commands applied now are still dispatched now, not lost to the next clear.
         queue_sim_events();
         dispatch_events();

@@ -46,6 +46,7 @@ struct ScriptWidget {
     std::uint32_t script = 0; // who made it, and whose callback
     std::string callback;
     std::int32_t user = 0;
+    std::uint32_t toggles = 0;           // a button: the panel it shows and hides
     std::vector<std::uint32_t> children; // in creation order
 };
 
@@ -102,6 +103,9 @@ class ScriptUiTable {
     // A player's click, tick or row: checks it, changes the element and says what happened.
     // False if it was not allowed or changed nothing.
     bool input(std::uint32_t id, model::UiInputKind kind, std::int32_t value, PlayerId player, WidgetInput& out);
+
+    // Whether a visible panel `player` sees asks for the game to stand still.
+    bool wants_pause(PlayerId player) const;
 
     // What `player` sees: the same pointer while nothing changed.
     std::shared_ptr<const model::ScriptUiView> view(PlayerId player) const;

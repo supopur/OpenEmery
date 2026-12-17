@@ -317,6 +317,17 @@ plus its owner player, owner object, calling script, callback and `user` number.
   and tick box pictures, takes the mouse over its panels and returns the clicks, which the
   viewer sends as `UiInput`.
 
+- **Places:** `WidgetKind::WorldLabel` is a second kind of root: it hangs on an object
+  (`target`, the widget's object, so it dies with it) or stands at `at_x/y/z`, and is clickable
+  if it has a callback (the view sets `checked`). Anchors `Fullscreen`, `CommandBar`, `InfoBar`
+  are places of the HUD. A button with `toggles` (`CreateWidget::toggles`, a panel) is a tab:
+  a click shows or hides the panel and the view draws it pressed while the panel is shown. A
+  click on a full-screen panel is its X: it hides. `WidgetProperty::Pause` marks a panel;
+  `ScriptUiTable::wants_pause(player)` is true while one is shown. The server (`tick`) sends
+  `cmd::SetMenuPause` when exactly one player is joined and that changes; with it set the sim
+  ticks like `game_speed 0` (commands and UI still apply). Replicated with the widgets
+  (protocol 12).
+
 ## Mod settings
 
 `oeconfig.toml` of mods (`namespace OEConfig`, [modding/openemery-api.md](modding/openemery-api.md)).

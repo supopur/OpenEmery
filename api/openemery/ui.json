@@ -16,7 +16,10 @@
             ["RIGHT", 5],
             ["BOTTOM_LEFT", 6],
             ["BOTTOM", 7],
-            ["BOTTOM_RIGHT", 8]
+            ["BOTTOM_RIGHT", 8],
+            ["FULLSCREEN", 9],
+            ["COMMAND_BAR", 10],
+            ["INFO_BAR", 11]
           ]
         }
       ],
@@ -75,6 +78,32 @@
           {"type": "const char*", "default": "\"\""},
           {"type": "const char*", "default": "\"\""},
           {"type": "int", "default": "0"}
+        ]},
+        {"name": "Tab", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "WorldLabel", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "WorldLabelAt", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "SetPause", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "bool", "default": null}
         ]},
         {"name": "SetText", "returns": "void", "params": [
           {"type": "int", "default": null},

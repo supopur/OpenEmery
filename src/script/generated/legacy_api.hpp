@@ -98,7 +98,7 @@ namespace OEQuery {
 enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
 }
 namespace OEUI {
-enum Anchor { TOP_LEFT = 0, TOP = 1, TOP_RIGHT = 2, LEFT = 3, CENTER = 4, RIGHT = 5, BOTTOM_LEFT = 6, BOTTOM = 7, BOTTOM_RIGHT = 8 };
+enum Anchor { TOP_LEFT = 0, TOP = 1, TOP_RIGHT = 2, LEFT = 3, CENTER = 4, RIGHT = 5, BOTTOM_LEFT = 6, BOTTOM = 7, BOTTOM_RIGHT = 8, FULLSCREEN = 9, COMMAND_BAR = 10, INFO_BAR = 11 };
 }
 
 extern const Vector NULLVECTOR;
@@ -1853,6 +1853,10 @@ int List(int, const char* = "", int = 6, int = 0);
 int ProgressBar(int, float = 0.0f, const char* = "");
 int Image(int, const char*, const char* = "");
 int CheckBox(int, const char*, bool = false, const char* = "", const char* = "", int = 0);
+int Tab(int, const char*, int, const char* = "");
+int WorldLabel(GameObject*, const char*, const char* = "", int = 0, const char* = "", int = 0);
+int WorldLabelAt(const Vector&, const char*, const char* = "", int = 0, const char* = "", int = 0);
+void SetPause(int, bool);
 void SetText(int, const char*);
 void SetTooltip(int, const char*);
 void SetIcon(int, const char*);

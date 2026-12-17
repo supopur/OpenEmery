@@ -450,6 +450,7 @@ class Simulation {
     using CalloutHandler = std::function<bool(const CalloutCall&)>;
     void set_callout_handler(CalloutHandler handler) { callout_handler_ = std::move(handler); }
     const CalloutTable& callouts() const { return callouts_; }
+    bool menu_paused() const { return menu_pause_; }
 
     using UiHandler = std::function<void(const WidgetInput&)>;
     void set_ui_handler(UiHandler handler) { ui_handler_ = std::move(handler); }
@@ -1016,6 +1017,7 @@ class Simulation {
     std::vector<double> callout_weights_;
     std::vector<std::uint32_t> callout_ids_;
     std::vector<ObjectId> callout_linked_;
+    bool menu_pause_ = false; // cmd::SetMenuPause
     double next_callout_list_ = 0;
     std::vector<WidgetInput> pending_ui_; // clicks applied this tick
     std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)

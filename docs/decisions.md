@@ -73,6 +73,25 @@ Chosen without the maintainer, **to confirm with the maintainer**:
 - A button's icon is a command icon by name; texts that name a string-table entry are translated.
 - `sim::ScriptEvent` carries the player, so event handlers know who clicked (protocol 9).
 
+### D-106 addendum — 2026-12-17 — OEUI places and pausing (the maintainer's answers)
+The maintainer allows: free windows, extra HUD tabs and buttons (command bar and info panels),
+world labels (text and icons above units and places) and full-screen menus (station
+management); a window or menu may ask to pause the game, the modder's choice, single-player
+only, never in multiplayer. Built as `COMMAND_BAR` / `INFO_BAR` strips, `Tab`, `WorldLabel(At)`,
+`FULLSCREEN` panels and `SetPause`; the pause is a server decision (`cmd::SetMenuPause`) taken
+only with one joined client.
+
+Chosen without the maintainer, **to confirm with the maintainer**:
+- A strip sits above the part of the HUD, not inside it: a strip does not move or resize the
+  original's panels (they have fixed art). Modders get a row of tabs and buttons.
+- A full-screen menu closes with its X or Escape; a modal one takes all input, including the
+  world's, while it is shown.
+- A world label hangs about 2 m above the object; it is not occluded by buildings and is drawn
+  at one size regardless of distance.
+- A label without a callback lets the pointer through; it has no tooltip.
+- A menu that pauses keeps clicks working; the pause ends when it is hidden or destroyed, or when a
+  second player joins.
+
 ## D-105 — 2026-12-16 — The light editor may write a sidecar into a listed legacy mod (KH)
 Legacy mod folders are otherwise read only. The maintainer allows one exception, for KH: the light
 editor may write `<prototype>.oelights.toml` there, after asking before it adds a file. It is ours,

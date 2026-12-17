@@ -57,15 +57,20 @@ WidgetStatus ScriptUiTable::check(const ScriptWidget& w, std::uint32_t parent) c
         return WidgetStatus::TooLong;
     }
     PlayerId player = w.player;
-    if (v.kind == model::WidgetKind::Panel) {
+    if (v.kind == model::WidgetKind::Panel || v.kind == model::WidgetKind::WorldLabel) {
         if (parent != 0) {
             return WidgetStatus::BadParent;
         }
         if (w.player.value > kMaxPlayerId) {
             return WidgetStatus::BadPlayer;
         }
-        if (const auto it = panels_.find(player.value); it != panels_.end() && it->second >= kMaxPanelsPerPlayer) {
-            return WidgetStatus::TooManyPanels;
+        if (v.kind == model::WidgetKind::Panel) {
+            if (const auto it = panels_.find(player.value);
+                it != panels_.end() && it->second >= kMaxPanelsPerPlayer) {
+                return WidgetStatus::TooManyPanels;
+            }
+        } else if (!std::isfinite(v.at_x) || !std::isfinite(v.at_y) || !std::isfinite(v.at_z)) {
+            return WidgetStatus::BadKind;
         }
     } else {
         const ScriptWidget* p = find(parent);
@@ -99,7 +104,7 @@ std::uint32_t ScriptUiTable::add(ScriptWidget w, std::uint32_t parent) {
         w.player = p->second.player;
         w.object = p->second.object;
         p->second.children.push_back(id);
-    } else {
+    } else if (w.widget.kind == model::WidgetKind::Panel) {
         ++panels_[w.player.value];
     }
     ++per_player_[w.player.value];
@@ -119,7 +124,7 @@ void ScriptUiTable::erase_tree(std::uint32_t id) {
     }
     const ScriptWidget& w = widgets_.at(id);
     touch();
-    if (w.widget.parent == 0) {
+    if (w.widget.parent == 0 && w.widget.kind == model::WidgetKind::Panel) {
         if (--panels_[w.player.value] == 0) {
             panels_.erase(w.player.value);
         }
@@ -224,13 +229,27 @@ bool ScriptUiTable::input(std::uint32_t id, model::UiInputKind kind, std::int32_
     ScriptWidget& w = it->second;
     model::Widget& v = w.widget;
     bool changed = false;
+    bool touched = false; // the view changes without it being a pick or a tick
     std::string text = v.text;
     switch (kind) {
     case model::UiInputKind::Click:
-        if (v.kind != model::WidgetKind::Button) {
-            return false;
-        }
         value = 0;
+        if (v.kind == model::WidgetKind::Panel && v.anchor == model::UiAnchor::Fullscreen) {
+            v.visible = false; // its X
+            touched = true;
+        } else if (v.kind == model::WidgetKind::WorldLabel && !w.callback.empty()) {
+            // A label that has a callback is clickable.
+        } else if (v.kind != model::WidgetKind::Button) {
+            return false;
+        } else if (w.toggles != 0) {
+            // A tab: show or hide its panel.
+            const auto target = widgets_.find(w.toggles);
+            if (target != widgets_.end() && target->second.widget.kind == model::WidgetKind::Panel &&
+                (target->second.player == kNoPlayer || target->second.player == player)) {
+                target->second.widget.visible = !target->second.widget.visible;
+                touched = true;
+            }
+        }
         break;
     case model::UiInputKind::Toggle:
         if (v.kind != model::WidgetKind::Checkbox) {
@@ -255,11 +274,19 @@ bool ScriptUiTable::input(std::uint32_t id, model::UiInputKind kind, std::int32_
     default:
         return false;
     }
-    if (changed) {
+    if (changed || touched) {
         touch();
     }
     out = WidgetInput{w.script, w.callback, w.object, id, w.user, value, player, std::move(text), changed};
     return true;
+}
+
+bool ScriptUiTable::wants_pause(PlayerId player) const {
+    return std::any_of(widgets_.begin(), widgets_.end(), [&](const auto& e) {
+        const ScriptWidget& w = e.second;
+        return w.widget.parent == 0 && w.widget.pause && w.widget.visible &&
+               (w.player == kNoPlayer || w.player == player);
+    });
 }
 
 std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) const {
@@ -273,6 +300,13 @@ std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) 
         for (const auto& [id, w] : widgets_) { // ids ascend, so parents come first
             if (w.player == kNoPlayer || w.player == player) {
                 made->widgets.push_back(w.widget);
+                model::Widget& v = made->widgets.back();
+                if (v.kind == model::WidgetKind::Button && w.toggles != 0) {
+                    const ScriptWidget* t = find(w.toggles);
+                    v.checked = t && t->widget.visible; // drawn pressed while its panel is shown
+                } else if (v.kind == model::WidgetKind::WorldLabel) {
+                    v.checked = !w.callback.empty(); // clickable
+                }
             }
         }
         c.revision = revision_;
@@ -289,6 +323,12 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
     const auto* items = std::get_if<cmd::SetWidgetItem>(&msg.command);
     const auto* destroy = std::get_if<cmd::DestroyWidget>(&msg.command);
     const auto* input = std::get_if<cmd::UiInput>(&msg.command);
+    if (const auto* pause = std::get_if<cmd::SetMenuPause>(&msg.command)) {
+        if (msg.issuer == kSystemPlayer) {
+            menu_pause_ = pause->paused;
+        }
+        return true;
+    }
     if (!create && !set && !items && !destroy && !input) {
         return false;
     }
@@ -322,6 +362,23 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
         w.widget.width = std::clamp(w.widget.width, 0, model::kMaxWidgetSize);
         w.widget.height = std::clamp(w.widget.height, 0, model::kMaxWidgetSize);
         w.widget.rows = std::clamp(w.widget.rows, 1, 32);
+        w.toggles = create->toggles;
+        const auto finite = [](float f) { return std::isfinite(f) ? std::clamp(f, -1e7f, 1e7f) : 0.0f; };
+        w.widget.at_x = finite(w.widget.at_x);
+        w.widget.at_y = finite(w.widget.at_y);
+        w.widget.at_z = finite(w.widget.at_z);
+        if (w.widget.kind == model::WidgetKind::WorldLabel && w.widget.target != 0) {
+            w.object = ObjectId{w.widget.target}; // hangs on it, dies with it
+            if (!world_.exists(w.object)) {
+                return true;
+            }
+        }
+        if (w.toggles != 0) {
+            const ScriptWidget* t = ui.find(w.toggles);
+            if (!t || t->widget.kind != model::WidgetKind::Panel) {
+                return true; // a tab of nothing
+            }
+        }
         if ((!w.object || world_.exists(w.object)) && ui.check(w, create->parent) == WidgetStatus::Ok) {
             ui.add(std::move(w), create->parent);
         }
@@ -378,6 +435,12 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
                 return true;
             case model::WidgetProperty::Height:
                 w.height = size;
+                return true;
+            case model::WidgetProperty::Pause:
+                if (w.kind != model::WidgetKind::Panel) {
+                    return false;
+                }
+                w.pause = i != 0;
                 return true;
             }
             return false;

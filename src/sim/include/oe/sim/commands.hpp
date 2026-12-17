@@ -1067,6 +1067,7 @@ struct CreateWidget {
     PlayerId player; // panels: who sees it (none: everybody)
     ObjectId owner;  // panels: none, or the object it dies with
     model::Widget widget; // id, parent, rows of items and `selected` are not used
+    std::uint32_t toggles = 0; // a button: the panel it shows and hides
 };
 struct SetWidget {
     std::uint32_t widget = 0;
@@ -1132,6 +1133,11 @@ struct CompleteObjective {
     std::uint32_t objective = 0;
     bool success = true;
 };
+// The game stands still while a menu a script made asks for it (single-player only: the server
+// sends this, only when one player is connected).
+struct SetMenuPause {
+    bool paused = false;
+};
 
 } // namespace cmd
 
@@ -1171,7 +1177,7 @@ using Command = std::variant<
     cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
     cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync, cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
-    cmd::AddObjective, cmd::CompleteObjective>;
+    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause>;
 
 // A command and who gave it.
 struct CommandMessage {

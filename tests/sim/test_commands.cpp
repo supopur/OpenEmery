@@ -218,6 +218,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
                         2.5f},
         cmd::AddObjective{5, ObjectiveKind::Arrest, ObjectId{384}, 12.0f, "catch"},
         cmd::CompleteObjective{8, false},
+        cmd::SetMenuPause{true},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

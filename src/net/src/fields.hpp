@@ -83,7 +83,8 @@ template <class A> void fields(A& a, model::WidgetItem& i) {
 }
 template <class A> void fields(A& a, model::Widget& w) {
     a(w.id, w.parent, w.kind, w.anchor, w.x, w.y, w.width, w.height, w.rows, w.visible, w.enabled,
-      w.checked, w.value, w.selected, w.text, w.tooltip, w.icon, w.items);
+      w.checked, w.value, w.selected, w.text, w.tooltip, w.icon, w.items, w.pause, w.target, w.at_x, w.at_y,
+      w.at_z);
 }
 
 // --- Script data -------------------------------------------------------------------

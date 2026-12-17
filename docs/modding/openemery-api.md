@@ -483,13 +483,47 @@ log says why). Numbers are never reused within a game.
 | `ProgressBar(parent, value = 0.0f, tooltip = "")` | a bar, 0 to 1 |
 | `Image(parent, path, tooltip = "")` | a picture of the game or the mod |
 | `CheckBox(parent, text, checked = false, callback = "", tooltip = "", user = 0)` | a tick box |
+| `Tab(strip, text, panel, tooltip = "")` | a button that shows and hides `panel`, drawn pressed while it is shown |
+| `WorldLabel(object, text, icon = "", player = 0, callback = "", user = 0)` | text and a picture above a unit or object in the 3D world |
+| `WorldLabelAt(position, text, icon = "", player = 0, callback = "", user = 0)` | the same above a point of the world |
 
 - **anchor**: `OEUI::TOP_LEFT`, `TOP`, `TOP_RIGHT`, `LEFT`, `CENTER`, `RIGHT`, `BOTTOM_LEFT`,
   `BOTTOM`, `BOTTOM_RIGHT`. Panels on the same anchor without an offset stand below each other.
+  Three more are places in the HUD, see "Where an element can be" below.
 - **player**: who sees the panel, `0` for everybody. A panel for everybody is one panel: a tick
   or a picked row shows for all.
 - **owner**: a game object. The panel is removed with it, and the callbacks get it.
 - **Text** that is the name of a string-table entry shows that entry, so a mod can translate.
+
+### Where an element can be
+
+- **Free window:** a panel on one of the nine screen anchors.
+- **HUD strip:** `Panel(OEUI::COMMAND_BAR)` is a row above the command bar (the unit's
+  commands), `Panel(OEUI::INFO_BAR)` a row above the info panel (the selected unit). A strip has
+  no frame; its elements (usually `Tab`s and buttons) stand side by side, and the strips of one
+  part stand next to each other. A tab shows or hides a panel of your own: a window, or a menu.
+- **Full-screen menu:** `Panel(OEUI::FULLSCREEN, "Title")` fills the screen's middle, dims the
+  game, takes all input and has an "X"; the X and Escape hide it (a `UIClicked` event with the
+  panel's number). Make it hidden (`SetVisible(menu, false)`) and open it with a `Tab` or
+  `SetVisible(menu, true)`. Station management is such a menu.
+- **World label:** text and an optional picture above a unit (`WorldLabel(object, ...)`, it
+  hangs above the object's head and goes when the object does) or above a place
+  (`WorldLabelAt(position, ...)`). It is clickable only if it has a callback, otherwise the
+  pointer goes through it. A label is not a panel: it takes no children and does not count
+  toward the 32 panels.
+
+```cpp
+int strip = OEUI::Panel(OEUI::COMMAND_BAR);
+int menu = OEUI::Panel(OEUI::FULLSCREEN, "Station management");
+OEUI::SetVisible(menu, false);
+OEUI::SetPause(menu, true);                       // the game stands still while it is open
+OEUI::Tab(strip, "Station", menu, "Manage the station");
+OEUI::WorldLabel(chief, "Chief", "", 0, "OnChief"); // above a unit
+```
+
+**Pausing.** `SetPause(panel, true)` asks for the game to stand still while the panel is
+shown. The server grants it **only when exactly one player is connected**, so it never stops
+a multiplayer game. Clicks keep working while the game is paused.
 
 ### Changing and reading
 
@@ -499,6 +533,7 @@ log says why). Numbers are never reused within a game.
 | `SetValue(element, value)`, `GetValue(element)` | a progress bar |
 | `SetChecked(element, on)`, `IsChecked(element)` | a tick box |
 | `SetEnabled(element, on)`, `SetVisible(element, on)` | grey it out or hide it, with everything in it |
+| `SetPause(panel, on)` | the game stands still while this panel is shown (single-player only) |
 | `SetOffset(element, x, y)` | moves a panel from its anchor toward the middle of the screen |
 | `SetSize(element, width, height)` | a fixed size; `0` takes it from the content |
 | `AddItem(list, text, user = 0, tooltip = "")` | appends a row, returns its index or `-1` |
@@ -530,7 +565,7 @@ Clicks work while the game is paused.
 
 - **Limits:** 256 elements and 32 panels of one player (and as many for "everybody"), 4096 in a
   game, 8 levels deep, 128 rows in a list, 256 bytes of text, 512 of tooltip.
-- **There is no close button** unless the script adds one.
+- **There is no close button** (except the X of a full-screen menu) unless the script adds one.
 - **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
   everybody's, and can press only those. A panel of a player who left stays for their return.
 

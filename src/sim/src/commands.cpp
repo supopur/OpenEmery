@@ -361,7 +361,8 @@ template <class A> void fields(A& a, cmd::RaiseEvent& c) {
 template <class A> void fields(A& a, cmd::CreateWidget& c) {
     model::Widget& w = c.widget;
     a(c.script, c.parent, c.callback, c.user, c.player, c.owner, w.kind, w.anchor, w.x, w.y, w.width,
-      w.height, w.rows, w.checked, w.value, w.text, w.tooltip, w.icon);
+      w.height, w.rows, w.checked, w.value, w.text, w.tooltip, w.icon, w.pause, w.target, w.at_x, w.at_y,
+      w.at_z, c.toggles);
 }
 template <class A> void fields(A& a, cmd::SetWidget& c) {
     a(c.widget, c.property, c.number, c.value, c.text);
@@ -392,6 +393,9 @@ template <class A> void fields(A& a, cmd::AddObjective& c) {
 }
 template <class A> void fields(A& a, cmd::CompleteObjective& c) {
     a(c.objective, c.success);
+}
+template <class A> void fields(A& a, cmd::SetMenuPause& c) {
+    a(c.paused);
 }
 template <class A> void fields(A& a, cmd::SetEventFrequency& c) {
     a(c.factor);
@@ -1213,6 +1217,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::CompleteObjective& c) const {
             return "CompleteObjective #" + std::to_string(c.objective) + (c.success ? " ok" : " fail");
+        }
+        std::string operator()(const cmd::SetMenuPause& c) const {
+            return std::string("SetMenuPause ") + (c.paused ? "on" : "off");
         }
         std::string operator()(const cmd::SetEventFrequency& c) const {
             return "SetEventFrequency " + std::to_string(c.factor);

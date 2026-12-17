@@ -1,4 +1,6 @@
 #include "hud_view.hpp"
+
+#include "oe/render/math.hpp"
 #include "system_font.hpp"
 
 #include "oe/server/mod_config.hpp"
@@ -684,9 +686,52 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         leave_mouse();
     }
     // The panels scripts made are over the HUD: they take the pointer next.
+    script_ui_->set_hud_rects(hud_->screen_rect(ui::Hud::Part::Navigator), hud_->screen_rect(ui::Hud::Part::Infobar));
+    {
+        const Mat4 view_projection = render::operator*(
+            scene.camera.projection(static_cast<float>(width) / static_cast<float>(height)), scene.camera.view());
+        const std::shared_ptr<const sim::Snapshot> latest = view.latest;
+        script_ui_->set_projector([view_projection, latest, width, height](const model::Widget& w, float& sx, float& sy) {
+            if (!latest) {
+                return false;
+            }
+            Vec3 at{w.at_x, w.at_y, w.at_z};
+            if (w.target != 0) {
+                const sim::ObjectState* o = nullptr;
+                for (const sim::ObjectState& s : latest->objects) {
+                    if (s.id.value == w.target) {
+                        o = &s;
+                        break;
+                    }
+                }
+                if (!o || (o->flags & (sim::kHidden | sim::kInVehicle))) {
+                    return false;
+                }
+                at = Vec3{o->position.x + w.at_x, o->position.y + w.at_y, o->position.z + w.at_z + 200.0f}; // above its head
+            }
+            const auto& m = view_projection.m;
+            const float cw = m[3][0] * at.x + m[3][1] * at.y + m[3][2] * at.z + m[3][3];
+            if (cw <= 0) {
+                return false; // behind the camera
+            }
+            const float nx = (m[0][0] * at.x + m[0][1] * at.y + m[0][2] * at.z + m[0][3]) / cw;
+            const float ny = (m[1][0] * at.x + m[1][1] * at.y + m[1][2] * at.z + m[1][3]) / cw;
+            if (nx < -1.1f || nx > 1.1f || ny < -1.1f || ny > 1.1f) {
+                return false;
+            }
+            sx = (nx + 1) * 0.5f * static_cast<float>(width);
+            sy = (1 - ny) * 0.5f * static_cast<float>(height);
+            return true;
+        });
+    }
     script_ui_events_.clear();
     script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, over_calls ? 0.0f : wheel,
                        static_cast<float>(width), static_cast<float>(height), hud_->scale(), script_ui_events_);
+    if (input.was_pressed(drivers::Key::Escape) && !over_options) { // closes a full-screen menu
+        if (const auto closed = script_ui_->close_fullscreen()) {
+            script_ui_events_.push_back(*closed);
+        }
+    }
     if (game) {
         for (const ui::ScriptUiEvent& e : script_ui_events_) {
             game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});

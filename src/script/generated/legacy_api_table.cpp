@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1535;
+const std::size_t kFunctionCount = 1539;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1518,6 +1518,10 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "ProgressBar", "int OEUI::ProgressBar(int, float, const char*)", true},
     {"OEUI", "Image", "int OEUI::Image(int, const char*, const char*)", true},
     {"OEUI", "CheckBox", "int OEUI::CheckBox(int, const char*, bool, const char*, const char*, int)", true},
+    {"OEUI", "Tab", "int OEUI::Tab(int, const char*, int, const char*)", true},
+    {"OEUI", "WorldLabel", "int OEUI::WorldLabel(GameObject*, const char*, const char*, int, const char*, int)", true},
+    {"OEUI", "WorldLabelAt", "int OEUI::WorldLabelAt(const Vector&, const char*, const char*, int, const char*, int)", true},
+    {"OEUI", "SetPause", "void OEUI::SetPause(int, bool)", true},
     {"OEUI", "SetText", "void OEUI::SetText(int, const char*)", true},
     {"OEUI", "SetTooltip", "void OEUI::SetTooltip(int, const char*)", true},
     {"OEUI", "SetIcon", "void OEUI::SetIcon(int, const char*)", true},
@@ -1599,7 +1603,7 @@ const ScopeInfo kScopes[] = {
     {"OEUI", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 437;
+const std::size_t kConstantCount = 440;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -2038,9 +2042,12 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "BOTTOM_LEFT"},
     {"OEUI", "BOTTOM"},
     {"OEUI", "BOTTOM_RIGHT"},
+    {"OEUI", "FULLSCREEN"},
+    {"OEUI", "COMMAND_BAR"},
+    {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1535] = {};
+std::uint64_t g_call_counts[1539] = {};
 
 void* neutral_object(std::string_view class_name)
 {

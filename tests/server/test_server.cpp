@@ -290,6 +290,34 @@ TEST_CASE("server: each client gets its own and everybody's script interface") {
     check_replicated(*server, guest);
 }
 
+TEST_CASE("server: a menu that pauses stops the game for one player only, never in multiplayer") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true);
+    step(*server, {&host});
+    model::Widget w;
+    w.kind = model::WidgetKind::Panel;
+    w.text = "Management";
+    w.pause = true;
+    host.client->game_command(sim::cmd::CreateWidget{0, 0, "", 0, {}, {}, std::move(w)});
+    step(*server, {&host}, 3);
+    CHECK(server->simulation().menu_paused());
+    const std::uint64_t stopped = server->simulation().tick_count();
+    step(*server, {&host}, 5);
+    CHECK(server->simulation().tick_count() == stopped);
+
+    // A second player joins: the game runs for both.
+    Player guest(*server, "guest", false);
+    step(*server, {&host, &guest}, 3);
+    CHECK_FALSE(server->simulation().menu_paused());
+    CHECK(server->simulation().tick_count() > stopped);
+
+    // It leaves: the menu stops the game again.
+    guest.client.reset();
+    step(*server, {&host}, 3);
+    CHECK(server->simulation().menu_paused());
+}
+
 TEST_CASE("server: every client gets the host's saved mod settings") {
     namespace fs = std::filesystem;
     const fs::path temp = fs::temp_directory_path() / "oe_server_config_test";

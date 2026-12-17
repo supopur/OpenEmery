@@ -60,10 +60,13 @@ const model::Widget* widget(int element) {
     const sim::ScriptWidget* w = find(element);
     return w ? &w->widget : nullptr;
 }
+const model::Widget* widget_of(int element) {
+    return widget(element);
+}
 
 // The new element's id, or 0.
 int create(model::Widget widget, int parent, const char* callback, int user, int player,
-           const GameObject* owner) {
+           const GameObject* owner, int toggles = 0) {
     sim::Simulation* s = bridge::simulation();
     if (!s) {
         return 0;
@@ -92,9 +95,17 @@ int create(model::Widget widget, int parent, const char* callback, int user, int
     }
     w.widget = std::move(widget);
     const std::uint32_t parent_id = parent > 0 ? static_cast<std::uint32_t>(parent) : 0;
-    if (w.widget.kind != model::WidgetKind::Panel && parent_id == 0) {
+    const bool root = w.widget.kind == model::WidgetKind::Panel || w.widget.kind == model::WidgetKind::WorldLabel;
+    if (!root && parent_id == 0) {
         report_once(sim::widget_status_text(sim::WidgetStatus::BadParent));
         return 0;
+    }
+    if (toggles != 0) {
+        const model::Widget* t = widget_of(toggles);
+        if (!t || t->kind != model::WidgetKind::Panel) {
+            report_once("a tab needs a panel to show and hide");
+            return 0;
+        }
     }
     const sim::ScriptUiTable& ui = s->world().script_ui();
     if (const sim::WidgetStatus status = ui.check(w, parent_id); status != sim::WidgetStatus::Ok) {
@@ -110,6 +121,7 @@ int create(model::Widget widget, int parent, const char* callback, int user, int
     c.player = w.player;
     c.owner = w.object;
     c.widget = std::move(w.widget);
+    c.toggles = static_cast<std::uint32_t>(toggles);
     bridge::execute(std::move(c));
     return ui.find(id) ? static_cast<int>(id) : 0;
 }
@@ -210,6 +222,45 @@ int CheckBox(int parent, const char* text, bool checked, const char* callback, c
     model::Widget w = make(model::WidgetKind::Checkbox, text, tooltip);
     w.checked = checked;
     return create(std::move(w), parent, callback, user, 0, nullptr);
+}
+
+int Tab(int parent, const char* text, int panel, const char* tooltip) {
+    return create(make(model::WidgetKind::Button, text, tooltip), parent, nullptr, 0, 0, nullptr, panel);
+}
+
+int WorldLabel(GameObject* target, const char* text, const char* icon, int player, const char* callback,
+               int user) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id =
+        s && target && bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::ObjectId{};
+    if (!id || !s->world().exists(id)) {
+        report_once(sim::widget_status_text(sim::WidgetStatus::NoObject));
+        return 0;
+    }
+    model::Widget w = make(model::WidgetKind::WorldLabel, text);
+    w.icon = str(icon);
+    w.target = id.value;
+    return create(std::move(w), 0, callback, user, player, nullptr);
+}
+
+int WorldLabelAt(const Vector& position, const char* text, const char* icon, int player, const char* callback,
+                 int user) {
+    model::Widget w = make(model::WidgetKind::WorldLabel, text);
+    w.icon = str(icon);
+    const oe::Vec3 p = bridge::vec_from_legacy(position);
+    w.at_x = p.x;
+    w.at_y = p.y;
+    w.at_z = p.z;
+    return create(std::move(w), 0, callback, user, player, nullptr);
+}
+
+void SetPause(int panel, bool pause) {
+    const model::Widget* w = widget(panel);
+    if (w && w->kind != model::WidgetKind::Panel) {
+        report_once("only a panel can pause the game");
+        return;
+    }
+    set(panel, model::WidgetProperty::Pause, pause ? 1 : 0);
 }
 
 void SetText(int element, const char* text) {

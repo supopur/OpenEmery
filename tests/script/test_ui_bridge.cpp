@@ -219,3 +219,66 @@ int Button() { return g_panel; }
     CHECK(sim.world().script_ui().size() == 0);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: OEUI places, a tab, a label in the world, a full-screen menu that pauses") {
+    const char* source = R"(
+int g_strip; int g_menu; int g_tab; int g_label; int g_clicks = 0;
+object Labels : CommandScript
+{
+    void OnLabel(GameObject* o, int element, int user) { g_clicks += user; }
+};
+int Setup()
+{
+    g_strip = OEUI::Panel(OEUI::COMMAND_BAR);
+    g_menu = OEUI::Panel(OEUI::FULLSCREEN, "Management");
+    OEUI::SetVisible(g_menu, false);
+    OEUI::SetPause(g_menu, true);
+    g_tab = OEUI::Tab(g_strip, "Station", g_menu, "Manage the station");
+    Vector v;
+    v.x = 1000.0f; v.y = 2000.0f; v.z = 0.0f;
+    g_label = OEUI::WorldLabelAt(v, "Chief", "", 0, "Labels::OnLabel", 5);
+    int bad = 0;
+    bad += OEUI::Tab(g_strip, "x", g_tab);          // a button is no panel
+    bad += OEUI::Tab(0, "x", g_menu);               // no strip
+    bad += OEUI::WorldLabel(0, "x");                // no object
+    OEUI::SetPause(g_tab, true);                    // not a panel
+    return bad;
+}
+int Tab() { return g_tab; }
+int Label() { return g_label; }
+int Menu() { return g_menu; }
+int Clicks() { return g_clicks; }
+)";
+    Simulation sim(SimSetup{});
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("ui_places.script", source);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(host, *sid, "Setup") == 0);
+
+    const ScriptUiTable& ui = sim.world().script_ui();
+    const ScriptWidget* menu = ui.find(static_cast<std::uint32_t>(call_int(host, *sid, "Menu")));
+    const ScriptWidget* tab = ui.find(static_cast<std::uint32_t>(call_int(host, *sid, "Tab")));
+    const ScriptWidget* label = ui.find(static_cast<std::uint32_t>(call_int(host, *sid, "Label")));
+    REQUIRE(menu);
+    REQUIRE(tab);
+    REQUIRE(label);
+    CHECK(menu->widget.anchor == model::UiAnchor::Fullscreen);
+    CHECK(menu->widget.pause);
+    CHECK_FALSE(menu->widget.visible);
+    CHECK(tab->toggles == menu->widget.id);
+    CHECK(label->widget.kind == model::WidgetKind::WorldLabel);
+    CHECK(label->widget.at_x == doctest::Approx(1000.0f).epsilon(0.5));
+    CHECK_FALSE(ui.wants_pause(kHostPlayer));
+
+    click(sim, tab, kHostPlayer, model::UiInputKind::Click);
+    CHECK(ui.find(menu->widget.id)->widget.visible);
+    CHECK(ui.wants_pause(kHostPlayer));
+    click(sim, label, kHostPlayer, model::UiInputKind::Click);
+    sim.tick();
+    CHECK(call_int(host, *sid, "Clicks") == 5);
+    host.set_simulation(nullptr);
+}

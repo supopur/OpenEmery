@@ -56,6 +56,8 @@ class HudView {
     // HUD stays off.
     void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene);
     bool loaded() const { return hud_ != nullptr; }
+    // A full-screen menu a script made is open: Escape closes it.
+    bool fullscreen_open() const { return script_ui_ && script_ui_->fullscreen_open(); }
     // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
     // (vehicle lists) or "messages"; false for an unknown name.
     bool open(const std::string& what);

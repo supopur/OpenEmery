@@ -22,8 +22,9 @@ enum class WidgetKind : std::uint8_t {
     Progress, // a bar, `value` 0..1
     Image,    // `icon` is a picture path
     Checkbox,
+    WorldLabel, // text and a picture above an object or a point of the world; a root, like a panel
 };
-inline constexpr std::uint8_t kWidgetKindCount = 9;
+inline constexpr std::uint8_t kWidgetKindCount = 10;
 
 // Where a panel sits: a corner, an edge or the middle of the screen.
 enum class UiAnchor : std::uint8_t {
@@ -36,8 +37,11 @@ enum class UiAnchor : std::uint8_t {
     BottomLeft,
     Bottom,
     BottomRight,
+    Fullscreen,  // a full-screen menu: dims the game, takes all input, closes with its X or Escape
+    CommandBar,  // a strip of the HUD above the command bar: the elements side by side
+    InfoBar,     // a strip above the info panel (the selected unit)
 };
-inline constexpr std::uint8_t kUiAnchorCount = 9;
+inline constexpr std::uint8_t kUiAnchorCount = 12;
 
 // Limits of the elements (sim::ScriptUiTable refuses what is past them, and the protocol
 // reader too).
@@ -62,8 +66,9 @@ enum class WidgetProperty : std::uint8_t {
     OffsetY,
     Width,
     Height,
+    Pause, // a panel: the game stands still while it is shown (single-player only)
 };
-inline constexpr std::uint8_t kWidgetPropertyCount = 12;
+inline constexpr std::uint8_t kWidgetPropertyCount = 13;
 
 // What cmd::SetWidgetItem does to a list's rows.
 enum class WidgetItemOp : std::uint8_t { Add, Set, Remove, Clear };
@@ -91,13 +96,16 @@ struct Widget {
     std::int32_t rows = 6;               // lists: rows shown
     bool visible = true;
     bool enabled = true;
-    bool checked = false;       // checkboxes
+    bool checked = false;       // checkboxes; a tab: its panel is shown; a world label: it is clickable
     float value = 0.0f;         // progress bars, 0..1
     std::int32_t selected = -1; // lists
     std::string text;           // label, button, checkbox; panels: the title
     std::string tooltip;
     std::string icon; // buttons: a command icon name; images: a picture path
     std::vector<WidgetItem> items;
+    bool pause = false;           // panels: see WidgetProperty::Pause
+    std::uint32_t target = 0;     // world labels: the object it hangs on (0: the point below)
+    float at_x = 0, at_y = 0, at_z = 0; // world labels: the point, or an offset from the object
     bool operator==(const Widget&) const = default;
 };
 

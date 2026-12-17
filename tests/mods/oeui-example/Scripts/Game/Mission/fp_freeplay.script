@@ -8,6 +8,13 @@ int g_bar = 0;
 int g_list = 0;
 int g_status = 0;
 int g_sent = 0;
+int g_strip = 0;
+int g_menu = 0;
+
+void OnLabel(GameObject* owner, int element, int user)
+{
+	OEUI::SetText(g_status, "Label clicked");
+}
 
 void OnSend(GameObject* owner, int element, int user)
 {
@@ -64,5 +71,19 @@ bool OnLoad()
 	OEUI::CheckBox(g_panel, "Sirens", true, "OnSiren", "Units drive with blue lights and siren");
 	OEUI::Image(g_panel, "UI/Game/Icons/Commands/get_normal.dds", "An image from the game");
 	g_status = OEUI::Label(g_panel, "Pick a unit", "What happened last");
+
+	// A tab above the command bar that opens a full-screen menu; the game stops while it is
+	// open (single-player only, the engine never pauses a multiplayer game).
+	g_strip = OEUI::Panel(OEUI::COMMAND_BAR);
+	g_menu = OEUI::Panel(OEUI::FULLSCREEN, "Station management");
+	OEUI::SetVisible(g_menu, false);
+	OEUI::SetPause(g_menu, true);
+	OEUI::Label(g_menu, "Crews, vehicles and budget", "A full-screen menu: X or Escape closes it");
+	OEUI::Tab(g_strip, "Station", g_menu, "Manage the station (pauses the game)");
+
+	// A label in the world: text and an icon above a place; a click calls OnLabel.
+	Vector v;
+	v.x = 0.0f; v.y = 0.0f; v.z = 0.0f;
+	OEUI::WorldLabelAt(v, "Station", "UI/Game/radar/fire_on.dds", 0, "OnLabel");
 	return true;
 }

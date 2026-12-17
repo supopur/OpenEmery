@@ -31,6 +31,19 @@ constexpr float kListMin = 150;
 constexpr float kArrow = 16;     // a list's scroll arrows
 constexpr float kImageMax = 256; // an image without a size is cut to this
 constexpr float kTooltipWidth = 260;
+constexpr float kLabelHeight = 18, kLabelIcon = 14; // a world label
+constexpr float kStripPad = 2;                      // inside a HUD strip
+constexpr float kClose = 18;                        // the X of a full-screen menu
+constexpr float kFullWidth = 640, kFullHeight = 420; // its least size
+constexpr std::uint32_t kBackdrop = style::rgba(0, 0, 0, 150);
+
+bool is_strip(const Widget& w) {
+    return w.kind == WidgetKind::Panel &&
+           (w.anchor == model::UiAnchor::CommandBar || w.anchor == model::UiAnchor::InfoBar);
+}
+bool is_fullscreen(const Widget& w) {
+    return w.kind == WidgetKind::Panel && w.anchor == model::UiAnchor::Fullscreen;
+}
 
 bool is_container(WidgetKind k) {
     return k == WidgetKind::Panel || k == WidgetKind::Row || k == WidgetKind::Column;
@@ -87,6 +100,18 @@ void ScriptUi::measure(int i) {
     switch (w.kind) {
     case WidgetKind::Panel:
     case WidgetKind::Column: {
+        if (is_strip(w)) { // side by side, without a frame
+            int shown = 0;
+            for (const int c : n.children) {
+                measure(c);
+                const Node& k = nodes_[static_cast<std::size_t>(c)];
+                height = std::max(height, k.height);
+                width += (shown++ > 0 ? kGap : 0.0f) + k.width;
+            }
+            width += 2 * kStripPad;
+            height += 2 * kStripPad;
+            break;
+        }
         int shown = 0;
         for (const int c : n.children) {
             measure(c);
@@ -120,6 +145,10 @@ void ScriptUi::measure(int i) {
     case WidgetKind::Label:
         width = text_width_of(text(w.text));
         height = line;
+        break;
+    case WidgetKind::WorldLabel:
+        width = (w.icon.empty() ? 0.0f : kLabelIcon + 4) + text_width_of(text(w.text)) + 8;
+        height = kLabelHeight;
         break;
     case WidgetKind::Button:
         if (!w.icon.empty()) {
@@ -164,14 +193,17 @@ void ScriptUi::place(int i, float x, float y) {
     Node& n = nodes_[static_cast<std::size_t>(i)];
     n.rect = {x, y, x + n.width, y + n.height};
     const Widget& w = *n.widget;
-    if (w.kind == WidgetKind::Panel) {
+    if (is_strip(w)) {
+        x += kStripPad;
+        y += kStripPad;
+    } else if (w.kind == WidgetKind::Panel) {
         x += kPad;
         y += kPad + (w.text.empty() ? 0.0f : line_height() + 6);
     }
     for (const int c : n.children) {
         const Node& k = nodes_[static_cast<std::size_t>(c)];
         place(c, x, y);
-        if (w.kind == WidgetKind::Row) {
+        if (w.kind == WidgetKind::Row || is_strip(w)) {
             x += k.width + kGap;
         } else {
             y += k.height + kGap;
@@ -182,6 +214,9 @@ void ScriptUi::place(int i, float x, float y) {
 void ScriptUi::layout(float width, float height) {
     nodes_.clear();
     panels_.clear();
+    all_labels_.clear();
+    labels_.clear();
+    fullscreen_ = -1;
     if (!view_) {
         return;
     }
@@ -203,7 +238,7 @@ void ScriptUi::layout(float width, float height) {
             if (!is_container(nodes_[static_cast<std::size_t>(parent)].widget->kind)) {
                 continue;
             }
-        } else if (w.kind != WidgetKind::Panel) {
+        } else if (w.kind != WidgetKind::Panel && w.kind != WidgetKind::WorldLabel) {
             continue;
         }
         const int i = static_cast<int>(nodes_.size());
@@ -214,7 +249,7 @@ void ScriptUi::layout(float width, float height) {
         if (w.kind == WidgetKind::Button && !w.icon.empty()) {
             const std::string base = "mod:UI/Game/Icons/Commands/" + w.icon;
             n.icons = {base + "_normal.dds", base + "_over.dds", base + "_mousedown.dds", base + "_disable.dds"};
-        } else if (w.kind == WidgetKind::Image) {
+        } else if (w.kind == WidgetKind::Image || w.kind == WidgetKind::WorldLabel) {
             n.icons[0] = w.icon.empty() ? std::string() : with_device(w.icon);
         } else if (w.kind == WidgetKind::Checkbox) {
             n.icons = {"base:UI/check_off.tga", "base:UI/check_on.tga", {}, {}};
@@ -223,12 +258,20 @@ void ScriptUi::layout(float width, float height) {
         nodes_.push_back(std::move(n));
         if (parent >= 0) {
             nodes_[static_cast<std::size_t>(parent)].children.push_back(i);
+        } else if (w.kind == WidgetKind::WorldLabel) {
+            all_labels_.push_back(i);
         } else {
             panels_.push_back(i);
+            if (is_fullscreen(w)) {
+                fullscreen_ = i;
+            }
         }
     }
     for (const int p : panels_) {
         measure(p);
+    }
+    for (const int l : all_labels_) {
+        measure(l);
     }
     // How far the stack of panels without an offset on each anchor has grown.
     std::array<float, model::kUiAnchorCount> used{};
@@ -236,13 +279,35 @@ void ScriptUi::layout(float width, float height) {
     for (const int p : panels_) {
         const Node& n = nodes_[static_cast<std::size_t>(p)];
         const auto a = static_cast<std::size_t>(n.widget->anchor);
-        if (n.widget->x == 0 && n.widget->y == 0) {
+        if (n.widget->x == 0 && n.widget->y == 0 && !is_strip(*n.widget) && !is_fullscreen(*n.widget)) {
             total[a] += n.height + kPanelGap;
         }
     }
+    // Strips side by side from the left edge of the part of the HUD they belong to.
+    std::array<float, 2> strip_used{};
     for (const int p : panels_) {
-        const Node& n = nodes_[static_cast<std::size_t>(p)];
+        Node& n = nodes_[static_cast<std::size_t>(p)];
         const Widget& w = *n.widget;
+        if (is_fullscreen(w)) {
+            n.width = std::max(n.width, std::min(kFullWidth, width - 40));
+            n.height = std::max(n.height, std::min(kFullHeight, height - 40));
+            place(p, std::round((width - n.width) * 0.5f), std::round((height - n.height) * 0.5f));
+            continue;
+        }
+        if (is_strip(w)) {
+            const bool command = w.anchor == model::UiAnchor::CommandBar;
+            const UiRect& shown = command ? command_bar_ : info_bar_;
+            const float left = shown.empty() ? kMargin : shown.x0 / scale_ + 8;
+            const float top = shown.empty() ? height - kMargin - 24 : shown.y0 / scale_;
+            float& strip = strip_used[command ? 0 : 1];
+            float x = left + strip + static_cast<float>(w.x);
+            float y = top - n.height - 2 - static_cast<float>(w.y);
+            strip += n.width + kPanelGap;
+            x = std::max(0.0f, std::min(x, width - n.width));
+            y = std::max(0.0f, std::min(y, height - n.height));
+            place(p, std::round(x), std::round(y));
+            continue;
+        }
         const auto a = static_cast<std::size_t>(w.anchor);
         const int h = horizontal(w.anchor), v = vertical(w.anchor);
         const bool stacked = w.x == 0 && w.y == 0;
@@ -268,12 +333,35 @@ void ScriptUi::layout(float width, float height) {
 }
 
 ScriptUi::Hit ScriptUi::pick(float x, float y) const {
+    // A full-screen menu covers everything: a click outside it is nobody's.
+    if (fullscreen_ >= 0) {
+        const UiRect& r = nodes_[static_cast<std::size_t>(fullscreen_)].rect;
+        if (r.contains(x, y)) {
+            if (UiRect{r.x1 - kClose - 4, r.y0 + 4, r.x1 - 4, r.y0 + 4 + kClose}.contains(x, y)) {
+                return Hit{fullscreen_, -1, 0, true};
+            }
+            return pick_in(fullscreen_, x, y);
+        }
+        return Hit{fullscreen_, -1, 0};
+    }
     // Panels made later are on top.
     for (auto it = panels_.rbegin(); it != panels_.rend(); ++it) {
-        if (!nodes_[static_cast<std::size_t>(*it)].rect.contains(x, y)) {
-            continue;
+        if (nodes_[static_cast<std::size_t>(*it)].rect.contains(x, y)) {
+            return pick_in(*it, x, y);
         }
-        Hit hit{*it, -1, 0};
+    }
+    // World labels are under the panels.
+    for (auto it = labels_.rbegin(); it != labels_.rend(); ++it) {
+        if (nodes_[static_cast<std::size_t>(*it)].rect.contains(x, y)) {
+            return Hit{*it, -1, 0};
+        }
+    }
+    return {};
+}
+
+ScriptUi::Hit ScriptUi::pick_in(int panel, float x, float y) const {
+    {
+        Hit hit{panel, -1, 0};
         for (bool down = true; down;) {
             down = false;
             for (const int c : nodes_[static_cast<std::size_t>(hit.node)].children) {
@@ -297,13 +385,43 @@ ScriptUi::Hit ScriptUi::pick(float x, float y) const {
         }
         return hit;
     }
-    return {};
+}
+
+void ScriptUi::place_labels() {
+    labels_.clear();
+    for (const int i : all_labels_) {
+        Node& n = nodes_[static_cast<std::size_t>(i)];
+        float sx = 0, sy = 0;
+        if (!projector_ || !projector_(*n.widget, sx, sy)) {
+            continue;
+        }
+        const float cx = sx / scale_, cy = sy / scale_;
+        n.rect = {std::round(cx - n.width * 0.5f), std::round(cy - n.height), std::round(cx + n.width * 0.5f),
+                  std::round(cy)};
+        labels_.push_back(i);
+    }
+}
+
+void ScriptUi::set_hud_rects(const UiRect& command_bar, const UiRect& info_bar) {
+    if (!(command_bar == command_bar_) || !(info_bar == info_bar_)) {
+        command_bar_ = command_bar;
+        info_bar_ = info_bar;
+        rects_changed_ = true;
+    }
+}
+
+std::optional<ScriptUiEvent> ScriptUi::close_fullscreen() const {
+    if (fullscreen_ < 0) {
+        return std::nullopt;
+    }
+    return ScriptUiEvent{nodes_[static_cast<std::size_t>(fullscreen_)].widget->id, model::UiInputKind::Click, 0};
 }
 
 void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, const HudInput& input, float wheel,
                       float width, float height, float scale, std::vector<ScriptUiEvent>& out) {
     const float lw = scale > 0 ? width / scale : width, lh = scale > 0 ? height / scale : height;
-    const bool relayout = view != view_ || lw != layout_width_ || lh != layout_height_;
+    const bool relayout = view != view_ || lw != layout_width_ || lh != layout_height_ || rects_changed_;
+    rects_changed_ = false;
     scale_ = scale > 0 ? scale : 1;
     if (relayout) {
         view_ = view;
@@ -334,8 +452,13 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
         held_widget_ = 0;
         return;
     }
+    place_labels();
     const float x = input.mouse_x / scale_, y = input.mouse_y / scale_;
     hover_ = input.mouse_x >= 0 ? pick(x, y) : Hit{};
+    // A label with no callback lets the pointer through (its tooltip still shows).
+    const bool through = hover_.node >= 0 && nodes_[static_cast<std::size_t>(hover_.node)].widget->kind ==
+                                                 WidgetKind::WorldLabel &&
+                         !nodes_[static_cast<std::size_t>(hover_.node)].widget->checked;
 
     if (hover_.node >= 0) {
         const Node& n = nodes_[static_cast<std::size_t>(hover_.node)];
@@ -356,7 +479,7 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
     }
 
     // A press holds an element; letting go over the same one does it.
-    if (input.left_pressed && hover_.node >= 0) {
+    if (input.left_pressed && hover_.node >= 0 && !through) {
         held_widget_ = nodes_[static_cast<std::size_t>(hover_.node)].widget->id;
     }
     if (held_widget_ != 0 && hover_.node >= 0 &&
@@ -367,11 +490,14 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
         if (held_.node >= 0) {
             const Node& n = nodes_[static_cast<std::size_t>(held_.node)];
             const Widget& w = *n.widget;
-            if (held_.arrow != 0) {
+            if (held_.close) {
+                out.push_back({w.id, model::UiInputKind::Click, 0});
+            } else if (held_.arrow != 0) {
                 int& first = scroll_[w.id];
                 first = first_row(n) + held_.arrow;
                 first = first_row(n);
-            } else if (n.enabled && w.kind == WidgetKind::Button) {
+            } else if (n.enabled && (w.kind == WidgetKind::Button ||
+                                     (w.kind == WidgetKind::WorldLabel && w.checked))) {
                 out.push_back({w.id, model::UiInputKind::Click, 0});
             } else if (n.enabled && w.kind == WidgetKind::Checkbox) {
                 out.push_back({w.id, model::UiInputKind::Toggle, w.checked ? 0 : 1});
@@ -384,7 +510,7 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
     } else if (!input.left_down && !input.left_pressed) {
         held_widget_ = 0;
     }
-    captures_ = hover_.node >= 0 || held_widget_ != 0;
+    captures_ = (hover_.node >= 0 && !through) || held_widget_ != 0 || fullscreen_ >= 0;
 }
 
 UiRect ScriptUi::to_screen(const UiRect& r) const {
@@ -446,14 +572,33 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     const UiRect& r = n.rect;
     switch (w.kind) {
     case WidgetKind::Panel:
+        if (is_strip(w)) {
+            break; // only its elements
+        }
         draw_box(list, r, kPanel, kBorder);
         if (!w.text.empty()) {
-            const UiRect title{r.x0 + 1, r.y0 + 1, r.x1 - 1, r.y0 + line_height() + 7};
+            const bool full = is_fullscreen(w);
+            const UiRect title{r.x0 + 1, r.y0 + 1, r.x1 - 1, r.y0 + std::max(line_height() + 7, full ? kClose + 8 : 0.0f)};
             draw_box(list, title, kTitle);
-            draw_label(list, text(w.text), {r.x0 + kPad, title.y0, r.x1 - kPad, title.y1}, color, UiHAlign::Left,
-                       true);
+            draw_label(list, text(w.text), {r.x0 + kPad, title.y0, r.x1 - kPad - (full ? kClose + 8 : 0.0f), title.y1},
+                       color, UiHAlign::Left, true);
+        }
+        if (is_fullscreen(w)) {
+            const UiRect x{r.x1 - kClose - 4, r.y0 + 4, r.x1 - 4, r.y0 + 4 + kClose};
+            draw_box(list, x, hovered && hover_.close ? kButtonOver : kButton, kBorder);
+            draw_label(list, "X", x, kText, UiHAlign::Center);
         }
         break;
+    case WidgetKind::WorldLabel: {
+        draw_box(list, r, kPanel, w.checked && hovered ? kText : kBorder);
+        float left = r.x0 + 4;
+        if (!w.icon.empty()) {
+            draw_picture(list, n.icons[0], {left, r.y0 + 2, left + kLabelIcon, r.y1 - 2});
+            left += kLabelIcon + 4;
+        }
+        draw_label(list, text(w.text), {left, r.y0, r.x1 - 4, r.y1}, kText);
+        break;
+    }
     case WidgetKind::Row:
     case WidgetKind::Column:
         break;
@@ -461,7 +606,7 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
         draw_label(list, text(w.text), r, color);
         break;
     case WidgetKind::Button: {
-        const int state = !n.enabled ? 3 : held ? 2 : hovered ? 1 : 0;
+        const int state = !n.enabled ? 3 : (held || w.checked) ? 2 : hovered ? 1 : 0; // a shown tab is pressed
         if (!w.icon.empty()) {
             const std::string* path = &n.icons[static_cast<std::size_t>(state)];
             if (!resources_->image(*path)) {
@@ -545,8 +690,17 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
 }
 
 void ScriptUi::draw(render::UiDrawList& list) const {
+    for (const int l : labels_) {
+        draw_node(list, l);
+    }
     for (const int p : panels_) {
-        draw_node(list, p);
+        if (p != fullscreen_) {
+            draw_node(list, p);
+        }
+    }
+    if (fullscreen_ >= 0) {
+        draw_box(list, {0, 0, layout_width_, layout_height_}, kBackdrop);
+        draw_node(list, fullscreen_);
     }
     if (tooltip_.empty() || mouse_x_ < 0 || hover_.node < 0 || held_widget_ != 0) {
         return;
