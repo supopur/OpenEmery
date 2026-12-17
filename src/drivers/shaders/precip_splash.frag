@@ -1,6 +1,6 @@
 #version 450
 // Rain splashes (precip_splash.vert): a small soft speck that fades fast, with only a hint of a
-// ring as it widens. Faint on purpose (the opacity comes in at about 0.14). Premultiplied output
+// ring as it widens. See-through: only light is added, nothing of the ground is covered. Premultiplied output
 // (blend ONE, ONE_MINUS_SRC_ALPHA), mostly added light.
 
 layout(location = 0) in vec2 in_uv; // -1..1 over the quad
@@ -24,5 +24,6 @@ void main() {
     if (a <= 1e-4) {
         discard;
     }
-    out_color = vec4(in_color.rgb * a, a * 0.3);
+    // Purely added light (alpha 0): the ground shows through, the splash is a see-through sheen.
+    out_color = vec4(in_color.rgb * a, 0.0);
 }

@@ -1085,8 +1085,9 @@ about 3.2 KB, under the 4096-byte limit).
   must then lie on the seen surface (within 3 % of its distance), and that surface must face up (normal z
   at least 0.8, from two neighbouring pixels). So ground, roofs and car roofs get splashes, and a point
   hidden behind a wall gets none. A small speck with a hint of a ring, 11 cm at most (at least 1.2
-  pixels), opacity 0.9 fading with its age, lit 2.2 times as bright as the ground it lands on (spray
-  catches the light), so it reads as a white fleck on roofs, roads and water. Puddles get their own ripples from the
+  pixels), see-through: it only adds light (alpha 0, nothing of the ground is covered), at 0.5 fading
+  with its age, lit 1.5 times as bright as the ground it lands on (spray catches the light), so it
+  reads as a faint translucent fleck on roofs, roads and water. Puddles get their own ripples from the
   ground shading (`lighting.glsl`), not from here.
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
   the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot

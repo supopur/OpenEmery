@@ -112,7 +112,7 @@ struct PrecipFrame {
     float time = 0;                   // seconds, wrapped (precip.vert uses whole-number frequencies of 600 s)
     float rain_alpha = 0.32f;         // opacity of a streak
     float snow_alpha = 0.9f;
-    float splash_alpha = 0.9f;        // splashes are barely there: a hint of the rain hitting the ground
+    float splash_alpha = 0.5f;        // splashes are barely there: a hint of the rain hitting the ground
     // Nearer than `near_start` units to the eye a particle is gone, fully there from `near_end`
     // (no huge discs or streaks in front of the lens): 1.5 m to 3 m.
     float near_start = 1.5f * 65.0f, near_end = 3.0f * 65.0f;
