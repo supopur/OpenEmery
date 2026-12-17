@@ -203,7 +203,14 @@ script flags like this (**likely**; the exact selection rule is **unknown**, see
   command whose preconditions, `CheckPossible`, `CheckGroupVisibility` or connected-hose need
   fail, self-executing ones, ones without `PushActions`, and ones that declare no priority,
   target types or self-click, unless it is the unit's first command (its way of moving:
-  `FlyTo`). Scripts step aside on purpose: FlyTo returns false over an injured person so that
+  `FlyTo`) or the click is on an object that it needs (it takes the object and refuses the bare
+  ground). **On an object, a command that takes it comes before walking there** whatever their
+  priorities, unless its priority is below zero (**likely**, the maintainer's reading,
+  2026-12-17): KH's `FOXUseStandrohr` has a blank button, no priority and no target types, so
+  a right click on the hydrant is the only way to use it, against KH's MoveTo at 200; KH's
+  AskPerson at −600 still lets a click on a person walk. The way of moving is the unit's first
+  command that does not execute itself (KH's firefighters list the tab buttons `FOXEG1`–`3`
+  first). Scripts step aside on purpose: FlyTo returns false over an injured person so that
   LiftWithRope wins; EnterHouse returns false for a locked house when the unit holds an axe so
   that UseAxe wins; the priority key (`Input::PriorityKeyPressed`) lifts EnterCar to 2000.
 - **Right-click on the map.** The active command runs, by default `MoveTo` (base: no priority
@@ -818,10 +825,15 @@ hydrant's `cover` child on (`SetChildEnabled`). KH's 133 underground hydrants ar
 standpipe (only `FOX_Hyd_OF` hydrants). The whole chain runs in OpenEmery (checked on a hydrant
 in the open in KH free play: the order ran and the person's equipment was used up).
 
-"The standpipe cannot be connected" was the pointer, not the scripts: where a bush's leaves
-hang over the hydrant the ray met the bush first, `FOXUseStandrohr` refused the bush and the
-server made the click the ground. The server now also tries the objects behind the first hit
-([sim.md](../sim.md) "Viewer"). The black square on closed hydrants was their open lid, a child
+"The standpipe cannot be connected" had two causes. `FOXUseStandrohr`'s button picture is KH's
+blank `sendto`, so it has no button (like every `FOXUse*` command of KH): the player sets the
+standpipe with a plain right click on the hydrant. It declares no priority, and KH's MoveTo has
+200, so OpenEmery walked there (or the maintainer used the hydrant-and-hose button, a hose
+command that refuses `hydrant02`). Fixed 2026-12-17 in the default action (above: on an object,
+what takes it comes before walking). A test that picks `FOXUseStandrohr` by name, as the first
+check did, cannot see this. Second, where a bush's leaves hang over the hydrant the ray met the
+bush first, `FOXUseStandrohr` refused the bush and the server made the click the ground. The
+server now also tries the objects behind the first hit ([sim.md](../sim.md) "Viewer"). The black square on closed hydrants was their open lid, a child
 the map leaves off ([e4m.md](../formats/e4m.md#object-children)). Left in KH:
 `FOXUseStandrohr` stays on the person's bar after the standpipe is set (seen in OpenEmery;
 whether the original removes it is **unknown**).

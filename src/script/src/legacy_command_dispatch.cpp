@@ -233,7 +233,8 @@ std::string moving_command(LegacyScriptHost& host, const sim::World& w, sim::Obj
         return {};
     }
     for (const sim::ObjectCommand& oc : w.commands(s)) {
-        if (oc.enabled && host.find_command(oc.name)) {
+        const CommandInfo* c = oc.enabled ? host.find_command(oc.name) : nullptr;
+        if (c && (c->settings.restrictions.value_or(0) & kRestrictSelfExecute) == 0) {
             return oc.name;
         }
     }
@@ -404,7 +405,13 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
     // As the scripts rank them: of everything the unit could do with this click, the highest
     // priority (MoveTo 200, EnterCar 200, AttachFireHose 220, AskPerson -600). On itself only
     // the double-clickable ones. A tie goes to SetSelfClickActivation, then to the list order.
+    // On an object, a command that takes it comes before walking there (the unit's first
+    // command) unless its priority is below zero (KH's AskPerson -600 lets a click on a person
+    // walk): KH's FOXUseStandrohr, a blank button with no priority, is how a standpipe goes on
+    // a hydrant, although KH's MoveTo has 200 (likely; the maintainer, 2026-12-17).
+    const bool on_object = target && !on_self;
     std::string best;
+    std::int32_t best_tier = 0;
     std::int32_t best_priority = 0;
     bool best_self_click = false;
     bool first = true; // the unit's first command is its way of moving (FlyTo declares nothing)
@@ -415,12 +422,14 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
         }
         const CommandSettings& st = c->settings;
         const bool self_click = st.self_click_activation.value_or(false);
-        const bool moving = std::exchange(first, false);
+        // Self-executing buttons before it (KH's equipment tabs FOXEG1-3) are not its way of moving.
+        const bool self_execute = (st.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
+        const bool moving = !self_execute && std::exchange(first, false);
         if (on_self) {
             if (!st.double_clickable.value_or(false)) {
                 continue;
             }
-        } else if ((st.restrictions.value_or(0) & kRestrictSelfExecute) != 0) {
+        } else if (self_execute) {
             continue;
         }
         if (!host.has_method(c->script, c->name, "PushActions")) {
@@ -432,13 +441,22 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
             continue;
         }
         const TargetCheck t = check_target(host, sim, c->name, unit, target, position);
-        // Saying nothing about clicks (no priority, targets or self-click) is no candidate.
-        if (!on_self && !moving && !self_click && !st.valid_targets && t.priority == 0) {
+        if (!t.valid) {
             continue;
         }
-        if (t.valid && (best.empty() || t.priority > best_priority ||
-                        (t.priority == best_priority && self_click && !best_self_click))) {
+        // Saying nothing about clicks (no priority, targets or self-click) is no candidate,
+        // except on an object it needs: one it takes while it refuses the bare ground (an
+        // equipment button that takes anything would otherwise take every click).
+        if (!on_self && !moving && !self_click && !st.valid_targets && t.priority == 0 &&
+            (!on_object || check_target(host, sim, c->name, unit, sim::kNoObject, position).valid)) {
+            continue;
+        }
+        const std::int32_t tier = on_object && !moving && t.priority >= 0 ? 1 : 0;
+        if (best.empty() || tier > best_tier ||
+            (tier == best_tier && (t.priority > best_priority ||
+                                   (t.priority == best_priority && self_click && !best_self_click)))) {
             best = c->name;
+            best_tier = tier;
             best_priority = t.priority;
             best_self_click = self_click;
         }

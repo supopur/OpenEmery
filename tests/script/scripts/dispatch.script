@@ -177,10 +177,33 @@ object UseStandpipe : CommandScript
 		if (Target->GetType() != ACTOR_OBJECT)
 			return false;
 		GameObject obj(Target);
-		return obj.IsHydrant() && !obj.IsHydrantInUse();
+		return obj.IsHydrant() && !obj.IsHydrantInUse() && !obj.HasCommand("Stand");
 	}
 	void PushActions(GameObject *Caller, Actor *Target, int childID)
 	{
 		Caller->AssignCommand("RanUseStandpipe");
 	}
+};
+
+// KH's MoveTo: walking has priority 200 and takes objects too.
+object WalkTo : CommandScript
+{
+	WalkTo()
+	{
+		SetValidTargets(ACTOR_FLOOR | ACTOR_OBJECT);
+		SetPriority(200);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+// Like KH's AskPerson (-600): takes the object but should not beat walking there.
+object AskThing : CommandScript
+{
+	AskThing()
+	{
+		SetPriority(-600);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return Target->GetType() == ACTOR_OBJECT; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
 };

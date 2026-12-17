@@ -140,10 +140,13 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
 
 TEST_CASE("command dispatch: a click on map objects goes to the first one a command takes") {
     sim::SimSetup setup;
-    model::UnitPrototype firefighter, bush, hydrant;
+    model::UnitPrototype firefighter, kh_firefighter, bush, hydrant;
     firefighter.commands = {"MoveTo", "UseStandpipe", "EnterCar"};
+    // KH: walking at 200, an equipment button that takes anything, a command below zero.
+    kh_firefighter.commands = {"WalkTo", "GetAxe", "AskThing", "UseStandpipe"};
     hydrant.hydrant = true;
     setup.units.emplace("ffm.e4p", firefighter);
+    setup.units.emplace("khffm.e4p", kh_firefighter);
     setup.units.emplace("bush.e4p", bush);
     setup.units.emplace("hydrant.e4p", hydrant);
     sim::Simulation sim(setup);
@@ -154,6 +157,7 @@ TEST_CASE("command dispatch: a click on map objects goes to the first one a comm
         return id;
     };
     const sim::ObjectId ff = spawn(sim::ObjectKind::Person, "ffm.e4p", {0, 0, 0});
+    const sim::ObjectId kh = spawn(sim::ObjectKind::Person, "khffm.e4p", {0, 100, 0});
     const sim::ObjectId leaves = spawn(sim::ObjectKind::Object, "bush.e4p", {500, 0, 0});
     const sim::ObjectId water = spawn(sim::ObjectKind::Object, "hydrant.e4p", {520, 0, 0});
     REQUIRE(sim.is_hydrant(water));
@@ -181,11 +185,29 @@ TEST_CASE("command dispatch: a click on map objects goes to the first one a comm
     sim.execute(sim::cmd::SetHidden{water, true});
     CHECK_FALSE(scenery_click(host, sim, "UseStandpipe", ff, under_bush, at).target);
     sim.execute(sim::cmd::SetHidden{water, false});
-    // The default action: walking there is walking to the ground, so a bush and a hydrant
-    // that only MoveTo takes are no targets (UseStandpipe is no default: no priority).
-    CHECK_FALSE(scenery_click(host, sim, "", ff, under_bush, at).target);
-    // Picking MoveTo itself: the same, the ground.
+    // The default action: on an object, a command that takes it comes before walking there.
+    // UseStandpipe declares nothing, but needs an object (it refuses the ground), as KH's
+    // FOXUseStandrohr, whose button is blank: a right click on the hydrant sets the standpipe.
+    CHECK(default_command(host, sim, ff, water, at) == "UseStandpipe");
+    CHECK(default_command(host, sim, ff, sim::kNoObject, at) == "MoveTo");
+    CHECK(default_command(host, sim, ff, leaves, at) == "MoveTo");
+    hit = scenery_click(host, sim, "", ff, under_bush, at);
+    CHECK(hit.target == water);
+    CHECK(hit.command == "UseStandpipe");
+    // Only the bush: walking there is walking to the ground.
+    CHECK_FALSE(scenery_click(host, sim, "", ff, only_bush, at).target);
+    // Picking MoveTo itself: the ground.
     CHECK_FALSE(scenery_click(host, sim, "MoveTo", ff, under_bush, at).target);
+
+    // KH's walking has priority 200, yet the standpipe still wins on the hydrant. The
+    // equipment button that takes anything (ground too) is no default anywhere, and a command
+    // below zero (KH's AskPerson -600) does not beat walking.
+    CHECK(default_command(host, sim, kh, water, at) == "UseStandpipe");
+    CHECK(default_command(host, sim, kh, leaves, at) == "WalkTo");
+    CHECK(default_command(host, sim, kh, sim::kNoObject, at) == "WalkTo");
+    sim.execute(sim::cmd::AssignCommand{water, "Stand"}); // in use: nothing but walking takes it
+    sim.execute(sim::cmd::SetHidden{leaves, true});
+    CHECK_FALSE(scenery_click(host, sim, "", kh, under_bush, at).target);
 }
 
 TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style equipment tab opens") {

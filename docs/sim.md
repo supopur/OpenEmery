@@ -1232,7 +1232,9 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
 - A right click runs the picked command on the target for each selected unit
   (`CheckTarget`, then `PushActions` at once); with none picked, each unit's default
   (`script::default_command`: the highest priority among the commands whose
-  `CheckTarget` accepts the target). On the ground several units spread out around
+  `CheckTarget` accepts the target; on an object, one that takes it comes before walking
+  there unless its priority is below zero, so KH's buttonless `FOXUseStandrohr` sets a
+  standpipe on a right-clicked hydrant, [scripts.md](legacy/scripts.md#default-actions)). On the ground several units spread out around
   the point, each with its own command position. A double click on a unit runs its
   own default (a vehicle with people inside lets them out).
 - Hover runs `CheckTarget` (every 0.15 s or when the target changes) for the cursor.

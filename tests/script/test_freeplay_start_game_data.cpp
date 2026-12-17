@@ -325,4 +325,18 @@ TEST_CASE("KH: the default order on ground, vehicle and splitter is what the scr
     CHECK(preferred(other, splitter) == "AttachFireHose");
     CHECK(preferred(other, engine) == "AttachFireHose");
     CHECK(preferred(other, kNoObject) == "MoveTo");
+
+    // A standpipe: FOXUseStandrohr has a blank button and no priority, yet a right click on an
+    // underground hydrant sets it (it takes only hydrants; KH's MoveTo has 200).
+    const ObjectId piper = game.spawn(ObjectKind::Person, ffm, "piper", engine, 400, 300);
+    const ObjectId hydrant =
+        game.spawn(ObjectKind::Object, "mod:Prototypes/Objects/Street/hydrant02.e4p", "water", engine, 900, 300);
+    REQUIRE(sim.is_hydrant(hydrant));
+    REQUIRE(game.order("FOXGetStandrohr", piper, engine));
+    REQUIRE(has_command(sim, piper, "FOXUseStandrohr"));
+    CHECK(preferred(piper, hydrant) == "FOXUseStandrohr");
+    CHECK(preferred(piper, kNoObject) == "MoveTo");
+    REQUIRE(game.order("FOXUseStandrohr", piper, hydrant));
+    game.run(5);
+    CHECK(has_command(sim, hydrant, "Stand"));
 }
