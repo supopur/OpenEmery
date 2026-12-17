@@ -208,7 +208,10 @@ bool GpuSsr::run(SDL_GPUCommandBuffer* cmd, const SsrInput& in, const render::Fr
     std::copy(last.forward, last.forward + 4, u.prev_forward);
     std::copy(last.proj_right, last.proj_right + 4, u.prev_proj_right);
     std::copy(last.proj_up, last.proj_up + 4, u.prev_proj_up);
-    set4(u.sky, frame.background.x, frame.background.y, frame.background.z, params.strength);
+    // Under rain clouds the sky a missed ray sees is grey (as sky_radiance in lighting.glsl).
+    const Vec3 b = frame.background;
+    const float lum = 0.3f * b.x + 0.59f * b.y + 0.11f * b.z, o = frame.overcast;
+    set4(u.sky, b.x + (lum - b.x) * o, b.y + (lum - b.y) * o, b.z + (lum - b.z) * o, params.strength);
     set4(u.sizes, static_cast<float>(in.width), static_cast<float>(in.height),
          static_cast<float>(size.width), static_cast<float>(size.height));
     set4(u.trace, static_cast<float>(params.max_steps), params.max_distance, params.thickness,

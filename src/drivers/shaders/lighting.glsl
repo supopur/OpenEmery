@@ -27,7 +27,7 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 eye;            // xyz: camera position
     vec4 sky_ambient;    // rgb: ambient light from above
     vec4 ground_ambient; // rgb: ambient light from below
-    vec4 fog_color;      // rgb
+    vec4 fog_color;      // rgb; w: overcast, 0 clear .. 1 grey (rain), see sky_radiance
     vec4 fog_range;      // x: distance where fog starts, y: where it is complete
     uvec4 light_count;   // x; y: 1 when `daylight` lights the surfaces
     Light lights[MAX_LIGHTS];
@@ -381,8 +381,11 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
 // The hook for a time-of-day sky (the maps' time-gradient textures) later.
 vec3 sky_radiance(vec3 dir) {
     float up = clamp(dir.z, 0.0, 1.0);
-    vec3 horizon = fog_color.rgb * 1.2;
-    vec3 zenith = fog_color.rgb * vec3(0.5, 0.68, 1.0);
+    // Under rain clouds the sky is grey from horizon to zenith: no blue zenith in the puddles.
+    float grey = dot(fog_color.rgb, vec3(0.3, 0.59, 0.11));
+    vec3 base = mix(fog_color.rgb, vec3(grey), fog_color.w);
+    vec3 horizon = base * 1.2;
+    vec3 zenith = base * mix(vec3(0.5, 0.68, 1.0), vec3(0.8), fog_color.w);
     return mix(horizon, zenith, sqrt(up));
 }
 

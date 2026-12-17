@@ -2352,6 +2352,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     set3(lu.sky_ambient, frame.sky_ambient);
     set3(lu.ground_ambient, frame.ground_ambient);
     set3(lu.fog_color, frame.background);
+    lu.fog_color[3] = frame.overcast;
     lu.fog_range[0] = frame.fog_start;
     lu.fog_range[1] = frame.fog_end;
     const std::uint32_t lights = std::min(frame.light_count, render::kMaxLights);

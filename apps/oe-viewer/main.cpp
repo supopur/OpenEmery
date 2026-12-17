@@ -1554,8 +1554,15 @@ int main(int argc, char** argv) {
                 latest = game->view().latest;
             }
         }
-        storm_view.update(latest ? latest->time : fallback_clock, latest ? &latest->weather_now : nullptr,
-                          scene.camera.pivot, sound);
+        // --rain and --storm without --sim (or over it) darken the sky as the sim's weather would.
+        oe::sim::WeatherValues forced_weather{};
+        const oe::sim::WeatherValues* weather = latest ? &latest->weather_now : nullptr;
+        if (opt.rain >= 0) {
+            forced_weather = weather ? *weather : oe::sim::WeatherValues{};
+            forced_weather.rain = opt.rain;
+            weather = &forced_weather;
+        }
+        storm_view.update(latest ? latest->time : fallback_clock, weather, scene.camera.pivot, sound);
     };
     // Pushes the graphics settings into what draws: the scene, the lights and the fire effects. It
     // runs before the first frame and at the start of every one (a few compares), so a flag, the

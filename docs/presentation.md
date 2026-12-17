@@ -887,6 +887,12 @@ Not done: wetness and snow ignore terrain height (puddles are noise, not the rea
 flat roofs follows the grid cell under the building, not a roof's own history, and a vehicle's snow
 edge is a world-space noise, so it swims while the vehicle drives (it is melting then).
 
+- **A grey sky in the rain** (2026-12-17). `FrameParams::overcast` (0 clear, 1 grey; rain alone 0.84,
+  set by `apply_storm_sky`) takes the blue out of the sky mirrored in wet ground and puddles
+  (`sky_radiance`, the `w` of the lighting block's `fog_color`) and out of the sky a missed SSR ray
+  sees. Without it, puddles under rain mirrored a clear blue noon sky. `--rain` without `--sim` now
+  darkens the sky as the sim's rain does (it used to make only the particles).
+
 ## Later: the visual target
 
 - Lighting: physically based shading approximated from legacy materials, sun and
