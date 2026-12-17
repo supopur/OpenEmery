@@ -178,6 +178,83 @@ over everything (the first 400, then one box around all); changing a prototype o
 person traits, and objects carried by others are not edited; a moved person or vehicle does not take
 what the map attached to it along.
 
+## Map areas, points and properties
+
+Every item the official editor's manual lists can be made, changed, deleted, saved and read back
+(phase 4; built and unit tested, not yet run by a person: the coordinator builds and tests). All of
+it is steps of the map's history. Hidden and locked work as for objects; the Outliner has a section
+for each kind with the same batch select, hide, lock and delete.
+
+| Kind | Draw | Fields in the Inspector |
+|---|---|---|
+| Trigger | F3 | name, target, height, flags (bits not decoded) |
+| Virtual object | F5 | name, terrain type (`Specs/terrain.xml`), height |
+| Liquid | F4 | effect (`Liquid0` to `Liquid8`, `River0`/`2`/`4`), level (flat at first; it keeps its level when moved) |
+| Ambient sound | Shift+F5 | sound file |
+| Detail polygon | Shift+F4 | texture, repeat; the triangles are made from the outline |
+| Decal | Add menu | texture, width, length, angle; one quad laid on the ground |
+| Burning object | F6 | material, inner and outer radius |
+| Path | F7 | name, how it is followed (forward, backward, loop, ping-pong) |
+| Street | Shift+F7 | name, width, water |
+| Spawn point | F9 | path, persons or vehicles, interval, variance, speed, most alive (**unknown** meaning), enabled, escape path, what it makes |
+| Waiting point | Shift+F3 | type, size, direction, probability, duration, variance |
+| Stopping point | Shift+F8 | name |
+| Bridge point | Add menu | name (a volume called `bridge_install N`) |
+| Entry, exit | Add menu | land, air or water; distance; direction |
+| Camera, start camera | Add menu | name, position, yaw, pitch, roll; "From view" copies the viewport's camera |
+
+Drawing is as in Blender: pick the kind (key, Add menu or Space), **click adds a point**, **Enter or
+a click on the first point closes** the shape, Backspace takes the last point back, Escape stops.
+Lines (paths, streets) end with Enter; points, entries and cameras take one click. Nothing is
+extruded: a trigger or virtual object has a height field instead.
+A selected area or line shows its corners: a click picks one (Ctrl adds or removes), **Shift+click
+on an edge adds a point** there, **G** moves the picked corners (the whole shape when none is
+picked), **X** or **Backspace** deletes them (a shape keeps its minimum; below it the whole shape
+goes). A point of a drawn shape lies on the surface under the pointer (Ctrl turns snapping round).
+A shape with too few points stays open until it has enough.
+
+Entries, exits and cameras are not entities in the file but records of the map's header; the editor
+lists them like the rest (ids from a separate range) and writes them back as they were. The start
+camera cannot be deleted.
+
+**Map properties** (Shift+F9, View menu): plain forms, as in the original.
+
+- *Time and light:* the light texture (`Timegradient`), the start time.
+- *Weather and shadows:* fog and its colour, rain, snow, storm and its speed and flashes, lightning,
+  how dark object and terrain shadows are, bloom, the water's current. The original keeps these in
+  a 125-byte block that is not decoded yet, so they are saved in the native map only and a legacy
+  map starts with the defaults.
+- *Boundaries:* the outer and the inner one, drawn in the viewport (orange, teal). **Fit to
+  terrain** makes the outer the terrain's rectangle; **From outer** pulls the outer one in by the
+  distance next to it (20 m at first) for the inner; points are edited as numbers and added or taken
+  out. A problem (fewer than three points, an inner boundary that leaves the outer) is shown in the
+  panel and does not stop saving.
+- *Scoring table:* the budget and rows of a name and a number. The manual names the dialog but not
+  its fields, so this is a guess at what it holds (**unknown**).
+- *Mission conditions:* win or lose, a counter (persons, civilians, squad members, gangsters,
+  animals, vehicles, houses, burning and burnt houses and objects, exploded vehicles, injured, dead
+  and contaminated of each group, total deaths and injuries), a comparison (`==`, `!=`, `<`, `<=`,
+  `>`, `>=`), a value, and whether it is shown as an objective with its text. The counter names are
+  ours ([formats/native-map.md](formats/native-map.md)); the later node editor of missions reads
+  them as they are.
+- *Map picture* (the game's 256 × 256 map): **Render** draws the map from straight above, north up,
+  at noon without lamps, then follows the manual: scaled to fit 210 × 150, brightness +20, contrast
+  +20, colour -60, sharpened, on a black 256 × 256 canvas at the top left. The sliders redo it;
+  **Use this picture** keeps it. **Import** takes a picture of your own: exactly 256 × 256 is kept as
+  it is, any other size is fitted like a render. The picture is saved as `minimap.png` in the map's
+  folder, one step of the history; the DXT1 file the game reads (`Maps/<map>.dds`, no mipmaps) is
+  written by the bake (phase 3), the encoder is `editor::picture_dds`. The frame the render uses keeps
+  a margin round the map (**likely** more than the original's), so redo it by hand if the border
+  matters.
+
+Limits: an edited liquid, decal or detail polygon is drawn in the viewport as an outline until the map
+is saved and opened again (the scene's surface is not redrawn yet); a map made in the editor is saved
+as a native map only, because the legacy writer lacks bytes of the original's records that these
+kinds need (`write_e4m` refuses them); the fields marked "bytes follow the fields" patch the legacy
+record in place and keep what they do not know. What the original's records hold that no field
+shows (the trigger's flags, the virtual object's tail, the spawn point's unknown bytes) is kept
+and shown under **Record**.
+
 ## Lights
 
 A prototype shown in the viewport has an **Edit lights** button. To show one on its own:
@@ -358,6 +435,10 @@ works while flying. The navigation and view keys are above.
 | A or Ctrl+A; Alt+A | select all; deselect |
 | H, Alt+H | hide, show hidden |
 | N | the Inspector: exact values |
+| F3, F4, F5, F6, F7, F9 | draw a trigger, liquid, virtual object, burning object, path; place a spawn point |
+| Shift+F3, F4, F5, F7, F8 | place a waiting point; draw a detail polygon, ambient sound, street, stopping point |
+| Shift+F9 | the Map properties panel |
+| Enter; Backspace | close the shape being drawn; take its last point back |
 | Ctrl+Shift+D | light editor: mirror to the other side |
 | `[` `]` | previous, next object |
 | Q W E | select, move, rotate tool |
@@ -546,6 +627,7 @@ old and new values, writes itself and is registered in `commands()`.
 | The camera and what drives it: pan in front, side and top views, the point under the pointer, zoom to it, axis views, framing, poles and zero distance | `tests/render/test_camera.cpp`, `tests/editor/test_viewport.cpp`; middle-button, Alt-drag, box-select and fly flows in the UI test; macOS (2026-12-17), not on Windows or Linux. A real middle button, pointer capture while flying and a real touchpad are untried by a script |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
+| Map areas and properties: the kinds and their fields, polygon operations, history, journal bytes, native save; boundaries, conditions, scoring, picture | `tests/editor/test_entity_edit.cpp`, `tests/editor/test_map_properties.cpp`; every area of KH `freeplay` through the editor's own forms (needs `OE_GAME_DIR`); **not yet built or run** (written without a build, 2026-12-17) |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
 
 Editing on KH `freeplay` (9305 placed objects), `--benchmark-edit`, Release, Windows, GTX 1070,
