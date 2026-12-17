@@ -161,7 +161,8 @@ ahead and 45 to the left in `src/sim/src/simulation.cpp` as of 2026-12-17), whic
 the officer, out of his hands. The viewer draws a led person (`kPoseLed`) at the officer's
 interpolated transform plus 38 ahead, at its own height, blending there over 0.4 s from where
 it was drawn (`SimView::place_held`). Only the picture moves; picking and the simulation use the
-simulation's place. Better: the simulation places it 38 ahead (session `pol-arrest`).
+simulation's place. The arrest work (`ArrestRules::hold_forward` 38, `hold_side` 0, branch
+`claude/police-arrest-fight-824d2c`) moves the simulation's place there too; then the viewer only smooths.
 
 **Scripts.** `PushActionInterruptAnim(mode, clip, time, bool)` with a time over 0 shows the clip
 that many seconds while the action is at the front, then the clip before (the base game's `M16UseShears`:

@@ -178,7 +178,8 @@ inline constexpr float kPersonRunSpeed = 190;
 
 // Where a held (arrested or linked) person is drawn: this far straight ahead of the officer who
 // holds it, with the officer's heading. The officer's arrest clips reach 31 units ahead with both
-// hands and a person's back is about 7 behind its origin (adult_anim.vmo; likely).
+// hands and a person's back is about 7 behind its origin (adult_anim.vmo; likely). Keep it equal to
+// sim::ArrestRules::hold_forward, where the simulation holds the person.
 inline constexpr float kLeadForward = 38;
 // Seconds a person takes to move into the held place when the officer takes hold of it.
 inline constexpr float kLeadBlendSeconds = 0.4f;

@@ -434,8 +434,8 @@ enum : std::uint16_t {
     kAction = 1u << 9,
     kRotation = 1u << 10,
     kRotationFromHeading = 1u << 11, // upright: nothing to send but the heading
-    kPose = 1u << 12,
-    kKnownFields = (1u << 13) - 1,
+    kPose = 1u << 14, // 12 and 13: kStruggle, kSustained (police arrest and fight work)
+    kKnownFields = (1u << 15) - 1,
 };
 
 // An object nothing is known about yet.
