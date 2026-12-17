@@ -35,7 +35,15 @@ constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
                               {"show_inspector", &Preferences::show_inspector},
                               {"show_assets", &Preferences::show_assets},
                               {"show_log", &Preferences::show_log},
-                              {"show_history", &Preferences::show_history}};
+                              {"show_history", &Preferences::show_history},
+                              {"emulate_numpad", &Preferences::emulate_numpad},
+                              {"orbit_trackball", &Preferences::orbit_trackball},
+                              {"zoom_to_pointer", &Preferences::zoom_to_pointer},
+                              {"orbit_selection", &Preferences::orbit_selection},
+                              {"auto_depth", &Preferences::auto_depth},
+                              {"smooth_views", &Preferences::smooth_views}};
+
+constexpr std::string_view kNavigation[] = {"auto", "touchpad", "mouse"}; // as the enum
 
 } // namespace
 
@@ -59,7 +67,13 @@ Preferences parse_preferences(std::string_view text) {
         }
         const std::string_view key = trim(line.substr(0, equals));
         const std::string_view value = trim(line.substr(equals + 1));
-        if (key == "game_dir") {
+        if (key == "navigation") {
+            for (std::size_t i = 0; i < std::size(kNavigation); ++i) {
+                if (value == kNavigation[i]) {
+                    out.navigation = static_cast<Navigation>(i);
+                }
+            }
+        } else if (key == "game_dir") {
             out.game_dir = value;
         } else if (key == "recent_mod" && !value.empty() &&
                    out.recent_mods.size() < Preferences::kRecentMods) {
@@ -93,6 +107,8 @@ std::string write_preferences(const Preferences& preferences) {
     for (const auto& k : kFlags) {
         out += std::string(k.name) + " = " + (preferences.*k.member ? "true" : "false") + "\n";
     }
+    out +=
+        "navigation = " + std::string(kNavigation[static_cast<std::size_t>(preferences.navigation)]) + "\n";
     // A path with a line break cannot be kept in a file of lines.
     const auto line = [&out](std::string_view key, const std::string& value) {
         if (!value.empty() && value.find_first_of("\r\n") == std::string::npos) {

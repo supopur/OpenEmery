@@ -3,6 +3,7 @@
 // a file of `key = value` lines in the user's preference folder.
 
 #include "oe/core/result.hpp"
+#include "oe/editor/navigation.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -16,6 +17,16 @@ struct Preferences {
     std::uint32_t window_width = 1600, window_height = 900;
     bool show_viewport = true, show_outliner = true, show_inspector = true, show_assets = true,
          show_log = true, show_history = true;
+    // The number row works as Blender's numpad (views); MacBooks have none.
+#ifdef __APPLE__
+    bool emulate_numpad = true;
+#else
+    bool emulate_numpad = false;
+#endif
+    Navigation navigation = Navigation::Auto;
+    // How the viewport's camera behaves (viewport_controller.hpp's options).
+    bool orbit_trackball = false, zoom_to_pointer = false, orbit_selection = false, auto_depth = false,
+         smooth_views = true;
     std::string game_dir;                 // the base game's folder, as last given (UTF-8)
     std::vector<std::string> recent_mods; // mod folders, the latest first (UTF-8)
     // Legacy mod folders the editor may write into (UTF-8). Only the user adds to it, in the file.

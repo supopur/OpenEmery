@@ -534,7 +534,7 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
     ImGui::Text("Pos: (%.1f, %.1f, %.1f)", pos.x, pos.y, pos.z);
     ImGui::SameLine();
     if (ImGui::SmallButton("Center Cam")) {
-        ctx.scene.camera.target = pos;
+        ctx.scene.camera.pivot = pos;
     }
     const float deg = heading * (180.0f / std::numbers::pi_v<float>);
     ImGui::Text("Heading: %.1f deg (%.3f rad)  |  Speed: %.1f", deg, heading, speed);
@@ -685,7 +685,7 @@ void draw_object_inspector(DebugContext& ctx, sim::ObjectId id, const sim::Snaps
         ImGui::SameLine();
     }
     if (ImGui::SmallButton("Teleport to Cam")) {
-        Vec3 p = ctx.scene.camera.target;
+        Vec3 p = ctx.scene.camera.pivot;
         p.z = game->ground_height(p.x, p.y);
         game->submit(sim::cmd::SetPosition{id, p});
     }

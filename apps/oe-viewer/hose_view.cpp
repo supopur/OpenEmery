@@ -227,7 +227,7 @@ void HoseView::draw(drivers::Renderer& renderer, Scene& scene, MapStream& stream
         one(renderer, scene, stream, hoses[i], hands, eye);
     }
     if (stress_ > 0) {
-        add_stress(scene.camera.target);
+        add_stress(scene.camera.pivot);
         for (const auto& line : stress_lines_) {
             one(renderer, scene, stream, line, hands, eye);
         }

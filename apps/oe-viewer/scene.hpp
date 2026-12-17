@@ -43,7 +43,7 @@ struct ViewOptions {
 
 class Scene {
   public:
-    render::OrbitCamera camera;
+    render::Camera camera;
     render::FrameParams lighting;
     float zoom_min = 1, zoom_max = 1e6f;
     Aabb world_bounds;              // what the scene covers (for camera paths)
@@ -164,7 +164,8 @@ class MapStream {
                        const std::string& path, const ViewOptions& view, Scene& scene);
     // The same for a map already read; `path` names it (a "flat" map has plain ground).
     Result<void> start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
-                       const model::Map& map, const std::string& path, const ViewOptions& view, Scene& scene);
+                       const model::Map& map, const std::string& path, const ViewOptions& view, Scene& scene,
+                       const model::TerrainTexture* floor = nullptr); // else from the map's .eft
     // Before pump(): keeps the instances of every object in placed_objects() (the editor).
     void track_all();
     // Places prototypes that have finished loading, until `budget_ms` has passed

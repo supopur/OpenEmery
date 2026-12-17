@@ -100,6 +100,32 @@ Mat4 perspective_reverse_z(float vertical_fov_radians, float aspect, float near_
     return r;
 }
 
+Quat operator*(Quat a, Quat b) {
+    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+
+Quat axis_angle(Vec3 axis, float radians) {
+    const float l = length(axis);
+    if (l <= 0) {
+        return {};
+    }
+    const float s = std::sin(radians / 2) / l;
+    return {axis.x * s, axis.y * s, axis.z * s, std::cos(radians / 2)};
+}
+
+Quat unit(Quat q) {
+    const float l = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return l > 0 ? Quat{q.x / l, q.y / l, q.z / l, q.w / l} : Quat{};
+}
+
+Vec3 rotate(Quat q, Vec3 v) {
+    // v + 2 w (u x v) + 2 u x (u x v), with u the vector part.
+    const Vec3 u{q.x, q.y, q.z};
+    const Vec3 t = cross(u, v) * 2.0f;
+    return v + t * q.w + cross(u, t);
+}
+
 Quat quat_from_matrix(const Mat4& m) {
     const auto& a = m.m;
     const float trace = a[0][0] + a[1][1] + a[2][2];

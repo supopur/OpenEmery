@@ -1,6 +1,7 @@
 #include "oe/editor/open_document.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <system_error>
 
 namespace oe::editor {
@@ -16,26 +17,93 @@ std::string name_of(const std::filesystem::path& file) {
 
 } // namespace
 
+namespace {
+
+class FileStore final : public DocumentStore {
+  public:
+    explicit FileStore(std::filesystem::path file) : file_(std::move(file)) {}
+    bool exists() override {
+        std::error_code error;
+        return std::filesystem::exists(file_, error);
+    }
+    Result<Bytes> load() override { return read_file(file_); }
+    Result<void> save(ByteView data) override { return write_file_atomic(file_, data); }
+
+  private:
+    std::filesystem::path file_;
+};
+
+std::filesystem::path state_of(const std::filesystem::path& file, const OpenDocument::Options& options) {
+    return options.state_folder.empty() ? file.parent_path() / ".oe-editor" : options.state_folder;
+}
+
+std::filesystem::path name_in_state(const std::filesystem::path& file, const OpenDocument::Options& options) {
+    return options.state_name.empty() ? file.filename() : options.state_name;
+}
+
+} // namespace
+
+Result<void> OpenDocument::prepare(const std::filesystem::path& file, Options options) {
+    file_ = std::filesystem::absolute(file);
+    options_ = std::move(options);
+    if (!options_.store) {
+        options_.store = std::make_shared<FileStore>(file_);
+    }
+    recovery_ = state_of(file_, options_) / "recovery" / name_in_state(file_, options_);
+    std::error_code error;
+    std::filesystem::create_directories(recovery_, error);
+    if (error) {
+        return make_error("cannot create " + name_of(recovery_) + ": " + error.message());
+    }
+    if (!lock_.try_lock(recovery("lock"))) {
+        return make_error(name_of(file) + " is open in another editor");
+    }
+    return {};
+}
+
+void OpenDocument::listen() {
+    OpenDocument* self = this; // the history dies before its owner
+    history_->set_listener([self](Change change, std::uint64_t serial, const Bytes& command) {
+        self->changed_since_autosave_ = true;
+        self->report(self->journal_.append({change, serial, command}));
+    });
+}
+
+Result<std::unique_ptr<OpenDocument>> OpenDocument::adopt(std::unique_ptr<Document>& document,
+                                                          std::unique_ptr<CommandStack>& history,
+                                                          const std::filesystem::path& file,
+                                                          Options options) {
+    std::unique_ptr<OpenDocument> d(new OpenDocument);
+    if (auto r = d->prepare(file, std::move(options)); !r) {
+        return r.error();
+    }
+    Bytes data = document->write();
+    if (auto r = d->options_.store->save(data); !r) {
+        return r.error();
+    }
+    std::error_code ignored;
+    std::filesystem::rename(d->recovery(kJournal), d->recovery("journal.discarded"), ignored);
+    d->document_ = std::move(document);
+    d->history_ = std::move(history);
+    d->base_ = std::move(data);
+    d->history_->mark_saved();
+    d->start_journal();
+    d->listen();
+    return d;
+}
+
 Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Document> document,
                                                          const std::filesystem::path& file, Options options) {
     std::unique_ptr<OpenDocument> d(new OpenDocument);
     d->document_ = std::move(document);
-    d->file_ = std::filesystem::absolute(file);
-    d->options_ = options;
-    const std::filesystem::path state =
-        options.state_folder.empty() ? d->file_.parent_path() / ".oe-editor" : options.state_folder;
-    const std::filesystem::path name = options.state_name.empty() ? d->file_.filename() : options.state_name;
-    d->recovery_ = state / "recovery" / name;
+    if (auto r = d->prepare(file, std::move(options)); !r) {
+        return r.error();
+    }
+    const std::filesystem::path state = state_of(d->file_, d->options_);
+    const std::filesystem::path name = name_in_state(d->file_, d->options_);
     std::error_code error;
-    std::filesystem::create_directories(d->recovery_, error);
-    if (error) {
-        return make_error("cannot create " + name_of(d->recovery_) + ": " + error.message());
-    }
-    if (!d->lock_.try_lock(d->recovery("lock"))) {
-        return make_error(name_of(file) + " is open in another editor");
-    }
-    if (std::filesystem::exists(d->file_, error)) {
-        auto data = read_file(d->file_);
+    if (d->options_.store->exists()) {
+        auto data = d->options_.store->load();
         if (!data) {
             return data.error();
         }
@@ -47,7 +115,7 @@ Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Documen
         d->base_ = d->document_->write();
     }
     CommandStack::Options history;
-    history.memory_cap = options.memory_cap;
+    history.memory_cap = d->options_.memory_cap;
     history.spill_file = state / "undo" / name;
     history.spill_file += ".steps";
     d->history_ = std::make_unique<CommandStack>(*d->document_, std::move(history));
@@ -66,15 +134,12 @@ Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Documen
     if (!d->pending_) {
         d->start_journal();
     }
-    OpenDocument* self = d.get(); // the history dies before its owner
-    d->history_->set_listener([self](Change change, std::uint64_t serial, const Bytes& command) {
-        self->changed_since_autosave_ = true;
-        self->report(self->journal_.append({change, serial, command}));
-    });
+    d->listen();
     return d;
 }
 
 OpenDocument::~OpenDocument() {
+    finish_autosave();
     if (history_ && !pending_ && !history_->dirty()) {
         discard_changes();
     }
@@ -88,7 +153,14 @@ void OpenDocument::report(const Result<void>& result) {
     }
 }
 
+void OpenDocument::finish_autosave() {
+    if (autosaving_.valid()) {
+        report(autosaving_.get());
+    }
+}
+
 void OpenDocument::start_journal() {
+    finish_autosave(); // or it could put its file back
     report(journal_.create(recovery(kJournal), document_->kind(), base_));
     std::error_code ignored;
     std::filesystem::remove(recovery(kAutosave), ignored);
@@ -114,8 +186,7 @@ std::string OpenDocument::recover() {
     if (journal.base != base_) {
         // The file was changed by something else (a git pull). The changes belong on what they
         // were made on; keep what is there now.
-        std::filesystem::copy_file(file_, recovery("file-before-recovery"),
-                                   std::filesystem::copy_options::overwrite_existing, ignored);
+        report(write_file_atomic(recovery("file-before-recovery"), base_));
         if (!document_->read(journal.base)) {
             pending_ = journal;
             return "the journal's saved document cannot be read; nothing was changed";
@@ -172,7 +243,7 @@ Result<void> OpenDocument::save() {
         return make_error("recover or discard the unsaved changes first");
     }
     Bytes data = document_->write();
-    if (auto r = write_file_atomic(file_, data); !r) {
+    if (auto r = options_.store->save(data); !r) {
         return r;
     }
     base_ = std::move(data);
@@ -182,6 +253,7 @@ Result<void> OpenDocument::save() {
 }
 
 void OpenDocument::discard_changes() {
+    finish_autosave();
     journal_.close();
     pending_.reset();
     std::error_code ignored;
@@ -190,13 +262,19 @@ void OpenDocument::discard_changes() {
 }
 
 void OpenDocument::tick(double now) {
-    if (pending_ || !changed_since_autosave_ || now - last_autosave_ < options_.autosave_seconds) {
+    if (autosaving_.valid() && autosaving_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        finish_autosave();
+    }
+    if (pending_ || history().in_transaction() || !changed_since_autosave_ || autosaving_.valid() ||
+        now - last_autosave_ < options_.autosave_seconds) {
         return;
     }
     last_autosave_ = now;
     changed_since_autosave_ = false;
     journal_.sync();
-    report(write_file_atomic(recovery(kAutosave), document_->write()));
+    autosaving_ = std::async(std::launch::async, [make = document_->snapshot(), file = recovery(kAutosave)] {
+        return write_file_atomic(file, make());
+    });
 }
 
 std::vector<std::string> OpenDocument::take_problems() {

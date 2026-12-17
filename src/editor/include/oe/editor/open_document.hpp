@@ -12,23 +12,40 @@
 #include "oe/editor/command_stack.hpp"
 #include "oe/editor/journal.hpp"
 
+#include <future>
 #include <memory>
 
 namespace oe::editor {
+
+// Where a document's saved form is, if not the one file it is opened as (a map is a folder).
+class DocumentStore {
+  public:
+    virtual ~DocumentStore() = default;
+    virtual bool exists() = 0;
+    virtual Result<Bytes> load() = 0;
+    virtual Result<void> save(ByteView data) = 0;
+};
 
 class OpenDocument {
   public:
     struct Options {
         std::size_t memory_cap = std::size_t{1} << 30; // of the undo history
         double autosave_seconds = 30;
-        std::filesystem::path state_folder; // empty: .oe-editor beside the file
-        std::filesystem::path state_name;   // relative; empty: the file's name
+        std::filesystem::path state_folder;   // empty: .oe-editor beside the file
+        std::filesystem::path state_name;     // relative; empty: the file's name
+        std::shared_ptr<DocumentStore> store; // empty: `file` itself
     };
 
     // Reads `file` into `document`; a file that is not there is a new document. Fails if another
     // editor has it open or the file cannot be read: it is then left alone.
     static Result<std::unique_ptr<OpenDocument>> open(std::unique_ptr<Document> document,
                                                       const std::filesystem::path& file, Options options);
+    // Takes over a document that is being edited, with its history, after saving it to `file`
+    // (which must not be open elsewhere). What an earlier run left to recover there is set aside.
+    // On an error the two are given back.
+    static Result<std::unique_ptr<OpenDocument>> adopt(std::unique_ptr<Document>& document,
+                                                       std::unique_ptr<CommandStack>& history,
+                                                       const std::filesystem::path& file, Options options);
     OpenDocument(const OpenDocument&) = delete;
     OpenDocument& operator=(const OpenDocument&) = delete;
     ~OpenDocument(); // removes the recovery data only if there is nothing unsaved
@@ -58,6 +75,9 @@ class OpenDocument {
     OpenDocument() = default;
     std::filesystem::path recovery(const char* name) const { return recovery_ / name; }
     void start_journal();
+    Result<void> prepare(const std::filesystem::path& file, Options options); // folders and the lock
+    void listen();
+    void finish_autosave(); // waits for the one being written
     void report(const Result<void>& result);
 
     std::unique_ptr<Document> document_;
@@ -70,6 +90,7 @@ class OpenDocument {
     std::optional<Journal> pending_;
     std::vector<std::string> problems_;
     bool changed_since_autosave_ = false;
+    std::future<Result<void>> autosaving_;
     double last_autosave_ = 0;
 };
 

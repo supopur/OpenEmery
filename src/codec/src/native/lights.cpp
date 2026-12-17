@@ -15,8 +15,8 @@ constexpr float kMaxCoordinate = 1e6f;
 constexpr float kMaxRangeMetres = 200;
 constexpr float kMaxIntensity = 20;
 constexpr float kMaxCorona = 4096;
-constexpr std::size_t kMaxIds = 256;       // legacy ids of one light or beacon
-constexpr std::size_t kMaxWarnings = 100;  // of one file
+constexpr std::size_t kMaxIds = 256;      // legacy ids of one light or beacon
+constexpr std::size_t kMaxWarnings = 100; // of one file
 
 struct Reader {
     std::vector<std::string> warnings;
@@ -250,8 +250,8 @@ struct Reader {
                                             const std::string& where) {
         const Array* a = array(t, key, where);
         std::vector<Vec3> out;
-        const bool sized = a && (count ? a->size() == count
-                                       : a->size() >= 3 && a->size() <= model::kMaxPolygonPoints);
+        const bool sized =
+            a && (count ? a->size() == count : a->size() >= 3 && a->size() <= model::kMaxPolygonPoints);
         for (std::size_t i = 0; sized && i < a->size(); ++i) {
             const auto* p = std::get_if<Array>(&(*a)[i].data);
             float v[3] = {};
@@ -362,6 +362,29 @@ struct Reader {
             return;
         }
         setup.moves.push_back(m);
+    }
+
+    void hide(const Table& t, model::LightSetup& setup) {
+        const Array* a = array(t, "hide", "lights");
+        if (!a) {
+            return;
+        }
+        for (const Value& v : *a) {
+            const auto* id = std::get_if<std::int64_t>(&v.data);
+            if (!id || *id < 0 || *id > 0x7fffffff) {
+                warn("lights: 'hide' holds legacy light ids, one is left out");
+                continue;
+            }
+            const auto lamp = static_cast<std::uint32_t>(*id);
+            if (std::find(setup.hidden.begin(), setup.hidden.end(), lamp) != setup.hidden.end()) {
+                continue;
+            }
+            if (setup.hidden.size() >= model::kMaxHiddenLamps) {
+                warn("lights: more than 256 hidden lamps, the rest is left out");
+                return;
+            }
+            setup.hidden.push_back(lamp);
+        }
     }
 
     void light(const Table& t, const std::string& where, model::LightSetup& setup) {
@@ -512,8 +535,7 @@ struct Reader {
             return;
         }
         p.bpm = ranged(t, "bpm", 1, 60000, at).value_or(600);
-        p.steps = static_cast<std::uint32_t>(
-            ranged(t, "steps", 1, model::kMaxPatternSteps, at).value_or(8));
+        p.steps = static_cast<std::uint32_t>(ranged(t, "steps", 1, model::kMaxPatternSteps, at).value_or(8));
         if (const Array* rows = array(t, "row", at)) {
             for (const Value& v : *rows) {
                 const Table* r = table(v);
@@ -669,12 +691,13 @@ struct Reader {
         }
         for (model::LightGroupDef& g : s.groups) {
             keep(g.lights, has_light, "group \"" + g.name + "\"");
-            keep(g.patterns,
-                 [&](const std::string& id) {
-                     return std::any_of(s.patterns.begin(), s.patterns.end(),
-                                        [&](const model::StepPattern& p) { return p.id == id; });
-                 },
-                 "group \"" + g.name + "\"");
+            keep(
+                g.patterns,
+                [&](const std::string& id) {
+                    return std::any_of(s.patterns.begin(), s.patterns.end(),
+                                       [&](const model::StepPattern& p) { return p.id == id; });
+                },
+                "group \"" + g.name + "\"");
         }
         // A beacon may name a group that only holds beacons: it then exists with priority 0.
         for (const model::Beacon& b : s.beacons) {
@@ -688,9 +711,9 @@ struct Reader {
             }
         }
         std::erase_if(s.surfaces, [&](const model::GlowSurface& g) {
-            const bool known = has_light(g.light) ||
-                               std::any_of(s.beacons.begin(), s.beacons.end(),
-                                           [&](const model::Beacon& b) { return b.id == g.light; });
+            const bool known =
+                has_light(g.light) || std::any_of(s.beacons.begin(), s.beacons.end(),
+                                                  [&](const model::Beacon& b) { return b.id == g.light; });
             if (!known) {
                 warn("a surface follows \"" + g.light + "\", which there is none of");
             }
@@ -708,7 +731,8 @@ struct Reader {
                             continue;
                         }
                         for (const model::PatternRow& r : p.rows) {
-                            used = used || std::find(r.lights.begin(), r.lights.end(), l.id) != r.lights.end();
+                            used =
+                                used || std::find(r.lights.begin(), r.lights.end(), l.id) != r.lights.end();
                         }
                     }
                 }
@@ -849,6 +873,7 @@ Result<LightSetupFile> read_light_setup(std::string_view text) {
         r.list(*lights, "group", s, &Reader::group);
         r.list(*lights, "surface", s, &Reader::surface);
         r.list(*lights, "move", s, &Reader::move);
+        r.hide(*lights, s);
         r.check(s);
     }
     out.warnings = std::move(r.warnings);
@@ -1068,6 +1093,9 @@ std::string write_light_setup(const model::LightSetup& setup) {
     }
     if (!list.empty()) {
         lights.set("move", Value(std::move(list)));
+    }
+    if (!setup.hidden.empty()) {
+        lights.set("hide", ids_value(setup.hidden));
     }
     root.set("lights", Value(std::move(lights)));
     return write_toml(root);

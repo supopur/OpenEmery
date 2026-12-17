@@ -44,7 +44,8 @@ file found this way lies there; 2026-12-16). The engine's list for "where used" 
 
 Any file can additionally be wrapped in the [compressed container](container.md).
 
-Our own formats: [native-mod.md](native-mod.md) (`mod.toml`).
+Our own formats: [native-mod.md](native-mod.md) (`mod.toml`), [native-map.md](native-map.md)
+(`Maps/<name>/`).
 
 ## Research tools
 

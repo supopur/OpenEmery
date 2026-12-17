@@ -24,6 +24,7 @@ inline constexpr std::size_t kMaxGlowSurfaces = 64;
 inline constexpr std::size_t kMaxSetupPolygons = 16; // of one light
 inline constexpr std::size_t kMaxPolygonPoints = 16;
 inline constexpr std::size_t kMaxLightMoves = 256;
+inline constexpr std::size_t kMaxHiddenLamps = 256;
 inline constexpr std::size_t kMaxSetupPatterns = 32;
 inline constexpr std::size_t kMaxSetupGroups = 32; // a bit each
 inline constexpr std::size_t kMaxPatternRows = 64;
@@ -81,18 +82,18 @@ struct Beacon {
     std::string id;
     Vec3 position;
     Color8 color{40, 90, 255, 255};
-    float rpm = 120;     // turns a minute; negative: clockwise
-    int beams = 1;       // evenly spaced, 1 .. kMaxBeams
-    float cone = 16;     // half angle of each beam, degrees
+    float rpm = 120; // turns a minute; negative: clockwise
+    int beams = 1;   // evenly spaced, 1 .. kMaxBeams
+    float cone = 16; // half angle of each beam, degrees
     float range = 25 * kUnitsPerMetre;
     float intensity = 1;
     LightShape shape = LightShape::Round;
-    std::vector<std::string> groups;               // switched by these
-    std::optional<Corona> corona;                  // default: a generated glow
-    std::optional<std::array<float, 2>> sweep;     // SLR mode: back and forth between two angles
-    std::optional<float> angle;                    // held at one angle
-    float start = 0;                               // angle at time 0
-    std::vector<std::uint32_t> replaces;           // legacy light ids hidden while it shows
+    std::vector<std::string> groups;           // switched by these
+    std::optional<Corona> corona;              // default: a generated glow
+    std::optional<std::array<float, 2>> sweep; // SLR mode: back and forth between two angles
+    std::optional<float> angle;                // held at one angle
+    float start = 0;                           // angle at time 0
+    std::vector<std::uint32_t> replaces;       // legacy light ids hidden while it shows
 };
 
 // One row of a step pattern: the lights it drives and in which steps they are on.
@@ -139,8 +140,13 @@ struct LightSetup {
     std::vector<LightGroupDef> groups;
     std::vector<GlowSurface> surfaces;
     std::vector<LightMove> moves;
+    // Legacy light ids whose lamps draw nothing: no corona, polygon, quad or cast light. A sidecar
+    // light that takes such an id over still shows.
+    std::vector<std::uint32_t> hidden;
 
-    bool empty() const { return lights.empty() && beacons.empty() && groups.empty() && moves.empty(); }
+    bool empty() const {
+        return lights.empty() && beacons.empty() && groups.empty() && moves.empty() && hidden.empty();
+    }
 };
 
 // What scripts set on a vehicle's beacons while the game runs (replicated; the renderer computes
@@ -153,7 +159,7 @@ struct BeaconControl {
     float sweep_min = 0, sweep_max = 0;
     bool has_rpm = false;
     float rpm = 0;
-    bool frozen = false; // held where it was at `frozen_at`
+    bool frozen = false;  // held where it was at `frozen_at`
     double frozen_at = 0; // seconds of game time
     bool operator==(const BeaconControl&) const = default;
 };

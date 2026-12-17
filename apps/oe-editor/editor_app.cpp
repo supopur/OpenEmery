@@ -1,6 +1,11 @@
 #include "editor_app.hpp"
 
 #include "ui_script.hpp"
+#include "widgets.hpp"
+
+#include "oe/editor/map_files.hpp"
+#include "oe/editor/rename_asset.hpp"
+#include "oe/vfs/path.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // the dock builder
@@ -11,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_set>
 #include <utility>
 
 namespace oe::editor_app {
@@ -40,12 +46,12 @@ void build_default_layout(ImGuiID dockspace, ImVec2 size) {
     ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockspace, size);
     ImGuiID center = dockspace;
-    const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.17f, nullptr, &center);
-    const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.24f, nullptr, &center);
-    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.42f, nullptr, &center);
+    const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
+    const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25f, nullptr, &center);
+    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.3f, nullptr, &center);
     ImGuiID upper_right = right;
     const ImGuiID lower_right =
-        ImGui::DockBuilderSplitNode(upper_right, ImGuiDir_Down, 0.5f, nullptr, &upper_right);
+        ImGui::DockBuilderSplitNode(upper_right, ImGuiDir_Down, 0.22f, nullptr, &upper_right);
     ImGui::DockBuilderDockWindow(kOutliner, left);
     ImGui::DockBuilderDockWindow(kInspector, upper_right);
     ImGui::DockBuilderDockWindow(kHistory, lower_right);
@@ -54,10 +60,6 @@ void build_default_layout(ImGuiID dockspace, ImVec2 size) {
     ImGui::DockBuilderDockWindow(kSequencer, bottom);
     ImGui::DockBuilderDockWindow(kViewport, center);
     ImGui::DockBuilderFinish(dockspace);
-}
-
-float axis(ImGuiKey positive, ImGuiKey negative) {
-    return (ImGui::IsKeyDown(positive) ? 1.0f : 0.0f) - (ImGui::IsKeyDown(negative) ? 1.0f : 0.0f);
 }
 
 } // namespace
@@ -70,14 +72,25 @@ EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferenc
     style.FrameRounding = style.GrabRounding = style.TabRounding = 3 * s;
     style.WindowRounding = style.PopupRounding = 4 * s;
     style.WindowBorderSize = 1;
+    // Compact: the editor is used on 13-inch screens.
+    style.WindowPadding = {6 * s, 6 * s};
+    style.FramePadding = {5 * s, 2 * s};
+    style.ItemSpacing = {6 * s, 3 * s};
+    style.ItemInnerSpacing = {4 * s, 3 * s};
+    style.IndentSpacing = 14 * s;
 }
 
-std::string EditorApp::open_mod(const std::filesystem::path& folder) {
+std::string EditorApp::open_mod(const std::filesystem::path& folder, std::string map) {
     auto project = editor::Project::open(folder, setup_.cache_root);
     if (!project) {
         return project.error().message;
     }
-    ask_before([this, opened = std::make_shared<std::unique_ptr<editor::Project>>(std::move(*project))] {
+    ask_before([this, opened = std::make_shared<std::unique_ptr<editor::Project>>(std::move(*project)),
+                map = std::move(map)] {
+        if (!map.empty()) {
+            view_path_ = map;
+            view_is_map_ = true;
+        }
         next_project_ = std::move(*opened);
         switch_pending_ = true;
         preferences_.add_recent_mod(to_utf8(next_project_->folder()));
@@ -130,6 +143,9 @@ void EditorApp::show(const std::string& path, bool map) {
 }
 
 std::optional<Vec3> EditorApp::selected_position() const {
+    if (lights_) {
+        return lights_->position();
+    }
     const editor::MapDocument* d = view_ ? view_->document() : nullptr;
     const editor::MapElement* e = d ? d->find(d->selection().primary()) : nullptr;
     return e ? std::optional(e->position) : std::nullopt;
@@ -180,6 +196,8 @@ void EditorApp::load_view() {
             spill = setup_.cache_root / ("undo-" + editor::to_string(editor::make_element_id()) + ".tmp");
         }
         view_ = std::make_unique<MapView>(renderer_, workspace_->files, std::move(spill));
+        controls_.reset();
+        renderer_.capture_mouse(false);
     };
     fresh();
     outliner_dirty_ = true;
@@ -190,7 +208,22 @@ void EditorApp::load_view() {
     if (view_path_.empty()) {
         return;
     }
-    const auto r = view_is_map_ ? view_->open_map(view_path_) : view_->show_model(view_path_);
+    Result<void> r;
+    if (view_is_map_ && editor::is_native_map(view_path_)) {
+        const std::filesystem::path folder = native_map_folder(view_path_);
+        if (folder.empty()) {
+            r = make_error("not found");
+        } else {
+            std::optional<editor::OpenDocument::Options> options;
+            const editor::Project* p = workspace_->project.get();
+            if (p && map_write_refusal().empty() && *folder.lexically_relative(p->folder()).begin() != "..") {
+                options = map_options(folder);
+            }
+            r = view_->open_native(view_path_, folder, std::move(options));
+        }
+    } else {
+        r = view_is_map_ ? view_->open_map(view_path_) : view_->show_model(view_path_);
+    }
     if (!r) {
         log_.add(view_path_ + ": " + r.error().message);
         view_path_.clear();
@@ -202,6 +235,227 @@ void EditorApp::load_view() {
     }
     for (const auto& note : view_->scene().notes) {
         log_.add(note);
+    }
+}
+
+std::filesystem::path EditorApp::native_map_folder(const std::string& path) const {
+    const bool base = path.starts_with("base:");
+    const std::size_t colon = path.find(':');
+    const std::string relative = colon == std::string::npos ? path : path.substr(colon + 1);
+    std::vector<std::filesystem::path> roots; // the one on top first
+    if (!base) {
+        if (const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr) {
+            roots.push_back(p->folder());
+        }
+        roots.insert(roots.end(), setup_.below.rbegin(), setup_.below.rend());
+    }
+    roots.push_back(setup_.base);
+    for (const auto& root : roots) {
+        if (root.empty()) {
+            continue;
+        }
+        const std::filesystem::path file = editor::file_in_folder(root, relative);
+        std::error_code error;
+        // A save that was cut short may have left only its list and the new files.
+        if (!file.empty() && (std::filesystem::exists(file, error) ||
+                              std::filesystem::exists(file.parent_path() / ".oesave", error))) {
+            return file.parent_path();
+        }
+    }
+    return {};
+}
+
+std::string EditorApp::map_write_refusal() const {
+    const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr;
+    if (!p) {
+        return "Open a mod to save maps: nothing is written into the game's folder.";
+    }
+    if (p->read_only() && !p->legacy()) {
+        return p->note();
+    }
+    if (p->legacy()) {
+        const std::string refusal =
+            editor::legacy_write_refusal(p->folder(), setup_.base, preferences_.writable_legacy_mods);
+        if (!refusal.empty()) {
+            return refusal;
+        }
+        if (p->state_folder().empty() && setup_.cache_root.empty()) {
+            return "There is no cache folder to keep recovery data in.";
+        }
+    }
+    return {};
+}
+
+editor::OpenDocument::Options EditorApp::map_options(const std::filesystem::path& folder) const {
+    const editor::Project& p = *workspace_->project;
+    editor::OpenDocument::Options options;
+    options.state_folder = p.state_folder().empty() ? setup_.cache_root / "maps" : p.state_folder();
+    options.state_name = folder.lexically_relative(p.folder());
+    return options;
+}
+
+std::string EditorApp::imported_map_folder() const {
+    const std::size_t colon = view_path_.find(':');
+    std::string name = colon == std::string::npos ? view_path_ : view_path_.substr(colon + 1);
+    if (name.ends_with(".e4m") || name.ends_with(".E4M")) {
+        name.resize(name.size() - 4);
+    }
+    return name.find('/') == std::string::npos ? "Maps/" + name : name;
+}
+
+std::string EditorApp::map_save_refusal() const {
+    if (!view_ || !view_->document() || view_->file()) {
+        return {};
+    }
+    if (std::string refusal = map_write_refusal(); !refusal.empty()) {
+        return refusal;
+    }
+    if (editor::is_native_map(view_path_)) {
+        return "This map belongs to another mod or the game: it cannot be saved from here.";
+    }
+    const std::filesystem::path file =
+        editor::file_in_folder(workspace_->project->folder(), imported_map_folder() + "/map.toml");
+    std::error_code error;
+    if (file.empty()) {
+        return "The map has no name to save it under.";
+    }
+    if (std::filesystem::exists(file.parent_path(), error) &&
+        !std::filesystem::is_empty(file.parent_path(), error)) {
+        return imported_map_folder() + "/ is there already: open " + imported_map_folder() + "/map.toml.";
+    }
+    return {};
+}
+
+bool EditorApp::save_map() {
+    if (!view_ || !view_->document() || !view_->loaded()) {
+        return false;
+    }
+    if (editor::OpenDocument* file = view_->file()) {
+        if (auto r = file->save(); !r) {
+            log_.add("save: " + r.error().message);
+            return false;
+        }
+        log_.add("saved " + view_path_);
+        return true;
+    }
+    if (const std::string refusal = map_save_refusal(); !refusal.empty()) {
+        log_.add("save: " + refusal);
+        return false;
+    }
+    const std::string relative = imported_map_folder() + "/map.toml";
+    const std::filesystem::path folder =
+        editor::file_in_folder(workspace_->project->folder(), relative).parent_path();
+    if (auto r = view_->save_as(relative, folder, map_options(folder)); !r) {
+        log_.add("save: " + r.error().message);
+        return false;
+    }
+    view_path_ = relative;
+    files_stale_ = true; // the asset list is read again with the next view
+    log_.add("saved as " + view_path_);
+    return true;
+}
+
+void EditorApp::rename_popup() {
+    constexpr const char* kTitle = "Rename";
+    if (rename_asset_.empty() || rename_now_) {
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(24 * em, 0));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_NoResize)) {
+        return;
+    }
+    ImGui::TextWrapped("%s", rename_asset_.c_str());
+    ImGui::SetNextItemWidth(-1);
+    const bool entered = ImGui::InputText("##name", rename_edit_.data(), rename_edit_.size(),
+                                          ImGuiInputTextFlags_EnterReturnsTrue);
+    ui_mark("rename.name");
+    if (rename_left_ > 0) {
+        ImGui::TextDisabled("%zu old files keep the old name", rename_left_);
+        help("Prototypes, maps and scripts in the original formats are not rewritten.");
+    }
+    const bool unsaved = map_edited() || (lights_ && lights_->dirty());
+    if (unsaved) {
+        ImGui::TextDisabled("Save first");
+        help("What is open has unsaved changes.");
+    }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(unsaved || !rename_edit_[0]);
+    const bool yes = ImGui::Button("Rename") || (entered && !unsaved && rename_edit_[0]);
+    ui_mark("rename.ok");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    const bool no = ImGui::Button("Cancel");
+    ui_mark("rename.cancel");
+    if (yes) {
+        rename_now_ = true;
+    } else if (no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        rename_asset_.clear();
+    }
+    if (yes || rename_asset_.empty()) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void EditorApp::rename_pending() {
+    if (!std::exchange(rename_now_, false)) {
+        return;
+    }
+    const std::string path = std::exchange(rename_asset_, {});
+    const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr;
+    if (!p || p->read_only() || !workspace_->index) {
+        return;
+    }
+    // Nothing may hold the files: the view reads them, and its map may name the asset.
+    tools_.reset();
+    lights_.reset();
+    view_.reset();
+    renderer_.release_scene();
+    const editor::AssetIndex& index = *workspace_->index;
+    const auto renamed = editor::rename_asset(p->folder(), index, index.find(path), rename_edit_.data());
+    if (!renamed) {
+        log_.add("rename: " + renamed.error().message);
+    } else {
+        log_.add("renamed " + path + " to " + renamed->path + ", " + std::to_string(renamed->maps) +
+                 " maps updated");
+        if (!view_is_map_ && vfs::fold_case(view_path_) == vfs::fold_case(path)) {
+            view_path_ = renamed->path;
+        }
+        browser_.select(renamed->path);
+        files_stale_ = true;
+    }
+    show_pending_ = true;
+}
+
+void EditorApp::map_save_popup() {
+    constexpr const char* kTitle = "New mod folder?";
+    if (!ask_new_map_) {
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("%s/", imported_map_folder().c_str());
+        help("New in this legacy mod folder, in OpenEmery's own format. The original game does not read it.");
+        ImGui::Spacing();
+        const bool yes = ImGui::Button("Save");
+        ui_mark("legacy.save");
+        ImGui::SameLine();
+        const bool no = ImGui::Button("Cancel");
+        ui_mark("legacy.cancel");
+        if (yes) {
+            save_map();
+        }
+        if (yes || no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ask_new_map_ = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 }
 
@@ -228,9 +482,28 @@ std::vector<std::string> EditorApp::map_paths() const {
     if (!assets_listed()) {
         return out;
     }
+    // Native maps of the mod are read from the folder itself, so that one just saved is there.
+    std::unordered_set<std::string> seen;
+    if (const editor::Project* p = workspace_->project.get()) {
+        std::error_code error;
+        using Iterator = std::filesystem::recursive_directory_iterator;
+        const std::filesystem::path maps = editor::file_in_folder(p->folder(), "Maps");
+        for (Iterator it(maps, error); !error && it != Iterator(); it.increment(error)) {
+            std::error_code ignored;
+            if (it->is_directory(ignored) &&
+                std::filesystem::is_regular_file(it->path() / "map.toml", ignored)) {
+                out.push_back(to_utf8(it->path().lexically_relative(p->folder()) / "map.toml"));
+                std::replace(out.back().begin(), out.back().end(), '\\', '/');
+                seen.insert(vfs::fold_case(out.back()));
+                it.disable_recursion_pending();
+            }
+        }
+        std::sort(out.begin(), out.end());
+    }
     for (const bool mod : {true, false}) { // the mod's own first
         for (const editor::Asset& a : workspace_->index->assets()) {
-            if (a.kind == model::AssetKind::Map && a.mod == mod) {
+            if (a.kind == model::AssetKind::Map && a.mod == mod &&
+                !seen.contains(vfs::fold_case(editor::asset_vfs_path(a)))) {
                 out.push_back(editor::asset_vfs_path(a));
             }
         }
@@ -255,7 +528,7 @@ bool EditorApp::select_element(const std::string& words) {
     const editor::ElementId id = d->elements()[found.front()].id;
     d->selection().set(id);
     view_->sync();
-    view_->frame_element(id);
+    gliding([&] { view_->frame_element(id); });
     return true;
 }
 
@@ -298,6 +571,7 @@ void EditorApp::ask_before(std::function<void()> then) {
 void EditorApp::frame(double time, float dt) {
     // Before anything is shown: another mod, model or map, and pictures that are let go.
     switch_workspace();
+    rename_pending();
     load_view();
     if (std::exchange(close_lights_, false)) {
         lights_.reset();
@@ -330,32 +604,42 @@ void EditorApp::frame(double time, float dt) {
     if (!tools_ && view_ && view_->document() && view_->loaded()) {
         tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
     }
-    const bool asking = ask_unsaved_ || ask_map_ || ask_lights_ || ask_legacy_save_ || palette_open_ ||
-                        dialog_ != Dialog::None || pending_recovery() != nullptr;
+    const bool asking = ask_unsaved_ || ask_map_ || ask_new_map_ || !rename_asset_.empty() || ask_lights_ ||
+                        ask_legacy_save_ || palette_open_ || dialog_ != Dialog::None ||
+                        pending_recovery() != nullptr;
     const bool typing = ImGui::GetIO().WantTextInput;
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    // A running G, R or S has the keyboard.
+    const bool transforming = (tools_ && tools_->modal()) || (lights_ && lights_->modal());
+    const bool flying = controls_.flying(); // the letters are its own
     for (const auto& b : kModernKeys) {
-        if (asking || popup || b.chord == 0) {
+        if (asking || popup || transforming || flying || b.chord == 0) {
             continue;
         }
-        // A text field keeps its own editing keys; the right mouse button flies with the letters.
+        // A text field keeps its own editing keys.
         const bool app_wide =
             b.action == Action::Save || b.action == Action::Quit || b.action == Action::ResetLayout;
-        const bool plain = (b.chord & ImGuiMod_Ctrl) == 0;
-        if (!app_wide && (typing || (plain && ImGui::IsMouseDown(ImGuiMouseButton_Right)))) {
+        if (!app_wide && typing) {
+            continue;
+        }
+        // Escape is the map tools' own; while measuring, Backspace takes a point back.
+        if ((b.action == Action::Deselect && !lights_ && b.chord == ImGuiKey_Escape) ||
+            (b.chord == ImGuiKey_Backspace && tool_settings_.measuring)) {
             continue;
         }
         // While placing, R turns the ghost.
-        if (b.action == Action::ToolScale && tools_ && tools_->placing()) {
+        if (b.action == Action::ModalRotate && tools_ && tools_->placing()) {
             continue;
         }
         const bool repeats = b.action == Action::Undo || b.action == Action::Redo ||
                              b.action == Action::PreviousObject || b.action == Action::NextObject;
-        if (ImGui::Shortcut(b.chord, ImGuiInputFlags_RouteGlobal | (repeats ? ImGuiInputFlags_Repeat : 0))) {
+        const ImGuiInputFlags flags = ImGuiInputFlags_RouteGlobal | (repeats ? ImGuiInputFlags_Repeat : 0);
+        const ImGuiKeyChord row = preferences_.emulate_numpad ? emulated_numpad(b.chord) : 0;
+        if (ImGui::Shortcut(b.chord, flags) || (row != 0 && ImGui::Shortcut(row, flags))) {
             run(b.action);
         }
     }
-    if (tools_ && !asking && !popup && !typing) {
+    if (tools_ && !asking && !popup && !typing && !flying) {
         tools_->keys(dt);
     }
     menu_bar(); // before the dock space, which fills what the bar leaves
@@ -377,13 +661,39 @@ void EditorApp::frame(double time, float dt) {
     if (const std::string prototype = browser_.take_place(); !prototype.empty() && tools_) {
         tools_->place(prototype);
     }
+    if (const std::string path = browser_.take_rename(); !path.empty() && workspace_ && workspace_->index) {
+        const editor::AssetIndex& index = *workspace_->index;
+        if (const std::size_t at = index.find(path); at < index.size()) {
+            rename_asset_ = path;
+            const std::string_view name = index.assets()[at].name();
+            std::snprintf(rename_edit_.data(), rename_edit_.size(), "%.*s",
+                          static_cast<int>(std::min(name.find_last_of('.'), name.size())), name.data());
+            rename_left_ = editor::rename_leaves(index, at).size();
+        }
+    }
+    // "Edit", from the browser or from an object of the map.
+    std::string edited = browser_.take_edit();
+    if (edited.empty() && tools_) {
+        edited = tools_->take_edit();
+    }
+    if (!edited.empty()) {
+        show_model(edited);
+    }
     about_popup();
     recovery_popup();
     unsaved_popup();
     map_popup();
+    map_save_popup();
+    rename_popup();
     lights_popups();
     palette_popup();
     if (editor::OpenDocument* file = lights_ ? lights_->file() : nullptr) {
+        file->tick(time);
+        for (const auto& problem : file->take_problems()) {
+            log_.add(problem);
+        }
+    }
+    if (editor::OpenDocument* file = view_ ? view_->file() : nullptr) {
         file->tick(time);
         for (const auto& problem : file->take_problems()) {
             log_.add(problem);
@@ -400,6 +710,8 @@ void EditorApp::frame(double time, float dt) {
         workspace_->thumbnails->update(8);
     }
     in_frame_ = false;
+    pinch_ = 1;
+    motion_ = {};
 
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     if (size.x >= 1 && size.y >= 1) { // not while minimized
@@ -426,7 +738,14 @@ bool EditorApp::view_settled() const {
 void EditorApp::run(Action action) {
     switch (action) {
     case Action::Save:
-        if (!lights_) {
+        if (!lights_ && view_ && view_->document()) {
+            const editor::Project* p = workspace_->project.get();
+            if (!view_->file() && p && p->legacy() && map_save_refusal().empty()) {
+                ask_new_map_ = true;
+            } else {
+                save_map();
+            }
+        } else if (!lights_) {
             save();
         } else if (lights_->adds_to_legacy_mod()) {
             ask_legacy_save_ = true;
@@ -448,9 +767,37 @@ void EditorApp::run(Action action) {
     case Action::Place:
         start_placing_selected_asset();
         return;
+    case Action::SidePanel:
+        preferences_.show_inspector = !preferences_.show_inspector;
+        return;
+    case Action::ViewFront:
+    case Action::ViewBack:
+    case Action::ViewRight:
+    case Action::ViewLeft:
+    case Action::ViewTop:
+    case Action::ViewBottom:
+    case Action::ViewOpposite:
+    case Action::ViewOrtho:
+    case Action::OrbitLeft:
+    case Action::OrbitRight:
+    case Action::OrbitUp:
+    case Action::OrbitDown:
+    case Action::ZoomIn:
+    case Action::ZoomOut:
+    case Action::Fly:
+        view_action(action);
+        return;
     default:
         break;
     }
+    if (view_ && (action == Action::FrameSelection || action == Action::FrameAll)) {
+        gliding([&] { run_in_view(action); });
+        return;
+    }
+    run_in_view(action);
+}
+
+void EditorApp::run_in_view(Action action) {
     if (lights_ && lights_->run(action)) {
         return;
     }
@@ -482,6 +829,64 @@ void EditorApp::run(Action action) {
         if (view_ && !view_path_.empty()) {
             view_->frame_all();
         }
+        break;
+    default:
+        break;
+    }
+}
+
+void EditorApp::view_action(Action action) {
+    if (!view_) {
+        return;
+    }
+    render::Camera& camera = view_->scene().camera;
+    const bool vehicle = !view_->document(); // a prototype is seen as itself, a map as the world
+    constexpr float kStep = 0.2617994f;      // 15 degrees
+    const auto side = [&](editor::ViewSide s) { controls_.look_from(camera, s, vehicle); };
+    switch (action) {
+    case Action::ViewFront:
+        side(editor::ViewSide::Front);
+        break;
+    case Action::ViewBack:
+        side(editor::ViewSide::Back);
+        break;
+    case Action::ViewRight:
+        side(editor::ViewSide::Right);
+        break;
+    case Action::ViewLeft:
+        side(editor::ViewSide::Left);
+        break;
+    case Action::ViewTop:
+        side(editor::ViewSide::Top);
+        break;
+    case Action::ViewBottom:
+        side(editor::ViewSide::Bottom);
+        break;
+    case Action::ViewOpposite:
+        controls_.look_opposite(camera, vehicle);
+        break;
+    case Action::ViewOrtho:
+        controls_.toggle_orthographic(camera);
+        break;
+    case Action::OrbitLeft:
+        controls_.orbit_step(camera, kStep, 0, viewport_world());
+        break;
+    case Action::OrbitRight:
+        controls_.orbit_step(camera, -kStep, 0, viewport_world());
+        break;
+    case Action::OrbitUp:
+        controls_.orbit_step(camera, 0, kStep, viewport_world());
+        break;
+    case Action::OrbitDown:
+        controls_.orbit_step(camera, 0, -kStep, viewport_world());
+        break;
+    case Action::ZoomIn:
+    case Action::ZoomOut:
+        controls_.zoom(camera, action == Action::ZoomIn ? 1.0f : -1.0f, viewport_world());
+        break;
+    case Action::Fly:
+        controls_.start_flying(camera);
+        renderer_.capture_mouse(true);
         break;
     default:
         break;
@@ -606,11 +1011,14 @@ void EditorApp::edit_menu() {
     }
     ImGui::Separator();
     if (lights_) {
-        menu_item(Action::Delete);
-        if (ImGui::MenuItem("Mirror to the other side", key_text(binding(Action::Duplicate).chord).c_str())) {
-            run(Action::Duplicate);
+        for (const Action a :
+             {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut, Action::Copy,
+              Action::Paste, Action::Duplicate, Action::DuplicateGrab, Action::Mirror, Action::Hide,
+              Action::UnhideAll, Action::Delete, Action::SelectAll, Action::Deselect}) {
+            ImGui::BeginDisabled(!lights_->can(a));
+            menu_item(a);
+            ImGui::EndDisabled();
         }
-        ui_mark("action.Mirror");
         ImGui::EndMenu();
         return;
     }
@@ -622,8 +1030,9 @@ void EditorApp::edit_menu() {
         return;
     }
     ImGui::BeginDisabled(!tools_);
-    for (const Action a :
-         {Action::Cut, Action::Copy, Action::Paste, Action::Duplicate, Action::Delete, Action::SelectAll}) {
+    for (const Action a : {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut,
+                           Action::Copy, Action::Paste, Action::Duplicate, Action::DuplicateGrab,
+                           Action::Delete, Action::SelectAll, Action::Deselect}) {
         menu_item(a);
     }
     ImGui::Separator();
@@ -664,7 +1073,8 @@ void EditorApp::menu_bar() {
         ImGui::Separator();
         map_menu();
         ImGui::Separator();
-        ImGui::BeginDisabled(lights_ ? !lights_->file() : !document_);
+        const bool map = view_ && view_->document();
+        ImGui::BeginDisabled(lights_ ? !lights_->file() : !map && !document_);
         menu_item(Action::Save);
         ImGui::EndDisabled();
         menu_item(Action::Quit);
@@ -680,6 +1090,47 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
         ImGui::Separator();
         layer_menu();
+        ImGui::BeginDisabled(!view_);
+        const bool views = ImGui::BeginMenu("Camera");
+        ui_mark("menu.camera");
+        if (views) {
+            for (const Action v : {Action::ViewFront, Action::ViewBack, Action::ViewRight, Action::ViewLeft,
+                                   Action::ViewTop, Action::ViewBottom, Action::ViewOrtho}) {
+                menu_item(v);
+            }
+            ImGui::Separator();
+            menu_item(Action::Fly);
+            tip("WASD moves, Q and E go down and up, Shift faster, Alt slower, the wheel changes the "
+                "speed. Click or Enter: stay. Right click or Esc: go back.");
+            ImGui::MenuItem("Trackball", nullptr, &preferences_.orbit_trackball);
+            tip("Orbit freely; off: Z stays up");
+            ImGui::MenuItem("Zoom to mouse", nullptr, &preferences_.zoom_to_pointer);
+            tip("Zoom towards the pointer instead of the middle");
+            ImGui::MenuItem("Orbit selection", nullptr, &preferences_.orbit_selection);
+            tip("Orbit around the selected objects");
+            ImGui::MenuItem("Auto depth", nullptr, &preferences_.auto_depth);
+            tip("Orbit, pan and zoom around what is under the pointer");
+            ImGui::MenuItem("Smooth views", nullptr, &preferences_.smooth_views);
+            tip("View changes glide");
+            ImGui::Separator();
+            ImGui::MenuItem("Emulate numpad", nullptr, &preferences_.emulate_numpad);
+            tip("1, 3, 7, 5 and . on the number row work as on a numpad");
+            const bool navigation = ImGui::BeginMenu("Scrolling");
+            tip("Touchpad: two fingers orbit, with Shift pan, with Ctrl zoom; pinch zooms. "
+                "Mouse: the middle button orbits, with Shift pans, with Ctrl zooms; the wheel zooms.");
+            if (navigation) {
+                static constexpr const char* kNames[] = {"Automatic", "Touchpad", "Mouse"};
+                for (std::size_t i = 0; i < std::size(kNames); ++i) {
+                    const auto value = static_cast<editor::Navigation>(i);
+                    if (ImGui::MenuItem(kNames[i], nullptr, preferences_.navigation == value)) {
+                        preferences_.navigation = value;
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::EndDisabled();
         menu_item(Action::FrameSelection);
         menu_item(Action::FrameAll);
         menu_item(Action::ResetLayout);
@@ -698,7 +1149,12 @@ void EditorApp::menu_bar() {
     }
     if (view_ && view_->document()) {
         ImGui::Separator();
-        ImGui::TextDisabled("%s%s", view_path_.c_str(), map_edited() ? "* (cannot be saved yet)" : "");
+        const std::string shown = editor::is_native_map(view_path_)
+                                      ? view_path_.substr(0, view_path_.find_last_of('/'))
+                                      : view_path_;
+        ImGui::TextDisabled("%s%s", shown.substr(shown.find_last_of("/:") + 1).c_str(),
+                            map_edited() ? "*" : "");
+        tip(map_edited() ? "Unsaved changes" : view_path_.c_str());
     }
     if (lights_) {
         ImGui::Separator();
@@ -733,7 +1189,7 @@ void EditorApp::update_title() {
 }
 
 void EditorApp::dock_space() {
-    const ImGuiID id = ImHashStr("oe-editor dockspace");
+    const ImGuiID id = ImHashStr("oe-editor dockspace 2");
     const ImGuiViewport* window = ImGui::GetMainViewport();
     if (reset_layout_) {
         preferences_.show_viewport = preferences_.show_outliner = preferences_.show_inspector =
@@ -793,9 +1249,7 @@ void EditorApp::viewport_panel(double time, float dt) {
                 }
                 ui_mark("tool.Environment");
                 environment_popup();
-                ImGui::SameLine();
                 lights_->toolbar();
-                ImGui::NewLine();
             }
         }
         const ImVec2 picture_size = ImGui::GetContentRegionAvail();
@@ -803,18 +1257,37 @@ void EditorApp::viewport_panel(double time, float dt) {
         const auto picture_height = static_cast<std::uint32_t>(std::max(1.0f, picture_size.y * scale.y));
         const ImVec2 from = ImGui::GetCursorScreenPos();
         const ImVec2 to(from.x + picture_size.x, from.y + picture_size.y);
+        // The navigation gizmo first: what is submitted first gets the pointer. Its buttons are
+        // drawn on a layer above the picture.
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->ChannelsSplit(2);
+        draw->ChannelsSetCurrent(1);
+        controls_.options = {preferences_.orbit_trackball, preferences_.zoom_to_pointer,
+                             preferences_.orbit_selection, preferences_.auto_depth,
+                             preferences_.smooth_views};
+        controls_.update(scene.camera, dt);
+        const Vec2 at{from.x, from.y}, extent{picture_size.x, picture_size.y};
+        picture_from_ = at;
+        picture_extent_ = extent;
+        const bool frame =
+            nav_.controls(scene.camera, controls_, viewport_world(), from, picture_size, !view_->document());
+        draw->ChannelsSetCurrent(0);
         // A button over the whole picture keeps drags in the viewport (they would move the window).
         ImGui::InvisibleButton("view", ImVec2(std::max(1.0f, picture_size.x), std::max(1.0f, picture_size.y)),
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                                    ImGuiButtonFlags_MouseButtonMiddle);
         ui_mark("viewport");
-        if (tools_) {
+        // Flying has the pointer: its clicks only end it.
+        if (tools_ && !controls_.flying()) {
             tools_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
-        if (lights_) {
+        if (lights_ && !controls_.flying()) {
             lights_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
         control_camera(dt);
+        if (frame) {
+            run(Action::FrameSelection);
+        }
 
         const float aspect = static_cast<float>(picture_width) / static_cast<float>(picture_height);
         scene.advance_sun(dt);
@@ -826,7 +1299,6 @@ void EditorApp::viewport_panel(double time, float dt) {
         const auto* shadows = scene.shadow_frame(aspect, picture_height, dt);
         const auto picture =
             renderer_.draw_to_view(0, params, scene.visible(aspect), picture_width, picture_height, shadows);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
         if (picture) {
             draw->AddImage(ImTextureRef(static_cast<ImTextureID>(*picture)), from, to);
         } else if (picture.error().message != view_error_) {
@@ -840,10 +1312,16 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (lights_) {
             lights_->draw(*draw, {from.x, from.y}, {picture_size.x, picture_size.y}, time);
         }
+        if (const std::string message = controls_.take_message(); !message.empty()) {
+            log_.add(message);
+        }
+        draw->ChannelsSetCurrent(1);
+        nav_.draw(*draw, scene.camera);
+        draw->ChannelsSetCurrent(0);
         const float pad = ImGui::GetStyle().ItemSpacing.x;
         std::string text = view_path_;
         if (view_path_.empty()) {
-            text = "Nothing open. File > Open map, or double-click a map in the asset browser.";
+            text = "Nothing open: File > Open map";
         } else if (!view_->loaded()) {
             text += "  (loading)";
         }
@@ -853,37 +1331,121 @@ void EditorApp::viewport_panel(double time, float dt) {
                                                : std::string();
             !hint.empty()) {
             draw->AddText(ImVec2(from.x + pad, from.y + pad + ImGui::GetTextLineHeightWithSpacing()),
-                          IM_COL32(255, 230, 120, 230), hint.c_str());
+                          IM_COL32(255, 230, 120, 230), platform_keys(hint).c_str());
         }
+        draw->ChannelsMerge();
     }
     ImGui::End();
 }
 
-// Left drag (also with Alt): orbit. Middle drag: pan. Wheel: zoom. Right drag: look around, and
-// WASD flies, Q and E down and up, Shift faster.
-void EditorApp::control_camera(float dt) {
-    const ImGuiIO& io = ImGui::GetIO();
-    viewer::Scene& scene = view_->scene();
-    render::OrbitCamera& camera = scene.camera;
-    if (ImGui::IsItemActive()) { // a button went down here and is still held
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
-            camera.look(io.MouseDelta.x, io.MouseDelta.y);
-            // At the pace of what is looked at, and never so slow that a close-up cannot leave.
-            const float pace =
-                std::max(camera.distance, scene.zoom_min * 4) * dt * (io.KeyShift ? 2.5f : 0.8f);
-            camera.fly(axis(ImGuiKey_D, ImGuiKey_A) * pace, axis(ImGuiKey_W, ImGuiKey_S) * pace,
-                       axis(ImGuiKey_E, ImGuiKey_Q) * pace);
-        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
-            camera.drag_pan(io.MouseDelta.x, io.MouseDelta.y);
-        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !(tools_ && tools_->owns_left()) &&
-                   !(lights_ && lights_->owns_left()) &&
-                   io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16) {
-            camera.drag_orbit(io.MouseDelta.x, io.MouseDelta.y);
+editor::ViewportWorld EditorApp::viewport_world() {
+    editor::ViewportWorld world;
+    if (!view_) {
+        return world;
+    }
+    world.min_distance = view_->scene().zoom_min;
+    world.max_distance = view_->scene().zoom_max;
+    world.selection = selected_position();
+    if (lights_) {
+        world.selection = lights_->position();
+    } else if (const editor::MapDocument* d = view_->document(); d && d->selection().size() > 1) {
+        Vec3 sum{};
+        float n = 0;
+        for (const editor::ElementId id : d->selection().ids()) {
+            if (const editor::MapElement* e = d->find(id)) {
+                sum = render::operator+(sum, e->position);
+                n += 1;
+            }
+        }
+        if (n > 0) {
+            world.selection = render::operator*(sum, 1 / n);
         }
     }
-    if (ImGui::IsItemHovered() && io.MouseWheel != 0) {
-        camera.zoom(io.MouseWheel, scene.zoom_min, scene.zoom_max);
+    world.surface_at = [this](Vec2 at) { return view_->surface_at(at, picture_extent_, {}); };
+    return world;
+}
+
+void EditorApp::gliding(const std::function<void()>& move) {
+    if (!view_) {
+        move();
+        return;
     }
+    render::Camera& camera = view_->scene().camera;
+    const render::Camera before = camera;
+    camera = controls_.goal(camera); // frame as seen where the view is heading
+    move();
+    controls_.glide(camera, before);
+}
+
+// The devices to the camera; what does what is oe/editor/viewport_controller.hpp's. The item just
+// submitted is the picture's.
+void EditorApp::control_camera(float dt) {
+    const ImGuiIO& io = ImGui::GetIO();
+    render::Camera& camera = view_->scene().camera;
+    if (controls_.flying()) {
+        fly(dt);
+        return;
+    }
+    editor::ViewportInput in;
+    in.pointer = {io.MousePos.x - picture_from_.x, io.MousePos.y - picture_from_.y};
+    in.size = picture_extent_;
+    // Alt with the left button stands for the middle one, unless a tool drags with it.
+    const bool stands_in = io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                           !(tools_ && tools_->owns_left()) && !(lights_ && lights_->owns_left()) &&
+                           io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16;
+    in.middle = ImGui::IsItemActive() && (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || stands_in);
+    in.drag = {io.MouseDelta.x, io.MouseDelta.y};
+    in.shift = io.KeyShift;
+    in.command = io.KeyCtrl || io.KeySuper;
+    in.time = ImGui::GetTime();
+    if (ImGui::IsItemHovered()) { // the lists scroll themselves
+        const float x = io.MouseWheelH, y = io.MouseWheel;
+        if (x != 0 || y != 0) {
+            in.scroll = {x, y};
+            in.touchpad = preferences_.navigation == editor::Navigation::Touchpad ||
+                          (preferences_.navigation == editor::Navigation::Auto &&
+                           scroll_source_.touchpad(x, y, in.time));
+        }
+        in.pinch = pinch_;
+    }
+    controls_.input(camera, in, viewport_world());
+}
+
+void EditorApp::fly(float dt) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const auto axis = [](ImGuiKey plus, ImGuiKey minus) {
+        return (ImGui::IsKeyDown(plus) ? 1.0f : 0.0f) - (ImGui::IsKeyDown(minus) ? 1.0f : 0.0f);
+    };
+    render::Camera& camera = view_->scene().camera;
+    editor::FlyInput in;
+    // A captured pointer reports its own movement; a script moves ImGui's.
+    in.look = motion_.x != 0 || motion_.y != 0 ? motion_ : Vec2{io.MouseDelta.x, io.MouseDelta.y};
+    in.right = axis(ImGuiKey_D, ImGuiKey_A);
+    in.forward = axis(ImGuiKey_W, ImGuiKey_S);
+    in.up = axis(ImGuiKey_E, ImGuiKey_Q);
+    in.fast = io.KeyShift;
+    in.slow = io.KeyAlt;
+    in.wheel = io.MouseWheel;
+    in.dt = dt;
+    controls_.fly(camera, in, viewport_world());
+    // On release, so that the click does nothing else.
+    const bool stay = ImGui::IsMouseReleased(ImGuiMouseButton_Left) ||
+                      ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                      ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    const bool back =
+        ImGui::IsMouseReleased(ImGuiMouseButton_Right) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    if (stay || back) {
+        controls_.stop_flying(camera, stay);
+        renderer_.capture_mouse(false);
+    }
+}
+
+std::optional<EditorApp::CameraState> EditorApp::camera_state() const {
+    if (!view_) {
+        return std::nullopt;
+    }
+    const render::Camera& c = view_->scene().camera;
+    return CameraState{c.yaw(), c.pitch(), c.distance, c.pivot};
 }
 
 void EditorApp::asset_panel() {
@@ -941,7 +1503,7 @@ void EditorApp::map_menu() {
             ui_mark("menu.map." + path);
         }
         if (paths.empty()) {
-            ImGui::TextDisabled("No maps.");
+            ImGui::TextDisabled("No maps");
         }
         ImGui::EndMenu();
     }
@@ -986,7 +1548,13 @@ std::string EditorApp::create_mod() {
     if (!project) {
         return project.error().message;
     }
-    return open_mod((*project)->folder());
+    const auto first = codec::native::write_map(editor::flat_native_map());
+    const auto saved = first ? editor::save_map_folder((*project)->folder() / "Maps" / "first", *first)
+                             : Result<std::size_t>(first.error());
+    if (!saved) {
+        return "the first map: " + saved.error().message;
+    }
+    return open_mod((*project)->folder(), "Maps/first/map.toml");
 }
 
 void EditorApp::mod_dialog() {
@@ -1003,8 +1571,8 @@ void EditorApp::mod_dialog() {
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize)) {
         return;
     }
-    ImGui::TextDisabled("%s",
-                        create ? "A folder that is new or empty:" : "A mod project or a legacy mod folder:");
+    ImGui::TextDisabled("%s", create ? "Empty folder" : "Mod folder");
+    help(create ? "A folder that is new or empty" : "A mod project or a legacy mod folder");
     ImGui::SetNextItemWidth(-7 * em);
     ImGui::InputText("##folder", folder_edit_.data(), folder_edit_.size());
     ui_mark("dialog.folder");
@@ -1020,7 +1588,7 @@ void EditorApp::mod_dialog() {
     if (create) {
         ImGui::InputText("Id", id_edit_.data(), id_edit_.size());
         ui_mark("dialog.id");
-        ImGui::SetItemTooltip("Letters, digits and '_'");
+        tip("Letters, digits and '_'");
         ImGui::InputText("Name", mod_name_edit_.data(), mod_name_edit_.size());
         ui_mark("dialog.name");
         ImGui::InputText("Version", version_edit_.data(), version_edit_.size());
@@ -1077,7 +1645,8 @@ void EditorApp::outliner_panel() {
                 }
             }
         } else {
-            ImGui::TextDisabled("No map open.\nFile > Open map lists what is placed on one here.");
+            ImGui::TextDisabled("No map");
+            help("File > Open map lists what is placed on one here.");
         }
     }
     ImGui::End();
@@ -1134,7 +1703,7 @@ void EditorApp::inspector_panel() {
             }
         } else if (!map) {
             name_active_ = false;
-            ImGui::TextDisabled("Nothing selected.");
+            ImGui::TextDisabled("No selection");
         }
     }
     ImGui::End();
@@ -1184,14 +1753,17 @@ void EditorApp::history_panel() {
             }
             ImGui::EndChild();
             history_shown_ = position;
-            ImGui::TextDisabled("%zu steps, %zu KB, %zu on disk", history.size(),
-                                history.memory_used() / 1024, history.steps_on_disk());
+            ImGui::TextDisabled("%zu steps", history.size());
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%zu KB in memory, %zu steps on disk", history.memory_used() / 1024,
+                                  history.steps_on_disk());
+            }
             history.jump(target); // after the list: it changes what the list shows
             if (map) {
                 view_->sync();
             }
         } else {
-            ImGui::TextDisabled("No document.");
+            ImGui::TextDisabled("No document");
         }
     }
     ImGui::End();
@@ -1201,11 +1773,14 @@ editor::OpenDocument* EditorApp::pending_recovery() {
     if (lights_ && lights_->file() && lights_->file()->recovery_available()) {
         return lights_->file();
     }
+    if (view_ && view_->waiting()) {
+        return view_->file();
+    }
     return document_ && document_->recovery_available() ? document_ : nullptr;
 }
 
 void EditorApp::recovery_popup() {
-    constexpr const char* kTitle = "Unsaved changes of an earlier run";
+    constexpr const char* kTitle = "Recover changes?";
     editor::OpenDocument* document = pending_recovery();
     if (!document) {
         return;
@@ -1215,8 +1790,11 @@ void EditorApp::recovery_popup() {
     }
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const std::size_t changes = document->recovery_changes();
-        ImGui::Text("%s has %zu change%s that %s never saved.", document->file().filename().string().c_str(),
-                    changes, changes == 1 ? "" : "s", changes == 1 ? "was" : "were");
+        const std::filesystem::path shown = document->file().filename() == "map.toml"
+                                                ? document->file().parent_path().filename()
+                                                : document->file().filename();
+        ImGui::Text("%s: %zu unsaved", to_utf8(shown).c_str(), changes);
+        help("Changes of an earlier run that were never saved");
         ImGui::Spacing();
         const bool recover = ImGui::Button("Recover");
         ui_mark("recovery.recover");
@@ -1232,6 +1810,13 @@ void EditorApp::recovery_popup() {
             log_.add("unsaved changes discarded (kept as journal.discarded)");
             ImGui::CloseCurrentPopup();
         }
+        if ((recover || discard) && view_ && view_->file() == document) {
+            if (auto r = view_->resume(); !r) {
+                log_.add(view_path_ + ": " + r.error().message);
+                view_path_.clear();
+                show_pending_ = true;
+            }
+        }
         ImGui::EndPopup();
     }
 }
@@ -1245,7 +1830,7 @@ void EditorApp::unsaved_popup() {
         ImGui::OpenPopup(kTitle);
     }
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("%s has unsaved changes.", document_->file().filename().string().c_str());
+        ImGui::TextUnformatted(document_->file().filename().string().c_str());
         ImGui::Spacing();
         bool done = false;
         bool go_on = false;
@@ -1297,6 +1882,7 @@ void EditorApp::edit_lights() {
     setup.base = setup_.base;
     setup.cache_root = setup_.cache_root;
     setup.writable_legacy_mods = preferences_.writable_legacy_mods;
+    setup.clip = &light_clip_;
     auto opened = LightTools::open(*view_, setup, log_);
     if (!opened) {
         log_.add("lights: " + opened.error().message);
@@ -1338,15 +1924,15 @@ void EditorApp::sequencer_panel() {
 }
 
 void EditorApp::lights_popups() {
-    constexpr const char* kLegacy = "Add a file to the legacy mod?";
-    constexpr const char* kUnsaved = "Save the lights?";
+    constexpr const char* kLegacy = "New mod file?";
+    constexpr const char* kUnsaved = "Save lights?";
     if (ask_legacy_save_ && lights_) {
         if (!ImGui::IsPopupOpen(kLegacy)) {
             ImGui::OpenPopup(kLegacy);
         }
         if (ImGui::BeginPopupModal(kLegacy, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("%s is new in this legacy mod folder. Only this file is written.",
-                        lights_->name().c_str());
+            ImGui::TextUnformatted(lights_->name().c_str());
+            help("New in this legacy mod folder. Only this file is written.");
             ImGui::Spacing();
             const bool yes = ImGui::Button("Save");
             ui_mark("legacy.save");
@@ -1371,11 +1957,13 @@ void EditorApp::lights_popups() {
         ImGui::OpenPopup(kUnsaved);
     }
     if (ImGui::BeginPopupModal(kUnsaved, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("%s has unsaved changes.", lights_->name().c_str());
+        ImGui::TextUnformatted(lights_->name().c_str());
         if (!lights_->read_only_reason().empty()) {
-            ImGui::TextUnformatted(lights_->read_only_reason().c_str());
+            ImGui::TextDisabled("Read only");
+            help(lights_->read_only_reason().c_str());
         } else if (lights_->adds_to_legacy_mod()) {
-            ImGui::TextUnformatted("Saving adds this file to the legacy mod folder.");
+            ImGui::TextDisabled("New mod file");
+            help("Saving adds this file to the legacy mod folder.");
         }
         ImGui::Spacing();
         bool done = false, go_on = false;
@@ -1415,9 +2003,8 @@ void EditorApp::lights_popups() {
     }
 }
 
-// A map cannot be written yet: dropping an edited one loses the edits.
 void EditorApp::map_popup() {
-    constexpr const char* kTitle = "Drop the map's changes?";
+    constexpr const char* kTitle = "Save map?";
     if (!ask_map_) {
         return;
     }
@@ -1425,19 +2012,45 @@ void EditorApp::map_popup() {
         ImGui::OpenPopup(kTitle);
     }
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("%s has been changed. Maps cannot be saved yet, so the changes would be lost.",
-                    view_path_.c_str());
+        ImGui::TextUnformatted(view_path_.c_str());
+        const std::string refusal = map_save_refusal();
+        if (!refusal.empty()) {
+            ImGui::TextDisabled("Cannot be saved");
+            help(refusal.c_str());
+        } else if (view_ && !view_->file()) {
+            ImGui::TextDisabled("Saves as %s/", imported_map_folder().c_str());
+            help("A new native map in the open mod.");
+        }
         ImGui::Spacing();
-        const bool drop = ImGui::Button("Drop changes");
-        ui_mark("map.drop");
+        bool done = false, go_on = false;
+        ImGui::BeginDisabled(!refusal.empty());
+        const bool keep = ImGui::Button("Save");
+        ui_mark("map.save");
+        ImGui::EndDisabled();
+        if (keep) {
+            go_on = save_map();
+            done = true;
+        }
         ImGui::SameLine();
-        const bool keep = ImGui::Button("Cancel");
+        const bool drop = ImGui::Button("Don't save");
+        ui_mark("map.drop");
+        if (drop) {
+            if (editor::OpenDocument* file = view_->file()) {
+                file->discard_changes();
+            }
+            view_->history()->clear(); // it counts as unchanged now
+            go_on = done = true;
+        }
+        ImGui::SameLine();
+        const bool cancel = ImGui::Button("Cancel");
         ui_mark("map.keep");
-        if (drop || keep || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            done = true;
+        }
+        if (done) {
             ask_map_ = false;
             const std::function<void()> then = std::exchange(after_map_, nullptr);
-            if (drop && then) {
-                view_->history()->clear(); // it counts as unchanged now
+            if (go_on && then) {
                 then();
             }
             ImGui::CloseCurrentPopup();
@@ -1450,15 +2063,16 @@ void EditorApp::log_panel() {
     if (!preferences_.show_log) {
         return;
     }
-    if (ImGui::Begin(kLog, &preferences_.show_log, ImGuiWindowFlags_HorizontalScrollbar)) {
+    if (ImGui::Begin(kLog, &preferences_.show_log)) {
         const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
-        ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(log_.lines().size()));
-        while (clipper.Step()) {
-            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-                ImGui::TextUnformatted(log_.lines()[static_cast<std::size_t>(i)].c_str());
-            }
+        // Wrapped lines differ in height, so no clipper: only the last lines are laid out.
+        constexpr std::size_t kShown = 500;
+        const std::size_t count = log_.lines().size();
+        ImGui::PushTextWrapPos(0);
+        for (std::size_t i = count > kShown ? count - kShown : 0; i < count; ++i) {
+            ImGui::TextUnformatted(log_.lines()[i].c_str());
         }
+        ImGui::PopTextWrapPos();
         if (at_end) {
             ImGui::SetScrollHereY(1.0f);
         }
@@ -1472,9 +2086,10 @@ void EditorApp::about_popup() {
         open_about_ = false;
     }
     if (ImGui::BeginPopupModal("About oe-editor", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("oe-editor, the editor of OpenEmery");
+        ImGui::TextUnformatted("oe-editor");
         ImGui::Text("Renderer: %s. Dear ImGui %s.", renderer_.backend().c_str(), ImGui::GetVersion());
-        ImGui::TextUnformatted("OpenEmery ships no game data: you supply your own copy of the game.");
+        ImGui::TextUnformatted("Part of OpenEmery");
+        help("OpenEmery ships no game data: you supply your own copy of the game.");
         ImGui::Spacing();
         if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();

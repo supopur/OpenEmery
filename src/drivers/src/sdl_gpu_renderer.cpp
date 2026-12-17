@@ -155,6 +155,7 @@ constexpr float kOverlayAlphaCutoff = 0.004f; // overlays: skip pixels that woul
 // and at least kOverlayPullUnits (see mesh_vertex.glsl).
 constexpr float kOverlayPull = 0.002f;
 constexpr float kOverlayPullUnits = 0.5f;
+constexpr float kUsualLens = 2.07f; // 1 / tan(fov / 2) of render::Camera::kDefaultFov
 constexpr std::uint32_t kWaveMapSize = 256;
 constexpr std::uint8_t kMaxOverlayLayers = 8;
 
@@ -259,6 +260,11 @@ class SdlGpuRenderer final : public Renderer {
     void set_title(const char* title) override {
         if (window_) {
             SDL_SetWindowTitle(window_, title);
+        }
+    }
+    void capture_mouse(bool on) override {
+        if (window_) {
+            SDL_SetWindowRelativeMouseMode(window_, on);
         }
     }
     void show_cursor(bool show) override {
@@ -418,9 +424,9 @@ class SdlGpuRenderer final : public Renderer {
     void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
     void record_hero_shadows(SDL_GPUCommandBuffer* cmd, const render::HeroFrame& heroes);
     void record_vehicle_shadows(SDL_GPUCommandBuffer* cmd, const render::EmergencyShadowFrame& shadows);
-    std::size_t hero_base_ = 0; // of the hero lights' renders in shadow_bases_
+    std::size_t hero_base_ = 0;    // of the hero lights' renders in shadow_bases_
     std::size_t vehicle_base_ = 0; // of the vehicles' emergency shadows
-    std::size_t lamp_base_ = 0; // of the lamp map's renders in shadow_bases_
+    std::size_t lamp_base_ = 0;    // of the lamp map's renders in shadow_bases_
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
     WaterUniforms water_{};
@@ -621,6 +627,8 @@ SdlGpuRenderer::~SdlGpuRenderer() {
 Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     wait_for_gpu_ = config.wait_for_gpu;
     depth_prepass_ = config.depth_prepass;
+    // Two fingers on a Mac's touchpad keep a list rolling, as in other programs.
+    SDL_SetHint(SDL_HINT_MAC_SCROLL_MOMENTUM, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         return make_error(sdl_error("SDL_Init"));
     }
@@ -1357,6 +1365,13 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         case SDL_EVENT_MOUSE_WHEEL:
             input.wheel += e.wheel.y;
             break;
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+        case SDL_EVENT_PINCH_UPDATE:
+            if (e.pinch.scale > 0) {
+                input.pinch *= e.pinch.scale;
+            }
+            break;
+#endif
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT) {
@@ -1415,8 +1430,10 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         input.debug_ui_mouse = io.WantCaptureMouse;
         input.debug_ui_keyboard = io.WantCaptureKeyboard;
         if (input.debug_ui_mouse) {
-            input.mouse_dx = 0;
-            input.mouse_dy = 0;
+            if (!(window_ && SDL_GetWindowRelativeMouseMode(window_))) {
+                input.mouse_dx = 0;
+                input.mouse_dy = 0;
+            }
             input.wheel = 0;
             input.left_button = input.right_button = input.middle_button = false;
             input.left_clicked = input.right_clicked = input.left_double_clicked = false;
@@ -2079,8 +2096,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             return r;
         }
     }
-    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows);
-        !r) {
+    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows); !r) {
         return r;
     }
     const render::ParticleFrame* particles =
@@ -2227,7 +2243,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
 
     VertexFrameUniforms vfu{};
     vfu.view_projection = gpu_matrix(render::operator*(frame.projection, frame.view));
-    vfu.params[0] = kOverlayPull;
+    // The pull is a fraction of the distance as the usual lens would have it: a very long lens (the
+    // editor's orthographic views) stands far back and would otherwise draw decals through things.
+    vfu.params[0] = kOverlayPull * std::min(1.0f, kUsualLens / std::max(frame.projection.m[1][1], 1e-3f));
     vfu.params[1] = kOverlayPullUnits;
     LightingUniforms lu{};
     FireShapeUniforms fire{};

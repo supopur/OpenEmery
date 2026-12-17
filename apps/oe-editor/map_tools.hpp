@@ -6,6 +6,7 @@
 #include "keymap.hpp"
 #include "log.hpp"
 #include "map_view.hpp"
+#include "modal_input.hpp"
 
 #include "oe/editor/gizmo.hpp"
 
@@ -37,6 +38,8 @@ class MapTools {
     MapTools(MapView& view, ToolSettings& settings, Log& log);
 
     editor::MapEdit& edit() { return edit_; }
+    // A prototype the map's menu asked to open on its own, once; else "".
+    std::string take_edit() { return std::exchange(edit_prototype_, {}); }
 
     // --- The viewport ------------------------------------------------------------------------
     // The row of tool buttons, above the picture.
@@ -45,6 +48,8 @@ class MapTools {
     void viewport(Vec2 from, Vec2 size);
     // The left button is busy with a tool: the camera leaves it alone.
     bool owns_left() const { return owns_left_; }
+    // A G, R or S transform is running: the keys and buttons are its own.
+    bool modal() const { return modal_.has_value(); }
     // Gizmo, grid, ruler and marks, over the picture.
     void draw(ImDrawList& draw, Vec2 from, Vec2 size);
     // What the tools are waiting for, for the viewport's corner; "" when nothing.
@@ -70,11 +75,15 @@ class MapTools {
     editor::Snapping snapping(bool invert) const;
     float grid_units() const { return settings_.grid_m * editor::kUnitsPerMetre; }
     void click(Vec2 at, Vec2 size);
+    void context_menu();
     void select_box(Vec2 a, Vec2 b, Vec2 size, bool add);
     void select_all();
     void step_selection(int by);
     void begin_handle(editor::Handle handle, const editor::PickView& view, Vec2 mouse);
     void end_handle(bool keep);
+    // G, R or S; with `duplicate`, on fresh copies (Shift+D), in one step with them.
+    void start_modal(editor::ModalKind kind, bool duplicate);
+    void end_modal(bool keep);
     // The point to place or paste at: the surface there, on the grid if snapping.
     std::optional<Vec3> target_point(Vec2 at, bool invert_snap) const;
     std::optional<Vec3> target_or_front() const; // under the pointer, else in the middle of the view
@@ -97,12 +106,15 @@ class MapTools {
     bool owns_left_ = false;
     editor::Handle hover_ = editor::Handle::None;
     std::optional<editor::GizmoDrag> drag_;
-    editor::Motion motion_;   // of the drag, for the readout
-    std::optional<Vec2> box_; // where a box selection started
-    Vec2 last_pick_{-1, -1};  // clicks at one place go through what lies under it
-    std::string placing_;     // the prototype's vfs path
-    bool dropping_ = false;   // a ghost of a drag from the asset browser
-    float heading_ = 0;       // of the ghost, radians
+    std::optional<editor::ModalTransform> modal_;
+    bool duplicating_ = false; // the transform's step also made its objects
+    editor::Motion motion_;    // of the drag or transform, for the readout
+    std::optional<Vec2> box_;  // where a box selection started
+    Vec2 last_pick_{-1, -1};   // clicks at one place go through what lies under it
+    std::string placing_;      // the prototype's vfs path
+    std::string edit_prototype_;
+    bool dropping_ = false; // a ghost of a drag from the asset browser
+    float heading_ = 0;     // of the ghost, radians
     std::optional<Vec3> ghost_at_;
     bool ghost_drawn_ = false; // it has a model
     std::vector<Vec3> ruler_;

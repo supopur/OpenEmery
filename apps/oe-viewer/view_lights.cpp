@@ -64,12 +64,12 @@ bool ViewLights::parse(const std::string& list, std::uint16_t& groups, bool& enh
     return true;
 }
 
-void ViewLights::begin(AssetLoader& loader, const render::OrbitCamera& camera, float aspect,
-                       std::uint32_t height, double time, double frame_time, bool night) {
+void ViewLights::begin(AssetLoader& loader, const render::Camera& camera, float aspect, std::uint32_t height,
+                       double time, double frame_time, bool night) {
     loader_ = &loader;
     frustum_ = render::frustum_from(render::operator*(camera.projection(aspect), camera.view()));
     builder_.begin(library_, &frustum_, time, frame_time, night);
-    builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.vertical_fov / 2));
+    builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.lens_fov() / 2));
     builder_.set_beacons(beacons);
     builder_.set_shadow_casters(emergency_shadows);
 }
@@ -237,7 +237,8 @@ const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,
     const std::span<const render::LampGpu> lamps =
         lamp_frame_ ? std::span(lamp_map_.lamps()) : std::span<const render::LampGpu>{};
     const float strength = lamp_frame_ ? lamp_frame_->strength : 0.0f;
-    heroes_.limit = std::min(hero_limit, render::kMaxHeroLights - std::min(emergency_.moving(), kMovingFromHeroes));
+    heroes_.limit =
+        std::min(hero_limit, render::kMaxHeroLights - std::min(emergency_.moving(), kMovingFromHeroes));
     const auto start = std::chrono::steady_clock::now();
     const render::HeroFrame& heroes =
         heroes_.prepare(instances, searchlights, lamps, strength, focus, dt, all, shadows);

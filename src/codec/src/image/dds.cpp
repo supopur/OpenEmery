@@ -312,4 +312,51 @@ Result<model::Image> decode_level(const model::Texture& texture, std::uint32_t m
     return image;
 }
 
+Result<Bytes> write_dds_bc1(const model::Texture& texture) {
+    if (texture.format != model::PixelFormat::Bc1 || texture.width == 0 || texture.height == 0 ||
+        texture.width > 16384 || texture.height > 16384 || texture.mip_levels == 0 ||
+        texture.mip_levels > 15) {
+        return make_error("not a BC1 texture");
+    }
+    std::size_t expected = 0;
+    for (std::uint32_t level = 0; level < texture.mip_levels; ++level) {
+        expected += model::texture_level_size(texture.format, std::max(1u, texture.width >> level),
+                                              std::max(1u, texture.height >> level));
+    }
+    if (texture.data.size() != expected) {
+        return make_error("the texture's data does not fit its size");
+    }
+    Bytes out;
+    out.reserve(128 + texture.data.size());
+    const auto u32 = [&](std::uint32_t v) {
+        for (int shift = 0; shift < 32; shift += 8) {
+            out.push_back(static_cast<std::uint8_t>(v >> shift));
+        }
+    };
+    const bool mips = texture.mip_levels > 1;
+    out.insert(out.end(), {'D', 'D', 'S', ' '});
+    u32(124);
+    u32(0x1 | 0x2 | 0x4 | 0x1000 | 0x80000 | (mips ? 0x20000 : 0)); // caps, size, format, linear size
+    u32(texture.height);
+    u32(texture.width);
+    u32(static_cast<std::uint32_t>(model::texture_level_size(texture.format, texture.width, texture.height)));
+    u32(0); // depth
+    u32(mips ? texture.mip_levels : 0);
+    for (int i = 0; i < 11; ++i) {
+        u32(0);
+    }
+    u32(32);  // of the pixel format
+    u32(0x4); // four character code
+    out.insert(out.end(), {'D', 'X', 'T', '1'});
+    for (int i = 0; i < 5; ++i) {
+        u32(0);
+    }
+    u32(0x1000 | (mips ? 0x400008 : 0));
+    for (int i = 0; i < 4; ++i) {
+        u32(0);
+    }
+    out.insert(out.end(), texture.data.begin(), texture.data.end());
+    return out;
+}
+
 } // namespace oe::codec::image

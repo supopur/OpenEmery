@@ -48,14 +48,11 @@ struct Ray {
 Ray camera_ray(const Scene& scene, float x, float y, float width, float height) {
     const auto& cam = scene.camera;
     const Vec3 eye = cam.eye();
-    const Vec3 forward = render::normalize(cam.target - eye);
-    Vec3 right = render::cross(forward, Vec3{0, 0, 1});
-    right = render::length(right) > 1e-6f ? render::normalize(right) : Vec3{1, 0, 0};
-    const Vec3 up = render::cross(right, forward);
+    const Vec3 forward = cam.forward(), right = cam.right(), up = cam.up();
     const float w = std::max(width, 1.0f);
     const float h = std::max(height, 1.0f);
     const float aspect = w / h;
-    const float tan_half = std::tan(cam.vertical_fov * 0.5f);
+    const float tan_half = std::tan(cam.lens_fov() * 0.5f);
     const float nx = 2.0f * x / w - 1.0f;
     const float ny = 1.0f - 2.0f * y / h;
     return {eye, render::normalize(forward + right * (nx * tan_half * aspect) + up * (ny * tan_half))};
@@ -65,9 +62,9 @@ std::optional<Vec3> ray_ground_hit(const Scene& scene, const Ray& ray) {
     if (std::abs(ray.direction.z) < 1e-5f) {
         return std::nullopt;
     }
-    float z_plane = scene.camera.target.z;
+    float z_plane = scene.camera.pivot.z;
     if (scene.terrain) {
-        if (auto h = render::terrain_height(*scene.terrain, scene.camera.target.x, scene.camera.target.y)) {
+        if (auto h = render::terrain_height(*scene.terrain, scene.camera.pivot.x, scene.camera.pivot.y)) {
             z_plane = *h;
         }
     }
@@ -395,7 +392,7 @@ void draw_fire_panel(DebugContext& ctx) {
         demo_count = std::clamp(demo_count, 1, 500);
         ImGui::SameLine();
         if (ImGui::Button("Ignite N Nearest")) {
-            ctx.sim.ignite_near(ctx.scene.camera.target, static_cast<std::uint32_t>(demo_count));
+            ctx.sim.ignite_near(ctx.scene.camera.pivot, static_cast<std::uint32_t>(demo_count));
         }
 
         float wind_speed = snap->wind_speed;

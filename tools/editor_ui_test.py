@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Clicks through oe-editor without a person: the mod dialogs, recent mods, recovery of unsaved
-changes, the "Save changes?" question and, with a game folder, opening a map, picking and editing on it
-and editing a vehicle's lights.
+changes, the "Save changes?" question and, with a game folder, opening a map, picking and editing on it,
+saving and recovering it, and editing a vehicle's lights.
 
     python3 -I tools/editor_ui_test.py <oe-editor> [<game dir>]
 
@@ -43,9 +43,11 @@ def mods(editor, root, flows):
         "click menu.file", "click menu.new_mod", "wait dialog.folder",
         "click dialog.folder", f"type {new}", "click dialog.id", "type uitest",
         "click dialog.name", "type UI test", "click dialog.ok", "project newmod", "gone dialog.ok",
+        "log map Maps/first/map.toml", "loaded", "edited no",
     ])
-    flows.check("New mod...: the dialog makes a project and opens it",
-                out is not None and (new / "mod.toml").is_file())
+    flows.check("New mod...: the dialog makes a project with an empty first map and opens it",
+                out is not None and (new / "mod.toml").is_file()
+                and (new / "Maps" / "first" / "map.toml").is_file())
 
     out = run(editor, root, "recent-mods", [
         "project none", "click menu.file", "click menu.recent", "click menu.recent.0",
@@ -139,11 +141,11 @@ def editing(editor, root, flows, game):
 
     # Without the mouse: select, duplicate, move, turn, delete, undo all of it, redo, place.
     keyboard = open_map + [
-        "edited no", "key period", "remember", "key ctrl+d", "objects +1", "differs", "edited yes",
+        "edited no", "key rbracket", "remember", "key ctrl+d", "objects +1", "differs", "edited yes",
         "remember", "key right", "moved", "remember", "key lbracket", "key delete", "objects -1",
         "key ctrl+z", "objects 0", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no", "key ctrl+y",
         "edited yes", "key ctrl+z",
-        "key period", "remember", "key ctrl+c", "key ctrl+v", "objects +1", "key ctrl+z", "objects 0",
+        "key rbracket", "remember", "key ctrl+c", "key ctrl+v", "objects +1", "key ctrl+z", "objects 0",
         "key space", "wait palette.query", "type place prototypes/objects", "key enter", "frames 5",
         "key enter", "objects +1", "key escape", "key ctrl+z", "objects 0", "edited no",
     ]
@@ -153,13 +155,65 @@ def editing(editor, root, flows, game):
 
     # A drag of the gizmo is one step.
     drag = open_map + [
-        "key period", "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 80 0",
+        "key rbracket", "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 80 0",
         "moved", "edited yes", "key ctrl+z", "unmoved", "edited no", "key ctrl+y", "moved",
-        "key e", "frames 3", "wait gizmo.z", "key r", "frames 3", "key w", "key h", "selected none",
+        "key e", "frames 3", "wait gizmo.z", "key w", "key h", "selected none",
         "key alt+h", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no",
     ]
     out = run(editor, root, "drag", drag, game)
     flows.check("Gizmo drag moves and is undone in one step; hide and unhide", out is not None)
+
+    # Blender's keys: grab along X by a typed amount, turn, scale, duplicate and grab, delete with
+    # X and Backspace; each one step. Without following the ground, so that the numbers are exact.
+    transforms = open_map + [
+        "key rbracket", "key f", "key 7", "log view: top", "key b", "frames 20", "remember",
+        "key g", "key x", "key 2", "key enter", "offset 100 0 0", "edited yes",
+        "key ctrl+z", "unmoved", "edited no",
+        "key g", "key y", "key minus", "key 1", "key escape", "unmoved", "edited no",
+        "key r", "key 4", "key 5", "key enter", "edited yes", "key ctrl+z", "edited no",
+        "key s", "key 2", "key enter", "edited yes", "key ctrl+z", "edited no",
+        "key shift+d", "key x", "key 3", "key enter", "objects +1", "offset 150 0 0",
+        "key ctrl+z", "objects 0", "edited no", "unmoved",
+        "key x", "objects -1", "key ctrl+z", "objects 0",
+        "key backspace", "objects -1", "key ctrl+z", "objects 0",
+        "key ctrl+backspace", "objects -1", "key ctrl+z", "objects 0", "edited no",
+        "wait inspector.position", "key n", "gone inspector.position", "key n", "wait inspector.position",
+        "key alt+a", "selected none",
+    ]
+    out = run(editor, root, "transforms", transforms, game)
+    flows.check("Transforms: G, R, S and Shift+D with axes and numbers; X, Backspace and Cmd+Backspace delete",
+                out is not None)
+
+    # A touchpad: two fingers orbit, with Shift pan, with Ctrl zoom, pinch zooms; a wheel still zooms
+    # and a list scrolls without moving the view. A tap on a handle nudges nothing; the two-finger
+    # click has the menu.
+    touchpad = open_map + [
+        "key rbracket", "key f", "frames 10", "camera remember",
+        "scroll viewport 0.6 -1.3", "camera orbited", "camera remember",
+        "scroll viewport 1.5 0.8 shift", "camera panned", "camera remember",
+        "scroll viewport 0 -1.7 ctrl", "camera zoomed", "camera remember",
+        "pinch viewport 1.3", "camera zoomed", "frames 40", "camera remember",
+        "scroll viewport 0 1", "camera zoomed", "camera remember",
+        "scroll outliner.search 0 -3.5", "camera still",
+        # The front view pans up and down with two fingers, and two fingers leave it.
+        "key 1", "log view: front", "camera remember", "scroll viewport 0 1.5 shift", "camera lifted",
+        "scroll viewport 1.5 0.5", "log view: perspective", "frames 40",
+        "key f", "frames 10", "key w", "wait gizmo.x", "remember", "drag gizmo.x 2 1", "unmoved", "edited no",
+        "menu-click viewport 0.5 0.5", "wait menu.duplicate", "click menu.duplicate", "key x", "key 1",
+        "key enter", "objects +1", "key ctrl+z", "objects 0", "edited no",
+    ]
+    out = run(editor, root, "touchpad", touchpad, game)
+    flows.check("Touchpad: orbit, pan, zoom, pinch; tap nudges nothing; context menu", out is not None)
+
+    # A prototype opens on its own from an object of the map, and from the asset browser.
+    out = run(editor, root, "edit-object", open_map + [
+        "key rbracket", "wait inspector.edit", "click inspector.edit", "loaded", "gone tool.Measure",
+    ], game)
+    from_browser = run(editor, root, "edit-asset", [
+        "log assets:", "wait assets.edit", "click assets.edit", "loaded", "wait tool.Lights",
+    ], "--select-asset", "Prototypes/Vehicles/Ambulance/nef.e4p", game)
+    flows.check("Edit opens a prototype from the map's Inspector and from the asset browser",
+                out is not None and from_browser is not None)
 
     # The browser's Place button, the environment, and leaving an edited map.
     browser = [
@@ -178,6 +232,130 @@ def editing(editor, root, flows, game):
     flows.check("Place from the asset browser; environment preview; dropping an edited map asks",
                 out is not None)
 
+    # A mouse: the middle button orbits, pans and zooms; Alt stands in for it; a plain drag selects
+    # with a box and leaves the view. Front and top views pan in the screen's plane. Home frames all,
+    # and flying leaves or keeps where it got.
+    out = run(editor, root, "navigate", open_map + [
+        "key rbracket", "key period", "camera remember",
+        "drag viewport 80 40 middle", "camera orbited", "camera remember",
+        "drag viewport 60 40 middle shift", "camera panned", "camera remember",
+        "drag viewport 0 -60 middle ctrl", "camera zoomed", "camera remember",
+        "drag viewport 60 40 alt", "camera orbited", "camera remember",
+        "drag viewport 40 40", "camera still",
+        "key 1", "log view: front", "camera remember", "drag viewport 0 80 middle shift", "camera lifted",
+        "key 7", "log view: top", "camera remember", "drag viewport 60 80 middle shift", "camera slid",
+        "key home", "camera remember", "key shift+f", "log view: perspective", "frames 3", "key w",
+        "frames 3", "key escape", "frames 3", "log view: orthographic", "camera still",
+        "key shift+f", "frames 3", "drag viewport 60 20", "camera moved", "camera remember",
+        "drag viewport 40 40", "camera still",
+    ], game)
+    flows.check("Mouse navigation: orbit, pan, zoom, front-view pan, box drag, fly and back",
+                out is not None)
+
+    # Blender-like views on a map: top with the number row and by the gizmo (orthographic, picking
+    # works), an orbit goes back to perspective, 5 toggles.
+    out = run(editor, root, "views", [
+        "loaded", "settled", "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m02.e4m",
+        "loaded", "settled",
+        "key 7", "log view: top", "frames 20", "click viewport 0.5 0.5", "wait outliner.selected",
+        "key 1", "log view: front", "frames 20", "click nav.z", "log view: top", "frames 20",
+        "click nav.z", "log view: bottom", "frames 20",
+        "drag viewport 80 40 middle", "log view: perspective",
+        "key 5", "log view: orthographic", "click nav.ortho", "log view: perspective",
+        "key kp_3", "log view: right",
+    ], game)
+    flows.check("Views: number row and gizmo snap, ortho picking, orbiting returns to perspective",
+                out is not None)
+
+
+def saving(editor, root, flows, game):
+    mod = root / "mapmod"
+    native = mod / "Maps" / "m01" / "map.toml"
+    out = run(editor, root, "map-mod", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder",
+        "click dialog.folder", f"type {mod}", "click dialog.id", "type maptest",
+        "click dialog.ok", "project mapmod", "log map Maps/first/map.toml",
+    ])
+    flows.check("Maps: a mod project to save into", out is not None)
+
+    def files():
+        return {p.relative_to(mod): p.read_bytes() for p in (mod / "Maps" / "m01").rglob("*") if p.is_file()}
+
+    # An original map saved into the mod keeps its history: undo dirties it, redo cleans it.
+    out = run(editor, root, "map-import", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m01.e4m",
+        "loaded", "log map base:Maps/m01.e4m", "key rbracket", "remember", "key ctrl+d", "objects +1", "edited yes",
+        "click menu.file", "click action.Save", "log saved as Maps/m01/map.toml", "edited no",
+        "key ctrl+z", "edited yes", "key ctrl+y", "edited no",
+    ], game, str(mod))
+    flows.check("Maps: Save puts an original map into the mod as a native map",
+                out is not None and native.is_file() and (native.parent / "floor" / "floor.toml").is_file())
+    saved = files()
+
+    reopen = ["log assets:", "click menu.file", "click menu.open_map", "click menu.map.Maps/m01/map.toml",
+              "log map Maps/m01/map.toml"]
+    out = run(editor, root, "map-unsaved", reopen + [
+        "loaded", "edited no", "key rbracket", "remember", "key ctrl+d", "objects +1", "frames 5",
+    ], game, str(mod))
+    flows.check("Maps: the saved map opens again; a run that ends leaves its files alone",
+                out is not None and files() == saved)
+
+    out = run(editor, root, "map-recover", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.Maps/m01/map.toml",
+        "wait recovery.recover", "click recovery.recover", "gone recovery.recover", "loaded", "edited yes",
+        "click menu.file", "click action.Save", "log saved Maps/m01/map.toml", "edited no",
+    ], game, str(mod))
+    changed = [name for name, data in files().items() if saved.get(name) != data]
+    flows.check("Maps: unsaved changes are offered again and Save writes them",
+                out is not None and 1 <= len(changed) <= 2)
+    saved = files()
+
+    out = run(editor, root, "map-switch", reopen + [
+        "loaded", "key rbracket", "remember", "key ctrl+d", "edited yes",
+        "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m02.e4m",
+        "wait map.save", "click map.save", "log map base:Maps/m02.e4m", "loaded", "edited no",
+    ], game, str(mod))
+    flows.check("Maps: leaving an edited map asks, and Save saves it", out is not None and files() != saved)
+
+    out = run(editor, root, "map-again", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.base:Maps/m01.e4m",
+        "loaded", "log map base:Maps/m01.e4m", "key rbracket", "remember", "key ctrl+d",
+        "click menu.file", "click action.Save", "log save: Maps/m01/ is there already", "edited yes",
+    ], game, str(mod))
+    flows.check("Maps: saving the original again does not overwrite the saved one", out is not None)
+
+
+def renaming(editor, root, flows, game):
+    mod = root / "renamemod"
+    out = run(editor, root, "rename-mod", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder",
+        "click dialog.folder", f"type {mod}", "click dialog.id", "type renametest",
+        "click dialog.ok", "project renamemod", "log map Maps/first/map.toml",
+    ])
+    flows.check("Rename: a mod project", out is not None)
+    folder = mod / "Prototypes" / "Objects"
+    folder.mkdir(parents=True, exist_ok=True)
+    source = pathlib.Path(game) / "Data" / "Prototypes" / "Objects" / "Street" / "hydrant01.e4p"
+    (folder / "oe_old.e4p").write_bytes(source.read_bytes())
+
+    def chunks():
+        return "".join(p.read_text(encoding="utf-8") for p in (mod / "Maps" / "first").rglob("chunk.toml"))
+
+    out = run(editor, root, "rename", [
+        "log assets:", "click menu.file", "click menu.open_map", "click menu.map.Maps/first/map.toml",
+        "log map Maps/first/map.toml", "loaded", "wait assets.place", "remember any",
+        "click assets.place", "frames 5", "click viewport 0.5 0.5", "objects +1",
+        "wait assets.rename", "click assets.rename", "wait rename.name",
+        "click rename.cancel", "gone rename.name",
+        "click menu.file", "click action.Save", "log saved Maps/first/map.toml",
+        "click assets.rename", "wait rename.name", "click rename.name", "key ctrl+a", "type oe_new",
+        "click rename.ok", "log renamed Prototypes/Objects/oe_old.e4p to Prototypes/Objects/oe_new.e4p, 1 maps",
+        "loaded", "edited no",
+    ], "--select-asset", "Prototypes/Objects/oe_old.e4p", game, str(mod))
+    flows.check("Rename in the asset browser moves the file and the saved map follows",
+                out is not None and (folder / "oe_new.e4p").is_file() and not (folder / "oe_old.e4p").exists()
+                and "oe_new.e4p" in chunks() and "oe_old.e4p" not in chunks())
+
 
 def lights(editor, root, flows, game):
     mod = root / "lightsmod"
@@ -190,6 +368,19 @@ def lights(editor, root, flows, game):
     vehicle = "Prototypes/Vehicles/Ambulance/nef.e4p"
     sidecar = mod / "Prototypes" / "Vehicles" / "Ambulance" / "nef.oelights.toml"
     opening = ["loaded", "wait tool.Lights", "click tool.Lights", "wait lights.convert", "settled"]
+
+    # The vehicle's own lamps: three hidden at once with Backspace, undone, done again, one shown.
+    out = run(editor, root, "lights-hide", opening + [
+        "click lights.search", "type lamp", "wait row.lamp.11", "click row.lamp.11",
+        "range-click row.lamp.13", "key backspace", "wait show.11", "wait show.13", "gone row.lamp.12",
+        "key ctrl+z", "wait row.lamp.12", "gone show.11", "key ctrl+shift+z", "wait show.12",
+        "click show.12", "wait row.lamp.12",
+        "click menu.file", "click action.Save", "log saved nef.oelights.toml",
+    ], game, str(mod), vehicle)
+    text = sidecar.read_text(encoding="utf-8") if sidecar.is_file() else ""
+    flows.check("Lights: hide legacy lamps with Backspace, undo, show one, save the list",
+                out is not None and "hide = [11, 13]" in text)
+    sidecar.unlink(missing_ok=True)  # the next flows start from the vehicle as it is
 
     # Convert the vehicle's own lights, add a beacon on the model, paint a step, save.
     out = run(editor, root, "lights-edit", opening + [
@@ -205,6 +396,17 @@ def lights(editor, root, flows, game):
     flows.check("Lights: convert, add a beacon, a light and a pattern row, save the sidecar",
                 out is not None and all(part in text for part in (
                     "[[lights.beacon]]", "[[lights.pattern]]", "stage3", 'id = "light"')))
+
+    # The same keys on lights: two grabbed along X by a number, turned, duplicated, hidden.
+    out = run(editor, root, "lights-transforms", opening + [
+        "wait row.light.blue_9", "click row.light.blue_9", "add-click row.light.blue_10", "remember any",
+        "key g", "key x", "key 0", "key period", "key 2", "key enter", "offset 10 0 0",
+        "key ctrl+z", "offset 0 0 0", "key s", "key 2", "key escape", "offset 0 0 0",
+        "key r", "key z", "key 9", "key 0", "key enter", "offset 0 0 0", "key ctrl+z",
+        "key shift+d", "key z", "key 1", "key enter", "offset 0 0 50", "key ctrl+z", "click row.light.blue_9",
+        "add-click row.light.blue_10", "offset 0 0 0",
+    ], game, str(mod), vehicle)
+    flows.check("Lights: G, R, S and Shift+D on the selected lights", out is not None)
 
     # A taken over lamp: its corona moved, a polygon and a radiation quad of its own. A tall window,
     # so that the inspector shows the fields without scrolling.
@@ -222,6 +424,19 @@ def lights(editor, root, flows, game):
     flows.check("Lights: move a taken over lamp's corona, add a quad and a polygon, save them",
                 out is not None and all(part in text for part in (
                     "[[lights.move]]", "[[lights.light.polygon]]", "[lights.light.quad]")))
+
+    # Several at once: a range by Shift, deleted and brought back as one step; copy and paste;
+    # one added with Ctrl and removed by its row's button.
+    out = run(editor, root, "lights-several", opening + [
+        "wait row.light.blue_9", "click row.light.blue_10", "range-click row.light.light",
+        "wait selection.remove", "click selection.remove", "gone row.light.blue_10", "gone row.light.light",
+        "key ctrl+z", "wait row.light.light", "click row.light.light", "key ctrl+c", "key ctrl+v",
+        "wait row.light.light_2", "click row.light.light", "add-click row.light.light_2", "wait selection.remove",
+        "click delete.row.light.light_2", "gone row.light.light_2", "wait row.light.light",
+        "click tool.Lights", "wait unsaved.dont_save", "click unsaved.dont_save", "gone unsaved.dont_save",
+    ], game, str(mod), vehicle)
+    flows.check("Lights: select a range, delete and undo it, copy and paste, remove by the row's button",
+                out is not None)
 
     # It comes back; a removal is undone, then dropped on closing.
     out = run(editor, root, "lights-again", opening + [
@@ -248,6 +463,8 @@ def main():
         if len(sys.argv) == 3:
             maps(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            saving(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            renaming(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
     print(f"{flows.failed} flows failed")
     return 1 if flows.failed else 0

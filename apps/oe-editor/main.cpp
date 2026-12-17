@@ -242,6 +242,8 @@ int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, c
         oe::drivers::InputFrame input;
         gpu.poll_input(input);
         closed = closed || input.quit;
+        app.pinch(input.pinch);
+        app.motion(input.mouse_dx, input.mouse_dy);
         const auto now = Clock::now();
         const float dt = static_cast<float>(std::min(std::chrono::duration<double>(now - last).count(), 0.1));
         last = now;
@@ -311,7 +313,7 @@ int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, c
     };
 
     // The objects nearest the middle of the view.
-    const oe::Vec3 middle = view.scene().camera.target;
+    const oe::Vec3 middle = view.scene().camera.pivot;
     std::vector<std::pair<float, ElementId>> near;
     for (const auto& e : document.elements()) {
         if (oe::editor::is_object_layer(e.layer)) {
@@ -369,7 +371,7 @@ int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, c
     };
 
     phase("still", 300, {});
-    phase("camera turning", 300, [&](int) { view.scene().camera.yaw += 0.004f; });
+    phase("camera turning", 300, [&](int) { view.scene().camera.orbit(0.004f, 0); });
     select(1);
     phase("one selected", 200, {});
     drag("drag 1", 1, 300);
@@ -438,7 +440,7 @@ int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, c
                 initial, built, undone, app.object_count());
 
     app.environment().time_of_day = 23 * 3600.0;
-    phase("night, camera turning", 300, [&](int) { view.scene().camera.yaw += 0.004f; });
+    phase("night, camera turning", 300, [&](int) { view.scene().camera.orbit(0.004f, 0); });
     select(1);
     drag("night, drag 1", 1, 200);
     edit.history().clear(); // nothing to ask about
@@ -626,6 +628,8 @@ int main(int argc, char** argv) {
             }
             app.request_quit();
         }
+        app.pinch(input.pinch);
+        app.motion(input.mouse_dx, input.mouse_dy);
         // A hidden run is a check: its time steps by the frame, so that it repeats.
         const double time =
             opt.hidden ? frame / 60.0
@@ -676,7 +680,7 @@ int main(int argc, char** argv) {
         }
         if (opt.benchmark > 0 && app.view() && app.view_settled() && ++settled_frames > 60) {
             const auto now = std::chrono::steady_clock::now();
-            app.view()->scene().camera.yaw += dt * 0.2f;
+            app.view()->scene().camera.orbit(dt * 0.2f, 0);
             if (measured_from.time_since_epoch().count() == 0) {
                 measured_from = now;
             } else {

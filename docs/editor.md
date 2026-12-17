@@ -7,8 +7,8 @@ Status: **phase 0 is done** (window with dockable panels, camera, hotkeys, crash
 with undo, save and recovery, mod projects, asset browser, view of legacy maps) and **phase 1 is built:
 placing and editing objects on a map**. A map's placed objects can be selected, placed, moved,
 turned, scaled, aligned, copied, grouped, hidden, locked, deleted and given values of their own, with
-full undo; **nothing of a map is saved yet** (that is phase 2), and streets, areas, paths and points
-are still read only. **Phase 8a is built: the light editor** of a vehicle's light sidecar
+full undo, and **phase 2 is built: maps are saved as [native maps](formats/native-map.md)**, with
+autosave and recovery. Streets, areas, paths and points are still read only. **Phase 8a is built: the light editor** of a vehicle's light sidecar
 ([Lights](#lights)). Run on macOS (Metal) and Windows (Vulkan, MSVC), 2026-12-16.
 [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
@@ -53,10 +53,9 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 ## Window
 
 - **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Open map, Close map, Save, Quit),
-  Edit (Undo and Redo with the step's name; with a map also Cut, Copy, Paste, Duplicate, Delete,
-  Select all, Group, Ungroup, Hide, Unhide all, Lock, Drop to surface, Align, Distribute, Place,
-  Search and run), View (a tick per panel, Layers, Frame selection,
-  Frame all, Reset layout), Help (About). The open mod's name and the open document's
+  Edit (Undo and Redo with the step's name; with a map or lights also Grab, Rotate, Scale, Cut,
+  Copy, Paste, Duplicate, Delete, Select all, Hide and the rest), View (a tick per panel, Layers,
+  Camera, Frame selection, Frame all, Reset layout), Help (About). The open mod's name and the open document's
   name (with `*` when it has unsaved changes) are in the menu bar and the window title.
 - **Panels** dock into each other and into the window's edges; drag a tab to move one.
   - **Viewport:** the scene, drawn by the game's renderer into a texture.
@@ -67,6 +66,10 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
     a click goes there. The footer shows the steps' memory use and how many are on disk.
   - **Asset browser:** below. It is in front of the Log in the default layout.
 
+**Small screens.** The editor is used on a 13-inch laptop (checked at 1470×956): labels are one to
+three words, explanations are in tooltips and "(?)" marks, toolbars wrap, names that do not fit end
+in "..." and show in full in the tooltip (rule: [editor-plan.md](editor-plan.md) section 4).
+
 Quitting (menu, Ctrl+Q or the window's close button) with unsaved changes asks to save them, drop
 them or cancel. A layout saved by phase 0a does not know the History panel: it floats until Reset
 layout.
@@ -75,12 +78,33 @@ layout.
 
 **File > Open map** lists every map of the mod (first) and the game; a double-click on a map in the
 asset browser or its **Open map** button does the same. A legacy map is read into memory
-(`editor::MapDocument`): it has no file of its own and **nothing is written**, so a read-only legacy
-mod opens like any other. Its objects can be edited; opening another map or mod, closing it or
-quitting then asks first, because the changes would be lost. It is loaded from the open mod's files: opening another
+(`editor::MapDocument`): it has no file of its own, and opening it writes nothing. It is loaded from
+the open mod's files: opening another
 mod loads the same map path again from those (or says it is not there). A map of the game is read as
 `base:Maps/...`, so that a mod's file of the same name does not take its place; what the map refers
 to is still looked up in the mod first, as the game does.
+
+**Saving** (Ctrl+S, File > Save). A map is saved as a [native map](formats/native-map.md), a folder
+`Maps/<name>/` whose `map.toml` is what the lists show (by the folder's name).
+
+- A native map is saved in place; a save writes only the files that changed (a moved object: one
+  chunk).
+- A legacy map is saved **into the open mod** as `Maps/<its name>/`, and the view is that map from
+  then on, with its history. A folder that is there is never overwritten (open its `map.toml`
+  instead). Without a mod nothing can be saved. A legacy mod must be listed as writable (see
+  "Lights"), and the editor asks before it makes the folder.
+- A native map of a mod below the open one, or of the game, can be edited but not saved.
+- Opening another map or mod, closing or quitting with unsaved changes asks to **Save**, not to,
+  or cancel.
+- A native map that is open has the journal, autosave and lock of any document ("Documents, undo
+  and recovery"): after a crash it offers to recover before it shows the map. A legacy map has none
+  until it is saved.
+- **New mod** makes and opens `Maps/first/`, a flat empty map of the usual size (32768 units each
+  way, noon).
+
+`oe-tool map-import` converts a legacy map on the command line. KH `freeplay` (9305 objects, 1463
+other things; Release, M4, 2026-12-17): 1597 files, 103 MB, written in 0.4 s, read in 0.3 s. The
+game does not load native maps yet (phase 3).
 
 - **Outliner:** everything on the map in groups: Objects, Houses, Open houses, Vehicles, Persons,
   Streets, Paths, Triggers, Virtual objects, Spawn points, Waiting points, Stopping points, Fire
@@ -105,23 +129,26 @@ panel, Ctrl+Z, Ctrl+Y); a drag, however long, is one step, and so is a held arro
 objects (objects, houses, open houses, vehicles, persons) can be changed. The row above the picture
 holds the tools and their settings.
 
-- **Selecting:** click (Ctrl adds or removes), Shift-drag a box (Ctrl adds to the selection),
-  Ctrl+A all, `,` `.` the previous or next object of the Outliner. A click on one of a group takes
-  the whole group (Alt-click only the one, as does the Outliner).
-- **Gizmos** (Q select only, W move, E rotate, R scale): arrows and plane squares move, rings turn,
-  the boxes at the ends scale one axis, dragging in the middle scales evenly. Several objects
-  turn and scale about the primary one and are scaled evenly. **X** switches between the world's axes
-  and the primary object's (scale is always along the object's own). Escape while dragging takes the
-  drag back.
-- **Snap** (G, off at first): moving lands on the grid (step 0.1 to 10 m; 50 game units are a metre),
-  turning on the angle step, scaling on tenths; **Ctrl** while dragging turns it round. **Grid**
-  (Shift+G) draws it on the ground.
+- **Selecting:** click (Ctrl adds or removes), drag a box (Ctrl adds to the selection),
+  A or Ctrl+A all, Alt+A none, `[` `]` the previous or next object of the Outliner. A click on one
+  of a group takes the whole group (Alt-click only the one, as does the Outliner).
+- **Gizmos** (Q select only, W move, E rotate, Scale in the tool row): arrows and plane squares
+  move, rings turn, the boxes at the ends scale one axis, dragging in the middle scales evenly.
+  Several objects turn and scale about the primary one and are scaled evenly. **Comma** switches
+  between the world's axes and the primary object's (scale is always along the object's own).
+  Escape while dragging takes the drag back. A handle does not move until the pointer has, so a
+  light tap changes nothing.
+- **Right click** (two-finger click, or Control-click on a Mac) on an object: Grab, Rotate, Scale,
+  Duplicate and grab, Hide, Delete, Edit prototype.
+- **Snap** (Shift+Tab, off at first): moving lands on the grid (step 0.1 to 10 m; 50 game units are
+  a metre), turning on the angle step, scaling on tenths; **Ctrl** while moving turns it round.
+  **Grid** (Shift+G) draws it on the ground, or upright in a front or side view.
 - **Follow ground** (B, on): a moved object stays as high above the terrain as it was. **Drop to
-  surface** (End) puts the selection on what is under it: terrain or an object.
+  surface** (Shift+S or End) puts the selection on what is under it: terrain or an object.
 - **Measure** (M): click points on the surface; lengths in metres and their sum. Backspace takes the
   last back.
-- **Placing:** double-click a prototype in the asset browser, its **Place** button, **P**, or drag it
-  into the viewport. A stand-in follows the surface under the pointer; a click places (Shift keeps
+- **Placing:** drag a prototype from the asset browser into the viewport, or select it there and
+  press its **Place** button or **P**. A stand-in follows the surface under the pointer; a click places (Shift keeps
   placing), R turns it by the angle step, Enter places in the middle of the view, right click or
   Escape stops. A new object takes its kind, category and commands from the map's others of that
   prototype, else from the folder and the prototype; it is "Unnamed".
@@ -142,8 +169,8 @@ holds the tools and their settings.
   rain (wet ground and mist; falling drops are not drawn), fog, the map's lamps and windows,
   headlights and blue lights of the vehicles. A preview only.
 
-The scale of an object is kept by the editor; the original's map format has none, so it will only
-survive in the native format (phase 2).
+The scale of an object is kept by the editor and saved in a native map; the original's map format
+has none.
 
 Limits: the Outliner groups by kind (not by map group or chunk); the selection is shown as boxes drawn
 over everything (the first 400, then one box around all); changing a prototype of placed objects,
@@ -152,8 +179,10 @@ what the map attached to it along.
 
 ## Lights
 
-A prototype shown in the viewport (double-click it in the asset browser) has an **Edit lights**
-button. The light editor works on its sidecar, `<name>.oelights.toml`, and nothing else: the
+A prototype shown in the viewport has an **Edit lights** button. To show one on its own:
+double-click it in the asset browser or press **Edit** there; for an object on the map, **Edit** in
+the Inspector or **Edit prototype** in its right-click menu. **File > Open map** goes back (the map
+is loaded again, after asking about unsaved changes). The light editor works on its sidecar, `<name>.oelights.toml`, and nothing else: the
 format is in [modding/vehicle-lights.md](modding/vehicle-lights.md), the behaviour in
 [presentation.md](presentation.md) "Lights". A prototype without a sidecar is unchanged until
 one is saved.
@@ -166,24 +195,43 @@ Environment sets the time of day (night), rain and fog.
 
 | Panel | What it does |
 |---|---|
-| Outliner | add a light or a beacon (then click on the model), beacon presets, **Convert legacy**, **Take over all**; the lights, the legacy lamps not taken over (double-click takes one over), beacons, patterns and groups |
+| Outliner | **Convert** (the legacy lights), **Take over** (all lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (legacy, not taken over; double-click takes one over). **Add** on a section's header (a light or beacon: then click on the model); **x** on a row removes it, a right click gives Duplicate, Mirror, Copy, Paste, Delete |
 | Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch and what keeps lights dark |
 | Sequencer | the step grid of a pattern: steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
-| Viewport | a dot per light (a ring per legacy lamp), a diamond with its beam per beacon; click to select, drag the arrows to move (Ctrl: in steps of 5 units) |
+| Viewport | a dot per light (a ring per legacy lamp), a diamond with its beam per beacon; click to select, drag the arrows or press G to move (Ctrl: in steps of 5 units), right click a dot for its menu |
+
+**The vehicle's own lamps** cannot be removed from the prototype, so **Delete** (or Backspace) on
+them *hides* them: the sidecar lists their ids (`hide`) and they draw nothing. Hidden ones are in
+the collapsed **Hidden** section with **Show** (one) and **Show all**; **Hide all** hides every lamp no
+light has taken over. Deleting a light that took a lamp over removes the light, and the lamp is as
+the vehicle has it again; its **Hide** button removes the light *and* hides the lamp. Convert and
+Take over leave hidden lamps alone.
+
+**Several at once.** Ctrl-click (Cmd on macOS) adds or removes a light or beacon, in the Outliner
+and the viewport; Shift-click takes a range of rows in the Outliner; dragging in the viewport draws
+a box (Ctrl or Shift adds); clicking a group selects its lights and beacons; Ctrl+A selects all,
+Alt+A or Esc none. The arrows, G, R and S move, turn and scale all of them about their middle, and Delete, Duplicate, Mirror, Cut and Paste are one undo
+step each. The Inspector then shows the shared fields (colour, range, intensity, shape, cone,
+source, rise, fall, groups, pattern rows): a value they all have, or "mixed"; an edit sets it on
+all of them, as one step. The clipboard also pastes into another vehicle opened later.
 
 **Coronas, lit polygons, radiation.** Selecting a legacy lamp's ring and dragging it moves its
 corona and the light it casts (`[[lights.move]]`); **Put back** undoes that. A taken over lamp's
 ring is hidden: its light's inspector has **Move corona**. A selected light shows its lit polygons
 and its radiation quad: click a corner to move it, the middle dot to move the whole shape.
-**Add polygon** takes clicks on the model (Enter or right click finishes, Esc cancels); **Add quad** puts a square on
+**Add polygon** takes clicks on the model (Enter or right click finishes, Backspace takes the last corner back, Esc cancels); **Add quad** puts a square on
 the ground. A taken over lamp's own shapes are drawn faintly until **Edit them** / **Edit it**
 copies them into the sidecar, where they replace the lamp's (with all removed it has its own
 again). **Delete** removes the selected corner, polygon or quad.
 
 - A new light or beacon goes into a previewed group (`stage3` if there is none yet), so that it
   can be seen.
-- **Delete** removes the selection, **Ctrl+D** mirrors a light or beacon to the other side,
-  undo and redo are the light document's own.
+- **X**, Delete or Backspace removes the selection, **Shift+D** duplicates and grabs, **Ctrl+D**
+  duplicates beside, **Ctrl+Shift+D** mirrors to the other side, **H** hides the vehicle's own lamps
+  and the lights that took them over, **Alt+H** shows them again; the Edit menu has them too. Undo
+  and redo are the light document's own.
+- **G, R, S** work as on a map (below). Turning turns where a light points, and about the vertical
+  also a beacon's angles; a legacy lamp can only be grabbed until a light has taken it over.
 - Renaming carries to everything that refers to the name; removing takes it out.
 - The blue light switch follows the highest stage as stages are added. With no group ticked it
   turns nothing on, and the sidecar says so.
@@ -214,39 +262,103 @@ view changes (the editor then lists the mod's files again).
 Not there yet: **emissive surfaces** of glTF models (phase 8b). The texture of a polygon or quad
 is typed as a file name; there is no picker.
 
-## Viewport camera
+## Viewport: navigation, views, transforms
 
-| Input | Action |
+The viewport behaves like **Blender's** (maintainer, 2026-12-16 and 2026-12-17, D-107). The view
+turns around a **pivot**, its middle, at a distance. There is no ground clamp: you can look from
+below, and orbit on over the poles.
+
+| Mouse | Action |
 |---|---|
-| Left drag (also with Alt) | orbit around the target (not from a gizmo handle, and not with Shift) |
-| Middle drag | pan |
+| Middle drag (or Alt + left drag) | orbit. Z stays up (turntable) |
+| Shift + middle drag | pan: the view moves in the screen's plane, so a front view goes up and down, a top view over the ground |
+| Ctrl or Cmd + middle drag | zoom (up: nearer) |
 | Wheel | zoom |
-| Right drag | look around; meanwhile W A S D fly, Q and E down and up, Shift faster |
+| Left drag | select with a box |
 
-The orbit, pan, zoom and framing are `render::OrbitCamera`'s, shared with `oe-viewer`'s model view.
+| Touchpad | Action |
+|---|---|
+| Two fingers | orbit |
+| Shift + two fingers | pan |
+| Ctrl or Cmd + two fingers | zoom (fingers up: in) |
+| Pinch | zoom (SDL 3.4 or newer) |
+| Two-finger click, Control-click | the menu of what is under the pointer |
+
+| Keys | Action |
+|---|---|
+| Period or F (numpad `.`) | frame the selection (nothing selected: everything) |
+| Home | frame all |
+| Shift+` or Shift+F | **fly**: the pointer looks, W A S D move, Q and E down and up, Shift faster, Alt slower, the wheel changes the speed. Click or Enter stays there; right click or Esc goes back |
+
+Nothing needs a middle button. Scrolling a list never moves the view. Panning keeps the grabbed
+point under the pointer at the pivot's depth; speeds follow the distance, so they feel the same near
+and far.
+
+**View > Camera** has the preferences (`preferences.ini` keys in brackets):
+
+| Entry | Effect |
+|---|---|
+| Trackball (`orbit_trackball`) | orbit freely instead of keeping Z up |
+| Zoom to mouse (`zoom_to_pointer`) | zoom towards the pointer instead of the middle |
+| Orbit selection (`orbit_selection`) | orbit around the selected objects' middle |
+| Auto depth (`auto_depth`) | orbit, pan and zoom about the surface under the pointer (maps; a prototype shown on its own has no surfaces to find yet) |
+| Smooth views (`smooth_views`, on) | axis views and framing glide there in 0.2 s |
+| Scrolling (`navigation`) | Automatic, Touchpad or Mouse: whose a scroll is. Automatic takes it for a touchpad's once it has a fraction of a notch or moves sideways, for the rest of that gesture, and otherwise for a wheel. It relies on how macOS reports scrolls; Windows is untried |
+
+### Views
+
+- The **gizmo** at the top right: a click on an axis looks along it (the same again: from the other
+  side), a drag orbits. Under it **Zoom** and **Pan** (drag them), **Persp/Ortho** and **Frame**.
+  Framing keeps the way the view looks.
+- **Numpad:** 1 front, 3 right, 7 top (with Ctrl the opposite), 9 opposite, 5 perspective or
+  orthographic, 4 6 8 2 orbit, `+` `-` zoom, `.` frame the selection. **View > Camera** has the
+  views, and **Emulate numpad** (on at first on macOS) makes the number row work as the numpad.
+- A view along an axis is **orthographic**, and orbiting out of it returns to perspective. A view
+  made orthographic with 5 stays so. Switching keeps what is framed. Picking, gizmos, snapping and
+  the light preview work in it. A vehicle's front is its own front; a map's front looks north.
+- Orthographic is drawn as a very long lens (at most 0.7 degrees) from at least 1.2 km away: the
+  renderer's lights, fog and culling keep one kind of matrix, and the trace of perspective is below a
+  pixel. Fog is off in it.
+
+### Grab, rotate, scale
+
+**G**, **R** and **S** move, turn and scale the selection with the pointer. **X**, **Y** or **Z**
+holds it to that axis (the same again frees it), with Shift to the plane without it. Typed digits,
+`.` and `-` give the exact amount: metres, degrees or a factor. **Enter** or a click confirms,
+**Esc** or a right click cancels, **Ctrl** snaps. Each is one undo step. **Shift+D** duplicates and
+grabs, also one step; cancelled, the copies stay where they were made.
+
+Seen from above, a free grab on a map stays on the ground and a free turn changes the heading; seen
+from the side, both work across the screen.
 
 ## Hotkeys
 
-The plan's "Modern" preset, one table in `apps/oe-editor/keymap.hpp`. On macOS, Ctrl is Cmd. Keys
-without Ctrl do nothing while a text field is being typed into or the right mouse button flies.
+One table in `apps/oe-editor/keymap.hpp`. On macOS, Ctrl is Cmd and Alt is Option, and menus and
+tooltips say so. Keys without Ctrl do nothing while a text field is being typed into, and no hotkey
+works while flying. The navigation and view keys are above.
 
 | Keys | Action |
 |---|---|
 | Space | **search and run**: actions, maps, prototypes to place, objects to go to (Up, Down, Enter, Escape) |
 | Ctrl+S | save |
 | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | undo; redo |
-| Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D | cut, copy, paste, duplicate |
-| Delete | delete the selection |
-| Ctrl+A; `,` `.` | select all; previous, next object |
-| Q W E R | select, move, rotate, scale tool |
-| X; G; Shift+G; B | local or world axes; snap; grid; follow ground |
-| M; P; End | measure; place the browser's prototype; drop to surface |
-| H, Alt+H; L | hide, unhide all; lock |
-| Ctrl+G, Ctrl+Shift+G | group, ungroup |
-| Arrows; PageUp, PageDown | move by the grid step (Shift: ten steps) along the world axis nearest to the screen's; up, down |
-| `[` `]`; `-` `=` | turn by the angle step; scale by a tenth |
+| G, R, S | grab, rotate, scale (then X Y Z, digits, Enter, Escape) |
+| Shift+D; Ctrl+D | duplicate and grab; duplicate beside |
+| Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste |
+| X, Delete, Backspace or Cmd+Backspace | delete the selection (while measuring, Backspace takes a point back) |
+| A or Ctrl+A; Alt+A | select all; deselect |
+| H, Alt+H | hide, show hidden |
+| N | the Inspector: exact values |
+| Ctrl+Shift+D | light editor: mirror to the other side |
+| `[` `]` | previous, next object |
+| Q W E | select, move, rotate tool |
+| Comma; Shift+Tab; Shift+G; B | local or world axes; snap; grid; follow ground |
+| M; P; Shift+S or End | measure; place the browser's prototype; drop to surface |
+| L; Ctrl+G, Ctrl+Shift+G | lock; group, ungroup |
+| Arrows; PageUp, PageDown | move by the grid step (Shift: ten steps) along the world axis nearest to the screen's; up, down (also G, Z) |
 | Alt+arrows; Ctrl+arrows; Ctrl+PageUp, Ctrl+PageDown | orbit; pan; zoom |
-| F; Shift+F | frame the selection (nothing selected: everything); frame all |
+| Period or F; Home | frame the selection (nothing selected: everything); frame all |
+| Shift+` or Shift+F | fly |
 | Escape | stop dragging, placing or measuring; else deselect |
 | Enter; R while placing | place in the middle of the view; turn the stand-in |
 | Ctrl+Shift+R | reset layout: default docking, every panel shown |
@@ -283,6 +395,10 @@ It lists the prototypes, models, textures, sounds and maps of the game and the m
   few per frame. Sounds and maps have none yet.
 - **Details** of the selected asset: path, origin, size, **Used by** (prototypes, maps and models that
   refer to it), **Uses**, and references that were not found. A click in a list selects that asset.
+- **Rename** (a mod project's own prototype, model, texture or sound): the file gets a new name in
+  its folder, a prototype's light file with it, and the mod's native maps are rewritten to match.
+  Files of the original formats that name it are counted in the dialog and not changed. What is open
+  must be saved first. A native map is one asset; its files are not listed.
 
 The index (`AssetIndex`, `AssetScan`) lists the folders first, so names appear in under a second,
 then reads the prototypes, models and maps for their references on several threads. It is cached by
@@ -350,7 +466,8 @@ docking.
 | Path | Content |
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
-| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport, camera input |
+| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport; hands the devices to the viewport controller |
+| `apps/oe-editor/view_nav.{hpp,cpp}` | the navigation gizmo |
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
@@ -378,10 +495,13 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `journal.hpp`, `file_io.hpp`, `serialize.hpp` | the journal, atomic writes and the lock, byte writing |
 | `test_document.hpp` | the test document and its commands: the example for a new document type |
 | `preferences.hpp` | the preferences file |
+| `viewport_controller.hpp`, `view_axes.hpp`, `navigation.hpp` | what mouse, touchpad and keys do to the camera (`render/camera.hpp`), transitions and fly navigation; the axis views; telling a touchpad from a wheel |
 | `project.hpp` | `Project`: a mod folder, `mod.toml`, its documents |
 | `map_document.hpp` | `MapDocument`: a map's elements, groups, search and properties; objects change only through commands |
 | `map_commands.hpp` | the commands of a map (add, remove, place, flags, group, values) and their byte form |
 | `map_edit.hpp` | `MapEdit`: what the user does, as steps (gestures, clipboard, align, groups) |
+| `map_files.hpp` | a native map's folder: all-or-nothing save, read, the flat first map; the format is `codec/native/map.hpp` |
+| `rename_asset.hpp` | renaming a mod's file and the references in its native maps |
 | `light_document.hpp`, `light_edit.hpp` | `LightDocument` (a light sidecar, its one command and byte form) and `LightEdit`: the light editor's operations |
 | `transform.hpp` | rotation, scale, snapping, align and distribute math |
 | `gizmo.hpp` | the gizmos' handles, picking them and what a drag means |
@@ -405,6 +525,10 @@ old and new values, writes itself and is registered in `commands()`.
 | Logic (`src/editor`) | unit tests (`ctest --preset check -L editor`) on macOS and Windows; under AddressSanitizer and UndefinedBehaviorSanitizer on macOS, with seeded damaged TOML, asset caches, mod descriptions and maps |
 | Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
 | Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
+| Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); not yet run on Windows or Linux |
+| Saving, recovery, New mod's map, rename in the interface | the UI test, on macOS (2026-12-17) |
+| Views, G R S, touchpad scroll and pinch, Mac keys, the light editor's edits, opening a prototype from a map | the same UI test, on macOS (2026-12-16); scroll and pinch are sent by the script, not by a real touchpad, and it has not run on Windows since these were added |
+| The camera and what drives it: pan in front, side and top views, the point under the pointer, zoom to it, axis views, framing, poles and zero distance | `tests/render/test_camera.cpp`, `tests/editor/test_viewport.cpp`; middle-button, Alt-drag, box-select and fly flows in the UI test; macOS (2026-12-17), not on Windows or Linux. A real middle button, pointer capture while flying and a real touchpad are untried by a script |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |

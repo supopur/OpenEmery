@@ -1,7 +1,8 @@
 # Plan: the OpenEmery editor (`oe-editor`, milestone M8)
 
 Status: **phase 0 done** (0a the shell, 0b the document core, 0c project and assets, 0d legacy map
-view) and **phase 1 built** (placing and editing objects on a map, nothing saved yet)
+view), **phase 1 built** (placing and editing objects on a map), **8a** (the light editor) and
+**phase 2** (native maps and saving, D-106)
 ([editor.md](editor.md), with what was checked where); the rest is plan. Decided by the
 maintainer on 2026-12-16 (section
 "Decisions"); logged as D-097. Facts about the original editor are in
@@ -453,6 +454,32 @@ E4 OEQuery.)
 
 ## 4. UI design
 
+**Rule for every panel and dialog (maintainer, 2026-12-16): it must fit a 13-inch laptop.**
+
+- Labels, buttons and headers are **one to three words**. No sentences or explanations on screen.
+- Every explanation is a **hover tooltip**, or a small "(?)" mark with one.
+- **Compact:** a narrow panel never cuts text off or scrolls sideways; rows wrap, long names end in
+  "..." with the full name in the tooltip. Long lists have collapsing sections and a search box,
+  and controls used often are above them.
+- Whatever can be removed has a visible **remove button** as well as the key and the right-click menu.
+- It works with a **touchpad** and without a forward-Delete key.
+- **Check:** a screenshot at 1470×956 (MacBook Air 13").
+
+**Rule: Blender-like UX (maintainer, 2026-12-16), for every phase.** The maintainer knows Blender;
+where the editor and Blender differ, Blender wins. What is built is in [editor.md](editor.md).
+
+- A **navigation gizmo** at the viewport's top right: click an axis for its view (again: the other
+  side), drag to orbit; small buttons for zoom, pan, perspective/orthographic and frame selected.
+- **Orthographic** views: an axis view switches to it, orbiting switches back, a toggle does both.
+  Picking, gizmos, snapping, a grid per view and previews work in it.
+- **View keys:** numpad 1, 3, 7 (Ctrl: opposite), 5, `.`; an "emulate numpad" preference, on by
+  default on macOS; the same entries in the View menu.
+- **Transforms:** G, R, S with X/Y/Z (Shift: exclude), typed numbers, Enter or click, Esc or right
+  click; Shift+D, A, Alt+A, H, Alt+H, X, N. In every editor that has something to move, one undo
+  step each.
+- **Touchpad:** two fingers orbit, Shift pans, pinch or Ctrl zooms. Nothing needs a middle button or
+  a right drag. A tap never moves anything; handles are large enough to tap.
+
 ### 4.1 Layout (dockable, saved per user, dark theme)
 
 | Panel | Shows |
@@ -476,14 +503,16 @@ E4 OEQuery.)
 
 | Keys | Action |
 |---|---|
-| Q / W / E / R | Select / move / rotate / scale tool; T rect or terrain context tool |
+| G / R / S | Grab, rotate, scale (the rule above) |
+| Q / W / E | Select / move / rotate tool; T rect or terrain context tool |
 | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | Undo, redo |
-| Ctrl+C, Ctrl+V, Ctrl+D, Delete | Copy, paste, duplicate, delete (copy and paste work between maps and open editors) |
+| Ctrl+C, Ctrl+V, Ctrl+D, Shift+D | Copy, paste, duplicate, duplicate and grab (copy and paste work between maps and open editors) |
+| X, Delete, Backspace | Delete |
 | Ctrl+S, Ctrl+Shift+S | Save, save all |
-| F | Frame selection; Shift+F: frame all |
-| Right mouse + WASD | Fly camera; middle mouse pans, Alt+left orbits, wheel zooms |
-| X | Toggle local and world space; G toggles grid snap; Hold Ctrl while dragging to snap |
-| End | Drop selection to the surface (surface snapping) |
+| Period, F or numpad `.`; Home | Frame selection; frame all |
+| Shift+` or Shift+F | Fly camera (WASD, Q/E). Mouse as Blender: middle orbits, Shift pans, Ctrl or the wheel zooms (D-107) |
+| Comma; Shift+Tab | Local or world space; grid snap (Ctrl while moving turns it round) |
+| Shift+S or End | Drop selection to the surface (surface snapping) |
 | H / Alt+H | Hide / unhide selection; L locks |
 | Ctrl+G / Ctrl+Shift+G | Group (prefab), ungroup |
 | Space | Open the quick-search palette (assets, objects, commands) |
@@ -560,7 +589,7 @@ list; the Play button could move up right after phase 3 if wanted (it only needs
 | 0c ✅ | **Project and assets** (done, run on macOS and Windows; [editor.md](editor.md)): mod project create and open, `mod.toml`, folder layout, asset database with cache, asset browser (search, thumbnails, filters, "where used"), VFS overlay of mod over base | A new mod is created, the browser lists base and mod assets with thumbnails, search of 10k assets under 50 ms. "Rename updates references" moved to phase 2: it needs native files, legacy ones are read only | 0a |
 | 0d ✅ | **Legacy map view** (done, run on macOS and Windows; [editor.md](editor.md)): import a legacy `.e4m` into an in-memory `MapDocument`; outliner; picking and selection; frame; layer toggles | KH `freeplay` opens, is orbited at the *target* frame time, every object can be picked and listed; no crash on any map of base, BFERF, KH | 0a, 0b, 0c |
 | 1 | **Map placement:** place from the asset browser, gizmos, numeric transforms, surface snapping, grid, rulers, align and distribute, copy, paste, duplicate, delete, groups, lock and hide, inspector with overrides; day, night and weather preview | A scene is built, edited and fully undone and redone in KH `freeplay` with 17.8k instances without frame drops over the *target*; keyboard-only workflow possible | 0d |
-| 2 | **Native text format and save:** `codec/native` (toml++, canonical writer, schema versions with upgrade tests), map folder layout, chunks, heights and floor tiles (legacy import converted 1:1), stable ids, atomic save, autosave in use | Import KH `freeplay`, save, reload: identical model (hash test); saving twice is byte-identical; a moved object changes one chunk file; an upgrade test from schema 1 to the current; renaming an asset in the browser updates the references in native files; New mod makes a first empty map | 1; decision on toml++ |
+| 2 ✅ | **Native text format and save** (done, run on macOS; [formats/native-map.md](formats/native-map.md), D-106): `codec/native` (toml++, canonical writer, schema versions with upgrade tests), map folder layout, chunks, heights and floor tiles (legacy import converted 1:1), stable ids, atomic save, autosave in use | Import KH `freeplay`, save, reload: identical model (hash test); saving twice is byte-identical; a moved object changes one chunk file; an upgrade test from schema 1 to the current; renaming an asset in the browser updates the references in native files; New mod makes a first empty map | 1; decision on toml++ |
 | 3 | **Bake and load:** `oe::bake`, `.oemap` and `.oeproto`, manifest and incremental, `oe-tool bake`, `MapSource` in the game and viewer (baked, source folder, legacy) | The game plays the baked KH `freeplay` as the legacy one (screenshot and sim bench equal); load time at or under the legacy 2.4 s; one-chunk change rebakes in under 1 s | 2 |
 | 4 | **Map areas and properties (parity):** triggers, virtual objects, liquids, ambient polygons, detail polygons, decals, waiting, stopping, bridge points, spawn points, burning objects, entries and exits, boundaries, scoring table, mission conditions, camera locations, map properties, in-game map picture generator | Every item the manual lists can be created, edited, saved and baked; a legacy map round-trips through import and the game with no change in behaviour (sim tests) | 3 |
 | 5 | **Native prototypes, inheritance and glTF import:** `.oeproto.toml`, `extends` and overrides with source labels, cgltf importer, `.import.toml`, `.oemesh`, textures, `.v3o` → `.glb` export | A Blender model imports with materials and an animation and is placed in a map and played; a variant changes with its base; fuzzing of glTF input finds no crash | 3 |

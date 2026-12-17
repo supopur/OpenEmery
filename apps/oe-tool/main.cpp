@@ -13,13 +13,17 @@
 #include "oe/codec/legacy/vsf.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/native/lights.hpp"
+#include "oe/editor/map_document.hpp"
+#include "oe/editor/map_files.hpp"
 #include "oe/model/light_convert.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 #include "scripts.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <string_view>
@@ -264,6 +268,10 @@ Usage:
   oe-tool lights-convert --base <dir> [--mod <dir>]... <prototype.e4p>
                                                         print a light sidecar made of the prototype's
                                                         blue and special lights (docs/modding/vehicle-lights.md)
+  oe-tool map-import --base <dir> [--mod <dir>]... --out <folder> <map.e4m>
+                                                        save a legacy map as a native map folder
+                                                        (docs/formats/native-map.md) and check that it
+                                                        reads back the same
   oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
   oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
                                                         functions against the stub API, report per corpus
@@ -278,6 +286,7 @@ struct Options {
     std::string base;
     std::vector<std::string> mods;
     std::vector<std::string> positional;
+    std::string out;
 };
 
 bool parse_options(int argc, char** argv, int first, Options& opt) {
@@ -285,6 +294,8 @@ bool parse_options(int argc, char** argv, int first, Options& opt) {
         const std::string_view a = argv[i];
         if ((a == "--base" || a == "--mod") && i + 1 < argc) {
             (a == "--base" ? opt.base : opt.mods.emplace_back()) = argv[++i];
+        } else if (a == "--out" && i + 1 < argc) {
+            opt.out = argv[++i];
         } else if (a.starts_with("--")) {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return false;
@@ -355,7 +366,8 @@ int cmd_cat(const Options& opt) {
 }
 
 // The lights of a prototype and of the parts attached to it.
-bool gather_lights(oe::vfs::Vfs& vfs, const std::string& path, int depth, std::vector<oe::model::Light>& out) {
+bool gather_lights(oe::vfs::Vfs& vfs, const std::string& path, int depth,
+                   std::vector<oe::model::Light>& out) {
     auto data = vfs.read(path);
     if (!data) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), data.error().message.c_str());
@@ -405,6 +417,80 @@ int cmd_lights_convert(const Options& opt) {
     }
     std::fputs(oe::codec::native::write_light_setup(setup).c_str(), stdout);
     return 0;
+}
+
+int cmd_map_import(const Options& opt) {
+    if (opt.positional.size() != 1 || opt.out.empty()) {
+        std::fprintf(stderr, "map-import needs one map and --out <folder>\n");
+        return 2;
+    }
+    oe::vfs::Vfs vfs;
+    if (!build_vfs(opt, vfs)) {
+        return 2;
+    }
+    const auto fail = [](const std::string& why) {
+        std::fprintf(stderr, "%s\n", why.c_str());
+        return 1;
+    };
+    const auto data = vfs.read(opt.positional[0]);
+    if (!data) {
+        return fail(opt.positional[0] + ": not found");
+    }
+    const auto start = std::chrono::steady_clock::now();
+    auto lap = [last = start]() mutable {
+        const auto now = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(now - last).count();
+        last = now;
+        return seconds;
+    };
+    oe::editor::MapDocument document;
+    if (auto r = document.read(*data); !r) {
+        return fail(r.error().message);
+    }
+    if (const auto floor = vfs.read(document.map().floor_texture)) {
+        auto eft = oe::codec::legacy::read_eft(*floor);
+        if (!eft) {
+            return fail(document.map().floor_texture + ": " + eft.error().message);
+        }
+        document.set_floor(std::move(*eft));
+    }
+    const double read_legacy = lap();
+    const auto files = oe::codec::native::write_map(document.native());
+    if (!files) {
+        return fail(files.error().message);
+    }
+    const double wrote = lap();
+    const std::filesystem::path folder = std::filesystem::path(std::u8string(opt.out.begin(), opt.out.end()));
+    const auto saved = oe::editor::save_map_folder(folder, *files);
+    if (!saved) {
+        return fail(saved.error().message);
+    }
+    const double to_disk = lap();
+    const auto back = oe::editor::read_map_folder(folder);
+    if (!back) {
+        return fail(back.error().message);
+    }
+    const auto native = oe::codec::native::read_map(*back);
+    if (!native) {
+        return fail(native.error().message);
+    }
+    const double read_back = lap();
+    const auto legacy = oe::codec::legacy::write_e4m(native->map);
+    const bool same = legacy && *legacy == *data && native->floor == document.floor();
+    const auto again = oe::codec::native::write_map(*native);
+    std::size_t bytes = 0, largest = 0;
+    for (const auto& [name, content] : *files) {
+        bytes += content.size();
+        largest = std::max(largest, content.size());
+    }
+    std::printf("%zu objects, %zu entities; %zu files, %.1f MB (largest %.1f MB); %zu written or removed\n",
+                native->map.objects.size(), native->map.entities.size(), files->size(),
+                static_cast<double>(bytes) / 1e6, static_cast<double>(largest) / 1e6, *saved);
+    std::printf("legacy read %.2f s, native text %.2f s, disk %.2f s, native read %.2f s\n", read_legacy,
+                wrote, to_disk, read_back);
+    std::printf("reads back the same: %s\n", same ? "yes" : "NO");
+    std::printf("saves the same bytes again: %s\n", again && *again == *files ? "yes" : "NO");
+    return same && again && *again == *files ? 0 : 1;
 }
 
 int cmd_corpus(const Options& opt) {
@@ -507,6 +593,9 @@ int main(int argc, char** argv) {
     }
     if (cmd == "lights-convert") {
         return cmd_lights_convert(opt);
+    }
+    if (cmd == "map-import") {
+        return cmd_map_import(opt);
     }
     if (cmd == "corpus") {
         return cmd_corpus(opt);

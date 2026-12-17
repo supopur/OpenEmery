@@ -266,6 +266,35 @@ TEST_CASE("editor edit: a whole drag is one step; cancelled or dragged back, non
     CHECK(snapshot(f.d) == moved);
 }
 
+TEST_CASE("editor edit: duplicating and moving the copies is one step") {
+    Fixture f(row_of(3));
+    f.select({0, 1});
+    const auto before = snapshot(f.d);
+    for (const bool keep : {true, false}) {
+        CAPTURE(keep);
+        f.history.begin("Duplicate");
+        REQUIRE(f.edit.duplicate({}));
+        REQUIRE(f.edit.begin_gesture("Move"));
+        for (int i = 1; i <= 20; ++i) {
+            f.edit.apply_gesture({{0, static_cast<float>(i) * 10, 0}});
+        }
+        if (!keep) {
+            f.edit.apply_gesture({}); // cancelled: the copies stay where they were made
+        }
+        f.edit.end_gesture();
+        f.history.end();
+        CHECK(f.history.size() == 1);
+        const auto after = snapshot(f.d);
+        CHECK(after.size() == before.size() + 2);
+        CHECK(f.d.placement(f.d.selection().primary())->position.y == doctest::Approx(keep ? 200 : 0));
+        f.history.undo();
+        CHECK(snapshot(f.d) == before);
+        f.history.redo();
+        CHECK(snapshot(f.d) == after);
+        f.history.undo();
+    }
+}
+
 TEST_CASE("editor edit: moved objects stay as high above the ground") {
     Fixture f(row_of(2));
     f.edit.follow = [](float x, float) { return std::optional<float>(x / 10); };
@@ -496,10 +525,9 @@ TEST_CASE("editor groups, hiding and locking") {
 }
 
 TEST_CASE("editor gizmo: the handle under the pointer and what dragging it does") {
-    render::OrbitCamera c;
-    c.target = {0, 0, 0};
-    c.yaw = 0;
-    c.pitch = 60 * kPi / 180;
+    render::Camera c;
+    c.pivot = {0, 0, 0};
+    c.look_along(0, 60 * kPi / 180);
     c.distance = 2000;
     const editor::PickView view{c.view(), c.projection(1.6f), {1280, 800}};
     editor::Gizmo gizmo;

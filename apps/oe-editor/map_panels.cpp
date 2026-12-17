@@ -4,6 +4,7 @@
 #include "editor_app.hpp"
 
 #include "ui_script.hpp"
+#include "widgets.hpp"
 
 #include "oe/codec/legacy/units.hpp"
 #include "oe/vfs/path.hpp"
@@ -66,11 +67,11 @@ void EditorApp::select(ElementId id, bool toggle) {
 // Everything placed, in groups; only the rows in view are made.
 void EditorApp::map_outliner(editor::MapDocument& document) {
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##search", "Search name, prototype or id", outliner_query_.data(),
-                                 outliner_query_.size())) {
+    if (ImGui::InputTextWithHint("##search", "Search", outliner_query_.data(), outliner_query_.size())) {
         outliner_dirty_ = true;
     }
     ui_mark("outliner.search");
+    tip("By name, prototype or id");
     if (outliner_revision_ != document.list_revision()) {
         outliner_revision_ = document.list_revision();
         outliner_dirty_ = true;
@@ -185,27 +186,28 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
                     ImGui::PopStyleVar();
                     ImGui::SameLine();
                 }
-                ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
                 if (e.hidden) {
                     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 }
-                if (ImGui::Selectable(e.label.c_str(), document.selection().contains(e.id),
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                const float right = at.x + ImGui::GetContentRegionAvail().x;
+                if (ImGui::Selectable("##row", document.selection().contains(e.id),
                                       ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, height))) {
                     select(e.id, ImGui::GetIO().KeyCtrl);
                     outliner_shows_ = document.selection().primary(); // already in view
                     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        view_->frame_element(e.id);
+                        gliding([&] { view_->frame_element(e.id); });
                     }
                 }
-                if (e.hidden) {
-                    ImGui::PopStyleColor();
-                }
-                ImGui::PopStyleVar();
                 ui_mark("outliner.row." + std::to_string(row));
                 if (e.id == document.selection().primary()) {
                     ui_mark("outliner.selected");
                 }
-                ImGui::SetItemTooltip("%s\n#%u", e.source.c_str(), e.legacy_id);
+                ImGui::SetItemTooltip("%s\n%s\n#%u", e.label.c_str(), e.source.c_str(), e.legacy_id);
+                ellipsis_text(at.x, at.y + (height - ImGui::GetTextLineHeight()) / 2, right, e.label.c_str());
+                if (e.hidden) {
+                    ImGui::PopStyleColor();
+                }
                 ImGui::Unindent();
             }
             if (row == target) {
@@ -228,16 +230,17 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
     }
     const editor::MapElement* element = document.find(primary);
     if (!element) {
-        ImGui::TextDisabled("Nothing selected.");
+        ImGui::TextDisabled("No selection");
         return;
     }
     const bool several = document.selection().size() > 1;
     if (several) {
-        ImGui::TextDisabled("%zu selected; the last one:", document.selection().size());
+        ImGui::TextDisabled("%zu selected", document.selection().size());
+        help("The name and record below are the last one's.");
     }
     ImGui::TextWrapped("%s", element->label.c_str());
     if (ImGui::Button("Frame")) {
-        view_->frame_elements(document.selection().ids());
+        gliding([&] { view_->frame_elements(document.selection().ids()); });
     }
     if (editor::is_object_layer(element->layer) && tools_) {
         object_fields(document, primary, several);
@@ -293,10 +296,11 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
     const editor::MapElement& element = *document.find(primary);
     const auto placement = document.placement(primary);
     if (element.locked) {
-        ImGui::TextDisabled("Locked (L unlocks).");
+        ImGui::TextDisabled("Locked");
+        help("L unlocks it.");
     }
     if (element.group != 0) {
-        ImGui::TextDisabled("In a group.");
+        ImGui::TextDisabled("Grouped");
     }
 
     // --- Where it is ---------------------------------------------------------------------------
@@ -317,7 +321,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
         float position[3] = {p.position.x, p.position.y, p.position.z};
         bool changed = ImGui::DragFloat3("Position", position, 1, 0, 0, "%.1f");
         ui_mark("inspector.position");
-        ImGui::SetItemTooltip("In game units: 50 are a metre. Double-click to type.");
+        tip("In game units: 50 are a metre. Double-click to type.");
         began();
         if (changed) {
             const Vec3 delta{position[0] - p.position.x, position[1] - p.position.y,
@@ -354,7 +358,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
         ended();
         changed = ImGui::DragFloat3("Scale", scale, 0.01f, 0.01f, 100, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         ui_mark("inspector.scale");
-        ImGui::SetItemTooltip("Kept with the map once it can be saved; the original game has no scale");
+        tip("Kept with the map once it can be saved; the original game has no scale");
         began();
         if (changed) {
             p.scale = {scale[0], scale[1], scale[2]};
@@ -397,10 +401,17 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
     }
     ImGui::SeparatorText("This object");
     ImGui::TextWrapped("Prototype %s", object->prototype.c_str());
-    if (ImGui::SmallButton("Show in browser")) {
+    if (ImGui::SmallButton("Edit")) {
+        show_model(object->prototype);
+    }
+    ui_mark("inspector.edit");
+    tip("Open the prototype on its own, to edit its lights");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Show")) {
         assets().select(without_prefix(object->prototype));
         show_assets();
     }
+    tip("Show the prototype in the asset browser");
     ImGui::SameLine();
     if (ImGui::SmallButton("Place more")) {
         tools_->place(object->prototype);
@@ -441,7 +452,8 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
         defaults = prototype_commands_.emplace(key, view_->prototype_commands(object->prototype)).first;
     }
     const bool own = !same_commands(object->commands, defaults->second);
-    ImGui::SeparatorText(own ? "Commands (changed here)" : "Commands (as the prototype)");
+    ImGui::SeparatorText(own ? "Commands*" : "Commands");
+    tip(own ? "Changed on this map" : "As the prototype has them");
     std::string remove;
     for (std::size_t i = 0; i < object->commands.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
@@ -457,7 +469,8 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
             edit.movable(), [&](model::MapObject& o) { std::erase(o.commands, remove); },
             "Remove command " + remove);
     }
-    if (ImGui::InputTextWithHint("##command", "add a command", command_edit_.data(), command_edit_.size(),
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputTextWithHint("##command", "Add command", command_edit_.data(), command_edit_.size(),
                                  ImGuiInputTextFlags_EnterReturnsTrue) &&
         command_edit_[0]) {
         const std::string add = command_edit_.data();
@@ -473,7 +486,11 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
     }
     ui_mark("inspector.command");
     object = document.map_object(primary);
-    if (own && ImGui::Button("Reset to the prototype's")) {
+    const bool reset = own && ImGui::Button("Reset");
+    if (own) {
+        tip("Back to the prototype's commands");
+    }
+    if (reset) {
         const std::vector<std::string> commands = defaults->second;
         edit.set_objects(
             edit.movable(), [&](model::MapObject& o) { o.commands = commands; }, "Reset commands");
@@ -481,7 +498,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
     ImGui::EndDisabled();
 
     if (const auto traits = codec::legacy::person_traits(*document.map_object(primary))) {
-        ImGui::SeparatorText("Person (read only)");
+        ImGui::SeparatorText("Person");
         ImGui::Text("Health %.0f, life %.0f", traits->health, traits->life);
     }
 }
@@ -499,7 +516,7 @@ void EditorApp::environment_popup() {
     char label[32];
     const int minutes = static_cast<int>(hours * 60 + 0.5f);
     std::snprintf(label, sizeof label, "%02d:%02d", minutes / 60 % 24, minutes % 60);
-    if (ImGui::SliderFloat("Time of day", &hours, 0, 24, label)) {
+    if (ImGui::SliderFloat("Time", &hours, 0, 24, label)) {
         e.time_of_day = hours * 3600.0;
     }
     ui_mark("environment.time");
@@ -517,13 +534,14 @@ void EditorApp::environment_popup() {
     ImGui::NewLine();
     ImGui::EndDisabled();
     if (!scene.time_gradient) {
-        ImGui::TextDisabled("The map has no time gradient: only the sun below.");
+        ImGui::TextDisabled("No time gradient");
+        help("The map has none: only the sun below changes.");
     }
     ImGui::SliderFloat("Sun from", &e.sun_azimuth, 0, 360, "%.0f deg");
     ImGui::SliderFloat("Sun height", &e.sun_elevation, 0, 90, "%.0f deg");
     ImGui::SliderFloat("Rain", &e.rain, 0, 1);
     ui_mark("environment.rain");
-    ImGui::SetItemTooltip("Wet ground and mist; falling drops are not drawn yet");
+    tip("Wet ground and mist; falling drops are not drawn yet");
     ImGui::SliderFloat("Fog", &e.fog, 0, 2);
     if (!view_->document()) { // a model: its lights are the light editor's
         if (ImGui::Button("Reset")) {
@@ -533,7 +551,7 @@ void EditorApp::environment_popup() {
         ImGui::EndPopup();
         return;
     }
-    ImGui::Checkbox("Lights of the map", &e.lights);
+    ImGui::Checkbox("Map lights", &e.lights);
     ImGui::BeginDisabled(!e.lights);
     ImGui::Checkbox("Headlights", &e.headlights);
     ui_mark("environment.headlights");
@@ -566,9 +584,8 @@ void EditorApp::palette_popup() {
         ImGui::SetKeyboardFocusHere();
     }
     ImGui::SetNextItemWidth(-1);
-    const bool enter = ImGui::InputTextWithHint("##query", "an action, a map, a prototype or an object",
-                                                palette_query_.data(), palette_query_.size(),
-                                                ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool enter = ImGui::InputTextWithHint("##query", "Search", palette_query_.data(),
+                                                palette_query_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
     ui_mark("palette.query");
     if (ImGui::IsItemEdited()) {
         palette_row_ = 0;
@@ -588,7 +605,8 @@ void EditorApp::palette_popup() {
     const bool map = view_ && view_->document();
     Action last = Action::Palette;
     for (const KeyBinding& b : kModernKeys) {
-        if (b.action != last && b.action != Action::Palette) {
+        if (b.action != last && b.action != Action::Palette && b.action != Action::Mirror &&
+            b.action != Action::Deselect) { // those two are the light editor's
             const std::string key = key_text(b.chord);
             add(key.empty() ? std::string(b.label) : std::string(b.label) + "  (" + key + ")",
                 [this, action = b.action] { run(action); });
@@ -627,7 +645,7 @@ void EditorApp::palette_popup() {
                 {"Go to " + std::string(editor::layer_name(e.layer)) + " " + e.label, [this, id = e.id] {
                      select(id, false);
                      view_->sync();
-                     view_->frame_element(id);
+                     gliding([&] { view_->frame_element(id); });
                  }});
         }
     }

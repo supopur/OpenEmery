@@ -56,12 +56,19 @@ model::Image resize(const model::Image& src, std::uint32_t size) {
             float sum[4] = {};
             for (std::uint32_t j = 0; j < taps_y; ++j) {
                 for (std::uint32_t i = 0; i < taps_x; ++i) {
-                    const float u = (static_cast<float>(x) + (static_cast<float>(i) + 0.5f) / static_cast<float>(taps_x)) * sx - 0.5f;
-                    const float v = (static_cast<float>(y) + (static_cast<float>(j) + 0.5f) / static_cast<float>(taps_y)) * sy - 0.5f;
+                    const float u = (static_cast<float>(x) +
+                                     (static_cast<float>(i) + 0.5f) / static_cast<float>(taps_x)) *
+                                        sx -
+                                    0.5f;
+                    const float v = (static_cast<float>(y) +
+                                     (static_cast<float>(j) + 0.5f) / static_cast<float>(taps_y)) *
+                                        sy -
+                                    0.5f;
                     const float cu = std::clamp(u, 0.0f, static_cast<float>(src.width - 1));
                     const float cv = std::clamp(v, 0.0f, static_cast<float>(src.height - 1));
                     const auto x0 = static_cast<std::uint32_t>(cu), y0 = static_cast<std::uint32_t>(cv);
-                    const std::uint32_t x1 = std::min(x0 + 1, src.width - 1), y1 = std::min(y0 + 1, src.height - 1);
+                    const std::uint32_t x1 = std::min(x0 + 1, src.width - 1),
+                                        y1 = std::min(y0 + 1, src.height - 1);
                     const float fx = cu - static_cast<float>(x0), fy = cv - static_cast<float>(y0);
                     for (std::size_t c = 0; c < 4; ++c) {
                         const auto at = [&](std::uint32_t px, std::uint32_t py) {
@@ -156,16 +163,25 @@ struct GroupLight {
 GroupLight group_light(model::LightGroup group) {
     using G = model::LightGroup;
     switch (group) {
-    case G::Blue: return {1.1f, {0.05f, 0.18f, 1.0f}, 1.0f};
-    case G::Head: return {0.8f, {1.0f, 0.93f, 0.82f}, 0.95f};
-    case G::Special: return {0.8f, {1.0f, 0.75f, 0.4f}, 0.7f};
-    case G::Brake: return {0.35f, {1.0f, 0.04f, 0.02f}, 0.3f};
+    case G::Blue:
+        return {1.1f, {0.05f, 0.18f, 1.0f}, 1.0f};
+    case G::Head:
+        return {0.8f, {1.0f, 0.93f, 0.82f}, 0.95f};
+    case G::Special:
+        return {0.8f, {1.0f, 0.75f, 0.4f}, 0.7f};
+    case G::Brake:
+        return {0.35f, {1.0f, 0.04f, 0.02f}, 0.3f};
     case G::BlinkerLeft:
-    case G::BlinkerRight: return {0.45f, {1.0f, 0.4f, 0.02f}, 0.4f};
-    case G::TrafficRed: return {0.4f, {1.0f, 0.04f, 0.02f}, 0.35f};
-    case G::TrafficYellow: return {0.4f, {1.0f, 0.55f, 0.02f}, 0.35f};
-    case G::TrafficGreen: return {0.4f, {0.05f, 1.0f, 0.3f}, 0.35f};
-    case G::Standard: break;
+    case G::BlinkerRight:
+        return {0.45f, {1.0f, 0.4f, 0.02f}, 0.4f};
+    case G::TrafficRed:
+        return {0.4f, {1.0f, 0.04f, 0.02f}, 0.35f};
+    case G::TrafficYellow:
+        return {0.4f, {1.0f, 0.55f, 0.02f}, 0.35f};
+    case G::TrafficGreen:
+        return {0.4f, {0.05f, 1.0f, 0.3f}, 0.35f};
+    case G::Standard:
+        break;
     }
     return {0.8f, {1.0f, 0.85f, 0.65f}, 0.5f};
 }
@@ -184,9 +200,9 @@ std::uint32_t light_seed(const Mat4& world) {
 struct Candidate {
     SurfaceLightGpu light; // color: hue times strength
     std::uint64_t key = 0;
-    float weight = 0;     // importance
-    bool beam = false;    // points away from its lamp (a radiation quad to one side of it)
-    bool placed = true;   // false: the file gives the beam no place of its own
+    float weight = 0;        // importance
+    bool beam = false;       // points away from its lamp (a radiation quad to one side of it)
+    bool placed = true;      // false: the file gives the beam no place of its own
     float near_edge[3] = {}; // of a beam without a place: where its quad starts
     SurfaceNeed need;
     std::uint32_t shape = 0, beacon = 0; // bits of SurfaceLightGpu::record
@@ -327,8 +343,9 @@ model::Image glow_image(std::uint32_t size, bool corona) {
             const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size) * 2 - 1;
             const float d = std::sqrt(u * u + v * v);
             const float soft = std::max(1 - d, 0.0f);
-            const float level = corona ? std::min(1.0f, 0.55f * soft * soft + (d < 0.22f ? 1 - d / 0.22f : 0.0f))
-                                       : soft * soft;
+            const float level = corona
+                                    ? std::min(1.0f, 0.55f * soft * soft + (d < 0.22f ? 1 - d / 0.22f : 0.0f))
+                                    : soft * soft;
             const auto byte = static_cast<std::uint8_t>(level * 255 + 0.5f);
             std::uint8_t* p = out.rgba.data() + (std::size_t{y} * size + x) * 4;
             p[0] = p[1] = p[2] = corona ? 255 : byte;
@@ -354,8 +371,8 @@ std::uint32_t shape_code(model::LightShape shape) {
 
 // Direction and cone of a surface light of one of the preset shapes.
 void set_shape(Candidate& c, model::LightShape shape, const Vec3& direction, float cone_degrees) {
-    const float length = std::sqrt(direction.x * direction.x + direction.y * direction.y +
-                                   direction.z * direction.z);
+    const float length =
+        std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
     const Vec3 d = length > 1e-3f ? Vec3{direction.x / length, direction.y / length, direction.z / length}
                                   : Vec3{1, 0, 0};
     c.light.direction[0] = d.x;
@@ -377,11 +394,13 @@ float flash_level(const model::Flash& flash, float t, float frame_time) {
     }
     const float s = std::sin(kTau * (rate * t + flash.phase));
     // So that no flash is shorter than a frame.
-    const float threshold = std::min(flash.threshold, std::cos(std::numbers::pi_v<float> * rate * frame_time));
+    const float threshold =
+        std::min(flash.threshold, std::cos(std::numbers::pi_v<float> * rate * frame_time));
     return s <= threshold ? 0.0f : flash.full ? 1.0f : s;
 }
 
-std::uint32_t LightLibrary::texture(LightTextureKind kind, const std::string& name, const LightTextureSource& source) {
+std::uint32_t LightLibrary::texture(LightTextureKind kind, const std::string& name,
+                                    const LightTextureSource& source) {
     const bool corona = kind == LightTextureKind::Corona;
     auto& layers = corona ? corona_layers_ : lightmap_layers_;
     auto& images = corona ? corona_images_ : lightmap_images_;
@@ -458,6 +477,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             Source s{&l, &part.transform, kNoLightTexture, transform_point(part.transform, l.position)};
             s.setup = taking(l.id);
             const model::LightMove* move = moved(l.id);
+            if (s.setup < 0 && setup &&
+                std::find(setup->hidden.begin(), setup->hidden.end(), l.id) != setup->hidden.end()) {
+                continue;
+            }
             const model::SetupLight* over =
                 s.setup >= 0 ? &setup->lights[static_cast<std::size_t>(s.setup)] : nullptr;
             const bool first = over && !taken[static_cast<std::size_t>(s.setup)];
@@ -501,8 +524,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         }
     }
     // What the sidecar adds: lights with a place of their own, and the beacons.
-    const auto synthetic = [&](const Vec3& position, const std::optional<model::Corona>& corona,
-                               int light, int beacon) {
+    const auto synthetic = [&](const Vec3& position, const std::optional<model::Corona>& corona, int light,
+                               int beacon) {
         model::Light& l = made.emplace_back();
         l.id = 0xffffffffu;
         l.group = model::LightGroup::Blue;
@@ -546,8 +569,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     set.record_count = static_cast<std::uint32_t>(sources.size());
     Aabb reach{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
     const auto extend = [&](const Vec3& p, float r) {
-        reach.min = {std::min(reach.min.x, p.x - r), std::min(reach.min.y, p.y - r), std::min(reach.min.z, p.z - r)};
-        reach.max = {std::max(reach.max.x, p.x + r), std::max(reach.max.y, p.y + r), std::max(reach.max.z, p.z + r)};
+        reach.min = {std::min(reach.min.x, p.x - r), std::min(reach.min.y, p.y - r),
+                     std::min(reach.min.z, p.z - r)};
+        reach.max = {std::max(reach.max.x, p.x + r), std::max(reach.max.y, p.y + r),
+                     std::max(reach.max.z, p.z + r)};
     };
     // The sidecar's groups: a bit each, rules by priority (equal: the later name first).
     std::vector<std::size_t> order;
@@ -730,9 +755,9 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     const std::uint32_t glow_layer =
         std::any_of(sources.begin(), sources.end(),
                     [](const Source& s) {
-                        return std::any_of(s.light->polygons.begin(), s.light->polygons.end(), [](const auto& p) {
-                            return p.blend == model::PolygonBlend::Glow;
-                        });
+                        return std::any_of(
+                            s.light->polygons.begin(), s.light->polygons.end(),
+                            [](const auto& p) { return p.blend == model::PolygonBlend::Glow; });
                     })
             ? texture(LightTextureKind::PolygonGlow, "litpolygon_glow.tga", textures)
             : kNoLightTexture;
@@ -917,8 +942,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         c.weight = importance * c.light.range / (10 * kUnitsPerMetre);
         const auto bits = [](float v) { return static_cast<std::uint64_t>(std::lround(v * 1024)) & 0xffff; };
         c.key = static_cast<std::uint64_t>(l.group) | (static_cast<std::uint64_t>(l.schedule) << 4) |
-                (std::uint64_t{l.flash.full} << 6) | (bits(l.flash.rate_hz) << 8) | (bits(l.flash.phase) << 24) |
-                (bits(l.flash.threshold) << 40);
+                (std::uint64_t{l.flash.full} << 6) | (bits(l.flash.rate_hz) << 8) |
+                (bits(l.flash.phase) << 24) | (bits(l.flash.threshold) << 40);
         return c;
     };
     // A sidecar light's surface light: the legacy one's, with what the sidecar says on top.
@@ -949,7 +974,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                 c.light.color[2] = hue.z * strength;
             }
         }
-        const Vec3 at = over.position.value_or(Vec3{c.light.position[0], c.light.position[1], c.light.position[2]});
+        const Vec3 at =
+            over.position.value_or(Vec3{c.light.position[0], c.light.position[1], c.light.position[2]});
         const bool moved = over.position.has_value();
         if (s.synthetic || moved) {
             c.light.position[0] = at.x;
@@ -961,8 +987,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         const Vec3 out{r.facing[0], r.facing[1], r.facing[2]};
         const Vec3 aim = over.direction.value_or(
             c.light.cone_cos > -1.5f ? Vec3{c.light.direction[0], c.light.direction[1], c.light.direction[2]}
-            : r.facing_weight > 0   ? out
-                                    : Vec3{1, 0, 0});
+            : r.facing_weight > 0    ? out
+                                     : Vec3{1, 0, 0});
         if (over.shape || s.synthetic) {
             const model::LightShape shape = over.shape.value_or(model::LightShape::Omni);
             if (shape == model::LightShape::Omni) {
@@ -1003,12 +1029,14 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                 c.light.color[1] = hue.y * strength;
                 c.light.color[2] = hue.z * strength;
                 const float a = kTau * static_cast<float>(k) / static_cast<float>(beams);
-                const model::LightShape shape = b.shape == model::LightShape::Omni ? model::LightShape::Round : b.shape;
+                const model::LightShape shape =
+                    b.shape == model::LightShape::Omni ? model::LightShape::Round : b.shape;
                 set_shape(c, shape, {std::cos(a), std::sin(a), -0.06f}, b.cone);
                 c.beacon = 1;
                 c.need = needs[i];
                 c.weight = strength * c.light.range / (10 * kUnitsPerMetre);
-                c.key = 0xff00000000000000ull + static_cast<std::uint64_t>(s.beacon) * 16 + static_cast<std::uint64_t>(k);
+                c.key = 0xff00000000000000ull + static_cast<std::uint64_t>(s.beacon) * 16 +
+                        static_cast<std::uint64_t>(k);
                 surface.push_back(c);
             }
         } else if (s.setup >= 0) {
@@ -1057,8 +1085,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     }
     if (emergency > 0) {
         set.has_emergency = true;
-        set.shadow_origin = {middle.x / static_cast<float>(emergency), middle.y / static_cast<float>(emergency),
-                             middle.z + 10};
+        set.shadow_origin = {middle.x / static_cast<float>(emergency),
+                             middle.y / static_cast<float>(emergency), middle.z + 10};
     }
     // Far away a sidecar vehicle's lamps are only their glow on the ground.
     if (setup) {
@@ -1078,8 +1106,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             const model::Color8 color{display(c.light.color[0]), display(c.light.color[1]),
                                       display(c.light.color[2]), 255};
             const float x = c.light.position[0], y = c.light.position[1], z = bounds.min.z + 4;
-            const Vec3 corner[4] = {{x - half, y + half, z}, {x + half, y + half, z},
-                                    {x + half, y - half, z}, {x - half, y - half, z}};
+            const Vec3 corner[4] = {{x - half, y + half, z},
+                                    {x + half, y + half, z},
+                                    {x + half, y - half, z},
+                                    {x - half, y - half, z}};
             static constexpr float kUv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
             const std::uint32_t record = c.light.record & 0xffffffu;
             for (const int k : {0, 1, 2, 0, 2, 3}) {
@@ -1117,8 +1147,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     return static_cast<std::uint32_t>(sets_.size() - 1);
 }
 
-void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustum, double time, double frame_time,
-                              bool night) {
+void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustum, double time,
+                              double frame_time, bool night) {
     frame_.library = &library;
     frustum_ = frustum;
     double wrapped = std::fmod(time, double{kLightTimeWrap});
@@ -1144,7 +1174,8 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     pending_.clear();
 }
 
-void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world, std::vector<SurfaceLightGpu>& out) const {
+void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world,
+                               std::vector<SurfaceLightGpu>& out) const {
     if (set >= sets_.size()) {
         return;
     }
@@ -1168,8 +1199,7 @@ void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world, std::vector
     }
 }
 
-void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches,
-                            bool baked) {
+void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches, bool baked) {
     if (!frame_.library || set >= frame_.library->set_count()) {
         return;
     }
@@ -1187,7 +1217,8 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
         }
     }
     // Nothing of it can be lit.
-    if ((s.groups & switches.groups) == 0 && !s.always_lit && !(frame_.night && (s.groups & 1u)) && mask == 0) {
+    if ((s.groups & switches.groups) == 0 && !s.always_lit && !(frame_.night && (s.groups & 1u)) &&
+        mask == 0) {
         return;
     }
     if (frustum_ && !sphere_visible(*frustum_, transform_point(world, s.center), s.radius)) {
@@ -1273,9 +1304,8 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
 }
 
 void LightFrameBuilder::cull_weak() {
-    const bool any = std::any_of(pending_.begin(), pending_.end(), [&](const Pending& p) {
-        return frame_.library->set(p.set).sidecar();
-    });
+    const bool any = std::any_of(pending_.begin(), pending_.end(),
+                                 [&](const Pending& p) { return frame_.library->set(p.set).sidecar(); });
     if (!any) {
         return;
     }
@@ -1283,7 +1313,8 @@ void LightFrameBuilder::cull_weak() {
     constexpr std::size_t kCells = 1024;
     cells_.assign(kCells, {~std::uint64_t{0}, 0.0f});
     const auto key = [](std::int64_t x, std::int64_t y) {
-        return (static_cast<std::uint64_t>(x & 0x7fffffff) << 31) | static_cast<std::uint64_t>(y & 0x7fffffff);
+        return (static_cast<std::uint64_t>(x & 0x7fffffff) << 31) |
+               static_cast<std::uint64_t>(y & 0x7fffffff);
     };
     const auto find = [&](std::uint64_t k) -> std::pair<std::uint64_t, float>* {
         std::size_t at = static_cast<std::size_t>((k * 0x9E3779B97F4A7C15ull) >> 54);

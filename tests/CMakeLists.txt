@@ -67,6 +67,7 @@ oe_add_tests(codec
     codec/test_lights.cpp
     codec/test_lights_game_data.cpp
     codec/test_light_setup.cpp
+    codec/test_native_map.cpp
     codec/test_fire_game_data.cpp
     codec/test_v3o.cpp
     codec/test_v3o_game_data.cpp
@@ -237,11 +238,15 @@ oe_add_tests(editor
     editor/test_preferences.cpp
     editor/test_document_core.cpp
     editor/test_project.cpp
+    editor/test_native_map.cpp
     editor/test_assets.cpp
     editor/test_map.cpp
     editor/test_mutation.cpp
     editor/test_edit.cpp
     editor/test_light_edit.cpp
+    editor/test_view_axes.cpp
+    editor/test_viewport.cpp
+    editor/test_modal.cpp
 )
 
 # doctest_discover only sees one executable, so duplicates between modules are checked here.

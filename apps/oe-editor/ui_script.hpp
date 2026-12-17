@@ -5,6 +5,7 @@
 // per line; a command that is not true within a minute (or a widget that is not there) fails the script:
 //
 //   click <mark> [fx fy]   press and release at the widget (at that fraction of its size)
+//   add-click <mark>       with Ctrl (Cmd) held; range-click: Shift; menu-click: right button
 //   double-click <mark>
 //   type <text>            into the focused field
 //   key <name>             with ctrl+, shift+ and alt+: enter, escape, a..z, up, space, ...
@@ -30,6 +31,7 @@
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <optional>
@@ -70,6 +72,7 @@ class UiScript {
     std::string remembered_;
     std::size_t remembered_count_ = 0;
     std::optional<Vec3> remembered_at_;
+    std::optional<std::array<float, 6>> camera_; // yaw, pitch, distance, target
     std::pair<float, float> drag_from_{};
     std::string screenshot_;
 };

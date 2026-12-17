@@ -7,6 +7,9 @@
 #include "oe/core/result.hpp"
 #include "oe/model/image.hpp"
 
+#include <cstdint>
+#include <vector>
+
 namespace oe::codec::image {
 
 // Decodes PNG, JPEG, TGA, BMP (and the other formats stb_image knows) to RGBA8.
@@ -14,5 +17,16 @@ Result<model::Image> read_image(ByteView data);
 
 // Encodes an RGBA8 image as PNG.
 Result<Bytes> write_png(const model::Image& image);
+
+// A grayscale PNG of 8 or 16 bits: heights and other data a map keeps as pictures. Written
+// uncompressed, so that the same samples give the same bytes on every system.
+struct GrayImage {
+    std::uint32_t width = 0, height = 0;
+    int bits = 8;                       // 8 or 16
+    std::vector<std::uint16_t> samples; // row by row; below 256 when 8 bits
+};
+Result<Bytes> write_gray_png(const GrayImage& image);
+// Any PNG, as gray of the depth asked for (8 or 16).
+Result<GrayImage> read_gray_png(ByteView data, int bits);
 
 } // namespace oe::codec::image

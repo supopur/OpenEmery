@@ -247,7 +247,7 @@ template <class T, class Fn> bool fields(T&& v, Fn&& f) {
         return f(v.legacy) && f(v.index) && f(v.position);
     } else {
         static_assert(std::is_same_v<Item, LightSettings>);
-        return f(v.sync) && f(v.blue_switch);
+        return f(v.sync) && f(v.blue_switch) && f(v.hidden);
     }
 }
 
@@ -471,6 +471,7 @@ void LightDocument::apply(const LightChange& change, bool forward) {
         if (const auto* s = to ? std::get_if<LightSettings>(&*to) : nullptr) {
             setup_.sync = s->sync;
             setup_.blue_switch = s->blue_switch;
+            setup_.hidden = s->hidden;
         }
         break;
     default:

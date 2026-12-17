@@ -400,11 +400,128 @@ TEST_CASE("editor lights: the blue switch follows the highest stage until it is 
     CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage1"});
     REQUIRE(f.edit.add_group("stage3"));
     CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage3"});
-    REQUIRE(f.edit.set_settings({false, {}})); // chosen: nothing
+    REQUIRE(f.edit.set_settings({false, {}, {}})); // chosen: nothing
     check_round_trip(f.d);
     REQUIRE(f.edit.add_group("stage2"));
     CHECK(f.d.setup().blue_switch.empty());
-    REQUIRE(f.edit.set_settings({false, {"stage3"}}));
+    REQUIRE(f.edit.set_settings({false, {"stage3"}, {}}));
     REQUIRE(f.edit.remove_group(1)); // stage3 goes: the switch moves down
     CHECK(f.d.setup().blue_switch == std::vector<std::string>{"stage2"});
+}
+
+TEST_CASE("editor lights: several lights change, join groups and rows, and go in one step each") {
+    Fixture f;
+    f.build();
+    const std::vector<std::string> ids{"left", "right", "roof"};
+    const std::string built = text_of(f.d);
+
+    const auto colour = [&](std::uint8_t red, std::uint64_t gesture) {
+        return f.edit.change(
+            ids, [&](model::SetupLight& l) { l.color = model::Color8{red, 0, 0, 255}; },
+            [&](model::Beacon& b) { b.color = {red, 0, 0, 255}; }, "Colour", gesture);
+    };
+    const std::uint64_t drag = f.edit.new_gesture();
+    const std::size_t before = f.history.position();
+    REQUIRE(colour(10, drag));
+    REQUIRE(colour(20, drag));
+    CHECK(f.history.position() == before + 1);
+    CHECK(f.d.setup().lights[1].color->r == 20);
+    CHECK(f.d.setup().beacons[0].color.r == 20);
+    CHECK_FALSE(colour(20, 0)); // nothing to change
+    check_round_trip(f.d);
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == built);
+
+    REQUIRE(f.edit.set_group_member(0, ids, true)); // stage1
+    CHECK(f.d.setup().groups[0].lights.size() == 2);
+    CHECK(f.d.setup().beacons[0].groups == std::vector<std::string>{"stage3", "stage1"});
+    REQUIRE(f.edit.set_row_member(0, 0, ids, true)); // the beacon has no row
+    CHECK(f.d.setup().patterns[0].rows[0].lights == std::vector<std::string>{"left", "right"});
+    REQUIRE(f.edit.set_row_member(0, 1, ids, false));
+    CHECK(f.d.setup().patterns[0].rows.size() == 1);
+    check_round_trip(f.d);
+
+    const std::string full = text_of(f.d);
+    REQUIRE(f.edit.remove(ids));
+    CHECK(f.d.setup().lights.empty());
+    CHECK(f.d.setup().beacons.empty());
+    CHECK(f.d.setup().patterns[0].rows.empty());
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == full);
+}
+
+TEST_CASE("editor lights: copy, paste and mirror, here and on another vehicle") {
+    Fixture f;
+    f.build();
+    REQUIRE(f.edit.set_group_member(0, std::vector<std::string>{"left"}, true));
+    const std::vector<std::string> ids{"left", "roof"};
+    const editor::LightClip clip = f.edit.copy(ids, {});
+    REQUIRE(clip.lights.size() == 1);
+    REQUIRE(clip.beacons.size() == 1);
+
+    const std::string built = text_of(f.d);
+    const auto made = f.edit.paste(clip, "Paste");
+    REQUIRE(made.size() == 2);
+    CHECK(f.d.setup().lights[2].position->x < 100); // beside, not on top of the original
+    CHECK(f.d.setup().groups[0].lights == std::vector<std::string>{"left", made[0]});
+    CHECK(f.d.setup().patterns[0].rows[0].lights == std::vector<std::string>{"left", made[0]});
+    check_round_trip(f.d);
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == built);
+
+    Fixture other;
+    REQUIRE(other.edit.paste(clip, "Paste").size() == 2);
+    CHECK(other.d.setup().lights[0].id == "left");
+    CHECK(other.d.setup().lights[0].position->x == 100);
+    CHECK(other.d.setup().patterns[0].rows.size() == 1);
+    CHECK(other.d.setup().groups.size() == 2); // stage1 with its pattern, the beacon's stage3
+    CHECK(other.d.setup().blue_switch == std::vector<std::string>{"stage3"});
+    check_round_trip(other.d);
+
+    const auto mirrored = f.edit.mirror(ids, {});
+    CHECK(mirrored.size() == 2);
+    CHECK(f.d.setup().lights[2].position->y == -40);
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == built);
+}
+
+TEST_CASE("editor lights: a copy of a taken over lamp looks like the lamp and takes over none") {
+    Fixture f;
+    const std::vector<model::Light> legacy{legacy_light(7, model::LightGroup::Special, 30)};
+    REQUIRE(f.edit.take_over(legacy) == 1);
+    const std::vector<std::string> ids{f.d.setup().lights[0].id};
+    const editor::LightClip clip = f.edit.copy(ids, legacy);
+    REQUIRE(clip.lights.size() == 1);
+    CHECK(clip.lights[0].legacy.empty());
+    CHECK(clip.lights[0].position->y == 30);
+    CHECK(clip.lights[0].color->r == 255); // amber, not the default blue
+    CHECK(clip.lights[0].flash->rate_hz == 2);
+    CHECK(clip.lights[0].corona->texture == "blue.tga");
+    REQUIRE(f.edit.paste(clip, "Paste").size() == 1);
+    check_round_trip(f.d);
+}
+
+TEST_CASE("editor lights: legacy lamps hide and show in one step; taking over and converting skip them") {
+    Fixture f;
+    const std::vector<model::Light> lamps{legacy_light(3, model::LightGroup::Blue, 40),
+                                          legacy_light(4, model::LightGroup::Blue, -40),
+                                          legacy_light(5, model::LightGroup::Blue, 0)};
+    const std::string empty = text_of(f.d);
+    const std::uint32_t two[] = {4, 3};
+    REQUIRE(f.edit.hide_lamps(two, true));
+    CHECK(f.d.setup().hidden == std::vector<std::uint32_t>{3, 4});
+    CHECK_FALSE(f.edit.hide_lamps(two, true)); // already hidden: no step
+    check_round_trip(f.d);
+    CHECK(f.edit.take_over(lamps) == 1);
+    CHECK(f.d.setup().lights.back().legacy == std::vector<std::uint32_t>{5});
+    REQUIRE(f.edit.convert(lamps));
+    CHECK(f.d.setup().lights.size() == 1);
+    CHECK(f.d.setup().hidden.size() == 2); // converting keeps what is hidden
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == empty);
+    REQUIRE(f.history.redo());
+    REQUIRE(f.edit.hide_lamps(two, false));
+    CHECK(f.d.setup().hidden.empty());
 }

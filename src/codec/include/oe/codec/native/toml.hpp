@@ -57,5 +57,8 @@ Result<Table> parse_toml(std::string_view text);
 // Canonical form: values first, then tables as [a.b] and lists of tables as [[a.b]]; '\n' line
 // ends; floats as the shortest text that reads back the same.
 std::string write_toml(const Table& root);
+// The same, with a list of lists on one line per inner list (the points of a line, a mesh), so
+// that a diff shows which of them changed.
+std::string write_toml_rows(const Table& root);
 
 } // namespace oe::codec::native

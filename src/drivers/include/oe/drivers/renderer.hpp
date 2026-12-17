@@ -104,6 +104,7 @@ struct InputFrame {
     bool quit = false;
     float mouse_dx = 0, mouse_dy = 0; // pixels
     float wheel = 0;                  // scroll steps, positive away from the user
+    float pinch = 1;                  // a touchpad's pinch: how much apart the fingers got
     bool left_button = false, right_button = false, middle_button = false;
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
     // A button went down and up again without the mouse moving much (a click, not a drag).
@@ -192,6 +193,9 @@ class Renderer {
     // Starts a Dear ImGui frame (only when RendererConfig::debug_ui was true).
     virtual void debug_ui_begin() = 0;
     virtual void set_title(const char* title) = 0;
+    // Hides the pointer and holds it: InputFrame::mouse_dx/dy go on without edges, also over the
+    // debug interface.
+    virtual void capture_mouse(bool on) { (void)on; }
     // Shows or hides the system's mouse pointer (the interface draws its own).
     virtual void show_cursor(bool show) { (void)show; }
     // Size of the drawing area in pixels.

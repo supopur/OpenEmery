@@ -8,10 +8,9 @@
 using namespace oe;
 
 TEST_CASE("the frustum of a camera keeps what is in front of it") {
-    render::OrbitCamera cam;
-    cam.target = {0, 0, 0};
-    cam.yaw = 0; // looking towards +Y
-    cam.pitch = 0;
+    render::Camera cam;
+    cam.pivot = {0, 0, 0};
+    cam.look_along(0, 0); // looking towards +Y
     cam.distance = 100;
     const Mat4 vp = render::operator*(cam.projection(1.0f), cam.view());
     const auto f = render::frustum_from(vp);
@@ -32,8 +31,8 @@ TEST_CASE("culling groups visible instances by mesh") {
     const auto id = set.add(3, render::translation({5, 20, 0}), unit);
     set.add(7, render::translation({1, 5, 0}), unit);
 
-    render::OrbitCamera cam;
-    cam.pitch = 0;
+    render::Camera cam;
+    cam.look_along(0, 0);
     cam.distance = 100;
     const auto f = render::frustum_from(render::operator*(cam.projection(1.0f), cam.view()));
     render::DrawList list;

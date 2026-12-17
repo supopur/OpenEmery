@@ -4,7 +4,7 @@
 // The open mod (Workspace: project, asset database, thumbnails), what the viewport shows (MapView:
 // a model, or a map, its document and history, with MapTools to edit it) and the test document are
 // held here: panels read them and change a document only through editor commands pushed on its
-// history. A map cannot be saved yet, so dropping an edited one asks first. The lights of a shown
+// history. Dropping an edited map asks first. The lights of a shown
 // prototype are edited by LightTools, which has a document and history of its own.
 
 #include "asset_browser.hpp"
@@ -13,6 +13,7 @@
 #include "log.hpp"
 #include "map_tools.hpp"
 #include "map_view.hpp"
+#include "view_nav.hpp"
 #include "workspace.hpp"
 
 #include "oe/drivers/renderer.hpp"
@@ -46,11 +47,23 @@ class EditorApp {
     // For scripts and tests: what the map holds and whether it has been changed.
     std::size_t object_count() const;
     bool map_edited() const;
-    std::optional<Vec3> selected_position() const; // of the primary element of the map
+    // This frame's pinch of a touchpad (InputFrame::pinch), before frame().
+    void pinch(float scale) { pinch_ *= scale; }
+    // And how far its pointer moved (InputFrame::mouse_dx/dy), for flying with it captured.
+    void motion(float dx, float dy) { motion_ = {motion_.x + dx, motion_.y + dy}; }
+    // Whether a view change is still under way.
+    bool view_gliding() const { return controls_.gliding(); }
+    // Where the camera is, for scripts: yaw, pitch, distance and what it looks at.
+    struct CameraState {
+        float yaw, pitch, distance;
+        Vec3 target;
+    };
+    std::optional<CameraState> camera_state() const;
+    std::optional<Vec3> selected_position() const; // of the map's primary element, or the lights'
     // Selects the first element of the open map that the search finds and frames it.
     bool select_element(const std::string& words);
     // Whether the model or map asked for is all there.
-    bool view_loaded() const { return !show_pending_ && (!view_ || view_->loaded()); }
+    bool view_loaded() const { return !show_pending_ && (!view_ || view_->loaded() || view_->waiting()); }
     MapView* view() { return view_.get(); }
     const std::string& view_path() const { return view_path_; }
     // For ui_script.hpp: what is open and selected, and what "Browse..." chooses in place of the
@@ -62,9 +75,9 @@ class EditorApp {
     std::vector<std::string> map_paths() const;
     bool assets_listed() const;
 
-    // Opens a mod project or a legacy mod folder, now or, during a frame, at the next one.
-    // The error, or "".
-    std::string open_mod(const std::filesystem::path& folder);
+    // Opens a mod project or a legacy mod folder, now or, during a frame, at the next one; then the
+    // map `map` if one is given. The error, or "".
+    std::string open_mod(const std::filesystem::path& folder, std::string map = {});
     // Once, after the first open_mod() if there is one: browses the game alone otherwise.
     void start();
     // A test document: under the project if it is inside it.
@@ -107,6 +120,12 @@ class EditorApp {
     void object_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     void apply_text();             // what has been typed into an inspector field
     void control_camera(float dt); // of the viewport item just submitted
+    void fly(float dt);
+    editor::ViewportWorld viewport_world();
+    // Runs what moves the camera in one step (framing), and glides there instead.
+    void gliding(const std::function<void()>& move);
+    void run_in_view(Action action); // run() for what the tools and the view have
+    void view_action(Action action); // axis views, orbit steps and zoom
     void asset_panel();
     void switch_workspace();
     // Runs `then` at once, or after asking what to do with unsaved changes that it would drop.
@@ -126,6 +145,23 @@ class EditorApp {
     void add_marker();
     void delete_selected();
     bool save();
+    // The open map: whether it can be saved here ("" if it can), and saving it. An imported map
+    // becomes a native one, Maps/<its name>/, in the open mod.
+    std::string map_save_refusal() const;
+    bool save_map();
+    void map_save_popup();
+    // "" if the open mod can take native maps.
+    std::string map_write_refusal() const;
+    // Where the native map `path` is on the disk (its folder); empty if nowhere.
+    std::filesystem::path native_map_folder(const std::string& path) const;
+    // How the map in `folder` of the open mod is opened to be saved.
+    editor::OpenDocument::Options map_options(const std::filesystem::path& folder) const;
+    // "Maps/<name>" for the imported map that is open.
+    std::string imported_map_folder() const;
+    // Renaming a file of the mod from the asset browser: the dialog, and then the rename itself,
+    // between frames with nothing open.
+    void rename_popup();
+    void rename_pending();
     void log_panel();
     // Whether the shown thing is a prototype that lights can be edited of.
     bool can_edit_lights() const;
@@ -161,14 +197,23 @@ class EditorApp {
     editor::ElementId outliner_shows_;   // the selection the list has scrolled to
     std::unique_ptr<MapTools> tools_;    // of view_'s map: declared after it
     std::unique_ptr<LightTools> lights_; // of view_'s prototype: declared after it
+    editor::LightClip light_clip_;       // copied lights, kept between vehicles
     std::function<void()> after_lights_;
     bool ask_lights_ = false, ask_legacy_save_ = false, close_lights_ = false;
     bool files_stale_ = false; // a new file was written into the mod
     int focus_sequencer_ = 0;
     ToolSettings tool_settings_;
+    ViewNav nav_;
+    editor::ViewportController controls_;
+    Vec2 picture_from_, picture_extent_; // the viewport's picture, in window pixels
     Environment environment_;
     std::function<void()> after_map_;
     bool ask_map_ = false;
+    bool ask_new_map_ = false; // saving would make a folder in a legacy mod
+    std::string rename_asset_; // the path of the asset being renamed; "" none
+    std::array<char, 101> rename_edit_{};
+    std::size_t rename_left_ = 0; // original-format files that name it and are not changed
+    bool rename_now_ = false;
     // The quick search.
     bool palette_open_ = false;
     std::array<char, 128> palette_query_{};
@@ -213,6 +258,9 @@ class EditorApp {
     bool reset_layout_ = false;
     bool open_about_ = false;
     bool quit_ = false;
+    editor::ScrollSource scroll_source_;
+    float pinch_ = 1;
+    Vec2 motion_;
 };
 
 } // namespace oe::editor_app

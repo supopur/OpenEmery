@@ -78,7 +78,7 @@ class HudView {
     sim::ObjectId selected_;
     std::unordered_map<std::uint32_t, std::int8_t> symbol_kinds_;
     std::string minimap_;
-    std::array<std::optional<render::OrbitCamera>, 3> cameras_;
+    std::array<std::optional<render::Camera>, 3> cameras_;
     bool left_was_down_ = false, right_was_down_ = false;
     std::uint64_t message_seq_ = 0; // the last script message taken
     double hint_until_ = 0;

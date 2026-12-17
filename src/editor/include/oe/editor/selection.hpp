@@ -18,7 +18,8 @@ struct ElementId {
     auto operator<=>(const ElementId&) const = default;
 };
 
-// A random id, never 0.
+// An id by when it is made: milliseconds since 2026 above 22 random bits, and never below the one
+// before. New elements so come after those there are, and two people's do not collide. Never 0.
 ElementId make_element_id();
 // The text form in files: 13 characters of base32 (Crockford's digits, lower case).
 std::string to_string(ElementId id);

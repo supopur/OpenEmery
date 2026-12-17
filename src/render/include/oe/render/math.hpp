@@ -62,7 +62,14 @@ Mat4 perspective_reverse_z(float vertical_fov_radians, float aspect, float near_
 // Unit quaternion (x, y, z, w) for rotations.
 struct Quat {
     float x = 0, y = 0, z = 0, w = 1;
+    bool operator==(const Quat&) const = default;
 };
+
+// The rotation of b, then of a.
+Quat operator*(Quat a, Quat b);
+Quat axis_angle(Vec3 axis, float radians); // counterclockwise seen from the axis' tip
+Quat unit(Quat q);                         // of length 1
+Vec3 rotate(Quat q, Vec3 v);
 
 Quat quat_from_matrix(const Mat4& m); // from the upper 3x3, which must be a rotation
 Quat slerp(Quat a, Quat b, float t);

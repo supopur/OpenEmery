@@ -208,29 +208,29 @@ void draw_render_panel(DebugContext& ctx) {
 
 void draw_camera_panel(DebugContext& ctx) {
     Scene& scene = ctx.scene;
-    render::OrbitCamera& cam = scene.camera;
+    render::Camera& cam = scene.camera;
 
-    ImGui::DragFloat3("Target", &cam.target.x, 10.0f, -1e6f, 1e6f, "%.1f");
+    ImGui::DragFloat3("Target", &cam.pivot.x, 10.0f, -1e6f, 1e6f, "%.1f");
 
     const Vec3 eye = cam.eye();
     ImGui::Text("Eye: (%.1f, %.1f, %.1f)", eye.x, eye.y, eye.z);
 
-    float yaw_deg = cam.yaw * kRadToDeg;
+    float yaw_deg = cam.yaw() * kRadToDeg;
     if (ImGui::DragFloat("Yaw (deg)", &yaw_deg, 0.5f, -360.0f, 360.0f, "%.1f")) {
-        cam.yaw = yaw_deg * kDegToRad;
+        cam.look_along(yaw_deg * kDegToRad, cam.pitch());
     }
 
-    float pitch_deg = cam.pitch * kRadToDeg;
+    float pitch_deg = cam.pitch() * kRadToDeg;
     if (ImGui::DragFloat("Pitch (deg)", &pitch_deg, 0.5f, -85.0f, 85.0f, "%.1f")) {
-        cam.pitch = std::clamp(pitch_deg * kDegToRad, -1.5f, 1.5f);
+        cam.look_along(cam.yaw(), std::clamp(pitch_deg * kDegToRad, -1.5f, 1.5f));
     }
 
     ImGui::DragFloat("Distance", &cam.distance, std::max(1.0f, cam.distance * 0.01f), scene.zoom_min,
                      scene.zoom_max, "%.1f");
 
-    float fov_deg = cam.vertical_fov * kRadToDeg;
+    float fov_deg = cam.fov * kRadToDeg;
     if (ImGui::SliderFloat("Vertical FOV", &fov_deg, 15.0f, 120.0f, "%.1f deg")) {
-        cam.vertical_fov = fov_deg * kDegToRad;
+        cam.fov = fov_deg * kDegToRad;
     }
 
     if (ImGui::CollapsingHeader("Zoom Limits")) {
@@ -241,8 +241,8 @@ void draw_camera_panel(DebugContext& ctx) {
 
     if (ImGui::Button("Copy as --camera")) {
         char buf[160];
-        std::snprintf(buf, sizeof(buf), "--camera %.1f,%.1f,%.1f,%.1f,%.1f,%.1f", cam.target.x, cam.target.y,
-                      cam.target.z, cam.yaw * kRadToDeg, cam.pitch * kRadToDeg, cam.distance);
+        std::snprintf(buf, sizeof(buf), "--camera %.1f,%.1f,%.1f,%.1f,%.1f,%.1f", cam.pivot.x, cam.pivot.y,
+                      cam.pivot.z, cam.yaw() * kRadToDeg, cam.pitch() * kRadToDeg, cam.distance);
         ImGui::SetClipboardText(buf);
     }
     help_marker("Copies --camera x,y,z,yaw,pitch,distance to the clipboard.");
