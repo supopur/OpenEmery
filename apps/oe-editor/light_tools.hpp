@@ -56,6 +56,10 @@ class LightTools {
     // Saving would convert a prototype into a legacy mod folder (the file is new there): ask first.
     bool adds_to_legacy_mod() const;
     Result<void> save();
+    // A new prototype next to this one that only says "extends this" (docs/formats/native-prototype.md
+    // "Variants"): what it changes later is saved as the difference. The file must be saved first, so
+    // the variant has a base to read. Returns the new file's name.
+    Result<std::string> create_variant(const std::string& name);
 
     // The panels, each inside its window.
     void outliner();
@@ -176,6 +180,8 @@ class LightTools {
     Log& log_;
     std::shared_ptr<const viewer::Prototype> prototype_;
     std::string name_, reason_;
+    std::string target_;                // the prototype's native file, as the VFS names it
+    std::array<char, 48> variant_{};    // the name typed for a variant
     bool legacy_mod_ = false;
     std::filesystem::path path_; // of the sidecar; empty if it cannot be saved
 

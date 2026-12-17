@@ -1102,6 +1102,22 @@ void LightTools::property_fields() {
         ImGui::TextDisabled("Variant of %s", document_->extends().c_str());
         help("What is not its own comes from the base and changes with it. Reset gives a value back.");
     }
+    if (!variant) {
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
+        ImGui::InputTextWithHint("##variant_name", "Variant name", variant_.data(), variant_.size());
+        help("A new prototype next to this one that extends it: it holds only what you change in it, so a "
+             "later change here reaches it too. Save this prototype first.");
+        ImGui::SameLine();
+        ui_mark("lights.create_variant");
+        if (ImGui::Button("Create variant")) {
+            const auto made = create_variant(variant_.data());
+            if (made) {
+                variant_.fill('\0');
+            } else {
+                log_.add(made.error().message);
+            }
+        }
+    }
     const std::vector<std::string>& own_list = document_->own_properties();
     const std::unordered_set<std::string> own(own_list.begin(), own_list.end());
     std::vector<std::uint32_t> path;

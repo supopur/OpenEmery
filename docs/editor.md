@@ -253,7 +253,9 @@ ground. **Delete** removes the selected corner, polygon or quad.
 Child nodes ...), a value per row (number, decimal or text), each change one undo step. For a
 prototype that has `extends` the file keeps only what differs from its base; the label says whether
 a value is `own` or comes from the `base` (and changes with it), and **Reset** gives the base's value
-back. Variants are written by hand in the file for now: there is no "Create variant" button yet.
+back. **Create variant** (above the tree, with a name; the prototype must be saved) writes a new
+prototype next to this one that only `extends` it; open it from the asset browser. The asset browser's
+right-click "Create variant" (editor-plan use case) is not there yet.
 
 Recovery, autosave and "Save lights?" work as for other documents; the recovery data of a
 legacy mod is under the editor's cache, never in the mod's folder. A newly written file is seen by

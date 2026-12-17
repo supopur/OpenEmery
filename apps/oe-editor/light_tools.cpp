@@ -4,6 +4,8 @@
 
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/prototype.hpp"
+#include "oe/editor/file_io.hpp"
 #include "oe/render/beacons.hpp"
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
@@ -11,6 +13,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <numbers>
 
@@ -48,6 +51,7 @@ Result<std::unique_ptr<LightTools>> LightTools::open(MapView& view, const Setup&
         return converted.error();
     }
     const std::string target = editor::prototype_file_path(setup.prototype);
+    t->target_ = target;
     t->name_ = target.substr(target.find_last_of("/\\:") + 1);
     const editor::Project* project = setup.project;
     if (!project) {
@@ -126,6 +130,54 @@ Result<void> LightTools::save() {
         return make_error("cannot create the folder: " + error.message());
     }
     return file_->save();
+}
+
+Result<std::string> LightTools::create_variant(const std::string& name) {
+    if (path_.empty()) {
+        return make_error(reason_.empty() ? "There is nowhere to save it." : reason_);
+    }
+    if (dirty()) {
+        return make_error("Save this prototype first: a variant reads its base from the file.");
+    }
+    std::string clean;
+    for (const char c : name) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == ' ') {
+            clean += c;
+        } else {
+            return make_error("A name has letters, digits, spaces, '_' and '-' only.");
+        }
+    }
+    if (clean.empty() || clean.front() == ' ' || clean.back() == ' ') {
+        return make_error("Give it a name.");
+    }
+    const std::string file_name = clean + std::string(codec::native::kPrototypeExtension);
+    const std::filesystem::path file = path_.parent_path() / std::filesystem::path(std::u8string(
+                                                                 file_name.begin(), file_name.end()));
+    std::error_code error;
+    if (std::filesystem::exists(file, error)) {
+        return make_error(file_name + " exists already.");
+    }
+    if (!file_) { // the base is not on disk yet (a legacy prototype nobody saved): write it first
+        return make_error("Save this prototype first: a variant reads its base from the file.");
+    }
+    if (!std::filesystem::exists(path_, error)) {
+        if (auto saved = file_->save(); !saved) {
+            return saved.error();
+        }
+    }
+    codec::native::Table table;
+    table.set("schema", std::int64_t{1});
+    table.set("kind", "prototype");
+    table.set("extends", target_);
+    const std::string text = codec::native::write_prototype_table(table);
+    if (auto written = editor::write_file_atomic(file, ByteView(reinterpret_cast<const std::uint8_t*>(text.data()),
+                                                                text.size()));
+        !written) {
+        return written.error();
+    }
+    const std::string folder = target_.substr(0, target_.find_last_of('/') + 1);
+    log_.add("created " + file_name + " (a variant of " + name_ + "); open it from the asset browser");
+    return folder + file_name;
 }
 
 std::optional<std::size_t> LightTools::light_index(const std::string& id) const {
