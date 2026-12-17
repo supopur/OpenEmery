@@ -113,7 +113,9 @@ std::string where(const Target& t) {
 void missed(const Target& t, const char* key) {
     if (t.data->has(t.owner, key)) {
         report_once(Severity::Warning, "has a value of another type, the default is returned", key, where(t));
-    } else {
+    } else if (oe::script::detail::log_missing_data_keys()) {
+        // Not an error: a script reads a key before it first writes it (a timer's handle, a
+        // flag), so this is only for those who look (OE_VIEWER_VERBOSE).
         report_once(Severity::Log, "no such key, the default is returned", key, where(t));
     }
 }

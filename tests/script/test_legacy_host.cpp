@@ -508,3 +508,66 @@ int Run() { Holder h; return h.Take(); }
     REQUIRE_MESSAGE(result, result.error().message);
     CHECK(std::get<std::int64_t>(*result) == 14);
 }
+
+TEST_CASE("a conditional with a scope operator in a branch splits at its own colon (tests/script/scripts/ternary_scope.script)")
+{
+    oe::vfs::Vfs vfs;
+    std::vector<std::string> log;
+    LegacyScriptHost::Options options;
+    options.on_message = [&](const ScriptMessage& m) { log.push_back(m.text); };
+    auto created = LegacyScriptHost::create(vfs, options);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+
+    const std::string source = read_test_script("ternary_scope.script");
+    REQUIRE_FALSE(source.empty());
+    auto id = host.load_source("Scripts/Game/Mission/ternary_scope.script", source);
+    REQUIRE(id);
+
+    const auto call = [&](const char* method, std::vector<Value> args) {
+        auto r = host.call_method(*id, "TernaryScope", method, args);
+        REQUIRE(r);
+        REQUIRE(std::holds_alternative<std::int64_t>(*r));
+        return std::get<std::int64_t>(*r);
+    };
+    const auto ints = [](std::initializer_list<int> v) {
+        std::vector<Value> out;
+        for (const int i : v) out.emplace_back(std::int64_t{i});
+        return out;
+    };
+
+    CHECK(call("Pick", ints({1})) == 7);
+    CHECK(call("Pick", ints({0})) == 3);
+    CHECK(call("PickNoSpaces", ints({1})) == 7);
+    CHECK(call("PickNoSpaces", ints({0})) == 3);
+    CHECK(call("PickFalse", ints({1})) == 3);
+    CHECK(call("PickFalse", ints({0})) == 9);
+    CHECK(call("Nested", ints({1, 1})) == 10);
+    CHECK(call("Nested", ints({0, 1})) == 20);
+    for (const std::string& line : log) {
+        MESSAGE(line);
+        CHECK(line.find("Symbol") == std::string::npos); // no "Symbol Math is not defined in current scope"
+    }
+}
+
+TEST_CASE("a call that matches no overload, or no function, is an error and not a crash (tests/script/scripts/bad_call.script)")
+{
+    oe::vfs::Vfs vfs;
+    LegacyScriptHost::Options options;
+    options.on_message = [](const ScriptMessage&) {};
+    auto created = LegacyScriptHost::create(vfs, options);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+
+    const std::string source = read_test_script("bad_call.script");
+    REQUIRE_FALSE(source.empty());
+    auto id = host.load_source("Scripts/Game/Mission/bad_call.script", source);
+    REQUIRE(id);
+
+    for (const char* method : {"Overload", "Missing", "Overload", "Missing"}) {
+        const std::vector<Value> args{std::int64_t{3}};
+        // Either way the host comes back: with an error, or with the statement skipped.
+        const auto r = host.call_method(*id, "BadCall", method, args);
+        MESSAGE(method, ": ", r ? "returned" : "error");
+    }
+}

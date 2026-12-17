@@ -125,6 +125,12 @@ headers needs the same macros: they are PUBLIC on the target.
     building the temporary ("Person::operator= called on a null object": base missions 6, 8
     and the tutorial stopped in `Start`). Such a statement is left out of bytecode. Test:
     `tests/script/test_legacy_host.cpp`.
+22. **A conditional with `::` in a branch** (`src/fread.cxx`, `G__getstream`): `cond ? Ns::F(x) : y`
+    was split at the first `:`, the one of the scope operator, and failed with "Symbol Ns is
+    not defined in current scope" (and the statement did nothing). `::` is no longer an end mark.
+    KH's water logic writes `obj.HasCommand("Pumpenstand") ? OEData::GetBool(&obj, "..") : true`;
+    its pump never fed the hose. Test: `tests/script/test_legacy_host.cpp`, "a conditional with a
+    scope operator".
 8. **String literals** (`src/Api.cxx`, `G__saveconststring`): a hash set of C strings
    instead of building two `std::string`s and searching a `std::set` each time a
    literal is evaluated.

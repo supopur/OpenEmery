@@ -423,6 +423,56 @@ std::uint32_t LightLibrary::texture(LightTextureKind kind, const std::string& na
     return layer;
 }
 
+std::optional<Vec3> emergency_shadow_origin(std::span<const Vec3> lamps) {
+    // Start from the biggest group of lamps within reach of one another, so that one stray lamp
+    // never decides (two lamps far apart: the first).
+    std::vector<bool> kept(lamps.size(), false);
+    std::size_t best = 0, best_count = 0;
+    for (std::size_t i = 0; i < lamps.size(); ++i) {
+        std::size_t count = 0;
+        for (const Vec3& other : lamps) {
+            count += lamp_in_shadow_reach(other, lamps[i]) ? 1 : 0;
+        }
+        if (count > best_count) {
+            best = i;
+            best_count = count;
+        }
+    }
+    for (std::size_t i = 0; i < lamps.size(); ++i) {
+        kept[i] = lamp_in_shadow_reach(lamps[i], lamps[best]);
+    }
+    for (;;) {
+        float x = 0, y = 0, top = -1e30f;
+        std::uint32_t n = 0;
+        for (std::size_t i = 0; i < lamps.size(); ++i) {
+            if (kept[i]) {
+                x += lamps[i].x;
+                y += lamps[i].y;
+                top = std::max(top, lamps[i].z);
+                ++n;
+            }
+        }
+        if (n == 0) {
+            return std::nullopt;
+        }
+        const Vec3 origin{x / static_cast<float>(n), y / static_cast<float>(n), top + 10};
+        // The farthest lamp out of reach goes first: the mean moves back to the vehicle.
+        std::size_t far = lamps.size();
+        float far_distance = kShadowReach * kShadowReach;
+        for (std::size_t i = 0; i < lamps.size(); ++i) {
+            const float dx = lamps[i].x - origin.x, dy = lamps[i].y - origin.y;
+            if (kept[i] && dx * dx + dy * dy > far_distance) {
+                far = i;
+                far_distance = dx * dx + dy * dy;
+            }
+        }
+        if (far == lamps.size()) {
+            return origin;
+        }
+        kept[far] = false;
+    }
+}
+
 std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> parts, const Aabb& bounds,
                                                const LightTextureSource& textures,
                                                const model::LightSetup* setup) {
@@ -565,6 +615,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                           [](const Source& s) { return s.corona_layer != kNoLightTexture; });
 
     LightSetRange set;
+    set.body = bounds;
     set.first_record = static_cast<std::uint32_t>(records_.size());
     set.record_count = static_cast<std::uint32_t>(sources.size());
     Aabb reach{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
@@ -1072,21 +1123,19 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         surface_weights_.push_back(c.weight);
         surface_needs_.push_back(c.need);
     }
-    // Where the shadows of the emergency lamps are cast from: above the middle of them.
-    Vec3 middle{0, 0, -1e30f};
-    std::uint32_t emergency = 0;
+    // Where the shadows of the emergency lamps are cast from: above the middle of the lamps that
+    // are on the vehicle. A lamp placed far from it (a test light behind the car) is left out: it
+    // would drag the point out of the vehicle, which then shadows itself, and the map is of no use
+    // to it (cluster_expand.comp gives it no shadow).
+    std::vector<Vec3> emergency;
     for (const Candidate& c : surface) {
         if (c.need.emergency) {
-            middle.x += c.light.position[0];
-            middle.y += c.light.position[1];
-            middle.z = std::max(middle.z, c.light.position[2]);
-            ++emergency;
+            emergency.push_back({c.light.position[0], c.light.position[1], c.light.position[2]});
         }
     }
-    if (emergency > 0) {
+    if (const auto origin = emergency_shadow_origin(emergency)) {
         set.has_emergency = true;
-        set.shadow_origin = {middle.x / static_cast<float>(emergency),
-                             middle.y / static_cast<float>(emergency), middle.z + 10};
+        set.shadow_origin = *origin;
     }
     // Far away a sidecar vehicle's lamps are only their glow on the ground.
     if (setup) {
@@ -1282,6 +1331,7 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
     if (casts && s.has_emergency && emergency_lit && surfaces > 0) {
         extra.caster = true;
         extra.origin = transform_point(world, s.shadow_origin);
+        extra.body = s.body;
     }
     if (s.sidecar()) {
         o.mask = mask;
@@ -1396,7 +1446,8 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
         ++frame_.draws.back().count;
         const LightSetRange& s = frame_.library->set(p.set);
         if (extra_[p.object].caster && enhanced) {
-            frame_.shadow_candidates.push_back({index, extra_[p.object].id, extra_[p.object].origin});
+            frame_.shadow_candidates.push_back(
+                {index, extra_[p.object].id, extra_[p.object].origin, extra_[p.object].body});
         }
         frame_.coronas += s.corona_count;
         frame_.polygon_vertices += s.brighten_count + s.darken_count;

@@ -2,6 +2,7 @@
 // cut-scene flags), map triggers and virtual objects (Game::..Trigger, ..VirtualObject),
 // and the calls of the MissionScript the simulation asks for (docs/sim.md "Missions").
 #include "api/bridge.hpp"
+#include "api/texts.hpp"
 #include "host_hooks.hpp"
 
 #include "legacy_api.hpp"
@@ -29,10 +30,8 @@ std::uint32_t trigger_kind_mask(unsigned int type_filter) {
 
 bool named(const char* s) { return s && *s; }
 
-// The text of a game string key, else the key itself (scripts also pass plain text).
-std::string localized(const char* key) {
-    return named(key) ? script::detail::game_string(key).value_or(std::string(key)) : std::string();
-}
+// The text of a game string key, else the key itself (scripts also pass plain text); api/texts.hpp.
+std::string localized(const char* key) { return texts::resolve(key); }
 
 template <class C> void command(C c) {
     if (bridge::simulation()) {
@@ -42,8 +41,7 @@ template <class C> void command(C c) {
 
 void add_objective(const char* key, const char* comment, const char* hint, bool play) {
     if (!named(key)) return;
-    command(sim::cmd::AddMissionObjective{key, play ? localized(comment) : (comment ? comment : ""),
-                                          hint ? hint : "", play});
+    command(sim::cmd::AddMissionObjective{key, localized(comment), localized(hint), play});
 }
 
 bool start_timer(const char* name, float seconds, bool repeat, bool paused) {
@@ -222,8 +220,8 @@ void HideBlackBars(float) { command(sim::cmd::SetMissionBlackBars{false}); }
 void CloseBlackBars(float, float) { command(sim::cmd::SetMissionBlackBars{true}); }
 
 void ShowMessageTickerText(const char* key, float r, float g, float b) {
-    if (named(key)) {
-        command(sim::cmd::ShowMessage{sim::MessageKind::Ticker, sim::kNoObject, localized(key), -1, {r, g, b}});
+    if (const std::string text = localized(key); !text.empty()) {
+        command(sim::cmd::ShowMessage{sim::MessageKind::Ticker, sim::kNoObject, text, -1, {r, g, b}});
     }
 }
 
@@ -420,7 +418,7 @@ void end_mission(const Target& t, int state) {
     }
     end.rating = static_cast<float>(t.number("GetRating"));
     if (!end.comment.empty()) {
-        end.comment = game_string(end.comment).value_or(end.comment);
+        end.comment = api::texts::resolve(end.comment);
     }
     api::bridge::execute(std::move(end));
 }

@@ -145,6 +145,7 @@ oe_add_tests(script
     script/test_command_dispatch.cpp
     script/test_create_objects_bridge.cpp
     script/test_data_bridge.cpp
+    script/test_message_texts_bridge.cpp
     script/test_query_bridge.cpp
     script/test_tags_bridge.cpp
     script/test_timers_bridge.cpp

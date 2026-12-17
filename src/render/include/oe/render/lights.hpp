@@ -49,6 +49,12 @@ inline constexpr float kCoronaLodNone = 1.5f;
 // vehicles; the neighbourhood is three by three cells of this size).
 inline constexpr float kImportanceShare = 1.0f / 48, kImportanceCell = 10 * kUnitsPerMetre;
 
+// A vehicle's emergency lamps share one shadow map, cast from one point above them
+// (render/emergency_shadows.hpp). The map is right only for a lamp near that point: farther
+// than this across (units, not above) a lamp gets no shadow, so it counts as lit everywhere.
+// Keep in step with cluster_expand.comp.
+inline constexpr float kShadowReach = 3 * kUnitsPerMetre;
+
 // Bits of LightRecordGpu::flags.
 inline constexpr std::uint32_t kRecordFull = 1;     // full brightness above the threshold
 inline constexpr std::uint32_t kRecordOwned = 2;    // dark unless a sidecar rule lights it
@@ -121,6 +127,7 @@ struct LightSetRange {
     float lod_radius = 0; // of the model, for the level of detail
     Vec3 center;          // bounds of everything drawn, object space
     float radius = 0;
+    Aabb body;            // the model's bounds, object space: the vehicle's own casters (no self-shadow)
     std::uint16_t groups = 0;    // groups its lights belong to (bit per model::LightGroup)
     bool always_lit = false;     // standard lights that need no switch
     std::vector<std::uint32_t> ids; // the legacy light id of each record
@@ -137,6 +144,18 @@ struct LightSetRange {
     bool has_emergency = false;
     bool sidecar() const { return has_setup; }
 };
+
+// Where the shadow map of a vehicle's emergency lamps is cast from (object space): above the
+// mean of the lamps (the highest one plus 10 units). A lamp farther than kShadowReach from that
+// point is not one of them; the farthest are dropped one by one until the rest are in reach.
+// Nullopt if there is no lamp. Pure: the tests check it.
+std::optional<Vec3> emergency_shadow_origin(std::span<const Vec3> lamps);
+
+// True if a lamp at `lamp` is covered by the map cast from `origin` (same rule as the shader).
+inline bool lamp_in_shadow_reach(Vec3 lamp, Vec3 origin) {
+    const float dx = lamp.x - origin.x, dy = lamp.y - origin.y;
+    return dx * dx + dy * dy <= kShadowReach * kShadowReach;
+}
 
 // What lights a surface light, for the CPU: the importance cull and the shadows.
 struct SurfaceNeed {
@@ -240,6 +259,7 @@ struct ShadowCandidate {
     std::uint32_t object = 0; // index into LightFrame::objects
     std::uint32_t id = 0;     // the game object
     Vec3 origin;              // where the shadows are cast from, world
+    Aabb body;                // the object's own model, object space: it casts no shadow on its lamps
 };
 
 // kLightBlock coronas of one object.
@@ -317,6 +337,7 @@ class LightFrameBuilder {
         Vec3 at;          // world
         bool caster = false;
         Vec3 origin;
+        Aabb body;
     };
     void cull_weak(); // drops the weak lights where there are many strong ones
     double time_ = 0; // unwrapped

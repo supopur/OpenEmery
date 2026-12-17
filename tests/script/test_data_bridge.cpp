@@ -105,6 +105,15 @@ int TestLog()
     }
     return 1;
 }
+
+int TestLogVerbose()
+{
+    GameObjectList lc("car"); GameObject *Car = lc.GetObject(0);
+    for (int i = 0; i < 5; i++) {
+        OEData::GetInt(Car, "t.verbose_missing");
+    }
+    return 1;
+}
 )";
 
 const char* kScopesScript = R"(
@@ -220,11 +229,33 @@ TEST_CASE("script: OEData keeps values on objects") {
     sim.execute(cmd::Remove{man});
     CHECK(call_int(host, *sid, "TestGone") == 1);
 
-    // A missing key is reported once, however often it is read.
+    // A key that was never set is a normal first read (a timer's handle, a flag): it is not
+    // reported unless the host was asked to.
     CHECK(call_int(host, *sid, "TestLog") == 1);
     const auto messages = host.messages(*sid);
     CHECK(std::count_if(messages.begin(), messages.end(), [](const ScriptMessage& m) {
               return m.text.find("t.logged") != std::string::npos;
+          }) == 0);
+    host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: OEData notes a missing key once when the host is asked to") {
+    Simulation sim(SimSetup{});
+    spawn(sim, ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0});
+    vfs::Vfs vfs;
+    LegacyScriptHost::Options options;
+    options.log_missing_data_keys = true;
+    auto host_res = LegacyScriptHost::create(vfs, options);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("data_verbose_test.script", kScript);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+
+    CHECK(call_int(host, *sid, "TestLogVerbose") == 1);
+    const auto messages = host.messages(*sid);
+    CHECK(std::count_if(messages.begin(), messages.end(), [](const ScriptMessage& m) {
+              return m.text.find("t.verbose_missing") != std::string::npos;
           }) == 1);
     host.set_simulation(nullptr);
 }

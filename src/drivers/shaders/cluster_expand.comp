@@ -5,6 +5,7 @@
 
 #define LIGHT_STORAGE 0
 #define LIGHT_VIEW_SET 2
+#define SHADOW_REACH 195.0 // render::kShadowReach: 3 m in units of 1/65 m
 #include "cluster_common.glsl"
 #include "light_common.glsl"
 
@@ -113,7 +114,13 @@ void main() {
                 uint group = (flags >> 4) & 15u;
                 if (group == 2u || group == 4u || (flags & (RECORD_OWNED | RECORD_BEACON)) != 0u ||
                     (r.corona.y >> 20) != 0u) {
-                    l.shadow = o.shadow;
+                    // The map is cast from one point of the vehicle: a lamp placed far from it
+                    // (a test light behind the car) has no valid shadow and counts as lit
+                    // (kShadowReach, render/lights.hpp).
+                    vec2 across = l.position.xy - o.shadow.xy;
+                    if (dot(across, across) <= SHADOW_REACH * SHADOW_REACH) {
+                        l.shadow = o.shadow;
+                    }
                 }
             }
         }

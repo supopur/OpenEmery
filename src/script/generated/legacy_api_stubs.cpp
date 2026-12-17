@@ -55,7 +55,6 @@ float Game::GetGameSpeed() { return 0; }
 void Game::SetGameSpeed(float) {}
 float Game::GetRealTime() { return 0; }
 void Game::SetDefaultMessageGroup(const char*) {}
-void Game::ShowHelpText(const char*, float) {}
 void Game::CloseHelpTextWindow() {}
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
 bool Game::ExistsFreeTFMB() { return false; }

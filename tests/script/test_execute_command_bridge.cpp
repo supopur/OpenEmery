@@ -71,6 +71,17 @@ TEST_CASE("execute command: Game::ExecuteCommand and GameObject::PushActionExecu
         CHECK(user_data(sim, unit) == 55);
     }
 
+    SUBCASE("Game::ExecuteCommand with four arguments passes the child id on") {
+        run("ImmediateDriver", unit, sim::kNoObject, 4);
+        CHECK(user_data(sim, unit) == 107); // target = caller, child id 7
+
+        run("ImmediateDriver", unit, target, 5);
+        CHECK(user_data(sim, target) == 109); // child id 9 on the given target
+
+        run("ImmediateDriver", unit, sim::kNoObject, 6); // unknown name: false, no crash
+        CHECK(user_data(sim, unit) == 66);
+    }
+
     SUBCASE("PushActionExecuteCommand waits its turn in the action queue and passes target and childID") {
         run("QueuedDriver", unit, target, 1);
         // First tick advances the Wait(0.15s) action; StepCmd must not have run yet.

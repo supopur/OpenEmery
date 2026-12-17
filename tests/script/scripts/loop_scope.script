@@ -1,0 +1,51 @@
+// A member function must keep its class scope after a loop that declares an object from a
+// Game:: call (KH's FOXCMHelper::SpawnCall, the bird flu call; third_party/cint/README.md,
+// change 23). After the loop, `Show(...)` and `this->Show(...)` failed.
+
+class LoopHelper
+{
+public:
+	int Show(int event, int iter = 0)
+	{
+		return event + iter;
+	}
+
+	int Spawn(int call, int id)
+	{
+		int r = 0;
+		if (id == 1)
+		{
+			r += 1;
+		}
+		else if (id == 515)
+		{
+			for (int k = 0; k < 3 + (Math::rand() % 2); k++)
+			{
+				Vector bpos = Vector(300 - Math::rand() % 600, 300 - Math::rand() % 600, 0);
+				Person Dove = Game::CreatePerson("mod:Prototypes/Persons/Fire Department/ff.e4p", "dove");
+				Game::FindFreePosition(&Dove, bpos, 200.0f);
+				Dove.SetPosition(bpos);
+				Dove.SetAnimation("dead");
+				Dove.AssignCommand("Gefahrgut");
+				Dove.SetLife(1000.0f);
+			}
+			r += 100;
+		}
+		else if (id == 516)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				Person p = Game::CreatePerson("mod:Prototypes/Persons/Fire Department/ff.e4p", "p");
+				p.SetPosition(Vector(1.0f * k, 0.0f, 0.0f));
+			}
+		}
+		Show(7, 0);
+		return r + Show(10, 0) + this->Show(1, 1);
+	}
+};
+
+int Run(int id)
+{
+	LoopHelper h;
+	return h.Spawn(5, id);
+}

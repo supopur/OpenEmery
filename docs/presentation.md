@@ -530,6 +530,60 @@ shadows too (this replaces "flashing lights stay shadowless"). It must stay chea
 - A quality setting caps the cache memory and the number of shadowed lights. Budgets are
   measured with `--light-stress`, not guessed.
 
+**Which lamps a vehicle's map is valid for (bug found 2026-12-17, light editor).** A vehicle has
+one map of four faces, cast from one point above the mean of its emergency lamps
+(`emergency_shadow_origin`), and every lamp of the vehicle reads that map as if it stood at that
+point. Two things went wrong when the maintainer put a test light 134, 287 and 450 units behind
+a car (yaw 180, aimed away from it):
+
+- the far lamp counted into the mean, so the point left the car (at 450 it was over 100 units
+  behind it). `CullFilter::under` skips "the vehicle that stands under the point" so that a map
+  is not made of its own roof; now the car was no longer under the point, was drawn into the map
+  as a caster and shadowed the ground around itself: dark car-shaped wedges and blocks inside the
+  lit area, and the further the light, the worse;
+- the far lamp read the map of a point hundreds of units away from it. A shadow cast from there
+  has nothing to do with what lies between the lamp and the ground, however it is clamped.
+
+The rule now (`kShadowReach` = 3 m = 195 units, across; keep `cluster_expand.comp`'s
+`SHADOW_REACH` in step): the origin is the mean of the biggest group of lamps within reach of one
+another, the farthest lamp out of reach of the mean dropped one by one (`emergency_shadow_origin`);
+a lamp farther than the reach from the origin gets no shadow (`shadow.w = 0` in the cluster
+expansion), so it counts as lit everywhere, and its light is not multiplied by anything. The
+lookup itself (`vehicle_visibility`) was already right: outside the four faces' range, or behind
+the near plane, it reads as lit, and it is applied inside the beam's own term (`beam > 0`). The
+real vehicles' lamps are inside the reach (KH ambulances span 200 units, 3 m is the span of a lamp
+group); a vehicle longer than about 6 m between its two end lamps loses the shadow of one end.
+Tested in `tests/render/test_light_setup_render.cpp` (origin with a far lamp, `stands_under`, the
+faces' directions, one tile per vehicle). A proper per-lamp map (a lamp's own origin) is the
+later answer if a lamp must stand far from the rest and still cast.
+
+**A vehicle never shadows its own lamps (second fix, same day).** The first fix was not enough: a
+light at -138, inside the reach, still had a car-shaped shadow stretching back from the bumper.
+Path check: a sidecar "light" entry of a vehicle goes through the emergency map described above,
+in the viewer and in the editor alike (`ViewLights::vehicle_shadows`, called from `light_tools.cpp`
+for the editor's viewport); the hero lights (`render/hero_lights`) serve only searchlights and the
+fixed lamps of the lamp map, never a vehicle's own lamps, so a spot-frustum direction (yaw 180) is
+not involved. The cause is the old way of leaving the vehicle out of its own map,
+`CullFilter::under`: skip instances whose middle is within 0.6 radius of the point above the lamps.
+That works for a body that is one instance, not for a vehicle of parts (cab, rear box, doors): a
+part whose middle is a metre or two from the point stays in the map, and from a point above the
+roof its far end hides the ground behind the bumper, ground that the lamp at the bumper sees
+perfectly well. Any lamp near an end of the vehicle shows it, whatever the reach.
+
+Decision: option "no self-shadow", made geometric. Lamps sit on the outside of a vehicle and shine
+outward, so a vehicle occluding its own lamp is rare and its absence is barely seen; a map cast
+from one shared point cannot say it right anyway (it shadows what the roof point cannot see, not
+what the lamp cannot see). The maps' casters now skip what belongs to the vehicle: every instance
+no bigger than 1.25 times the model's half-diagonal whose middle is inside the model's box (grown
+10 units) in the vehicle's own space (`CullFilter::Body`, `vehicle_body`, the box comes from
+`LightSetRange::body` and travels in `ShadowCandidate::body`). Other vehicles, people, buildings
+and trees still cast; terrain (far bigger) too. Rejected: depth comparison against the lamp in the
+shared map (a shadow-compare sampler cannot give the occluder's depth, and a second lookup per
+lamp and pixel is expensive), real spot maps per lamp (a tile and a pass each; hero lights are
+that, and four tiles are for searchlights). The lamp's own shadow from other vehicles remains an
+approximation from the shared point; a per-lamp map is the later answer if that shows.
+`CullFilter::under` and `stands_under` are no longer used by the shadows.
+
 #### Emissive surfaces from glTF models
 
 Lit polygons stay supported (drawn and creatable), but they are hard to make. A modder can
@@ -714,6 +768,12 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - **Messages panel** (top): starts collapsed to its message line.
 - Every panel collapses with its tab. The layout scales evenly with the window; clicks on
   the HUD never reach the world.
+
+**Not built:** the supervisor window at the right, which plays the caller's video
+(`Lang/de/Melder/*.mpg`, `Mission::PlayComment` with a `mod:` path; the report's sound is in the
+video) and the intro videos of missions (`Specs/campaign.xml`, `.mpg`, MPEG-1 **likely**). Scripts'
+calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D-002 names
+`pl_mpeg` as the decoder to use; adding it is a decision to log first.
 
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
 screenshots), `--hud-open fire|police|ambulance|technical|messages`. Tooltips are known
