@@ -51,6 +51,7 @@
 #include "oe/render/math.hpp"
 #include "oe/render/precipitation.hpp"
 #include "oe/render/ui.hpp"
+#include "oe/render/weather_textures.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -459,6 +460,13 @@ class SdlGpuRenderer final : public Renderer {
         std::vector<std::uint8_t> held_r, held_g;
     };
     GroundTexture ground_grid_, slush_, water_mask_; // water_mask_: r 255 on water
+    // The tiling noise and the rain-ring flipbook (render/weather_textures.hpp), made once.
+    SDL_GPUTexture* weather_noise_ = nullptr;
+    SDL_GPUTexture* ripple_atlas_ = nullptr;
+    bool weather_textures_tried_ = false;
+    SDL_GPUSampler* weather_wrap_ = nullptr; // bilinear, repeating, no mips
+    SDL_GPUTexture* make_static_texture(SDL_GPUCommandBuffer* cmd, const std::vector<std::uint8_t>& rgba,
+                                        std::uint32_t size);
     bool ground_any_wet_ = false, ground_any_snow_ = false, slush_any_ = false;
     void upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
                                std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
@@ -609,7 +617,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             }
         }
         for (auto* t : {wave_map_, terrain_heights_, particle_textures_, ui_picture_, ground_grid_.texture,
-                        slush_.texture, water_mask_.texture}) {
+                        slush_.texture, water_mask_.texture, weather_noise_, ripple_atlas_}) {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
@@ -621,7 +629,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
                 SDL_ReleaseGPUGraphicsPipeline(device_, p);
             }
         }
-        for (auto* s : {sampler_, frame_sampler_, shadow_wrap_, shadow_clamp_, clamp_linear_}) {
+        for (auto* s : {sampler_, frame_sampler_, shadow_wrap_, shadow_clamp_, clamp_linear_, weather_wrap_}) {
             if (s) {
                 SDL_ReleaseGPUSampler(device_, s);
             }
@@ -770,7 +778,10 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     SDL_GPUSamplerCreateInfo li = fi;
     li.min_filter = li.mag_filter = SDL_GPU_FILTER_LINEAR;
     clamp_linear_ = SDL_CreateGPUSampler(device_, &li);
-    if (!sampler_ || !frame_sampler_ || !shadow_wrap_ || !shadow_clamp_ || !clamp_linear_) {
+    SDL_GPUSamplerCreateInfo wi = li;
+    wi.address_mode_u = wi.address_mode_v = wi.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    weather_wrap_ = SDL_CreateGPUSampler(device_, &wi);
+    if (!sampler_ || !frame_sampler_ || !shadow_wrap_ || !shadow_clamp_ || !clamp_linear_ || !weather_wrap_) {
         return make_error(sdl_error("SDL_CreateGPUSampler"));
     }
     if (auto r = gpu_bloom_.create(device_, clamp_linear_); !r) {
@@ -2686,7 +2697,54 @@ void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundText
     }
 }
 
+// A square RGBA8 texture that is filled once and never changes.
+SDL_GPUTexture* SdlGpuRenderer::make_static_texture(SDL_GPUCommandBuffer* cmd,
+                                                    const std::vector<std::uint8_t>& rgba, std::uint32_t size) {
+    SDL_GPUTextureCreateInfo ci{};
+    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    ci.width = size;
+    ci.height = size;
+    ci.layer_count_or_depth = 1;
+    ci.num_levels = 1;
+    SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &ci);
+    SDL_GPUTransferBufferCreateInfo ti{};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    ti.size = static_cast<Uint32>(rgba.size());
+    SDL_GPUTransferBuffer* tb = tex ? SDL_CreateGPUTransferBuffer(device_, &ti) : nullptr;
+    auto* p = tb ? static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, tb, false)) : nullptr;
+    if (!p) {
+        if (tb) {
+            SDL_ReleaseGPUTransferBuffer(device_, tb);
+        }
+        if (tex) {
+            SDL_ReleaseGPUTexture(device_, tex);
+        }
+        return nullptr;
+    }
+    std::memcpy(p, rgba.data(), rgba.size());
+    SDL_UnmapGPUTransferBuffer(device_, tb);
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo src{};
+    src.transfer_buffer = tb;
+    SDL_GPUTextureRegion dst{};
+    dst.texture = tex;
+    dst.w = size;
+    dst.h = size;
+    dst.d = 1;
+    SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    SDL_EndGPUCopyPass(copy);
+    SDL_ReleaseGPUTransferBuffer(device_, tb);
+    return tex;
+}
+
 void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground) {
+    if (!weather_textures_tried_) {
+        weather_textures_tried_ = true;
+        weather_noise_ = make_static_texture(cmd, render::make_weather_noise(), render::kWeatherNoiseSize);
+        ripple_atlas_ = make_static_texture(cmd, render::make_ripple_flipbook(), render::kRippleAtlasSize);
+    }
     const bool grid = ground.wet && ground.width > 0 && ground.height > 0;
     upload_ground_texture(cmd, ground_grid_, grid ? ground.width : 0, grid ? ground.height : 0,
                           grid ? ground.wet : nullptr, grid ? ground.snow : nullptr, ground_any_wet_,
@@ -2729,11 +2787,13 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
     const SDL_GPUTextureSamplerBinding atlases[2] = {{hero_atlas_, shadow_clamp_},
                                                      {vehicle_atlas_, shadow_clamp_}};
     SDL_BindGPUFragmentSamplers(pass, 7, atlases, 2);
-    if (ground_grid_.texture && slush_.texture && water_mask_.texture) {
-        const SDL_GPUTextureSamplerBinding ground[3] = {{ground_grid_.texture, clamp_linear_},
+    if (ground_grid_.texture && slush_.texture && water_mask_.texture && weather_noise_ && ripple_atlas_) {
+        const SDL_GPUTextureSamplerBinding ground[5] = {{ground_grid_.texture, clamp_linear_},
                                                         {slush_.texture, clamp_linear_},
-                                                        {water_mask_.texture, clamp_linear_}};
-        SDL_BindGPUFragmentSamplers(pass, 9, ground, 3);
+                                                        {water_mask_.texture, clamp_linear_},
+                                                        {weather_noise_, weather_wrap_},
+                                                        {ripple_atlas_, weather_wrap_}};
+        SDL_BindGPUFragmentSamplers(pass, 9, ground, 5);
     }
     gpu_lights_.bind_clusters(pass);
 }

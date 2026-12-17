@@ -3,11 +3,11 @@
 // mesh_overlay.frag defines BLEND (output alpha for blending).
 
 // The lamp map's two textures, the hero lights' shadow atlas and the vehicles' follow the other
-// samplers (0..4), the ground weather's three textures follow them, the light grid's storage buffers
-// follow all of them.
+// samplers (0..4), the ground weather's five textures (grid, slush, water, noise, ripples) follow
+// them, the light grid's storage buffers follow all of them.
 #define LAMP_MAP 5
 #define GROUND_MAP 9
-#define CLUSTER_STORAGE 12
+#define CLUSTER_STORAGE 14
 #include "common.glsl"
 #include "lighting.glsl"
 #include "ssr_normal.glsl"
