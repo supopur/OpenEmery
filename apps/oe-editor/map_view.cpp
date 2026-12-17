@@ -1005,6 +1005,37 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     return p;
 }
 
+Result<model::Image> MapView::render_overview(std::uint32_t longest) {
+    if (!document_) {
+        return make_error("no map is open");
+    }
+    const model::Heightfield& t = document_->map().terrain;
+    if (t.width < 2 || t.height < 2 || t.heights.empty()) {
+        return make_error("the map has no terrain");
+    }
+    const float x1 = t.origin.x + t.spacing * static_cast<float>(t.width - 1);
+    const float y1 = t.origin.y + t.spacing * static_cast<float>(t.height - 1);
+    const auto [low, high] = std::minmax_element(t.heights.begin(), t.heights.end());
+    const Aabb box{{t.origin.x, t.origin.y, *low}, {x1, y1, *high}};
+    const float aspect = (x1 - t.origin.x) / std::max(1.0f, y1 - t.origin.y);
+    const auto width = static_cast<std::uint32_t>(aspect >= 1 ? longest : std::max(16.0f, longest * aspect));
+    const auto height = static_cast<std::uint32_t>(aspect >= 1 ? std::max(16.0f, longest / aspect) : longest);
+
+    const render::Camera saved = scene_.camera;
+    const float saved_aspect = aspect_;
+    scene_.camera.set_orthographic(true);
+    scene_.camera.look_along(0, 1.5707963f); // straight down, +Y up the picture
+    scene_.camera.frame(box, aspect);
+    Environment noon;
+    noon.time_of_day = 12 * 3600.0;
+    noon.lights = false;
+    const render::FrameParams params = frame_params(noon, aspect, height, 0, 0, false);
+    auto image = renderer_.draw_to_image(params, scene_.visible(aspect), width, height);
+    scene_.camera = saved;
+    aspect_ = saved_aspect;
+    return image;
+}
+
 MapCheck MapView::check() {
     flush_shapes();
     MapCheck out;
@@ -1159,6 +1190,16 @@ void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {
             if (!overlay_[i].top.empty()) {
                 prism(overlay_[i], color_of(layer), 1.0f);
             }
+        }
+    }
+
+    // The map's boundaries: the outer one in orange, the inner in teal.
+    for (std::size_t b = 0; b < document_->map().boundaries.size() && b < 2; ++b) {
+        Shape shape;
+        shape.line = document_->map().boundaries[b].points;
+        shape.closed = true;
+        if (shape.line.size() >= 3) {
+            lines(shape, b == 0 ? IM_COL32(255, 140, 40, 200) : IM_COL32(60, 200, 190, 200), 1.5f);
         }
     }
 

@@ -65,6 +65,17 @@ struct HeaderChange {
 std::unique_ptr<Command> set_header(HeaderState before, HeaderState after, std::string label,
                                     std::uint64_t gesture = 0);
 
+// The map's properties (weather, boundaries, scoring, conditions), before and after.
+struct SettingsChange {
+    ElementId id; // always the same
+    MapSettings before, after;
+};
+std::unique_ptr<Command> set_settings(MapSettings before, MapSettings after, std::string label,
+                                      std::uint64_t gesture = 0);
+
+// The map picture (a PNG, or empty for none), before and after.
+std::unique_ptr<Command> set_picture(Bytes before, Bytes after, std::string label);
+
 // The loaders of the commands above.
 const CommandRegistry& map_commands();
 

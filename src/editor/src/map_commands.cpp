@@ -1,5 +1,6 @@
 #include "oe/editor/map_commands.hpp"
 
+#include <bit>
 #include <cmath>
 
 namespace oe::editor {
@@ -640,6 +641,142 @@ class RemoveObjects final : public MapCommand {
     std::vector<ElementId> ids_;
 };
 
+// --- The map's properties ------------------------------------------------------------------------
+
+void write_polygon(ByteWriter& out, const model::MapPolygon& p) {
+    write_points(out, p.points);
+    out.u8(p.bounds ? 1 : 0);
+    if (p.bounds) {
+        write_box(out, *p.bounds);
+    }
+    write_node(out, p.extra);
+}
+
+bool read_polygon(ByteReader& in, model::MapPolygon& p) {
+    if (!read_points(in, p.points)) {
+        return false;
+    }
+    const auto flag = in.u8();
+    if (!flag) {
+        return false;
+    }
+    if (*flag) {
+        Aabb box;
+        if (!read_box(in, box)) {
+            return false;
+        }
+        p.bounds = box;
+    }
+    return read_node(in, p.extra, 0);
+}
+
+void write_settings(ByteWriter& out, const MapSettings& m) {
+    out.text(m.time_gradient);
+    out.u8(m.start_time ? 1 : 0);
+    out.u64(std::bit_cast<std::uint64_t>(m.start_time.value_or(0.0)));
+    const model::MapEnvironment& e = m.environment;
+    for (const float v : {e.fog_intensity, e.fog_colour.x, e.fog_colour.y, e.fog_colour.z, e.storm_intensity,
+                          e.storm_speed, e.storm_flashes, e.snow, e.rain, e.lightning_flash, e.object_shadow,
+                          e.terrain_shadow, e.bloom_bias, e.bloom_exponent, e.bloom_scale, e.bloom_offset,
+                          e.current_min, e.current_max}) {
+        out.f32(v);
+    }
+    out.u8(e.bloom ? 1 : 0);
+    out.u32(e.bloom_passes);
+    out.u32(static_cast<std::uint32_t>(m.boundaries.size()));
+    for (const model::MapPolygon& p : m.boundaries) {
+        write_polygon(out, p);
+    }
+    out.f32(m.scoring.budget);
+    out.u32(static_cast<std::uint32_t>(m.scoring.rows.size()));
+    for (const model::MapScoreRow& r : m.scoring.rows) {
+        out.text(r.name);
+        out.f32(r.points);
+    }
+    out.u32(static_cast<std::uint32_t>(m.conditions.size()));
+    for (const model::MapCondition& c : m.conditions) {
+        out.u8(static_cast<std::uint8_t>((c.positive ? 1 : 0) | (c.objective ? 2 : 0)));
+        out.text(c.counter);
+        out.text(c.comparison);
+        out.f32(c.value);
+        out.text(c.text);
+    }
+}
+
+bool read_settings(ByteReader& in, MapSettings& m) {
+    auto gradient = read_text(in);
+    const auto has_start = in.u8();
+    const auto start = in.u64();
+    if (!gradient || !has_start || !start) {
+        return false;
+    }
+    m.time_gradient = std::move(*gradient);
+    m.start_time.reset();
+    if (*has_start) {
+        m.start_time = std::bit_cast<double>(*start);
+    }
+    model::MapEnvironment& e = m.environment;
+    for (float* v : {&e.fog_intensity, &e.fog_colour.x, &e.fog_colour.y, &e.fog_colour.z, &e.storm_intensity,
+                     &e.storm_speed, &e.storm_flashes, &e.snow, &e.rain, &e.lightning_flash, &e.object_shadow,
+                     &e.terrain_shadow, &e.bloom_bias, &e.bloom_exponent, &e.bloom_scale, &e.bloom_offset,
+                     &e.current_min, &e.current_max}) {
+        const auto f = in.f32();
+        if (!f) {
+            return false;
+        }
+        *v = *f;
+    }
+    const auto bloom = in.u8();
+    const auto passes = in.u32();
+    if (!bloom || !passes) {
+        return false;
+    }
+    e.bloom = *bloom != 0;
+    e.bloom_passes = *passes;
+    const auto polygons = read_count(in, 16);
+    if (!polygons) {
+        return false;
+    }
+    m.boundaries.assign(*polygons, {});
+    for (model::MapPolygon& p : m.boundaries) {
+        if (!read_polygon(in, p)) {
+            return false;
+        }
+    }
+    const auto budget = in.f32();
+    const auto rows = budget ? read_count(in, 8) : std::nullopt;
+    if (!rows) {
+        return false;
+    }
+    m.scoring.budget = *budget;
+    m.scoring.rows.assign(*rows, {});
+    for (model::MapScoreRow& r : m.scoring.rows) {
+        auto name = read_text(in);
+        const auto points = name ? in.f32() : std::nullopt;
+        if (!points) {
+            return false;
+        }
+        r = {std::move(*name), *points};
+    }
+    const auto conditions = read_count(in, 17);
+    if (!conditions) {
+        return false;
+    }
+    m.conditions.assign(*conditions, {});
+    for (model::MapCondition& c : m.conditions) {
+        const auto bits = in.u8();
+        auto counter = bits ? read_text(in) : std::nullopt;
+        auto comparison = counter ? read_text(in) : std::nullopt;
+        const auto value = comparison ? in.f32() : std::nullopt;
+        auto text = value ? read_text(in) : std::nullopt;
+        if (!text) {
+            return false;
+        }
+        c = {(*bits & 1) != 0, std::move(*counter), std::move(*comparison), *value, (*bits & 2) != 0, std::move(*text)};
+    }
+    return true;
+}
+
 // --- The header: entry points and cameras -------------------------------------------------------
 
 void write_camera(ByteWriter& out, const model::MapCameraView& c) {
@@ -979,6 +1116,55 @@ class SetHeader final : public ChangeCommand<HeaderChange> {
     void revert_in(MapDocument& d) override { d.set_header(changes_[0].before); }
 };
 
+class SetSettings final : public ChangeCommand<SettingsChange> {
+  public:
+    using ChangeCommand::ChangeCommand;
+    std::string_view type() const override { return "map.set_settings"; }
+    std::size_t bytes() const override {
+        std::size_t n = sizeof(*this) + sizeof(SettingsChange);
+        for (const SettingsChange& c : changes_) {
+            for (const MapSettings* m : {&c.before, &c.after}) {
+                n += (m->conditions.size() + m->scoring.rows.size() + m->boundaries.size()) * 96 + m->time_gradient.size();
+                for (const model::MapPolygon& p : m->boundaries) {
+                    n += p.points.size() * sizeof(Vec3);
+                }
+            }
+        }
+        return n;
+    }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        out.u64(gesture_);
+        write_settings(out, changes_[0].before);
+        write_settings(out, changes_[0].after);
+    }
+
+  private:
+    void apply_to(MapDocument& d) override { d.set_settings(changes_[0].after); }
+    void revert_in(MapDocument& d) override { d.set_settings(changes_[0].before); }
+};
+
+// The map picture, a PNG: before and after.
+class SetPicture final : public MapCommand {
+  public:
+    SetPicture(Bytes before, Bytes after, std::string label)
+        : MapCommand(std::move(label)), before_(std::move(before)), after_(std::move(after)) {}
+    std::string_view type() const override { return "map.set_picture"; }
+    std::size_t bytes() const override { return sizeof(*this) + before_.size() + after_.size(); }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        out.u32(static_cast<std::uint32_t>(before_.size()));
+        out.bytes(before_);
+        out.u32(static_cast<std::uint32_t>(after_.size()));
+        out.bytes(after_);
+    }
+
+  private:
+    void apply_to(MapDocument& d) override { d.set_picture(after_); }
+    void revert_in(MapDocument& d) override { d.set_picture(before_); }
+    Bytes before_, after_;
+};
+
 // --- Loaders -----------------------------------------------------------------------------------
 
 std::unique_ptr<Command> load_add(ByteReader& in) {
@@ -1131,6 +1317,28 @@ std::unique_ptr<Command> load_set_header(ByteReader& in) {
     return set_header(std::move(change.before), std::move(change.after), std::move(*label), *gesture);
 }
 
+std::unique_ptr<Command> load_set_settings(ByteReader& in) {
+    auto label = read_text(in);
+    const auto gesture = label ? in.u64() : std::nullopt;
+    SettingsChange change;
+    if (!gesture || !read_settings(in, change.before) || !read_settings(in, change.after)) {
+        return nullptr;
+    }
+    return set_settings(std::move(change.before), std::move(change.after), std::move(*label), *gesture);
+}
+
+std::unique_ptr<Command> load_set_picture(ByteReader& in) {
+    auto label = read_text(in);
+    const auto n = label ? in.u32() : std::nullopt;
+    const auto before = n && *n <= in.remaining() ? in.bytes(*n) : std::nullopt;
+    const auto m = before ? in.u32() : std::nullopt;
+    const auto after = m && *m <= in.remaining() ? in.bytes(*m) : std::nullopt;
+    if (!after) {
+        return nullptr;
+    }
+    return set_picture(Bytes(before->begin(), before->end()), Bytes(after->begin(), after->end()), std::move(*label));
+}
+
 } // namespace
 
 void write_object_state(ByteWriter& out, const ObjectState& state) {
@@ -1190,6 +1398,16 @@ std::unique_ptr<Command> set_header(HeaderState before, HeaderState after, std::
     return std::make_unique<SetHeader>(std::move(changes), std::move(label), gesture);
 }
 
+std::unique_ptr<Command> set_settings(MapSettings before, MapSettings after, std::string label,
+                                      std::uint64_t gesture) {
+    std::vector<SettingsChange> changes{{ElementId{1}, std::move(before), std::move(after)}};
+    return std::make_unique<SetSettings>(std::move(changes), std::move(label), gesture);
+}
+
+std::unique_ptr<Command> set_picture(Bytes before, Bytes after, std::string label) {
+    return std::make_unique<SetPicture>(std::move(before), std::move(after), std::move(label));
+}
+
 std::unique_ptr<Command> add_objects(std::vector<ObjectState> objects, std::string label) {
     return std::make_unique<AddObjects>(std::move(objects), std::move(label));
 }
@@ -1228,6 +1446,8 @@ const CommandRegistry& map_commands() {
         r.add("map.add_entities", load_add_entities);
         r.add("map.set_entities", load_set_entities);
         r.add("map.set_header", load_set_header);
+        r.add("map.set_settings", load_set_settings);
+        r.add("map.set_picture", load_set_picture);
         return r;
     }();
     return registry;

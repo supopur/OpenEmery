@@ -99,6 +99,19 @@ struct HeaderState {
     bool operator==(const HeaderState&) const = default;
 };
 
+// The map's properties dialog (editor manual, "Map properties"): the light texture and time, the
+// weather, the boundaries, the scoring table and the mission conditions. One value, one history
+// step per change.
+struct MapSettings {
+    std::string time_gradient;
+    std::optional<double> start_time; // seconds after midnight
+    model::MapEnvironment environment;
+    std::vector<model::MapPolygon> boundaries; // outer, then inner
+    model::MapScoring scoring;
+    std::vector<model::MapCondition> conditions;
+    bool operator==(const MapSettings&) const = default;
+};
+
 // Everything of one entity (a trigger, a street, a decal...): what is added, copied and pasted.
 struct EntityState {
     ElementId id;
@@ -146,6 +159,12 @@ class MapDocument final : public Document {
     // The floor tiles, for a map that carries its own (an imported one, once set).
     const std::optional<model::TerrainTexture>& floor() const { return floor_; }
     void set_floor(std::optional<model::TerrainTexture> floor) { floor_ = std::move(floor); }
+    // The map picture, a PNG of 256 x 256, or empty.
+    const Bytes& picture() const { return picture_; }
+    void set_picture(Bytes png) {
+        picture_ = std::move(png);
+        ++revision_;
+    }
     // For a new object: after every id there is.
     ElementId new_element_id();
 
@@ -181,6 +200,8 @@ class MapDocument final : public Document {
     // Sets the header and brings its elements up to date. The old ones that are gone are removed,
     // so that undo finds them where they were.
     void set_header(const HeaderState& header);
+    MapSettings settings() const;
+    void set_settings(const MapSettings& settings);
 
     // Changes, for the commands of map_commands.hpp: anything else edits through a CommandStack.
     // put() adds an object, or sets everything of the one that has its id. The selection is the
@@ -235,6 +256,7 @@ class MapDocument final : public Document {
     std::unordered_map<std::string, int> names_; // folded name -> placed objects of it
     std::uint64_t last_id_ = 0;                  // the highest of an object or entity
     std::optional<model::TerrainTexture> floor_;
+    Bytes picture_;
     std::map<std::uint64_t, codec::native::Table> unknown_;
     std::map<std::string, codec::native::Table> unknown_of_file_;
     void build(const std::vector<codec::native::NativeObject>& objects,

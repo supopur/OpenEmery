@@ -849,6 +849,33 @@ bool MapEdit::move_header(const std::vector<ElementId>& ids, Vec3 by, std::uint6
         "Move", gesture);
 }
 
+bool MapEdit::edit_settings(const std::function<void(MapSettings&)>& change, const std::string& label,
+                            std::uint64_t gesture) {
+    MapSettings after = document_.settings();
+    change(after);
+    if (after == document_.settings()) {
+        return false;
+    }
+    if (gesture == 0) {
+        history_.seal();
+    }
+    history_.push(set_settings(document_.settings(), std::move(after), label, gesture));
+    if (gesture == 0) {
+        history_.seal();
+    }
+    return true;
+}
+
+bool MapEdit::set_picture(Bytes png, const std::string& label) {
+    if (png == document_.picture()) {
+        return false;
+    }
+    history_.seal();
+    history_.push(editor::set_picture(document_.picture(), std::move(png), label));
+    history_.seal();
+    return true;
+}
+
 bool MapEdit::move_entities(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture) {
     return edit_entities(ids, [&](model::MapEntity& e) { translate_entity(e, by); }, "Move", gesture);
 }

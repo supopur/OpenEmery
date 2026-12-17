@@ -113,6 +113,15 @@ class MapEdit {
     std::vector<ElementId> selected_header() const;
     bool move_header(const std::vector<ElementId>& ids, Vec3 by, std::uint64_t gesture = 0);
 
+    // --- The map's properties ---------------------------------------------------------------------
+    // `change` alters the weather, boundaries, scoring or conditions; one step, or the same as the
+    // one before with the same non-zero `gesture`. False if nothing differs.
+    bool edit_settings(const std::function<void(MapSettings&)>& change, const std::string& label,
+                       std::uint64_t gesture = 0);
+
+    // The map picture: a PNG of 256 x 256, or empty to remove it. One step.
+    bool set_picture(Bytes png, const std::string& label);
+
   private:
     std::vector<ElementId> selected_objects() const; // locked ones too
     std::vector<ObjectState> selected_states() const;

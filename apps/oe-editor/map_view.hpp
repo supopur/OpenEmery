@@ -138,6 +138,10 @@ class MapView {
     render::FrameParams frame_params(const Environment& environment, float aspect, std::uint32_t height,
                                      double time, double dt, bool all);
 
+    // The map from straight above, north up, as the map picture's source: noon, no lamps, rain or
+    // fog, about `longest` pixels on its longer side. The camera is put back afterwards.
+    Result<model::Image> render_overview(std::uint32_t longest);
+
     // Once loaded: points at every element (a ray at its shape; for lines and areas the pointer, with
     // the camera turned to it) and reports those that are not found.
     MapCheck check();

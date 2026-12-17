@@ -212,6 +212,7 @@ void MapDocument::set_map(model::Map map) {
     }
     map_ = std::move(map);
     floor_.reset();
+    picture_.clear();
     unknown_.clear();
     unknown_of_file_.clear();
     build(objects, entities);
@@ -220,6 +221,7 @@ void MapDocument::set_map(model::Map map) {
 void MapDocument::set_native(codec::native::NativeMap native) {
     map_ = std::move(native.map);
     floor_ = std::move(native.floor);
+    picture_ = std::move(native.picture);
     unknown_ = std::move(native.unknown);
     unknown_of_file_ = std::move(native.unknown_of_file);
     native.objects.resize(map_.objects.size());
@@ -241,6 +243,9 @@ codec::native::NativeMap MapDocument::native() const {
     out.map.start_time = m.start_time;
     out.map.preset = m.preset;
     out.map.cell_grid = m.cell_grid;
+    out.map.environment = m.environment;
+    out.map.scoring = m.scoring;
+    out.map.conditions = m.conditions;
     out.map.extra = m.extra;
     if (header_edited_) { // otherwise the bytes read stay as they were
         codec::legacy::set_entry_points(out.map, header_.entry_points);
@@ -248,6 +253,7 @@ codec::native::NativeMap MapDocument::native() const {
         codec::legacy::set_start_camera(out.map, header_.start);
     }
     out.floor = floor_;
+    out.picture = picture_;
     out.unknown = unknown_;
     out.unknown_of_file = unknown_of_file_;
 
@@ -645,6 +651,20 @@ void MapDocument::place_element(const MapElement& proto) {
         insert_in_order(slot);
     }
     touch(slot);
+}
+
+MapSettings MapDocument::settings() const {
+    return {map_.time_gradient, map_.start_time, map_.environment, map_.boundaries, map_.scoring, map_.conditions};
+}
+
+void MapDocument::set_settings(const MapSettings& settings) {
+    map_.time_gradient = settings.time_gradient;
+    map_.start_time = settings.start_time;
+    map_.environment = settings.environment;
+    map_.boundaries = settings.boundaries;
+    map_.scoring = settings.scoring;
+    map_.conditions = settings.conditions;
+    ++revision_;
 }
 
 void MapDocument::set_header(const HeaderState& header) {

@@ -44,6 +44,8 @@ struct NativeMap {
     std::vector<NativeObject> objects;     // one for each of map.objects, ids ascending
     std::vector<std::uint64_t> entity_ids; // one for each of map.entities, ascending
     std::optional<model::TerrainTexture> floor;
+    // The in-game map's picture as a PNG of 256 x 256 (`minimap.png`); empty: the map has none.
+    Bytes picture;
     // Keys this version does not know, of hand edits or a later one: written back where they were.
     std::map<std::uint64_t, Table> unknown;       // of an object or entity, by its id
     std::map<std::string, Table> unknown_of_file; // at the top of a file, by its path
