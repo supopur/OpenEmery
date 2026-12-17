@@ -658,7 +658,8 @@ struct GameServer::Impl {
     }
 
     // Buys a unit of the catalogue: spends its price and brings it in at the map's entry
-    // point, driving in, with its default crew (unit.xml <personnel>) in its seats.
+    // point, driving in (or to the player's target), with its default crew (unit.xml
+    // <personnel>) in its seats.
     void call_unit(const Client& c, const net::CallUnit& m) {
         sim::Simulation& s = sim();
         const model::UnitCatalog& catalog = session->catalog;
@@ -709,7 +710,11 @@ struct GameServer::Impl {
         for (const sim::ObjectId unit : arrived) {
             s.execute(sim::cmd::AnnounceSquadArrival{unit});
         }
-        if (distance > 0) { // drive (walk) in from the entry
+        if (m.to_target) { // the purchase panel's "send to target": to the clicked point
+            Vec3 goal = m.target;
+            goal.z = s.ground_height(goal.x, goal.y);
+            s.execute(sim::cmd::MoveTo{id, goal});
+        } else if (distance > 0) { // drive (walk) in from the entry
             Vec3 goal = start + direction * distance;
             goal.z = s.ground_height(goal.x, goal.y);
             s.execute(sim::cmd::MoveTo{id, goal});

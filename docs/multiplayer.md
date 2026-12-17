@@ -56,7 +56,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 | `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
 | `RequestTargets` | which objects near the view the picked command accepts (the target highlight, below) | same |
 | `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
-| `CallUnit` | buy a unit of the catalogue and bring it in; `free` is a debug tool | anyone (`free`: host) |
+| `CallUnit` | buy a unit of the catalogue and bring it in, from the entry or to `target` (the purchase panel's send to target, protocol version 25); `free` is a debug tool | anyone (`free`: host) |
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |

@@ -1187,8 +1187,11 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 ([formats/ui-xml.md](formats/ui-xml.md)):
 
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
-  per unit of `Units/`, with its picture, price and count; a click buys the unit, which
-  comes in at the map's entry point), game speed pause/1×/2×/4× (also keypad 0–3) set
+  per unit of `Units/`, with its picture, price and count; a click opens the unit's
+  **purchase panel** beside it, `VehicleInfo.xml`: picture, price, how many are in play, crew,
+  budget, how many to send, **send** (they come in at the map's entry point) and **send to
+  target** (the next left click in the world is where they drive; right click or Escape gives
+  up); docs/formats/ui-xml.md), game speed pause/1×/2×/4× (also keypad 0–3) set
   the sim's tick rate, money, time of day and casualties, groups 1–6 (`btnGroup` or
   Ctrl+number stores the selection, a number selects it), the **command grid** (the
   selection's commands, each button with its normal, over, pressed and disabled

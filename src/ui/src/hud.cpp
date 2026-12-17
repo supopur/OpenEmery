@@ -114,7 +114,8 @@ RadarLayer layer_of(RadarSymbol s) {
 }
 
 // Front to back, for the pointer.
-constexpr Part kPickOrder[] = {Part::VehicleBrowser, Part::Navigator, Part::Infobar, Part::Radar, Part::Basewindow};
+constexpr Part kPickOrder[] = {Part::VehicleInfo, Part::VehicleBrowser, Part::Navigator, Part::Infobar, Part::Radar,
+                               Part::Basewindow};
 
 } // namespace
 
@@ -125,6 +126,7 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
     init_slot(Part::Radar, dialogs.radar, "radarbackground");
     init_slot(Part::Basewindow, dialogs.basewindow, "background");
     init_slot(Part::VehicleBrowser, dialogs.vehicle_browser, "bmpWndBackground");
+    init_slot(Part::VehicleInfo, dialogs.vehicle_info, "bmpWndBackground");
     if (dialogs.help_text) {
         help_ = Panel(std::move(*dialogs.help_text), resources);
         ids_.help_text = help_.find("helptext");
@@ -246,6 +248,7 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
     if (!browser.empty()) {
         ids_.list = browser.find("listVehicles");
     }
+    init_info();
     init_callouts();
 }
 
@@ -357,6 +360,157 @@ void Hud::place(float width, float height) {
         browser.at.y = bar_top - browser.frame.y1 * k;
         browser.shown = service_ != model::Service::Count;
     }
+    // Right of the list, its top at the list's top: the purchase panel of the unit picked in it.
+    // The dialog places its box at x 160 of the screen, where the list (165 wide) ends.
+    Slot& buy = slot(Part::VehicleInfo);
+    if (!buy.panel.empty()) {
+        buy.at.scale = k;
+        buy.at.x = browser.panel.empty() ? 0 : browser.at.x;
+        const float top = browser.panel.empty() ? 0 : browser.at.sy(browser.frame.y0);
+        buy.at.y = top - buy.frame.y0 * k;
+        buy.shown = info_panel_.unit != nullptr && (browser.panel.empty() || browser.shown);
+    }
+}
+
+std::vector<const model::UnitEntry*> Hud::listed_units() const {
+    std::vector<const model::UnitEntry*> out;
+    if (!catalog_ || service_ == model::Service::Count) {
+        return out;
+    }
+    for (const auto& u : catalog_->units) {
+        if (u.service == service_ && !u.prototype.empty()) {
+            out.push_back(&u);
+        }
+    }
+    return out;
+}
+
+void Hud::init_info() {
+    Panel& p = slot(Part::VehicleInfo).panel;
+    if (p.empty()) {
+        return;
+    }
+    InfoPanel& i = info_panel_;
+    i.icon = p.find("btnIcon");
+    i.name = p.find("v_name_p");
+    i.price = p.find("textPrice");
+    i.active = p.find("textVehicleCounter");
+    i.count_text = p.find("textCount");
+    i.count_up = p.find("btnCountUp");
+    i.count_down = p.find("btnCountDown");
+    i.budget = p.find("budget_p");
+    i.remaining = p.find("textRemainingBudget");
+    for (std::size_t c = 0; c < i.crew.size(); ++c) {
+        i.crew[c] = p.find("bntActCrewp" + std::to_string(c));
+        i.optional_crew[c] = p.find("bntPotCrewp" + std::to_string(c));
+    }
+    // Not modelled (yet): the 3D picture (the unit's big picture stands in for it), the extra
+    // information page, the free play's bought parking spaces and the equipment. The pause
+    // overlay darkens the whole screen and "overlay" greys out the crew: both hidden.
+    for (const char* id : {"v_bitmap_p", "btnInfo", "btnFreeplayBuy", "btnFreeplaySell", "boxFreeplay", "overlay",
+                           "bmpPauseOverlay", "bntEquipp0", "bntEquipp1", "bntEquipp2", "bntEquipp3", "bntEquipp4",
+                           "bntEquipp5"}) {
+        p.set_visible(p.find(id), false);
+    }
+    p.set_text(p.find("textHelp"), "");
+}
+
+const std::string& Hud::info_unit() const {
+    static const std::string none;
+    return info_panel_.unit ? info_panel_.unit->id : none;
+}
+
+bool Hud::open_info(const std::string& unit) {
+    if (unit.empty()) {
+        info_panel_.unit = nullptr;
+        return true;
+    }
+    for (const model::UnitEntry* u : listed_units()) {
+        if (eq(u->id, unit)) {
+            if (info_panel_.unit != u) {
+                info_panel_.count = 1;
+            }
+            info_panel_.unit = u;
+            return true;
+        }
+    }
+    return false;
+}
+
+void Hud::show_info(const HudData& data) {
+    Panel& p = slot(Part::VehicleInfo).panel;
+    const InfoPanel& i = info_panel_;
+    if (p.empty() || !i.unit) {
+        return;
+    }
+    const model::UnitEntry& u = *i.unit;
+    auto set_image = [&p](int node, const std::string& image) {
+        if (node < 0) {
+            return;
+        }
+        p.set_visible(node, !image.empty());
+        auto& shown = p.node(node).image;
+        if (!image.empty() && (!shown || *shown != image)) {
+            shown = image;
+        }
+    };
+    set_image(i.icon, u.portrait.empty() ? u.button_images[0] : u.portrait);
+    std::string name = u.id;
+    if (catalog_) {
+        if (const auto it = catalog_->portraits.find(model::unit_prototype_key(u.prototype));
+            it != catalog_->portraits.end() && !it->second.text.empty()) {
+            name = it->second.text;
+        }
+    }
+    p.set_text(i.name, name);
+    p.set_text(i.price, thousands(u.price));
+    p.set_text(i.active, data.info_active >= 0 ? std::to_string(data.info_active) : "");
+    p.set_text(i.count_text, std::to_string(i.count));
+    const int most = u.count > 0 ? u.count : 9;
+    if (i.count_up >= 0) {
+        p.node(i.count_up).enabled = i.count < most;
+    }
+    if (i.count_down >= 0) {
+        p.node(i.count_down).enabled = i.count > 1;
+    }
+    p.set_text(i.budget, thousands(data.money));
+    const std::int64_t left = static_cast<std::int64_t>(data.money) - static_cast<std::int64_t>(u.price) * i.count;
+    p.set_text(i.remaining, thousands(left));
+    if (i.remaining >= 0) {
+        p.node(i.remaining).blink = left < 0;
+    }
+    // The crew it comes with, one icon each, and the personnel it may take besides.
+    std::vector<const model::UnitEntry*> crew, optional;
+    if (catalog_) {
+        for (const auto& c : u.crew) {
+            const model::UnitEntry* person = catalog_->find(c.unit);
+            for (int n = 0; person && n < c.count; ++n) {
+                crew.push_back(person);
+            }
+        }
+        for (const auto& c : u.optional_crew) {
+            if (const model::UnitEntry* person = catalog_->find(c)) {
+                optional.push_back(person);
+            }
+        }
+    }
+    for (std::size_t c = 0; c < i.crew.size(); ++c) {
+        set_image(i.crew[c], c < crew.size() ? crew[c]->icon_images[0] : std::string());
+        set_image(i.optional_crew[c], c < optional.size() ? optional[c]->icon_images[0] : std::string());
+    }
+}
+
+UiRect Hud::element_rect(Part p, const std::string& id) const {
+    const Slot& s = slot(p);
+    if (s.panel.empty() || !s.shown) {
+        return {};
+    }
+    const int n = s.panel.find(id);
+    if (n < 0) {
+        return {};
+    }
+    const UiRect r = s.panel.rect(n);
+    return {s.at.sx(r.x0), s.at.sy(r.y0), s.at.sx(r.x1), s.at.sy(r.y1)};
 }
 
 void Hud::fill_vehicle_list() {
@@ -393,6 +547,9 @@ void Hud::fill_vehicle_list() {
 }
 
 void Hud::open_service(model::Service s) {
+    if (s != service_) {
+        info_panel_.unit = nullptr;
+    }
     service_ = s;
     fill_vehicle_list();
 }
@@ -436,6 +593,7 @@ void Hud::show(const HudData& data) {
     run_ticker(data);
     help_.set_text(ids_.help_text, data.hint);
     help_shown_ = !data.hint.empty();
+    show_info(data);
 
     // Navigator.
     Panel& nav = slot(Part::Navigator).panel;
@@ -701,6 +859,7 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
     if (eq(id, "btnClose")) {
         if (p == Part::VehicleBrowser) {
             service_ = model::Service::Count;
+            info_panel_.unit = nullptr;
         } else {
             set_collapsed(p, true);
         }
@@ -718,8 +877,7 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
         for (std::size_t i = 0; i < std::size(kServiceButtons); ++i) {
             if (eq(id, kServiceButtons[i])) {
                 const auto service = static_cast<model::Service>(i);
-                service_ = service_ == service ? model::Service::Count : service;
-                fill_vehicle_list();
+                open_service(service_ == service ? model::Service::Count : service);
                 return;
             }
         }
@@ -792,17 +950,36 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
             n.first_item = std::max(0, n.first_item - 1);
         } else if (eq(id, "btnDown")) {
             n.first_item = std::clamp(n.first_item + 1, 0, std::max(0, static_cast<int>(n.items.size()) - rows));
-        } else if (hit.node == list && hit.item >= 0 && catalog_) {
-            int index = 0;
-            for (const auto& u : catalog_->units) {
-                if (u.service != service_ || u.prototype.empty()) {
-                    continue;
-                }
-                if (index++ == hit.item) {
-                    out.call_unit = u.id;
-                    break;
+        } else if (hit.node == list && hit.item >= 0) {
+            // A unit of the list opens its purchase panel (without one, it is bought at once).
+            const auto units = listed_units();
+            if (static_cast<std::size_t>(hit.item) < units.size()) {
+                const model::UnitEntry* u = units[static_cast<std::size_t>(hit.item)];
+                if (slot(Part::VehicleInfo).panel.empty()) {
+                    out.call_unit = u->id;
+                } else {
+                    open_info(u->id);
                 }
             }
+        }
+        return;
+    }
+    case Part::VehicleInfo: {
+        InfoPanel& info = info_panel_;
+        if (!info.unit || !s.panel.node(hit.node).enabled) {
+            return;
+        }
+        if (eq(id, "btnCancel")) {
+            info.unit = nullptr;
+        } else if (eq(id, "btnCountUp")) {
+            info.count = std::min(info.count + 1, info.unit->count > 0 ? info.unit->count : 9);
+        } else if (eq(id, "btnCountDown")) {
+            info.count = std::max(1, info.count - 1);
+        } else if (eq(id, "btnOk") || eq(id, "btnTargetOk")) {
+            out.call_unit = info.unit->id;
+            out.call_count = info.count;
+            out.call_to_target = eq(id, "btnTargetOk");
+            info.unit = nullptr;
         }
         return;
     }
@@ -887,7 +1064,7 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
 void Hud::draw(render::UiDrawList& list, double time) const {
     const UiRect screen{-1e6f, -1e6f, 1e6f, 1e6f};
     constexpr Part kDrawOrder[] = {Part::Basewindow, Part::Radar, Part::Infobar, Part::Navigator,
-                                   Part::VehicleBrowser};
+                                   Part::VehicleBrowser, Part::VehicleInfo};
     for (const Part p : kDrawOrder) {
         const Slot& s = slot(p);
         if (s.panel.empty() || !s.shown) {

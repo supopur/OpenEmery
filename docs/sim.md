@@ -1408,8 +1408,25 @@ their commands. What the engine does for that (D-090):
 - **KH** starts by itself: `OnLoad` runs `SpawnAll` on the map object `SpawnObject`, which
   creates the fleet at the virtual object `FZspwn` and hidden desk vehicles with the
   dispatch commands (`__Leitstand/*_DISPO`, the overview desks `FOXAZ`).
-- **BFERF** waits for the player: call `BFE_ALL` (free, in the fire department's list) and
-  run its `VCmdStartInit`.
+- **BFERF** waits for the player: call `BFE_ALL` ("Singleplayer LST", a radio antenna, free,
+  in the fire department's list, then **send** on its purchase panel) and run its
+  `VCmdStartInit` (select it, press its alarm button, then click anywhere), which spawns all
+  13 stations. It comes in at the map's west-edge entry (-15707, 1492) and stops 1,193 units
+  in, on the road. Until 2026-12-17 OpenEmery took a record with a garbage distance as the
+  entry and the antenna landed in a far corner off the playable area, where nobody could
+  select it (docs/formats/e4m.md "Entry points"). BFERF ships the **send to target** button's
+  pictures fully transparent: the mod hides it (OpenEmery still takes a click there).
+- **The car accident scenes are hidden.** Free play maps hold prepared accident layouts:
+  wrecks `ccar_<n>`, debris, oil, props and people `ccard_<n>`, injured `ccarp_<n>` (BFERF also
+  `ccars_<n>`), on both the base game's and BFERF's map. The original shows none of them at the
+  start (the maintainer, 2026-12-17); a traffic accident call brings one in. `Simulation`
+  hides every object whose name starts with `ccar` (ASCII case ignored) when
+  `SimSetup::freeplay` is set (`hide_event_layouts`). Em4.exe names `ccar`, `ccard` and `ccars`
+  in one list with the other free play event prefixes (`bomb`, `hostages`, `demotarget_`,
+  `bank`, `house_person`, `trafficobj_`, ...); BFERF's tutorial hides them again itself
+  (`Game::HideObjects(Game::GetGameObjectsWithPrefix("ccar"))`). Not built: the free play
+  accident event showing one of the layouts; its stand-in still picks a civilian car. A hidden
+  injured person still loses life (the casualties' code does not pause for kHidden).
 - Each new vehicle runs the mod's `VCmdInit`, which creates it again under its call sign,
   assigns its commands and moves it to the map's virtual object of that name or to a
   `P_<name>` object.
@@ -1619,7 +1636,8 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   viewer yet.
 - Units bought in the vehicle list pay their price (`AddMoney`, refused when money is
   short) and appear at the map's entry point (the entry farthest from the map's
-  centre, [formats/e4m.md](formats/e4m.md)), driving its distance in.
+  centre, [formats/e4m.md](formats/e4m.md)), driving its distance in, or, sent to a target
+  from the purchase panel (`net::CallUnit::to_target`), driving to the clicked point.
 
 Objects get their commands from their prototype's `<commands>` list, then the map's
 own list; spawned objects (traffic, bought units, `cmd::Spawn`) get their prototype's.

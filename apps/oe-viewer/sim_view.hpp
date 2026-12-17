@@ -217,6 +217,12 @@ class SimView {
     // (returns false) without enough money.
     // `free`: for nothing (the debug panel, the host only).
     bool call_unit(const std::string& id, model::Service service, std::int32_t price, bool free = false);
+    // The purchase panel's "send to target": `count` of the unit are bought with the next left
+    // click on the world and drive to that point; a right click or Escape gives up. Refused
+    // (false) without enough money for one.
+    bool call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count);
+    // A "send to target" waits for its click.
+    bool picking_call_target() const { return pending_call_.has_value(); }
     // The units of the catalogue that can be called (the debug panel's list).
     struct CallableUnit {
         std::string id, prototype;
@@ -397,6 +403,13 @@ class SimView {
     Pointer pointer_;
     sim::ObjectId hovered_;
     std::string last_called_;
+    struct PendingCall {
+        std::string id;
+        model::Service service = model::Service::Fire;
+        std::int32_t price = 0;
+        int count = 1;
+    };
+    std::optional<PendingCall> pending_call_;
     std::uint64_t messages_shown_ = 0;                      // seq of the last script message printed
     std::uint64_t bar_answered_ = 0, pointer_answered_ = 0; // the client's serials seen
     bool bar_pending_ = false, pointer_pending_ = false;

@@ -30,6 +30,7 @@ struct HudDialogs {
     std::optional<model::UiDialog> radar;           // UI/Game/radar/radar.xml
     std::optional<model::UiDialog> basewindow;      // UI/Game/BaseWindow/basewindow.xml
     std::optional<model::UiDialog> vehicle_browser; // UI/Game/VehicleBrowser/VehicleBrowser.xml
+    std::optional<model::UiDialog> vehicle_info;    // UI/Game/VehicleBrowser/VehicleInfo.xml
     std::optional<model::UiDialog> help_text;       // UI/Game/HelpTextWindow/HelpTextWindow.xml
 };
 
@@ -150,6 +151,8 @@ struct HudData {
     std::array<bool, 4> service_enabled{true, true, true, true}; // tabs, by model::Service
     std::array<bool, 4> service_blink{};
     std::vector<std::string> blinking_units; // UnitEntry ids whose list button blinks
+    // The purchase panel: how many of its unit (Hud::info_unit) are in play; -1: not known.
+    int info_active = -1;
 };
 
 struct HudEvents {
@@ -158,7 +161,11 @@ struct HudEvents {
     int assign_group = 0; // 1..6: put the selection into the group
     int camera_save = 0, camera_restore = 0, camera_delete = 0; // 1..3
     std::optional<std::pair<float, float>> minimap_jump;         // world x, y to look at
-    std::string call_unit;                                       // UnitEntry::id clicked in the vehicle list
+    // The purchase panel's send buttons: buy `call_count` of this unit (a UnitEntry id). They drive
+    // in from the map's entry; `call_to_target`: to a point the player clicks next in the world.
+    std::string call_unit;
+    int call_count = 1;
+    bool call_to_target = false;
     int command = -1;                                            // command grid button clicked (0..19)
     int equipment = -1;                                          // equipment button clicked (0..9)
     std::optional<std::uint32_t> show_callout;                   // a call's row clicked: look at it
@@ -206,8 +213,15 @@ class Hud {
     model::Service open_service() const { return service_; }
     // Opens a service's vehicle list (Service::Count closes it), as its tab does.
     void open_service(model::Service s);
+    // The purchase panel (VehicleInfo.xml) beside the list: a click on a unit of the list opens
+    // it, with the unit's picture, price, crew, how many to send and the two send buttons.
+    // The unit it shows (UnitEntry id), or empty when it is closed.
+    const std::string& info_unit() const;
+    // Opens it for a unit of the open list (UnitEntry id; empty closes it). False if the unit
+    // is not in the list.
+    bool open_info(const std::string& unit);
 
-    enum class Part : std::uint8_t { Navigator, Infobar, Radar, Basewindow, VehicleBrowser, Count };
+    enum class Part : std::uint8_t { Navigator, Infobar, Radar, Basewindow, VehicleBrowser, VehicleInfo, Count };
     bool collapsed(Part p) const { return collapsed_[static_cast<std::size_t>(p)]; }
     void set_collapsed(Part p, bool c) { collapsed_[static_cast<std::size_t>(p)] = c; }
     // Screen rectangle of a panel's picture (for tests and screenshots).
@@ -221,6 +235,10 @@ class Hud {
     void toggle_callouts();
     // Screen rectangle of a call's row, empty unless the panel shows it (tests, input scripts).
     render::UiRect callout_rect(std::uint32_t id) const;
+
+    // Screen rectangle of an element of a part (by its id), empty when it is not shown (tests,
+    // input scripts).
+    render::UiRect element_rect(Part p, const std::string& id) const;
 
     // Screen rectangle of command button `i` (0..19), empty without one.
     render::UiRect command_rect(int i) const;   // the grid's cell i (button<i>)
@@ -241,6 +259,10 @@ class Hud {
     void place(float width, float height);
     void show(const HudData& data);
     void fill_vehicle_list();
+    // The units of the open list, in its order.
+    std::vector<const model::UnitEntry*> listed_units() const;
+    void init_info();
+    void show_info(const HudData& data);
     void clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, const HudInput& input);
     void run_ticker(const HudData& data);
     void draw_ticker(render::UiDrawList& list) const;
@@ -262,7 +284,7 @@ class Hud {
     UiPlacement help_at_;
     bool help_shown_ = false;
     std::array<Slot, static_cast<std::size_t>(Part::Count)> slots_;
-    std::array<bool, static_cast<std::size_t>(Part::Count)> collapsed_{false, false, false, true, false};
+    std::array<bool, static_cast<std::size_t>(Part::Count)> collapsed_{false, false, false, true, false, false};
     UiResources* resources_ = nullptr;
     const model::UnitCatalog* catalog_ = nullptr;
     std::array<bool, static_cast<std::size_t>(RadarLayer::Count)> layers_{true, true, true, true};
@@ -315,6 +337,15 @@ class Hud {
     std::string cursor_;
     float mouse_x_ = -1, mouse_y_ = -1;
     float health_top_ = 0, health_bottom_ = 0; // the health bar's full extent (layout)
+
+    // The purchase panel.
+    struct InfoPanel {
+        const model::UnitEntry* unit = nullptr; // shown; null: closed
+        int count = 1;                          // how many to send
+        int icon = -1, name = -1, price = -1, active = -1, count_text = -1, count_up = -1, count_down = -1;
+        int budget = -1, remaining = -1;
+        std::array<int, 6> crew{-1, -1, -1, -1, -1, -1}, optional_crew{-1, -1, -1, -1, -1, -1};
+    } info_panel_;
 
     // Minimap.
     const model::UiElement* symbol_styles_[static_cast<std::size_t>(RadarSymbol::Count)] = {};

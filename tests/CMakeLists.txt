@@ -261,6 +261,7 @@ oe_add_tests(ui
     ui/test_script_ui.cpp
     ui/test_options_menu.cpp
     ui/test_hud_callouts.cpp
+    ui/test_hud_vehicle_info.cpp
     ui/test_ticker.cpp
     ui/test_hud_game_data.cpp
 )

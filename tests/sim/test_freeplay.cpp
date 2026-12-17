@@ -1,6 +1,8 @@
 // Script-less freeplay director (oe::sim::Simulation, Specs/fp_params_*.xml).
 #include "oe/sim/simulation.hpp"
 
+#include "sim_test_maps.hpp"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -294,4 +296,44 @@ TEST_CASE("sim freeplay: a casualty event fails when its patient dies") {
     CHECK(sim.freeplay_events().empty());
     CHECK(sim.freeplay_score() == -4);
     CHECK(sim.money() == money - 1000);
+}
+
+// Free play maps hold ready-made car accident scenes (ccar_<n> wrecks, ccard_<n> debris and
+// props, ccarp_<n> people, BFERF's ccars_<n>); the engine hides them when free play starts.
+TEST_CASE("sim freeplay: the car accident scenes of the map are hidden at the start") {
+    model::Map map = test::flat_map();
+    std::uint32_t next = 1;
+    const auto place = [&](model::MapObjectKind kind, const char* name) {
+        model::MapObject o;
+        o.kind = kind;
+        o.id = next++;
+        o.name = name;
+        o.position = {static_cast<float>(next) * 300.0f, 0, 0};
+        map.objects.push_back(o);
+        return ObjectId{o.id};
+    };
+    const ObjectId wreck = place(model::MapObjectKind::Vehicle, "ccar_42");
+    const ObjectId glass = place(model::MapObjectKind::Object, "ccard_42");
+    const ObjectId driver = place(model::MapObjectKind::Person, "ccarp_42");
+    const ObjectId other = place(model::MapObjectKind::Vehicle, "CCARS_3");
+    const ObjectId car = place(model::MapObjectKind::Vehicle, "traffic_car04");
+    const ObjectId walker = place(model::MapObjectKind::Person, "Unnamed");
+    const auto hidden = [](const Simulation& s, ObjectId id) {
+        return (s.world().flags(s.world().slot(id)) & kHidden) != 0;
+    };
+
+    SimSetup setup;
+    setup.freeplay = true;
+    const Simulation freeplay(map, setup);
+    CHECK(hidden(freeplay, wreck));
+    CHECK(hidden(freeplay, glass));
+    CHECK(hidden(freeplay, driver));
+    CHECK(hidden(freeplay, other));
+    CHECK_FALSE(hidden(freeplay, car));
+    CHECK_FALSE(hidden(freeplay, walker));
+
+    // A campaign map's mission decides itself (BFERF's tutorial hides "ccar" in its script).
+    const Simulation campaign(map, SimSetup{});
+    CHECK_FALSE(hidden(campaign, wreck));
+    CHECK_FALSE(hidden(campaign, driver));
 }

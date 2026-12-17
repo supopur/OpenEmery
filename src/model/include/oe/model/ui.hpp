@@ -163,6 +163,8 @@ struct UnitEntry {
     std::vector<std::string> optional_crew;
     // Button pictures in the vehicle list: normal, highlighted, pressed, disabled.
     std::array<std::string, 4> button_images;
+    // Its small icon (the crew of the purchase panel): normal, highlighted, pressed.
+    std::array<std::string, 3> icon_images;
     std::string portrait; // the big picture of the selected unit (vehicles)
     // Persons: big pictures by variant ("male", "fem_up", ...), file paths.
     std::vector<std::pair<std::string, std::string>> portraits;

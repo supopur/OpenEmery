@@ -55,7 +55,12 @@ prototypes carries `VCmdStartInit` (in `VCmdStart.script`).
 - It spawns the whole station: `DUMMYStartSpawn` N times, 1.5 s apart. Each call reads the game
   string `BF01<i>` and so on from `Strings/Command_childs.xml` / `Bieberfelde.xml` for the
   prototype path, creates the vehicle at the actor `Fzspwn`, and then runs **`VCmdInit`**.
-- `BFE_ALL` spawns all 13 stations and first runs `estop`.
+- `BFE_ALL` ("Singleplayer LST", a radio antenna model, unit folder
+  `Units/Vehicles/Fire Department/01BFE_ALL`, price 0) spawns all 13 stations and first runs
+  `estop`. Its `VCmdStartInit` has no `CheckPossible`: select the antenna, press its alarm
+  button and click. It arrives at the map's west-edge entry. BFERF's
+  `UI/Game/Icons/Commands/sendto_*.dds` are fully transparent, which hides the purchase panel's
+  "send to target" button: vehicles only come in at the entry (docs/sim.md "Free play start").
 - `VCmdInit` re-creates the vehicle under its prototype name (for example `01_46_01`), moves it to
   the station parking actor of the same name, and gives it its command set from
   `Command_childs.xml`. Units that are off the map are hidden.

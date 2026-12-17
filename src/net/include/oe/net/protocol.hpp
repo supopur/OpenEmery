@@ -19,7 +19,7 @@ namespace oe::net {
 // 20: police work (ballistics, arrests, animation, combat effects): ObjectState struggle,
 // partner, sustained; MoveTo keep_action, Arrest fight, SetArrestValue; bleeding, vests;
 // ObjectState::pose, SwitchAnim::duration; numbered combat events and the blood list.
-inline constexpr std::uint32_t kProtocolVersion = 24;
+inline constexpr std::uint32_t kProtocolVersion = 25;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -72,11 +72,14 @@ struct RequestPointer {
 struct PickCommand {
     std::string name;
 };
-// Buys a unit of the server's catalogue (by its id) and brings it in.
+// Buys a unit of the server's catalogue (by its id) and brings it in: from the map's entry it
+// drives in, or to `target` (the purchase panel's "send to target").
 struct CallUnit {
     std::string unit;
     std::uint8_t service = 0; // model::Service of the catalogue's entry
     bool free = false;        // costs nothing (a debug tool; the host only)
+    bool to_target = false;
+    Vec3 target;
 };
 // The server's own clock; the host only.
 enum class ControlKind : std::uint8_t { Pause, Resume, Step, TimeScale };
