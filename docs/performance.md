@@ -67,6 +67,15 @@ more than the game's day cycle would cause).
   clock varies when every frame is waited for; GPU times varied by more than the
   shadow cost (off 5.5–15 ms between runs). Not used for the budget.
 
+**Dynamic-layer cuts (D-130, 2026-12-17, written before any measurement).** `--measure-graphics` on the
+MacBook Air (KH freeplay, Ultra, 1280×720, rain) had sun shadows at High at about 2.1 ms with 450 to 570
+draws. Expected, to be checked one change at a time with `OE_SHADOW_TUNE` (see [shadows.md](shadows.md)
+"Tuning"): the dynamic layer at 1024² instead of 2048² (`dyn_res`) about 0.5 to 0.7 ms; the occupancy grid
+(the shader skips the dynamic taps; `dyn_taps=9` plus no grid is the old cost) about 0.1 to 0.3 ms; casters
+under 1.2 px (`dyn_min_px`) about 0.05 to 0.15 ms and fewer draws. Aim: High under 1.0 ms. Low (512²,
+every 2nd frame, no casters under 1.5 m, alpha tests ignored): aim under 0.5 ms. If High is still over, the
+next steps are `dyn_interval=2` (visible as a one-frame trail on fast vehicles) and the cache as D16.
+
 #### Water, decals, detail polygons, depth pre-pass (D-030 to D-032)
 
 KH `freeplay` (8 liquids, 308 decals, 474 detail polygons = 496k overlay triangles in
@@ -264,6 +273,24 @@ today's 4x MSAA when it replaces it, on the MacBook Air.
 | `--msaa 4 --smaa high` | | | |
 | `--msaa 1 --smaa low` (the Low tier) | | | |
 | `--msaa 1 --smaa off` | | | |
+
+### Screen-space reflections (graphics plan stage 5, D-128, D-129)
+
+First version (Hi-Z pyramid, 48 steps at High; `--measure-graphics 60`, KH freeplay, Ultra, 1280 x 720,
+`--rain 1 --wet 1 --camera 0,0,0,0,40,4000`, the whole frame 17.5 ms): `reflections.quality = Off`
+saved **2.8 ms by day and 2.35 ms at night**. That figure includes whatever the scene pass spends on
+the `reflect` target and the surface code (not only the passes). D-129 replaced it with a trace of
+fewer, longer steps and no pyramid; **not measured yet**, the coordinator fills in this table. Targets:
+High under 0.8 ms, Medium under 0.4 ms. Memory: the trace (RGBA16F, 8 bytes per trace texel), on High two
+more of the same for the history; `FrameStats::ssr_bytes`. Not counted: the `reflect` target (RGBA8,
+resolved and, with MSAA, multisampled), 4 bytes per sample of the scene pass at every quality.
+
+| Setup | GPU ms per frame | Memory | Notes |
+|---|---|---|---|
+| `--ssr off` (before) | | | |
+| `--ssr low` | | | frame / 4, 10 samples, trace and composite |
+| `--ssr medium` | | | frame / 4, 16 samples, trace and composite |
+| `--ssr high` | | | frame / 2, 24 samples, history |
 
 ### Rain and snow (graphics plan stages 3 and 4, precipitation session)
 

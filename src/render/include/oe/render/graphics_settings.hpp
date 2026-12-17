@@ -11,6 +11,7 @@
 #include "oe/render/fire.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/smaa.hpp"
+#include "oe/render/ssr.hpp"
 #include "oe/render/water.hpp"
 
 #include "oe/core/result.hpp"
@@ -80,6 +81,9 @@ struct PrecipitationSettings {
     float density = 1.0f;     // share of the full particle count, 0..1
     std::uint32_t max_particles = 49152; // flakes per 65536 m^3 at full snow (65536 = 1 a m^3; heavy snow at Ultra)
     bool splashes = true;     // rain splashes on the ground and roofs
+    // Far rain and snow: a full-screen pass of world-fixed streaks in this many depth bands (18 m to
+    // about 300 m from the eye), so it falls over the whole view, not only around the focus. 0 off.
+    std::uint32_t far_layers = 5;
 };
 
 // What weather does to surfaces (stages 3 and 4, the ground session): wet roads and puddles from
@@ -101,8 +105,8 @@ struct StormSettings {
 // Screen-space reflections (stage 5): a Hi-Z trace on surfaces that ask for it; where it misses,
 // the analytic light reflections and the sky. No TAA: only the reflection buffer keeps a history.
 struct ReflectionSettings {
-    enum class Quality : std::uint8_t { Off, Low, Medium, High };
-    Quality quality = Quality::Medium; // resolution and trace steps
+    using Quality = SsrQuality; // Off, Low, Medium, High (render/ssr.hpp): resolution and trace steps
+    Quality quality = Quality::Medium;
     bool wet_ground = true;            // wet roads and puddles
     bool water = true;
     bool glass = true;                 // building and vehicle windows
@@ -221,6 +225,9 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
             s.precipitation.max_particles, 1024u, 262144u);
     v.flag({"precipitation", "splashes", "Splashes", "Rain splashes on the ground and roofs."},
            s.precipitation.splashes);
+    v.whole({"precipitation", "far_layers", "Far layers",
+             "Depth bands of distant rain and snow over the whole view (one cheap full-screen pass); 0 off."},
+            s.precipitation.far_layers, 0u, 8u);
 
     v.flag({"ground_weather", "puddles", "Puddles", "Puddles fill low spots as the ground gets wet."},
            s.ground_weather.puddles);

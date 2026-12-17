@@ -9,6 +9,7 @@
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
 #include "oe/render/smaa.hpp"
+#include "oe/render/ssr.hpp"
 
 #include <array>
 #include <cstdint>
@@ -73,6 +74,8 @@ struct FrameParams {
     Vec3 sky_ambient{0.26f, 0.29f, 0.34f};    // ambient light from above
     Vec3 ground_ambient{0.13f, 0.12f, 0.11f}; // ambient light from below
     Vec3 background{0.17f, 0.30f, 0.52f};     // clear color, also the fog color
+    float overcast = 0;                       // 0 clear .. 1 a grey sky (rain, storm): the sky seen in
+                                              // wet ground and puddles loses its blue (storm.hpp)
     float fog_start = 1e30f;                  // world units from the eye; fog off by default
     float fog_end = 1e31f;
     float exposure = 1;
@@ -116,6 +119,8 @@ struct FrameParams {
     const EmergencyShadowFrame* vehicle_shadows = nullptr;
     // SMAA 1x on the tone-mapped picture (render/smaa.hpp), before the interface; off by default.
     SmaaParams smaa;
+    // Screen-space reflections on the lit scene before tone mapping (render/ssr.hpp); off by default.
+    SsrParams ssr;
     // Wet ground, puddles, snow and slush from the sim's grids (render/ground_weather.hpp). Its
     // default is dry and clear; `wetness` above is the wet value when it has no grid.
     GroundWeatherFrame ground;

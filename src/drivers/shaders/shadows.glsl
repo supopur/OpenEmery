@@ -24,19 +24,24 @@ layout(set = 3, binding = 2) uniform Shadows {
     vec4 shadow_params;  // x: levels (0: off); y: first level in use; z: weight of the old set; w: debug view
     vec4 shadow_params2; // x: pixel size per unit of distance; y: texels per side; z: tiles per side; w: light
     vec4 shadow_params3; // x: filter taps; y: normal offset (texels); z: blend band; w: depth bias (texels)
-    vec4 shadow_params4; // x: texels per pixel at the finest level used
+    vec4 shadow_params4; // x: texels per pixel at the finest level used; y: dynamic layer texels per side;
+                         // z: its filter taps; w: cache texels per dynamic texel
     vec4 shadow_dynamic[MAX_SHADOW_LEVELS]; // x: depth scale; y: depth offset; z: 1 if the level has casters
     ShadowSet shadow_sets[2];               // [0]: current; [1]: previous, during a cross-fade
+    // Per level, 16 x 16 cells of the dynamic layer's window, a bit each (cell y * 16 + x; word w holds
+    // cells w * 32 ..): set where a moving caster's shadow can be. Elsewhere the layer is not read.
+    uvec4 shadow_occupancy[MAX_SHADOW_LEVELS * 2];
 };
 
 layout(set = 2, binding = 1) uniform sampler2DArrayShadow shadow_cache;     // shadow_sets[0]
 layout(set = 2, binding = 2) uniform sampler2DArrayShadow shadow_cache_old; // shadow_sets[1]
 layout(set = 2, binding = 3) uniform sampler2DArrayShadow shadow_moving;    // dynamic layer
 
-// Percentage-closer filtering with bilinear depth comparisons (1 = lit).
-float shadow_filter(sampler2DArrayShadow map, vec2 uv, float layer, float depth) {
-    float t = 1.0 / shadow_params2.y;
-    if (shadow_params3.x < 6.0) {
+// Percentage-closer filtering with bilinear depth comparisons (1 = lit). `texels`: the map's size,
+// `taps`: 4 (2 x 2 bilinear taps) or 9 (3 x 3, tent weights).
+float shadow_filter(sampler2DArrayShadow map, vec2 uv, float layer, float depth, float texels, float taps) {
+    float t = 1.0 / texels;
+    if (taps < 6.0) {
         // 2 x 2 taps half a texel apart: a smooth 3 x 3 texel footprint.
         float s = texture(map, vec4(uv + vec2(-0.5, -0.5) * t, layer, depth));
         s += texture(map, vec4(uv + vec2(0.5, -0.5) * t, layer, depth));
@@ -72,9 +77,26 @@ bool shadow_tile_ready(uvec4 tiles, vec2 uv) {
 
 // True if every cache tile the filter reads around uv is ready.
 bool shadow_tiles_ready(uvec4 tiles, vec2 uv) {
+    // Nearly always every tile of the window is ready: one compare instead of four lookups.
+    uint bits = uint(shadow_params2.z * shadow_params2.z);
+    uint full_lo = bits >= 32u ? 0xffffffffu : ((1u << bits) - 1u);
+    uint full_hi = bits >= 64u ? 0xffffffffu : (bits > 32u ? ((1u << (bits - 32u)) - 1u) : 0u);
+    if (tiles.x == full_lo && tiles.y == full_hi) {
+        return true;
+    }
     float r = 2.0 / shadow_params2.y;
     return shadow_tile_ready(tiles, uv + vec2(-r, -r)) && shadow_tile_ready(tiles, uv + vec2(r, -r)) &&
            shadow_tile_ready(tiles, uv + vec2(-r, r)) && shadow_tile_ready(tiles, uv + vec2(r, r));
+}
+
+// True if a moving caster's shadow can be at `local` (0..1 in the window) of level k.
+bool shadow_dynamic_cell(int k, vec2 local) {
+    ivec2 c = ivec2(clamp(floor(local * 16.0), vec2(0.0), vec2(15.0)));
+    int bit = c.y * 16 + c.x;
+    uvec4 words = shadow_occupancy[k * 2 + (bit >> 7)];
+    int w = (bit >> 5) & 3;
+    uint word = w == 0 ? words.x : (w == 1 ? words.y : (w == 2 ? words.z : words.w));
+    return ((word >> uint(bit & 31)) & 1u) != 0u;
 }
 
 // Light reaching p from cache set `which` (0 current, 1 old) at level k, the
@@ -103,13 +125,16 @@ float shadow_level(int which, int k, vec3 p, vec3 n, float n_dot_l, out float ed
     float depth = min(along * depth_map.x + depth_map.y, 1.0);
     float v;
     if (which == 0) {
-        v = shadow_filter(shadow_cache, uv, float(k), depth);
-        if (shadow_dynamic[k].z > 0.5 && v > 0.0) { // nothing to add where the cache is fully dark
-            float d = clamp(along * shadow_dynamic[k].x + shadow_dynamic[k].y, 0.0, 1.0);
-            v = min(v, shadow_filter(shadow_moving, local, float(k), d));
+        v = shadow_filter(shadow_cache, uv, float(k), depth, shadow_params2.y, shadow_params3.x);
+        // Nothing to add where the cache is fully dark or no moving caster's shadow can be.
+        if (shadow_dynamic[k].z > 0.5 && v > 0.0 && shadow_dynamic_cell(k, local)) {
+            // A coarser dynamic layer needs a bigger bias: its texels are shadow_params4.w times wider.
+            float bias = texel * shadow_params3.w * max(shadow_params4.w - 1.0, 0.0);
+            float d = clamp((along - bias) * shadow_dynamic[k].x + shadow_dynamic[k].y, 0.0, 1.0);
+            v = min(v, shadow_filter(shadow_moving, local, float(k), d, shadow_params4.y, shadow_params4.z));
         }
     } else {
-        v = shadow_filter(shadow_cache_old, uv, float(k), depth);
+        v = shadow_filter(shadow_cache_old, uv, float(k), depth, shadow_params2.y, shadow_params3.x);
     }
     vec2 e = min(local - margin, 1.0 - margin - local);
     edge = min(e.x, e.y);

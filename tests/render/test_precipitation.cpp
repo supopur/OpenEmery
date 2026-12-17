@@ -147,7 +147,15 @@ TEST_CASE("precip: only cells that can be seen are drawn, and the far ones are t
     away.view = look_at(away.eye, {0, -40000, 3000}, {0, 0, 1});
     const PrecipFrame none = build(settings(20000), in, away);
     CHECK(none.rain_cell_count == 0);
-    CHECK_FALSE(none.active());
+    CHECK(none.rain_instances == 0);
+    // The far bands still draw rain over the view...
+    CHECK(none.active());
+    CHECK(none.far_layers > 0);
+    CHECK(none.rain_level > 0);
+    // ...and without them there is nothing to draw.
+    PrecipitationSettings no_far = settings(20000);
+    no_far.far_layers = 0;
+    CHECK_FALSE(build(no_far, in, away).active());
 
     // Looking straight down at the focus sees every cell inside the fade.
     FrameParams down;
@@ -162,9 +170,13 @@ TEST_CASE("precip: splashes follow the rain and their setting") {
     PrecipitationInput in;
     in.rain = 1;
     PrecipFrame f = build(settings(10000), in, camera());
-    CHECK(f.splash_instances > 0);
-    CHECK(f.splash_count <= 2500.0f + 0.001f); // never more than a quarter of the budget
-    CHECK(f.splash_count == doctest::Approx(10000.0f * kSplashShare));
+    // A fixed world grid of slots; the rain decides how many of them show a splash.
+    CHECK(f.splash_instances == kSplashCellsPerSide * kSplashCellsPerSide * kSplashSlots);
+    CHECK(f.splash_chance == doctest::Approx(kSplashChance));
+    CHECK(f.splash_cell > 0);
+    in.rain = 0.5f;
+    CHECK(build(settings(10000), in, camera()).splash_chance == doctest::Approx(kSplashChance * 0.5f));
+    in.rain = 1;
 
     PrecipitationSettings no = settings(10000);
     no.splashes = false;

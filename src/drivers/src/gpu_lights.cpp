@@ -77,7 +77,7 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
         {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(V, layer)},
     };
     // result = source x what is there + what is there: what is there times (1 + source).
-    SDL_GPUColorTargetDescription targets[2]{};
+    SDL_GPUColorTargetDescription targets[3]{};
     targets[0].format = formats.hdr;
     targets[0].blend_state.enable_blend = true;
     targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_DST_COLOR;
@@ -89,6 +89,9 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     targets[1].format = formats.distance;
     targets[1].blend_state.enable_color_write_mask = true;
     targets[1].blend_state.color_write_mask = 0;
+    targets[2].format = formats.reflect; // lit polygons do not change what a surface reflects
+    targets[2].blend_state.enable_color_write_mask = true;
+    targets[2].blend_state.color_write_mask = 0;
 
     SDL_GPUGraphicsPipelineCreateInfo pi{};
     pi.vertex_shader = vs;
@@ -105,7 +108,7 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL; // reversed depth
     pi.depth_stencil_state.enable_depth_test = true;
     pi.target_info.color_target_descriptions = targets;
-    pi.target_info.num_color_targets = 2;
+    pi.target_info.num_color_targets = 3;
     pi.target_info.depth_stencil_format = formats.depth;
     pi.target_info.has_depth_stencil_target = true;
     brighten_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);

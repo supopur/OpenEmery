@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <numbers>
+#include <string>
 
 namespace oe::render {
 namespace {
@@ -34,6 +37,57 @@ void tile_of_key(std::int64_t key, std::int32_t& x, std::int32_t& y) {
     const auto u = static_cast<std::uint64_t>(key);
     x = static_cast<std::int32_t>(static_cast<std::uint32_t>(u >> 32));
     y = static_cast<std::int32_t>(static_cast<std::uint32_t>(u & 0xffffffffu));
+}
+
+// ceil(log2(x)) for x > 0 without a logarithm: x = m * 2^e with m in [0.5, 1).
+int ceil_log2(float x) {
+    int e = 0;
+    const float m = std::frexp(x, &e);
+    return m == 0.5f ? e - 1 : e;
+}
+
+// OE_SHADOW_TUNE="key=value,...": overrides of a quality's fields, to measure them one at a time.
+void apply_tuning(ShadowConfig& c) {
+    const char* env = std::getenv("OE_SHADOW_TUNE");
+    if (!env || !*env) {
+        return;
+    }
+    const std::string text = env;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t end = text.find(',', pos);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        const std::string item = text.substr(pos, end - pos);
+        pos = end + 1;
+        const std::size_t eq = item.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = item.substr(0, eq);
+        const float v = static_cast<float>(std::atof(item.c_str() + eq + 1));
+        const auto u = static_cast<std::uint32_t>(std::max(v, 0.0f));
+        if (key == "dyn_res") {
+            c.dynamic_resolution = u;
+        } else if (key == "dyn_taps") {
+            c.dynamic_filter_taps = u;
+        } else if (key == "dyn_interval") {
+            c.dynamic_interval = std::max(u, 1u);
+        } else if (key == "dyn_min_radius") {
+            c.dynamic_min_radius = v;
+        } else if (key == "dyn_min_px") {
+            c.dynamic_min_pixels = v;
+        } else if (key == "dyn_alpha") {
+            c.dynamic_alpha_test = v > 0.5f;
+        } else if (key == "budget") {
+            c.tile_budget = std::max(u, 1u);
+        } else if (key == "taps") {
+            c.filter_taps = u;
+        } else if (key == "tpp") {
+            c.texels_per_pixel = std::max(v, 0.1f);
+        }
+    }
 }
 
 void put(float* dst, Vec3 v, float w) {
@@ -72,10 +126,25 @@ ShadowConfig ShadowConfig::for_quality(ShadowQuality quality) {
         c.sun_step_degrees = 1.0f;
         c.filter_taps = 4;
         c.texels_per_pixel = 2;
+        // The dynamic layer at Low: half the cache's size (512²), redrawn every second frame, no
+        // people-sized casters (a bounding radius under 1.5 m), alpha-tested parts as solid.
+        c.dynamic_resolution = 512;
+        c.dynamic_filter_taps = 4;
+        c.dynamic_interval = 2;
+        c.dynamic_min_radius = 100;
+        c.dynamic_min_pixels = 2.5f;
+        c.dynamic_alpha_test = false;
         break;
     case ShadowQuality::High:
-        break; // the defaults
+        // The cache's defaults; the dynamic layer at half size (1024²: 3 cm texels at the finest
+        // level), 4 taps, every frame (a car's shadow must not trail it), casters under 1.2 pixels
+        // skipped.
+        c.dynamic_resolution = 1024;
+        c.dynamic_filter_taps = 4;
+        c.dynamic_min_pixels = 1.2f;
+        break;
     }
+    apply_tuning(c);
     return c;
 }
 
@@ -129,6 +198,9 @@ void SunShadows::configure(const ShadowConfig& config, ShadowQuality quality) {
     rebaking_ = false;
     fade_ = 0;
     first_level_ = 0;
+    for (auto& d : dynamic_state_) {
+        d.valid = false;
+    }
 }
 
 void SunShadows::set_world_bounds(const Aabb& bounds) {
@@ -448,8 +520,8 @@ void SunShadows::prepare(const ShadowView& view, InstanceSet& instances, ShadowF
 std::uint32_t SunShadows::footprint_level(const ShadowView& view, float distance) const {
     // As shadow_first_level() in shadows.glsl.
     const float ratio = distance * view.pixel_angle / (config_.texels_per_pixel * config_.texel(0));
-    const float k = std::ceil(std::log2(std::max(ratio, 1e-6f)));
-    return std::max(first_level_, static_cast<std::uint32_t>(std::clamp(k, 0.0f, 31.0f)));
+    const int k = ceil_log2(std::max(ratio, 1e-6f));
+    return std::max(first_level_, static_cast<std::uint32_t>(std::clamp(k, 0, 31)));
 }
 
 void SunShadows::prepare_dynamic(const ShadowView& view, InstanceSet& instances, ShadowFrame& out) {
@@ -460,27 +532,58 @@ void SunShadows::prepare_dynamic(const ShadowView& view, InstanceSet& instances,
     //   up to the first level whose window holds the whole shadow away from its
     //   edges, at a distance where that level is used everywhere in the shadow.
     // The shadow of a caster has its light-space x, y: that is what windows hold.
+    //
+    // With `dynamic_interval` > 1 a level is redrawn only every that many frames (staggered by level)
+    // and shown unchanged in between, with the uniforms it was drawn with. A level is always redrawn
+    // when its window or the sun changed or it was not drawn before.
     const Set& cur = sets_[current_];
+    const std::uint32_t interval = std::max(config_.dynamic_interval, 1u);
+    const std::uint32_t dyn_res = config_.dynamic_res();
+    out.dynamic_resolution = dyn_res;
+    out.dynamic_alpha_test = config_.dynamic_alpha_test;
+    out.dynamic_retained = false;
     for (std::uint32_t k = 0; k < kMaxShadowLevels; ++k) {
         std::fill(std::begin(out.uniforms.dynamic[k]), std::end(out.uniforms.dynamic[k]), 0.0f);
+        std::fill(std::begin(out.uniforms.occupancy[k]), std::end(out.uniforms.occupancy[k]), 0u);
         dynamic_range_[k] = AxisRange{cur.basis.forward};
+        dynamic_render_[k] = SIZE_MAX;
+    }
+    std::array<bool, kMaxShadowLevels> update{};
+    std::array<std::array<std::uint32_t, kOccupancyWords>, kMaxShadowLevels> occupancy{};
+    for (std::uint32_t k = 0; k < config_.levels; ++k) {
+        DynamicLevel& d = dynamic_state_[k];
+        if (k < first_level_) {
+            d.valid = false; // not in use: its contents will be stale when it is
+            continue;
+        }
+        const Window w = cur.levels[k].window;
+        const bool same = d.valid && d.window.x == w.x && d.window.y == w.y && d.sun == cur.sun;
+        update[k] = interval <= 1 || !same || (frame_ + k) % interval == 0;
     }
     const std::size_t first_render = out.render_count;
     for (std::uint32_t k = first_level_; k < config_.levels; ++k) {
+        if (!update[k]) {
+            continue;
+        }
         dynamic_render_[k] = out.render_count;
         ShadowRender& r = out.add_render();
         r.target = ShadowRender::Target::Dynamic;
         r.set = current_;
         r.level = k;
         r.x = r.y = 0;
-        r.width = r.height = config_.resolution;
+        r.width = r.height = dyn_res;
     }
     // Sun height: how far a shadow reaches along the light from its caster.
     const float sin_elevation = std::max(-cur.basis.forward.z, 0.2f);
     const float inset = 3.0f / static_cast<float>(config_.resolution) + kBlendBand; // shader margin and band
+    // Cells of the occupancy grid are padded by the filter's reach (a few texels of the dynamic layer).
+    const auto cells = static_cast<float>(kOccupancyCells);
+    const float pad = 4.0f / static_cast<float>(dyn_res) * cells; // in cells
     CullFilter filter;
     filter.statics = false;
     filter.shadow_casters = true;
+    filter.min_radius = config_.dynamic_min_radius;
+    const float min_pixels = config_.dynamic_min_pixels * view.pixel_angle;
     instances.for_each(filter, [&](std::uint32_t mesh, const GpuInstance& gpu, const Vec4& sphere) {
         const Vec3 c{sphere.x, sphere.y, sphere.z};
         const float reach =
@@ -496,6 +599,10 @@ void SunShadows::prepare_dynamic(const ShadowView& view, InstanceSet& instances,
             }
         }
         const float distance = length(c - view.eye);
+        // Too small on the screen to show: the nearest point of the sphere decides.
+        if (min_pixels > 0 && sphere.w < min_pixels * std::max(distance - sphere.w, 1.0f)) {
+            return;
+        }
         const std::uint32_t lo = footprint_level(view, std::max(distance - sphere.w - reach, 0.0f));
         const std::uint32_t far_start = footprint_level(view, distance + sphere.w + reach);
         const float lx = dot(cur.basis.right, c), ly = dot(cur.basis.up, c);
@@ -509,11 +616,26 @@ void SunShadows::prepare_dynamic(const ShadowView& view, InstanceSet& instances,
                 ly - sphere.w > y0 + e) {
                 continue;
             }
-            if (sphere.w >= config_.texel(k) * config_.min_caster_texels) {
+            if (update[k] && sphere.w >= config_.texel(k) * config_.min_caster_texels) {
                 out.renders[dynamic_render_[k]].list.add(mesh, gpu);
                 AxisRange& range = dynamic_range_[k];
                 range.min = std::min(range.min, depth - sphere.w);
                 range.max = std::max(range.max, depth + reach + sphere.w);
+                // Cells of the window that the shadow's disc (the sphere's radius) can touch, padded.
+                const float inv = cells / e;
+                const auto cell = [&](float v) {
+                    return static_cast<std::uint32_t>(std::clamp(std::floor(v), 0.0f, cells - 1));
+                };
+                const std::uint32_t cx0 = cell((lx - sphere.w - x0) * inv - pad);
+                const std::uint32_t cx1 = cell((lx + sphere.w - x0) * inv + pad);
+                const std::uint32_t cy0 = cell((ly - sphere.w - y0) * inv - pad);
+                const std::uint32_t cy1 = cell((ly + sphere.w - y0) * inv + pad);
+                for (std::uint32_t cy = cy0; cy <= cy1; ++cy) {
+                    for (std::uint32_t cx = cx0; cx <= cx1; ++cx) {
+                        const std::uint32_t bit = cy * kOccupancyCells + cx;
+                        occupancy[k][bit >> 5] |= 1u << (bit & 31u);
+                    }
+                }
             }
             const float m = inset * e + sphere.w;
             const bool inside = lx - m >= x0 && ly - m >= y0 && lx + m <= x0 + e && ly + m <= y0 + e;
@@ -522,23 +644,43 @@ void SunShadows::prepare_dynamic(const ShadowView& view, InstanceSet& instances,
             }
         }
     });
-    // Fit the depth ranges; drop levels without casters (keeping their memory in the pool).
+    // Fit the depth ranges; drop levels without casters (keeping their memory in the pool); show the
+    // levels that are not redrawn as they were.
     std::size_t kept = first_render;
     for (std::uint32_t k = first_level_; k < config_.levels; ++k) {
+        DynamicLevel& d = dynamic_state_[k];
+        if (!update[k]) {
+            ++out.stats.dynamic_skipped;
+            if (d.flag > 0.5f) {
+                out.uniforms.dynamic[k][0] = d.scale;
+                out.uniforms.dynamic[k][1] = d.offset;
+                out.uniforms.dynamic[k][2] = 1;
+                std::copy(d.occupancy.begin(), d.occupancy.end(), std::begin(out.uniforms.occupancy[k]));
+                out.dynamic_retained = true;
+            }
+            continue;
+        }
+        d.valid = true;
+        d.window = cur.levels[k].window;
+        d.sun = cur.sun;
+        d.flag = 0;
         ShadowRender& r = out.renders[dynamic_render_[k]];
         if (r.list.instances.empty()) {
             continue;
         }
         const AxisRange& range = dynamic_range_[k];
-        const float pad = (range.max - range.min) * 0.01f + 1;
-        const float lo = range.min - pad, scale = 1 / (range.max - range.min + 2 * pad);
+        const float range_pad = (range.max - range.min) * 0.01f + 1;
+        const float lo = range.min - range_pad, scale = 1 / (range.max - range.min + 2 * range_pad);
         const float ts = config_.tile_size(k), e = config_.extent(k);
         const float x0 = static_cast<float>(cur.levels[k].window.x) * ts;
         const float y0 = static_cast<float>(cur.levels[k].window.y) * ts;
         r.view_projection = rect_projection(cur, x0, y0, x0 + e, y0 + e, lo, scale);
-        out.uniforms.dynamic[k][0] = scale;
-        out.uniforms.dynamic[k][1] = -lo * scale;
+        out.uniforms.dynamic[k][0] = d.scale = scale;
+        out.uniforms.dynamic[k][1] = d.offset = -lo * scale;
         out.uniforms.dynamic[k][2] = 1;
+        d.flag = 1;
+        d.occupancy = occupancy[k];
+        std::copy(occupancy[k].begin(), occupancy[k].end(), std::begin(out.uniforms.occupancy[k]));
         ++out.stats.dynamic_levels;
         out.stats.dynamic_casters += static_cast<std::uint32_t>(r.list.instances.size());
         if (dynamic_render_[k] != kept) {
@@ -564,6 +706,9 @@ void SunShadows::fill_uniforms(const ShadowView& view, ShadowFrame& out) const {
     u.params3[2] = kBlendBand;
     u.params3[3] = kDepthBiasTexels;
     u.params4[0] = config_.texels_per_pixel;
+    u.params4[1] = static_cast<float>(config_.dynamic_res());
+    u.params4[2] = static_cast<float>(config_.dynamic_taps());
+    u.params4[3] = static_cast<float>(config_.resolution) / static_cast<float>(config_.dynamic_res());
     const auto t = static_cast<std::int32_t>(config_.tiles);
     for (std::uint32_t i = 0; i < 2; ++i) {
         ShadowSetUniform& su = u.sets[i];
