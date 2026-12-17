@@ -7,6 +7,7 @@
 #include "oe/render/emergency_shadows.hpp"
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
+#include "oe/render/smaa.hpp"
 
 #include <array>
 #include <cstdint>
@@ -106,6 +107,8 @@ struct FrameParams {
     const HeroFrame* hero = nullptr;  // the lights with real shadows (render/hero_lights.hpp)
     // Shadows of vehicles' emergency lamps to draw this frame (render/emergency_shadows.hpp).
     const EmergencyShadowFrame* vehicle_shadows = nullptr;
+    // SMAA 1x on the tone-mapped picture (render/smaa.hpp), before the interface; off by default.
+    SmaaParams smaa;
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.

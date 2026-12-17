@@ -765,7 +765,7 @@ Each is its own session, in this order.
   [shadows.md](shadows.md), D-016). Shadows from local lights are baked for
   street lamps and real for a few hero lights ([Lights](#lights)).
 - Ambient occlusion, bloom (designed under [Lights](#lights)), fog,
-  anti-aliasing, anisotropic filtering.
+  anisotropic filtering. Anti-aliasing is built: [Anti-aliasing](#anti-aliasing).
 - Water: built (D-030): the original's liquid textures, scrolled as the original
   scrolls them, under animated waves, Fresnel with a sky reflection, the sun's
   highlight, sun shadows, and color and transparency by the water's depth (read
@@ -783,6 +783,42 @@ Each is its own session, in this order.
 
 Each feature has a performance budget and a quality switch; see
 [performance.md](performance.md).
+
+## Anti-aliasing
+
+Edges come from two stages (graphics plan stage 1, [graphics-plan.md](graphics-plan.md), D-120):
+**MSAA** in the scene pass (geometry edges; `--msaa`, resolved into the HDR target) and
+**SMAA 1x** on the tone-mapped picture (texture edges that MSAA does not see: fences, leaves,
+cables, hoses). No TAA: the shown image is never mixed with an earlier frame (D-120). Low uses SMAA
+alone (`--msaa 1`), Medium and up both.
+
+**Built (D-122):** `FrameParams::smaa` (`render::SmaaParams`, from `render::smaa_params(SmaaQuality)`,
+default off). In `record_tonemap` (`sdl_gpu_renderer.cpp`) the tone-mapping pass, with the coronas, draws
+into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then runs three passes:
+1. **edges** (`smaa_edges.frag`, RG8, cleared, edge-less pixels discarded): luma of the sRGB-encoded
+   picture, a threshold and local contrast adaptation;
+2. **weights** (`smaa_weights.frag`, RGBA8, cleared): for every edge pixel, search along the edge for
+   the line's ends (horizontal and vertical, and diagonals on High), then the covered area from the
+   area texture with the search texture's help, and corner rounding on High;
+3. **blend** (`smaa_blend.frag`): each pixel is mixed with the neighbour its weights point to, written
+   to the output; the game interface and then the debug HUD are drawn over it, unsmoothed.
+
+| Setting | Threshold | Search steps | Diagonal steps | Corners |
+|---|---|---|---|---|
+| Off | | | | |
+| Low (the reference's "medium") | 0.1 | 8 | none | untouched |
+| High (the reference's "high") | 0.1 | 16 | 8 | rounding 25 |
+
+- **Live:** the values are shader uniforms, so changing the setting needs no new pipeline; MSAA
+  samples still need a restart. `oe-viewer --smaa off|low|high` (default high); screenshots use it.
+- **Memory:** colour RGBA8 + edges RG8 + weights RGBA8 at the output's size (10 bytes per pixel,
+  about 21 MB at 1920 x 1080; `FrameStats::smaa_bytes`) and 180 KB of lookup textures.
+- **Cost: to be measured** (docs/performance.md "SMAA"); expected well under 1 ms at 1080p on the
+  MacBook Air, as the weights pass only runs its searches on edge pixels.
+- **Not done:** SMAA's temporal and predicated modes; separate on/off for the diagonal and corner
+  parts (they follow the setting).
+- **Source:** our port of the reference (MIT), tables from its published bytes: D-122,
+  `third_party/smaa/README.md`.
 
 ## In-game interface
 

@@ -126,6 +126,9 @@ options:
                            in the debug HUD saved; a window without --screenshot or --benchmark starts
                            with it). The flags --msaa --shadows --water --fire --bloom --light-shadows
                            --emergency-shadows --beacons then change single fields of the tier
+  --smaa off|low|high      SMAA 1x edge smoothing on the finished picture, after multisampling and
+                           before the interface (default: the tier's); low: fewer search steps, no
+                           diagonals; works with any --msaa, also 1
   --threads <n>            loader threads (default: cores - 1)
   --check-prototypes       load and upload every .e4p of the game and mods (no path
                            argument), report what fails, and exit (stability check)
@@ -807,6 +810,13 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--graphics takes low, medium, high, ultra or saved\n");
                 return 2;
             }
+        } else if (a == "--smaa") {
+            const auto q = oe::render::parse_smaa_quality(next());
+            if (!q) {
+                std::fprintf(stderr, "--smaa takes off, low or high\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([q](oe::render::GraphicsSettings& g) { g.anti_aliasing.smaa = *q; });
         } else if (a == "--offscreen") {
             opt.offscreen = true;
         } else if (a == "--gpu-wait") {
@@ -1251,6 +1261,7 @@ int main(int argc, char** argv) {
                                                  : 0.0f;
         p.bloom_levels = l.bloom_levels;
         p.fog_divide = l.fog_divide;
+        p.smaa = oe::render::smaa_params(graphics.anti_aliasing.smaa);
     };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {

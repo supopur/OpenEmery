@@ -17,7 +17,10 @@
 //      then, with FrameParams::bloom, the bloom's passes (gpu_bloom.hpp);
 //   4. tone-mapping pass from the resolved HDR target into the swapchain (window)
 //      or an RGBA8 target that is downloaded (screenshots); coronas and then the
-//      interface (render::UiDrawList) are drawn over it in the same pass.
+//      interface (render::UiDrawList) are drawn over it in the same pass;
+//   5. with FrameParams::smaa, step 4 draws into a texture of its own instead (coronas included),
+//      three SMAA passes smooth it into the output (gpu_smaa.hpp), and the interface is drawn
+//      over that last pass, so it is not smoothed.
 // Lights of vehicles and objects (gpu_lights.hpp) add to 3 and 4: lit polygons
 // in the scene pass, radiation quads in a pass of their own before the
 // particles, coronas after tone mapping.
@@ -35,6 +38,7 @@
 #include "gpu_fog.hpp"
 #include "gpu_lamps.hpp"
 #include "gpu_lights.hpp"
+#include "gpu_smaa.hpp"
 #include "shaders.generated.hpp"
 
 #include "imgui.h"
@@ -419,6 +423,7 @@ class SdlGpuRenderer final : public Renderer {
     GpuLamps gpu_lamps_;
     GpuBloom gpu_bloom_;
     GpuFog gpu_fog_;
+    GpuSmaa gpu_smaa_;
     bool fog_this_frame_ = false;
     float bloom_strength_ = 0;
     void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
@@ -536,6 +541,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_lamps_.release();
         gpu_bloom_.release();
         gpu_fog_.release();
+        gpu_smaa_.release();
         if (shadow_dummy_) {
             SDL_ReleaseGPUTexture(device_, shadow_dummy_);
         }
@@ -738,6 +744,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     }
     if (auto r = gpu_fog_.create(device_, frame_sampler_); !r) {
         return r;
+    }
+    // SMAA is an extra: if it cannot be made the frames are drawn without it.
+    if (auto r = gpu_smaa_.create(device_, clamp_linear_, frame_sampler_); !r) {
+        SDL_Log("SMAA is off: %s", r.error().message.c_str());
+        gpu_smaa_.release();
     }
     SDL_GPUTextureCreateInfo di{};
     di.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
@@ -3032,10 +3043,15 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
                                             SDL_GPUTexture* output, SDL_GPUTextureFormat format,
                                             std::uint32_t width, std::uint32_t height,
                                             const render::FrameParams& frame) {
-    SDL_GPUGraphicsPipeline* pipeline = tonemap_pipeline(format);
+    // With SMAA the tone-mapped picture goes into its own texture; SMAA writes the output, and the
+    // interface is drawn over that, unsmoothed.
+    SDL_GPUTexture* picture = frame.smaa.enabled ? gpu_smaa_.color(width, height, format) : nullptr;
+    const SDL_GPUTextureFormat scene_format = picture ? GpuSmaa::color_format() : format;
+    SDL_GPUGraphicsPipeline* pipeline = tonemap_pipeline(scene_format);
     if (!pipeline) {
         return make_error(sdl_error("creating the tone-mapping pipeline"));
     }
+    stats_.smaa_bytes = picture ? gpu_smaa_.memory() : 0;
     stats_.ui_draws = 0;
     stats_.ui_vertices = 0;
     SDL_GPUGraphicsPipeline* ui = frame.ui && !frame.ui->empty() ? ui_pipeline(format) : nullptr;
@@ -3045,7 +3061,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
         }
     }
     SDL_GPUColorTargetInfo color{};
-    color.texture = output;
+    color.texture = picture ? picture : output;
     color.load_op = SDL_GPU_LOADOP_DONT_CARE;
     color.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
@@ -3069,7 +3085,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
                              fog_this_frame_ ? 1.0f : 0.0f};
     SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-    Result<void> coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, format);
+    Result<void> coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, scene_format);
     stats_.light_draws = gpu_lights_.draws();
     stats_.corona_slots = gpu_lights_.corona_slots();
     stats_.light_bytes = gpu_lights_.memory() + gpu_lamps_.memory() +
@@ -3079,6 +3095,13 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     stats_.bloom_bytes = gpu_bloom_.memory();
     stats_.fog_bytes = gpu_fog_.memory();
     stats_.draws += gpu_lights_.draws();
+    if (picture) {
+        SDL_EndGPURenderPass(pass);
+        pass = gpu_smaa_.finish(cmd, output, format, width, height, frame.smaa);
+        if (!pass) {
+            return make_error(sdl_error("SMAA"));
+        }
+    }
     if (ui && ui_uploaded_) {
         SDL_BindGPUGraphicsPipeline(pass, ui);
         record_ui(pass, cmd, *frame.ui, width, height);

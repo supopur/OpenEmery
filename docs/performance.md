@@ -250,6 +250,21 @@ for, each feature off in turn, medians), two runs, 2026-12-15. All on: 13.9 ms.
   (a list holds 64), no overflow; 28 MB of GPU memory for all lights.
 - Choosing hero lights took 0.35 ms of CPU (budget 0.1 ms), in a Debug build.
 
+### SMAA 1x (graphics plan stage 1, D-122)
+
+**Not measured yet**: the stage was written without a build; the coordinator measures it
+(`oe-viewer --benchmark 20` on the KH freeplay map, Release, `--smaa off|low|high`, with `--msaa 4`
+and `--msaa 1`; `--gpu-wait` for the GPU time) and fills in this table. Low's budget: cheaper than
+today's 4x MSAA when it replaces it, on the MacBook Air.
+
+| Setup | GPU ms per frame | Memory | Notes |
+|---|---|---|---|
+| `--msaa 4 --smaa off` (before) | | | |
+| `--msaa 4 --smaa low` | | | |
+| `--msaa 4 --smaa high` | | | |
+| `--msaa 1 --smaa low` (the Low tier) | | | |
+| `--msaa 1 --smaa off` | | | |
+
 ### Light sidecars and emergency shadows (step 8, D-104)
 
 The `--light-stress 150` scene above on the GTX 1070 at 2560x1440, offscreen with `--light-compare`

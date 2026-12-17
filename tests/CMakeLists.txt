@@ -122,6 +122,7 @@ oe_add_tests(render
     render/test_light_setup_render.cpp
     render/test_daylight.cpp
     render/test_graphics_settings.cpp
+    render/test_smaa.cpp
     render/test_map_placement_game_data.cpp
 )
 
