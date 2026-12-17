@@ -711,14 +711,48 @@ enum class BehaviourSetting : std::uint8_t {
     CivilsFleeing,  // flag: civilians in range run from this person
     CivilsFleeRange, // value
     EnteredHouse,   // value: the house id (<= 0: out of the house); puts the person there at once
+    // The active shooter (docs/sim.md "Gangsters and crowds", OEPolice::SetActiveShooter):
+    ActiveShooter,     // flag: on or off; value: the radius it looks for people in (<= 0: 3000)
+    ShooterSurrender,  // flag: gives up when outnumbered or hurt (false: fights to the end)
+    ShooterSightAngle, // value: degrees it sees ahead (<= 0 or >= 360: all round)
 };
-inline constexpr std::uint8_t kBehaviourSettingCount = 8;
+inline constexpr std::uint8_t kBehaviourSettingCount = 11;
 struct SetPersonBehaviour {
     ObjectId person;
     BehaviourSetting what = BehaviourSetting::Behaviour;
     float value = 0;
     bool flag = false;
     std::string text;
+};
+// What cmd::SetCrowd does (docs/sim.md "Gangsters and crowds"; OEPolice).
+enum class CrowdOp : std::uint8_t {
+    Create,      // a new crowd, numbered Simulation::next_crowd_id(); `person` (if any) leads it
+    Remove,      // the crowd ends; its members stay as they are
+    Join,        // `person` joins (and leaves the crowd it was in)
+    Leave,       // `person` leaves; the last one ends the crowd
+    SetLeader,   // `person` (a member, or it joins) leads
+    SetMood,     // value: 0..1
+    AddMood,     // value: added, the result kept within 0..1
+    SetMoodRate, // value: mood per second
+    Recruit,     // value: radius (0: nobody joins); count: the most members it gets that way
+    Brawl,       // flag: fist fighters hit each other
+    MolotovChance, // value: 0..1
+    Disperse,    // members flee from `point` until `value` away (0: the flee range) and leave
+    Rioter,      // `person` (any person; crowd may be 0) riots: count is a RiotKind
+    Calm,        // `person` stops rioting: a civilian again, its fight dropped
+    RecruitRiot, // count: the RiotKind recruits riot as; -1: they only join
+    MolotovInterval, // value: seconds between two molotovs of a member (0: the rules')
+};
+inline constexpr std::uint8_t kCrowdOpCount = 16;
+// Changes a crowd or a rioter; the game only.
+struct SetCrowd {
+    std::int32_t crowd = 0;
+    CrowdOp op = CrowdOp::Create;
+    ObjectId person;
+    float value = 0;
+    std::int32_t count = 0;
+    bool flag = false;
+    Vec3 point;
 };
 // Stops the object where it stands: its actions and route are dropped (legacy Person::StopMovement).
 struct StopMovement {
@@ -1404,7 +1438,8 @@ using CommandTypes = detail::TypeList<
     cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume,
     cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
-    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint>;
+    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
+    cmd::SetCrowd>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

@@ -326,7 +326,6 @@ bool Person::IsGazing() const { return false; }
 bool Person::CanDive() const { return false; }
 void Person::Arrested(bool, GameObject*) {}
 bool Person::IsPsychologist() const { return false; }
-bool Person::IsHostage() const { return false; }
 bool Person::IsRescueDogLeader() const { return false; }
 bool Person::IsShooter() const { return false; }
 void Person::SetFoundByDog(bool) {}

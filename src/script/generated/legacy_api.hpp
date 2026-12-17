@@ -94,6 +94,9 @@ namespace OEFire {
 enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, FIRECLASS_METAL = 3, FIRECLASS_ELECTRICAL = 4, FIRECLASS_COOKING_OIL = 5 };
 enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT_FOAM_B = 3, AGENT_CO2 = 4, AGENT_POWDER = 5, AGENT_POWDER_D = 6, AGENT_WET_CHEMICAL = 7 };
 }
+namespace OEPolice {
+enum RiotKind { RIOT_FISTS = 0, RIOT_STONES = 1, RIOT_MOLOTOVS = 2, RIOT_GUN = 3 };
+}
 namespace OEQuery {
 enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
 }
@@ -1814,6 +1817,35 @@ void SetSync(GameObject*, bool);
 
 namespace OEPolice {
 void Escape(GameObject*, float = 30.0f);
+void SetActiveShooter(GameObject*, bool = true, float = 3000.0f, float = -1.0f, bool = false);
+bool IsActiveShooter(GameObject*);
+int GetShooterState(GameObject*);
+int GetShooterVictims(GameObject*);
+void SetShooterSightAngle(GameObject*, float);
+void MakeRioter(GameObject*, int = RIOT_FISTS);
+void CalmRioter(GameObject*);
+int CreateCrowd(GameObject* = nullptr);
+void RemoveCrowd(int);
+bool IsCrowd(int);
+void JoinCrowd(int, GameObject*);
+void LeaveCrowd(GameObject*);
+int GetCrowd(GameObject*);
+void SetCrowdLeader(int, GameObject*);
+GameObject* GetCrowdLeader(int);
+int GetCrowdSize(int);
+GameObjectList GetCrowdMembers(int);
+Vector GetCrowdCentre(int);
+void SetCrowdMood(int, float);
+void AddCrowdMood(int, float);
+float GetCrowdMood(int);
+void SetCrowdMoodRate(int, float);
+void SetCrowdRecruit(int, float, int, int = -1);
+void SetCrowdBrawl(int, bool = true);
+void SetCrowdMolotovChance(int, float);
+void SetCrowdMolotovInterval(int, float);
+void RiotCrowd(int, int = RIOT_FISTS);
+void CalmCrowd(int);
+void DisperseCrowd(int, const Vector&, float = 0.0f);
 }
 
 namespace OEQuery {

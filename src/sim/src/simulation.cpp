@@ -848,6 +848,10 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.person) && persons_.find(c.person)) {
                     apply_behaviour(c);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetCrowd>) {
+                if (system_only()) {
+                    apply_crowd(c);
+                }
             } else if constexpr (std::is_same_v<T, cmd::StopMovement>) {
                 if (check_mover(c.object)) {
                     Mover* m = world_.mover(c.object);
@@ -3893,6 +3897,7 @@ void Simulation::tick() {
     update_lod();
     build_vehicle_index();
     auto_combat();
+    update_gangsters(); // gangster behaviours, crowds, active shooters: their attacks start this tick
     update_pursuits();
     auto& movers = world_.movers();
     for (auto& m : movers) {

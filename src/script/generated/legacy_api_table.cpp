@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1554;
+const std::size_t kFunctionCount = 1583;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1019,7 +1019,7 @@ const FunctionInfo kFunctions[] = {
     {"Person", "IsDoctor", "bool Person::IsDoctor() const", true},
     {"Person", "IsParamedicTeam", "bool Person::IsParamedicTeam() const", true},
     {"Person", "IsPsychologist", "bool Person::IsPsychologist() const", false},
-    {"Person", "IsHostage", "bool Person::IsHostage() const", false},
+    {"Person", "IsHostage", "bool Person::IsHostage() const", true},
     {"Person", "IsRescueDog", "bool Person::IsRescueDog() const", true},
     {"Person", "IsRescueDogLeader", "bool Person::IsRescueDogLeader() const", false},
     {"Person", "IsShooter", "bool Person::IsShooter() const", false},
@@ -1488,6 +1488,35 @@ const FunctionInfo kFunctions[] = {
     {"OELights", "ResetBeacon", "void OELights::ResetBeacon(GameObject*, const char*)", true},
     {"OELights", "SetSync", "void OELights::SetSync(GameObject*, bool)", true},
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
+    {"OEPolice", "SetActiveShooter", "void OEPolice::SetActiveShooter(GameObject*, bool, float, float, bool)", true},
+    {"OEPolice", "IsActiveShooter", "bool OEPolice::IsActiveShooter(GameObject*)", true},
+    {"OEPolice", "GetShooterState", "int OEPolice::GetShooterState(GameObject*)", true},
+    {"OEPolice", "GetShooterVictims", "int OEPolice::GetShooterVictims(GameObject*)", true},
+    {"OEPolice", "SetShooterSightAngle", "void OEPolice::SetShooterSightAngle(GameObject*, float)", true},
+    {"OEPolice", "MakeRioter", "void OEPolice::MakeRioter(GameObject*, int)", true},
+    {"OEPolice", "CalmRioter", "void OEPolice::CalmRioter(GameObject*)", true},
+    {"OEPolice", "CreateCrowd", "int OEPolice::CreateCrowd(GameObject*)", true},
+    {"OEPolice", "RemoveCrowd", "void OEPolice::RemoveCrowd(int)", true},
+    {"OEPolice", "IsCrowd", "bool OEPolice::IsCrowd(int)", true},
+    {"OEPolice", "JoinCrowd", "void OEPolice::JoinCrowd(int, GameObject*)", true},
+    {"OEPolice", "LeaveCrowd", "void OEPolice::LeaveCrowd(GameObject*)", true},
+    {"OEPolice", "GetCrowd", "int OEPolice::GetCrowd(GameObject*)", true},
+    {"OEPolice", "SetCrowdLeader", "void OEPolice::SetCrowdLeader(int, GameObject*)", true},
+    {"OEPolice", "GetCrowdLeader", "GameObject* OEPolice::GetCrowdLeader(int)", true},
+    {"OEPolice", "GetCrowdSize", "int OEPolice::GetCrowdSize(int)", true},
+    {"OEPolice", "GetCrowdMembers", "GameObjectList OEPolice::GetCrowdMembers(int)", true},
+    {"OEPolice", "GetCrowdCentre", "Vector OEPolice::GetCrowdCentre(int)", true},
+    {"OEPolice", "SetCrowdMood", "void OEPolice::SetCrowdMood(int, float)", true},
+    {"OEPolice", "AddCrowdMood", "void OEPolice::AddCrowdMood(int, float)", true},
+    {"OEPolice", "GetCrowdMood", "float OEPolice::GetCrowdMood(int)", true},
+    {"OEPolice", "SetCrowdMoodRate", "void OEPolice::SetCrowdMoodRate(int, float)", true},
+    {"OEPolice", "SetCrowdRecruit", "void OEPolice::SetCrowdRecruit(int, float, int, int)", true},
+    {"OEPolice", "SetCrowdBrawl", "void OEPolice::SetCrowdBrawl(int, bool)", true},
+    {"OEPolice", "SetCrowdMolotovChance", "void OEPolice::SetCrowdMolotovChance(int, float)", true},
+    {"OEPolice", "SetCrowdMolotovInterval", "void OEPolice::SetCrowdMolotovInterval(int, float)", true},
+    {"OEPolice", "RiotCrowd", "void OEPolice::RiotCrowd(int, int)", true},
+    {"OEPolice", "CalmCrowd", "void OEPolice::CalmCrowd(int)", true},
+    {"OEPolice", "DisperseCrowd", "void OEPolice::DisperseCrowd(int, const Vector&, float)", true},
     {"OEQuery", "InRadius", "GameObjectList OEQuery::InRadius(const Vector&, float, int, const char*, int)", true},
     {"OEQuery", "Nearest", "GameObject* OEQuery::Nearest(const Vector&, float, int, const char*, GameObject*, int)", true},
     {"OEQuery", "InBox", "GameObjectList OEQuery::InBox(const Vector&, const Vector&, int, const char*, int)", true},
@@ -1620,7 +1649,7 @@ const ScopeInfo kScopes[] = {
     {"OEWeather", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 440;
+const std::size_t kConstantCount = 444;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -2044,6 +2073,10 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_POWDER"},
     {"OEFire", "AGENT_POWDER_D"},
     {"OEFire", "AGENT_WET_CHEMICAL"},
+    {"OEPolice", "RIOT_FISTS"},
+    {"OEPolice", "RIOT_STONES"},
+    {"OEPolice", "RIOT_MOLOTOVS"},
+    {"OEPolice", "RIOT_GUN"},
     {"OEQuery", "PERSONS"},
     {"OEQuery", "VEHICLES"},
     {"OEQuery", "HOUSES"},
@@ -2064,7 +2097,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1554] = {};
+std::uint64_t g_call_counts[1583] = {};
 
 void* neutral_object(std::string_view class_name)
 {

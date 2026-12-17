@@ -315,6 +315,15 @@ void Simulation::update_freeplay() {
         } else if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || (!p->injured && !p->dead && p->contamination == 0);
+        } else if (const auto fc = std::find_if(npc_.freeplay_crowds.begin(), npc_.freeplay_crowds.end(),
+                                                [&](const FreeplayCrowd& c) { return c.event == ev.id; });
+                   fc != npc_.freeplay_crowds.end()) {
+            // A demonstration, riot or brawl ends when its crowd has gone (arrested, down,
+            // dispersed or calmed), not when its first member is arrested.
+            resolved = !npc_.crowd(fc->crowd);
+            if (resolved) {
+                npc_.freeplay_crowds.erase(fc);
+            }
         } else if (is_crime_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || p->arrested || p->dead;
@@ -438,12 +447,14 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
                 apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
             }
         }
+    } else if (spawn_gang_event(def, target, pos)) {
+        // A gunman, rowdy, murderer, demonstration, riot mob or brawl (crowds.cpp).
     } else if (is_crime_event(def.name)) {
         target = pick_civilian();
         if (target) {
             pos = world_.position(world_.slot(target));
-            // There is no command yet that makes a civilian a gangster (role); the perpetrator runs away
-            // until arrested or dead. Shooting and fighting crimes are not played out yet.
+            // The other crimes are not played out yet: the perpetrator runs away until arrested
+            // or dead.
             apply(CommandMessage{kSystemPlayer,
                                  cmd::SetPersonBehaviour{target, cmd::BehaviourSetting::Fleeing, 0.0f, true, {}}});
         }

@@ -16,6 +16,7 @@
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/freeplay.hpp"
+#include "oe/sim/gangsters.hpp"
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/lod.hpp"
 #include "oe/sim/mission.hpp"
@@ -149,6 +150,8 @@ struct SimSetup {
     std::optional<model::FreeplayParams> freeplay_params;
     // Shots, fists and thrown things (violence.hpp; docs/sim.md, "Violence").
     CombatRules combat;
+    // Gangster behaviours, crowds and the active shooter (gangsters.hpp; docs/sim.md "Gangsters and crowds").
+    GangsterRules gangsters;
     // Ladders, baskets, outriggers and buckets (ladder.hpp; placeholders).
     LadderRules ladder;
 };
@@ -675,6 +678,19 @@ class Simulation {
     // Whether the person holds a pistol or a rifle (or is a gangster, who is always armed).
     bool is_armed(ObjectId person) const;
 
+    // --- Gangsters, crowds, the active shooter (gangsters.cpp, crowds.cpp; docs/sim.md
+    // "Gangsters and crowds") ---
+    const GangsterRules& gangster_rules() const { return setup_.gangsters; }
+    const NpcState& npc() const { return npc_; }
+    // The number the next CrowdOp::Create gives.
+    std::int32_t next_crowd_id() const { return npc_.next_crowd; }
+    // Where a crowd is: its leader, else the middle of its members (none: nullopt).
+    std::optional<Vec3> crowd_centre(std::int32_t crowd) const;
+    // The person is an active shooter (any state, surrendered too).
+    bool is_active_shooter(ObjectId person) const { return npc_.shooter(person) != nullptr; }
+    // The person's role is Gangster and its behaviour makes it look for a target by itself.
+    bool is_hostile_gangster(const PersonState& p) const;
+
     // --- Water and air (water_air.cpp; docs/sim.md, "Water and air") ---
     const std::vector<LandingStage>& landing_stages() const { return landing_stages_; }
     const std::vector<BridgePoint>& bridge_points() const { return bridge_points_; }
@@ -1070,6 +1086,26 @@ class Simulation {
     void start_flight(PersonState& p, Mover& m);
     void calm_down(PersonState& p, Mover& m);
     void apply_behaviour(const cmd::SetPersonBehaviour& c);
+    // Gangsters, crowds and active shooters (gangsters.cpp, crowds.cpp).
+    void apply_crowd(const cmd::SetCrowd& c);
+    void update_gangsters();
+    void gangster_step(PersonState& p, Mover& m, GangsterMemory& mem, std::uint64_t every);
+    void shooter_step(ActiveShooter& s, std::uint64_t every);
+    void update_crowds();
+    void set_active_shooter(PersonState& p, Mover* m, bool on, float radius);
+    void make_rioter(ObjectId person, RiotKind kind);
+    void calm_rioter(ObjectId person);
+    void join_crowd(Crowd& c, ObjectId person);
+    void leave_crowds(ObjectId person);
+    // Pushes an attack unless one is under way: before what the person does, so a walk resumes.
+    void engage(Mover& m, const Action& attack);
+    // The free play director's demonstrations, riot mobs, brawls, rowdies, gunmen (crowds.cpp):
+    // true if it made the event (target and pos set), false for another event type.
+    bool spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& target, Vec3& pos);
+    void update_freeplay_crowds();
+    // Civilians near `at` flee from it (shots, attacking gangsters); `range` from `at`.
+    void scare_civilians(Vec3 at, float range, ObjectId source);
+    NpcState npc_;
     Vec3 flee_danger(const PersonState& p, Vec3 pos, float heading) const;
     std::optional<Vec3> safe_spot(const Mover& m, Vec3 pos, Vec3 danger, float range) const;
     std::optional<std::uint32_t> find_path_index(const std::string& name) const;
