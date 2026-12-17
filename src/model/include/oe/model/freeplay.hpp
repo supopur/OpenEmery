@@ -51,6 +51,33 @@ struct FreeplayEventDef {
     std::int32_t param_int(const std::string& key, std::int32_t fallback) const;
 };
 
+// A part of the day with its own event and traffic frequencies (<timezones>).
+struct FreeplayTimezone {
+    float start_seconds = 0; // after midnight; it lasts until the next one starts
+    // By the XML's tag in lower case ("pickpocketing", "vehicletraffic", ...).
+    std::unordered_map<std::string, float> factors;
+};
+
+struct FreeplayWeatherNext {
+    std::string state;
+    float weight = 1;
+};
+
+// One state of the weather's chain (<climate><weather>).
+struct FreeplayWeather {
+    std::string name;
+    float change_seconds = 15; // how long the change into it takes
+    float min_seconds = 60;
+    float max_seconds = 180;
+    float fog = 0;
+    float fog_red = 1, fog_green = 1, fog_blue = 1;
+    float rain = 0;
+    float storm = 0;
+    float storm_speed = 0;
+    float flash = 0; // lightning frequency factor
+    std::vector<FreeplayWeatherNext> next;
+};
+
 struct FreeplayParams {
     float min_duration_between_events = 30.0f;
     float max_idle_duration = 5.0f;
@@ -75,6 +102,8 @@ struct FreeplayParams {
     FreeplayRating rating;
     FreeplayCleanup cleanup;
     std::vector<FreeplayEventDef> events;
+    std::vector<FreeplayTimezone> timezones; // by start time
+    std::vector<FreeplayWeather> climate;
 };
 
 } // namespace oe::model

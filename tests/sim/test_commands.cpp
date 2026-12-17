@@ -226,6 +226,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::EndMission{2, "ID_REASON", "ID_COMMENT", 3.5f},
         cmd::SetMissionUpdateOnPause{false},
         cmd::AnnounceSquadArrival{ObjectId{382}},
+        cmd::SetWeather{"light rain"},
+        cmd::EndFreeplay{},
     };
     REQUIRE(all.size() == std::variant_size_v<Command>);
     for (const auto& c : all) {

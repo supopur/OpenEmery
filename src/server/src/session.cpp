@@ -307,12 +307,12 @@ std::optional<model::CampaignMission> campaign_mission(const vfs::Vfs& vfs, cons
 
 // Free play settings of the mod: parameters, event definitions, and starting budget.
 std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, std::string_view map_file,
-                                                          std::vector<std::string>& notes) {
+                                                          bool challenge, std::vector<std::string>& notes) {
     const char* path = "Specs/fp_params_endless.xml";
-    if (map_file.starts_with("mp_freeplay")) {
+    if (challenge) {
+        path = map_file.starts_with("mp_") ? "Specs/fp_params_challenge_mp.xml" : "Specs/fp_params_challenge.xml";
+    } else if (map_file.starts_with("mp_freeplay")) {
         path = "Specs/fp_params_endless_mp.xml";
-    } else if (map_file.find("challenge") != std::string_view::npos) {
-        path = "Specs/fp_params_challenge.xml";
     } else if (map_file.find("_d.") != std::string_view::npos) {
         path = "Specs/fp_params_endless_d.xml";
     }
@@ -359,7 +359,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const auto slash = options.map.find_last_of("/\\:");
     const std::string map_file =
         lower_ascii(slash == std::string::npos ? options.map : options.map.substr(slash + 1));
-    setup.freeplay = map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
+    setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
+    setup.freeplay =
+        setup.challenge || map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
     setup.person_traits = codec::legacy::person_traits; // people a map places injured start so
     // Unit data (doors, seats, flying): the prototypes, with seats from Specs/vehicles.xml.
@@ -384,7 +386,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     more.push_back(kSquadParamedic);
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
     session->squad = choose_squad(vfs, setup, session->catalog, crew);
-    setup.freeplay_params = load_freeplay_params(vfs, map_file, session->notes);
+    setup.freeplay_params = load_freeplay_params(vfs, map_file, setup.challenge, session->notes);
     const std::optional<model::CampaignMission> mission =
         options.campaign && options.scripts ? campaign_mission(vfs, options.map, session->notes)
                                             : std::nullopt;

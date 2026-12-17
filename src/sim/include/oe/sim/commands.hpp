@@ -1139,6 +1139,13 @@ struct SetMissionUpdateOnPause {
 struct AnnounceSquadArrival {
     ObjectId object;
 };
+// The free play weather changes to this state of the mode's <climate> (docs/sim.md
+// "Freeplay"). The game only.
+struct SetWeather {
+    std::string state;
+};
+// A challenge is lost: no more events. The game only.
+struct EndFreeplay {};
 
 } // namespace cmd
 
@@ -1183,7 +1190,7 @@ using Command = std::variant<
     cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter,
     cmd::SetTriggerActive, cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
     cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene, cmd::SetMissionBlackBars,
-    cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival>;
+    cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival, cmd::SetWeather, cmd::EndFreeplay>;
 
 // A command and who gave it.
 struct CommandMessage {

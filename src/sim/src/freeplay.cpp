@@ -49,12 +49,158 @@ std::size_t rng_index(std::mt19937& rng, std::size_t count) {
     return std::min(count - 1, static_cast<std::size_t>(rng_unit(rng) * static_cast<double>(count)));
 }
 
+// The <timezones> tag that scales an event type, null for none.
+const char* timezone_tag(std::string_view type) {
+    struct Tag {
+        std::string_view type;
+        const char* tag;
+    };
+    static constexpr Tag kTags[] = {
+        {"EFPPickpocketing", "pickpocketing"}, {"EFPRunningAmok", "runningamok"},
+        {"EFPBecomingMurderer", "murderer"},   {"EFPEventShopLifting", "shoplifting"},
+        {"EFPBomber", "bomber"},               {"EFPRowdy", "rowdy"},
+        {"EFPHostageTaking", "hostagetaking"}, {"EFPArsonist", "arsonist"},
+        {"EFPRabidDog", "rabiddog"},           {"EFPDemonstration", "demonstration"},
+        {"EFPBankRobbery", "bankrobbery"},
+    };
+    for (const Tag& t : kTags) {
+        if (t.type == type) {
+            return t.tag;
+        }
+    }
+    return nullptr;
+}
+
+// World units per metre of the clean-up radii (**likely** metres; the script scale).
+constexpr float kCleanupUnitsPerMetre = 62.5f;
+// A safety radius from here on means "never remove" (KH writes 2000000000).
+constexpr float kCleanupNever = 1.0e6f;
+
 } // namespace
+
+float Simulation::freeplay_time_factor(const char* tag) const {
+    if (!setup_.freeplay || !setup_.freeplay_params || !tag) {
+        return 1.0f;
+    }
+    const auto& zones = setup_.freeplay_params->timezones;
+    if (zones.empty()) {
+        return 1.0f;
+    }
+    // The last one that has started; before the first of the day, the day's last.
+    const model::FreeplayTimezone* zone = &zones.back();
+    for (const auto& z : zones) {
+        if (static_cast<double>(z.start_seconds) <= time_of_day_) {
+            zone = &z;
+        }
+    }
+    const auto it = zone->factors.find(tag);
+    return it == zone->factors.end() ? 1.0f : it->second;
+}
+
+void Simulation::update_climate(const model::FreeplayParams& params) {
+    if (params.climate.empty()) {
+        return;
+    }
+    const auto find = [&](std::string_view name) -> const model::FreeplayWeather* {
+        for (const auto& w : params.climate) {
+            if (w.name == name) return &w;
+        }
+        return nullptr;
+    };
+    const model::FreeplayWeather* next = nullptr;
+    if (freeplay_.weather.name.empty()) {
+        next = find(params.initial_weather);
+        if (!next) next = &params.climate.front();
+    } else if (time() >= freeplay_.weather_until) {
+        const model::FreeplayWeather* now = find(freeplay_.weather.name);
+        float total = 0;
+        if (now) {
+            for (const auto& t : now->next) total += find(t.state) ? t.weight : 0.0f;
+        }
+        next = now;
+        if (total > 0) {
+            float pick = static_cast<float>(rng_unit(freeplay_.rng)) * total;
+            for (const auto& t : now->next) {
+                const model::FreeplayWeather* candidate = find(t.state);
+                if (!candidate || t.weight <= 0) continue;
+                next = candidate;
+                pick -= t.weight;
+                if (pick <= 0) break;
+            }
+        }
+    }
+    if (!next) {
+        return;
+    }
+    // Durations are **likely** seconds.
+    const double lasts = static_cast<double>(next->min_seconds) +
+                         rng_unit(freeplay_.rng) * static_cast<double>(next->max_seconds - next->min_seconds);
+    apply(CommandMessage{kSystemPlayer, cmd::SetWeather{next->name}});
+    freeplay_.weather_until = time() + std::max(1.0, lasts);
+}
+
+// Removes what nobody will: burnt-out vehicles and bodies of nobody's, a random wait after
+// they appear and only while no player unit is near (<cleanup>, **likely**).
+void Simulation::update_cleanup(const model::FreeplayParams& params) {
+    const auto per_second = static_cast<std::uint64_t>(std::max(1.0f, std::round(1.0f / dt_)));
+    if (tick_ % per_second != 0) {
+        return;
+    }
+    const model::FreeplayCleanup& c = params.cleanup;
+    std::vector<Vec3> players;
+    std::vector<ObjectId> occupied; // vehicles with someone in them
+    for (const Mover& m : world_.movers()) {
+        if (world_.owner(m.slot) != kNoPlayer) players.push_back(world_.position(m.slot));
+        if (m.vehicle) occupied.push_back(m.vehicle);
+    }
+    std::map<ObjectId, double> due;
+    std::vector<ObjectId> remove;
+    const auto consider = [&](ObjectId id, float radius_metres) {
+        if (!(radius_metres < kCleanupNever)) return; // KH keeps its dead this way
+        const std::uint32_t slot = world_.slot(id);
+        const auto it = freeplay_.cleanup_due.find(id);
+        const double at = it != freeplay_.cleanup_due.end()
+                              ? it->second
+                              : time() + static_cast<double>(c.wait_min) +
+                                    rng_unit(freeplay_.rng) *
+                                        static_cast<double>(std::max(0.0f, c.wait_max - c.wait_min));
+        due.emplace(id, at);
+        if (time() < at) return;
+        const Vec3 p = world_.position(slot);
+        const float radius = radius_metres * kCleanupUnitsPerMetre;
+        const bool seen = std::any_of(players.begin(), players.end(), [&](Vec3 q) {
+            return std::hypot(q.x - p.x, q.y - p.y) <= radius;
+        });
+        if (!seen) remove.push_back(id);
+    };
+    for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        const ObjectId id = world_.id(s);
+        if (world_.kind(s) != ObjectKind::Vehicle || world_.owner(s) != kNoPlayer) continue;
+        if (!(fire_.max_energy(id) > 0.0f) || fire_.energy(id) > 0.0f || fire_.is_burning(id)) continue;
+        const Mover* m = world_.mover(id);
+        if (m && (m->loaded_on || m->pulling)) continue;
+        if (std::find(occupied.begin(), occupied.end(), id) != occupied.end()) continue;
+        consider(id, c.delete_wreck_radius);
+    }
+    for (const PersonState& p : persons_.all()) {
+        const std::uint32_t s = world_.slot(p.id);
+        if (s == World::kNoSlot || !p.dead || p.carried_by || world_.owner(s) != kNoPlayer) continue;
+        const Mover* m = world_.mover(p.id);
+        if (m && (m->vehicle || m->house)) continue;
+        consider(p.id, c.killed_person_radius);
+    }
+    for (const ObjectId id : remove) {
+        due.erase(id);
+        apply(CommandMessage{kSystemPlayer, cmd::Remove{id}});
+    }
+    freeplay_.cleanup_due = std::move(due);
+}
 
 bool Simulation::apply_freeplay(const CommandMessage& msg) {
     if (std::holds_alternative<cmd::SetEventFrequency>(msg.command) ||
         std::holds_alternative<cmd::ShowFreeplayEvent>(msg.command) ||
-        std::holds_alternative<cmd::FinishFreeplayEvent>(msg.command)) {
+        std::holds_alternative<cmd::FinishFreeplayEvent>(msg.command) ||
+        std::holds_alternative<cmd::SetWeather>(msg.command) || std::holds_alternative<cmd::EndFreeplay>(msg.command)) {
         if (msg.issuer != kSystemPlayer) { // the game and its scripts only, never a client
             events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
                                                      "only the game may do this"});
@@ -62,6 +208,27 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
     } else {
         return false;
+    }
+    if (const auto* c = std::get_if<cmd::SetWeather>(&msg.command)) {
+        if (setup_.freeplay_params) {
+            for (const auto& w : setup_.freeplay_params->climate) {
+                if (w.name == c->state) {
+                    freeplay_.weather = {w.name,  w.fog,         w.fog_red, w.fog_green,     w.fog_blue,
+                                         w.rain,  w.storm,       w.storm_speed, w.flash,     w.change_seconds};
+                }
+            }
+        }
+        return true;
+    }
+    if (std::holds_alternative<cmd::EndFreeplay>(msg.command)) {
+        if (!freeplay_.over) {
+            freeplay_.over = true;
+            // The text is ours: the original's end screen is not known.
+            apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Ticker, kNoObject,
+                                                                 "The city is out of control: challenge lost.",
+                                                                 -1.0f, {1, 0.4f, 0.3f}}});
+        }
+        return true;
     }
     if (const auto* c = std::get_if<cmd::SetEventFrequency>(&msg.command)) {
         freeplay_.event_frequency_factor = std::isfinite(c->factor) ? std::max(0.0f, c->factor) : 1.0f;
@@ -129,6 +296,20 @@ void Simulation::update_freeplay() {
     }
     const model::FreeplayParams& params = *setup_.freeplay_params;
 
+    update_climate(params);
+    update_cleanup(params);
+    if (freeplay_.over) {
+        return;
+    }
+    // The limits rise by TimeFactor each tick (the mode file's own comment).
+    const float rise = params.rating.time_factor * static_cast<float>(tick_);
+    const float limit = params.rating.upper_limit_hard + rise;
+    if (setup_.challenge && params.rating.challenge_abort_rating_difference > 0 &&
+        freeplay_chaos_rating(params.rating.weights) - limit >= params.rating.challenge_abort_rating_difference) {
+        apply(CommandMessage{kSystemPlayer, cmd::EndFreeplay{}});
+        return;
+    }
+
     // Auto-complete director-spawned events when their primary target is resolved.
     for (std::size_t i = 0; i < freeplay_.active_events.size();) {
         const ActiveFreeplayEvent& ev = freeplay_.active_events[i];
@@ -166,7 +347,7 @@ void Simulation::update_freeplay() {
     if (now < static_cast<double>(params.initial_event_wait_duration)) {
         return;
     }
-    if (freeplay_chaos_rating(params.rating.weights) >= params.rating.upper_limit_hard) {
+    if (freeplay_chaos_rating(params.rating.weights) >= limit) {
         return;
     }
     if (now - freeplay_.last_event_time < static_cast<double>(freeplay_.next_min_gap)) {
@@ -175,10 +356,13 @@ void Simulation::update_freeplay() {
 
     double total_freq = 0.0;
     std::vector<const model::FreeplayEventDef*> candidates;
+    std::vector<float> weights;
     for (const auto& ev : params.events) {
-        if (ev.enabled && ev.average_frequency > 0.0f) {
+        const float weight = ev.average_frequency * freeplay_time_factor(timezone_tag(ev.name));
+        if (ev.enabled && weight > 0.0f) {
             candidates.push_back(&ev);
-            total_freq += static_cast<double>(ev.average_frequency);
+            weights.push_back(weight);
+            total_freq += static_cast<double>(weight);
         }
     }
     if (candidates.empty() || total_freq <= 0.0) {
@@ -199,10 +383,10 @@ void Simulation::update_freeplay() {
     // Weighted random pick.
     double r = rng_unit(freeplay_.rng) * total_freq;
     const model::FreeplayEventDef* chosen = candidates.back();
-    for (const auto* c : candidates) {
-        r -= static_cast<double>(c->average_frequency);
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        r -= static_cast<double>(weights[i]);
         if (r <= 0.0) {
-            chosen = c;
+            chosen = candidates[i];
             break;
         }
     }

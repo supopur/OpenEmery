@@ -70,6 +70,8 @@ class SimView {
     void demo_hose() { hose_demo_ = true; }
     // --log-orders (before start()): orders, buttons and hose water marks on stderr.
     void log_orders() { log_orders_ = true; }
+    // --challenge (before start()): free play as a challenge.
+    void challenge() { challenge_ = true; }
     // Input, then the placed movers moved to the latest simulation state; traffic
     // the simulation spawned or removed is added to or dropped from the stream.
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene, drivers::Renderer& renderer,
@@ -285,6 +287,7 @@ class SimView {
     std::unique_ptr<GameLink> link_;
     bool squad_pending_ = false; // asked for at the first frame, where the camera is
     bool log_orders_ = false;
+    bool challenge_ = false;
     // Units made while the game runs that the stream has, by id, with their prototype.
     std::map<std::uint32_t, std::string> shown_spawned_;
     std::vector<std::uint32_t> spawned_now_; // scratch, sorted

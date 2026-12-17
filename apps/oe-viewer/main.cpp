@@ -93,6 +93,7 @@ options:
   --hose-stress <n>        with --sim: n made-up moving hoses around the camera (cost)
   --hose-demo              with --squad: a firefighter lays a hose from the engine
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
+  --challenge              with --sim on a freeplay map: the challenge mode (too much chaos ends it)
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
                            head, special and both blinkers on); with --benchmark the
                            camera sees all of them, then flies along one row, and the
@@ -657,6 +658,7 @@ struct Options {
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
     bool hose_demo = false;
     bool log_orders = false;
+    bool challenge = false;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
     bool light_compare = false;
@@ -921,6 +923,8 @@ int main(int argc, char** argv) {
             opt.hose_demo = true;
         } else if (a == "--log-orders") {
             opt.log_orders = true;
+        } else if (a == "--challenge") {
+            opt.sim = opt.challenge = true;
         } else if (a == "--hose-stress") {
             opt.hose_stress = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--no-hud") {
@@ -1053,6 +1057,9 @@ int main(int argc, char** argv) {
         hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
     }
     if (opt.sim && is_map) {
+        if (opt.challenge) {
+            sim_view.challenge();
+        }
         if (opt.log_orders) {
             sim_view.log_orders();
         }

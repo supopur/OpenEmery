@@ -3,6 +3,7 @@
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/core/text.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <string>
@@ -139,6 +140,72 @@ void read_cleanup(const model::PropertyNode& node, model::FreeplayCleanup& out) 
     }
 }
 
+std::string lower_ascii(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
+void read_timezones(const model::PropertyNode& node, std::vector<model::FreeplayTimezone>& out) {
+    for (const auto& zone : node.children) {
+        const auto start = zone.get_string("starttime");
+        if (zone.name != "timezone" || !start) continue;
+        model::FreeplayTimezone t;
+        t.start_seconds = parse_hhmm_seconds(*start);
+        for (const auto& c : zone.children) {
+            if (const auto factor = c.get_float("factor")) {
+                t.factors[lower_ascii(c.name)] = std::max(0.0f, *factor);
+            }
+        }
+        out.push_back(std::move(t));
+    }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const auto& a, const auto& b) { return a.start_seconds < b.start_seconds; });
+}
+
+// "RRGGBB".
+void parse_color(std::string_view hex, model::FreeplayWeather& w) {
+    std::uint32_t rgb = 0;
+    const auto [end, error] = std::from_chars(hex.data(), hex.data() + hex.size(), rgb, 16);
+    if (error != std::errc{} || end != hex.data() + hex.size() || hex.size() != 6) return;
+    w.fog_red = static_cast<float>((rgb >> 16) & 0xFF) / 255.0f;
+    w.fog_green = static_cast<float>((rgb >> 8) & 0xFF) / 255.0f;
+    w.fog_blue = static_cast<float>(rgb & 0xFF) / 255.0f;
+}
+
+void read_climate(const model::PropertyNode& node, std::vector<model::FreeplayWeather>& out) {
+    for (const auto& state : node.children) {
+        const auto name = state.get_string("name");
+        if (state.name != "weather" || !name || name->empty()) continue;
+        model::FreeplayWeather w;
+        w.name = *name;
+        if (auto v = state.get_float("changeduration")) w.change_seconds = std::max(0.0f, *v);
+        if (auto v = state.get_float("minduration")) w.min_seconds = std::max(1.0f, *v);
+        if (auto v = state.get_float("maxduration")) w.max_seconds = std::max(w.min_seconds, *v);
+        if (const auto* fog = state.child("fog")) {
+            if (auto v = fog->get_float("intensity")) w.fog = *v;
+            if (const auto color = fog->get_string("color")) parse_color(*color, w);
+        }
+        if (const auto* rain = state.child("rain")) {
+            if (auto v = rain->get_float("intensity")) w.rain = *v;
+        }
+        if (const auto* storm = state.child("storm")) {
+            if (auto v = storm->get_float("intensity")) w.storm = *v;
+            if (auto v = storm->get_float("speed")) w.storm_speed = *v;
+        }
+        if (const auto* flash = state.child("flash")) {
+            if (auto v = flash->get_float("frequencyfactor")) w.flash = *v;
+        }
+        for (const auto& c : state.children) {
+            const auto next = c.get_string("state");
+            if (c.name != "transition" || !next) continue;
+            w.next.push_back({*next, std::max(0.0f, c.get_float("weight").value_or(1.0f))});
+        }
+        out.push_back(std::move(w));
+    }
+}
+
 model::FreeplayEventDef read_event(const model::PropertyNode& node) {
     model::FreeplayEventDef ev;
     ev.name = node.name;
@@ -209,6 +276,10 @@ Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
         if (const auto init = climate->get_string("initial")) {
             out.initial_weather = *init;
         }
+        read_climate(*climate, out.climate);
+    }
+    if (const auto* timezones = root->child("timezones")) {
+        read_timezones(*timezones, out.timezones);
     }
     if (const auto* rating = root->child("Rating")) {
         read_rating(*rating, out.rating);

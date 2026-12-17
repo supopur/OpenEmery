@@ -115,6 +115,10 @@ template <class A> void fields(A& a, sim::RecentEventEntry& e) {
 template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
     a(e.id, e.key, e.position, e.type, e.target, e.worth);
 }
+template <class A> void fields(A& a, sim::WeatherState& w) {
+    a(w.name, w.fog, w.fog_red, w.fog_green, w.fog_blue, w.rain, w.storm, w.storm_speed, w.flash,
+      w.change_seconds);
+}
 template <class A> void fields(A& a, sim::MissionObjective& o) {
     a(o.key, o.comment, o.hint, o.accomplished, o.failed);
 }

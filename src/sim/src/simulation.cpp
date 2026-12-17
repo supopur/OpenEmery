@@ -3579,6 +3579,12 @@ void Simulation::run_spawners() {
         if (sp.timer > 0 || static_cast<float>(sp.alive) >= sp.limit) {
             continue;
         }
+        // Free play's time of day thins or thickens the traffic (<timezones>).
+        const float busy = freeplay_time_factor(sp.vehicles ? "vehicletraffic" : "persontraffic");
+        if (busy <= 0.0f) {
+            sp.timer = sp.interval;
+            continue;
+        }
         const MapPath& path = paths_[sp.path];
         const bool backward = path.mode == 1;
         const std::size_t n = path.points.size();
@@ -3639,7 +3645,7 @@ void Simulation::run_spawners() {
             add_person(id, spec.prototype, nullptr, false);
         }
         events_.push_back(event::Spawned{id});
-        sp.timer = sp.interval;
+        sp.timer = sp.interval / busy;
     }
 }
 
@@ -4002,6 +4008,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.event_frequency_factor = freeplay_.event_frequency_factor;
     out.freeplay_score = freeplay_.score;
     out.freeplay_events = freeplay_.active_events;
+    out.freeplay_over = freeplay_.over;
+    out.weather = freeplay_.weather;
     out.mission_objectives = mission_.objectives;
     out.mission_countdown = mission_.countdown;
     out.mission = mission_.status;

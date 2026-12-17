@@ -135,6 +135,7 @@ struct SimSetup {
     BehaviourRules behaviour;
     // True on freeplay maps (legacy Game::IsFreeplay).
     bool freeplay = false;
+    bool challenge = false; // a free play challenge: too much chaos ends it
     // Loaded Specs/fp_params_*.xml for script-less freeplay events and budget/frequency defaults.
     std::optional<model::FreeplayParams> freeplay_params;
     // Shots, fists and thrown things (violence.hpp; docs/sim.md, "Violence").
@@ -337,6 +338,8 @@ struct Snapshot {
     float event_frequency_factor = 1.0f;
     std::int32_t freeplay_score = 0;
     std::vector<ActiveFreeplayEvent> freeplay_events;
+    bool freeplay_over = false;
+    WeatherState weather;
     std::vector<MissionObjective> mission_objectives;
     MissionCountdown mission_countdown;
     MissionStatus mission;
@@ -453,6 +456,8 @@ class Simulation {
     float event_frequency_factor() const { return freeplay_.event_frequency_factor; }
     std::int32_t freeplay_score() const { return freeplay_.score; }
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
+    bool freeplay_over() const { return freeplay_.over; }
+    const WeatherState& weather() const { return freeplay_.weather; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
 
     // --- Missions & triggers (mission.hpp, docs/sim.md "Missions") ---
@@ -992,6 +997,10 @@ class Simulation {
     bool apply_freeplay(const CommandMessage& msg);
     float freeplay_chaos_rating(const model::FreeplayRatingWeights& w) const;
     void update_freeplay();
+    void update_climate(const model::FreeplayParams& params);
+    void update_cleanup(const model::FreeplayParams& params);
+    // The <timezones> factor of the time of day for a tag ("vehicletraffic"), else 1.
+    float freeplay_time_factor(const char* tag) const;
     void spawn_freeplay_event(const model::FreeplayEventDef& def, const model::FreeplayParams& params);
 
     struct MapTrigger {

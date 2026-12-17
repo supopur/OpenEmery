@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-107 — 2026-12-17 — Free play time zones, weather, clean-up and challenge end (S7)
+
+All four are run by the director in the simulation, on its seeded RNG.
+- **Weather** is replicated state (`Snapshot::weather`), changed by `cmd::SetWeather`, so a client or a later
+  `Weather::` script API has one source. Drawing it is left to presentation.
+- **Challenge** is an option of the server, not a property of the map: the base game plays it on the same
+  `freeplay.e4m` as the endless mode, with another parameter file.
+- **Clean-up** only removes what belongs to no player and only what it can name today (burnt-out vehicles,
+  dead people). Rejected: deleting burnt houses or props, which the other `<cleanup>` entries seem to restore.
+
 ## D-106 — 2026-12-17 — Campaign missions: the simulation calls, the script host answers (S3)
 
 Mission state (objectives, timers, countdown, counters, result, triggers) lives in the

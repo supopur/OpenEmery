@@ -367,6 +367,10 @@ template <class A> void fields(A& a, cmd::ShowFreeplayEvent& c) {
 template <class A> void fields(A& a, cmd::FinishFreeplayEvent& c) {
     a(c.id, c.success, c.score);
 }
+template <class A> void fields(A& a, cmd::SetWeather& c) {
+    a(c.state);
+}
+template <class A> void fields(A&, cmd::EndFreeplay&) {}
 template <class A> void fields(A& a, cmd::AddMissionObjective& c) {
     a(c.key, c.comment, c.hint, c.play_comment);
 }
@@ -1189,6 +1193,12 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::FinishFreeplayEvent& c) const {
             return "FinishFreeplayEvent #" + std::to_string(c.id) + (c.success ? " ok" : " fail");
+        }
+        std::string operator()(const cmd::SetWeather& c) const {
+            return "SetWeather " + c.state;
+        }
+        std::string operator()(const cmd::EndFreeplay&) const {
+            return "EndFreeplay";
         }
         std::string operator()(const cmd::AddMissionObjective& c) const {
             return "AddMissionObjective " + c.key;

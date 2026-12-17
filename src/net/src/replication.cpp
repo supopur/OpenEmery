@@ -507,7 +507,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     const Snapshot* was = base ? &base->snapshot : nullptr;
     w(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score);
+      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
 
     const bool objects_changed = !base || base->objects != next.objects;
     w(objects_changed);
@@ -551,6 +551,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_if_changed(w, was ? &was->mission_objectives : nullptr, s.mission_objectives);
     w(s.mission_countdown);
     write_if_changed(w, was ? &was->mission : nullptr, s.mission);
+    write_if_changed(w, was ? &was->weather : nullptr, s.weather);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -619,7 +620,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
 
     r(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score);
+      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
 
     bool objects_changed = false;
     r(objects_changed);
@@ -658,6 +659,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_if_changed(r, s.mission_objectives);
     r(s.mission_countdown);
     read_if_changed(r, s.mission);
+    read_if_changed(r, s.weather);
 
     const auto mask = static_cast<std::uint16_t>(r.varint());
     if ((mask & ~kKnownPlayerFields) != 0) {
