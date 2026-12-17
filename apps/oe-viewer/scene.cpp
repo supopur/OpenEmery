@@ -642,22 +642,23 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     std::vector<std::int32_t> chunk_tiles;
     const auto use = [&](const model::TerrainTexture& texture) {
         for (const auto& tile : texture.tiles) {
-            // Decoded so that the GPU can build mipmaps (the file has none).
-            auto handle = renderer.create_texture(render::decode_texture(tile));
+            // A tile with its own mip levels (a native floor, D-127) goes to the GPU as it is, still
+            // block-compressed. A legacy tile has none: it is decoded so that the GPU builds them.
+            Result<std::uint32_t> handle = make_error("decode");
+            if (tile.mip_levels > 1) {
+                handle = renderer.create_texture(tile);
+            }
+            if (!handle) {
+                handle = renderer.create_texture(render::decode_texture(tile));
+            }
             tiles.push_back(handle ? *handle : gpu.checker_texture());
         }
         chunk_tiles.assign(texture.chunk_tiles.begin(), texture.chunk_tiles.end());
     };
     if (floor) {
         use(*floor);
-    } else if (auto eft_data = loader.read(map->floor_texture)) {
-        if (auto eft = codec::legacy::read_eft(*eft_data)) {
-            use(*eft);
-        } else {
-            loader.warn(map->floor_texture + ": " + eft.error().message);
-        }
-    } else if (!map->floor_texture.empty()) {
-        loader.warn("floor texture not found: " + map->floor_texture);
+    } else if (const auto own = loader.floor_texture(map->floor_texture)) {
+        use(*own); // released at the end of this branch, once the GPU has the tiles
     }
     for (std::size_t c = 0; c < chunks->size(); ++c) {
         auto& chunk = (*chunks)[c];

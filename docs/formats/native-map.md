@@ -17,7 +17,7 @@ The map is `Maps/<name>/` in a mod; its path is that of `map.toml`.
 | `chunks/x###_y###/chunk.toml` | the objects and decals in that chunk |
 | `chunks/x###_y###/height.png` | the chunk's terrain heights, 16-bit grey |
 | `floor/floor.toml` | the floor's tile grid: which tile each of 16 × 16 terrain chunks shows |
-| `floor/tile_NNN.dds` | the tiles, BC1 as the legacy `.eft` holds them; no mipmaps |
+| `floor/tile_NNN.dds` | the tiles, BC1, as many pixels as the map wants (the legacy `.eft` holds 512), with or without mip levels; see "Floor" below |
 | `network/streets.toml`, `network/paths.toml` | streets and paths |
 | `areas/{triggers,virtual,liquids,ambient,detail,waiting,volumes,stopping}.toml` | areas by kind |
 | `spawns.toml`, `fire_objects.toml` | spawn points, fire objects |
@@ -35,6 +35,37 @@ within a chunk changes one `chunk.toml`; across chunks, two.
 
 `height.png` holds only the samples whose position is in the chunk (row 0 = lowest Y).
 A sample is `z = (value - 32512) / 16`; a height that this cannot hold exactly is an error.
+
+## Floor
+
+`floor/floor.toml` (`kind = "map.floor"`): `tiles_x`, `tiles_y`, `tiles` (the count of files),
+`chunk_tiles` (16 rows of 16 numbers: the tile each terrain chunk shows, row 0 at +Y, column 0 at
+−X, as [e4m.md](e4m.md) "Chunk table and tile orientation"). `tile_NNN.dds` is BC1 (DXT1) of any
+square size, **with a full mip chain down to 1 × 1 when it comes from `oe-tool floor-import`**; a
+tile without mip levels (a converted `.eft`) is decoded by the viewer so that the GPU builds them,
+a tile with its own levels goes to the GPU as it is, still compressed (D-127).
+
+**A floor folder on its own** is the same two kinds of file without the `floor/` prefix:
+`floor.toml` and `tile_NNN.dds` (`write_floor`, `read_floor`). A legacy map uses one without being
+converted: if the folder `<eft path without .eft>.floor/` exists, **the loader uses it instead of
+the `.eft`** (`mod:Maps/map.eft` → `mod:Maps/map.floor/floor.toml`), in the viewer, in the editor
+(also when it converts the map) and in `oe-tool map-import`. The `.e4m` and the `.eft` stay as they
+are; a mod ships the folder beside them, and a mod higher in the stack replaces it as it replaces
+any file. A folder that is there but broken (a tile missing, a bad DDS) is a warning naming the file
+and the `.eft` is used. The name is by the `.eft` path, not the map's, so two maps that share an
+`.eft` share the folder.
+
+`oe-tool floor-import [--mip-filter linear|srgb] [--no-mips] [--fast] [--threads n] --out <folder>
+<picture>` makes such a folder from one big picture (PNG, JPEG, TGA, BMP): square, north up, its side
+a multiple of 16 (4 to 4096 pixels a tile; 16384 gives 1024). It cuts 16 × 16 tiles, tile `k` =
+picture block row `k / 16`, column `k % 16`, `chunk_tiles[k] = k`, so tile `k` lands where tile `k` of
+a legacy floor of the same map does. Each tile is encoded to BC1 (stb_dxt, two refinement steps; `--fast`
+one) with its own mip chain. **Mip levels are averaged in linear light** (colours to linear, mean of
+2 × 2, back to sRGB), which is what the GPU does when it filters an sRGB texture, so a far view is
+not darker; `--mip-filter srgb` averages the 8-bit values instead. Level 0 is always the picture's
+own pixels. The tiles are encoded one per thread and written as soon as they are done; the one big
+thing in memory is the decoded picture (about 1 GB for 16384² RGBA, about twice that while a JPEG is
+being decoded). 16384² makes 256 files of 700 KB (about 180 MB).
 
 ## Text files
 

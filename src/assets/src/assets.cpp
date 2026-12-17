@@ -3,12 +3,14 @@
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/map.hpp"
 #include "oe/codec/native/prototype.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
@@ -167,6 +169,29 @@ std::optional<Bytes> AssetLoader::read(const std::string& path) const {
         return std::nullopt;
     }
     return std::move(*data);
+}
+
+std::optional<model::TerrainTexture> AssetLoader::floor_texture(const std::string& eft_path) {
+    if (eft_path.empty()) {
+        return std::nullopt;
+    }
+    auto native = codec::native::read_floor_beside(eft_path, [&](const std::string& path) { return read(path); });
+    if (!native) {
+        warn(native.error().message + " (the .eft is used)");
+    } else if (*native) {
+        return std::move(**native);
+    }
+    const auto data = read(eft_path);
+    if (!data) {
+        warn("floor texture not found: " + eft_path);
+        return std::nullopt;
+    }
+    auto eft = codec::legacy::read_eft(*data);
+    if (!eft) {
+        warn(eft_path + ": " + eft.error().message);
+        return std::nullopt;
+    }
+    return std::move(*eft);
 }
 
 std::shared_ptr<const CpuTexture> AssetLoader::texture(const std::string& path) {

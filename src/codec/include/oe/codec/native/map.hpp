@@ -60,6 +60,28 @@ Result<FileSet> write_map(const NativeMap& map);
 // was not understood.
 Result<NativeMap> read_map(const FileSet& files);
 
+// --- The floor on its own: a folder `floor.toml` + `tile_NNN.dds` (docs/formats/native-map.md) ---
+
+// A tile's file name in a floor folder: `tile_012.dds`.
+std::string floor_tile_name(std::size_t i);
+// Where a legacy map's native floor is looked for, from the path of its `.eft`: the same name with
+// `.floor/` for the extension, so `mod:Maps/map.eft` gives `mod:Maps/map.floor/` (D-127).
+std::string native_floor_folder(std::string_view eft_path);
+// `floor.toml` alone: the grid and the chunk table, for `tiles.size()` tiles (their pixels are not read).
+Result<Bytes> write_floor_toml(const model::TerrainTexture& floor);
+// The files of a floor folder by name (`floor.toml`, `tile_000.dds`, ...).
+Result<FileSet> write_floor(const model::TerrainTexture& floor);
+// Reads a floor folder; `read(name)` gives one file of it by the names above. Strict, like
+// `read_map`: the first thing wrong, naming its file, is the error.
+Result<model::TerrainTexture> read_floor(const std::function<std::optional<Bytes>(const std::string&)>& read);
+
+// The native floor beside a legacy map's `.eft` (`native_floor_folder`), if it has one: `read(path)` gives
+// a file by the same kind of path as `eft_path`. Nothing there (no `floor.toml`) is an empty answer;
+// a folder that is there but broken is an error naming the file, so the caller can say so and fall
+// back to the `.eft`.
+Result<std::optional<model::TerrainTexture>>
+read_floor_beside(std::string_view eft_path, const std::function<std::optional<Bytes>(const std::string&)>& read);
+
 // Calls `change` on every reference to another file (prototypes, textures, the sound of an area);
 // what it returns, if anything, takes the reference's place. The number replaced.
 std::size_t change_references(model::Map& map,

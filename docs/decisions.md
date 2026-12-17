@@ -3,6 +3,44 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-127 — 2026-12-17 — Sharper map floors: BC1 encoder (stb_dxt), `oe-tool floor-import`, a native floor folder beside a legacy `.eft`
+The maintainer made a 16384 × 16384 ground picture for KH's `freeplay` map (the area of `Maps/map.eft`,
+which holds 8192 × 8192 as 16 × 16 BC1 tiles of 512 pixels). The viewer decoded every tile to RGBA so
+that the GPU built mip levels: 16384² that way is about 1.4 GB of GPU memory (the 8192² `.eft` already
+takes about 360 MB), too much for a 16 GB MacBook Air with unified memory.
+- **Encoder: `stb_dxt` (public domain), from the stb release we already pin** (`oe::stb`, commit
+  2186693; `cmake/Dependencies.cmake` also requires `stb_dxt.h` of a system stb). No new dependency,
+  no new download or hash. `codec/image/bc1.hpp` `encode_bc1` wraps it: whole mip chain, high quality
+  (two refinement steps) by default. It keeps no state, so tiles encode in parallel.
+- **Mips are made by us, in linear light** (colours to linear, mean of 2 × 2, back to sRGB; a table
+  for the way back), which is what the GPU computes for an sRGB texture, so a far view is not
+  darker than a near one. `--mip-filter srgb` averages the 8-bit values. Level 0 is the picture's own
+  pixels, never a round trip.
+- **Format:** the native floor (`floor.toml` + `tile_NNN.dds`, native-map.md) already took any BC1 DDS,
+  with mips as the DDS header says; only the docs said "no mipmaps". It can now be a folder on its
+  own (`write_floor`, `read_floor`). A tile with `mip_levels > 1` goes to the GPU as it is
+  (`SdlGpuRenderer::upload_texture` already uploaded the levels of a texture); a tile without (the
+  legacy `.eft`) takes the old path, decoded so the GPU builds the levels. No change in `src/drivers`.
+- **`oe-tool floor-import`** cuts a square picture (side a multiple of 16, north up) into 16 × 16
+  tiles, tile `k` from block row `k / 16`, column `k % 16`, `chunk_tiles[k] = k` (the orientation of
+  e4m.md), encodes one tile per thread and writes each as soon as it is done. The decoded picture is
+  the one big thing in memory (about 1 GB at 16384², about twice that while a JPEG is decoded: stb has
+  no scanline decoding).
+- **A legacy map picks it up without touching the `.e4m`:** the loader looks for
+  `<.eft path without .eft>.floor/floor.toml` (`mod:Maps/map.eft` → `mod:Maps/map.floor/`) and uses
+  that instead of the `.eft`: `AssetLoader::floor_texture` (viewer and editor), the editor's
+  conversion on save and `oe-tool map-import`, all through `codec::native::read_floor_beside`. A
+  broken folder is a warning and the `.eft` is used. Code outside the loaders sees a
+  `model::TerrainTexture`, as before.
+- **GPU memory for KH's floor:** before 8192² RGBA with mips, about 360 MB; after 16384² BC1 with
+  mips, about 170 MB, with four times the pixels.
+- **Rejected:** changing the `.eft` codec (fixed at 512 px by the original); rgbcx / bc7enc_rdo (better
+  BC1 quality, but a new dependency to pin and a hash to keep, for a one-off tool: the encoder is behind
+  one function, swap it if the stb result is not good enough); a BC7 floor (twice the memory, and the
+  maintainer's ground has no alpha); decoding to RGBA and letting the GPU build the mips (the 1.4 GB
+  above); one 16384² texture instead of 256 tiles (the terrain draws one chunk at a time, and a tile
+  is a streaming unit later); mips built from the whole picture instead of per tile (the same for
+  tiles of a power of two, and it would need the whole picture's levels in memory).
 ## D-125 — 2026-12-17 — The client plays states out on the server's tick timeline, a few ticks behind
 Single-player units moved for about a second and then stood for about a second. The client drew by the
 time a state *arrived* (`alpha` = time since the newest arrival over one period, clamped to 1, between

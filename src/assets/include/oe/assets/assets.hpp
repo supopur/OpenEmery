@@ -16,6 +16,7 @@
 #include "oe/model/image.hpp"
 #include "oe/model/light.hpp"
 #include "oe/model/light_setup.hpp"
+#include "oe/model/map.hpp"
 #include "oe/model/mesh.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/mesh.hpp"
@@ -120,6 +121,11 @@ class AssetLoader {
     const model::SkeletalAnimationSet* animations(const std::string& path);
 
     std::optional<Bytes> read(const std::string& path) const;
+    // The floor of a legacy map, by the path of its `.eft`: the native floor folder beside it
+    // (`Maps/map.floor/`, D-127) if there is one, else the `.eft`. Its tiles may bring their own mip
+    // levels (`mip_levels > 1`), which the `.eft`'s do not. Empty, with a warning, if neither can be read;
+    // a broken folder warns and the `.eft` is used. Reads on the calling thread.
+    std::optional<model::TerrainTexture> floor_texture(const std::string& eft_path);
     const vfs::Vfs& vfs() const { return vfs_; }
 
     // Logs a problem once per message (thread-safe).

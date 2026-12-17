@@ -42,11 +42,11 @@ if(OE_BUILD_TESTS)
 endif()
 
 # stb_image / stb_image_write (public domain or MIT): PNG, JPEG, TGA and BMP textures
-# that mods ship, and PNG screenshots. stb_vorbis: Ogg Vorbis sounds (D-020).
-# Header-only; one translation unit compiles each.
+# that mods ship, and PNG screenshots. stb_vorbis: Ogg Vorbis sounds (D-020). stb_dxt: the BC1
+# encoder of `oe-tool floor-import` (D-127). Header-only; one translation unit compiles each.
 find_path(OE_STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb)
 if(OE_STB_INCLUDE_DIR AND EXISTS "${OE_STB_INCLUDE_DIR}/stb_image_write.h"
-   AND EXISTS "${OE_STB_INCLUDE_DIR}/stb_vorbis.c")
+   AND EXISTS "${OE_STB_INCLUDE_DIR}/stb_vorbis.c" AND EXISTS "${OE_STB_INCLUDE_DIR}/stb_dxt.h")
   add_library(oe_stb INTERFACE)
   target_include_directories(oe_stb SYSTEM INTERFACE "${OE_STB_INCLUDE_DIR}")
 else()

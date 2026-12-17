@@ -68,6 +68,7 @@ oe_add_tests(codec
     codec/test_lights_game_data.cpp
     codec/test_light_setup.cpp
     codec/test_native_map.cpp
+    codec/test_floor_import.cpp
     codec/test_native_prototype.cpp
     codec/test_gltf.cpp
     codec/test_native_prototype_game_data.cpp
@@ -97,6 +98,7 @@ oe_add_tests(image
   LIBS oe::codec oe::vfs
   SOURCES
     image/test_dds.cpp
+    image/test_bc1.cpp
     image/test_truetype.cpp
     image/test_dds_game_data.cpp
 )
