@@ -3,6 +3,29 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-123 — 2026-12-17 — Engine data folder `data/engine`, below the base game; thunder is the first thing in it (graphics stage 3, storm)
+OpenEmery needs a few files the original game does not have (CC0 thunder recordings first, D-120).
+They live in the repository in **`data/engine/`**, laid out like a game folder
+(`data/engine/OpenEmery/Sounds/Weather/thunder_near_01.ogg` ...). Decisions:
+- **Looked up second.** A lookup of an engine path asks the game's VFS (base game and mods) first and
+  `data/engine` only if it has no such file, so **a mod replaces any engine file by putting a file at the
+  same path**. The engine folder is *not* a mount of that VFS: mounting it first would make it the
+  `base:` device (the first mount) and shift the "mod 1" numbering that tools use. Code that reads
+  engine data holds a second `Vfs` of its own (`audio::load_thunder_sounds` takes both).
+- **Found from the build.** The viewer gets the folder from `OE_ENGINE_DATA_DIR` (the source tree's
+  `data/engine`, set by CMake) or the `OE_ENGINE_DATA` environment variable. Installing and packaging
+  (copying it beside the executable) comes with the first release; the lookup is one function
+  (`engine_data_dir()` in the viewer) to change then.
+- **Licence rule.** Only CC0 or public domain files, each listed with source and licence in
+  `data/engine/SOURCES.md`; the maintainer approves every file before it is added. No audio file is
+  committed yet: without them thunder is silent and the log says so once.
+- **Fixed paths.** `audio::kThunderPaths`: three `near` (bolt under about 1.5 km: crack and roll) and
+  three `far` (rumble). Any may be missing; a mod may bring a `.wav` of the same name. This is also the
+  pattern for later engine sounds (rain loops, ...): `OpenEmery/Sounds/<group>/<name>`.
+Rejected: embedding the recordings in the executable (hundreds of KB per file, and no way for a mod to
+replace them without a second path scheme); mounting `data/engine` as the lowest mount of the game's VFS
+(see above); a download at first run (network at start-up, and a missing file would stop the game).
+
 ## D-122 — 2026-12-17 — SMAA 1x: our own GLSL port of the reference, its lookup textures embedded (graphics plan stage 1)
 SMAA 1x (Jimenez et al., [iryoku/smaa](https://github.com/iryoku/smaa), MIT) runs after the scene's
 MSAA resolve and tone mapping, before the game interface and the debug HUD, as three full-screen

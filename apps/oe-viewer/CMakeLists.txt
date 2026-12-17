@@ -15,6 +15,11 @@ oe_set_warnings(oe-viewer)
 target_sources(oe-viewer PRIVATE audio.cpp)
 target_link_libraries(oe-viewer PRIVATE oe::audio)
 
+# Thunderstorm: lightning schedule, storm sky and flash, thunder (graphics plan stage 3).
+target_sources(oe-viewer PRIVATE storm_view.cpp)
+# The engine's own data folder (D-123): sounds the base game lacks. OE_ENGINE_DATA overrides it at run time.
+target_compile_definitions(oe-viewer PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine")
+
 # Fire effects driven by hand (--fire, --fire-demo; D-070).
 target_sources(oe-viewer PRIVATE fire_demo.cpp)
 

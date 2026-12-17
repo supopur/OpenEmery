@@ -126,6 +126,7 @@ oe_add_tests(render
     render/test_night_windows.cpp
     render/test_slush_map.cpp
     render/test_precipitation.cpp
+    render/test_storm.cpp
     render/test_map_placement_game_data.cpp
 )
 
@@ -137,6 +138,7 @@ oe_add_tests(audio
     audio/test_fire_sound.cpp
     audio/test_script_sounds.cpp
     audio/test_music.cpp
+    audio/test_thunder.cpp
 )
 
 oe_add_tests(script
