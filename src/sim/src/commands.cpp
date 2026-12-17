@@ -367,6 +367,69 @@ template <class A> void fields(A& a, cmd::ShowFreeplayEvent& c) {
 template <class A> void fields(A& a, cmd::FinishFreeplayEvent& c) {
     a(c.id, c.success, c.score);
 }
+template <class A> void fields(A& a, cmd::AddMissionObjective& c) {
+    a(c.key, c.comment, c.hint, c.play_comment);
+}
+template <class A> void fields(A& a, cmd::RemoveMissionObjective& c) {
+    a(c.key);
+}
+template <class A> void fields(A&, cmd::RemoveAllMissionObjectives&) {}
+template <class A> void fields(A& a, cmd::SetMissionObjectiveState& c) {
+    a(c.key, c.accomplished, c.failed);
+}
+template <class A> void fields(A& a, cmd::StartMissionTimer& c) {
+    a(c.name, c.seconds, c.repeat, c.start_paused);
+}
+template <class A> void fields(A& a, cmd::StopMissionTimer& c) {
+    a(c.name);
+}
+template <class A> void fields(A& a, cmd::SetMissionTimerPaused& c) {
+    a(c.name, c.paused);
+}
+template <class A> void fields(A& a, cmd::StartMissionCountdown& c) {
+    a(c.seconds);
+}
+template <class A> void fields(A&, cmd::StopMissionCountdown&) {}
+template <class A> void fields(A& a, cmd::SetMissionCountdownColor& c) {
+    a(c.color);
+}
+template <class A> void fields(A& a, cmd::IncMissionCounter& c) {
+    a(c.name, c.delta);
+}
+template <class A> void fields(A& a, cmd::SetMissionCounter& c) {
+    a(c.name, c.value);
+}
+template <class A> void fields(A& a, cmd::SetTriggerActive& c) {
+    a(c.name, c.active);
+}
+template <class A> void fields(A& a, cmd::SetMissionCommentPlaying& c) {
+    a(c.ticks);
+}
+template <class A> void fields(A& a, cmd::SetMissionActive& c) {
+    a(c.active);
+}
+template <class A> void fields(A&, cmd::ResetMissionCounters&) {}
+template <class A> void fields(A& a, cmd::PauseMissionCountdown& c) {
+    a(c.paused);
+}
+template <class A> void fields(A& a, cmd::ModifyMissionTimer& c) {
+    a(c.name, c.seconds);
+}
+template <class A> void fields(A& a, cmd::SetMissionCutscene& c) {
+    a(c.running);
+}
+template <class A> void fields(A& a, cmd::SetMissionBlackBars& c) {
+    a(c.shown);
+}
+template <class A> void fields(A& a, cmd::EndMission& c) {
+    a(c.result, c.fail_reason, c.comment, c.rating);
+}
+template <class A> void fields(A& a, cmd::SetMissionUpdateOnPause& c) {
+    a(c.enabled);
+}
+template <class A> void fields(A& a, cmd::AnnounceSquadArrival& c) {
+    a(c.object);
+}
 template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
@@ -544,6 +607,7 @@ class Writer {
     void put(PlayerId v) { u32(v.value); }
     void put(FireId v) { u32(v.value); }
     void put(bool v) { u8(v ? 1 : 0); }
+    void put(std::uint8_t v) { u8(v); }
     void put(std::int32_t v) { u32(static_cast<std::uint32_t>(v)); }
     void put(std::uint32_t v) { u32(v); }
     void put(float v) {
@@ -609,6 +673,7 @@ class Reader {
         v = static_cast<std::int32_t>(u);
     }
     void get(std::uint32_t& v) { take(in_.u32(), v); }
+    void get(std::uint8_t& v) { take(in_.u8(), v); }
     void get(bool& v) {
         std::uint8_t b = 0;
         take(in_.u8(), b);
@@ -1124,6 +1189,69 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::FinishFreeplayEvent& c) const {
             return "FinishFreeplayEvent #" + std::to_string(c.id) + (c.success ? " ok" : " fail");
+        }
+        std::string operator()(const cmd::AddMissionObjective& c) const {
+            return "AddMissionObjective " + c.key;
+        }
+        std::string operator()(const cmd::RemoveMissionObjective& c) const {
+            return "RemoveMissionObjective " + c.key;
+        }
+        std::string operator()(const cmd::RemoveAllMissionObjectives&) const {
+            return "RemoveAllMissionObjectives";
+        }
+        std::string operator()(const cmd::SetMissionObjectiveState& c) const {
+            return "SetMissionObjectiveState " + c.key;
+        }
+        std::string operator()(const cmd::StartMissionTimer& c) const {
+            return "StartMissionTimer " + c.name;
+        }
+        std::string operator()(const cmd::StopMissionTimer& c) const {
+            return "StopMissionTimer " + c.name;
+        }
+        std::string operator()(const cmd::SetMissionTimerPaused& c) const {
+            return std::string(c.paused ? "PauseMissionTimer " : "ResumeMissionTimer ") + c.name;
+        }
+        std::string operator()(const cmd::StartMissionCountdown& c) const {
+            return "StartMissionCountdown " + std::to_string(c.seconds);
+        }
+        std::string operator()(const cmd::StopMissionCountdown&) const { return "StopMissionCountdown"; }
+        std::string operator()(const cmd::SetMissionCountdownColor&) const { return "SetMissionCountdownColor"; }
+        std::string operator()(const cmd::IncMissionCounter& c) const {
+            return "IncMissionCounter " + c.name + " " + std::to_string(c.delta);
+        }
+        std::string operator()(const cmd::SetMissionCounter& c) const {
+            return "SetMissionCounter " + c.name + " " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetTriggerActive& c) const {
+            return std::string(c.active ? "ActivateTrigger " : "DeactivateTrigger ") + c.name;
+        }
+        std::string operator()(const cmd::SetMissionCommentPlaying& c) const {
+            return "SetMissionCommentPlaying " + std::to_string(c.ticks);
+        }
+        std::string operator()(const cmd::SetMissionActive& c) const {
+            return c.active ? "StartMission" : "StopMission";
+        }
+        std::string operator()(const cmd::ResetMissionCounters&) const { return "ResetMissionCounters"; }
+        std::string operator()(const cmd::PauseMissionCountdown& c) const {
+            return c.paused ? "PauseMissionCountdown" : "ResumeMissionCountdown";
+        }
+        std::string operator()(const cmd::ModifyMissionTimer& c) const {
+            return "ModifyMissionTimer " + c.name + " " + std::to_string(c.seconds);
+        }
+        std::string operator()(const cmd::SetMissionCutscene& c) const {
+            return c.running ? "StartCutScene" : "EndCutScene";
+        }
+        std::string operator()(const cmd::SetMissionBlackBars& c) const {
+            return c.shown ? "ShowBlackBars" : "HideBlackBars";
+        }
+        std::string operator()(const cmd::EndMission& c) const {
+            return "EndMission " + std::to_string(c.result) + " " + c.fail_reason;
+        }
+        std::string operator()(const cmd::SetMissionUpdateOnPause& c) const {
+            return std::string("SetMissionUpdateOnPause ") + (c.enabled ? "on" : "off");
+        }
+        std::string operator()(const cmd::AnnounceSquadArrival& c) const {
+            return "AnnounceSquadArrival " + id_text(c.object);
         }
         std::string operator()(const cmd::EquipWeapon& c) const {
             return std::string(c.draw ? "DrawWeapon " : "HolsterWeapon ") + id_text(c.person);

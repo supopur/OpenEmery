@@ -39,6 +39,15 @@ Result<Value> call_function(ScriptId id, std::string_view name, std::span<const 
 void run_timer_callback(const sim::Simulation::TimerCall& call);
 // Calls the callback of a matched event subscription.
 void run_event_callback(const sim::Simulation::EventCall& call);
+// Calls the callback of the MissionScript objects a mission call asks for (OnTimer,
+// OnTrigger, OnPreAction...). 1: skip the action (PreAction).
+int run_mission_call(const sim::MissionCall& call);
+// The mission script's OnCheckCommand / OnPreCommand / OnPostCommand. False if one
+// answered false (only OnCheckCommand is asked to decide anything).
+bool run_mission_command_hook(const char* method, std::string_view command, sim::ObjectId caller,
+                              sim::ObjectId target);
+// Active (script id, object name) pairs for loaded MissionScript objects.
+std::vector<std::pair<ScriptId, std::string>> mission_objects();
 // Runs a queued sim::cmd::ExecuteCommand action when reached (api/execute_command.cpp).
 void execute_queued_command(const sim::Simulation::ScriptCommandCall& call);
 // Game::SetCurrentCommand / IsCurrentCommand.

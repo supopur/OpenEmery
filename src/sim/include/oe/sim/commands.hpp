@@ -52,8 +52,9 @@ enum class OrderKind : std::uint8_t {
     DropWithCrane,  // a crane vehicle sets what it lifted down at a point
     PutInBase,      // delivers the held (arrested) person, or a vehicle's arrested passengers, to the base
     Follow,         // a person goes after a moving one; done once it is within `value`
+    Use,            // a person walks to an object and uses it (a switch: legacy EActionUse)
 };
-inline constexpr std::uint8_t kOrderKindCount = 19;
+inline constexpr std::uint8_t kOrderKindCount = 20;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {
@@ -1053,6 +1054,92 @@ struct FinishFreeplayEvent {
     std::int32_t score = 0;
 };
 
+// --- Missions & triggers (mission.hpp, docs/sim.md "Missions"). The game only. ---
+
+struct AddMissionObjective {
+    std::string key;
+    std::string comment;
+    std::string hint;
+    bool play_comment = false;
+};
+struct RemoveMissionObjective {
+    std::string key;
+};
+struct RemoveAllMissionObjectives {};
+struct SetMissionObjectiveState {
+    std::string key;
+    bool accomplished = false;
+    bool failed = false;
+};
+struct StartMissionTimer {
+    std::string name;
+    float seconds = 0.0f;
+    bool repeat = false;
+    bool start_paused = false;
+};
+struct StopMissionTimer {
+    std::string name;
+};
+struct SetMissionTimerPaused {
+    std::string name;
+    bool paused = true;
+};
+struct StartMissionCountdown {
+    std::int32_t seconds = 0;
+};
+struct StopMissionCountdown {};
+struct SetMissionCountdownColor {
+    Vec3 color{1.0f, 1.0f, 1.0f};
+};
+struct IncMissionCounter {
+    std::string name;
+    std::int32_t delta = 1;
+};
+struct SetMissionCounter {
+    std::string name;
+    std::int32_t value = 0;
+};
+struct SetTriggerActive {
+    std::string name;
+    bool active = true;
+};
+struct SetMissionCommentPlaying {
+    std::uint32_t ticks = 0;
+};
+// A mission script starts (or stops) running: the state of the last one is cleared.
+struct SetMissionActive {
+    bool active = true;
+};
+struct ResetMissionCounters {};
+struct PauseMissionCountdown {
+    bool paused = true;
+};
+// Adds `seconds` (may be negative) to the time a mission timer has left.
+struct ModifyMissionTimer {
+    std::string name;
+    float seconds = 0.0f;
+};
+struct SetMissionCutscene {
+    bool running = true;
+};
+struct SetMissionBlackBars {
+    bool shown = true;
+};
+// GetMissionState() answered: the mission is over. `result` is a MissionResult.
+struct EndMission {
+    std::uint8_t result = 1;
+    std::string fail_reason;
+    std::string comment;
+    float rating = 0.0f;
+};
+struct SetMissionUpdateOnPause {
+    bool enabled = true;
+};
+// A unit a player called has entered the map (OnSquadArrived, OnSquadVehicleArrived).
+struct AnnounceSquadArrival {
+    ObjectId object;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1089,7 +1176,14 @@ using Command = std::variant<
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
     cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
-    cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync>;
+    cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync, cmd::AddMissionObjective,
+    cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,
+    cmd::SetMissionObjectiveState, cmd::StartMissionTimer, cmd::StopMissionTimer,
+    cmd::SetMissionTimerPaused, cmd::StartMissionCountdown, cmd::StopMissionCountdown,
+    cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter,
+    cmd::SetTriggerActive, cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
+    cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene, cmd::SetMissionBlackBars,
+    cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival>;
 
 // A command and who gave it.
 struct CommandMessage {

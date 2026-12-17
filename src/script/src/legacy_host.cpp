@@ -604,6 +604,7 @@ LegacyScriptHost::~LegacyScriptHost()
         prev->set_command_handler({});
         prev->set_timer_handler({});
         prev->set_event_handler({});
+        prev->set_mission_handler({});
     }
     detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
@@ -618,6 +619,7 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
         prev->set_command_handler({});
         prev->set_timer_handler({});
         prev->set_event_handler({});
+        prev->set_mission_handler({});
     }
     detail::set_bridge_simulation(sim);
     if (sim != nullptr) {
@@ -628,6 +630,7 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
             [](const sim::Simulation::TimerCall& call) { detail::run_timer_callback(call); });
         sim->set_event_handler(
             [](const sim::Simulation::EventCall& call) { detail::run_event_callback(call); });
+        sim->set_mission_handler([](const sim::MissionCall& call) { return detail::run_mission_call(call); });
     }
 }
 
@@ -724,6 +727,31 @@ Result<void> LegacyScriptHost::start_mission(std::string_view path)
     impl_->options.call_time_limit_ms = limit;
     if (!run) return run.error();
     return {};
+}
+
+Result<void> LegacyScriptHost::start_campaign_mission(std::string_view path)
+{
+    if (detail::bridge_simulation() == nullptr) return make_error("no simulation to run the mission in");
+    const Result<ScriptId> id = load(path);
+    if (!id) return id.error();
+    std::vector<std::string> missions;
+    for (const ScriptObjectInfo& o : objects(*id)) {
+        if (o.base == "MissionScript") missions.push_back(o.name);
+    }
+    if (missions.empty()) return make_error(std::string(path) + " declares no MissionScript object");
+    oe::legacy_api::bridge::execute(sim::cmd::SetMissionActive{true});
+    constexpr std::uint32_t kStartLimitMs = 120000;
+    const std::uint32_t limit = impl_->options.call_time_limit_ms;
+    if (limit != 0) impl_->options.call_time_limit_ms = std::max(limit, kStartLimitMs);
+    Result<void> result;
+    for (const std::string& object : missions) {
+        if (!has_method(*id, object, "Start")) continue;
+        const oe::legacy_api::bridge::CallLists lists(true);
+        const Result<Value> run = call_method(*id, object, "Start");
+        if (!run) result = run.error();
+    }
+    impl_->options.call_time_limit_ms = limit;
+    return result;
 }
 
 bool LegacyScriptHost::has_method(ScriptId id, std::string_view object, std::string_view method) const
@@ -959,6 +987,21 @@ std::string prototype_name(std::string_view path)
         }
     }
     return it->second;
+}
+
+std::vector<std::pair<ScriptId, std::string>> mission_objects()
+{
+    std::vector<std::pair<ScriptId, std::string>> out;
+    if (g_host == nullptr) return out;
+    for (const auto& [id, s] : g_host->scripts) {
+        if (!s.loaded) continue;
+        for (const ScriptObject& o : s.objects) {
+            if (o.base == "MissionScript") {
+                out.emplace_back(id, o.name);
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace detail

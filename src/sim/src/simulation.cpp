@@ -202,6 +202,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (e.kind == model::MapEntityKind::VirtualObject && e.area && e.area->points.size() >= 3) {
             virtual_areas_.push_back({e.name, e.area->points});
         }
+        if (e.kind == model::MapEntityKind::Trigger && e.area && e.area->points.size() >= 3) {
+            triggers_.push_back({e.name, e.area->points, true, e.reference});
+        }
         if (e.kind == model::MapEntityKind::Path && !e.points.empty()) {
             paths_.push_back({e.name, e.points, static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3))});
         }
@@ -429,6 +432,10 @@ void Simulation::push_action(ObjectId id, const Action& action, ActionInsert ins
             q.front().started = false;
         }
     };
+    if ((insert == ActionInsert::NewList || insert == ActionInsert::ReplaceFirst) && !q.empty() &&
+        q.front().started) {
+        queue_action_call(MissionCall::Kind::AbortAction, *m, q.front());
+    }
     switch (insert) {
     case ActionInsert::Append: q.push_back(action); break;
     case ActionInsert::NewList:
@@ -575,7 +582,7 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_freeplay(msg)) {
+        apply_events(msg) || apply_freeplay(msg) || apply_mission(msg)) {
         return;
     }
     std::string reason;
@@ -1525,6 +1532,14 @@ void Simulation::finish_action(Mover& m, bool success) {
         return;
     }
     const Action& done = m.actions.front();
+    queue_action_call(success ? MissionCall::Kind::PostAction : MissionCall::Kind::AbortAction, m, done);
+    if (success && done.type == Action::Type::FollowPath && done.path < paths_.size() && mission_running()) {
+        MissionCall call;
+        call.kind = MissionCall::Kind::PathFinished;
+        call.name = paths_[done.path].name;
+        call.object = m.id;
+        queue_mission_call(std::move(call));
+    }
     events_.push_back(event::ActionFinished{
         m.id, done.type, success,
         static_cast<std::uint8_t>(done.type == Action::Type::Order ? done.mode + 1 : 0)});
@@ -3716,6 +3731,13 @@ void Simulation::tick() {
     stats_.commands_ms = ms_since(t0);
     if (game_speed_ <= 0) { // paused: commands apply, time stands still
         // Events of commands applied now are still dispatched now, not lost to the next clear.
+        if (mission_running() && mission_.update_on_pause) {
+            MissionCall call;
+            call.kind = MissionCall::Kind::Update;
+            (void)mission_handler_(call);
+        }
+        mission_events();
+        dispatch_mission_calls();
         queue_sim_events();
         dispatch_events();
         stats_.total_ms = ms_since(t0);
@@ -3726,6 +3748,7 @@ void Simulation::tick() {
     // Scripts' timers first: a timer of n ticks runs after n of them were simulated, and what
     // its callback changes counts from this tick on.
     run_timers();
+    mission_pre_actions();
     build_vehicle_index();
     auto_combat();
     update_pursuits();
@@ -3792,6 +3815,27 @@ void Simulation::tick() {
         }
     }
     follow_tow();
+    // OnMissionLeft while what leaves (and who is in it) can still be asked about.
+    if (mission_running()) {
+        for (const ObjectId id : doomed_) {
+            const Mover* m = world_.mover(id);
+            if (!m || m->actions.empty() || m->actions.front().type != Action::Type::DeleteOwner) {
+                MissionCall call;
+                call.kind = MissionCall::Kind::MissionLeft;
+                call.object = id;
+                queue_mission_call(call);
+                if (m) {
+                    for (const auto* inside : {&m->passengers, &m->transports}) {
+                        for (const ObjectId p : *inside) {
+                            call.object = p;
+                            queue_mission_call(call);
+                        }
+                    }
+                }
+            }
+        }
+        dispatch_mission_calls();
+    }
     remove_doomed();
     update_driving_lights();
     update_ladders();
@@ -3841,6 +3885,7 @@ void Simulation::tick() {
     ++tick_;
     update_sounds(); // after everything moved
     update_area_events();
+    update_mission();
     update_freeplay();
     queue_sim_events();
     dispatch_events();
@@ -3957,6 +4002,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.event_frequency_factor = freeplay_.event_frequency_factor;
     out.freeplay_score = freeplay_.score;
     out.freeplay_events = freeplay_.active_events;
+    out.mission_objectives = mission_.objectives;
+    out.mission_countdown = mission_.countdown;
+    out.mission = mission_.status;
     const auto& movers = world_.movers();
     out.objects.resize(movers.size());
     for (std::size_t i = 0; i < movers.size(); ++i) {

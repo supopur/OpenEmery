@@ -1,5 +1,6 @@
 #include "oe/script/legacy_command_dispatch.hpp"
 
+#include "host_hooks.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/sim/simulation.hpp"
 
@@ -243,8 +244,10 @@ TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::stri
         return out;
     }
     set_command_position(position);
-    out.valid = !host.has_method(c->script, c->name, "CheckTarget") ||
-                truthy(call(host, *c, "CheckTarget", unit, target, child));
+    // A campaign mission may forbid the command for this pair.
+    out.valid = detail::run_mission_command_hook("OnCheckCommand", c->name, unit, target) &&
+                (!host.has_method(c->script, c->name, "CheckTarget") ||
+                 truthy(call(host, *c, "CheckTarget", unit, target, child)));
     const CommandSettings& st = c->settings; // read after the call: scripts change them there
     out.cursor = lower(st.cursor && !st.cursor->empty() ? *st.cursor : c->name);
     out.priority = st.priority.value_or(0);
@@ -268,6 +271,10 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
         return out;
     }
     set_command_position(position);
+    if (!detail::run_mission_command_hook("OnCheckCommand", c->name, unit, target)) {
+        out.refused = "the mission's OnCheckCommand said no";
+        return out;
+    }
     if (host.has_method(c->script, c->name, "CheckTarget")) {
         bool accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
         // A self-executing button asks twice (likely): KH's call list arms itself on the
@@ -280,9 +287,11 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
             return out;
         }
     }
+    (void)detail::run_mission_command_hook("OnPreCommand", c->name, unit, target);
     if (host.has_method(c->script, c->name, "PushActions")) {
         (void)call(host, *c, "PushActions", unit, target, child); // errors reach the host's messages
     }
+    (void)detail::run_mission_command_hook("OnPostCommand", c->name, unit, target);
     out.ran = true;
     out.keep_current = c->settings.keep_as_current_command.value_or(false);
     out.deselect = c->settings.deselect_caller.value_or(true);

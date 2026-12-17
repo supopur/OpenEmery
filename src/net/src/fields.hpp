@@ -41,6 +41,9 @@ template <class A> sim::PersonRole enum_max(A&, sim::PersonRole) {
 template <class A> sim::BurnStatus enum_max(A&, sim::BurnStatus) {
     return sim::BurnStatus::FullBurned;
 }
+template <class A> sim::MissionResult enum_max(A&, sim::MissionResult) {
+    return sim::MissionResult::Failed;
+}
 template <class A> sim::MessageKind enum_max(A&, sim::MessageKind) {
     return sim::MessageKind::HintWindow;
 }
@@ -111,6 +114,15 @@ template <class A> void fields(A& a, sim::RecentEventEntry& e) {
 }
 template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
     a(e.id, e.key, e.position, e.type, e.target, e.worth);
+}
+template <class A> void fields(A& a, sim::MissionObjective& o) {
+    a(o.key, o.comment, o.hint, o.accomplished, o.failed);
+}
+template <class A> void fields(A& a, sim::MissionCountdown& c) {
+    a(c.active, c.paused, c.remaining_seconds, c.tick_accum, c.color);
+}
+template <class A> void fields(A& a, sim::MissionStatus& s) {
+    a(s.active, s.result, s.cutscene, s.black_bars, s.fail_reason, s.comment, s.rating);
 }
 
 // --- Events ----------------------------------------------------------------------

@@ -476,3 +476,35 @@ int Arms() { return Arm(1) * 10 + Arm(0); }
         else return -1;
     }, *r) == 12);
 }
+
+TEST_CASE("a data member may be assigned a temporary object inside a loop") {
+    // Base missions 6, 8 and the tutorial: `mInformant = Person(obj);` while walking the
+    // map's objects. CINT's loop bytecode lost the member's address (third_party/cint).
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    auto id = host.load_source("Scripts/startup.script", R"(
+struct Holder {
+    Person mPerson;
+    int Take()
+    {
+        GameObject o;
+        int n = 0;
+        for (int i = 0; i < 4; i++) {
+            if (i == 2) {
+                mPerson = Person(&o);
+                n += 10;
+            }
+            n++;
+        }
+        return n;
+    }
+};
+int Run() { Holder h; return h.Take(); }
+)");
+    REQUIRE(id);
+    const auto result = host.call_function(*id, "Run");
+    REQUIRE_MESSAGE(result, result.error().message);
+    CHECK(std::get<std::int64_t>(*result) == 14);
+}

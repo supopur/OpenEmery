@@ -92,6 +92,8 @@ A joining client gets everything (`full`); after that, only changes:
   (owner, callback, due tick, interval, paused) and the total, for the debug HUD,
 - script events ([sim.md](sim.md) "Events") run on the server only; clients get the first 128
   subscriptions and last 32 recent events (`EventView`, protocol version 6), for the debug HUD,
+- the campaign mission's status (result, cut-scene, black bars, texts), objectives and
+  countdown ([sim.md](sim.md) "Missions and triggers", protocol version 9),
 - events of the tick,
 - per player: selection, groups, messages, camera jumps, the watched object's route and fires.
 

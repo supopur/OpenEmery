@@ -410,7 +410,7 @@ All numbers are **likely**; the original's are unknown.
   150), running up to 1.6x when far behind.
 - `PushActionScoutHouse` waits 5 s (what the original reveals is **unknown**); `PushActionDisappear` waits and
   removes; `Vehicle::SetVehicleRole` sets the type the unit reports (`cmd::SetVehicleRole`).
-- **Tag**: `event::ActionTag{object, tag}`; no mission `OnActionTag` hook exists yet, the event is all there is.
+- **Tag**: `event::ActionTag{object, tag}`; a campaign mission hears it as `OnActionTag` ("Missions and triggers").
 - **PickUp** (within 600) / **Drop**: `Mover::carried_objects`; objects are hidden and ride at the carrier's
   position; a drop puts them 80 units in front. Persons carried stay `PersonState::carrying`.
 - `PersonValue::GangsterSymbolDisabled` backs Person::Set/GetDisableGangsterSymbol.
@@ -926,8 +926,9 @@ it stands in for exists; search the code for `STOPGAP`.
   `oe-viewer --sim --traffic`). The mods' freeplay scripts hide their callout assets
   (objects named with prefixes such as `FCM_`, `POS_`, `gsg`, oil-spill dummies, bombs).
   On a free play map they now do ("Free play start"), and the stopgap does nothing; on
-  other maps traffic mode still hides every object whose name is not `Unnamed`. **Remove**
-  once the campaign's mission scripts run.
+  other maps traffic mode still hides every object whose name is not `Unnamed`; on a
+  campaign map the mission script runs and nothing is hidden. **Remove** once it is checked
+  that the missions hide what they need.
 
 
 ## Plan: a navigation mesh
@@ -1002,3 +1003,68 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 - **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, healed, or arrested. Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. Crime events only set a civilian fleeing (no command makes a civilian a gangster yet). Player-owned units are never dispatched by the director.
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
 - **Not done yet:** `<timezones>` multipliers, `<cleanup>` sweeper, `<climate>` weather Markov transitions, Challenge-mode abort (`ChallengeAbortRatingDifference`), and dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake` or `EFPDemonstration` crowds).
+
+## Missions and triggers
+
+Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mission.hpp`,
+`src/sim/src/mission.cpp`; script side: `src/script/src/api/mission.cpp`.
+
+**Start.** On a map that `Specs/campaign.xml` lists (`codec::legacy::read_campaign`,
+`model::Campaign`), the server starts with the mission's budget and calls
+`LegacyScriptHost::start_campaign_mission`: it loads the script, makes the mission active
+(`cmd::SetMissionActive`) and calls `Start()` on its `MissionScript` object
+(`ServerOptions::campaign`, on by default). `oe-tool scripts <game dir>` starts every
+mission of the campaign this way and runs it for 60 game seconds.
+
+**State** (all changed through commands; the mission's commands are for the game only, a
+client's copy is rejected): result and cut-scene flags (`MissionStatus`), objectives, the
+countdown, named timers, counters. Status, objectives and countdown are replicated
+(protocol version 9). `cmd::EndMission` ends a mission once; after it nothing is called.
+
+**Calls into the script.** The simulation asks its mission handler
+(`Simulation::set_mission_handler`, `sim::MissionCall`); only while a mission is active and
+running:
+
+| Callback | When | |
+|---|---|---|
+| `Update` | every tick | |
+| `GetMissionState` | 4 times a second; a result ends the mission with `GetFailReason`/`GetFailComment` or `GetSuccessComment`, and `GetRating` | rate **likely** |
+| `OnTimer(name, seconds)` | a named timer is due | |
+| `OnCountDownEnded` | the countdown reaches 0 | |
+| `OnTrigger(name, actor)` | a person or vehicle enters an active trigger, also one that is inside at the start | **likely** |
+| `OnStartBurning`, `OnStopBurning`, `OnObjectFullburned`, `OnExplode`, `OnCollision`, `OnPhysicsEvent`, `OnHit`, `OnActionTag`, `OnPersonInjured`, `OnPersonKilled` | from the tick's events | |
+| `OnPreAction(name, data)` | before an action starts; `ACTION_SKIP` drops it | |
+| `OnPostAction` / `OnAbortAction` | the action succeeded / failed or was replaced by a new list | **likely** |
+| `OnPathFinished(path, object)` | a followed path ends; `PATH_DELETE` removes the object | |
+| `OnSquadArrived(person)`, `OnSquadVehicleArrived(vehicle)` | a unit bought through the server, with its crew (`cmd::AnnounceSquadArrival`) | **likely**: once per crew member too |
+| `OnMissionLeft(object)` | a unit leaves the map (before it is removed) | |
+| `OnCheckCommand(cmd, caller, target)` | a command is checked or run; `false` refuses it | **likely**: asked on hover too |
+| `OnPreCommand` / `OnPostCommand` | around a command a player runs | |
+
+`data.Parameters[0]` and `[3]` of an action hold the target's id, `[1]` the linked object's,
+`[2]` the equipment (**likely**). A move is reported as `EActionMove` and again as
+`EActionFindPath`, which mission scripts test (**likely**).
+
+**Win and lose rules.** `IsDefaultLogicPositive` is true once the mission has had an
+objective and no cut-scene runs, `IsDefaultLogicNegative` is false. What the original
+checks is **unknown**; the base missions add their objectives in `Start` or later.
+
+**Counters** (`Mission::GetCounter`, names without case) are read from the world
+(`Burning Houses`, `Burning Objects`, `Burnt *`, `Injured *`, `Dead *`,
+`Contaminated Persons`, `Drowning`; `*` = civil, squad, gangster, animal or persons), plus
+what `IncCounter`/`SetCounter` changed. What they add to such a count of what is there now
+lasts until the next tick (**likely**: base missions 8, 14 and 20 add the people still
+waiting for rescue to `Injured Persons` before each check). `... injuries` and `... deaths`
+are running totals; they and the scripts' own counters keep what was added.
+
+**Map triggers** are the map's `Trigger` polygons, seen from above. Scripts ask
+`IsInTrigger`, `CollectObstaclesOnTrigger`, `IsSquadInTrigger`, `IsCivilianInTrigger`,
+`Activate`/`DeactivateTrigger`; the virtual-object forms ask the same of a virtual
+object's area. `PushActionUse` walks a person to an object and does nothing more.
+
+**Not done:** waiting points (`ActivateWaitingPoint`), `CreateAreaLightsAroundTrigger`,
+`GetDefaultCommentForEfficiency` (returns ""), drawing of objectives, countdown,
+cut-scenes and black bars in the viewer, and the callbacks `OnHalt`,
+`OnCheckMoveCollision`, `OnCheckSendToTarget`, `OnRedirectVehicle`, `OnUnitSelected`,
+`OnVehicleBrowserOpened`/`Clicked`, `OnJumpToEntryPoint`, `OnHeliHasReachedFollowTarget`,
+`UpdateCutScene`, `SerializeTo`/`From`.

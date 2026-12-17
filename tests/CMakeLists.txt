@@ -81,6 +81,7 @@ oe_add_tests(codec
     codec/test_audio.cpp
     codec/test_audio_game_data.cpp
     codec/test_freeplay_params.cpp
+    codec/test_campaign.cpp
     codec/test_terrain_types.cpp
     codec/test_ui.cpp
     codec/test_toml.cpp
@@ -130,6 +131,7 @@ oe_add_tests(script
   SOURCES
     script/test_fire_bridge.cpp
     script/test_freeplay_bridge.cpp
+    script/test_mission_bridge.cpp
     script/test_game_queries_bridge.cpp
     script/test_legacy_commands.cpp
     script/test_command_dispatch.cpp
@@ -190,6 +192,7 @@ oe_add_tests(sim
     sim/test_timers.cpp
     sim/test_events.cpp
     sim/test_freeplay.cpp
+    sim/test_mission.cpp
     sim/test_fire.cpp
     sim/test_fire_game_data.cpp
     sim/test_fire_frame.cpp

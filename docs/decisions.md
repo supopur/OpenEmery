@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-106 — 2026-12-17 — Campaign missions: the simulation calls, the script host answers (S3)
+
+Mission state (objectives, timers, countdown, counters, result, triggers) lives in the
+simulation and changes only through commands, so it replicates and replays. The script's
+callbacks are one handler taking a `sim::MissionCall` value and returning an int, so the
+simulation knows nothing about scripts and `OnPreAction` can veto. Which mission runs on a
+map is read from `Specs/campaign.xml` by the server. Command vetoes (`OnCheckCommand`) are
+asked in the server's command dispatch, not in the simulation. Rejected: one handler per
+callback (some thirty setters); running missions in the client.
+
 ## D-105 — 2026-12-16 — The light editor may write a sidecar into a listed legacy mod (KH)
 Legacy mod folders are otherwise read only. The maintainer allows one exception, for KH: the light
 editor may write `<prototype>.oelights.toml` there, after asking before it adds a file. It is ours,

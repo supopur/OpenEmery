@@ -132,7 +132,21 @@ bool Simulation::is_virtual_object_named(std::size_t index, std::string_view nam
 }
 
 bool Simulation::touches_area(std::uint32_t slot, std::size_t index) const {
-    const VirtualArea& a = virtual_areas_[index];
+    return touches_polygon(slot, virtual_areas_[index].polygon);
+}
+
+bool Simulation::is_in_virtual_object(std::size_t index, Vec3 point) const {
+    return index < virtual_areas_.size() && point_in_area(virtual_areas_[index].polygon, point);
+}
+
+bool Simulation::point_in_area(const std::vector<Vec3>& polygon, Vec3 point) {
+    return polygon.size() >= 3 && inside(polygon, point.x, point.y);
+}
+
+bool Simulation::touches_polygon(std::uint32_t slot, const std::vector<Vec3>& polygon) const {
+    if (polygon.size() < 3) {
+        return false;
+    }
     const Vec3 at = world_.position(slot);
     const Mover* m = world_.mover(world_.id(slot));
     if (m && m->params.length > 0 && m->params.width > 0) {
@@ -143,9 +157,9 @@ bool Simulation::touches_area(std::uint32_t slot, std::size_t index) const {
         const std::array<Vec3, 4> box{
             Vec3{at.x + fx + rx, at.y + fy + ry, at.z}, Vec3{at.x + fx - rx, at.y + fy - ry, at.z},
             Vec3{at.x - fx - rx, at.y - fy - ry, at.z}, Vec3{at.x - fx + rx, at.y - fy + ry, at.z}};
-        return touches(a.polygon, box);
+        return touches(polygon, box);
     }
-    return touches(a.polygon, at, world_.radius_xy(slot));
+    return touches(polygon, at, world_.radius_xy(slot));
 }
 
 } // namespace oe::sim

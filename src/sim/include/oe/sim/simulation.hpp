@@ -15,6 +15,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/freeplay.hpp"
 #include "oe/sim/ladder.hpp"
+#include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/physics.hpp"
@@ -336,6 +337,9 @@ struct Snapshot {
     float event_frequency_factor = 1.0f;
     std::int32_t freeplay_score = 0;
     std::vector<ActiveFreeplayEvent> freeplay_events;
+    std::vector<MissionObjective> mission_objectives;
+    MissionCountdown mission_countdown;
+    MissionStatus mission;
 
     const ObjectState* find(ObjectId id) const; // binary search
 };
@@ -450,6 +454,33 @@ class Simulation {
     std::int32_t freeplay_score() const { return freeplay_.score; }
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
+
+    // --- Missions & triggers (mission.hpp, docs/sim.md "Missions") ---
+    // The mission script's calls; set by the script host.
+    void set_mission_handler(MissionHandler handler) { mission_handler_ = std::move(handler); }
+    const MissionStatus& mission_status() const { return mission_.status; }
+    const std::vector<MissionObjective>& mission_objectives() const { return mission_.objectives; }
+    const MissionCountdown& mission_countdown() const { return mission_.countdown; }
+    bool has_mission_objective(std::string_view key) const;
+    bool is_mission_objective_accomplished(std::string_view key) const;
+    bool all_mission_objectives_accomplished() const;
+    bool mission_had_objective() const { return mission_.had_objective; }
+    // How often the mission handler was called for this, since the simulation was made.
+    std::uint32_t mission_calls_made(MissionCall::Kind kind) const {
+        return mission_calls_made_[static_cast<std::size_t>(kind)];
+    }
+    bool is_mission_timer_started(std::string_view name) const;
+    float mission_timer_left(std::string_view name) const; // seconds; 0: no such timer
+    double mission_time() const;                           // seconds since the mission started
+    std::int32_t mission_counter(std::string_view name) const;
+    bool is_comment_playing() const { return mission_.comment_ticks > 0; }
+    bool mission_update_on_pause() const { return mission_.update_on_pause; }
+    bool is_in_trigger(std::string_view name, Vec3 pos) const;
+    bool is_triggering(ObjectId object, std::string_view name) const;
+    bool is_trigger_active(std::string_view name) const;
+    bool has_trigger(std::string_view name) const;
+    // Objects touching an active trigger; kind_mask bit i: ObjectKind i.
+    std::vector<ObjectId> trigger_objects(std::string_view name, std::uint32_t kind_mask) const;
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
     // Camera height limits a script set, if any.
@@ -578,6 +609,8 @@ class Simulation {
     // (ASCII case ignored; several may share it). Hidden objects touch nothing.
     bool colliding_with_virtual_object(ObjectId id, std::string_view name) const;
     bool has_virtual_object(std::string_view name) const;
+    // Whether the point is inside the area of the virtual object, seen from above.
+    bool is_in_virtual_object(std::size_t index, Vec3 point) const;
     // The map's virtual objects in map order: scripts find them by name as actors and
     // place units at them.
     std::size_t num_virtual_objects() const { return virtual_areas_.size(); }
@@ -960,6 +993,32 @@ class Simulation {
     float freeplay_chaos_rating(const model::FreeplayRatingWeights& w) const;
     void update_freeplay();
     void spawn_freeplay_event(const model::FreeplayEventDef& def, const model::FreeplayParams& params);
+
+    struct MapTrigger {
+        std::string name;
+        std::vector<Vec3> polygon;
+        bool active = true;
+        std::string target;
+    };
+    std::vector<MapTrigger> triggers_;
+    std::vector<std::pair<std::uint32_t, ObjectId>> trigger_occupants_; // (trigger, object), sorted
+    MissionState mission_;
+    MissionHandler mission_handler_;
+    int call_mission(const MissionCall& call);
+    std::array<std::uint32_t, static_cast<std::size_t>(MissionCall::Kind::CameraTransitionFinished) + 1>
+        mission_calls_made_{};
+    std::vector<MissionCall> mission_calls_;
+    bool apply_mission(const CommandMessage& msg);
+    bool mission_running() const;
+    void queue_mission_call(MissionCall call);
+    void queue_action_call(MissionCall::Kind kind, const Mover& m, const Action& a);
+    void dispatch_mission_calls();
+    void mission_pre_actions();
+    void mission_events();
+    void update_mission();
+    void update_trigger_events();
+    bool touches_polygon(std::uint32_t slot, const std::vector<Vec3>& polygon) const;
+    static bool point_in_area(const std::vector<Vec3>& polygon, Vec3 point);
 };
 
 } // namespace oe::sim

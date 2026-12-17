@@ -26,6 +26,7 @@ struct ServerOptions {
     bool hide_named = false; // STOPGAP (docs/sim.md): hide callout assets if no free play script runs
     bool log_orders = false; // orders, buttons and hose water marks to `log`
     bool scripts = true;     // load the command scripts and the free play script
+    bool campaign = true;    // run the mission of Specs/campaign.xml on its map (needs scripts)
     std::uint32_t max_players = 32;
     // What the players start with; unset: the mod's free play budget.
     std::optional<std::int32_t> money;

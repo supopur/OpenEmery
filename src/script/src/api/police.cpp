@@ -88,6 +88,14 @@ void GameObject::PushActionAskPerson(ActionInsertMode mode, Actor* target) {
     }
 }
 
+// A person walks up to the object and uses it (**likely**: nothing more happens by itself,
+// the mission script reacts to the action).
+void GameObject::PushActionUse(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::Use, t);
+    }
+}
+
 // A vehicle chases the target (sim "Pursuits"). **likely**: a person walks after it until within
 // the first distance (at least a body's reach); the second distance is not used.
 void GameObject::PushActionMoveFollow(ActionInsertMode mode, Actor* target, float distance, float) {

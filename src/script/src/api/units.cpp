@@ -192,81 +192,6 @@ OpenHouse house_handle(sim::ObjectId id) {
     return h;
 }
 
-// Engine action class names (IsCurrentAction), as scripts spell them.
-const char* order_class(std::uint8_t kind) {
-    static constexpr const char* kNames[sim::kOrderKindCount] = {
-        "EActionHalt",   "EActionRedirect",       "EActionRedirectCar", "EActionNegotiate",
-        "EActionAskPerson", "EActionSendPeople", "EActionEvacuate",    "EActionEvacuatePerson",
-        "EActionTag",    "EActionPickUp",         "EActionDrop",
-        // likely names; no script tests them
-        "EActionPull",   "EActionStopPulling",    "EActionLoadUp",      "EActionUnload",
-        "EActionLiftWithCrane", "EActionDropWithCrane", "EActionPutInBase"};
-    return kind < sim::kOrderKindCount ? kNames[kind] : "";
-}
-
-// Names of ladder actions (IsCurrentAction); **likely**, no script tests them.
-const char* ladder_class(std::uint8_t op) {
-    static constexpr const char* kNames[sim::kLadderOpCount] = {
-        "EActionBasketUp", "EActionBasketDown", "EActionEnterBasket", "EActionStopUseCannon", "EActionWaterOn",
-        "EActionWaterOff", "EActionInstall",    "EActionDeinstall",   "EActionMoveBucket"};
-    return op < sim::kLadderOpCount ? kNames[op] : "";
-}
-
-const char* action_class(const sim::Action& action) {
-    using T = sim::Action::Type;
-    const sim::Action::Type t = action.type;
-    switch (t) {
-    case T::Order: return order_class(action.mode);
-    case T::Ladder: return ladder_class(action.mode);
-    case T::Move: return "EActionMove";
-    case T::FollowPath: return "EActionUsePath";
-    case T::Wait: return "EActionWait";
-    case T::TurnTo: return "EActionTurnTo";
-    case T::EnterVehicle: return "EActionEnterCar";
-    case T::LeaveVehicle: return "EActionLeaveCar";
-    case T::Flee: return "EActionFlee";
-    case T::Pursue: return "EActionMove";
-    case T::Evade: return "EActionUsePath";
-    case T::Extinguish: return "EActionExtinguish";
-    case T::Fly: return "EActionFlyTo";
-    case T::EnterHouse: return "EActionEnterHouse";
-    case T::LeaveHouse: return "EActionLeaveHouse";
-    case T::PutInVehicle: return "EActionPutInCar";
-    case T::ReturnToBase: return "EActionReturnToBase";
-    case T::DeleteOwner: return "EActionDeleteOwner";
-    case T::SwitchAnim: return "EActionSwitchAnim";
-    case T::GetEquipment: return "EActionGetEquipment";
-    case T::RemoveEquipment: return "EActionRemoveEquipment";
-    case T::UseEquipment: return "EActionUseEquipment";
-    case T::CheckFreeConnector: return "EActionCheckFreeConnector";
-    case T::MoveWithHose: return "EActionMoveWithHose";
-    case T::Cool: return "EActionCool";
-    case T::TurnBase: return "EActionTurnBase";
-    case T::Heal: return "EActionTreatPerson"; // as BFERF and KH test it
-    case T::Lift: return "EActionLiftPerson";  // likely; no script tests it
-    case T::UnloadPerson: return "EActionUnloadPerson";
-    case T::ExecuteCommand: return "EActionExecuteCommand";
-    case T::Arrest: return "EActionArrestPerson";
-    case T::Release: return "EActionRelease"; // likely
-    case T::CallDog: return "EActionCallDog";     // likely names; no script tests them
-    case T::DogSearch: return "EActionDogSearch";
-    case T::EquipWeapon: return "EActionEquipWeapon"; // likely; no script tests it
-    case T::Shoot: return "EActionShoot";             // as Aim.script tests it
-    case T::FistFight: return "EActionFistFight";     // likely
-    case T::Throw: return "EActionThrow";             // likely
-    case T::PrepareAim: return "EActionPrepareAim";   // likely
-    case T::AimEnd: return "EActionAimEnd";           // likely
-    case T::LightOn: return "EActionLightOn";         // likely
-    case T::ShowHide: return "EActionShowHide";       // likely; no script tests it
-    case T::WaterAir: { // likely names; no script tests them
-        static constexpr const char* kWater[sim::kWaterAirKindCount] = {
-            "EActionDive", "EActionEmptyBoat", "EActionLiftWithRope", "EActionLetDownEngineer", "EActionHeliFollow"};
-        return action.mode < sim::kWaterAirKindCount ? kWater[action.mode] : "";
-    }
-    }
-    return "";
-}
-
 } // namespace
 
 // --- Actor -------------------------------------------------------------------
@@ -445,7 +370,14 @@ int GameObject::GetNumActions() const {
 
 bool GameObject::IsCurrentAction(const char* name) const {
     const sim::Mover* m = mover_of(*this);
-    return m && name && !m->actions.empty() && bridge::equal_ci(action_class(m->actions.front()), name);
+    if (!m || !name || m->actions.empty()) {
+        return false;
+    }
+    const sim::Action& a = m->actions.front();
+    // EActionFindPath (**likely**): walking or driving to a point, which scripts also test
+    // as EActionMove.
+    const bool moving = a.type == sim::Action::Type::Move || a.type == sim::Action::Type::MoveWithHose;
+    return bridge::equal_ci(sim::action_class_name(a), name) || (moving && bridge::equal_ci(name, "EActionFindPath"));
 }
 
 // --- Person ------------------------------------------------------------------
