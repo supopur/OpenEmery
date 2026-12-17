@@ -836,6 +836,7 @@ Actor::UnattachSound(int)
 
 # Text for the players (api/messages.cpp)
 Game::ShowHelpTextWindow(const char*,float)
+Game::ShowHelpText(const char*,float)
 ScriptInterface::ShowMessageTickerTextForAll(const char*,float,float,float)
 ScriptInterface::ShowMessageTickerTextForSinglePlayer(const GameObject*,const char*,float,float,float)
 

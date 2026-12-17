@@ -190,6 +190,7 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
     // count in the summary, each only with OE_VIEWER_VERBOSE.
     auto preprocessed = std::make_shared<std::size_t>(0);
     const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
+    host_options.log_missing_data_keys = verbose;
     host_options.on_message = [started, preprocessed, verbose,
                                log = options.log](const script::ScriptMessage& m) {
         if (!*started) {

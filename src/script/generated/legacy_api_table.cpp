@@ -189,7 +189,7 @@ const FunctionInfo kFunctions[] = {
     {"Game", "GetRealTime", "float Game::GetRealTime()", false},
     {"Game", "GetTime", "float Game::GetTime()", true},
     {"Game", "SetDefaultMessageGroup", "void Game::SetDefaultMessageGroup(const char*)", false},
-    {"Game", "ShowHelpText", "void Game::ShowHelpText(const char*, float)", false},
+    {"Game", "ShowHelpText", "void Game::ShowHelpText(const char*, float)", true},
     {"Game", "ShowHelpTextWindow", "void Game::ShowHelpTextWindow(const char*, float)", true},
     {"Game", "CloseHelpTextWindow", "void Game::CloseHelpTextWindow()", false},
     {"Game", "CollectObstaclesOnPath", "bool Game::CollectObstaclesOnPath(const char*, GameObjectList&)", false},

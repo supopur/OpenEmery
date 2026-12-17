@@ -194,6 +194,11 @@ identity. A stored object reference keeps the id: ids are never reused, so it re
 "none" once the object is gone. Tags and timers follow the same rule, and so will
 subscriptions ([script-extensions-plan.md](script-extensions-plan.md)).
 
+**Missing keys are not logged.** Reading a key that was never set is how scripts test for a
+first run (KH's `kh.gameloop.timer`), so the default is returned silently. With
+`OE_VIEWER_VERBOSE` set (`LegacyScriptHost::Options::log_missing_data_keys`) the host notes each
+missing key once per run; a key holding a value of another type is always reported, once.
+
 A player's values stay when the player leaves (`Simulation::remove_player`), for a rejoin;
 who gets which number is the server's business ([multiplayer.md](multiplayer.md)
 "Players"). A script may write a player's values before anybody has that number.
@@ -954,10 +959,34 @@ their commands. What the engine does for that (D-090):
 - `Game::ShowEvent` and `Mission::PlayHint` only write their text (ticker, hint window).
 - `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker. The
   original plays the report's video (`Lang/de/Melder/*.mpg`) in the small supervisor window
-  at the right; not built.
+  at the right; not built (docs/presentation.md "In-game interface", "Not built"). Texts: see
+  "Script texts" below.
 - `Camera::Set(pos)` puts the player's eye there with its direction unchanged
   (`cmd::SetCamera`); `Camera::Get` and `GetDirection` answer from what the view reports
   (`cmd::ReportCamera`). KH's call list moves to a call this way.
+
+## Script texts
+
+Where a script passes a name and the interface shows text, the script layer looks the name up
+in the game's text tables before it makes the command, so a view only ever gets text
+(`src/script/src/api/texts.hpp`, `texts::resolve`). It covers `ShowMessageTickerTextForAll`,
+`ShowMessageTickerTextForSinglePlayer`, `Mission::ShowMessageTickerText`, `Game::ShowHelpTextWindow`
+and `ShowHelpText`, `Mission::PlayHint`, `Mission::PlayComment`, `Mission::AddObjective*` (comment
+and hint), `Game::ShowEvent` and a mission's end comment.
+
+- **Tables.** The host's `set_game_string` lookup; the server fills it with every table of
+  `Specs/metastrings.xml` (`codec::legacy::load_string_tables`). The manifest and each `mod:`
+  file are read mod first, then base game, and a later table replaces an earlier entry, so a
+  mod's text wins over the base game's. KH's `FHint_25` is in its `Strings/hints.xml`.
+- **A name with no entry** is shown as it is (**likely**: scripts also pass plain text).
+- **A caller's video.** KH passes `mod:Lang/de/Melder/EVENT_FEU1` to `Mission::PlayComment` and to
+  the ticker. The path is itself a key of the mod's `Lang/de/supervevents.xml` (the call's title),
+  so it is looked up like any name; a path without its extension (`.mpg`) is also tried without
+  it. A virtual path (`mod:`, `base:`, `lang:`, `data:`) or a media file (`.mpg`, `.wav`...) with
+  no entry shows **nothing**, never the path (**likely**). The video itself is not played
+  (docs/presentation.md "Not built"); the caller's voice is part of the `.mpg`, so there is no
+  separate sound to play.
+- Tests: `tests/script/test_message_texts_bridge.cpp`.
 
 ## Callouts
 

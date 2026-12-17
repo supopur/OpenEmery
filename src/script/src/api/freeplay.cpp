@@ -2,6 +2,7 @@
 // limits, unit groups, event and hint texts, and queued hiding (docs/sim.md, "Free play
 // start").
 #include "api/bridge.hpp"
+#include "api/texts.hpp"
 #include "host_hooks.hpp"
 
 #include "legacy_api.hpp"
@@ -29,9 +30,14 @@ void set_camera_limit(bool upper, float z) {
 // start text calls group 6 (**likely** the keys 1..6 of the original).
 std::int32_t sim_group(int group) { return group >= 0 && group < sim::kGroupCount ? group + 1 : 0; }
 
-// The text of a game string key, else the key itself (scripts also pass plain text).
-std::string localized(const char* key) {
-    return script::detail::game_string(key).value_or(std::string(key));
+// The text of a game string key, else the key itself (scripts also pass plain text); api/texts.hpp.
+std::string localized(const char* key) { return texts::resolve(key); }
+
+// A shown line of text; nothing is shown for an empty one (a media path with no title).
+void show_text(sim::MessageKind kind, const char* name) {
+    if (const std::string text = localized(name); !text.empty()) {
+        bridge::execute(sim::cmd::ShowMessage{kind, sim::kNoObject, text, -1, {1, 1, 1}});
+    }
 }
 
 } // namespace
@@ -141,12 +147,12 @@ bool Game::SetEventFinished(int id, bool success, int score) {
     return true;
 }
 
-// The original plays the report's video (a dispatcher reading the call); only its title
-// is shown, in the ticker.
+// The original plays the report's video (a dispatcher reading the call) when the key is a path
+// (`mod:Lang/de/Melder/EVENT_FEU1`); only its title is shown, in the ticker (docs/presentation.md
+// "Gaps": no video playback). The title is the path's own entry in the text tables.
 void Mission::PlayComment(const char* key) {
     if (bridge::simulation() && key && *key) {
-        bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::Ticker, sim::kNoObject, localized(key), -1,
-                                              {1, 1, 1}});
+        show_text(sim::MessageKind::Ticker, key);
         bridge::execute(sim::cmd::SetMissionCommentPlaying{40});
     }
 }
@@ -154,8 +160,7 @@ void Mission::PlayComment(const char* key) {
 // The second argument's meaning is **unknown**; only the hint's text is shown.
 void Mission::PlayHint(const char* hint, const char*) {
     if (bridge::simulation() && hint && *hint) {
-        bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::HintWindow, sim::kNoObject, localized(hint), -1,
-                                              {1, 1, 1}});
+        show_text(sim::MessageKind::HintWindow, hint);
     }
 }
 

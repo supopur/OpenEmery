@@ -66,6 +66,9 @@ void script_output(ScriptMessage::Severity severity, std::string text);
 // The same, attributed to the script `id` (no script is running at a tick's start).
 void script_output_for(ScriptId id, ScriptMessage::Severity severity, std::string text);
 
+// Whether OEData notes the first read of a key that is not there (Options::log_missing_data_keys).
+bool log_missing_data_keys();
+
 // Game::GetGameString lookup through the host's owner (nullopt if unset or missing).
 std::optional<std::string> game_string(std::string_view key);
 

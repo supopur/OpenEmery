@@ -65,6 +65,9 @@ public:
         // A call into a script that runs longer than this is stopped with an error
         // (endless loops). 0 disables the watchdog.
         std::uint32_t call_time_limit_ms = 5000;
+        // OEData reads of a key that was never set answer the default, which scripts rely on for
+        // a first read: the host notes it (once for each key) only when this is set (the viewer: OE_VIEWER_VERBOSE).
+        bool log_missing_data_keys = false;
         // Receives System::Print/Log/Error output and script errors as they happen.
         std::function<void(const ScriptMessage&)> on_message;
     };

@@ -979,6 +979,11 @@ void script_output_for(ScriptId id, ScriptMessage::Severity severity, std::strin
     g_host->add_message(id, ScriptMessage{severity, s != nullptr ? s->path : "", 0, std::move(text)});
 }
 
+bool log_missing_data_keys()
+{
+    return g_host != nullptr && g_host->options.log_missing_data_keys;
+}
+
 std::optional<std::string> game_string(std::string_view key)
 {
     if (g_host == nullptr || !g_host->game_string) return std::nullopt;
