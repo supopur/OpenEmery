@@ -90,7 +90,9 @@ struct CommandRun {
 
 // CheckTarget, then at once PushActions with the same arguments (scripts keep results
 // of CheckTarget in members for PushActions: nothing may call the command in between).
-// The unit must have the command, enabled.
+// The unit must have the command, enabled. This is a player's order (the server's only path):
+// while PushActions runs, the unit's own moves keep a running Shoot, Extinguish or Cool going
+// (set_order_unit; docs/sim.md "Move keeps the action").
 CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                        sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child = 0);
 

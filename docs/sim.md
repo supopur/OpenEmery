@@ -65,6 +65,38 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 People inside a vehicle accept only `LeaveVehicle`, `Wait`, `DeleteOwner` and
 `SwitchAnim`; other actions are rejected.
 
+### Move keeps the action
+
+In the original every new order empties the queue, so a player who moves a shooting officer
+or a firefighter with a hose stops the shooting or the water (`ACTION_NEWLIST`). OpenEmery keeps
+it (`SimSetup::move_keeps_action`, on by default; `src/sim/src/sustained.cpp`):
+
+- **What:** a person's `Shoot`, and `Extinguish` or `Cool` with a hand line (hose or
+  extinguisher), that has started. A player's `MoveTo` or `MoveWithHose` with `NewList` (or
+  `ReplaceFirst`) takes it out of the queue into `Mover::sustained`; it goes on beside the walk
+  (no `AbortAction`), and the person walks at 60% of its speed (`kKeptActionWalk`).
+- **Only a player's order keeps it:** `cmd::MoveTo::keep_action` / `MoveWithHose::keep_action` is
+  set by the script bridge for the moves of the unit a player's command runs on
+  (`script::run_command` sets `set_order_unit`), so `Move` and `MoveWithHose` command scripts need
+  no change. A script's own moves (a follow in an arrest, an escape, mission scripts) end a kept
+  action, as before. Appended and inserted moves leave the front alone.
+- **A kept Shoot** keeps aiming at the target and fires at its rate of fire while walking (the
+  queue's `Shoot` fires once). **Kept water** sprays at the target each tick, from the hose or the
+  extinguisher, and puts out or cools as standing would.
+- **It ends** (an `ActionFinished` of its type and the mission's PostAction/AbortAction): when the
+  target is down, put out, cooled long enough or gone (success); when it is out of range (Shoot:
+  the range x1.05) or out of reach (water: `hand_range` x1.05), hidden, out of sight for more than
+  a second (line of sight, Shoot only), or the hose comes off or the extinguisher is empty
+  (failure); on any order that is not a walk (`push_action` of another action), a script's move,
+  `StopMovement` (Stop), `ClearActions`; when the person is hurt, carried, led, arrested, gives up
+  or gets into a vehicle.
+- **After the walk** it comes back to the front of the queue and carries on standing, if its
+  target is still in range or reach there; otherwise it ends. A hose holder still stops where the
+  hose ends: the walk ends there, and the water goes on only if the fire is within reach.
+- **Snapshot:** `ObjectState::sustained` is the kept action's type + 1 (0 none, as
+  `ObjectState::action`), for the views (an upper-body clip over walking legs).
+- **Legacy rule:** `move_keeps_action = false` cancels the action on every move, as the original.
+
 ### Equipment and hoses
 
 Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, script side
@@ -443,12 +475,12 @@ built, at `Spawn` and for traffic people:
   picks it up; the carried person (`kCarried`) moves with the carrier. `UnloadPerson`
   puts it down 60 units in front. Entering a vehicle with a free transport place
   (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does.
-- **Arrest** (`Arrest`, `Release`): an officer next to a person (it walks up first, within
-  225 units) takes hold of it: `PersonState::leading` / `led_by`, `Mover::linked` of the
-  officer, `arrested` on the suspect (not for `link_only`). Each tick the held person is put
-  at a fixed offset (40 ahead, 45 left, **likely**) with the officer's rotation; its orders
-  are refused. `Release` frees it. `PutInVehicle` of the held person ends the hold and
-  keeps `arrested`. An injured officer, or one inside a vehicle, lets go.
+- **Arrest** (`Arrest`, `Release`): see "Arrests and fights". The officer walks up, takes hold
+  for the length of the `arrest` clip and then leads the suspect: `PersonState::leading` /
+  `led_by`, `Mover::linked` of the officer, `arrested` on the suspect (not for `link_only`). The
+  held person stands between the officer's hands with its rotation; its orders are refused.
+  `Release` frees it. `PutInVehicle` of the held person ends the hold and keeps `arrested`. An
+  injured officer, or one inside a vehicle, lets go.
 - **Contamination** (atomic, chemical, biological bits): drains health, then life.
 - Role (civilian, squad, gangster, drowning, animal), injury reason, paramedic team and
   rescue dog come from the prototype (`model::PersonPrototype`, [formats/e4p.md](formats/e4p.md),
@@ -467,7 +499,8 @@ built, at `Spawn` and for traffic people:
 | `Heal` | unit | Walks within 150 of the patient, then treats it each tick until it is stable or healed; fails when the patient is dead, carried or in a vehicle |
 | `Lift` | unit | Walks within 150 of an injured or drowning person, picks it up; fails if the carrier already carries someone |
 | `UnloadPerson` | unit | Puts the carried person down |
-| `Arrest` | unit | Walks up to a person and holds it (arrested, or only linked); fails if either already holds or is held, or the target is dead, carried or in a vehicle |
+| `Arrest` | unit | Walks up to a person, takes hold of it and leads it (arrested, or only linked); the suspect may resist (`fight` is the legacy flag of PushActionArrest); fails if either already holds or is held, another officer is arresting it, or the target is dead, carried or in a vehicle |
+| `SetArrestValue` | game | A person's resistance chance or modes, its next outcome, or giving up (`OEPolice`) |
 | `Release` | unit | Lets go of the held person |
 
 Events: `PersonInjured`, `PersonDied` (with the reason), `PersonTreated` (with the
@@ -617,7 +650,7 @@ path as `cmd::HurtPerson`.
 - **Actions:** `Shoot` (walks into range unless a rifleman is aiming, takes aim
   `aim_time` unless aiming, fires once; the next shot waits for the interval), `FistFight`
   (walks up, hits every `fist_interval` for `fist_rounds` rounds, or until the target is
-  down), `Throw` (walks into `throw_range`, winds up `throw_time`; stone: hurts persons
+  down; the one hit answers: see "Arrests and fights"), `Throw` (walks into `throw_range`, winds up `throw_time`; stone: hurts persons
   near the point; molotov: adds heat to every object within the radius through the fire system;
   flash grenade: used up, no effect yet), `EquipWeapon` (draw: a pistol, a rifle stays;
   holster), `PrepareAim` / `AimEnd` (`CombatState::aiming`, reset by holstering).
@@ -634,6 +667,81 @@ path as `cmd::HurtPerson`.
 - **Not yet:** damage to objects and vehicles (shots stop at them), flash grenade effect, the
   stone as an object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires
   (it only switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation, sounds.
+
+## Arrests and fights
+
+Arrests, resisting and fist fights (`oe/sim/arrest.hpp`, `src/sim/src/struggle.cpp`;
+`SimSetup::arrest`, `ArrestRules`). Tests: `tests/sim/test_arrest.cpp`.
+
+**The arrest** (`cmd::Arrest`, legacy `PushActionArrest`), as the original plays it (maintainer):
+
+1. The officer walks up to the suspect (follows it if it walks off, gives up after `max_tries`
+   = 4 arrivals out of reach: `ArrestFailed` Escaped) until it is within `reach` (150).
+2. It faces the suspect and the resistance is rolled (below). If it complies, the officer
+   takes hold for `take_hold_time` (1.0 s, the length of the `arrest` clip, 999 ms in
+   `adult_anim.vmo`): the suspect stops, drops its queue, turns its back to the officer and is
+   brought evenly to where it will be held. Its `PersonState::arrest_by` names the officer; its
+   orders are refused. Event `ArrestStarted`.
+3. The officer holds and leads it (`leading` / `led_by`, `arrested`): event `Arrested`. The
+   suspect stands `hold_forward` (38) straight in front of the officer (`hold_side` 0), with the
+   officer's rotation; it walks as fast as the officer (its `speed` is the officer's, for the legs'
+   clip) and goes through doors with it. In `arrest` and `arrestidle` the officer's hands reach
+   about 31 ahead (measured on the clips with the person skeleton) and a person's back is about 7
+   behind its middle, so the hands are on the suspect's back; the views draw the held person at
+   the same point. Before this the offset was 40 ahead and 45 to the left, and the suspect stood
+   beside the officer.
+4. `Release`, `PutInVehicle` (putincar) and PutInBase work as before.
+
+A link (`link_only`, PushActionLinkPerson) takes hold at once and is never resisted. An injured
+officer lets go (`ArrestFailed` OfficerDown while it was taking hold).
+
+**Resisting** (an OpenEmery extension; never in the original, whose arrests always succeed): only
+a person a script gave a resistance resists (`OEPolice::SetArrestResistance(person, chance,
+modes)`, `cmd::SetArrestValue`). At the start of each try it resists with that chance, times
+`resist_decay` (0.5) for each time it resisted already, by a mode picked evenly from its modes;
+`SetArrestOutcome` forces the next one. A person that gave up, is injured or is only linked never
+resists. Each resistance raises `ArrestResisted` (`GetInt()` = the outcome).
+
+- **Shove:** it pushes the officer off; the officer staggers back `shove_distance` (120) over
+  `shove_time` (0.8 s) and the arrest fails (`ArrestFailed` Shoved). The suspect stands for the
+  shove, then carries on.
+- **Fight:** the suspect fights the officer to the end; the officer fights back until the suspect
+  gives up or goes down, then takes hold of it (the arrest comes back after the fight; a beaten
+  suspect does not resist again).
+- **Flee:** it runs off (the `Flee` action, 2.2x walking speed, `flee_range` 2500 from the officer);
+  the officer follows, catches it where it stops or loses it (`max_tries`).
+
+The legacy `fight` flag of PushActionArrest (the base game sets it for gangsters) is stored on the
+action (`Action::agent`) but makes nobody resist unless `fight_flag_resists` is set (off, so the
+base game and BFERF play as in the original). `ArrestRules::legacy()` turns resistance and
+fighting back off.
+
+**Fist fights** (`cmd::FistFight`, legacy `PushActionFistFight`): the attacker walks up (within
+`fist_reach` 90, following up to `chase_time` 8 s once it was engaged), faces the target and hits
+every `fist_interval` (0.8 s) for `fist_power` (40). The one hit:
+- gives up when it is not of the squad and below `give_up_share` (half) of its health: it stops,
+  faces the winner, raises its hands for `give_up_time` (10 s; `GaveUp` event, `PersonState::gave_up`,
+  orders refused) and is arrested without resisting. A fight that is not to the end stops at a
+  person that gave up.
+- fights back if it is a gangster or of the squad and has nothing to do or is not a player's unit
+  (`fight_back`, an OpenEmery improvement; off in `legacy()`): a `FistFight` until the attacker gives
+  up or goes down, starting half a round later so the blows alternate. A player's busy unit carries
+  on with its order.
+- otherwise turns to the attacker and cowers (a short `Wait`), then goes on.
+
+Police against gangster and gangster against gangster work the same way; the `fistfight` /
+`fistfightpol` / `streetfight` clips are 4.0 s long and `fistfightend01/02` 2.17 s
+([legacy/animations.md](legacy/animations.md)).
+
+**Phases for the views** (`ObjectState::struggle` with `partner`, `Simulation::struggle_of`;
+`OEPolice::GetStruggle`): `Arresting` / `BeingArrested` while taking hold, `Leading` / `Led`,
+`Shoving` / `Shoved`, `FistStrike` (the `strike_time` 0.4 s after a hit) / `FistGuard` (in reach,
+between hits) / `FistHit` (the one being struck), `GaveUp`. Replicated with the mover fields
+(protocol 20).
+
+**Script events** (OEEvent; `GetObject()` = the suspect, `GetOther()` = the officer):
+`ArrestStarted`, `Arrested`, `ArrestResisted` (`GetInt()` = `ARREST_*` outcome), `ArrestFailed`
+(`GetInt()` = `ARRESTFAIL_*` reason), `GaveUp` (`GetOther()` = the winner, if any).
 
 ## Physics
 

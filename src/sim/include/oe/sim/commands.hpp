@@ -14,6 +14,7 @@
 #include "oe/core/bytes.hpp"
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
+#include "oe/sim/arrest.hpp"
 #include "oe/sim/callouts.hpp"
 #include "oe/sim/data.hpp"
 #include "oe/sim/fire.hpp"
@@ -120,6 +121,10 @@ struct MoveTo {
     ObjectId object;
     Vec3 target;
     ActionInsert insert = ActionInsert::NewList;
+    // A player's order (the script bridge sets it while a player's command runs): a running
+    // Shoot, Extinguish or Cool goes on while the person walks (SimSetup::move_keeps_action,
+    // docs/sim.md "Move keeps the action").
+    bool keep_action = false;
 };
 // Follow the map path named `path` from its first point to its last.
 struct FollowPath {
@@ -539,6 +544,7 @@ struct MoveWithHose {
     ObjectId object;
     Vec3 target;
     ActionInsert insert = ActionInsert::NewList;
+    bool keep_action = false; // as MoveTo::keep_action
 };
 // A unit sprays `rate` units of agent per second on an object that does not burn, so that
 // it does not catch fire (legacy PushActionCool); puts out what starts burning. Keeps on
@@ -615,14 +621,24 @@ struct UnloadPerson {
     ObjectId object;
     ActionInsert insert = ActionInsert::NewList;
 };
-// `object` walks up to `target` and takes hold of it: the target is arrested (with
-// `link_only` it is only linked, for scripted scenes) and from then on copies the officer's
-// position and rotation at a fixed offset until released or put into a vehicle.
+// `object` walks up to `target` and takes hold of it (ArrestRules::take_hold_time): the target
+// is arrested and from then on stands in front of the officer (ArrestRules::hold_forward,
+// hold_side) with its rotation until released or put into a vehicle. A suspect may resist
+// (cmd::SetArrestValue, docs/sim.md "Arrests and fights"). With `link_only` it is only linked, at
+// once and without resisting (scripted scenes). `fight` is the legacy flag of PushActionArrest
+// (ArrestRules::fight_flag_resists).
 struct Arrest {
     ObjectId object;
     ObjectId target;
     bool link_only = false;
     ActionInsert insert = ActionInsert::Append;
+    bool fight = false;
+};
+// Changes one value of a person's arrest state (ArrestValue; OEPolice); the game only.
+struct SetArrestValue {
+    ObjectId person;
+    ArrestValue what = ArrestValue::ResistChance;
+    float value = 0;
 };
 // `object` lets go of the person it holds; that person is free (no longer arrested).
 struct Release {
@@ -1404,7 +1420,8 @@ using CommandTypes = detail::TypeList<
     cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume,
     cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
-    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint>;
+    cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
+    cmd::SetArrestValue>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

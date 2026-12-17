@@ -22,7 +22,7 @@ CommandMessage round_trip(const CommandMessage& m) {
 
 TEST_CASE("sim commands: every command survives encode and decode") {
     std::vector<Command> all = {
-        cmd::MoveTo{ObjectId{7}, {1.5f, -2, 3}, ActionInsert::Append},
+        cmd::MoveTo{ObjectId{7}, {1.5f, -2, 3}, ActionInsert::Append, true},
         cmd::FollowPath{ObjectId{8}, "traffic_car04", ActionInsert::NewList},
         cmd::Wait{ObjectId{9}, 2.5f, ActionInsert::InsertAfterFirst},
         cmd::TurnTo{ObjectId{10}, {4, 5, 6}, ActionInsert::Insert},
@@ -124,7 +124,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
 
         cmd::SetHouseState{ObjectId{300}, 2, true, false},
         cmd::ShowCeiling{ObjectId{301}, false},
-        cmd::Arrest{ObjectId{380}, ObjectId{381}, true, ActionInsert::Append},
+        cmd::Arrest{ObjectId{380}, ObjectId{381}, true, ActionInsert::Append, true},
         cmd::Release{ObjectId{382}, ActionInsert::NewList},
         cmd::SetPersonResistance{ObjectId{380}, InjuryReason::Fire, 0.25f},
         cmd::AttachObject{ObjectId{381}, ObjectId{382}, true},
@@ -256,6 +256,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetMenuPause{true},
         cmd::SetWeatherTarget{kWeatherRain | kWeatherWind, WeatherValues{0.5f, 0.25f, 1.0f, -3.0f, 4.0f}, 12.5f},
         cmd::MoveToPoint{ObjectId{508}, ObjectId{509}, 18.75f, ActionInsert::Insert},
+        cmd::SetArrestValue{ObjectId{510}, ArrestValue::GiveUp, 2.5f},
     };
     REQUIRE(all.size() == Command::kCount);
     for (const auto& c : all) {

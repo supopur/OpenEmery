@@ -94,6 +94,12 @@ namespace OEFire {
 enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, FIRECLASS_METAL = 3, FIRECLASS_ELECTRICAL = 4, FIRECLASS_COOKING_OIL = 5 };
 enum Agent { AGENT_WATER_JET = 0, AGENT_WATER_SPRAY = 1, AGENT_FOAM_A = 2, AGENT_FOAM_B = 3, AGENT_CO2 = 4, AGENT_POWDER = 5, AGENT_POWDER_D = 6, AGENT_WET_CHEMICAL = 7 };
 }
+namespace OEPolice {
+enum ArrestResist { RESIST_SHOVE = 1, RESIST_FIGHT = 2, RESIST_FLEE = 4, RESIST_ANY = 7 };
+enum ArrestOutcome { ARREST_ROLL = 0, ARREST_COMPLY = 1, ARREST_SHOVE = 2, ARREST_FIGHT = 3, ARREST_FLEE = 4 };
+enum ArrestFail { ARRESTFAIL_INVALID = 1, ARRESTFAIL_ESCAPED = 2, ARRESTFAIL_OFFICERDOWN = 3, ARRESTFAIL_SHOVED = 4 };
+enum Struggle { STRUGGLE_NONE = 0, STRUGGLE_ARRESTING = 1, STRUGGLE_BEINGARRESTED = 2, STRUGGLE_LEADING = 3, STRUGGLE_LED = 4, STRUGGLE_SHOVING = 5, STRUGGLE_SHOVED = 6, STRUGGLE_FISTSTRIKE = 7, STRUGGLE_FISTGUARD = 8, STRUGGLE_FISTHIT = 9, STRUGGLE_GAVEUP = 10 };
+}
 namespace OEQuery {
 enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
 }
@@ -1814,6 +1820,14 @@ void SetSync(GameObject*, bool);
 
 namespace OEPolice {
 void Escape(GameObject*, float = 30.0f);
+void SetArrestResistance(GameObject*, float, int = RESIST_ANY);
+float GetArrestResistance(GameObject*);
+void SetArrestOutcome(GameObject*, int);
+bool IsBeingArrested(GameObject*);
+GameObject* GetArrestingOfficer(GameObject*);
+void GiveUp(GameObject*, float = 10.0f);
+bool HasGivenUp(GameObject*);
+int GetStruggle(GameObject*);
 }
 
 namespace OEQuery {

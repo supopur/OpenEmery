@@ -13,7 +13,7 @@ constexpr std::uint32_t kMaxString = 4096;
 
 // The fields of each command, listed once for writing and reading.
 template <class A> void fields(A& a, cmd::MoveTo& c) {
-    a(c.object, c.target, c.insert);
+    a(c.object, c.target, c.insert, c.keep_action);
 }
 template <class A> void fields(A& a, cmd::FollowPath& c) {
     a(c.object, c.path, c.insert);
@@ -183,7 +183,7 @@ template <class A> void fields(A& a, cmd::DisconnectHose& c) {
     a(c.person);
 }
 template <class A> void fields(A& a, cmd::MoveWithHose& c) {
-    a(c.object, c.target, c.insert);
+    a(c.object, c.target, c.insert, c.keep_action);
 }
 template <class A> void fields(A& a, cmd::CoolAction& c) {
     a(c.object, c.target, c.agent, c.mode, c.rate, c.insert);
@@ -240,7 +240,10 @@ template <class A> void fields(A& a, cmd::SetHouseState& c) {
     a(c.object, c.door, c.open, c.locked);
 }
 template <class A> void fields(A& a, cmd::Arrest& c) {
-    a(c.object, c.target, c.link_only, c.insert);
+    a(c.object, c.target, c.link_only, c.insert, c.fight);
+}
+template <class A> void fields(A& a, cmd::SetArrestValue& c) {
+    a(c.person, c.what, c.value);
 }
 template <class A> void fields(A& a, cmd::Release& c) {
     a(c.object, c.insert);
@@ -670,6 +673,9 @@ constexpr std::uint8_t max_enum(ThrowKind) {
 }
 constexpr std::uint8_t max_enum(CombatValue) {
     return kCombatValueCount - 1;
+}
+constexpr std::uint8_t max_enum(ArrestValue) {
+    return kArrestValueCount - 1;
 }
 constexpr std::uint8_t max_enum(LightKind) {
     return kLightKindCount - 1;
@@ -1214,6 +1220,10 @@ std::string describe(const Command& command) {
             return std::string(c.link_only ? "Link " : "Arrest ") + id_text(c.object) + " holds " + id_text(c.target);
         }
         std::string operator()(const cmd::Release& c) const { return "Release " + id_text(c.object); }
+        std::string operator()(const cmd::SetArrestValue& c) const {
+            return "SetArrestValue " + id_text(c.person) + " value " + std::to_string(static_cast<int>(c.what)) +
+                   " = " + std::to_string(c.value);
+        }
         std::string operator()(const cmd::PushOrder& c) const {
             return "PushOrder " + id_text(c.object) + " kind " + std::to_string(static_cast<int>(c.kind));
         }

@@ -265,6 +265,7 @@ bool Simulation::start_violence(Mover& m, Action& a) {
         if (a.phase == 0) {
             a.rounds = r.fist_rounds;
             a.timer = 0;
+            a.phase = 1; // 1 on the way, 2 in reach (struggle.cpp)
         }
         const Vec3 tp = world_.position(ts);
         if (distance_xy(pos, tp) > r.fist_reach) {
@@ -367,47 +368,7 @@ void Simulation::shoot_step(Mover& m, Action& a) {
     finish_action(m, true);
 }
 
-void Simulation::fist_step(Mover& m, Action& a) {
-    if (m.next < m.route.size()) {
-        if (!walk(m, 1)) {
-            return;
-        }
-        m.route.clear();
-        m.next = 0;
-    }
-    a.phase = 1;
-    const CombatRules& r = setup_.combat;
-    const std::uint32_t ts = world_.slot(a.other);
-    const PersonState* t = persons_.find(a.other);
-    if (ts == World::kNoSlot || !t) {
-        finish_action(m, false);
-        return;
-    }
-    if (t->injured) {
-        finish_action(m, true);
-        return;
-    }
-    const Vec3 pos = world_.position(m.slot), tp = world_.position(ts);
-    if (distance_xy(pos, tp) > r.fist_reach * 1.5f) {
-        if (++a.tries > 3) {
-            finish_action(m, false);
-        } else {
-            a.started = false; // follow it
-        }
-        return;
-    }
-    face(m, tp);
-    if (a.timer > 0) {
-        a.timer -= dt_;
-        return;
-    }
-    persons_.hurt(a.other, InjuryReason::Unknown, r.fist_power, person_events_);
-    events_.push_back(event::FistHit{m.id, a.other});
-    a.timer = r.fist_interval;
-    if (a.mode == 0 && --a.rounds <= 0) {
-        finish_action(m, true);
-    }
-}
+// fist_step: struggle.cpp (fist fights belong with arrests: docs/sim.md "Arrests and fights").
 
 void Simulation::throw_step(Mover& m, Action& a) {
     if (m.next < m.route.size()) {

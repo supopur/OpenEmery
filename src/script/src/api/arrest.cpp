@@ -68,13 +68,13 @@ int Person::GetArrestedID() {
 
 // --- Actions -----------------------------------------------------------------------
 
-// `fight` (gangsters resist) is ignored until the fist fight exists: **likely** the arrest
-// just happens.
-void GameObject::PushActionArrest(ActionInsertMode mode, Actor* target, bool) {
+// `fight` (the base game sets it for gangsters) is passed on; by default the arrest still just
+// happens, as the maintainer remembers the original (sim::ArrestRules::fight_flag_resists).
+void GameObject::PushActionArrest(ActionInsertMode mode, Actor* target, bool fight) {
     const sim::ObjectId self = bridge::as_object(*this);
     const sim::ObjectId tid = target_id(target);
     if (self && tid) {
-        bridge::execute(sim::cmd::Arrest{self, tid, false, bridge::insert_mode(mode)});
+        bridge::execute(sim::cmd::Arrest{self, tid, false, bridge::insert_mode(mode), fight});
     }
 }
 

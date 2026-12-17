@@ -216,7 +216,8 @@ void GameObject::PushActionCheckFreeConnector(ActionInsertMode mode, Actor* vehi
 
 void GameObject::PushActionMoveWithHose(ActionInsertMode mode, const Vector& target) {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
-        push(sim::cmd::MoveWithHose{id, bridge::vec_from_legacy(target), bridge::insert_mode(mode)});
+        push(sim::cmd::MoveWithHose{id, bridge::vec_from_legacy(target), bridge::insert_mode(mode),
+                                    id == bridge::order_unit()});
     }
 }
 

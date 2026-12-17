@@ -12,6 +12,7 @@
 #include "oe/model/prototype_data.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/unit.hpp"
+#include "oe/sim/arrest.hpp"
 #include "oe/sim/callouts.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/fire.hpp"
@@ -149,6 +150,12 @@ struct SimSetup {
     std::optional<model::FreeplayParams> freeplay_params;
     // Shots, fists and thrown things (violence.hpp; docs/sim.md, "Violence").
     CombatRules combat;
+    // Arrests, resisting and fist fights (arrest.hpp; docs/sim.md, "Arrests and fights").
+    ArrestRules arrest;
+    // A player's Move does not cancel a running Shoot, Extinguish or Cool: the person walks and
+    // the action goes on (docs/sim.md "Move keeps the action"; an OpenEmery rule). false: the
+    // original, where every new order ends what the unit was doing.
+    bool move_keeps_action = true;
     // Ladders, baskets, outriggers and buckets (ladder.hpp; placeholders).
     LadderRules ladder;
 };
@@ -228,6 +235,13 @@ struct ObjectState {
     std::uint32_t animation = 0;
     std::uint32_t hand_model = 0;
     std::uint8_t action = 0;
+    // Persons in an arrest or a fist fight: a Struggle and the other person of it (none with
+    // Struggle::None or GaveUp without a winner). Views pick clips from it (docs/sim.md "Arrests
+    // and fights").
+    std::uint8_t struggle = 0;
+    ObjectId partner;
+    // An action kept going while the person walks (Mover::sustained): Action::Type + 1, 0 none.
+    std::uint8_t sustained = 0;
 };
 
 // An event with a number that only grows (Snapshot::recent_fire_events).
@@ -675,6 +689,14 @@ class Simulation {
     // Whether the person holds a pistol or a rifle (or is a gangster, who is always armed).
     bool is_armed(ObjectId person) const;
 
+    // --- Arrests and fights (struggle.cpp; docs/sim.md, "Arrests and fights") ---
+    const ArrestRules& arrest_rules() const { return setup_.arrest; }
+    // The officer taking hold of `person` right now, or the one walking up to arrest it; none
+    // otherwise (OEPolice::GetArrestingOfficer). Leading it does not count (PersonState::led_by).
+    ObjectId arresting_officer(ObjectId person) const;
+    // What the person does in a struggle now (ObjectState::struggle) and with whom.
+    Struggle struggle_of(ObjectId person, ObjectId* partner = nullptr) const;
+
     // --- Water and air (water_air.cpp; docs/sim.md, "Water and air") ---
     const std::vector<LandingStage>& landing_stages() const { return landing_stages_; }
     const std::vector<BridgePoint>& bridge_points() const { return bridge_points_; }
@@ -798,6 +820,11 @@ class Simulation {
     void violence_step(Mover& m, Action& a);
     void shoot_step(Mover& m, Action& a);
     void fist_step(Mover& m, Action& a);
+    // The victim of a hit turns to the attacker, stops if nobody gives it orders, fights back
+    // (ArrestRules::fight_back) and gives up when beaten (struggle.cpp).
+    void fist_landed(Mover& attacker, ObjectId victim, bool to_the_end);
+    // The person gives up for `seconds` (hands up, its actions dropped); `winner` beat it.
+    void give_up(ObjectId person, ObjectId winner, float seconds);
     void throw_step(Mover& m, Action& a);
     // Fires one shot from `origin` at `aim` (the target's place) and applies its hit.
     void fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 aim, const ShotStats& stats);
@@ -1064,7 +1091,27 @@ class Simulation {
     Vec3 hold_point(const Mover& officer) const;
     // The officer lets go of the person it holds; `free_person` ends the arrest too.
     void release_led(Mover& officer, bool free_person);
+    // Arrests (struggle.cpp): the action, the resisting, and once per tick the held people, those
+    // taken hold of, and those who gave up.
+    bool apply_arrest(const CommandMessage& message);
     void arrest_step(Mover& m, Action& a);
+    ArrestOutcome roll_resistance(PersonState& suspect, const Action& a);
+    void arrest_failed(Mover& officer, ObjectId suspect, ArrestFail why);
+    // An officer going down drops its arrest: ArrestFailed (OfficerDown) for the suspect.
+    void arrest_interrupted(const Mover& officer);
+    void update_struggles();
+    void write_struggles(Snapshot& out) const;
+    // Move keeps the action (sustained.cpp; docs/sim.md "Move keeps the action").
+    static bool sustainable(Action::Type type);
+    static bool walking_action(Action::Type type);
+    // Before a MoveTo or MoveWithHose of `m` is queued with `insert`: a player's move
+    // (`keep`) takes a running sustainable action along; any other new list ends it.
+    void prepare_move(Mover& m, bool keep, ActionInsert insert);
+    // The kept action ends (PostAction or AbortAction to the mission, an ActionFinished event).
+    void end_sustained(Mover& m, bool success);
+    // The queue ran empty: the kept action comes back to the front if it can go on from here.
+    void resume_sustained(Mover& m);
+    void sustained_step(Mover& m);
     // Fleeing, calming down, walking back to the standard path (once per tick).
     void update_behaviour();
     void start_flight(PersonState& p, Mover& m);

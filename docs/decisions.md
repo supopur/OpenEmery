@@ -3,6 +3,36 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-NEXT-arrest — 2026-12-17 — Arrests take time and can be resisted; fist fights are fought back; a player's Move keeps shooting and spraying
+Asked by the maintainer: arrests as in the original, working fist fights, and moving units that do not stop
+shooting or extinguishing.
+- **The arrest** is a timed action: walk up, face, take hold for the length of the `arrest` clip (1.0 s), then
+  lead. The led person stands where the officer's hands are in the clip (38 straight ahead, measured), not the
+  old guess (40 ahead, 45 left), which put it beside the officer. The phases are in the snapshot
+  (`ObjectState::struggle`, `partner`) so the views pick clips without guessing.
+- **Resisting is opt-in per person** (`OEPolice::SetArrestResistance`, `SetArrestOutcome`, `GiveUp`): shove,
+  fight or flee, rolled at each try with the chance halved each time. The original's arrests always succeed and
+  the base game and BFERF set no resistance, so they play unchanged. The legacy `fight` flag of
+  `PushActionArrest`, which the base game sets for every gangster, does not make anyone resist
+  (`ArrestRules::fight_flag_resists`, off): turning it on would change the base game. KH opts in.
+- **Fist fights** were one-sided (the target stood still and lost 40 of 1000 health a hit, about 20 s with
+  nothing to see, and nothing started one). Now the one hit fights back (gangsters and the squad, unless a
+  player's busy unit), others cower, and anyone not of the squad gives up below half its health. Off with
+  `ArrestRules::legacy()`.
+- **Move keeps the action** (`SimSetup::move_keeps_action`, on): a player's Move takes a running Shoot,
+  Extinguish or Cool out of the queue into `Mover::sustained`; it goes on while the unit walks (at 60% speed)
+  until its target is gone, out of reach or sight, or another order or Stop comes. Only player orders do it
+  (the bridge marks the moves of the unit a player's command runs on), so scripts' own moves behave as before
+  and no command script changes. A hose holder still stops at the hose's end; the water goes on from there only
+  if the fire is in reach. Off: every move cancels, as the original.
+- Script events through the OEEvent bus: `ArrestStarted`, `Arrested`, `ArrestResisted`, `ArrestFailed`,
+  `GaveUp`. Protocol 20.
+Rejected: making the legacy `fight` flag start a fight (changes the base game's gangster arrests); a second
+action queue for upper-body actions (every action and script that reads the queue would need to know it; one
+kept action is enough for Shoot and water); keeping the action for scripts' moves too (KH's and BFERF's own
+follow moves would then keep shooting where the original stops); a random resistance for every gangster by
+default (the original never resists).
+
 ## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
 The maintainer asked for it: while the player has picked a command that wants a target, everything it could be
 used on pulses blue. The original shows only the cursor over one object at a time; this is our addition, for the

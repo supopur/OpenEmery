@@ -14,6 +14,8 @@ add_library(oe_sim
   src/pursuit.cpp
   src/ladder.cpp
   src/violence.cpp
+  src/struggle.cpp
+  src/sustained.cpp
   src/water_air.cpp
   src/fire.cpp
   src/fire_params.cpp

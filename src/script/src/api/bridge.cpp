@@ -42,6 +42,7 @@ struct BridgeState {
 
     oe::Vec3 command_pos;
     bool priority_key = false;
+    sim::ObjectId order_unit;
 
     std::array<std::string, kNameRingSize> names{};
     std::size_t name_cursor = 0;
@@ -294,6 +295,10 @@ oe::Vec3 command_pos() {
     return state().command_pos;
 }
 
+sim::ObjectId order_unit() {
+    return state().order_unit;
+}
+
 bool priority_key() {
     return state().priority_key;
 }
@@ -372,6 +377,10 @@ void set_command_position(Vec3 position) {
 
 void set_priority_key(bool pressed) {
     legacy_api::bridge::state().priority_key = pressed;
+}
+
+void set_order_unit(sim::ObjectId unit) {
+    legacy_api::bridge::state().order_unit = unit;
 }
 
 void set_left_shift(bool pressed) {

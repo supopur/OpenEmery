@@ -1,5 +1,5 @@
 {
-  "note": "OpenEmery extensions to the script API for police work (docs/sim.md \"Pursuits\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "note": "OpenEmery extensions to the script API for police work (docs/sim.md \"Pursuits\", \"Arrests and fights\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
   "scopes": [
     {
       "kind": "namespace",
@@ -17,6 +17,112 @@
               "type": "float",
               "default": "30.0f"
             }
+          ]
+        },
+        {
+          "name": "SetArrestResistance",
+          "returns": "void",
+          "params": [
+            {"type": "GameObject*", "default": null},
+            {"type": "float", "default": null},
+            {"type": "int", "default": "RESIST_ANY"}
+          ]
+        },
+        {
+          "name": "GetArrestResistance",
+          "returns": "float",
+          "params": [
+            {"type": "GameObject*", "default": null}
+          ]
+        },
+        {
+          "name": "SetArrestOutcome",
+          "returns": "void",
+          "params": [
+            {"type": "GameObject*", "default": null},
+            {"type": "int", "default": null}
+          ]
+        },
+        {
+          "name": "IsBeingArrested",
+          "returns": "bool",
+          "params": [
+            {"type": "GameObject*", "default": null}
+          ]
+        },
+        {
+          "name": "GetArrestingOfficer",
+          "returns": "GameObject*",
+          "params": [
+            {"type": "GameObject*", "default": null}
+          ]
+        },
+        {
+          "name": "GiveUp",
+          "returns": "void",
+          "params": [
+            {"type": "GameObject*", "default": null},
+            {"type": "float", "default": "10.0f"}
+          ]
+        },
+        {
+          "name": "HasGivenUp",
+          "returns": "bool",
+          "params": [
+            {"type": "GameObject*", "default": null}
+          ]
+        },
+        {
+          "name": "GetStruggle",
+          "returns": "int",
+          "params": [
+            {"type": "GameObject*", "default": null}
+          ]
+        }
+      ],
+      "enums": [
+        {
+          "name": "ArrestResist",
+          "values": [
+            ["RESIST_SHOVE", 1],
+            ["RESIST_FIGHT", 2],
+            ["RESIST_FLEE", 4],
+            ["RESIST_ANY", 7]
+          ]
+        },
+        {
+          "name": "ArrestOutcome",
+          "values": [
+            ["ARREST_ROLL", 0],
+            ["ARREST_COMPLY", 1],
+            ["ARREST_SHOVE", 2],
+            ["ARREST_FIGHT", 3],
+            ["ARREST_FLEE", 4]
+          ]
+        },
+        {
+          "name": "ArrestFail",
+          "values": [
+            ["ARRESTFAIL_INVALID", 1],
+            ["ARRESTFAIL_ESCAPED", 2],
+            ["ARRESTFAIL_OFFICERDOWN", 3],
+            ["ARRESTFAIL_SHOVED", 4]
+          ]
+        },
+        {
+          "name": "Struggle",
+          "values": [
+            ["STRUGGLE_NONE", 0],
+            ["STRUGGLE_ARRESTING", 1],
+            ["STRUGGLE_BEINGARRESTED", 2],
+            ["STRUGGLE_LEADING", 3],
+            ["STRUGGLE_LED", 4],
+            ["STRUGGLE_SHOVING", 5],
+            ["STRUGGLE_SHOVED", 6],
+            ["STRUGGLE_FISTSTRIKE", 7],
+            ["STRUGGLE_FISTGUARD", 8],
+            ["STRUGGLE_FISTHIT", 9],
+            ["STRUGGLE_GAVEUP", 10]
           ]
         }
       ]

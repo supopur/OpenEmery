@@ -5,6 +5,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <tuple>
 
@@ -211,6 +212,73 @@ void Escape(GameObject* car, float seconds) {
     if (const sim::ObjectId id = bridge::as_object(*car)) {
         bridge::execute(sim::cmd::Escape{id, seconds, sim::ActionInsert::Append});
     }
+}
+
+// --- Arrests and fights (docs/sim.md "Arrests and fights", docs/modding/openemery-api.md) ---------
+
+namespace {
+
+sim::ObjectId person_id(GameObject* person) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::valid_ptr(person) ? bridge::as_object(*person) : sim::kNoObject;
+    return s && id && s->persons().find(id) ? id : sim::kNoObject;
+}
+
+const sim::PersonState* person_state(GameObject* person) {
+    const sim::ObjectId id = person_id(person);
+    return id ? bridge::simulation()->persons().find(id) : nullptr;
+}
+
+void set_arrest(GameObject* person, sim::ArrestValue what, float value) {
+    if (const sim::ObjectId id = person_id(person)) {
+        bridge::execute(sim::cmd::SetArrestValue{id, what, value});
+    }
+}
+
+} // namespace
+
+// `modes`: RESIST_* bits it picks from when it resists (0 or RESIST_ANY: any).
+void SetArrestResistance(GameObject* person, float chance, int modes) {
+    set_arrest(person, sim::ArrestValue::ResistChance, chance);
+    set_arrest(person, sim::ArrestValue::ResistModes, static_cast<float>(modes & sim::kResistAny));
+}
+
+float GetArrestResistance(GameObject* person) {
+    const sim::PersonState* p = person_state(person);
+    return p ? p->resist_chance : 0.0f;
+}
+
+// ARREST_*: what it does at its next arrest, whatever its chance says (ARREST_ROLL: the chance again).
+void SetArrestOutcome(GameObject* person, int outcome) {
+    set_arrest(person, sim::ArrestValue::NextOutcome, static_cast<float>(outcome));
+}
+
+// An officer is walking up to arrest it or taking hold of it (not yet leading it).
+bool IsBeingArrested(GameObject* person) {
+    const sim::ObjectId id = person_id(person);
+    return id && bridge::simulation()->arresting_officer(id);
+}
+
+// That officer, or an invalid object.
+GameObject* GetArrestingOfficer(GameObject* person) {
+    const sim::ObjectId id = person_id(person);
+    return bridge::borrow_game_object(id ? bridge::simulation()->arresting_officer(id) : sim::kNoObject);
+}
+
+// Hands up for `seconds`: it drops what it does and is arrested without resisting; 0 ends it.
+void GiveUp(GameObject* person, float seconds) {
+    set_arrest(person, sim::ArrestValue::GiveUp, std::max(0.0f, seconds));
+}
+
+bool HasGivenUp(GameObject* person) {
+    const sim::PersonState* p = person_state(person);
+    return p && p->gave_up > 0;
+}
+
+// STRUGGLE_*: what it does in an arrest or a fist fight now.
+int GetStruggle(GameObject* person) {
+    const sim::ObjectId id = person_id(person);
+    return id ? static_cast<int>(bridge::simulation()->struggle_of(id)) : 0;
 }
 
 } // namespace oe::legacy_api::OEPolice

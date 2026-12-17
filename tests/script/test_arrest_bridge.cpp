@@ -152,3 +152,86 @@ TEST_CASE("script: a person is arrested, led, released and linked") {
 
     CHECK(call_int(*host, *sid, "Hurt") == 1);
 }
+
+namespace {
+
+const char* kOEScript = R"(
+GameObject *Find(const char *name)
+{
+    GameObjectList l = Game::GetGameObjects(name);
+    return l.GetObject(0);
+}
+
+int Prepare()
+{
+    GameObject *crook = Find("crook");
+    if (OEPolice::GetArrestResistance(crook) != 0.0f) return -1;
+    OEPolice::SetArrestResistance(crook, 0.25f, RESIST_SHOVE | RESIST_FLEE);
+    if (OEPolice::GetArrestResistance(crook) != 0.25f) return -2;
+    OEPolice::SetArrestOutcome(crook, ARREST_SHOVE);
+    if (OEPolice::IsBeingArrested(crook)) return -3;
+    if (OEPolice::GetStruggle(crook) != STRUGGLE_NONE) return -4;
+    GameObject *cop = Find("cop");
+    cop->PushActionArrest(ACTION_NEWLIST, crook, true);
+    if (!OEPolice::IsBeingArrested(crook)) return -5;
+    if (OEPolice::GetArrestingOfficer(crook)->GetID() != cop->GetID()) return -6;
+    return 1;
+}
+
+int Shoved()
+{
+    GameObject *crook = Find("crook");
+    if (OEPolice::IsBeingArrested(crook)) return -1;
+    if (Find("cop")->GetNumActions() != 0) return -2;
+    return 1;
+}
+
+int Surrender()
+{
+    GameObject *crook = Find("crook");
+    OEPolice::GiveUp(crook, 5.0f);
+    if (!OEPolice::HasGivenUp(crook)) return -1;
+    if (OEPolice::GetStruggle(crook) != STRUGGLE_GAVEUP) return -2;
+    OEPolice::GiveUp(crook, 0.0f);
+    if (OEPolice::HasGivenUp(crook)) return -3;
+    OEPolice::GiveUp(crook, 5.0f);
+    Find("cop")->PushActionArrest(ACTION_NEWLIST, crook, false);
+    return 1;
+}
+
+int Held()
+{
+    GameObject *crook = Find("crook");
+    if (OEPolice::GetStruggle(crook) != STRUGGLE_LED) return -1;
+    if (OEPolice::GetStruggle(Find("cop")) != STRUGGLE_LEADING) return -2;
+    if (OEPolice::HasGivenUp(crook)) return -3;
+    return 1;
+}
+)";
+
+} // namespace
+
+TEST_CASE("script: OEPolice arrest resistance, giving up and the struggle") {
+    SimSetup setup;
+    model::UnitPrototype p;
+    p.person = model::PersonPrototype{};
+    setup.units["p.e4p"] = p;
+    Simulation sim(setup);
+    spawn(sim, "cop", {0, 0, 0}, PlayerId{1});
+    spawn(sim, "crook", {300, 0, 0}, kNoPlayer);
+
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    auto host = std::move(*host_res);
+    host->set_simulation(&sim);
+    auto sid = host->load_source("Scripts/Game/Command/oe_arrest_test.script", kOEScript);
+    REQUIRE(sid);
+
+    CHECK(call_int(*host, *sid, "Prepare") == 1);
+    run(sim, 8); // shoved off (ARREST_SHOVE)
+    CHECK(call_int(*host, *sid, "Shoved") == 1);
+    CHECK(call_int(*host, *sid, "Surrender") == 1);
+    run(sim, 8); // gave up: it does not resist
+    CHECK(call_int(*host, *sid, "Held") == 1);
+}

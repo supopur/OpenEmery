@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1554;
+const std::size_t kFunctionCount = 1562;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1488,6 +1488,14 @@ const FunctionInfo kFunctions[] = {
     {"OELights", "ResetBeacon", "void OELights::ResetBeacon(GameObject*, const char*)", true},
     {"OELights", "SetSync", "void OELights::SetSync(GameObject*, bool)", true},
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
+    {"OEPolice", "SetArrestResistance", "void OEPolice::SetArrestResistance(GameObject*, float, int)", true},
+    {"OEPolice", "GetArrestResistance", "float OEPolice::GetArrestResistance(GameObject*)", true},
+    {"OEPolice", "SetArrestOutcome", "void OEPolice::SetArrestOutcome(GameObject*, int)", true},
+    {"OEPolice", "IsBeingArrested", "bool OEPolice::IsBeingArrested(GameObject*)", true},
+    {"OEPolice", "GetArrestingOfficer", "GameObject* OEPolice::GetArrestingOfficer(GameObject*)", true},
+    {"OEPolice", "GiveUp", "void OEPolice::GiveUp(GameObject*, float)", true},
+    {"OEPolice", "HasGivenUp", "bool OEPolice::HasGivenUp(GameObject*)", true},
+    {"OEPolice", "GetStruggle", "int OEPolice::GetStruggle(GameObject*)", true},
     {"OEQuery", "InRadius", "GameObjectList OEQuery::InRadius(const Vector&, float, int, const char*, int)", true},
     {"OEQuery", "Nearest", "GameObject* OEQuery::Nearest(const Vector&, float, int, const char*, GameObject*, int)", true},
     {"OEQuery", "InBox", "GameObjectList OEQuery::InBox(const Vector&, const Vector&, int, const char*, int)", true},
@@ -1620,7 +1628,7 @@ const ScopeInfo kScopes[] = {
     {"OEWeather", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 440;
+const std::size_t kConstantCount = 464;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -2044,6 +2052,30 @@ const ConstantInfo kConstants[] = {
     {"OEFire", "AGENT_POWDER"},
     {"OEFire", "AGENT_POWDER_D"},
     {"OEFire", "AGENT_WET_CHEMICAL"},
+    {"OEPolice", "RESIST_SHOVE"},
+    {"OEPolice", "RESIST_FIGHT"},
+    {"OEPolice", "RESIST_FLEE"},
+    {"OEPolice", "RESIST_ANY"},
+    {"OEPolice", "ARREST_ROLL"},
+    {"OEPolice", "ARREST_COMPLY"},
+    {"OEPolice", "ARREST_SHOVE"},
+    {"OEPolice", "ARREST_FIGHT"},
+    {"OEPolice", "ARREST_FLEE"},
+    {"OEPolice", "ARRESTFAIL_INVALID"},
+    {"OEPolice", "ARRESTFAIL_ESCAPED"},
+    {"OEPolice", "ARRESTFAIL_OFFICERDOWN"},
+    {"OEPolice", "ARRESTFAIL_SHOVED"},
+    {"OEPolice", "STRUGGLE_NONE"},
+    {"OEPolice", "STRUGGLE_ARRESTING"},
+    {"OEPolice", "STRUGGLE_BEINGARRESTED"},
+    {"OEPolice", "STRUGGLE_LEADING"},
+    {"OEPolice", "STRUGGLE_LED"},
+    {"OEPolice", "STRUGGLE_SHOVING"},
+    {"OEPolice", "STRUGGLE_SHOVED"},
+    {"OEPolice", "STRUGGLE_FISTSTRIKE"},
+    {"OEPolice", "STRUGGLE_FISTGUARD"},
+    {"OEPolice", "STRUGGLE_FISTHIT"},
+    {"OEPolice", "STRUGGLE_GAVEUP"},
     {"OEQuery", "PERSONS"},
     {"OEQuery", "VEHICLES"},
     {"OEQuery", "HOUSES"},
@@ -2064,7 +2096,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1554] = {};
+std::uint64_t g_call_counts[1562] = {};
 
 void* neutral_object(std::string_view class_name)
 {

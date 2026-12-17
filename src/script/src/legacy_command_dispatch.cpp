@@ -379,7 +379,11 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
     }
     (void)detail::run_mission_command_hook("OnPreCommand", c->name, unit, target);
     if (host.has_method(c->script, c->name, "PushActions")) {
+        // A player's order: the unit's own moves keep a running Shoot, Extinguish or Cool going
+        // (docs/sim.md "Move keeps the action").
+        set_order_unit(unit);
         (void)call(host, *c, "PushActions", unit, target, child); // errors reach the host's messages
+        set_order_unit(sim::kNoObject);
     }
     (void)detail::run_mission_command_hook("OnPostCommand", c->name, unit, target);
     out.ran = true;

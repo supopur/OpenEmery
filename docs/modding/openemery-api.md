@@ -348,6 +348,10 @@ void OnEvent(GameObject *Object, int Subscription, int User)
 - `CommandExecuted` (`GetObject()` = caller, `GetOther()` = target, `GetText()` = command name, `GetInt()` = childID)
 - `LightChanged` (`GetObject()`, `GetInt()` = light kind)
 - `Selected`, `Deselected` (`GetObject()`, `GetInt()` = player id)
+- `ArrestStarted`, `Arrested` (`GetObject()` = suspect, `GetOther()` = officer)
+- `ArrestResisted` (`GetObject()` = suspect, `GetOther()` = officer, `GetInt()` = `ARREST_*` outcome)
+- `ArrestFailed` (`GetObject()` = suspect, `GetOther()` = officer, `GetInt()` = `ARRESTFAIL_*` reason)
+- `GaveUp` (`GetObject()` = the person, `GetOther()` = who beat it, if anyone)
 
 ### Old way, new way
 
@@ -690,6 +694,48 @@ where it starts, and a script (or the debug panel) changes it.
 - **Multiplayer:** the weather is game state on the server; scripts run there.
 
 Not the same as free play's `<climate>` in `freeplay.xml`, which the engine does not link to this yet.
+
+## OEPolice: arrests and fights
+
+In the original an arrest always succeeds. With OpenEmery a suspect can resist: it shoves the
+officer off, fights or runs. Nobody resists unless a script says so, so the base game and
+BFERF play as before. How the engine plays an arrest and a fist fight: [sim.md](../sim.md)
+"Arrests and fights".
+
+```cpp
+#ifdef OPENEMERY
+    // A rowdy resists one arrest in three, by fighting or running.
+    OEPolice::SetArrestResistance(&Target, 0.33f, RESIST_FIGHT | RESIST_FLEE);
+#endif
+    Caller->PushActionArrest(ACTION_APPEND, &Target, fight);
+```
+
+| Function | What it does |
+|---|---|
+| `SetArrestResistance(person, chance, modes = RESIST_ANY)` | how likely (0 to 1) the person resists each arrest, and how: `RESIST_SHOVE`, `RESIST_FIGHT`, `RESIST_FLEE`, or'ed |
+| `GetArrestResistance(person)` | that chance |
+| `SetArrestOutcome(person, outcome)` | what it does at its next arrest, whatever the chance: `ARREST_COMPLY`, `ARREST_SHOVE`, `ARREST_FIGHT`, `ARREST_FLEE` (`ARREST_ROLL`: the chance again) |
+| `IsBeingArrested(person)` | an officer is walking up to arrest it or taking hold of it (not yet leading it) |
+| `GetArrestingOfficer(person)` | that officer, or an invalid object |
+| `GiveUp(person, seconds = 10)` | hands up: it drops what it does, cannot be ordered about and is arrested without resisting; `0` ends it |
+| `HasGivenUp(person)` | it has its hands up |
+| `GetStruggle(person)` | what it does in an arrest or a fight now: `STRUGGLE_NONE`, `ARRESTING`, `BEINGARRESTED`, `LEADING`, `LED`, `SHOVING`, `SHOVED`, `FISTSTRIKE`, `FISTGUARD`, `FISTHIT`, `GAVEUP` (all `STRUGGLE_...`) |
+
+- **The roll:** at each try the chance is halved for every time the person resisted already. A
+  person that gave up, is injured, or is only linked (`PushActionLinkPerson`) never resists.
+- **Shove:** the officer staggers back and the arrest fails (`ArrestFailed`, `ARRESTFAIL_SHOVED`);
+  order it again. **Fight:** a fist fight; the officer arrests the suspect once it gives up or is
+  down. **Flee:** it runs; the officer follows and catches it where it stops, or loses it
+  (`ARRESTFAIL_ESCAPED`).
+- **Fist fights** (`PushActionFistFight`): a gangster or a squad member that is hit fights back
+  unless it is a player's unit busy with an order; anyone else not of the squad gives up when
+  beaten below half its health (`GaveUp`).
+- **Events** (OEEvent, above): `ArrestStarted`, `Arrested`, `ArrestResisted`, `ArrestFailed`,
+  `GaveUp`.
+- **The legacy `fight` argument** of `PushActionArrest` does not make anyone resist.
+- **Multiplayer:** the values are game state on the server; only scripts (the game) change them.
+
+`OEPolice::Escape(car, seconds)` (a getaway car that flees) is in [sim.md](../sim.md) "Pursuits".
 
 ## OECallout: freeplay callouts
 

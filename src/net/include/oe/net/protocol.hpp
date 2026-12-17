@@ -16,7 +16,7 @@
 
 namespace oe::net {
 
-inline constexpr std::uint32_t kProtocolVersion = 19;
+inline constexpr std::uint32_t kProtocolVersion = 20; // 20: ObjectState struggle, partner, sustained; MoveTo keep_action, Arrest fight, SetArrestValue
 
 // --- Client to server ------------------------------------------------------------
 
