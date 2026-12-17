@@ -679,6 +679,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_if_changed(w, was ? &was->weather_now : nullptr, s.weather_now);
     write_if_changed(w, was ? &was->weather_target : nullptr, s.weather_target);
     write_weather_grids(w, was ? was->weather_grids.get() : nullptr, s.weather_grids.get());
+    write_keyed(w, was ? &was->vehicle_snow : nullptr, s.vehicle_snow, [](const auto& v) { return v.id; }, equal);
     write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
     // Mod settings: whole when one changed (they change seldom).
     static const model::ConfigList kNoSettings;
@@ -807,6 +808,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_if_changed(r, s.weather_now);
     read_if_changed(r, s.weather_target);
     read_weather_grids(r, s.weather_grids);
+    read_keyed(r, s.vehicle_snow, [](const auto& v) { return v.id; }, ignore);
     read_if_changed(r, s.script_audio);
     model::ConfigList config = s.config ? *s.config : model::ConfigList{};
     bool config_changed = false;

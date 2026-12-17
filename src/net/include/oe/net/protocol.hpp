@@ -16,7 +16,7 @@
 
 namespace oe::net {
 
-inline constexpr std::uint32_t kProtocolVersion = 14;
+inline constexpr std::uint32_t kProtocolVersion = 15;
 
 // --- Client to server ------------------------------------------------------------
 

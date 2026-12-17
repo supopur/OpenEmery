@@ -266,7 +266,8 @@ shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
 the real shadows of searchlights and near lamps, `--wet 1`, `--fog 1` and `--bloom 0` switch rain,
-fog light and bloom; the lights start in the enhanced look,
+fog light and bloom, `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
+the lights start in the enhanced look,
 `--lights legacy` or F4 shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;

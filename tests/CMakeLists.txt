@@ -124,6 +124,7 @@ oe_add_tests(render
     render/test_graphics_settings.cpp
     render/test_smaa.cpp
     render/test_night_windows.cpp
+    render/test_slush_map.cpp
     render/test_map_placement_game_data.cpp
 )
 

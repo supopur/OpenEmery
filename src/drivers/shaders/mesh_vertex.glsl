@@ -12,7 +12,7 @@ layout(location = 3) in vec4 in_color; // sRGB
 layout(location = 4) in vec4 in_row0;
 layout(location = 5) in vec4 in_row1;
 layout(location = 6) in vec4 in_row2;
-layout(location = 7) in vec2 in_burn; // render::GpuInstance burn, heat
+layout(location = 7) in vec3 in_burn; // render::GpuInstance burn, heat, snow
 
 layout(set = 1, binding = 0) uniform Frame {
     mat4 view_projection;
@@ -23,7 +23,7 @@ layout(location = 0) out vec3 out_world;
 layout(location = 1) out vec3 out_normal;
 layout(location = 2) out vec2 out_uv;
 layout(location = 3) out vec4 out_color;
-layout(location = 4) flat out vec2 out_burn;
+layout(location = 4) flat out vec3 out_burn;
 
 // The depth pre-pass and the main pass must compute bit-identical depths.
 invariant gl_Position;

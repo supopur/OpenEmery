@@ -5,6 +5,7 @@
 
 #include "oe/core/math.hpp"
 #include "oe/render/emergency_shadows.hpp"
+#include "oe/render/ground_weather.hpp"
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
 #include "oe/render/smaa.hpp"
@@ -76,7 +77,8 @@ struct FrameParams {
     float exposure = 1;
     // The better look's extras (docs/presentation.md "Lights"), 0: off.
     float bloom = 0;               // bright lamps, coronas and fire bleed light; 1 as designed
-    float wetness = 0;             // rain on the ground: lamps streak on it, 0..1
+    float wetness = 0;             // rain on the ground: lamps streak on it, 0..1 (everywhere, unless
+                                   // `ground` carries the grid)
     float fog = 0;                 // light scattered in fog and rain: halos and cones; 1 a light mist
     std::uint8_t bloom_levels = 6; // quality: halved textures of the bloom, 1..6
     std::uint8_t fog_divide = 8;   // quality: the fog's pass is the frame divided by this
@@ -109,6 +111,9 @@ struct FrameParams {
     const EmergencyShadowFrame* vehicle_shadows = nullptr;
     // SMAA 1x on the tone-mapped picture (render/smaa.hpp), before the interface; off by default.
     SmaaParams smaa;
+    // Wet ground, puddles, snow and slush from the sim's grids (render/ground_weather.hpp). Its
+    // default is dry and clear; `wetness` above is the wet value when it has no grid.
+    GroundWeatherFrame ground;
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.

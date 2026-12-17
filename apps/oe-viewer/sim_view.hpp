@@ -32,6 +32,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/render/script_camera.hpp"
+#include "oe/render/slush_map.hpp"
 #include "oe/server/server.hpp"
 
 #include <array>
@@ -121,6 +122,14 @@ class SimView {
                                    render::InstanceSet& instances, bool night, double dt, bool all) {
         return lights_.lamps(loader, stream, instances, night, dt, all, hidden_lamps_);
     }
+    // Weather on surfaces (docs/presentation.md "Weather"): whether vehicles show the snow on their
+    // roofs and leave slush tracks (render::GroundWeatherSettings; set every frame).
+    void set_ground_weather(bool vehicle_snow, bool slush) {
+        vehicle_snow_on_ = vehicle_snow;
+        slush_on_ = slush;
+    }
+    // Where traffic drove in snow, over the weather grids' rectangle; empty before the first grids.
+    const render::SlushMap& slush() const { return slush_; }
     // A short status for the window title.
     std::string status() const;
     bool running() const { return link_ != nullptr; }
@@ -291,6 +300,9 @@ class SimView {
     std::vector<Mat4> anim_local_, anim_world_;
     std::vector<std::uint8_t> anim_scratch_;
     double last_frame_s_ = -1;
+    bool vehicle_snow_on_ = true, slush_on_ = true;
+    render::SlushMap slush_;
+    std::uint32_t slush_grid_[2] = {0, 0}; // size of the weather grids it was made for
 
     // Declared before the link: the client leaves first, then the server stops.
     std::unique_ptr<server::GameServer> server_;

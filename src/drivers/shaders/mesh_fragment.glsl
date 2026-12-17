@@ -3,9 +3,11 @@
 // mesh_overlay.frag defines BLEND (output alpha for blending).
 
 // The lamp map's two textures, the hero lights' shadow atlas and the vehicles' follow the other
-// samplers (0..4), the light grid's storage buffers follow all of them.
+// samplers (0..4), the ground weather's two textures follow them, the light grid's storage buffers
+// follow all of them.
 #define LAMP_MAP 5
-#define CLUSTER_STORAGE 9
+#define GROUND_MAP 9
+#define CLUSTER_STORAGE 11
 #include "common.glsl"
 #include "lighting.glsl"
 
@@ -13,7 +15,7 @@ layout(location = 0) in vec3 in_world;
 layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec2 in_uv;
 layout(location = 3) in vec4 in_color; // linear
-layout(location = 4) flat in vec2 in_burn; // x: char 0..1; y: heat of the embers 0..1
+layout(location = 4) flat in vec3 in_burn; // x: char 0..1; y: heat of the embers 0..1; z: snow (instances.hpp)
 
 layout(location = 0) out vec4 out_color;
 // The distance from the eye, for soft particles and projected scorch marks
@@ -125,6 +127,9 @@ void main() {
         }
     }
     surface_shine = material_params.z > 0.5 ? texel.a : 0.0;
+    // Weather on the surface (lighting.glsl "Ground weather"): the instance's snow, and fire melts it.
+    surface_snow = in_burn.z;
+    surface_hot = max(in_burn.x, in_burn.y);
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
     rgb += glow;

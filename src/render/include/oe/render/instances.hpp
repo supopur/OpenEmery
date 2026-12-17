@@ -24,13 +24,19 @@
 
 namespace oe::render {
 
+// GpuInstance::snow of an instance that takes the snow of the ground it stands on.
+inline constexpr float kSnowFromGround = -1.0f;
+
 // One instance as the GPU reads it (64 bytes).
 struct GpuInstance {
     float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}; // affine model-to-world, three rows
     std::uint32_t bone_base = 0;                                   // first bone of the palette (skinned)
     float burn = 0; // 0 .. 1: how charred the surface is (fire, docs/presentation.md)
     float heat = 0; // 0 .. 1: glow of embers at the edge of the char (burning now)
-    std::uint32_t reserved = 0;
+    // Snow (docs/presentation.md "Weather", surfaces): below 0 the instance is ground, road or
+    // building and takes the snow of the weather grid where it stands; 0 .. 1 is its own snow on the
+    // surfaces that face up (a vehicle's roof), and 0 none at all (people, props).
+    float snow = kSnowFromGround;
 };
 static_assert(sizeof(GpuInstance) == 64);
 
@@ -121,6 +127,9 @@ class InstanceSet {
     // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
     // `heat` 0 .. 1 (embers glowing along the char while it burns). Values are clamped.
     void set_burn(Id id, float burn, float heat = 0);
+    // How the instance takes snow: `kSnowFromGround` (the default), or its own snow 0 .. 1 on
+    // surfaces that face up (0: none). Kept when the instance moves. Values above 1 are clamped.
+    void set_snow(Id id, float snow);
 
     std::size_t size() const { return mesh_.size(); }
     // World bounding sphere (center, radius) of an instance.

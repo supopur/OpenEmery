@@ -12,6 +12,7 @@
 // Simulation::tick and the commands.
 
 #include "oe/core/math.hpp"
+#include "oe/sim/ids.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -84,6 +85,32 @@ struct WeatherParams {
     float splash_radius = 200.0f;
     // Clients' copy of the grids is renewed this often, and only when it changed.
     float view_seconds = 2.0f;
+    // Snow on the roofs of vehicles (`VehicleSnow`): a vehicle that has stood still for
+    // `vehicle_still_seconds` (speed below `vehicle_still_speed`, units a second) collects snow while
+    // it snows (above `snow_melt_below`), a bare roof is white in `vehicle_snow_seconds` of heavy snow.
+    // The snow melts off when it drives (`vehicle_melt_distance` units, 100 m, melt a full roof), in
+    // `vehicle_burn_seconds` when it burns, and, once the snowfall stops, as slowly as the ground's.
+    float vehicle_still_seconds = 20.0f;
+    float vehicle_still_speed = 10.0f;
+    float vehicle_snow_seconds = 150.0f;
+    float vehicle_melt_distance = 6250.0f;
+    float vehicle_burn_seconds = 10.0f;
+    // Vehicles are looked at this often.
+    float vehicle_update_seconds = 0.5f;
+};
+
+// How much snow lies on a vehicle's roof (and its up-facing surfaces: bonnet, boot), 0..1 in 255
+// steps. Only vehicles that carry some are listed (`Snapshot::vehicle_snow`, sorted by id).
+struct VehicleSnow {
+    ObjectId id;
+    std::uint8_t amount = 0; // 0..255 for 0..1
+    bool operator==(const VehicleSnow&) const = default;
+};
+
+// What the simulation keeps of one vehicle's snow (simulation_weather.cpp).
+struct VehicleSnowState {
+    float amount = 0;       // 0..1
+    float still_seconds = 0; // how long it has stood still
 };
 
 // The grids as clients get them: one byte per cell, 0 to 255 for 0 to 1. Cell (column, row) is the

@@ -387,15 +387,31 @@ once, so there is one wind and `Snapshot::wind_*` shows it.
 | Snow melts | there is no temperature: cover melts while the snowfall is below 0.05 (`snow_melt_below`), away in 1200 s (`snow_melt_seconds`), 7 times faster in full rain (`snow_melt_rain`) |
 | Firefighting water | every hose, extinguisher and cannon jet that carries water or foam (`AgentParams::cools`), and an air drop, wets the cells within 200 units (`splash_radius`) of where it lands; 300 litres wet one cell completely (`water_wet_litres`). It dries like rain |
 | Clients' copy | renewed every 2 s, and only if a byte changed (`view_seconds`) |
+| Vehicle roofs | see "Snow on vehicles" below |
 
 The fire model asks `Weather::wetness_at(x, y)` (the cell under the point) for what stands in the
 open; `Weather::wet_possible()` is false on a dry day, so the fire model does nothing extra.
 
 **Clients.** `Snapshot::weather_now`, `weather_target` and `weather_grids` (`WeatherGrids`: one
-byte per cell, `wetness_at` and `snow_at` interpolate). The viewer's wet roads read the grid under
-the camera (`--wet` sets it by hand). See [multiplayer.md](multiplayer.md) "Replication".
+byte per cell, `wetness_at` and `snow_at` interpolate). The viewer's ground shader reads the grids per
+pixel from a small texture (`--wet` and `--snow-cover` replace them, [presentation.md](presentation.md)
+"Weather on surfaces"); the fog's mist still reads the cell under the camera. See [multiplayer.md](multiplayer.md) "Replication".
 
-**Check:** `oe-sim fire-line --rain 1 ...` runs a fire scenario in rain; tests in `tests/sim/test_weather.cpp`.
+**Snow on vehicles.** Every vehicle carries a roof-snow value 0 to 1 (`VehicleSnowState`, kept in the
+simulation by object id, looked at every 0.5 s: `update_vehicle_snow`). It **grows** while the
+vehicle has stood still (speed below `vehicle_still_speed` = 10 units/s, an airborne unit is never
+still) for `vehicle_still_seconds` (20 s) and it snows (above `snow_melt_below`): a bare roof is full
+in 150 s of heavy snow (`vehicle_snow_seconds`), proportionally slower in light snow. It **melts**
+when the vehicle drives (a full roof in `vehicle_melt_distance` = 6,250 units, 100 m, so speed times
+time), in 10 s when the vehicle burns (`vehicle_burn_seconds`), and, once it no longer snows, as the
+ground's snow does (`snow_melt_seconds`, faster in rain). Defaults sit in `WeatherParams`. It does
+not read the ground's cover. The snapshot lists vehicles that carry some
+(`Snapshot::vehicle_snow`, `VehicleSnow{id, amount}` in 255 steps, sorted by id; protocol 15); the
+view whitens the vehicle's up-facing surfaces only ([presentation.md](presentation.md) "Weather on
+surfaces"). Nothing else in the simulation reads it. Props and people get no snow.
+
+**Check:** `oe-sim fire-line --rain 1 ...` runs a fire scenario in rain; tests in `tests/sim/test_weather.cpp`
+(also the vehicle snow) and `tests/net/test_net.cpp`.
 
 ## Casualties
 
