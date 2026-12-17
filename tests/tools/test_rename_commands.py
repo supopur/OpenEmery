@@ -186,6 +186,55 @@ class RenameCommands(unittest.TestCase):
             self.assertFalse(os.path.exists(self.backup))
             os.remove(os.path.join(self.mod, path))
 
+    def run_drop(self, *args, drop="EmptyCar"):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = rename_commands.main([self.mod, "--drop", drop, "--backup", self.backup, *args])
+        return code, out.getvalue() + err.getvalue()
+
+    def test_drop_refuses_a_prototype_that_lists_it(self):
+        code, out = self.run_drop()
+        self.assertEqual(code, 2, out)
+        self.assertIn("--drop cannot remove", out)
+        self.assert_files(mod_files("EmptyCar"))
+        self.assertFalse(os.path.exists(self.backup))
+
+    def test_drop_removes_it_from_maps_only(self):
+        os.remove(os.path.join(self.mod, "Prototypes/x.e4p"))
+        os.remove(os.path.join(self.mod, "Prototypes/y.e3p"))
+        # a map whose only command goes, and one where it is in the middle
+        self.put("Maps/only.e4m", e4m(["EmptyCar"]))
+        self.put("Maps/middle.e4m", e4m(["GoHome", "emptycar", "Other"]))
+        code, out = self.run_drop("--scripts", "--strings")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.get("Maps/x.e4m"), e4m(["GoHome"]))
+        self.assertEqual(self.get("Maps/only.e4m"), e4m([]))
+        self.assertEqual(self.get("Maps/middle.e4m"), e4m(["GoHome", "Other"]))
+        self.assertIn("emptycar -> (dropped): 3 changes", out)
+        self.assertIn("dropped command: remove the use by hand", out)
+        # scripts and strings are listed, never edited
+        self.assertEqual(self.get("Scripts/Game/Command/a.script"), script("EmptyCar"))
+        self.assertEqual(self.get("Strings/command.xml"), strings("EmptyCar"))
+        self.assertEqual(self.get("Maps/x.e4m", self.backup), e4m(["EmptyCar", "GoHome"]))
+        code, out = self.run_drop()
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 files written", out)
+
+    def test_drop_and_map_together(self):
+        os.remove(os.path.join(self.mod, "Prototypes/x.e4p"))
+        os.remove(os.path.join(self.mod, "Prototypes/y.e3p"))
+        self.put("Maps/x.e4m", e4m(["GoHome", "Other", "EmptyCar"]))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = rename_commands.main(
+                [self.mod, "--map", "GoHome=Home", "--drop", "EmptyCar", "--backup", self.backup])
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+        self.assertEqual(self.get("Maps/x.e4m"), e4m(["Home", "Other"]))
+
+    def test_a_name_cannot_be_renamed_and_dropped(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            rename_commands.main([self.mod, "--map", "EmptyCar=GoHome", "--drop", "emptycar"])
+
 
 if __name__ == "__main__":
     unittest.main()
